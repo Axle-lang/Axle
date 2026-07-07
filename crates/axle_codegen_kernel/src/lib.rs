@@ -16,11 +16,15 @@
 //!   `CodegenError` by one `From` on the codegen side).
 //! - [`diamond`] — [`diamond::Diamond`], the 2-way control-flow diamond
 //!   φ-seal, decoupled from `ProgramCodegen`.
+//! - [`layout`] — [`layout::AbiLayout`], the datalayout-driven ABI
+//!   size / alignment oracle a back-end queries for concrete `align N`
+//!   / `dereferenceable(N)` operands.
 
 #![forbid(unsafe_code)]
 
 pub mod builder;
 pub mod diamond;
+pub mod layout;
 
 #[cfg(test)]
 mod tests;
@@ -30,3 +34,4 @@ pub use builder::{
     FnBuilder, IrError, IrResult, PhiSeal,
 };
 pub use diamond::Diamond;
+pub use layout::AbiLayout;

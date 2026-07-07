@@ -142,17 +142,14 @@ fn owned_string_offsets_global<'ctx, 'hir>(
     let global = match cg.mcg.module.get_global(&name) {
         Some(g) => g,
         None => {
-            let data_layout = cg.mcg.module.get_data_layout();
-            let td = inkwell::targets::TargetData::create(
-                data_layout.as_str().to_string_lossy().as_ref(),
-            );
+            let layout = cg.abi_layout();
             let offsets: Vec<inkwell::values::IntValue<'ctx>> = field_indices
                 .iter()
                 .map(|&idx| {
                     // A `None` offset means `idx` is out of range for the frame
                     // — offset 0 (the `__state` word) would be catastrophic, so
                     // fail loudly instead of substituting it.
-                    let off = td
+                    let off = layout
                         .offset_of_element(&frame_st, idx)
                         .ok_or_else(|| internal_err(msg::CORO_OWNED_STR_FIELD_OUT_OF_RANGE))?;
                     Ok(i64_ty.const_int(off, false))

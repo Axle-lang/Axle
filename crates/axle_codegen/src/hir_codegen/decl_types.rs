@@ -102,8 +102,7 @@ fn enum_body<'ctx>(
     if variants.iter().all(|v| v.fields.is_empty()) {
         return Ok(vec![tag]);
     }
-    let dl = cg.mcg.module.get_data_layout();
-    let td = inkwell::targets::TargetData::create(dl.as_str().to_string_lossy().as_ref());
+    let layout = cg.abi_layout();
     let mut max_size = 0u64;
     let mut max_align = 1u32;
     for v in variants {
@@ -116,8 +115,8 @@ fn enum_body<'ctx>(
             .map(|t| cg.mcg.type_mapper.map(t))
             .collect::<Result<Vec<_>, _>>()?;
         let st = cg.context.struct_type(&field_tys, false);
-        max_size = max_size.max(td.get_abi_size(&st));
-        max_align = max_align.max(td.get_abi_alignment(&st));
+        max_size = max_size.max(layout.abi_size(&st));
+        max_align = max_align.max(layout.abi_alignment(&st));
     }
     Ok(vec![
         tag,
