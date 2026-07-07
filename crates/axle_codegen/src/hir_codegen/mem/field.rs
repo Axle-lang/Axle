@@ -39,9 +39,19 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     // Shift past the class `__type_id` header (no-op for structs).
     let index = cg.phys_field_index(origin, index);
     let gep = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
+    // Forward a repeated `obj.field` read in the same block: the field
+    // GEP is CSE'd (same SSA pointer), so a prior load through it is
+    // still valid until a store/call invalidates the cache. Mirrors the
+    // store-forwarding the `arr[i]` read path already does — see
+    // `read::index` — but through a dedicated HIR-typed cache (the value
+    // is loaded at `result_ty`, not storage-typed).
+    if let Some(forwarded) = cg.cached_field_load(gep) {
+        return Ok(forwarded);
+    }
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
     let loaded = cg.typed_load(llvm_ty, gep, result_ty, labels::LL_FIELD_LOAD)?;
     nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs);
+    cg.seed_field_load(gep, loaded);
     Ok(loaded)
 }
 

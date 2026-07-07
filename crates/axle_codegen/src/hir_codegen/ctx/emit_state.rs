@@ -375,6 +375,16 @@ pub(crate) struct BlockCaches<'ctx> {
     /// `invalidate_all_gep_values`), so a stale identity cannot survive
     /// into a later block.
     pub(crate) gep_value_cache: HashMap<u64, BasicValueEnum<'ctx>>,
+    /// Per-basic-block **field**-load CSE (`obj.field` read forwarding),
+    /// keyed by the field GEP's SSA identity. Distinct from
+    /// `gep_value_cache` on purpose: it holds the value at its **HIR
+    /// type** (the field path loads at `map(result_ty)` with no
+    /// storage/narrow round-trip), so sharing that storage-typed cache
+    /// would read a field back at the wrong width. Read-only (seeded from
+    /// a load, never a store); invalidation régime documented on the
+    /// `cached_field_load` / `seed_field_load` / `invalidate_all_gep_values`
+    /// methods (block rotation, aliasing call, `Field`/`Deref` store).
+    pub(crate) field_load_cache: HashMap<u64, BasicValueEnum<'ctx>>,
     /// Per-basic-block arithmetic CSE.
     pub(crate) arith_cache: HashMap<ArithCacheKey, BasicValueEnum<'ctx>>,
     /// Per-basic-block CSE for *single-operand* casts
@@ -411,6 +421,7 @@ impl<'ctx> Default for BlockCaches<'ctx> {
             heap_ptr_cache_fn: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
             gep_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
             gep_value_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
+            field_load_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
             arith_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
             cast_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
             pending_local_stores: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),

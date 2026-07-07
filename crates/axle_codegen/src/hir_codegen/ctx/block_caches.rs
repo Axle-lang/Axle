@@ -45,6 +45,7 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
         self.state.caches.heap_ptr_cache.clear();
         self.state.caches.gep_cache.clear();
         self.state.caches.gep_value_cache.clear();
+        self.state.caches.field_load_cache.clear();
         self.state.caches.arith_cache.clear();
         self.state.caches.cast_cache.clear();
         self.state.caches.pending_local_stores.clear();
@@ -78,6 +79,7 @@ mod tests {
         assert!(state.caches.heap_ptr_cache.is_empty());
         assert!(state.caches.gep_cache.is_empty());
         assert!(state.caches.gep_value_cache.is_empty());
+        assert!(state.caches.field_load_cache.is_empty());
         assert!(state.caches.arith_cache.is_empty());
         assert!(state.caches.cast_cache.is_empty());
         assert!(state.caches.pending_local_stores.is_empty());
