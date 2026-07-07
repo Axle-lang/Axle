@@ -192,7 +192,7 @@ pub(crate) fn convert_method(
 /// receiver, encoded by the parser as a leading `self`-named,
 /// `AxleType::Inferred`-typed parameter) receives an implicit pointer
 /// `self : HeapOwned<User(struct)>` bound to `Param(0)` — like a class
-/// method, so `this` and `this.field` resolve — but the pointer addresses
+/// method, so `self` and `self.field` resolve — but the pointer addresses
 /// the caller's stack storage (the call site prepends `&receiver`), which
 /// is what makes a `mut self` write visible to the caller. An **associated**
 /// function (no `self` receiver) is a `StaticMethod`: no implicit receiver,
@@ -249,7 +249,7 @@ pub(crate) fn convert_struct_method(
 /// An **instance** method (whose first source parameter is the `self` /
 /// `mut self` / `own self` receiver) receives the enum **by value**: the
 /// receiver is injected as a leading by-value `self : User(enum)` parameter
-/// (`with_value_self`), so `this` in the body resolves to a `Param` read of
+/// (`with_value_self`), so `self` in the body resolves to a `Param` read of
 /// the enum value itself — an enum-typed scrutinee that `match this` matches
 /// on the variant tag directly, with no pointer to dereference. Because the
 /// receiver is by value, a `mut self` write mutates the callee's local copy
@@ -279,9 +279,9 @@ pub(crate) fn convert_enum_method(
         .native_flag(decl.is_native)
         .inline_flag(decl.is_inline);
     let builder = if is_instance {
-        // A by-value enum receiver: `this` is the enum value, not a pointer.
+        // A by-value enum receiver: `self` is the enum value, not a pointer.
         // The `Method` kind keeps dispatch on `HirCallTarget::Method`, and
-        // the `value_self` binding makes `this` lower to a `Param` read.
+        // the `value_self` binding makes `self` lower to a `Param` read.
         builder
             .with_value_self(HirType::User(mc.class_type_id))
             .with_kind(KindTemplate::Method(mc.class_type_id))
@@ -306,7 +306,7 @@ fn has_self_receiver(decl: &AstFunctionDecl) -> bool {
 
 /// Lower a `ConstructorDecl` into a synthetic `HirFunction` named
 /// `{Class}::__ctor`. Shape matches `convert_method`: a leading
-/// `self : HeapOwned<ClassType>` bound to `Param(0)` so `HirExprKind::This`
+/// `self : HeapOwned<ClassType>` bound to `Param(0)` so `HirExprKind::SelfExpr`
 /// resolves via `cg.params[&0]` in the codegen, followed by the user-declared
 /// arguments. The body is lowered with `ctx.fn_ctx.current_class` pinned so
 /// `self.field` and bare-name self-field references work inside the body.
@@ -349,7 +349,7 @@ pub(crate) fn convert_constructor(
 /// Lower a destructor `Block` into a synthetic `HirFunction` named
 /// `{Class}::__dtor`. Destructors take no user parameters but receive
 /// an implicit `self : HeapOwned<User(class)>` so the body can read /
-/// write `this.field` like a method. The class is also `pin`ned on
+/// write `self.field` like a method. The class is also `pin`ned on
 /// the lowering ctx so bare-name field references resolve, and the
 /// `KindTemplate::Destructor(class)` branch routes through to
 /// `HirFunctionKind::Destructor { class, self_param }` — codegen

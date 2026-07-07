@@ -88,14 +88,13 @@ pub(in crate::hir_builder) fn check_inheritance(ctx: &mut LowerCtx, ast: &Progra
             continue;
         }
         if let Some(exc_id) = exc_id {
-            // A throwable class that also declares a trait supertype is
-            // rejected by the more specific E0609 (`throwable_implements_trait`)
-            // in trait-conformance, so yield to it here to avoid a
-            // double-report and to keep the trait-specific diagnostic.
-            if !entry.decl.is_exception
-                && chain_reaches(ctx, id, exc_id, &classes)
-                && !declares_trait_supertype(ctx, entry.decl)
-            {
+            // A `class` may never sit in the exception hierarchy: exceptions
+            // are a separate circuit (`HirTypeDef::Exception`), so a class
+            // whose `:` chain reaches `Exception` is rejected outright —
+            // whether or not it also declares a trait. (An `exception` that
+            // implements a trait is the distinct E0609 case, raised in
+            // trait-conformance.)
+            if !entry.decl.is_exception && chain_reaches(ctx, id, exc_id, &classes) {
                 diagnostics.push(SemanticError::class_extends_exception_forbidden(
                     &entry.decl.name,
                     entry.span,
@@ -132,18 +131,6 @@ fn base_of(ctx: &LowerCtx, decl: &ClassDecl) -> Option<TypeId> {
         .filter_map(as_named)
         .filter_map(|n| ctx.naming.ids.lookup_type(n))
         .find(|id| ctx.naming.sigs.class_type_ids.contains(id))
-}
-
-/// `true` when `decl` declares at least one supertype that resolves to a
-/// trait (a registered type that is not a class). The `:` supertype list
-/// mixes the optional base class with traits; a resolved id absent from
-/// `class_type_ids` is a trait.
-fn declares_trait_supertype(ctx: &LowerCtx, decl: &ClassDecl) -> bool {
-    decl.traits
-        .iter()
-        .filter_map(as_named)
-        .filter_map(|n| ctx.naming.ids.lookup_type(n))
-        .any(|id| !ctx.naming.sigs.class_type_ids.contains(&id))
 }
 
 /// Walk `start`'s base chain; return the first `TypeId` seen twice — the

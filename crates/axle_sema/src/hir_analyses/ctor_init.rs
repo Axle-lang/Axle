@@ -2,14 +2,14 @@
 //!
 //! Sets [`axle_hir::HirFunction::ctor_inits_all`] when every field of
 //! the owning class/struct is written by a top-level
-//! `this.<field> = value` statement in the constructor body. Codegen
+//! `self.<field> = value` statement in the constructor body. Codegen
 //! consults the flag at heap/stack/arena/shared alloc sites to decide
 //! whether to skip the pre-ctor `memset(self, 0)`. Keeping the
 //! analysis here lets every consumer read a single `bool` instead of
 //! re-walking the constructor body.
 //!
 //! Conservative: only top-level statements count, so an `if cond {
-//! this.x = 1; }` does NOT mark the ctor as total. Class hierarchies
+//! self.x = 1; }` does NOT mark the ctor as total. Class hierarchies
 //! (`base` set) and zero-field types always stay `false` — initialising
 //! a base requires recursing into the base ctor, which the simple
 //! pattern doesn't model.
@@ -23,7 +23,7 @@ use axle_hir::{
 /// For each `HirFunctionKind::Constructor { class, .. }` function,
 /// scans the top-level body statements and flips
 /// `ctor_inits_all = true` iff each declared field of `class` is
-/// covered by a `this.field = …` assignment.
+/// covered by a `self.field = …` assignment.
 pub(crate) fn run(program: &mut HirProgram) {
     // Snapshot the type table so we can read class layouts while
     // mutating `program.functions`.
@@ -58,7 +58,9 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 fn field_count_and_has_base(def: &HirTypeDef) -> Option<(usize, bool)> {
     match def {
-        HirTypeDef::Class { fields, base, .. } => Some((fields.len(), base.is_some())),
+        HirTypeDef::Class { fields, base, .. } | HirTypeDef::Exception { fields, base, .. } => {
+            Some((fields.len(), base.is_some()))
+        }
         HirTypeDef::Struct { fields, .. } => Some((fields.len(), false)),
         _ => None,
     }
@@ -76,7 +78,7 @@ fn body_writes_every_field(
         // "every field initialised" — tallying it would suppress the
         // pre-ctor `memset(self, 0)` and leak an uninitialised field
         // into a runtime read. DCE keeps these statements (a
-        // `this.x = …` assign is not pure), so the guard lives here.
+        // `self.x = …` assign is not pure), so the guard lives here.
         if matches!(stmt.kind, HirStmtKind::Return(_) | HirStmtKind::Throw(_)) {
             break;
         }
@@ -97,7 +99,7 @@ fn body_writes_every_field(
         if *origin != class {
             continue;
         }
-        if !matches!(receiver.kind, HirExprKind::This) {
+        if !matches!(receiver.kind, HirExprKind::SelfExpr) {
             continue;
         }
         if let Some(slot) = written.get_mut(*index as usize) {
@@ -134,13 +136,13 @@ mod tests {
         }
     }
 
-    fn assign_this_field(class: TypeId, index: u32, value: HirExpr) -> HirStmt {
+    fn assign_self_field(class: TypeId, index: u32, value: HirExpr) -> HirStmt {
         let target = HirLValue::Field {
             receiver: Box::new(HirExpr::new(
                 HirNodeId::new(0),
                 sp(),
                 HirType::HeapOwned(Box::new(HirType::User(class))),
-                HirExprKind::This,
+                HirExprKind::SelfExpr,
             )),
             index,
             origin: class,
@@ -195,8 +197,8 @@ mod tests {
         let class = make_class(&mut prog, 2);
         let body = HirBlock::new(
             vec![
-                assign_this_field(class, 0, lit(1)),
-                assign_this_field(class, 1, lit(2)),
+                assign_self_field(class, 0, lit(1)),
+                assign_self_field(class, 1, lit(2)),
             ],
             sp(),
         );
@@ -210,14 +212,14 @@ mod tests {
         let mut prog = HirProgram::new();
         let class = make_class(&mut prog, 2);
         // Only writes field 0 — field 1 stays uninit.
-        let body = HirBlock::new(vec![assign_this_field(class, 0, lit(1))], sp());
+        let body = HirBlock::new(vec![assign_self_field(class, 0, lit(1))], sp());
         prog.push_function(ctor_with_body(class, body));
         run(&mut prog);
         assert!(!prog.functions[0].ctor_inits_all);
     }
 
     /// A field write after an unconditional top-level `return` never
-    /// runs, so the ctor is NOT total — the post-return `this.f1 = …`
+    /// runs, so the ctor is NOT total — the post-return `self.f1 = …`
     /// must not count, or the skipped memset leaves field 1 uninit.
     #[test]
     fn ctor_field_write_after_return_stays_false() {
@@ -225,9 +227,9 @@ mod tests {
         let class = make_class(&mut prog, 2);
         let body = HirBlock::new(
             vec![
-                assign_this_field(class, 0, lit(1)),
+                assign_self_field(class, 0, lit(1)),
                 HirStmt::new(HirStmtKind::Return(None), sp()),
-                assign_this_field(class, 1, lit(2)),
+                assign_self_field(class, 1, lit(2)),
             ],
             sp(),
         );
@@ -255,7 +257,7 @@ mod tests {
             template_id: None,
             span: sp(),
         });
-        let body = HirBlock::new(vec![assign_this_field(derived, 0, lit(1))], sp());
+        let body = HirBlock::new(vec![assign_self_field(derived, 0, lit(1))], sp());
         prog.push_function(ctor_with_body(derived, body));
         run(&mut prog);
         assert!(!prog.functions[0].ctor_inits_all);

@@ -144,6 +144,7 @@ pub fn type_name(types: &[(TypeId, HirTypeDef)], id: TypeId) -> Option<&str> {
     Some(match def {
         HirTypeDef::Struct { name, .. }
         | HirTypeDef::Class { name, .. }
+        | HirTypeDef::Exception { name, .. }
         | HirTypeDef::Trait { name, .. }
         | HirTypeDef::Enum { name, .. }
         | HirTypeDef::Alias { name, .. } => name.as_str(),

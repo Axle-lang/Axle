@@ -107,7 +107,9 @@ pub(crate) fn run(program: &mut HirProgram) {
     let mut fields_len: HashMap<TypeId, usize> = HashMap::new();
     let mut owns_heap: HashSet<TypeId> = HashSet::new();
     for (tid, def) in &program.types {
-        if let HirTypeDef::Class { base, fields, .. } = def {
+        if let HirTypeDef::Class { base, fields, .. } | HirTypeDef::Exception { base, fields, .. } =
+            def
+        {
             bases.insert(*tid, *base);
             fields_len.insert(*tid, fields.len());
             if fields.iter().any(|f| is_owned_heap_field(&f.ty)) {
@@ -273,15 +275,22 @@ fn plan_for_class(
     own_from: usize,
     chain_base: Option<TypeId>,
 ) -> Option<DtorPlan> {
-    let HirTypeDef::Class {
-        name,
-        fields,
-        span,
-        type_params,
-        ..
-    } = def
-    else {
-        return None;
+    // An `exception` shares the class dtor path — it is a heap aggregate
+    // that can own heap fields (`exception E { items: i32[] }`), so it needs
+    // the same field-cleanup + base-chain teardown. It is non-generic, so it
+    // never hits the template skip below.
+    let (name, fields, span, is_generic_template) = match def {
+        HirTypeDef::Class {
+            name,
+            fields,
+            span,
+            type_params,
+            ..
+        } => (name, fields, span, !type_params.is_empty()),
+        HirTypeDef::Exception {
+            name, fields, span, ..
+        } => (name, fields, span, false),
+        _ => return None,
     };
     if explicit.contains(&tid) {
         return None;
@@ -293,7 +302,7 @@ fn plan_for_class(
     // `T[]` field on a `TypeParam` element — a cleanup that can never run
     // — and pollute the destructor registry `drop_insertion`/escape read.
     // Skip it: the concrete instantiations still get their own dtors.
-    if !type_params.is_empty() {
+    if is_generic_template {
         return None;
     }
     // `fields` is the base-first FLATTENED layout (`prepend_base_fields`);

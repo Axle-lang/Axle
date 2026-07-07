@@ -38,7 +38,10 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         }
     });
     for (_, def) in &program.types {
-        let (HirTypeDef::Class { fields, .. } | HirTypeDef::Struct { fields, .. }) = def else {
+        let (HirTypeDef::Class { fields, .. }
+        | HirTypeDef::Exception { fields, .. }
+        | HirTypeDef::Struct { fields, .. }) = def
+        else {
             continue;
         };
         for field in fields {

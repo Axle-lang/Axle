@@ -148,7 +148,9 @@ fn resolve_super_target(ctx: &crate::hir_builder::ctx::LowerCtx) -> Option<axle_
     let current_class = ctx.fn_ctx.current_class?;
     let (_, def) = ctx.program.types.get(current_class.0 as usize)?;
     let base = match def {
-        axle_hir::HirTypeDef::Class { base, .. } => *base,
+        axle_hir::HirTypeDef::Class { base, .. } | axle_hir::HirTypeDef::Exception { base, .. } => {
+            *base
+        }
         _ => None,
     }?;
     // Walk the base chain : the constructor may live on a more
@@ -175,7 +177,8 @@ fn resolve_super_target(ctx: &crate::hir_builder::ctx::LowerCtx) -> Option<axle_
             .types
             .get(c.0 as usize)
             .and_then(|(_, d)| match d {
-                axle_hir::HirTypeDef::Class { base, .. } => *base,
+                axle_hir::HirTypeDef::Class { base, .. }
+                | axle_hir::HirTypeDef::Exception { base, .. } => *base,
                 _ => None,
             });
     }

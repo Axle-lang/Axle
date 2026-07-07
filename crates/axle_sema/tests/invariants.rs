@@ -934,7 +934,12 @@ fn stdlib_exception_subclass_carries_base_link() {
 
     let class_id = |name: &str| {
         hir.types.iter().find_map(|(id, def)| match def {
-            axle_hir::HirTypeDef::Class { name: n, .. } if n == name => Some(*id),
+            axle_hir::HirTypeDef::Class { name: n, .. }
+            | axle_hir::HirTypeDef::Exception { name: n, .. }
+                if n == name =>
+            {
+                Some(*id)
+            }
             _ => None,
         })
     };

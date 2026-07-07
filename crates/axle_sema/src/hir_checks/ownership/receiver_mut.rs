@@ -128,11 +128,11 @@ impl ReceiverChecker<'_> {
     }
 
     /// Whether an expression is (a projection of) the receiver — the explicit
-    /// `self` keyword lowers to `This`; the implicit bare-field form roots at
+    /// `self` keyword lowers to `SelfExpr`; the implicit bare-field form roots at
     /// `Param(self_id)`.
     fn expr_roots_at_receiver(&self, e: &HirExpr) -> bool {
         match &e.kind {
-            HirExprKind::This => true,
+            HirExprKind::SelfExpr => true,
             HirExprKind::Param(id) => id.0 == self.self_id,
             HirExprKind::Field(f) => self.expr_roots_at_receiver(&f.receiver),
             HirExprKind::Index(i) => self.expr_roots_at_receiver(&i.receiver),

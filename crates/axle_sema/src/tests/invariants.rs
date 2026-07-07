@@ -158,7 +158,7 @@ where
         HirExprKind::Await(a) => find_in_hir_expr(&a.future, pred),
         HirExprKind::Block(b) => find_in_hir_block(b, pred),
         // The remaining expression kinds are leaves (literals, `Local` /
-        // `Param` / `This`, scoped paths) or carry only non-searchable
+        // `Param` / `SelfExpr`, scoped paths) or carry only non-searchable
         // payloads for these resolved-type invariants. Grouped under a
         // single `_` deliberately — the call / cast / control-flow descent
         // above closes the blind spots; this is the leaf set.

@@ -35,7 +35,7 @@ use axle_hir::{naming, FunctionId, HirFunction, HirFunctionKind, HirParameter, H
 /// `Destructor(class)` mirrors `Constructor(class)` so the implicit
 /// `self` parameter is tracked the same way for both. Without that
 /// dedicated variant, `convert_destructor` would lower to
-/// `HirFunctionKind::Free` and the body would lose its `this.field`
+/// `HirFunctionKind::Free` and the body would lose its `self.field`
 /// resolution — and codegen would miss the destructor
 /// classification it needs to wire the dtor table.
 #[derive(Debug, Clone, Copy)]
@@ -67,7 +67,7 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     self_class: Option<SelfBinding>,
     /// If set, a leading by-value `self : <ty>` is injected before user
     /// params (a trait `impl Self` body over a value receiver such as a
-    /// primitive). `this` in the body resolves to a `Param` read of `ty`
+    /// primitive). `self` in the body resolves to a `Param` read of `ty`
     /// via `ctx.fn_ctx.current_value_self`. Mutually exclusive with
     /// `self_class` (an object receiver).
     value_self: Option<HirType>,
@@ -178,7 +178,7 @@ impl<'a> HirFunctionBuilder<'a> {
 
     /// Inject a leading by-value `self : ty` parameter for a trait
     /// `impl Self` body whose receiver is a value type (a primitive).
-    /// `build()` pins `ctx.fn_ctx.current_value_self` so `this` in the body
+    /// `build()` pins `ctx.fn_ctx.current_value_self` so `self` in the body
     /// resolves to a `Param` read of `ty`.
     pub(in super::super) fn with_value_self(mut self, ty: HirType) -> Self {
         self.value_self = Some(ty);
@@ -213,7 +213,7 @@ impl<'a> HirFunctionBuilder<'a> {
 
     /// Pin `ctx.fn_ctx.current_class` to the given class `TypeId` during
     /// the body walk so bare-name references to class fields resolve
-    /// as implicit `this.field`.
+    /// as implicit `self.field`.
     pub(in super::super) fn pin_class(mut self, class_type_id: TypeId) -> Self {
         self.pin_class = Some(class_type_id);
         self
@@ -244,7 +244,7 @@ impl<'a> HirFunctionBuilder<'a> {
         ctx.begin_function();
 
         // A value-self receiver (primitive `impl Self`) injects a leading
-        // by-value `self` param and pins `current_value_self` so `this`
+        // by-value `self` param and pins `current_value_self` so `self`
         // resolves to a `Param` read. Exclusive with `self_class`.
         let value_self_param = match (&self_class, value_self) {
             (None, Some(ty)) => {
@@ -303,7 +303,7 @@ impl<'a> HirFunctionBuilder<'a> {
         // captured before the params vec is built. Using this instead of
         // `params.first()` is load-bearing: a Method/Ctor/Dtor template built
         // without a receiver but WITH user params would otherwise bind
-        // `self_param` to the first user argument (a corrupt `this`/GEP).
+        // `self_param` to the first user argument (a corrupt `self`/GEP).
         let injected_self_id = self_param
             .as_ref()
             .map(|p| p.id)
@@ -315,7 +315,7 @@ impl<'a> HirFunctionBuilder<'a> {
         params.extend(user_params.iter().map(|p| lower_param(ctx, p)));
 
         // Pin the ctor class so `lvalue::convert` permits `readonly`
-        // field writes on `this` inside the constructor body.
+        // field writes on `self` inside the constructor body.
         let ctor_class = match kind_template {
             KindTemplate::Constructor(c) => Some(c),
             _ => None,

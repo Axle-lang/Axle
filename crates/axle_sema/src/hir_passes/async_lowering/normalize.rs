@@ -226,7 +226,7 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
         | HirExprKind::Param(_)
         | HirExprKind::Global(_)
         | HirExprKind::ScopedPath { .. }
-        | HirExprKind::This
+        | HirExprKind::SelfExpr
         | HirExprKind::Lambda(_)
         | HirExprKind::Error => Vec::new(),
 

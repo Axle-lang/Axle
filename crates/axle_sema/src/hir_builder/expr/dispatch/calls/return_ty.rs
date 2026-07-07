@@ -32,7 +32,8 @@ pub(super) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> Hir
         // `method_tables.get(class).values().find(...)` scan, which
         // walked every method on the class for each call site.
         HirCallTarget::Method { class, method } => match ctx.program.type_def(*class) {
-            axle_hir::HirTypeDef::Class { methods, .. } => methods
+            axle_hir::HirTypeDef::Class { methods, .. }
+            | axle_hir::HirTypeDef::Exception { methods, .. } => methods
                 .get(method.0 as usize)
                 .map(|fid| fn_return_type(ctx, *fid))
                 .unwrap_or(HirType::Unit),

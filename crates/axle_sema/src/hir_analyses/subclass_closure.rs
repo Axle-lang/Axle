@@ -26,7 +26,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     let class_ids: Vec<TypeId> = program
         .types
         .iter()
-        .filter_map(|(id, def)| matches!(def, HirTypeDef::Class { .. }).then_some(*id))
+        .filter_map(|(id, def)| matches!(def, HirTypeDef::Exception { .. }).then_some(*id))
         .collect();
 
     // Inverse `base` edges: `children[b]` = classes whose direct base is `b`.
@@ -35,7 +35,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     // chain per (sub, parent) pair.
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
     for (id, def) in program.types.iter() {
-        if let HirTypeDef::Class { base: Some(b), .. } = def {
+        if let HirTypeDef::Exception { base: Some(b), .. } = def {
             children.entry(b.0).or_default().push(id.0);
         }
     }
@@ -65,24 +65,24 @@ mod tests {
     use super::*;
     use axle_hir::{HirProgram, HirTypeDef, TypeId};
 
-    fn class(name: &str, base: Option<TypeId>) -> HirTypeDef {
-        HirTypeDef::Class {
+    // The closure now indexes the exception hierarchy (catch dispatch),
+    // so the fixtures build `HirTypeDef::Exception` — a plain class is
+    // never caught and never enters the closure.
+    fn exc(name: &str, base: Option<TypeId>) -> HirTypeDef {
+        HirTypeDef::Exception {
             name: name.into(),
             base,
             traits: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
-            type_params: Vec::new(),
-            type_args: Vec::new(),
-            template_id: None,
             span: axle_diagnostics::Span::dummy(),
         }
     }
 
     #[test]
-    fn flat_class_lists_itself() {
+    fn flat_exception_lists_itself() {
         let mut p = HirProgram::new();
-        let a = p.push_type(class("A", None));
+        let a = p.push_type(exc("A", None));
         run(&mut p);
         assert_eq!(p.subclass_closure[&a], vec![a]);
     }
@@ -90,9 +90,9 @@ mod tests {
     #[test]
     fn subclass_in_declaration_order() {
         let mut p = HirProgram::new();
-        let a = p.push_type(class("A", None));
-        let b = p.push_type(class("B", Some(a)));
-        let c = p.push_type(class("C", Some(a)));
+        let a = p.push_type(exc("A", None));
+        let b = p.push_type(exc("B", Some(a)));
+        let c = p.push_type(exc("C", Some(a)));
         run(&mut p);
         assert_eq!(p.subclass_closure[&a], vec![a, b, c]);
         assert_eq!(p.subclass_closure[&b], vec![b]);
@@ -101,9 +101,9 @@ mod tests {
     #[test]
     fn transitive_chain_collected() {
         let mut p = HirProgram::new();
-        let a = p.push_type(class("A", None));
-        let b = p.push_type(class("B", Some(a)));
-        let c = p.push_type(class("C", Some(b)));
+        let a = p.push_type(exc("A", None));
+        let b = p.push_type(exc("B", Some(a)));
+        let c = p.push_type(exc("C", Some(b)));
         run(&mut p);
         assert_eq!(p.subclass_closure[&a], vec![a, b, c]);
         assert_eq!(p.subclass_closure[&b], vec![b, c]);

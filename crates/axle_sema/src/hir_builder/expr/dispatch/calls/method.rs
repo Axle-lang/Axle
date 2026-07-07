@@ -111,7 +111,7 @@ pub(crate) fn method_call(
         ctx.err(SemanticError::method_not_found(&recv_ty_str, method, span));
         return ctx.make_error(span, HirType::Unit);
     }
-    // Generic type-parameter receiver: `this.v.mark()` where `v : T` and the
+    // Generic type-parameter receiver: `self.v.mark()` where `v : T` and the
     // enclosing class bounds `T : Marker`. Resolve against the bound trait's
     // contract so the template type-checks (a concrete instantiation later
     // dispatches to the type argument's method).

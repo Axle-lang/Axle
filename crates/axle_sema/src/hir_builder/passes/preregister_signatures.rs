@@ -55,7 +55,7 @@ impl SignatureVisitor {
     /// Variant that prepends a synthetic `self : User(class_id)`
     /// parameter at position 0 — the shape every class method /
     /// constructor / destructor gets at lowering time. Without
-    /// recording it here, a forward call like `this.helper()` from a
+    /// recording it here, a forward call like `self.helper()` from a
     /// sibling method declared earlier sees the placeholder's empty
     /// `params` vec; `check_call_signature` then compares
     /// `expected (0) != found (1)` and surfaces a spurious

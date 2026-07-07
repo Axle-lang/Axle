@@ -22,12 +22,21 @@ use axle_hir::{HirFunction, HirProgram, HirTraitMethod, HirType, HirTypeDef, Typ
 /// Run the trait-conformance checks over `program`.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     for (id, def) in &program.types {
-        let HirTypeDef::Class {
+        // Exceptions ride the same loop as classes so the throwable-with-trait
+        // rejection (E0609) below still fires on an `exception Foo : SomeTrait`;
+        // a trait-less exception falls straight through (empty closure, no-op).
+        let (HirTypeDef::Class {
             name: class_name,
             traits,
             span: class_span,
             ..
-        } = def
+        }
+        | HirTypeDef::Exception {
+            name: class_name,
+            traits,
+            span: class_span,
+            ..
+        }) = def
         else {
             continue;
         };
@@ -99,7 +108,9 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 /// [`LLVM_SEP`]); a user/local class declares dotted `Class.method`
 /// bodies and never a native-mangled one.
 fn is_synthesized_stdlib_class(program: &HirProgram, class_id: TypeId) -> bool {
-    let HirTypeDef::Class { methods, .. } = program.type_def(class_id) else {
+    let (HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. }) =
+        program.type_def(class_id)
+    else {
         return false;
     };
     methods.iter().any(|&fid| {
@@ -406,7 +417,7 @@ mod tests {
     fn method_fn(class: &str, method: &str, params: Vec<HirType>, ret: HirType) -> HirFunction {
         let self_param = HirParameter {
             id: axle_hir::ParamId::new(0),
-            name: "this".into(),
+            name: "self".into(),
             ty: HirType::User(TypeId::new(0)),
             ownership: Default::default(),
             span: sp(),
@@ -537,14 +548,25 @@ mod tests {
             "Greet",
             vec![contract("greet", vec![], HirType::I32)],
         ));
-        // A class that provides the body but whose base chain is throwable
-        // must be rejected outright — the body would never dispatch right.
+        // An `exception` that provides the body but implements a trait must
+        // be rejected outright — the trailing-tag layout means a trait call
+        // would misread its first user field as the RTTI tag.
         let greet_fn = p.push_function(method_fn("Boom", "greet", vec![], HirType::I32));
-        let boom = p.push_type(class("Boom", vec![greet], vec![greet_fn]));
-        p.add_stdlib_exception_class(boom);
+        p.push_type(exc("Boom", vec![greet], vec![greet_fn]));
         let mut errors = Vec::new();
         check(&p, &mut errors);
         assert_eq!(codes(&errors), vec![ErrorCode::E0609], "{:?}", errors);
+    }
+
+    fn exc(name: &str, traits: Vec<TypeId>, methods: Vec<FunctionId>) -> HirTypeDef {
+        HirTypeDef::Exception {
+            name: name.into(),
+            base: None,
+            traits,
+            fields: Vec::new(),
+            methods,
+            span: sp(),
+        }
     }
 
     /// A wide trait closure (`Combined extends A, B, C, …` with many

@@ -38,19 +38,19 @@ pub(crate) struct FunctionCtx {
     pub(crate) current_class: Option<TypeId>,
     /// `ParamId` of the implicit `self` parameter injected by
     /// `function::convert_method`. Used by `access::self_field_ref`
-    /// so the `this` receiver is never hardcoded as `ParamId(0)`.
+    /// so the `self` receiver is never hardcoded as `ParamId(0)`.
     pub(crate) current_self_param: Option<ParamId>,
     /// `Some(class_id)` only while lowering a **constructor** body — lets
-    /// `lvalue::convert` permit `readonly`-field writes on `this` in the
+    /// `lvalue::convert` permit `readonly`-field writes on `self` in the
     /// ctor and reject them everywhere else.
     pub(crate) current_ctor_class: Option<TypeId>,
     /// `Some((param, ty))` while lowering a trait `impl Self` body whose
     /// receiver is a **value type** (a primitive like `i32`, which has no
-    /// class `TypeId`). `this_expr` resolves `this` to a by-value `Param`
-    /// read of `ty` rather than the object-pointer `This` node — the only
-    /// `this` shape codegen can emit for a non-object receiver. Mutually
+    /// class `TypeId`). `self_expr` resolves `self` to a by-value `Param`
+    /// read of `ty` rather than the object-pointer `SelfExpr` node — the only
+    /// `self` shape codegen can emit for a non-object receiver. Mutually
     /// exclusive with `current_class` (a class receiver keeps the normal
-    /// object `this`).
+    /// object `self`).
     pub(crate) current_value_self: Option<(ParamId, HirType)>,
     /// Compile-time integer-range table for the current function.
     pub(crate) bounds_scope: BoundsScope,
@@ -63,7 +63,7 @@ pub(crate) struct FunctionCtx {
     /// (reset en bloc by `begin_function` via `FunctionCtx::fresh`); the
     /// `ParamId(0)`/`LocalId(0)` convention is load-bearing on the codegen
     /// side (`bind_parameters` indexes `cg.params` by raw `ParamId.0`,
-    /// `this_expr` hardcodes `Param(0)` as the implicit `self`).
+    /// `self_expr` hardcodes `Param(0)` as the implicit `self`).
     pub(in crate::hir_builder) next_local_id: IdAllocator<LocalId>,
     /// Per-function `ParamId` counter.
     pub(in crate::hir_builder) next_param_id: IdAllocator<ParamId>,

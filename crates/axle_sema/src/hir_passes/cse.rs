@@ -7,7 +7,7 @@
 //!
 //! Sound-by-restriction. A subexpression is a CSE candidate only when:
 //! - it is a **non-trivial pure-arithmetic tree** (`Unary` / `ArithBinary`
-//!   / `BitBinary` / `CmpBinary` over locals / params / `this` /
+//!   / `BitBinary` / `CmpBinary` over locals / params / `self` /
 //!   literals) — it reads no memory and calls nothing, and
 //! - it contains no `Div` / `Mod` — so materialising it once, before the
 //!   first use, can never move a divide-by-zero trap, and
@@ -54,7 +54,7 @@ use axle_hir::{
 enum Key {
     Local(u32),
     Param(u32),
-    This,
+    SelfExpr,
     Int(i64),
     Bool(bool),
     Char(char),
@@ -300,7 +300,7 @@ fn build_key(e: &HirExpr, writes: &BlockWrites) -> Option<Key> {
     match &e.kind {
         HirExprKind::Local(l) => (!writes.locals.contains(l)).then_some(Key::Local(l.0)),
         HirExprKind::Param(p) => (!writes.params.contains(p)).then_some(Key::Param(p.0)),
-        HirExprKind::This => Some(Key::This),
+        HirExprKind::SelfExpr => Some(Key::SelfExpr),
         HirExprKind::IntLiteral(v) => Some(Key::Int(*v)),
         HirExprKind::BoolLiteral(b) => Some(Key::Bool(*b)),
         HirExprKind::CharLiteral(c) => Some(Key::Char(*c)),

@@ -11,7 +11,7 @@
 //! yields a *fresh* owned allocation (a `new T()` the caller now solely
 //! owns), so the drop-insertion pass can register the `Call`-inited
 //! binding only when that is proven. It is deliberately conservative:
-//! anything it cannot prove fresh (a returned `this` / parameter / field,
+//! anything it cannot prove fresh (a returned `self` / parameter / field,
 //! a native body with no visible `new`) classifies as **not** fresh, so
 //! the binding is left un-freed (a memory-safe leak) rather than risk a
 //! double-free.
@@ -62,7 +62,7 @@ fn returns_only_fresh_owned(f: &HirFunction) -> bool {
 }
 
 /// `true` when `e` is a freshly-allocated owned object: a `new T()`
-/// (`HeapAlloc`), or a local whose origin is one. A `this` / parameter /
+/// (`HeapAlloc`), or a local whose origin is one. A `self` / parameter /
 /// field / any other shape is an alias or a derived value — not fresh.
 fn is_fresh_owned(e: &HirExpr, origins: &OriginMap) -> bool {
     match &e.kind {
@@ -122,7 +122,7 @@ mod tests {
         )
     }
 
-    /// `this` / a parameter read — an alias, never fresh.
+    /// `self` / a parameter read — an alias, never fresh.
     fn param_read() -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),

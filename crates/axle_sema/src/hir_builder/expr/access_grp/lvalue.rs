@@ -90,7 +90,7 @@ fn field_access_lvalue(
         return HirLValue::Error;
     }
     check_const_root(ctx, &receiver, span);
-    let receiver_is_this = matches!(receiver.kind, HirExprKind::This);
+    let receiver_is_self = matches!(receiver.kind, HirExprKind::SelfExpr);
     let Some(id) = receiver.ty.peel_class_id() else {
         ctx.err(SemanticError::field_not_found(
             access::NON_OBJECT_TYPE_LABEL,
@@ -107,7 +107,7 @@ fn field_access_lvalue(
         ));
         return HirLValue::Error;
     };
-    enforce_field_writable(ctx, id, index, receiver_is_this, field, span);
+    enforce_field_writable(ctx, id, index, receiver_is_self, field, span);
     HirLValue::Field {
         receiver: Box::new(receiver),
         index,
@@ -193,7 +193,7 @@ fn has_addressable_root(expr: &HirExpr) -> bool {
         HirExprKind::Local(_)
         | HirExprKind::Param(_)
         | HirExprKind::Global(_)
-        | HirExprKind::This
+        | HirExprKind::SelfExpr
         | HirExprKind::Deref(_)
         | HirExprKind::ScopedPath { .. } => true,
         HirExprKind::Field(f) | HirExprKind::SafeField(f) => has_addressable_root(&f.receiver),
@@ -254,19 +254,19 @@ fn name_of_param(ctx: &LowerCtx, id: axle_hir::ParamId) -> Option<String> {
 }
 
 /// Reject a write to a `readonly` field outside its class's
-/// constructor. A `readonly` field is assignable only on `this` inside
-/// the owning class's ctor (`receiver_is_this && current_ctor_class ==
+/// constructor. A `readonly` field is assignable only on `self` inside
+/// the owning class's ctor (`receiver_is_self && current_ctor_class ==
 /// Some(origin)`); any other write is E0004.
 fn enforce_field_writable(
     ctx: &mut LowerCtx,
     origin: TypeId,
     index: u32,
-    receiver_is_this: bool,
+    receiver_is_self: bool,
     field: &str,
     span: Span,
 ) {
     if access::field_is_readonly(ctx, origin, index)
-        && !(receiver_is_this && ctx.fn_ctx.current_ctor_class == Some(origin))
+        && !(receiver_is_self && ctx.fn_ctx.current_ctor_class == Some(origin))
     {
         let class = ctx.pretty_type_id(origin);
         ctx.err(SemanticError::readonly_field_write(field, &class, span));

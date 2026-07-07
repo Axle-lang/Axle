@@ -313,7 +313,7 @@ fn matching_index_load<'a>(place: PlaceRef<'a>, induction: LocalId) -> Option<&'
         | PlaceRef::SafeField(_)
         | PlaceRef::Index(_)
         | PlaceRef::ScopedPath { .. }
-        | PlaceRef::This
+        | PlaceRef::SelfExpr
         | PlaceRef::TupleAccess { .. } => None,
     }
 }

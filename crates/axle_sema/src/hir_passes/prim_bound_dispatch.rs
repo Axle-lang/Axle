@@ -88,7 +88,7 @@ mod tests {
     }
 
     fn call_expr(target: HirCallTarget, recv_ty: HirType) -> HirExpr {
-        let recv = HirExpr::new(HirNodeId::new(1), sp(), recv_ty, HirExprKind::This);
+        let recv = HirExpr::new(HirNodeId::new(1), sp(), recv_ty, HirExprKind::SelfExpr);
         HirExpr::new(
             HirNodeId::new(2),
             sp(),

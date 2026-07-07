@@ -62,7 +62,7 @@ pub(super) fn synth_box(ctx: &mut LowerCtx, trait_id: TypeId, boxable: &Boxable)
 }
 
 /// Synthesise the box constructor `(self, value)` with body
-/// `this.<field> = value`, registered as `Constructor { class: box_id }` so
+/// `self.<field> = value`, registered as `Constructor { class: box_id }` so
 /// `TypeIndices` finds it and codegen's `invoke_ctor` stores the field.
 fn synth_ctor(
     ctx: &mut LowerCtx,
@@ -90,9 +90,14 @@ fn synth_ctor(
             span,
         ),
     ];
-    // `this.<field> = value` — receiver is `This` so the ctor-init analysis
+    // `self.<field> = value` — receiver is `SelfExpr` so the ctor-init analysis
     // and codegen field-write path treat it like a hand-written ctor body.
-    let receiver = HirExpr::new(ctx.alloc_hir_node_id(), span, self_ty, HirExprKind::This);
+    let receiver = HirExpr::new(
+        ctx.alloc_hir_node_id(),
+        span,
+        self_ty,
+        HirExprKind::SelfExpr,
+    );
     let value = HirExpr::new(
         ctx.alloc_hir_node_id(),
         span,
@@ -292,6 +297,7 @@ fn type_span(ctx: &LowerCtx, id: TypeId) -> axle_diagnostics::Span {
     match ctx.program.type_def(id) {
         HirTypeDef::Struct { span, .. }
         | HirTypeDef::Class { span, .. }
+        | HirTypeDef::Exception { span, .. }
         | HirTypeDef::Trait { span, .. }
         | HirTypeDef::Enum { span, .. }
         | HirTypeDef::Alias { span, .. } => *span,

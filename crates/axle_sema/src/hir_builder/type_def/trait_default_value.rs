@@ -3,7 +3,7 @@
 //! Value-type sibling of [`super::trait_default`]. A `trait` method may carry
 //! a default body; a value type that implements the trait but omits the method
 //! inherits it. The default *body* stays on the AST `TraitDecl` (its
-//! `this.<method>()` / `this.<field>` references resolve only against a
+//! `self.<method>()` / `self.<field>` references resolve only against a
 //! concrete implementer), so for each implementer that omits a defaulted
 //! method a free `HirFunction` is recorded in `HirProgram::trait_default_impls`.
 //! The value→trait box shim reads that table (`trait_default_impl_for`) so a
@@ -97,7 +97,7 @@ pub(in crate::hir_builder) fn reserve_enum_default_grafts(
 
 /// Fill the body of every trait-default graft pass 1 reserved for struct
 /// `struct_id`. Runs in pass 3 after the struct's own members are lowered, so
-/// the default body's `this.<member>` references resolve.
+/// the default body's `self.<member>` references resolve.
 pub(in crate::hir_builder) fn fill_struct_default_bodies(
     ctx: &mut LowerCtx,
     s: &StructDecl,

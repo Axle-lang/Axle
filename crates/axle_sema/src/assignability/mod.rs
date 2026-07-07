@@ -85,6 +85,9 @@ pub fn is_subclass_of(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) 
         match def {
             HirTypeDef::Class {
                 base: Some(base), ..
+            }
+            | HirTypeDef::Exception {
+                base: Some(base), ..
             } => {
                 if *base == sup {
                     return true;

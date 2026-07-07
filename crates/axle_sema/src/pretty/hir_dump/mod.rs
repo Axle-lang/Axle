@@ -125,6 +125,29 @@ fn write_type_def(out: &mut String, program: &HirProgram, def: &HirTypeDef) {
             }
             let _ = write!(out, "], methods: [{} fns] }}", methods.len());
         }
+        HirTypeDef::Exception {
+            name,
+            base,
+            fields,
+            methods,
+            ..
+        } => {
+            let _ = write!(
+                out,
+                "Exception {{ name: {:?}{}",
+                name,
+                base.map(|b| format!(", base: TypeId({})", b.0))
+                    .unwrap_or_default(),
+            );
+            out.push_str(", fields: [");
+            for (i, f) in fields.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                let _ = write!(out, "{}: {}", f.name, pretty_type(&program.types, &f.ty));
+            }
+            let _ = write!(out, "], methods: [{} fns] }}", methods.len());
+        }
         HirTypeDef::Trait { name, methods, .. } => {
             let _ = write!(
                 out,

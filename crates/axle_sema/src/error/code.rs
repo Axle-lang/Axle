@@ -134,7 +134,7 @@ pub enum ErrorCode {
     /// A borrow is a second-class reference: only `own` / `Shared<T>`
     /// may outlive the call. Closes the dangling-borrow hole without
     /// region inference (the receiver `self` is exempt — returning
-    /// `this` for method chaining is sound, the caller owns it).
+    /// `self` for method chaining is sound, the caller owns it).
     E0513,
     /// `for … of <expr>` iterable is not a `Range<T>` and the
     /// iterator-protocol lowering for arbitrary iterables (collections,

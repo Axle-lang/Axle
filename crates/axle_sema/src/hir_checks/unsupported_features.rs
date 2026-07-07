@@ -58,6 +58,7 @@ impl<'a> HirVisit for UnsupportedCheck<'a> {
                     .get(tid.0 as usize)
                     .map(|(_, def)| match def {
                         HirTypeDef::Class { .. } => "class",
+                        HirTypeDef::Exception { .. } => "exception",
                         HirTypeDef::Struct { .. } => "struct",
                         HirTypeDef::Trait { .. } => "trait",
                         HirTypeDef::Enum { .. } => "enum",

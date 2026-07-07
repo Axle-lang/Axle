@@ -312,7 +312,7 @@ fn logical_compound(
 
 /// `true` when re-evaluating the lvalue's read form cannot observe a
 /// side effect: a plain binding, or a field chain whose every link is
-/// a binding / `this` / another field. An `Index` / `Deref` link (or
+/// a binding / `self` / another field. An `Index` / `Deref` link (or
 /// any other expression kind in the chain) may run user code, so the
 /// `a = a OP b` desugar would execute it twice.
 fn lvalue_is_pure(lv: &HirLValue) -> bool {
@@ -325,7 +325,7 @@ fn lvalue_is_pure(lv: &HirLValue) -> bool {
 
 fn expr_is_pure_chain(place: PlaceRef) -> bool {
     match place {
-        PlaceRef::Local(_) | PlaceRef::Param(_) | PlaceRef::This => true,
+        PlaceRef::Local(_) | PlaceRef::Param(_) | PlaceRef::SelfExpr => true,
         PlaceRef::Field(f) => f.receiver.as_place().is_some_and(expr_is_pure_chain),
         _ => false,
     }

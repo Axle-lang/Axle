@@ -160,7 +160,10 @@ fn is_copy_safe_value(ctx: &LowerCtx, vid: TypeId) -> bool {
         HirTypeDef::Enum { variants, .. } => variants
             .iter()
             .all(|v| v.fields.iter().all(is_boxable_primitive)),
-        HirTypeDef::Class { .. } | HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => false,
+        HirTypeDef::Class { .. }
+        | HirTypeDef::Exception { .. }
+        | HirTypeDef::Trait { .. }
+        | HirTypeDef::Alias { .. } => false,
     }
 }
 
@@ -193,6 +196,7 @@ fn type_name_of(ctx: &LowerCtx, id: TypeId) -> String {
     match ctx.program.type_def(id) {
         HirTypeDef::Trait { name, .. }
         | HirTypeDef::Class { name, .. }
+        | HirTypeDef::Exception { name, .. }
         | HirTypeDef::Struct { name, .. }
         | HirTypeDef::Enum { name, .. } => name.clone(),
         HirTypeDef::Alias { name, .. } => name.clone(),

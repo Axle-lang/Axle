@@ -117,7 +117,7 @@ impl SemanticError {
         stdlib_template_slot_name_collision(class: u32, method: &str) = E0001,
         "internal: two methods named `{method}` on generic stdlib template \
          TypeId({class}) share a short name while remapping method slots — \
-         internal `this.{method}(…)` calls would mis-dispatch to whichever \
+         internal `self.{method}(…)` calls would mis-dispatch to whichever \
          slot won. The compiled `stdlib_meta.bin` method table is out of sync \
          with the running compiler. Rebuild the stdlib (clean + rebuild \
          `axle_stdlib`)"

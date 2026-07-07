@@ -225,7 +225,7 @@ impl HirVisit for AsyncRules<'_> {
                 | HirExprKind::SafeField(_)
                 | HirExprKind::Index(_)
                 | HirExprKind::ScopedPath { .. }
-                | HirExprKind::This
+                | HirExprKind::SelfExpr
                 | HirExprKind::ArithBinary(_)
                 | HirExprKind::CmpBinary(_)
                 | HirExprKind::LogicBinary(_)

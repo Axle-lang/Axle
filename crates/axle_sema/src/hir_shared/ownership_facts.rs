@@ -71,7 +71,8 @@ impl OwnershipFacts {
             .types
             .iter()
             .map(|(_, def)| match def {
-                axle_hir::HirTypeDef::Class { methods, .. } => {
+                axle_hir::HirTypeDef::Class { methods, .. }
+                | axle_hir::HirTypeDef::Exception { methods, .. } => {
                     methods.iter().map(|fid| fid.0).collect()
                 }
                 _ => Vec::new(),

@@ -101,7 +101,11 @@ fn delegate_body(method: &TraitMethod, g: &str, span: Span) -> AstBlock {
         &method.params[..]
     };
     let mut args = Vec::with_capacity(user_params.len() + 1);
-    args.push(Expression::new(ExpressionKind::This, span, NodeId::new(0)));
+    args.push(Expression::new(
+        ExpressionKind::SelfExpr,
+        span,
+        NodeId::new(0),
+    ));
     for p in user_params {
         args.push(Expression::new(
             ExpressionKind::Identifier(p.name.clone()),

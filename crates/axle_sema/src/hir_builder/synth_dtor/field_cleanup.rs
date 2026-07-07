@@ -1,7 +1,7 @@
 //! Per-field cleanup classification and statement synthesis for the
 //! destructor synthesiser: maps an owned field type to its release
 //! shape (`FreeArray` / `RefcountDec` / `DropObject` / `WeakDec`) and
-//! builds the matching `this.field` cleanup statement. Entry
+//! builds the matching `self.field` cleanup statement. Entry
 //! invariant: the field index is the flattened layout index; exit
 //! invariant: the emitted statement releases exactly that field, and
 //! `is_owned_heap_field` stays in lockstep with `owned_field_cleanup`.
@@ -84,9 +84,9 @@ pub(super) struct OwnedField {
     pub(super) cleanup: FieldCleanup,
 }
 
-/// The cleanup statement for one owned field: `FreeArray { this.field }`
-/// for a dynamic array, `RefcountDec(this.field)` for a `Shared<U>`.
-/// The `this.field` receiver is the `self` parameter — the same shape
+/// The cleanup statement for one owned field: `FreeArray { self.field }`
+/// for a dynamic array, `RefcountDec(self.field)` for a `Shared<U>`.
+/// The `self.field` receiver is the `self` parameter — the same shape
 /// `access::self_field_ref` builds for implicit field access, so
 /// codegen resolves the field GEP from the layout index.
 pub(super) fn field_cleanup_stmt(

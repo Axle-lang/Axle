@@ -227,11 +227,11 @@ fn identifier_miss_emits_error_and_placeholder() {
 }
 
 #[test]
-fn this_routes_to_this_variant() {
+fn self_routes_to_self_variant() {
     let mut ctx = LowerCtx::new();
-    let e = Expression::new(ExpressionKind::This, sp(), NodeId::new(0));
+    let e = Expression::new(ExpressionKind::SelfExpr, sp(), NodeId::new(0));
     let hir = convert_expression(&mut ctx, &e);
-    assert!(matches!(hir.kind, HirExprKind::This));
+    assert!(matches!(hir.kind, HirExprKind::SelfExpr));
 }
 
 #[test]
