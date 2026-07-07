@@ -153,6 +153,7 @@ fn hover_declaration(hir: &HirProgram, offset: u32, ctx: &DocCtx) -> Option<Hove
         }
         let kind = match def {
             HirTypeDef::Class { .. } => "class",
+            HirTypeDef::Exception { .. } => "exception",
             HirTypeDef::Trait { .. } => "trait",
             HirTypeDef::Struct { .. } => "struct",
             HirTypeDef::Enum { .. } => "enum",
@@ -179,7 +180,9 @@ fn hover_member(hir: &HirProgram, offset: u32, ctx: &DocCtx) -> Option<Hover> {
     let source = ctx.active;
     for (_, def) in &hir.types {
         match def {
-            HirTypeDef::Class { fields, .. } | HirTypeDef::Struct { fields, .. } => {
+            HirTypeDef::Class { fields, .. }
+            | HirTypeDef::Exception { fields, .. }
+            | HirTypeDef::Struct { fields, .. } => {
                 for f in fields {
                     if span_contains(f.span, source, offset) {
                         let mut value = format!(

@@ -186,9 +186,9 @@ fn type_name_of(id: TypeId, hir: &HirProgram) -> Option<String> {
 fn field_span(hir: &HirProgram, origin: TypeId, index: u32) -> Option<Span> {
     let (_, def) = hir.types.get(origin.0 as usize)?;
     match def {
-        HirTypeDef::Class { fields, .. } | HirTypeDef::Struct { fields, .. } => {
-            fields.get(index as usize).map(|f| f.span)
-        }
+        HirTypeDef::Class { fields, .. }
+        | HirTypeDef::Exception { fields, .. }
+        | HirTypeDef::Struct { fields, .. } => fields.get(index as usize).map(|f| f.span),
         _ => None,
     }
 }

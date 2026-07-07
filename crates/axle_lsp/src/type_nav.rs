@@ -90,7 +90,7 @@ pub(crate) fn implementors(hir: &HirProgram, target: TypeId) -> Vec<TypeId> {
     let mut out = Vec::new();
     for (tid, def) in &hir.types {
         let hit = match def {
-            HirTypeDef::Class { base, traits, .. } => {
+            HirTypeDef::Class { base, traits, .. } | HirTypeDef::Exception { base, traits, .. } => {
                 *base == Some(target) || traits.contains(&target)
             }
             HirTypeDef::Trait { extends, .. } => extends.contains(&target),

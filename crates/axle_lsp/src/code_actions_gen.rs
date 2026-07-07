@@ -243,6 +243,7 @@ fn implement_methods(
 fn type_fields(hir: &HirProgram, tid: TypeId) -> &[HirField] {
     match hir.types.get(tid.0 as usize) {
         Some((_, HirTypeDef::Class { fields, .. }))
+        | Some((_, HirTypeDef::Exception { fields, .. }))
         | Some((_, HirTypeDef::Struct { fields, .. })) => fields,
         _ => &[],
     }

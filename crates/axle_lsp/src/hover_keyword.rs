@@ -17,7 +17,7 @@ use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind};
 /// A resolved keyword / operator hover, tagged with whether the token is an
 /// operator. The caller gives operators precedence over the enclosing
 /// expression (punctuation has no useful value hover — the operands already
-/// show their types) but treats word keywords as a fallback, so `this` and
+/// show their types) but treats word keywords as a fallback, so `self` and
 /// the like keep their richer typed expression hover.
 pub struct KeywordHover {
     pub hover: Hover,

@@ -138,6 +138,13 @@ fn collect_user_type_members(
             base,
             traits,
             ..
+        }
+        | HirTypeDef::Exception {
+            fields,
+            methods,
+            base,
+            traits,
+            ..
         } => {
             for f in fields {
                 out.push(CompletionItem {
@@ -298,8 +305,11 @@ pub(super) fn scoped_items(
                     }));
                     return out;
                 }
-                // `Class::|` → its `static fn` methods only.
-                HirTypeDef::Class { name, methods, .. } if name == namespace_text => {
+                // `Class::|` / `Exc::|` → its `static fn` methods only.
+                HirTypeDef::Class { name, methods, .. }
+                | HirTypeDef::Exception { name, methods, .. }
+                    if name == namespace_text =>
+                {
                     for &fid in methods {
                         let Some(f) = hir.functions.get(fid.0 as usize) else {
                             continue;

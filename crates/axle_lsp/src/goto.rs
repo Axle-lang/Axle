@@ -100,7 +100,9 @@ fn call_target_span(target: &HirCallTarget, hir: &HirProgram) -> Option<Span> {
 fn field_span(class: TypeId, index: u32, hir: &HirProgram) -> Option<Span> {
     let (_, def) = hir.types.get(class.0 as usize)?;
     let fields = match def {
-        HirTypeDef::Struct { fields, .. } | HirTypeDef::Class { fields, .. } => fields,
+        HirTypeDef::Struct { fields, .. }
+        | HirTypeDef::Class { fields, .. }
+        | HirTypeDef::Exception { fields, .. } => fields,
         HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {
             return None;
         }

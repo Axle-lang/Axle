@@ -22,7 +22,7 @@ pub(super) fn color_type_defs(c: &mut TokenCollector, program: &HirProgram) {
 fn color_type_def(c: &mut TokenCollector, def: &HirTypeDef) {
     let decl = Mod::Declaration.bit();
     match def {
-        HirTypeDef::Class { fields, span, .. } => {
+        HirTypeDef::Class { fields, span, .. } | HirTypeDef::Exception { fields, span, .. } => {
             c.push_mod(*span, Tok::Class, decl);
             for f in fields {
                 c.push_mod(f.span, Tok::Property, decl);

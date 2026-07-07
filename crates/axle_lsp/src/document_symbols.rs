@@ -33,7 +33,7 @@ pub fn symbols(doc: &Document) -> Vec<DocumentSymbol> {
     // so we can skip them when listing top-level functions.
     let mut method_fn_ids = std::collections::HashSet::new();
     for (_, def) in &analysis.hir.types {
-        if let HirTypeDef::Class { methods, .. } = def {
+        if let HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. } = def {
             for m in methods {
                 method_fn_ids.insert(*m);
             }
@@ -75,6 +75,12 @@ fn type_symbol(
 ) -> Option<DocumentSymbol> {
     match def {
         HirTypeDef::Class {
+            name,
+            fields,
+            methods,
+            ..
+        }
+        | HirTypeDef::Exception {
             name,
             fields,
             methods,

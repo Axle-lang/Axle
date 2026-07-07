@@ -59,7 +59,7 @@ pub(super) fn new_position_items(doc: &Document) -> Vec<CompletionItem> {
     let mut out = Vec::new();
     if let Some(analysis) = names_analysis(doc) {
         for (_, def) in &analysis.hir.types {
-            if let HirTypeDef::Class { name, .. } = def {
+            if let HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } = def {
                 out.push(CompletionItem {
                     label: name.clone(),
                     kind: Some(CompletionItemKind::CLASS),
@@ -401,7 +401,9 @@ fn append_user_symbols(out: &mut Vec<CompletionItem>, hir: &HirProgram, snippets
 /// mapping shared by type-position and bare-identifier completion.
 fn type_completion_entry(def: &HirTypeDef) -> (String, CompletionItemKind) {
     match def {
-        HirTypeDef::Class { name, .. } => (name.clone(), CompletionItemKind::CLASS),
+        HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } => {
+            (name.clone(), CompletionItemKind::CLASS)
+        }
         HirTypeDef::Struct { name, .. } => (name.clone(), CompletionItemKind::STRUCT),
         HirTypeDef::Trait { name, .. } => (name.clone(), CompletionItemKind::INTERFACE),
         HirTypeDef::Enum { name, .. } => (name.clone(), CompletionItemKind::ENUM),

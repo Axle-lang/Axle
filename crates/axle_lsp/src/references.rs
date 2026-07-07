@@ -224,6 +224,7 @@ pub fn declaration_span(
             let (_, def) = hir.types.get(origin.0 as usize)?;
             let field = match def {
                 axle_hir::HirTypeDef::Class { fields, .. }
+                | axle_hir::HirTypeDef::Exception { fields, .. }
                 | axle_hir::HirTypeDef::Struct { fields, .. } => fields.get(index as usize)?,
                 _ => return None,
             };
