@@ -822,7 +822,7 @@ fn f64ToString(v : f64) : string {
 /**
  * Growable UTF-8 byte buffer. `data` is an owned `i8[]` — the compiler
  * frees it through the synthesised destructor at scope exit, so no
- * manual release is needed. Mutating methods return `this` so chains
+ * manual release is needed. Mutating methods return `self` so chains
  * stay idiomatic. Typed appends delegate to the same-module
  * converters; `toString()` materialises an owned `string`.
  */
@@ -842,7 +842,7 @@ class StringBuilder {
 
     /**
      * Grow so `extra` more bytes fit, doubling the capacity. The
-     * larger buffer is a fresh `i8[]`; reassigning `this.data` frees
+     * larger buffer is a fresh `i8[]`; reassigning `self.data` frees
      * the old one.
      *
      * @param extra    number of additional bytes that must fit
@@ -890,7 +890,7 @@ class StringBuilder {
 
         self._reserve(srcLen);
         // One bounded `memmove` of the source bytes into the buffer at
-        // `this.len`, via the safe `putStr` bridge — a per-byte `byteAt`
+        // `self.len`, via the safe `putStr` bridge — a per-byte `byteAt`
         // loop would be an FFI call per byte (O(srcLen^2) per append).
         self.len = putStr(bufferAddr(self.data), self.len, s);
         return self;

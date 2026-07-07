@@ -79,7 +79,7 @@ The reachable, common dangling shapes (return / field-store / array-store
 ## Tripwires
 
 `tests/samples/compile_fail/ownership/{return_borrow,store_borrow_in_field,let_alias_of_borrow_returned}.axle`
-→ E0513. `tests/samples/compile_pass/ownership/{copy_value_out_of_borrow,return_this_chaining}.axle`
+→ E0513. `tests/samples/compile_pass/ownership/{copy_value_out_of_borrow,return_self_chaining}.axle`
 lock the two exemptions (value-copy-out stays legal; `return self` stays
 legal). The stdlib's 26 `return self` sites are the end-to-end guard.
 

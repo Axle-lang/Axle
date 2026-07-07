@@ -7,7 +7,7 @@
 
 - **Field inheritance**: **wired** — a subclass inherits its base's fields and prepends them to its own (re-declared names dedupe, own shadows inherited). So every exception inherits `message` from `Exception`, and a subclass that also declares a `line` field ends up with `[message, line]`. `self.message` / `e.message` resolve on any subclass.
 - **Constructor inheritance**: **not wired** — a subclass needing a ctor declares one; it forwards the message to the base with `super(message)` as the first statement, then sets its own fields. A ctor never assigns `self.message` directly.
-- **Subclass `catch` dispatch**: **wired** — `catch e : Expected` matches `Expected` plus every class whose base chain reaches it. Sema's `hir_analyses::subclass_closure` pass stamps `HirProgram::subclass_closure`; codegen reads it via the `HirProgram::catch_closure(expected) -> Vec<TypeId>` query (`exceptions/dispatch.rs`) so `catch e : Exception` covers every subclass. This is a precomputed subclass-id closure, not LLVM-native EH (`invoke` / `landingpad`), which remains unused.
+- **Subclass `catch` dispatch**: **wired** — `catch e : Expected` matches `Expected` plus every exception whose base chain reaches it. Sema's `hir_analyses::subclass_closure` pass stamps `HirProgram::subclass_closure` (exception-only); codegen reads it via the `HirProgram::catch_closure(expected) -> Vec<TypeId>` query (`exceptions/dispatch.rs`) so `catch e : Exception` covers every subclass. This is a precomputed subclass-id closure, not LLVM-native EH (`invoke` / `landingpad`), which remains unused.
 
 ## Definitions
 

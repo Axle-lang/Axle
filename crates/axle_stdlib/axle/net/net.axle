@@ -241,25 +241,25 @@ class HttpRequest {
     }
 
     /**
-     * Sets the HTTP verb. Returns `this` for chaining. Accepted verbs:
+     * Sets the HTTP verb. Returns `self` for chaining. Accepted verbs:
      * `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS`.
      * @param method  HTTP verb (case-insensitive); unrecognised verbs raise.
      * @throws IllegalArgumentException when `method` is not a known HTTP verb.
      */
     native fn setMethod(self, method : string) : HttpRequest ! IllegalArgumentException;
     /**
-     * Sets the request body. Returns `this` for chaining.
+     * Sets the request body. Returns `self` for chaining.
      * @param body  raw request payload sent verbatim
      */
     native fn setBody(self, body : string) : HttpRequest;
     /**
-     * Adds one request header. Returns `this` for chaining.
+     * Adds one request header. Returns `self` for chaining.
      * @param name   header field name, e.g. `Content-Type`
      * @param value  header field value
      */
     native fn addHeader(self, name : string, value : string) : HttpRequest;
     /**
-     * Sets the overall request timeout. Returns `this` for chaining.
+     * Sets the overall request timeout. Returns `self` for chaining.
      * @param millis  timeout in milliseconds
      */
     native fn setTimeoutMillis(self, millis : i32) : HttpRequest;

@@ -24,7 +24,7 @@ Constants: `CTOR_SUFFIX` (`"::__ctor"`), `CTOR_NAME` (`"__ctor"`),
 `DTOR_SUFFIX` (`"::__dtor"`), `DTOR_NAME` (`"__dtor"`), `QUALIFIED_SEP`
 (`"::"`), `LLVM_SEP` (`"."`), `INTERNAL_PREFIX` (`"__"`),
 `SELF_PARAM_NAME` (`"self"` — the implicit receiver param, matched
-verbatim by `hir_codegen::functions` to locate `current_this`),
+verbatim by `hir_codegen::functions` to locate `current_self`),
 `TASK_TYPE_NAME` / `FUTURE_TYPE_NAME` / `SHARED_TYPE_NAME` /
 `WEAK_TYPE_NAME` (the built-in generic wrappers).
 

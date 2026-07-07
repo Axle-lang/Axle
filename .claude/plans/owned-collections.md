@@ -24,7 +24,7 @@ cause is unreachable (see `stdlib/collections.md`,
    of this plan listed an E0001 "no flat ABI" rejection; that is stale — the
    live rejection is the store escape below.)
 2. **Element store escapes — the live blocker (E0513).** `add(value : T)` takes
-   `value` as a borrow and stores it into `this.data[i]` (a field that outlives
+   `value` as a borrow and stores it into `self.data[i]` (a field that outlives
    the call), so the borrow escapes — for both a `Shared<U>` and an `own U`
    element. The compiler already suggests the fix: take the element as `own`
    (transfer) or `Shared` (co-own).
@@ -68,7 +68,7 @@ focused change to the `user_id` match in `instantiate/mod.rs:92-103`.
 A `Shared<U>` element lives in the backing array as a refcounted pointer. Two
 refcount events must exist **per instance**:
 
-- **store into the backing slot** (`this.data[i] = value`, `this.values[slot]
+- **store into the backing slot** (`self.data[i] = value`, `self.values[slot]
   = value`) → `RefcountInc` (the collection becomes a co-owner). Normally
   `hir_passes::refcount_balance` inserts this; for a carried body it is
   **skipped** (`carried_body`), and at stdlib-build time the element was a

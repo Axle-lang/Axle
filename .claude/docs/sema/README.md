@@ -101,7 +101,7 @@ the HIR and consumed by codegen and later passes :
 - **`param_abi_attrs`** / **`load_abi_attrs`** — `nonnull` / `noundef`
   stamps for parameters and field loads respectively. Single
   predicate `HirType::is_nonnull_pointer`.
-- **`subclass_closure`** — per-class transitive base-class list cached
+- **`subclass_closure`** — per-exception transitive subclass list cached
   once on `HirProgram::subclass_closure`. Codegen's exception
   dispatch reads it in O(1) instead of recomputing per catch.
 - **`ffi_string_ownership`** — marks locals holding owned

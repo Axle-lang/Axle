@@ -20,11 +20,11 @@ class Box {
     data: i32[],
     n: i32,
     constructor(v: i32) {
-        this.data = malloc<i32>(4);
-        this.data[0] = v;
-        this.n = v;
+        self.data = malloc<i32>(4);
+        self.data[0] = v;
+        self.n = v;
     }
-    fn peek() : i32 { return this.n; }
+    fn peek() : i32 { return self.n; }
 }
 
 fn forge(v: i32) : Box {
@@ -197,7 +197,7 @@ Each crate carries its own README detailing its role, dependencies, public entry
 | **L4** drivers | [`axle_cli`](crates/axle_cli/) | The `axle` binary — pipeline orchestration + CLI |
 | | [`axle_lsp`](crates/axle_lsp/) | The `axle-lsp` Language Server |
 | | [`axle_bench`](crates/axle_bench/) | Benchmark + profile harness (backs `axle bench` / `profile`) |
-| | [`axle_doc`](crates/axle_doc/) | Stdlib doc-comment extractor → mdBook reference pages |
+| | [`axle_doc`](crates/axle_doc/) | Stdlib doc-comment extractor → docs-site reference pages |
 | _(outside workspace)_ | [`axle_fuzz`](crates/axle_fuzz/) | Nightly-only `cargo-fuzz` harnesses for the front-end + runtime |
 
 Full internals documentation — written to be read before the code — under [`.claude/docs/`](.claude/docs/README.md).
@@ -208,7 +208,7 @@ Full internals documentation — written to be read before the code — under [`
 
 | | |
 |---|---|
-| **User guide** (install, tour, memory, errors, stdlib) | [`docs/src/`](docs/src/) — mdBook |
+| **User guide** (install, tour, memory, errors, stdlib) | [`docs/src/`](docs/src/) — source for the docs site (`web/`, SvelteKit → Cloudflare Pages) |
 | **Language spec** | [`.claude/docs/language.md`](.claude/docs/language.md) |
 | **Compiler internals** (pipeline, sema, codegen, memory, LSP…) | [`.claude/docs/`](.claude/docs/README.md) |
 | **Stdlib API reference** | [`docs/src/stdlib/reference/`](docs/src/stdlib/) (generated) |

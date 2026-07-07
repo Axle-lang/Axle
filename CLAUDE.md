@@ -74,7 +74,8 @@ tools/                 CI watchdog scripts (`check_*.sh`) — see
 tests/samples/         Ground truth for what compiles / fails
                        (compile_pass / compile_fail / pending_features)
 
-docs/                  User-facing mdbook (install / language / stdlib)
+docs/                  User-facing docs source (install / language / stdlib) —
+                       rendered by the docs site under web/ (SvelteKit → Cloudflare Pages)
 ```
 
 ---
@@ -134,7 +135,7 @@ crates/
 ├── axle_cli/            L4 — CLI (clap), pipeline orchestration, error display
 ├── axle_lsp/            L4 — Language Server Protocol implementation
 ├── axle_bench/          L4 — Benchmarking + profiling harness (axle bench / profile)
-└── axle_doc/            L4 — Stdlib doc-comment extractor → mdBook reference pages
+└── axle_doc/            L4 — Stdlib doc-comment extractor → docs-site reference pages
 ```
 
 A 20th crate, `axle_fuzz`, lives outside the workspace (nightly-only

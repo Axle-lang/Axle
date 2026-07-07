@@ -148,19 +148,19 @@ class ProcessBuilder {
     }
 
     /**
-     * Append one argument to argv; returns `this` for chaining.
+     * Append one argument to argv; returns `self` for chaining.
      * @param arg  a single argv entry, passed verbatim (no shell splitting).
      */
     native fn addArg(self, arg : string) : ProcessBuilder;
 
     /**
-     * Set the child's working directory; returns `this` for chaining.
+     * Set the child's working directory; returns `self` for chaining.
      * @param dir  directory the child starts in; defaults to the parent's cwd.
      */
     native fn setDirectory(self, dir : string) : ProcessBuilder;
 
     /**
-     * Set one environment variable for the child; returns `this` for chaining.
+     * Set one environment variable for the child; returns `self` for chaining.
      * @param key    environment variable name to set in the child's environment.
      * @param value  value to bind for the spawned child only.
      */
@@ -168,7 +168,7 @@ class ProcessBuilder {
 
     /**
      * Inherit the parent's stdin/stdout/stderr instead of capturing them;
-     * returns `this` for chaining. With this set, `getStdout` / `getStderr`
+     * returns `self` for chaining. With this set, `getStdout` / `getStderr`
      * on the resulting `Process` are empty.
      */
     native fn inheritIO(self) : ProcessBuilder;

@@ -559,7 +559,7 @@ let a : i32   = s.area();             // instance method, value receiver
   into a trait-typed slot boxes the enum into a tagged class-box whose
   `__type_id` drives dynamic dispatch (see the *Traits* section).
 
-The method forms are pinned by `enum_method_match_this.axle`,
+The method forms are pinned by `enum_method_match_self.axle`,
 `enum_assoc_fn.axle`, and `enum_method_mut.axle`; trait conformance by
 `enum_implements_trait.axle` and `enum_trait_default_inherited.axle`, all
 under `tests/samples/compile_pass/enums/`.

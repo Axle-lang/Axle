@@ -244,8 +244,9 @@ the body's `TraitMethod` target, and the post-pass
 `TraitMethod` to the primitive's static `impl Self` function (mirroring
 `try_impl_self_method`), since a primitive carries no RTTI row to dispatch on.
 
-A **throwable** class (its base chain reaches a stdlib exception root,
-`HirProgram::class_is_throwable`) may not declare a trait supertype — **E0609**,
+An **exception** (the `HirTypeDef::Exception` variant; `HirProgram::class_is_throwable`
+is now the O(1) `matches!(.., Exception)` test, not a base-chain walk) may not
+declare a trait supertype — **E0609**,
 raised by `hir_checks/trait_conformance`. An exception carries its
 `__type_id` RTTI tag in a *trailing* slot (the fixed `ExceptionPayload`
 ABI), whereas trait dispatch reads the tag from the *leading* header slot,

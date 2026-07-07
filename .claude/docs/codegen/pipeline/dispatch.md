@@ -107,7 +107,7 @@ dispatcher stays a strict one-statement-in / one-shape-out transcriber.
 | Cast | `Cast(c)` | `casts::lower` (reads `c.kind`) |
 | Tuples | `TupleInit` `TupleAccess` | `aggregates::tuple_init` / `tuple_access` |
 | Arrays | `ArrayInit` `ArrayRepeat` | `aggregates::array_init` / `array_repeat` (reads `strategy`) |
-| Class self | `This` | `aggregates::this_expr` |
+| Class self | `SelfExpr` | `aggregates::self_expr` |
 | Enum | `ScopedPath` `EnumCtor` | `aggregates::scoped_path` / `enum_ctor` (reads stamped `variant_index` for O(1) union-layout select) |
 | Field | `Field` `SafeField` | `mem::field` / `mem::safe_field` (read `load_attrs`) |
 | Index | `Index(i)` | `mem::index` (reads `idx_signedness`, `check`) |
@@ -194,7 +194,7 @@ never the symbol name (CONV-001).
 resolved the call to the `method_index`-th slot of the trait contract;
 the concrete body is selected here at runtime by the receiver's
 `__type_id`. The receiver is a plain object pointer (no fat pointer,
-zero ABI change): sema's E0609 gate forbids a throwable class from
+zero ABI change): sema's E0609 gate forbids an exception from
 implementing a trait, so every implementer is a normal (header) class
 whose tag is the **leading** `i32` at offset 0 (a throwable would
 prepend its exception header and shift the tag — see
@@ -292,7 +292,7 @@ shape; sema stamps it and codegen reads the field:
   reads `HirProgram::catch_closure(expected) -> Vec<TypeId>` (backed by
   sema's `hir_analyses::subclass_closure` stamp on
   `HirProgram::subclass_closure`) for the catch-arm id set, instead of
-  recomputing the base-class closure.
+  recomputing the exception subclass closure.
 - **Trait implementer set** — `x is Trait` (`expr::rtti::type_check`)
   reads `HirProgram::trait_impl_closure(trait) -> Vec<TypeId>` (stamped by
   sema's `hir_analyses::trait_impl_closure` from the finalised

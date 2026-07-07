@@ -568,7 +568,7 @@ reproduced with a minimal program through `axle build` + run):
     bare `SeekOrigin::END` works.
 - **No virtual dispatch (documented behaviour, design pending).** A
   base-typed receiver always calls the base method — including
-  `this.method()` inside a base-class method. User `trait`s are
+  `self.method()` inside a base-class method. User `trait`s are
   declaration-only: `implements` conformance is not checked and
   trait-typed values are rejected. The book presents inheritance
   as field/API reuse and avoids claiming polymorphism; revisit both
@@ -1338,9 +1338,9 @@ was folded from is retired) :
     (LLVM-elidable). Constant AND-mask indices (`arr[i & 7]`) prove
     `[0, 8)` via `bounds::infer` regardless of `i`.
   - **Open: auto-elide the SwissTable hot loop.** The pure-Axle
-    `HashMap` indexes `keys[h & this.mask]` where `this.mask` is a
+    `HashMap` indexes `keys[h & self.mask]` where `self.mask` is a
     **runtime field** and `len(keys)` is a **runtime header value**;
-    eliding the guard needs to prove `this.mask < len(this.keys)`,
+    eliding the guard needs to prove `self.mask < len(self.keys)`,
     i.e. learn and maintain the cross-method **class invariant**
     `mask == cap - 1 ∧ len(keys) == cap` (established in the ctor /
     `rehashInto`, consumed in `get` / `put`). This requires

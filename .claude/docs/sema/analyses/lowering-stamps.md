@@ -236,20 +236,20 @@ the map (absent key → `true`, conservative) instead of re-combining its
 
 ## `subclass_closure`
 
-Per-class transitive subclass list, populated once after the type
-table is finalised.
+Per-**exception** transitive subclass list (catch dispatch is
+exception-only), populated once after the type table is finalised.
 
 | Stamps onto | Field |
 |---|---|
 | `HirProgram` | `subclass_closure: HashMap<TypeId, Vec<TypeId>>` |
 
 Each entry `subclass_closure[parent]` lists `parent` itself followed
-by every class whose `base` chain reaches `parent`, in
+by every **exception** whose `base` chain reaches `parent`, in
 declaration order. Codegen's exception dispatch reads it through the
 `HirProgram::catch_closure(expected) -> Vec<TypeId>` query (O(1) per
 catch, falling back to `[expected]` for an unregistered id) instead of
-recomputing the transitive base-class closure per catch arm (O(N×K) for N
-classes and K catches) or holding its own `catch_id_set` in codegen
+recomputing the transitive exception subclass closure per catch arm (O(N×K)
+for N exceptions and K catches) or holding its own `catch_id_set` in codegen
 state.
 
 ## `ffi_string_ownership`

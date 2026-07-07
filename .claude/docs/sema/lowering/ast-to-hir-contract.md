@@ -19,10 +19,10 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     (the `f` in `f(a, b)`, the `m` in `obj.m(x)`, the `Foo` in
     `new Foo()`) — not the whole call expression.
     `HirStructInit.name_span` points at the type identifier in
-    `Foo { … }`. Every `HirTypeDef::{Struct, Class, Trait, Enum,
-    Alias}` carries a `span: Span` covering the declaration head
-    (the `class Foo` / `struct Bar` / `trait I` / `enum E` /
-    `type A = …`). Sema-synthesised calls (refcount inc/dec, ctor
+    `Foo { … }`. Every `HirTypeDef::{Struct, Class, Exception, Trait,
+    Enum, Alias}` carries a `span: Span` covering the declaration head
+    (the `class Foo` / `struct Bar` / `exception E` / `trait I` /
+    `enum E` / `type A = …`). Sema-synthesised calls (refcount inc/dec, ctor
     inserts, trivial inliner, string-concat lowering, abs idiom)
     fall back to the enclosing expression span; their nodes carry
     `SourceId::ANONYMOUS` so LSP cross-source filters drop them
