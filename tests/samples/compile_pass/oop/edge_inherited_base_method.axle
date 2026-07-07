@@ -23,7 +23,7 @@ class Square : Shape {
 fn main() : i32 {
     let sq : Square = new Square(9);
 
-    // Inherited base method (no `this` use) called on the subclass.
+    // Inherited base method (no `self` use) called on the subclass.
     let n : i32 = sq.sides();
     if (n != 4) { exit(101); }
 

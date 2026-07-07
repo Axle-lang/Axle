@@ -6,7 +6,7 @@
 // move discipline — during `__rehashInto` each key is *moved* from the old
 // buffer to the new one (an `Index`-valued store, never re-owned), and the
 // old buffer is freed *bare* (no per-slot walk), so each key lives in
-// exactly one buffer. Only the final `this.keys` buffer frees its slots at
+// exactly one buffer. Only the final `self.keys` buffer frees its slots at
 // drop.
 //
 // 4000 distinct heap-string keys (concatenations) force many capacity

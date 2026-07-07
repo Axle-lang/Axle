@@ -6,7 +6,7 @@
 // upward move so the world can react to a `?` block (-1 when none).
 //
 // Every mutation is a method on the player, so the only writes are to
-// its own fields (`this.x = …`). The level is read through its methods.
+// its own fields (`self.x = …`). The level is read through its methods.
 
 use crate::world::level::Level;
 use crate::world::level::isSolid;

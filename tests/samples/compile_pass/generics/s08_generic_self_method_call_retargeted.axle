@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // Generic class whose method calls another of its own methods
-// (`this.step()` from `stepTwice()`, chained again from `stepThrice()`).
+// (`self.step()` from `stepTwice()`, chained again from `stepThrice()`).
 // Each intra-body call lowers to `HirCallTarget::Method { class:
 // template_id }`; through the body clone it must retarget to the instance
 // id, or codegen resolves to the unsubstituted template fid and the link
@@ -26,7 +26,7 @@ class Counter<T> {
     fn step(mut self) : void {
         self.count = self.count + 1;
     }
-    // Self-method call: `this.step()` inside the same generic body.
+    // Self-method call: `self.step()` inside the same generic body.
     fn stepTwice(self) : void {
         self.step();
         self.step();

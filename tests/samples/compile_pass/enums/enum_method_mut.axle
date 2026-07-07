@@ -2,8 +2,8 @@
 // A `mut self` receiver is accepted on an enum method. An enum is a value
 // type: the receiver crosses by value, so a `mut self` body would mutate the
 // callee's local copy only — the caller's binding is unchanged (reassigning
-// `this` is not a valid lvalue, so mutation cannot propagate). The idiomatic
-// form is therefore a value-returning transform: `toggled` reads `this` and
+// `self` is not a valid lvalue, so mutation cannot propagate). The idiomatic
+// form is therefore a value-returning transform: `toggled` reads `self` and
 // returns the opposite variant. The caller keeps its original value and the
 // transformed result side by side to prove both hold.
 

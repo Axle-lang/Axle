@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 25
 // An enum can declare inherent methods in its body. An instance method takes
-// the enum value as its `self` receiver; inside the body `this` is the enum
+// the enum value as its `self` receiver; inside the body `self` is the enum
 // value itself, so `match this` dispatches on the receiver's variant. Dispatch
 // is static (a value type, no vtable, no RTTI tag). `Circle(5)` → 5*5 = 25.
 

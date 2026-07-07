@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // `HashMap<i32, string>` frees the displaced string value when a `put`
 // overwrites an existing key. The reclaim rewrite inserts a `ReclaimSlot`
-// (`FreeString`) ahead of the `this.values[slot] = value` overwrite store, so
+// (`FreeString`) ahead of the `self.values[slot] = value` overwrite store, so
 // the previous heap string is released before the new one lands. Without it
 // each overwrite leaked ~32 bytes.
 //

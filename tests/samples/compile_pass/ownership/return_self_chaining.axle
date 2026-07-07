@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 5
 // The receiver `self` is exempt from the borrow-escape rule: returning
-// `this` for method chaining (the builder pattern, pervasive in the
+// `self` for method chaining (the builder pattern, pervasive in the
 // stdlib's `StringBuilder`) is sound — the caller owns the receiver and
 // gets back a reference to its own live object. A regression here would
 // reject `return this` (E0513) and break every fluent API.

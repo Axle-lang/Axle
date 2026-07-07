@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0004
-// A `readonly` field is assignable only on `this` inside the owning
+// A `readonly` field is assignable only on `self` inside the owning
 // class's constructor. Writing it from a method is rejected (E0004).
 
 class Box {

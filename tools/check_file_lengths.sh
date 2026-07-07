@@ -28,6 +28,7 @@ ORGANIC_ALLOWLIST=(
     'crates/axle_codegen/src/labels.rs'       # LL_* string constants
     'crates/axle_runtime/src/arena.rs'        # allocator impl
     'crates/axle_stdlib/build.rs'             # build pipeline
+    'crates/axle_runtime/build.rs'            # runtime HIR→metadata extraction build script — flat per-variant export arms, no natural split
     'crates/axle_stdlib/native/system/process.rs'  # process-spawn shim — platform branches, split tracked in ledger
     'crates/axle_stdlib/build_modules/metadata.rs'  # stdlib metadata table — dense, no natural split
     'crates/axle_hir/src/stdlib_metadata/types.rs'  # stdlib metadata schema — cohesive export struct definitions, no natural split

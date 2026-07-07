@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // A method that internally calls another method on the same receiver
-// (`this.sibling()`). Confirms intra-object dispatch composes: `area`
+// (`self.sibling()`). Confirms intra-object dispatch composes: `area`
 // reads a field, `perimeter` reads the same field, and `summary` calls
 // both and combines their results. All on a plain (non-derived) class,
 // the proven method-dispatch surface.

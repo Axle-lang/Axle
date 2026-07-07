@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0001
+// An `exception` is a fixed throwable type — it carries no type
+// parameters. A `<T>` clause is rejected outright rather than silently
+// dropped (which would leave the `item : T` field referencing an
+// unresolvable `TypeParam` and surface later as a misleading E0014).
+exception Box<T> {
+    item : T;
+    constructor(item : T) { self.item = item; }
+}
+
+fn main() : i32 {
+    return 0;
+}
