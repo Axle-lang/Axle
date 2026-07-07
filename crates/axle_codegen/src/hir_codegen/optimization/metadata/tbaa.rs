@@ -24,9 +24,10 @@
 //!
 //! Struct-field offsets (the hierarchical TBAA) are deferred — they
 //! buy further wins on aggregate-heavy code but require registering
-//! the layout for every user type. The helper degrades structs to
-//! the generic pointer leaf, which is still strictly better than no
-//! TBAA.
+//! the layout for every user type. Until then a struct (and any
+//! inline aggregate, e.g. a static array) resolves to `Unknown` and
+//! opts out of TBAA entirely, so a whole-aggregate access is never
+//! falsely disjoined from an access to one of its fields/elements.
 //!
 //! Scoped `!noalias` is an extension layered on top of this once an
 //! aliasing analysis stamps the required facts.
@@ -39,8 +40,12 @@ use std::collections::HashMap;
 
 /// Discriminant key over `HirType` reduced to its alias class —
 /// every numeric width is its own class, every pointer-shaped HIR
-/// (HeapOwned, HeapShared, Borrow, ArenaRef, Nullable, String,
-/// Array, user-typed reference) collapses onto `Ptr`.
+/// (HeapOwned, HeapShared, HeapWeak, Borrow, ArenaRef, Nullable,
+/// String, and the dynamic array `T[]` — a heap buffer reached by a
+/// handle pointer) collapses onto `Ptr`. A static array `T[N]` is an
+/// inline aggregate whose storage overlaps its own elements, so it
+/// stays `Unknown` (a `Ptr` tag would falsely disjoin the whole-array
+/// access from its element accesses) — the same treatment structs get.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum TbaaLeafKey {
     I8,
@@ -92,6 +97,14 @@ impl TbaaLeafKey {
             | HirType::ArenaRef(_, _)
             | HirType::Nullable(_)
             | HirType::String => Self::Ptr,
+            // The dynamic array `T[]` is a handle pointer into a
+            // separate heap region (distinct from its elements, which
+            // carry their own leaf) — sound to share the `Ptr` class.
+            // A static `T[N]` overlaps its elements, so it is excluded.
+            HirType::Array {
+                size: axle_hir::ArraySize::Dynamic,
+                ..
+            } => Self::Ptr,
             _ => Self::Unknown,
         }
     }
