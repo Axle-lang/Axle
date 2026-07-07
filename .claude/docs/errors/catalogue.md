@@ -44,11 +44,11 @@ override is a plain `class`.
 
 ## Trait conformance (E0026, E0029-E0030)
 
-Enforced by `hir_checks::trait_conformance` (the trait contract lowers to the shared `HirTypeDef::Trait` representation) — a class that names a trait in its `implements` / `:` clause must satisfy the whole contract, and a trait-typed receiver only sees the contract.
+Enforced by `hir_checks::trait_conformance` (the trait contract lowers to the shared `HirTypeDef::Trait` representation) — a class that names a trait in its `:` clause must satisfy the whole contract, and a trait-typed receiver only sees the contract.
 
 | Code | Trigger |
 |---|---|
-| E0026 | A class declares `implements T` (or `: T`) but is missing one of `T`'s methods |
+| E0026 | A class declares `: T` but is missing one of `T`'s methods |
 | E0029 | A class method's signature does not match the trait contract (parameter / return types differ) |
 | E0030 | A method called through a trait-typed receiver is not in the trait's contract |
 
@@ -67,7 +67,7 @@ Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reac
 |---|---|
 | E0031 | `new shared T(…)` where `T` is a stdlib handle class (an `i64` registry handle, not a heap struct) — a refcounted `Shared<…>` header can't carry the handle, so methods read back a stale copy and abort cross-thread. Rejected in the `new` lowering (`expr::mem::allocation`); `Shared<UserClass>` stays valid. |
 
-## Inheritance graph (E0001 extends-Exception, E0032 cycle, E0033 multiple bases)
+## Inheritance graph (E0001 subclasses-Exception, E0032 cycle, E0033 multiple bases)
 
 Enforced by `hir_builder::passes::check_inheritance`, which runs once every
 class id is registered (after `preregister_field_layouts`) so it sees the
@@ -75,8 +75,8 @@ class id is registered (after `preregister_field_layouts`) so it sees the
 
 | Code | Trigger |
 |---|---|
-| E0001 | A user `class` extends `Exception` (or transitively reaches it) — declare an exception type with `exception X { … }` instead. Order-independent: `class A extends B` / `class B extends Exception` is rejected whichever is declared first. The `exception`-form (`is_exception`) and stdlib modules are exempt. |
-| E0032 | An inheritance cycle — a class's `extends` chain reaches itself (`class A extends B` / `class B extends A`, or `class A extends A`). Each class that is genuinely part of the cycle is reported; a class merely descending into a cycle is not, so the error count is the cycle size, not multiplied by its tails. |
+| E0001 | A user `class` subclasses `Exception` (or transitively reaches it) — declare an exception type with `exception X { … }` instead. Order-independent: `class A : B` / `class B : Exception` is rejected whichever is declared first. The `exception`-form (`is_exception`) and stdlib modules are exempt. |
+| E0032 | An inheritance cycle — a class's base chain reaches itself (`class A : B` / `class B : A`, or `class A : A`). Each class that is genuinely part of the cycle is reported; a class merely descending into a cycle is not, so the error count is the cycle size, not multiplied by its tails. |
 | E0033 | More than one **base class** in a `:` supertype list — `class C : A, B` where both `A` and `B` are classes. Axle is single-inheritance; the `:` list may name at most one base class (plus any number of traits). Sema classifies each supertype via the `name → DeclarationKind` registry and rejects a second class. |
 
 ## Enums (E0001 factories)
@@ -100,12 +100,13 @@ exhaustiveness (`expr::ctrl::match_expr`).
 | `variant_pattern_arity` | a variant pattern binding the wrong field count |
 | `match_not_exhaustive_enum` | a `match` missing variants (names the gap) |
 
-## Ownership declaration (E0281-E0282)
+## Ownership declaration (E0281-E0283)
 
 | Code | Trigger |
 |---|---|
 | E0281 | `mut<T>` parameter declared but never mutated |
 | E0282 | *(retired, never minted)* refcount op on non-`Shared<T>` operand — the variant is reserved in `error/code.rs` but no factory raises it; `axle_diagnostics` aliases the legacy name onto E0503 |
+| E0283 | mutation through a read-only `self` receiver — a field write, or a call to a `mut self` / `own self` method, in a method declared `self` (not `mut self`). Declare the method `mut self` to write the receiver. Raised by `hir_checks::ownership::receiver_mut`; constructors / destructors carry an implicitly mutable receiver and are exempt |
 
 **Retired** : E0280 (`own<T>` consumed twice, counter-based) — superseded by the branch-aware flow walker E0501. The legacy name resolves through `axle_diagnostics::ErrorCode::legacy_name` so old snapshot tests and external references keep working.
 
@@ -128,7 +129,7 @@ exhaustiveness (`expr::ctrl::match_expr`).
 | E0506 | Use after free — read through a binding after `free(x)` dropped it |
 | E0508 | Refcount imbalance — `__retain(x)` calls outnumber `__release(x)` (or vice versa) on a binding |
 | E0511 | Local of a `Closeable`-implementing class went out of scope without a visible `close()` |
-| E0513 | A reference-typed `borrowed`/`mut` binding escapes its owner — *returned* from the function, *stored into a field*, *stored into an array element*, or *stored through a pointer*. Second-class references: only `own`/`Shared<T>` may outlive the call. The receiver `self` is exempt (returning `this` for chaining is sound). See [`../sema/checks/borrow-escape.md`](../sema/checks/borrow-escape.md). |
+| E0513 | A reference-typed `borrowed`/`mut` binding escapes its owner — *returned* from the function, *stored into a field*, *stored into an array element*, or *stored through a pointer*. Second-class references: only `own`/`Shared<T>` may outlive the call. The receiver `self` is exempt (returning `self` for chaining is sound). See [`../sema/checks/borrow-escape.md`](../sema/checks/borrow-escape.md). |
 
 **Reserved** : E0502, E0503, E0507 — lattice expansions gated on the loop-fixpoint refinement; defined in `axle_diagnostics::ErrorCode` but no factory mints them. E0512 — the variant exists in `error::code::ErrorCode` but no factory mints it: `malloc<T>(n)` over a refcount- or destructor-bearing element type compiles safely, because the cleanup pass emits the matching per-element walk through `HirStmtKind::FreeArray`, so no diagnostic is needed.
 
@@ -256,10 +257,10 @@ Monomorphisation-time rejections at the instantiation / call site. E0601 is mint
 | E0602 | A `match type` arm marked `unsupported "msg"` is selected — by a concrete scrutinee or at a generic instantiation. Raised in sema (carrying the author's message) so the residual node never reaches codegen. |
 | E0603 | A generic free function call cannot infer a type parameter from its arguments — the parameter appears only in the return type (`fn make<T>() : T`) or in no inferable position. Hint: supply it explicitly with a turbofish call `make<Type>(…)`. |
 | E0604 | A generic stdlib collection (`HashMap` / `ArrayList` / `HashSet`, carried-body forms) is instantiated with a **by-value owned / heap class** element — one declaring a destructor or owning a heap field (`owned_element_in_carried_collection` in `stdlib_class/instantiate/bounds.rs`). Such an element has no per-element store-inc, so the instance would leak it. `Shared<U>` and `string` elements are **not** gated: the per-instance `instantiate::element_ownership` pass balances the co-owned `Shared<U>` stores and the synthesised destructor frees the stamped owned `string` slots (see [`../memory/runtime/destructors.md`](../memory/runtime/destructors.md) §"Generic stdlib collections"). Hint: use a value or primitive element type. |
-| E0605 | A trait with no implementing class at all (neither a primitive `impl Self` nor a box) is used as a value / parameter / field type. Its set of vtable rows is empty, so a value typed as that trait has nowhere to dispatch — the guard rejects it here rather than letting codegen ICE on the empty `trait_vtables`. Hint: add a class that implements the trait, or an `impl Self`. |
-| E0606 | A class satisfies a trait bound `<T: Trait>` structurally (it provides the required methods) but **omits a method the trait supplies a default for**, without declaring `implements Trait`. A default body is grafted only for an explicit implementor, so the structural class would carry no vtable row for that slot and a bounded call would abort at runtime. Rejected here. Hint: declare `implements Trait` on the class to inherit the default. |
+| E0605 | A trait with no implementing class at all (neither a primitive `impl Self` nor a box) is used as a value / parameter / field type. Its set of vtable rows is empty, so a value typed as that trait has nowhere to dispatch — the guard rejects it here rather than letting codegen ICE on the empty `trait_vtables`. Hint: add a class that satisfies the trait, or an `impl Self`. |
+| E0606 | A class satisfies a trait bound `<T: Trait>` structurally (it provides the required methods) but **omits a method the trait supplies a default for**, without declaring `: Trait`. A default body is grafted only for an explicit implementor, so the structural class would carry no vtable row for that slot and a bounded call would abort at runtime. Rejected here. Hint: declare `: Trait` on the class to inherit the default. |
 | E0608 | A non-generic free function is called with explicit type arguments (`f<i32>()` where `f` declares no type parameters). The turbofish form only binds against a generic function's type parameters, so the arguments have nothing to bind. Hint: remove the `<…>`. |
-| E0609 | A throwable class (`extends Exception`, directly or transitively) implements a trait. A throwable carries its `__type_id` RTTI tag in a *trailing* slot (the fixed `ExceptionPayload` ABI), whereas trait dispatch reads the tag from the *leading* header slot — so the combination would read the first user field as the tag and miscompile. Rejected in sema (and re-asserted at codegen by the trait-dispatch invariant, which reads the tag from offset 0). |
+| E0609 | An `exception` declares a trait supertype. A throwable carries its `__type_id` RTTI tag in a *trailing* slot (the fixed `ExceptionPayload` ABI), whereas trait dispatch reads the tag from the *leading* header slot — so the combination would read the first user field as the tag and miscompile. Rejected in sema (and re-asserted at codegen by the trait-dispatch invariant, which reads the tag from offset 0). |
 
 **Reserved in this range** : E0604, E0605, E0606 and E0608 are now minted (see the table above); only E0607 stays open for the generics / traits family. The reserved slot carries **no `ErrorCode` variant** (`axle_sema::error::code` has only the reserved comment). Some trait-correctness cases are already covered by existing codes, so no new code is minted for them:
 
@@ -279,7 +280,7 @@ When a compiler stage observes state an earlier pass should have prepared, it su
 | `field_layouts_missing` / `cleanup_local_type_missing` | a type / local table fell out of sync with a later pass |
 | `drop_insertion_scope_imbalance` / `pass_schedule_invalid` | per-block push/pop or pass-order discipline drifted |
 | `stdlib_metadata_unknown_type` / `stdlib_metadata_missing` / `stdlib_metadata_id_drift` | the compiled `stdlib_meta.bin` is out of sync with the running compiler (id tables / injected metadata) |
-| `stdlib_template_slot_name_collision` | two methods share a short name while remapping a generic stdlib template's method slots — internal `this.m(…)` calls would mis-dispatch |
+| `stdlib_template_slot_name_collision` | two methods share a short name while remapping a generic stdlib template's method slots — internal `self.m(…)` calls would mis-dispatch |
 | `instantiation_shape_invalid` / `generic_method_clone_failed` / `builtin_generic_wrapper_desync` | a generic-instantiation invariant broke |
 | `inferred_leaked_into_hir` / `pointer_peel_failed` / `invalid_compound_operator` / `vector_literal_construct_as_method` | a residual node reached a stage that a prior pass should have resolved / rejected |
 

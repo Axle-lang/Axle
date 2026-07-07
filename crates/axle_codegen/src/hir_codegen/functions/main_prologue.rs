@@ -58,9 +58,10 @@ pub(in crate::hir_codegen) fn emit_class_registry<'ctx, 'hir>(
         .types
         .iter()
         .filter_map(|(id, def)| match def {
-            HirTypeDef::Class { name, .. } if cg.hir.class_is_throwable(*id) => {
-                Some((id.0, name.clone()))
-            }
+            // Only `exception` types are registered: the runtime's
+            // `axle_native_throw` name→id lookup never queries a plain
+            // class name (`Console` / `Math` / …).
+            HirTypeDef::Exception { name, .. } => Some((id.0, name.clone())),
             _ => None,
         })
         .collect();

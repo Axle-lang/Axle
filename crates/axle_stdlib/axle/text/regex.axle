@@ -21,7 +21,7 @@
  * whole-string (`matches`) or scanning (`find`) queries, derive a
  * per-input `Matcher`, or rewrite via `replaceAll` / `replaceFirst`.
  */
-class Pattern implements Closeable {
+class Pattern : Closeable {
     handle : i64;
 
     /**
@@ -29,7 +29,7 @@ class Pattern implements Closeable {
      * @param regex  the regular expression source to compile
      */
     constructor(regex : string) {
-        this.handle = 0;
+        self.handle = 0;
     }
 
     /**
@@ -37,21 +37,21 @@ class Pattern implements Closeable {
      * match and reading capture groups.
      * @param input  the string the returned matcher will scan
      */
-    native fn matcher(input : string) : Matcher;
+    native fn matcher(self, input : string) : Matcher;
 
     /**
      * `true` when the pattern matches `input` in its entirety (anchored
      * at both ends).
      * @param input  the string to test for a full-string match
      */
-    native fn matches(input : string) : bool;
+    native fn matches(self, input : string) : bool;
 
     /**
      * `true` when the pattern matches anywhere within `input` (an
      * unanchored scan).
      * @param input  the string to scan for any match
      */
-    native fn find(input : string) : bool;
+    native fn find(self, input : string) : bool;
 
     /**
      * `input` with every non-overlapping match replaced by
@@ -60,32 +60,32 @@ class Pattern implements Closeable {
      * @param input        the subject string to rewrite
      * @param replacement  template substituted for each match ($1, ${name})
      */
-    native fn replaceAll(input : string, replacement : string) : string;
+    native fn replaceAll(self, input : string, replacement : string) : string;
 
     /**
      * Like [`replaceAll`] but rewrites only the first match.
      * @param input        the subject string to rewrite
      * @param replacement  template substituted for the first match ($1, ${name})
      */
-    native fn replaceFirst(input : string, replacement : string) : string;
+    native fn replaceFirst(self, input : string, replacement : string) : string;
 
     /**
      * Split `input` on each match of the pattern. The pieces are
      * returned as one string joined by `'\n'`.
      * @param input  the string to split on every match
      */
-    native fn split(input : string) : string; // joined by `\n`
+    native fn split(self, input : string) : string; // joined by `\n`
 
     /**
      * The original regex source this pattern was compiled from.
      */
-    native fn pattern() : string;
+    native fn pattern(self) : string;
 
     /**
      * Releases the compiled-regex registry slot so a try-resources
      * binding can drive the lifecycle.
      */
-    native fn close() : void ! IOException;
+    native fn close(self) : void ! IOException;
 }
 
 // ─── Matcher — a match cursor over one input ───────────────────
@@ -103,52 +103,52 @@ class Matcher {
      * was found. The `group*` / `start` / `end` accessors then read
      * that match; repeated calls walk every match left to right.
      */
-    native fn find() : bool;
+    native fn find(self) : bool;
 
     /**
      * `true` when the pattern matches the whole input (anchored at both
      * ends), independent of the `find()` cursor.
      */
-    native fn matches() : bool;
+    native fn matches(self) : bool;
 
     /**
      * The text of the current match (group 0). Valid only after a
      * `find()` that returned `true`.
      */
-    native fn group() : string;
+    native fn group(self) : string;
 
     /**
      * The text of capture group `index` in the current match (0 is the
      * whole match), or "" when that group did not participate.
      * @param index  1-based capture index; 0 is the entire match
      */
-    native fn groupAt(index : i32) : string;
+    native fn groupAt(self, index : i32) : string;
 
     /**
      * The number of capture groups in the pattern (excluding group 0).
      */
-    native fn groupCount() : i32;
+    native fn groupCount(self) : i32;
 
     /**
      * Byte offset where the current match begins in the input.
      */
-    native fn start() : i32;
+    native fn start(self) : i32;
 
     /**
      * Byte offset just past the end of the current match.
      */
-    native fn end() : i32;
+    native fn end(self) : i32;
 
     /**
      * Rewind the cursor so the next `find()` scans from the start of
      * the input again.
      */
-    native fn reset() : void;
+    native fn reset(self) : void;
 
     /**
      * The input with every match replaced by `replacement` (capture
      * references expanded), independent of the cursor position.
      * @param replacement  template substituted for each match ($1, ${name})
      */
-    native fn replaceAll(replacement : string) : string;
+    native fn replaceAll(self, replacement : string) : string;
 }

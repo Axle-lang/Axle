@@ -56,7 +56,7 @@ Per-function bindings + class/method context.
 
 - `current_class: Option<u32>` — `TypeId.0` of the class whose
   method/ctor/dtor body is being lowered.
-- `current_this: Option<u32>` — `ParamId.0` of the implicit `self`.
+- `current_self: Option<u32>` — `ParamId.0` of the implicit `self`.
 - `current_fp_mode: FpMode` — floating-point precision contract,
   consulted by `optimization::fast_math` at every `build_float_*` site.
 - `current_fn_id: Option<FunctionId>` — set at `emit_body` entry so

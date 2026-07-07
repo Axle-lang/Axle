@@ -60,7 +60,7 @@ pub(super) fn collect_locals(expr: &HirExpr) -> HashSet<LocalId> {
 /// freeable at the return. Everything else is kept conservatively: a
 /// directly-returned local, a field/index projection, an `own` argument
 /// (the callee may hand it back), and every method / constructor / builtin
-/// argument (a receiver returns `this`; a ctor stores args into fields).
+/// argument (a receiver returns `self`; a ctor stores args into fields).
 pub(super) fn collect_exit_escaping_locals(
     expr: &HirExpr,
     facts: &OwnershipFacts,
@@ -256,7 +256,7 @@ impl HirVisit for MovedOutCollector<'_> {
             | HirExprKind::SafeField(_)
             | HirExprKind::Index(_)
             | HirExprKind::ScopedPath { .. }
-            | HirExprKind::This
+            | HirExprKind::SelfExpr
             | HirExprKind::ArithBinary(_)
             | HirExprKind::CmpBinary(_)
             | HirExprKind::LogicBinary(_)
@@ -271,6 +271,7 @@ impl HirVisit for MovedOutCollector<'_> {
             | HirExprKind::MallocArray(_)
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::TupleAccess { .. }

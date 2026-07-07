@@ -247,7 +247,7 @@ fn literal_eq(expr: &HirExpr, target: i64) -> bool {
 /// (`x * 0`, `x & 0`, `x % 1`, `c ? x : x`).
 ///
 /// It is the `is_pure_arith_leaf` whitelist (literals / locals / params /
-/// `this`, recursive over `Unary` / `ArithBinary` / `CmpBinary` /
+/// `self`, recursive over `Unary` / `ArithBinary` / `CmpBinary` /
 /// `BitBinary`) with one extra refusal: any integer `Div` / `Mod`. Those
 /// abort the program on a zero divisor (or the `INT_MIN / -1` overflow
 /// pair) — a defined, observable effect — so a tree carrying one must be

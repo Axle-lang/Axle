@@ -4,7 +4,7 @@
 // the per-instance `element_ownership` pass (run because `add` is a public
 // mutator, not an internal grow helper) inserts a `RefcountInc` at that store,
 // and the instance's synthesised destructor decs each live slot once. The
-// `__growTo` copy `this.data[i] = oldData[i]` is a move (an `Index`-valued
+// `__growTo` copy `self.data[i] = oldData[i]` is a move (an `Index`-valued
 // store) so it is NOT inc'd, and the old buffer is freed without a per-element
 // dec — the reference moves rather than co-owns.
 //
@@ -21,10 +21,10 @@ use std::ffi::libc::mem::libc_free;
 
 class Guard {
     cell : i64;
-    constructor(c : i64) { this.cell = c; }
+    constructor(c : i64) { self.cell = c; }
     drop() {
         unsafe {
-            let p : ptr<i32> = this.cell as ptr<i32>;
+            let p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }

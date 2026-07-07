@@ -5,7 +5,7 @@
 // which a class may omit and inherit; this guards that the default-body
 // acceptance does not over-admit a genuinely missing required method.)
 trait Sink {
-    fn emit() : i32;
+    fn emit(self) : i32;
 }
 
 class Drain : Sink {

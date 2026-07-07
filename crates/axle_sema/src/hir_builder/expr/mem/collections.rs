@@ -15,16 +15,51 @@ use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::dispatch::calls::try_box_coercion;
 use crate::hir_builder::expr::leaves::literals;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{ArraySize, HirExpr, HirExprKind, HirIndexExpr, HirType};
+use axle_hir::{ArraySize, HirExpr, HirExprKind, HirIndexExpr, HirType, HirTypeDef};
 
 pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
-    let hir_elems: Vec<HirExpr> = elements
+    array_init_with_target(ctx, elements, None, false, span)
+}
+
+/// Lower an `[a, b, c]` array literal, optionally coercing each element
+/// into a declared element type.
+///
+/// When the declared element type is a **trait object** (`dyn Trait[]`),
+/// each element is coerced into the trait slot exactly as a call argument
+/// would be (§5.11.5): a class implementer flows in as its object pointer,
+/// a struct / enum / primitive is boxed via [`try_box_coercion`]. The
+/// array's element type is then the trait itself, so a later `arr[i].m()`
+/// dispatches dynamically off the loaded object's `__type_id`. A
+/// non-implementer element is rejected with the element-type diagnostic.
+///
+/// Without a trait target the literal stays homogeneous: the element type
+/// is the first element's, and every later element must be assignable to
+/// it (numeric widening allowed).
+pub(crate) fn array_init_with_target(
+    ctx: &mut LowerCtx,
+    elements: &[AstExpression],
+    target_elem: Option<&HirType>,
+    dynamic: bool,
+    span: Span,
+) -> HirExpr {
+    let mut hir_elems: Vec<HirExpr> = elements
         .iter()
         .map(|e| convert_expression(ctx, e))
         .collect();
+
+    // `dyn Trait[]`: coerce every element into the trait slot and take
+    // the array's element type from the trait, not from the first
+    // element (a class / struct / enum mix has no common concrete type —
+    // the trait is the shared one).
+    if let Some(trait_ty) = target_elem.filter(|t| is_trait_object(ctx, t)) {
+        coerce_trait_elements(ctx, &mut hir_elems, trait_ty);
+        return finish_array(ctx, hir_elems, trait_ty.clone(), dynamic, span);
+    }
+
     let elem_ty = hir_elems
         .first()
         .map(|e| e.ty.clone())
@@ -39,11 +74,100 @@ pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: S
             ctx.err(SemanticError::array_heterogeneous(&first, &found, e.span));
         }
     }
+    finish_array(ctx, hir_elems, elem_ty, dynamic, span)
+}
+
+/// Build the array-literal HIR node. The default is the headerless inline
+/// `ArrayInit` typed `Array { Static(N) }` (stack-promotable). When the literal
+/// **targets a dynamic `T[]` slot** (`dynamic`) and the element type carries no
+/// per-slot cleanup — a scalar or a trait object — it becomes a heap
+/// `HeapArrayInit` typed `Array { Dynamic }` instead: a `[capacity|length]`-
+/// headered buffer that flows into a `T[]` parameter / field and is freed once
+/// off its header at scope exit. An owning element type (a class with a
+/// destructor, `Shared<U>`, an owned `string`) needs a per-element teardown the
+/// heap-literal free does not emit, so it keeps the inline `Static` form.
+fn finish_array(
+    ctx: &mut LowerCtx,
+    hir_elems: Vec<HirExpr>,
+    elem_ty: HirType,
+    dynamic: bool,
+    span: Span,
+) -> HirExpr {
+    if dynamic && is_heapable_elem(ctx, &elem_ty) {
+        let ty = HirType::Array {
+            elem: Box::new(elem_ty),
+            size: ArraySize::Dynamic,
+        };
+        return ctx.make_expr(
+            span,
+            ty,
+            HirExprKind::HeapArrayInit {
+                elements: hir_elems,
+                strategy: axle_hir::HirAllocStrategy::LibcMalloc,
+            },
+        );
+    }
     let ty = HirType::Array {
         elem: Box::new(elem_ty),
         size: ArraySize::Static(hir_elems.len() as u64),
     };
     ctx.make_expr(span, ty, HirExprKind::ArrayInit(hir_elems))
+}
+
+/// A dynamic `T[]` literal is materialised on the heap only for element types
+/// with no per-slot cleanup: a scalar (copied) or a trait object (whose box is
+/// conservatively leaked, independent of the array buffer). Those free the
+/// buffer once with no double-free of the elements. Every other element type
+/// keeps the inline `Static` form (see [`finish_array`]).
+fn is_heapable_elem(ctx: &LowerCtx, elem: &HirType) -> bool {
+    is_scalar_elem(elem) || is_trait_object(ctx, elem)
+}
+
+/// The scalar (POD) element types — no drop glue, no per-slot cleanup.
+fn is_scalar_elem(elem: &HirType) -> bool {
+    matches!(
+        elem,
+        HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+    )
+}
+
+/// `true` when `ty` is a bare trait reference — the element type of a
+/// `dyn Trait[]`. A trait-typed slot is `HirType::User(id)` whose
+/// definition is [`HirTypeDef::Trait`]; every other shape (a class, a
+/// value type, a primitive) resolves the array through the homogeneous
+/// path.
+fn is_trait_object(ctx: &LowerCtx, ty: &HirType) -> bool {
+    matches!(ty, HirType::User(id) if matches!(ctx.program.type_def(*id), HirTypeDef::Trait { .. }))
+}
+
+/// Coerce each element of a `dyn Trait[]` literal into the trait slot:
+/// box a value type / primitive (§5.11.5), pass a class implementer
+/// through untouched, and reject a non-implementer with the element-type
+/// diagnostic (the same E0001 a heterogeneous literal raises, worded
+/// against the trait rather than the first element).
+fn coerce_trait_elements(ctx: &mut LowerCtx, elems: &mut [HirExpr], trait_ty: &HirType) {
+    for e in elems.iter_mut() {
+        // A struct / enum / primitive is boxed into a tagged class-box so
+        // it carries the `__type_id` header trait dispatch reads; a class
+        // implementer is left as its own object pointer.
+        if try_box_coercion(ctx, e, trait_ty) {
+            continue;
+        }
+        if !ctx.is_assignable_in(&e.ty, trait_ty, AssignContext::CallArgument) {
+            let expected = ctx.pretty_type(trait_ty);
+            let found = ctx.pretty_type(&e.ty);
+            ctx.err(SemanticError::array_heterogeneous(
+                &expected, &found, e.span,
+            ));
+        }
+    }
 }
 
 /// Lower the typed-array constructor `T[count]` (zero-init) or

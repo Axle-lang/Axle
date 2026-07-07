@@ -52,7 +52,7 @@ pub fn struct_doc(cx: &mut LowerCtx, s: &StructDecl, body_end: u32) -> Doc {
         "struct {}{}{}",
         s.name,
         generic_params(&s.generic_params),
-        implements_suffix(&s.implements)
+        supertype_suffix(&s.implements)
     ));
     let src = cx.src;
     let inner = lower_seq_spaced(
@@ -66,13 +66,21 @@ pub fn struct_doc(cx: &mut LowerCtx, s: &StructDecl, body_end: u32) -> Doc {
     braced(cx, head, inner)
 }
 
-/// Lower an `enum` and its variants.
+/// Lower an `enum` and its variants. The supertype clause carries the
+/// optional backing type first, then any trait names:
+/// `enum Flags : i32, Serialize`.
 pub fn enum_doc(cx: &mut LowerCtx, e: &EnumDecl, body_end: u32) -> Doc {
-    let backing = match &e.backing {
-        Some(ty) => format!(" : {}", type_str(ty)),
-        None => String::new(),
+    let mut supertypes: Vec<String> = Vec::new();
+    if let Some(ty) = &e.backing {
+        supertypes.push(type_str(ty));
+    }
+    supertypes.extend(e.implements.iter().cloned());
+    let clause = if supertypes.is_empty() {
+        String::new()
+    } else {
+        format!(" : {}", supertypes.join(", "))
     };
-    let head = text(format!("enum {}{}", e.name, backing));
+    let head = text(format!("enum {}{}", e.name, clause));
     let inner = lower_seq(
         cx,
         &e.variants,
@@ -83,9 +91,9 @@ pub fn enum_doc(cx: &mut LowerCtx, e: &EnumDecl, body_end: u32) -> Doc {
     braced(cx, head, inner)
 }
 
-/// The `class …` / `exception …` head, with optional `extends` and
-/// `implements` clauses. An `exception`'s implicit `extends Exception` is
-/// left implicit.
+/// The `class …` / `exception …` head, with the unified `: Base, Trait…`
+/// supertype clause. The base (when present) leads the list, followed by
+/// the traits. An `exception`'s implicit `Exception` base is left implicit.
 fn class_head(c: &ClassDecl) -> Doc {
     let keyword = if c.is_exception {
         "exception ".to_string()
@@ -93,14 +101,15 @@ fn class_head(c: &ClassDecl) -> Doc {
         "class ".to_string()
     };
     let mut s = format!("{}{}{}", keyword, c.name, generic_params(&c.generic_params));
+    let mut supertypes: Vec<String> = Vec::new();
     if let Some(base) = &c.base_class {
         if !(c.is_exception && is_plain_exception(base)) {
-            s.push_str(&format!(" extends {}", type_str(base)));
+            supertypes.push(type_str(base));
         }
     }
-    if !c.traits.is_empty() {
-        let impls: Vec<String> = c.traits.iter().map(type_str).collect();
-        s.push_str(&format!(" implements {}", impls.join(", ")));
+    supertypes.extend(c.traits.iter().map(type_str));
+    if !supertypes.is_empty() {
+        s.push_str(&format!(" : {}", supertypes.join(", ")));
     }
     text(s)
 }
@@ -369,11 +378,11 @@ fn is_plain_exception(base: &AxleType) -> bool {
         if name == "Exception" && generic_args.is_empty())
 }
 
-/// ` implements A, B` for a non-empty list, else nothing.
-fn implements_suffix(impls: &[String]) -> String {
+/// ` : A, B` supertype clause for a non-empty list, else nothing.
+fn supertype_suffix(impls: &[String]) -> String {
     if impls.is_empty() {
         String::new()
     } else {
-        format!(" implements {}", impls.join(", "))
+        format!(" : {}", impls.join(", "))
     }
 }

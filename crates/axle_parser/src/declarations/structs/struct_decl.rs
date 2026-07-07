@@ -13,14 +13,15 @@ enum StructBodyMember {
 }
 
 impl Parser {
-    /// Parse struct declaration: struct Name [implements Trait, ...] { field: type, ... }
-    /// Also supports method declarations inside the struct body.
+    /// Parse struct declaration: `struct Name [: Trait, ...] { field: type, ... }`.
+    /// Every supertype of a struct is a trait. Also supports method
+    /// declarations inside the struct body.
     pub(crate) fn parse_struct_decl(&mut self) -> Result<DeclarationKind, ParseError> {
         self.expect(Token::Struct)?;
         let name = self.expect_identifier()?;
 
         let generic_params = self.maybe_parse_generic_params()?;
-        let implements = self.parse_implements_list()?;
+        let implements = self.parse_supertype_names()?;
 
         self.expect(Token::LBrace)?;
         let mut fields = vec![];

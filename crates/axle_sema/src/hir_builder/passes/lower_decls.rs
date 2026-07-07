@@ -72,6 +72,11 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         };
         let def = type_def::struct_def(ctx, id, s, span);
         ctx.program.set_type(id, def);
+        lower_struct_methods(ctx, s, id, span);
+        // Fill each defaulted trait method the struct omits, into the
+        // `FunctionId` pass 1 reserved for it. Runs after the struct's own
+        // members so the default body's `self.<member>` references resolve.
+        type_def::fill_struct_default_bodies(ctx, s, id, &self.traits, span);
     }
 
     fn on_class(
@@ -108,7 +113,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
             type_def::lower_when_methods(ctx, c, id, span);
             // Fill the body of every defaulted trait method the class omits,
             // into the `FunctionId` pass 1 reserved for it. Runs after the
-            // class's own members are lowered so `this.<member>` resolves;
+            // class's own members are lowered so `self.<member>` resolves;
             // the decision (which to graft) was taken in pass 1.
             type_def::fill_trait_default_bodies(ctx, c, id, traits, span);
         });
@@ -163,8 +168,13 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
             ));
             return;
         };
-        let def = type_def::enum_def(ctx, e, span);
+        let def = type_def::enum_def(ctx, id, e, span);
         ctx.program.set_type(id, def);
+        lower_enum_methods(ctx, e, id, span);
+        // Fill each defaulted trait method the enum omits, into the
+        // `FunctionId` pass 1 reserved for it. Runs after the enum's own
+        // methods so a default calling `self.<method>()` resolves.
+        type_def::fill_enum_default_bodies(ctx, e, id, &self.traits, span);
     }
 
     fn on_type_alias(
@@ -253,6 +263,86 @@ fn lower_method(
         span,
     );
     ctx.program.set_function(reserved, hf);
+}
+
+/// Lower each inherent struct method into the `FunctionId` reserved for
+/// its declaration position (`class_method_decl_fids`, declaration-order
+/// aligned with `decl.methods`). Mirrors [`lower_class_members`] for the
+/// method-only struct body. A method whose first parameter is the `self`
+/// receiver becomes an instance method (pointer self, `self` bound);
+/// otherwise it is a receiver-less associated function dispatched via
+/// `StructName::assoc(...)`.
+fn lower_struct_methods(
+    ctx: &mut LowerCtx,
+    s: &axle_ast::declaration::StructDecl,
+    id: axle_hir::TypeId,
+    span: Span,
+) {
+    let fids: Vec<axle_hir::FunctionId> = ctx
+        .naming
+        .sigs
+        .class_method_decl_fids
+        .get(&id)
+        .cloned()
+        .unwrap_or_default();
+    for (pos, fd) in s.methods.iter().enumerate() {
+        let Some(reserved) = fids.get(pos).copied() else {
+            ctx.err(SemanticError::pre_pass_missing(
+                &pre_pass_label::method(&naming::qualify(&s.name, &fd.name)),
+                span,
+            ));
+            continue;
+        };
+        let hf = function::convert_struct_method(
+            ctx,
+            &function::MethodCtx {
+                class_name: &s.name,
+                class_type_id: id,
+            },
+            fd,
+            span,
+        );
+        ctx.program.set_function(reserved, hf);
+    }
+}
+
+/// Lower each inherent enum method into the `FunctionId` reserved for its
+/// declaration position (`class_method_decl_fids`, declaration-order aligned
+/// with `decl.methods`). Mirrors [`lower_struct_methods`] for the enum body.
+/// An instance method (`self` receiver) takes the enum value by value; an
+/// associated function (no `self`) is dispatched via `EnumName::assoc(...)`.
+fn lower_enum_methods(
+    ctx: &mut LowerCtx,
+    e: &axle_ast::declaration::EnumDecl,
+    id: axle_hir::TypeId,
+    span: Span,
+) {
+    let fids: Vec<axle_hir::FunctionId> = ctx
+        .naming
+        .sigs
+        .class_method_decl_fids
+        .get(&id)
+        .cloned()
+        .unwrap_or_default();
+    for (pos, fd) in e.methods.iter().enumerate() {
+        let Some(reserved) = fids.get(pos).copied() else {
+            ctx.err(SemanticError::pre_pass_missing(
+                &pre_pass_label::method(&naming::qualify(&e.name, &fd.name)),
+                span,
+            ));
+            continue;
+        };
+        let hf = function::convert_enum_method(
+            ctx,
+            &function::MethodCtx {
+                class_name: &e.name,
+                class_type_id: id,
+            },
+            fd,
+            span,
+        );
+        ctx.program.set_function(reserved, hf);
+    }
 }
 
 /// Lower a class constructor into its reserved slot, resolved through

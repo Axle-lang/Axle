@@ -20,7 +20,7 @@ declaration.
 |---|---|---|---|
 | `HirCallExpr.callee_span` | `Span` | AST `Expression::FunctionCall { callee }.span` for free fns / constructors / builtins; AST `MethodCall.method_span` for `obj.m(args)` | Span of the callee identifier alone (e.g. `print` in `print("hi")`, `m` in `obj.m(x)`, `Foo` in `new Foo()`). |
 | `HirStructInit.name_span` | `Span` | AST `ExpressionKind::StructInit { name_span }` (parser captures it before `expect_identifier()` consumes the name token) | Span of the type identifier in `Foo { … }`. |
-| `HirTypeDef::{Struct,Class,Trait,Enum,Alias}.span` | `Span` | The declaration's span as passed by `passes/lower_decls.rs` | Source span covering the declaration head, exposed via `HirProgram::type_def_span`. Consumed by `goto.rs`, `document_symbols.rs`, `workspace_symbols.rs` and `type_nav.rs` for goto-def landing position and outline range / selection-range (see "Consumption status" below). |
+| `HirTypeDef::{Struct,Class,Exception,Trait,Enum,Alias}.span` | `Span` | The declaration's span as passed by `passes/lower_decls.rs` | Source span covering the declaration head, exposed via `HirProgram::type_def_span`. Consumed by `goto.rs`, `document_symbols.rs`, `workspace_symbols.rs` and `type_nav.rs` for goto-def landing position and outline range / selection-range (see "Consumption status" below). |
 
 For sema-synthesised call nodes (refcount inc/dec, ctor / dtor
 inserts, the trivial inliner, string-concat lowering, abs idiom,

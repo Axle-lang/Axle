@@ -506,7 +506,11 @@ impl LowerCtx {
                 &from_p, &to_p, span,
             ));
         } else {
-            self.err(SemanticError::argument_type_mismatch(&from_p, &to_p, span));
+            // `expected` is the parameter slot (`to`), `found` is the argument
+            // that was passed (`from`) — the natural reading of a call
+            // mismatch. (`from` flows into `to`, so the assignability order is
+            // the reverse of the diagnostic's.)
+            self.err(SemanticError::argument_type_mismatch(&to_p, &from_p, span));
         }
     }
 }

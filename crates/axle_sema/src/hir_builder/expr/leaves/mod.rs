@@ -5,4 +5,4 @@
 pub mod identifier;
 pub mod literals;
 pub mod scoped_path;
-pub mod this_expr;
+pub mod self_expr;

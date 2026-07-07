@@ -6,7 +6,7 @@
 //!    whose `LocalId` never appears as `Local(_)` in any later
 //!    expression of the function body is dropped. "Pure" is the
 //!    same `is_pure_arith_leaf` predicate used by the inliner —
-//!    literals, locals, params, `this`, and pure arith / bit /
+//!    literals, locals, params, `self`, and pure arith / bit /
 //!    cmp trees over those leaves. Anything reachable through
 //!    `Call` / `Field` / `Index` / `HeapAlloc` / … is conservatively
 //!    kept (the init may have allocated, written, or thrown).

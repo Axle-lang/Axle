@@ -12,12 +12,12 @@ class Point {
     x : i64,
     y : i64,
     constructor(x : i64, y : i64) {
-        this.x = x;
-        this.y = y;
+        self.x = x;
+        self.y = y;
     }
-    fn distance(other : Point) : i64 {
-        let dx : i64 = this.x - other.x;
-        let dy : i64 = this.y - other.y;
+    fn distance(self, other : Point) : i64 {
+        let dx : i64 = self.x - other.x;
+        let dy : i64 = self.y - other.y;
         return dx * dx + dy * dy;
     }
 }

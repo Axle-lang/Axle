@@ -13,7 +13,14 @@ use std::collections::HashSet;
 /// Walk one function body and emit E0281 for every `mut<T>`
 /// parameter whose binding is never on the LHS of a write.
 pub(super) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
-    let muts: Vec<_> = f.mut_params().collect();
+    // The `mut self` receiver is exempt: its mutability is a semantic contract
+    // ("this method may mutate the receiver"), not an ordinary `mut<T>` param
+    // whose declared mutation must be observed — a `mut self` that happens not
+    // to write on every path is not a mistake (as `&mut self` is not in Rust).
+    let muts: Vec<_> = f
+        .mut_params()
+        .filter(|p| p.name != axle_hir::naming::SELF_PARAM_NAME)
+        .collect();
     if muts.is_empty() {
         return;
     }

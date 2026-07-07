@@ -53,7 +53,7 @@ impl Parser {
     }
 
     /// Lookahead at the token `offset` positions ahead.
-    /// Returns `Token::Eof` if the offset extends past the end.
+    /// Returns `Token::Eof` if the offset runs past the end.
     pub(crate) fn peek_ahead(&self, offset: usize) -> Token {
         let idx = self.pos + offset;
         if idx >= self.tokens.len() {
@@ -188,9 +188,9 @@ impl Parser {
                 self.advance();
                 Ok(axle_lexer::token::kw::NEW.to_string())
             }
-            Token::This => {
+            Token::SelfKw => {
                 self.advance();
-                Ok(axle_lexer::token::kw::THIS.to_string())
+                Ok(axle_lexer::token::kw::SELF.to_string())
             }
             _ => Err(ParseError::new(
                 crate::messages::expected_identifier(&self.peek()),

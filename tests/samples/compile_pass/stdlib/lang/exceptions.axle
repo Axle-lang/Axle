@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // Smoke-test the exception hierarchy: a user-declared exception
-// extends `Exception` (mandatory per the throw-must-extend-Exception
+// subclasses `Exception` (mandatory per the throw-must-extend-Exception
 // sema rule); the same flow works with the stdlib's checked
 // `IOException` family.
 

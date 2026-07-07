@@ -155,7 +155,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirExprKind::Param(_)
             | HirExprKind::Global(_)
             | HirExprKind::Index(_)
-            | HirExprKind::This
+            | HirExprKind::SelfExpr
             | HirExprKind::LogicBinary(_)
             | HirExprKind::BitBinary(_)
             | HirExprKind::RangeBinary(_)
@@ -163,6 +163,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirExprKind::Unary(_)
             | HirExprKind::Call(_)
             | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::TupleAccess { .. }
@@ -316,7 +317,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::User(tid(3)),
-            HirExprKind::This,
+            HirExprKind::SelfExpr,
         );
         block.result = Some(Box::new(HirExpr::new(
             HirNodeId::new(0),
@@ -394,8 +395,8 @@ mod tests {
             HirType::User(tid(3)),
             HirExprKind::ArithBinary(crate::HirArithBinary {
                 op: crate::ArithOp::Add,
-                lhs: user3(HirExprKind::This),
-                rhs: user3(HirExprKind::This),
+                lhs: user3(HirExprKind::SelfExpr),
+                rhs: user3(HirExprKind::SelfExpr),
                 unified_ty: HirType::User(tid(3)),
                 signedness: crate::ScalarSignedness::default(),
             }),
@@ -408,7 +409,7 @@ mod tests {
             HirExprKind::CmpBinary(crate::HirCmpBinary {
                 op: crate::CmpOp::Eq,
                 lhs: Box::new(arith),
-                rhs: user3(HirExprKind::This),
+                rhs: user3(HirExprKind::SelfExpr),
                 unified_ty: HirType::User(tid(3)),
                 signedness: crate::ScalarSignedness::default(),
             }),
@@ -435,7 +436,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::User(tid(3)),
-            HirExprKind::This,
+            HirExprKind::SelfExpr,
         );
         let stmt = crate::HirStmt::new(
             crate::HirStmtKind::ReclaimSlot {

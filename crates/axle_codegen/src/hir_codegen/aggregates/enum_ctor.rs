@@ -130,6 +130,8 @@ mod tests {
         hir.add_type(HirTypeDef::Enum {
             name: "E".into(),
             backing: HirType::I32,
+            implements: Vec::new(),
+            methods: Vec::new(),
             variants: vec![
                 HirEnumVariant {
                     name: "Empty".into(),
@@ -239,6 +241,8 @@ mod tests {
         let e_id = hir.add_type(HirTypeDef::Enum {
             name: "E".into(),
             backing: HirType::I32,
+            implements: Vec::new(),
+            methods: Vec::new(),
             variants: vec![
                 HirEnumVariant {
                     name: "A".into(),

@@ -155,6 +155,16 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             trait_box_synth::run,
             requires = &["trait_vtables"]
         ),
+        // Per-trait concrete-implementer tag set — codegen's `x is Trait`
+        // membership test. Reads the finalised `trait_vtables` keys, so it
+        // must run after `trait_box_synth` (which extends the table with
+        // value-type coercion boxes).
+        analysis!(
+            "trait_impl_closure",
+            trait_impl_closure::run,
+            requires = &["trait_box_synth"],
+            flips = trait_impl_closure
+        ),
         // Per-fn "is a generic-template body" stamp.
         analysis!("template_body", template_body::run, flips = template_body),
         // Per-fn faithful-libm intrinsic stamp (order-independent).
@@ -197,6 +207,7 @@ mod tests {
         "subclass_closure",
         "trait_vtables",
         "trait_box_synth",
+        "trait_impl_closure",
         "template_body",
         "intrinsic_lowering",
     ];

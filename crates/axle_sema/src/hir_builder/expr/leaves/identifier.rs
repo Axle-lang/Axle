@@ -138,10 +138,40 @@ fn narrowed_read_type(ctx: &LowerCtx, kind: &HirExprKind, declared: HirType) -> 
     let Some(narrowed) = ctx.fn_ctx.type_scope.narrowed(key) else {
         return declared;
     };
-    match (narrowed.peel_class_id(), declared.peel_class_id()) {
-        (Some(n), Some(d)) if n != d && ctx.is_subclass_or_same(n, d) => narrowed,
-        _ => declared,
+    let (Some(n), Some(d)) = (narrowed.peel_class_id(), declared.peel_class_id()) else {
+        return declared;
+    };
+    if n == d {
+        return declared;
     }
+    // Class refinement: the proof narrows a base binding to a strict
+    // subclass (`if (b is Dirt) { b … }` reads `b` as `Dirt`). Never
+    // widening to a superclass — a redundant `if (dog is Animal)` can't
+    // downgrade `dog`'s view to `Animal`.
+    if ctx.is_subclass_or_same(n, d) {
+        return narrowed;
+    }
+    // Trait capability refinement: `if (m is Flies) { m … }` where
+    // `m : dyn Mob` reads `m` as `dyn Flies`, so `m.flee()` resolves
+    // against the Flies contract and `m as Flies` collapses to an
+    // identity reinterpret. Sound at the point the `is` proved true (the
+    // runtime object implements Flies). Skipped when the declared type
+    // already statically satisfies the proven trait (`d` is-a `n`) — that
+    // would widen away the more specific declared view, mirroring the
+    // class-side downward-only guard.
+    if is_trait_type(ctx, n) && !ctx.is_subclass_or_same(d, n) {
+        return narrowed;
+    }
+    declared
+}
+
+/// `true` when `id` names a `trait` type def. Bounds-safe — an
+/// out-of-range id degrades to `false`.
+fn is_trait_type(ctx: &LowerCtx, id: axle_hir::TypeId) -> bool {
+    matches!(
+        ctx.program.types.get(id.0 as usize).map(|(_, d)| d),
+        Some(axle_hir::HirTypeDef::Trait { .. })
+    )
 }
 
 fn try_resolve_as_self_field(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirExpr> {

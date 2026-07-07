@@ -178,7 +178,7 @@ fn build_string_map(ctx: &mut LowerCtx, refs: &GenericBodyRefs) -> HashMap<Strin
 /// Re-map the `MethodId` slots of a generic class's reconstructed bodies
 /// from the stdlib build's method ordering to the user program's.
 ///
-/// The carried body addresses an internal `this.method(…)` call by
+/// The carried body addresses an internal `self.method(…)` call by
 /// `MethodId` — a slot into the class's method table. The stdlib build
 /// keeps the ctor in that table (at its source position); the user side
 /// filters the ctor out of `export.methods` and appends it, so a stdlib

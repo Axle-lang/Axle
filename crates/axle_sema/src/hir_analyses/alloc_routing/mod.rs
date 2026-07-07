@@ -128,6 +128,15 @@ impl HirVisitMut for AllocRouter {
                     strategy::byte_replicable_fill_byte(value)
                 };
             }
+            HirExprKind::HeapArrayInit {
+                strategy: strat, ..
+            } => {
+                // A dynamic `T[]` literal is always a header-bearing libc-heap
+                // buffer (never stack / arena), so the paired scope-exit
+                // `DropArray` releases it with `libc::free`. Mirrors the
+                // `headered` `ArrayRepeat` tier decision.
+                *strat = HirAllocStrategy::LibcMalloc;
+            }
             // Every non-allocation variant is enumerated rather than
             // folded into a `_` arm, mirroring the exhaustiveness the
             // codegen dispatchers carry: a future `HirExprKind` that
@@ -150,7 +159,7 @@ impl HirVisitMut for AllocRouter {
             | HirExprKind::Index(_)
             | HirExprKind::ScopedPath { .. }
             | HirExprKind::EnumCtor { .. }
-            | HirExprKind::This
+            | HirExprKind::SelfExpr
             | HirExprKind::ArithBinary(_)
             | HirExprKind::CmpBinary(_)
             | HirExprKind::LogicBinary(_)

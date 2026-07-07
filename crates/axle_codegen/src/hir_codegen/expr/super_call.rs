@@ -46,7 +46,7 @@ pub(in crate::hir_codegen) fn lower_super_call<'ctx, 'hir>(
     let self_param_id = cg
         .state
         .bindings
-        .current_this
+        .current_self
         .ok_or_else(|| internal_err(msg::SELF_PARAM_MISSING))?;
     let self_slot = cg.resolve_param(ParamId(self_param_id), ctx_hint::SUPER_CALL_SELF)?;
     let ptr_ty = cg.opaque_ptr_type();

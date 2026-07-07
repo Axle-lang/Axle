@@ -177,7 +177,7 @@ impl HirType {
     /// The owning-pointer shape of a class receiver:
     /// `HeapOwned<User(class)>`.
     ///
-    /// This is the ABI form every `self`/`this` receiver and every
+    /// This is the ABI form every `self`/`self` receiver and every
     /// synthesised destructor parameter carries — a class instance
     /// crosses a call boundary by owning pointer, never by value.
     /// Centralised so the receiver-passing convention has one home:

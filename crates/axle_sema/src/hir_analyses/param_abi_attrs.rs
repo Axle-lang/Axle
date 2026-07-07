@@ -83,7 +83,9 @@ fn pointer_class_ids(program: &HirProgram, handle_ids: &HashSet<TypeId>) -> Hash
         .types
         .iter()
         .filter_map(|(id, def)| {
-            (matches!(def, HirTypeDef::Class { .. }) && !handle_ids.contains(id)).then_some(*id)
+            (matches!(def, HirTypeDef::Class { .. } | HirTypeDef::Exception { .. })
+                && !handle_ids.contains(id))
+            .then_some(*id)
         })
         .collect()
 }

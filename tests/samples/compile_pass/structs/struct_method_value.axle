@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 25
+// A struct can declare inherent methods in its body. A read-only `self`
+// receiver borrows the struct value; the method computes from the fields
+// and returns without touching the caller's binding. Dispatch is static —
+// a direct call, no vtable, no RTTI tag.
+
+struct Rect {
+    w : i32;
+    h : i32;
+
+    fn area(self) : i32 {
+        return self.w * self.h;
+    }
+
+    fn perimeter(self) : i32 {
+        return 2 * (self.w + self.h);
+    }
+}
+
+fn main() : i32 {
+    let r : Rect = Rect { w: 3, h: 4 };
+    let a : i32 = r.area();          // 12
+    let p : i32 = r.perimeter();     // 14
+
+    Console::println(a);
+    Console::println(p);
+
+    if (a != 12) { exit(1); }
+    if (p != 14) { exit(2); }
+    // The read-only method left the caller's struct untouched.
+    if (r.w != 3) { exit(3); }
+    if (r.h != 4) { exit(4); }
+
+    return 25;
+}

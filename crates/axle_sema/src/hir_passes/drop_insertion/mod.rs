@@ -181,7 +181,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // borrow ends. See `HirProgram::call_site_unwind_cleanups`.
     let mut unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>> = HashMap::new();
     for f in &mut program.functions {
-        // A destructor must not decrement `this` — it would re-enter
+        // A destructor must not decrement `self` — it would re-enter
         // the free path. Codegen invokes dtors with the receiver as
         // a borrow.
         if matches!(f.kind, HirFunctionKind::Destructor { .. }) {

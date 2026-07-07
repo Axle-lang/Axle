@@ -60,7 +60,7 @@ excluded as above) and lets codegen reconcile the representation.
 ### Class hierarchy
 - `Subclass → Superclass`: allowed (upcast)
 - `Superclass → Subclass`: requires explicit `as Subclass` (downcast, runtime check via RTTI — not wired today)
-- Traits: `Concrete → Trait` allowed if `implements` declared
+- Traits: `Concrete → Trait` allowed if `: Trait` declared
 
 ### Generic instantiation
 - `ArrayList<i32>` vs `ArrayList<i64>`: different `TypeId`, not assignable (invariance)

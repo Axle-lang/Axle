@@ -20,9 +20,9 @@
  */
 trait Iterator<T> {
     /** True while at least one element remains to be returned. */
-    fn hasNext() : bool;
+    fn hasNext(self) : bool;
     /** Advance and return the next element. Call only after `hasNext()`. */
-    fn next() : T;
+    fn next(self) : T;
 }
 
 /**
@@ -32,17 +32,17 @@ trait Iterator<T> {
  */
 trait Collection<T> {
     /** Add `element`; returns whether the collection changed. */
-    fn add(element : T) : bool;
+    fn add(self, element : T) : bool;
     /** Remove one occurrence of `element`; returns whether it was present. */
-    fn remove(element : T) : bool;
+    fn remove(self, element : T) : bool;
     /** Drop every element, leaving the collection empty. */
-    fn clear() : void;
+    fn clear(self) : void;
     /** True when an equal element is held. */
-    fn contains(element : T) : bool;
+    fn contains(self, element : T) : bool;
     /** Live element count. */
-    fn size() : i32;
+    fn size(self) : i32;
     /** True when no elements are held. */
-    fn isEmpty() : bool;
+    fn isEmpty(self) : bool;
 }
 
 /**
@@ -51,37 +51,37 @@ trait Collection<T> {
  */
 trait List<T> {
     /** Append `element` to the end; always changes the list. */
-    fn add(element : T) : bool;
+    fn add(self, element : T) : bool;
     /**
      * Element at `index`.
      * @throws IndexOutOfBoundsException when `index` is negative or `>= size`.
      */
-    fn get(index : i32) : T ! IndexOutOfBoundsException;
+    fn get(self, index : i32) : T ! IndexOutOfBoundsException;
     /**
      * Overwrite the element at `index`.
      * @return the value previously held there.
      * @throws IndexOutOfBoundsException when `index` is out of range.
      */
-    fn set(index : i32, element : T) : T ! IndexOutOfBoundsException;
+    fn set(self, index : i32, element : T) : T ! IndexOutOfBoundsException;
     /**
      * Remove the element at `index`, shifting later elements down one.
      * @return the removed element.
      * @throws IndexOutOfBoundsException when `index` is out of range.
      */
-    fn removeAt(index : i32) : T ! IndexOutOfBoundsException;
+    fn removeAt(self, index : i32) : T ! IndexOutOfBoundsException;
     /**
      * Position of the first element equal to `element`.
      * @return its index, or `-1` if absent.
      */
-    fn indexOf(element : T) : i32;
+    fn indexOf(self, element : T) : i32;
     /** True when an equal element is held. */
-    fn contains(element : T) : bool;
+    fn contains(self, element : T) : bool;
     /** Live element count. */
-    fn size() : i32;
+    fn size(self) : i32;
     /** True when the list is empty. */
-    fn isEmpty() : bool;
+    fn isEmpty(self) : bool;
     /** Drop every element. */
-    fn clear() : void;
+    fn clear(self) : void;
 }
 
 /**
@@ -90,17 +90,17 @@ trait List<T> {
  */
 trait Set<T> {
     /** Add `element` if absent; returns `true` only on a genuine insert. */
-    fn add(element : T) : bool;
+    fn add(self, element : T) : bool;
     /** Remove `element`; returns whether it was present. */
-    fn remove(element : T) : bool;
+    fn remove(self, element : T) : bool;
     /** True when an equal element is a member. */
-    fn contains(element : T) : bool;
+    fn contains(self, element : T) : bool;
     /** Number of distinct elements. */
-    fn size() : i32;
+    fn size(self) : i32;
     /** True when the set is empty. */
-    fn isEmpty() : bool;
+    fn isEmpty(self) : bool;
     /** Drop every element. */
-    fn clear() : void;
+    fn clear(self) : void;
 }
 
 /**
@@ -110,20 +110,20 @@ trait Set<T> {
  */
 trait Map<K, V> {
     /** Insert `key`, or overwrite its existing value with `value`. */
-    fn put(key : K, value : V) : void;
+    fn put(self, key : K, value : V) : void;
     /**
      * Value bound to `key`.
      * @throws NoSuchElementException when `key` is absent.
      */
-    fn get(key : K) : V ! NoSuchElementException;
+    fn get(self, key : K) : V ! NoSuchElementException;
     /** Remove the entry for `key`; returns whether it was present. */
-    fn remove(key : K) : bool;
+    fn remove(self, key : K) : bool;
     /** True when `key` has a bound value. */
-    fn containsKey(key : K) : bool;
+    fn containsKey(self, key : K) : bool;
     /** Number of entries. */
-    fn size() : i32;
+    fn size(self) : i32;
     /** True when the map holds no entries. */
-    fn isEmpty() : bool;
+    fn isEmpty(self) : bool;
     /** Drop every entry. */
-    fn clear() : void;
+    fn clear(self) : void;
 }

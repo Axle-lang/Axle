@@ -35,7 +35,7 @@ pub(super) fn color_expr(c: &mut TokenCollector, expr: &HirExpr) {
         }
         HirExprKind::IntLiteral(_) | HirExprKind::FloatLiteral(_) => c.push(expr.span, Tok::Number),
         HirExprKind::BoolLiteral(_) | HirExprKind::NullLiteral => c.push(expr.span, Tok::Keyword),
-        HirExprKind::This => c.push(expr.span, Tok::Keyword),
+        HirExprKind::SelfExpr => c.push(expr.span, Tok::Keyword),
         HirExprKind::StructInit(s) => c.push(s.name_span, c.type_token_for(s.ty)),
         HirExprKind::ScopedPath { namespace, .. } => c.push_scoped_path(expr.span, *namespace),
         // The receiver and any sub-expressions colour themselves through

@@ -156,7 +156,7 @@ impl Parser {
                 | Token::Synchronized
                 | Token::Free
                 | Token::Super
-                | Token::This
+                | Token::SelfKw
                 | Token::Unsafe
                 | Token::LBrace
                 | Token::At

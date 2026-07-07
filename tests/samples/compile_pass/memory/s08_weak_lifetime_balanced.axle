@@ -11,7 +11,7 @@ class Node {
     v : i32;
 
     constructor(x : i32) {
-        this.v = x;
+        self.v = x;
     }
 }
 

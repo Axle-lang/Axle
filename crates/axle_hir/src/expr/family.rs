@@ -22,7 +22,7 @@ pub enum ExprFamily {
     /// `StringLiteral` / `NullLiteral`.
     Literal,
     /// A read of an addressable location: `Local`, `Param`, `Global`,
-    /// `Field`, `SafeField`, `Index`, `ScopedPath`, `This`, `TupleAccess`.
+    /// `Field`, `SafeField`, `Index`, `ScopedPath`, `SelfExpr`, `TupleAccess`.
     Place,
     /// `ArithBinary`, `CmpBinary`, `LogicBinary`, `BitBinary`,
     /// `RangeBinary`, `StringConcat`, `Unary`.
@@ -76,7 +76,7 @@ impl HirExprKind {
             | HirExprKind::SafeField(_)
             | HirExprKind::Index(_)
             | HirExprKind::ScopedPath { .. }
-            | HirExprKind::This
+            | HirExprKind::SelfExpr
             | HirExprKind::TupleAccess { .. } => ExprFamily::Place,
 
             HirExprKind::ArithBinary(_)
@@ -94,7 +94,8 @@ impl HirExprKind {
             | HirExprKind::HeapAlloc(_)
             | HirExprKind::SharedAlloc(_)
             | HirExprKind::MallocArray(_)
-            | HirExprKind::ArrayRepeat { .. } => ExprFamily::Alloc,
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::HeapArrayInit { .. } => ExprFamily::Alloc,
 
             HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
@@ -174,7 +175,7 @@ mod tests {
         for k in [
             HirExprKind::Local(LocalId::new(0)),
             HirExprKind::Param(ParamId::new(0)),
-            HirExprKind::This,
+            HirExprKind::SelfExpr,
         ] {
             assert_eq!(k.family(), ExprFamily::Place, "{k:?}");
         }

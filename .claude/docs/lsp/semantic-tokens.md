@@ -18,7 +18,7 @@ delta-compressed against the previous token.
 | 5 | `TYPE` | `StructInit` of a struct, scoped-path namespace when it's a non-enum non-class type |
 | 6 | `STRING` | `StringLiteral`, `CharLiteral` |
 | 7 | `NUMBER` | `IntLiteral`, `FloatLiteral` |
-| 8 | `KEYWORD` | `BoolLiteral`, `NullLiteral`, `This` |
+| 8 | `KEYWORD` | `BoolLiteral`, `NullLiteral`, `SelfExpr` |
 | 9 | `CLASS` | `User(TypeId)` resolving to `HirTypeDef::Class`; emitted on `StructInit.name_span`, `Call(Constructor).callee_span`, scoped-path namespace |
 | 10 | `trait` (custom) | `User(TypeId)` resolving to `HirTypeDef::Trait` |
 | 11 | `ENUM` | `User(TypeId)` resolving to `HirTypeDef::Enum`; scoped-path namespace when it's an enum |
@@ -72,7 +72,7 @@ resolves to the most specific category the legend offers:
 
 ```rust
 match self.hir.types.get(id.0 as usize).map(|(_, d)| d) {
-    Some(HirTypeDef::Class { .. })     => T_CLASS,
+    Some(HirTypeDef::Class { .. } | HirTypeDef::Exception { .. }) => T_CLASS,
     Some(HirTypeDef::Trait { .. }) => T_TRAIT,
     Some(HirTypeDef::Enum { .. })      => T_ENUM,
     _                                  => T_TYPE, // Struct, Alias, out-of-range

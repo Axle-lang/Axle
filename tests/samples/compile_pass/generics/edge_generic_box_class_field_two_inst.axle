@@ -10,10 +10,10 @@ class Box<T> {
     value : T;
 
     constructor(own value : T) {
-        this.value = value;
+        self.value = value;
     }
-    fn get() : T {
-        return this.value;
+    fn get(self) : T {
+        return self.value;
     }
 }
 
@@ -21,7 +21,7 @@ class Tag {
     id : i32;
 
     constructor(id : i32) {
-        this.id = id;
+        self.id = id;
     }
 }
 
@@ -29,7 +29,7 @@ class Note {
     n : i32;
 
     constructor(n : i32) {
-        this.n = n;
+        self.n = n;
     }
 }
 

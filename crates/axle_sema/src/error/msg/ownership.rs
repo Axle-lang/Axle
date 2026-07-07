@@ -17,6 +17,18 @@ impl SemanticError {
     );
 
     def_error!(
+        receiver_readonly_write(in_method: &str) = E0283,
+        "Cannot mutate through a read-only `self` receiver in `{in_method}`",
+        hint = "Declare the method `mut self` to write the receiver's fields."
+    );
+
+    def_error!(
+        receiver_readonly_call(in_method: &str, method: &str) = E0283,
+        "Cannot call the mutating method `{method}` on a read-only `self` receiver in `{in_method}`",
+        hint = "Declare the calling method `mut self` (a `self` receiver is read-only)."
+    );
+
+    def_error!(
         use_after_consume(name: &str) = E0501,
         "Use of '{name}' after it was consumed by an `own` argument earlier on this path",
         hint = "Move the read above the consuming call, or clone the value before passing it."

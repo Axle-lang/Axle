@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 7
+// The receiver mutability is explicit: `mut self` may write the receiver's
+// fields and call other `mut self` methods; `self` is a read-only borrow.
+// `bump` (mut self) mutates; `get` (self) only reads; `bumpTwice` (mut self)
+// calls the mutating `bump` on `self` — legal because it is itself `mut self`.
+class Counter {
+    n : i32,
+
+    constructor() {
+        self.n = 0;
+    }
+
+    fn bump(mut self) : void {
+        self.n = self.n + 1;
+    }
+
+    fn bumpTwice(mut self) : void {
+        self.bump();          // calling a `mut self` method on a `mut self` receiver — ok
+        self.bump();
+    }
+
+    fn get(self) : i32 {       // read-only receiver
+        return self.n;
+    }
+}
+
+fn main() : i32 {
+    let c : Counter = new Counter();
+    c.bump();
+    c.bumpTwice();
+    return c.get() + 4;        // 3 + 4 = 7
+}

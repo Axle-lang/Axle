@@ -6,9 +6,9 @@
 // call resolves the default instead of raising E0015; pass 3 fills the body.
 // 4 + 1 = 5.
 trait Counter {
-    fn base() : i32;
-    fn plus() : i32 {
-        return this.base() + 1;
+    fn base(self) : i32;
+    fn plus(self) : i32 {
+        return self.base() + 1;
     }
 }
 
@@ -19,6 +19,6 @@ fn main() : i32 {
 
 class C : Counter {
     n : i32,
-    constructor(n : i32) { this.n = n; }
-    fn base() : i32 { return this.n; }
+    constructor(n : i32) { self.n = n; }
+    fn base(self) : i32 { return self.n; }
 }

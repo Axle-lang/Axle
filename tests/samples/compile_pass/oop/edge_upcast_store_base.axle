@@ -12,15 +12,15 @@ class Animal {
     legs : i32;
 
     constructor(legs : i32) {
-        this.legs = legs;
+        self.legs = legs;
     }
 }
 
-class Dog extends Animal {
+class Dog : Animal {
     barks : i32;
 
     constructor(barks : i32) {
-        this.barks = barks;
+        self.barks = barks;
     }
 }
 

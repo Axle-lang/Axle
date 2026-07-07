@@ -20,8 +20,8 @@ class Point {
     x : i32, y : i32
 
     constructor(a : i32, b : i32) {
-        this.x = a;
-        this.y = b;
+        self.x = a;
+        self.y = b;
         // ctor_inits_all = true — both fields written unconditionally
     }
 }

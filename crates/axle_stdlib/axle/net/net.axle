@@ -14,7 +14,7 @@
  * `Socket.getInputStream()`. Closing it shuts down the underlying
  * read side of the TCP connection.
  */
-class InputStream implements Closeable {
+class InputStream : Closeable {
     handle : i64;
 
     /**
@@ -23,10 +23,10 @@ class InputStream implements Closeable {
      * write side (EOF).
      * @param max  maximum byte count to read in one call (clamped to 65536)
      */
-    native fn read(max : i32) : string ! IOException;
+    native fn read(self, max : i32) : string ! IOException;
 
     /** Shuts down the read side and releases this stream handle. */
-    native fn close() : void ! IOException;
+    native fn close(self) : void ! IOException;
 }
 
 /**
@@ -34,7 +34,7 @@ class InputStream implements Closeable {
  * `Socket.getOutputStream()`. Closing it shuts down the underlying
  * write side of the TCP connection.
  */
-class OutputStream implements Closeable {
+class OutputStream : Closeable {
     handle : i64;
 
     /**
@@ -42,17 +42,17 @@ class OutputStream implements Closeable {
      * has been accepted by the OS send buffer.
      * @param data  bytes to send
      */
-    native fn write(data : string) : void ! IOException;
+    native fn write(self, data : string) : void ! IOException;
 
     /**
      * Flush any buffered bytes to the peer. For TCP streams this is a
      * no-op at the Rust layer (the OS manages send buffering), but the
      * call still propagates any pending socket errors.
      */
-    native fn flush() : void ! IOException;
+    native fn flush(self) : void ! IOException;
 
     /** Shuts down the write side and releases this stream handle. */
-    native fn close() : void ! IOException;
+    native fn close(self) : void ! IOException;
 }
 
 // ─── Socket / ServerSocket — TCP endpoints ─────────────────
@@ -62,7 +62,7 @@ class OutputStream implements Closeable {
  * actual three-way handshake happens on `connect()`. I/O streams are
  * surfaced as `InputStream` / `OutputStream` handle-backed objects.
  */
-class Socket implements Closeable {
+class Socket : Closeable {
     handle : i64;
 
     /**
@@ -72,7 +72,7 @@ class Socket implements Closeable {
      * @param port  TCP port (1..65535)
      */
     constructor(host : string, port : i32) {
-        this.handle = 0;
+        self.handle = 0;
     }
 
     /**
@@ -81,26 +81,26 @@ class Socket implements Closeable {
      * @throws IOException if the host is unreachable or the connection
      *                     is refused
      */
-    native fn connect() : void ! IOException;
+    native fn connect(self) : void ! IOException;
 
     /**
      * Non-blocking connect — the returned future resolves on the
      * event loop once the TCP handshake completes. The socket then
      * belongs to the async verbs (readAsync / writeAsync).
      */
-    native fn connectAsync() : Future<void> ! IOException;
+    native fn connectAsync(self) : Future<void> ! IOException;
 
     /**
      * Read the next inbound chunk (up to max bytes) without blocking
      * the event loop. An empty string means the peer closed.
      */
-    native fn readAsync(max : i32) : Future<string> ! IOException;
+    native fn readAsync(self, max : i32) : Future<string> ! IOException;
 
     /**
      * Flush every byte of data to the peer without blocking the
      * event loop.
      */
-    native fn writeAsync(data : string) : Future<void> ! IOException;
+    native fn writeAsync(self, data : string) : Future<void> ! IOException;
 
     /**
      * Returns an `InputStream` for reading inbound bytes from the peer.
@@ -109,7 +109,7 @@ class Socket implements Closeable {
      * @throws IOException if the socket is not connected or the handle
      *                     is invalid
      */
-    native fn getInputStream() : InputStream ! IOException;
+    native fn getInputStream(self) : InputStream ! IOException;
 
     /**
      * Returns an `OutputStream` for writing outbound bytes to the peer.
@@ -118,17 +118,17 @@ class Socket implements Closeable {
      * @throws IOException if the socket is not connected or the handle
      *                     is invalid
      */
-    native fn getOutputStream() : OutputStream ! IOException;
+    native fn getOutputStream(self) : OutputStream ! IOException;
 
     /** Whether the underlying socket is currently connected. */
-    native fn isConnected() : bool;
+    native fn isConnected(self) : bool;
     /** Resolved IP address of the remote peer, as a string. */
-    native fn getInetAddress() : string;
+    native fn getInetAddress(self) : string;
     /** Remote port this socket is connected to. */
-    native fn getPort() : i32;
+    native fn getPort(self) : i32;
 
     /** Closes the connection and releases the socket handle. */
-    native fn close() : void ! IOException;
+    native fn close(self) : void ! IOException;
 }
 
 /**
@@ -136,7 +136,7 @@ class Socket implements Closeable {
  * `accept()` blocks until an inbound connection arrives and returns it
  * as a connected `Socket`.
  */
-class ServerSocket implements Closeable {
+class ServerSocket : Closeable {
     handle : i64;
 
     /**
@@ -144,30 +144,30 @@ class ServerSocket implements Closeable {
      * @param port  TCP port to listen on (1..65535; 0 lets the OS pick)
      */
     constructor(port : i32) {
-        this.handle = 0;
+        self.handle = 0;
     }
 
     /**
      * Binds and starts listening on the recorded port.
      * @throws IOException if the port is already in use or denied
      */
-    native fn bind() : void ! IOException;
+    native fn bind(self) : void ! IOException;
     /**
      * Blocks until an inbound connection arrives and returns it as a
      * connected `Socket`.
      */
-    native fn accept() : Socket ! IOException;
+    native fn accept(self) : Socket ! IOException;
 
     /**
      * Accept the next peer without blocking the event loop — the
      * future resolves to a connected Socket.
      */
-    native fn acceptAsync() : Future<Socket> ! IOException;
+    native fn acceptAsync(self) : Future<Socket> ! IOException;
     /** Local port actually bound (useful when the ctor port was 0). */
-    native fn getLocalPort() : i32;
+    native fn getLocalPort(self) : i32;
 
     /** Stops listening and releases the socket handle. */
-    native fn close() : void ! IOException;
+    native fn close(self) : void ! IOException;
 }
 
 // ─── HttpClient — request helpers over HTTP ────────────────
@@ -184,7 +184,7 @@ class HttpClient {
      * Issues a blocking GET and returns the response body.
      * @param url  absolute request URL, e.g. `https://host/path`
      */
-    native fn get(url : string) : string ! IOException;
+    native fn get(self, url : string) : string ! IOException;
 
     /** GET on a worker thread — awaitable full round-trip. Stateless
      * (no per-client config), so it is static: the native shim takes no
@@ -195,7 +195,7 @@ class HttpClient {
      * @param url   absolute request URL, e.g. `https://host/path`
      * @param body  raw request payload sent verbatim
      */
-    native fn post(url : string, body : string) : string ! IOException;
+    native fn post(self, url : string, body : string) : string ! IOException;
 
     /** POST on a worker thread — awaitable full round-trip. Stateless,
      * so static for the same reason as `getAsync`. */
@@ -205,19 +205,19 @@ class HttpClient {
      * @param url   absolute request URL, e.g. `https://host/path`
      * @param body  raw request payload sent verbatim
      */
-    native fn put(url : string, body : string) : string ! IOException;
+    native fn put(self, url : string, body : string) : string ! IOException;
     /**
      * Issues a blocking DELETE and returns the response body.
      * @param url  absolute request URL, e.g. `https://host/path`
      */
-    native fn delete(url : string) : string ! IOException;
+    native fn delete(self, url : string) : string ! IOException;
 
     /**
      * Builder-driven send for customised requests. The
      * `HttpRequest` carries url + method + headers + body.
      * @param request  fully-built request carrying url, method, headers, body
      */
-    native fn send(request : HttpRequest) : HttpResponse ! IOException;
+    native fn send(self, request : HttpRequest) : HttpResponse ! IOException;
 }
 
 // ─── HttpRequest / HttpResponse builders ───────────────────
@@ -237,39 +237,39 @@ class HttpRequest {
      * @param url  absolute request URL, e.g. `https://host/path`
      */
     constructor(url : string) {
-        this.handle = 0;
+        self.handle = 0;
     }
 
     /**
-     * Sets the HTTP verb. Returns `this` for chaining. Accepted verbs:
+     * Sets the HTTP verb. Returns `self` for chaining. Accepted verbs:
      * `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS`.
      * @param method  HTTP verb (case-insensitive); unrecognised verbs raise.
      * @throws IllegalArgumentException when `method` is not a known HTTP verb.
      */
-    native fn setMethod(method : string) : HttpRequest ! IllegalArgumentException;
+    native fn setMethod(self, method : string) : HttpRequest ! IllegalArgumentException;
     /**
-     * Sets the request body. Returns `this` for chaining.
+     * Sets the request body. Returns `self` for chaining.
      * @param body  raw request payload sent verbatim
      */
-    native fn setBody(body : string) : HttpRequest;
+    native fn setBody(self, body : string) : HttpRequest;
     /**
-     * Adds one request header. Returns `this` for chaining.
+     * Adds one request header. Returns `self` for chaining.
      * @param name   header field name, e.g. `Content-Type`
      * @param value  header field value
      */
-    native fn addHeader(name : string, value : string) : HttpRequest;
+    native fn addHeader(self, name : string, value : string) : HttpRequest;
     /**
-     * Sets the overall request timeout. Returns `this` for chaining.
+     * Sets the overall request timeout. Returns `self` for chaining.
      * @param millis  timeout in milliseconds
      */
-    native fn setTimeoutMillis(millis : i32) : HttpRequest;
+    native fn setTimeoutMillis(self, millis : i32) : HttpRequest;
 
     /** The target URL. */
-    native fn getUrl() : string;
+    native fn getUrl(self) : string;
     /** The HTTP verb currently set. */
-    native fn getMethod() : string;
+    native fn getMethod(self) : string;
     /** The request body currently set (empty string if none). */
-    native fn getBody() : string;
+    native fn getBody(self) : string;
 }
 
 /**
@@ -279,16 +279,16 @@ class HttpResponse {
     handle : i64;
 
     /** Numeric HTTP status code (e.g. 200, 404). */
-    native fn statusCode() : i32;
+    native fn statusCode(self) : i32;
     /** The full response body. */
-    native fn body() : string;
+    native fn body(self) : string;
     /**
      * Value of one response header, or empty string if absent.
      * @param name  header field name to look up, e.g. `Content-Type`
      */
-    native fn header(name : string) : string;
+    native fn header(self, name : string) : string;
     /** Whether the status code is in the 2xx success range. */
-    native fn isSuccess() : bool;
+    native fn isSuccess(self) : bool;
 }
 
 // ─── InetAddress — host + IP address pair ──────────────────
@@ -311,19 +311,19 @@ class InetAddress {
      * zero — detect via `getHostAddress() == ""`.
      * @param host  hostname or IP literal to resolve
      */
-    native fn getByName(host : string) : InetAddress;
+    native fn getByName(self, host : string) : InetAddress;
     /** The local machine's primary address. */
-    native fn getLocalHost() : InetAddress;
+    native fn getLocalHost(self) : InetAddress;
 
     /** Hostname associated with this address. */
-    native fn getHostName() : string;
+    native fn getHostName(self) : string;
     /** Dotted/colon IP string, or empty if the address is unresolved. */
-    native fn getHostAddress() : string;
+    native fn getHostAddress(self) : string;
 
     /**
      * Non-throwing for the same codegen reason — false on
      * unreachable or invalid handle.
      * @param timeoutMillis  reachability probe timeout in milliseconds
      */
-    native fn isReachable(timeoutMillis : i32) : bool;
+    native fn isReachable(self, timeoutMillis : i32) : bool;
 }

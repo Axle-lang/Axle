@@ -1,6 +1,6 @@
 // game — the rules: advance the snake, eat, grow, detect the end.
 //
-// `Game` implements the `World` contract the main loop drives: feed it a
+// `Game` satisfies the `World` contract the main loop drives: feed it a
 // `Command`, step it, ask whether it finished. Holding the game behind a
 // trait keeps the loop ignorant of the concrete rules — a second mode
 // could implement `World` and drop straight into the same driver.
@@ -21,7 +21,7 @@ trait World {
     fn finished() : bool;
 }
 
-class Game implements World {
+class Game : World {
     snake : Snake;
     food  : Point;
     score : i32;
@@ -29,15 +29,15 @@ class Game implements World {
 
     /** A fresh game: snake centred, first food placed, score zero. */
     constructor() {
-        this.snake = new Snake(boardWidth / 2, boardHeight / 2);
-        this.food = placeFood(this.snake);
-        this.score = 0;
-        this.over = false;
+        self.snake = new Snake(boardWidth / 2, boardHeight / 2);
+        self.food = placeFood(self.snake);
+        self.score = 0;
+        self.over = false;
     }
 
     /** Route a steering command to the snake; quit / idle are no-ops here. */
-    fn applyCommand(c : Command) : void {
-        this.snake.setDirection(toDirection(c));
+    fn applyCommand(mut self, c : Command) : void {
+        self.snake.setDirection(toDirection(c));
     }
 
     /**
@@ -45,33 +45,33 @@ class Game implements World {
      * game; landing on food grows the snake, scores a point, and
      * respawns the food.
      */
-    fn step() : void {
-        if (this.over) {
+    fn step(mut self) : void {
+        if (self.over) {
             return;
         }
-        let nx : i32 = this.snake.nextHeadX();
-        let ny : i32 = this.snake.nextHeadY();
+        let nx : i32 = self.snake.nextHeadX();
+        let ny : i32 = self.snake.nextHeadY();
 
         if (nx < 0 || nx >= boardWidth || ny < 0 || ny >= boardHeight) {
-            this.over = true;
+            self.over = true;
             return;
         }
 
-        let grow : bool = pointAt(this.food, nx, ny);
-        if (this.snake.willHitSelf(nx, ny, grow)) {
-            this.over = true;
+        let grow : bool = pointAt(self.food, nx, ny);
+        if (self.snake.willHitSelf(nx, ny, grow)) {
+            self.over = true;
             return;
         }
 
-        this.snake.advance(grow);
+        self.snake.advance(grow);
         if (grow) {
-            this.score = this.score + 1;
-            this.food = placeFood(this.snake);
+            self.score = self.score + 1;
+            self.food = placeFood(self.snake);
         }
     }
 
     /** Whether the game has ended (wall or self-collision). */
-    fn finished() : bool {
-        return this.over;
+    fn finished(self) : bool {
+        return self.over;
     }
 }

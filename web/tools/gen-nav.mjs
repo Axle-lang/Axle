@@ -1,4 +1,4 @@
-// Generate the docs sidebar nav from docs/src/SUMMARY.md (the mdBook
+// Generate the docs sidebar nav from docs/src/SUMMARY.md (the docs
 // table of contents — the single source of truth for doc structure).
 // Writes apps/docs/src/lib/nav.json: [{ title, items: [{label, href, indent}] }].
 // Run via `pnpm gen:nav`.
@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url)); // web/tools
 const repoRoot = resolve(here, '..', '..');
 const summary = readFileSync(resolve(repoRoot, 'docs/src/SUMMARY.md'), 'utf8');
 
-// Map an mdBook link target to a docs-site route.
+// Map a SUMMARY.md link target to a docs-site route.
 function toHref(target) {
   const p = target.replace(/^\.\//, '').replace(/\\/g, '/');
   if (p === 'introduction.md') return '/';
@@ -27,7 +27,7 @@ let current = null;
 for (const raw of summary.split('\n')) {
   const header = /^#\s+(.+?)\s*$/.exec(raw);
   if (header) {
-    if (header[1].toLowerCase() === 'summary') continue; // mdBook title, not a section
+    if (header[1].toLowerCase() === 'summary') continue; // SUMMARY.md title, not a section
     current = { title: header[1], items: [] };
     sections.push(current);
     continue;

@@ -198,25 +198,35 @@ enum UserCastVerdict {
 }
 
 enum UserCastReject {
-    /// `child as Parent` is fine; `Parent as Child` is sound only once an
-    /// `is` test has proven the type. A proven source already reads as the
-    /// subclass (smart-cast), so the cast classifies as identity here — a
+    /// A cast sound only at runtime with a covering `is` proof: a class
+    /// downcast (`Parent as Child`) or a trait capability query
+    /// (`dyn Mob as Flies`). A proven source already reads as the target
+    /// (smart-cast), so the cast classifies as identity there — a
     /// `Downcast` reaching this point is therefore always unproven.
     Downcast,
-    /// Neither class is in the other's ancestor chain — the cast
-    /// can never succeed at runtime, so reject statically.
+    /// Two classes with no ancestor relationship — the cast can never
+    /// succeed at runtime, so reject statically.
     Unrelated,
 }
 
-/// User↔User cast classification using the class `base` chain. Peels
-/// pointer / arena wrappers from both sides so `let a : Animal* =
-/// dog as Animal*` is accepted (HeapOwned<Dog> → HeapOwned<Animal>
-/// when Dog has Animal in its base chain). Returns:
+/// User↔User cast classification. Covers both the class `base` chain
+/// (`dog as Animal`) and cross-trait / trait-object capability queries
+/// (`mob as Flies`, where `mob : dyn Mob`). Peels pointer / arena
+/// wrappers from both sides so `let a : Animal* = dog as Animal*` is
+/// accepted (HeapOwned<Dog> → HeapOwned<Animal> when Dog has Animal in
+/// its base chain). Returns:
 ///
-/// * `Some(Accept(Reinterpret))` for identity / upcast.
-/// * `Some(Reject(Downcast))` when target is a subclass of source.
-/// * `Some(Reject(Unrelated))` when neither side is in the other's
-///   chain.
+/// * `Some(Accept(Reinterpret))` for identity or a **statically-known**
+///   upcast (a subclass to an ancestor, a class to a trait it implements,
+///   a sub-trait to a super-trait it extends) — the object pointer and
+///   its tag are unchanged, only the static view widens.
+/// * `Some(Reject(Downcast))` when the cast is sound only at runtime —
+///   a class downcast (`Parent as Child`) or a trait capability query
+///   (`dyn Mob as Flies`): both require a covering `is` proof, which
+///   narrows the source so it re-classifies as the identity Reinterpret
+///   above.
+/// * `Some(Reject(Unrelated))` when both sides are classes with no
+///   ancestor relationship — statically impossible.
 /// * `None` if the pair isn't a User↔User shape — the structural
 ///   classifier handles those.
 fn classify_user_cast(ctx: &LowerCtx, from: &HirType, to: &HirType) -> Option<UserCastVerdict> {
@@ -225,15 +235,42 @@ fn classify_user_cast(ctx: &LowerCtx, from: &HirType, to: &HirType) -> Option<Us
     if from_id == to_id {
         return Some(UserCastVerdict::Accept(CastKind::Reinterpret));
     }
-    // Upcast: `to` is in `from`'s base chain — child as Parent.
-    if ctx.is_subclass_or_same(from_id, to_id) {
+    let from_trait = is_trait_type(ctx, from_id);
+    let to_trait = is_trait_type(ctx, to_id);
+    // Both sides are classes — the class `base` chain decides.
+    if !from_trait && !to_trait {
+        // Upcast: `to` is in `from`'s base chain — child as Parent.
+        if ctx.is_subclass_or_same(from_id, to_id) {
+            return Some(UserCastVerdict::Accept(CastKind::Reinterpret));
+        }
+        // Downcast: `from` is in `to`'s base chain — Parent as Child.
+        if ctx.is_subclass_or_same(to_id, from_id) {
+            return Some(UserCastVerdict::Reject(UserCastReject::Downcast));
+        }
+        return Some(UserCastVerdict::Reject(UserCastReject::Unrelated));
+    }
+    // A trait sits on at least one side — a capability relationship, not a
+    // `base` chain. A statically-known capability (the source provably
+    // implements the trait target, or a sub-trait extends the super-trait
+    // target) is a safe upcast reinterpret; `is_subclass_or_same` already
+    // consults the implements / extends graph for a trait `sup`.
+    if to_trait && ctx.is_subclass_or_same(from_id, to_id) {
         return Some(UserCastVerdict::Accept(CastKind::Reinterpret));
     }
-    // Downcast: `from` is in `to`'s base chain — Parent as Child.
-    if ctx.is_subclass_or_same(to_id, from_id) {
-        return Some(UserCastVerdict::Reject(UserCastReject::Downcast));
-    }
-    Some(UserCastVerdict::Reject(UserCastReject::Unrelated))
+    // Otherwise the concrete type is only known at runtime — a capability
+    // query (`dyn Mob as Flies`) accepted only once a covering `is` has
+    // proven it (the `is`-narrowing then makes this the identity case).
+    Some(UserCastVerdict::Reject(UserCastReject::Downcast))
+}
+
+/// `true` when `id` names a `trait` type def. Bounds-safe: an
+/// out-of-range id (malformed / minimal program) degrades to `false`
+/// rather than panicking.
+fn is_trait_type(ctx: &LowerCtx, id: axle_hir::TypeId) -> bool {
+    matches!(
+        ctx.program.types.get(id.0 as usize).map(|(_, d)| d),
+        Some(axle_hir::HirTypeDef::Trait { .. })
+    )
 }
 
 pub(crate) fn type_check(
@@ -553,6 +590,8 @@ mod tests {
         let id = ctx.program.push_type(axle_hir::HirTypeDef::Enum {
             name: "Color".into(),
             backing: HirType::I32,
+            implements: Vec::new(),
+            methods: Vec::new(),
             variants: vec![],
             span: sp(),
         });
@@ -617,6 +656,8 @@ mod tests {
         let enum_id = ctx.program.push_type(axle_hir::HirTypeDef::Enum {
             name: "Color".into(),
             backing: HirType::I32,
+            implements: Vec::new(),
+            methods: Vec::new(),
             variants: vec![],
             span: sp(),
         });

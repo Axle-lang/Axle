@@ -4,17 +4,17 @@
 // `<T: Drawable>` bound by shape. `Holder` only uses `T` for the bound
 // (no `T`-typed field), isolating the bound check from storage/ownership.
 trait Drawable {
-    fn draw() : i32;
+    fn draw(self) : i32;
 }
 
 class Plain {
     n : i32;
 
     constructor(n : i32) {
-        this.n = n;
+        self.n = n;
     }
-    fn draw() : i32 {
-        return this.n;
+    fn draw(self) : i32 {
+        return self.n;
     }
 }
 
@@ -22,7 +22,7 @@ class Holder<T : Drawable> {
     tag : i32;
 
     constructor() {
-        this.tag = 0;
+        self.tag = 0;
     }
 }
 

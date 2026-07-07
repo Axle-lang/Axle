@@ -122,6 +122,8 @@ fn test_enum_decl() {
                 span: Span::new(8, 16),
             },
         ],
+        methods: vec![],
+        implements: vec![],
     };
     assert_eq!(enm.name, "Status");
     assert_eq!(enm.variants.len(), 2);

@@ -194,7 +194,7 @@ pub struct HirClassExport {
     pub generic_params: Vec<String>,
     /// The class's **full** method table in slot order — short member
     /// names, ctor/dtor included — as the stdlib build laid it out. A
-    /// generic class's carried body addresses an internal `this.method(…)`
+    /// generic class's carried body addresses an internal `self.method(…)`
     /// call by `MethodId` (the slot), which is stdlib-build-relative; the
     /// user side filters the ctor out of [`Self::methods`] and appends it,
     /// so the slots shift. Synthesis re-maps each `MethodId` by matching

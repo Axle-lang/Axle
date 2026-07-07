@@ -6,7 +6,7 @@ Roots (`Object` / `Throwable` / `Exception` / `Error`) live in [`../runtime/lang
 
 > **Field inheritance is wired**: an exception inherits its base's fields and prepends them to its own, so `exception IOException` gets `message` from `Exception` — `e.message` resolves correctly in `catch` blocks. An exception that wants an integer code declares its own `code` field.
 >
-> **Constructor inheritance is NOT** — an exception that needs a ctor declares one in its body (class grammar); it forwards the message to the base with `super(message)` (first statement), then sets its own fields. A ctor never assigns `this.message` directly.
+> **Constructor inheritance is NOT** — an exception that needs a ctor declares one in its body (class grammar); it forwards the message to the base with `super(message)` (first statement), then sets its own fields. A ctor never assigns `self.message` directly.
 >
 > **Error sets ride the `!` syntax** — a fallible signature lists the exceptions it raises after a `!` (`fn read() : i32 ! IOException`). There is no `throws` keyword; `!` is the single surface for checked-error declaration, and `catch` / the `?` operator consume it.
 >
@@ -17,24 +17,24 @@ Roots (`Object` / `Throwable` / `Exception` / `Error`) live in [`../runtime/lang
 Sema does **not** require a `!` error-set declaration or a `catch`.
 
 - `exception RuntimeException`
-- `exception IllegalArgumentException extends RuntimeException`
-- `exception IllegalStateException extends RuntimeException`
-- `exception NullPointerException extends RuntimeException`
-- `exception IndexOutOfBoundsException extends RuntimeException`
-- `exception ArithmeticException extends RuntimeException`
-- `exception ClassCastException extends RuntimeException`
-- `exception UnsupportedOperationException extends RuntimeException`
-- `exception NoSuchElementException extends RuntimeException`
-- `exception ConcurrentModificationException extends RuntimeException`
+- `exception IllegalArgumentException : RuntimeException`
+- `exception IllegalStateException : RuntimeException`
+- `exception NullPointerException : RuntimeException`
+- `exception IndexOutOfBoundsException : RuntimeException`
+- `exception ArithmeticException : RuntimeException`
+- `exception ClassCastException : RuntimeException`
+- `exception UnsupportedOperationException : RuntimeException`
+- `exception NoSuchElementException : RuntimeException`
+- `exception ConcurrentModificationException : RuntimeException`
 
 ## Checked — sema E0005 requires a `!` error set or `catch`
 
 - `exception IOException`
-- `exception FileNotFoundException extends IOException`
-- `exception EOFException extends IOException`
-- `exception SocketException extends IOException`
-- `exception ConnectException extends IOException`
-- `exception HttpException extends IOException`
+- `exception FileNotFoundException : IOException`
+- `exception EOFException : IOException`
+- `exception SocketException : IOException`
+- `exception ConnectException : IOException`
+- `exception HttpException : IOException`
 - `exception InterruptedException`
 - `exception TimeoutException`
 - `exception ParseException`

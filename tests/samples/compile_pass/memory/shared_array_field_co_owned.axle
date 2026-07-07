@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // The collection `add` shape: a method stores a `Shared<U>` *parameter* into a
-// backing-array field (`this.slot[i] = g`). Storing a `Shared` is co-ownership,
+// backing-array field (`self.slot[i] = g`). Storing a `Shared` is co-ownership,
 // not an escaping borrow, so the borrow-escape check (E0513) exempts a
 // `HeapShared` value stored into a field or array element; `refcount_balance`
 // incs at the store and the owner's destructor decs each slot. The drop must
@@ -13,10 +13,10 @@ use std::ffi::libc::mem::libc_free;
 
 class Guard {
     cell : i64;
-    constructor(c : i64) { this.cell = c; }
+    constructor(c : i64) { self.cell = c; }
     drop() {
         unsafe {
-            let p : ptr<i32> = this.cell as ptr<i32>;
+            let p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }
@@ -24,9 +24,9 @@ class Guard {
 
 class Box {
     slot : Shared<Guard>[];
-    constructor() { this.slot = malloc<Shared<Guard>>(2); }
-    fn put(g : Shared<Guard>) {
-        this.slot[0] = g;
+    constructor() { self.slot = malloc<Shared<Guard>>(2); }
+    fn put(mut self, g : Shared<Guard>) {
+        self.slot[0] = g;
     }
 }
 

@@ -12,14 +12,14 @@ class Pair<K, V> {
     value : V;
 
     constructor(own key : K, own value : V) {
-        this.key = key;
-        this.value = value;
+        self.key = key;
+        self.value = value;
     }
-    fn getKey() : K {
-        return this.key;
+    fn getKey(self) : K {
+        return self.key;
     }
-    fn getValue() : V {
-        return this.value;
+    fn getValue(self) : V {
+        return self.value;
     }
 }
 
@@ -27,7 +27,7 @@ class Tag {
     id : i32;
 
     constructor(id : i32) {
-        this.id = id;
+        self.id = id;
     }
 }
 
@@ -35,7 +35,7 @@ class Note {
     n : i32;
 
     constructor(n : i32) {
-        this.n = n;
+        self.n = n;
     }
 }
 

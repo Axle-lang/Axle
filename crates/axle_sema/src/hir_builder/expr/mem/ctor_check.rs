@@ -22,7 +22,7 @@ use axle_hir::{naming, HirExpr, HirType, TypeId};
 ///
 /// The constructor lives as a top-level `HirFunction` named
 /// `Class::__ctor` after synthesis (`naming::ctor_of`). Its first
-/// parameter is the receiver `this`, which `new Class(…)` supplies
+/// parameter is the receiver `self`, which `new Class(…)` supplies
 /// implicitly — user args compare against `params.len() - 1`. No-op
 /// when the ctor hasn't been registered yet (forward reference /
 /// parameterless default).
@@ -72,7 +72,9 @@ pub(super) fn check_ctor_signature_on(
 fn inherited_ctor_user_param_types(ctx: &LowerCtx, class_id: TypeId) -> Option<Vec<HirType>> {
     let (_, def) = ctx.program.types.get(class_id.0 as usize)?;
     let mut probe = match def {
-        axle_hir::HirTypeDef::Class { base, .. } => *base,
+        axle_hir::HirTypeDef::Class { base, .. } | axle_hir::HirTypeDef::Exception { base, .. } => {
+            *base
+        }
         _ => None,
     };
     while let Some(c) = probe {
@@ -92,7 +94,8 @@ fn inherited_ctor_user_param_types(ctx: &LowerCtx, class_id: TypeId) -> Option<V
             .types
             .get(c.0 as usize)
             .and_then(|(_, d)| match d {
-                axle_hir::HirTypeDef::Class { base, .. } => *base,
+                axle_hir::HirTypeDef::Class { base, .. }
+                | axle_hir::HirTypeDef::Exception { base, .. } => *base,
                 _ => None,
             });
     }

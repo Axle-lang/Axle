@@ -60,7 +60,9 @@ impl<'hir> TypeIndices<'hir> {
         // asking "is there a HirTypeDef for this TypeId" get O(1)).
         for (type_id, def) in &program.types {
             indices.class_defs.insert(*type_id, def);
-            if let HirTypeDef::Class { name, base, .. } = def {
+            if let HirTypeDef::Class { name, base, .. } | HirTypeDef::Exception { name, base, .. } =
+                def
+            {
                 indices.class_by_name.insert(name.as_str(), *type_id);
                 indices.class_bases.insert(*type_id, *base);
             }
@@ -104,7 +106,7 @@ impl<'hir> TypeIndices<'hir> {
             }
         }
         for (class_id, def) in &program.types {
-            if let HirTypeDef::Class { name, .. } = def {
+            if let HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } = def {
                 if !indices.constructors.contains_key(class_id) {
                     let qualified_ctor = ctor_of(name);
                     if let Some(ctor_fn) =

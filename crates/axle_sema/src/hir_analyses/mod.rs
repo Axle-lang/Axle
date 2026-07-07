@@ -46,6 +46,7 @@ pub mod tail_expr;
 pub mod template_body;
 pub mod termination;
 pub mod trait_box_synth;
+pub mod trait_impl_closure;
 pub mod trait_vtables;
 pub mod zero_init;
 

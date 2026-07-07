@@ -48,21 +48,24 @@ pub struct WhenMethod {
     pub short_name: String,
 }
 
-/// One primitive→trait box: the synthesised single-field class that wraps a
-/// primitive `prim` so it carries the `__type_id` RTTI header a trait-typed
-/// slot needs, plus the per-method unbox shims its dispatch row points at.
+/// One value→trait box: the synthesised single-field class that wraps a
+/// header-less value (`value_ty` — a primitive, or a `User` struct/enum) so
+/// it carries the `__type_id` RTTI header a trait-typed slot needs, plus the
+/// per-method unbox shims its dispatch row points at.
 ///
-/// Recorded by sema's primitive→trait coercion when a primitive flows into a
-/// trait-typed argument, and consumed by
-/// [`crate::HirProgram::trait_box_rows`]. The `box_class` is a plain (non-
-/// throwable) class whose RTTI tag sits at offset 0 — exactly the shape
-/// codegen's trait dispatch loads off a receiver pointer. `shims[i]` is the
-/// `FunctionId` to run for the `i`-th trait contract method: it loads the
-/// boxed value and tail-calls the matching `impl Self` value-self body.
+/// Recorded by sema's value→trait coercion when such a value flows into a
+/// trait-typed slot, and consumed by [`crate::HirProgram::trait_box_rows`].
+/// The `box_class` is a plain (non-throwable) class whose RTTI tag sits at
+/// offset 0 — exactly the shape codegen's trait dispatch loads off a receiver
+/// pointer. `shims[i]` is the `FunctionId` to run for the `i`-th trait
+/// contract method: it loads the boxed value and tail-calls the concrete
+/// body (a primitive `impl Self` value-self body, or the struct/enum's
+/// inherent method / grafted default), passing the receiver in the shape
+/// that body's own `self` slot declares.
 #[derive(Debug, Clone)]
 pub struct TraitBoxRow {
     pub trait_id: TypeId,
-    pub prim: HirType,
+    pub value_ty: HirType,
     pub box_class: TypeId,
     pub shims: Vec<FunctionId>,
 }

@@ -10,12 +10,12 @@ class Point {
     x : f64,
     y : f64,
     constructor(x : f64, y : f64) {
-        this.x = x;
-        this.y = y;
+        self.x = x;
+        self.y = y;
     }
-    fn dist(other : Point) : f64 {
-        let dx : f64 = this.x - other.x;
-        let dy : f64 = this.y - other.y;
+    fn dist(self, other : Point) : f64 {
+        let dx : f64 = self.x - other.x;
+        let dy : f64 = self.y - other.y;
         return Math::sqrt(dx * dx + dy * dy);
     }
 }

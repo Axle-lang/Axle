@@ -52,7 +52,10 @@ pub fn code_lens(doc: &Document, uri: &Url) -> Vec<CodeLens> {
     }
 
     for (idx, (_, def)) in hir.types.iter().enumerate() {
-        if !matches!(def, HirTypeDef::Class { .. } | HirTypeDef::Trait { .. }) {
+        if !matches!(
+            def,
+            HirTypeDef::Class { .. } | HirTypeDef::Exception { .. } | HirTypeDef::Trait { .. }
+        ) {
             continue;
         }
         let tid = TypeId::new(idx as u32);
@@ -168,7 +171,11 @@ fn reference_target(hir: &HirProgram, fid: u32) -> RefTarget {
     if let Some(f) = hir.functions.get(fid as usize) {
         if let HirFunctionKind::Method { class, .. } = &f.kind {
             let class = *class;
-            if let Some((_, HirTypeDef::Class { methods, .. })) = hir.types.get(class.0 as usize) {
+            if let Some((
+                _,
+                HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. },
+            )) = hir.types.get(class.0 as usize)
+            {
                 if let Some(idx) = methods.iter().position(|m| m.0 == fid) {
                     return RefTarget::Method {
                         class,

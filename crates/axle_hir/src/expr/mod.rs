@@ -135,8 +135,8 @@ pub enum HirExprKind {
         discriminant: i64,
         payload: Vec<HirExpr>,
     },
-    /// `this` / `self`.
-    This,
+    /// `self` — the method/constructor receiver.
+    SelfExpr,
 
     // === Operators (partitioned by family) ===
     ArithBinary(HirArithBinary),
@@ -174,8 +174,26 @@ pub enum HirExprKind {
     MallocArray(HirMallocArray),
     /// Struct literal: `StructName { field: value, … }`.
     StructInit(HirStructInit),
-    /// `[a, b, c]` array literal.
+    /// `[a, b, c]` array literal — the headerless inline / stack-promotable
+    /// form, typed `Array { size: Static(N) }`.
     ArrayInit(Vec<HirExpr>),
+    /// `[a, b, c]` array literal **targeting a dynamic `T[]` slot** — a heap
+    /// buffer carrying the `[ capacity | length ]` header exactly like
+    /// `malloc<T>(n)`, typed `Array { size: Dynamic }` so it flows into a
+    /// `T[]` parameter / return / field and is bounds-checked off the header.
+    /// Sema (`hir_builder::expr::mem::collections`) produces this only when the
+    /// target type is `Array { size: Dynamic }`; codegen allocates via
+    /// `mem::malloc_array` (count = element count) and stores each element.
+    /// The owning local is freed once at scope exit via the dynamic-array
+    /// `FreeArray` / `DropArray` path (`hir_passes::drop_insertion`).
+    HeapArrayInit {
+        elements: Vec<HirExpr>,
+        /// Allocation tier, finalised by
+        /// `axle_sema::hir_analyses::alloc_routing`. Always a libc/huge heap
+        /// tier (never stack) — a headerless stack buffer could not carry the
+        /// `[ capacity | length ]` header the `T[]` contract requires.
+        strategy: crate::HirAllocStrategy,
+    },
     /// `T[count]` / `T[count](value)` typed-array constructor (the
     /// surface form is normalised in the parser — see
     /// `axle_ast::ExpressionKind::ArrayRepeat`). The HIR type is

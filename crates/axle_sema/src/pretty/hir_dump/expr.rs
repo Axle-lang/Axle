@@ -49,7 +49,7 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
         HirExprKind::Global(id) => {
             let _ = write!(out, "global#{}", id.0);
         }
-        HirExprKind::This => out.push_str("this"),
+        HirExprKind::SelfExpr => out.push_str("self"),
         HirExprKind::Field(f) => write_field(out, program, f, "."),
         HirExprKind::SafeField(f) => write_field(out, program, f, "?."),
         HirExprKind::Index(idx) => write_index(out, program, idx),
@@ -120,6 +120,16 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             out.push_str("](");
             write_expr(out, program, value);
             out.push(')');
+        }
+        HirExprKind::HeapArrayInit { elements, .. } => {
+            out.push_str("heap[");
+            for (i, el) in elements.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_expr(out, program, el);
+            }
+            out.push(']');
         }
         HirExprKind::TupleInit(elems) => {
             out.push('(');

@@ -3,15 +3,15 @@
 // — the trait → super-trait subtyping leg. `take_base(s)` passes the `Sub`
 // receiver where `Base` is expected. take_base→base()=0, plus s.sub()=5 → 5.
 trait Base {
-    fn base() : i32;
+    fn base(self) : i32;
 }
 trait Sub : Base {
-    fn sub() : i32;
+    fn sub(self) : i32;
 }
-class Impl implements Sub {
+class Impl : Sub {
     constructor() {}
-    fn sub() : i32 { return 5; }
-    fn base() : i32 { return 0; }
+    fn sub(self) : i32 { return 5; }
+    fn base(self) : i32 { return 0; }
 }
 fn take_base(b : Base) : i32 { return b.base(); }
 fn use_sub(s : Sub) : i32 {

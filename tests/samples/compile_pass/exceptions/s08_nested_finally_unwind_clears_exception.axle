@@ -20,10 +20,10 @@ class Counter {
     n : i32;
 
     constructor() {
-        this.n = 0;
+        self.n = 0;
     }
-    fn bump() : void {
-        this.n = this.n + 1; // a call inside a finally
+    fn bump(mut self) : void {
+        self.n = self.n + 1; // a call inside a finally
     }
 }
 

@@ -89,6 +89,8 @@ fn test_declaration_enum() {
         name: "Color".to_string(),
         backing: None,
         variants: vec![variant],
+        methods: vec![],
+        implements: vec![],
     };
 
     let decl = Declaration::new(DeclarationKind::Enum(enm), Span::new(0, 10), NodeId::new(0));

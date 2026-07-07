@@ -30,7 +30,16 @@ fn lower_contract_method(
     has_default: bool,
     span: Span,
 ) -> HirTraitMethod {
-    let params = params
+    // Strip a leading `self` / `mut self` receiver from the contract: the
+    // contract compares against an impl's *user* params (the impl's receiver
+    // is likewise stripped by `convert_method`). A trait instance-method
+    // contract is spelled `fn f(self) : T;`; the receiver is the parser's
+    // `self`-named, `Inferred`-typed sentinel.
+    let has_receiver = params.first().is_some_and(|p| {
+        p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, AxleType::Inferred)
+    });
+    let user_params = if has_receiver { &params[1..] } else { params };
+    let params = user_params
         .iter()
         .map(|p| {
             HirParameter::new(
@@ -82,9 +91,22 @@ pub(in crate::hir_builder) fn resolve_impl_self_types(
 /// AST, so it type-checks (and reports arity / return mismatches) like any
 /// other call once lowered through the value-self path.
 fn delegate_body(method: &TraitMethod, g: &str, span: Span) -> AstBlock {
-    let mut args = Vec::with_capacity(method.params.len() + 1);
-    args.push(Expression::new(ExpressionKind::This, span, NodeId::new(0)));
-    for p in &method.params {
+    // Skip a leading `self` receiver: it is forwarded as `self` (the value
+    // receiver) below, not as a named user argument.
+    let user_params = if method.params.first().is_some_and(|p| {
+        p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, AxleType::Inferred)
+    }) {
+        &method.params[1..]
+    } else {
+        &method.params[..]
+    };
+    let mut args = Vec::with_capacity(user_params.len() + 1);
+    args.push(Expression::new(
+        ExpressionKind::SelfExpr,
+        span,
+        NodeId::new(0),
+    ));
+    for p in user_params {
         args.push(Expression::new(
             ExpressionKind::Identifier(p.name.clone()),
             span,

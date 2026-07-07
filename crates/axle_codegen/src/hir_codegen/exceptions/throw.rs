@@ -124,7 +124,7 @@ fn stdlib_exception_name<'ctx, 'hir>(
         return None;
     }
     match cg.hir.types.get(id.0 as usize) {
-        Some((_, HirTypeDef::Class { name, .. })) => Some(name.clone()),
+        Some((_, HirTypeDef::Exception { name, .. })) => Some(name.clone()),
         _ => None,
     }
 }

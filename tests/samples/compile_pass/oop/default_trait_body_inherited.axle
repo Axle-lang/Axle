@@ -1,21 +1,21 @@
 // EXPECTED_EXIT: 0
 // A trait supplies a default body: `Printable` declares `show()` and gives
-// `print()` a default implementation calling `this.show()`. `Label`
-// implements `show()` but omits `print()`, so it inherits the default —
+// `print()` a default implementation calling `self.show()`. `Label`
+// satisfies `show()` but omits `print()`, so it inherits the default —
 // conformance accepts the omission and lowering grafts the trait body onto
 // `Label` as its own method. `lbl.print()` dispatches to that grafted body
 // and prints the label text. (Exit stays 0; the print is the observable.)
 trait Printable {
-    fn show() : string;
-    fn print() : void {
-        Console::println(this.show());
+    fn show(self) : string;
+    fn print(self) : void {
+        Console::println(self.show());
     }
 }
 
 class Label : Printable {
     text : string,
-    constructor(t : string) { this.text = t; }
-    fn show() : string { return this.text; }
+    constructor(t : string) { self.text = t; }
+    fn show(self) : string { return self.text; }
 }
 
 fn main() : i32 {

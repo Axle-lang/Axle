@@ -130,10 +130,13 @@ pub(crate) fn build_stdlib_metadata(
             .types
             .iter()
             .filter_map(|(_, def)| match def {
-                HirTypeDef::Class { name, .. } if is_own_class(name) => {
+                HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. }
+                    if is_own_class(name) =>
+                {
                     class_export(hir, def, module_docs)
                 }
                 HirTypeDef::Class { .. }
+                | HirTypeDef::Exception { .. }
                 | HirTypeDef::Struct { .. }
                 | HirTypeDef::Enum { .. }
                 | HirTypeDef::Trait { .. }
@@ -320,17 +323,29 @@ fn class_export(
     def: &axle_hir::HirTypeDef,
     module_docs: Option<&doc_index::ModuleDocs>,
 ) -> Option<axle_hir::stdlib_metadata::HirClassExport> {
-    let axle_hir::HirTypeDef::Class {
-        name,
-        fields,
-        base,
-        traits,
-        methods,
-        type_params,
-        ..
-    } = def
-    else {
-        return None;
+    // Exceptions export through the same class-shaped metadata entry so
+    // user sema can `use` and catch them; the on-disk schema is unchanged
+    // (they carry no generics, so `type_params` is empty).
+    let empty_type_params: Vec<String> = Vec::new();
+    let (name, fields, base, traits, methods, type_params) = match def {
+        axle_hir::HirTypeDef::Class {
+            name,
+            fields,
+            base,
+            traits,
+            methods,
+            type_params,
+            ..
+        } => (name, fields, base, traits, methods, type_params),
+        axle_hir::HirTypeDef::Exception {
+            name,
+            fields,
+            base,
+            traits,
+            methods,
+            ..
+        } => (name, fields, base, traits, methods, &empty_type_params),
+        _ => return None,
     };
     let method_names = class_method_names(hir, methods);
     let method_docs: Vec<Option<String>> = method_names
@@ -510,7 +525,7 @@ fn trait_default_body_export(
 
 /// Whether `body` is within the shape the user-side metadata graft can
 /// relocate today: a self-referential primitive body (literals / locals /
-/// params / `this` / primitive operators, returned or evaluated) carrying
+/// params / `self` / primitive operators, returned or evaluated) carrying
 /// no field access, call, allocation, cast or other construct whose
 /// embedded id the minimal user-side remap leaves untouched. A `false`
 /// here turns into an actionable build error (see
@@ -556,7 +571,7 @@ impl axle_hir::HirVisit for GraftableCheck {
             | K::NullLiteral
             | K::Local(_)
             | K::Param(_)
-            | K::This
+            | K::SelfExpr
             | K::ArithBinary(_)
             | K::LogicBinary(_)
             | K::BitBinary(_)
@@ -618,6 +633,7 @@ impl axle_hir::HirVisitMut for GenericBodySpanSynth {
 pub(crate) fn type_name_of(hir: &axle_hir::HirProgram, id: axle_hir::TypeId) -> Option<String> {
     hir.types.get(id.0 as usize).map(|(_, def)| match def {
         axle_hir::HirTypeDef::Class { name, .. }
+        | axle_hir::HirTypeDef::Exception { name, .. }
         | axle_hir::HirTypeDef::Struct { name, .. }
         | axle_hir::HirTypeDef::Trait { name, .. }
         | axle_hir::HirTypeDef::Enum { name, .. }
@@ -641,7 +657,11 @@ fn transitive_extends(hir: &axle_hir::HirProgram, base: Option<axle_hir::TypeId>
             break;
         }
         match hir.types.get(id.0 as usize) {
-            Some((_, axle_hir::HirTypeDef::Class { name, base, .. })) => {
+            Some((
+                _,
+                axle_hir::HirTypeDef::Class { name, base, .. }
+                | axle_hir::HirTypeDef::Exception { name, base, .. },
+            )) => {
                 out.push(name.clone());
                 cur = *base;
             }

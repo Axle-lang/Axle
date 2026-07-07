@@ -83,8 +83,8 @@ mod tests {
         let mut c = Carrier {
             ids: NodeIdAllocator::new(10),
         };
-        let a = c.build_expr(Span::dummy(), HirType::Unit, HirExprKind::This);
-        let b = c.build_expr(Span::dummy(), HirType::Unit, HirExprKind::This);
+        let a = c.build_expr(Span::dummy(), HirType::Unit, HirExprKind::SelfExpr);
+        let b = c.build_expr(Span::dummy(), HirType::Unit, HirExprKind::SelfExpr);
         assert_eq!(a.id, HirNodeId::new(10));
         assert_eq!(b.id, HirNodeId::new(11));
         assert_ne!(a.id, b.id, "each build_expr must mint a distinct id");

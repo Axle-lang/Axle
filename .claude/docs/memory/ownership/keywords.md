@@ -18,6 +18,27 @@ The keyword sits *before* the parameter name. It records the contract on the bin
 
 The three forms share **the same runtime representation** (one pointer). Only the contract differs. That's why they're spelled as prefix qualifiers, not as types.
 
+## The method receiver — `self` / `mut self` / `own self`
+
+An instance method on a `class` / `struct` / `enum` / `trait` names its receiver as an **explicit first parameter**, carrying the same three contracts applied to the receiver:
+
+| Receiver | Semantics |
+|---|---|
+| `self` | Read-only borrow of the receiver. Fields may be read; a write to a field is rejected by the lvalue lowerer, exactly like a non-`mut` parameter. |
+| `mut self` | Mutable borrow. Field writes are permitted and — for a class or a by-pointer struct receiver — visible on the caller's binding. |
+| `own self` | Consumes the receiver; the callee takes ownership. |
+
+The body refers to the receiver through `self`. A method with **no** `self` receiver is a static / associated function called on the type. Constructors and destructors (`drop()`) do not spell a receiver: they carry an **implicit mutable receiver**, so their bodies use `self` and may write fields (a `readonly` field is writable only there). `this` is not a keyword.
+
+```axle
+class Counter {
+    n : i32,
+    constructor()          { self.n = 0 }        // implicit mutable receiver
+    fn get(self) : i32     { return self.n }      // read-only borrow
+    fn bump(mut self)      { self.n = self.n + 1 } // mutating receiver
+}
+```
+
 ## Subtleties
 
 - Passing a `mut` borrow across `spawn` is rejected (`E0509`) — cross-thread mutable aliasing would race.

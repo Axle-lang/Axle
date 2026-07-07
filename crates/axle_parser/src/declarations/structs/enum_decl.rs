@@ -2,30 +2,39 @@
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::{DeclarationKind, EnumDecl, EnumVariant};
+use axle_ast::{AxleType, DeclarationKind, EnumDecl, EnumVariant, FunctionDecl};
 use axle_lexer::Token;
+
+/// One parsed enum-body member — a variant or a method — routed into the
+/// matching collection by `parse_enum_decl`. Mirrors the struct body's
+/// field/method split.
+enum EnumBodyMember {
+    Variant(EnumVariant),
+    Method(FunctionDecl),
+}
 
 impl Parser {
     pub(crate) fn parse_enum_decl(&mut self) -> Result<DeclarationKind, ParseError> {
         self.expect(Token::Enum)?;
         let name = self.expect_identifier()?;
 
-        // Optional backing type: `enum E : i32 { … }` (tag width).
-        let backing = if self.match_token(&Token::Colon) {
-            Some(self.parse_type()?)
-        } else {
-            None
-        };
+        // Optional `: <backing?>, <traits…>` supertype clause. A leading
+        // primitive type is the backing tag width (`enum E : i32`); every
+        // other name — and anything after a comma — is a trait
+        // (`enum E : Area`, `enum Flags : i32, Serialize`).
+        let (backing, implements) = self.parse_enum_supertypes()?;
 
         self.expect(Token::LBrace)?;
         let mut variants = vec![];
+        let mut methods = vec![];
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
-            // Recover per variant: a malformed one is recorded and the body
-            // resyncs to the next member, so one stray token never discards
-            // the whole enum. See `parse_class_body`.
-            match self.parse_enum_variant() {
-                Ok(variant) => variants.push(variant),
+            // Recover per member: a malformed variant/method is recorded and
+            // the body resyncs to the next member, so one stray token never
+            // discards the whole enum. See `parse_class_body`.
+            match self.parse_enum_member() {
+                Ok(EnumBodyMember::Variant(variant)) => variants.push(variant),
+                Ok(EnumBodyMember::Method(method)) => methods.push(method),
                 Err(e) => {
                     self.add_error(e);
                     self.synchronize_in_type_body();
@@ -39,7 +48,48 @@ impl Parser {
             name,
             backing,
             variants,
+            methods,
+            implements,
         }))
+    }
+
+    /// Parse the enum `: <backing?>, <traits…>` supertype clause. Returns
+    /// the optional backing type (tag width) and the trait names.
+    ///
+    /// Classification rule: the first supertype is the backing type when it
+    /// is a primitive type token — these can never name a trait, since a
+    /// trait reference is an identifier — and a trait otherwise. Every
+    /// entry after the first comma is a trait. A leading non-integer
+    /// primitive (`enum E : f32`) is still routed to the backing so sema
+    /// reports it as a non-integer backing rather than a missing trait.
+    fn parse_enum_supertypes(&mut self) -> Result<(Option<AxleType>, Vec<String>), ParseError> {
+        if !self.match_token(&Token::Colon) {
+            return Ok((None, vec![]));
+        }
+        let mut backing = None;
+        let mut implements = vec![];
+        if Self::is_type_token(&self.peek()) {
+            backing = Some(self.parse_type()?);
+        } else {
+            implements.push(self.expect_identifier()?);
+        }
+        while self.match_token(&Token::Comma) {
+            implements.push(self.expect_identifier()?);
+        }
+        Ok((backing, implements))
+    }
+
+    /// Parse one enum-body member — a method (`fn` shape) or a variant.
+    /// The `fn` keyword unambiguously starts a method; everything else is a
+    /// variant, so a variant name never collides with the method form.
+    fn parse_enum_member(&mut self) -> Result<EnumBodyMember, ParseError> {
+        match self.try_parse_method()? {
+            Some(DeclarationKind::Function(method)) => Ok(EnumBodyMember::Method(method)),
+            // A `fn`-shaped member that isn't a function is a parser
+            // inconsistency; fall through to the variant path rather than
+            // silently dropping it (mirrors the struct member split).
+            Some(_) | None => Ok(EnumBodyMember::Variant(self.parse_enum_variant()?)),
+        }
     }
 
     /// Parse one enum variant: `Name [(T, …)] [= discriminant] [,]`.

@@ -44,7 +44,7 @@ mod tests {
         let shim = FunctionId::new(7);
         p.trait_box_rows.push(TraitBoxRow {
             trait_id,
-            prim: HirType::I32,
+            value_ty: HirType::I32,
             box_class,
             shims: vec![shim],
         });

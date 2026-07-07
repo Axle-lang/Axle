@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // A `let s = <concat>` built each loop iteration and passed to a method
-// that PARKS it in a field (`Box.set` → `this.s = v`) must NOT be freed
+// that PARKS it in a field (`Box.set` → `self.s = v`) must NOT be freed
 // on the loop back-edge — the field still points at it after the loop.
 // Guards the conservative "a method may retain its argument" rule in
 // `ffi_string_ownership::arg_is_moved`: narrowing it to the collection
@@ -8,9 +8,9 @@
 // read is a use-after-free (observed as a wrong byte).
 class Box {
     s : string;
-    constructor() { this.s = "init"; }
-    fn set(v : string) : void { this.s = v; }
-    fn get() : string { return this.s; }
+    constructor() { self.s = "init"; }
+    fn set(mut self, v : string) : void { self.s = v; }
+    fn get(self) : string { return self.s; }
 }
 
 fn main() : i32 {

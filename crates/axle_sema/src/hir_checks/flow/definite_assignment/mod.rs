@@ -364,7 +364,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirExprKind::SafeField(_)
             | HirExprKind::Index(_)
             | HirExprKind::ScopedPath { .. }
-            | HirExprKind::This
+            | HirExprKind::SelfExpr
             | HirExprKind::ArithBinary(_)
             | HirExprKind::CmpBinary(_)
             | HirExprKind::BitBinary(_)
@@ -398,6 +398,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirExprKind::StructInit(_)
             | HirExprKind::EnumCtor { .. }
             | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::Spawn(_)

@@ -4,7 +4,7 @@
 // just as returning `b` would. The check follows the alias.
 class Box {
     n: i32,
-    constructor(v: i32) { this.n = v; }
+    constructor(v: i32) { self.n = v; }
 }
 
 fn leak(b : Box) : Box {

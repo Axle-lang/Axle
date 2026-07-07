@@ -63,6 +63,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::TupleInit(elems) => aggregates::tuple_init(cg, elems, &expr.ty),
         HirExprKind::TupleAccess { base, index } => aggregates::tuple_access(cg, base, *index),
         HirExprKind::ArrayInit(elems) => aggregates::array_init(cg, elems, &expr.ty),
+        HirExprKind::HeapArrayInit { elements, strategy } => {
+            aggregates::heap_array_init(cg, elements, *strategy, &expr.ty)
+        }
         HirExprKind::ArrayRepeat {
             value,
             count,
@@ -73,7 +76,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         } => aggregates::array_repeat(
             cg, value, count, *uninit_ok, *strategy, *fill_byte, *headered,
         ),
-        HirExprKind::This => aggregates::this_expr(cg, &expr.ty),
+        HirExprKind::SelfExpr => aggregates::self_expr(cg, &expr.ty),
         HirExprKind::ScopedPath { namespace, name } => {
             aggregates::scoped_path(cg, *namespace, name)
         }

@@ -375,6 +375,11 @@ impl<'a> HirVisit for FrameWalker<'a> {
                     self.place_child(x);
                 }
             }
+            HirExprKind::HeapArrayInit { elements, .. } => {
+                for x in elements {
+                    self.place_child(x);
+                }
+            }
             HirExprKind::ArrayRepeat { value, .. } => self.place_child(value),
             HirExprKind::Assign(a) => self.handle_assign(&a.target, &a.value),
             HirExprKind::Compound(c) => self.handle_assign(&c.target, &c.value),
@@ -432,7 +437,7 @@ impl<'a> HirVisit for FrameWalker<'a> {
             | HirExprKind::SafeField(_)
             | HirExprKind::Index(_)
             | HirExprKind::ScopedPath { .. }
-            | HirExprKind::This
+            | HirExprKind::SelfExpr
             | HirExprKind::ArithBinary(_)
             | HirExprKind::CmpBinary(_)
             | HirExprKind::LogicBinary(_)

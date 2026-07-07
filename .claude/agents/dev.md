@@ -105,7 +105,7 @@ pub fn analyze_with_opts(p: &Program, o: AnalyzeOptions)
 
 - **Méthode** `&mut self` quand le carrier est le **sujet** (mute son propre état : cache, module LLVM, freeze).
 - **Fonction libre** `fn lower(cg: &mut …, node)` quand `cg` est le **contexte** et le nœud est le sujet (cas par défaut des lowerers).
-- Static fn : pas de `This` synthétique prepended (CONV-012).
+- Static fn : pas de `SelfExpr` synthétique prepended (CONV-012).
 
 ---
 

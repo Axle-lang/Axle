@@ -9,17 +9,17 @@
 // body a direct `5.mark()` would reach), so `c.apply(5)` runs:
 // 10 + (5 + 1) = 16. (The class type-argument form is `bound_method_through_param.axle`.)
 trait Marker {
-    fn mark() : i32;
+    fn mark(self) : i32;
     impl Self {
-        i32 => this + 1,
+        i32 => self + 1,
     }
 }
 
 class Caller<T : Marker> {
     base : i32,
-    constructor(base : i32) { this.base = base; }
-    fn apply(item : T) : i32 {
-        return this.base + item.mark();
+    constructor(base : i32) { self.base = base; }
+    fn apply(self, item : T) : i32 {
+        return self.base + item.mark();
     }
 }
 

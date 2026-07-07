@@ -39,7 +39,7 @@ trait World {
  * The orchestrator: owns the level, hero and goombas, and applies every
  * rule — movement, blocks, coins, stomps, deaths, and the goal.
  */
-class Game implements World {
+class Game : World {
     level      : Level;
     player     : Player;
     enemies    : Enemies;
@@ -57,122 +57,122 @@ class Game implements World {
 
     /** A fresh game: level built, hero and goombas placed. */
     constructor() {
-        this.level = new Level();
-        this.startX = 2;
-        this.startY = levelHeight - 2 - playerH;
-        this.player = new Player(this.startX * fp, this.startY * fp);
-        this.enemies = new Enemies();
+        self.level = new Level();
+        self.startX = 2;
+        self.startY = levelHeight - 2 - playerH;
+        self.player = new Player(self.startX * fp, self.startY * fp);
+        self.enemies = new Enemies();
         let groundRow : i32 = levelHeight - 2 - enemyH;
-        this.enemies.addGoomba(24, groundRow);
-        this.enemies.addGoomba(40, groundRow);
-        this.enemies.addGoomba(56, groundRow);
-        this.enemies.addGoomba(82, groundRow);
-        this.enemies.addGoomba(100, groundRow);
-        this.enemies.addGoomba(124, groundRow);
-        this.enemies.addGoomba(148, groundRow);
-        this.camX = 0;
-        this.score = 0;
-        this.coins = 0;
-        this.lives = startLives;
-        this.state = GameState::Playing;
-        this.inDir = 0;
-        this.inTimer = 0;
-        this.jumpBuffer = 0;
-        this.coyote = 0;
+        self.enemies.addGoomba(24, groundRow);
+        self.enemies.addGoomba(40, groundRow);
+        self.enemies.addGoomba(56, groundRow);
+        self.enemies.addGoomba(82, groundRow);
+        self.enemies.addGoomba(100, groundRow);
+        self.enemies.addGoomba(124, groundRow);
+        self.enemies.addGoomba(148, groundRow);
+        self.camX = 0;
+        self.score = 0;
+        self.coins = 0;
+        self.lives = startLives;
+        self.state = GameState::Playing;
+        self.inDir = 0;
+        self.inTimer = 0;
+        self.jumpBuffer = 0;
+        self.coyote = 0;
     }
 
     // ── Input intent ────────────────────────────────────────────
 
     /** Record a horizontal steering intent for the next few frames. */
-    fn inputDir(d : i32) : void {
-        this.inDir = d;
-        this.inTimer = moveCoyote;
+    fn inputDir(mut self, d : i32) : void {
+        self.inDir = d;
+        self.inTimer = moveCoyote;
     }
 
     /** Buffer a jump press so a slightly-early tap still fires. */
-    fn inputJump() : void {
-        this.jumpBuffer = jumpBufferFrames;
+    fn inputJump(mut self) : void {
+        self.jumpBuffer = jumpBufferFrames;
     }
 
     /** Whether the run has ended (win or out of lives). */
-    fn finished() : bool {
-        return this.state != GameState::Playing;
+    fn finished(self) : bool {
+        return self.state != GameState::Playing;
     }
 
     // ── One simulation step ─────────────────────────────────────
 
     /** Advance one frame: the hero always, enemies only while playing. */
-    fn step() : void {
-        this.updatePlayer();
-        if (this.state == GameState::Playing) {
-            this.updateEnemies();
-            this.resolveEnemies();
+    fn step(mut self) : void {
+        self.updatePlayer();
+        if (self.state == GameState::Playing) {
+            self.updateEnemies();
+            self.resolveEnemies();
         }
-        this.updateCamera();
+        self.updateCamera();
     }
 
     /** Move the hero: input, jump feel, per-axis collision, blocks, death. */
-    fn updatePlayer() : void {
+    fn updatePlayer(mut self) : void {
         let dir : i32 = 0;
-        if (this.inTimer > 0) {
-            dir = this.inDir;
-            this.inTimer = this.inTimer - 1;
+        if (self.inTimer > 0) {
+            dir = self.inDir;
+            self.inTimer = self.inTimer - 1;
         }
-        this.player.accelerate(dir);
+        self.player.accelerate(dir);
 
         // Jump feel: a press is buffered for a few frames, and a jump
         // is allowed for a few frames after leaving the ground (coyote
         // time). Together these stop dropped jumps when the press lands
         // a frame early or a frame after stepping off a ledge.
-        if (this.player.onGround) {
-            this.coyote = coyoteFrames;
-        } else if (this.coyote > 0) {
-            this.coyote = this.coyote - 1;
+        if (self.player.onGround) {
+            self.coyote = coyoteFrames;
+        } else if (self.coyote > 0) {
+            self.coyote = self.coyote - 1;
         }
-        if (this.jumpBuffer > 0 && this.coyote > 0) {
-            this.player.forceJump();
-            this.jumpBuffer = 0;
-            this.coyote = 0;
+        if (self.jumpBuffer > 0 && self.coyote > 0) {
+            self.player.forceJump();
+            self.jumpBuffer = 0;
+            self.coyote = 0;
         }
-        if (this.jumpBuffer > 0) {
-            this.jumpBuffer = this.jumpBuffer - 1;
+        if (self.jumpBuffer > 0) {
+            self.jumpBuffer = self.jumpBuffer - 1;
         }
 
-        this.player.stepX(this.level);
-        this.player.applyGravity();
-        this.player.stepY(this.level);
+        self.player.stepX(self.level);
+        self.player.applyGravity();
+        self.player.stepY(self.level);
 
         // A `?` block struck from below becomes a spent block + coin.
-        if (this.player.bonkY >= 0) {
-            if (this.level.at(this.player.bonkX, this.player.bonkY) == Tile::Question) {
-                this.level.setTile(this.player.bonkX, this.player.bonkY, Tile::Used);
-                this.coins = this.coins + 1;
-                this.score = this.score + 200;
+        if (self.player.bonkY >= 0) {
+            if (self.level.at(self.player.bonkX, self.player.bonkY) == Tile::Question) {
+                self.level.setTile(self.player.bonkX, self.player.bonkY, Tile::Used);
+                self.coins = self.coins + 1;
+                self.score = self.score + 200;
             }
         }
 
-        this.collectOverlap();
+        self.collectOverlap();
 
-        if (this.player.y / fp >= levelHeight) {
-            this.killPlayer();
+        if (self.player.y / fp >= levelHeight) {
+            self.killPlayer();
         }
     }
 
     /** Collect coins the hero overlaps; touching the flag wins. */
-    fn collectOverlap() : void {
+    fn collectOverlap(mut self) : void {
         let cell : i32 = fp;
-        let left : i32 = this.player.x / cell;
-        let right : i32 = (this.player.x + playerW * cell - 1) / cell;
-        let top : i32 = this.player.y / cell;
-        let bot : i32 = (this.player.y + playerH * cell - 1) / cell;
+        let left : i32 = self.player.x / cell;
+        let right : i32 = (self.player.x + playerW * cell - 1) / cell;
+        let top : i32 = self.player.y / cell;
+        let bot : i32 = (self.player.y + playerH * cell - 1) / cell;
         let cy : i32 = top;
         while (cy <= bot) {
             let cx : i32 = left;
             while (cx <= right) {
-                let t : Tile = this.level.at(cx, cy);
+                let t : Tile = self.level.at(cx, cy);
                 match t {
-                    Tile::Coin => { this.takeCoin(cx, cy); }
-                    Tile::Flag => { this.winGame(); }
+                    Tile::Coin => { self.takeCoin(cx, cy); }
+                    Tile::Flag => { self.winGame(); }
                     _ => {}
                 }
                 cx = cx + 1;
@@ -182,75 +182,75 @@ class Game implements World {
     }
 
     /** Pick up the coin at `(cx, cy)`: blank the cell, tally score. */
-    fn takeCoin(cx : i32, cy : i32) : void {
-        this.level.setTile(cx, cy, Tile::Empty);
-        this.coins = this.coins + 1;
-        this.score = this.score + 100;
+    fn takeCoin(mut self, cx : i32, cy : i32) : void {
+        self.level.setTile(cx, cy, Tile::Empty);
+        self.coins = self.coins + 1;
+        self.score = self.score + 100;
     }
 
     /** Reaching the flag wins the run. */
-    fn winGame() : void {
-        this.state = GameState::Won;
+    fn winGame(mut self) : void {
+        self.state = GameState::Won;
     }
 
     /** Step every live goomba: walk, gravity, wall and ledge turns. */
-    fn updateEnemies() : void {
+    fn updateEnemies(mut self) : void {
         let cell : i32 = fp;
         let ew : i32 = enemyW * cell;
         let eh : i32 = enemyH * cell;
         let i : i32 = 0;
-        while (i < this.enemies.count) {
-            if (this.enemies.live[i] == 1) {
-                this.enemies.ex[i] = this.enemies.ex[i] + this.enemies.evx[i];
-                if (this.enemies.ex[i] < 0) {
-                    this.enemies.ex[i] = 0;
-                    this.enemies.evx[i] = enemySpeed;
+        while (i < self.enemies.count) {
+            if (self.enemies.live[i] == 1) {
+                self.enemies.ex[i] = self.enemies.ex[i] + self.enemies.evx[i];
+                if (self.enemies.ex[i] < 0) {
+                    self.enemies.ex[i] = 0;
+                    self.enemies.evx[i] = enemySpeed;
                 }
-                let top : i32 = this.enemies.ey[i] / cell;
-                let bot : i32 = (this.enemies.ey[i] + eh - 1) / cell;
-                if (this.enemies.evx[i] > 0) {
-                    let right : i32 = (this.enemies.ex[i] + ew - 1) / cell;
-                    if (this.level.solidRow(right, top, bot)) {
-                        this.enemies.ex[i] = right * cell - ew;
-                        this.enemies.evx[i] = 0 - enemySpeed;
+                let top : i32 = self.enemies.ey[i] / cell;
+                let bot : i32 = (self.enemies.ey[i] + eh - 1) / cell;
+                if (self.enemies.evx[i] > 0) {
+                    let right : i32 = (self.enemies.ex[i] + ew - 1) / cell;
+                    if (self.level.solidRow(right, top, bot)) {
+                        self.enemies.ex[i] = right * cell - ew;
+                        self.enemies.evx[i] = 0 - enemySpeed;
                     }
-                } else if (this.enemies.evx[i] < 0) {
-                    let left : i32 = this.enemies.ex[i] / cell;
-                    if (this.level.solidRow(left, top, bot)) {
-                        this.enemies.ex[i] = (left + 1) * cell;
-                        this.enemies.evx[i] = enemySpeed;
+                } else if (self.enemies.evx[i] < 0) {
+                    let left : i32 = self.enemies.ex[i] / cell;
+                    if (self.level.solidRow(left, top, bot)) {
+                        self.enemies.ex[i] = (left + 1) * cell;
+                        self.enemies.evx[i] = enemySpeed;
                     }
                 }
 
-                this.enemies.evy[i] = this.enemies.evy[i] + gravity;
-                if (this.enemies.evy[i] > maxFall) {
-                    this.enemies.evy[i] = maxFall;
+                self.enemies.evy[i] = self.enemies.evy[i] + gravity;
+                if (self.enemies.evy[i] > maxFall) {
+                    self.enemies.evy[i] = maxFall;
                 }
-                this.enemies.ey[i] = this.enemies.ey[i] + this.enemies.evy[i];
-                let left2 : i32 = this.enemies.ex[i] / cell;
-                let right2 : i32 = (this.enemies.ex[i] + ew - 1) / cell;
+                self.enemies.ey[i] = self.enemies.ey[i] + self.enemies.evy[i];
+                let left2 : i32 = self.enemies.ex[i] / cell;
+                let right2 : i32 = (self.enemies.ex[i] + ew - 1) / cell;
                 let grounded : bool = false;
-                if (this.enemies.evy[i] > 0) {
-                    let bottom : i32 = (this.enemies.ey[i] + eh - 1) / cell;
-                    if (this.level.solidCol(bottom, left2, right2)) {
-                        this.enemies.ey[i] = bottom * cell - eh;
-                        this.enemies.evy[i] = 0;
+                if (self.enemies.evy[i] > 0) {
+                    let bottom : i32 = (self.enemies.ey[i] + eh - 1) / cell;
+                    if (self.level.solidCol(bottom, left2, right2)) {
+                        self.enemies.ey[i] = bottom * cell - eh;
+                        self.enemies.evy[i] = 0;
                         grounded = true;
                     }
                 }
 
-                if (this.enemies.ey[i] / cell >= levelHeight) {
-                    this.enemies.live[i] = 0;
+                if (self.enemies.ey[i] / cell >= levelHeight) {
+                    self.enemies.live[i] = 0;
                 }
 
                 if (grounded) {
-                    let footRow : i32 = (this.enemies.ey[i] + eh) / cell;
+                    let footRow : i32 = (self.enemies.ey[i] + eh) / cell;
                     let ahead : i32 = left2 - 1;
-                    if (this.enemies.evx[i] > 0) {
+                    if (self.enemies.evx[i] > 0) {
                         ahead = right2 + 1;
                     }
-                    if (!isSolid(this.level.at(ahead, footRow))) {
-                        this.enemies.evx[i] = 0 - this.enemies.evx[i];
+                    if (!isSolid(self.level.at(ahead, footRow))) {
+                        self.enemies.evx[i] = 0 - self.enemies.evx[i];
                     }
                 }
             }
@@ -259,29 +259,29 @@ class Game implements World {
     }
 
     /** Stomp goombas landed on; a side hit costs a life. */
-    fn resolveEnemies() : void {
+    fn resolveEnemies(mut self) : void {
         let cell : i32 = fp;
-        let pl : i32 = this.player.x;
-        let pr : i32 = this.player.x + playerW * cell - 1;
-        let pt : i32 = this.player.y;
-        let pb : i32 = this.player.y + playerH * cell - 1;
+        let pl : i32 = self.player.x;
+        let pr : i32 = self.player.x + playerW * cell - 1;
+        let pt : i32 = self.player.y;
+        let pb : i32 = self.player.y + playerH * cell - 1;
         let ew : i32 = enemyW * cell;
         let eh : i32 = enemyH * cell;
         let i : i32 = 0;
-        while (i < this.enemies.count) {
-            if (this.enemies.live[i] == 1) {
-                let el : i32 = this.enemies.ex[i];
+        while (i < self.enemies.count) {
+            if (self.enemies.live[i] == 1) {
+                let el : i32 = self.enemies.ex[i];
                 let er : i32 = el + ew - 1;
-                let et : i32 = this.enemies.ey[i];
+                let et : i32 = self.enemies.ey[i];
                 let eb : i32 = et + eh - 1;
                 let apart : bool = pr < el || pl > er || pb < et || pt > eb;
                 if (!apart) {
-                    if (this.player.vy > 0) {
-                        this.enemies.live[i] = 0;
-                        this.score = this.score + 200;
-                        this.player.bounce();
+                    if (self.player.vy > 0) {
+                        self.enemies.live[i] = 0;
+                        self.score = self.score + 200;
+                        self.player.bounce();
                     } else {
-                        this.killPlayer();
+                        self.killPlayer();
                     }
                 }
             }
@@ -290,23 +290,23 @@ class Game implements World {
     }
 
     /** Lose a life; respawn at the start, or end the run at zero. */
-    fn killPlayer() : void {
-        this.lives = this.lives - 1;
-        if (this.lives <= 0) {
-            this.state = GameState::Over;
+    fn killPlayer(mut self) : void {
+        self.lives = self.lives - 1;
+        if (self.lives <= 0) {
+            self.state = GameState::Over;
         } else {
-            this.player.placeAt(this.startX * fp, this.startY * fp);
+            self.player.placeAt(self.startX * fp, self.startY * fp);
         }
     }
 
     /** Follow the hero horizontally, clamped to the level bounds. */
-    fn updateCamera() : void {
-        let pcx : i32 = this.player.x / fp;
+    fn updateCamera(mut self) : void {
+        let pcx : i32 = self.player.x / fp;
         let cam : i32 = pcx - viewWidth / 2;
         if (cam < 0) { cam = 0; }
         let maxCam : i32 = levelWidth - viewWidth;
         if (cam > maxCam) { cam = maxCam; }
-        this.camX = cam;
+        self.camX = cam;
     }
 
     /**
@@ -314,12 +314,12 @@ class Game implements World {
      * its 2×2 body (row-major); otherwise -1. Used by the renderer to
      * pick the right sprite cell.
      */
-    fn enemyLocalAt(wx : i32, wy : i32) : i32 {
+    fn enemyLocalAt(self, wx : i32, wy : i32) : i32 {
         let i : i32 = 0;
-        while (i < this.enemies.count) {
-            if (this.enemies.live[i] == 1) {
-                let cx : i32 = this.enemies.cellX(i);
-                let cy : i32 = this.enemies.cellY(i);
+        while (i < self.enemies.count) {
+            if (self.enemies.live[i] == 1) {
+                let cx : i32 = self.enemies.cellX(i);
+                let cy : i32 = self.enemies.cellY(i);
                 if (wx >= cx && wx < cx + enemyW && wy >= cy && wy < cy + enemyH) {
                     return (wy - cy) * enemyW + (wx - cx);
                 }

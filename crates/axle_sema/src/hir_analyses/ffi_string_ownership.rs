@@ -62,7 +62,7 @@ use std::collections::HashSet;
 /// Ownership resolution is shared through [`OwnershipFacts`]; this adds the
 /// one FFI-string-specific *policy* on top: a **method** call is
 /// conservatively retained. A user-class method can park a borrowed
-/// argument in a field it owns (`Box.set(v)` → `this.s = v`) with no
+/// argument in a field it owns (`Box.set(v)` → `self.s = v`) with no
 /// ownership annotation to capture it; only stdlib collection mutators
 /// carry the precise `container_move` stamp, so absent a per-method
 /// retention analysis the safe reading is "assume retained". Dropping the
@@ -664,7 +664,7 @@ mod tests {
                         HirNodeId::new(2),
                         sp(),
                         HirType::User(class),
-                        HirExprKind::This,
+                        HirExprKind::SelfExpr,
                     )),
                     index: 0,
                     origin: class,

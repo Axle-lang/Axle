@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0283
+// A method declares a read-only `self` receiver but writes a field through it.
+// A `self` receiver borrows the object read-only; mutating it requires
+// `mut self`. Declaring `fn bump(self)` and writing `self.n` is E0283.
+class Counter {
+    n : i32,
+
+    constructor() {
+        self.n = 0;
+    }
+
+    fn bump(self) : void {
+        self.n = self.n + 1;   // E0283 — write through a read-only `self`
+    }
+}
+
+fn main() : i32 {
+    let c : Counter = new Counter();
+    c.bump();
+    return 0;
+}

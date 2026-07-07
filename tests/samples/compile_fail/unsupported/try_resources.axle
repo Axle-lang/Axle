@@ -6,7 +6,7 @@
 class Handle {
     id: i32,
     constructor(i: i32) {
-        this.id = i;
+        self.id = i;
     }
 }
 

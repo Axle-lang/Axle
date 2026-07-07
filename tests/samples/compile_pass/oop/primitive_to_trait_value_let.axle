@@ -7,7 +7,7 @@
 // analysis keeps it on the stack (no allocation, no drop).
 
 trait D {
-    fn d() : i32;
+    fn d(self) : i32;
     impl Self {
         i32 => 7,
     }

@@ -38,7 +38,10 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         }
     });
     for (_, def) in &program.types {
-        let (HirTypeDef::Class { fields, .. } | HirTypeDef::Struct { fields, .. }) = def else {
+        let (HirTypeDef::Class { fields, .. }
+        | HirTypeDef::Exception { fields, .. }
+        | HirTypeDef::Struct { fields, .. }) = def
+        else {
             continue;
         };
         for field in fields {
@@ -74,8 +77,12 @@ fn consider(
     errors.push(SemanticError::trait_no_implementors(&name, span));
 }
 
-/// `true` when at least one class, primitive (`impl Self`), or boxed primitive
-/// implements `trait_id` — any of the three dispatch surfaces codegen reads.
+/// `true` when at least one class, primitive (`impl Self`), boxed value, or
+/// value type (struct / enum) implements `trait_id`. A class carries a
+/// `trait_vtables` row; a primitive an `impl_self_methods` entry; a coerced
+/// value a `trait_box_rows` entry; and a struct / enum names the trait in its
+/// `implements` closure (its box is materialised only where it is actually
+/// coerced, so the declaration itself is the durable implementor surface).
 fn has_implementor(program: &HirProgram, trait_id: TypeId) -> bool {
     program.trait_vtables.keys().any(|(t, _)| *t == trait_id)
         || program
@@ -86,6 +93,10 @@ fn has_implementor(program: &HirProgram, trait_id: TypeId) -> bool {
             .trait_box_rows
             .iter()
             .any(|r| r.trait_id == trait_id)
+        || program.types.iter().any(|(id, def)| {
+            matches!(def, HirTypeDef::Struct { .. } | HirTypeDef::Enum { .. })
+                && program.value_type_trait_closure(*id).contains(&trait_id)
+        })
 }
 
 /// The declared name of `trait_id`, or a placeholder for the (unreachable)

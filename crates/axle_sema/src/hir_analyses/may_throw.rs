@@ -73,7 +73,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
         .types
         .iter()
         .filter_map(|(class_id, def)| match def {
-            HirTypeDef::Class { name, .. } => fn_by_name
+            HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } => fn_by_name
                 .get(ctor_of(name).as_str())
                 .map(|ctor_fid| (*class_id, *ctor_fid)),
             HirTypeDef::Struct { .. }

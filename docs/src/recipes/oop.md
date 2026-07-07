@@ -11,8 +11,8 @@ constructors and an optional `drop()` destructor, and `trait` contracts.
 Class-method calls resolve statically on the receiver's declared type; a
 `trait`-typed or `dyn Trait` receiver dispatches dynamically through a
 runtime type tag (see below). The canonical form `class Foo : Base, Trait`
-places the base class and any number of traits in one `:` list; the legacy
-`extends`/`implements` spelling is also accepted. Generics are monomorphised
+places the base class and any number of traits in one `:` list; the `:`
+list is the only supertype syntax. Generics are monomorphised
 at compile time over four representations — `i32`, `i64`, `f64`, `string`
 — but feel like generic types in source.
 
@@ -24,13 +24,13 @@ class Point {
     y : f64,
 
     constructor(x : f64, y : f64) {
-        this.x = x;
-        this.y = y;
+        self.x = x;
+        self.y = y;
     }
 
-    fn distanceTo(other : Point) : f64 {
-        let dx : f64 = this.x - other.x;
-        let dy : f64 = this.y - other.y;
+    fn distanceTo(self, other : Point) : f64 {
+        let dx : f64 = self.x - other.x;
+        let dy : f64 = self.y - other.y;
         return Math::sqrt(dx * dx + dy * dy);
     }
 }
@@ -47,7 +47,9 @@ Notes :
 - Fields are listed first, separated by commas.
 - `constructor(...)` is the canonical name for an initialiser ; one
   per class today (no overloading).
-- `this` is the implicit receiver inside methods and constructors.
+- An instance method names its receiver as the first parameter (`self`,
+  `mut self`, or `own self`); constructors carry it implicitly. The body
+  refers to the instance through `self`.
 - Method calls use `.` ; there's no `obj->method` syntax.
 
 ## Inheritance
@@ -56,42 +58,42 @@ Notes :
 class Shape {
     name : string,
     constructor(name : string) {
-        this.name = name;
+        self.name = name;
     }
 
-    fn describe() : string {
-        return this.name;
+    fn describe(self) : string {
+        return self.name;
     }
 }
 
-class Circle extends Shape {
+class Circle : Shape {
     radius : f64,
 
     constructor(radius : f64) {
         super("Circle");
-        this.radius = radius;
+        self.radius = radius;
     }
 
-    fn area() : f64 {
-        return Math::pi() * this.radius * this.radius;
+    fn area(self) : f64 {
+        return Math::pi() * self.radius * self.radius;
     }
 }
 
-class Square extends Shape {
+class Square : Shape {
     side : f64,
 
     constructor(side : f64) {
         super("Square");
-        this.side = side;
+        self.side = side;
     }
 
-    fn area() : f64 {
-        return this.side * this.side;
+    fn area(self) : f64 {
+        return self.side * self.side;
     }
 }
 ```
 
-- `extends` declares the immediate base class.
+- The first `:` supertype declares the immediate base class.
 - `super(...)` invokes the base constructor — call it first in a
   derived constructor (skipping it leaves the base fields
   zero-initialised).
@@ -99,7 +101,7 @@ class Square extends Shape {
   **for receivers of the derived type** : `circle.area()` finds
   `Circle.area`. Calls resolve against the receiver's declared
   type — a value held as `Shape` sees only `Shape`'s methods, and
-  a base method calling `this.area()` runs the base version.
+  a base method calling `self.area()` runs the base version.
   There is no virtual dispatch through a base-typed *class* variable —
   to reach an override, narrow the binding with an `is` test (see
   *Runtime type tests* below) or model the contract as a `trait`,
@@ -107,7 +109,7 @@ class Square extends Shape {
 
 ### Single inheritance only
 
-A class extends **one** base. Multiple inheritance is not
+A class has **one** base. Multiple inheritance is not
 supported — use traits for cross-cutting capabilities.
 
 ### Inheritance walks the field layout
@@ -116,21 +118,21 @@ supported — use traits for cross-cutting capabilities.
 class A {
     x : i32,
     constructor(x : i32) {
-        this.x = x;
+        self.x = x;
     }
 }
-class B extends A {
+class B : A {
     y : i32,
     constructor(x : i32, y : i32) {
         super(x);
-        this.y = y;
+        self.y = y;
     }
 }
-class C extends B {
+class C : B {
     z : i32,
     constructor(x : i32, y : i32, z : i32) {
         super(x, y);
-        this.z = z;
+        self.z = z;
     }
 }
 
@@ -147,7 +149,7 @@ upcasts are free.
 ## Traits
 
 A `trait` is the sole named capability contract. A class opts in with
-`implements` (or the unified `:` syntax below), and a trait-typed
+a `: Trait` clause, and a trait-typed
 receiver dispatches at runtime from the instance's concrete type
 through its RTTI header.
 
@@ -155,22 +157,22 @@ through its RTTI header.
 
 ```axle
 trait Reader {
-    fn read() : i32;
+    fn read(self) : i32;
 }
 
 class Mem : Reader {
     v : i32,
     constructor(v : i32) {
-        this.v = v;
+        self.v = v;
     }
-    fn read() : i32 {
-        return this.v;
+    fn read(self) : i32 {
+        return self.v;
     }
 }
 
 class Const : Reader {
     constructor() {}
-    fn read() : i32 {
+    fn read(self) : i32 {
         return 12;
     }
 }
@@ -216,19 +218,19 @@ at most one base class is allowed (E0033 otherwise).
 class Shape {
     name : string,
     constructor(name : string) {
-        this.name = name;
+        self.name = name;
     }
-    fn describe() : string {
-        return this.name;
+    fn describe(self) : string {
+        return self.name;
     }
 }
 
 trait Renderable {
-    fn render() : string;
+    fn render(self) : string;
 }
 
 trait Serialisable {
-    fn toJson() : string;
+    fn toJson(self) : string;
 }
 
 // Shape is the base class; Renderable and Serialisable are traits.
@@ -238,22 +240,23 @@ class Sprite : Shape, Renderable, Serialisable {
 
     constructor(name : string, x : i32, y : i32) {
         super(name);
-        this.x = x;
-        this.y = y;
+        self.x = x;
+        self.y = y;
     }
 
-    fn render() : string {
-        return this.name + " at " + this.x + "," + this.y;
+    fn render(self) : string {
+        return self.name + " at " + self.x + "," + self.y;
     }
 
-    fn toJson() : string {
-        return "{\"name\":\"" + this.name + "\"}";
+    fn toJson(self) : string {
+        return "{\"name\":\"" + self.name + "\"}";
     }
 }
 ```
 
-The legacy `extends`/`implements` spelling is also accepted and
-lowers to the same HIR.
+The `:` supertype list is the only form the class header accepts: the
+first entry may be a base class, and every entry (or anything after a
+comma) is a trait.
 
 ### Default method bodies
 
@@ -262,20 +265,20 @@ inherits when it does not supply its own:
 
 ```axle
 trait Printable {
-    fn show() : string;
+    fn show(self) : string;
 
-    fn print() : void {                   // default body
-        Console::println(this.show());
+    fn print(self) : void {                   // default body
+        Console::println(self.show());
     }
 }
 
 class Label : Printable {
     text : string,
     constructor(text : string) {
-        this.text = text;
+        self.text = text;
     }
-    fn show() : string {
-        return this.text;
+    fn show(self) : string {
+        return self.text;
     }
     // `print()` is inherited from the trait default
 }
@@ -298,10 +301,10 @@ is declared in the file. One edge remains (see the roadmap): a default
 body on a trait imported from another crate / the stdlib is not grafted
 (the body is not carried in the package metadata).
 
-### `impl Self` — equipping types without `implements`
+### `impl Self` — equipping types without declaring a trait
 
 An `impl Self` block inside a trait records concrete types that
-satisfy the trait **without** an `implements` clause — this is how a
+satisfy the trait **without** a `: Trait` clause — this is how a
 primitive (`i32`, `string`) can satisfy a user trait's bound. (`Hashable`
 and `Comparable` are illustrative trait names, not built-ins: the stdlib
 ships no such trait and uses no `impl Self` block of its own — a trait with
@@ -310,10 +313,10 @@ an `impl Self` table is something you declare.)
 Each branch is `Type => body`, in one of three callable forms plus a
 rejection marker:
 
-- an **inline expression** (`i32 => this * 2`) — `this` is the receiver value;
+- an **inline expression** (`i32 => self * 2`) — `self` is the receiver value;
 - a **`{ … }` block** (`i32 => { return …; }`);
 - a bare-name **delegation** (`i32 => someFn`), which desugars to
-  `someFn(this, <method params>)` — the target receives the value-self
+  `someFn(self, <method params>)` — the target receives the value-self
   first, then the trait method's parameters;
 - `unsupported "msg"`, which lets the type *satisfy a bound* but is not
   callable (selecting it on a call is a compile error).
@@ -322,7 +325,7 @@ For example, with the inline-expression form:
 
 ```axle
 trait Describable {
-    fn describe() : string;
+    fn describe(self) : string;
 
     impl Self {
         i32    => "an integer",
@@ -339,7 +342,7 @@ fn main() : i32 {
 
 A method call on a concrete primitive (`n.describe()`) resolves
 statically to the matching `impl Self` branch, so `i32` carries the
-trait method without any `implements` clause.
+trait method without any `: Trait` clause.
 
 A primitive that satisfies a trait via `impl Self` can also be **used
 anywhere a trait-typed value is expected** — as a call argument
@@ -375,6 +378,63 @@ Use `dyn Trait` when you want to make the dynamic dispatch explicit
 in a signature, or to match conventions in a codebase that prefers the
 `dyn` prefix.
 
+### Value types implementing traits — `struct` / `enum`
+
+Traits are not a class-only capability. A `struct` and an `enum` are value
+types (no RTTI header, never heap-allocated on their own), yet each may
+declare **inherent methods** and **implement a trait** with the same `: Trait`
+clause a class uses. Conformance is verified identically (E0026 for a missing
+contract method, E0029 for a signature mismatch).
+
+```axle
+trait Area {
+    fn area(self) : i32;
+}
+
+struct Rect : Area {
+    w : i32,
+    h : i32,
+
+    fn area(self) : i32 {                 // inherent method, `self` receiver
+        return self.w * self.h;
+    }
+}
+
+enum Shape : Area {
+    Circle(i32),
+    Square(i32),
+
+    fn area(self) : i32 {
+        return match self {               // enum receiver is the value itself
+            Shape::Circle(r) => r * r,
+            Shape::Square(s) => s * s,
+        };
+    }
+}
+
+fn total(a : Area) : i32 {                // trait-typed slot — dynamic dispatch
+    return a.area();
+}
+```
+
+When a value type flows into a trait-typed slot it is **boxed**: the compiler
+wraps it in a tiny tagged class-box whose leading `__type_id` names the
+concrete type, so the same RTTI-backed dispatch a class uses works unchanged.
+A struct receiver crosses by pointer, an enum by value — matching how its
+inherent methods take `self`.
+
+**Trait defaults are grafted onto value types too.** A struct or enum that
+omits a defaulted trait method inherits the trait's body (lowered against the
+implementer: a struct with its pointer receiver, an enum with its by-value
+receiver, so `match self` in the default reads the variant tag). The behaviour
+is pinned by `struct_implements_trait.axle`, `enum_implements_trait.axle`, and
+`enum_trait_default_inherited.axle` under `tests/samples/compile_pass/`.
+
+> Only value types whose fields / payloads are trivially-copyable are boxed
+> today — a value that owns a resource (a heap string, an owning pointer)
+> would risk a double-free on the box copy, so it is rejected at the trait
+> boundary rather than boxed.
+
 ### `when T : Bound` — conditional method groups
 
 A `when` block gates a group of methods on a generic: the methods exist on
@@ -387,13 +447,13 @@ class Holder<T> {
     item  : T,
     count : i32,
     constructor(it : T, c : i32) {
-        this.item = it;
-        this.count = c;
+        self.item = it;
+        self.count = c;
     }
 
     when T : Printable {
-        fn describeCount() : i32 {
-            return this.count;   // only present when T : Printable
+        fn describeCount(self) : i32 {
+            return self.count;   // only present when T : Printable
         }
     }
 }
@@ -415,15 +475,15 @@ when one routine must run different bodies per concrete type.
 class Base {
     id : i32,
     constructor(id : i32) {
-        this.id = id;
+        self.id = id;
     }
 }
 
-class Derived extends Base {
+class Derived : Base {
     extra : string,
     constructor(id : i32, extra : string) {
         super(id);                              // MUST be first
-        this.extra = extra;
+        self.extra = extra;
     }
 }
 ```
@@ -434,28 +494,28 @@ Rules :
 - A derived constructor that never calls `super(...)` still
   compiles — the base's fields stay zero-initialised, which is
   rarely what you want.
-- A class with no `extends` clause needs no `super()` call.
+- A class with no base class in its `:` clause needs no `super()` call.
 
-## Field access and `this`
+## Field access and `self`
 
 ```axle
 class Counter {
     value : i32,
     constructor() {
-        this.value = 0;
+        self.value = 0;
     }
-    fn bump() : void {
-        this.value = this.value + 1;
+    fn bump(mut self) : void {
+        self.value = self.value + 1;
     }
-    fn reset(value : i32) : void {
-        this.value = value;                     // disambiguates from the parameter
+    fn reset(mut self, value : i32) : void {
+        self.value = value;                     // disambiguates from the parameter
     }
 }
 ```
 
-`this` is required for field access inside methods — there's no
+`self` is required for field access inside methods — there's no
 implicit field shadowing rule. `value` alone refers to the
-parameter ; `this.value` refers to the field.
+parameter ; `self.value` refers to the field.
 
 ## Runtime type tests — `is` / `!is` and `as`-downcast
 
@@ -494,16 +554,61 @@ if (b is Dog) {
 }
 ```
 
+### Cross-trait tests — capability narrowing
+
+`is` / `as` also work **between traits**. A value held as one trait (or a
+base class) can be queried at runtime for a *different* trait capability: the
+test asks whether the value's concrete type is in the set of types that
+implement the queried trait. A proven `is` narrows the binding to that trait
+view, so its methods resolve and dispatch by RTTI.
+
+A `dyn Trait[]` is a **heterogeneous** array — each element may be a different
+concrete implementer, stored behind the trait view. A `dyn Trait[]` (or any
+scalar `T[]`) literal is a **dynamic array**: it is materialised on the heap
+with a length header, so it can be passed to a `T[]` parameter and returned
+across a call (bounds-checked and freed off its header):
+
+```axle
+fn shockwave(mobs : dyn Mob[], n : i32) : void {
+    for (i of 0..n) {
+        let m : dyn Mob = mobs[i];
+        m.hit();                       // Mob contract — every element has it
+        if (m is Flies) {              // does this element's concrete type fly?
+            (m as Flies).flee();       // proven → dyn Flies view, Flies dispatch
+        }
+    }
+}
+
+fn main() : i32 {
+    let g : Goblin = new Goblin();     // Goblin : Mob
+    let b : Bat    = new Bat();        // Bat : Mob, Flies
+    let mobs : dyn Mob[] = [g, b];     // heterogeneous — mixed concrete types
+    shockwave(mobs, 2);
+    return 0;
+}
+```
+
+As with the class downcast, `m as Flies` is accepted only where a covering
+`is Flies` has proven it — an unproven capability downcast is E0001. A
+statically-known capability (a class to a trait it implements, a sub-trait to
+its super-trait) is always a free reinterpret and needs no `is`.
+
+> A heap `T[]` literal is currently offered for **scalar** and **trait-object**
+> element types. An array of owning objects (a class with a destructor, a
+> `Shared<U>`, an owned `string`) keeps the fixed-size inline form and cannot
+> yet cross a call — its per-element teardown across the boundary is tracked in
+> the roadmap.
+
 ## Generics
 
 ```axle
 class Box<T> {
     value : T,
     constructor(value : T) {
-        this.value = value;
+        self.value = value;
     }
-    fn get() : T {
-        return this.value;
+    fn get(self) : T {
+        return self.value;
     }
 }
 
@@ -535,14 +640,14 @@ class Pair<K, V> {
     key   : K,
     value : V,
     constructor(k : K, v : V) {
-        this.key = k;
-        this.value = v;
+        self.key = k;
+        self.value = v;
     }
-    fn getKey()   : K {
-        return this.key;
+    fn getKey(self)   : K {
+        return self.key;
     }
-    fn getValue() : V {
-        return this.value;
+    fn getValue(self) : V {
+        return self.value;
     }
 }
 
@@ -560,14 +665,14 @@ use std::collections::HashMap;
 class Cache {
     map : HashMap<string, i32>,
     constructor() {
-        this.map = new HashMap<string, i32>();
+        self.map = new HashMap<string, i32>();
     }
 
-    fn put(key : string, value : i32) : void {
-        this.map.put(key, value);
+    fn put(self, key : string, value : i32) : void {
+        self.map.put(key, value);
     }
-    fn get(key : string) : i32 | null {
-        return this.map.get(key);          // null on a miss
+    fn get(self, key : string) : i32 | null {
+        return self.map.get(key);          // null on a miss
     }
 }
 ```
@@ -584,8 +689,8 @@ class Vector2 {
     x : f64,
     y : f64,
     constructor(x : f64, y : f64) {
-        this.x = x;
-        this.y = y;
+        self.x = x;
+        self.y = y;
     }
 }
 
@@ -616,22 +721,22 @@ override:
 ```axle
 class Block {
     // default body
-    fn surface() : i32 {
+    fn surface(self) : i32 {
         return 0;
     }
     // inherited unchanged
-    fn rank() : i32 {
+    fn rank(self) : i32 {
         return 10;
     }
 }
 
-class Dirt extends Block {
+class Dirt : Block {
     depth : i32,
     constructor(depth : i32) {
-        this.depth = depth;
+        self.depth = depth;
     }
     // override
-    fn surface() : i32 {
+    fn surface(self) : i32 {
         return 1;
     }
 }
@@ -648,10 +753,10 @@ the RTTI header.
 
 | Want to … | Use |
 |---|---|
-| Share fields + method bodies | Base class (`class Child : Base` or `extends Base`) |
-| Document a contract several classes satisfy | A `trait`, satisfied with `: Trait` (or `implements Trait`) in the class header |
+| Share fields + method bodies | Base class (`class Child : Base`) |
+| Document a contract several classes satisfy | A `trait`, satisfied with `: Trait` in the class header |
 | Runtime polymorphism (different body per concrete type) | A `trait`-typed or `dyn Trait` parameter (RTTI-dispatched), or `is`-narrowing a base binding |
-| Shared implementation that any type can opt into without `implements` | Trait `impl Self` table |
+| Shared implementation that any type can opt into without a `: Trait` clause | Trait `impl Self` table |
 | Layered specialisation (Shape → Circle → ColoredCircle) | Inheritance chain |
 | Synthesise `equals` / `compareTo` / `hashCode` / `toString` / `clone` | `@derive(Eq, Ord, Hashable, ToString, Clone)` |
 
@@ -698,11 +803,11 @@ stdlib I/O class follows, paired with `defer`, stays the explicit tool :
 class FileHandle {
     fd : i32,
     constructor(fd : i32) {
-        this.fd = fd;
+        self.fd = fd;
     }
-    fn close() : void {
-        // release this.fd here
-        this.fd = 0;
+    fn close(mut self) : void {
+        // release self.fd here
+        self.fd = 0;
     }
 }
 
@@ -723,10 +828,10 @@ inserts the drop when a heap instance leaves scope, and a
 ### Forgetting `super(…)` in a derived constructor
 
 ```axle
-class Derived extends Base {
+class Derived : Base {
     extra : string,
     constructor(extra : string) {
-        this.extra = extra;                     // base fields stay zero-initialised !
+        self.extra = extra;                     // base fields stay zero-initialised !
     }
 }
 ```
@@ -734,14 +839,14 @@ class Derived extends Base {
 This compiles — the base constructor simply never runs, so `id`
 silently reads as `0`. Call `super(id)` explicitly.
 
-### Mutating a field through `this` in the wrong constructor
+### Mutating a field through `self` in the wrong constructor
 
 ```axle
 class A {
     x : i32,
     constructor() {
         // bug — initialiser depends on `x` before init
-        this.x = this.x + 1;
+        self.x = self.x + 1;
     }
 }
 ```
@@ -751,7 +856,7 @@ reads as `0` here. Cleaner :
 
 ```axle
 constructor(start : i32) {
-    this.x = start + 1;
+    self.x = start + 1;
 }
 ```
 

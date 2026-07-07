@@ -10,23 +10,23 @@ class Vehicle {
     wheels : i32;
 
     constructor(wheels : i32) {
-        this.wheels = wheels;
+        self.wheels = wheels;
     }
 }
 
-class Car extends Vehicle {
+class Car : Vehicle {
     doors : i32;
 
     constructor(doors : i32) {
-        this.doors = doors;
+        self.doors = doors;
     }
 }
 
-class SportsCar extends Car {
+class SportsCar : Car {
     topSpeed : i32;
 
     constructor(topSpeed : i32) {
-        this.topSpeed = topSpeed;
+        self.topSpeed = topSpeed;
     }
 }
 

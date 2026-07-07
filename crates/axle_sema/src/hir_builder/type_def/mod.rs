@@ -18,6 +18,7 @@ pub(in crate::hir_builder) mod layout;
 mod struct_;
 mod trait_def;
 mod trait_default;
+mod trait_default_value;
 mod when_methods;
 
 pub(in crate::hir_builder) use alias::alias_def;
@@ -29,6 +30,10 @@ pub(in crate::hir_builder) use trait_def::{
 };
 pub(in crate::hir_builder) use trait_default::{
     fill_trait_default_bodies, reserve_trait_default_grafts,
+};
+pub(in crate::hir_builder) use trait_default_value::{
+    fill_enum_default_bodies, fill_struct_default_bodies, reserve_enum_default_grafts,
+    reserve_struct_default_grafts,
 };
 pub(in crate::hir_builder) use when_methods::lower_when_methods;
 
@@ -153,6 +158,7 @@ mod tests {
         let decl = EnumDecl {
             name: "Color".into(),
             backing: None,
+            implements: vec![],
             variants: vec![
                 EnumVariant {
                     name: "Red".into(),
@@ -167,8 +173,9 @@ mod tests {
                     span: sp(),
                 },
             ],
+            methods: vec![],
         };
-        let def = enum_def(&mut ctx, &decl, sp());
+        let def = enum_def(&mut ctx, TypeId::new(3), &decl, sp());
         let HirTypeDef::Enum { variants, .. } = def else {
             panic!();
         };
@@ -216,6 +223,7 @@ mod tests {
         let decl = EnumDecl {
             name: "Bad".into(),
             backing: None,
+            implements: vec![],
             variants: vec![
                 EnumVariant {
                     name: "A".into(),
@@ -230,8 +238,9 @@ mod tests {
                     span: sp(),
                 },
             ],
+            methods: vec![],
         };
-        let _ = enum_def(&mut ctx, &decl, sp());
+        let _ = enum_def(&mut ctx, TypeId::new(3), &decl, sp());
         let errs = ctx.take_errors();
         assert!(
             errs.iter()

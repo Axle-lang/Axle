@@ -10,15 +10,15 @@ exception AppError {
     }
 }
 
-exception ConfigError extends AppError {
+exception ConfigError : AppError {
     line : i32;
 
     constructor(line : i32, message : string) {
         super(message);
-        this.line = line;
+        self.line = line;
     }
-    fn isFatal() : bool {
-        return this.line > 100;
+    fn isFatal(self) : bool {
+        return self.line > 100;
     }
 }
 

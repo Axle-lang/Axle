@@ -1,19 +1,19 @@
 // EXPECTED_EXIT: 42
 // An `impl Self` branch may delegate to a free function: `i32 => addImpl`
-// desugars to `addImpl(this, <method params>)`, so the target receives the
+// desugars to `addImpl(self, <method params>)`, so the target receives the
 // value-self first and then the trait method's parameters. A call on a
 // concrete primitive (`x.addTo(2)`) dispatches statically to that function.
 // (The inline-expression and block branch forms are covered by
 // `impl_self_primitive_dispatch.axle` and `arrow_arm_syntax.axle`.)
 trait Adder {
-    fn addTo(n : i32) : i32;
+    fn addTo(self, n : i32) : i32;
     impl Self {
         i32 => addImpl,
     }
 }
 
-fn addImpl(self : i32, n : i32) : i32 {
-    return self + n;
+fn addImpl(v : i32, n : i32) : i32 {
+    return v + n;
 }
 
 fn main() : i32 {

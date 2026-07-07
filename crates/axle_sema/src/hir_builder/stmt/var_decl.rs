@@ -57,6 +57,26 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
                 let target_elem = declared_ty.as_ref().and_then(declared_array_elem);
                 expr::collections::array_repeat_with_target(ctx, value, count, target_elem, e.span)
             }
+            // `let items : dyn Trait[] = [a, b, c];` — thread the declared
+            // element type so each element coerces into the trait slot (a
+            // class flows in directly, a struct / enum / primitive is boxed).
+            // Without the hint the literal would infer a concrete first-element
+            // type and reject the heterogeneous mix.
+            AstExprKind::ArrayInit(elems) => {
+                let target_elem = declared_ty.as_ref().and_then(declared_array_elem);
+                // A `let x : T[] = [a, b, c]` (declared type dynamic) makes the
+                // literal a heap `T[]` (`HeapArrayInit`) for a scalar / trait
+                // element, so it can flow into a `T[]` parameter and be freed
+                // once off its header — instead of a headerless inline array.
+                let dynamic = matches!(
+                    declared_ty.as_ref(),
+                    Some(HirType::Array {
+                        size: axle_hir::ArraySize::Dynamic,
+                        ..
+                    })
+                );
+                expr::collections::array_init_with_target(ctx, elems, target_elem, dynamic, e.span)
+            }
             _ => expr::convert_expression(ctx, e),
         }
     });

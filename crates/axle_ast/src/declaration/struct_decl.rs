@@ -26,7 +26,7 @@ pub struct StructField {
     pub mutability: Mutability,
     pub is_volatile: bool,
     /// `readonly` field — assignable only inside the owning class's
-    /// constructor (on `this`); any other write is rejected by sema.
+    /// constructor (on `self`); any other write is rejected by sema.
     pub is_readonly: bool,
     pub span: Span,
 }

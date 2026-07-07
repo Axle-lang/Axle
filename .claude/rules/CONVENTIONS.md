@@ -234,15 +234,15 @@ carrier's own state, CONV-010 applies and it is promoted to a method.
 dressing a node transformation up as a method on the environment.
 **Enforcement**: `reviewer`.
 
-### CONV-012 — Pure static function for a stateless helper; never a synthetic `self`/`This`
+### CONV-012 — Pure static function for a stateless helper; never a synthetic `self`/`SelfExpr`
 **Rule**: a stateless helper is a free `fn` with no carrier; a static
 function (an Axle class method with no receiver) never receives a
-synthetic `This`/`self` prepended to its arguments.
-**Why**: prepending a `This` on the static path creates one more argument
+synthetic `self` prepended to its arguments.
+**Why**: prepending a `SelfExpr` on the static path creates one more argument
 than the LLVM signature expects → assertion or ABI mismatch.
 **✅**: `hir_builder/expr/dispatch/calls/method.rs` dispatches a static
 call via `HirCallTarget::Function(fid)` with exactly the user arguments.
-**❌**: `if is_static { args.insert(0, ctx.make_expr(…, HirExprKind::This)); }`.
+**❌**: `if is_static { args.insert(0, ctx.make_expr(…, HirExprKind::SelfExpr)); }`.
 **Enforcement**: watchdog `tools/check_static_fn_dispatch.sh`.
 
 ---
@@ -680,7 +680,7 @@ probed lazily only for the files a pattern actually flags.
 | multi-line `format!(...)` at a diagnostic site | `error::msg::*` / `SemanticError::*` factory | CONV-008 |
 | `format!("{:?}", ty)` in a message | `pretty::pretty_type(types, ty)` | CONV-009 |
 | `&mut self` method whose subject is the node, not the carrier | free function `fn(cg: &mut …, node)` (`cg` is context) | CONV-010/011 |
-| `args.insert(0, This)` on the static path | dispatcher `HirCallTarget::Function(fid)` with no receiver | CONV-012 |
+| `args.insert(0, SelfExpr)` on the static path | dispatcher `HirCallTarget::Function(fid)` with no receiver | CONV-012 |
 | 6 orthogonal positionals | carrier first + `XxxPlan` / `XxxSpec` | CONV-013/014 |
 | bare positional `bool` | enum / newtype | CONV-015 |
 | `id: u32` in a signature | `id: TypeId` / `LocalId` / … newtype | CONV-016 |

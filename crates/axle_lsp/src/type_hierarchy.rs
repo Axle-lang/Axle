@@ -39,9 +39,10 @@ pub fn prepare(doc: &Document, uri: &Url, position: Position) -> Option<Vec<Type
 /// implemented traits, or an trait's parent traits.
 pub fn supertypes(doc: &Document, item: &TypeHierarchyItem) -> Vec<TypeHierarchyItem> {
     relatives(doc, item, |hir, tid| match hir.types.get(tid.0 as usize) {
-        Some((_, HirTypeDef::Class { base, traits, .. })) => {
-            base.iter().copied().chain(traits.iter().copied()).collect()
-        }
+        Some((
+            _,
+            HirTypeDef::Class { base, traits, .. } | HirTypeDef::Exception { base, traits, .. },
+        )) => base.iter().copied().chain(traits.iter().copied()).collect(),
         Some((_, HirTypeDef::Trait { extends, .. })) => extends.clone(),
         _ => Vec::new(),
     })
@@ -161,7 +162,7 @@ fn item_for(
 /// Map a type's HIR definition to the closest LSP symbol kind.
 fn kind_of(hir: &HirProgram, tid: TypeId) -> SymbolKind {
     match hir.types.get(tid.0 as usize).map(|(_, d)| d) {
-        Some(HirTypeDef::Class { .. }) => SymbolKind::CLASS,
+        Some(HirTypeDef::Class { .. } | HirTypeDef::Exception { .. }) => SymbolKind::CLASS,
         Some(HirTypeDef::Trait { .. }) => SymbolKind::INTERFACE,
         Some(HirTypeDef::Enum { .. }) => SymbolKind::ENUM,
         Some(HirTypeDef::Struct { .. }) => SymbolKind::STRUCT,

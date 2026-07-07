@@ -1,6 +1,6 @@
 //! Constructor synthesis helpers for stdlib classes — the four `new`
 //! ctor shapes (`register_synthetic_ctor` native handle stub,
-//! `register_exception_ctor` real `this.message = message` body,
+//! `register_exception_ctor` real `self.message = message` body,
 //! `register_external_ctor` extern bound to the compiled `__ctor`, and
 //! `register_empty_ctor` the defined no-op for field-less throwables).
 //! All four pick up a class's FFI symbols from `StdlibMetadata` and wire
@@ -152,7 +152,7 @@ pub(super) fn register_synthetic_ctor(
 }
 
 /// Synthesise a **real** `(message : string)` constructor for an
-/// exception class — body `this.message = message`.
+/// exception class — body `self.message = message`.
 ///
 /// Exception roots are pure data classes, not FFI handles: there is no
 /// native `_new` symbol to call, so a native stub (as
@@ -178,7 +178,7 @@ pub(super) fn register_exception_ctor(
         let self_id = ctx.alloc_param_id();
         let msg_id = ctx.alloc_param_id();
         let self_param = ctor_self_param(ctx, class_id, self_id, span);
-        // The `this.message = …` field write and the `e.message` GEPs both
+        // The `self.message = …` field write and the `e.message` GEPs both
         // address the receiver as a struct pointer — so an exception ctor
         // is only ever synthesised for a heap-lowered (non-handle) class
         // and the helper hands back the `HeapOwned` pointer shape.
@@ -193,10 +193,15 @@ pub(super) fn register_exception_ctor(
                 span,
             ),
         ];
-        // `this.message = message` — receiver is `This` (not the self
+        // `self.message = message` — receiver is `SelfExpr` (not the self
         // param) so the ctor-init analysis and codegen field-write path
         // recognise it like any hand-written ctor body.
-        let receiver = HirExpr::new(ctx.alloc_hir_node_id(), span, self_ty, HirExprKind::This);
+        let receiver = HirExpr::new(
+            ctx.alloc_hir_node_id(),
+            span,
+            self_ty,
+            HirExprKind::SelfExpr,
+        );
         let target = HirLValue::Field {
             receiver: Box::new(receiver),
             index: message_field_index,
@@ -286,7 +291,7 @@ pub(super) fn register_ctor_table_entry(
 /// `stdlib.bc` (not native Rust, not an `i64` handle).
 ///
 /// Unlike [`register_exception_ctor`] (which synthesises a real
-/// `this.message = message` body) and [`register_synthetic_ctor`]
+/// `self.message = message` body) and [`register_synthetic_ctor`]
 /// (which emits the native `_new` handle stub), this ctor has **no
 /// Axle-side body**: its `name` is the FFI-mangled `__ctor` symbol —
 /// identical to what `rewrite_stdlib_names` (`axle_stdlib/build.rs`)

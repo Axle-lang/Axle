@@ -1,4 +1,5 @@
-//! `ClassDecl` → `HirTypeDef::Class` lowering.
+//! `ClassDecl` → `HirTypeDef::Class` lowering (and, when `is_exception`,
+//! `HirTypeDef::Exception` — the two share this body grammar).
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
@@ -37,7 +38,7 @@ pub(in crate::hir_builder) fn class_def(
     let (base, traits) = lower_class_inheritance(ctx, decl, span);
 
     // A derived class inherits its base's fields *and* adds its own, so
-    // `this.message` resolves on a subclass that also declares a `line`.
+    // `self.message` resolves on a subclass that also declares a `line`.
     // Re-declared names are deduped (own shadows inherited) so each name
     // occupies a single slot — keeping the inherited `message` at the
     // offset the native `ExceptionPayload` ABI expects even when a
@@ -53,6 +54,29 @@ pub(in crate::hir_builder) fn class_def(
         .method_tables
         .insert(id, members.method_table);
     ctx.naming.sigs.class_type_ids.insert(id);
+
+    // `exception E { … }` shares the class body grammar and the same
+    // field/base/method lowering above, but stamps a distinct
+    // `HirTypeDef::Exception` — a separate circuit from `Class` (never
+    // tag-dispatched, own `subclass_closure`, `Throwable`-rooted). An
+    // exception is non-generic: a `<…>` clause is rejected outright rather
+    // than silently dropped, which would leave the fields lowered above
+    // referencing an unresolvable `TypeParam`. Handled before the generic
+    // bounds below so an exception never records a dead `class_param_bounds`
+    // entry.
+    if decl.is_exception {
+        if !decl.generic_params.is_empty() {
+            ctx.err(SemanticError::exception_cannot_be_generic(&decl.name, span));
+        }
+        return HirTypeDef::Exception {
+            name: decl.name.clone(),
+            base,
+            traits,
+            fields,
+            methods: members.method_ids,
+            span,
+        };
+    }
 
     let type_params: Vec<String> = decl.generic_params.iter().map(|p| p.name.clone()).collect();
 
@@ -96,7 +120,7 @@ pub(in crate::hir_builder) fn class_def(
 
 /// Prepend the immediate base-class fields to `own_fields`/`own_layout`
 /// so a derived-class instance can read/write inherited fields (e.g.
-/// `this.message` on a subclass of `Exception`). The base's layout is
+/// `self.message` on a subclass of `Exception`). The base's layout is
 /// itself already composed with *its* base, so the chain is covered
 /// transitively — and `passes::preregister_field_layouts` records every
 /// user class's layout in base-first order before any body lowers, so
@@ -256,11 +280,11 @@ fn lower_class_inheritance(
     decl: &ClassDecl,
     span: Span,
 ) -> (Option<TypeId>, Vec<TypeId>) {
-    // Legacy `extends Base` keeps the base explicit; the `: …` form leaves
-    // `base_class` None and lists every supertype in `traits`. In the
-    // latter case we classify each: an id flagged a class in
-    // `class_type_ids` (stamped at preregister, so reliable here even for
-    // forward references) is the base, everything else is a trait.
+    // An `exception` desugars with its base explicit; a `class`'s `: …`
+    // clause leaves `base_class` None and lists every supertype in
+    // `traits`. In the latter case we classify each: an id flagged a class
+    // in `class_type_ids` (stamped at preregister, so reliable here even
+    // for forward references) is the base, everything else is a trait.
     if let Some(base_ty) = &decl.base_class {
         let base = resolve_inherited_type(ctx, base_ty, span);
         let traits = decl

@@ -68,7 +68,9 @@ fn collect_symbols(
         // Type aliases are transparent name shortcuts — not surfaced as
         // their own symbol (matching the document outline).
         let (name, kind) = match def {
-            HirTypeDef::Class { name, .. } => (name, SymbolKind::CLASS),
+            HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } => {
+                (name, SymbolKind::CLASS)
+            }
             HirTypeDef::Struct { name, .. } => (name, SymbolKind::STRUCT),
             HirTypeDef::Trait { name, .. } => (name, SymbolKind::INTERFACE),
             HirTypeDef::Enum { name, .. } => (name, SymbolKind::ENUM),

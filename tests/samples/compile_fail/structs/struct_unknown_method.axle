@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0015
+// Calling a method the struct does not declare is rejected with E0015 —
+// method not found (the same code the class path emits). `Point` has
+// `sum()` but no `magnitude()`, so the dispatch cannot resolve.
+
+struct Point {
+    x : i32;
+    y : i32;
+
+    fn sum(self) : i32 {
+        return self.x + self.y;
+    }
+}
+
+fn main() : i32 {
+    let p : Point = Point { x: 1, y: 2 };
+    return p.magnitude();
+}

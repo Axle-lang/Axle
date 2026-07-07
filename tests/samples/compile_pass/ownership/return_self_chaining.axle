@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 5
 // The receiver `self` is exempt from the borrow-escape rule: returning
-// `this` for method chaining (the builder pattern, pervasive in the
+// `self` for method chaining (the builder pattern, pervasive in the
 // stdlib's `StringBuilder`) is sound — the caller owns the receiver and
 // gets back a reference to its own live object. A regression here would
 // reject `return this` (E0513) and break every fluent API.
@@ -8,14 +8,14 @@ class Counter {
     n : i32;
 
     constructor() {
-        this.n = 0;
+        self.n = 0;
     }
-    fn bump() : Counter {
-        this.n = this.n + 1;
-        return this; // exempt: returning the receiver
+    fn bump(mut self) : Counter {
+        self.n = self.n + 1;
+        return self; // exempt: returning the receiver
     }
-    fn get() : i32 {
-        return this.n;
+    fn get(self) : i32 {
+        return self.n;
     }
 }
 

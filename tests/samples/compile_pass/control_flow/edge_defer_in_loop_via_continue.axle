@@ -20,7 +20,7 @@ class Box {
     fired : i32;
 
     constructor() {
-        this.fired = 0;
+        self.fired = 0;
     }
 }
 

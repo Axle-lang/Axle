@@ -123,6 +123,28 @@ fn test_string_with_backslash() {
 }
 
 #[test]
+fn test_backtick_string_lexes_as_string_literal() {
+    // A backtick template is the same token as a double-quoted string; the
+    // `${…}` interpolation is resolved later, in the parser.
+    assert_lex("`hello`", Token::StringLiteral("hello".to_string()));
+}
+
+#[test]
+fn test_backtick_string_keeps_interpolation_marker_verbatim() {
+    // The lexer does not resolve `${…}` — it hands the raw content to the
+    // parser, exactly as it does for a double-quoted interpolation.
+    assert_lex("`x=${a}`", Token::StringLiteral("x=${a}".to_string()));
+}
+
+#[test]
+fn test_backtick_string_spans_newlines() {
+    assert_lex(
+        "`line1\nline2`",
+        Token::StringLiteral("line1\nline2".to_string()),
+    );
+}
+
+#[test]
 fn test_char_simple() {
     assert_lex("'a'", Token::CharLiteral('a'));
     assert_lex("'z'", Token::CharLiteral('z'));

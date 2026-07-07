@@ -15,7 +15,7 @@
 // representation. Memory safety (no double-free, no dangle) holds today.
 
 trait D {
-    fn d() : i32;
+    fn d(self) : i32;
     impl Self {
         i32 => 5,
     }
@@ -24,10 +24,10 @@ trait D {
 class Holder {
     item : D
     constructor(own x : D) {
-        this.item = x;
+        self.item = x;
     }
-    fn val() : i32 {
-        return this.item.d();
+    fn val(self) : i32 {
+        return self.item.d();
     }
 }
 

@@ -22,7 +22,7 @@ class Trace {
     value : i32;
 
     constructor() {
-        this.value = 0;
+        self.value = 0;
     }
 }
 

@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // A `remove` tombstones its slot but leaves the key pointer in place (the
 // audited reclaim hole). The next `put` that claims that tombstone slot runs a
-// `ReclaimSlot` (`FreeString`) on `this.keys[slot] = key`, freeing the stale
+// `ReclaimSlot` (`FreeString`) on `self.keys[slot] = key`, freeing the stale
 // removed key before storing the new one. So slot reuse — not a dedicated
 // `remove`-side free — closes the removed-key leak.
 //

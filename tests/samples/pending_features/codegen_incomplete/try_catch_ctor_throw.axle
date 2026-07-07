@@ -19,7 +19,7 @@ class Validator {
         if (input < 0) {
             throw RangeError("RangeError");
         }
-        this.value = input;
+        self.value = input;
     }
 }
 

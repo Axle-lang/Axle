@@ -70,6 +70,22 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
         emit_array_size_guard(cg, count_raw)?;
     }
     let count = widen_count_to_i64(cg, count_raw)?;
+    malloc_array_core(cg, elem, count, strategy, zero_data)
+}
+
+/// Allocate the `[ header | data ]` heap array for an already-lowered,
+/// i64-widened, **positive** element `count` and return the user pointer past
+/// the `[ capacity | length ]` header. Shared by [`malloc_array`] (which lowers
+/// and guards the count first) and the dynamic `T[]` literal
+/// (`aggregates::array::heap_array_init`, whose count is the constant element
+/// count so it needs no runtime guard).
+pub(in crate::hir_codegen) fn malloc_array_core<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elem: &HirType,
+    count: IntValue<'ctx>,
+    strategy: HirAllocStrategy,
+    zero_data: bool,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
     // The tier's allocator/deallocator pairing and its `[cap|len]` header
     // prefix both come from the single `resolve_tier` table (CONV-001/005).

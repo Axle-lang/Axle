@@ -7,23 +7,23 @@
 // round-trips.
 
 class Shape {
-    fn sides() : i32 {
+    fn sides(self) : i32 {
         return 4;
     }
 }
 
-class Square extends Shape {
+class Square : Shape {
     size : i32;
 
     constructor(size : i32) {
-        this.size = size;
+        self.size = size;
     }
 }
 
 fn main() : i32 {
     let sq : Square = new Square(9);
 
-    // Inherited base method (no `this` use) called on the subclass.
+    // Inherited base method (no `self` use) called on the subclass.
     let n : i32 = sq.sides();
     if (n != 4) { exit(101); }
 

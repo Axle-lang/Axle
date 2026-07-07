@@ -206,7 +206,7 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         | HirExprKind::Local(_)
         | HirExprKind::Param(_)
         | HirExprKind::Global(_)
-        | HirExprKind::This
+        | HirExprKind::SelfExpr
         | HirExprKind::Lambda(_)
         | HirExprKind::ScopedPath { .. }
         | HirExprKind::Error => {}
@@ -276,6 +276,11 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         }
         HirExprKind::ArrayInit(elems) | HirExprKind::TupleInit(elems) => {
             for e in elems {
+                v.visit_expr(e);
+            }
+        }
+        HirExprKind::HeapArrayInit { elements, .. } => {
+            for e in elements {
                 v.visit_expr(e);
             }
         }

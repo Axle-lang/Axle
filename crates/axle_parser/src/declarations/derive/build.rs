@@ -2,7 +2,7 @@
 //!
 //! Every derived method is a single `return <expr>;` over the class's
 //! fields, so the synthesisers in `eq.rs` / `ord.rs` / `hashable.rs` share
-//! one set of node constructors here rather than each re-rolling `this.f`,
+//! one set of node constructors here rather than each re-rolling `self.f`,
 //! `other.f`, a binary op, or the method wrapper. Keeps the per-trait files
 //! to just their folding logic.
 
@@ -14,9 +14,9 @@ use axle_ast::{
 };
 
 impl Parser {
-    /// `this`
-    pub(super) fn synth_this(&mut self, span: Span) -> Expression {
-        self.make_expr(ExpressionKind::This, span)
+    /// `self`
+    pub(super) fn synth_self(&mut self, span: Span) -> Expression {
+        self.make_expr(ExpressionKind::SelfExpr, span)
     }
 
     /// A bare identifier reference (`other`).
@@ -35,18 +35,18 @@ impl Parser {
         )
     }
 
-    /// `this.field` and `other.field` for the same field — the pair every
+    /// `self.field` and `other.field` for the same field — the pair every
     /// synthesiser compares.
     pub(super) fn synth_self_other_fields(
         &mut self,
         field: &str,
         span: Span,
     ) -> (Expression, Expression) {
-        let this_obj = self.synth_this(span);
-        let this_f = self.synth_field(this_obj, field, span);
+        let self_obj = self.synth_self(span);
+        let self_f = self.synth_field(self_obj, field, span);
         let other_obj = self.synth_ident("other", span);
         let other_f = self.synth_field(other_obj, field, span);
-        (this_f, other_f)
+        (self_f, other_f)
     }
 
     /// `left <op> right`
@@ -144,16 +144,26 @@ impl Parser {
         span: Span,
     ) {
         let ret = Statement::new(StatementKind::Return(Some(body_expr)), span, self.next_id());
-        let params = match other_ty {
-            Some(ty) => vec![Parameter {
+        // A derived method is an instance method that only reads `self` (its
+        // `self.field` comparisons) — so it declares a read-only `self`
+        // receiver, encoded as the parser's `self`-named, `Inferred`-typed
+        // sentinel, matching a migrated trait contract (`fn equals(self, …)`).
+        let mut params = vec![Parameter {
+            name: "self".to_string(),
+            param_type: AxleType::Inferred,
+            ownership: OwnershipKind::Borrowed,
+            span,
+            noalias: false,
+        }];
+        if let Some(ty) = other_ty {
+            params.push(Parameter {
                 name: "other".to_string(),
                 param_type: ty,
                 ownership: OwnershipKind::Borrowed,
                 span,
                 noalias: false,
-            }],
-            None => vec![],
-        };
+            });
+        }
         let method = FunctionDecl {
             name: name.to_string(),
             params,
@@ -180,7 +190,7 @@ pub(super) fn class_self_type(class: &ClassDecl) -> AxleType {
     }
 }
 
-/// Record `implements <trait_name>` on `class`. Each `@derive`
+/// Record `: <trait_name>` (a trait supertype) on `class`. Each `@derive`
 /// synthesiser calls this after injecting its method, so a derived
 /// class is a real implementer of the backing capability trait
 /// (`Eq` / `Ord` / `Hashable` / `ToString` / `Clone`) — its synthesised

@@ -108,7 +108,7 @@ impl StrengthReducer<'_> {
     /// the (now `Mul`) expression against the power-of-two shl path.
     ///
     /// Conservative shape: the variable side must be a pure leaf
-    /// (`Local` / `Param` / `This`) — otherwise duplicating or eliding it
+    /// (`Local` / `Param` / `SelfExpr`) — otherwise duplicating or eliding it
     /// could re-order a side effect. The literal side must be a small
     /// `IntLiteral` whose `c+1` / `1-c` doesn't overflow `i64`.
     fn try_rewrite_self_linear_combo(&mut self, expr: &mut HirExpr) -> bool {

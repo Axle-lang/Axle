@@ -82,7 +82,7 @@ means we have no use case today.
 | Method | Status | Notes |
 |---|---|---|
 | `textDocument/prepareCallHierarchy` + `callHierarchy/{incoming,outgoing}` | Implemented (`call_hierarchy.rs`) | `prepare` resolves the cursor to the call under it (or the enclosing function); `incoming` / `outgoing` walk the project-unit HIR for referenceable `Function` call edges. The `FunctionId` is stashed in the item's `data`. Synthetic ctor/dtor functions are filtered out. |
-| `textDocument/prepareTypeHierarchy` + `typeHierarchy/{subtypes,supertypes}` | Implemented (`type_hierarchy.rs`) | Advertised by dynamic registration in `initialized` (lsp-types 0.94 has no typed capability field). `prepare` resolves the cursor to a type and stashes its `TypeId` in `data`; *supertypes* reads a class's base + implemented traits (or a trait's parent traits); *subtypes* reuses `type_nav::implementors` — every class/trait that extends or implements the target. |
+| `textDocument/prepareTypeHierarchy` + `typeHierarchy/{subtypes,supertypes}` | Implemented (`type_hierarchy.rs`) | Advertised by dynamic registration in `initialized` (lsp-types 0.94 has no typed capability field). `prepare` resolves the cursor to a type and stashes its `TypeId` in `data`; *supertypes* reads a class's base + implemented traits (or a trait's parent traits); *subtypes* reuses `type_nav::implementors` — every class/trait that names the target as a supertype. |
 
 ## Folding + selection
 

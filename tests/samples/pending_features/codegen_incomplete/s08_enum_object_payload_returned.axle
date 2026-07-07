@@ -12,7 +12,7 @@
 class Node {
     value : i32,
     constructor(own value : i32) {
-        this.value = value;
+        self.value = value;
     }
 }
 

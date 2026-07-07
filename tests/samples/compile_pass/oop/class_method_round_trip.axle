@@ -9,10 +9,10 @@ class Counter {
     value : i32;
 
     constructor(start : i32) {
-        this.value = start;
+        self.value = start;
     }
-    fn doubled() : i32 {
-        return this.value + this.value;
+    fn doubled(self) : i32 {
+        return self.value + self.value;
     }
 }
 

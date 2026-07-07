@@ -124,7 +124,7 @@ pub const EMIT_BODY_FN_INDEX_OUT_OF_RANGE: &str =
      entry is an upstream invariant break";
 pub const NO_ENCLOSING_FUNCTION: &str = "no enclosing function (builder has no insertion block)";
 pub const SELF_PARAM_MISSING: &str =
-    "super(...) called outside a method/ctor — current_this missing";
+    "super(...) called outside a method/ctor — current_self missing";
 pub const ARGV_PARAM_MISSING: &str = "thunk missing argv parameter";
 pub const EXIT_CODE_NOT_I32: &str =
     "main's exit value reached __axle_exit as a non-i32 — sema types main's \
@@ -206,10 +206,10 @@ pub const ARENA_INLINE_SLOW_VOID: &str =
 pub const ARENA_INLINE_NO_INSERT_BLOCK: &str =
     "emit_arena_alloc called without an active insert block / parent function";
 
-// ── `this` / `super` / class hierarchy invariants ────────────────────────
+// ── `self` / `super` / class hierarchy invariants ────────────────────────
 
-pub const THIS_OUTSIDE_METHOD: &str =
-    "`this` used outside a method (no self parameter in current function)";
+pub const SELF_OUTSIDE_METHOD: &str =
+    "`self` used outside a method (no self parameter in current function)";
 pub const HIR_LVALUE_ERROR_REACHED_CODEGEN: &str =
     "HirLValue::Error reached codegen — sema should have stopped compilation";
 pub const DEREF_LVALUE_OPERAND_NOT_POINTER: &str =

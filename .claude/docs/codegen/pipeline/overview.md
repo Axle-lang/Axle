@@ -46,7 +46,7 @@ Topo order is computed via DFS on the struct → struct dependency graph.
 - The right linkage (`internal` for user fns, `external` for exports)
 - LLVM attributes derived from sema analyses (purity, may_throw, termination → `memory()`, `nounwind`, `willreturn`, …)
 
-Class tables (`constructors`, `class_bases`, `class_by_name`) are populated here for `new`, `super(...)`, and `this` lowering.
+Class tables (`constructors`, `class_bases`, `class_by_name`) are populated here for `new`, `super(...)`, and `self` lowering.
 
 After this pass, `TypeIndices::compute(hir)` populates the derived
 type/ctor/base-chain indices, then `mcg.freeze()` locks `mcg.functions`:

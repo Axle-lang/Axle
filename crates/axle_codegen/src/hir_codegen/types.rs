@@ -62,7 +62,11 @@ impl<'ctx> HirTypeMapper<'ctx> {
         self.class_value_type_ids = types
             .iter()
             .filter_map(|(id, def)| {
-                matches!(def, axle_hir::HirTypeDef::Class { .. }).then_some(id.0)
+                matches!(
+                    def,
+                    axle_hir::HirTypeDef::Class { .. } | axle_hir::HirTypeDef::Exception { .. }
+                )
+                .then_some(id.0)
             })
             .collect();
         self.trait_type_ids = types

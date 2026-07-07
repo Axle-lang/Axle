@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 42
 // A generic method inherited from a generic base, called on a concrete
-// instantiation. `Box<T>` declares `get() : T`; `IntBox extends Box<i32>`
+// instantiation. `Box<T>` declares `get() : T`; `IntBox : Box<i32>`
 // fixes `T = i32`. `b.get()` resolves `get` on the *defining* base class
 // but its return type must be substituted with the *receiver's* type_args
 // (`T = i32`), not the base template's (empty). The dispatch-layer fix for
@@ -11,11 +11,11 @@
 
 class Box<T> {
     value : T,
-    constructor(v : T) { this.value = v; }
-    fn get() : T { return this.value; }
+    constructor(v : T) { self.value = v; }
+    fn get(self) : T { return self.value; }
 }
 
-class IntBox extends Box<i32> {
+class IntBox : Box<i32> {
     constructor(v : i32) { super(v); }
 }
 

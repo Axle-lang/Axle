@@ -5,7 +5,7 @@
 // wrapper struct — the comparison must unwrap the tag on either side.
 //
 // exit codes:
-//  1 — direct `this.field == Variant` wrong (admin not recognised)
+//  1 — direct `self.field == Variant` wrong (admin not recognised)
 //  2 — direct comparison wrong (plain user recognised as admin)
 //  3 — field-loaded local vs literal wrong
 //  4 — field vs field (two struct-shaped operands) wrong
@@ -19,13 +19,13 @@ class User {
     role : Role;
 
     constructor(own role : Role) {
-        this.role = role;
+        self.role = role;
     }
-    fn isAdmin() : bool {
-        return this.role == Role::ADMIN;
+    fn isAdmin(self) : bool {
+        return self.role == Role::ADMIN;
     }
-    fn sameRoleAs(other : User) : bool {
-        return this.role == other.role;
+    fn sameRoleAs(self, other : User) : bool {
+        return self.role == other.role;
     }
 }
 

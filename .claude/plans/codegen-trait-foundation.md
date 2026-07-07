@@ -74,7 +74,7 @@ first** (covers Hashable/Comparable/Ord), defer multi-method.
 - Sema method-call resolution: when the receiver type is concrete and
   appears in `impl_self_methods` for the called trait method, resolve to
   `HirCallTarget::Function(fid)` passing the receiver as the self arg
-  (mirrors `CONV-012`'s static-call shape — no synthetic `This`).
+  (mirrors `CONV-012`'s static-call shape — no synthetic `SelfExpr`).
 - Verify: a generic class `Box<K: Hashable>` instantiated at `i32` calling
   `k.hashCode()` runs; the monomorphised `HashMap` key path works.
 

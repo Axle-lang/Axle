@@ -19,10 +19,10 @@ use std::ffi::libc::mem::libc_free;
 class Guard {
     cell : i64;
     val : i32;
-    constructor(c : i64) { this.cell = c; this.val = 77; }
+    constructor(c : i64) { self.cell = c; self.val = 77; }
     drop() {
         unsafe {
-            let p : ptr<i32> = this.cell as ptr<i32>;
+            let p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }

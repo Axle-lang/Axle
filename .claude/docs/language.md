@@ -43,6 +43,29 @@ distinct union type `T | null` (see below), which works over every
 primitive — a value primitive (`i32`, `f64`, …) wrapped in `T | null`
 carries a present flag so a stored `0` is never confused with `null`.
 
+### String literals
+
+A `string` literal has two interchangeable spellings that lex to the **same**
+token and feed the same machinery — the classic double-quote form and the
+TS-style backtick form:
+
+```axle
+let a : string = "hello";
+let b : string = `hello`;             // identical token to "hello"
+```
+
+Both support `${…}` **interpolation** — the embedded expression is evaluated
+and rendered inline (resolved by the parser, not the lexer):
+
+```axle
+let n : i32 = 42;
+Console::println("the answer is ${n}");
+Console::println(`the answer is ${n}`);   // same result
+```
+
+The only difference: a backtick literal additionally **spans newlines**, so a
+multi-line template keeps its line breaks verbatim.
+
 ### Numeric conversions (`as`)
 `x as T` converts between numeric types: integer widen / narrow,
 int→float, and float widen / narrow. **A float→int conversion via `as`
@@ -115,7 +138,7 @@ confined".
 |---|---|
 | `pub` | **The sole visibility keyword.** On a top-level item (`fn` / `struct` / `class` / `enum` / `const`) it exports the item **across the crate boundary**; without it an item is crate-private (visible only within its own crate). On a field it is the public marker; the absence of `pub` is private. The Java-style `public` / `private` / `protected` spellings are not keywords. See [Crates & workspaces](#crates--workspaces). |
 | `static` | Class-level (not instance) |
-| `readonly` | Read-only field — assignable only inside the owning class's constructor (on `this`); any other write is **E0004**. |
+| `readonly` | Read-only field — assignable only inside the owning class's constructor (on `self`); any other write is **E0004**. |
 | `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |
 | `volatile` | (PARTIAL — not observed by codegen) |
 | `Shared<T>` | refcount + cross-thread (type, not a modifier — see [`memory/tiers/shared-refcount.md`](memory/tiers/shared-refcount.md)) |
@@ -206,19 +229,20 @@ fn name(p1 : T1, p2 : T2 = default) : R ! Exc1, Exc2 {
 ## Classes
 
 ```axle
-class MyClass extends Parent implements Iface1, Iface2 {
+class MyClass : Parent, Iface1, Iface2 {
     field : i32,
 
     constructor(x : i32) {
         super(0);
-        this.field = x;
+        self.field = x;
     }
 
     drop() {
         // destructor
     }
 
-    fn method(p : T) : R { ... }
+    fn method(self, p : T) : R { ... }
+    fn mutate(mut self, p : T) { ... }
     static fn factory() : MyClass { ... }
 }
 ```
@@ -232,6 +256,14 @@ class MyClass extends Parent implements Iface1, Iface2 {
   parameters). The compiler still synthesises per-field cleanup; the
   `drop()` body runs first. A class with no `drop()` relies entirely on
   the synthesised destructor.
+- **Instance methods name their receiver as the first parameter** —
+  `self` (a read-only borrow of the instance), `mut self` (writes to
+  fields are visible on the caller's binding), or `own self` (consumes
+  the instance). The body refers to the instance through `self`; `self`
+  is read-only unless the method declares `mut self`. Constructors and
+  `drop()` keep an implicit mutable receiver (their bodies use `self`
+  and may write fields). A method with **no** `self` receiver is a
+  **static** (class-level) member, called on the type with `::`.
 - Static members with one-time init guard. **Static access uses `::`**, not
   `.`: `Console::println(…)`, `Math::sqrt(x)`, `MyClass::staticMethod(…)`.
   A static member reached with `.` is **E0027** (the `.` operator is for
@@ -283,17 +315,24 @@ ancestor) is always a safe reinterpret and needs no `is`.
 
 ## Structs
 
-A `struct` is a **value type**: a plain aggregate of named fields with no
-identity, no constructor, no methods, and no inheritance.
+A `struct` is a **value type**: an aggregate of named fields with no
+identity and no inheritance. It may declare **inherent methods** and
+associated functions in its body; dispatch is always static (a direct
+call — no vtable, no RTTI tag).
 
 ```axle
 struct Point {
     x: i32,
     y: i32,
+
+    fn new(x : i32, y : i32) : Point { return Point { x: x, y: y }; } // associated fn
+    fn sum(self) : i32 { return self.x + self.y; }                    // read receiver
+    fn shift(mut self, dx : i32) { self.x = self.x + dx; }            // mutating receiver
 }
 
-let p : Point = Point { x: 3, y: 4 };   // struct literal
-let s : i32   = p.x + p.y;              // field read
+let p : Point = Point::new(3, 4);       // associated fn, called on the type
+let s : i32   = p.sum();                // instance method, value receiver
+p.shift(10);                            // `mut self` — the write is visible on `p`
 ```
 
 - **Value semantics.** Assigning a struct, passing it to a function, or
@@ -306,32 +345,49 @@ let s : i32   = p.x + p.y;              // field read
   `Struct { … }` literal.
 - A struct is laid out inline (no heap allocation, no refcount); it is the
   right shape for small POD bundles. Reach for a `class` when you need a
-  constructor, methods, identity, or inheritance.
+  constructor, identity, or inheritance.
+- **Methods.** An **instance method** names its receiver as the first
+  parameter — `self` (read borrow), `mut self` (writes visible to the
+  caller), or `own self` (consume) — and refers to the struct through
+  `self` in the body. `self` is read-only unless the method declares
+  `mut self`. Because a struct is a value type, the receiver is
+  passed by pointer to the caller's storage, which is what makes a
+  `mut self` write visible on the caller's binding. A method with **no**
+  `self` receiver is an **associated function**, called on the type
+  (`Point::new(…)`); it typically builds and returns a struct literal.
+  Calling a method the struct does not declare is E0015 (method not
+  found), the same code the class path emits. A struct also **implements a
+  trait** with a `: Trait` clause: it satisfies the contract through its
+  inherent methods (or a grafted trait default) and reaches a trait-typed
+  slot by being boxed into a tagged class-box whose `__type_id` drives
+  dispatch (see the *Traits* section).
 
-The behaviour is pinned by the 12 samples under
+The behaviour is pinned by the samples under
 `tests/samples/compile_pass/structs/` (value semantics, copy
-independence, nested field writes, whole-field replacement).
+independence, nested field writes, whole-field replacement) plus
+`struct_method_value.axle`, `struct_method_mut.axle`, and
+`struct_assoc_fn.axle` for the method forms.
 
 ## Traits
 
 A `trait` is the sole named capability contract. A class satisfies it with
-`implements` (or the `:` form) and a trait-typed receiver dispatches at
+a `: Trait` clause and a trait-typed receiver dispatches at
 runtime off the RTTI header. A trait also carries **default method bodies**
 (grafted onto an implementer that omits the method) and an `impl Self` table
-that equips types it owns (primitives, stdlib) with the capability without an
-`implements` clause.
+that equips types it owns (primitives, stdlib) with the capability without a
+`: Trait` clause.
 
 ```axle
 trait Reader {
-    fn read() : i32;
+    fn read(self) : i32;
 }
-class Mem implements Reader {        // class : Reader, Other  also works
+class Mem : Reader {                 // class Mem : Reader, Other for more supertypes
     v : i32,
     constructor(v : i32) {
-        this.v = v;
+        self.v = v;
     }
-    fn read() : i32 {
-        return this.v;
+    fn read(self) : i32 {
+        return self.v;
     }
 }
 // dynamic dispatch
@@ -341,7 +397,7 @@ fn use_reader(r : Reader) : i32 {
 ```
 
 - **`<T : Trait>` bounds** on a generic *class* are verified at the
-  instantiation site (E0601) by three paths: explicit `implements`, the
+  instantiation site (E0601) by three paths: an explicit `: Trait` clause, the
   trait's `impl Self` table, or structural conformance (the class has all the
   trait's methods). The bound's methods are **callable through the type
   parameter** — `item.mark()` where `item : T` resolves against the bound
@@ -377,9 +433,9 @@ free function — switching on a type parameter in scope:
 class Tag<T> {
     v : T,
     constructor(v : T) {
-        this.v = v;
+        self.v = v;
     }
-    fn tag() : i32 {
+    fn tag(self) : i32 {
         return match type T { i32 => 1, f64 => 2, _ => 0 };
     }
 }
@@ -399,8 +455,8 @@ class Point {
     x : i32,
     y : i32,
     constructor(x : i32, y : i32) {
-        this.x = x;
-        this.y = y;
+        self.x = x;
+        self.y = y;
     }
 }
 ```
@@ -461,6 +517,52 @@ value: it is freed exactly once by a tag-keyed teardown at scope exit — a
 `let`-alias, a by-value pass, or a move of a local into the payload never
 double-frees. Shared/weak references and dynamic arrays are not yet accepted
 as payloads.
+
+An enum may declare **inherent methods** and associated functions in its
+body, mirroring the struct-body method path; dispatch is always static (a
+direct call — no vtable, no RTTI tag):
+
+```axle
+enum Shape {
+    Circle(i32),
+    Rect(i32, i32),
+
+    fn area(self) : i32 {
+        return match self {           // `self` is the enum value
+            Shape::Circle(r) => r * r,
+            Shape::Rect(w, h) => w * h,
+        };
+    }
+
+    fn unit() : Shape { return Shape::Circle(1); }   // associated fn
+}
+
+let s : Shape = Shape::Rect(4, 6);
+let a : i32   = s.area();             // instance method, value receiver
+```
+
+- **Methods.** An **instance method** names its receiver as the first
+  parameter — `self`, `mut self`, or `own self` — and refers to the enum
+  through `self`; `self` is read-only unless the method declares `mut self`.
+  Because an enum is a value type, the receiver is passed
+  **by value**: `self` is the enum value itself, so `match self` dispatches
+  on the receiver's variant with no pointer to dereference. A `mut self`
+  body therefore mutates the callee's local copy only (reassigning `self`
+  is not an lvalue); a transforming method returns a new value instead.
+- A method with **no** `self` receiver is an **associated function**, called
+  on the type (`Shape::unit()`); it typically builds and returns a variant.
+- Calling a method the enum does not declare is E0015 (method not found),
+  the same code the struct / class paths emit.
+- **Trait conformance.** An enum also **implements a trait** with a `: Trait`
+  clause. It satisfies the contract through its inherent methods (or a
+  grafted trait default, lowered with the same by-value receiver); flowing
+  into a trait-typed slot boxes the enum into a tagged class-box whose
+  `__type_id` drives dynamic dispatch (see the *Traits* section).
+
+The method forms are pinned by `enum_method_match_self.axle`,
+`enum_assoc_fn.axle`, and `enum_method_mut.axle`; trait conformance by
+`enum_implements_trait.axle` and `enum_trait_default_inherited.axle`, all
+under `tests/samples/compile_pass/enums/`.
 
 ## Operators
 
@@ -567,8 +669,8 @@ Multiple defers in the same function fire in LIFO order (last registered → fir
 
 Exception types are declared with the `exception` keyword, using the **same
 grammar as a class** — fields, a `constructor`, and methods in the body. An
-exception implicitly `extends Exception`, so it inherits `message : string`;
-declare only the fields it adds. An optional `extends` targets another
+exception implicitly derives `Exception`, so it inherits `message : string`;
+declare only the fields it adds. An optional `:` supertype targets another
 exception type:
 
 ```axle
@@ -576,10 +678,10 @@ exception NotFound {
     path : string,                       // own field; `message` is inherited
     constructor(path : string) {
         super("not found: " + path);     // forward the message to Exception
-        this.path = path;
+        self.path = path;
     }
 }
-exception BadInput extends RuntimeException {   // subclass another exception
+exception BadInput : RuntimeException {         // subclass another exception
     constructor(message : string) {
         super(message);
     }
@@ -588,16 +690,16 @@ exception Timeout {
     ms : i64,
     constructor(message : string, ms : i64) {
         super(message);
-        this.ms = ms;
+        self.ms = ms;
     }
-    fn seconds() : i64 {
-        return this.ms / 1000;
+    fn seconds(self) : i64 {
+        return self.ms / 1000;
     }
 }
 ```
 
 `exception X` desugars to a class deriving `Exception` (or the explicit
-`extends` target). A plain `class` may **not** extend `Exception` or any of its
+`:` supertype). A plain `class` may **not** subclass `Exception` or any of its
 subclasses — sema rejects it (E0001) and points at the `exception` form. A
 derived constructor forwards to its base with a `super(...)` statement.
 

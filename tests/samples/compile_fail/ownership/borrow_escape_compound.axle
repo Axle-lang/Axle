@@ -1,9 +1,9 @@
 // EXPECT_ERROR: E0513
 // Sibling of `store_borrow_in_field.axle` for the *compound* store path.
-// A compound assignment (`this.item += it`) is a read-modify-write that
+// A compound assignment (`self.item += it`) is a read-modify-write that
 // writes the combined value back into a field, so the `borrowed`
 // reference `it` on the right-hand side escapes its owner exactly as a
-// plain `this.item = it` would. The borrow-escape check must flag the
+// plain `self.item = it` would. The borrow-escape check must flag the
 // compound target, not only `=`.
 //
 // The constructor takes `own seed`, so the only escape in the program is
@@ -11,15 +11,15 @@
 // isolation (exactly one E0513, on `it`).
 class Node {
     n: i32,
-    constructor(v: i32) { this.n = v; }
+    constructor(v: i32) { self.n = v; }
 }
 
 class Holder {
     item: Node,
-    constructor(own seed : Node) { this.item = seed; }
+    constructor(own seed : Node) { self.item = seed; }
 
-    fn stash(it : Node) : void {
-        this.item += it;   // E0513: the borrow `it` is stored in a field
+    fn stash(mut self, it : Node) : void {
+        self.item += it;   // E0513: the borrow `it` is stored in a field
     }
 }
 

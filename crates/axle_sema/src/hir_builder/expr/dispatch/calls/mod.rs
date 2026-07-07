@@ -19,6 +19,7 @@ mod return_ty;
 mod safe_method;
 mod shared_call;
 mod signature;
+mod struct_receiver;
 mod task_methods;
 mod trait_box;
 mod trait_dispatch;

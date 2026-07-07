@@ -140,13 +140,20 @@ fn test_use_path_tokenisation() {
 
 #[test]
 fn test_oop_keywords() {
-    let tokens = tokenize("new this super extends implements constructor").unwrap();
+    let tokens = tokenize("new self super constructor").unwrap();
     assert_eq!(tokens[0].token, Token::New);
-    assert_eq!(tokens[1].token, Token::This);
+    assert_eq!(tokens[1].token, Token::SelfKw);
     assert_eq!(tokens[2].token, Token::Super);
-    assert_eq!(tokens[3].token, Token::Extends);
-    assert_eq!(tokens[4].token, Token::Implements);
-    assert_eq!(tokens[5].token, Token::Constructor);
+    assert_eq!(tokens[3].token, Token::Constructor);
+}
+
+#[test]
+fn test_extends_implements_are_plain_identifiers() {
+    // Supertypes use the single `:` form (`class Dog : Animal, Speaks`);
+    // `extends` / `implements` are ordinary identifiers.
+    let tokens = tokenize("extends implements").unwrap();
+    assert_eq!(tokens[0].token, Token::Identifier("extends".to_string()));
+    assert_eq!(tokens[1].token, Token::Identifier("implements".to_string()));
 }
 
 #[test]

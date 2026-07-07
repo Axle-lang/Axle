@@ -20,32 +20,32 @@ class Enemies {
     /** Allocate the parallel arrays for up to `maxEnemies` goombas. */
     constructor() {
         let m : i32 = maxEnemies;
-        this.ex = malloc<i32>(m);
-        this.ey = malloc<i32>(m);
-        this.evx = malloc<i32>(m);
-        this.evy = malloc<i32>(m);
-        this.live = malloc<i32>(m);
-        this.count = 0;
+        self.ex = malloc<i32>(m);
+        self.ey = malloc<i32>(m);
+        self.evx = malloc<i32>(m);
+        self.evy = malloc<i32>(m);
+        self.live = malloc<i32>(m);
+        self.count = 0;
     }
 
     /** Add a goomba at cell `(cx, cy)`, walking left. */
-    fn addGoomba(cx : i32, cy : i32) : void {
-        let i : i32 = this.count;
-        this.ex[i] = cx * fp;
-        this.ey[i] = cy * fp;
-        this.evx[i] = 0 - enemySpeed;
-        this.evy[i] = 0;
-        this.live[i] = 1;
-        this.count = this.count + 1;
+    fn addGoomba(mut self, cx : i32, cy : i32) : void {
+        let i : i32 = self.count;
+        self.ex[i] = cx * fp;
+        self.ey[i] = cy * fp;
+        self.evx[i] = 0 - enemySpeed;
+        self.evy[i] = 0;
+        self.live[i] = 1;
+        self.count = self.count + 1;
     }
 
     /** The goomba's cell column (`i`-th enemy). */
-    fn cellX(i : i32) : i32 {
-        return this.ex[i] / fp;
+    fn cellX(self, i : i32) : i32 {
+        return self.ex[i] / fp;
     }
 
     /** The goomba's cell row (`i`-th enemy). */
-    fn cellY(i : i32) : i32 {
-        return this.ey[i] / fp;
+    fn cellY(self, i : i32) : i32 {
+        return self.ey[i] / fp;
     }
 }

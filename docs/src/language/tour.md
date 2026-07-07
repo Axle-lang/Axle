@@ -22,15 +22,15 @@ fn add(a : i32, b : i32) : i32 {     // free function
 class Counter {
     value : i32,                     // field
     constructor(initial : i32) {
-        this.value = initial;
+        self.value = initial;
     }
-    fn bump(delta : i32) : i32 {     // method
-        return this.value + delta;
+    fn bump(self, delta : i32) : i32 {     // method
+        return self.value + delta;
     }
 }
 
 trait Greeter {                  // trait — the capability contract
-    fn greet(name : string) : string;   // classes opt in via `: Greeter`
+    fn greet(self, name : string) : string;   // classes opt in via `: Greeter`
 }
 
 @derive(Eq, ToString)                // synthesises `equals` + `toString`
@@ -38,8 +38,8 @@ class Point {
     x : i32,
     y : i32,
     constructor(x : i32, y : i32) {
-        this.x = x;
-        this.y = y;
+        self.x = x;
+        self.y = y;
     }
 }
 
@@ -55,12 +55,12 @@ traits, and `enum` declarations all live at the top level of a
 `.axle` file. Inside classes: fields first (each terminated by
 `,`), then `constructor` / `destructor`, then methods.
 
-The canonical class header places the base class and any traits in one
+The class header places the base class and any traits in one
 `:` list — `class Sprite : Shape, Renderable, Serialisable { … }`.
-The legacy `extends`/`implements` spelling is also accepted. A trait may
+The `:` list is the only supertype syntax. A trait may
 carry **default method bodies** (inherited by an implementer that omits
 the method) and an `impl Self` table that equips primitives with the trait
-without an `implements` clause. Pass a trait parameter as `dyn Trait` to
+without a `: Trait` clause. Pass a trait parameter as `dyn Trait` to
 make the dynamic dispatch explicit:
 `fn process(r : dyn Reader) : i32 { return r.read(); }`.
 
@@ -116,6 +116,16 @@ T[]             dynamic array (`malloc<T>(n)`), header carries length
 Shared<T>       refcounted handle — see the dedicated chapter
 Task<T>         result of `spawn expr` — consumed with `.join()`
 ptr<T>          unsafe raw pointer for FFI (gated behind `unsafe { }`)
+```
+
+A `string` literal has two interchangeable spellings — the classic
+double-quote and the TS-style backtick — that lex to the same token and
+both support `${…}` interpolation:
+
+```axle
+let name = "Ada";
+Console::println("hi ${name}");      // hi Ada
+Console::println(`hi ${name}`);      // identical; backticks also span newlines
 ```
 
 ## Variables
@@ -222,9 +232,9 @@ type parameter, folded to the matching branch per instantiation:
 class Tag<T> {
     v : T,
     constructor(v : T) {
-        this.v = v;
+        self.v = v;
     }
-    fn name() : string {
+    fn name(self) : string {
         return match type T {
             i32    => "integer",
             f64    => "float",
@@ -329,13 +339,13 @@ class Account {
     readonly id  : i64,          // assignable only in the constructor
 
     constructor(owner : string, id : i64) {
-        this.owner = owner;
-        this.balance = 0;
-        this.id = id;            // ✓ readonly write — inside the ctor
+        self.owner = owner;
+        self.balance = 0;
+        self.id = id;            // ✓ readonly write — inside the ctor
     }
 
-    fn deposit(amount : i64) : void {
-        this.balance = this.balance + amount;
+    fn deposit(mut self, amount : i64) : void {
+        self.balance = self.balance + amount;
     }
 
     static fn open(owner : string) : Account {
@@ -403,7 +413,7 @@ surface, hard-abort with `std::ffi::runtime::panicMsg`.
 
 Declare your own exception types with the `exception` keyword — the
 body uses the same grammar as a class. An exception implicitly
-extends `Exception`, so `message : string` is inherited; in throw
+derives `Exception`, so `message : string` is inherited; in throw
 position a call on the exception type constructs **and** throws it
 (no `new`):
 
@@ -412,7 +422,7 @@ exception NotFound {
     path : string,                       // `message` is inherited
     constructor(path : string) {
         super("not found: " + path);     // forward the message
-        this.path = path;
+        self.path = path;
     }
 }
 
@@ -555,7 +565,7 @@ fn writeRaw(fd : i32, buf : ptr<i8>, n : i64) : i64 {
 
 The four building blocks — `native fn`, `@link_name`, `ptr<T>` /
 `ptr`, and `unsafe { }` — are covered in the dedicated
-[FFI page](../interop/ffi.md). `static fn` (class method without `this`)
+[FFI page](../interop/ffi.md). `static fn` (class method with no `self` receiver)
 is the recommended home for FFI wrappers that conceptually belong
 to a class.
 

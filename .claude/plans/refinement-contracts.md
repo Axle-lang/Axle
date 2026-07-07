@@ -25,7 +25,7 @@ and conservative, expressed entirely as data the existing
 carry.
 
 ```axle
-@non_null_when(index >= 0 && index < this.size())
+@non_null_when(index >= 0 && index < self.size())
 fn get(index : i32) : T | null { ... }
 
 let n : i32 = l.size();
@@ -70,7 +70,7 @@ Four orthogonal channels — keep them distinct:
   (a subtype/narrowing of the declared type) whenever `pred` holds at the
   call site. Multiple clauses allowed (first proven wins).
 - `@ensures(pred_on_result)` — postcondition facts the call *establishes*
-  for the caller (`result >= 0`, `result < this.size()`, `result != null`).
+  for the caller (`result >= 0`, `result < self.size()`, `result != null`).
 
 ### 2.2 Preconditions / typestate requirements
 - `@requires(pred)` — must be proven at the call site, else a diagnostic
@@ -84,15 +84,15 @@ Every function that mutates a tracked value declares how it transforms
 that value's **abstract state**. The state model for a collection tracks a
 symbolic `size` term (and optionally a key-set, an element-range, an
 emptiness flag). Examples:
-- `@effect(this.size' == this.size + 1)` — `add` / `put` of a new key
+- `@effect(self.size' == self.size + 1)` — `add` / `put` of a new key
   (monotone growth).
-- `@effect(this.size' <= this.size)` — `remove(k)` / `removeAt(i)`
-  (conservative shrink; a sharper `this.size' == this.size - (contains(k) ? 1 : 0)`
+- `@effect(self.size' <= self.size)` — `remove(k)` / `removeAt(i)`
+  (conservative shrink; a sharper `self.size' == self.size - (contains(k) ? 1 : 0)`
   is allowed when the engine can carry the conditional).
-- `@effect(this.size' == 0)` — `clear`.
-- `@effect(this.keys' superset this.keys)` — `put` adds a key.
+- `@effect(self.size' == 0)` — `clear`.
+- `@effect(self.keys' superset self.keys)` — `put` adds a key.
 - `@pure` — no effect; results are referentially transparent and may seed
-  facts (`this.size()` as an uninterpreted-but-stable term).
+  facts (`self.size()` as an uninterpreted-but-stable term).
 
 This is exactly the "intelligent counting" the user asked for: a proof
 `i < l.size()` **survives** an `add` (size only grew) but is **invalidated**
@@ -114,7 +114,7 @@ Each *tracked term* is one of:
 - a local / parameter (`LocalId` / `ParamId`) — the only stable identities,
   as in `NullScope` today;
 - a field path off a tracked base, **only** when reached through a `@pure`
-  accessor or a direct readonly field (`this.size()`, `l.len`);
+  accessor or a direct readonly field (`self.size()`, `l.len`);
 - a constant or a linear combination of the above.
 
 A **fact** is a predicate over tracked terms drawn from a decidable
@@ -134,7 +134,7 @@ Symbolic size example: `l.size()` is an uninterpreted term `S_l`. A guard
 Not an SMT solver. A small, total, conservative implication checker over:
 - **linear integer arithmetic** (difference/interval + congruence — a
   relational domain like DBM/octagon-lite is enough for `a < b`, `a <= b+k`);
-- **uninterpreted pure terms** (`this.size()`, `s.length()`) treated as
+- **uninterpreted pure terms** (`self.size()`, `s.length()`) treated as
   opaque but *stable while untouched*;
 - **boolean structure** (`&&`, `||`, `!`, ranges `a..b`).
 
@@ -253,7 +253,7 @@ Far beyond `.size()`:
 - Non-negativity: `@ensures(result >= 0)` on `abs` / `len` ⇒ unsigned fast
   paths, no sign handling.
 - SIMD: lane-index bounds proven ⇒ no masking.
-- String: `substring(a, b)` `@requires(0 <= a <= b <= this.length())` ⇒ no
+- String: `substring(a, b)` `@requires(0 <= a <= b <= self.length())` ⇒ no
   bounds branch.
 - Iterator/`peek` non-empty after a `hasNext()` guard.
 

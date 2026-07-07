@@ -36,13 +36,13 @@ impl Parser {
         Ok(())
     }
 
-    /// `this.f1 == other.f1 && this.f2 == other.f2 && …`, or `true` when the
+    /// `self.f1 == other.f1 && self.f2 == other.f2 && …`, or `true` when the
     /// field list is empty.
     fn eq_body(&mut self, fields: &[String], span: axle_ast::Span) -> Expression {
         let mut acc: Option<Expression> = None;
         for f in fields {
-            let (this_f, other_f) = self.synth_self_other_fields(f, span);
-            let cmp = self.synth_binary(this_f, BinaryOp::Eq, other_f, span);
+            let (self_f, other_f) = self.synth_self_other_fields(f, span);
+            let cmp = self.synth_binary(self_f, BinaryOp::Eq, other_f, span);
             acc = Some(match acc {
                 None => cmp,
                 Some(prev) => self.synth_binary(prev, BinaryOp::And, cmp, span),

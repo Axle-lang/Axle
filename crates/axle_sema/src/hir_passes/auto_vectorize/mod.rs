@@ -632,7 +632,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::This,
+            HirExprKind::SelfExpr,
         );
         assert!(
             !is_pure_bound(&this),

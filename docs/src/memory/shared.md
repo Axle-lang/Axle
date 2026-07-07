@@ -25,7 +25,7 @@ exactly where you want them.
 class Cell {
     n : i32,
     constructor(v : i32) {
-        this.n = v;
+        self.n = v;
     }
 }
 
@@ -111,7 +111,7 @@ use case is one object with several long-lived owners:
 class Cache {
     hits : i32,
     constructor() {
-        this.hits = 0;
+        self.hits = 0;
     }
 }
 
@@ -119,11 +119,11 @@ class Service {
     cache : Shared<Cache>,
 
     constructor(own c : Shared<Cache>) {
-        this.cache = c;
+        self.cache = c;
     }
 
-    fn hit() : i32 {
-        return this.cache.hits;
+    fn hit(self) : i32 {
+        return self.cache.hits;
     }
 }
 
@@ -221,7 +221,7 @@ class Holder {
     data : i32[],                       // owned heap buffer
 
     constructor(n : i32) {
-        this.data = malloc<i32>(n);
+        self.data = malloc<i32>(n);
     }
 }
 
@@ -253,7 +253,7 @@ ownership back.
 class Cache {
     hits : i32,
     constructor() {
-        this.hits = 0;
+        self.hits = 0;
     }
 }
 
@@ -366,7 +366,7 @@ balanced.
 class Node {
     next : Shared<Node> | null,
     constructor() {
-        this.next = null;
+        self.next = null;
     }
 }
 
@@ -400,7 +400,7 @@ class Node {
     next : Shared<Node> | null,
     parent : Weak<Node> | null,        // back edge is weak — no cycle
     constructor(v : i32) {
-        this.n = v; this.next = null; this.parent = null;
+        self.n = v; self.next = null; self.parent = null;
     }
 }
 

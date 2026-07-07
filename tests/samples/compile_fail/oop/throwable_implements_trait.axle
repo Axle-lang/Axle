@@ -1,19 +1,19 @@
 // EXPECT_ERROR: E0609
-// A throwable class (its `extends` chain reaches `Exception`) may not
-// implement a trait. An exception stores its `__type_id` RTTI tag in a
-// trailing slot (the fixed runtime `ExceptionPayload` ABI), whereas trait
-// dispatch reads the tag from the leading header slot — so a trait call on
-// a throwable implementor would read its first user field as the tag and
-// miscompile. Sema rejects the combination here.
+// An `exception` may not implement a trait. An exception stores its
+// `__type_id` RTTI tag in a trailing slot (the fixed runtime
+// `ExceptionPayload` ABI), whereas trait dispatch reads the tag from the
+// leading header slot — so a trait call on an exception implementor would
+// read its first user field as the tag and miscompile. Sema rejects the
+// combination here.
 exception BaseErr {}
 
 trait Greet {
-    fn greet() : i32;
+    fn greet(self) : i32;
 }
 
-class Boom : BaseErr, Greet {
+exception Boom : BaseErr, Greet {
     constructor() {}
-    fn greet() : i32 { return 1; }
+    fn greet(self) : i32 { return 1; }
 }
 
 fn main() : i32 {

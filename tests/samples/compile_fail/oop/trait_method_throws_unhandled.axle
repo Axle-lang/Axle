@@ -4,11 +4,11 @@
 // catches nor declares it, so the exception would cross the trait call silently
 // without this guard — E0005.
 trait Reader {
-    fn read() : i32 ! IOException;
+    fn read(self) : i32 ! IOException;
 }
-class File implements Reader {
+class File : Reader {
     constructor() {}
-    fn read() : i32 ! IOException {
+    fn read(self) : i32 ! IOException {
         throw IOException("boom");
     }
 }

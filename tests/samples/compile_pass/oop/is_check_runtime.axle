@@ -6,7 +6,7 @@
 // `rtti::collect_descendants`. Allocation stamps the slot via
 // `allocation::stamp_type_id` immediately after the constructor.
 //
-// Hierarchy: Dog extends Animal. So:
+// Hierarchy: Dog : Animal. So:
 // - `dog is Dog`     → tag == Dog          → true
 // - `dog is Animal`  → tag == Dog || Animal→ true (Dog is in Animal's descendant set)
 // - `cat is Animal`  → tag == Cat          → false (Cat ≠ Dog ≠ Animal in this hierarchy)
@@ -17,15 +17,15 @@ class Animal {
     legs : i32;
 
     constructor(l : i32) {
-        this.legs = l;
+        self.legs = l;
     }
 }
 
-class Dog extends Animal {
+class Dog : Animal {
     barks : i32;
 
     constructor(b : i32) {
-        this.barks = b;
+        self.barks = b;
     }
 }
 
@@ -33,7 +33,7 @@ class Cat {
     meows : i32;
 
     constructor(m : i32) {
-        this.meows = m;
+        self.meows = m;
     }
 }
 

@@ -117,13 +117,13 @@ build). The per-instance pass
 [`instantiate::element_ownership`](../../../../crates/axle_sema/src/hir_builder/stdlib_class/instantiate/element_ownership.rs)
 restores it: after `BodySubstituter` makes the element type concrete, it
 prepends a `RefcountInc` before each backing-array store whose value is a
-parameter read (`this.data[i] = value`). The instance's synthesised destructor
+parameter read (`self.data[i] = value`). The instance's synthesised destructor
 already classifies the `Shared<U>[]` backing field as `RefcountDec` and
 releases each live slot once — so the inc + the per-slot dec balance.
 
 Two filters keep it sound, neither hard-coding a collection name:
 - **Per store** — only a *parameter*-valued store co-owns a fresh element. An
-  internal buffer copy (`this.data[i] = oldData[i]`, an `Index`-valued store
+  internal buffer copy (`self.data[i] = oldData[i]`, an `Index`-valued store
   during grow) is a move; the old buffer is freed without a per-slot dec, so it
   is left un-inc'd.
 - **Per method** — the inc is applied only to a *public mutator*, never an

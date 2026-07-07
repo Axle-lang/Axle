@@ -46,7 +46,9 @@ impl HirProgram {
     /// consumer resolving *every* class's ctor builds a batch
     /// `name → FunctionId` index once instead (see `hir_analyses::may_throw`).
     pub fn resolve_ctor_fid(&self, class: TypeId) -> Option<FunctionId> {
-        let HirTypeDef::Class { name, .. } = self.type_def(class) else {
+        let (HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. }) =
+            self.type_def(class)
+        else {
             return None;
         };
         let qualified = crate::naming::ctor_of(name);
@@ -54,5 +56,48 @@ impl HirProgram {
             .iter()
             .find(|f| f.name == qualified)
             .map(|f| f.id)
+    }
+
+    /// Every trait in a **value type**'s (struct / enum) implements closure —
+    /// each trait it lists plus everything those transitively `extends` (visit
+    /// order, once each). Empty for a class (use
+    /// [`Self::implemented_trait_closure`]) or other kinds. Both value-type
+    /// conformance and value→trait boxing iterate this one set.
+    pub fn value_type_trait_closure(&self, id: TypeId) -> Vec<TypeId> {
+        let implements = match self.type_def(id) {
+            HirTypeDef::Struct { implements, .. } | HirTypeDef::Enum { implements, .. } => {
+                implements
+            }
+            HirTypeDef::Class { .. }
+            | HirTypeDef::Exception { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Alias { .. } => return Vec::new(),
+        };
+        let mut out: Vec<TypeId> = Vec::new();
+        for &i in implements {
+            crate::program::collect_trait_closure(self, i, &mut out);
+        }
+        out
+    }
+
+    /// The `FunctionId` of inherent method `method` on a **value type**
+    /// (struct / enum), matched by simple name. `None` for a class (use
+    /// [`Self::resolve_class_method_fid`]) or a non-method type. The single
+    /// resolver value-type conformance and the box shim build share.
+    pub fn resolve_value_method_fid(&self, id: TypeId, method: &str) -> Option<FunctionId> {
+        let methods = match self.type_def(id) {
+            HirTypeDef::Struct { methods, .. } | HirTypeDef::Enum { methods, .. } => methods,
+            HirTypeDef::Class { .. }
+            | HirTypeDef::Exception { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Alias { .. } => return None,
+        };
+        methods.iter().copied().find(|&fid| {
+            let name = &self.function(fid).name;
+            let simple = name
+                .rsplit_once(crate::naming::LLVM_SEP)
+                .map_or(name.as_str(), |(_, m)| m);
+            simple == method
+        })
     }
 }

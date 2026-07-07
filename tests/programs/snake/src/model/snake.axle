@@ -22,40 +22,40 @@ class Snake {
     /** A length-1 snake at `(startX, startY)` heading right. */
     constructor(startX : i32, startY : i32) {
         let cap : i32 = maxCells();
-        this.xs = malloc<i32>(cap);
-        this.ys = malloc<i32>(cap);
-        this.xs[0] = startX;
-        this.ys[0] = startY;
-        this.len = 1;
-        this.dir = Direction::Right;
+        self.xs = malloc<i32>(cap);
+        self.ys = malloc<i32>(cap);
+        self.xs[0] = startX;
+        self.ys[0] = startY;
+        self.len = 1;
+        self.dir = Direction::Right;
     }
-    fn headX() : i32 {
-        return this.xs[this.len - 1];
+    fn headX(self) : i32 {
+        return self.xs[self.len - 1];
     }
-    fn headY() : i32 {
-        return this.ys[this.len - 1];
+    fn headY(self) : i32 {
+        return self.ys[self.len - 1];
     }
 
     /** Where the head lands next tick under the current heading. */
-    fn nextHeadX() : i32 {
-        return this.headX() + dirDx(this.dir);
+    fn nextHeadX(self) : i32 {
+        return self.headX() + dirDx(self.dir);
     }
-    fn nextHeadY() : i32 {
-        return this.headY() + dirDy(this.dir);
+    fn nextHeadY(self) : i32 {
+        return self.headY() + dirDy(self.dir);
     }
 
     /** Turn to `d`, ignoring the no-op heading and any 180° reversal. */
-    fn setDirection(own d : Direction) : void {
-        if (!isIdle(d) && !isReverse(d, this.dir)) {
-            this.dir = d;
+    fn setDirection(mut self, own d : Direction) : void {
+        if (!isIdle(d) && !isReverse(d, self.dir)) {
+            self.dir = d;
         }
     }
 
     /** Whether any segment occupies `(x, y)`. */
-    fn occupies(x : i32, y : i32) : bool {
+    fn occupies(self, x : i32, y : i32) : bool {
         let i : i32 = 0;
-        while (i < this.len) {
-            if (this.xs[i] == x && this.ys[i] == y) {
+        while (i < self.len) {
+            if (self.xs[i] == x && self.ys[i] == y) {
                 return true;
             }
             i = i + 1;
@@ -64,8 +64,8 @@ class Snake {
     }
 
     /** Whether the head is at `(x, y)`. */
-    fn isHead(x : i32, y : i32) : bool {
-        return this.headX() == x && this.headY() == y;
+    fn isHead(self, x : i32, y : i32) : bool {
+        return self.headX() == x && self.headY() == y;
     }
 
     /**
@@ -73,14 +73,14 @@ class Snake {
      * the snake is not growing the tail (index 0) vacates this tick, so
      * it is excluded from the test.
      */
-    fn willHitSelf(nx : i32, ny : i32, grow : bool) : bool {
+    fn willHitSelf(self, nx : i32, ny : i32, grow : bool) : bool {
         let start : i32 = 1;
         if (grow) {
             start = 0;
         }
         let i : i32 = start;
-        while (i < this.len) {
-            if (this.xs[i] == nx && this.ys[i] == ny) {
+        while (i < self.len) {
+            if (self.xs[i] == nx && self.ys[i] == ny) {
                 return true;
             }
             i = i + 1;
@@ -89,22 +89,22 @@ class Snake {
     }
 
     /** Advance one cell; `grow` keeps the tail (the snake lengthens). */
-    fn advance(grow : bool) : void {
-        let nx : i32 = this.nextHeadX();
-        let ny : i32 = this.nextHeadY();
+    fn advance(mut self, grow : bool) : void {
+        let nx : i32 = self.nextHeadX();
+        let ny : i32 = self.nextHeadY();
         if (grow) {
-            this.xs[this.len] = nx;
-            this.ys[this.len] = ny;
-            this.len = this.len + 1;
+            self.xs[self.len] = nx;
+            self.ys[self.len] = ny;
+            self.len = self.len + 1;
         } else {
             let i : i32 = 0;
-            while (i < this.len - 1) {
-                this.xs[i] = this.xs[i + 1];
-                this.ys[i] = this.ys[i + 1];
+            while (i < self.len - 1) {
+                self.xs[i] = self.xs[i + 1];
+                self.ys[i] = self.ys[i + 1];
                 i = i + 1;
             }
-            this.xs[this.len - 1] = nx;
-            this.ys[this.len - 1] = ny;
+            self.xs[self.len - 1] = nx;
+            self.ys[self.len - 1] = ny;
         }
     }
 }

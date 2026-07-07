@@ -81,11 +81,64 @@ A base → subclass cast `x as Sub` is a downcast. It is accepted only when
 A downcast without a covering `is` is rejected: there is no unchecked
 downcast. An upcast (subclass → ancestor) is always a safe reinterpret.
 
+## Cross-trait `is` / `as` (capability narrowing)
+
+A value typed as one trait (`dyn Mob`) — or a base class — can be queried
+at runtime for a **different** trait capability:
+
+```axle
+// `mobs` is a heterogeneous local `dyn Mob[]` (built here, iterated here).
+for (i of 0..n) {
+    let m : dyn Mob = mobs[i];
+    m.hit();                     // Mob contract — static trait dispatch
+    if (m is Flies) {            // does m's concrete type implement Flies?
+        (m as Flies).flee();     // proven → dyn Flies view, Flies dispatch
+    }
+}
+```
+
+- `x is TraitB` is a runtime membership test: is `x`'s concrete
+  `__type_id` in the set of types that implement `TraitB`? Accepted for
+  any trait-object or class scrutinee (the concrete type is a runtime
+  fact). `type_ops::type_check` lowers it to the same `HirTypeCheck`
+  node as the class `is`; codegen reads the trait's implementer set (see
+  [`../../codegen/pipeline/dispatch.md`] RTTI).
+- Inside `if (x is TraitB)` the binding reads as `dyn TraitB`
+  (`type_propagate` marks it via `with_class_id(TraitB)`), so
+  `x.traitBMethod()` resolves against the `TraitB` contract and
+  dispatches by RTTI. The consumption guard in
+  `expr::leaves::identifier` applies a trait proof only when the declared
+  type does **not** already statically satisfy it — a redundant
+  `if (flyer is Mob)` on a `dyn Flies` binding cannot downgrade its view.
+- `x as TraitB` is a capability downcast: accepted only where a covering
+  `is TraitB` has proven it (the proof makes the source read as
+  `dyn TraitB`, so the cast classifies as the identity `Reinterpret`).
+  Without the proof, `classify_user_cast` rejects it as a `Downcast`
+  (E0001) — the same rule and E-code as an unproven class downcast. A
+  statically-known capability (a class to a trait it implements, a
+  sub-trait to a super-trait it extends) is always a safe reinterpret.
+
+Boxed value types compose uniformly: a struct / enum / primitive stored
+in a `dyn TraitA` slot is boxed into a tagged class-box whose leading
+`__type_id` is the concrete type in the implementer set, so the runtime
+test and the reinterpret work with no special case.
+
 ## Limits
 
 - No inter-procedural tracking.
 - No smart-cast on fields (a narrowed field requires an intermediate local).
 - The proof is dropped on any reassignment, not refined by it.
+- A `dyn Trait[]` (or any array) literal **targeting a dynamic `T[]` slot** is
+  materialised on the heap — a `[ capacity | length ]`-headered buffer
+  (`HeapArrayInit`, lowered via `mem::malloc_array`), typed `Array { Dynamic }`
+  — so it flows into a `T[]` parameter / return / field and is bounds-checked
+  and freed off its header. This is gated to **scalar and trait-object**
+  element types (no per-slot cleanup): the buffer frees once with no
+  double-free of the elements (a trait box is conservatively leaked; scalars
+  copy). An owning element type (a class with a destructor, `Shared<U>`, an
+  owned `string`) still needs a per-element teardown the heap-literal free does
+  not emit, so it keeps the headerless inline `Static` form and cannot cross a
+  call.
 
 ## See also
 

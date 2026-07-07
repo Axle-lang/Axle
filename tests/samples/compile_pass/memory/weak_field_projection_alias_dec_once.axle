@@ -10,7 +10,7 @@ class Cell {
     n : i32;
 
     constructor(v : i32) {
-        this.n = v;
+        self.n = v;
     }
 }
 
@@ -18,7 +18,7 @@ class Holder {
     w : Weak<Cell>;
 
     constructor(c : Shared<Cell>) {
-        this.w = Shared::downgrade(c);
+        self.w = Shared::downgrade(c);
     }
 }
 

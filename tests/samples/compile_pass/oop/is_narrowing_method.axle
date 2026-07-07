@@ -6,19 +6,19 @@
 // true, so the narrowed call runs Square's body.
 
 class Shape {
-    fn area() : i32 {
+    fn area(self) : i32 {
         return 0;
     }
 }
 
-class Square extends Shape {
+class Square : Shape {
     side : i32;
 
     constructor(side : i32) {
-        this.side = side;
+        self.side = side;
     }
-    fn area() : i32 {
-        return this.side * this.side;
+    fn area(self) : i32 {
+        return self.side * self.side;
     }
 }
 

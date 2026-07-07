@@ -123,7 +123,7 @@ fn escape_runs_before_slot_class() {
             value: i32,
 
             constructor(v: i32) {
-                this.value = v;
+                self.value = v;
             }
         }
 
@@ -295,7 +295,7 @@ fn may_throw_is_transitively_closed() {
     let src = r#"
         exception Boom {
             code: i32,
-            constructor(code: i32) { this.code = code; }
+            constructor(code: i32) { self.code = code; }
         }
         fn leaf() : i32 ! Boom {
             throw Boom(0);
@@ -468,7 +468,7 @@ fn analysis_is_deterministic() {
     let src = r#"
         class Box {
             value: i32,
-            constructor(v: i32) { this.value = v; }
+            constructor(v: i32) { self.value = v; }
         }
         fn local_only() : i32 {
             let b : Box = new Box(42);
@@ -512,12 +512,12 @@ fn ownership_flow_walks_throw_stmt_body() {
         exception Boom {
             code: i32,
             message: string,
-            constructor(code: i32, message: string) { this.code = code; this.message = message; }
+            constructor(code: i32, message: string) { self.code = code; self.message = message; }
         }
         class Box {
             value: i32,
             constructor(v: i32) {
-                this.value = v;
+                self.value = v;
             }
         }
         fn drop_it(own b : Box) : void {
@@ -562,7 +562,7 @@ fn ownership_flow_walks_defer_stmt_body() {
         class Box {
             value: i32,
             constructor(v: i32) {
-                this.value = v;
+                self.value = v;
             }
         }
         fn drop_it(own b : Box) : void {
@@ -641,7 +641,7 @@ fn catch_arm_binds_caught_variable() {
         exception Boom {
             code: i32,
             message: string,
-            constructor(code: i32, message: string) { this.code = code; this.message = message; }
+            constructor(code: i32, message: string) { self.code = code; self.message = message; }
         }
         fn risky() : i32 ! Boom {
             throw Boom(7, "boom");
@@ -859,13 +859,13 @@ fn call_effect_mirrors_tail_call_sites() {
 #[test]
 fn inherited_layout_is_declaration_order_independent() {
     let base_first = r#"
-        class Base { a: i32, constructor() { this.a = 1; } }
-        class Derived extends Base { b: i32, constructor() { this.b = 2; } }
+        class Base { a: i32, constructor() { self.a = 1; } }
+        class Derived : Base { b: i32, constructor() { self.b = 2; } }
         fn main() : void {}
     "#;
     let subclass_first = r#"
-        class Derived extends Base { b: i32, constructor() { this.b = 2; } }
-        class Base { a: i32, constructor() { this.a = 1; } }
+        class Derived : Base { b: i32, constructor() { self.b = 2; } }
+        class Base { a: i32, constructor() { self.a = 1; } }
         fn main() : void {}
     "#;
     let derived_fields = |src: &str| -> Vec<(String, axle_hir::HirType)> {
@@ -934,7 +934,12 @@ fn stdlib_exception_subclass_carries_base_link() {
 
     let class_id = |name: &str| {
         hir.types.iter().find_map(|(id, def)| match def {
-            axle_hir::HirTypeDef::Class { name: n, .. } if n == name => Some(*id),
+            axle_hir::HirTypeDef::Class { name: n, .. }
+            | axle_hir::HirTypeDef::Exception { name: n, .. }
+                if n == name =>
+            {
+                Some(*id)
+            }
             _ => None,
         })
     };
@@ -1024,7 +1029,7 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
                 if (v > 0) {
                     throw RuntimeException("ctor boom");
                 }
-                this.n = v;
+                self.n = v;
             }
         }
 
@@ -1111,7 +1116,7 @@ fn nullable_shared_alias_emits_balancing_inc() {
     let src = r#"
         class Cell {
             n: i32,
-            constructor(v: i32) { this.n = v; }
+            constructor(v: i32) { self.n = v; }
         }
         fn main() : i32 {
             let s : Shared<Cell> = new shared Cell(42);
@@ -1177,7 +1182,7 @@ fn container_move_consumes_string_element_not_shared() {
 
         class Guard {
             v : i32;
-            constructor(x : i32) { this.v = x; }
+            constructor(x : i32) { self.v = x; }
         }
 
         fn main() : void {

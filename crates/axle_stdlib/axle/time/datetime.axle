@@ -122,12 +122,12 @@ class LocalDateTime {
     handle : i64;
 
     /** A `LocalDateTime` for the current UTC instant. */
-    native fn now() : LocalDateTime;
+    native fn now(self) : LocalDateTime;
     /**
      * A `LocalDateTime` for `millis` since the Unix epoch (UTC).
      * @param millis  instant, milliseconds since the Unix epoch (UTC)
      */
-    native fn fromMillis(millis : i64) : LocalDateTime;
+    native fn fromMillis(self, millis : i64) : LocalDateTime;
     /**
      * A `LocalDateTime` from UTC calendar components.
      * @param year    full calendar year, e.g. `2026`
@@ -137,7 +137,7 @@ class LocalDateTime {
      * @param minute  0..59
      * @param second  0..59
      */
-    native fn fromComponents(
+    native fn fromComponents(self,
         year : i32,
         month : i32,
         day : i32,
@@ -147,43 +147,43 @@ class LocalDateTime {
     ) : LocalDateTime;
 
     /** UTC calendar year. */
-    native fn getYear() : i32;
+    native fn getYear(self) : i32;
     /** UTC month, 1..12 (1 = January). */
-    native fn getMonth() : i32;
+    native fn getMonth(self) : i32;
     /** UTC day of month, 1..31. */
-    native fn getDay() : i32;
+    native fn getDay(self) : i32;
     /** UTC hour, 0..23. */
-    native fn getHour() : i32;
+    native fn getHour(self) : i32;
     /** UTC minute, 0..59. */
-    native fn getMinute() : i32;
+    native fn getMinute(self) : i32;
     /** UTC second, 0..59. */
-    native fn getSecond() : i32;
+    native fn getSecond(self) : i32;
     /** Underlying milliseconds since the Unix epoch. */
-    native fn toMillis() : i64;
+    native fn toMillis(self) : i64;
 
     /**
      * A new `LocalDateTime` advanced by `days` (may be negative).
      * @param days  number of days to add (negative shifts backward)
      */
-    native fn plusDays(days : i32) : LocalDateTime;
+    native fn plusDays(self, days : i32) : LocalDateTime;
     /**
      * A new `LocalDateTime` advanced by `hours` (may be negative).
      * @param hours  number of hours to add (negative shifts backward)
      */
-    native fn plusHours(hours : i32) : LocalDateTime;
+    native fn plusHours(self, hours : i32) : LocalDateTime;
     /**
      * A new `LocalDateTime` advanced by `minutes` (may be negative).
      * @param minutes  number of minutes to add (negative shifts backward)
      */
-    native fn plusMinutes(minutes : i32) : LocalDateTime;
+    native fn plusMinutes(self, minutes : i32) : LocalDateTime;
     /**
      * A new `LocalDateTime` advanced by `seconds` (may be negative).
      * @param seconds  number of seconds to add (negative shifts backward)
      */
-    native fn plusSeconds(seconds : i32) : LocalDateTime;
+    native fn plusSeconds(self, seconds : i32) : LocalDateTime;
 
     /** ISO-8601 rendering, e.g. `"2026-05-10T14:23:45.123Z"`. */
-    native fn formatIso() : string;
+    native fn formatIso(self) : string;
     /** Date-only rendering as `"YYYY-MM-DD"`. */
-    native fn formatDate() : string;
+    native fn formatDate(self) : string;
 }

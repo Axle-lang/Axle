@@ -47,7 +47,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// place a throwable class's trailing tag past its user fields.
     fn class_field_count(&self, ty: TypeId) -> u32 {
         match self.class_def(ty) {
-            Some(HirTypeDef::Class { fields, .. }) => fields.len() as u32,
+            Some(HirTypeDef::Class { fields, .. } | HirTypeDef::Exception { fields, .. }) => {
+                fields.len() as u32
+            }
             _ => 0,
         }
     }

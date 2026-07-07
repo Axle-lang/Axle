@@ -14,7 +14,7 @@
 //!
 //! - `MemoryEffect::None` — the body is built exclusively from
 //!   arithmetic / bit / cmp / unary operations over locals + params +
-//!   literals + `this`. No memory is touched (`memory(none)`).
+//!   literals + `self`. No memory is touched (`memory(none)`).
 //! - `MemoryEffect::ReadOnly` — the body additionally reads memory
 //!   (a field / index / deref) but never writes, calls, allocates, or
 //!   throws (`memory(read)`).

@@ -17,7 +17,7 @@ use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind};
 /// A resolved keyword / operator hover, tagged with whether the token is an
 /// operator. The caller gives operators precedence over the enclosing
 /// expression (punctuation has no useful value hover — the operands already
-/// show their types) but treats word keywords as a fallback, so `this` and
+/// show their types) but treats word keywords as a fallback, so `self` and
 /// the like keep their richer typed expression hover.
 pub struct KeywordHover {
     pub hover: Hover,
@@ -106,10 +106,8 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
     ("shared", "Refcounted ownership tier. `new shared T(...)` returns a `Shared<T>`; the runtime frees the object when the last reference drops."),
     ("own", "Unique-ownership tier. An `own<T>` pointer is freed deterministically when its binding goes out of scope — no refcount, no GC."),
     ("mut", "Marks a binding / parameter as mutable through its reference, allowing in-place mutation of the pointee."),
-    ("this", "The receiver of the enclosing instance method — the object the method was called on."),
+    ("self", "The receiver of the enclosing instance method — the object the method was called on. Read-only unless declared `mut self`; `own self` consumes it."),
     ("super", "Refers to the base class — `super.method(...)` calls the overridden implementation, `super(...)` chains the base constructor."),
-    ("extends", "Single-inheritance clause: `class B extends A` makes `B` a subclass of `A`."),
-    ("implements", "Declares that a class satisfies one or more traits, making it usable where those trait types are expected."),
     ("constructor", "The initialiser run by `new` — assigns the object's fields. A class with no explicit constructor gets a default one."),
     ("drop", "The destructor — runs when an `own` instance leaves scope or a `shared` refcount reaches zero. Releases the object's resources."),
     ("static", "A `static fn` class method has no implicit `self`; it is called through the class (`Class::method(...)`), not an instance."),

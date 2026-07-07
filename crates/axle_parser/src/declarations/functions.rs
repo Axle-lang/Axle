@@ -175,6 +175,31 @@ impl Parser {
                 let noalias = self.match_param_noalias_annotation();
 
                 let ownership = self.parse_ownership_prefix();
+
+                // Method receiver: the `self` keyword (with an optional
+                // `mut` / `own` prefix) at the first parameter position,
+                // for a class / struct / enum / trait method. It is encoded
+                // as a `self`-named parameter with the `Inferred` sentinel
+                // type and the declared `OwnershipKind` — sema's method
+                // lowering recognises that pair, strips it, and injects the
+                // receiver (pointer for class/struct, by-value for enum),
+                // carrying the ownership for the receiver const-correctness
+                // check (`self` read-only, `mut self` writable).
+                if params.is_empty() && self.is_self_receiver() {
+                    self.advance(); // consume `self`
+                    params.push(Parameter {
+                        name: "self".to_string(),
+                        param_type: AxleType::Inferred,
+                        ownership,
+                        span: param_start,
+                        noalias,
+                    });
+                    if !self.match_token(&Token::Comma) {
+                        break;
+                    }
+                    continue;
+                }
+
                 let name = self.expect_identifier()?;
                 self.expect(Token::Colon)?;
                 let param_type = self.parse_type()?;
@@ -194,6 +219,14 @@ impl Parser {
         }
 
         Ok(params)
+    }
+
+    /// `true` when the cursor is on a method receiver: the `self` keyword
+    /// at the first parameter position (with an optional `mut` / `own`
+    /// prefix already consumed). `self` is a reserved keyword, so it can
+    /// never be an ordinary parameter name.
+    fn is_self_receiver(&self) -> bool {
+        matches!(self.peek(), Token::SelfKw)
     }
 
     /// Consume the optional `mut` / `own` prefix on a parameter

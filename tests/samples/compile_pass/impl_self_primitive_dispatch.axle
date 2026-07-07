@@ -1,14 +1,14 @@
 // EXPECTED_EXIT: 42
 // A trait `impl Self` body provides the trait method for a concrete
 // receiver the trait owns — here `i32`. Sema lowers each branch to a free
-// function whose leading `self` parameter IS the receiver (`this` resolves
+// function whose leading `self` parameter IS the receiver (`self` resolves
 // to a by-value `Param` read, so a primitive with no object header works),
 // and a method call on that primitive (`x.double()`) dispatches statically
 // to it. No codegen change: the impl-Self method is an ordinary function.
 trait Doubler {
-    fn double() : i32;
+    fn double(self) : i32;
     impl Self {
-        i32 => this * 2,
+        i32 => self * 2,
     }
 }
 

@@ -78,7 +78,7 @@ impl HirExpr {
             | HirExprKind::Index(_)
             | HirExprKind::ScopedPath { .. }
             | HirExprKind::EnumCtor { .. }
-            | HirExprKind::This
+            | HirExprKind::SelfExpr
             | HirExprKind::ArithBinary(_)
             | HirExprKind::CmpBinary(_)
             | HirExprKind::LogicBinary(_)
@@ -90,6 +90,7 @@ impl HirExpr {
             | HirExprKind::MallocArray(_)
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::TupleAccess { .. }

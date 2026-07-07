@@ -45,7 +45,7 @@ receiver as `self` for an instance method (dropping it for a static one),
 applies the receiver instantiation's generic substitution
 (`stdlib_class::method_substitution`) to the return type and the checked
 signature, and builds `HirCallTarget::Method { class, method }`. A static
-method receives **no** synthetic `This`/`self`: the user args pass through
+method receives **no** synthetic `self` receiver: the user args pass through
 verbatim (CONV-012) — prepending a receiver would hand the LLVM signature
 one argument too many.
 

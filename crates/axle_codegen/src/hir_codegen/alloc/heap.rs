@@ -244,7 +244,10 @@ fn invoke_ctor<'ctx, 'hir>(
             break fid;
         }
         cur = match cg.type_def(t) {
-            Some(axle_hir::HirTypeDef::Class { base, .. }) => *base,
+            Some(
+                axle_hir::HirTypeDef::Class { base, .. }
+                | axle_hir::HirTypeDef::Exception { base, .. },
+            ) => *base,
             _ => None,
         };
     };

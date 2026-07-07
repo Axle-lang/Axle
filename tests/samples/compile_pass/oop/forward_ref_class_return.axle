@@ -6,10 +6,10 @@ class Factory {
     seed : i32;
 
     constructor(s : i32) {
-        this.seed = s;
+        self.seed = s;
     }
-    fn build() : Widget {
-        return new Widget(this.seed);
+    fn build(self) : Widget {
+        return new Widget(self.seed);
     }
 }
 
@@ -17,10 +17,10 @@ class Widget {
     value : i32;
 
     constructor(v : i32) {
-        this.value = v;
+        self.value = v;
     }
-    fn get() : i32 {
-        return this.value;
+    fn get(self) : i32 {
+        return self.value;
     }
 }
 

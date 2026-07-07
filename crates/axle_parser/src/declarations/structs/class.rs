@@ -27,8 +27,9 @@ impl Parser {
 
         let generic_params = self.maybe_parse_generic_params()?;
 
-        // `class Foo : Base, Trait` (unified, sema-classified) or legacy
-        // `extends Base implements I1, I2`.
+        // `class Foo : Base, Trait` — a unified supertype list sema
+        // classifies (the registered class id becomes the base, the rest
+        // traits).
         let (base_class, traits) = self.parse_supertypes()?;
 
         let (members, when_blocks) = self.parse_class_body()?;
@@ -289,7 +290,7 @@ mod destructor_tests {
                fn push(x : T) { return; } \
                when T: Ord + Hashable { \
                  fn sort() { return; } \
-                 fn max() : T { return this.get(0); } \
+                 fn max(self) : T { return self.get(0); } \
                } \
              }",
         )

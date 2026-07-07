@@ -32,10 +32,10 @@ instantiation is compiled on demand:
 class Box<T> {
     value : T,
     constructor(value : T) {
-        this.value = value;
+        self.value = value;
     }
-    fn get() : T {
-        return this.value;
+    fn get(self) : T {
+        return self.value;
     }
 }
 
@@ -53,14 +53,14 @@ class Pair<K, V> {
     key   : K,
     value : V,
     constructor(k : K, v : V) {
-        this.key = k;
-        this.value = v;
+        self.key = k;
+        self.value = v;
     }
-    fn getKey()   : K {
-        return this.key;
+    fn getKey(self)   : K {
+        return self.key;
     }
-    fn getValue() : V {
-        return this.value;
+    fn getValue(self) : V {
+        return self.value;
     }
 }
 
@@ -76,14 +76,14 @@ an **acceptance gate** checked at the instantiation site:
 
 ```axle
 trait Marker {
-    fn mark() : i32;
+    fn mark(self) : i32;
     impl Self {
         i32 => markI32,          // i32 satisfies Marker (delegates to markI32)
     }
 }
 
 // A delegate target receives the value-self first (`i32 => markI32` desugars
-// to `markI32(this)`), so it takes an `i32` self.
+// to `markI32(self)`), so it takes an `i32` self.
 fn markI32(self : i32) : i32 {
     return 1;
 }
@@ -91,7 +91,7 @@ fn markI32(self : i32) : i32 {
 class Tagged<K : Marker> {
     v : K,
     constructor(v : K) {
-        this.v = v;
+        self.v = v;
     }
 }
 
@@ -110,10 +110,10 @@ missing bound.
 A type argument satisfies a bound by any of three paths; the compiler
 accepts the first match:
 
-1. **Explicit `implements`** (or `: TraitName` in the class header) —
+1. **Explicit `: TraitName`** in the class header —
    the class declares the trait.
 2. **`impl Self` table** inside the trait — a primitive or named type
-   listed there satisfies the trait without an `implements` clause (how
+   listed there satisfies the trait without a `: Trait` clause (how
    `i32` satisfies `Marker` above).
 3. **Structural conformance** — the class already has every method the
    trait declares, even without naming the trait; the compiler checks
@@ -170,10 +170,10 @@ class's own type parameter. The arm arrow is `=>`.
 class Tag<T> {
     v : T,
     constructor(v : T) {
-        this.v = v;
+        self.v = v;
     }
 
-    fn name() : string {
+    fn name(self) : string {
         return match type T {
             i32    => "integer",
             f64    => "float",
@@ -210,7 +210,7 @@ compile-time error at the instantiation that selects it:
 ```axle
 class Width<T> {
     constructor() {}
-    fn bytes() : i32 {
+    fn bytes(self) : i32 {
         return match type T {
             i32 => 4,
             i64 => 8,
@@ -224,14 +224,14 @@ class Width<T> {
 ## `impl Self` — equipping a primitive with a trait
 
 A trait's `impl Self` table lets concrete types (primitives, stdlib
-types) carry a trait method without an `implements` clause. A method call
+types) carry a trait method without a `: Trait` clause. A method call
 on a concrete primitive resolves statically to the matching branch:
 
 ```axle
 trait Doubler {
-    fn double() : i32;
+    fn double(self) : i32;
     impl Self {
-        i32 => this * 2,         // `this` is the receiver value
+        i32 => self * 2,         // `self` is the receiver value
     }
 }
 
@@ -241,9 +241,9 @@ fn main() : i32 {
 }
 ```
 
-See [OOP → impl Self](../recipes/oop.md#impl-self----equipping-types-without-implements)
+See [OOP → impl Self](../recipes/oop.md#impl-self----equipping-types-without-declaring-a-trait)
 for the branch forms. An inline expression, a `{ block }`, and a bare-name
-delegation (`i32 => someFn`, desugaring to `someFn(this, …)`) all produce a
+delegation (`i32 => someFn`, desugaring to `someFn(self, …)`) all produce a
 callable method; `unsupported "msg"` satisfies a bound but is not callable.
 
 ## Conditional methods — `when T : Bound`
@@ -259,16 +259,16 @@ the method is absent (a call is `E0015`).
 class Wrapper<T> {
     value : T,
     constructor(v : T) {
-        this.value = v;
+        self.value = v;
     }
 
-    fn get() : T {
-        return this.value;
+    fn get(self) : T {
+        return self.value;
     }
 
     when T : Printable {
         // present only when T : Printable
-        fn tag() : i32 {
+        fn tag(self) : i32 {
             return 1;
         }
     }
@@ -288,8 +288,8 @@ class Point {
     x : i32,
     y : i32,
     constructor(x : i32, y : i32) {
-        this.x = x;
-        this.y = y;
+        self.x = x;
+        self.y = y;
     }
 }
 

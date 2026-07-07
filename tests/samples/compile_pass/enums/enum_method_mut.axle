@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 1
+// A `mut self` receiver is accepted on an enum method. An enum is a value
+// type: the receiver crosses by value, so a `mut self` body would mutate the
+// callee's local copy only — the caller's binding is unchanged (reassigning
+// `self` is not a valid lvalue, so mutation cannot propagate). The idiomatic
+// form is therefore a value-returning transform: `toggled` reads `self` and
+// returns the opposite variant. The caller keeps its original value and the
+// transformed result side by side to prove both hold.
+
+enum Switch {
+    Off,
+    On,
+
+    fn toggled(mut self) : Switch {
+        // A local holds the transformed value; the result is returned by value.
+        let flipped : Switch = match self {
+            Switch::Off => Switch::On,
+            Switch::On => Switch::Off,
+        };
+        return flipped;
+    }
+
+    fn code(self) : i32 {
+        return match self {
+            Switch::Off => 0,
+            Switch::On => 1,
+        };
+    }
+}
+
+fn main() : i32 {
+    let s : Switch = Switch::Off;
+    let t : Switch = s.toggled();   // On
+
+    // The caller's `s` still reads Off; the returned `t` reads On.
+    if (s.code() != 0) { exit(2); }
+    if (t.code() != 1) { exit(3); }
+
+    Console::println(t.code());
+
+    return t.code();   // 1
+}

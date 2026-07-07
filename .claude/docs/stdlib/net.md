@@ -1,6 +1,6 @@
 # `std/net` + `std/net/dns`
 
-## `class Socket implements Closeable`
+## `class Socket : Closeable`
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -17,7 +17,7 @@
 
 `connectAsync` / `readAsync` / `writeAsync` are the readiness-driven async verbs (libuv-style): the socket is put in non-blocking mode and the event loop `poll(2)`s the fd while the awaiting machine is parked — IO never blocks the single thread. Impl in `axle_stdlib/native/net/async_io.rs` (shared verbatim) over the `async_io_sys.rs` platform seam (unix: `socket+SOCK_NONBLOCK+EINPROGRESS` reactor future; non-unix: bounded blocking connect on an offload worker, identical `Future` semantics). See [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md) §"IO as futures".
 
-## `class ServerSocket implements Closeable`
+## `class ServerSocket : Closeable`
 
 | Method | Signature | Throws |
 |---|---|---|

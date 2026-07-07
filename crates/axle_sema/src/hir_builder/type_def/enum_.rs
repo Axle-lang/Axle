@@ -7,13 +7,13 @@
 //! runtime tag) — explicit (`Red = 5`) or auto-incremented (`prev + 1`).
 
 use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 use crate::hir_builder::int_eval::limits;
 use crate::hir_builder::types::resolve_type;
 use axle_ast::declaration::EnumDecl;
 use axle_ast::expression::{BinaryOp, Expression, ExpressionKind, UnaryOp};
 use axle_diagnostics::Span;
-use axle_hir::{HirEnumVariant, HirType, HirTypeDef};
+use axle_hir::{FunctionId, HirEnumVariant, HirType, HirTypeDef, MethodId, TypeId};
 use std::collections::{HashMap, HashSet};
 
 /// Backing type when no `: T` annotation is present.
@@ -21,6 +21,7 @@ const DEFAULT_BACKING: HirType = HirType::I32;
 
 pub(in crate::hir_builder) fn enum_def(
     ctx: &mut LowerCtx,
+    id: TypeId,
     decl: &EnumDecl,
     span: Span,
 ) -> HirTypeDef {
@@ -100,12 +101,66 @@ pub(in crate::hir_builder) fn enum_def(
         });
     }
 
+    // Resolve each named trait to its `TypeId`. On a miss we emit the
+    // diagnostic but skip the entry — no `TypeId::new(0)` sentinel leaks
+    // into `implements` (CONV-025). Mirrors `struct_def`.
+    let implements = decl
+        .implements
+        .iter()
+        .filter_map(|name| match ctx.naming.ids.lookup_type(name) {
+            Some(tid) => Some(tid),
+            None => {
+                ctx.err(SemanticError::undefined_type(name, span));
+                None
+            }
+        })
+        .collect();
+    let (methods, method_table) = build_enum_method_table(ctx, id, decl);
+    ctx.naming.sigs.method_tables.insert(id, method_table);
     HirTypeDef::Enum {
         name: decl.name.clone(),
         backing,
         variants,
+        implements,
+        methods,
         span,
     }
+}
+
+/// Pair each inherent enum method with the `FunctionId` reserved by
+/// `preregister_ids::on_enum` (declaration-order-aligned in
+/// `class_method_decl_fids`), producing the method-id list (`MethodId.0`
+/// indexes it) and the name → `MethodEntry` overload table method
+/// resolution consults. Mirrors the struct path's `build_struct_method_table`.
+fn build_enum_method_table(
+    ctx: &LowerCtx,
+    id: TypeId,
+    decl: &EnumDecl,
+) -> (Vec<FunctionId>, HashMap<String, Vec<MethodEntry>>) {
+    let fids: Vec<FunctionId> = ctx
+        .naming
+        .sigs
+        .class_method_decl_fids
+        .get(&id)
+        .cloned()
+        .unwrap_or_default();
+    let mut method_ids: Vec<FunctionId> = Vec::new();
+    let mut method_table: HashMap<String, Vec<MethodEntry>> = HashMap::new();
+    for (pos, m) in decl.methods.iter().enumerate() {
+        let Some(fid) = fids.get(pos).copied() else {
+            continue;
+        };
+        let meth_id = MethodId::new(method_ids.len() as u32);
+        method_ids.push(fid);
+        method_table
+            .entry(m.name.clone())
+            .or_default()
+            .push(MethodEntry {
+                method: meth_id,
+                function: fid,
+            });
+    }
+    (method_ids, method_table)
 }
 
 /// A payload field type the enum lowering supports: scalars (no drop glue),

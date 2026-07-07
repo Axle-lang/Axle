@@ -9,17 +9,17 @@
 // covers direct in-scope throws); this sample exercises the SEMA
 // coverage rule end-to-end via the `throws` declaration on the
 // callee — `mayThrow` declares it throws `BadInput`, `main` only
-// catches `AppError`, but `BadInput extends AppError`, so the
+// catches `AppError`, but `BadInput : AppError`, so the
 // E0005 path stays silent.
 
 exception AppError {}
 
-exception BadInput extends AppError {
+exception BadInput : AppError {
     detail : i32;
 
     constructor(message : string, detail : i32) {
         super(message);
-        this.detail = detail;
+        self.detail = detail;
     }
 }
 

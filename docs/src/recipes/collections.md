@@ -280,8 +280,8 @@ class Task {
     id   : i32,
     body : string,
     constructor(id : i32, body : string) {
-        this.id = id;
-        this.body = body;
+        self.id = id;
+        self.body = body;
     }
 }
 
@@ -308,21 +308,21 @@ class Index {
     byName : HashMap<string, i64>,
 
     constructor() {
-        this.byId   = new HashMap<i64, string>();
-        this.byName = new HashMap<string, i64>();
+        self.byId   = new HashMap<i64, string>();
+        self.byName = new HashMap<string, i64>();
     }
 
-    fn add(id : i64, name : string) : void {
-        this.byId.put(id, name);
-        this.byName.put(name, id);
+    fn add(self, id : i64, name : string) : void {
+        self.byId.put(id, name);
+        self.byName.put(name, id);
     }
 
-    fn lookupById(id : i64) : string | null {
-        return this.byId.get(id);
+    fn lookupById(self, id : i64) : string | null {
+        return self.byId.get(id);
     }
 
-    fn lookupByName(name : string) : i64 | null {
-        return this.byName.get(name);
+    fn lookupByName(self, name : string) : i64 | null {
+        return self.byName.get(name);
     }
 }
 ```

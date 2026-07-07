@@ -15,7 +15,7 @@ class Widget {
         if (id < 0) {
             throw IOException("bad id");
         }
-        this.id = id;
+        self.id = id;
     }
 }
 

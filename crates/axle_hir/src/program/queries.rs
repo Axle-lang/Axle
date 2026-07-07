@@ -69,6 +69,20 @@ impl HirProgram {
         }
     }
 
+    /// Every concrete type whose runtime `__type_id` implements the trait
+    /// `iface` — the tag set a `x is iface` membership test accepts.
+    /// Reads the closure stamped by sema's
+    /// `hir_analyses::trait_impl_closure`; returns an empty vec when the
+    /// trait has no implementer entry (a trait no concrete type
+    /// implements), so `x is iface` folds to a constant `false`. The
+    /// trait-side mirror of [`Self::catch_closure`].
+    pub fn trait_impl_closure(&self, iface: TypeId) -> Vec<TypeId> {
+        self.trait_impl_closure
+            .get(&iface)
+            .cloned()
+            .unwrap_or_default()
+    }
+
     /// Look up a type definition by id. Panics on out-of-range ids
     /// because ids are always minted from the program itself.
     pub fn type_def(&self, id: TypeId) -> &HirTypeDef {
@@ -141,7 +155,7 @@ impl HirProgram {
     /// Returns `None` for non-class types and root classes.
     pub fn class_base(&self, id: TypeId) -> Option<TypeId> {
         match self.types.get(id.0 as usize)?.1 {
-            HirTypeDef::Class { base, .. } => base,
+            HirTypeDef::Class { base, .. } | HirTypeDef::Exception { base, .. } => base,
             HirTypeDef::Struct { .. }
             | HirTypeDef::Trait { .. }
             | HirTypeDef::Enum { .. }
@@ -160,6 +174,7 @@ impl HirProgram {
         Some(match def {
             HirTypeDef::Struct { span, .. }
             | HirTypeDef::Class { span, .. }
+            | HirTypeDef::Exception { span, .. }
             | HirTypeDef::Trait { span, .. }
             | HirTypeDef::Enum { span, .. }
             | HirTypeDef::Alias { span, .. } => *span,
@@ -174,11 +189,11 @@ impl HirProgram {
     pub fn resolve_method(&self, class: TypeId, method: MethodId) -> Option<&HirFunction> {
         let (_, def) = self.types.get(class.0 as usize)?;
         let methods = match def {
-            HirTypeDef::Class { methods, .. } => methods,
-            HirTypeDef::Struct { .. }
-            | HirTypeDef::Trait { .. }
-            | HirTypeDef::Enum { .. }
-            | HirTypeDef::Alias { .. } => return None,
+            HirTypeDef::Class { methods, .. }
+            | HirTypeDef::Exception { methods, .. }
+            | HirTypeDef::Struct { methods, .. }
+            | HirTypeDef::Enum { methods, .. } => methods,
+            HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => return None,
         };
         let fid = methods.get(method.0 as usize).copied()?;
         self.functions.get(fid.0 as usize)
@@ -191,7 +206,9 @@ impl HirProgram {
     /// Compares name suffixes via slices against the `LLVM_SEP`
     /// byte — zero allocations per candidate, O(M) scan.
     pub fn method_fn_id(&self, class_id: TypeId, method_name: &str) -> Option<FunctionId> {
-        let HirTypeDef::Class { methods, .. } = &self.types.get(class_id.0 as usize)?.1 else {
+        let (HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. }) =
+            &self.types.get(class_id.0 as usize)?.1
+        else {
             return None;
         };
         let sep = crate::naming::LLVM_SEP.as_bytes();
@@ -211,14 +228,16 @@ impl HirProgram {
         })
     }
 
-    /// `true` iff `id` is a stdlib-synthesised throwable class or
-    /// transitively extends one. User-declared classes are recognised
-    /// iff their `extends` chain reaches a stdlib throwable root — a
-    /// bare `class Foo {}` returns `false` even if its name shadows a
-    /// stdlib exception.
+    /// `true` iff `id` denotes an `exception` type — the single,
+    /// authoritative throwability test. Reads the stamped
+    /// [`HirTypeDef::Exception`] variant directly (O(1)); no `base`-chain
+    /// walk or name-list lookup. A `class Foo {}` returns `false` even if
+    /// its name shadows a stdlib exception.
     pub fn class_is_throwable(&self, id: TypeId) -> bool {
-        self.base_chain(id)
-            .any(|c| self.stdlib_exception_classes.contains(&c))
+        matches!(
+            self.types.get(id.0 as usize).map(|(_, d)| d),
+            Some(HirTypeDef::Exception { .. })
+        )
     }
 
     /// `true` iff `id`'s `base` chain reaches `ancestor`. Strict —
@@ -253,7 +272,9 @@ impl HirProgram {
     pub fn implemented_trait_closure(&self, class_id: TypeId) -> Vec<TypeId> {
         let mut out: Vec<TypeId> = Vec::new();
         for cls in self.base_chain(class_id) {
-            if let HirTypeDef::Class { traits, .. } = self.type_def(cls) {
+            if let HirTypeDef::Class { traits, .. } | HirTypeDef::Exception { traits, .. } =
+                self.type_def(cls)
+            {
                 for &i in traits {
                     collect_trait_closure(self, i, &mut out);
                 }
@@ -279,7 +300,9 @@ impl HirProgram {
     /// when each carried its own resolver).
     pub fn resolve_class_method_fid(&self, class_id: TypeId, method: &str) -> Option<FunctionId> {
         self.base_chain(class_id).find_map(|c| {
-            let HirTypeDef::Class { methods, name, .. } = self.type_def(c) else {
+            let (HirTypeDef::Class { methods, name, .. }
+            | HirTypeDef::Exception { methods, name, .. }) = self.type_def(c)
+            else {
                 return None;
             };
             methods
@@ -344,7 +367,10 @@ pub fn class_implements(types: &[(TypeId, HirTypeDef)], class_id: TypeId, iface:
     let mut cur = Some(class_id);
     for _ in 0..axle_common::limits::MAX_INHERITANCE_DEPTH {
         let Some(class) = cur else { return false };
-        let Some(HirTypeDef::Class { traits, base, .. }) = def(class) else {
+        let Some(
+            HirTypeDef::Class { traits, base, .. } | HirTypeDef::Exception { traits, base, .. },
+        ) = def(class)
+        else {
             return false;
         };
         if traits.iter().any(|&i| trait_chain_reaches(types, i, iface)) {
@@ -669,18 +695,30 @@ mod tests {
     // ── inheritance queries ─────────────────────────────────────────
 
     #[test]
-    fn test_class_is_throwable_walks_base_chain() {
-        let (mut p, _, _, shape, circle, _) = fixture();
-        // No throwable marker yet → neither is throwable.
+    fn test_class_is_throwable_reads_exception_variant() {
+        let (mut p, _, _, shape, _, _) = fixture();
+        // A plain class is never throwable, whatever its name.
         assert!(!p.class_is_throwable(shape));
-        assert!(!p.class_is_throwable(circle));
-        // Mark the root throwable; the derived class inherits it.
-        p.add_stdlib_exception_class(shape);
-        assert!(p.class_is_throwable(shape));
-        assert!(
-            p.class_is_throwable(circle),
-            "Circle extends Shape, so it is throwable transitively"
-        );
+        // An `exception` type is throwable; so is one derived from it —
+        // each is its own `Exception` variant, the authoritative marker.
+        let root = p.push_type(HirTypeDef::Exception {
+            name: "Throwable".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            span: Span::dummy(),
+        });
+        let derived = p.push_type(HirTypeDef::Exception {
+            name: "IOException".into(),
+            base: Some(root),
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            span: Span::dummy(),
+        });
+        assert!(p.class_is_throwable(root));
+        assert!(p.class_is_throwable(derived));
     }
 
     #[test]

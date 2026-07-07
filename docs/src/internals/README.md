@@ -51,7 +51,7 @@ programs sometimes optimise very differently.
 ## See also
 
 - [Memory model](../memory/memory.md) — the user-facing tier
-  rules that escape analysis implements.
+  rules that escape analysis enforces.
 - [`Shared<T>` reference counting](../memory/shared.md) — the
   user-facing surface of the refcount machinery.
 - [SIMD and auto-vectorisation](../vectorisation/simd.md) — the

@@ -61,7 +61,7 @@ impl<'a> TokenCollector<'a> {
     /// so the editor's theme can colour them distinctly.
     pub(super) fn type_token_for(&self, id: TypeId) -> Tok {
         match self.hir.types.get(id.0 as usize).map(|(_, d)| d) {
-            Some(HirTypeDef::Class { .. }) => Tok::Class,
+            Some(HirTypeDef::Class { .. } | HirTypeDef::Exception { .. }) => Tok::Class,
             Some(HirTypeDef::Trait { .. }) => Tok::Interface,
             Some(HirTypeDef::Enum { .. }) => Tok::Enum,
             _ => Tok::Type,
@@ -129,7 +129,7 @@ impl<'a> TokenCollector<'a> {
     /// Emit the `property` token for a `receiver.field` access on the field
     /// **name** only. The Field HIR node's span covers the whole
     /// `receiver.field`; painting that span would overlap — and override —
-    /// the receiver's own token (a `this` keyword, a coloured global), so the
+    /// the receiver's own token (a `self` keyword, a coloured global), so the
     /// receiver renders in the property colour instead of its own. The field
     /// name is the trailing identifier run; the receiver colours itself
     /// through the recursive walk.

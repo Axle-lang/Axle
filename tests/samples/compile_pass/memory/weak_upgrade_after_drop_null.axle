@@ -7,7 +7,7 @@ class Cell {
     n : i32;
 
     constructor(v : i32) {
-        this.n = v;
+        self.n = v;
     }
 }
 

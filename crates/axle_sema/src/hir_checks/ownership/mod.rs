@@ -17,6 +17,7 @@
 pub mod borrow_escape;
 pub mod flow;
 pub mod mutate;
+pub mod receiver_mut;
 
 use crate::error::SemanticError;
 use axle_hir::HirProgram;
@@ -37,6 +38,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         mutate::check_function(f, errors);
         flow::check_function(program, f, errors);
         borrow_escape::check_function(f, errors);
+        receiver_mut::check_function(program, f, errors);
     });
 }
 

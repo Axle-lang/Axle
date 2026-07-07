@@ -55,7 +55,7 @@ impl SignatureVisitor {
     /// Variant that prepends a synthetic `self : User(class_id)`
     /// parameter at position 0 — the shape every class method /
     /// constructor / destructor gets at lowering time. Without
-    /// recording it here, a forward call like `this.helper()` from a
+    /// recording it here, a forward call like `self.helper()` from a
     /// sibling method declared earlier sees the placeholder's empty
     /// `params` vec; `check_call_signature` then compares
     /// `expected (0) != found (1)` and surfaces a spurious
@@ -158,18 +158,31 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
                 ClassMember::Method(meth) => {
                     let ty = types::resolve_type_silent(ctx, &meth.return_type, span);
                     let key = naming::qualify(&c.name, &meth.name);
-                    // A `static fn` carries no implicit `self` (mirrors
-                    // `convert_method`), so the provisional signature must
-                    // not prepend one — otherwise its recorded arity is
-                    // `1 + n` against the real `n`, which a forward call
-                    // arity check would read as a spurious `E0006`.
-                    let member_self = if meth.is_static { None } else { self_class };
+                    // Mirror `convert_method`: a method is an instance method
+                    // iff it declares a leading `self` receiver (and is not
+                    // `static`). The provisional signature prepends the
+                    // synthetic `self` via `self_class` and must therefore
+                    // STRIP the explicit `self` from the user params — else the
+                    // recorded arity is `2 + n` against the real `1 + n`, a
+                    // spurious `E0006` at a forward call. An associated
+                    // function (no `self`) records no receiver.
+                    let has_self = meth.params.first().is_some_and(|p| {
+                        p.name == naming::SELF_PARAM_NAME
+                            && matches!(p.param_type, axle_ast::AxleType::Inferred)
+                    });
+                    let is_instance = has_self && !meth.is_static;
+                    let member_self = if is_instance { self_class } else { None };
+                    let user_params: &[_] = if is_instance {
+                        &meth.params[1..]
+                    } else {
+                        &meth.params
+                    };
                     Self::record_with_self(
                         ctx,
                         SignatureDesc {
                             fn_name: &key,
                             return_ty: ty,
-                            ast_params: &meth.params,
+                            ast_params: user_params,
                             span,
                             self_class: member_self,
                             is_async: meth.is_async,

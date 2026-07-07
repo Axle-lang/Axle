@@ -95,11 +95,13 @@ fn hir_signature(doc: &Document, offset: u32) -> Option<SignatureHelp> {
     None
 }
 
-/// The class name a `Constructor(type_id)` target builds, when `type_id` is a
-/// class — used to recover a stdlib class's ctor signature from the metadata.
+/// The type name a `Constructor(type_id)` target builds, when `type_id` is a
+/// class or exception — used to recover a stdlib ctor signature from the
+/// metadata.
 fn constructor_class_name(type_id: axle_hir::TypeId, hir: &HirProgram) -> Option<&str> {
     match hir.types.get(type_id.0 as usize)? {
-        (_, axle_hir::HirTypeDef::Class { name, .. }) => Some(name),
+        (_, axle_hir::HirTypeDef::Class { name, .. })
+        | (_, axle_hir::HirTypeDef::Exception { name, .. }) => Some(name),
         _ => None,
     }
 }
@@ -288,7 +290,8 @@ pub(crate) fn resolve_callee<'a>(
             // Ctor function name ends with `::__ctor` — search by name.
             let (_, def) = hir.types.get(type_id.0 as usize)?;
             let name = match def {
-                axle_hir::HirTypeDef::Class { name, .. } => name,
+                axle_hir::HirTypeDef::Class { name, .. }
+                | axle_hir::HirTypeDef::Exception { name, .. } => name,
                 axle_hir::HirTypeDef::Struct { .. }
                 | axle_hir::HirTypeDef::Trait { .. }
                 | axle_hir::HirTypeDef::Enum { .. }
@@ -300,7 +303,8 @@ pub(crate) fn resolve_callee<'a>(
         HirCallTarget::Method { class, method } => {
             let (_, def) = hir.types.get(class.0 as usize)?;
             let methods = match def {
-                axle_hir::HirTypeDef::Class { methods, .. } => methods,
+                axle_hir::HirTypeDef::Class { methods, .. }
+                | axle_hir::HirTypeDef::Exception { methods, .. } => methods,
                 _ => return None,
             };
             // `method` indexes into the class's method list (same

@@ -13,7 +13,7 @@ stdlib_class/
 ├── native_fn.rs             — wrap `#[axle_native]` declarations
 ├── register.rs              — register synthesised types into the IdTable
 ├── register_methods.rs      — register each synthesised class's methods as functions
-├── synthesize.rs            — build the HirTypeDef::Class from metadata
+├── synthesize.rs            — build the HirTypeDef::Class / ::Exception from metadata
 ├── synthesize_trait.rs      — build the HirTypeDef::Trait from metadata
 ├── type_ref.rs              — turn `HirTypeRef` (metadata) into `HirType`
 └── instantiate/
@@ -45,9 +45,9 @@ Same for auto-imported classes (`Console`, `Math`, `Random`, etc.) listed in `pr
 ## How it works
 
 1. When `resolve_type` or a `catch e : X` encounters a `Named { "IOException" }` not resolved locally, `type_ref::lower_type_ref` checks `stdlib_meta.find_class_any_module("IOException")`.
-2. If found, `synthesize::synthesize` materialises a `HirTypeDef::Class` in the current program, registers it in the `IdTable` at a new `TypeId`, and returns `HirType::User(id)`.
+2. If found, `synthesize::synthesize` materialises a type-def in the current program — a `HirTypeDef::Exception` for a Throwable-hierarchy type (`is_exception_heap`, its own circuit — never tag-dispatched, own `subclass_closure`), a `HirTypeDef::Class` otherwise — registers it in the `IdTable` at a new `TypeId`, and returns `HirType::User(id)`. `HirProgram::class_is_throwable` reads the variant directly.
 3. If no class matches, the same path falls back to `stdlib_meta.find_trait_any_module(name)` and calls `synthesize_trait::synthesize_trait` — stdlib functions taking a trait receiver (`ThreadPoolExecutor.execute(Runnable)`, `try-with-resources` on `Closeable`, …) reach this fallback. Only after both lookups miss does sema raise `stdlib_metadata_unknown_type`.
-4. **Inheritance.** `synthesize` always prepends the immediate base class's field layout to the child's own (re-declared names dedupe, own shadows inherited) — `synthesize` short-circuits on `lookup_type`, so the parent walk is idempotent. This matters as soon as a child declares its own fields *and* extends a parent that has fields : `exception HttpException extends IOException { code: i32, … }` builds `[message, code]` rather than dropping the inherited `message`. Inherited entries are attributed to the call-site span (the user reference that triggered synthesis), not the parent class's source span.
+4. **Inheritance.** `synthesize` always prepends the immediate base class's field layout to the child's own (re-declared names dedupe, own shadows inherited) — `synthesize` short-circuits on `lookup_type`, so the parent walk is idempotent. This matters as soon as a child declares its own fields *and* subclasses a parent that has fields : `exception HttpException : IOException { code: i32, … }` builds `[message, code]` rather than dropping the inherited `message`. Inherited entries are attributed to the call-site span (the user reference that triggered synthesis), not the parent class's source span.
 5. The resulting HIR is indistinguishable from a locally-declared class — codegen can emit `__ctor` / `__dtor` / method calls normally. Traits yield a `HirTypeDef::Trait` with method signatures only ; bodies live in the implementing class.
 
 ### Class shapes (handle / exception-heap / regular-heap)
@@ -59,9 +59,10 @@ A field-bearing stdlib class is synthesised in one of three shapes:
   registry handle; `new C()` calls the native factory
   `__axle_stdlib_<stem>_C_new` (`register_synthetic_ctor`), each method calls
   `__axle_stdlib_<stem>_C_<m>(handle, …)`. Backed by Rust `#[axle_native]`.
-- **Exception heap class** — in the Throwable hierarchy (`is_exception_heap`).
-  A heap struct; `register_exception_ctor` synthesises a real
-  `this.message = message` ctor body so `super(message)` links.
+- **Exception heap class** — in the Throwable hierarchy (`is_exception_heap`),
+  stamped as the distinct `HirTypeDef::Exception` variant. A heap struct;
+  `register_exception_ctor` synthesises a real `self.message = message` ctor
+  body so `super(message)` links.
 - **Regular heap class** — has fields **and** at least one Axle-body method
   (`is_native == false`, body compiled into `stdlib.bc`). Not a handle: the
   instance is a heap struct pointer, `new C()` runs the standard
@@ -123,7 +124,7 @@ such as `class Bad<T> { x: Bad<Box<T>>; }` is rejected with
 
 ## Traits
 
-`StdlibMetadata.modules[*].hir.traits: Vec<HirTraitExport>` carries every stdlib trait declaration (`Runnable`, `Closeable`, …) and is reachable through `lookup_trait(module, name)` / `find_trait_any_module(name)`. Implementing-class metadata holds the trait names in `HirClassExport.implements`, so `class X implements Runnable` can be validated against the actual stdlib `Runnable` signature rather than treated as opaque.
+`StdlibMetadata.modules[*].hir.traits: Vec<HirTraitExport>` carries every stdlib trait declaration (`Runnable`, `Closeable`, …) and is reachable through `lookup_trait(module, name)` / `find_trait_any_module(name)`. Implementing-class metadata holds the trait names in `HirClassExport.implements`, so `class X : Runnable` can be validated against the actual stdlib `Runnable` signature rather than treated as opaque.
 
 `synthesize_trait` mirrors the class synthesis path : it reserves the `TypeId` and registers the name early so recursive method-signature lowering can resolve self-references, lowers each method through `with_saved_fn_counters` (param-id allocation is local to the method — see also `register::register_synthetic_ctor` and `native_fn::synthesise_native_fn` for the same shape), then back-fills the `methods` + `extends` slots once every nested signature is resolved. Parent traits are recursed transitively ; each recursive call is idempotent and counter-safe.
 

@@ -38,15 +38,20 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.hir.types.get(id.0 as usize).map(|(_, d)| d)
     }
 
-    /// Borrow the class definition for `id` when the type id refers
-    /// to a `HirTypeDef::Class`. Returns `None` for structs, enums,
+    /// Borrow the aggregate definition for `id` when the type id refers
+    /// to a heap aggregate — a `HirTypeDef::Class` or the distinct
+    /// `HirTypeDef::Exception` circuit, which shares the class carrier's
+    /// field / method / base shape (so field GEP, heap alloc, and dtor
+    /// lowering treat it identically). Returns `None` for structs, enums,
     /// traits, aliases — or an out-of-range id.
     pub(in crate::hir_codegen) fn class_def(
         &self,
         id: axle_hir::TypeId,
     ) -> Option<&'hir axle_hir::HirTypeDef> {
         match self.type_def(id) {
-            Some(def @ axle_hir::HirTypeDef::Class { .. }) => Some(def),
+            Some(
+                def @ (axle_hir::HirTypeDef::Class { .. } | axle_hir::HirTypeDef::Exception { .. }),
+            ) => Some(def),
             _ => None,
         }
     }
@@ -107,7 +112,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .copied()
             .ok_or_else(|| internal_err(msg::class_type_not_found(class)))?;
         let methods = match def {
-            axle_hir::HirTypeDef::Class { methods, .. } => methods,
+            axle_hir::HirTypeDef::Class { methods, .. }
+            | axle_hir::HirTypeDef::Exception { methods, .. }
+            | axle_hir::HirTypeDef::Struct { methods, .. }
+            | axle_hir::HirTypeDef::Enum { methods, .. } => methods,
             _ => return Err(internal_err(msg::type_id_not_class(class))),
         };
         let fn_id = methods

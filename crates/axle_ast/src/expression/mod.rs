@@ -85,8 +85,8 @@ pub enum ExpressionKind {
     // === Identifiers ===
     Identifier(String),
 
-    /// this
-    This,
+    /// `self` — the method/constructor receiver.
+    SelfExpr,
 
     // === Binary operators ===
     Binary {

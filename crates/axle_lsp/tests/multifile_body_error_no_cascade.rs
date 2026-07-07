@@ -25,7 +25,7 @@ fn project_with_main(tag: &str, main_src: &str) -> (PathBuf, axle_lsp::analysis:
     fs::create_dir_all(&dir).expect("create scratch src");
     fs::write(
         dir.join("lib.axle"),
-        "class Widget {\n  v : i32,\n  constructor() { this.v = 0; }\n  fn ping() : i32 { return this.v; }\n}\n",
+        "class Widget {\n  v : i32,\n  constructor() { self.v = 0; }\n  fn ping(self) : i32 { return self.v; }\n}\n",
     )
     .expect("write lib.axle");
     let main = dir.join("main.axle");

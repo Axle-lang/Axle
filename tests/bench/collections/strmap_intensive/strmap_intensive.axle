@@ -25,81 +25,81 @@ class StrMap {
         while (p < c) {
             p = p * 2;
         }
-        this.cap = p;
-        this.mask = p - 1;
-        this.len = 0;
-        this.keys = malloc<string>(p);
-        this.values = malloc<i32>(p);
-        this.hashes = malloc<i64>(p);
-        this.states = malloc<i32>(p);
+        self.cap = p;
+        self.mask = p - 1;
+        self.len = 0;
+        self.keys = malloc<string>(p);
+        self.values = malloc<i32>(p);
+        self.hashes = malloc<i64>(p);
+        self.states = malloc<i32>(p);
         let i : i32 = 0;
         while (i < p) {
-            this.states[i] = 0;
+            self.states[i] = 0;
             i = i + 1;
         }
     }
-    fn insertCached(key : string, value : i32, h : i64) : void {
-        let m : i32 = this.mask;
+    fn insertCached(mut self, key : string, value : i32, h : i64) : void {
+        let m : i32 = self.mask;
         let i : i32 = (h as i32) & m;
         while (true) {
-            if (this.states[i] == 0) {
-                this.keys[i] = key;
-                this.values[i] = value;
-                this.hashes[i] = h;
-                this.states[i] = 1;
-                this.len = this.len + 1;
+            if (self.states[i] == 0) {
+                self.keys[i] = key;
+                self.values[i] = value;
+                self.hashes[i] = h;
+                self.states[i] = 1;
+                self.len = self.len + 1;
                 return;
             }
             i = (i + 1) & m;
         }
     }
-    fn rehashInto(new_cap : i32) : void {
-        let old_cap : i32 = this.cap;
-        let old_keys : string[] = this.keys;
-        let old_values : i32[] = this.values;
-        let old_hashes : i64[] = this.hashes;
-        let old_states : i32[] = this.states;
-        this.cap = new_cap;
-        this.mask = new_cap - 1;
-        this.len = 0;
-        this.keys = malloc<string>(new_cap);
-        this.values = malloc<i32>(new_cap);
-        this.hashes = malloc<i64>(new_cap);
-        this.states = malloc<i32>(new_cap);
+    fn rehashInto(mut self, new_cap : i32) : void {
+        let old_cap : i32 = self.cap;
+        let old_keys : string[] = self.keys;
+        let old_values : i32[] = self.values;
+        let old_hashes : i64[] = self.hashes;
+        let old_states : i32[] = self.states;
+        self.cap = new_cap;
+        self.mask = new_cap - 1;
+        self.len = 0;
+        self.keys = malloc<string>(new_cap);
+        self.values = malloc<i32>(new_cap);
+        self.hashes = malloc<i64>(new_cap);
+        self.states = malloc<i32>(new_cap);
         let j : i32 = 0;
         while (j < new_cap) {
-            this.states[j] = 0;
+            self.states[j] = 0;
             j = j + 1;
         }
         let r : i32 = 0;
         while (r < old_cap) {
             if (old_states[r] == 1) {
-                this.insertCached(old_keys[r], old_values[r], old_hashes[r]);
+                self.insertCached(old_keys[r], old_values[r], old_hashes[r]);
             }
             r = r + 1;
         }
     }
-    fn put(key : string, value : i32) : void {
-        if ((this.len * 4) >= (this.cap * 3)) {
-            this.rehashInto(this.cap * 2);
+    fn put(mut self, key : string, value : i32) : void {
+        if ((self.len * 4) >= (self.cap * 3)) {
+            self.rehashInto(self.cap * 2);
         }
         let h : i64 = hashString(key);
-        let m : i32 = this.mask;
+        let m : i32 = self.mask;
         let i : i32 = (h as i32) & m;
         while (true) {
-            let st : i32 = this.states[i];
+            let st : i32 = self.states[i];
             if (st == 0) {
-                this.keys[i] = key;
-                this.values[i] = value;
-                this.hashes[i] = h;
-                this.states[i] = 1;
-                this.len = this.len + 1;
+                self.keys[i] = key;
+                self.values[i] = value;
+                self.hashes[i] = h;
+                self.states[i] = 1;
+                self.len = self.len + 1;
                 return;
             }
             if (st == 1) {
-                if (this.hashes[i] == h) {
-                    if (this.keys[i].equals(key)) {
-                        this.values[i] = value;
+                if (self.hashes[i] == h) {
+                    if (self.keys[i].equals(key)) {
+                        self.values[i] = value;
                         return;
                     }
                 }
@@ -107,18 +107,18 @@ class StrMap {
             i = (i + 1) & m;
         }
     }
-    fn get(key : string) : i32 | null {
+    fn get(self, key : string) : i32 | null {
         let h : i64 = hashString(key);
-        let m : i32 = this.mask;
+        let m : i32 = self.mask;
         let i : i32 = (h as i32) & m;
         let probed : i32 = 0;
-        while (probed < this.cap) {
-            let st : i32 = this.states[i];
+        while (probed < self.cap) {
+            let st : i32 = self.states[i];
             if (st == 0) { return null; }
             if (st == 1) {
-                if (this.hashes[i] == h) {
-                    if (this.keys[i].equals(key)) {
-                        return this.values[i];
+                if (self.hashes[i] == h) {
+                    if (self.keys[i].equals(key)) {
+                        return self.values[i];
                     }
                 }
             }
@@ -127,17 +127,17 @@ class StrMap {
         }
         return null;
     }
-    fn containsKey(key : string) : bool {
+    fn containsKey(self, key : string) : bool {
         let h : i64 = hashString(key);
-        let m : i32 = this.mask;
+        let m : i32 = self.mask;
         let i : i32 = (h as i32) & m;
         let probed : i32 = 0;
-        while (probed < this.cap) {
-            let st : i32 = this.states[i];
+        while (probed < self.cap) {
+            let st : i32 = self.states[i];
             if (st == 0) { return false; }
             if (st == 1) {
-                if (this.hashes[i] == h) {
-                    if (this.keys[i].equals(key)) { return true; }
+                if (self.hashes[i] == h) {
+                    if (self.keys[i].equals(key)) { return true; }
                 }
             }
             i = (i + 1) & m;
@@ -145,8 +145,8 @@ class StrMap {
         }
         return false;
     }
-    fn size() : i32 {
-        return this.len;
+    fn size(self) : i32 {
+        return self.len;
     }
 }
 

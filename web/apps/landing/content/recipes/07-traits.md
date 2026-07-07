@@ -7,22 +7,22 @@ note: >-
 
 ```axle
 trait Reader {
-    fn read() : i32;
+    fn read(self) : i32;
 }
 
 class Mem : Reader {
     v : i32,
     constructor(v : i32) {
-        this.v = v;
+        self.v = v;
     }
-    fn read() : i32 {
-        return this.v;
+    fn read(self) : i32 {
+        return self.v;
     }
 }
 
 class Const : Reader {
     constructor() {}
-    fn read() : i32 {
+    fn read(self) : i32 {
         return 12;
     }
 }

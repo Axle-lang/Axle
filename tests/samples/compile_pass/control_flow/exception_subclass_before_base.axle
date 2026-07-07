@@ -6,12 +6,12 @@
 // layout before any body lowers, so declaration order no longer
 // decides whether inherited field access compiles.
 
-exception Derived extends Base {
+exception Derived : Base {
     extra : i32;
 
     constructor(message : string, extra : i32) {
         super(message);
-        this.extra = extra;
+        self.extra = extra;
     }
 }
 
@@ -20,7 +20,7 @@ exception Base {
 
     constructor(message : string) {
         super(message);
-        this.base = 7;
+        self.base = 7;
     }
 }
 

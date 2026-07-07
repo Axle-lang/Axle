@@ -46,7 +46,7 @@
 //! weak slot), not by this pass — this pass never increments it.
 //!
 //! `Destructor` functions are skipped on both sides (a dtor must not
-//! touch `this`'s count): the skip here stays paired with the identical
+//! touch `self`'s count): the skip here stays paired with the identical
 //! skip in `drop_insertion`, so inc and dec see the same function set.
 //!
 //! Runs after `ownership::check` (the walker observes the
@@ -220,7 +220,7 @@ impl<'a> Walker<'a> {
     ///
     /// Called for both a statement assignment and a block's tail **result**
     /// assignment: a single-expression constructor / method body lowers
-    /// `this.field = p` to the block result, not a statement, so the result
+    /// `self.field = p` to the block result, not a statement, so the result
     /// path must balance it too or the co-own inc is silently dropped
     /// (double-free at teardown).
     fn balance_assign(&mut self, a: &HirAssignExpr, span: Span) -> Vec<HirStmt> {
@@ -255,7 +255,7 @@ impl<'a> Walker<'a> {
 impl HirStmtRewrite for Walker<'_> {
     fn rewrite_block(&mut self, block: &mut HirBlock) {
         walk_block_rewrite(self, block);
-        // A tail **result** assignment — `this.field = p` from a
+        // A tail **result** assignment — `self.field = p` from a
         // single-expression constructor / method body lowers to the block
         // result, not a statement, so `walk_block_rewrite` (statements only)
         // never balances it. Append its inc to `block.stmts`: statements run
@@ -702,7 +702,7 @@ mod tests {
 
     /// The 0xC0000409 regression: the SAME `obj.field = p` co-ownership
     /// store in tail-**result** position — a single-expression constructor
-    /// body (`constructor(p){ this.item = p; }`) lowers the field store to
+    /// body (`constructor(p){ self.item = p; }`) lowers the field store to
     /// the block result, not a statement. `refcount_balance` must balance
     /// the result too, or the co-own inc is dropped while `synth_dtor`
     /// still emits the field dec → premature free → the owner's later

@@ -8,20 +8,46 @@
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
+use axle_ast::expression::ExpressionKind as AstExprKind;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirStmt, HirStmtKind};
+use axle_hir::{ArraySize, HirExpr, HirStmt, HirStmtKind, HirType};
 
 pub(crate) fn check(ctx: &mut LowerCtx, value: Option<&AstExpression>, span: Span) -> HirStmt {
-    let mut hir = value.map(|e| expr::convert_expression(ctx, e));
+    let ret_ty = ctx.fn_ctx.current_return_type.clone();
+    let mut hir = value.map(|e| convert_return_expr(ctx, e, ret_ty.as_ref()));
     // Primitive→trait coercion (§5.11.5): a primitive `return` value flowing
     // into a trait-typed return slot is boxed so it carries the `__type_id`
     // RTTI header trait dispatch needs. The declared return type is pinned by
     // `HirFunctionBuilder::build`; the late return-type check is box-aware.
-    if let (Some(ret_expr), Some(ret_ty)) = (hir.as_mut(), ctx.fn_ctx.current_return_type.clone()) {
+    if let (Some(ret_expr), Some(ret_ty)) = (hir.as_mut(), ret_ty) {
         crate::hir_builder::expr::dispatch::calls::try_box_coercion(ctx, ret_expr, &ret_ty);
     }
     HirStmt::new(HirStmtKind::Return(hir), span)
+}
+
+/// Lower a `return expr;` value. An `[a, b, c]` literal returned into a dynamic
+/// `T[]` slot is materialised on the heap (`HeapArrayInit`) exactly as a
+/// `let x : T[] = [...]` is — a headerless inline array could not be returned
+/// as `T[]` (its buffer would be a dangling stack pointer, and it carries no
+/// `[capacity|length]` header). Every other value converts normally.
+fn convert_return_expr(ctx: &mut LowerCtx, e: &AstExpression, ret_ty: Option<&HirType>) -> HirExpr {
+    if let AstExprKind::ArrayInit(elems) = &e.kind {
+        if let Some(HirType::Array {
+            size: ArraySize::Dynamic,
+            elem,
+        }) = ret_ty
+        {
+            return expr::collections::array_init_with_target(
+                ctx,
+                elems,
+                Some(elem.as_ref()),
+                true,
+                e.span,
+            );
+        }
+    }
+    expr::convert_expression(ctx, e)
 }
 
 #[cfg(test)]

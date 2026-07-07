@@ -30,7 +30,7 @@ pub use coerce::{string_concat, type_ops, unary};
 pub use ctrl as control;
 pub use ctrl::{lambda, match_expr, match_type};
 pub use dispatch::{calls, concurrency};
-pub use leaves::{identifier, literals, scoped_path, this_expr};
+pub use leaves::{identifier, literals, scoped_path, self_expr};
 pub use mem::{allocation, collections};
 
 use super::ctx::LowerCtx;
@@ -50,7 +50,7 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         ExpressionKind::NullLiteral => literals::null_literal(ctx, expr.span),
 
         ExpressionKind::Identifier(name) => identifier::check(ctx, name, expr.span),
-        ExpressionKind::This => this_expr::check(ctx, expr.span),
+        ExpressionKind::SelfExpr => self_expr::check(ctx, expr.span),
         ExpressionKind::ScopedPath { namespace, name } => {
             scoped_path::check(ctx, namespace, name, expr.span)
         }

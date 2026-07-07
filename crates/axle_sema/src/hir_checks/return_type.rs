@@ -168,7 +168,7 @@ mod tests {
             HirNodeId::new(1),
             sp(),
             HirType::User(cat_id),
-            HirExprKind::This,
+            HirExprKind::SelfExpr,
         ));
         let errs = run(&HirType::User(animal_id), &body, &types);
         assert!(
@@ -209,7 +209,7 @@ mod tests {
             HirNodeId::new(1),
             sp(),
             HirType::User(animal_id),
-            HirExprKind::This,
+            HirExprKind::SelfExpr,
         ));
         let errs = run(&HirType::User(cat_id), &body, &types);
         assert_eq!(errs.len(), 1);

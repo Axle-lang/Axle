@@ -45,8 +45,8 @@ pub enum PlaceRef<'a> {
         /// The member name.
         name: &'a str,
     },
-    /// `This` — `this` / `self`.
-    This,
+    /// `SelfExpr` — the `self` receiver.
+    SelfExpr,
     /// `TupleAccess` — `tuple.N`.
     TupleAccess {
         /// The tuple value.
@@ -72,7 +72,7 @@ impl HirExpr {
             HirExprKind::ScopedPath { namespace, name } => {
                 Some(PlaceRef::ScopedPath { namespace, name })
             }
-            HirExprKind::This => Some(PlaceRef::This),
+            HirExprKind::SelfExpr => Some(PlaceRef::SelfExpr),
             HirExprKind::TupleAccess { base, index } => Some(PlaceRef::TupleAccess {
                 base,
                 index: *index,
@@ -382,8 +382,8 @@ mod tests {
     }
 
     #[test]
-    fn test_as_literal_on_this_is_none() {
-        assert!(wrap(HirExprKind::This).as_literal().is_none());
+    fn test_as_literal_on_self_is_none() {
+        assert!(wrap(HirExprKind::SelfExpr).as_literal().is_none());
     }
 
     #[test]

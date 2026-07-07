@@ -15,12 +15,12 @@ class Box {
     tag : i32;
 
     constructor() {
-        this.tag = 0;
+        self.tag = 0;
     }
-    fn take(x : i64) : i64 {
+    fn take(self, x : i64) : i64 {
         return x + 1;
     }
-    fn take(s : string) : i64 {
+    fn take(self, s : string) : i64 {
         return 0;
     }
 }

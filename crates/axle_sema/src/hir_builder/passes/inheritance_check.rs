@@ -10,9 +10,11 @@
 //!   ABI expects the inherited `message` field at a fixed offset, so a
 //!   non-`exception` class smuggled into the throwable hierarchy would
 //!   reach codegen with a non-conforming layout. The guard must see the
-//!   whole chain — `class A extends B` / `class B extends Exception` is
-//!   illegal regardless of which is declared first.
-//! - **E0032** (`inheritance_cycle`) — a class whose `extends` chain
+//!   whole chain — `class A : B` / `class B : Exception` is illegal
+//!   regardless of which is declared first. A throwable class that also
+//!   declares a trait supertype is instead reported by the more specific
+//!   E0609 (`throwable_implements_trait`), so this guard yields to it.
+//! - **E0032** (`inheritance_cycle`) — a class whose base chain
 //!   reaches itself. The depth caps elsewhere (`base_chain`,
 //!   `field_layouts::ensure_layout`) keep a cyclic chain from diverging,
 //!   but nobody *rejected* it; an accepted cycle is an illegal program
@@ -86,6 +88,12 @@ pub(in crate::hir_builder) fn check_inheritance(ctx: &mut LowerCtx, ast: &Progra
             continue;
         }
         if let Some(exc_id) = exc_id {
+            // A `class` may never sit in the exception hierarchy: exceptions
+            // are a separate circuit (`HirTypeDef::Exception`), so a class
+            // whose `:` chain reaches `Exception` is rejected outright —
+            // whether or not it also declares a trait. (An `exception` that
+            // implements a trait is the distinct E0609 case, raised in
+            // trait-conformance.)
             if !entry.decl.is_exception && chain_reaches(ctx, id, exc_id, &classes) {
                 diagnostics.push(SemanticError::class_extends_exception_forbidden(
                     &entry.decl.name,
@@ -102,11 +110,27 @@ pub(in crate::hir_builder) fn check_inheritance(ctx: &mut LowerCtx, ast: &Progra
 /// Resolve `decl`'s immediate base to a registered `TypeId`, or `None`
 /// when there is no base, it is unnamed, or it does not resolve (a
 /// cross-module stdlib base under single-module sema).
+///
+/// Mirrors `type_def::class`'s classification: an `exception` desugars
+/// with the base explicit in `base_class`, while a `class`'s `: …` clause
+/// lists every supertype in `traits`. In the latter case the base is the
+/// first supertype that resolves to a registered class (`class_type_ids`,
+/// stamped at preregister so reliable even for forward references); the
+/// rest are traits and are ignored here.
 fn base_of(ctx: &LowerCtx, decl: &ClassDecl) -> Option<TypeId> {
-    decl.base_class
+    if let Some(base) = decl
+        .base_class
         .as_ref()
         .and_then(as_named)
         .and_then(|n| ctx.naming.ids.lookup_type(n))
+    {
+        return Some(base);
+    }
+    decl.traits
+        .iter()
+        .filter_map(as_named)
+        .filter_map(|n| ctx.naming.ids.lookup_type(n))
+        .find(|id| ctx.naming.sigs.class_type_ids.contains(id))
 }
 
 /// Walk `start`'s base chain; return the first `TypeId` seen twice — the

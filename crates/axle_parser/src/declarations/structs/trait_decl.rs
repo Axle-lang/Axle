@@ -238,8 +238,8 @@ mod tests {
                fn toJson() : string; \
                impl Self { \
                  i32 => intToString, \
-                 bool => select(this, \"t\", \"f\"), \
-                 f64 => { return floatToString(this); }, \
+                 bool => select(self, \"t\", \"f\"), \
+                 f64 => { return floatToString(self); }, \
                  _ => unsupported \"not serializable\", \
                } \
              }",

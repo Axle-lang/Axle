@@ -822,7 +822,7 @@ fn f64ToString(v : f64) : string {
 /**
  * Growable UTF-8 byte buffer. `data` is an owned `i8[]` — the compiler
  * frees it through the synthesised destructor at scope exit, so no
- * manual release is needed. Mutating methods return `this` so chains
+ * manual release is needed. Mutating methods return `self` so chains
  * stay idiomatic. Typed appends delegate to the same-module
  * converters; `toString()` materialises an owned `string`.
  */
@@ -835,22 +835,22 @@ class StringBuilder {
      * Create an empty builder with a 16-byte backing buffer.
      */
     constructor() {
-        this.data = malloc<i8>(16);
-        this.len = 0;
-        this.cap = 16;
+        self.data = malloc<i8>(16);
+        self.len = 0;
+        self.cap = 16;
     }
 
     /**
      * Grow so `extra` more bytes fit, doubling the capacity. The
-     * larger buffer is a fresh `i8[]`; reassigning `this.data` frees
+     * larger buffer is a fresh `i8[]`; reassigning `self.data` frees
      * the old one.
      *
      * @param extra    number of additional bytes that must fit
      */
-    fn _reserve(extra : i64) : void {
-        let need : i64 = this.len + extra;
-        if (need <= this.cap) { return; }
-        let newcap : i64 = this.cap;
+    fn _reserve(mut self, extra : i64) : void {
+        let need : i64 = self.len + extra;
+        if (need <= self.cap) { return; }
+        let newcap : i64 = self.cap;
         if (newcap < 16) { newcap = 16; }
         while (newcap < need) {
             newcap = newcap * 2;
@@ -862,10 +862,10 @@ class StringBuilder {
         // allocations are distinct, so `memcpy` is sound; the `unsafe`
         // covers only the `i64 → ptr` decay at the call.
         unsafe {
-            libc_memcpy(bufferAddr(bigger) as ptr, bufferAddr(this.data) as ptr, this.len);
+            libc_memcpy(bufferAddr(bigger) as ptr, bufferAddr(self.data) as ptr, self.len);
         }
-        this.data = bigger;
-        this.cap = newcap;
+        self.data = bigger;
+        self.cap = newcap;
     }
 
     /**
@@ -873,10 +873,10 @@ class StringBuilder {
      *
      * @param b    byte to append (low 8 bits used)
      */
-    fn _pushByte(b : i32) : void {
-        this._reserve(1);
-        this.data[this.len] = b as i8;
-        this.len = this.len + 1;
+    fn _pushByte(mut self, b : i32) : void {
+        self._reserve(1);
+        self.data[self.len] = b as i8;
+        self.len = self.len + 1;
     }
 
     /**
@@ -884,16 +884,16 @@ class StringBuilder {
      *
      * @param s    string whose bytes are appended
      */
-    fn append(s : string) : StringBuilder {
+    fn append(mut self, s : string) : StringBuilder {
         let srcLen : i64 = strByteLen(s); // O(1) header read, not a strlen scan
-        if (srcLen <= 0) { return this; }
+        if (srcLen <= 0) { return self; }
 
-        this._reserve(srcLen);
+        self._reserve(srcLen);
         // One bounded `memmove` of the source bytes into the buffer at
-        // `this.len`, via the safe `putStr` bridge — a per-byte `byteAt`
+        // `self.len`, via the safe `putStr` bridge — a per-byte `byteAt`
         // loop would be an FFI call per byte (O(srcLen^2) per append).
-        this.len = putStr(bufferAddr(this.data), this.len, s);
-        return this;
+        self.len = putStr(bufferAddr(self.data), self.len, s);
+        return self;
     }
 
     /**
@@ -903,28 +903,28 @@ class StringBuilder {
      *
      * @param c    Unicode codepoint to append
      */
-    fn appendChar(c : i32) : StringBuilder {
+    fn appendChar(mut self, c : i32) : StringBuilder {
         let codepoint : i32 = c;
         // Out-of-range or a surrogate value → U+FFFD replacement char.
         if (codepoint < 0 || codepoint > 1114111 || (codepoint >= 55296 && codepoint <= 57343)) {
             codepoint = 65533;
         }
         if (codepoint < 128) {
-            this._pushByte(codepoint);
+            self._pushByte(codepoint);
         } else if (codepoint < 2048) {
-            this._pushByte(0xC0 | (codepoint >> 6));
-            this._pushByte(0x80 | (codepoint & 0x3F));
+            self._pushByte(0xC0 | (codepoint >> 6));
+            self._pushByte(0x80 | (codepoint & 0x3F));
         } else if (codepoint < 65536) {
-            this._pushByte(0xE0 | (codepoint >> 12));
-            this._pushByte(0x80 | ((codepoint >> 6) & 0x3F));
-            this._pushByte(0x80 | (codepoint & 0x3F));
+            self._pushByte(0xE0 | (codepoint >> 12));
+            self._pushByte(0x80 | ((codepoint >> 6) & 0x3F));
+            self._pushByte(0x80 | (codepoint & 0x3F));
         } else {
-            this._pushByte(0xF0 | (codepoint >> 18));
-            this._pushByte(0x80 | ((codepoint >> 12) & 0x3F));
-            this._pushByte(0x80 | ((codepoint >> 6) & 0x3F));
-            this._pushByte(0x80 | (codepoint & 0x3F));
+            self._pushByte(0xF0 | (codepoint >> 18));
+            self._pushByte(0x80 | ((codepoint >> 12) & 0x3F));
+            self._pushByte(0x80 | ((codepoint >> 6) & 0x3F));
+            self._pushByte(0x80 | (codepoint & 0x3F));
         }
-        return this;
+        return self;
     }
 
     /**
@@ -934,13 +934,13 @@ class StringBuilder {
      * @param lo    inclusive start byte offset of the range to reverse
      * @param hi    exclusive end byte offset of the range to reverse
      */
-    fn _reverseRange(lo : i64, hi : i64) : void {
+    fn _reverseRange(mut self, lo : i64, hi : i64) : void {
         let i : i64 = lo;
         let j : i64 = hi - 1;
         while (i < j) {
-            let tmp : i8 = this.data[i];
-            this.data[i] = this.data[j];
-            this.data[j] = tmp;
+            let tmp : i8 = self.data[i];
+            self.data[i] = self.data[j];
+            self.data[j] = tmp;
             i = i + 1;
             j = j - 1;
         }
@@ -956,36 +956,36 @@ class StringBuilder {
      *
      * @param v    signed integer to format into the buffer
      */
-    fn _writeI64(v : i64) : void {
+    fn _writeI64(mut self, v : i64) : void {
         const ZERO_DIGIT : i64 = 48; // '0'
         const MINUS_CHAR : i8 = 45;  // '-'
 
-        this._reserve(20); // max 19 digits + sign
+        self._reserve(20); // max 19 digits + sign
 
         if (v == 0) {
-            this.data[this.len] = ZERO_DIGIT as i8;
-            this.len = this.len + 1;
+            self.data[self.len] = ZERO_DIGIT as i8;
+            self.len = self.len + 1;
             return;
         }
 
-        let start : i64 = this.len;
-        let pos : i64 = this.len;
+        let start : i64 = self.len;
+        let pos : i64 = self.len;
         let remaining : i64 = v;
         while (remaining != 0) {
             let digit : i64 = remaining % 10;
             if (digit < 0) { digit = 0 - digit; }
-            this.data[pos] = (ZERO_DIGIT + digit) as i8;
+            self.data[pos] = (ZERO_DIGIT + digit) as i8;
             pos = pos + 1;
             remaining = remaining / 10;
         }
 
         if (v < 0) {
-            this.data[pos] = MINUS_CHAR;
+            self.data[pos] = MINUS_CHAR;
             pos = pos + 1;
         }
 
-        this.len = pos;
-        this._reverseRange(start, pos);
+        self.len = pos;
+        self._reverseRange(start, pos);
     }
 
     /**
@@ -993,9 +993,9 @@ class StringBuilder {
      *
      * @param v    `i32` to format and append
      */
-    fn appendI32(v : i32) : StringBuilder {
-        this._writeI64(v as i64);
-        return this;
+    fn appendI32(mut self, v : i32) : StringBuilder {
+        self._writeI64(v as i64);
+        return self;
     }
 
     /**
@@ -1003,9 +1003,9 @@ class StringBuilder {
      *
      * @param v    `i64` to format and append
      */
-    fn appendI64(v : i64) : StringBuilder {
-        this._writeI64(v);
-        return this;
+    fn appendI64(mut self, v : i64) : StringBuilder {
+        self._writeI64(v);
+        return self;
     }
 
     /**
@@ -1015,8 +1015,8 @@ class StringBuilder {
      *
      * @param v    `f64` to format and append
      */
-    fn appendF64(v : f64) : StringBuilder {
-        return this.append(__f64ToString(v));
+    fn appendF64(self, v : f64) : StringBuilder {
+        return self.append(__f64ToString(v));
     }
 
     /**
@@ -1024,27 +1024,27 @@ class StringBuilder {
      *
      * @param v    bool to format and append
      */
-    fn appendBool(v : bool) : StringBuilder {
-        if (v) { return this.append("true"); }
-        return this.append("false");
+    fn appendBool(self, v : bool) : StringBuilder {
+        if (v) { return self.append("true"); }
+        return self.append("false");
     }
 
     /**
      * Character (codepoint) count: every byte that is not a UTF-8
      * continuation byte (`0b10xxxxxx`) starts a new codepoint.
      */
-    fn length() : i32 {
+    fn length(self) : i32 {
         let count : i32 = 0;
-        for (i of (0 as i64)..this.len) {
-            let byte : i32 = this.data[i] as i32;
+        for (i of (0 as i64)..self.len) {
+            let byte : i32 = self.data[i] as i32;
             if ((byte & 0xC0) != 0x80) { count = count + 1; }
         }
         return count;
     }
 
     /** True when nothing has been appended (zero bytes buffered). */
-    fn isEmpty() : bool {
-        return this.len == 0;
+    fn isEmpty(self) : bool {
+        return self.len == 0;
     }
 
     /**
@@ -1052,8 +1052,8 @@ class StringBuilder {
      * UTF-8 codepoints and is O(n); use this when you want the raw
      * byte count (e.g. `String.length`-style or buffer accounting).
      */
-    fn byteLength() : i64 {
-        return this.len;
+    fn byteLength(self) : i64 {
+        return self.len;
     }
 
     /**
@@ -1066,16 +1066,16 @@ class StringBuilder {
      * so this path is a single alloc + single copy — no intermediate
      * buffer, no second copy.
      */
-    fn toString() : string {
+    fn toString(self) : string {
         unsafe {
-            return stringFromBytes(bufferAddr(this.data) as ptr, this.len);
+            return stringFromBytes(bufferAddr(self.data) as ptr, self.len);
         }
     }
 
     /** Reset to empty, keeping the allocated capacity for reuse. */
-    fn clear() : StringBuilder {
-        this.len = 0;
-        return this;
+    fn clear(mut self) : StringBuilder {
+        self.len = 0;
+        return self;
     }
 
     /**
@@ -1083,15 +1083,15 @@ class StringBuilder {
      * valid. Walk the source identifying each char's width from its
      * lead byte, copying whole chars into a scratch buffer back-to-front.
      */
-    fn reverse() : StringBuilder {
-        if (this.len <= 1) { return this; }
+    fn reverse(mut self) : StringBuilder {
+        if (self.len <= 1) { return self; }
 
-        let scratch : i8[] = malloc<i8>(this.len);
+        let scratch : i8[] = malloc<i8>(self.len);
 
         let src : i64 = 0;
-        let dst : i64 = this.len;
-        while (src < this.len) {
-            let lead : i32 = (this.data[src] as i32) & 0xFF;
+        let dst : i64 = self.len;
+        while (src < self.len) {
+            let lead : i32 = (self.data[src] as i32) & 0xFF;
             let width : i64 = 1;
             if (lead >= 0xF0) {
                 width = 4;
@@ -1105,24 +1105,24 @@ class StringBuilder {
             // Clamp a truncated trailing sequence to the bytes that
             // are actually present, so a malformed tail can't read
             // past the buffer or drive `dst` negative.
-            if (width > this.len - src) {
-                width = this.len - src;
+            if (width > self.len - src) {
+                width = self.len - src;
             }
             dst = dst - width;
             let w : i64 = 0;
             while (w < width) {
-                scratch[dst + w] = this.data[src + w];
+                scratch[dst + w] = self.data[src + w];
                 w = w + 1;
             }
             src = src + width;
         }
 
         let i : i64 = 0;
-        while (i < this.len) {
-            this.data[i] = scratch[i];
+        while (i < self.len) {
+            self.data[i] = scratch[i];
             i = i + 1;
         }
-        return this;
+        return self;
     }
 
     /**
@@ -1130,7 +1130,7 @@ class StringBuilder {
      * synthesised destructor when the builder goes out of scope —
      * there is no buffer to release by hand.
      */
-    fn dispose() : void {
-        this.len = 0;
+    fn dispose(mut self) : void {
+        self.len = 0;
     }
 }

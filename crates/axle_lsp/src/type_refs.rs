@@ -153,6 +153,7 @@ fn type_short_name(hir: &HirProgram, id: TypeId) -> Option<String> {
     let full = match def {
         HirTypeDef::Struct { name, .. }
         | HirTypeDef::Class { name, .. }
+        | HirTypeDef::Exception { name, .. }
         | HirTypeDef::Trait { name, .. }
         | HirTypeDef::Enum { name, .. }
         | HirTypeDef::Alias { name, .. } => name.as_str(),
@@ -165,7 +166,9 @@ fn type_short_name(hir: &HirProgram, id: TypeId) -> Option<String> {
 /// The declared fields of a type def, empty for the field-less shapes.
 fn fields_of(def: &HirTypeDef) -> &[HirField] {
     match def {
-        HirTypeDef::Struct { fields, .. } | HirTypeDef::Class { fields, .. } => fields,
+        HirTypeDef::Struct { fields, .. }
+        | HirTypeDef::Class { fields, .. }
+        | HirTypeDef::Exception { fields, .. } => fields,
         HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => &[],
     }
 }

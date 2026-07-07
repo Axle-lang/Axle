@@ -6,7 +6,7 @@
 //! The place projections (`as_place`) and the memory indirections
 //! `Deref` / `AddrOf` are traversed down to the root binding; any
 //! non-place expression or place with no slot root (`Global`,
-//! `ScopedPath`, `This`, literals, `Call`, …) bottoms out as `None`.
+//! `ScopedPath`, `SelfExpr`, literals, `Call`, …) bottoms out as `None`.
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue, PlaceRef};
 
@@ -42,7 +42,7 @@ pub(crate) fn root_binding_of_lvalue(lv: &HirLValue) -> Option<RootBinding> {
 /// element lives in the tuple's slot, so a write through a pointer-like
 /// element (`t.0.x = v`) is correctly attributed to `t`'s root binding
 /// (without this, E0281 could miss the mutation of a `mut<…>` param
-/// reached through a tuple element). `Global` / `ScopedPath` / `This`
+/// reached through a tuple element). `Global` / `ScopedPath` / `SelfExpr`
 /// have no `Local` / `Param` slot root and return `None`.
 pub(crate) fn root_binding_of_expr(expr: &HirExpr) -> Option<RootBinding> {
     if let HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) = &expr.kind {
@@ -54,7 +54,7 @@ pub(crate) fn root_binding_of_expr(expr: &HirExpr) -> Option<RootBinding> {
         PlaceRef::Field(f) | PlaceRef::SafeField(f) => root_binding_of_expr(&f.receiver),
         PlaceRef::Index(i) => root_binding_of_expr(&i.receiver),
         PlaceRef::TupleAccess { base, .. } => root_binding_of_expr(base),
-        PlaceRef::Global(_) | PlaceRef::ScopedPath { .. } | PlaceRef::This => None,
+        PlaceRef::Global(_) | PlaceRef::ScopedPath { .. } | PlaceRef::SelfExpr => None,
     }
 }
 
@@ -190,9 +190,9 @@ mod tests {
     }
 
     #[test]
-    fn test_root_binding_of_expr_this_returns_none() {
-        // `This` is a place with no `Local` / `Param` slot root.
-        let this = node(HirExprKind::This, HirType::I32);
+    fn test_root_binding_of_expr_self_returns_none() {
+        // `SelfExpr` is a place with no `Local` / `Param` slot root.
+        let this = node(HirExprKind::SelfExpr, HirType::I32);
         assert_eq!(root_binding_of_expr(&this), None);
     }
 }

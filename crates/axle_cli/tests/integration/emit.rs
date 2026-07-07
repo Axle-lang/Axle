@@ -76,8 +76,8 @@ class Point {
     y: i32,
 
     constructor(a: i32, b: i32) {
-        this.x = a;
-        this.y = b;
+        self.x = a;
+        self.y = b;
     }
 }
 

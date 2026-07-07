@@ -180,6 +180,11 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
                 walk_expr(t, x, state);
             }
         }
+        HirExprKind::HeapArrayInit { elements, .. } => {
+            for x in elements {
+                walk_expr(t, x, state);
+            }
+        }
         HirExprKind::ArrayRepeat { value, .. } => walk_expr(t, value, state),
         HirExprKind::Block(b) => walk_block(t, b, state),
         HirExprKind::Match(m) => {
@@ -252,7 +257,7 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         | HirExprKind::CharLiteral(_)
         | HirExprKind::StringLiteral(_)
         | HirExprKind::NullLiteral => {}
-        HirExprKind::Global(_) | HirExprKind::This | HirExprKind::ScopedPath { .. } => {}
+        HirExprKind::Global(_) | HirExprKind::SelfExpr | HirExprKind::ScopedPath { .. } => {}
         HirExprKind::Lambda(_) => {} // captures live on HirProgram.lambdas, walked separately
         HirExprKind::NullCoalesce(nc) => {
             // Short-circuit: rhs only runs when lhs == null. Clone-

@@ -3,12 +3,12 @@
 // `Plain` does not, so naming the type `Box<Plain>` violates the bound and
 // must be rejected at the instantiation site.
 trait Drawable {
-    fn draw() : i32;
+    fn draw(self) : i32;
 }
 
-class Sprite implements Drawable {
+class Sprite : Drawable {
     constructor() {}
-    fn draw() : i32 { return 1; }
+    fn draw(self) : i32 { return 1; }
 }
 
 class Plain {
@@ -17,7 +17,7 @@ class Plain {
 
 class Box<T: Drawable> {
     item : T,
-    constructor(item : T) { this.item = item; }
+    constructor(item : T) { self.item = item; }
 }
 
 fn use_box(b : Box<Plain>) : i32 {

@@ -97,7 +97,7 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
 /// * `Deref` (`(*p).x = …`) → the dereferenced pointer is the storage.
 ///
 /// Any other receiver lowers and falls back to pointer-or-spill, which
-/// is correct for the genuine pointer receivers (`this`, a
+/// is correct for the genuine pointer receivers (`self`, a
 /// heap-returning call, a global) that reach here; sema rejects
 /// by-value temporaries upstream (`cannot_mutate_temporary_field`), so
 /// no observable write is lost.

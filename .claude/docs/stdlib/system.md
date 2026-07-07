@@ -49,7 +49,7 @@ Same names as the free fns; each method is a same-file pure-Axle delegation to t
 | `inheritIO()` | `() : ProcessBuilder` |
 | `start()` (handle 0 on spawn failure) | `() : Process` |
 
-### `class Process implements Closeable`
+### `class Process : Closeable`
 
 | Method | Signature | Throws |
 |---|---|---|

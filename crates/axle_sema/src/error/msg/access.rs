@@ -1,5 +1,5 @@
 //! Member-access / call-site diagnostics — method / field lookup,
-//! visibility, namespace resolution, callability, `this` placement,
+//! visibility, namespace resolution, callability, `self` placement,
 //! `is` operator domain.
 
 use crate::error::diag::def_error;
@@ -87,11 +87,11 @@ impl SemanticError {
         )
     }
 
-    /// `this` outside a class method body.
-    pub fn this_outside_class(span: Span) -> Self {
+    /// `self` outside a class method body.
+    pub fn self_outside_class(span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
-            "`this` used outside of a class method",
+            "`self` used outside of a class method",
             span,
         )
     }

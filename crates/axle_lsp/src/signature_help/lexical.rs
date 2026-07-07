@@ -255,11 +255,16 @@ pub(super) fn resolve_scoped_callee<'a>(
     name: &str,
 ) -> Option<&'a HirFunction> {
     for (_, def) in &hir.types {
-        let HirTypeDef::Class {
+        let (HirTypeDef::Class {
             name: class_name,
             methods,
             ..
-        } = def
+        }
+        | HirTypeDef::Exception {
+            name: class_name,
+            methods,
+            ..
+        }) = def
         else {
             continue;
         };
@@ -295,12 +300,18 @@ fn find_instance_method<'a>(
         return None;
     }
     let (_, def) = hir.types.get(id.0 as usize)?;
-    let HirTypeDef::Class {
+    let (HirTypeDef::Class {
         methods,
         base,
         traits,
         ..
-    } = def
+    }
+    | HirTypeDef::Exception {
+        methods,
+        base,
+        traits,
+        ..
+    }) = def
     else {
         return None;
     };

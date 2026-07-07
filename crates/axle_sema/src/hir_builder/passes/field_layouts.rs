@@ -2,7 +2,7 @@
 //!
 //! Pass 3 (`lower_declarations`) lowers each class's method/ctor bodies
 //! immediately after recording its field layout, resolving every
-//! `this.field` / `e.field` access to a slot index off
+//! `self.field` / `e.field` access to a slot index off
 //! `field_layouts[class]`. A subclass declared *before* its base would
 //! therefore see an own-only layout (the base layout isn't recorded
 //! yet) and fail inherited access with "field not found".

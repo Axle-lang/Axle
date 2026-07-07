@@ -1,17 +1,17 @@
 // EXPECTED_EXIT: 5
 // `exception` declarations can extend another exception
-// (`exception BadInput extends AppError`). The derived constructor
+// (`exception BadInput : AppError`). The derived constructor
 // forwards to the base with `super(...)`. The base type catches the
 // derived one — the dispatch walks the subclass closure, same as
 // hand-written class inheritance.
 exception AppError {}
 
-exception BadInput extends AppError {
+exception BadInput : AppError {
     detail : i32;
 
     constructor(message : string, detail : i32) {
         super(message);
-        this.detail = detail;
+        self.detail = detail;
     }
 }
 

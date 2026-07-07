@@ -29,7 +29,7 @@
 //!
 //! Two deliberate exemptions keep the rule non-breaking:
 //! - **The receiver `self` is never a borrow binding here.** Returning
-//!   `this` for method chaining (the builder pattern, pervasive in the
+//!   `self` for method chaining (the builder pattern, pervasive in the
 //!   stdlib) is sound — the caller owns the receiver and gets back a
 //!   reference to its own live object.
 //! - **Only reference-typed borrows are tracked.** A `borrowed i32`

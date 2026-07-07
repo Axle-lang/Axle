@@ -74,7 +74,7 @@ pub(in crate::hir_builder) fn synthesize(
     // a single slot. Without the dedup an exception subclass would carry
     // one `message` per ancestor (`RuntimeException` → `[message,
     // message]`, …): the metadata infers a `message` field from every
-    // `this.message = …` ctor in the chain. Keeps `message` at the single
+    // `self.message = …` ctor in the chain. Keeps `message` at the single
     // stable offset the native `ExceptionPayload` ABI depends on.
     let (fields, layout) = crate::hir_builder::type_def::layout::flatten_inherited_layout(
         &parent_layout,
@@ -101,47 +101,16 @@ pub(in crate::hir_builder) fn synthesize(
         })
         .collect();
 
-    let type_id = ctx.program.push_type(HirTypeDef::Class {
-        name: class_name.to_string(),
-        // Carry the immediate parent's `TypeId` so the whole synthesised
-        // stdlib hierarchy shares one coherent `base` chain: `class_extends`
-        // / `base_chain` reach the root, `subclass_closure` links each
-        // subclass to its ancestors (polymorphic catch — `catch e : Exception`
-        // captures an `IOException`), and `thrown_name_chain` walks past the
-        // immediate type. The flattened `fields` below already hold every
-        // inherited field, so `base` drives RTTI / dispatch only, never layout.
-        base: parent_id,
-        traits,
-        fields: fields.clone(),
-        methods: Vec::new(),
-        type_params: class_export.generic_params.clone(),
-        // Synthesised stdlib classes are templates — the
-        // instantiation pass clones them when a `Foo<i32>` site is
-        // resolved.
-        type_args: Vec::new(),
-        template_id: None,
-        span,
-    });
-    ctx.naming.ids.insert_type(class_name.to_string(), type_id);
-    // Stdlib classes are `i64` handles (`_new() -> i64`, `_method(handle, …)`
-    // — the handle is the boxed value's address) unless they're part
-    // of the Throwable hierarchy, which lowers to a heap pointer so
-    // catch dispatch can store the exception ref into the
-    // catch-variable alloca.
-    //
-    // Exception membership is detected from the (transitive) `extends`
-    // chain in the metadata, not a hardcoded name list: a class is
-    // heap-lowered iff it IS a runtime root or extends one. This is
-    // correct for any depth (`IOException -> RuntimeException ->
-    // Exception`) and for future field-bearing exception subclasses —
-    // a hardcoded `["Object","Throwable","Exception","Error"]` list
-    // would misclassify those as i32 handles and truncate the catch ref.
-    // `Throwable`-hierarchy membership: the canonical name list
-    // covers stdlib classes whose `extends` link is unresolved across
-    // the stdlib / runtime crate boundary; the `extends`-ancestor and
-    // parent-id checks cover transitive synthesis.
+    // Detect Throwable-hierarchy membership *before* the push so the type
+    // is stamped as the distinct `HirTypeDef::Exception` circuit, not a
+    // `Class`. Membership: a canonical stdlib exception name, an `extends`
+    // root, or a parent already stamped throwable. Parents are synthesised
+    // base-first, so the parent's variant is settled here — hence
+    // `class_is_throwable` (the authoritative variant test) reads it back.
+    // The canonical name list covers stdlib roots whose `extends` link is
+    // unresolved across the stdlib / runtime crate boundary.
     let parent_is_exception = parent_id
-        .map(|pid| ctx.program.stdlib_exception_classes.contains(&pid))
+        .map(|pid| ctx.program.class_is_throwable(pid))
         .unwrap_or(false);
     let is_exception_heap = STDLIB_EXCEPTION_NAMES.contains(&class_name)
         || class_export
@@ -149,6 +118,44 @@ pub(in crate::hir_builder) fn synthesize(
             .iter()
             .any(|e| EXCEPTION_CLASS_ROOTS.contains(&e.as_str()))
         || parent_is_exception;
+
+    // `base` carries the immediate parent's `TypeId` so the synthesised
+    // hierarchy shares one coherent `base` chain: `base_chain` reaches the
+    // root, `subclass_closure` links each exception subclass to its
+    // ancestors (polymorphic catch — `catch e : Exception` captures an
+    // `IOException`). The flattened `fields` already hold every inherited
+    // field, so `base` drives dispatch only, never layout.
+    let type_def = if is_exception_heap {
+        HirTypeDef::Exception {
+            name: class_name.to_string(),
+            base: parent_id,
+            traits,
+            fields: fields.clone(),
+            methods: Vec::new(),
+            span,
+        }
+    } else {
+        HirTypeDef::Class {
+            name: class_name.to_string(),
+            base: parent_id,
+            traits,
+            fields: fields.clone(),
+            methods: Vec::new(),
+            type_params: class_export.generic_params.clone(),
+            // Synthesised stdlib classes are templates — the instantiation
+            // pass clones them when a `Foo<i32>` site is resolved.
+            type_args: Vec::new(),
+            template_id: None,
+            span,
+        }
+    };
+    let type_id = ctx.program.push_type(type_def);
+    ctx.naming.ids.insert_type(class_name.to_string(), type_id);
+    // A heap-lowered throwable stores the exception ref into the
+    // catch-variable alloca (vs. a native `i64` handle class). `is_exception_heap`
+    // is computed above, before the push, so the type is already stamped
+    // `HirTypeDef::Exception`.
+    //
     // A *regular* (body-bearing) stdlib class — at least one non-native
     // method whose body is compiled into `stdlib.bc` — is lowered as a
     // heap struct (real ctor + compiled methods), NOT a native `i64`
@@ -186,7 +193,7 @@ pub(in crate::hir_builder) fn synthesize(
     // regular methods so it can't collide with their method_tables entries.
     let ctor_method_idx = method_ids.len() as u32;
     // An exception class carries a real `(message)` ctor with a body
-    // (`this.message = message`) so `super(message)` / `new X(msg)` link
+    // (`self.message = message`) so `super(message)` / `new X(msg)` link
     // and store the message; a handle class keeps the native `_new` stub
     // that maps to its Rust FFI symbol.
     let message_field_index = fields.iter().position(|f| f.name == "message");
@@ -260,11 +267,14 @@ pub(in crate::hir_builder) fn synthesize(
     }
 
     // Back-fill the method list now that every method FunctionId is known.
-    if let Some(HirTypeDef::Class { methods: slot, .. }) = ctx.program.types_def_mut(type_id) {
+    if let Some(
+        HirTypeDef::Class { methods: slot, .. } | HirTypeDef::Exception { methods: slot, .. },
+    ) = ctx.program.types_def_mut(type_id)
+    {
         *slot = method_ids;
     }
 
-    // A generic class's carried bodies address internal `this.method(…)`
+    // A generic class's carried bodies address internal `self.method(…)`
     // calls by the stdlib build's method slots; now that the user method
     // table is final, re-map those slots by name (the ctor shifts them).
     if !class_export.method_slots.is_empty() {

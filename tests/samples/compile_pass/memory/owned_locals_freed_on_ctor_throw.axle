@@ -15,7 +15,7 @@ class Bomb {
         if (v > 0) {
             throw RuntimeException("ctor boom");
         }
-        this.n = v;
+        self.n = v;
     }
 }
 

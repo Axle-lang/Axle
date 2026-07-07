@@ -9,7 +9,7 @@
 // stack (no allocation, no drop): exit 1 over a plain call.
 
 trait D {
-    fn d() : i32;
+    fn d(self) : i32;
     impl Self {
         i32 => 1,
     }

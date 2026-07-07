@@ -1,7 +1,7 @@
 // EXPECT_ERROR: E0015
 // A `when T : Printable { … }` gated method is materialised only on an
 // instantiation whose `T` satisfies the bound. Here `Holder<i32>` is built
-// with `i32`, which does not implement `Printable` (no `implements`, no
+// with `i32`, which does not implement `Printable` (no `:`, no
 // `impl Self` table, no structural match), so the `boosted()` group is NOT
 // materialised on the `Holder<i32>` method table. The call `h.boosted()`
 // therefore resolves to nothing — an ordinary method-not-found E0015. The
@@ -9,16 +9,16 @@
 // it does not reject the class (§5.11.1).
 
 trait Printable {
-    fn show() : string;
+    fn show(self) : string;
 }
 
 class Holder<T> {
     count : i32,
-    constructor(c : i32) { this.count = c; }
+    constructor(c : i32) { self.count = c; }
 
     when T : Printable {
         fn boosted() : i32 {
-            return this.count + 2;
+            return self.count + 2;
         }
     }
 }

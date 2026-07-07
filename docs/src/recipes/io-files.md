@@ -21,7 +21,7 @@ needs :
 - **`Scanner`** — typed line reads from standard input (`nextI32`,
   `nextF64`, …).
 
-Every stream class implements `Closeable` — pair every open with a
+Every stream class satisfies `Closeable` — pair every open with a
 `defer close()`. There is no whole-file `File.readAll` / `writeAll`;
 reach for `Path::readText` / `writeText` (small files) or stream the
 bytes (large files).

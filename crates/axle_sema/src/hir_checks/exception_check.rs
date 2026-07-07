@@ -347,7 +347,8 @@ fn thrown_chains(program: &HirProgram, thrown: &HirType) -> (Vec<TypeId>, Vec<St
             names.push(name);
         }
         cur = match program.type_def(id) {
-            HirTypeDef::Class { base: Some(b), .. } => Some(*b),
+            HirTypeDef::Class { base: Some(b), .. }
+            | HirTypeDef::Exception { base: Some(b), .. } => Some(*b),
             _ => None,
         };
     }
@@ -420,6 +421,7 @@ fn class_name(program: &HirProgram, id: TypeId) -> Option<String> {
     }
     match program.type_def(id) {
         HirTypeDef::Class { name, .. }
+        | HirTypeDef::Exception { name, .. }
         | HirTypeDef::Struct { name, .. }
         | HirTypeDef::Trait { name, .. }
         | HirTypeDef::Enum { name, .. }

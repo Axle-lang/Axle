@@ -98,7 +98,7 @@ fn test_generate_constructor_inserts_field_initialisers() {
         "constructor takes every field: {text:?}"
     );
     assert!(
-        text.contains("this.x = x;") && text.contains("this.y = y;"),
+        text.contains("self.x = x;") && text.contains("self.y = y;"),
         "constructor assigns every field: {text:?}"
     );
 }
@@ -107,7 +107,7 @@ fn test_generate_constructor_inserts_field_initialisers() {
 fn test_generate_constructor_absent_when_one_exists() {
     let src = "class Point {\n\
                x : i32\n\
-               constructor(x : i32) { this.x = x; }\n\
+               constructor(x : i32) { self.x = x; }\n\
                }\nfn main() : i32 { return 0; }\n";
     let doc = doc_with(src);
     let col = src.lines().next().unwrap().find("Point").unwrap() as u32 + 1;
@@ -120,8 +120,8 @@ fn test_generate_constructor_absent_when_one_exists() {
 
 #[test]
 fn test_implement_interface_methods_inserts_missing_stub() {
-    let src = "trait Greeter { fn greet() : i32; }\n\
-               class Robot implements Greeter { }\n\
+    let src = "trait Greeter { fn greet(self) : i32; }\n\
+               class Robot : Greeter { }\n\
                fn main() : i32 { return 0; }\n";
     let doc = doc_with(src);
     // Cursor on the class name `Robot` in its header.
@@ -130,7 +130,7 @@ fn test_implement_interface_methods_inserts_missing_stub() {
     let (_, text) =
         find_action(&actions, "Implement trait methods").expect("an implement-methods action");
     assert!(
-        text.contains("fn greet()"),
-        "stub for the missing trait method: {text:?}"
+        text.contains("fn greet(self)"),
+        "stub for the missing trait method (leads with the `self` receiver): {text:?}"
     );
 }

@@ -49,6 +49,15 @@ impl SemanticError {
     );
 
     def_error!(
+        exception_cannot_be_generic(name: &str) = E0001,
+        "`exception {name}` cannot be generic — an exception carries no type \
+         parameters",
+        hint = "Remove the `<…>` from `exception {name}`. An exception is a fixed \
+                throwable type; give its fields concrete types, or use a `class` / \
+                `struct` if you genuinely need generics."
+    );
+
+    def_error!(
         catch_non_throwable(name: &str) = E0001,
         "`catch e : {name}` targets a type that does not derive from `Exception`",
         hint = "Only classes whose base chain reaches `Exception` can be \

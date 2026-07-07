@@ -48,7 +48,7 @@ threaded from `AnalyzeOptions`): on by default for user code, off for
 stdlib modules. Under the **strict** model every declared / thrown
 exception of any family must be declared in the enclosing `!` set or
 caught. Under the **lenient** (stdlib) model, only a **checked**
-exception is gated — `e`'s class (or any ancestor on its `extends`
+exception is gated — `e`'s class (or any ancestor on its base
 chain) appearing in `axle_hir::naming::CHECKED_EXCEPTION_NAMES`
 (`IOException` / `ParseException` / `InterruptedException` families, via
 the `is_checked` helper); the `RuntimeException` / `Error` families
@@ -75,7 +75,7 @@ gated by `class_is_throwable`).
 > `throw` and `catch` upstream of the match, and a cross-module
 > stdlib↔user throw is reconciled by `axle_native_throw(name, …)`. A user
 > subtype of a stdlib exception caught by a parent
-> (`exception MyIO extends IOException` caught by `catch e : Exception`) is the
+> (`exception MyIO : IOException` caught by `catch e : Exception`) is the
 > seam where the two could drift; `compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`
 > pins it.
 

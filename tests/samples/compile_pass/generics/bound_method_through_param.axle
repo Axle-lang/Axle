@@ -6,20 +6,20 @@
 // (The bound is no longer acceptance-only — its methods are callable through
 // the type parameter.)
 trait Marker {
-    fn mark() : i32;
+    fn mark(self) : i32;
 }
 
 class Tag : Marker {
     n : i32,
-    constructor(n : i32) { this.n = n; }
-    fn mark() : i32 { return this.n; }
+    constructor(n : i32) { self.n = n; }
+    fn mark(self) : i32 { return self.n; }
 }
 
 class Caller<T : Marker> {
     base : i32,
-    constructor(base : i32) { this.base = base; }
-    fn apply(item : T) : i32 {
-        return this.base + item.mark();
+    constructor(base : i32) { self.base = base; }
+    fn apply(self, item : T) : i32 {
+        return self.base + item.mark();
     }
 }
 

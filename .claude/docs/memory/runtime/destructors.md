@@ -29,7 +29,7 @@ sites pass the object pointer. The pass runs **after** `freeze()` (fresh
 `FunctionId`s, no index shift) and **before** any check, because escape /
 arena promotion and the drop passes read the destructor registry.
 
-A subclass's layout is flattened (`class B extends A` stores
+A subclass's layout is flattened (`class B : A` stores
 `[A's fields…, B's own…]`), and destruction follows the
 derived-before-base chain: every destructor (synthesised or explicit)
 releases its class's **own** fields only, then invokes the nearest
@@ -46,7 +46,7 @@ class Buffer {
     handle : i32,
 
     drop() {
-        close(this.handle);
+        close(self.handle);
     }
 }
 ```

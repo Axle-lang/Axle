@@ -117,9 +117,9 @@ fn test_expr_unary_negate() {
 }
 
 #[test]
-fn test_expr_this() {
-    let expr = Expression::new(ExpressionKind::This, Span::new(0, 4), NodeId::new(0));
-    assert!(matches!(expr.kind, ExpressionKind::This));
+fn test_expr_self() {
+    let expr = Expression::new(ExpressionKind::SelfExpr, Span::new(0, 4), NodeId::new(0));
+    assert!(matches!(expr.kind, ExpressionKind::SelfExpr));
 }
 
 #[test]

@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 25
+// An enum is a value type (an inline tagged union) with no RTTI header, yet
+// it can implement a trait: flowing into a trait-typed slot boxes it into a
+// tagged class-box whose `__type_id` drives dispatch. The unbox shim passes
+// the boxed enum by value to the inherent `area`, whose `match this` reads
+// the variant. `compute` dispatches dynamically; `Circle(5)` → 5*5 = 25.
+trait Area {
+    fn area(self) : i32;
+}
+
+enum Shape : Area {
+    Circle(i32),
+    Rect(i32, i32),
+
+    fn area(self) : i32 {
+        return match self {
+            Shape::Circle(r) => r * r,
+            Shape::Rect(w, h) => w * h,
+        };
+    }
+}
+
+fn compute(a : Area) : i32 {
+    return a.area();
+}
+
+fn main() : i32 {
+    let c : Shape = Shape::Circle(5);
+    return compute(c);
+}

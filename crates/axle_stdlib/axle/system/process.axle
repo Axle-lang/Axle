@@ -144,40 +144,40 @@ class ProcessBuilder {
      * @param command  the program to run (looked up via `$PATH` if not a path).
      */
     constructor(command : string) {
-        this.handle = 0;
+        self.handle = 0;
     }
 
     /**
-     * Append one argument to argv; returns `this` for chaining.
+     * Append one argument to argv; returns `self` for chaining.
      * @param arg  a single argv entry, passed verbatim (no shell splitting).
      */
-    native fn addArg(arg : string) : ProcessBuilder;
+    native fn addArg(self, arg : string) : ProcessBuilder;
 
     /**
-     * Set the child's working directory; returns `this` for chaining.
+     * Set the child's working directory; returns `self` for chaining.
      * @param dir  directory the child starts in; defaults to the parent's cwd.
      */
-    native fn setDirectory(dir : string) : ProcessBuilder;
+    native fn setDirectory(self, dir : string) : ProcessBuilder;
 
     /**
-     * Set one environment variable for the child; returns `this` for chaining.
+     * Set one environment variable for the child; returns `self` for chaining.
      * @param key    environment variable name to set in the child's environment.
      * @param value  value to bind for the spawned child only.
      */
-    native fn setEnv(key : string, value : string) : ProcessBuilder;
+    native fn setEnv(self, key : string, value : string) : ProcessBuilder;
 
     /**
      * Inherit the parent's stdin/stdout/stderr instead of capturing them;
-     * returns `this` for chaining. With this set, `getStdout` / `getStderr`
+     * returns `self` for chaining. With this set, `getStdout` / `getStderr`
      * on the resulting `Process` are empty.
      */
-    native fn inheritIO() : ProcessBuilder;
+    native fn inheritIO(self) : ProcessBuilder;
 
     /**
      * Spawn the configured command and return a handle to the child.
      * @throws IOException when the binary is not found or cannot be executed.
      */
-    native fn start() : Process ! IOException;
+    native fn start(self) : Process ! IOException;
 }
 
 /**
@@ -185,7 +185,7 @@ class ProcessBuilder {
  * `isAlive()` / `destroy()`; once it has exited, read the captured
  * `getStdout()` / `getStderr()` and its `exitValue()`.
  */
-class Process implements Closeable {
+class Process : Closeable {
     handle : i64;
 
     /**
@@ -209,30 +209,30 @@ class Process implements Closeable {
      * Block until the child exits.
      * @return the child's exit status.
      */
-    native fn waitFor() : i32;
+    native fn waitFor(self) : i32;
 
     /** The child's exit status; only meaningful after it has exited. */
-    native fn exitValue() : i32;
+    native fn exitValue(self) : i32;
 
     /** True while the child is still running. */
-    native fn isAlive() : bool;
+    native fn isAlive(self) : bool;
 
     /** Forcibly terminate the child (`SIGKILL` on Unix). */
-    native fn destroy() : void;
+    native fn destroy(self) : void;
 
     /** The child's process ID. */
-    native fn pid() : i64;
+    native fn pid(self) : i64;
 
     /** The child's captured standard output; empty under `inheritIO`. */
-    native fn getStdout() : string;
+    native fn getStdout(self) : string;
 
     /** The child's captured standard error; empty under `inheritIO`. */
-    native fn getStderr() : string;
+    native fn getStderr(self) : string;
 
     /**
      * `close()` aliases `destroy()` so a try-resources binding
      * can clean up a child process on scope exit. Both signal
      * termination + reap the child.
      */
-    native fn close() : void ! IOException;
+    native fn close(self) : void ! IOException;
 }

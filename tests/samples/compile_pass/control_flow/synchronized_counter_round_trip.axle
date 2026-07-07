@@ -12,7 +12,7 @@ class Lock {
     tag : i32;
 
     constructor(t : i32) {
-        this.tag = t;
+        self.tag = t;
     }
 }
 

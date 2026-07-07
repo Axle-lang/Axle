@@ -20,8 +20,8 @@
 //!
 //! Targeting: two filters, both necessary.
 //! - **Per store**: only a store whose value is a **parameter** read
-//!   (`this.data[i] = value`, the element handed to the mutator) is a new
-//!   co-owner. An internal buffer copy (`this.data[i] = oldData[i]`, a *move*
+//!   (`self.data[i] = value`, the element handed to the mutator) is a new
+//!   co-owner. An internal buffer copy (`self.data[i] = oldData[i]`, a *move*
 //!   during grow) must NOT be inc'd — the old buffer is freed without a
 //!   per-element dec, so the reference moves rather than co-owns.
 //! - **Per method**: the inc is applied only to a *public mutator*, never an
@@ -112,7 +112,7 @@ pub(super) fn owned_string_array_fields(
 /// reached from a sibling is *only* reached with a moved element. That holds
 /// for the current collections (the sole internal callee, `__insertRaw`, is a
 /// rehash helper). If a future method calls a *public element-storing mutator*
-/// internally with a fresh element (`addAll` calling `this.add(x)`, a copy
+/// internally with a fresh element (`addAll` calling `self.add(x)`, a copy
 /// constructor, …), that mutator would be classified internal and lose its
 /// inc on **every** call — under-counting the element into a double-free. Such
 /// a method must store elements through its own un-shared path, not by calling
@@ -137,7 +137,7 @@ pub(super) fn internal_helper_fids(
 }
 
 /// Resolve a `(defining class, MethodId)` call target — the shape an
-/// intra-collection `this.helper(...)` call lowers to — back to the
+/// intra-collection `self.helper(...)` call lowers to — back to the
 /// `FunctionId` whose body it runs, by matching the `MethodId` against the
 /// class's registered method table (walking the inheritance chain, as
 /// `resolution::resolve_method` does).
@@ -174,7 +174,7 @@ impl HirVisit for CalleeCollector<'_> {
     }
 }
 
-/// Prepend a `RefcountInc` before every `this.<arr>[i] = <param>` store of a
+/// Prepend a `RefcountInc` before every `self.<arr>[i] = <param>` store of a
 /// `HeapShared` element in a carried collection body. The destructor's
 /// per-element `RefcountDec` (synthesised per instance) is the matching half.
 /// The caller applies this only to a public mutator (not an
@@ -286,7 +286,7 @@ struct ReclaimWalker<'a> {
 }
 
 impl ReclaimWalker<'_> {
-    /// The reclaim disposition for a `this.<arr>[slot] = <param>` store, plus
+    /// The reclaim disposition for a `self.<arr>[slot] = <param>` store, plus
     /// whether the store *consumes* its source parameter. `None` when the
     /// store is not a move-in / co-own of an owned element (a POD copy, a
     /// buffer-to-buffer move, a non-parameter value).

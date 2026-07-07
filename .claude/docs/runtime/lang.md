@@ -5,9 +5,9 @@
 
 ## Inheritance status
 
-- **Field inheritance**: **wired** — a subclass inherits its base's fields and prepends them to its own (re-declared names dedupe, own shadows inherited). So every exception inherits `message` from `Exception`, and a subclass that also declares a `line` field ends up with `[message, line]`. `this.message` / `e.message` resolve on any subclass.
-- **Constructor inheritance**: **not wired** — a subclass needing a ctor declares one; it forwards the message to the base with `super(message)` as the first statement, then sets its own fields. A ctor never assigns `this.message` directly.
-- **Subclass `catch` dispatch**: **wired** — `catch e : Expected` matches `Expected` plus every class whose base chain reaches it. Sema's `hir_analyses::subclass_closure` pass stamps `HirProgram::subclass_closure`; codegen reads it via the `HirProgram::catch_closure(expected) -> Vec<TypeId>` query (`exceptions/dispatch.rs`) so `catch e : Exception` covers every subclass. This is a precomputed subclass-id closure, not LLVM-native EH (`invoke` / `landingpad`), which remains unused.
+- **Field inheritance**: **wired** — a subclass inherits its base's fields and prepends them to its own (re-declared names dedupe, own shadows inherited). So every exception inherits `message` from `Exception`, and a subclass that also declares a `line` field ends up with `[message, line]`. `self.message` / `e.message` resolve on any subclass.
+- **Constructor inheritance**: **not wired** — a subclass needing a ctor declares one; it forwards the message to the base with `super(message)` as the first statement, then sets its own fields. A ctor never assigns `self.message` directly.
+- **Subclass `catch` dispatch**: **wired** — `catch e : Expected` matches `Expected` plus every exception whose base chain reaches it. Sema's `hir_analyses::subclass_closure` pass stamps `HirProgram::subclass_closure` (exception-only); codegen reads it via the `HirProgram::catch_closure(expected) -> Vec<TypeId>` query (`exceptions/dispatch.rs`) so `catch e : Exception` covers every subclass. This is a precomputed subclass-id closure, not LLVM-native EH (`invoke` / `landingpad`), which remains unused.
 
 ## Definitions
 
@@ -19,7 +19,7 @@ Root of every reference type. The `handle : i32` field is the layout marker code
 
 Base of every thrown value. Field: `message : string`. Methods: `constructor(m : string)`, `getMessage() : string`.
 
-### `class Exception extends Throwable`
+### `class Exception : Throwable`
 
 Canonical base of every `exception`. Its sole field is the inherited
 `message`; an exception that needs an integer code declares its own `code`
@@ -28,7 +28,7 @@ field (it is not a base concept).
 Fields: none of its own — inherits `message : string` from `Throwable`.
 Method: `constructor(m : string)`.
 
-### `class Error extends Throwable`
+### `class Error : Throwable`
 
 Unrecoverable failure. Field: `message : string`. Method: `constructor(m : string)`.
 

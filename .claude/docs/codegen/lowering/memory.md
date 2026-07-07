@@ -186,7 +186,7 @@ that `scalar_align_bytes` matches. An `[a, b, c]` literal
 `HirStmtKind::ReclaimSlot { place, cleanup }` releases the displaced
 element of one owned collection slot **before** a mutator overwrites it.
 Sema's reclaim rewrite stamps the node ahead of a
-`this.<arr>[slot] = elem` store ; `place` is the `receiver[idx]` read of
+`self.<arr>[slot] = elem` store ; `place` is the `receiver[idx]` read of
 the slot being overwritten (it carries the store's `idx_signedness` /
 bounds policy). Codegen loads the current value, skips a null slot (the
 same null-skip the `FreeArray` walk applies over sparse capacity), and

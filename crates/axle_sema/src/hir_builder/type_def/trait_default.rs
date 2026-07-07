@@ -4,7 +4,7 @@
 //! trait but omits the method should inherit that body. The contract (the
 //! method signatures) lowers to `HirTypeDef::Trait`, but the default *body*
 //! stays on the AST `TraitDecl` — it can only be lowered against a concrete
-//! implementing class (its `this.<method>()` / `this.<field>` references
+//! implementing class (its `self.<method>()` / `self.<field>` references
 //! resolve there). So for each implementing class that omits a defaulted
 //! method, a free `HirFunction` (leading `self : HeapOwned<User(class)>`) is
 //! recorded in `HirProgram::trait_default_impls`. Method-call resolution
@@ -180,7 +180,7 @@ fn defaulted_grafts<'a>(
 /// Each `trait_default_impls` entry for the class names a method whose default
 /// body lives on one of the implemented traits' AST; lower it into the
 /// reserved `FunctionId`. Runs in pass 3 after the class's own members are
-/// lowered, so the body's `this.<member>` references resolve.
+/// lowered, so the body's `self.<member>` references resolve.
 pub(in crate::hir_builder) fn fill_trait_default_bodies(
     ctx: &mut LowerCtx,
     c: &ClassDecl,

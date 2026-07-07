@@ -65,7 +65,7 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
 /// so the store lands on the real slot: a by-value `struct`
 /// local/param resolves to its own alloca — `p.x = …` mutates `p` in
 /// place (value-type field semantics) — and a heap-pointer receiver (a
-/// `HeapOwned` class instance, `this`, …) writes through the object
+/// `HeapOwned` class instance, `self`, …) writes through the object
 /// pointer. Sema rejects field writes on by-value temporaries upstream
 /// (`cannot_mutate_temporary_field`), so the resolver only ever sees a
 /// receiver with real storage here.

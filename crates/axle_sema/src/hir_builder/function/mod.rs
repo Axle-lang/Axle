@@ -23,12 +23,17 @@
 
 pub(super) mod builder;
 pub(super) mod lower_param;
+mod trait_methods;
+
+pub(crate) use trait_methods::{
+    convert_default_method, convert_default_method_value, convert_impl_self_method,
+};
 
 use super::ctx::LowerCtx;
 use super::types::resolve_type;
 use crate::error::SemanticError;
 use axle_ast::declaration::{
-    Annotation, AnnotationArg, ConstructorDecl, FunctionDecl as AstFunctionDecl, TraitMethod,
+    Annotation, AnnotationArg, ConstructorDecl, FunctionDecl as AstFunctionDecl,
 };
 use axle_ast::expression::ExpressionKind;
 use axle_ast::statement::Block as AstBlock;
@@ -122,116 +127,193 @@ pub(crate) fn convert(
     })
 }
 
-/// Build a `HirFunction` for one `ClassMember::Method`. The
-/// resulting function is named `{ClassName}.{methodName}` so
-/// cross-module class methods don't collide at LLVM-link time,
-/// and carries an implicit `self : HeapOwned<ClassType>` as its
-/// first parameter, bound to `ParamId(0)` so `HirExprKind::This`
-/// resolves to it via `cg.params[&0]` on the codegen side.
+/// Build a `HirFunction` for one `ClassMember::Method`. The resulting
+/// function is named `{ClassName}.{methodName}` so cross-module class
+/// methods don't collide at LLVM-link time.
+///
+/// A method is an **instance method** iff it declares a leading `self` /
+/// `mut self` / `own self` receiver (encoded by the parser as a
+/// `self`-named, `AxleType::Inferred` param carrying the declared
+/// `OwnershipKind`). The receiver is stripped from the user params and
+/// re-injected as an implicit `self : HeapOwned<ClassType>` bound to
+/// `ParamId(0)` — carrying the declared ownership so the receiver
+/// const-correctness check (`self` read-only, `mut self` writable) can
+/// read it. A method with **no** `self` receiver (or an explicit
+/// `static fn`) is an **associated function**: no receiver, dispatched
+/// through the class (`Class::assoc(...)`).
 ///
 /// For `native fn` methods the body is parsed but never emitted:
-/// codegen treats it as an extern declaration whose LLVM name
-/// matches the mangled FFI symbol set by the post-sema
-/// `rewrite_native_names` pass in the stdlib build script.
+/// codegen treats it as an extern declaration whose LLVM name matches
+/// the mangled FFI symbol set by the post-sema `rewrite_native_names`
+/// pass in the stdlib build script.
 pub(crate) fn convert_method(
     ctx: &mut LowerCtx,
     mc: &MethodCtx<'_>,
     decl: &AstFunctionDecl,
     span: Span,
 ) -> HirFunction {
+    let is_instance = has_self_receiver(decl) && !decl.is_static;
+    // Strip the receiver from the user-visible params: an instance
+    // method's real arguments start after `self`.
+    let user_params: &[axle_ast::declaration::Parameter] = if is_instance {
+        &decl.params[1..]
+    } else {
+        &decl.params
+    };
+    let self_ownership = if is_instance {
+        decl.params[0].ownership
+    } else {
+        axle_ast::OwnershipKind::Borrowed
+    };
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
-    let mut builder =
-        HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
-            .with_params(&decl.params)
-            .with_return_type(return_type)
-            .with_throws(throws)
-            .async_flag(decl.is_async)
-            .native_flag(decl.is_native)
-            .inline_flag(decl.is_inline)
-            .pin_class(mc.class_type_id);
-    // `static fn` declared inside a class body: no implicit `self`,
-    // no `with_self` injection. Call-site dispatch in
-    // `expr::dispatch::calls::method::static_method_call` skips the
-    // receiver synthesis so the IR call passes exactly the user
-    // args. Instance methods keep their leading `self` param.
-    builder = if decl.is_static {
-        builder.with_kind(KindTemplate::StaticMethod(mc.class_type_id))
-    } else {
+    let builder = HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
+        .with_params(user_params)
+        .with_return_type(return_type)
+        .with_throws(throws)
+        .async_flag(decl.is_async)
+        .native_flag(decl.is_native)
+        .inline_flag(decl.is_inline)
+        .pin_class(mc.class_type_id);
+    let builder = if is_instance {
         builder
-            .with_self(mc.class_type_id, true)
+            .with_self(mc.class_type_id, true, self_ownership)
             .with_kind(KindTemplate::Method(mc.class_type_id))
+    } else {
+        builder.with_kind(KindTemplate::StaticMethod(mc.class_type_id))
     };
     builder.build(&decl.body)
 }
 
+/// Lower one inherent struct method into a `HirFunction`.
+///
+/// A struct is a value type dispatched statically. An **instance** method
+/// (whose first source parameter is the `self` / `mut self` / `own self`
+/// receiver, encoded by the parser as a leading `self`-named,
+/// `AxleType::Inferred`-typed parameter) receives an implicit pointer
+/// `self : HeapOwned<User(struct)>` bound to `Param(0)` — like a class
+/// method, so `self` and `self.field` resolve — but the pointer addresses
+/// the caller's stack storage (the call site prepends `&receiver`), which
+/// is what makes a `mut self` write visible to the caller. An **associated**
+/// function (no `self` receiver) is a `StaticMethod`: no implicit receiver,
+/// dispatched via `StructName::assoc(...)`.
+///
+/// The receiver crosses the ABI as a `Borrowed` pointer regardless of the
+/// declared `self` / `mut self` / `own self` form: the pointer addresses
+/// the caller's storage, so a `mut self` write is already visible through
+/// it (the call site passes `&receiver`), and `Borrowed` keeps the callee
+/// from dropping a receiver it does not own — matching the class-method
+/// receiver exactly.
+pub(crate) fn convert_struct_method(
+    ctx: &mut LowerCtx,
+    mc: &MethodCtx<'_>,
+    decl: &AstFunctionDecl,
+    span: Span,
+) -> HirFunction {
+    let is_instance = has_self_receiver(decl);
+    // The receiver is stripped from the user-visible parameter list: an
+    // instance method's real arguments start after `self`.
+    let user_params: &[axle_ast::declaration::Parameter] = if is_instance {
+        &decl.params[1..]
+    } else {
+        &decl.params
+    };
+    let return_type = resolve_type(ctx, &decl.return_type, span);
+    let throws = resolve_throws(ctx, &decl.throws, span);
+    let builder = HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
+        .with_params(user_params)
+        .with_return_type(return_type)
+        .with_throws(throws)
+        .async_flag(decl.is_async)
+        .native_flag(decl.is_native)
+        .inline_flag(decl.is_inline)
+        .pin_class(mc.class_type_id);
+    let self_ownership = if is_instance {
+        decl.params[0].ownership
+    } else {
+        axle_ast::OwnershipKind::Borrowed
+    };
+    let builder = if is_instance {
+        builder
+            .with_self(mc.class_type_id, true, self_ownership)
+            .with_kind(KindTemplate::Method(mc.class_type_id))
+    } else {
+        builder.with_kind(KindTemplate::StaticMethod(mc.class_type_id))
+    };
+    builder.build(&decl.body)
+}
+
+/// Lower one inherent enum method into a `HirFunction`.
+///
+/// An enum is a value type (an inline tagged union) dispatched statically.
+/// An **instance** method (whose first source parameter is the `self` /
+/// `mut self` / `own self` receiver) receives the enum **by value**: the
+/// receiver is injected as a leading by-value `self : User(enum)` parameter
+/// (`with_value_self`), so `self` in the body resolves to a `Param` read of
+/// the enum value itself — an enum-typed scrutinee that `match this` matches
+/// on the variant tag directly, with no pointer to dereference. Because the
+/// receiver is by value, a `mut self` write mutates the callee's local copy
+/// only; a transforming method returns a new value instead. An **associated**
+/// function (no `self`) is a `StaticMethod` dispatched via `EnumName::assoc(...)`.
+pub(crate) fn convert_enum_method(
+    ctx: &mut LowerCtx,
+    mc: &MethodCtx<'_>,
+    decl: &AstFunctionDecl,
+    span: Span,
+) -> HirFunction {
+    let is_instance = has_self_receiver(decl);
+    // The receiver is stripped from the user-visible parameter list: an
+    // instance method's real arguments start after `self`.
+    let user_params: &[axle_ast::declaration::Parameter] = if is_instance {
+        &decl.params[1..]
+    } else {
+        &decl.params
+    };
+    let return_type = resolve_type(ctx, &decl.return_type, span);
+    let throws = resolve_throws(ctx, &decl.throws, span);
+    let builder = HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
+        .with_params(user_params)
+        .with_return_type(return_type)
+        .with_throws(throws)
+        .async_flag(decl.is_async)
+        .native_flag(decl.is_native)
+        .inline_flag(decl.is_inline);
+    let builder = if is_instance {
+        // A by-value enum receiver: `self` is the enum value, not a pointer.
+        // The `Method` kind keeps dispatch on `HirCallTarget::Method`, and
+        // the `value_self` binding makes `self` lower to a `Param` read.
+        builder
+            .with_value_self(HirType::User(mc.class_type_id))
+            .with_kind(KindTemplate::Method(mc.class_type_id))
+    } else {
+        builder.with_kind(KindTemplate::StaticMethod(mc.class_type_id))
+    };
+    builder.build(&decl.body)
+}
+
+/// `true` when the method's first parameter is the `self` / `mut self` /
+/// `own self` receiver, so it is an instance method. The parser encodes a
+/// receiver as a leading parameter named [`naming::SELF_PARAM_NAME`] whose
+/// type is the `AxleType::Inferred` sentinel (a real parameter always
+/// carries an explicit annotated type), so the two are unambiguous. Shared by
+/// the struct-body and enum-body method lowerings.
+fn has_self_receiver(decl: &AstFunctionDecl) -> bool {
+    decl.params.first().is_some_and(|first| {
+        first.name == naming::SELF_PARAM_NAME
+            && matches!(first.param_type, axle_ast::AxleType::Inferred)
+    })
+}
+
 /// Lower a `ConstructorDecl` into a synthetic `HirFunction` named
 /// `{Class}::__ctor`. Shape matches `convert_method`: a leading
-/// `self : HeapOwned<ClassType>` bound to `Param(0)` so
-/// `HirExprKind::This` resolves via `cg.params[&0]` in the
-/// codegen, followed by the user-declared arguments. The body is
-/// lowered with `ctx.fn_ctx.current_class` pinned so `this.field` and
-/// bare-name self-field references work inside the body.
+/// `self : HeapOwned<ClassType>` bound to `Param(0)` so `HirExprKind::SelfExpr`
+/// resolves via `cg.params[&0]` in the codegen, followed by the user-declared
+/// arguments. The body is lowered with `ctx.fn_ctx.current_class` pinned so
+/// `self.field` and bare-name self-field references work inside the body.
 ///
-/// Super-call arguments are lowered as `HirStmtKind::SuperCall`
-/// statements inside the body (see `stmt::misc::super_call`); they
-/// do not appear in the function signature.
-/// Lower a trait `impl Self` branch into a free `HirFunction` keyed by
-/// `key`, with the receiver injected as a leading by-value `self` parameter
-/// (referenced as `this` in the body) followed by the trait method's own
-/// parameters. The signature mirrors the single trait method (`method`);
-/// the body is the branch's expression/block. Used by
-/// [`crate::hir_builder::type_def::lower_impl_self_bodies`] so a concrete
-/// receiver — notably a primitive — can dispatch the trait method as an
-/// ordinary static call.
-pub(crate) fn convert_impl_self_method(
-    ctx: &mut LowerCtx,
-    key: &str,
-    receiver: HirType,
-    method: &TraitMethod,
-    body: &AstBlock,
-    span: Span,
-) -> HirFunction {
-    let return_type = resolve_type(ctx, &method.return_type, span);
-    let throws = resolve_throws(ctx, &method.throws, span);
-    HirFunctionBuilder::new(ctx, key.to_string(), span)
-        .with_value_self(receiver)
-        .with_params(&method.params)
-        .with_return_type(return_type)
-        .with_throws(throws)
-        .build(body)
-}
-
-/// Lower a trait's default method body grafted onto an implementing class
-/// `class_type_id` that omitted the method. The synthesised function takes
-/// an implicit `self : HeapOwned<User(class)>` and is `pin`ned on the class,
-/// so the default body's `this.<method>()` / `this.<field>` references
-/// resolve against the implementing class (the same mechanism a real class
-/// method uses). The call site dispatches it as a free `Function` with the
-/// receiver prepended (see `try_trait_default_method`).
-pub(crate) fn convert_default_method(
-    ctx: &mut LowerCtx,
-    key: &str,
-    class_type_id: TypeId,
-    method: &TraitMethod,
-    default_body: &AstBlock,
-    span: Span,
-) -> HirFunction {
-    let return_type = resolve_type(ctx, &method.return_type, span);
-    let throws = resolve_throws(ctx, &method.throws, span);
-    HirFunctionBuilder::new(ctx, key.to_string(), span)
-        .with_self(class_type_id, true)
-        .with_params(&method.params)
-        .with_return_type(return_type)
-        .with_throws(throws)
-        .pin_class(class_type_id)
-        // `Method` kind (like `convert_method`) so codegen binds the leading
-        // `self` to `Param(0)` and `this` resolves; the call site dispatches
-        // it as a free `Function` with the receiver passed as that param.
-        .with_kind(KindTemplate::Method(class_type_id))
-        .build(default_body)
-}
-
+/// Super-call arguments are lowered as `HirStmtKind::SuperCall` statements
+/// inside the body (see `stmt::misc::super_call`); they do not appear in the
+/// function signature.
 pub(crate) fn convert_constructor(
     ctx: &mut LowerCtx,
     class_name: &str,
@@ -252,7 +334,10 @@ pub(crate) fn convert_constructor(
     };
     let throws = resolve_throws(ctx, &decl.throws, span);
     HirFunctionBuilder::new(ctx, naming::ctor_of(class_name), span)
-        .with_self(class_type_id, true)
+        // A constructor initialises the fresh object — an implicitly mutable
+        // receiver (it writes every field), never subject to the `self`
+        // read-only rule.
+        .with_self(class_type_id, true, axle_ast::OwnershipKind::Mutable)
         .with_params(&decl.params)
         .with_return_type(HirType::Unit)
         .with_throws(throws)
@@ -264,7 +349,7 @@ pub(crate) fn convert_constructor(
 /// Lower a destructor `Block` into a synthetic `HirFunction` named
 /// `{Class}::__dtor`. Destructors take no user parameters but receive
 /// an implicit `self : HeapOwned<User(class)>` so the body can read /
-/// write `this.field` like a method. The class is also `pin`ned on
+/// write `self.field` like a method. The class is also `pin`ned on
 /// the lowering ctx so bare-name field references resolve, and the
 /// `KindTemplate::Destructor(class)` branch routes through to
 /// `HirFunctionKind::Destructor { class, self_param }` — codegen
@@ -288,7 +373,9 @@ pub(crate) fn convert_destructor(
         }
     };
     HirFunctionBuilder::new(ctx, naming::dtor_of(class_name), span)
-        .with_self(class_type_id, true)
+        // The destructor finalises the object — an implicitly mutable
+        // receiver, never subject to the `self` read-only rule.
+        .with_self(class_type_id, true, axle_ast::OwnershipKind::Mutable)
         .with_return_type(HirType::Unit)
         .pin_class(class_type_id)
         .with_kind(KindTemplate::Destructor(class_type_id))
@@ -514,6 +601,18 @@ mod tests {
         );
     }
 
+    /// The `self` / `mut self` receiver sentinel the parser emits: a leading
+    /// `self`-named param of the `Inferred` type carrying the declared ownership.
+    fn self_receiver(ownership: OwnershipKind) -> Parameter {
+        Parameter {
+            name: naming::SELF_PARAM_NAME.into(),
+            param_type: AxleType::Inferred,
+            ownership,
+            span: sp(),
+            noalias: false,
+        }
+    }
+
     #[test]
     fn test_convert_method_instance_injects_self_param() {
         let mut ctx = LowerCtx::new();
@@ -522,11 +621,19 @@ mod tests {
             class_name: "C",
             class_type_id: cid,
         };
-        let m = decl("greet", vec![], AxleType::Void, Block::empty(sp()));
+        // A method declaring a `self` receiver is an instance method.
+        let m = decl(
+            "greet",
+            vec![self_receiver(OwnershipKind::Borrowed)],
+            AxleType::Void,
+            Block::empty(sp()),
+        );
         let hf = convert_method(&mut ctx, &mc, &m, sp());
         assert!(matches!(hf.kind, HirFunctionKind::Method { .. }));
-        // The implicit `self` is param 0, carried as the pointer form.
+        // The receiver is stripped and re-injected as param 0, pointer form,
+        // carrying the declared `self` (Borrowed) ownership.
         assert_eq!(hf.params[0].name, naming::SELF_PARAM_NAME);
+        assert_eq!(hf.params[0].ownership, OwnershipKind::Borrowed);
         assert_eq!(
             hf.params[0].ty,
             HirType::HeapOwned(Box::new(HirType::User(cid)))

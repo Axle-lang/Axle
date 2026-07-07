@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 5
+// The runtime-false leg of a cross-trait `is`: `Goblin` implements `Mob`
+// but not `Flies`, so `g is Flies` reads the tag, finds it outside the
+// Flies implementer set, and takes the else branch — no narrowing, the
+// fallback value is returned. A genuine Flies implementer (`Bird`) takes
+// the true leg, so both branches are exercised.
+//
+// check(bird)   → Bird is Flies   → 10
+// check(goblin) → Goblin not Flies→ 5
+// 5 + 10 - 10 = 5
+
+trait Mob {
+    fn power(self) : i32;
+}
+
+trait Flies {
+    fn flee(self) : i32;
+}
+
+class Goblin : Mob {
+    constructor() {}
+    fn power(self) : i32 { return 2; }
+}
+
+class Bird : Mob, Flies {
+    constructor() {}
+    fn power(self) : i32 { return 1; }
+    fn flee(self) : i32 { return 10; }
+}
+
+fn check(m : dyn Mob) : i32 {
+    if (m is Flies) {
+        return (m as Flies).flee();
+    }
+    return 5;
+}
+
+fn main() : i32 {
+    let goblin : Goblin = new Goblin();
+    let bird : Bird = new Bird();
+    let viaBird : i32 = check(bird);     // true  leg → 10
+    let viaGoblin : i32 = check(goblin); // false leg → 5
+    return viaGoblin + viaBird - 10;     // 5 + 10 - 10 = 5
+}
