@@ -69,13 +69,22 @@ impl OptLevel {
     }
 
     /// LLVM new-pass-manager pipeline spec (see `opt -passes=...`).
-    /// `O0` returns `""` because `run_passes` short-circuits
-    /// before consulting the spec — kept consistent for type safety.
     /// Centralised here so the string survives only at the LLVM
     /// boundary, not as a magic literal at the call site.
+    ///
+    /// `O0` is NOT empty: it runs a minimal, semantically-neutral
+    /// canonicalization (`mem2reg,sroa,simplifycfg`) so a default build
+    /// stops shipping the all-in-memory alloca/store profile the binding
+    /// lowering emits (each param/local is an `alloca`+`store`; without
+    /// `mem2reg`/`sroa` every read is a `load`). These passes reorder
+    /// nothing observable and add no aggressive transforms — the
+    /// reproducible-ish `O0` contract holds while the backend no longer
+    /// receives dead memory traffic. (`instcombine` is intentionally
+    /// omitted here: run standalone it asserts a 1-iteration fixpoint
+    /// LLVM only guarantees inside the full `default<O…>` pipeline.)
     pub(crate) fn pass_pipeline_spec(self) -> &'static str {
         match self {
-            Self::O0 => "",
+            Self::O0 => "mem2reg,sroa,simplifycfg",
             Self::O1 => "default<O1>",
             Self::O2 => "default<O2>",
             Self::O3 => "default<O3>",
@@ -85,6 +94,16 @@ impl OptLevel {
             Self::Os => "default<Os>",
             Self::Oz => "default<Oz>",
         }
+    }
+
+    /// True when the level should merge structurally-identical function
+    /// bodies (`mergefunc`) — not part of the `default<O…>` pipeline, so
+    /// it is force-enabled on `PassBuilderOptions`. Axle monomorphises
+    /// generics, so a generic instantiated for several concrete types
+    /// produces near-identical bodies worth folding. Skipped at `O0`
+    /// (canonicalization only) and `O1` (kept lean); on at `O2`..`Oz`.
+    pub(crate) fn wants_merge_functions(self) -> bool {
+        matches!(self, Self::O2 | Self::O3 | Self::Os | Self::Oz)
     }
 }
 
@@ -133,5 +152,28 @@ mod opt_level_tests {
     fn pass_pipeline_spec_known_for_size_levels() {
         assert_eq!(OptLevel::Os.pass_pipeline_spec(), "default<Os>");
         assert_eq!(OptLevel::Oz.pass_pipeline_spec(), "default<Oz>");
+    }
+
+    /// `O0` runs the neutral canonicalization pipeline (not empty): the
+    /// binding alloca/store traffic must be promoted even in a default
+    /// build, so the backend never receives an all-in-memory profile.
+    #[test]
+    fn pass_pipeline_spec_o0_is_canonicalization() {
+        assert_eq!(
+            OptLevel::O0.pass_pipeline_spec(),
+            "mem2reg,sroa,simplifycfg"
+        );
+    }
+
+    /// `mergefunc` is force-enabled from `O2` upward (monomorphised
+    /// generics fold), and off at `O0`/`O1`.
+    #[test]
+    fn wants_merge_functions_o2_and_above() {
+        assert!(!OptLevel::O0.wants_merge_functions());
+        assert!(!OptLevel::O1.wants_merge_functions());
+        assert!(OptLevel::O2.wants_merge_functions());
+        assert!(OptLevel::O3.wants_merge_functions());
+        assert!(OptLevel::Os.wants_merge_functions());
+        assert!(OptLevel::Oz.wants_merge_functions());
     }
 }

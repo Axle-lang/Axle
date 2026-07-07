@@ -95,18 +95,19 @@ impl Compiler {
         Ok(module)
     }
 
-    /// Run `globaldce` alone against a generic target machine, to drop
-    /// unreferenced `Internal` definitions when the full optimisation
-    /// pipeline (which would otherwise do it) is not run. Kept minimal:
-    /// the only goal is to stop dead stdlib bodies reaching object emit.
-    fn strip_dead_globals(&self, module: &Module<'_>) -> Result<(), Vec<CodegenError>> {
+    /// A generic (host-agnostic, CPU-untuned) target machine for the
+    /// paths that must run passes without the host-CPU tuning
+    /// `pass_target_machine` applies: `strip_dead_globals` and the `-O0`
+    /// canonicalization. Generic = reproducible + safe for any effective
+    /// target (no host-only feature stamped, so no cross-target `SIGILL`).
+    fn generic_target_machine(&self) -> Result<TargetMachine, Vec<CodegenError>> {
         let triple_str = self.effective_target().triple().to_string();
         crate::ensure_targets_for_triple(&triple_str);
         let triple = TargetTriple::create(&triple_str);
         let target = Target::from_triple(&triple).map_err(|e| {
             codegen_err_vec(crate::error::msg::pass_manager_target_resolution_failed(e))
         })?;
-        let machine = target
+        target
             .create_target_machine(
                 &triple,
                 "",
@@ -115,9 +116,15 @@ impl Compiler {
                 RelocMode::PIC,
                 CodeModel::Small,
             )
-            .ok_or_else(|| {
-                codegen_err_vec(crate::error::msg::pass_manager_target_machine_failed())
-            })?;
+            .ok_or_else(|| codegen_err_vec(crate::error::msg::pass_manager_target_machine_failed()))
+    }
+
+    /// Run `globaldce` alone against a generic target machine, to drop
+    /// unreferenced `Internal` definitions when the full optimisation
+    /// pipeline (which would otherwise do it) is not run. Kept minimal:
+    /// the only goal is to stop dead stdlib bodies reaching object emit.
+    fn strip_dead_globals(&self, module: &Module<'_>) -> Result<(), Vec<CodegenError>> {
+        let machine = self.generic_target_machine()?;
         module
             .run_passes(
                 "globaldce",
@@ -181,22 +188,43 @@ impl Compiler {
             .ok_or_else(|| codegen_err_vec(crate::error::msg::pass_manager_target_machine_failed()))
     }
 
-    /// Run the optimisation pipeline against `machine`. No-op when
-    /// the caller passes `None` (i.e. `-O0`).
+    /// Run the pass pipeline for the current level.
+    ///
+    /// `Some(machine)` is the host-tuned machine from
+    /// `pass_target_machine` (`-O ≥ 1`) — the full `default<O…>`
+    /// pipeline. `None` is `-O0`: rather than skip passes entirely, run
+    /// the neutral canonicalization spec (`mem2reg,sroa,instcombine,
+    /// simplifycfg`) against a *generic* machine so the binding
+    /// alloca/store traffic is promoted even in a default build. Both
+    /// funnel through `run_pipeline`, which reads the level's spec.
     pub(crate) fn run_passes(
         &self,
         module: &Module<'_>,
         machine: Option<&TargetMachine>,
     ) -> Result<(), Vec<CodegenError>> {
-        let Some(machine) = machine else {
-            return Ok(());
-        };
+        match machine {
+            Some(machine) => self.run_pipeline(module, machine),
+            None => {
+                let machine = self.generic_target_machine()?;
+                self.run_pipeline(module, &machine)
+            }
+        }
+    }
+
+    /// Run the level's `pass_pipeline_spec` against `machine`, plus the
+    /// pass-manager options not carried by the `default<O…>` spec
+    /// (`mergefunc` from `O2` up, on monomorphised generic bodies).
+    fn run_pipeline(
+        &self,
+        module: &Module<'_>,
+        machine: &TargetMachine,
+    ) -> Result<(), Vec<CodegenError>> {
+        let opts = inkwell::passes::PassBuilderOptions::create();
+        if self.opt_level.wants_merge_functions() {
+            opts.set_merge_functions(true);
+        }
         module
-            .run_passes(
-                self.opt_level.pass_pipeline_spec(),
-                machine,
-                inkwell::passes::PassBuilderOptions::create(),
-            )
+            .run_passes(self.opt_level.pass_pipeline_spec(), machine, opts)
             .map_err(|e| codegen_err_vec(crate::error::msg::pass_manager_pipeline_failed(e)))
     }
 

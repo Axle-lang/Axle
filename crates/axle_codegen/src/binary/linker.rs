@@ -317,6 +317,16 @@ fn configure_unix_linker(
     } else {
         cmd.arg("-Wl,--gc-sections");
         cmd.arg("-Wl,--strip-debug");
+        // Identical Code Folding + link optimisation, complementing the
+        // pass-level `mergefunc`: Axle monomorphises generics, so a
+        // generic instantiated for several concrete types leaves
+        // binary-identical bodies in the linked `.o`s (incl. the C
+        // staticlibs) that the pass pipeline never sees together. `safe`
+        // (not `all`) only folds functions lld proves are never
+        // address-compared, preserving function-pointer identity across
+        // instantiations; `-O2` enables lld's own string/section merge.
+        cmd.arg("-Wl,--icf=safe");
+        cmd.arg("-Wl,-O2");
     }
     cmd.arg(inputs.obj_file);
     cmd.arg(inputs.axle_stdlib);
