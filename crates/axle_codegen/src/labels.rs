@@ -499,6 +499,8 @@ pub const LL_INTR_LIFETIME_START: &str = "llvm.lifetime.start.p0";
 pub const LL_INTR_LIFETIME_END: &str = "llvm.lifetime.end.p0";
 /// `@llvm.memcpy.inline.p0.p0.i64` — always-inlined constant-length memcpy.
 pub const LL_INTR_MEMCPY_INLINE_I64: &str = "llvm.memcpy.inline.p0.p0.i64";
+/// `@llvm.memset.inline.p0.i64` — always-inlined constant-length memset.
+pub const LL_INTR_MEMSET_INLINE_I64: &str = "llvm.memset.inline.p0.i64";
 
 /// LLVM intrinsic name for the fused-multiply-add over a vector of
 /// `lanes` × scalar — e.g. `llvm.fma.v8f32` for `lanes = 8` and

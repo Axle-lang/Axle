@@ -91,8 +91,20 @@ fn emit_memset_fill<'ctx, 'hir>(
         count.get_zero_extended_constant(),
         super::alloc::static_size_bytes(elem_ty),
     ) {
-        let total = i64_ty.const_int(c.saturating_mul(s), false);
-        cg.ir().memset(buffer, align, byte, total)?;
+        let total = c.saturating_mul(s);
+        // A small constant-size fill is forced inline as a fixed store
+        // sequence (`@llvm.memset.inline`) so it never becomes a libc
+        // `memset` call; larger sizes keep LLVM's inline-vs-call choice.
+        // The inline-vs-regular pick is emission policy, not semantics —
+        // both fill the same bytes.
+        if total <= axle_common::limits::MEMCPY_INLINE_MAX_BYTES {
+            crate::hir_codegen::optimization::intrinsics::memset_inline::emit_memset_inline(
+                cg, buffer, byte, total, align,
+            )?;
+        } else {
+            let total_v = i64_ty.const_int(total, false);
+            cg.ir().memset(buffer, align, byte, total_v)?;
+        }
         return Ok(());
     }
 
