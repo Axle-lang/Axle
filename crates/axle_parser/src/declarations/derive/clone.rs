@@ -1,6 +1,6 @@
 //! `@derive(Clone)` — a shallow field-wise copy.
 //!
-//! Synthesises `fn clone() : Class` returning `new Class(this.f1, this.f2, …)`.
+//! Synthesises `fn clone() : Class` returning `new Class(self.f1, self.f2, …)`.
 //! It rebuilds the receiver through the class constructor, so the class must
 //! expose a positional constructor over its fields in declaration order (the
 //! common shape); a divergent constructor surfaces as an arity/type error
@@ -32,7 +32,7 @@ impl Parser {
         Ok(())
     }
 
-    /// `new Class(this.f1, this.f2, …)`.
+    /// `new Class(self.f1, self.f2, …)`.
     fn clone_body(
         &mut self,
         class_name: &str,
@@ -42,8 +42,8 @@ impl Parser {
         let args: Vec<Expression> = fields
             .iter()
             .map(|f| {
-                let this_obj = self.synth_this(span);
-                self.synth_field(this_obj, f, span)
+                let self_obj = self.synth_self(span);
+                self.synth_field(self_obj, f, span)
             })
             .collect();
         self.synth_new(class_name, args, span)
@@ -82,7 +82,7 @@ mod tests {
 
     #[test]
     fn test_derive_clone_collision_is_error() {
-        let src = "@derive(Clone) class P { x : i32, fn clone() : P { return this; } }";
+        let src = "@derive(Clone) class P { x : i32, fn clone() : P { return self; } }";
         assert!(parse(src).is_err(), "a hand-written `clone` must clash");
     }
 }

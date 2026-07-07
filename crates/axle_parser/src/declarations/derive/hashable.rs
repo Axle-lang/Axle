@@ -30,15 +30,15 @@ impl Parser {
         Ok(())
     }
 
-    /// `((17 * 31 + (this.f1 as i64)) * 31 + (this.f2 as i64)) …`, all in
+    /// `((17 * 31 + (self.f1 as i64)) * 31 + (self.f2 as i64)) …`, all in
     /// `i64`. The seed alone when the class is field-less.
     fn hash_body(&mut self, fields: &[String], span: axle_ast::Span) -> Expression {
         let mut acc = self.i64_lit(17, span);
         for f in fields {
             let times = self.i64_lit(31, span);
             let prod = self.synth_binary(acc, BinaryOp::Mul, times, span);
-            let this_obj = self.synth_this(span);
-            let field = self.synth_field(this_obj, f, span);
+            let self_obj = self.synth_self(span);
+            let field = self.synth_field(self_obj, f, span);
             let field_i64 = self.synth_cast(field, AxleType::I64, span);
             acc = self.synth_binary(prod, BinaryOp::Add, field_i64, span);
         }

@@ -37,22 +37,22 @@ impl Parser {
         Ok(())
     }
 
-    /// `this.f < other.f ? -1 : (this.f > other.f ? 1 : <rest>)`, folded
+    /// `self.f < other.f ? -1 : (self.f > other.f ? 1 : <rest>)`, folded
     /// from the last field outward so earlier fields dominate. The base is
     /// `0` (all fields equal).
     fn ord_body(&mut self, fields: &[String], span: axle_ast::Span) -> Expression {
         let mut acc = self.synth_int(0, span);
         for f in fields.iter().rev() {
-            let (this_lt, other_lt) = self.synth_self_other_fields(f, span);
-            let lt = self.synth_binary(this_lt, BinaryOp::Less, other_lt, span);
-            let (this_gt, other_gt) = self.synth_self_other_fields(f, span);
-            let gt = self.synth_binary(this_gt, BinaryOp::Greater, other_gt, span);
+            let (self_lt, other_lt) = self.synth_self_other_fields(f, span);
+            let lt = self.synth_binary(self_lt, BinaryOp::Less, other_lt, span);
+            let (self_gt, other_gt) = self.synth_self_other_fields(f, span);
+            let gt = self.synth_binary(self_gt, BinaryOp::Greater, other_gt, span);
 
             let minus_one = self.synth_int(-1, span);
             let one = self.synth_int(1, span);
-            // inner: this.f > other.f ? 1 : <acc>
+            // inner: self.f > other.f ? 1 : <acc>
             let inner = self.synth_ternary(gt, one, acc, span);
-            // outer: this.f < other.f ? -1 : inner
+            // outer: self.f < other.f ? -1 : inner
             acc = self.synth_ternary(lt, minus_one, inner, span);
         }
         acc

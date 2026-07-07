@@ -167,7 +167,7 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         | ExpressionKind::BoolLiteral(_)
         | ExpressionKind::NullLiteral
         | ExpressionKind::Identifier(_)
-        | ExpressionKind::This
+        | ExpressionKind::SelfExpr
         | ExpressionKind::Error => {}
     }
 }

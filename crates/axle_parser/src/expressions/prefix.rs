@@ -43,7 +43,7 @@ impl Parser {
             }
             Token::SelfKw => {
                 self.advance();
-                Ok(self.make_expr(ExpressionKind::This, start))
+                Ok(self.make_expr(ExpressionKind::SelfExpr, start))
             }
             Token::Identifier(_) => self.parse_identifier_expr(),
             // Memory-qualifier keywords are also legal identifiers in

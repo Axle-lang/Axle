@@ -42,8 +42,8 @@ impl Parser {
             if i > 0 {
                 parts.push(StringPart::Literal(", ".to_string()));
             }
-            let this_obj = self.synth_this(span);
-            let field = self.synth_field(this_obj, f, span);
+            let self_obj = self.synth_self(span);
+            let field = self.synth_field(self_obj, f, span);
             parts.push(StringPart::Expression(Box::new(field)));
         }
         parts.push(StringPart::Literal(")".to_string()));
