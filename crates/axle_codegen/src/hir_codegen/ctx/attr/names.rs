@@ -34,9 +34,23 @@ pub const PARAM_NOALIAS: &str = "noalias";
 /// alignment in bytes). Stamped on the `@llvm.memcpy.inline` pointer
 /// args so LLVM can widen the inlined load+store to a vector store.
 pub const PARAM_ALIGN: &str = "align";
+/// `dereferenceable(N)` — integer-payload param attribute: the pointer
+/// addresses at least `N` bytes of a live allocation, letting LLVM
+/// hoist / speculate loads through it. Stamped only where sema proves
+/// the pointee is a sized, live value (see `param_attrs::dereferenceable`).
+pub const PARAM_DEREFERENCEABLE: &str = "dereferenceable";
 
 // ── Return-position enum attributes ──────────────────────────────────────────
 pub const RET_NOALIAS: &str = "noalias";
+/// `nonnull` on the return slot — stamped when a function's effective
+/// return type is one of the non-null pointer wrappers
+/// (`own`/`shared`/`weak`/`borrow`/`arenaref` `<T>`), so a caller can
+/// fold away the null-check on the returned value.
+pub const RET_NONNULL: &str = "nonnull";
+/// `noundef` on the return slot — the returned value is always a fully
+/// defined (never `undef`/`poison`) value, same invariant the param
+/// slots rely on.
+pub const RET_NOUNDEF: &str = "noundef";
 
 /// `@llvm.allocsize` — typed-enum attribute key fetched via
 /// `Attribute::get_named_enum_kind_id`. Kind id is non-zero iff

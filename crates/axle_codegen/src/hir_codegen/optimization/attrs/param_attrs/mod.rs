@@ -5,11 +5,14 @@
 //!                     annotation OR-ed with the structural
 //!                     lone-`own`-pointer rule decided in
 //!                     `axle_sema::hir_analyses::param_abi_attrs`).
-//!   - [`nullness`]  — `nonnull`, `dereferenceable(N)`, `noundef`
-//!                     derived from pointer-non-null evidence.
+//!   - [`nullness`]  — `nonnull`, `noundef` derived from
+//!                     pointer-non-null evidence.
+//!   - [`dereferenceable`] — `dereferenceable(N)` where the non-null
+//!                     pointee is a sized, live user class.
 //!
-//! Both modules run side-by-side in `functions::declare`; they emit
+//! The modules run side-by-side in `functions::declare`; they emit
 //! non-overlapping attribute sets.
 
 pub mod annotated;
+pub mod dereferenceable;
 pub mod nullness;

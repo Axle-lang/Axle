@@ -6,8 +6,8 @@
 use super::return_policy::effective_return_type;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::attr;
-use crate::hir_codegen::optimization::param_attrs::{annotated, nullness};
-use crate::hir_codegen::optimization::{fn_attrs, inline_hint};
+use crate::hir_codegen::optimization::param_attrs::{annotated, dereferenceable, nullness};
+use crate::hir_codegen::optimization::{fn_attrs, inline_hint, return_attrs};
 use crate::hir_codegen::ProgramCodegen;
 use axle_hir::{HirFunction, HirType};
 
@@ -63,6 +63,20 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // derives no aliasing or nullness fact from the HIR type here.
     annotated::apply(cg.context, llvm_fn, effective_params);
     nullness::apply(cg.context, llvm_fn, effective_params);
+    // `dereferenceable(size_of(pointee))` on the non-null pointer params
+    // whose pointee is a sized, live user class — reads the same
+    // `abi_attrs.nonnull` stamp plus the class layout (`resolve_struct_type`
+    // + the kernel's `AbiLayout`); no HIR-shape fact derived here.
+    dereferenceable::apply(cg, llvm_fn, effective_params);
+    // Return-position `nonnull` / `noundef`, the mirror of `nullness`
+    // on the result slot — a pure projection of sema's
+    // `is_nonnull_pointer(effective_return_type)`. Native (`@link_name`)
+    // declarations are excluded: a foreign body's return-nullness is
+    // the FFI author's contract, not a fact codegen should assert (a
+    // fallible allocator wrapper would be typed `Nullable<T>` anyway).
+    if !f.is_native {
+        return_attrs::apply(cg.context, llvm_fn, &effective_return);
+    }
     apply_nounwind_if_pure(cg, llvm_fn, f);
     apply_purity_attrs(cg, llvm_fn, f);
     apply_cold_attr(cg, llvm_fn, f);
@@ -113,12 +127,12 @@ fn apply_target_attrs<'ctx, 'hir>(
     }
 }
 
-/// Stamp `nofree` / `nosync` (and the `memory(none)` proxy via
-/// `readnone` once inkwell exposes the typed builder) on functions
-/// the sema-side `analysis::purity` proved pure. Conservatively
-/// silent when the analysis didn't classify this function — the
-/// pre-pass `HirProgram::purity` only carries entries that classify
-/// as `MemoryEffect::None` today.
+/// Stamp `nofree` / `nosync`, the typed LLVM 18 `memory(...)` summary,
+/// and the termination flags (`willreturn` / `mustprogress`) on the
+/// functions `analysis::purity` classified. The `memory_effect` field
+/// carries `None` / `ReadOnly` / `WriteOnly` / `ArgMem*` — each packed
+/// directly by `add_fn_memory_effect`. Conservatively silent when the
+/// analysis has no entry for this function (default = full read/write).
 fn apply_purity_attrs<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     llvm_fn: inkwell::values::FunctionValue<'ctx>,

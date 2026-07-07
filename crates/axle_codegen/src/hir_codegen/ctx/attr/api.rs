@@ -137,9 +137,36 @@ pub(in crate::hir_codegen) fn add_param_enum<'ctx>(
     llvm_fn.add_attribute(AttributeLoc::Param(index as u32), attr);
 }
 
-/// Attach an enum-kind attribute (`noalias`, `nonnull`, …) on the
-/// return position of `llvm_fn`. Used for libc allocator FFI
-/// declarations whose return pointer is provably distinct.
+/// Attach `dereferenceable(n)` on parameter `index` — the pointer is
+/// known to address at least `n` bytes of a live allocation, so LLVM
+/// may speculatively hoist / CSE loads through it (LICM) without
+/// proving derefability itself. `dereferenceable` is an integer-valued
+/// enum attribute, so the byte count rides the attribute's `u64` value.
+///
+/// Silently no-ops when the LLVM build doesn't expose the attribute.
+/// The caller is responsible for `n` being a sound lower bound on the
+/// dereferenceable region (an over-stated `n` is UB on a speculative
+/// load) — see `param_attrs::dereferenceable` for the proof.
+pub(in crate::hir_codegen) fn add_param_dereferenceable<'ctx>(
+    context: &'ctx Context,
+    llvm_fn: FunctionValue<'ctx>,
+    index: usize,
+    n: u64,
+) {
+    let kind = Attribute::get_named_enum_kind_id(names::PARAM_DEREFERENCEABLE);
+    debug_assert!(kind != 0, "LLVM build does not expose `dereferenceable`");
+    if kind == 0 {
+        return;
+    }
+    let attr = context.create_enum_attribute(kind, n);
+    llvm_fn.add_attribute(AttributeLoc::Param(index as u32), attr);
+}
+
+/// Attach an enum-kind attribute (`noalias`, `nonnull`, `noundef`, …)
+/// on the return position of `llvm_fn`. Used for the libc allocator FFI
+/// declarations whose return pointer is provably distinct (`noalias`)
+/// and for user functions whose effective return type is a non-null
+/// pointer wrapper (`nonnull` / `noundef`, via `return_attrs`).
 pub(in crate::hir_codegen) fn add_return_enum<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
