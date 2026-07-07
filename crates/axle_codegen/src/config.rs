@@ -73,18 +73,22 @@ impl OptLevel {
     /// boundary, not as a magic literal at the call site.
     ///
     /// `O0` is NOT empty: it runs a minimal, semantically-neutral
-    /// canonicalization (`mem2reg,sroa,simplifycfg`) so a default build
-    /// stops shipping the all-in-memory alloca/store profile the binding
-    /// lowering emits (each param/local is an `alloca`+`store`; without
-    /// `mem2reg`/`sroa` every read is a `load`). These passes reorder
-    /// nothing observable and add no aggressive transforms — the
-    /// reproducible-ish `O0` contract holds while the backend no longer
-    /// receives dead memory traffic. (`instcombine` is intentionally
-    /// omitted here: run standalone it asserts a 1-iteration fixpoint
-    /// LLVM only guarantees inside the full `default<O…>` pipeline.)
+    /// canonicalization (`always-inline,mem2reg,sroa,simplifycfg`) so a
+    /// default build stops shipping the all-in-memory alloca/store profile
+    /// the binding lowering emits (each param/local is an `alloca`+`store`;
+    /// without `mem2reg`/`sroa` every read is a `load`). `always-inline`
+    /// runs first so the `alwaysinline`-tagged trivial wrappers sema stamps
+    /// (`inline_decision`: `Math::sqrt` and friends) are folded into their
+    /// call sites even at `-O0` — otherwise every stdlib helper call pays a
+    /// thunk hop; the inlined allocas then get promoted by the following
+    /// `mem2reg`/`sroa`. All four passes reorder nothing observable and add
+    /// no aggressive transforms — the reproducible-ish `O0` contract holds
+    /// while the backend no longer receives dead memory / call traffic.
+    /// (`instcombine` is intentionally omitted: run standalone it asserts a
+    /// 1-iteration fixpoint LLVM only guarantees inside `default<O…>`.)
     pub(crate) fn pass_pipeline_spec(self) -> &'static str {
         match self {
-            Self::O0 => "mem2reg,sroa,simplifycfg",
+            Self::O0 => "always-inline,mem2reg,sroa,simplifycfg",
             Self::O1 => "default<O1>",
             Self::O2 => "default<O2>",
             Self::O3 => "default<O3>",
@@ -161,7 +165,7 @@ mod opt_level_tests {
     fn pass_pipeline_spec_o0_is_canonicalization() {
         assert_eq!(
             OptLevel::O0.pass_pipeline_spec(),
-            "mem2reg,sroa,simplifycfg"
+            "always-inline,mem2reg,sroa,simplifycfg"
         );
     }
 
