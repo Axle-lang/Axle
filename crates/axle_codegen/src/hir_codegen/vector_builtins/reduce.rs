@@ -11,13 +11,29 @@
 use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers;
+use crate::hir_codegen::optimization::fast_math;
 use crate::labels;
 use axle_codegen_kernel::expect_vector;
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
 use inkwell::types::{BasicType, VectorType};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, VectorValue};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, CallSiteValue, VectorValue};
 use inkwell::AddressSpace;
+
+/// Unwrap a reduction intrinsic/trampoline call to its scalar result and
+/// stamp the function's fast-math flags on it — under `@fast` this is what
+/// turns an ordered `llvm.vector.reduce.fadd` into a tree (pairwise)
+/// reduction (`reassoc`). A no-op for the integer reductions (an integer
+/// instruction doesn't accept FMF).
+fn finish_reduce<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    site: CallSiteValue<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let basic = llvm_helpers::call_site_basic(site)
+        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
+    fast_math::apply_to_value(basic, cg.state.bindings.current_fp_mode);
+    Ok(basic)
+}
 
 /// `v.sum()` — float lanes use `fadd` reduce (needs a `0.0` start
 /// accumulator); integer lanes use `add` reduce (no start).
@@ -55,8 +71,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
         let zero = elem_ll.into_float_type().const_zero();
         let args: [BasicMetadataValueEnum<'ctx>; 2] = [zero.into(), v.into()];
         let site = cg.ir().call(func, &args, labels::LL_VEC_REDUCE_FADD)?;
-        llvm_helpers::call_site_basic(site)
-            .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
+        finish_reduce(cg, site)
     } else {
         let intrinsic_name = labels::ll_reduce_iadd_intrinsic(shape.lanes, scalar_tag);
         let fn_ty = elem_ll.fn_type(&[vec_ty.into()], false);
@@ -67,8 +82,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
             .unwrap_or_else(|| cg.mcg.module.add_function(&intrinsic_name, fn_ty, None));
         let args: [BasicMetadataValueEnum<'ctx>; 1] = [v.into()];
         let site = cg.ir().call(func, &args, labels::LL_VEC_REDUCE_IADD)?;
-        llvm_helpers::call_site_basic(site)
-            .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
+        finish_reduce(cg, site)
     }
 }
 
@@ -148,8 +162,7 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
         .unwrap_or_else(|| cg.mcg.module.add_function(&intrinsic_name, fn_ty, None));
     let metadata: [BasicMetadataValueEnum<'ctx>; 1] = [v.into()];
     let site = cg.ir().call(func, &metadata, label)?;
-    llvm_helpers::call_site_basic(site)
-        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
+    finish_reduce(cg, site)
 }
 
 /// Reduce-op operand bundle — wraps the `(shape, llvm vector type,

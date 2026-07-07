@@ -16,6 +16,7 @@
 
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::fast_math;
 use crate::labels;
 use axle_codegen_kernel::expect_vector;
 use axle_hir::{HirExpr, VectorShape};
@@ -40,9 +41,14 @@ pub(super) fn lower_eq<'ctx, 'hir>(
     let b = expect_vector(cg.lower_expr(&args[1])?, "vec eq: rhs is a vector operand")?;
     let result_ty = vec_llvm_ty(cg, shape.integer_mask())?;
     let cmp = if shape.elem.is_float() {
-        cg.mcg
+        let c = cg
+            .mcg
             .builder
-            .build_float_compare(FloatPredicate::OEQ, a, b, labels::LL_VEC_EQ)?
+            .build_float_compare(FloatPredicate::OEQ, a, b, labels::LL_VEC_EQ)?;
+        // Align the vector `fcmp` on the scalar path (`ops/cmp.rs`): under
+        // `@fast` its `nnan`/`ninf` flags fold NaN/Inf edge cases.
+        fast_math::apply_to_value(c.into(), cg.state.bindings.current_fp_mode);
+        c
     } else {
         cg.mcg
             .builder

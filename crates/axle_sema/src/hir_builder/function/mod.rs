@@ -22,6 +22,7 @@
 //! builder places a placeholder id in the struct until that happens.
 
 pub(super) mod builder;
+mod fp_mode;
 pub(super) mod lower_param;
 mod trait_methods;
 
@@ -114,6 +115,7 @@ pub(crate) fn convert(
                 None
             }
         };
+        let fp_mode = fp_mode::resolve_fp_mode(ctx, annotations, span);
         HirFunctionBuilder::new(ctx, decl.name.clone(), span)
             .with_params(&decl.params)
             .with_return_type(return_type)
@@ -122,6 +124,7 @@ pub(crate) fn convert(
             .native_flag(decl.is_native)
             .inline_flag(decl.is_inline)
             .with_link_name(link_name)
+            .fp_mode(fp_mode)
             .with_type_params(type_params.clone())
             .build(&decl.body)
     })

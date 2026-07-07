@@ -12,6 +12,7 @@
 use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers;
+use crate::hir_codegen::optimization::fast_math;
 use crate::labels;
 use axle_codegen_kernel::expect_vector;
 use axle_common::abi::symbol;
@@ -91,8 +92,12 @@ fn emit_llvm_fma<'ctx, 'hir>(
     let metadata: [BasicMetadataValueEnum<'ctx>; 3] =
         [inputs.a.into(), inputs.b.into(), inputs.c.into()];
     let call = cg.ir().call(func, &metadata, labels::LL_VEC_FMA)?;
-    llvm_helpers::call_site_basic(call)
-        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
+    let basic = llvm_helpers::call_site_basic(call)
+        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
+    // Under `@fast`, `reassoc`/`contract` let a chain of `fma`s (an
+    // unrolled dot-product) reassociate; a no-op under `Contract`.
+    fast_math::apply_to_value(basic, cg.state.bindings.current_fp_mode);
+    Ok(basic)
 }
 
 /// Emit a call to `__axle_simd_fma_<elem>x<lanes>(a*, b*, c*, out*)`.
