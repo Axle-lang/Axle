@@ -15,6 +15,7 @@ pub mod ast;
 pub mod facts;
 pub mod hir;
 pub mod llvm;
+pub mod spy;
 pub mod verify;
 
 use serde_json::Value;

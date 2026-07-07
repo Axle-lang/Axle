@@ -47,7 +47,29 @@ pub fn hir(args: &Value) -> Envelope {
         .get("mode")
         .and_then(Value::as_str)
         .unwrap_or("summary");
+    if mode == "spy" {
+        return spy_hir(&unit, args);
+    }
     introspect::hir::render(&unit, mode, &Budget::from_args(args))
+}
+
+/// `axle_hir { mode: "spy" }` — resolve the `fn` + `name` args and track
+/// read/write sites of that binding. Missing args are a TOOL-class error.
+fn spy_hir(unit: &crate::compile::Unit, args: &Value) -> Envelope {
+    let (Some(fn_name), Some(binding)) = (
+        args.get("fn").and_then(Value::as_str),
+        args.get("name").and_then(Value::as_str),
+    ) else {
+        return Envelope::new(
+            Verdict::Fail,
+            "spy mode requires `fn` and `name`".to_string(),
+        )
+        .with_error(ErrorInfo::tool(
+            "E_BAD_ARGS",
+            "spy requires `fn` (function) and `name` (binding)",
+        ));
+    };
+    introspect::spy::render(unit, fn_name, binding, &Budget::from_args(args))
 }
 
 /// `axle_llvm` — a filtered `.ll` view (summary | fn:<name> | grep:<p> | full).

@@ -11,8 +11,22 @@
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use crate::introspect::{clamp, Budget};
-use axle_ast::{Declaration, DeclarationKind, Program};
+use axle_ast::{Declaration, DeclarationKind, Mutability, Program};
 use serde_json::{json, Value};
+
+/// The source-level mutability keyword of a declaration — `const` / `let`
+/// for a variable, `None` for anything else. This is the one place the
+/// keyword survives: sema checks it (E0004) then drops it from the HIR, so
+/// the HIR summary reports effective immutability (`slot_class`) instead.
+fn mutability_tag(kind: &DeclarationKind) -> Option<&'static str> {
+    let DeclarationKind::Variable(v) = kind else {
+        return None;
+    };
+    Some(match v.mutability {
+        Mutability::Const => "const",
+        Mutability::Mutable => "let",
+    })
+}
 
 /// The `(name, kind)` of a top-level declaration. `Use` has no name.
 fn name_kind(kind: &DeclarationKind) -> (Option<&str>, &'static str) {
@@ -55,7 +69,11 @@ fn summary(program: &Program) -> Envelope {
         .iter()
         .map(|d| {
             let (name, kind) = name_kind(&d.kind);
-            json!({ "name": name, "kind": kind })
+            let mut row = json!({ "name": name, "kind": kind });
+            if let Some(mutability) = mutability_tag(&d.kind) {
+                row["mutability"] = json!(mutability);
+            }
+            row
         })
         .collect();
     Envelope::pass(format!("{} declaration(s)", decls.len()))

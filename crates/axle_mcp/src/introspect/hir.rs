@@ -11,7 +11,7 @@ use crate::compile::Unit;
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use crate::introspect::{clamp, Budget};
-use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir::{HirConstValue, HirGlobal, HirProgram, HirTypeDef, SlotClass};
 use axle_sema::pretty::{pretty_hir, pretty_type};
 use serde_json::{json, Value};
 
@@ -48,32 +48,108 @@ fn type_def_name(def: &HirTypeDef) -> &str {
     }
 }
 
+/// The lowercase kind tag plus layout counts of a type definition.
+/// `variants` is `Some` only for an enum (structs/classes carry fields,
+/// traits carry method signatures, aliases carry neither).
+fn type_shape(def: &HirTypeDef) -> (&'static str, usize, usize, Option<usize>) {
+    match def {
+        HirTypeDef::Struct {
+            fields, methods, ..
+        } => ("struct", fields.len(), methods.len(), None),
+        HirTypeDef::Class {
+            fields, methods, ..
+        } => ("class", fields.len(), methods.len(), None),
+        HirTypeDef::Trait { methods, .. } => ("trait", 0, methods.len(), None),
+        HirTypeDef::Enum {
+            variants, methods, ..
+        } => ("enum", 0, methods.len(), Some(variants.len())),
+        HirTypeDef::Alias { .. } => ("alias", 0, 0, None),
+    }
+}
+
+/// One type row: identity, kind, and layout counts. `variants` appears
+/// only for an enum.
+fn type_json(id: u32, def: &HirTypeDef) -> Value {
+    let (kind, fields, methods, variants) = type_shape(def);
+    let mut row = json!({
+        "id": id,
+        "name": type_def_name(def),
+        "kind": kind,
+        "fields": fields,
+        "methods": methods,
+    });
+    if let Some(count) = variants {
+        row["variants"] = json!(count);
+    }
+    row
+}
+
+/// The compile-time-constant initialiser of a global as a compact scalar.
+fn const_init_json(hir: &HirProgram, init: &HirConstValue) -> Value {
+    match init {
+        HirConstValue::Int(v) => json!(v),
+        HirConstValue::Float(v) => json!(v),
+        HirConstValue::Bool(b) => json!(b),
+        HirConstValue::Char(c) => json!(c.to_string()),
+        HirConstValue::Str(sid) => {
+            json!(hir.strings.get(sid.0 as usize).cloned().unwrap_or_default())
+        }
+    }
+}
+
+/// One global row: name, resolved type, and its constant initialiser.
+fn global_json(hir: &HirProgram, g: &HirGlobal) -> Value {
+    json!({
+        "name": g.name,
+        "ty": pretty_type(&hir.types, &g.ty),
+        "init": const_init_json(hir, &g.init),
+    })
+}
+
+/// One function row. Locals are split by `slot_class`: `Direct` is
+/// sema-proven immutable (never reassigned, address never taken), `Alloca`
+/// is mutated or `&`-taken — the effective-immutability count codegen acts
+/// on, not the source `const`/`let` keyword (dropped after lowering).
+fn function_json(hir: &HirProgram, f: &axle_hir::HirFunction) -> Value {
+    let immutable = f
+        .locals
+        .iter()
+        .filter(|l| matches!(l.slot_class, SlotClass::Direct))
+        .count();
+    json!({
+        "name": f.name,
+        "params": f.params.len(),
+        "locals_immutable": immutable,
+        "locals_mutable": f.locals.len() - immutable,
+        "returns": pretty_type(&hir.types, &f.return_type),
+        "may_throw": f.may_throw,
+        "uses_arena": f.uses_arena,
+    })
+}
+
 fn summary(hir: &HirProgram) -> Envelope {
     let functions: Vec<Value> = hir
         .functions
         .iter()
-        .map(|f| {
-            json!({
-                "name": f.name,
-                "params": f.params.len(),
-                "locals": f.locals.len(),
-                "returns": pretty_type(&hir.types, &f.return_type),
-                "may_throw": f.may_throw,
-                "uses_arena": f.uses_arena,
-            })
-        })
+        .map(|f| function_json(hir, f))
         .collect();
     let types: Vec<Value> = hir
         .types
         .iter()
-        .map(|(id, def)| json!({ "id": id.0, "name": type_def_name(def) }))
+        .map(|(id, def)| type_json(id.0, def))
         .collect();
+    let globals: Vec<Value> = hir.globals.iter().map(|g| global_json(hir, g)).collect();
     let summary = format!(
-        "{} function(s), {} type(s)",
+        "{} function(s), {} type(s), {} global(s)",
         hir.functions.len(),
-        hir.types.len()
+        hir.types.len(),
+        hir.globals.len()
     );
-    Envelope::pass(summary).with_data(json!({ "functions": functions, "types": types }))
+    Envelope::pass(summary).with_data(json!({
+        "functions": functions,
+        "types": types,
+        "globals": globals,
+    }))
 }
 
 fn one_function(hir: &HirProgram, name: &str) -> Envelope {

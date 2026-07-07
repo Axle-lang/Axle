@@ -275,3 +275,311 @@ fn test_hir_full_honors_tiny_budget() {
         "{r}"
     );
 }
+
+/// Enriched-summary fixture: two globals, a value struct with a field pair
+/// and a method, and a function carrying an immutable (`base`, read twice,
+/// never reassigned) and a mutable (`total`, reassigned) local. Both locals
+/// are multi-use so no transform inlines them away.
+const SUMMARY_PROG: &str = r#"
+const K : i32 = 7;
+const NAME : string = "axle";
+
+struct Point {
+    x : i32;
+    y : i32;
+
+    fn sum(self) : i32 {
+        return this.x + this.y;
+    }
+}
+
+fn compute(n : i32) : i32 {
+    let base : i32 = n + 1;
+    let total : i32 = n;
+    total = total + base;
+    return total + base;
+}
+
+fn main() : i32 {
+    let p : Point = Point { x: 1, y: 2 };
+    return compute(p.sum()) + K;
+}
+"#;
+
+fn find_named(arr: &Value, name: &str) -> Value {
+    arr.as_array()
+        .and_then(|a| {
+            a.iter()
+                .find(|e| e.get("name").and_then(Value::as_str) == Some(name))
+                .cloned()
+        })
+        .unwrap_or(Value::Null)
+}
+
+#[test]
+fn test_hir_summary_splits_locals_by_mutability() {
+    let r = axle_mcp::call_tool(
+        "axle_hir",
+        &json!({ "inline": SUMMARY_PROG, "mode": "summary" }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let funcs = r.pointer("/data/functions").cloned().unwrap_or(Value::Null);
+    let compute = find_named(&funcs, "compute");
+    assert!(
+        compute
+            .get("locals_immutable")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            >= 1,
+        "`base` should count as immutable: {r}"
+    );
+    assert!(
+        compute
+            .get("locals_mutable")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            >= 1,
+        "`total` should count as mutable: {r}"
+    );
+}
+
+#[test]
+fn test_hir_summary_lists_globals_and_types() {
+    let r = axle_mcp::call_tool(
+        "axle_hir",
+        &json!({ "inline": SUMMARY_PROG, "mode": "summary" }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let globals = r.pointer("/data/globals").cloned().unwrap_or(Value::Null);
+    assert_eq!(
+        find_named(&globals, "K")
+            .get("init")
+            .and_then(Value::as_i64),
+        Some(7),
+        "{r}"
+    );
+    let point = find_named(
+        &r.pointer("/data/types").cloned().unwrap_or(Value::Null),
+        "Point",
+    );
+    assert_eq!(
+        point.get("kind").and_then(Value::as_str),
+        Some("struct"),
+        "{r}"
+    );
+    assert!(
+        point.get("fields").and_then(Value::as_u64).unwrap_or(0) >= 2,
+        "{r}"
+    );
+    assert!(
+        point.get("methods").and_then(Value::as_u64).unwrap_or(0) >= 1,
+        "{r}"
+    );
+}
+
+/// A single top-level `const` — the AST keeps the source mutability the HIR
+/// drops after lowering.
+const AST_CONST_PROG: &str = r#"
+const K : i32 = 1;
+
+fn main() : void {
+    Console::println("hi");
+}
+"#;
+
+#[test]
+fn test_ast_summary_reports_const_mutability() {
+    let r = axle_mcp::call_tool(
+        "axle_ast",
+        &json!({ "inline": AST_CONST_PROG, "mode": "summary" }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let decls = r
+        .pointer("/data/declarations")
+        .cloned()
+        .unwrap_or(Value::Null);
+    assert_eq!(
+        find_named(&decls, "K")
+            .get("mutability")
+            .and_then(Value::as_str),
+        Some("const"),
+        "{r}"
+    );
+}
+
+/// Spy fixture: `total` is reassigned (mutable, survives every transform),
+/// `base` and `total` are read twice, `n` is a param.
+const SPY_PROG: &str = r#"
+fn compute(n : i32) : i32 {
+    let base : i32 = n + 1;
+    let total : i32 = n;
+    total = total + base;
+    return total + base;
+}
+
+fn main() : i32 {
+    return compute(5);
+}
+"#;
+
+/// A global read from two functions — proves the global spy scans the whole
+/// program, not just the named function.
+const SPY_GLOBAL_PROG: &str = r#"
+const LIMIT : i32 = 100;
+
+fn other() : i32 {
+    return LIMIT + 1;
+}
+
+fn main() : i32 {
+    return LIMIT;
+}
+"#;
+
+#[test]
+fn test_spy_local_write_and_read_tracked() {
+    let r = axle_mcp::call_tool(
+        "axle_hir",
+        &json!({ "inline": SPY_PROG, "mode": "spy", "fn": "compute", "name": "total" }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    assert!(
+        r.pointer("/data/writes")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            >= 1,
+        "{r}"
+    );
+    assert!(
+        r.pointer("/data/reads")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            >= 1,
+        "{r}"
+    );
+    assert_eq!(
+        r.pointer("/data/binding/mutable").and_then(Value::as_bool),
+        Some(true),
+        "{r}"
+    );
+    let accesses = r
+        .pointer("/data/accesses")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        accesses
+            .iter()
+            .any(|a| a.get("role").and_then(Value::as_str) == Some("write")),
+        "a write site is reported: {r}"
+    );
+}
+
+#[test]
+fn test_spy_immutable_local_has_no_writes() {
+    let r = axle_mcp::call_tool(
+        "axle_hir",
+        &json!({ "inline": SPY_PROG, "mode": "spy", "fn": "compute", "name": "base" }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    assert_eq!(
+        r.pointer("/data/writes").and_then(Value::as_u64),
+        Some(0),
+        "{r}"
+    );
+    assert!(
+        r.pointer("/data/reads")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            >= 1,
+        "{r}"
+    );
+    assert_eq!(
+        r.pointer("/data/binding/mutable").and_then(Value::as_bool),
+        Some(false),
+        "{r}"
+    );
+}
+
+#[test]
+fn test_spy_param_kind_reported() {
+    let r = axle_mcp::call_tool(
+        "axle_hir",
+        &json!({ "inline": SPY_PROG, "mode": "spy", "fn": "compute", "name": "n" }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    assert_eq!(
+        r.pointer("/data/binding/kind").and_then(Value::as_str),
+        Some("param"),
+        "{r}"
+    );
+}
+
+#[test]
+fn test_spy_unknown_binding_is_empty() {
+    let r = axle_mcp::call_tool(
+        "axle_hir",
+        &json!({ "inline": SPY_PROG, "mode": "spy", "fn": "compute", "name": "nope" }),
+    );
+    assert_eq!(verdict(&r), "empty", "{r}");
+}
+
+#[test]
+fn test_spy_missing_args_is_tool_error() {
+    let r = axle_mcp::call_tool(
+        "axle_hir",
+        &json!({ "inline": SPY_PROG, "mode": "spy", "fn": "compute" }),
+    );
+    assert_eq!(verdict(&r), "fail", "{r}");
+    assert_eq!(
+        r.pointer("/error/class").and_then(Value::as_str),
+        Some("TOOL"),
+        "{r}"
+    );
+}
+
+#[test]
+fn test_spy_global_scanned_program_wide() {
+    let r = axle_mcp::call_tool(
+        "axle_hir",
+        &json!({ "inline": SPY_GLOBAL_PROG, "mode": "spy", "fn": "main", "name": "LIMIT" }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    assert_eq!(
+        r.pointer("/data/binding/kind").and_then(Value::as_str),
+        Some("global"),
+        "{r}"
+    );
+    assert_eq!(
+        r.pointer("/data/writes").and_then(Value::as_u64),
+        Some(0),
+        "{r}"
+    );
+    assert!(
+        r.pointer("/data/reads")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            >= 2,
+        "global read from two functions must be found program-wide: {r}"
+    );
+}
+
+#[test]
+fn test_spy_accesses_honor_max() {
+    let r = axle_mcp::call_tool(
+        "axle_hir",
+        &json!({ "inline": SPY_PROG, "mode": "spy", "fn": "compute", "name": "total", "max": 1 }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    assert_eq!(
+        r.get("truncated").and_then(Value::as_bool),
+        Some(true),
+        "{r}"
+    );
+    let accesses = r
+        .pointer("/data/accesses")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(accesses.len(), 1, "{r}");
+}

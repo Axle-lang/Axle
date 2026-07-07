@@ -58,7 +58,8 @@ struct DiagnosticJson {
 
 /// Resolve a byte offset into a 1-based (line, column) pair, counting
 /// columns in characters so a multi-byte prefix doesn't skew the report.
-fn line_col(source: &str, byte: usize) -> (usize, usize) {
+/// Shared with the introspection views (e.g. the spy access sites).
+pub(crate) fn line_col(source: &str, byte: usize) -> (usize, usize) {
     let mut line = 1usize;
     let mut col = 1usize;
     for (i, ch) in source.char_indices() {

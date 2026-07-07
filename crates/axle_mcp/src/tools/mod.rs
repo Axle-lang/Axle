@@ -51,7 +51,7 @@ fn tool(name: &str, description: &str, properties: Value) -> Value {
 pub fn list_json() -> Value {
     let opt = json!({ "type": "integer", "minimum": 0, "maximum": 3, "description": "codegen optimisation level (0..3), default 0" });
     let mode_hir =
-        json!({ "type": "string", "description": "summary (default) | fn:<name> | full" });
+        json!({ "type": "string", "description": "summary (default) | fn:<name> | spy | full" });
     let mode_llvm = json!({ "type": "string", "description": "summary (default) | fn:<name> | grep:<pattern> | full" });
     let mode_ast =
         json!({ "type": "string", "description": "summary (default) | decl:<name> | full" });
@@ -85,8 +85,13 @@ pub fn list_json() -> Value {
         ),
         tool(
             "axle_hir",
-            "Inspect the analysed HIR, filtered. `mode`: summary (per-function counts) | fn:<name> (one function) | full (bounded). Never dumps the whole program blindly.",
-            input_props(&[("mode", mode_hir), ("budget", budget.clone())]),
+            "Inspect the analysed HIR, filtered. `mode`: summary (per-function counts, locals split immutable/mutable, plus globals & types) | fn:<name> (one function) | spy (every read/write site of a binding — needs `fn`+`name`) | full (bounded). Never dumps the whole program blindly.",
+            input_props(&[
+                ("mode", mode_hir),
+                ("budget", budget.clone()),
+                ("fn", json!({ "type": "string", "description": "spy mode: the function to search in" })),
+                ("name", json!({ "type": "string", "description": "spy mode: the binding (local/param/global) to track" })),
+            ]),
         ),
         tool(
             "axle_llvm",

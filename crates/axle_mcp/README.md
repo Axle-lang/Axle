@@ -26,7 +26,7 @@ the matching lines with line numbers.
 | `axle_check` | Sema only (fast, no codegen) → verdict + structured diagnostics. The cheapest feedback loop. |
 | `axle_build` | Full pipeline → `binary` / `object` / `bitcode` artefact + diagnostics. |
 | `axle_run` | Compile **and execute**, bounded (hard timeout, drained + capped output) → exit + stdout/stderr. |
-| `axle_hir` | Filtered HIR: `summary` \| `fn:<name>` \| `full` (bounded). |
+| `axle_hir` | Filtered HIR: `summary` (per-function counts — locals split immutable/mutable, plus globals & types) \| `fn:<name>` \| `spy` (every read/write site of a binding — needs `fn`+`name`) \| `full` (bounded). |
 | `axle_llvm` | Filtered `.ll`: `summary` \| `fn:<name>` \| `grep:<pattern>` \| `full` (bounded). Never the whole module blindly. |
 | `axle_ast` | Filtered AST (lex+parse only): `summary` \| `decl:<name>` \| `full`. Single-source (inline \| file). |
 | `axle_facts` | The sema facts codegen reads: `may_throw`, `uses_arena`, `inline_hint`, `returns_owned_string`, … |
@@ -35,6 +35,26 @@ the matching lines with line numbers.
 | `sandbox_new` / `sandbox_write` / `sandbox_list` / `sandbox_clean` | Disposable workspace under the OS temp dir (`<tmp>/axle-mcp/`). |
 | `axle_doctor` | Is the environment sound? Sema + codegen a canary, fold in stdlib freshness. |
 | `axle_stdlib_freshness` | Are any stdlib `.axle` sources newer than this binary (stale embedded bitcode)? |
+
+### Binding spy (`axle_hir { mode: "spy" }`)
+
+Track how one variable flows without eyeballing a whole HIR dump. Keyed on the
+resolved binding id (not text), so it never confuses `x` with `xs` / `max`:
+
+```jsonc
+{ "inline": "…", "mode": "spy", "fn": "compute", "name": "total" }
+// → { "verdict": "pass", "summary": "`total`: 2 read(s), 1 write(s)",
+//     "data": { "binding": { "name":"total", "kind":"local", "ty":"i32", "mutable":true },
+//               "reads": 2, "writes": 1,
+//               "accesses": [ { "node_id":…, "role":"write", "line":4, "col":5 }, … ] } }
+```
+
+`name` resolves to a local, then a param (scoped to `fn`), else a program-wide
+global. A global has no writable lvalue, so its spy reports read sites only.
+The summary's `locals_immutable` count and a binding's `mutable:false` both mean
+*sema-proven never reassigned* (`slot_class`), not the source `const` keyword —
+the keyword is checked (E0004) then dropped at lowering; read it from `axle_ast`
+(`mutability: "const"|"let"`) when the source form is what you need.
 
 ### Input model
 
