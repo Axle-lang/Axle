@@ -126,7 +126,7 @@ pub const LL_LV_ARR_TMP: &str = "lv.arr.tmp";
 pub const LL_ARR_TMP: &str = "arr.tmp";
 pub const LL_FIELD_LOAD: &str = "f.load";
 pub const LL_IDX_LOAD: &str = "idx.load";
-pub const LL_THIS_LOAD: &str = "this.load";
+pub const LL_SELF_LOAD: &str = "self.load";
 
 // ── Match ────────────────────────────────────────────────────────────────────
 pub const LL_MATCH_MERGE: &str = "match.merge";

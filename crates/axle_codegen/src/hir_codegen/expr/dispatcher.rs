@@ -76,7 +76,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         } => aggregates::array_repeat(
             cg, value, count, *uninit_ok, *strategy, *fill_byte, *headered,
         ),
-        HirExprKind::This => aggregates::this_expr(cg, &expr.ty),
+        HirExprKind::SelfExpr => aggregates::self_expr(cg, &expr.ty),
         HirExprKind::ScopedPath { namespace, name } => {
             aggregates::scoped_path(cg, *namespace, name)
         }

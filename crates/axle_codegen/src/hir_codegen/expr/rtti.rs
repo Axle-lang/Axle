@@ -92,7 +92,7 @@ fn tag_pointer<'ctx>(
     recv_ptr: PointerValue<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     match cg.type_def(recv_class) {
-        Some(HirTypeDef::Class { .. }) => {
+        Some(HirTypeDef::Class { .. } | HirTypeDef::Exception { .. }) => {
             let receiver_st = cg.resolve_struct_type(recv_class)?;
             cg.tag_slot_ptr(receiver_st, recv_ptr, recv_class)
         }

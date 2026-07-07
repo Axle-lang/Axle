@@ -12,7 +12,7 @@
 //! `error::msg::FOO` path without naming the sub-file.
 //!
 //! * [`layout`]     — id-table / struct-layout lookup misses.
-//! * [`runtime`]    — runtime / ABI / `super` / `this` failures.
+//! * [`runtime`]    — runtime / ABI / `super` / `self` failures.
 //! * [`cast`]       — cast / coercion / category-mismatch.
 //! * [`builtin`]    — builtin / system / printf / spawn / await
 //!                    dispatcher.

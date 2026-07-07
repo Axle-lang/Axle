@@ -1,4 +1,4 @@
-//! `this` / `self` lowering — read the implicit receiver param.
+//! `self` lowering — read the implicit receiver param.
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
@@ -7,21 +7,21 @@ use crate::labels;
 use axle_hir::{HirType, ParamId};
 use inkwell::values::BasicValueEnum;
 
-/// `this` — loads the implicit receiver pointer.
+/// `self` — loads the implicit receiver pointer.
 ///
 /// `convert_method` injects a compiler-generated `"self"` parameter
 /// at position 0 of every method (invisible to the user who writes
-/// `this`). `emit_body` records its `ParamId` in `cg.state.bindings.current_this`
+/// `self`). `emit_body` records its `ParamId` in `cg.state.bindings.current_self`
 /// so this function never needs to assume a fixed index.
-pub(in crate::hir_codegen) fn this_expr<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn self_expr<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let self_id = cg
         .state
         .bindings
-        .current_this
-        .ok_or_else(|| internal_err(msg::THIS_OUTSIDE_METHOD))?;
+        .current_self
+        .ok_or_else(|| internal_err(msg::SELF_OUTSIDE_METHOD))?;
     // `self` is read-only in const methods (`ParamSlot::Direct`)
     // and mutated in ctors (`ParamSlot::Alloca`). Both shapes
     // resolve to the same `BasicValueEnum` — a direct value or a
@@ -32,5 +32,5 @@ pub(in crate::hir_codegen) fn this_expr<'ctx, 'hir>(
     // sema/codegen wiring bug, not a user error.
     let slot = cg.resolve_param(ParamId(self_id), ctx_hint::THIS)?;
     let ty = cg.mcg.type_mapper.map(result_ty)?;
-    slot.read(cg.ir(), ty, labels::LL_THIS_LOAD)
+    slot.read(cg.ir(), ty, labels::LL_SELF_LOAD)
 }

@@ -55,9 +55,9 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // `HirFunctionKind::{Method, Constructor, Destructor}` — read it
     // there rather than guessing via `params.first()` — that would be
     // fragile (any future change to param layout would silently
-    // misroute `this`) and unnecessary (the data already lives on
+    // misroute `self`) and unnecessary (the data already lives on
     // `f.kind`).
-    emit.state.bindings.current_this = f.kind.self_param().map(|p| p.0);
+    emit.state.bindings.current_self = f.kind.self_param().map(|p| p.0);
     emit.state.bindings.current_class = f.kind.class().map(|tid| tid.0);
     // Snapshot the function's FP mode so every `build_float_*`
     // lowering can stamp the matching fast-math flag bundle on

@@ -2,7 +2,7 @@
 //! one owned collection slot **before** a mutator overwrites it.
 //!
 //! Pipeline role: transcribes the `ReclaimSlot { place, cleanup }` node the
-//! `axle_sema` reclaim rewrite stamps ahead of a `this.<arr>[slot] = elem`
+//! `axle_sema` reclaim rewrite stamps ahead of a `self.<arr>[slot] = elem`
 //! store. `place` is the `receiver[idx]` read of the slot being overwritten;
 //! this loads its current value, skips a null slot (the same null-skip the
 //! `FreeArray` per-element walk applies over sparse capacity), and dispatches

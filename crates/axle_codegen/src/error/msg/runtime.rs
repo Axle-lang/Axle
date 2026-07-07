@@ -1,4 +1,4 @@
-//! Runtime / ABI resolver / `super` / `this` diagnostics — codegen
+//! Runtime / ABI resolver / `super` / `self` diagnostics — codegen
 //! invariants that involve the runtime or the implicit-receiver
 //! plumbing.
 

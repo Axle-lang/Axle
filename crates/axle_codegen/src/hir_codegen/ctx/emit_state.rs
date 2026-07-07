@@ -209,9 +209,9 @@ pub(crate) struct BindingState<'ctx> {
     /// `f.kind.class()` at the start of `emit_body`.
     pub(crate) current_class: Option<u32>,
     /// `ParamId.0` of the implicit `self`, `None` outside methods.
-    /// Consumed by `aggregates::this_expr` — keeps lowering free of
+    /// Consumed by `aggregates::self_expr` — keeps lowering free of
     /// the hardcoded `ParamId(0)` assumption.
-    pub(crate) current_this: Option<u32>,
+    pub(crate) current_self: Option<u32>,
     /// Floating-point precision contract of the function currently
     /// being emitted. Set from `f.fp_mode` at the start of
     /// `emit_body`; consulted by `optimization::fast_math::apply_to_*`

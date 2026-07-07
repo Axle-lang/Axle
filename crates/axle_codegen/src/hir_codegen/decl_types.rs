@@ -67,14 +67,15 @@ fn body_field_types<'ctx>(
 ) -> Result<Option<Vec<BasicTypeEnum<'ctx>>>, CodegenError> {
     let body = match def {
         HirTypeDef::Struct { fields, .. } => map_field_types(cg, fields)?,
-        HirTypeDef::Class { fields, .. } => {
+        HirTypeDef::Class { fields, .. } | HirTypeDef::Exception { fields, .. } => {
             let tag = cg.context.i32_type().as_basic_type_enum();
             let mut tys = map_field_types(cg, fields)?;
             if cg.class_has_rtti_header(id) {
                 // Normal class: leading `__type_id` header at index 0.
                 tys.insert(0, tag);
             } else {
-                // Throwable class: trailing tag, preserving `message@0`.
+                // Exception (and any non-tag-dispatched class): trailing tag,
+                // preserving `message@0` for the runtime `ExceptionPayload` ABI.
                 tys.push(tag);
             }
             tys
@@ -159,6 +160,7 @@ fn def_kind(def: &HirTypeDef) -> &'static str {
     match def {
         HirTypeDef::Struct { .. } => "record",
         HirTypeDef::Class { .. } => "class",
+        HirTypeDef::Exception { .. } => "exception",
         HirTypeDef::Enum { .. } => "enum",
         HirTypeDef::Alias { .. } => "alias",
         HirTypeDef::Trait { .. } => "trait",
@@ -169,6 +171,7 @@ fn type_name(def: &HirTypeDef) -> &str {
     match def {
         HirTypeDef::Struct { name, .. }
         | HirTypeDef::Class { name, .. }
+        | HirTypeDef::Exception { name, .. }
         | HirTypeDef::Trait { name, .. }
         | HirTypeDef::Enum { name, .. }
         | HirTypeDef::Alias { name, .. } => name,
