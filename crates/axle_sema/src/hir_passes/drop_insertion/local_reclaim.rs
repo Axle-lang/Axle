@@ -37,8 +37,8 @@ use crate::hir_shared::ownership_facts::OwnershipFacts;
 use crate::hir_shared::reclaim_facts::{arg_is_moved, is_fresh_owned_alloc, is_huge_tier_alloc};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
-    HirType, LocalId,
+    ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt,
+    HirStmtKind, HirType, LocalId,
 };
 
 /// `true` for a local type whose teardown frees a single-owner allocation
@@ -55,22 +55,16 @@ fn is_reclaimable_local_ty(ty: &HirType) -> bool {
     )
 }
 
-/// The reassigned owned locals of `f` whose superseded value is safe to
-/// reclaim before each overwrite. Keyed by `LocalId` for a direct membership
-/// test at the reassignment site.
-pub(super) fn eligible_reassigned_locals(
-    f: &HirFunction,
-    facts: &OwnershipFacts,
-) -> HashSet<LocalId> {
+/// Run the per-local scan over `f`'s body (empty when nothing is
+/// reclaimable-typed), returning the reclaimable-typed local ids and the
+/// gathered facts.
+fn run_scan<'a>(f: &HirFunction, facts: &'a OwnershipFacts) -> (HashSet<u32>, Scan<'a>) {
     let reclaimable: HashSet<u32> = f
         .locals
         .iter()
         .filter(|l| is_reclaimable_local_ty(&l.ty))
         .map(|l| l.id.0)
         .collect();
-    if reclaimable.is_empty() {
-        return HashSet::new();
-    }
     let mut scan = Scan {
         facts,
         reassigned: HashSet::new(),
@@ -78,7 +72,21 @@ pub(super) fn eligible_reassigned_locals(
         non_fresh_def: HashSet::new(),
         escaped: HashSet::new(),
     };
-    walk_hir_block(&mut scan, &f.body);
+    if !reclaimable.is_empty() {
+        walk_hir_block(&mut scan, &f.body);
+    }
+    (reclaimable, scan)
+}
+
+/// The reassigned owned locals of `f` whose superseded value is safe to
+/// reclaim before **every** overwrite — the flow-insensitive floor. Keyed by
+/// `LocalId`: a local never aliased-out anywhere uniquely owns each value it
+/// holds, so all its reassignment stores are reclaim sites.
+pub(super) fn eligible_reassigned_locals(
+    f: &HirFunction,
+    facts: &OwnershipFacts,
+) -> HashSet<LocalId> {
+    let (reclaimable, scan) = run_scan(f, facts);
     reclaimable
         .iter()
         .filter(|id| {
@@ -94,6 +102,24 @@ pub(super) fn eligible_reassigned_locals(
         })
         .map(|id| LocalId::new(*id))
         .collect()
+}
+
+/// Flow-sensitive **extra** reclaim sites the floor misses: for a local
+/// aliased *somewhere* (so excluded from [`eligible_reassigned_locals`]) but
+/// freshly reassigned since, the specific stores where it is uniquely owned.
+/// Keyed by the store's assignment-expression id. Empty when the function's
+/// control flow is not modellable (the floor still applies).
+///
+/// Candidates are the value-gated locals (reclaimable type, fresh
+/// initialiser, every assigned value a non-huge fresh allocation) —
+/// *including* aliased ones, which the flow analysis refines per store.
+pub(super) fn flow_extra_sites(f: &HirFunction, facts: &OwnershipFacts) -> HashSet<HirNodeId> {
+    let (reclaimable, scan) = run_scan(f, facts);
+    let candidates: HashSet<u32> = reclaimable
+        .into_iter()
+        .filter(|id| scan.fresh_init.contains(id) && !scan.non_fresh_def.contains(id))
+        .collect();
+    super::local_flow::flow_sensitive_sites(f, facts, &candidates).unwrap_or_default()
 }
 
 /// One walk gathering, per local: whether it has a fresh-alloc initialiser

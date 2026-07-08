@@ -176,10 +176,18 @@ impl Walker<'_> {
     /// `s` (proven single-owner) is the sole reference to it, so no
     /// double-free is possible. It runs immediately before the store
     /// (`out` is flushed in execution order, the reclaim first).
-    fn reclaim_reassigned_local(&mut self, e: &HirExpr, span: Span, out: &mut Vec<HirStmt>) {
+    pub(super) fn reclaim_reassigned_local(
+        &mut self,
+        e: &HirExpr,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) {
         if let HirExprKind::Assign(a) = &e.kind {
             if let HirLValue::Local(local) = &a.target {
-                if self.reclaim_locals.contains(local) {
+                // The flow-insensitive floor (`reclaim_locals`) OR the
+                // flow-sensitive per-store refinement (`reclaim_flow_sites`,
+                // keyed by this assignment's id). Either fires one reclaim.
+                if self.reclaim_locals.contains(local) || self.reclaim_flow_sites.contains(&e.id) {
                     let dec = self.mk_dec_stmt(*local, span);
                     out.push(dec);
                 }
@@ -368,6 +376,7 @@ mod tests {
             returns_owned_fresh: &returns_owned_fresh,
             unwind_stamps: &mut unwind_stamps,
             reclaim_locals: HashSet::new(),
+            reclaim_flow_sites: HashSet::new(),
         };
         // No scope pushed: the stack is empty.
         walker.register_cleanup(LocalId::new(0));

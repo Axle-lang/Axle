@@ -227,6 +227,7 @@ mod tests {
                 returns_owned_fresh: &self.returns_owned_fresh,
                 unwind_stamps: &mut self.unwind_stamps,
                 reclaim_locals: HashSet::new(),
+                reclaim_flow_sites: HashSet::new(),
             }
         }
     }
