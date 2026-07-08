@@ -63,10 +63,7 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
     let work_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_WORK_BB);
     let done_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_DONE_BB);
-    let is_null = cg
-        .mcg
-        .builder
-        .build_is_null(arr_ptr, labels::LL_ARR_FREE_GUARD_NULL)?;
+    let is_null = cg.ir().is_null(arr_ptr, labels::LL_ARR_FREE_GUARD_NULL)?;
     cg.ir().cond_br(is_null, done_bb, work_bb)?;
 
     cg.ir().position(work_bb);
