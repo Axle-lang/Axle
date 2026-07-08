@@ -51,13 +51,25 @@ impl OptLevel {
     }
 
     /// Map to LLVM's `OptimizationLevel` for the target machine's
-    /// code-generation phase (instruction selection, scheduling).
-    /// Distinct from the IR-pass pipeline driven by `run_passes`:
-    /// `-O3` should make BOTH the IR passes and the code-gen
+    /// code-generation phase (instruction selection, register allocation,
+    /// scheduling). Distinct from the IR-pass pipeline driven by
+    /// `run_passes`: `-O3` should make BOTH the IR passes and the code-gen
     /// scheduler maximally aggressive, not just the IR passes.
+    ///
+    /// `-O0` maps to `Less`, **not** `None`. `None` selects LLVM's fast
+    /// path: no register allocation (every SSA value is spilled to a stack
+    /// slot and reloaded per use, for debuggability, as at clang `-O0`) and
+    /// no backend strength reduction (a constant `sdiv`/`srem` stays a
+    /// hardware `idiv`). On compute-bound code that made the `-O0` binary
+    /// pathologically slow — the mem2reg-cleaned IR the pipeline produces
+    /// was re-materialised straight back onto the stack. `Less` turns on the
+    /// greedy register allocator and the backend's own strength reduction
+    /// while staying cheap to run, so `-O0` keeps its *IR*-level contract
+    /// (the pipeline is still only `always-inline,mem2reg,sroa,simplifycfg`
+    /// — no IR optimisation) yet emits register-based machine code.
     pub(crate) fn to_inkwell(self) -> inkwell::OptimizationLevel {
         match self {
-            Self::O0 => inkwell::OptimizationLevel::None,
+            Self::O0 => inkwell::OptimizationLevel::Less,
             Self::O1 => inkwell::OptimizationLevel::Less,
             // Os/Oz reuse the Default codegen tier (clang's
             // approach): the IR pipeline string carries the
