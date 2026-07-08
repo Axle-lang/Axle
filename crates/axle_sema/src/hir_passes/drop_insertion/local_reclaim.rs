@@ -74,6 +74,7 @@ pub(super) fn eligible_reassigned_locals(
     let mut scan = Scan {
         facts,
         reassigned: HashSet::new(),
+        fresh_init: HashSet::new(),
         non_fresh_def: HashSet::new(),
         escaped: HashSet::new(),
     };
@@ -81,7 +82,13 @@ pub(super) fn eligible_reassigned_locals(
     reclaimable
         .iter()
         .filter(|id| {
-            scan.reassigned.contains(id)
+            // `fresh_init` is load-bearing for safety, not just precision: a
+            // local declared without a fresh-alloc initialiser (no `init`, or
+            // a param — which has no `VariableDecl` here at all) holds an
+            // unowned / undefined value before its first reassignment;
+            // reclaiming that would free storage the local never owned.
+            scan.fresh_init.contains(id)
+                && scan.reassigned.contains(id)
                 && !scan.escaped.contains(id)
                 && !scan.non_fresh_def.contains(id)
         })
@@ -89,12 +96,14 @@ pub(super) fn eligible_reassigned_locals(
         .collect()
 }
 
-/// One walk gathering, per local: whether it is reassigned, whether any
-/// value assigned to it is not a direct fresh allocation (`non_fresh_def`),
-/// and whether it is moved or aliased out (`escaped`).
+/// One walk gathering, per local: whether it has a fresh-alloc initialiser
+/// (`fresh_init`), whether it is reassigned, whether any value assigned to
+/// it is not a direct fresh allocation (`non_fresh_def`), and whether it is
+/// moved or aliased out (`escaped`).
 struct Scan<'a> {
     facts: &'a OwnershipFacts,
     reassigned: HashSet<u32>,
+    fresh_init: HashSet<u32>,
     non_fresh_def: HashSet<u32>,
     escaped: HashSet<u32>,
 }
@@ -123,6 +132,9 @@ impl HirVisit for Scan<'_> {
         match &stmt.kind {
             HirStmtKind::VariableDecl(decl) => {
                 if let Some(init) = decl.init.as_ref() {
+                    if is_fresh_owned_alloc(init) {
+                        self.fresh_init.insert(decl.local.0);
+                    }
                     self.note_assigned(decl.local.0, init);
                     self.note_escape(init);
                 }
@@ -207,12 +219,15 @@ mod tests {
         expr(HirExprKind::Local(LocalId::new(id)), arr_ty())
     }
     fn decl(id: u32, init: HirExpr) -> HirStmt {
+        decl_opt(id, Some(init))
+    }
+    fn decl_opt(id: u32, init: Option<HirExpr>) -> HirStmt {
         HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local: LocalId::new(id),
                 name: format!("l{id}"),
                 ty: arr_ty(),
-                init: Some(init),
+                init,
                 mutability: Default::default(),
             }),
             sp(),
@@ -287,6 +302,18 @@ mod tests {
         let f = func(
             &[(0, arr_ty())],
             vec![decl(0, fresh()), decl(1, local(0)), reassign(0, fresh())],
+        );
+        assert!(eligible(f).is_empty());
+    }
+
+    #[test]
+    fn test_eligible_locals_without_fresh_initializer_is_not_reclaimed() {
+        // `let s;` (no fresh-alloc init) then `s = fresh()`: before the first
+        // reassignment `s` holds no owned value, so reclaiming it would free
+        // storage it never owned. The fresh-init requirement excludes it.
+        let f = func(
+            &[(0, arr_ty())],
+            vec![decl_opt(0, None), reassign(0, fresh())],
         );
         assert!(eligible(f).is_empty());
     }

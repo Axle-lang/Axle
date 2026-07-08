@@ -1,5 +1,5 @@
 //! Unique-owner move predicates shared by the reassignment-reclaim
-//! analyses (the field pass `hir_passes::reclaim_reassign` and the local
+//! analyses (the field pass `hir_passes::field_reclaim` and the local
 //! reclaim inside `hir_passes::drop_insertion`).
 //!
 //! Both must answer the same questions to prove that freeing the value a

@@ -847,6 +847,22 @@ mangling would need the generic-instance path; non-generic classes
 (Module-qualified import access — `use std::numeric::math; math::sqrt(2.0)`
 — is shipped; closed items live in `git log`.)
 
+#### 5.10 `forward_dataflow` — kernel foundation awaiting its first rider 🟢
+
+`axle_sema_kernel::dataflow::forward_dataflow` (generic forward CFG dataflow
+over a predecessor graph, R-09-pure) is shipped and unit-tested but has **no
+consumer yet**. The reassignment-reclaim analyses that landed with it stayed
+flow-*insensitive* (conservative whole-program / whole-function
+disqualification) for manifest double-free-impossibility, so none rides it.
+It is the deliberate foundation for the next flow-sensitive sema analysis.
+**Intended first consumer:** migrate the ownership `flow` walker
+(`hir_checks/ownership/flow/walk/`), which hand-rolls the same forward
+per-binding lattice + branch-`meet` + loop fixpoint, onto `forward_dataflow`
++ a HIR→CFG bridge — at which point the engine's signature is validated by a
+real caller (the R-09 "mechanism extracted from a consumer" rule). A precise
+reassignment-reclaim (leaking less than the current conservative gate) is a
+second candidate rider.
+
 #### 5.5 Type-test narrowing (`is T` pattern)
 
 Source (folded) : sprint-01 sema checks audit, item A6.
