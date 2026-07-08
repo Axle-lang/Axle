@@ -1,0 +1,210 @@
+//! Lexically-scoped, shadowing key→value stack — the frame-stack
+//! mechanism a flow-sensitive walker repeats for every kind of scoped
+//! fact (type narrowings, null-ness proofs, value ranges, …).
+//!
+//! A [`ScopeStack`] is a non-empty stack of frames, each a `key → value`
+//! map. The bottom frame is the permanent *root*; `push` enters a nested
+//! lexical scope and `pop` leaves it (never removing the root, so a stray
+//! pop can't desync the stack). A lookup searches inner frames first, so
+//! an inner binding **shadows** an outer one — the discipline every
+//! `if` / loop / block scope needs to keep a fact proven in a branch from
+//! leaking to its siblings or its parent.
+//!
+//! It names no Axle type: the key and value are the caller's own
+//! (`K: Eq + Hash`, any `V`), so it stays L0 (R-09). The consumer wraps it
+//! in a domain type that renames the operations to its vocabulary
+//! (`mark` / `narrowed` / `is_non_null` / …); the mechanism — the frame
+//! stack, the shadowing search, the clear-across-all-frames on
+//! invalidation — lives here once.
+
+use std::collections::HashMap;
+use std::hash::Hash;
+
+/// A non-empty stack of `K → V` frames with shadowing lookup. The root
+/// frame is always present; `push`/`pop` bracket a nested scope.
+#[derive(Debug, Clone)]
+pub struct ScopeStack<K, V> {
+    frames: Vec<HashMap<K, V>>,
+}
+
+impl<K: Eq + Hash, V> Default for ScopeStack<K, V> {
+    /// A fresh stack holding only the root frame — same as [`Self::new`],
+    /// so `default()` can never hand back an empty (root-less) stack whose
+    /// `insert` would silently no-op.
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<K: Eq + Hash, V> ScopeStack<K, V> {
+    /// A stack with a single empty root frame.
+    pub fn new() -> Self {
+        Self {
+            frames: vec![HashMap::new()],
+        }
+    }
+
+    /// Enter a nested scope — subsequent [`Self::insert`]s land in this
+    /// frame and vanish on the matching [`Self::pop`].
+    pub fn push(&mut self) {
+        self.frames.push(HashMap::new());
+    }
+
+    /// Leave the innermost scope. The root frame is never popped, so an
+    /// unbalanced `pop` leaves the stack at the root rather than empty.
+    pub fn pop(&mut self) {
+        if self.frames.len() > 1 {
+            self.frames.pop();
+        }
+    }
+
+    /// Bind `key → value` in the innermost frame, shadowing any binding
+    /// of `key` in an outer frame until this frame is popped.
+    pub fn insert(&mut self, key: K, value: V) {
+        // `frames` is non-empty by construction, so `last_mut` is `Some`.
+        if let Some(frame) = self.frames.last_mut() {
+            frame.insert(key, value);
+        }
+    }
+
+    /// The value bound to `key`, searching innermost → outermost so the
+    /// most local binding wins. `None` if no frame binds it.
+    pub fn get(&self, key: &K) -> Option<&V> {
+        self.frames.iter().rev().find_map(|frame| frame.get(key))
+    }
+
+    /// Mutable reference to `key`'s binding, searching innermost →
+    /// outermost (the same shadowing order as [`Self::get`]). `None` if
+    /// no frame binds it. Lets a consumer tighten a binding in place (a
+    /// range narrowing) without disturbing the frame it lives in.
+    pub fn get_mut(&mut self, key: &K) -> Option<&mut V> {
+        self.frames
+            .iter_mut()
+            .rev()
+            .find_map(|frame| frame.get_mut(key))
+    }
+
+    /// `true` iff any frame binds `key` (presence-only lookup, for a
+    /// set-shaped consumer carrying `V = ()`).
+    pub fn contains(&self, key: &K) -> bool {
+        self.get(key).is_some()
+    }
+
+    /// Drop `key`'s binding from **every** frame, not just the innermost.
+    /// The invalidation shape a consumer needs when a proof stops holding
+    /// (a reassignment): the binding that established the fact may sit in
+    /// an outer frame while the invalidating write sits in an inner one,
+    /// so clearing only the top frame would leave a stale outer proof.
+    pub fn remove_all(&mut self, key: &K) {
+        for frame in &mut self.frames {
+            frame.remove(key);
+        }
+    }
+
+    /// Number of frames on the stack (root = 1). For push/pop-symmetry
+    /// assertions in consumer tests.
+    pub fn depth(&self) -> usize {
+        self.frames.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_holds_one_root_frame() {
+        let s: ScopeStack<u32, ()> = ScopeStack::new();
+        assert_eq!(s.depth(), 1);
+    }
+
+    #[test]
+    fn default_matches_new_with_root() {
+        let s: ScopeStack<u32, i32> = ScopeStack::default();
+        assert_eq!(s.depth(), 1);
+    }
+
+    #[test]
+    fn insert_in_top_frame_is_visible() {
+        let mut s = ScopeStack::new();
+        s.insert(7u32, "x");
+        assert_eq!(s.get(&7), Some(&"x"));
+        assert!(s.contains(&7));
+    }
+
+    #[test]
+    fn pop_drops_inner_frame_bindings() {
+        let mut s = ScopeStack::new();
+        s.push();
+        s.insert(3u32, 9i32);
+        assert_eq!(s.get(&3), Some(&9));
+        s.pop();
+        assert_eq!(s.get(&3), None);
+    }
+
+    #[test]
+    fn inner_frame_shadows_outer() {
+        let mut s = ScopeStack::new();
+        s.insert(1u32, "animal");
+        s.push();
+        s.insert(1u32, "dog");
+        assert_eq!(s.get(&1), Some(&"dog"));
+        s.pop();
+        assert_eq!(s.get(&1), Some(&"animal"));
+    }
+
+    #[test]
+    fn outer_binding_visible_inside_pushed_frame() {
+        let mut s = ScopeStack::new();
+        s.insert(1u32, ());
+        s.push();
+        assert!(s.contains(&1));
+    }
+
+    #[test]
+    fn remove_all_clears_an_outer_binding_from_an_inner_frame() {
+        // Proof in the outer frame, invalidation in the inner one — the
+        // clear must reach the outer frame.
+        let mut s = ScopeStack::new();
+        s.push();
+        s.insert(5u32, "t");
+        s.push();
+        s.remove_all(&5);
+        s.pop();
+        assert_eq!(s.get(&5), None);
+    }
+
+    #[test]
+    fn pop_never_removes_the_root() {
+        let mut s: ScopeStack<u32, ()> = ScopeStack::new();
+        assert_eq!(s.depth(), 1);
+        s.pop();
+        assert_eq!(s.depth(), 1);
+    }
+
+    #[test]
+    fn remove_all_of_absent_key_is_noop() {
+        let mut s: ScopeStack<u32, ()> = ScopeStack::new();
+        s.remove_all(&9);
+        assert!(!s.contains(&9));
+    }
+
+    #[test]
+    fn get_mut_tightens_the_innermost_binding_in_place() {
+        let mut s = ScopeStack::new();
+        s.insert(1u32, 10i64);
+        s.push();
+        s.insert(1u32, 20i64);
+        *s.get_mut(&1).expect("bound in inner frame") = 15;
+        assert_eq!(s.get(&1), Some(&15));
+        s.pop();
+        // The outer binding is untouched by the inner tighten.
+        assert_eq!(s.get(&1), Some(&10));
+    }
+
+    #[test]
+    fn get_mut_of_absent_key_is_none() {
+        let mut s: ScopeStack<u32, i64> = ScopeStack::new();
+        assert!(s.get_mut(&9).is_none());
+    }
+}

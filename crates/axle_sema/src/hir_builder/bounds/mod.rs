@@ -30,7 +30,7 @@ pub mod propagate;
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirType, LocalId};
-use std::collections::HashMap;
+use axle_sema_kernel::scope::ScopeStack;
 
 /// Run the index-access bounds check against a statically-sized
 /// receiver. Shared by `expr::collections::index_access` (rvalue
@@ -150,59 +150,53 @@ impl IntRange {
     }
 }
 
-/// Per-binding range table, stacked like a scope env so `if` /
-/// `for-of` frames can propagate constraints without leaking them
-/// to siblings.
+/// Per-binding range table over a [`ScopeStack`] so `if` / `for-of`
+/// frames propagate constraints without leaking them to siblings. The
+/// frame-stack mechanism lives in the kernel; this type adds the
+/// range-specific narrowing (`constrain_hi`/`constrain_lo` tighten the
+/// innermost binding in place via [`ScopeStack::get_mut`], seeding a
+/// fresh top-frame entry on a miss).
 #[derive(Debug, Default)]
 pub(crate) struct BoundsScope {
-    frames: Vec<HashMap<u32, IntRange>>,
+    scope: ScopeStack<u32, IntRange>,
 }
 
 impl BoundsScope {
     pub(crate) fn new() -> Self {
         Self {
-            frames: vec![HashMap::new()],
+            scope: ScopeStack::new(),
         }
     }
 
     pub(crate) fn push(&mut self) {
-        self.frames.push(HashMap::new());
+        self.scope.push();
     }
 
     pub(crate) fn pop(&mut self) {
-        // Keep the root frame so a stray pop doesn't desync the stack.
-        if self.frames.len() > 1 {
-            self.frames.pop();
-        }
+        self.scope.pop();
     }
 
     /// Number of frames currently on the stack. For tests that need
     /// to assert push / pop symmetry on lowering helpers.
     #[cfg(test)]
     pub(crate) fn frame_count(&self) -> usize {
-        self.frames.len()
+        self.scope.depth()
     }
 
     /// Record a range for `id` in the top frame. Overwrites any
     /// shadowed range from a parent frame within this scope.
     pub(crate) fn bind_local(&mut self, id: LocalId, range: IntRange) {
-        if let Some(frame) = self.frames.last_mut() {
-            frame.insert(id.0, range);
-        }
+        self.scope.insert(id.0, range);
     }
 
     /// Tighten the upper bound of `id` (used when `propagate` sees
-    /// `i < N`). Searches frames from innermost to outermost; on
-    /// miss, seeds a fresh entry in the top frame.
+    /// `i < N`). Tightens the innermost binding in place; on a miss,
+    /// seeds a fresh entry in the top frame.
     pub(crate) fn constrain_hi(&mut self, id: LocalId, hi: i64) {
-        for frame in self.frames.iter_mut().rev() {
-            if let Some(r) = frame.get_mut(&id.0) {
-                r.hi = Some(r.hi.map(|e| e.min(hi)).unwrap_or(hi));
-                return;
-            }
-        }
-        if let Some(frame) = self.frames.last_mut() {
-            frame.insert(
+        if let Some(r) = self.scope.get_mut(&id.0) {
+            r.hi = Some(r.hi.map(|e| e.min(hi)).unwrap_or(hi));
+        } else {
+            self.scope.insert(
                 id.0,
                 IntRange {
                     lo: None,
@@ -214,14 +208,10 @@ impl BoundsScope {
 
     /// Symmetric to `constrain_hi` for `i >= N` / `i > N`.
     pub(crate) fn constrain_lo(&mut self, id: LocalId, lo: i64) {
-        for frame in self.frames.iter_mut().rev() {
-            if let Some(r) = frame.get_mut(&id.0) {
-                r.lo = Some(r.lo.map(|e| e.max(lo)).unwrap_or(lo));
-                return;
-            }
-        }
-        if let Some(frame) = self.frames.last_mut() {
-            frame.insert(
+        if let Some(r) = self.scope.get_mut(&id.0) {
+            r.lo = Some(r.lo.map(|e| e.max(lo)).unwrap_or(lo));
+        } else {
+            self.scope.insert(
                 id.0,
                 IntRange {
                     lo: Some(lo),
@@ -234,12 +224,7 @@ impl BoundsScope {
     /// Look up `id` from innermost frame outward. `None` if no
     /// frame ever bound or constrained it.
     pub(crate) fn range_of(&self, id: LocalId) -> Option<IntRange> {
-        for frame in self.frames.iter().rev() {
-            if let Some(r) = frame.get(&id.0) {
-                return Some(r.clone());
-            }
-        }
-        None
+        self.scope.get(&id.0).cloned()
     }
 }
 

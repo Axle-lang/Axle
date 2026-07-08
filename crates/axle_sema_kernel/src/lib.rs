@@ -18,6 +18,11 @@
 //!   [`dataflow::iterate_to_fixpoint`] folds an arbitrary lattice state to
 //!   convergence under a caller step + hard iteration cap.
 //!
+//! - [`scope`] — the lexically-scoped shadowing key→value stack
+//!   ([`scope::ScopeStack`]): the frame-stack discipline (push/pop a
+//!   nested scope, inner bindings shadow outer, clear-across-all-frames on
+//!   invalidation) a flow-sensitive walker repeats for every scoped fact.
+//!
 //! `axle_sema` supplies the concrete passes and lattices; this crate
 //! supplies the loop, the timing, and the convergence.
 
@@ -26,3 +31,4 @@
 pub mod cfg;
 pub mod dataflow;
 pub mod pass;
+pub mod scope;
