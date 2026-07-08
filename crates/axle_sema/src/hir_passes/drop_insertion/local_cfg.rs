@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 
 use crate::hir_shared::ownership_facts::OwnershipFacts;
-use crate::hir_shared::reclaim_facts::{arg_is_moved, is_fresh_owned_alloc};
+use crate::hir_shared::reclaim_facts::{arg_is_moved, ctor_alloc_args, is_fresh_owned_alloc};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
     HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt,
@@ -296,6 +296,11 @@ impl HirVisit for EscapeWalk<'_> {
             HirExprKind::ArrayRepeat { value, .. } => self.note(value),
             HirExprKind::EnumCtor { payload, .. } => payload.iter().for_each(|p| self.note(p)),
             _ => {}
+        }
+        // `new C(s)` retains s in the new object — an escape, so s is not
+        // uniquely owned after the store.
+        if let Some(args) = ctor_alloc_args(expr) {
+            args.iter().for_each(|a| self.note(a));
         }
         walk_hir_expr(self, expr);
     }

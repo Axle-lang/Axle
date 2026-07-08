@@ -95,12 +95,16 @@ pub(super) fn flow_sensitive_sites(
         max_iters,
     );
 
-    // A store is a reclaim site iff its slot is `Unique` *entering* the node.
+    // A store is a reclaim site iff its slot is `Unique` *entering* the node
+    // AND the store node does not itself escape the slot — an RHS that
+    // re-captures the old value (`s = new C(s)`) aliases it into the new
+    // value, so the displaced value is not free to reclaim even when it was
+    // uniquely owned on entry (the escape lands in the out-state, not entry).
     let mut sites = HashSet::new();
     for (node, effect) in effects.iter().enumerate() {
         if let Some((cand, assign_id)) = effect.store {
             let entry = node_in_state(&out, &preds, node, cand, k);
-            if entry == Slot::Unique {
+            if entry == Slot::Unique && !effect.escapes.contains(&cand) {
                 sites.insert(assign_id);
             }
         }
@@ -150,8 +154,9 @@ mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue,
-        HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId,
+        ArraySize, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
+        HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl,
+        LocalId, TypeId,
     };
 
     fn arr() -> HirType {
@@ -238,5 +243,22 @@ mod tests {
             &[0],
         );
         assert!(s.contains(&HirNodeId::new(10)) && s.contains(&HirNodeId::new(20)));
+    }
+
+    #[test]
+    fn test_flow_self_capturing_store_is_not_a_site() {
+        // `let s = fresh; s = new C(s)@10` — s is Unique entering @10, but the
+        // RHS re-captures s in the new object (ctor-arg escape), so the
+        // displaced value is not free to reclaim: NOT a site.
+        let capturing = ex(
+            11,
+            HirExprKind::HeapAlloc(HirAllocation {
+                ty: TypeId::new(1),
+                args: vec![ex(12, HirExprKind::Local(LocalId::new(0)))],
+                strategy: HirAllocStrategy::LibcMalloc,
+            }),
+        );
+        let s = sites(vec![decl(0, fresh(1)), reassign(10, 0, capturing)], &[0]);
+        assert!(!s.contains(&HirNodeId::new(10)));
     }
 }

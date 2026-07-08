@@ -34,7 +34,9 @@
 use std::collections::HashSet;
 
 use crate::hir_shared::ownership_facts::OwnershipFacts;
-use crate::hir_shared::reclaim_facts::{arg_is_moved, is_fresh_owned_alloc, is_huge_tier_alloc};
+use crate::hir_shared::reclaim_facts::{
+    arg_is_moved, ctor_alloc_args, is_fresh_owned_alloc, is_huge_tier_alloc,
+};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt,
@@ -214,6 +216,13 @@ impl HirVisit for Scan<'_> {
             }
             _ => {}
         }
+        // `new C(s)` retains s in the new object (an `own` ctor param stored
+        // into a field) — a move-out, so s is not a sole owner.
+        if let Some(args) = ctor_alloc_args(expr) {
+            for a in args {
+                self.note_escape(a);
+            }
+        }
         walk_hir_expr(self, expr);
     }
 }
@@ -224,8 +233,8 @@ mod tests {
     use crate::hir_shared::ownership_facts::OwnershipFacts;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, HirAllocStrategy, HirAssignExpr, HirBlock, HirFunction, HirLocal,
-        HirMallocArray, HirNodeId, HirProgram, HirVariableDecl, MallocRuntimeCheck,
+        ArraySize, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirFunction, HirLocal,
+        HirMallocArray, HirNodeId, HirProgram, HirVariableDecl, MallocRuntimeCheck, TypeId,
     };
 
     fn sp() -> Span {
@@ -346,6 +355,27 @@ mod tests {
         let f = func(
             &[(0, arr_ty())],
             vec![decl(0, fresh()), decl(1, local(0)), reassign(0, fresh())],
+        );
+        assert!(eligible(f).is_empty());
+    }
+
+    #[test]
+    fn test_eligible_locals_self_capturing_ctor_reassign_is_not_reclaimed() {
+        // `s = new C(s)` — the new object retains the old `s` (an `own` ctor
+        // parameter stored into a field), so reclaiming old `s` before the
+        // store would free a value the RHS moves in (double-free / UAF). The
+        // constructor-argument escape scan excludes `s`.
+        let capturing = expr(
+            HirExprKind::HeapAlloc(HirAllocation {
+                ty: TypeId::new(1),
+                args: vec![local(0)],
+                strategy: HirAllocStrategy::LibcMalloc,
+            }),
+            arr_ty(),
+        );
+        let f = func(
+            &[(0, arr_ty())],
+            vec![decl(0, fresh()), reassign(0, capturing)],
         );
         assert!(eligible(f).is_empty());
     }

@@ -95,6 +95,22 @@ pub(crate) fn arg_is_moved(ownership: &OwnershipFacts, target: &HirCallTarget, i
     matches!(target, HirCallTarget::Method { .. }) || ownership.retains_arg(target, i)
 }
 
+/// The argument operands of an allocation-constructor expression — `new C(a)`
+/// (`HeapAlloc`), a stack / shared / arena `new` — which the constructed
+/// object may retain (an `own` ctor parameter stored into an owned field). A
+/// candidate passed here escapes into the new object exactly like an
+/// aggregate operand, so every reclaim escape scanner must treat these as
+/// aliasing positions. `None` for a non-allocation expression.
+pub(crate) fn ctor_alloc_args(expr: &HirExpr) -> Option<&[HirExpr]> {
+    match &expr.kind {
+        HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) | HirExprKind::SharedAlloc(a) => {
+            Some(&a.args)
+        }
+        HirExprKind::ArenaAlloc(a) => Some(&a.args),
+        _ => None,
+    }
+}
+
 /// Locals that are clean single-owner move-in temps: a single fresh
 /// allocation definition, never reassigned, and read only as call arguments
 /// or moved (once) into a field / index / deref. Anything else — a
@@ -227,6 +243,15 @@ impl HirVisit for CleanCollect<'_> {
                 }
             }
             _ => {}
+        }
+        // A candidate moved into a constructor (`new C(s)`) is retained by
+        // the new object — an aliasing position the aggregate arms mirror.
+        if let Some(args) = ctor_alloc_args(expr) {
+            for a in args {
+                if let HirExprKind::Local(LocalId(id)) = a.kind {
+                    self.bad.insert(id);
+                }
+            }
         }
         walk_hir_expr(self, expr);
     }
