@@ -10,9 +10,10 @@
 use super::collectors::AssignPairs;
 use super::{collect_exit_escaping_locals, collect_locals, is_returnable_pod, Walker};
 use crate::error::SemanticError;
+use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_stmt_rewrite, HirVisit};
 use axle_hir::NodeBuilder;
-use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
 use std::collections::HashSet;
 
 impl Walker<'_> {
@@ -166,6 +167,26 @@ impl Walker<'_> {
         }
     }
 
+    /// Prepend the old-value cleanup before an eligible owned-local
+    /// reassignment `s = V` (a top-level `Expression` assign to a
+    /// `Local` target in the [`Walker::reclaim_locals`] set). The cleanup
+    /// is `mk_dec_stmt(s)` — the identical origin-aware shape scope-exit
+    /// uses — so the superseded buffer is freed with the same
+    /// `DropArray`/`FreeArray`/`DropOwnedObject` its final value gets, and
+    /// `s` (proven single-owner) is the sole reference to it, so no
+    /// double-free is possible. It runs immediately before the store
+    /// (`out` is flushed in execution order, the reclaim first).
+    fn reclaim_reassigned_local(&mut self, e: &HirExpr, span: Span, out: &mut Vec<HirStmt>) {
+        if let HirExprKind::Assign(a) = &e.kind {
+            if let HirLValue::Local(local) = &a.target {
+                if self.reclaim_locals.contains(local) {
+                    let dec = self.mk_dec_stmt(*local, span);
+                    out.push(dec);
+                }
+            }
+        }
+    }
+
     pub(super) fn handle_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         let span = stmt.span;
         match stmt.kind {
@@ -289,6 +310,7 @@ impl Walker<'_> {
                     HirStmtKind::Expression(e) => {
                         self.stamp_throwing_calls(e, span);
                         self.defuse_realiased_assigns(e);
+                        self.reclaim_reassigned_local(e, span, out);
                     }
                     // An `if (g()) { … }` condition runs with the
                     // current owned locals live; the branches are
@@ -345,6 +367,7 @@ mod tests {
             facts: &facts,
             returns_owned_fresh: &returns_owned_fresh,
             unwind_stamps: &mut unwind_stamps,
+            reclaim_locals: HashSet::new(),
         };
         // No scope pushed: the stack is empty.
         walker.register_cleanup(LocalId::new(0));

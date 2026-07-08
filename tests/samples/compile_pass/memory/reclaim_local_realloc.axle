@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 9
+// Reclaim on owned-LOCAL reassignment: a local `i8[]` (a `malloc<T>(n)`
+// buffer) reassigned inside a loop must free the OLD buffer before the
+// overwrite, without a double-free. The reclaim reuses drop-insertion's
+// origin-aware cleanup (`DropArray`, header + tier correct), so it frees at
+// the real base — not the user pointer. Each iteration allocates two
+// buffers (the declaration and the reassignment); the reclaim frees the
+// first, scope-exit frees the second. 100k iterations that neither leak
+// (flat RSS) nor crash (no double-free) prove each buffer is freed exactly
+// once. Exit 9.
+
+fn main() : i32 {
+    let i : i32 = 0;
+    while (i < 100000) {
+        let s : i8[] = malloc<i8>(8);
+        s = malloc<i8>(16);
+        i = i + 1;
+    }
+    return 9;
+}

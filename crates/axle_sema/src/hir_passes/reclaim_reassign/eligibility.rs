@@ -15,9 +15,8 @@
 //!    never read into a binding, a return, another aggregate/lvalue, or a
 //!    move (`own`/unresolved) call argument;
 //! 4. every store into it moves in a **unique fresh owner** — a fresh
-//!    allocation, or a local proven to be a clean single-owner temp
-//!    ([`clean_move_in_locals`]) — never a bare alias, a self-reference, or
-//!    an opaque call result.
+//!    allocation, or a clean single-owner temp local — never a bare alias,
+//!    a self-reference, or an opaque call result.
 //!
 //! Under 1–4 the field is the sole reference to every value it holds, so
 //! the reclaim (run before `drop_insertion`, which frees the *final* value)
@@ -27,12 +26,13 @@ use std::collections::{HashMap, HashSet};
 
 use crate::hir_builder::synth_dtor::field_cleanup::{owned_field_cleanup, FieldCleanup};
 use crate::hir_shared::ownership_facts::OwnershipFacts;
+use crate::hir_shared::reclaim_facts::{arg_is_moved, clean_move_in_locals, is_safe_move_in};
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue, HirProgram, HirStmt,
-    HirStmtKind, HirType, LocalId, StringElemOwnership, TypeId,
+    HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
+    HirType, StringElemOwnership, TypeId,
 };
 
 /// The per-field cleanup shape a reclaim reuses (the same the destructor
@@ -106,7 +106,7 @@ impl FieldPlan {
             let Some(cleanup) = owned_field_cleanup(&ty, &dtor_classes, string_elems) else {
                 continue;
             };
-            if !is_single_owner_free(&cleanup) {
+            if !is_field_single_owner_free(&cleanup) {
                 continue;
             }
             eligible.insert(key, FieldReclaim { ty, cleanup });
@@ -115,11 +115,11 @@ impl FieldPlan {
     }
 }
 
-/// `true` for the cleanup shapes whose release frees a single-owner
+/// `true` for the field cleanup shapes whose release frees a single-owner
 /// allocation outright — the ones safe to run on a superseded value. A
 /// refcounted `RefcountDec` / `WeakDec` is excluded: overwriting the slot
 /// should decrement, but that coordination is left to `refcount_balance`.
-fn is_single_owner_free(cleanup: &FieldCleanup) -> bool {
+fn is_field_single_owner_free(cleanup: &FieldCleanup) -> bool {
     matches!(
         cleanup,
         FieldCleanup::FreeArray(_) | FieldCleanup::DropObject(_)
@@ -166,38 +166,6 @@ fn string_elem_ownership(program: &HirProgram, origin: TypeId, index: u32) -> St
     }
 }
 
-/// `true` when `expr` produces a fresh, singly-owned heap value — the safe
-/// right-hand side of a move-in store. A call result (no owned-array
-/// producer analysis exists) and a bare read are excluded.
-fn is_fresh_owned_alloc(expr: &HirExpr) -> bool {
-    matches!(
-        expr.kind,
-        HirExprKind::HeapAlloc(_)
-            | HirExprKind::MallocArray(_)
-            | HirExprKind::ArrayInit(_)
-            | HirExprKind::HeapArrayInit { .. }
-            | HirExprKind::ArrayRepeat { .. }
-            | HirExprKind::StructInit(_)
-    )
-}
-
-/// `true` when storing `value` into an owned field moves in a unique owner:
-/// a fresh allocation, or a clean single-owner temp local.
-fn is_safe_move_in(value: &HirExpr, clean: &HashSet<u32>) -> bool {
-    match &value.kind {
-        HirExprKind::Local(LocalId(id)) => clean.contains(id),
-        _ => is_fresh_owned_alloc(value),
-    }
-}
-
-/// `true` when passing a candidate as argument `i` of `target` moves it out
-/// (an `own` parameter, or an unresolved / method callee that may retain
-/// it) — the same policy `ffi_string_ownership` applies. A resolved borrow
-/// argument does not move.
-fn arg_is_moved(ownership: &OwnershipFacts, target: &axle_hir::HirCallTarget, i: usize) -> bool {
-    matches!(target, axle_hir::HirCallTarget::Method { .. }) || ownership.retains_arg(target, i)
-}
-
 /// Peel `Cast` wrappers to a bare field access, yielding its `(origin,
 /// index)` key when the expression is a whole-field read.
 fn field_key(expr: &HirExpr) -> Option<(TypeId, u32)> {
@@ -206,147 +174,6 @@ fn field_key(expr: &HirExpr) -> Option<(TypeId, u32)> {
         HirExprKind::Cast(c) => field_key(&c.expr),
         _ => None,
     }
-}
-
-/// Locals that are clean single-owner move-in temps: a single fresh
-/// allocation definition, never reassigned, and read only as call arguments
-/// or moved (once) into a field / index / deref. Anything else — a
-/// `let a = b` alias, a return, an aggregate operand, an `own`-arg move-out
-/// — disqualifies the local (it is not the sole owner of its value).
-pub(super) fn clean_move_in_locals(f: &HirFunction, ownership: &OwnershipFacts) -> HashSet<u32> {
-    // Single fresh-alloc definitions.
-    let mut def_alloc: HashMap<u32, bool> = HashMap::new();
-    let mut multi_def: HashSet<u32> = HashSet::new();
-    // Locals in a disqualifying (aliasing / escaping) position.
-    let mut bad: HashSet<u32> = HashSet::new();
-    // Count of moves into a container slot (a second move shares the value).
-    let mut moved_in: HashMap<u32, u32> = HashMap::new();
-
-    struct Collect<'a> {
-        ownership: &'a OwnershipFacts,
-        def_alloc: &'a mut HashMap<u32, bool>,
-        multi_def: &'a mut HashSet<u32>,
-        bad: &'a mut HashSet<u32>,
-        moved_in: &'a mut HashMap<u32, u32>,
-    }
-    impl Collect<'_> {
-        fn note_def(&mut self, local: u32, init: Option<&HirExpr>) {
-            if self.def_alloc.contains_key(&local) {
-                self.multi_def.insert(local);
-            }
-            self.def_alloc
-                .insert(local, init.is_some_and(is_fresh_owned_alloc));
-        }
-    }
-    impl HirVisit for Collect<'_> {
-        fn visit_block(&mut self, block: &HirBlock) {
-            if let Some(tail) = block.result.as_ref() {
-                if let HirExprKind::Local(LocalId(id)) = tail.kind {
-                    self.bad.insert(id);
-                }
-            }
-            walk_hir_block(self, block);
-        }
-        fn visit_stmt(&mut self, stmt: &HirStmt) {
-            match &stmt.kind {
-                HirStmtKind::VariableDecl(decl) => {
-                    self.note_def(decl.local.0, decl.init.as_ref());
-                    // `let a = b` — a aliases b's buffer.
-                    if let Some(HirExprKind::Local(LocalId(id))) =
-                        decl.init.as_ref().map(|e| &e.kind)
-                    {
-                        self.bad.insert(*id);
-                    }
-                }
-                HirStmtKind::Return(Some(e)) => {
-                    if let HirExprKind::Local(LocalId(id)) = e.kind {
-                        self.bad.insert(id);
-                    }
-                }
-                _ => {}
-            }
-            walk_hir_stmt(self, stmt);
-        }
-        fn visit_expr(&mut self, expr: &HirExpr) {
-            // A reassignment `b = …` gives b a second definition.
-            if let Some(LocalId(id)) = expr.lvalue_write_target().and_then(HirLValue::as_local) {
-                self.multi_def.insert(id);
-            }
-            match &expr.kind {
-                HirExprKind::Assign(a) => match &a.target {
-                    // Move into a container slot — allowed once.
-                    HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_) => {
-                        if let HirExprKind::Local(LocalId(id)) = a.value.kind {
-                            *self.moved_in.entry(id).or_insert(0) += 1;
-                        }
-                    }
-                    // `a = b` between locals/params — a competing alias.
-                    HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {
-                        if let HirExprKind::Local(LocalId(id)) = a.value.kind {
-                            self.bad.insert(id);
-                        }
-                    }
-                },
-                HirExprKind::Call(call) => {
-                    for (i, arg) in call.args.iter().enumerate() {
-                        if let HirExprKind::Local(LocalId(id)) = arg.kind {
-                            if arg_is_moved(self.ownership, &call.target, i) {
-                                self.bad.insert(id);
-                            }
-                        }
-                    }
-                }
-                HirExprKind::StructInit(init) => {
-                    for fld in &init.fields {
-                        if let HirExprKind::Local(LocalId(id)) = fld.value.kind {
-                            self.bad.insert(id);
-                        }
-                    }
-                }
-                HirExprKind::ArrayInit(elems) => {
-                    for el in elems {
-                        if let HirExprKind::Local(LocalId(id)) = el.kind {
-                            self.bad.insert(id);
-                        }
-                    }
-                }
-                HirExprKind::ArrayRepeat { value, .. } => {
-                    if let HirExprKind::Local(LocalId(id)) = value.kind {
-                        self.bad.insert(id);
-                    }
-                }
-                HirExprKind::EnumCtor { payload, .. } => {
-                    for p in payload {
-                        if let HirExprKind::Local(LocalId(id)) = p.kind {
-                            self.bad.insert(id);
-                        }
-                    }
-                }
-                _ => {}
-            }
-            walk_hir_expr(self, expr);
-        }
-    }
-
-    let mut c = Collect {
-        ownership,
-        def_alloc: &mut def_alloc,
-        multi_def: &mut multi_def,
-        bad: &mut bad,
-        moved_in: &mut moved_in,
-    };
-    walk_hir_function(&mut c, f);
-
-    def_alloc
-        .iter()
-        .filter(|(id, is_alloc)| {
-            **is_alloc
-                && !multi_def.contains(id)
-                && !bad.contains(id)
-                && moved_in.get(id).copied().unwrap_or(0) <= 1
-        })
-        .map(|(id, _)| *id)
-        .collect()
 }
 
 /// The whole-program disqualifier: records every field that is stored into,

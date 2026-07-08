@@ -226,6 +226,7 @@ mod tests {
                 facts: &self.facts,
                 returns_owned_fresh: &self.returns_owned_fresh,
                 unwind_stamps: &mut self.unwind_stamps,
+                reclaim_locals: HashSet::new(),
             }
         }
     }

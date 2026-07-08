@@ -468,7 +468,7 @@ mod tests {
     fn forward_dataflow_propagates_along_a_linear_chain() {
         // 0→1→2→3, each node adds 1 to its in-state. Entry into node 0 is 0.
         let preds = vec![vec![], vec![0], vec![1], vec![2]];
-        let out = forward_dataflow(&preds, 0u32, 0u32, |p| max_meet(p), |_n, &i| i + 1, 16);
+        let out = forward_dataflow(&preds, 0u32, 0u32, max_meet, |_n, &i| i + 1, 16);
         assert_eq!(out, vec![1, 2, 3, 4]);
     }
 
@@ -482,7 +482,7 @@ mod tests {
             &preds,
             0u32,
             0u32,
-            |p| max_meet(p),
+            max_meet,
             |n, &i| match n {
                 1 => i + 10,
                 2 => i + 20,
@@ -504,7 +504,7 @@ mod tests {
             &preds,
             0u32,
             0u32,
-            |p| max_meet(p),
+            max_meet,
             |n, &i| match n {
                 1 => (i + 1).min(5),
                 2 => i,
@@ -525,7 +525,7 @@ mod tests {
             &preds,
             0u32,
             0u32,
-            |p| max_meet(p),
+            max_meet,
             |n, &i| match n {
                 1 => i + 1,
                 2 => i,
@@ -541,13 +541,13 @@ mod tests {
         // Two disconnected entry nodes (0 and 1, both no preds) each take the
         // entry state; node 2 (pred 1) flows from node 1. Entry = 7.
         let preds = vec![vec![], vec![], vec![1]];
-        let out = forward_dataflow(&preds, 7u32, 0u32, |p| max_meet(p), |_n, &i| i, 8);
+        let out = forward_dataflow(&preds, 7u32, 0u32, max_meet, |_n, &i| i, 8);
         assert_eq!(out, vec![7, 7, 7]);
     }
 
     #[test]
     fn forward_dataflow_empty_graph_yields_empty_vec() {
-        let out = forward_dataflow(&[], 0u32, 0u32, |p| max_meet(p), |_n, &i| i, 8);
+        let out = forward_dataflow(&[], 0u32, 0u32, max_meet, |_n, &i| i, 8);
         assert!(out.is_empty());
     }
 }
