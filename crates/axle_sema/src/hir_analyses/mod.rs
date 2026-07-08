@@ -24,6 +24,7 @@
 pub mod alloc_routing;
 pub mod arena_usage;
 pub mod call_effects;
+mod call_graph;
 pub mod cold_fn;
 pub mod ctor_init;
 pub mod ffi_string_ownership;

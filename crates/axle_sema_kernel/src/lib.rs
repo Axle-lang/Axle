@@ -13,7 +13,8 @@
 //!   check.
 //! - [`dataflow`] — the monotone fixpoint engines:
 //!   [`dataflow::grow_fixpoint`] / [`dataflow::propagate`] drive a growing
-//!   set of node ids to its least fixpoint, and
+//!   set of node ids to its least fixpoint, [`dataflow::nodes_on_cycle`]
+//!   reports which nodes lie on a directed cycle, and
 //!   [`dataflow::iterate_to_fixpoint`] folds an arbitrary lattice state to
 //!   convergence under a caller step + hard iteration cap.
 //!

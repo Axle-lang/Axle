@@ -47,6 +47,17 @@ pub const MEMCPY_INLINE_MAX_BYTES: u64 = 64;
 /// and LLVM's cost model takes over.
 pub const INLINE_HINT_STMT_THRESHOLD: usize = 5;
 
+/// Maximum recursive statement count (statements at every nesting depth,
+/// not just top-level) for sema to stamp `InlineHint::Always` on a small,
+/// non-recursive, non-arena function. At `-O0` the only inliner that runs
+/// is the `always-inline` pass, so folding these small bodies has to be
+/// requested explicitly here — LLVM's cost-model inliner never runs.
+/// A *moderate* budget: large enough to fold hot leaf helpers with a loop
+/// (e.g. a Collatz-length kernel), small enough to bound code growth and
+/// compile time. Distinct from [`INLINE_HINT_STMT_THRESHOLD`], which is a
+/// top-level-only count driving the softer `Hint`.
+pub const INLINE_ALWAYS_STMT_THRESHOLD: usize = 16;
+
 /// Maximum count `N` for sema to stack-promote a `T[N]` literal in
 /// `expr::mem::collections`. Pairs with
 /// [`STACK_ARRAY_BYTES_THRESHOLD`] : both gates must hold. Bounds the
