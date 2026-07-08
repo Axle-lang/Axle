@@ -19,6 +19,34 @@ use std::time::SystemTime;
 /// A canonical, always-valid program used as the compiler's self-test.
 const CANARY: &str = "fn main() : void { }";
 
+/// `axle_restart` — ask the server to exit so the MCP client relaunches it.
+///
+/// The server links `axle_codegen` / `axle_sema` **in-process**, so a
+/// running instance is pinned to the compiler it was built with; a rebuilt
+/// `axle-mcp` binary only takes effect on a fresh process. This tool closes
+/// that gap without a manual session reload: rebuild first
+/// (`cargo build -p axle_mcp`), then call this. The response envelope is
+/// written, then a detached thread exits the process a moment later; the
+/// MCP client relaunches the (now-fresh) binary on the disconnect.
+pub fn restart(_args: &Value) -> Envelope {
+    // Exit *after* this call returns, so the protocol layer can serialise
+    // and flush the response before stdout closes. The client sees a clean
+    // disconnect and respawns the server per its launch config.
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        std::process::exit(0);
+    });
+    Envelope::new(
+        Verdict::Pass,
+        "axle-mcp is exiting; the client relaunches the freshly built binary on reconnect"
+            .to_string(),
+    )
+    .with_data(json!({
+        "action": "restart",
+        "note": "rebuild axle-mcp BEFORE calling this, else the relaunched server is byte-identical",
+    }))
+}
+
 /// `axle_doctor` — is the environment sound? Sema + codegen the canary,
 /// fold in stdlib freshness, and return a single verdict.
 pub fn doctor(_args: &Value) -> Envelope {

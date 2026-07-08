@@ -160,6 +160,11 @@ pub fn list_json() -> Value {
             "Are any stdlib .axle sources newer than this axle-mcp binary (which embeds the baked bitcode)? Detects the silent-stale scam. Suggests the rebuild command.",
             json!({}),
         ),
+        tool(
+            "axle_restart",
+            "Exit the server so the client relaunches it — picks up a rebuilt axle-mcp binary (the compiler is linked in-process, so a rebuild only takes effect on a fresh process). Rebuild first (`cargo build -p axle_mcp`), then call this after any compiler-crate change to refresh the introspection tools.",
+            json!({}),
+        ),
     ])
 }
 
@@ -181,6 +186,7 @@ pub fn call(name: &str, args: &Value) -> Envelope {
         "sandbox_clean" => sandbox::clean(args),
         "axle_doctor" => health::doctor(args),
         "axle_stdlib_freshness" => health::stdlib_freshness(args),
+        "axle_restart" => health::restart(args),
         other => Envelope::new(Verdict::Fail, format!("unknown tool `{other}`")).with_error(
             ErrorInfo::tool("E_UNKNOWN_TOOL", format!("no such tool `{other}`")),
         ),
