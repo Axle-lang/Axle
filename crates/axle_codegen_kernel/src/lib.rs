@@ -19,10 +19,14 @@
 //! - [`layout`] — [`layout::AbiLayout`], the datalayout-driven ABI
 //!   size / alignment oracle a back-end queries for concrete `align N`
 //!   / `dereferenceable(N)` operands.
+//! - [`dense_map`] — [`dense_map::DenseMap`], the monotone-`u32`-keyed
+//!   id → slot store the back-end's per-function binding state rides
+//!   instead of a `HashMap` (direct indexing for ids minted in order).
 
 #![forbid(unsafe_code)]
 
 pub mod builder;
+pub mod dense_map;
 pub mod diamond;
 pub mod layout;
 
@@ -33,5 +37,6 @@ pub use builder::{
     expect_aggregate_struct, expect_float, expect_int, expect_ptr, expect_struct, expect_vector,
     FnBuilder, IrError, IrResult, PhiSeal,
 };
+pub use dense_map::DenseMap;
 pub use diamond::Diamond;
 pub use layout::AbiLayout;
