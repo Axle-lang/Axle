@@ -1,6 +1,10 @@
-//! Reclaim-on-reassignment — free the OLD value of an owned single-owner
-//! slot immediately before a store overwrites it, so an owned buffer is not
-//! leaked when its holding slot is reassigned.
+//! Reclaim-on-reassignment for owned **fields** — free the OLD value of an
+//! owned single-owner field immediately before a `receiver.field = V` store
+//! overwrites it, so an owned buffer is not leaked when the field is
+//! reassigned. (The sibling for owned **locals** is
+//! `hir_passes::drop_insertion::local_reclaim`, which frees through
+//! drop-insertion's origin-aware `mk_dec_stmt`; both share the move
+//! predicates in `hir_shared::reclaim_facts`.)
 //!
 //! Pipeline role: an interleaved mutating step in the blocking-checks
 //! schedule, after `ownership` (E0513 has established the single-owner fill
@@ -11,10 +15,10 @@
 //! build (`StringBuilder._reserve`'s `self.data = bigger` grow is the
 //! motivating leak).
 //!
-//! Scope (this stage): **fields only**. A store `receiver.field = V` where
-//! `field` is an owned single-owner heap slot (`FreeArray` / `DropObject`
-//! cleanup — `HeapShared`/`HeapWeak` refcounted slots are left to their
-//! existing balance) gets a reclaim of the old `receiver.field` prepended.
+//! A store `receiver.field = V` where `field` is an owned single-owner heap
+//! slot (`FreeArray` / `DropObject` cleanup — `HeapShared`/`HeapWeak`
+//! refcounted slots are left to their existing balance) gets a reclaim of
+//! the old `receiver.field` prepended.
 //!
 //! Safety (double-free impossible by construction): the reclaim fires only
 //! for a field the analysis proves is **never aliased-out** anywhere in the

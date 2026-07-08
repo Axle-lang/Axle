@@ -73,11 +73,11 @@ fn blocking_checks() -> Result<Schedule<HirProgram, Vec<SemanticError>, CheckFla
         // destructor frees release the slot's FINAL value — the reclaim
         // releases each SUPERSEDED value, a disjoint set, so no allocation
         // is freed twice.
-        step("reclaim_reassign", &["refcount_balance"], |p, _e| {
-            transforms::reclaim_reassign::run(p)
+        step("field_reclaim", &["refcount_balance"], |p, _e| {
+            transforms::field_reclaim::run(p)
         }),
         // Mutating transform: drop insertion — the one transform that also pushes errors.
-        step("drop_insertion", &["reclaim_reassign"], |p, e| {
+        step("drop_insertion", &["field_reclaim"], |p, e| {
             transforms::drop_insertion::run(p, e)
         }),
         // `exception_check` must observe the cleanups drop insertion
@@ -146,7 +146,7 @@ mod tests {
     const EXPECTED_ORDER: &[&str] = &[
         "ownership",
         "refcount_balance",
-        "reclaim_reassign",
+        "field_reclaim",
         "drop_insertion",
         "exception_check",
         "flow",
