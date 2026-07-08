@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 42
+// A field-projection alias is promoted to owner when its field is reassigned.
+// `let old = self.buf` captures the field's buffer as a non-owning alias;
+// `self.buf = malloc(...)` then makes the field abandon that buffer, so `old`
+// becomes its sole owner and is freed at scope exit — the pattern the stdlib
+// HashMap uses to grow (`__rehashInto`). Without the promotion the old buffer
+// leaks; a double-free would corrupt the result. Reading `old` after the
+// reassignment (valid until scope exit) and returning a value derived from it
+// proves the buffer stayed live until its single free.
+
+class Grow {
+    buf : i8[];
+    constructor() { self.buf = malloc<i8>(4); self.buf[0] = 10 as i8; }
+    fn grow(mut self) {
+        let old : i8[] = self.buf;
+        self.buf = malloc<i8>(16);
+        self.buf[0] = (old[0] as i32 + 32) as i8;
+    }
+}
+
+fn main() : i32 {
+    let g : Grow = new Grow();
+    g.grow();
+    return g.buf[0] as i32;
+}

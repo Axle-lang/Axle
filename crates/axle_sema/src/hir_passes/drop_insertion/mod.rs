@@ -95,7 +95,7 @@ use std::collections::{HashMap, HashSet};
 
 use collectors::{
     collect_exit_escaping_locals, collect_explicit_freed, collect_locals, collect_moved_out,
-    collect_owning_enums, collect_transition_consumed,
+    collect_owning_enums, collect_transition_consumed, PlaceRoot,
 };
 
 use crate::hir_analyses::alloc_routing::{classify_array_buffer_init, ArrayBufferDrop};
@@ -232,6 +232,7 @@ fn rewrite_function(
         fn_span: f.span,
         loop_scope_depth: Vec::new(),
         owned_array_locals: HashSet::new(),
+        field_aliases: HashMap::new(),
         owned_weak_locals: HashSet::new(),
         destructors: tables.destructors,
         owning_enums: tables.owning_enums,
@@ -308,6 +309,10 @@ pub(super) struct Walker<'a> {
     /// declaration alias (`let a = b`) and the reassignment defuse
     /// (`a = c`) consult, so a shared buffer is freed exactly once.
     pub(super) owned_array_locals: HashSet<LocalId>,
+    /// Projection-alias locals of an owned-array field (`let old = self.f`).
+    /// Reassigning `self.f` abandons that buffer, so the alias is promoted to
+    /// its sole owner and freed at scope exit (`promote_field_aliases`).
+    pub(super) field_aliases: HashMap<(PlaceRoot, u32), Vec<LocalId>>,
     /// `Weak<T>` (`HeapWeak`) buffer locals registered for a scope-exit
     /// `WeakDec`. A weak reference has a `WeakDec` but no `WeakInc`
     /// counterpart in the HIR, so `refcount_balance` cannot balance an

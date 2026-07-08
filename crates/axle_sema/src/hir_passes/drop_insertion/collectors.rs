@@ -336,6 +336,50 @@ pub(super) fn init_reads_projection(expr: &HirExpr) -> bool {
     }
 }
 
+/// Root of a simple place expression — enough to match a field READ
+/// (`let b = self.f`) against a later field STORE (`self.f = …`) of the same
+/// field within one function. A complex receiver (`a.b.f`) has no root and
+/// is not tracked (the reassignment-ownership promotion then conservatively
+/// leaves the aliasing local a non-owner).
+#[derive(PartialEq, Eq, Hash, Clone, Copy, Debug)]
+pub(crate) enum PlaceRoot {
+    /// The method's `self` receiver.
+    SelfRecv,
+    /// A bare local / parameter receiver.
+    Local(u32),
+}
+
+fn receiver_root(expr: &HirExpr) -> Option<PlaceRoot> {
+    match &expr.kind {
+        HirExprKind::SelfExpr => Some(PlaceRoot::SelfRecv),
+        HirExprKind::Local(id) => Some(PlaceRoot::Local(id.0)),
+        HirExprKind::Cast(c) => receiver_root(&c.expr),
+        _ => None,
+    }
+}
+
+/// The `(receiver-root, field-index)` key of a field-projection READ
+/// (`self.f`, `local.f`), peeling casts. `None` for an element projection
+/// (`arr[i]`) or a complex receiver.
+pub(super) fn projection_field_key(init: &HirExpr) -> Option<(PlaceRoot, u32)> {
+    match &init.kind {
+        HirExprKind::Field(fe) => Some((receiver_root(&fe.receiver)?, fe.index)),
+        HirExprKind::Cast(c) => projection_field_key(&c.expr),
+        _ => None,
+    }
+}
+
+/// The `(receiver-root, field-index)` key of a field-STORE lvalue, matching
+/// [`projection_field_key`] of the corresponding read.
+pub(super) fn lvalue_field_key(lv: &HirLValue) -> Option<(PlaceRoot, u32)> {
+    match lv {
+        HirLValue::Field {
+            receiver, index, ..
+        } => Some((receiver_root(receiver)?, *index)),
+        _ => None,
+    }
+}
+
 /// Collects every `target = src` reassignment between two bare locals
 /// reachable in an expression — the top-level `a = c` *and* one nested in
 /// a compound expression, an argument, or a value-position block arm — so

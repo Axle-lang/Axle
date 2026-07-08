@@ -554,6 +554,7 @@ mod tests {
                 fn_span: sp(),
                 loop_scope_depth: Vec::new(),
                 owned_array_locals: HashSet::new(),
+                field_aliases: HashMap::new(),
                 owned_weak_locals: HashSet::new(),
                 destructors: &self.destructors,
                 stack_dtor_classes: HashMap::new(),
