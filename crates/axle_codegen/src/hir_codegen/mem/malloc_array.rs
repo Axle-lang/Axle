@@ -181,7 +181,7 @@ fn widen_count_to_i64<'ctx, 'hir>(
 /// `malloc<i8>(32)`) must not emit a constexpr. A dynamic count emits
 /// real instructions — one operand is a runtime value, so nothing
 /// folds to a constexpr.
-fn array_total_bytes<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     count: inkwell::values::IntValue<'ctx>,
     elem_ty: inkwell::types::BasicTypeEnum<'ctx>,

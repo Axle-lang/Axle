@@ -38,29 +38,6 @@ D 🔧 Refactor/maintenance · E 🛠️ Tooling/infra · F 📚 Docs · G 📌 
 
 *Tout ce qui crashe, corrompt la mémoire ou miscompile — par sévérité décroissante.*
 
-### 0.−1. Champ `T[]` huge-tier libéré par `libc::free` (dtor + scope-exit) 🔴 pré-existant
-
-Un champ `T[]` (ou un local `T[]` value) contenant un buffer **huge/mmap**
-(`malloc<T>(N)` avec `N` constant ≥ `HUGE_PAGE_MIN_BYTES`) est classé
-`FieldCleanup::FreeArray` par `synth_dtor::owned_field_cleanup`, dont le
-lowering (`codegen/alloc/array_free.rs`) libère **toujours** la base libc —
-jamais `__axle_runtime_huge_free` (munmap). Résultat : `libc::free` sur un
-buffer mmap → corruption / SIGSEGV. Reproduit sur `dev` (hors feature
-reclaim) :
-
-```
-class C { buf : i8[]; constructor(){ self.buf = malloc<i8>(8); }
-  fn big(mut self){ self.buf = malloc<i8>(3000000); } }
-fn main() : i32 { let c = new C(); c.big(); return 4; }   // exit 139
-```
-
-`owned_field_cleanup` n'a pas d'équivalent du `array_drops`
-`huge_size`/`DropArray` que les locaux ont (`emit_dec.rs`). La passe
-`field_reclaim` **évite déjà** d'y ajouter un second free fautif (garde
-`is_huge_tier_alloc`), mais le dtor lui-même reste à corriger : router un
-champ owned-array huge vers un free porteur-de-taille (comme `DropArray`),
-ou interdire un champ `T[]` statiquement-huge. Orthogonal au reclaim.
-
 ### 0.0. Sprint-09 refonte kernel L0 — état (audit clôturé, dossier archivé)
 
 Refonte « kernel constructeur de langage » (extraction de la mécanique

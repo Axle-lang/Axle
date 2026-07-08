@@ -283,7 +283,12 @@ pub unsafe extern "C" fn __axle_runtime_huge_free(ptr: *mut c_void, size: usize)
     }
     #[cfg(target_os = "linux")]
     {
-        if size >= HUGE_THRESHOLD {
+        // A real mmap'd huge buffer is 2 MiB-aligned (the alloc path
+        // guarantees it); a huge-*sized* allocation that fell back to libc
+        // malloc under mmap pressure is not, and must be released with
+        // `libc::free`, never `munmap`. Gate the unmap on both the size and
+        // the alignment so the fallback path is freed correctly.
+        if size >= HUGE_THRESHOLD && (ptr as usize) & (HUGE_THRESHOLD - 1) == 0 {
             let aligned = round_up_to_huge(size);
             libc::munmap(ptr, aligned);
             return;

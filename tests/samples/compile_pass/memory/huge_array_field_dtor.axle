@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 7
+// An owned T[] field holding a statically-huge (>= 2 MiB) buffer is mmap'd
+// by the huge tier, so its destructor must release it with munmap, not
+// libc::free. The array-field free reads the [capacity|length] header,
+// recomputes the exact byte size, and routes through the tier-dispatching
+// huge_free — so a huge field is unmapped and a small one is libc-freed.
+// Freeing a 3 MB mmap'd field with libc::free segfaults (exit 139); a clean
+// exit 7 proves the destructor released it through the correct allocator.
+
+class C {
+    buf : i8[];
+    constructor() {
+        self.buf = malloc<i8>(3000000);
+        self.buf[0] = 7 as i8;
+    }
+}
+
+fn main() : i32 {
+    let c = new C();
+    return c.buf[0] as i32;
+}

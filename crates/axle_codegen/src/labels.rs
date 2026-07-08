@@ -362,6 +362,8 @@ pub const LL_ARR_FILL_NEXT: &str = "arr.fill.next";
 // type carries an ownership header (refcount) or a destructor.
 pub const LL_ARR_FREE_LEN_GEP: &str = "arr.free.len.gep";
 pub const LL_ARR_FREE_LEN: &str = "arr.free.len";
+pub const LL_ARR_FREE_CAP_GEP: &str = "arr.free.cap.gep";
+pub const LL_ARR_FREE_CAP: &str = "arr.free.cap";
 pub const LL_ARR_FREE_I_SLOT: &str = "arr.free.i.slot";
 pub const LL_ARR_FREE_IV: &str = "arr.free.iv";
 pub const LL_ARR_FREE_IN_RANGE: &str = "arr.free.in_range";
