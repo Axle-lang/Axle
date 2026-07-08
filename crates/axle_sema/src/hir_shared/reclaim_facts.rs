@@ -13,6 +13,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::hir_shared::ownership_facts::OwnershipFacts;
+use axle_common::limits::HUGE_PAGE_MIN_BYTES;
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
@@ -20,6 +21,44 @@ use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
     LocalId,
 };
+
+/// `true` when `expr` is an array allocation `alloc_routing` will route to
+/// the **huge (mmap) tier** — a `malloc<T>(N)` / `T[N](v)` whose
+/// *statically-constant* total byte size is `>= HUGE_PAGE_MIN_BYTES`. Such a
+/// buffer is released by `__axle_runtime_huge_free` (munmap), not `libc
+/// free`, so a reclaim — which frees through the libc-tier `FreeArray`
+/// (fields) or the declaration-derived `DropArray` plan (locals) — must NOT
+/// fire for it, on pain of freeing an mmap buffer with `libc::free` (heap
+/// corruption).
+///
+/// Mirrors `alloc_routing::strategy::decide_malloc_array`'s huge condition
+/// (`const_count × elem_size >= HUGE_PAGE_MIN_BYTES`, the SSOT threshold): a
+/// *variable* count routes to `LibcMalloc` (freed by libc, matching the
+/// reclaim), so it is correctly NOT flagged. The safety-critical direction
+/// is "never under-report huge" — the mirror is exact and the threshold is
+/// the shared constant, so it cannot silently drift into a missed huge
+/// buffer.
+pub(crate) fn is_huge_tier_alloc(expr: &HirExpr) -> bool {
+    let total = match &expr.kind {
+        HirExprKind::MallocArray(m) => const_total_bytes(&m.count, m.elem.storage_size_bytes()),
+        HirExprKind::ArrayRepeat { value, count, .. } => {
+            const_total_bytes(count, value.ty.storage_size_bytes())
+        }
+        _ => None,
+    };
+    total.is_some_and(|t| t >= HUGE_PAGE_MIN_BYTES)
+}
+
+/// `count * elem_size` when `count` is a non-negative integer literal and
+/// the element size is known; `None` (⇒ not the huge tier) otherwise — the
+/// same shape as `alloc_routing::strategy::const_count`.
+fn const_total_bytes(count: &HirExpr, elem_size: Option<u64>) -> Option<u64> {
+    let c = count
+        .as_int_literal()
+        .filter(|n| *n >= 0)
+        .map(|n| n as u64)?;
+    elem_size?.checked_mul(c)
+}
 
 /// `true` when `expr` produces a fresh, singly-owned heap value — the safe
 /// right-hand side of a move-in store. A call result (no owned-array
@@ -194,10 +233,41 @@ impl HirVisit for CleanCollect<'_> {
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirCallExpr, HirNodeId, HirType};
+    use axle_hir::{
+        HirAllocStrategy, HirCallExpr, HirMallocArray, HirNodeId, HirType, MallocRuntimeCheck,
+    };
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I8, kind)
+    }
+
+    fn malloc_array(count: HirExpr) -> HirExpr {
+        expr(HirExprKind::MallocArray(HirMallocArray {
+            elem: HirType::I8,
+            count: Box::new(count),
+            strategy: HirAllocStrategy::LibcMalloc,
+            runtime_check: MallocRuntimeCheck::None,
+            zero_data: false,
+        }))
+    }
+
+    #[test]
+    fn test_is_huge_tier_alloc_flags_only_constant_huge_arrays() {
+        // 3 MB of i8 (constant) → huge (mmap) tier → flagged (must never be
+        // reclaimed by the libc-tier free).
+        assert!(is_huge_tier_alloc(&malloc_array(expr(
+            HirExprKind::IntLiteral(3_000_000)
+        ))));
+        // 16 bytes → libc tier → not flagged.
+        assert!(!is_huge_tier_alloc(&malloc_array(expr(
+            HirExprKind::IntLiteral(16)
+        ))));
+        // A dynamic count routes to LibcMalloc (freed by libc), never huge.
+        assert!(!is_huge_tier_alloc(&malloc_array(expr(
+            HirExprKind::Local(LocalId::new(0))
+        ))));
+        // A non-array allocation is never the huge array tier.
+        assert!(!is_huge_tier_alloc(&expr(HirExprKind::ArrayInit(vec![]))));
     }
 
     #[test]
