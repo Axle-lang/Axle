@@ -15,17 +15,10 @@
 //!   ownership flow analysis's loop-body convergence). The kernel owns the
 //!   converge-until-`state == prev` loop and the cap; the caller supplies
 //!   the state, the transfer, and the branch `meet`.
-//! - **Forward dataflow over an explicit control-flow graph** — a per-node
-//!   lattice state solved to a fixpoint over a predecessor adjacency
-//!   ([`forward_dataflow`]). The kernel owns the propagation and
-//!   convergence; the caller supplies the CFG shape (predecessor lists),
-//!   the entry state, the branch `meet`, and the per-node transfer. This is
-//!   the reusable foundation a flow-sensitive sema analysis rides instead
-//!   of hand-rolling its own forward walk + branch join + loop fixpoint.
 //!
-//! Nothing here names an Axle type — node ids are bare `u32` / `usize`, the
-//! lattice state is a caller generic, the predicates / transfers / CFG shape
-//! are the caller's data and closures — so it stays L0 (R-09).
+//! Nothing here names an Axle type — node ids are bare `u32`, the lattice
+//! state is a caller generic, the predicates / transfers are the caller's
+//! closures — so it stays L0 (R-09).
 
 use std::collections::{HashSet, VecDeque};
 
@@ -169,73 +162,6 @@ where
         iterations,
         converged,
     }
-}
-
-/// A forward dataflow fixpoint over an explicit control-flow graph given
-/// by its predecessor adjacency. `preds[n]` lists the node indices whose
-/// **out**-state flows into node `n`; `preds.len()` is the node count and
-/// nodes are `0..preds.len()`. Returns the converged **out**-state of every
-/// node (index = node id): `out[n] = transfer(n, in[n])`, where the
-/// in-state is `entry` for a node with no predecessors, else
-/// `meet(&[out[p] for p in preds[n]])`.
-///
-/// The reusable shape for a flow-sensitive analysis: rather than
-/// re-implementing the forward walk, the branch join, and the loop
-/// convergence by hand, the caller expresses its CFG as predecessor lists
-/// and supplies three pieces of policy — the `entry` in-state, the `meet`
-/// that joins several predecessor out-states at a merge, and the per-node
-/// `transfer`. The kernel owns the solve.
-///
-/// # Method
-/// Chaotic (Jacobi) round iteration on top of [`iterate_to_fixpoint`]: each
-/// round recomputes every node's out-state from the *previous* round's
-/// out-states (so the result is independent of node numbering) until a
-/// round changes nothing or `max_iters` rounds elapse. `init` seeds every
-/// node's out-state for round zero — the lattice bottom (the most
-/// optimistic state), so successive rounds only widen toward the fixpoint.
-///
-/// # Contract
-/// `meet` and `transfer` SHOULD be monotone in the lattice for the result
-/// to be well-defined and order-independent, and `init` SHOULD be the
-/// lattice bottom. Termination is *structural* (the round cap), so a
-/// non-monotone caller still returns — merely at a state that depends on
-/// the round count. Hitting `max_iters` without convergence is sound: the
-/// caller receives the last full-round widening (every node consistent with
-/// the prior round), never a half-updated state. `meet` is never called
-/// with an empty slice (a no-predecessor node takes `entry` directly).
-///
-/// A monotone lattice of height `h` converges within `h + 1` rounds, so
-/// `max_iters` need only exceed the lattice height; for a per-key map
-/// lattice over `k` slots each of height `d`, that is `k * d + 1`.
-pub fn forward_dataflow<S, M, T>(
-    preds: &[Vec<usize>],
-    entry: S,
-    init: S,
-    meet: M,
-    transfer: T,
-    max_iters: u32,
-) -> Vec<S>
-where
-    S: Clone + PartialEq,
-    M: Fn(&[S]) -> S,
-    T: Fn(usize, &S) -> S,
-{
-    let n = preds.len();
-    let seed = vec![init; n];
-    let round = |cur: &Vec<S>| -> Vec<S> {
-        (0..n)
-            .map(|node| {
-                let in_state = if preds[node].is_empty() {
-                    entry.clone()
-                } else {
-                    let pred_outs: Vec<S> = preds[node].iter().map(|&p| cur[p].clone()).collect();
-                    meet(&pred_outs)
-                };
-                transfer(node, &in_state)
-            })
-            .collect()
-    };
-    iterate_to_fixpoint(seed, max_iters, round).state
 }
 
 #[cfg(test)]
@@ -455,99 +381,5 @@ mod tests {
         assert_eq!(out.state, 7);
         assert!(!out.converged);
         assert_eq!(out.iterations, 0);
-    }
-
-    // A `max`-lattice (bottom = 0, meet = max of predecessors) is the toy
-    // lattice for the `forward_dataflow` tests: monotone, finite height,
-    // easy to hand-compute.
-    fn max_meet(preds: &[u32]) -> u32 {
-        preds.iter().copied().max().unwrap_or(0)
-    }
-
-    #[test]
-    fn forward_dataflow_propagates_along_a_linear_chain() {
-        // 0→1→2→3, each node adds 1 to its in-state. Entry into node 0 is 0.
-        let preds = vec![vec![], vec![0], vec![1], vec![2]];
-        let out = forward_dataflow(&preds, 0u32, 0u32, max_meet, |_n, &i| i + 1, 16);
-        assert_eq!(out, vec![1, 2, 3, 4]);
-    }
-
-    #[test]
-    fn forward_dataflow_meets_branches_at_a_merge() {
-        // Diamond 0→{1,2}→3. Node 1 adds 10, node 2 adds 20; the merge node 3
-        // meets max(out[1], out[2]) = 20 then adds 1. Confirms `meet`
-        // combines several predecessor out-states.
-        let preds = vec![vec![], vec![0], vec![0], vec![1, 2]];
-        let out = forward_dataflow(
-            &preds,
-            0u32,
-            0u32,
-            max_meet,
-            |n, &i| match n {
-                1 => i + 10,
-                2 => i + 20,
-                3 => i + 1,
-                _ => i,
-            },
-            16,
-        );
-        assert_eq!(out, vec![0, 10, 20, 21]);
-    }
-
-    #[test]
-    fn forward_dataflow_converges_over_a_back_edge() {
-        // A loop: 0→1, 1→2, 2→1 (back edge). Node 1 = min(in+1, 5) clamps the
-        // lattice to finite height; node 2 forwards node 1. The back edge
-        // forces the fixpoint iteration — it converges to the clamp.
-        let preds = vec![vec![], vec![0, 2], vec![1]];
-        let out = forward_dataflow(
-            &preds,
-            0u32,
-            0u32,
-            max_meet,
-            |n, &i| match n {
-                1 => (i + 1).min(5),
-                2 => i,
-                _ => i,
-            },
-            64,
-        );
-        assert_eq!(out, vec![0, 5, 5]);
-    }
-
-    #[test]
-    fn forward_dataflow_hitting_the_cap_returns_the_last_full_round() {
-        // An unclamped counter over the same back edge never converges; the
-        // round cap must return a deterministic last-round widening (every
-        // node consistent with the prior round), never a half-updated state.
-        let preds = vec![vec![], vec![0, 2], vec![1]];
-        let out = forward_dataflow(
-            &preds,
-            0u32,
-            0u32,
-            max_meet,
-            |n, &i| match n {
-                1 => i + 1,
-                2 => i,
-                _ => i,
-            },
-            4,
-        );
-        assert_eq!(out, vec![0, 2, 2]);
-    }
-
-    #[test]
-    fn forward_dataflow_seeds_every_no_predecessor_node_with_entry() {
-        // Two disconnected entry nodes (0 and 1, both no preds) each take the
-        // entry state; node 2 (pred 1) flows from node 1. Entry = 7.
-        let preds = vec![vec![], vec![], vec![1]];
-        let out = forward_dataflow(&preds, 7u32, 0u32, max_meet, |_n, &i| i, 8);
-        assert_eq!(out, vec![7, 7, 7]);
-    }
-
-    #[test]
-    fn forward_dataflow_empty_graph_yields_empty_vec() {
-        let out = forward_dataflow(&[], 0u32, 0u32, max_meet, |_n, &i| i, 8);
-        assert!(out.is_empty());
     }
 }
