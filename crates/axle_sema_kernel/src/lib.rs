@@ -22,5 +22,6 @@
 
 #![forbid(unsafe_code)]
 
+pub mod cfg;
 pub mod dataflow;
 pub mod pass;
