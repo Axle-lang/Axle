@@ -84,6 +84,8 @@ mod collectors;
 mod emit_dec;
 mod handle_decl;
 mod handle_stmt;
+mod local_cfg;
+mod local_flow;
 mod local_reclaim;
 mod returns_fresh;
 mod terminates;
@@ -247,6 +249,7 @@ fn rewrite_function(
         returns_owned_fresh: tables.returns_owned_fresh,
         unwind_stamps,
         reclaim_locals: local_reclaim::eligible_reassigned_locals(f, tables.facts),
+        reclaim_flow_sites: local_reclaim::flow_extra_sites(f, tables.facts),
     };
     walker.rewrite_block(&mut f.body);
     // Register any return-value temps minted during the walk so codegen
@@ -378,11 +381,16 @@ pub(super) struct Walker<'a> {
     /// `HirProgram::call_site_unwind_cleanups` after the walk.
     pub(super) unwind_stamps: &'a mut HashMap<HirNodeId, Vec<HirStmt>>,
     /// Reassigned owned locals whose superseded value is safe to reclaim
-    /// before each overwrite ([`local_reclaim::eligible_reassigned_locals`]).
-    /// At a `s = V` store of such a local `handle_stmt` prepends
-    /// `mk_dec_stmt(s)`, freeing the old value; scope-exit frees the final
-    /// one — a disjoint set.
+    /// before EVERY overwrite — the flow-insensitive floor
+    /// ([`local_reclaim::eligible_reassigned_locals`]). At a `s = V` store of
+    /// such a local `handle_stmt` prepends `mk_dec_stmt(s)`, freeing the old
+    /// value; scope-exit frees the final one — a disjoint set.
     pub(super) reclaim_locals: HashSet<LocalId>,
+    /// Flow-sensitive EXTRA reclaim sites (assignment-expression ids): stores
+    /// where a local aliased elsewhere is nonetheless uniquely owned
+    /// ([`local_reclaim::flow_extra_sites`], solved with the kernel
+    /// `forward_dataflow`). Reclaimed like a floor local, keyed per store.
+    pub(super) reclaim_flow_sites: HashSet<HirNodeId>,
 }
 
 impl NodeBuilder for Walker<'_> {
@@ -417,6 +425,13 @@ impl HirStmtRewrite for Walker<'_> {
         // `finalize_block_tail`.
         if let Some(result) = block.result.as_mut() {
             axle_hir::visitor::rewrite_value_blocks(self, result);
+        }
+
+        // A tail-position reassignment (`if { s = malloc }`, `{ …; s = m }`)
+        // overwrites an owned local exactly like a statement-position one, so
+        // reclaim its old value before the tail store is evaluated.
+        if let Some(result) = block.result.as_ref() {
+            self.reclaim_reassigned_local(result, result.span, &mut rewritten);
         }
 
         self.finalize_block_tail(block, &mut rewritten);

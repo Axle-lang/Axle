@@ -870,20 +870,24 @@ mangling would need the generic-instance path; non-generic classes
 (Module-qualified import access — `use std::numeric::math; math::sqrt(2.0)`
 — is shipped; closed items live in `git log`.)
 
-#### 5.10 Flow-sensitive reassignment-reclaim (leak less) — deferred 🟢
+#### 5.10 Flow-sensitive local reclaim — shipped; field reclaim still flow-insensitive 🟢
 
-The owned-slot reassignment reclaim (`hir_passes::field_reclaim` +
-`drop_insertion::local_reclaim`) is deliberately **flow-insensitive**:
-conservative whole-program / whole-function disqualification (any doubt ⇒
-leak, never a double-free). A flow-sensitive version would reclaim more
-(a slot aliased early but dead by the store), but needs a per-slot
-alias/liveness lattice over a HIR→CFG. When that lands, extract its generic
-forward-CFG dataflow into `axle_sema_kernel::dataflow` at that point — a
-kernel engine is mechanism extracted from a real consumer (R-09), not added
-ahead of one (an earlier speculative `forward_dataflow` was removed for
-exactly that reason). The ownership `flow` walker
-(`hir_checks/ownership/flow/walk/`), which already hand-rolls a
-forward-lattice + branch-`meet` + loop fixpoint, is the natural co-rider.
+The owned-**local** reassignment reclaim is flow-sensitive: a per-slot
+`Unique`/`Aliased` lattice solved with the kernel engine
+`axle_sema_kernel::dataflow::forward_dataflow` over a HIR→CFG
+(`drop_insertion::local_cfg`), so a local aliased early but freshly
+reassigned since is reclaimed at the stores where it is uniquely owned
+(`drop_insertion::local_flow`) — on top of the flow-insensitive floor
+(`local_reclaim`), never removing a floor site. The CFG models linear / `if`
+/ `while` / nested blocks and bails to the floor on anything else. Two
+follow-ups remain:
+- The **field** reclaim (`hir_passes::field_reclaim`) is still
+  flow-insensitive (whole-program disqualification). A flow-sensitive field
+  version could ride the same `forward_dataflow` + a whole-program CFG.
+- The ownership `flow` walker (`hir_checks/ownership/flow/walk/`), which
+  hand-rolls its own forward-lattice + branch-`meet` + loop fixpoint, is the
+  natural second consumer of `forward_dataflow` — migrating it consolidates
+  sema's dataflow on the one kernel engine.
 
 #### 5.5 Type-test narrowing (`is T` pattern)
 
