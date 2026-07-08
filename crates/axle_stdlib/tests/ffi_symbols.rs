@@ -174,6 +174,14 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         "axle_rt_remove_recursive",
         "axle_rt_getcwd",
         "axle_rt_exe_path",
+        // Tier-dispatching array-buffer free. A dynamic `T[]` field/local may
+        // hold either a libc or an mmap'd huge buffer, so the array-field
+        // destructor recovers the byte size from the `[capacity|length]`
+        // header and routes through `__axle_runtime_huge_free(base, n)`
+        // (munmap when huge, `libc::free` otherwise). Every stdlib class with
+        // an owned array field now references it. Defined in
+        // `axle_runtime::memory`.
+        "__axle_runtime_huge_free",
     ];
     // libm symbols introduced by the `@link_name("...")` bindings in
     // `axle/ffi/libm.axle` (consumed by `axle/numeric/math.axle`

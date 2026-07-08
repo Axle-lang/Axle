@@ -63,9 +63,10 @@ pub(super) fn build_cfg(
     }
 }
 
-/// The structured control-flow-graph builder: it walks the HIR (the part
-/// R-09 keeps out of the kernel) and drives the kernel [`CfgGraph`] plumbing
-/// to assemble the predecessor graph + per-node [`NodeEffect`] payloads.
+/// The structured control-flow-graph builder: it walks the HIR (the part the
+/// language-agnostic L0 kernel must not name) and drives the kernel
+/// [`CfgGraph`] plumbing to assemble the predecessor graph + per-node
+/// [`NodeEffect`] payloads.
 struct Cfg<'a> {
     graph: CfgGraph<NodeEffect>,
     cand_index: &'a HashMap<u32, usize>,
