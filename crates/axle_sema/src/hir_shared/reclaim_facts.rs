@@ -26,10 +26,13 @@ use axle_hir::{
 /// the **huge (mmap) tier** — a `malloc<T>(N)` / `T[N](v)` whose
 /// *statically-constant* total byte size is `>= HUGE_PAGE_MIN_BYTES`. Such a
 /// buffer is released by `__axle_runtime_huge_free` (munmap), not `libc
-/// free`, so a reclaim — which frees through the libc-tier `FreeArray`
-/// (fields) or the declaration-derived `DropArray` plan (locals) — must NOT
-/// fire for it, on pain of freeing an mmap buffer with `libc::free` (heap
-/// corruption).
+/// free`. The **local** reclaim (`drop_insertion`) frees through the
+/// declaration-derived `DropArray` plan, whose tier is fixed at the local's
+/// first allocation — so a local reassigned across the 2 MiB boundary would
+/// free an mmap buffer with the wrong (libc) plan (heap corruption). A slot
+/// with any statically-huge assigned value is therefore disqualified. (The
+/// field reclaim's `FreeArray` cleanup reads the buffer header and dispatches
+/// per value at runtime, so it does not need this gate.)
 ///
 /// Mirrors `alloc_routing::strategy::decide_malloc_array`'s huge condition
 /// (`const_count × elem_size >= HUGE_PAGE_MIN_BYTES`, the SSOT threshold): a

@@ -109,10 +109,10 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
 /// `[capacity|length]` header and recomputes the exact byte size the paired
 /// allocation used (`array_total_bytes`, the same formula), then
 /// `__axle_runtime_huge_free(base, n)` — which `munmap`s a huge buffer
-/// (`n >= HUGE_PAGE_MIN_BYTES`) and `libc::free`s a small one, so a small
-/// array is released exactly as before. Falls back to a plain libc free when
-/// the element type is not a sized array element (unreachable for a real
-/// `FreeArray`, whose subject is always a dynamic `T[]`).
+/// (`n >= HUGE_PAGE_MIN_BYTES`) and `libc::free`s a small one. Falls back to
+/// a plain libc free when the element type is not a sized array element
+/// (unreachable for a real `FreeArray`, whose subject is always a dynamic
+/// `T[]`).
 fn free_dynamic_array_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr_expr: &HirExpr,
