@@ -366,7 +366,10 @@ class Math {
      * @param x  value to truncate; out-of-range clamps, `NaN` maps to `0`
      */
     static fn truncToInt(x : f64) : i64 {
-        return libm::trunc(x) as i64;
+        // `as i64` (fptosi, saturating) already rounds toward zero and
+        // clamps NaN/±inf/out-of-range, so a preceding `libm::trunc` call
+        // is pure overhead — the cast alone is exact and branch-free.
+        return x as i64;
     }
     /**
      * Floors `x` toward `-∞` and returns it as `i64`.
