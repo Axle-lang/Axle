@@ -1,0 +1,306 @@
+//! Eligibility for reclaiming the old value of a reassigned owned local.
+//!
+//! A local of a single-owner owned heap type (a dynamic `T[]` buffer or a
+//! `HeapOwned<T>`) that is *reassigned* leaks its previous value unless it
+//! is freed before the overwrite. The reclaim itself reuses
+//! `Walker::mk_dec_stmt` (the exact origin-aware cleanup drop-insertion
+//! already emits at scope exit — `DropArray` for a header-prefixed
+//! `malloc<T>(n)` buffer, `FreeArray` for a `T[]` value, `DropOwnedObject`
+//! for an object), so the free shape can never diverge from the binding's
+//! real teardown.
+//!
+//! A local is eligible only when — conservatively, dropping to "not
+//! eligible" (leak) on any doubt — freeing its previous value can neither
+//! double-free nor dangle:
+//!
+//! 1. its type is a reclaimable single-owner slot (`T[]` / `HeapOwned<T>`;
+//!    refcounted `HeapShared`/`HeapWeak` and owning enums are left to their
+//!    own balance);
+//! 2. it is never *moved or aliased out* — never read into a binding, a
+//!    return, any lvalue/aggregate, or an `own`/unresolved call argument
+//!    (reads of values *out of* it — `s[i]`, a borrow argument — do not
+//!    disqualify);
+//! 3. **every** value assigned to it (its initialiser and every
+//!    reassignment) is a **direct fresh allocation**. Unlike a field store
+//!    (where a moved-in temp becomes the field's sole owner), a
+//!    local-to-local `s = c` makes `s` *alias* `c` (drop-insertion's defuse
+//!    keeps `c` as the owner), so a later reclaim of `s` would double-free
+//!    `c` — only a fresh allocation guarantees `s` uniquely owns its value.
+//!
+//! Under 1–3 the local is the sole reference to every value it holds; the
+//! reclaim releases each superseded buffer and scope-exit releases the
+//! final one, a disjoint set.
+
+use std::collections::HashSet;
+
+use crate::hir_shared::ownership_facts::OwnershipFacts;
+use crate::hir_shared::reclaim_facts::{arg_is_moved, is_fresh_owned_alloc};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{
+    ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
+    HirType, LocalId,
+};
+
+/// `true` for a local type whose teardown frees a single-owner allocation
+/// outright — the shapes `mk_dec_stmt` releases with `DropArray` /
+/// `FreeArray` / `DropOwnedObject`. Refcounted / weak / enum locals are
+/// excluded.
+fn is_reclaimable_local_ty(ty: &HirType) -> bool {
+    matches!(
+        ty,
+        HirType::Array {
+            size: ArraySize::Dynamic,
+            ..
+        } | HirType::HeapOwned(_)
+    )
+}
+
+/// The reassigned owned locals of `f` whose superseded value is safe to
+/// reclaim before each overwrite. Keyed by `LocalId` for a direct membership
+/// test at the reassignment site.
+pub(super) fn eligible_reassigned_locals(
+    f: &HirFunction,
+    facts: &OwnershipFacts,
+) -> HashSet<LocalId> {
+    let reclaimable: HashSet<u32> = f
+        .locals
+        .iter()
+        .filter(|l| is_reclaimable_local_ty(&l.ty))
+        .map(|l| l.id.0)
+        .collect();
+    if reclaimable.is_empty() {
+        return HashSet::new();
+    }
+    let mut scan = Scan {
+        facts,
+        reassigned: HashSet::new(),
+        non_fresh_def: HashSet::new(),
+        escaped: HashSet::new(),
+    };
+    walk_hir_block(&mut scan, &f.body);
+    reclaimable
+        .iter()
+        .filter(|id| {
+            scan.reassigned.contains(id)
+                && !scan.escaped.contains(id)
+                && !scan.non_fresh_def.contains(id)
+        })
+        .map(|id| LocalId::new(*id))
+        .collect()
+}
+
+/// One walk gathering, per local: whether it is reassigned, whether any
+/// value assigned to it is not a direct fresh allocation (`non_fresh_def`),
+/// and whether it is moved or aliased out (`escaped`).
+struct Scan<'a> {
+    facts: &'a OwnershipFacts,
+    reassigned: HashSet<u32>,
+    non_fresh_def: HashSet<u32>,
+    escaped: HashSet<u32>,
+}
+
+impl Scan<'_> {
+    fn note_assigned(&mut self, local: u32, value: &HirExpr) {
+        if !is_fresh_owned_alloc(value) {
+            self.non_fresh_def.insert(local);
+        }
+    }
+    fn note_escape(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Local(LocalId(id)) = expr.kind {
+            self.escaped.insert(id);
+        }
+    }
+}
+
+impl HirVisit for Scan<'_> {
+    fn visit_block(&mut self, block: &HirBlock) {
+        if let Some(tail) = block.result.as_ref() {
+            self.note_escape(tail);
+        }
+        walk_hir_block(self, block);
+    }
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        match &stmt.kind {
+            HirStmtKind::VariableDecl(decl) => {
+                if let Some(init) = decl.init.as_ref() {
+                    self.note_assigned(decl.local.0, init);
+                    self.note_escape(init);
+                }
+            }
+            HirStmtKind::Return(Some(e)) => self.note_escape(e),
+            _ => {}
+        }
+        walk_hir_stmt(self, stmt);
+    }
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        match &expr.kind {
+            HirExprKind::Assign(a) => {
+                if let HirLValue::Local(LocalId(id)) = &a.target {
+                    self.reassigned.insert(*id);
+                    self.note_assigned(*id, &a.value);
+                }
+                // A local moved into ANY lvalue (a field/index/deref, or an
+                // aliasing `b = s`) escapes: the destination now shares its
+                // value, so freeing it on a later reassignment would double
+                // free.
+                self.note_escape(&a.value);
+            }
+            HirExprKind::Compound(c) => self.note_escape(&c.value),
+            HirExprKind::Call(call) => {
+                for (i, arg) in call.args.iter().enumerate() {
+                    if arg_is_moved(self.facts, &call.target, i) {
+                        self.note_escape(arg);
+                    }
+                }
+            }
+            HirExprKind::StructInit(init) => {
+                for fld in &init.fields {
+                    self.note_escape(&fld.value);
+                }
+            }
+            HirExprKind::ArrayInit(elems) => {
+                for el in elems {
+                    self.note_escape(el);
+                }
+            }
+            HirExprKind::ArrayRepeat { value, .. } => self.note_escape(value),
+            HirExprKind::EnumCtor { payload, .. } => {
+                for p in payload {
+                    self.note_escape(p);
+                }
+            }
+            _ => {}
+        }
+        walk_hir_expr(self, expr);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hir_shared::ownership_facts::OwnershipFacts;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArraySize, HirAssignExpr, HirBlock, HirFunction, HirLocal, HirNodeId, HirProgram,
+        HirVariableDecl,
+    };
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+    /// A reclaimable owned-array type (`T[]`).
+    fn arr_ty() -> HirType {
+        HirType::Array {
+            size: ArraySize::Dynamic,
+            elem: Box::new(HirType::I8),
+        }
+    }
+    fn expr(kind: HirExprKind, ty: HirType) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), ty, kind)
+    }
+    /// A fresh single-owner allocation (`ArrayInit` — the simplest
+    /// `is_fresh_owned_alloc` shape).
+    fn fresh() -> HirExpr {
+        expr(HirExprKind::ArrayInit(vec![]), arr_ty())
+    }
+    fn local(id: u32) -> HirExpr {
+        expr(HirExprKind::Local(LocalId::new(id)), arr_ty())
+    }
+    fn decl(id: u32, init: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(id),
+                name: format!("l{id}"),
+                ty: arr_ty(),
+                init: Some(init),
+                mutability: Default::default(),
+            }),
+            sp(),
+        )
+    }
+    fn reassign(id: u32, value: HirExpr) -> HirStmt {
+        let assign = expr(
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(id)),
+                value: Box::new(value),
+            }),
+            arr_ty(),
+        );
+        HirStmt::new(HirStmtKind::Expression(assign), sp())
+    }
+    fn func(local_tys: &[(u32, HirType)], stmts: Vec<HirStmt>) -> HirFunction {
+        HirFunction {
+            locals: local_tys
+                .iter()
+                .map(|(id, ty)| HirLocal {
+                    id: LocalId::new(*id),
+                    name: format!("l{id}"),
+                    ty: ty.clone(),
+                    span: sp(),
+                    ..Default::default()
+                })
+                .collect(),
+            body: HirBlock::new(stmts, sp()),
+            ..Default::default()
+        }
+    }
+    fn eligible(f: HirFunction) -> HashSet<LocalId> {
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        let facts = OwnershipFacts::build(&p);
+        eligible_reassigned_locals(&p.functions[0], &facts)
+    }
+
+    #[test]
+    fn test_eligible_locals_fresh_reassigned_array_is_reclaimed() {
+        // `let s = fresh(); s = fresh();` — reassigned, never aliased, every
+        // value a fresh alloc → eligible.
+        let f = func(
+            &[(0, arr_ty())],
+            vec![decl(0, fresh()), reassign(0, fresh())],
+        );
+        assert_eq!(eligible(f), HashSet::from([LocalId::new(0)]));
+    }
+
+    #[test]
+    fn test_eligible_locals_never_reassigned_is_not_reclaimed() {
+        // Only declared, never reassigned — scope-exit already frees it; no
+        // superseded value to reclaim.
+        let f = func(&[(0, arr_ty())], vec![decl(0, fresh())]);
+        assert!(eligible(f).is_empty());
+    }
+
+    #[test]
+    fn test_eligible_locals_non_fresh_reassignment_is_not_reclaimed() {
+        // `s = other` (a bare local) makes `s` alias `other`; freeing it on a
+        // later reassignment would double-free. Not a fresh alloc → excluded.
+        let f = func(
+            &[(0, arr_ty())],
+            vec![decl(0, fresh()), reassign(0, local(1))],
+        );
+        assert!(eligible(f).is_empty());
+    }
+
+    #[test]
+    fn test_eligible_locals_aliased_out_is_not_reclaimed() {
+        // `let a = s;` aliases s's buffer; reclaiming s later would dangle a.
+        let f = func(
+            &[(0, arr_ty())],
+            vec![decl(0, fresh()), decl(1, local(0)), reassign(0, fresh())],
+        );
+        assert!(eligible(f).is_empty());
+    }
+
+    #[test]
+    fn test_eligible_locals_non_owned_type_is_not_reclaimed() {
+        // A scalar local is not a reclaimable owned slot.
+        let f = func(
+            &[(0, HirType::I32)],
+            vec![
+                decl(0, expr(HirExprKind::ArrayInit(vec![]), HirType::I32)),
+                reassign(0, expr(HirExprKind::ArrayInit(vec![]), HirType::I32)),
+            ],
+        );
+        assert!(eligible(f).is_empty());
+    }
+}

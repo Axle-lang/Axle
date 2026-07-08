@@ -20,5 +20,6 @@
 //!   diagnostic.
 
 pub(crate) mod ownership_facts;
+pub(crate) mod reclaim_facts;
 pub(crate) mod schedule_report;
 pub(crate) mod string_facts;

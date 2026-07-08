@@ -84,6 +84,7 @@ mod collectors;
 mod emit_dec;
 mod handle_decl;
 mod handle_stmt;
+mod local_reclaim;
 mod returns_fresh;
 mod terminates;
 mod walker_ops;
@@ -245,6 +246,7 @@ fn rewrite_function(
         facts: tables.facts,
         returns_owned_fresh: tables.returns_owned_fresh,
         unwind_stamps,
+        reclaim_locals: local_reclaim::eligible_reassigned_locals(f, tables.facts),
     };
     walker.rewrite_block(&mut f.body);
     // Register any return-value temps minted during the walk so codegen
@@ -375,6 +377,12 @@ pub(super) struct Walker<'a> {
     /// [`Self::stamp_throwing_calls`]; drained into
     /// `HirProgram::call_site_unwind_cleanups` after the walk.
     pub(super) unwind_stamps: &'a mut HashMap<HirNodeId, Vec<HirStmt>>,
+    /// Reassigned owned locals whose superseded value is safe to reclaim
+    /// before each overwrite ([`local_reclaim::eligible_reassigned_locals`]).
+    /// At a `s = V` store of such a local `handle_stmt` prepends
+    /// `mk_dec_stmt(s)`, freeing the old value; scope-exit frees the final
+    /// one — a disjoint set.
+    pub(super) reclaim_locals: HashSet<LocalId>,
 }
 
 impl NodeBuilder for Walker<'_> {
