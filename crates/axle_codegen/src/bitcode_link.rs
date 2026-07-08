@@ -65,8 +65,10 @@ impl Compiler {
 
         // Run the IR pass pipeline AFTER linking so cross-module
         // inlining / inter-procedural opts can fire on the unified
-        // module. No-op at -O0 (`run_passes` short-circuits when
-        // `opt_level.enables_passes()` is false).
+        // module. At -O0 `pass_target_machine` returns `None` and
+        // `run_passes` runs the neutral canonicalization spec against a
+        // generic machine; at -O ≥ 1 it runs the full `default<O…>`
+        // pipeline on the host-tuned machine.
         self.run_passes(&user_module, self.pass_target_machine()?.as_ref())?;
         Ok(user_module.write_bitcode_to_memory().as_slice().to_vec())
     }

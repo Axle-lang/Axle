@@ -48,7 +48,12 @@ Gain: 5-10% on array-heavy code, up to 30% on SIMD-able code.
 - Bool loads: `!{i8 0, i8 2}`
 - Char loads: `!{i32 0, i32 0x110000}` (Unicode scalar, tightest single-range superset)
 - RTTI class_id loads: `!{i32 0, i32 N+1}` where N is the class count
-- Induction bounds: `!{i32 0, i32 max+1}` when computed by `bounds::infer`
+- Enum tag loads: `!{iN 0, iN n_variants}` (jump-table friendly)
+
+The `attach_int_range` builder accepts arbitrary `(lo, hi_exclusive)`
+pairs; general-integer / loop-induction ranges are not yet fed to it —
+`bounds::infer` computes the interval during lowering but it is not
+published as a persistent HIR field a load site can read.
 
 LLVM eliminates redundant checks (`if (b > 2)` when `b` is bool, e.g.).
 
@@ -56,8 +61,10 @@ LLVM eliminates redundant checks (`if (b > 2)` when `b` is bool, e.g.).
 
 `optimization/metadata/invariant_md.rs` — on loads of immutable objects:
 - RTTI class_id (never mutated post-allocation)
-- String globals (constants in `.rodata`)
+- Dynamic-array length header (never resized after allocation)
 - Vtable entries (future, gated on virtual dispatch wired)
+- Immutable user fields / string globals (future, gated on a
+  field-mutability analysis stamping the load site)
 
 LLVM can hoist these loads out of loops.
 

@@ -42,6 +42,7 @@ fn type_def_name(def: &HirTypeDef) -> &str {
     match def {
         HirTypeDef::Struct { name, .. }
         | HirTypeDef::Class { name, .. }
+        | HirTypeDef::Exception { name, .. }
         | HirTypeDef::Trait { name, .. }
         | HirTypeDef::Enum { name, .. }
         | HirTypeDef::Alias { name, .. } => name,
@@ -59,6 +60,9 @@ fn type_shape(def: &HirTypeDef) -> (&'static str, usize, usize, Option<usize>) {
         HirTypeDef::Class {
             fields, methods, ..
         } => ("class", fields.len(), methods.len(), None),
+        HirTypeDef::Exception {
+            fields, methods, ..
+        } => ("exception", fields.len(), methods.len(), None),
         HirTypeDef::Trait { methods, .. } => ("trait", 0, methods.len(), None),
         HirTypeDef::Enum {
             variants, methods, ..

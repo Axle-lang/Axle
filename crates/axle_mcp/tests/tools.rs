@@ -289,7 +289,7 @@ struct Point {
     y : i32;
 
     fn sum(self) : i32 {
-        return this.x + this.y;
+        return self.x + self.y;
     }
 }
 
