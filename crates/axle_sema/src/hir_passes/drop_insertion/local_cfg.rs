@@ -25,6 +25,7 @@ use axle_hir::{
     HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt,
     HirStmtKind, LocalId,
 };
+use axle_sema_kernel::cfg::CfgGraph;
 
 /// What a CFG node does to the slot lattice, plus whether it is a
 /// reclaim-candidate store.
@@ -49,8 +50,7 @@ pub(super) fn build_cfg(
         return None;
     }
     let mut cfg = Cfg {
-        preds: Vec::new(),
-        effects: Vec::new(),
+        graph: CfgGraph::new(),
         cand_index,
         facts,
         bailed: false,
@@ -59,14 +59,15 @@ pub(super) fn build_cfg(
     if cfg.bailed {
         None
     } else {
-        Some((cfg.preds, cfg.effects))
+        Some(cfg.graph.into_parts())
     }
 }
 
-/// The structured control-flow-graph builder.
+/// The structured control-flow-graph builder: it walks the HIR (the part
+/// R-09 keeps out of the kernel) and drives the kernel [`CfgGraph`] plumbing
+/// to assemble the predecessor graph + per-node [`NodeEffect`] payloads.
 struct Cfg<'a> {
-    preds: Vec<Vec<usize>>,
-    effects: Vec<NodeEffect>,
+    graph: CfgGraph<NodeEffect>,
     cand_index: &'a HashMap<u32, usize>,
     facts: &'a OwnershipFacts,
     bailed: bool,
@@ -74,10 +75,7 @@ struct Cfg<'a> {
 
 impl Cfg<'_> {
     fn push_node(&mut self, effect: NodeEffect, entry_preds: &[usize]) -> usize {
-        let id = self.preds.len();
-        self.preds.push(entry_preds.to_vec());
-        self.effects.push(effect);
-        id
+        self.graph.push(effect, entry_preds)
     }
 
     /// Build a block, threading the predecessor set through its statements
@@ -136,7 +134,7 @@ impl Cfg<'_> {
                 let body_exit = self.build_block(&ws.body, vec![header]);
                 // Back edge: the body loops to the header.
                 for e in body_exit {
-                    self.preds[header].push(e);
+                    self.graph.add_edge(e, header);
                 }
                 // The loop is left from the header (condition false).
                 vec![header]
