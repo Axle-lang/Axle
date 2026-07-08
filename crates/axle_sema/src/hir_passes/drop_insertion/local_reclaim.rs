@@ -34,7 +34,7 @@
 use std::collections::HashSet;
 
 use crate::hir_shared::ownership_facts::OwnershipFacts;
-use crate::hir_shared::reclaim_facts::{arg_is_moved, is_fresh_owned_alloc};
+use crate::hir_shared::reclaim_facts::{arg_is_moved, is_fresh_owned_alloc, is_huge_tier_alloc};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
@@ -110,7 +110,12 @@ struct Scan<'a> {
 
 impl Scan<'_> {
     fn note_assigned(&mut self, local: u32, value: &HirExpr) {
-        if !is_fresh_owned_alloc(value) {
+        // Not a unique fresh owner, OR a huge-tier (mmap) allocation the
+        // reclaim's libc-tier free would corrupt: either disqualifies the
+        // local. The huge case is the load-bearing one — `mk_dec_stmt` reuses
+        // the declaration's `array_drops` tier plan, so a reassignment that
+        // crosses the huge boundary would be freed with the wrong allocator.
+        if !is_fresh_owned_alloc(value) || is_huge_tier_alloc(value) {
             self.non_fresh_def.insert(local);
         }
     }
@@ -193,8 +198,8 @@ mod tests {
     use crate::hir_shared::ownership_facts::OwnershipFacts;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, HirAssignExpr, HirBlock, HirFunction, HirLocal, HirNodeId, HirProgram,
-        HirVariableDecl,
+        ArraySize, HirAllocStrategy, HirAssignExpr, HirBlock, HirFunction, HirLocal,
+        HirMallocArray, HirNodeId, HirProgram, HirVariableDecl, MallocRuntimeCheck,
     };
 
     fn sp() -> Span {
@@ -214,6 +219,19 @@ mod tests {
     /// `is_fresh_owned_alloc` shape).
     fn fresh() -> HirExpr {
         expr(HirExprKind::ArrayInit(vec![]), arr_ty())
+    }
+    /// A statically-huge (≥ 2 MiB) `malloc<i8>(n)` — the mmap tier.
+    fn huge() -> HirExpr {
+        expr(
+            HirExprKind::MallocArray(HirMallocArray {
+                elem: HirType::I8,
+                count: Box::new(expr(HirExprKind::IntLiteral(3_000_000), HirType::I64)),
+                strategy: HirAllocStrategy::LibcMalloc,
+                runtime_check: MallocRuntimeCheck::None,
+                zero_data: false,
+            }),
+            arr_ty(),
+        )
     }
     fn local(id: u32) -> HirExpr {
         expr(HirExprKind::Local(LocalId::new(id)), arr_ty())
@@ -314,6 +332,18 @@ mod tests {
         let f = func(
             &[(0, arr_ty())],
             vec![decl_opt(0, None), reassign(0, fresh())],
+        );
+        assert!(eligible(f).is_empty());
+    }
+
+    #[test]
+    fn test_eligible_locals_huge_tier_reassignment_is_not_reclaimed() {
+        // `let s = fresh(); s = malloc(3_000_000);` — the huge (mmap) value
+        // would be freed with the decl's libc-tier plan (heap corruption), so
+        // the local is disqualified. Safety-critical, not just precision.
+        let f = func(
+            &[(0, arr_ty())],
+            vec![decl(0, fresh()), reassign(0, huge())],
         );
         assert!(eligible(f).is_empty());
     }

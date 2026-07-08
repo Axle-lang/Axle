@@ -27,7 +27,18 @@ pub(super) fn rewrite_program(program: &mut HirProgram, plan: &FieldPlan) {
     for f in program.functions.iter_mut() {
         // A destructor already releases `self`'s fields at teardown; a
         // reclaim there would double-free. Native shims carry no HIR body.
-        if f.is_native || matches!(f.kind, HirFunctionKind::Destructor { .. }) {
+        // Constructors are skipped so the reclaim never depends on the
+        // field being null before its first store: outside a ctor the field
+        // is already set (by the ctor, or zero-init'd null), so the old value
+        // is always valid; a ctor's own first store has no old value to
+        // reclaim, and were `zero_init`'s memset ever elided the field would
+        // hold garbage there — the one case skipping ctors rules out.
+        if f.is_native
+            || matches!(
+                f.kind,
+                HirFunctionKind::Destructor { .. } | HirFunctionKind::Constructor { .. }
+            )
+        {
             continue;
         }
         let mut emitter = Emitter {

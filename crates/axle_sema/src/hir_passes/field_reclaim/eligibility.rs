@@ -26,7 +26,9 @@ use std::collections::{HashMap, HashSet};
 
 use crate::hir_builder::synth_dtor::field_cleanup::{owned_field_cleanup, FieldCleanup};
 use crate::hir_shared::ownership_facts::OwnershipFacts;
-use crate::hir_shared::reclaim_facts::{arg_is_moved, clean_move_in_locals, is_safe_move_in};
+use crate::hir_shared::reclaim_facts::{
+    arg_is_moved, clean_move_in_locals, is_huge_tier_alloc, is_safe_move_in,
+};
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
@@ -225,8 +227,11 @@ impl HirVisit for FieldDisqualifier<'_> {
                     // A store whose RHS is not a unique fresh owner, or that
                     // reads the field itself (self-reference — the RHS is a
                     // field read or opaque call, never a fresh alloc / clean
-                    // local), disqualifies it.
-                    if !is_safe_move_in(&a.value, self.clean) {
+                    // local), disqualifies it. A huge-tier (mmap) value also
+                    // disqualifies: the field's `FreeArray` cleanup is
+                    // libc-tier, so reclaiming an mmap buffer with `libc::free`
+                    // would corrupt the heap.
+                    if !is_safe_move_in(&a.value, self.clean) || is_huge_tier_alloc(&a.value) {
                         self.disqualified.insert(key);
                     }
                 }

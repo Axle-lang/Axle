@@ -22,11 +22,13 @@
 //!
 //! Safety (double-free impossible by construction): the reclaim fires only
 //! for a field the analysis proves is **never aliased-out** anywhere in the
-//! program and whose every store moves in a **unique fresh owner**; on any
-//! doubt the field is disqualified (the value leaks, memory-safe, never a
-//! dangling free). Zero-init makes the pre-first-store field null, and the
-//! reclaim's `FreeArray`/`DropObject` are null-safe, so the ctor's first
-//! store reclaims a null (no-op).
+//! program and whose every store moves in a **unique fresh owner** of the
+//! same allocator tier (a huge/mmap store disqualifies — the field's
+//! libc-tier `FreeArray` would corrupt it); on any doubt the field is
+//! disqualified (the value leaks, memory-safe, never a dangling free).
+//! Constructors are excluded (see `emit`), so the reclaimed field is always
+//! already set (or zero-init'd null); the null-safe `FreeArray`/`DropObject`
+//! handle the null case.
 
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::HirProgram;
