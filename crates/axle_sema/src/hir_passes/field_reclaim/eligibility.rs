@@ -26,7 +26,9 @@ use std::collections::{HashMap, HashSet};
 
 use crate::hir_builder::synth_dtor::field_cleanup::{owned_field_cleanup, FieldCleanup};
 use crate::hir_shared::ownership_facts::OwnershipFacts;
-use crate::hir_shared::reclaim_facts::{arg_is_moved, clean_move_in_locals, is_safe_move_in};
+use crate::hir_shared::reclaim_facts::{
+    arg_is_moved, clean_move_in_locals, ctor_alloc_args, is_safe_move_in,
+};
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
@@ -274,6 +276,14 @@ impl HirVisit for FieldDisqualifier<'_> {
                 }
             }
             _ => {}
+        }
+        // A field value moved into a constructor (`h.f = new C(h.f)`) is
+        // retained by the new object — an aliasing position that disqualifies
+        // the field, exactly like an aggregate operand.
+        if let Some(args) = ctor_alloc_args(expr) {
+            for a in args {
+                self.disqualify_escaping(a);
+            }
         }
         walk_hir_expr(self, expr);
     }

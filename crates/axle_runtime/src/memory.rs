@@ -264,11 +264,11 @@ unsafe fn apply_huge_hints(ptr: *mut c_void, size: usize) {
 }
 
 /// Pair of [`__axle_runtime_huge_alloc`] for an explicit free path.
-/// Codegen doesn't emit calls to this today (Axle's bench-style
-/// programs leak heap arrays at exit), but the symbol is exposed so
-/// a future drop-elaboration pass can wire it up without a runtime
-/// API break. `size` must match the original allocation size — the
-/// dispatch on huge-vs-libc depends on it.
+/// The dynamic-array teardown (`FreeArray` in codegen) routes every
+/// array-buffer release here, passing the byte size recovered from the
+/// `[capacity|length]` header, so one entry point frees both tiers. `size`
+/// discriminates: a huge (`>= HUGE_THRESHOLD`) allocation `munmap`s, a
+/// smaller one `libc::free`s.
 ///
 /// # Safety
 ///
@@ -283,11 +283,14 @@ pub unsafe extern "C" fn __axle_runtime_huge_free(ptr: *mut c_void, size: usize)
     }
     #[cfg(target_os = "linux")]
     {
-        // A real mmap'd huge buffer is 2 MiB-aligned (the alloc path
-        // guarantees it); a huge-*sized* allocation that fell back to libc
-        // malloc under mmap pressure is not, and must be released with
-        // `libc::free`, never `munmap`. Gate the unmap on both the size and
-        // the alignment so the fallback path is freed correctly.
+        // Alignment is the tier discriminator, not size alone. A real huge
+        // buffer's base is the raw `mmap` region — 2 MiB-aligned by the alloc
+        // path. Any libc allocation's base is the pointer `malloc` returned,
+        // which carries the allocator's chunk header and so sits a few bytes
+        // past a page boundary — never 2 MiB-aligned. So a huge-*sized* value
+        // that fell back to (or was routed to) libc malloc under this size —
+        // a variable-count `T[]`, or an mmap-pressure fallback — is correctly
+        // `libc::free`d here, never `munmap`'d.
         if size >= HUGE_THRESHOLD && (ptr as usize) & (HUGE_THRESHOLD - 1) == 0 {
             let aligned = round_up_to_huge(size);
             libc::munmap(ptr, aligned);
