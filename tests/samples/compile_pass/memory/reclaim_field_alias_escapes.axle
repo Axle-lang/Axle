@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 5
+// The field-alias promotion must NOT free an alias that escapes the frame.
+// `let old = self.buf; self.buf = malloc(...); return old;` reassigns the
+// field (which would promote `old` to a scope-exit free) but then RETURNS
+// `old` — ownership transfers to the caller, so freeing it here too would
+// double-free. The promotion is skipped for an escaping alias; the caller
+// owns and reads the buffer. A clean exit 5 proves no double-free / UAF.
+
+class Box {
+    buf : i8[];
+    constructor() { self.buf = malloc<i8>(8); }
+    fn swap(mut self) : i8[] {
+        let old : i8[] = self.buf;
+        self.buf = malloc<i8>(16);
+        return old;
+    }
+}
+
+fn main() : i32 {
+    let b : Box = new Box();
+    let taken : i8[] = b.swap();
+    taken[0] = 5 as i8;
+    return taken[0] as i32;
+}

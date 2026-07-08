@@ -66,8 +66,18 @@ fn blocking_checks() -> Result<Schedule<HirProgram, Vec<SemanticError>, CheckFla
         step("refcount_balance", &["ownership"], |p, _e| {
             transforms::refcount_balance::run(p)
         }),
+        // Mutating transform: reclaim the old value of an owned single-owner
+        // slot before a reassignment overwrites it. After ownership (E0513
+        // single-owner fill established) and refcount_balance (refcounted
+        // slots left untouched); before drop_insertion, whose scope-exit /
+        // destructor frees release the slot's FINAL value — the reclaim
+        // releases each SUPERSEDED value, a disjoint set, so no allocation
+        // is freed twice.
+        step("field_reclaim", &["refcount_balance"], |p, _e| {
+            transforms::field_reclaim::run(p)
+        }),
         // Mutating transform: drop insertion — the one transform that also pushes errors.
-        step("drop_insertion", &["refcount_balance"], |p, e| {
+        step("drop_insertion", &["field_reclaim"], |p, e| {
             transforms::drop_insertion::run(p, e)
         }),
         // `exception_check` must observe the cleanups drop insertion
@@ -136,6 +146,7 @@ mod tests {
     const EXPECTED_ORDER: &[&str] = &[
         "ownership",
         "refcount_balance",
+        "field_reclaim",
         "drop_insertion",
         "exception_check",
         "flow",

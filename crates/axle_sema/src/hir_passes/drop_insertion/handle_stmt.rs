@@ -7,12 +7,13 @@
 //! recurse into their bodies. Split into its own file because the
 //! per-binding ownership reasoning is the densest part of the walker.
 
-use super::collectors::AssignPairs;
+use super::collectors::{lvalue_field_key, AssignPairs};
 use super::{collect_exit_escaping_locals, collect_locals, is_returnable_pod, Walker};
 use crate::error::SemanticError;
+use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_stmt_rewrite, HirVisit};
 use axle_hir::NodeBuilder;
-use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
 use std::collections::HashSet;
 
 impl Walker<'_> {
@@ -166,6 +167,60 @@ impl Walker<'_> {
         }
     }
 
+    /// Prepend the old-value cleanup before an eligible owned-local
+    /// reassignment `s = V` (a top-level `Expression` assign to a
+    /// `Local` target in the [`Walker::reclaim_locals`] set). The cleanup
+    /// is `mk_dec_stmt(s)` — the identical origin-aware shape scope-exit
+    /// uses — so the superseded buffer is freed with the same
+    /// `DropArray`/`FreeArray`/`DropOwnedObject` its final value gets, and
+    /// `s` (proven single-owner) is the sole reference to it, so no
+    /// double-free is possible. It runs immediately before the store
+    /// (`out` is flushed in execution order, the reclaim first).
+    pub(super) fn reclaim_reassigned_local(
+        &mut self,
+        e: &HirExpr,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) {
+        if let HirExprKind::Assign(a) = &e.kind {
+            if let HirLValue::Local(local) = &a.target {
+                // The flow-insensitive floor (`reclaim_locals`) OR the
+                // flow-sensitive per-store refinement (`reclaim_flow_sites`,
+                // keyed by this assignment's id). Either fires one reclaim.
+                if self.reclaim_locals.contains(local) || self.reclaim_flow_sites.contains(&e.id) {
+                    let dec = self.mk_dec_stmt(*local, span);
+                    out.push(dec);
+                }
+            }
+        }
+    }
+
+    /// Promote a field-projection alias to owner when its field is
+    /// reassigned. `self.f = <new>` abandons the buffer the field held, so a
+    /// live non-escaping local that captured it (`let oldBuf = self.f`,
+    /// recorded in `field_aliases`) becomes its sole owner and must free it
+    /// at scope exit. Complementary to `field_reclaim`, which reclaims the
+    /// old value directly only when it is NOT aliased — so the old buffer is
+    /// freed by exactly one of the two, never both.
+    fn promote_field_aliases(&mut self, e: &HirExpr) {
+        let HirExprKind::Assign(a) = &e.kind else {
+            return;
+        };
+        let Some(key) = lvalue_field_key(&a.target) else {
+            return;
+        };
+        let Some(aliases) = self.field_aliases.remove(&key) else {
+            return;
+        };
+        for local in aliases {
+            // An alias that escapes (moved `own` into a callee, returned) has
+            // its new owner free it; a second free here would double-free.
+            if !self.moved_out.contains(&local) && !self.explicit_freed.contains(&local) {
+                self.register_cleanup(local);
+            }
+        }
+    }
+
     pub(super) fn handle_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         let span = stmt.span;
         match stmt.kind {
@@ -289,6 +344,8 @@ impl Walker<'_> {
                     HirStmtKind::Expression(e) => {
                         self.stamp_throwing_calls(e, span);
                         self.defuse_realiased_assigns(e);
+                        self.reclaim_reassigned_local(e, span, out);
+                        self.promote_field_aliases(e);
                     }
                     // An `if (g()) { … }` condition runs with the
                     // current owned locals live; the branches are
@@ -332,6 +389,7 @@ mod tests {
             fn_span: Span::new(0, 1),
             loop_scope_depth: Vec::new(),
             owned_array_locals: HashSet::new(),
+            field_aliases: std::collections::HashMap::new(),
             owned_weak_locals: HashSet::new(),
             destructors: &destructors,
             stack_dtor_classes: HashMap::new(),
@@ -345,6 +403,8 @@ mod tests {
             facts: &facts,
             returns_owned_fresh: &returns_owned_fresh,
             unwind_stamps: &mut unwind_stamps,
+            reclaim_locals: HashSet::new(),
+            reclaim_flow_sites: HashSet::new(),
         };
         // No scope pushed: the stack is empty.
         walker.register_cleanup(LocalId::new(0));

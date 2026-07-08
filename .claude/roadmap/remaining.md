@@ -847,6 +847,25 @@ mangling would need the generic-instance path; non-generic classes
 (Module-qualified import access — `use std::numeric::math; math::sqrt(2.0)`
 — is shipped; closed items live in `git log`.)
 
+#### 5.10 Flow-sensitive local reclaim — shipped; field reclaim still flow-insensitive 🟢
+
+The owned-**local** reassignment reclaim is flow-sensitive: a per-slot
+`Unique`/`Aliased` lattice solved with the kernel engine
+`axle_sema_kernel::dataflow::forward_dataflow` over a HIR→CFG
+(`drop_insertion::local_cfg`), so a local aliased early but freshly
+reassigned since is reclaimed at the stores where it is uniquely owned
+(`drop_insertion::local_flow`) — on top of the flow-insensitive floor
+(`local_reclaim`), never removing a floor site. The CFG models linear / `if`
+/ `while` / nested blocks and bails to the floor on anything else. Two
+follow-ups remain:
+- The **field** reclaim (`hir_passes::field_reclaim`) is still
+  flow-insensitive (whole-program disqualification). A flow-sensitive field
+  version could ride the same `forward_dataflow` + a whole-program CFG.
+- The ownership `flow` walker (`hir_checks/ownership/flow/walk/`), which
+  hand-rolls its own forward-lattice + branch-`meet` + loop fixpoint, is the
+  natural second consumer of `forward_dataflow` — migrating it consolidates
+  sema's dataflow on the one kernel engine.
+
 #### 5.5 Type-test narrowing (`is T` pattern)
 
 Source (folded) : sprint-01 sema checks audit, item A6.

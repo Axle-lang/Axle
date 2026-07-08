@@ -34,8 +34,8 @@ use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::fn_name;
-use axle_common::limits::ARRAY_LEN_OFFSET;
-use axle_hir::{ArrayElementCleanup, HirExpr};
+use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
+use axle_hir::{ArrayElementCleanup, HirExpr, HirType};
 use inkwell::values::PointerValue;
 use inkwell::IntPredicate;
 
@@ -50,6 +50,23 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
     let v = cg.lower_expr(ptr_expr)?;
     let arr_ptr = v.expect_pointer("free_array")?;
 
+    // Null guard: the element walk reads the length header and the base free
+    // computes `arr_ptr - 16` — both are UB on a null buffer. A null slot is
+    // reachable (a zero-init'd never-set array field, or a reclaim of an
+    // owned-array slot before its first store), so skip the whole teardown
+    // when `arr_ptr` is null. `libc::free(NULL)` alone would be a no-op, but
+    // the header GEP is not, hence the guard rather than relying on `free`.
+    let parent_fn = cg
+        .ir()
+        .insert_block()
+        .and_then(|bb| bb.get_parent())
+        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
+    let work_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_WORK_BB);
+    let done_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_DONE_BB);
+    let is_null = cg.ir().is_null(arr_ptr, labels::LL_ARR_FREE_GUARD_NULL)?;
+    cg.ir().cond_br(is_null, done_bb, work_bb)?;
+
+    cg.ir().position(work_bb);
     match element_cleanup {
         ArrayElementCleanup::None => {}
         ArrayElementCleanup::RefcountDec(class) => {
@@ -69,12 +86,64 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
         }
     }
 
-    // The user-visible pointer sits past the `[ capacity | length ]`
-    // header; the free must release the real libc base 16 bytes below it.
-    // A `FreeArray` carries no huge-tier size stamp — sema keeps huge
-    // owning-arrays on `DropArray` — so it releases the libc tier.
+    // The user pointer sits past the `[ capacity | length ]` header; the
+    // free releases the real base 16 bytes below it. A field/local `T[]`
+    // may hold either a libc or an mmap'd huge buffer — a tier known only at
+    // runtime — so the free recovers the exact original byte size from the
+    // capacity header and routes through the tier-dispatching
+    // `huge_free(base, n)` (munmap when huge, libc otherwise).
     let base = crate::hir_codegen::mem::dynamic_array_alloc_base(cg, arr_ptr)?;
-    emit_buffer_free(cg, base, None)
+    free_dynamic_array_buffer(cg, ptr_expr, arr_ptr, base)?;
+    if !cg.current_block_is_terminated() {
+        cg.ir().br(done_bb)?;
+    }
+
+    cg.ir().position(done_bb);
+    Ok(())
+}
+
+/// Tier-correct release of a dynamic-array backing buffer whose allocator is
+/// only known at runtime (an owned `T[]` field or local may hold either a
+/// libc buffer or an mmap'd huge one, depending on the size of the value
+/// last stored — a fact no static per-field stamp can carry). Reads the
+/// `[capacity|length]` header and recomputes the exact byte size the paired
+/// allocation used (`array_total_bytes`, the same formula), then
+/// `__axle_runtime_huge_free(base, n)` — which `munmap`s a huge buffer
+/// (`n >= HUGE_PAGE_MIN_BYTES`) and `libc::free`s a small one. Falls back to
+/// a plain libc free when the element type is not a sized array element
+/// (unreachable for a real `FreeArray`, whose subject is always a dynamic
+/// `T[]`).
+fn free_dynamic_array_buffer<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ptr_expr: &HirExpr,
+    arr_ptr: PointerValue<'ctx>,
+    base: PointerValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let elem_ty = match &ptr_expr.ty {
+        HirType::Array { elem, .. } => cg.mcg.type_mapper.array_elem_storage_type(elem).ok(),
+        _ => None,
+    };
+    let Some(elem_ty) = elem_ty else {
+        return emit_buffer_free(cg, base, None);
+    };
+    let cap_ptr = crate::hir_codegen::mem::header_slot(
+        cg,
+        arr_ptr,
+        ARRAY_CAP_OFFSET,
+        labels::LL_ARR_FREE_CAP_GEP,
+    )?;
+    let cap = expect_int(
+        cg.ir()
+            .load(cg.context.i64_type(), cap_ptr, labels::LL_ARR_FREE_CAP)?,
+        "dynamic-array capacity header is i64",
+    )?;
+    let n = crate::hir_codegen::mem::array_total_bytes(cg, cap, elem_ty, ARRAY_HEADER_SIZE)?;
+    let sym = cg.abi().resolve_runtime(fn_name::HUGE_FREE)?;
+    RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
+        .arg_ptr(base)
+        .arg_int(n)
+        .build(labels::LL_HUGE_FREE_CALL)?;
+    Ok(())
 }
 
 /// Per-slot `axle_string_free` for an owned `string` element. The mirror

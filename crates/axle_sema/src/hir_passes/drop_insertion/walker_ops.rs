@@ -554,6 +554,7 @@ mod tests {
                 fn_span: sp(),
                 loop_scope_depth: Vec::new(),
                 owned_array_locals: HashSet::new(),
+                field_aliases: HashMap::new(),
                 owned_weak_locals: HashSet::new(),
                 destructors: &self.destructors,
                 stack_dtor_classes: HashMap::new(),
@@ -567,6 +568,8 @@ mod tests {
                 facts: &self.facts,
                 returns_owned_fresh: &self.returns_owned_fresh,
                 unwind_stamps: &mut self.unwind_stamps,
+                reclaim_locals: HashSet::new(),
+                reclaim_flow_sites: HashSet::new(),
             }
         }
     }

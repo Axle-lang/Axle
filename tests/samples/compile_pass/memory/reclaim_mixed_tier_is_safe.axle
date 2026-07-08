@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 5
+// Tier-safety of reclaim-on-reassignment: a local reassigned ACROSS the
+// 2 MiB huge-page boundary (libc → mmap → libc) must NOT be reclaimed. The
+// reclaim reuses a free shape derived from the declaration's tier (libc), so
+// freeing the mmap buffer with `libc::free` would corrupt the heap. A
+// huge-tier (statically ≥ 2 MiB) allocation therefore disqualifies the slot:
+// the superseded buffers leak (memory-safe) instead of a wrong-tier free.
+// Exit 5 with no segfault proves no reclaim was emitted for the mixed-tier
+// local.
+
+fn main() : i32 {
+    let s : i8[] = malloc<i8>(8);
+    s = malloc<i8>(3000000);
+    s = malloc<i8>(16);
+    return 5;
+}

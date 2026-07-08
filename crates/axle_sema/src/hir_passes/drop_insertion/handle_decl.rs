@@ -8,7 +8,7 @@
 //! owner freeing a given buffer exactly once. Split out of `handle_stmt`
 //! because this per-binding reasoning is the densest part of the walker.
 
-use super::collectors::{init_reads_projection, peel_to_local};
+use super::collectors::{init_reads_projection, peel_to_local, projection_field_key};
 use super::{classify_array_buffer_init, is_drop_owned_object, is_heap_array, Walker};
 use axle_hir::{HirExprKind, HirStmt, HirStmtKind, HirType};
 
@@ -128,6 +128,13 @@ impl Walker<'_> {
                 // downstream `let c = b` re-bind collapses onto it rather than
                 // re-registering its own free of the container-owned buffer.
                 self.owned_array_locals.insert(decl.local);
+                // Record a field-projection alias (`let oldBuf = self.f`) so
+                // that when `self.f` is later reassigned — abandoning this
+                // buffer — the alias is promoted to its sole owner and freed
+                // at scope exit (`promote_field_aliases`).
+                if let Some(key) = init.and_then(projection_field_key) {
+                    self.field_aliases.entry(key).or_default().push(decl.local);
+                }
             }
         } else if is_strong_shared {
             // The strong-refcount bindings are the opposite of a single-owner

@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 6
+// A reassigned owned array FIELD is reclaimed tier-correctly even across the
+// 2 MiB huge-page boundary: the field's `FreeArray` cleanup reads the buffer
+// header at runtime and dispatches libc-free vs munmap per value, so a
+// libc -> huge -> libc reassignment frees each superseded buffer through the
+// correct allocator. (A local is instead disqualified across tiers — its
+// `DropArray` plan is fixed at the declaration — see reclaim_mixed_tier_is_safe.)
+// Freeing the mmap buffer with libc::free would segfault; a clean exit 6
+// proves every superseded field buffer was released correctly.
+
+class C {
+    buf : i8[];
+    constructor() { self.buf = malloc<i8>(8); }
+    fn cycle(mut self) {
+        self.buf = malloc<i8>(3000000);
+        self.buf = malloc<i8>(16);
+    }
+}
+
+fn main() : i32 {
+    let c = new C();
+    c.cycle();
+    return 6;
+}

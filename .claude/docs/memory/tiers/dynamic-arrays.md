@@ -78,7 +78,7 @@ Index bounds enforcement is split by array kind :
 
 ## Element cleanup walk
 
-For element types that carry ownership (`HeapShared<U>`, a user class with a `drop()`, or an owned collection `string`), the cleanup is a `HirStmtKind::FreeArray { ptr, element_cleanup }`, where `element_cleanup : ArrayElementCleanup` is `RefcountDec(class)`, `DtorThenFree(class)`, `FreeString`, or `None`. A local `T[]`'s scope-exit cleanup is emitted by `hir_passes::drop_insertion`; an owned collection field's cleanup is emitted by the synthesised destructor (`hir_builder::synth_dtor`). The walk reads the element count from the `[ capacity | length ]` header (`length` at `ptr - 8`) and, after the per-slot work, frees the libc base at `ptr + ARRAY_CAP_OFFSET` (the header start, not the user pointer). For the non-`None` shapes codegen lowers a slot-iteration walk before the buffer `free` :
+For element types that carry ownership (`HeapShared<U>`, a user class with a `drop()`, or an owned collection `string`), the cleanup is a `HirStmtKind::FreeArray { ptr, element_cleanup }`, where `element_cleanup : ArrayElementCleanup` is `RefcountDec(class)`, `DtorThenFree(class)`, `FreeString`, or `None`. A local `T[]`'s scope-exit cleanup is emitted by `hir_passes::drop_insertion`; an owned collection field's cleanup is emitted by the synthesised destructor (`hir_builder::synth_dtor`). The walk reads the element count from the `[ capacity | length ]` header (`length` at `ptr - 8`) and, after the per-slot work, frees the buffer at its base `ptr + ARRAY_CAP_OFFSET` (the header start, not the user pointer). The tier is only known at runtime — an owned `T[]` field/local may hold either a libc or an mmap'd huge buffer — so the free reads the capacity, recomputes the exact allocation byte size (`count * sizeof(T) + header`, the alloc formula), and routes through `__axle_runtime_huge_free(base, n)`, which `munmap`s when `n ≥ HUGE_PAGE_MIN_BYTES` and `libc::free`s otherwise. For the non-`None` shapes codegen lowers a slot-iteration walk before the buffer free :
 
 ```llvm
 for i in 0..len(arr) {
@@ -188,8 +188,10 @@ a dynamic `T[]` slot (`hir_builder::expr::assignment::lower_rhs_for_slot`
 
 - skips stack promotion in `hir_builder` (always heap),
 - routes to `HirAllocStrategy::LibcMalloc` in `alloc_routing`
-  (`decide_array_repeat`) — never stack / calloc, and libc rather than
-  the huge tier so `FreeArray`'s `libc::free` matches, and
+  (`decide_array_repeat`) — never stack / calloc (a headered constructor-flow
+  repeat is a bounded libc buffer); `FreeArray` is tier-agnostic regardless —
+  it reads the `[capacity|length]` header and dispatches the matching free
+  (see below), and
 - lays out the `[ capacity | length ]` header in codegen exactly like
   `malloc<T>(n)` (`aggregates::array::array_repeat` reuses
   `mem::malloc_array`), returning the user pointer past the header.

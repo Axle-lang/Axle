@@ -158,7 +158,7 @@ Three HIR shapes reach it :
   scope-exit release. `base` is `ptr - ARRAY_HEADER_SIZE` when
   `has_header`, else `ptr` (`T[N](v)` carries no header); then
   `emit_buffer_free(base, free_size)`.
-- `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` — refcounted or destructor-bearing element type. Lowered as a per-slot loop : load the slot, null-check, run `element_cleanup` (a `RefcountDec` for `Shared<U>` elements ; a `<class>::__dtor + libc::free` pair for user classes with a `drop()`), then `emit_buffer_free(base, None)` once the walk completes.
+- `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` — refcounted or destructor-bearing element type. Lowered as a per-slot loop : load the slot, null-check, run `element_cleanup` (a `RefcountDec` for `Shared<U>` elements ; a `<class>::__dtor + libc::free` pair for user classes with a `drop()`), then a tier-dispatching buffer free once the walk completes: it reads the `[capacity|length]` header, recomputes the exact allocation byte size, and routes through `__axle_runtime_huge_free(base, n)` (munmap when `n ≥ HUGE_PAGE_MIN_BYTES`, `libc::free` otherwise) — so a field/local `T[]` holding either a libc or an mmap'd huge buffer is released through the correct allocator.
 
 `resolve_tier` refuses the storage-only strategies (`StackAlloca` /
 `ArenaBump` / `StdlibFfiHandle`) with a typed `internal_err` — they own

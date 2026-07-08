@@ -362,6 +362,8 @@ pub const LL_ARR_FILL_NEXT: &str = "arr.fill.next";
 // type carries an ownership header (refcount) or a destructor.
 pub const LL_ARR_FREE_LEN_GEP: &str = "arr.free.len.gep";
 pub const LL_ARR_FREE_LEN: &str = "arr.free.len";
+pub const LL_ARR_FREE_CAP_GEP: &str = "arr.free.cap.gep";
+pub const LL_ARR_FREE_CAP: &str = "arr.free.cap";
 pub const LL_ARR_FREE_I_SLOT: &str = "arr.free.i.slot";
 pub const LL_ARR_FREE_IV: &str = "arr.free.iv";
 pub const LL_ARR_FREE_IN_RANGE: &str = "arr.free.in_range";
@@ -375,6 +377,13 @@ pub const LL_ARR_FREE_CLEANUP_BB: &str = "arr.free.cleanup";
 pub const LL_ARR_FREE_CONT_BB: &str = "arr.free.cont";
 pub const LL_ARR_FREE_EXIT_BB: &str = "arr.free.exit";
 pub const LL_ARR_FREE_STRING_CALL: &str = "arr.free.string";
+// Top-level null guard: a `FreeArray` on a null buffer (a zero-init'd,
+// never-set array field, or a reclaim of a slot before its first store)
+// must skip the header read and the `ptr - 16` base free — both are UB on
+// null. `libc::free(NULL)` is a no-op, but the header GEP is not.
+pub const LL_ARR_FREE_GUARD_NULL: &str = "arr.free.guard.null";
+pub const LL_ARR_FREE_WORK_BB: &str = "arr.free.work";
+pub const LL_ARR_FREE_DONE_BB: &str = "arr.free.done";
 // Single-slot reclaim (`mem/reclaim_slot.rs`): drop the displaced element
 // of an owned collection slot before a mutator overwrites it. One
 // iteration of the `arr.free` walk (null-skip + per-slot cleanup), so the
