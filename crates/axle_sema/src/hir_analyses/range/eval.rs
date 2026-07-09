@@ -17,7 +17,7 @@ use crate::hir_analyses::range::interp::exec_block;
 use crate::hir_analyses::range::RangeCtx;
 use axle_hir::{
     ArithOp, BitOp, BoundsCheckPolicy, CastKind, CompoundOp, HirExpr, HirExprKind, HirLValue,
-    IncDecOp, UnaryOp,
+    HirType, IncDecOp, UnaryOp,
 };
 use axle_sema_kernel::interval::Interval;
 
@@ -25,6 +25,11 @@ use axle_sema_kernel::interval::Interval;
 /// (when `stamp`) eliding provably-in-bounds index checks. Returns the
 /// expression's abstract value (⊤ when unmodelled).
 pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: bool) -> Interval {
+    // The value range of this expression's own result type, used to decide
+    // whether a narrowing cast preserves its operand's range. Captured here
+    // (an owned, Copy `Option`) so the `&mut expr.kind` match below can still
+    // read it without a borrow conflict.
+    let self_ty_range = int_type_range(&expr.ty);
     match &mut expr.kind {
         HirExprKind::IntLiteral(n) => Interval::constant(*n as i128),
         HirExprKind::Local(id) => env_get(env, ctx, *id),
@@ -87,13 +92,24 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
 
         HirExprKind::Cast(c) => {
             let v = eval(ctx, env, &mut c.expr, stamp);
-            // A widening keeps the integer value exactly; every other cast
-            // (truncation, float, reinterpret, enum-to-int, …) can change
-            // it, so fall to ⊤.
-            if matches!(c.kind, CastKind::IntWidening) {
-                v
-            } else {
-                Interval::top()
+            match c.kind {
+                // A widening keeps the integer value exactly.
+                CastKind::IntWidening => v,
+                // A truncation keeps the value **iff** the operand's range
+                // already fits the narrower target type (no bits are lost) —
+                // e.g. `(seed % 20000) as i32` with `seed % 20000 ∈ [0,19999]`
+                // stays `[0,19999]`. Otherwise the low bits are unpredictable
+                // for range purposes, so fall to ⊤.
+                CastKind::IntTruncation => match self_ty_range {
+                    Some(target) if v.le(target) => v,
+                    _ => Interval::top(),
+                },
+                // Every other cast (float, reinterpret, up/downcast,
+                // enum-to-int, …) can change the integer value, so it is
+                // unknown. A `_` (not an exhaustive list) is the sound default
+                // here: any cast kind added later reads as ⊤, never a wrong
+                // range.
+                _ => Interval::top(),
             }
         }
 
@@ -341,6 +357,21 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         | HirExprKind::Lambda(_)
         | HirExprKind::Error => Interval::top(),
     }
+}
+
+/// The value range of an integer scalar type — used to decide whether a
+/// narrowing cast preserves its operand's range (no bits lost iff the
+/// operand already fits the target). `None` for non-integer / unknown-width
+/// types, which keeps the caller at ⊤.
+fn int_type_range(ty: &HirType) -> Option<Interval> {
+    let (lo, hi) = match ty {
+        HirType::I8 => (i8::MIN as i128, i8::MAX as i128),
+        HirType::I16 => (i16::MIN as i128, i16::MAX as i128),
+        HirType::I32 => (i32::MIN as i128, i32::MAX as i128),
+        HirType::I64 => (i64::MIN as i128, i64::MAX as i128),
+        _ => return None,
+    };
+    Some(Interval::range(lo, hi))
 }
 
 /// Read-only interval of a simple sub-expression, used for the `for-of`
