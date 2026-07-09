@@ -52,11 +52,10 @@
 
 # Sibling sccache cache — YAML anchors do not cross `include:`
 # boundaries, so this mirrors the top-level `.sccache-cache` shape.
+# Stable key (not `files: Cargo.lock`) — one reused sccache volume shared
+# with the rest of the pipeline, not a fresh one per Cargo.lock change.
 .sccache-cache-web: &sccache-cache-web
-  key:
-    files:
-      - Cargo.lock
-    prefix: sccache-v1
+  key: sccache-v1
   paths:
     - .sccache/
   policy: pull-push
