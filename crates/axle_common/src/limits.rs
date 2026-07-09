@@ -158,6 +158,14 @@ pub const AUTOVEC_MIN_TRIP_COUNT: u64 = 8;
 /// a tuning factor for the unroll directive, not a vectorisation gate.
 pub const RANDOM_ACCESS_UNROLL_FACTOR: u32 = 8;
 
+/// Unroll factor stamped on the vector main loop `auto_vectorize` emits.
+/// One vector op per iteration leaves the loop latency-bound: the store
+/// depends on the load and the arithmetic, and LLVM does not interleave a
+/// loop that is already vectorised by hand. Running several independent
+/// vector iterations in flight hides that latency. Read by
+/// `hir_analyses::loop_unroll`.
+pub const AUTOVEC_INTERLEAVE_FACTOR: u32 = 4;
+
 /// Inclusive upper bound of the `0..K` window the loop-unroll
 /// suppression detector treats as "small-trip" (its unroll is capped
 /// when the body also holds a heavy inner loop). Read by
@@ -221,5 +229,6 @@ const _: () = assert!(HUGE_PAGE_MIN_BYTES == 2 * 1024 * 1024);
 // `NonZeroU32::new(...)` build in `loop_unroll` is genuinely
 // infallible — fail the build here rather than at the `.expect`.
 const _: () = assert!(RANDOM_ACCESS_UNROLL_FACTOR > 0);
+const _: () = assert!(AUTOVEC_INTERLEAVE_FACTOR > 0);
 // The small-trip window is a positive count.
 const _: () = assert!(SMALL_TRIP_MAX > 0);
