@@ -7,7 +7,7 @@ use super::return_policy::effective_return_type;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::attr;
 use crate::hir_codegen::optimization::param_attrs::{annotated, dereferenceable, nullness};
-use crate::hir_codegen::optimization::{fn_attrs, inline_hint, return_attrs};
+use crate::hir_codegen::optimization::{fn_attrs, inline_hint, return_attrs, runtime_attrs};
 use crate::hir_codegen::ProgramCodegen;
 use axle_hir::{HirFunction, HirType};
 
@@ -79,6 +79,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     }
     apply_nounwind_if_pure(cg, llvm_fn, f);
     apply_purity_attrs(cg, llvm_fn, f);
+    apply_native_readonly_query(cg, llvm_fn, f, llvm_name);
     apply_cold_attr(cg, llvm_fn, f);
     cg.mcg.declare_function(llvm_fn);
     Ok(())
@@ -170,6 +171,35 @@ fn apply_purity_attrs<'ctx, 'hir>(
             attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_MUSTPROGRESS);
         }
     }
+}
+
+/// Stamp the read-only purity summary on a *native* (`@link_name`)
+/// declaration whose linked symbol is a catalogued pure query.
+///
+/// A native FFI fn has no analysed body, so [`apply_purity_attrs`]
+/// (which reads `hir.purity`) is silent on it and only `nounwind` is
+/// stamped upstream. But the runtime queries whose effect IS known —
+/// e.g. `axle_string_byte_len`, the O(1) `i64` length-header read every
+/// `HashMap<string, V>` probe issues — are catalogued in
+/// [`runtime_attrs`]. Consulting that catalogue by the linked symbol
+/// stamps `readonly` (LLVM 18 `memory(read)`) / `willreturn` / `nofree`
+/// so the optimiser can CSE the repeated header loads and hoist the
+/// loop-invariant one. The catalogue is the single source of truth
+/// shared with the `declare_runtime_fn` path (CONV-005/007).
+///
+/// The gate is `readonly`-only: the allocator / mutating rows never
+/// apply to a foreign binding, so the `malloc` / `calloc` / `free` libc
+/// bindings (also native fns) are left untouched.
+fn apply_native_readonly_query<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    llvm_fn: inkwell::values::FunctionValue<'ctx>,
+    f: &HirFunction,
+    llvm_name: &str,
+) {
+    if !f.is_native {
+        return;
+    }
+    runtime_attrs::apply_if_readonly_query(cg.context, llvm_name, llvm_fn);
 }
 
 /// Stamp the LLVM `cold` attribute on a user function whose body

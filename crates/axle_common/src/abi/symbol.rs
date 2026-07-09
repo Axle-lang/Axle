@@ -127,6 +127,17 @@ pub const WEAK_UPGRADE: &str = "axle_weak_upgrade";
 /// every binding that received such an owned string.
 pub const STRING_FREE: &str = "axle_string_free";
 
+/// Read the `i64` byte-length header of an owned / literal `AxleString`
+/// in O(1) (a load at `ptr - 8`, not a `strlen` scan). Like
+/// [`STRING_FREE`], the accessor lives in the runtime because the
+/// runtime owns the string layout (`alloc_string`); stdlib text code
+/// binds it via `@link_name("axle_string_byte_len")`. A pure read —
+/// writes nothing, frees nothing, never throws, always returns — so its
+/// catalogue entry carries `readonly` (LLVM 18 `memory(read)`), letting
+/// the optimiser CSE the repeated header loads a `HashMap<string, V>`
+/// probe issues and hoist the loop-invariant one.
+pub const STRING_BYTE_LEN: &str = "axle_string_byte_len";
+
 // Synchronization.
 pub const MUTEX_LOCK: &str = "axle_mutex_lock";
 pub const MUTEX_UNLOCK: &str = "axle_mutex_unlock";
