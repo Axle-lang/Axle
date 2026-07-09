@@ -394,7 +394,7 @@ mod tests {
             destructors: &destructors,
             stack_dtor_classes: HashMap::new(),
             dtor_elided_containers: HashSet::new(),
-            minter: crate::hir_passes::LocalMinter::seeded(&[]),
+            minter: crate::hir_passes::LocalMinter::from_seed(0),
             transition_consumed: HashSet::new(),
             moved_out: HashSet::new(),
             explicit_freed: HashSet::new(),

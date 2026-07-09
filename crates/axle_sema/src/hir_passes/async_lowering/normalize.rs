@@ -41,10 +41,10 @@ pub(super) fn run(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
     // walk, so no live-table rescan happens per mint.
     let mut h = Hoister {
         ids,
-        minter: crate::hir_passes::LocalMinter::seeded(&f.locals),
+        minter: crate::hir_passes::LocalMinter::for_function(f),
     };
     h.rewrite_block(&mut f.body);
-    h.minter.append_to(&mut f.locals);
+    h.minter.commit_to(f);
 }
 
 struct Hoister<'a> {

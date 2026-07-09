@@ -123,13 +123,18 @@ pub(super) fn run(program: &mut HirProgram, caps: SimdCapabilities) {
     // C-style loop counter). `f.locals` and `f.body` are disjoint
     // fields, so both borrow concurrently.
     for f in &mut program.functions {
+        let next_local = crate::hir_passes::mint_seed(f);
+        let fp_mode = f.fp_mode;
         let mut v = Vectorizer {
             ids: &mut ids,
             locals: &mut f.locals,
+            next_local,
             caps,
-            fp_mode: f.fp_mode,
+            fp_mode,
         };
         v.visit_block(&mut f.body);
+        let next_local = v.next_local;
+        f.next_local_id = f.next_local_id.max(next_local);
     }
     program.restore_node_id_allocator(ids);
 }
@@ -137,6 +142,10 @@ pub(super) fn run(program: &mut HirProgram, caps: SimdCapabilities) {
 struct Vectorizer<'a> {
     ids: &'a mut NodeIdAllocator,
     locals: &'a mut Vec<HirLocal>,
+    /// Next free `LocalId.0` for this function, seeded past the ids that
+    /// carry no `HirLocal` (the `for-of` inductions). Published back onto
+    /// `HirFunction::next_local_id` when the walk ends.
+    next_local: u32,
     /// Widest lane the target executes. A baseline host keeps the 128-bit
     /// shapes; AVX2 / AVX-512F hosts get 256 / 512-bit ones.
     caps: SimdCapabilities,

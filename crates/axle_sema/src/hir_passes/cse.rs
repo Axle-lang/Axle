@@ -79,10 +79,10 @@ pub(super) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
         let mut cse = Cse {
             ids: &mut ids,
-            minter: super::LocalMinter::seeded(&f.locals),
+            minter: super::LocalMinter::for_function(f),
         };
         cse.visit_block(&mut f.body);
-        cse.minter.append_to(&mut f.locals);
+        cse.minter.commit_to(f);
     }
     program.restore_node_id_allocator(ids);
 }
@@ -399,10 +399,13 @@ mod tests {
         let mut block = HirBlock::new(stmts, Span::new(0, 1));
         let mut cse = Cse {
             ids: &mut ids,
-            minter: crate::hir_passes::LocalMinter::seeded(&locals),
+            minter: crate::hir_passes::LocalMinter::from_seed(crate::hir_passes::next_local_id(
+                &locals,
+            )),
         };
         cse.visit_block(&mut block);
         cse.minter.append_to(&mut locals);
+        let _ = locals;
         block.stmts
     }
 

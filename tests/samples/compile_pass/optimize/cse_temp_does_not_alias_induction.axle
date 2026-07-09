@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 60
+// A `for-of` induction is bound to a phi, so `hir_builder` mints its
+// `LocalId` without pushing a `HirLocal`. A pass seeding its temporary
+// minter from `max(f.locals) + 1` therefore lands right on the induction,
+// and its temporary aliases it.
+//
+// `i*3` repeats here, so `cse` hoists it into `let _cse = i*3`. With the
+// aliasing seed, `_cse` took the induction's id and every later read of
+// `i` in the body resolved to `i*3` instead — `sum` accumulated `3i`.
+// Silent: the loop still iterated correctly, only the value was wrong.
+//
+// `acc = 6 * (0+1+2+3+4) = 60`, `sum = 0+1+2+3+4 = 10`.
+fn main() : i32 {
+    let acc : i32 = 0;
+    let sum : i32 = 0;
+    for (i of 0..5) {
+        acc = acc + i*3 + i*3;
+        sum = sum + i;
+    }
+    if (sum != 10) { return 1; }
+    return acc;
+}

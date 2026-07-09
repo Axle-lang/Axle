@@ -137,19 +137,20 @@ fn transform(f: &mut HirFunction, ids: &mut NodeIdAllocator, self_id: FunctionId
     let span = synth(f.span);
     let (shadows, map, seeds) = prepare_shadows(f, ids, span);
 
-    let body_stmts = {
+    let seed = crate::hir_passes::mint_seed(f);
+    let (body_stmts, minter) = {
         let mut tre = Tre {
             ids,
-            minter: LocalMinter::seeded(&f.locals),
+            minter: LocalMinter::from_seed(seed),
             shadows,
             map,
         };
         tre.swap_params(&mut f.body);
         let original = std::mem::take(&mut f.body.stmts);
         let stmts = tre.expand_block(original, self_id, arity);
-        tre.minter.append_to(&mut f.locals);
-        stmts
+        (stmts, tre.minter)
     };
+    minter.commit_to(f);
 
     let body_span = f.body.span;
     let cond = HirExpr::new(
@@ -180,7 +181,7 @@ fn prepare_shadows(
     ids: &mut NodeIdAllocator,
     span: Span,
 ) -> (Vec<LocalId>, HashMap<ParamId, LocalId>, Vec<HirStmt>) {
-    let mut minter = LocalMinter::seeded(&f.locals);
+    let mut minter = LocalMinter::for_function(f);
     let mut shadows = Vec::with_capacity(f.params.len());
     let mut map = HashMap::new();
     let mut seeds = Vec::with_capacity(f.params.len());
@@ -191,7 +192,7 @@ fn prepare_shadows(
         let param = HirExpr::new(ids.fresh(), span, p.ty.clone(), HirExprKind::Param(p.id));
         seeds.push(seed_decl(local, &p.name, &p.ty, param, span));
     }
-    minter.append_to(&mut f.locals);
+    minter.commit_to(f);
     (shadows, map, seeds)
 }
 

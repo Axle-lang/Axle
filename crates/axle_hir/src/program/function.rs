@@ -205,7 +205,23 @@ pub struct HirFunction {
     /// output — defaults to `false`.
     pub is_inline: bool,
     /// Locals introduced in the body, addressed by `LocalId`.
+    ///
+    /// **Not every live `LocalId` appears here.** A `for-of` induction is
+    /// bound to a phi node, not to a slot, so `hir_builder` mints its id
+    /// without pushing a `HirLocal` — the table has holes. Deriving a
+    /// fresh id from `max(locals) + 1` therefore lands on an induction and
+    /// aliases it; use [`Self::next_local_id`] instead.
     pub locals: Vec<binding::HirLocal>,
+    /// One past the highest `LocalId` this function has ever handed out,
+    /// including the ids absent from `locals` (the `for-of` inductions).
+    /// Carried forward from the lowering counter rather than recomputed,
+    /// so a pass minting a temporary can never collide with a live
+    /// induction. Every pass that appends to `locals` must raise it.
+    ///
+    /// Defaults to `0` for a hand-built `HirFunction`; a minter takes the
+    /// max of this and `max(locals) + 1`, so a stale zero is safe.
+    #[serde(default)]
+    pub next_local_id: u32,
     pub span: Span,
     /// Floating-point precision contract.
     /// Defaults to [`FpMode::Contract`] when no annotation is

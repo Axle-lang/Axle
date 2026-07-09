@@ -203,6 +203,7 @@ impl Vectorizer<'_> {
             Some(v) => v,
             None => {
                 self.locals.pop();
+                self.next_local -= 1;
                 return None;
             }
         };
@@ -332,12 +333,13 @@ impl Vectorizer<'_> {
     /// for any real program, but checked rather than wrapped so the
     /// fresh id can never alias `0`. The caller then leaves the loop
     /// scalar.
+    /// Mint the vector loop's own induction. The seed is the function's id
+    /// counter, not `max(locals) + 1`: a `for-of` induction holds a
+    /// `LocalId` but no `HirLocal`, so the table has holes and `max + 1`
+    /// would alias one.
     fn fresh_local(&mut self, ty: &HirType, span: Span) -> Option<LocalId> {
-        let next = match self.locals.iter().map(|l| l.id.0).max() {
-            Some(m) => m.checked_add(1)?,
-            None => 0,
-        };
-        let id = LocalId::new(next);
+        let id = LocalId::new(self.next_local);
+        self.next_local = self.next_local.checked_add(1)?;
         self.locals.push(HirLocal {
             id,
             name: AUTOVEC_IV_NAME.to_string(),
@@ -486,9 +488,20 @@ mod tests {
         ids: &'a mut NodeIdAllocator,
         locals: &'a mut Vec<HirLocal>,
     ) -> Vectorizer<'a> {
+        seeded_vectorizer(ids, locals, 100)
+    }
+
+    /// A vectorizer whose id counter starts at `next_local` — the seed
+    /// `run` takes from `HirFunction::next_local_id`.
+    fn seeded_vectorizer<'a>(
+        ids: &'a mut NodeIdAllocator,
+        locals: &'a mut Vec<HirLocal>,
+        next_local: u32,
+    ) -> Vectorizer<'a> {
         Vectorizer {
             ids,
             locals,
+            next_local,
             // The `build_vec` tests assert lane-independent shapes; the
             // baseline keeps them pinned to the 128-bit `f32x4` context,
             // and its `has_fma: false` keeps multiply-add unfused unless a
@@ -508,6 +521,7 @@ mod tests {
         Vectorizer {
             ids,
             locals,
+            next_local: 100,
             caps,
             fp_mode,
         }
@@ -908,10 +922,14 @@ mod tests {
 
     // ── fresh_local ──────────────────────────────────────────────────
 
+    /// `fresh_local` mints from the function's id counter, not from
+    /// `max(locals) + 1`. The counter knows the ids that carry no
+    /// `HirLocal` — the `for-of` inductions — so a temporary can never
+    /// alias a live one. Here the table stops at 5 while the counter says
+    /// 9, because ids 6..8 belong to inductions.
     #[test]
-    fn test_fresh_local_returns_one_past_max_even_with_gaps() {
+    fn test_fresh_local_mints_from_the_function_counter_not_the_table_max() {
         let mut ids = fresh_alloc();
-        // Locals with ids 0, 5, 3 (unsorted, with gaps).
         let mut locals = vec![
             HirLocal {
                 id: LocalId::new(0),
@@ -921,40 +939,27 @@ mod tests {
                 id: LocalId::new(5),
                 ..HirLocal::default()
             },
-            HirLocal {
-                id: LocalId::new(3),
-                ..HirLocal::default()
-            },
         ];
-        let mut v = make_vectorizer(&mut ids, &mut locals);
-        let id = v.fresh_local(&HirType::I32, span());
-        assert_eq!(
-            id,
-            Some(LocalId::new(6)),
-            "fresh_local must return max(ids)+1, not locals.len()"
-        );
+        let mut v = seeded_vectorizer(&mut ids, &mut locals, 9);
+        assert_eq!(v.fresh_local(&HirType::I32, span()), Some(LocalId::new(9)));
+        assert_eq!(v.fresh_local(&HirType::I32, span()), Some(LocalId::new(10)));
     }
 
     #[test]
-    fn test_fresh_local_on_empty_locals_returns_zero() {
+    fn test_fresh_local_on_a_zero_seed_returns_zero() {
         let mut ids = fresh_alloc();
         let mut locals = vec![];
-        let mut v = make_vectorizer(&mut ids, &mut locals);
-        let id = v.fresh_local(&HirType::I32, span());
-        assert_eq!(id, Some(LocalId::new(0)));
+        let mut v = seeded_vectorizer(&mut ids, &mut locals, 0);
+        assert_eq!(v.fresh_local(&HirType::I32, span()), Some(LocalId::new(0)));
     }
 
     #[test]
     fn test_fresh_local_saturated_id_space_returns_none() {
         let mut ids = fresh_alloc();
-        let mut locals = vec![HirLocal {
-            id: LocalId::new(u32::MAX),
-            ..HirLocal::default()
-        }];
-        let mut v = make_vectorizer(&mut ids, &mut locals);
-        let id = v.fresh_local(&HirType::I32, span());
+        let mut locals = vec![];
+        let mut v = seeded_vectorizer(&mut ids, &mut locals, u32::MAX);
         assert!(
-            id.is_none(),
+            v.fresh_local(&HirType::I32, span()).is_none(),
             "saturated u32 id space must return None, never alias"
         );
     }
