@@ -11,9 +11,12 @@
 //!
 //! Codegen reads / writes three thread-local LLVM globals:
 //!
-//! - `@axle_arena_cursor   : i64`  — bytes used in the active chunk
-//! - `@axle_arena_chunk_base : ptr` — start address of the active chunk
-//! - `@axle_arena_chunk_end : i64` — chunk_base + chunk_size (cached)
+//! - `@axle_arena_cursor   : i64`  — byte **offset** used in the active chunk
+//! - `@axle_arena_chunk_base : ptr` — start **address** of the active chunk
+//! - `@axle_arena_chunk_end : i64` — `CHUNK_SIZE`, the byte-**offset** cap
+//!   the cursor is checked against (NOT an address; the pointer is formed
+//!   `base + offset`). `axle_arena_alloc_slow` and `axle_arena_reset_to_mark`
+//!   must both write this offset semantics.
 //!
 //! Each `ArenaAlloc` lowers to four LLVM instructions plus a branch:
 //!
@@ -720,17 +723,17 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
             *out_base = base;
         }
         if !out_end.is_null() {
-            let end = with_state(|state| {
-                state
-                    .chunks
-                    .last()
-                    // Compute the end address in pointer-width arithmetic
-                    // (`usize`) so it cannot wrap for an address above
-                    // `i63::MAX`; cast to `i64` only for the ABI-typed out.
-                    .map(|chunk| (chunk.ptr as usize).wrapping_add(chunk.layout.size()) as i64)
-                    .unwrap_or(0)
-            });
-            *out_end = end;
+            // `@axle_arena_chunk_end` is a byte **offset** cap, not an
+            // address: the inlined fast path compares the offset cursor
+            // (`new_cur`) against it and forms the pointer as
+            // `base + offset`. It must therefore be `CHUNK_SIZE` — exactly
+            // what `axle_arena_alloc_slow` writes — whenever a chunk
+            // survives the rewind, and `0` when none does (no active chunk,
+            // so the next allocation slow-paths). Writing the *address*
+            // `chunk.ptr + size` here (an earlier mismatch) left the
+            // fast-path `fits` check comparing an offset against a pointer.
+            let has_chunk = with_state(|state| state.chunks.last().is_some());
+            *out_end = if has_chunk { CHUNK_SIZE as i64 } else { 0 };
         }
     }
 }
@@ -1016,6 +1019,33 @@ mod tests {
             arena.rewind(outer_mark);
             let d = arena.alloc(64);
             assert_eq!(d, a, "outer rewind reclaims the outer allocation");
+            axle_arena_free_all();
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// `@axle_arena_chunk_end` is a byte-**offset** cap (the fast path
+    /// compares the offset cursor against it and forms the pointer as
+    /// `base + offset`). After a rewind that keeps the active chunk it must
+    /// therefore be `CHUNK_SIZE`, exactly as the slow path writes — never
+    /// the chunk's end *address*. Writing the address left the fast-path
+    /// `fits` check comparing an offset against a pointer, corrupting the
+    /// next allocation across a nested rewind (arena_nested_call_no_uaf).
+    #[test]
+    fn test_reset_to_mark_writes_offset_end_not_address() {
+        std::thread::spawn(|| {
+            let mut arena = InlineBump::new();
+            // A chunk must exist *before* the mark, so the rewind keeps it
+            // (a mark taken at chunks=0 would pop the chunk on rewind).
+            let _pre = arena.alloc(64);
+            let m = arena.mark();
+            let _a = arena.alloc(64);
+            arena.rewind(m);
+            assert_eq!(
+                arena.end, CHUNK_SIZE as i64,
+                "end is the offset cap CHUNK_SIZE, not the chunk end address"
+            );
             axle_arena_free_all();
         })
         .join()
