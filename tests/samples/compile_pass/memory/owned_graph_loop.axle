@@ -1,11 +1,11 @@
 // EXPECTED_EXIT: 0
-// An owned container built fresh **inside a loop body** is arena-promoted
-// (constructor inlined, children → `arena Wrap`, synth destructor elided)
-// and reclaimed at the per-iteration rewind. `step(i)` contributes
-// `i + 2*i = 3*i`, so the running sum over `[0, n)` is `3 * n(n-1)/2`. A
-// use-after-free from the per-iteration reset — a child read after it was
-// reclaimed, or the next iteration's allocation overwriting a still-live
-// one — would corrupt the sum. `argc()` keeps `n` opaque to folding.
+// An owned container built fresh **inside a loop body** is stack-promoted
+// (constructor inlined, children → `stack Wrap`, synth destructor elided).
+// Its storage is an entry-block alloca reused every iteration, and the
+// iteration contributes `i + 2*i = 3*i`, so the running sum over `[0, n)`
+// is `3 * n(n-1)/2`. A dangling stack child — one iteration's slot read as
+// another's, or a missing init — would corrupt the sum. `argc()` keeps `n`
+// opaque to folding.
 
 use std::system::process::argc;
 

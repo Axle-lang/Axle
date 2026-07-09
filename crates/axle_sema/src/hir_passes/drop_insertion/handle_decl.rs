@@ -32,11 +32,12 @@ impl Walker<'_> {
         // The emit-site looks the type back up to pick the right cleanup
         // shape (`RefcountDec` / `FreeArray` / `LibcFree`).
         if let Some(class) = self.stack_alloc_class_with_dtor(&decl) {
-            // The arena pass promoted this container's whole owned graph:
-            // its synth dtor would `libc::free` each now-arena field, so it
-            // is elided — the arena reset reclaims the children. Push the
-            // decl with no scope-exit `StackDtor`.
-            if self.arena_elided_containers.contains(&decl.local) {
+            // The escape passes promoted this container's whole owned graph
+            // off the heap (its children are now `StackAlloc`): its synth dtor
+            // would `libc::free` each stack child, corrupting the frame, so it
+            // is elided — the frame reclaims the children. Push the decl with
+            // no scope-exit `StackDtor`.
+            if self.dtor_elided_containers.contains(&decl.local) {
                 out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
                 return;
             }

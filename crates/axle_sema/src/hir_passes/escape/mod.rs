@@ -37,6 +37,8 @@
 mod arena;
 mod collector;
 mod origin;
+mod owned_stack;
+mod owned_util;
 pub(crate) mod positions;
 mod promoter;
 #[cfg(test)]
@@ -123,6 +125,15 @@ pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {
             StackPromoter::new(escaped, stdlib_handle_classes).visit_block(&mut lambda.body);
         }
     }
+
+    // Between the two passes: an inlined container the stack pass just made
+    // `StackAlloc` is frame-confined, so its single-write owned-heap leaf
+    // children belong on the stack with it (SROA dissolves them) rather than
+    // in the arena (opaque to LLVM). Rewrites those children to `StackAlloc`
+    // and records the container so `drop_insertion` elides its destructor.
+    // Runs before the arena pass so the promoted children — now `StackAlloc`
+    // — are invisible to the `HeapAlloc`-only arena rewriter.
+    owned_stack::promote_owned_children_to_stack(program);
 
     // Second pass: surviving HeapAllocs whose only escape is
     // scope-local → ArenaAlloc. Reuses the same facts, including the

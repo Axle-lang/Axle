@@ -9,7 +9,7 @@ The pass that decides which `new T(...)` can live on the stack.
 - `promoter.rs` — `StackPromoter` (HirVisitMut rewrite) for the heap → stack pass
 - `origin.rs` — the shared `OriginMap` alias graph both sub-passes read
 - `mod.rs` — orchestration; builds the shared `OwnershipFacts`, runs the heap→stack pass then the arena sub-pass, and holds `peel_escape_receiver`
-- `arena/` — second sub-pass that promotes the `HeapAlloc`s the stack pass left behind (they frame-escape, so they cannot go on the stack, but stay confined to the current frame) to `ArenaAlloc`, inside functions that already use an arena. The rewrite swaps only the expression **kind** (`HeapAlloc` → `ArenaAlloc`); the node keeps its original `.ty = HeapOwned<T>` and is **never** retyped to `ArenaRef` — codegen dispatches on `kind`, not `ty`, mirroring the `StackPromoter` contract. Because the type is unchanged, the per-iteration loop / frame-escape analysis distinguishes a promotable allocation by its **origin** (the alloc site), not by its type. Layout: `arena/{mod, escape, frame_util, promote, container_record}.rs` (`escape.rs` = the exhaustive `FrameWalker` + `collect_frame_escape`; its container-edge fixpoint rides the kernel worklist `axle_sema_kernel::dataflow::propagate`).
+- `arena/` — second sub-pass that promotes the `HeapAlloc`s the stack pass left behind (they frame-escape, so they cannot go on the stack, but stay confined to the current frame) to `ArenaAlloc`, inside functions that already use an arena. The rewrite swaps only the expression **kind** (`HeapAlloc` → `ArenaAlloc`); the node keeps its original `.ty = HeapOwned<T>` and is **never** retyped to `ArenaRef` — codegen dispatches on `kind`, not `ty`, mirroring the `StackPromoter` contract. Because the type is unchanged, the per-iteration loop / frame-escape analysis distinguishes a promotable allocation by its **origin** (the alloc site), not by its type. Layout: `arena/{mod, escape, frame_util, promote}.rs` (`escape.rs` = the exhaustive `FrameWalker` + `collect_frame_escape`; its container-edge fixpoint rides the kernel worklist `axle_sema_kernel::dataflow::propagate`).
 
 ### Owned object graph (via `ctor_inline`)
 
@@ -19,20 +19,34 @@ so the children frame-escape the ctor and stay heap. The pre-check
 `ctor_inline` pass (runs just before this one) splices the constructor
 body in at the `let p = new C(...)` site with `self` → the container
 local, so `p.a = new Wrap(...)` is a local-receiver store this pass
-already handles. Two additions here close the loop:
+already handles.
 
-- **Guard lift** (`escape.rs`, `owned_field_promotable`): a
-  `HeapOwned<class>` store into a field is normally force-escaped (the
-  container's synth dtor would `libc::free` it). The lift ties the child
-  to the container instead — but only for an **inlined synth-only-dtor
-  container** whose field is **single-assignment** (a reassigned field
-  would have its prior arena value freed by `field_reclaim`).
-- **Atomic elision record** (`container_record.rs`): after promotion, a
-  container whose *every* owned-heap child became `ArenaAlloc` is recorded
-  in `HirProgram::arena_container_bindings`, and `drop_insertion` elides
-  its `StackDtor`. Promotion of every child ⟺ elision of the destructor is
-  one fact — no `libc::free` reaches an arena child. A child that itself
-  owns heap, a user-dtor class, or an escaping container keeps the heap path.
+**The child's tier follows the container's.** A container that owns its
+children carries a synth destructor, so the arena sub-pass never promotes
+the *container* (it skips `classes_with_dtor`): the container is either
+`StackAlloc` (non-escaping) or `HeapAlloc` (escaping) — never arena. Its
+owned children must therefore match: **stack** with a stack container,
+**heap** with an escaping one. The `owned_stack` step (between the stack
+pass and the arena sub-pass) implements this:
+
+- For each inlined container the stack pass just made `StackAlloc`, it
+  rewrites the container's single-write owned-heap **leaf** children
+  `HeapAlloc` → `StackAlloc` (their tier follows the now-stack container).
+  No fixpoint is needed: the container being `StackAlloc` is itself the
+  proof it doesn't escape, and a child can only escape by a pointer-field
+  read that `peel_escape_receiver` routes back to the container — which
+  would then not be `StackAlloc`.
+- **Atomic gate ⟺ dtor elision**: the container qualifies only if *every*
+  owned-heap field is single-write with a leaf `HeapAlloc`. When it does,
+  each child is stack-promoted and the container is recorded in
+  `HirProgram::dtor_elided_containers`, so `drop_insertion` drops its
+  `StackDtor` — a stack child freed by `libc::free` would corrupt the
+  frame, and eliding the dtor is also what unblocks SROA on the container
+  alloca (the `__dtor(&self)` call would otherwise take its address).
+  Single-write is mandatory: a reassigned owned field is freed by
+  `field_reclaim` before its overwrite, which must never hit a stack
+  pointer. A child that itself owns heap, a user-dtor class, a
+  multi-write field, or an escaping container keeps the heap path.
 
 ## When
 

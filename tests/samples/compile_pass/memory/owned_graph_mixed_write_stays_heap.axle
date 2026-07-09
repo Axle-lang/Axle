@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// A container with a MIXED write pattern on its owned graph: field `a` is
+// written once (by the inlined constructor), field `b` twice (ctor init +
+// a later reassignment). The atomic gate in `escape::owned_stack` rejects
+// the whole container — a single multi-write owned field blocks stack
+// promotion of EVERY owned child, so both `Wrap`s stay heap and the
+// container keeps its synthesised destructor.
+//
+// This pins the invariant: `field_reclaim` frees the superseded `b` value
+// (a real heap pointer) on reassignment, and the container's dtor frees the
+// final `a`/`b` — never a stack pointer, never twice. A regression that let
+// a single field promote while another stayed heap would either double-free
+// or `libc::free` a stack pointer (exit None / SIGSEGV).
+
+use std::system::process::argc;
+
+class Wrap {
+    value : i64;
+    constructor(v : i64) { self.value = v; }
+}
+
+class Holder {
+    a : Wrap;
+    b : Wrap;
+    constructor(v : i64) {
+        self.a = new Wrap(v);
+        self.b = new Wrap(v + 1);
+    }
+}
+
+fn step(seed : i64) : i64 {
+    let h : Holder = new Holder(seed);
+    // Reassign the owned field `b`: the ctor's `Wrap(seed + 1)` is
+    // reclaimed here, and `Wrap(seed + 2)` becomes the field's owner.
+    h.b = new Wrap(seed + 2);
+    return h.a.value + h.b.value;
+}
+
+fn main() : i32 {
+    let n : i64 = 1000 + (argc() as i64);
+    let i : i64 = 0;
+    let acc : i64 = 0;
+    while (i < n) {
+        acc = acc + step(i);
+        i = i + 1;
+    }
+    // step(i) = i + (i + 2) = 2i + 2, so sum over [0, n) is n*(n+1).
+    if (acc != n * (n + 1)) {
+        return 1;
+    }
+    return 0;
+}

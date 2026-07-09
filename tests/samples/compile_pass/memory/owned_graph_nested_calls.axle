@@ -1,11 +1,11 @@
 // EXPECTED_EXIT: 0
-// Combines the two arena mechanisms that most easily interfere: an owned
-// object graph promoted through constructor inlining, AND a nested
-// arena-using call between two arena allocations of the caller. `q` is
-// allocated before `inner(...)` and read after it — the per-frame rewind
-// must reclaim only what `inner` allocated (the nesting contract), so `q`
-// stays intact and `r` (allocated after the call) never overwrites it.
-// This is the owned-graph analogue of `arena_nested_call_no_uaf.axle`.
+// An owned object graph stack-promoted through constructor inlining, across
+// a nested call. `q` lives in `outer`'s frame, allocated before `inner(...)`
+// and read after it; `inner`'s own graph lives in `inner`'s frame and is
+// reclaimed when it returns — the callee's frame reclaims only what it
+// allocated, so `q` stays intact and `r` (allocated after the call) never
+// overwrites it. The stack analogue of `arena_nested_call_no_uaf.axle`:
+// per-frame confinement is *stronger* here (no shared arena to mis-rewind).
 
 use std::system::process::argc;
 
@@ -32,7 +32,7 @@ fn outer(k : i64) : i64 {
     let q : Pair = new Pair(k, k);
     let s : i64 = inner(k + 100);
     let r : Pair = new Pair(k + 1, k + 1);
-    // `q` predates the nested call: its arena storage must be intact.
+    // `q` predates the nested call: its stack storage must be intact.
     if (q.a.value != k) {
         return -1;
     }

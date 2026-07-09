@@ -100,40 +100,44 @@ Post-`escape_promote` HIR:
 let p : Pair* = stack Pair(arena Wrap(param#0), arena Wrap((param#0 + 1)));
 ```
 
-### The owned object graph — promoted via constructor inlining
+### The owned object graph — the child's tier follows the container's
 
-A container that **owns** its children (`a : Wrap` as a field) *does*
-reach the arena, together with its children. The children are allocated
-inside the constructor, where the write target is `self` — a receiver
-parameter — so the per-function frame-escape walker would treat them as
-escaping and keep them on the heap. Two guards blocked promotion: the
-container earns a *synthesised* destructor (the promoter skips every
-class with a dtor), and the child store goes through a `Param` receiver.
+A container that **owns** its children (`a : Wrap` as a field) does *not*
+reach the arena: it earns a *synthesised* destructor, and the arena
+promoter skips every class with a dtor. So the container is either
+`StackAlloc` (non-escaping) or `HeapAlloc` (escaping) — never arena — and
+its owned children must **follow its tier**: stack with a stack container,
+heap with an escaping one. This is a stack story, not an arena one.
 
-The `axle_sema::hir_passes::ctor_inline` pre-check pass lifts both at
-once. At a `let p = new C(pure args)` site whose class `C` is a base-less
+The children are allocated inside the constructor, where the write target
+is `self` — a receiver parameter — so the per-function escape walker would
+treat them as escaping and keep them on the heap. The
+`axle_sema::hir_passes::ctor_inline` pre-check pass lifts that. At a
+`let p = new C(pure args)` site whose class `C` is a base-less
 **synth-only-dtor** container with a straight-line constructor (one
 `self.field = new LeafChild(...)` or pure-leaf per field), it splices the
 constructor body in as explicit statements:
 
 ```
 let p : Pair* = stack Pair();          // ctor call elided (recorded site)
-p.a = arena Wrap(v1);                    // self → local receiver
-p.b = arena Wrap(v2);                    // promoted by the existing pass
+p.a = stack Wrap(v1);                    // self → local receiver
+p.b = stack Wrap(v2);                    // follows the stack container
 ```
 
 `self` becomes the container local, so `p.a = new Wrap(...)` is a store
-through a **local** receiver — the intra-function pattern the existing
-arena promotion already handles. The escape pass's guard lift ties each
-single-assignment owned-heap child to the (scope-local) container and
-promotes it to `ArenaAlloc`; when **every** owned field is promoted, the
-container is recorded in `HirProgram::arena_container_bindings` and
-`drop_insertion` **elides** its `StackDtor`. Promotion of every child ⟺
-elision of the destructor is one atomic fact — no `libc::free` ever
-reaches an arena child (the invariant: *an arena object is never reached
-by a `libc::free`*). A child that itself owns heap (a nested container),
-a user-dtor class, a reassigned field, or an escaping container all keep
-the heap path unchanged.
+through a **local** receiver. The `owned_stack` step (between the stack
+pass and the arena sub-pass) then promotes each single-write owned-heap
+**leaf** child of a now-`StackAlloc` container to `StackAlloc` too — no
+fixpoint needed, since the container being stack is itself the proof it
+doesn't escape. When **every** owned field is promoted the container is
+recorded in `HirProgram::dtor_elided_containers` and `drop_insertion`
+**elides** its `StackDtor`: promotion of every child ⟺ elision of the
+destructor is one atomic fact — a stack child freed by `libc::free` would
+corrupt the frame, and eliding the dtor is also what unblocks SROA on the
+container alloca (the `__dtor(&self)` call would otherwise take its
+address, so LLVM collapses the whole graph to registers). A child that
+itself owns heap (a nested container), a user-dtor class, a reassigned
+field, or an escaping container all keep the heap path unchanged.
 
 The un-inlined `C::__ctor` stays in the program: an escaping
 `new C(...)` (returned / stored / thrown) still calls it and frees on the

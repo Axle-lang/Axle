@@ -1,15 +1,13 @@
 // EXPECTED_EXIT: 0
-// Arena microbench — per-call nested-ctor allocation.
+// Owned-graph microbench — per-call nested-ctor allocation.
 //
-// `one_step` allocates a `Pair(new Wrap, new Wrap)` and returns
-// the accumulated checksum. The arena promotion pass routes the
-// two Wraps to `axle_arena_allocate`; `axle_arena_reset` runs at
-// `one_step`'s exit so each call recycles the same chunk.
-//
-// This is the realistic shape for arena wins: short-lived helper
-// called many times. (Folding the body back into `main`'s hot
-// loop would defeat the per-call reset — see arena.md for the
-// "per-loop iteration arena scope" follow-up.)
+// `one_step` allocates a `Pair(new Wrap, new Wrap)` and returns the
+// accumulated checksum. `Pair` is a non-escaping owned container, so the
+// escape pass stack-promotes it AND its two owned `Wrap` children (their
+// tier follows the container's): all three become entry-block allocas that
+// LLVM's SROA dissolves to registers. `one_step` inlines into `main`'s hot
+// loop and the whole allocation vanishes — no heap, no arena, no calls in
+// the loop, matching a hand-written C++/Rust struct.
 
 use std::system::process::argc;
 
@@ -26,9 +24,10 @@ class Pair {
     b : Wrap;
 
     // Build the two Wraps in place from their seed values. A nested
-    // `new Wrap(...)` here is owned by the Pair from birth, so the
-    // arena-promotion pass can route all three allocations to the same
-    // per-call chunk without a borrow escaping its owner.
+    // `new Wrap(...)` here is owned by the Pair from birth, so when the Pair
+    // is a non-escaping local the escape pass promotes all three allocations
+    // to the stack (the children follow the container's tier) — SROA then
+    // dissolves them entirely.
     constructor(v1 : i64, v2 : i64) {
         self.a = new Wrap(v1);
         self.b = new Wrap(v2);

@@ -33,6 +33,31 @@ sortie de boucle.
 - **Gain estimé** : **−30 à −50 ms**
 - **Statut** : non implémenté, multi-session
 
+### S1.1b — Bounds-check elimination sur index k-mer (même range analysis)
+
+**Pattern observé** (`nucleotides.axle`, IR -O2) : les checks des lectures
+de range (`seq[idx]`, `seq[idx+7]` sur un tableau de longueur connue et un
+`idx` de `for-of 0..N`) sont **tous éliminés** (37→5). Les 5 survivants
+gardent `count[k] = count[k] + 1` où `k = Σ seq[i]·cᵢ` est un index k-mer :
+en range **seulement si** `seq[i] ∈ [0,3]` — le masque `& 3` posé à
+l'écriture est perdu à travers le store/load, donc LLVM ne peut prouver
+`k < len` et laisse un `icmp ugt k, len-1 → axle_panic_oob` par histogramme.
+
+**Fix** : consommateur direct de `analysis/range.rs` (S1.1) — inférer la
+plage des éléments d'un tableau dont **toute** écriture est masquée /
+constante (soundness : pas d'alias échappant, pas d'écriture partielle),
+propager `[0,3]` au read, faire l'arithmétique de range sur `k`, et stamper
+`BoundsCheckPolicy::Skip` quand `max k < len`.
+
+- **Sous-système** : `axle_sema/analysis/range.rs` (nouveau, partagé S1.1) +
+  `hir_analyses` bounds (`BoundsCheckPolicy`)
+- **Effort** : intégration après S1.1 (le gros est la range analysis)
+- **Gain estimé** : 5 checks × ~34M × 5 boucles — modeste (compare+branch
+  bien prédit, n'empêche pas la vectorisation : histogramme = scatter
+  non-vectorisable de toute façon)
+- **Statut** : bloqué sur S1.1 ; **les 5 checks actuels sont CORRECTS** (ne
+  pas les retirer sans la preuve de range — ce serait non-sound)
+
 ### S1.2 — Cache-miss-aware unroll (Pass C strided hash)
 
 **Pattern observé** (lignes 341-367 de l'IR -O2) :
