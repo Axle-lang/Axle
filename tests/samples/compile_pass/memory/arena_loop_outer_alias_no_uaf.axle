@@ -17,6 +17,11 @@
 // stays a clean arena-scoping regression guard, independent of the
 // separate stack-tier move-on-reassign slot-reuse issue tracked in
 // `.claude/roadmap/remaining.md`.
+//
+// `cur` reaches the arena — not the stack — because it escapes its block
+// as a borrowed constructor argument to `Pair`. A plain `new Wrap(..)`
+// used only through field reads is stack-promoted instead, and would
+// leave this guard testing nothing.
 class Wrap {
     value : i64;
 
@@ -25,22 +30,36 @@ class Wrap {
     }
 }
 
+// Reads scalars out of its arguments and stores no reference, so it owns
+// nothing and carries no destructor — both preconditions for its
+// arguments to be arena-promotable.
+class Pair {
+    n : i64;
+
+    constructor(a : Wrap, b : Wrap) {
+        self.n = a.value + b.value;
+    }
+}
+
 fn f(n : i64) : i64 {
     let last : Wrap = new Wrap(0);
+    let acc : i64 = 0;
     let i : i64 = 0;
     while (i < n) {
         let cur : Wrap = new Wrap(i * 2);
+        let p : Pair = new Pair(cur, cur);
+        acc = acc + p.n;
         last = cur;
         i = i + 1;
     }
     // Final iteration wrote `new Wrap((n-1) * 2)`; `last` must still
     // alias a live object holding that value.
-    return last.value;
+    return last.value + acc;
 }
 
 fn main() : i32 {
-    // f(5): last = new Wrap(4 * 2) = 8.
+    // f(5): last = new Wrap(4 * 2) = 8; acc = sum of 2*(2i) for i in 0..5 = 40.
     let r : i64 = f(5);
-    if (r != 8) { return 1; }
+    if (r != 48) { return 1; }
     return 0;
 }

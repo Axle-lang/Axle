@@ -217,6 +217,7 @@ mod tests {
                 owned_weak_locals: HashSet::new(),
                 destructors: &self.destructors,
                 stack_dtor_classes: HashMap::new(),
+                arena_elided_containers: HashSet::new(),
                 minter: LocalMinter::seeded(&[]),
                 transition_consumed: HashSet::new(),
                 moved_out: HashSet::new(),

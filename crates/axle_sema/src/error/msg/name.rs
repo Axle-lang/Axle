@@ -151,6 +151,17 @@ impl SemanticError {
         )
     }
 
+    /// A function carries both `@fast` and `@strict`, which request
+    /// opposite floating-point contraction modes.
+    pub fn conflicting_fp_mode(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0001,
+            "conflicting `@fast` and `@strict` floating-point annotations",
+            span,
+            "Keep only one: `@fast` relaxes IEEE-754 for speed, `@strict` pins it.",
+        )
+    }
+
     /// LHS of `=` isn't one of the five allowed lvalue shapes.
     pub fn invalid_assignment_target(span: Span) -> Self {
         Self::new(ErrorCode::E0001, "invalid assignment target", span)

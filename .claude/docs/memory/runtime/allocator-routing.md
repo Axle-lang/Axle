@@ -72,7 +72,12 @@ All four share a common tail (`alloc/heap.rs::lower_alloc`):
    use a separate `uninit_ok` flag flipped by
    [`hir_passes::uninit_alloc`](../../sema/transforms/overview.md) when a
    following loop overwrites every element.
-3. `invoke_ctor` (user-defined constructor or default) + RTTI `TypeId` stamp
+3. `invoke_ctor` (user-defined constructor or default) + RTTI `TypeId`
+   stamp. `invoke_ctor` is **skipped** when the alloc node's id is in
+   `HirProgram::inlined_ctor_sites` — sema's `ctor_inline` pass already
+   spliced the constructor body in as explicit statements at the site
+   (the owned-graph arena promotion), so re-invoking it would
+   double-construct; the alloca / zero-init / RTTI stamp still run.
 
 ## Per-variant detail
 

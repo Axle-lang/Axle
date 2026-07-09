@@ -114,6 +114,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn invalidate_loads_through_buffer(&mut self) {
         self.state.caches.local_load_cache.clear();
         self.state.caches.gep_value_cache.clear();
+        self.state.caches.field_load_cache.clear();
         self.state.caches.arith_cache.clear();
         self.state.caches.pending_local_stores.clear();
     }
@@ -265,6 +266,42 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn invalidate_all_gep_values(&mut self) {
         self.rotate_caches_for_current_block();
         self.state.caches.gep_value_cache.clear();
+        // A `Field` / `Deref` store may write the very field a cached
+        // load reads (no alias analysis proves otherwise), so drop the
+        // field-load forwarding cache on the same event.
+        self.state.caches.field_load_cache.clear();
+    }
+
+    /// Look up a previously-loaded **field** value at the same SSA field
+    /// GEP for the current basic block. Returns `Some(V)` — already at
+    /// the field's HIR type — when `obj.field` was read earlier in this
+    /// block through the same GEP and no store/call has invalidated it.
+    pub(in crate::hir_codegen) fn cached_field_load(
+        &mut self,
+        gep: inkwell::values::PointerValue<'ctx>,
+    ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+        use inkwell::values::AsValueRef;
+        if self.rotate_caches_for_current_block() {
+            return None;
+        }
+        let key = gep.as_value_ref() as u64;
+        self.state.caches.field_load_cache.get(&key).copied()
+    }
+
+    /// Seed the field-load cache from a freshly emitted field **load**.
+    /// `value` is HIR-typed (the field path loads at `map(result_ty)`),
+    /// so a cache hit returns it directly with no narrow. Read-only
+    /// forwarding — never called on a store — so it cannot cache a value
+    /// the store path would have to widen.
+    pub(in crate::hir_codegen) fn seed_field_load(
+        &mut self,
+        gep: inkwell::values::PointerValue<'ctx>,
+        value: inkwell::values::BasicValueEnum<'ctx>,
+    ) {
+        use inkwell::values::AsValueRef;
+        self.rotate_caches_for_current_block();
+        let key = gep.as_value_ref() as u64;
+        self.state.caches.field_load_cache.insert(key, value);
     }
 
     /// Cache lookup for the heap-buffer pointer behind `slot`.

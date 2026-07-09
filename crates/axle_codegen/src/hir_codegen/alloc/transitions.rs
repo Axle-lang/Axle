@@ -101,10 +101,11 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     // The whole struct is copied, including the `__type_id` RTTI slot
     // (leading for a normal class, trailing for a throwable one — see
     // `rtti_tag` / `decl_types`), so the copy dispatches as the same
-    // concrete class. Alignment 1 is a conservative lower bound — both
-    // pointers come from allocators that over-align — and never
-    // mis-states the ABI.
-    cg.ir().memcpy(shared, 1, src, 1, size)?;
+    // concrete class. Both pointers carry at least `T`'s ABI alignment
+    // (the allocators over-align), so passing it lets LLVM widen the
+    // copy into aligned vector stores instead of a byte-wise loop.
+    let align = cg.abi_layout().abi_alignment(&st);
+    cg.ir().memcpy(shared, align, src, align, size)?;
     // The operand is `Consumed` at sema (and excluded from
     // drop-insertion), so reclaim its old buffer here — through the
     // resolver so this `free` matches the allocator's `free` symbol.
@@ -154,7 +155,8 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // and yield the owned pointer.
     cg.ir().position(unique_bb);
     let own = cg.emit_struct_malloc(st)?;
-    cg.ir().memcpy(own, 1, shared, 1, size)?;
+    let align = cg.abi_layout().abi_alignment(&st);
+    cg.ir().memcpy(own, align, shared, align, size)?;
     let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
     RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(shared)

@@ -8,7 +8,9 @@
 //!   `may_throw` via [`propagate`], and any future whole-set /
 //!   reachability taint of the same shape). The kernel owns the
 //!   iterate-until-stable loop; the caller supplies the candidate ids and
-//!   the predicate.
+//!   the predicate. [`nodes_on_cycle`] is the same family's graph query:
+//!   which nodes lie on a directed cycle (the caller's recursion /
+//!   feedback-loop test, e.g. "which functions are recursive").
 //! - **Bounded fixpoint over an arbitrary lattice state** — a running
 //!   state re-folded by a caller step until a round leaves it unchanged
 //!   or a hard iteration cap elapses ([`iterate_to_fixpoint`], driving the
@@ -106,6 +108,51 @@ where
         }
     }
     set
+}
+
+/// The set of nodes that lie on a directed cycle of the graph given by its
+/// successor adjacency: node `n` is included iff there is a path of length
+/// ≥ 1 from `n` back to `n` — a direct self-loop `n → n`, or a longer cycle
+/// through it. `succ[n]` lists the successor node indices of `n`;
+/// `succ.len()` is the node count and the nodes are `0..succ.len()`.
+///
+/// The reusable shape for rejecting an operation a cyclic definition
+/// cannot support — e.g. a caller stamping "always inline this" must
+/// exclude every function on a call cycle, since the backend rejects
+/// inlining a recursive definition. The kernel owns the graph search; the
+/// caller owns what a node and an edge *mean* (it builds the adjacency and
+/// maps the returned indices back to its own ids).
+///
+/// # Contract
+/// Every index in `succ[n]` MUST be `< succ.len()` — the search dereferences
+/// it as a node. The caller owns the id universe (mirrors [`propagate`]): it
+/// builds the adjacency from an in-range index map, so an out-of-range edge
+/// is a caller bug, not a filtered case.
+///
+/// Cost: one DFS per node, `O(V · (V + E))` overall — right for the modest
+/// graphs a per-unit analysis builds; a caller with a very large, dense
+/// graph should reach for a linear SCC decomposition instead.
+pub fn nodes_on_cycle(succ: &[Vec<usize>]) -> HashSet<usize> {
+    (0..succ.len())
+        .filter(|&start| reaches_self(start, succ))
+        .collect()
+}
+
+/// `true` iff a path of length ≥ 1 leads from `start` back to `start`.
+/// Iterative DFS (no recursion, so a deep graph cannot overflow the stack)
+/// over the successor edges, stopping as soon as `start` is re-reached.
+fn reaches_self(start: usize, succ: &[Vec<usize>]) -> bool {
+    let mut stack: Vec<usize> = succ[start].clone();
+    let mut seen: HashSet<usize> = HashSet::new();
+    while let Some(n) = stack.pop() {
+        if n == start {
+            return true;
+        }
+        if seen.insert(n) {
+            stack.extend(succ[n].iter().copied());
+        }
+    }
+    false
 }
 
 /// Outcome of [`iterate_to_fixpoint`]: the stable (or cap-widened) state,
@@ -382,6 +429,40 @@ mod tests {
         };
         let out = propagate([1u32], succ);
         assert_eq!(out, HashSet::from([1, 2]));
+    }
+
+    #[test]
+    fn nodes_on_cycle_flags_a_direct_self_loop() {
+        // 0 → 0 (self-loop), 1 → 0 (acyclic feeder). Only 0 is on a cycle.
+        let succ = vec![vec![0], vec![0]];
+        assert_eq!(nodes_on_cycle(&succ), HashSet::from([0]));
+    }
+
+    #[test]
+    fn nodes_on_cycle_flags_every_member_of_a_cycle() {
+        // 0 → 1 → 2 → 0 (a 3-cycle). All three are on it.
+        let succ = vec![vec![1], vec![2], vec![0]];
+        assert_eq!(nodes_on_cycle(&succ), HashSet::from([0, 1, 2]));
+    }
+
+    #[test]
+    fn nodes_on_cycle_excludes_an_acyclic_chain() {
+        // 0 → 1 → 2 (leaf). No node reaches itself.
+        let succ = vec![vec![1], vec![2], vec![]];
+        assert!(nodes_on_cycle(&succ).is_empty());
+    }
+
+    #[test]
+    fn nodes_on_cycle_flags_only_the_cyclic_part_of_a_mixed_graph() {
+        // 0 → 1 → 2 → 1 (2-cycle {1,2}); 0 feeds it but is not on it; 3 is
+        // isolated. Only 1 and 2 are on a cycle.
+        let succ = vec![vec![1], vec![2], vec![1], vec![]];
+        assert_eq!(nodes_on_cycle(&succ), HashSet::from([1, 2]));
+    }
+
+    #[test]
+    fn nodes_on_cycle_empty_graph_is_empty() {
+        assert!(nodes_on_cycle(&[]).is_empty());
     }
 
     #[test]

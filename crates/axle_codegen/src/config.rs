@@ -51,13 +51,25 @@ impl OptLevel {
     }
 
     /// Map to LLVM's `OptimizationLevel` for the target machine's
-    /// code-generation phase (instruction selection, scheduling).
-    /// Distinct from the IR-pass pipeline driven by `run_passes`:
-    /// `-O3` should make BOTH the IR passes and the code-gen
+    /// code-generation phase (instruction selection, register allocation,
+    /// scheduling). Distinct from the IR-pass pipeline driven by
+    /// `run_passes`: `-O3` should make BOTH the IR passes and the code-gen
     /// scheduler maximally aggressive, not just the IR passes.
+    ///
+    /// `-O0` maps to `Less`, **not** `None`. `None` selects LLVM's fast
+    /// path: no register allocation (every SSA value is spilled to a stack
+    /// slot and reloaded per use, for debuggability, as at clang `-O0`) and
+    /// no backend strength reduction (a constant `sdiv`/`srem` stays a
+    /// hardware `idiv`). On compute-bound code that made the `-O0` binary
+    /// pathologically slow — the mem2reg-cleaned IR the pipeline produces
+    /// was re-materialised straight back onto the stack. `Less` turns on the
+    /// greedy register allocator and the backend's own strength reduction
+    /// while staying cheap to run, so `-O0` keeps its *IR*-level contract
+    /// (the pipeline is still only `always-inline,mem2reg,sroa,simplifycfg`
+    /// — no IR optimisation) yet emits register-based machine code.
     pub(crate) fn to_inkwell(self) -> inkwell::OptimizationLevel {
         match self {
-            Self::O0 => inkwell::OptimizationLevel::None,
+            Self::O0 => inkwell::OptimizationLevel::Less,
             Self::O1 => inkwell::OptimizationLevel::Less,
             // Os/Oz reuse the Default codegen tier (clang's
             // approach): the IR pipeline string carries the
@@ -69,13 +81,26 @@ impl OptLevel {
     }
 
     /// LLVM new-pass-manager pipeline spec (see `opt -passes=...`).
-    /// `O0` returns `""` because `run_passes` short-circuits
-    /// before consulting the spec — kept consistent for type safety.
     /// Centralised here so the string survives only at the LLVM
     /// boundary, not as a magic literal at the call site.
+    ///
+    /// `O0` is NOT empty: it runs a minimal, semantically-neutral
+    /// canonicalization (`always-inline,mem2reg,sroa,simplifycfg`) so a
+    /// default build stops shipping the all-in-memory alloca/store profile
+    /// the binding lowering emits (each param/local is an `alloca`+`store`;
+    /// without `mem2reg`/`sroa` every read is a `load`). `always-inline`
+    /// runs first so the `alwaysinline`-tagged trivial wrappers sema stamps
+    /// (`inline_decision`: `Math::sqrt` and friends) are folded into their
+    /// call sites even at `-O0` — otherwise every stdlib helper call pays a
+    /// thunk hop; the inlined allocas then get promoted by the following
+    /// `mem2reg`/`sroa`. All four passes reorder nothing observable and add
+    /// no aggressive transforms — the reproducible-ish `O0` contract holds
+    /// while the backend no longer receives dead memory / call traffic.
+    /// (`instcombine` is intentionally omitted: run standalone it asserts a
+    /// 1-iteration fixpoint LLVM only guarantees inside `default<O…>`.)
     pub(crate) fn pass_pipeline_spec(self) -> &'static str {
         match self {
-            Self::O0 => "",
+            Self::O0 => "always-inline,mem2reg,sroa,simplifycfg",
             Self::O1 => "default<O1>",
             Self::O2 => "default<O2>",
             Self::O3 => "default<O3>",
@@ -85,6 +110,16 @@ impl OptLevel {
             Self::Os => "default<Os>",
             Self::Oz => "default<Oz>",
         }
+    }
+
+    /// True when the level should merge structurally-identical function
+    /// bodies (`mergefunc`) — not part of the `default<O…>` pipeline, so
+    /// it is force-enabled on `PassBuilderOptions`. Axle monomorphises
+    /// generics, so a generic instantiated for several concrete types
+    /// produces near-identical bodies worth folding. Skipped at `O0`
+    /// (canonicalization only) and `O1` (kept lean); on at `O2`..`Oz`.
+    pub(crate) fn wants_merge_functions(self) -> bool {
+        matches!(self, Self::O2 | Self::O3 | Self::Os | Self::Oz)
     }
 }
 
@@ -133,5 +168,28 @@ mod opt_level_tests {
     fn pass_pipeline_spec_known_for_size_levels() {
         assert_eq!(OptLevel::Os.pass_pipeline_spec(), "default<Os>");
         assert_eq!(OptLevel::Oz.pass_pipeline_spec(), "default<Oz>");
+    }
+
+    /// `O0` runs the neutral canonicalization pipeline (not empty): the
+    /// binding alloca/store traffic must be promoted even in a default
+    /// build, so the backend never receives an all-in-memory profile.
+    #[test]
+    fn pass_pipeline_spec_o0_is_canonicalization() {
+        assert_eq!(
+            OptLevel::O0.pass_pipeline_spec(),
+            "always-inline,mem2reg,sroa,simplifycfg"
+        );
+    }
+
+    /// `mergefunc` is force-enabled from `O2` upward (monomorphised
+    /// generics fold), and off at `O0`/`O1`.
+    #[test]
+    fn wants_merge_functions_o2_and_above() {
+        assert!(!OptLevel::O0.wants_merge_functions());
+        assert!(!OptLevel::O1.wants_merge_functions());
+        assert!(OptLevel::O2.wants_merge_functions());
+        assert!(OptLevel::O3.wants_merge_functions());
+        assert!(OptLevel::Os.wants_merge_functions());
+        assert!(OptLevel::Oz.wants_merge_functions());
     }
 }

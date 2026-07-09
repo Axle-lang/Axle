@@ -40,7 +40,7 @@ pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
     if let Some(scope) = cg.state.scopes.try_catch_stack.last().copied() {
         // ── Try-scope dispatch path ──────────────────────────────
         // Control stays in the same function; the dispatch BB
-        // takes over. Defers and the arena reset must NOT fire
+        // takes over. Defers and the arena rewind must NOT fire
         // here — the enclosing `try` englobes them, and the
         // arena is only torn down at function exit. This mirrors
         // how `lower_block` handles a `break` (control flows out

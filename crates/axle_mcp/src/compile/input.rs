@@ -1,0 +1,101 @@
+//! Layer: L4 — Handlers.
+//!
+//! Unifies the three input shapes an agent can hand a compile tool —
+//! `{inline}` a snippet, `{file}` a single `.axle`, or `{project}` a
+//! directory with an `axle.toml` — into one analysed [`Unit`]. Inline and
+//! file route through [`super::compile_once`]; project mirrors the CLI's
+//! `load_workspace → resolve_workspace → analyze_workspace` chain.
+//!
+//! Entry: `compile_input(args)` reads the request's JSON arguments and
+//! returns the analysed HIR or a [`CompileFail`].
+
+use super::{fail, CompileFail, Phase, Unit};
+use axle_diagnostics::SourceMap;
+use axle_lexer::tokenize_with_source;
+use axle_project::{load_workspace, resolve_workspace};
+use axle_sema::{AnalyzeOptions, CrateInput};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
+/// Build a `TOOL`-class input failure (bad path / missing argument).
+fn input_fail(message: String) -> CompileFail {
+    CompileFail {
+        phase: Phase::Input {
+            code: "E_BAD_INPUT".to_string(),
+            message,
+        },
+        source: String::new(),
+    }
+}
+
+/// Resolve the request's `input` into an analysed [`Unit`]. Exactly one
+/// of `inline` / `file` / `project` must be present.
+pub fn compile_input(args: &Value) -> Result<Unit, CompileFail> {
+    if let Some(src) = args.get("inline").and_then(Value::as_str) {
+        return super::compile_once(src, "<inline>.axle");
+    }
+    if let Some(file) = args.get("file").and_then(Value::as_str) {
+        let content = std::fs::read_to_string(file)
+            .map_err(|e| input_fail(format!("cannot read file `{file}`: {e}")))?;
+        return super::compile_once(&content, file);
+    }
+    if let Some(dir) = args.get("project").and_then(Value::as_str) {
+        return compile_project(dir);
+    }
+    Err(input_fail(
+        "input must specify one of `inline`, `file`, or `project`".to_string(),
+    ))
+}
+
+/// Compile a multi-crate project directory into one merged HIR, capturing
+/// typed diagnostics against the offending crate's source.
+fn compile_project(dir: &str) -> Result<Unit, CompileFail> {
+    let meta = super::stdlib_metadata().ok_or_else(|| CompileFail {
+        phase: Phase::Toolchain(
+            "embedded stdlib metadata failed to decode — reinstall axle-mcp".to_string(),
+        ),
+        source: String::new(),
+    })?;
+
+    let ws = load_workspace(Path::new(dir))
+        .map_err(|e| input_fail(format!("cannot load project `{dir}`: {e:?}")))?;
+    let sources = resolve_workspace(&ws)
+        .map_err(|e| input_fail(format!("cannot resolve project `{dir}`: {e:?}")))?;
+    let root = ws.root;
+
+    let mut crate_inputs = Vec::with_capacity(sources.len());
+    let mut root_src = String::new();
+    for cs in &sources {
+        let pseudo = format!("{}/src", cs.name);
+        let mut source_map = SourceMap::new();
+        let source_id = source_map.add_file(PathBuf::from(&pseudo), cs.source.clone());
+        let tokens = match tokenize_with_source(&cs.source, source_id) {
+            Ok(t) => t,
+            Err(errors) => return Err(fail(Phase::Lex(errors), &cs.source)),
+        };
+        let program = match axle_parser::parse(tokens) {
+            Ok(p) => p,
+            Err(errors) => return Err(fail(Phase::Parse(errors), &cs.source)),
+        };
+        if cs.id == root {
+            root_src = cs.source.clone();
+        }
+        crate_inputs.push(CrateInput {
+            id: cs.id,
+            name: cs.name.clone(),
+            deps: cs.deps.clone(),
+            is_root: cs.id == root,
+            program,
+        });
+    }
+
+    let mut opts = AnalyzeOptions::with_stdlib(meta);
+    opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
+    match axle_sema::analyze_workspace(&crate_inputs, opts) {
+        Ok(hir) => Ok(Unit {
+            hir,
+            source: root_src,
+        }),
+        Err(errors) => Err(fail(Phase::Sema(errors), &root_src)),
+    }
+}

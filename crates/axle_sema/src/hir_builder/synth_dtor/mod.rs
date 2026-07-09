@@ -213,6 +213,12 @@ pub(crate) fn run(program: &mut HirProgram) {
         })
         .collect();
 
+    // Publish the synthesised-dtor class set (exactly the classes we
+    // append a dtor for) so the arena owned-graph promotion can tell a
+    // synth-only dtor from a user one. Set before the early return so it
+    // is authoritative whenever any plan exists.
+    program.synth_dtor_classes = plans.iter().map(|p| p.class_id).collect();
+
     if plans.is_empty() && chained_explicit.is_empty() {
         return;
     }

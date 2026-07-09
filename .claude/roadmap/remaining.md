@@ -447,6 +447,28 @@ that still need investigation or are dependent on bigger fixes:
 Bugs surfaced by the public-book snippet-compilation sweep (each
 reproduced with a minimal program through `axle build` + run):
 
+- 🔴 **Owned `string` from `StringBuilder.toString()` is never freed — a
+  per-call leak in any hot loop.** Each `sb.toString()` (native
+  `stringFromBytes`, `text.axle`) materialises an owned `string` whose
+  drop glue is **not** emitted at the call-site local, so the allocation
+  leaks even when the result is bound to a named local and dropped at
+  scope end. Minimal repro (at `-O2`): a loop that only does
+  `sb.clear(); …append…; let s : string = sb.toString();` (no print, no
+  further use) grows RSS ~16 KB/iter — 400 k iterations climbed from
+  ~0.4 GB to **6.5 GB**. The building side is clean: reusing one
+  `StringBuilder` with `append`/`appendI32`/`clear` (no `toString`) is
+  flat (~4 MB steady state), and writing the builder's bytes straight out
+  with `fwrite(sb.data as ptr, 1, sb.len, stdout)` is leak-free. So the
+  leak is specifically the owned-string return, not the buffer. Likely
+  **broader than `toString`**: any `native fn` with `returns_owned_string`
+  (and possibly `+`-concatenation temporaries) whose result-local drop is
+  skipped — check `drop_insertion` / drop-glue emission for
+  call-result string temporaries and native returns. Impact: any
+  long-running loop calling `toString` / `Console::print(builtString)`
+  per frame leaks (surfaced by `tests/programs/fractal`, worked around
+  there by the `fwrite` path; `snake`/`tetris` leak too but slowly, small
+  frames). Repro lives in the fractal session scratch; fold into a
+  `compile_pass` + RSS-bounded harness when picked up.
 - **Loop-local object smuggled to an outer local via `x = cur` reads a
   re-zeroed stack slot on the next iteration.** When an in-loop
   `new Wrap()` is stack-promoted (a single reused entry-block alloca) and
@@ -1233,6 +1255,40 @@ pending): `regex`, `concurrent/*`, `net` resolution, RNG global state,
 
 *Gains de débit ; sains par omission aujourd'hui (aucune régression de correction).*
 
+#### 6.1 Tier arène — élargir la promotion du graphe possédé (Phase 3)
+
+Le cas dominant (conteneur qui possède ses enfants) est promu par inlining
+de ctor. Restent, **chaque cas à mesurer isolément** avant de garder :
+
+- **Transitivité.** Un enfant qui est lui-même un conteneur possédant est
+  exclu par le gate `ctor_inline` (il refuse un enfant à dtor : promu en
+  arène il fuirait ses propres enfants). L'inliner récursivement.
+- **Branches conditionnelles** moins conservatrices — aujourd'hui chaque
+  branche `if` / `match` frame-escape (`escape/arena`).
+- **Éléments de conteneurs** dont le type est une classe dtor-less /
+  synth-only.
+
+**Hors périmètre, et pourquoi.** Une valeur qui échappe la frame ne peut
+jamais être arène (le rewind la libère) : `toString()`, concat de strings,
+tout retour. Collections natives = handles `i64` opaques à l'escape (§3.1).
+Là où la pile suffit, la pile gagne — la passe pile tourne d'abord.
+
+#### 6.1b Tier arène — dette résiduelle
+
+- **`axle_arena_reset` (free-all) est du code ABI mort.** Codegen ne
+  l'émet plus ; seuls le fuzz target et un test runtime l'appellent. Le
+  retirer réordonne `InternalRole` (l'ordre des variantes **est** le
+  format bincode de `stdlib_meta.bin`), donc : bump de
+  `CURRENT_SCHEMA_VERSION` + régénération du blob. Volontairement hors du
+  commit de sûreté.
+- **Deux curseurs sur les mêmes octets.** `ArenaChunk::legacy_cursor` sert
+  `axle_arena_allocate`, le bump inline avance `@axle_arena_cursor`, et
+  `axle_arena_alloc_slow` remet `legacy_cursor` à 0 en donnant un chunk au
+  chemin inline. Mélanger les deux chemins sur un même chunk ferait aliaser
+  deux allocations. Inatteignable aujourd'hui (aucun site codegen n'appelle
+  `axle_arena_allocate`), mais c'est un piège armé : à traiter avec §3.2,
+  qui veut justement exposer `axle_arena_allocate` au `.axle`.
+
 #### 6.2 Sema → HIR enrichment (move decisions out of codegen)
 
 The "sema decides, codegen reads" contract (CONV-001) holds: every
@@ -1981,6 +2037,24 @@ code.
 ### 14. Tripwires
 
 For any pass touching HIR / stdlib / runtime :
+
+0. **Deux binaires périmés mentent silencieusement sur ton changement.**
+   - Le serveur MCP lance `target/release/axle-mcp.exe` et linke le
+     compilateur *in-process*. `cargo build -p axle_mcp` construit le
+     **debug** et affiche « Finished » : le serveur continue de répondre
+     avec l'ancien compilateur, sans le moindre avertissement. Rebuild
+     `--release`, `axle_restart`, reconnecter. Le rebuild échoue en
+     `os error 5` tant que le process tient l'exe → sortir le serveur
+     d'abord. Signe : l'IR émis contient un symbole que l'arbre a
+     supprimé.
+   - `target/debug/deps/axle_runtime.lib` est cherché **avant**
+     `target/debug/` (le binaire de test vit dans `deps/`). Une copie
+     orpheline y fait linker `cargo test -p axle_cli --test integration`
+     contre un runtime périmé, et `cargo build -p axle_runtime` ne la
+     rafraîchit pas. La supprimer.
+
+   Recoupe toujours avec `cargo run -p axle_cli -- build f.axle
+   --emit={hir,llvm}`, qui utilise le code fraîchement compilé.
 
 1. **HIR sérialisable inchangé pour `stdlib_meta.bin`** — nouveaux
    champs doivent être `#[serde(default)]` quand le type dérive

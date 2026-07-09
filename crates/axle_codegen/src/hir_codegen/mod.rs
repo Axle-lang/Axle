@@ -36,7 +36,7 @@
 //!   `Result<(), CodegenError>` or `()`. Reserved for helpers
 //!   below the dispatcher layer that emit IR without producing a
 //!   threaded value. Examples: `emit_print_arg`, `emit_cleanup`,
-//!   `emit_arena_reset_if_used`, `emit_function_exit`.
+//!   `emit_arena_rewind_if_used`, `emit_function_exit`.
 //!
 //! If grep ever shows `fn emit_* … -> BasicValueEnum` (or any
 //! non-unit return), rename it to `lower_*`.

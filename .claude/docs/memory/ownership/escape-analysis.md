@@ -74,10 +74,10 @@ Mutates the HIR. For each `HirExprKind::HeapAlloc(node_id)` **not** in the escap
 
 ### 3. `arena/` sub-pass
 
-`hir_passes/escape/arena/{mod, escape, promote, frame_util}.rs` — a third sub-pass
-runs after the heap → stack rewrite. Inside a function that already
-uses an arena, it promotes still-`StackAlloc` allocations whose
-non-trivial destructors would otherwise have to fire at frame pop to
+`hir_passes/escape/arena/{mod, escape, promote, frame_util, container_record}.rs` —
+a third sub-pass runs after the heap → stack rewrite. Inside a function
+that already uses an arena, it promotes still-`StackAlloc` allocations
+whose non-trivial destructors would otherwise have to fire at frame pop to
 `ArenaAlloc` (deferred reset at function exit). Functions that don't
 touch an arena are unaffected — the pass walks only `uses_arena`
 bodies.
@@ -86,12 +86,19 @@ bodies.
 heap-resident (`collect_frame_escape`). A field/index store
 `recv.field = value` normally ties `value`'s lifecycle to the receiver
 alloc's escape status (the fixpoint). The **exception** is a
-`HeapOwned<class>` object value (`is_heap_owned_object`): the
-container's synthesised destructor reclaims that field with `libc::free`,
-and an arena pointer cannot be individually freed — so such
-a value is force-marked frame-escaping (`mark_frame`) and stays a real
-heap allocation. This mirrors the `ShareOwned` case (`Shared::wrap(own
-x)` frees the operand's buffer, so the operand must be heap too).
+`HeapOwned<class>` object value (`is_heap_owned_object`): the container's
+synthesised destructor reclaims that field with `libc::free`, and an arena
+pointer cannot be individually freed — so such a value is force-marked
+frame-escaping (`mark_frame`) and stays a real heap allocation (mirror of
+the `ShareOwned` case). **Guard lift:** that force-escape is skipped for a
+store into an **inlined synth-only-dtor container** (`ctor_inline` spliced
+its ctor at the `let` site) whose field is **single-assignment** — the
+child is tied to the container and arena-promoted with it, and
+`container_record.rs` records the container in
+`HirProgram::arena_container_bindings` when its whole owned graph is
+promoted so `drop_insertion` elides the now-redundant destructor. Promotion
+of every child ⟺ elision of the destructor is one fact; no `libc::free`
+ever reaches an arena child.
 
 ## Why run before checks
 

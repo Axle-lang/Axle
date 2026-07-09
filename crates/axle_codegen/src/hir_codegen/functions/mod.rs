@@ -17,10 +17,10 @@
 //! * [`return_policy`] — `effective_return_type` (main promotion)
 //!                       + `emit_default_return` fallback
 //!                       terminator.
-//! * [`arena_reset`]   — `emit_arena_reset_if_used` runtime call
-//!                       + `function_body_uses_arena` pre-scan.
+//! * [`arena_scope`]   — the entry-block `axle_arena_mark` snapshot
+//!                       + the matching rewind on every exit edge.
 
-mod arena_reset;
+mod arena_scope;
 mod bind_params;
 mod declare;
 mod emit_body;
@@ -28,12 +28,10 @@ mod main_prologue;
 mod return_policy;
 
 // Re-exports expose the submodule items on the `super::functions::*`
-// path. External callers of this module:
+// path. `mod.rs::compile` calls `declare` + `emit_body`.
 //
-//   * `mod.rs::compile` calls `declare` + `emit_body`.
-//   * `stmt.rs::lower_return` and `exceptions::lower_throw` call
-//     `emit_arena_reset_if_used`.
-pub(super) use arena_reset::emit_arena_reset_if_used;
+// `arena_scope` carries no re-export: it hangs its two helpers off
+// `ProgramCodegen` as methods, reachable wherever the carrier is.
 pub(super) use declare::declare;
 pub(super) use emit_body::emit_body;
 
@@ -76,12 +74,13 @@ mod tests {
         assert!(module.get_function("answer").is_some());
     }
 
-    /// A function that uses `ArenaAlloc` must emit
-    /// `call void @axle_arena_reset()` immediately before
-    /// `ret`. Without it the bump-pointer chunks leak across
-    /// function calls.
+    /// A function that uses `ArenaAlloc` must snapshot the inherited
+    /// bump position with `@axle_arena_mark` and rewind to it with
+    /// `@axle_arena_reset_to_mark` before `ret`. Rewinding — rather
+    /// than releasing the whole chunk pool — is what lets an arena
+    /// callee return without reclaiming its caller's live objects.
     #[test]
-    fn arena_using_function_emits_axle_arena_reset_before_return() {
+    fn test_emit_body_arena_using_function_marks_then_rewinds() {
         use axle_hir::HirArenaAllocation;
         let ctx = Context::create();
         // Use a Struct so codegen has fields to work with for the alloc.
@@ -126,25 +125,43 @@ mod tests {
         let module = compile_hir_to_module(&hir, &ctx, "arena_test").expect("must compile");
         let ir = module.print_to_string().to_string();
         assert!(
-            ir.contains("@axle_arena_reset"),
-            "function with ArenaAlloc must emit axle_arena_reset; IR was:\n{}",
+            ir.contains("call i64 @axle_arena_mark("),
+            "function with ArenaAlloc must snapshot the arena; IR was:\n{}",
+            ir
+        );
+        assert!(
+            ir.contains("@axle_arena_reset_to_mark"),
+            "function with ArenaAlloc must rewind to its mark; IR was:\n{}",
+            ir
+        );
+        // The whole-pool free-all must never appear on a function exit:
+        // it would reclaim the caller's live arena objects. Anchored on
+        // the open paren so `@axle_arena_reset_to_mark` doesn't match.
+        assert!(
+            !ir.contains("@axle_arena_reset("),
+            "function exit must rewind, never free the whole pool; IR was:\n{}",
             ir
         );
     }
 
     /// Regression guard: a function with NO arena allocations must
-    /// not emit the runtime call (otherwise every leaf function
-    /// would pay an unnecessary call on return).
+    /// not emit the mark or the rewind (otherwise every leaf function
+    /// would pay two unnecessary runtime calls per invocation).
     #[test]
-    fn arena_free_function_does_not_emit_arena_reset() {
+    fn test_emit_body_arena_free_function_emits_no_arena_call() {
         let ctx = Context::create();
         let mut hir = HirProgram::new();
         hir.push_function(bare_fn("plain", HirType::Unit));
         let module = compile_hir_to_module(&hir, &ctx, "no_arena").expect("must compile");
         let ir = module.print_to_string().to_string();
         assert!(
-            !ir.contains("@axle_arena_reset"),
-            "arena-free function must not emit reset; IR was:\n{}",
+            !ir.contains("@axle_arena_mark"),
+            "arena-free function must not emit a mark; IR was:\n{}",
+            ir
+        );
+        assert!(
+            !ir.contains("@axle_arena_reset_to_mark"),
+            "arena-free function must not emit a rewind; IR was:\n{}",
             ir
         );
     }

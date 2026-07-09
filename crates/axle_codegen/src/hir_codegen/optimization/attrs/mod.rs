@@ -7,4 +7,5 @@
 pub mod fn_attrs;
 pub mod inline_hint;
 pub mod param_attrs;
+pub mod return_attrs;
 pub mod runtime_attrs;

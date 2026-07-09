@@ -6,6 +6,7 @@
 use super::vector_div_guard::emit_vector_div_guard;
 use crate::error::CodegenError;
 use crate::hir_codegen::numeric::coerce_numeric;
+use crate::hir_codegen::ops::const_div;
 use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -208,50 +209,24 @@ pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
     signedness: ScalarSignedness,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let signed = signedness.is_signed();
-    if signed && matches!(op, ArithOp::Div | ArithOp::Mod) && !is_const_signed_div_safe(l, r) {
+    // Constant `/` `%` → an exact multiply/shift sequence instead of the
+    // hardware `idiv` the `-O0` backend keeps (it runs no strength
+    // reduction). A power-of-two divisor lowers to shifts; any other
+    // constant lowers to a magic-multiply. A constant divisor `≠ 0, ±1` is
+    // nonzero and not the `INT_MIN / -1` overflow shape, so the path is
+    // UB-guard-free (same conclusion as `is_const_signed_div_safe`).
+    if matches!(op, ArithOp::Div | ArithOp::Mod) {
+        if let Some(out) = const_div::const_int_div_strength_reduce(cg, op, l, r, signed)? {
+            return Ok(out);
+        }
+    }
+    if signed
+        && matches!(op, ArithOp::Div | ArithOp::Mod)
+        && !const_div::is_const_signed_div_safe(l, r)
+    {
         emit_signed_div_guard(cg, l, r)?;
     }
     build_int_op(cg.ir(), op, l, r, signed)
-}
-
-/// `true` when the constant-folded values of `l` and `r` rule out
-/// the two LLVM-`sdiv`/`srem` UB shapes:
-///
-/// - `r == 0` — division by zero (LLVM produces a poison value)
-/// - `l == INT_MIN && r == -1` — signed overflow (same)
-///
-/// Returns `false` whenever the divisor is non-constant. When the
-/// divisor is constant non-zero non-`-1`, both UB shapes are
-/// impossible regardless of the dividend, so the guard is dead and
-/// gets skipped — same conclusion clang/rustc reach. When the
-/// divisor is `-1`, the dividend's value matters; we only skip if
-/// the dividend is also a constant non-`INT_MIN`.
-fn is_const_signed_div_safe<'ctx>(l: IntValue<'ctx>, r: IntValue<'ctx>) -> bool {
-    let Some(rs) = r.get_sign_extended_constant() else {
-        return false;
-    };
-    if rs == 0 {
-        return false;
-    }
-    if rs != -1 {
-        // Non-zero, non-(-1) divisor — neither UB shape can fire.
-        return true;
-    }
-    // Divisor is the constant -1: the only remaining UB shape is
-    // `INT_MIN / -1`, so skip the guard only when the dividend is a
-    // known constant that isn't `INT_MIN`.
-    let Some(ls) = l.get_sign_extended_constant() else {
-        return false;
-    };
-    let width = l.get_type().get_bit_width();
-    let min = match width {
-        8 => i8::MIN as i64,
-        16 => i16::MIN as i64,
-        32 => i32::MIN as i64,
-        64 => i64::MIN,
-        _ => return false,
-    };
-    ls != min
 }
 
 /// Emit `if (r == 0 || (r == -1 && l == INT_MIN)) { abort; }`

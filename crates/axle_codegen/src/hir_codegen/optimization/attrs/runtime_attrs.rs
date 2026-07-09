@@ -5,10 +5,9 @@
 //! keyed table — new attributes land by adding a column to
 //! [`RuntimeAttrSet`] + a row to [`CATALOG`]. The catalog covers
 //! `nounwind`, `noreturn`, return-position `noalias`, `nofree`,
-//! `nosync`, `willreturn`, `cold`, `allocsize`, `allockind`, and
-//! `alloc_family`. The typed `memory(...)` attribute is omitted
-//! because inkwell 0.9 has no builder for it; the catalog will gain
-//! it once a `MemoryEffects` shim is exposed.
+//! `nosync`, `willreturn`, `cold`, `allocsize`, `allockind`,
+//! `alloc_family`, and the typed LLVM 18 `memory(...)` summary (the
+//! `readonly` column, packed via `add_fn_memory_effect`).
 
 use crate::hir_codegen::ctx::attr;
 use axle_common::abi::symbol as sym;
@@ -67,12 +66,11 @@ struct RuntimeAttrSet {
     /// `__axle_runtime_huge_alloc` returns can't be `axle_shared_free`d,
     /// etc.
     alloc_family: Option<&'static str>,
-    /// Stamp `readonly` — observes memory but writes nothing the
-    /// caller can see. The narrower `argmemonly` /
-    /// `inaccessiblememonly` location qualifiers were removed in
-    /// LLVM 16 (the typed `memory(...)` attribute replaces them, but
-    /// inkwell 0.9 has no builder for it), so the coarse `readonly`
-    /// is the most precise marker the codegen can emit today.
+    /// Stamp the typed `memory(read)` summary — observes memory but
+    /// writes nothing the caller can see — via `add_fn_memory_effect`
+    /// (`MemoryEffect::ReadOnly`). This is LLVM 18's structured
+    /// replacement for the `readonly` / `argmemonly` /
+    /// `inaccessiblememonly` enums removed in LLVM 16.
     readonly: bool,
 }
 
@@ -310,6 +308,29 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
     // `nofree` stays off; it never unwinds and always returns.
     (
         sym::ARENA_RESET,
+        RuntimeAttrSet {
+            nounwind: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
+    // Arena mark snapshots the chunk / big-alloc counts and the bump
+    // cursor the caller hands it. It allocates nothing and frees
+    // nothing, never unwinds, and always returns.
+    (
+        sym::ARENA_MARK,
+        RuntimeAttrSet {
+            nounwind: true,
+            nofree: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
+    // Rewinding to a mark releases every chunk and big allocation taken
+    // since it — it DOES free, so `nofree` stays off, exactly as for
+    // `ARENA_RESET`. It never unwinds and always returns.
+    (
+        sym::ARENA_RESET_TO_MARK,
         RuntimeAttrSet {
             nounwind: true,
             willreturn: true,
@@ -597,6 +618,8 @@ mod tests {
             sym::REFCOUNT_DECREMENT,
             sym::ARENA_ALLOCATE,
             sym::ARENA_RESET,
+            sym::ARENA_MARK,
+            sym::ARENA_RESET_TO_MARK,
             sym::MUTEX_LOCK,
             sym::MUTEX_UNLOCK,
             sym::NOW,
@@ -607,12 +630,16 @@ mod tests {
     }
 
     /// `nofree` is OFF for the helpers that free (or sit on the free
-    /// chain): `refcount_decrement` (last-drop → dtor + shared_free) and
-    /// `arena_reset` (recycles chunks).
+    /// chain): `refcount_decrement` (last-drop → dtor + shared_free),
+    /// `arena_reset` (recycles every chunk) and `arena_reset_to_mark`
+    /// (recycles the chunks taken since the mark).
     #[test]
     fn freeing_helpers_omit_nofree() {
         assert!(!entry(sym::REFCOUNT_DECREMENT).nofree);
         assert!(!entry(sym::ARENA_RESET).nofree);
+        assert!(!entry(sym::ARENA_RESET_TO_MARK).nofree);
+        // The mark only reads the allocator's counters.
+        assert!(entry(sym::ARENA_MARK).nofree);
         // …while the non-freeing ones keep it.
         assert!(entry(sym::REFCOUNT_INCREMENT).nofree);
         assert!(entry(sym::MUTEX_UNLOCK).nofree);

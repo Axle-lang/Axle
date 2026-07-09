@@ -5,8 +5,9 @@
 //! * [`metadata`]   — per-instruction `!xxx` MD attachers
 //!   (`tbaa`, `range_md`, `nonnull_md`, `invariant_md`,
 //!   `align_md`, `branch_weights`).
-//! * [`attrs`]      — function- and parameter-level attribute derivers
-//!   (`fn_attrs`, `inline_hint`, `runtime_attrs`, `param_attrs`).
+//! * [`attrs`]      — function-, parameter- and return-level attribute
+//!   derivers (`fn_attrs`, `inline_hint`, `runtime_attrs`,
+//!   `param_attrs`, `return_attrs`).
 //! * [`intrinsics`] — module-level / FP / lifetime intrinsics
 //!   (`fast_math`, `lifetime`, `assume`, `memcpy_inline`).
 //!
@@ -22,7 +23,7 @@ pub mod metadata;
 
 // Flat paths `optimization::range_md::...` alongside the nested
 // `optimization::metadata::range_md::...`.
-pub use attrs::{fn_attrs, inline_hint, param_attrs, runtime_attrs};
+pub use attrs::{fn_attrs, inline_hint, param_attrs, return_attrs, runtime_attrs};
 pub use intrinsics::{fast_math, lifetime};
 // `align_md`, `distinct_md` and `noundef_md` are reached only via the
 // full `metadata::*` path by their single call sites, so they are not

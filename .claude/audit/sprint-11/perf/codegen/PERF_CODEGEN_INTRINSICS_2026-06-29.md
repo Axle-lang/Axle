@@ -38,130 +38,28 @@ Constat de cadrage important (anti-faux-positif) :
 
 | Prio | Finding | Intrinsèque | Nature du fix |
 |---|---|---|---|
-| **P1-hot** | F-1 — `FpMode::Fast` jamais stampé (`@fast`/`@strict` non câblés) → `reassoc`/`nnan`/`ninf`/`afn` indisponibles partout | fast_math | **sema** (gap) |
-| **P1-hot** | F-2 — réductions vectorielles `llvm.vector.reduce.fadd` émises **sans** flag FP → réduction *ordonnée* (séquentielle), SIMD-reduce castré | fast_math | codegen (lit `fp_mode`) |
-| **P2** | F-3 — copies de struct `Shared::wrap`/`try_unwrap` en `memcpy align 1` (allocateurs sur-alignés) | memcpy | codegen (layout) |
 | **P2** | F-4 — lifetime function-scope only → pas de stack-coloring des bindings disjoints | lifetime | sema (scope tracker) |
-| **P2** | F-5 — `llvm.fma` vectoriel émis sans flag FP (contract/reassoc) | fast_math | codegen (lit `fp_mode`) |
-| **P3** | F-6 — pas d'émetteur `@llvm.memset.inline` pour petites tailles const | memcpy/memset | codegen (politique) |
 | **P3** | F-7 — `IntRange` (bounds::infer) non publié sur HIR → pas de `!range`/`assume` sur les entiers généraux | assume/range | sema (publier le champ) |
-| **P3** | F-8 — un alloca de boucle bypass `build_entry_alloca` (pas de lifetime marker) | lifetime | codegen |
-| **P3** | F-9 — intrinsèques libm fidèles (`llvm.sqrt`/`fabs`/…) sans flag FP | fast_math | codegen (lit `fp_mode`) |
 | note | F-10 — lifetime size operand `-1` (immarg) au lieu de la taille réelle | lifetime | bloqué LLVM (documenter) |
+
+> **Résolus (retirés de ce fichier).** Le cluster **FpMode** est câblé de
+> bout en bout : **F-1** — l'annotation source `@fast` / `@strict` est
+> lue en sema (`hir_builder/function::extract_fp_mode` + le setter builder
+> `.fp_mode()`) et pose `HirFunction.fp_mode` (défaut `Contract` inchangé,
+> conflit `@fast`+`@strict` → E0001) ; **F-2** (`vector.reduce.fadd`),
+> **F-5** (`llvm.fma` + l'asymétrie `cmp.rs` vectoriel), **F-9** (libm
+> `sqrt`/…) lisent désormais `current_fp_mode` via
+> `fast_math::apply_to_value`. Sûr par opt-in (rien ne change hors `@fast`,
+> vérifié en IR : `fadd fast` sous `@fast`, `fadd contract` sinon).
+> Limitation connue : un `@fast` **inliné** dans un appelant non-`@fast`
+> retombe (sans risque) sur `Contract`. **F-6** — émetteur
+> `@llvm.memset.inline` ajouté (fill const ≤ 64 o).
 
 ---
 
 ## Findings
 
-### [P1-hot] — **crates/axle_hir/src/program/function.rs:22-24, 215**
-**Intrinsic manquant** : aucun (en amont) — c'est le **fait** qui manque.
-`fast_math::flags_for` (`optimization/intrinsics/fast_math.rs:47-53`)
-mappe `FpMode::{Strict→0, Contract→contract, Fast→tous}`. Mais
-`HirFunction.fp_mode` **vaut toujours `Contract`** : le commentaire SSOT
-le dit noir sur blanc — *« Today every HirFunction carries Contract by
-default; the `@fast` / `@strict` / `@nnan` / `@ninf` annotations
-parse-side will drive Fast / Strict in a follow-up »*
-(`function.rs:22-24`).
 
-**Fait sema** : la seule valeur jamais produite est `Contract`
-(fusion `fma` autorisée, rien d'autre). Conséquence : `reassoc`,
-`nnan`, `ninf`, `nsz`, `arcp`, `afn` ne sont **jamais** émis par tout
-le compilateur. Or `reassoc` est la clé qui débloque :
-- la vectorisation des boucles de réduction FP (sommes, dot-products) ;
-- la réassociation d'accumulateurs (cf. roadmap `optimisations.md` S1.1 /
-  S2.6, identifiés comme la **dominante du bench**).
-
-**Gain attendu** : majeur sur tout noyau numérique avec réduction
-(`sum`, moyenne, norme) — la roadmap chiffre S1.1+S2.6 à 2-3×. Tant que
-`Fast` n'est pas stampable, ce gain est **structurellement inaccessible**.
-
-**Soundness** : `Fast` change la sémantique IEEE-754 (NaN, zéros signés,
-réassociation) — ne doit être stampé que sur opt-in explicite
-(`@fast`). C'est précisément pourquoi le fix vit en sema (front-end :
-lexer/parser de l'annotation → `fp_mode` sur `HirFunction`), pas en
-codegen. Émettre `Fast` par défaut serait un **miscompile** des
-programmes hash/crypto.
-
-**Réf** : `function.rs:22-38, 210-215` ; `fast_math.rs:47-53`.
-
----
-
-### [P1-hot] — **crates/axle_codegen/src/hir_codegen/vector_builtins/reduce.rs:56-59, 152**
-**Intrinsic manquant** : flag fast-math sur l'appel
-`llvm.vector.reduce.fadd` (et `fmax`/`fmin`). Le site construit
-l'intrinsèque puis renvoie le résultat **sans** `apply_to_float` /
-`apply_to_instruction` :
-```
-let site = cg.mcg.builder.build_call(func, &args, labels::LL_VEC_REDUCE_FADD)?;
-llvm_helpers::call_site_basic(site)   // ← aucun flag FP attaché
-```
-**Fait sema** : `HirFunction.fp_mode`. Sémantique LLVM —
-`llvm.vector.reduce.fadd(start, vec)` est une réduction **strictement
-ordonnée** (séquentielle, lane par lane) *sauf* si l'appel porte le flag
-`reassoc`, qui autorise la réduction en arbre (pairwise). Sans flag,
-l'intrinsèque « SIMD reduce » produit exactement le code séquentiel
-qu'on cherchait à éviter — le `sum` vectoriel demandé par l'utilisateur
-ne profite pas du parallélisme.
-
-**Gain attendu** : la réduction en arbre transforme un chemin critique
-de longueur `lanes` en `log2(lanes)` — typiquement 4× sur AVX2 (8
-lanes f32), davantage sur AVX-512. Direct sur le builtin `sum`.
-
-**Soundness** : `reassoc` réassocie les additions FP → résultat
-potentiellement différent au dernier ULP. **N'est sûr que si
-`fp_mode` l'autorise** (`Fast`). Donc ce finding est le **co-requis
-codegen de F-1** : même si F-1 câble `Fast`, rien ne se produit ici tant
-que `reduce.rs` ne lit pas `fp_mode` pour stamper le flag. Sous
-`Contract` (défaut actuel) l'ordre doit rester séquentiel — l'absence de
-flag est alors *correcte*, pas un bug. À corriger **ensemble**.
-
-**Réf** : `reduce.rs:56-59` (fadd), `reduce.rs:152` (fmax/fmin) ;
-comparer à `ops/arith.rs:139-141` qui, lui, applique bien
-`apply_to_instruction` sur l'arith vectorielle.
-
----
-
-### [P2] — **crates/axle_codegen/src/hir_codegen/alloc/transitions.rs:101, 168**
-**Intrinsic manquant** : alignement réel sur le `build_memcpy` des
-transitions d'ownership (et, accessoirement, `@llvm.memcpy.inline` pour
-les petites tailles). Les deux sites copient toute la struct avec
-**`align 1`** :
-```
-cg.mcg.builder.build_memcpy(shared, 1, src, 1, size)?;   // :101 (wrap)
-cg.mcg.builder.build_memcpy(own, 1, shared, 1, size)?;    // :168 (try_unwrap)
-```
-Le commentaire `:98-100` assume `align 1` comme *« conservative lower
-bound — both pointers come from allocators that over-align »*.
-
-**Fait sema/layout** : le type concret `T` est résolu (`resolve_struct_type`,
-`:73/:123`) et sa taille vient de `st.size_of()`. L'alignement ABI de `T`
-est donc connu via le datalayout LLVM. `axle_shared_alloc` (header 16B)
-et `malloc` rendent des pointeurs ≥ 16B-alignés, donc **passer
-l'alignement ABI de `T` (≤ 16) est sûr** et laisse LLVM élargir la
-paire load+store inline en stores vectoriels.
-
-**Gain attendu** : sur des classes de quelques dizaines d'octets, une
-copie `align 8/16` se vectorise (1-2 stores 128/256-bit) vs une copie
-octet-conservatrice. Marginal par site, mais ces transitions sont sur le
-chemin `Shared::wrap`/`try_unwrap`.
-
-**Soundness** : sûr car les allocateurs sur-alignent et le type est
-statiquement connu (le commentaire `:54-57` garantit déjà static ==
-dynamic au site `wrap`). Annoncer un `align` **supérieur** à
-l'alignement réel serait UB — ici on annonce l'alignement ABI du type,
-qui est un minorant garanti. **(à confirmer : que `st.get_alignment()`
-soit exposé sans recalcul ; sinon lire le datalayout au site.)**
-
-Note : `size` est une const-expr `ptrtoint(GEP)`, pas un `u64` littéral,
-donc `emit_memcpy_inline(len: u64)` ne peut pas la consommer telle
-quelle — le passage à `memcpy.inline` pour petites structs demanderait
-un const-fold de la taille (lié à F-6). Le fix d'alignement, lui, est
-immédiat.
-
-**Réf** : `transitions.rs:90-101` (`emit_share_owned`), `:115-168`
-(`emit_try_unwrap`) ; `memcpy_inline.rs:48-78`.
-
----
 
 ### [P2] — **crates/axle_codegen/src/hir_codegen/optimization/intrinsics/lifetime.rs:29-34 (doc), mem/memory.md:166-173**
 **Intrinsic manquant** : granularité **lexicale** des marqueurs
@@ -193,61 +91,7 @@ ultérieur.
 
 ---
 
-### [P2] — **crates/axle_codegen/src/hir_codegen/vector_builtins/fma.rs:86**
-**Intrinsic manquant** : flag fast-math sur l'appel `llvm.fma.vNfM`.
-```
-let call = cg.mcg.builder.build_call(func, &metadata, labels::LL_VEC_FMA)?;
-llvm_helpers::call_site_basic(call)   // ← aucun flag FP
-```
-**Fait sema** : `HirFunction.fp_mode`. Sur un `fma`, le flag utile est
-`contract` (autorise la fusion en chaîne) et surtout `reassoc`/`afn`
-quand le `fma` participe à un dot-product réassociable.
 
-**Gain attendu** : modéré. Le `contract` est en grande partie redondant
-(le `fma` *est* déjà la contraction), mais `reassoc` débloque la
-réassociation d'une chaîne de `fma` (dot-product déroulé) — combiné à
-F-1/F-2.
-
-**Soundness** : identique à F-2 — sûr seulement sous `fp_mode` permissif.
-Co-requis de F-1.
-
-**Réf** : `fma.rs:86` ; contraste avec `ops/arith.rs:139-141`.
-
-**Asymétrie connexe (P3)** : `vector_builtins/cmp.rs:44`
-(`build_float_compare` OEQ vectoriel) **n'applique pas** `fp_mode`,
-alors que le `fcmp` scalaire le fait (`ops/cmp.rs:113-114`). Même cause
-(site vectoriel non câblé), même co-requis F-1 ; impact négligeable (un
-`fcmp` ne profite que de `nnan`/`ninf`), mais c'est une incohérence
-d'émission à aligner sur le chemin scalaire.
-
----
-
-### [P3] — **crates/axle_common/src/limits.rs:38-42 ; aggregates/array/fill.rs:94,113 ; loops/idiom.rs:73 ; alloc/heap.rs:94**
-**Intrinsic manquant** : `@llvm.memset.inline` pour les memset de taille
-constante ≤ `MEMCPY_INLINE_MAX_BYTES`. Tous les sites de fill
-byte-réplicable passent par `build_memset` (intrinsèque régulière, qui
-laisse LLVM choisir inline vs appel libc selon son heuristique).
-
-**Fait sema** : la taille const est connue (idiome `array_idioms`,
-fill stack `heap.rs`). Le commentaire de `MEMCPY_INLINE_MAX_BYTES`
-(`limits.rs:38-42`) mentionne explicitement *« emitted inline via
-@llvm.memcpy.inline / **@llvm.memset.inline** »* — mais **aucun émetteur
-`memset.inline` n'existe** dans `intrinsics/` (seul `memcpy_inline.rs`
-est présent). La doc référence donc une intrinsèque non implémentée.
-
-**Gain attendu** : faible. À `-O2`, LLVM inline déjà presque toujours un
-`memset` de petite taille const ; le gain ne se manifeste qu'à `-O0` ou
-quand l'heuristique préfère à tort l'appel libc. Symétrie avec
-`memcpy.inline` surtout pour la cohérence (et tenir la promesse du
-commentaire SSOT).
-
-**Soundness** : sûr (taille const, pas d'overlap sur un fill). Aucun
-risque.
-
-**Réf** : `limits.rs:38-42` ; `aggregates/array/fill.rs:94,113-115` ;
-`loops/idiom.rs:73` ; `alloc/heap.rs:94`.
-
----
 
 ### [P3] — **crates/axle_sema/src/hir_builder/bounds/mod.rs:110-142, infer.rs:20**
 **Intrinsic manquant** : `@llvm.assume(idx < N)` / `!range` sur les
@@ -283,52 +127,6 @@ non-négativité **mieux** qu'un `assume` redondant ; donc pas de gisement
 
 ---
 
-### [P3] — **crates/axle_codegen/src/hir_codegen/alloc/array_free.rs:232**
-**Intrinsic manquant** : `@llvm.lifetime.start/end` sur le compteur de
-boucle du walk de cleanup tableau. Ce slot est créé directement par
-`builder.build_alloca` **sans** passer par `build_entry_alloca`
-(`alloc/stack.rs:38-77`, le seul chemin qui enregistre un `LifetimeSlot`)
-:
-```
-let i_slot = cg.mcg.builder.build_alloca(i64_ty, labels::LL_ARR_FREE_I_SLOT)?;
-```
-**Fait sema** : aucun — c'est un slot purement synthétique de codegen.
-
-**Gain attendu** : négligeable (un i64 dans une fonction de cleanup
-froide), mais c'est le seul alloca recensé qui échappe au tracker
-lifetime. Signalé pour exhaustivité du finding F-4.
-
-**Soundness** : sûr d'ajouter le marqueur (slot non-échappant par
-construction). Aucun risque.
-
-**Réf** : `array_free.rs:232` ; contraste avec les ~16 sites qui passent
-bien par `build_entry_alloca` (var_decl, tuple, struct_init, try_layout,
-vector_builtins/fma+reduce spill slots, …).
-
----
-
-### [P3] — **crates/axle_codegen/src/hir_codegen/ops/float_intrinsic.rs:61-65**
-**Intrinsic manquant** : flag fast-math sur les appels `@llvm.sqrt.f64` /
-`@llvm.fabs.f64` / `floor` / `ceil` / `trunc` (lowering fidèle des libm,
-`function.rs:58-90`).
-```
-let site = cg.mcg.builder.build_call(func, &[lowered.into()], labels::LL_NOOP)?;
-cg.call_basic_value(site, …)   // ← aucun flag FP
-```
-**Fait sema** : `HirFunction.fp_mode`. Seul `sqrt` profite réellement de
-`afn`/`ninf`/`nnan` (élimine la vérification de domaine / autorise une
-approximation). `fabs`/`floor`/`ceil`/`trunc` sont exacts — aucun flag
-utile.
-
-**Gain attendu** : très faible ; pertinent seulement sur du code
-`sqrt`-lourd sous `Fast`.
-
-**Soundness** : `nnan`/`ninf` sur `sqrt` supposent l'absence d'entrée
-négative/NaN → sûr uniquement sous `fp_mode = Fast`. Co-requis de F-1.
-
-**Réf** : `ops/float_intrinsic.rs:61-65` ; `function.rs:58-90`.
-
----
 
 ### [note] — **crates/axle_codegen/src/hir_codegen/optimization/intrinsics/lifetime.rs:80-95**
 **Observation (pas un gisement actionnable)** : `emit_start`/`emit_end`
@@ -347,28 +145,22 @@ comme limitation connue, pas à « corriger » naïvement.
 
 | Ordre | Finding | Fichier:ligne | Fix vit en | Sûr ? |
 |---|---|---|---|---|
-| 1 | **F-1** `FpMode::Fast` jamais stampé (`@fast` non câblé) | `axle_hir/.../function.rs:22-24` | **sema** (front-end) | n/a (gap) |
-| 2 | **F-2** `vector.reduce.fadd` sans `reassoc` → réduction ordonnée | `vector_builtins/reduce.rs:56-59,152` | codegen (lit `fp_mode`) | seulement sous `Fast` |
-| 3 | **F-3** memcpy struct `align 1` (transitions) | `alloc/transitions.rs:101,168` | codegen (layout) | **oui** (allocs sur-alignés) |
 | 4 | **F-4** lifetime function-scope (pas de stack-coloring lexical) | `lifetime.rs:29-34` | sema (scope tracker) | oui si escape revérifié/bloc |
-| 5 | **F-5** `llvm.fma` vectoriel sans flag FP | `vector_builtins/fma.rs:86` | codegen (lit `fp_mode`) | seulement sous `Fast` |
-| 6 | **F-6** pas de `@llvm.memset.inline` (petites tailles const) | `limits.rs:38-42` (doc) | codegen (politique) | **oui** |
 | 7 | **F-7** `IntRange` non publié → pas de `!range`/`assume` entiers | `bounds/mod.rs:110-142` | sema (champ HIR) | oui si range jamais élargi |
-| 8 | **F-8** alloca boucle cleanup non lifetime-tracké | `alloc/array_free.rs:232` | codegen | **oui** |
-| 9 | **F-9** intrinsèques libm (`sqrt`…) sans flag FP | `ops/float_intrinsic.rs:61-65` | codegen (lit `fp_mode`) | seulement sous `Fast` |
 | — | **F-10** lifetime size `-1` (immarg) | `lifetime.rs:80-95` | bloqué LLVM | documenter |
 
-**Lecture transversale** : le **fait sema manquant central est
-`FpMode::Fast`** (F-1). Tant qu'il n'est pas stampable depuis la source
-(`@fast`/`@strict`), tous les sites de réduction/fma/sqrt (F-2, F-5, F-9)
-restent corrects-mais-séquentiels : émettre les flags sans le mode serait
-un miscompile. Le couple **F-1 + F-2** est le seul levier *hot* (la
-roadmap `optimisations.md` chiffre la réduction FP comme dominante du
-bench). Les deux gains codegen **sûrs et indépendants du mode FP** sont
-**F-3** (alignement memcpy) et **F-6/F-8** (hygiène d'émission), à faible
-risque. **`@llvm.assume` n'est pas un gisement** : déjà câblé sur l'arène
-et tous les runtime guards — F-7 ne fait qu'ouvrir un usage entier
-général, marginal et gated par un champ HIR à publier.
+> **Résolus (retirés).** Le cluster **FpMode** (F-1 `@fast`/`@strict`
+> câblé, F-2 reduce, F-5 fma+cmp, F-9 sqrt) et **F-6** `memset.inline` —
+> voir le bloc en tête. Antérieurement : F-3 (memcpy align), F-8 (invalidé).
+
+**Lecture transversale** : le levier *hot* dominant (la réduction FP,
+chiffrée dominante du bench par `optimisations.md`) est désormais
+**débloqué** : `@fast` rend `FpMode::Fast` stampable et les sites
+reduce/fma/sqrt lisent le mode. Restent **F-4** (stack-coloring lexical,
+sema scope tracker), **F-7** (`!range` sur entiers généraux, champ HIR à
+publier — marginal, `@llvm.assume` déjà bien câblé ailleurs) et **F-10**
+(bloqué LLVM). Suite naturelle du cluster FP : rendre l'inlining HIR
+*fp-mode-aware* pour qu'un `@fast` inliné ne retombe pas sur `Contract`.
 
 **Méthodo de validation** (rappel `optimisations.md`) : tout fix se
 benche `--min-seconds 15 --warmup 15`, on compare le delta à la std-dev,

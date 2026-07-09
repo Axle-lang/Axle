@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// Combines the two arena mechanisms that most easily interfere: an owned
+// object graph promoted through constructor inlining, AND a nested
+// arena-using call between two arena allocations of the caller. `q` is
+// allocated before `inner(...)` and read after it — the per-frame rewind
+// must reclaim only what `inner` allocated (the nesting contract), so `q`
+// stays intact and `r` (allocated after the call) never overwrites it.
+// This is the owned-graph analogue of `arena_nested_call_no_uaf.axle`.
+
+use std::system::process::argc;
+
+class Wrap {
+    value : i64;
+    constructor(v : i64) { self.value = v; }
+}
+
+class Pair {
+    a : Wrap;
+    b : Wrap;
+    constructor(v1 : i64, v2 : i64) {
+        self.a = new Wrap(v1);
+        self.b = new Wrap(v2);
+    }
+}
+
+fn inner(k : i64) : i64 {
+    let p : Pair = new Pair(k, k + 1);
+    return p.a.value + p.b.value;
+}
+
+fn outer(k : i64) : i64 {
+    let q : Pair = new Pair(k, k);
+    let s : i64 = inner(k + 100);
+    let r : Pair = new Pair(k + 1, k + 1);
+    // `q` predates the nested call: its arena storage must be intact.
+    if (q.a.value != k) {
+        return -1;
+    }
+    // `r` was allocated after the nested call returned.
+    if (r.a.value != k + 1) {
+        return -2;
+    }
+    return q.a.value + s + r.a.value;
+}
+
+fn main() : i32 {
+    let k : i64 = 7 + (argc() as i64);
+    let v : i64 = outer(k);
+    // q.a.value (k) + s (2*(k+100)+1) + r.a.value (k+1) = 4k + 202.
+    if (v != 4 * k + 202) {
+        return 1;
+    }
+    return 0;
+}

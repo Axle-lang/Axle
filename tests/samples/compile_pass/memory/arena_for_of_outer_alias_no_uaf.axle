@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 0
+// The `for-of` twin of `arena_loop_outer_alias_no_uaf.axle`.
+//
+// `for-of` over a Range lowers outside `HirLoopBuilder`, through its own
+// engine (`loops::range::for_of_range`), so it reaches the per-iteration
+// arena scope by a separate path. The rule guarding both is the same
+// `loop_arena_scope::body_qualifies`, and this sample pins it: the loop
+// smuggles an in-iteration arena allocation to an outer-in-frame local
+// read after the loop, so the loop must NOT qualify.
+//
+// Had it qualified, the per-iteration `axle_arena_reset_to_mark` would
+// reclaim the object `last` points at, and `last.value` after the loop
+// would read freed memory. Exit 0 proves the loop was rejected and the
+// allocation outlived the iteration.
+//
+// `cur` reaches the arena — not the stack — because it escapes its block
+// as a borrowed constructor argument to `Pair`. A plain `new Wrap(..)`
+// used only through field reads is stack-promoted instead, and would
+// leave this guard testing nothing.
+
+class Wrap {
+    value : i64;
+
+    constructor(v : i64) {
+        self.value = v;
+    }
+}
+
+// Reads scalars out of its arguments and stores no reference, so it owns
+// nothing and carries no destructor — both preconditions for its
+// arguments to be arena-promotable.
+class Pair {
+    n : i64;
+
+    constructor(a : Wrap, b : Wrap) {
+        self.n = a.value + b.value;
+    }
+}
+
+fn f(n : i64) : i64 {
+    let last : Wrap = new Wrap(0);
+    let acc : i64 = 0;
+    for (i of 0 as i64..n) {
+        let cur : Wrap = new Wrap(i * 2);
+        let p : Pair = new Pair(cur, cur);
+        acc = acc + p.n;
+        last = cur;
+    }
+    // Final iteration wrote `new Wrap((n-1) * 2)`; `last` must still
+    // alias a live object holding that value.
+    return last.value + acc;
+}
+
+fn main() : i32 {
+    // f(5): last = new Wrap(4 * 2) = 8; acc = sum of 2*(2i) for i in 0..5 = 40.
+    let r : i64 = f(5);
+    if (r != 48) { return 1; }
+    return 0;
+}

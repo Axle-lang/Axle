@@ -56,11 +56,22 @@ the rules err strictly.
 
 ## Restrictions
 
-Classes with a **destructor** — including the destructor the
-compiler synthesises for a class that owns heap fields — stay off
-the arena. The arena release is a bulk reset — running per-object
-destructors during reset would defeat the performance model. Such
-classes are routed to heap or shared instead.
+Classes with a **user-declared destructor** stay off the arena. The
+arena release is a bulk reset — running per-object destructors during
+reset would defeat the performance model, and a user destructor has
+observable side effects the reset would skip. Such classes are routed to
+heap or shared instead.
+
+A class that only **owns heap fields** (and so gets a *compiler-
+synthesised* destructor that just frees those fields) is different: when
+a `let p = new Container(...)` provably doesn't escape its frame and its
+whole owned graph is arena-eligible, the compiler inlines the constructor
+at the allocation site, promotes each owned child into the arena, and
+drops the synthesised destructor for that instance — the bulk reset
+reclaims the children. So `class Pair { a : Wrap; b : Wrap; }` used
+locally allocates its `Wrap`s in the arena with zero `malloc`. A child
+that itself owns heap, a reassigned field, or an escaping container keeps
+the ordinary heap path.
 
 Stdlib **handle classes** (registry-backed integer handles like
 `ReentrantLock`, `BoundedChannel`, `ThreadPoolExecutor`) also
@@ -98,14 +109,18 @@ upgrade applied when the analysis can prove the upgrade is safe.
   runtime cost — the slot is materialised once at the function
   entry block and overwritten in place on each iteration.
 - Every arena-eligible allocation is freed deterministically at
-  function return through a single `axle_arena_reset()` call
-  emitted on every return path (including unwind / throw exits).
-  Peak arena RSS for a loop body whose allocations don't escape
-  the iteration stays bounded by **one iteration's footprint** —
-  the compiler wraps the body with `axle_arena_mark()` /
-  `axle_arena_reset_to_mark(mark)` when it proves non-escape, so
-  the per-iteration allocations are reclaimed at the loop back-edge
-  rather than at function exit.
+  function return. Each arena-using frame snapshots the bump
+  position it inherited with `axle_arena_mark()` in its entry block
+  and rewinds to exactly that with `axle_arena_reset_to_mark(mark)`
+  on every return path (including unwind / throw exits) — it never
+  releases the whole pool, so a callee returning to a still-live
+  caller leaves the caller's arena objects intact (that nesting
+  contract is what lets one arena function call another). Peak arena
+  RSS for a loop body whose allocations don't escape the iteration
+  stays bounded by **one iteration's footprint** — the compiler
+  wraps the body with the same mark / rewind pair when it proves
+  non-escape, so the per-iteration allocations are reclaimed at the
+  loop back-edge rather than at function exit.
 - Heap allocations above ~2 MiB route through the runtime's
   huge-page allocator (`mmap` + `MADV_HUGEPAGE`) instead of plain
   `malloc`. The compile-time decision and the runtime allocator

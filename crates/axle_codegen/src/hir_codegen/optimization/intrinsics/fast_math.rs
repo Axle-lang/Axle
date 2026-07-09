@@ -87,6 +87,30 @@ pub(in crate::hir_codegen) fn apply_to_instruction(inst: InstructionValue<'_>, m
     }
 }
 
+/// Stamp the fast-math bundle on the instruction backing an FP-producing
+/// **result** value — a float scalar (reduce / `sqrt` / …), a SIMD
+/// vector (lane-wise arith / `fma`), or the `i1`/vector-of-`i1` a float
+/// compare yields. Reaches the concrete value's instruction without a
+/// panicking `into_*_value()` downcast, and relies on
+/// `can_use_fast_math_flags` to no-op on any instruction (e.g. an
+/// integer op) that doesn't accept FMF. The uniform entry point for the
+/// vector-builtin call sites whose result type varies.
+pub(in crate::hir_codegen) fn apply_to_value(
+    value: inkwell::values::BasicValueEnum<'_>,
+    mode: FpMode,
+) {
+    use inkwell::values::BasicValueEnum;
+    let inst = match value {
+        BasicValueEnum::FloatValue(fv) => fv.as_instruction(),
+        BasicValueEnum::VectorValue(vv) => vv.as_instruction(),
+        BasicValueEnum::IntValue(iv) => iv.as_instruction(),
+        _ => None,
+    };
+    if let Some(inst) = inst {
+        apply_to_instruction(inst, mode);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

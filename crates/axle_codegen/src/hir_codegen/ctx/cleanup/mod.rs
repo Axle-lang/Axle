@@ -18,7 +18,7 @@
 //! flush_pending_defers            // LIFO over defer_stack
 //!   → emit_pending_cleanups       // synchronized unlocks, …
 //!   → emit_owned_ffi_string_frees // libc buffers behind AxleStrings
-//!   → emit_arena_reset_if_used
+//!   → emit_arena_rewind_if_used
 //!   → terminator                  // ret / resume
 //! ```
 //!

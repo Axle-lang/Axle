@@ -8,9 +8,9 @@
 //! decision in sema means the classification is testable without
 //! standing up an LLVM context.
 //!
-//! `dereferenceable(N)` is intentionally deferred: it requires
-//! `size_of(T)` for every pointee type, which the layout module
-//! does not yet expose.
+//! The companion `dereferenceable(N)` attribute — which needs the
+//! pointee's `size_of`, so it also reads the class layout — lives in
+//! the sibling [`super::dereferenceable`] module.
 //!
 //! ## `noundef` invariant
 //!

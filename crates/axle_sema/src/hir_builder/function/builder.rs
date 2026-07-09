@@ -90,6 +90,12 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     /// verbatim, enabling direct libc / libm bindings without a Rust
     /// wrapper.
     link_name: Option<String>,
+    /// Floating-point contraction mode from a `@fast` / `@strict`
+    /// annotation. Defaults to `Contract` (fma fusion, nothing else);
+    /// `@fast` opts the whole function into `reassoc`/`nnan`/… and
+    /// `@strict` pins strict IEEE-754. Read by codegen's fast-math
+    /// flag stampers.
+    fp_mode: axle_hir::FpMode,
     /// Generic type-parameter names for a generic free function. Non-empty
     /// marks the abstract template (skipped by codegen, instantiated per call).
     type_params: Vec<String>,
@@ -125,6 +131,11 @@ impl<'a> HirFunctionBuilder<'a> {
             pin_class: None,
             kind_template: KindTemplate::Free,
             link_name: None,
+            // The builder's own default; the real value is threaded in via
+            // `.fp_mode()`. Spelled `Contract` (not `::default()`) so the
+            // HirFunction-literal watchdog doesn't false-positive on this
+            // builder-struct field, which shares the name.
+            fp_mode: axle_hir::FpMode::Contract,
             type_params: Vec::new(),
         }
     }
@@ -142,6 +153,13 @@ impl<'a> HirFunctionBuilder<'a> {
     /// stdlib-mangled form.
     pub(in super::super) fn with_link_name(mut self, link_name: Option<String>) -> Self {
         self.link_name = link_name;
+        self
+    }
+
+    /// Stamp the FP contraction mode from a `@fast` / `@strict`
+    /// annotation. Codegen reads it to attach LLVM fast-math flags.
+    pub(in super::super) fn fp_mode(mut self, fp_mode: axle_hir::FpMode) -> Self {
+        self.fp_mode = fp_mode;
         self
     }
 
@@ -238,6 +256,7 @@ impl<'a> HirFunctionBuilder<'a> {
             pin_class,
             kind_template,
             link_name,
+            fp_mode,
             type_params,
         } = self;
 
@@ -395,6 +414,7 @@ impl<'a> HirFunctionBuilder<'a> {
             locals,
             span,
             link_name,
+            fp_mode,
             type_params,
             ..Default::default()
         }

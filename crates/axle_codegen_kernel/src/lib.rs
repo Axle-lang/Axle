@@ -16,11 +16,27 @@
 //!   `CodegenError` by one `From` on the codegen side).
 //! - [`diamond`] — [`diamond::Diamond`], the 2-way control-flow diamond
 //!   φ-seal, decoupled from `ProgramCodegen`.
+//! - [`layout`] — [`layout::AbiLayout`], the datalayout-driven ABI
+//!   size / alignment oracle a back-end queries for concrete `align N`
+//!   / `dereferenceable(N)` operands.
+//! - [`dense_map`] — [`dense_map::DenseMap`], the monotone-`u32`-keyed
+//!   id → slot store the back-end's per-function binding state rides
+//!   instead of a `HashMap` (direct indexing for ids minted in order).
+//! - [`globals`] — module-global definition ([`globals::define_tls_global`]),
+//!   the linkage / storage-class plumbing a back-end would otherwise
+//!   open-code against inkwell.
+//! - [`strength_reduce`] — pure integer-division magic-multiply constants
+//!   ([`strength_reduce::signed_magic_64`]); the number theory a back-end
+//!   substitutes for a hardware `idiv`, IR-free.
 
 #![forbid(unsafe_code)]
 
 pub mod builder;
+pub mod dense_map;
 pub mod diamond;
+pub mod globals;
+pub mod layout;
+pub mod strength_reduce;
 
 #[cfg(test)]
 mod tests;
@@ -29,4 +45,8 @@ pub use builder::{
     expect_aggregate_struct, expect_float, expect_int, expect_ptr, expect_struct, expect_vector,
     FnBuilder, IrError, IrResult, PhiSeal,
 };
+pub use dense_map::DenseMap;
 pub use diamond::Diamond;
+pub use globals::define_tls_global;
+pub use layout::AbiLayout;
+pub use strength_reduce::signed_magic_64;

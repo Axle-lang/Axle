@@ -10,6 +10,7 @@ pub mod async_lowering;
 pub mod auto_vectorize;
 pub mod const_fold;
 pub mod cse;
+pub mod ctor_inline;
 pub mod dce;
 pub mod drop_insertion;
 pub mod escape;

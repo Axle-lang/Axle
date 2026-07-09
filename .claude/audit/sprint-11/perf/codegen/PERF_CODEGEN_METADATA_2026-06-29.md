@@ -124,60 +124,21 @@ see roadmap »).
 
 ---
 
-### [P2-3] — **optimization/metadata/tbaa.rs:41-43, 88-96**
+### [P2-3 (reliquat Vec)] — **optimization/metadata/tbaa.rs:88-96**
 
-**Métadonnée manquante + dérive doc.** Le doc-comment de `TbaaLeafKey`
-(lignes 41-43) affirme que « Array » et « user-typed reference » s'effondrent sur
-`Ptr`. Or `from_hir` (lignes 78-97) ne liste **pas** `HirType::Array { .. }` :
-celui-ci tombe dans le bras `_ => Self::Unknown`, et `attach_load`/`attach_store`
-**skippent entièrement** l'attache pour `Unknown` (lignes 153-155, 175-177). Idem
-pour `HirType::Vec` (SIMD). Conséquence : tout load d'un **handle de tableau** (le
-pointeur vers le tableau, manipulé comme valeur) et tout load/store de registre
-SIMD chargé par valeur ne portent **aucun** `!tbaa` et sont supposés aliaser
-tout.
+> Le volet `Array` est **résolu** : le tableau dynamique `T[]` (handle
+> pointeur, région distincte de ses éléments) est mappé sur `Ptr` dans
+> `from_hir` et le doc-comment est corrigé. Le tableau statique `T[N]`
+> reste `Unknown` à dessein (agrégat inline chevauchant ses éléments —
+> comme les structs). Ne subsiste que le cas `Vec`.
 
-**Fait sema.** Un `HirType::Array { .. }` est une référence pointeur-shaped
-(tableau heap-backed avec header de longueur) ; sa classe d'alias est exactement
-`Ptr`, comme `HeapOwned`/`Borrow`. Le fait (« c'est un pointeur ») est porté par
-le `HirType` lui-même — il suffit d'ajouter `HirType::Array { .. }` au bras `Ptr`
-de `from_hir`. Pour `Vec`, une feuille dédiée (ou la primitive du lane) serait
-plus juste qu'`Unknown`.
+**Métadonnée manquante.** `HirType::Vec` (registre SIMD chargé par valeur)
+tombe encore dans `_ => Self::Unknown` → aucun `!tbaa`. Le mapper sur `Ptr`
+serait **faux** (une `Vec` est une valeur, pas un pointeur) ; le fix correct
+est une **feuille TBAA dédiée** (ou la primitive du lane), pas un ajout au
+bras `Ptr`. Petit item de complétude, distinct du volet `Array`.
 
-**Gain attendu.** Débloque l'alias-info sur les loads de handle de tableau (le
-chaînon manquant qui contredit le « up to 30 % on SIMD-able code » annoncé).
-Faible risque, fait déjà disponible. P2 car l'impact dépend de la fréquence des
-loads de handle vs. d'éléments (les éléments passent par `read.rs` avec le type
-élément, déjà couvert).
-
-**Réf.** metadata.md §`!tbaa` (« axle_ptr (all pointer variants collapse here) »
-— contredit par le code pour `Array`/`Vec`).
-
----
-
-### [P2-4] — **ctx/attr/api.rs:171-183 ; functions/declare.rs:60-62 ; optimization/attrs/param_attrs/nullness.rs**
-
-**Métadonnée/attribut manquant.** `add_return_enum` (position de retour LLVM)
-existe et fonctionne, mais n'est appelé que pour `noalias` sur les déclarations
-d'allocateurs runtime (`runtime_attrs.rs:237`). Les fonctions **user** renvoyant
-un type pointeur non-null (`HeapOwned`, `HeapShared`, `Borrow`, `ArenaRef`)
-n'obtiennent **ni `nonnull` ni `noundef`** en position de retour. Le résultat
-d'un appel n'est donc pas connu non-null : un `?.`/`!`/déréférencement aval sur
-la valeur retournée re-teste la nullité que sema a déjà prouvée impossible.
-
-**Fait sema.** Le prédicat `HirType::is_nonnull_pointer()` est **déjà** utilisé
-côté paramètre (`ParamAbiAttrs.nonnull`, `nullness::apply`,
-`hir_analyses::param_abi_attrs`). Le type de retour effectif
-(`HirFunction.effective_return_type`) est stampé. Appliquer le même prédicat au
-retour est une projection triviale d'un fait existant ; symétrique du côté
-paramètre déjà câblé.
-
-**Gain attendu.** Élimine les null-checks redondants sur les valeurs de retour
-chaînées (constructeurs, getters renvoyant `own<T>`/`borrow<T>`), et `noundef`
-débloque les simplifications `select`/phi sur le résultat. Gain modéré mais très
-large en surface (toute fonction renvoyant un objet). P2.
-
-**Réf.** metadata.md §`!nonnull` + attrs-param.md (côté paramètre, complément du
-côté retour manquant).
+**Réf.** `tbaa.rs:44-60` (enum `TbaaLeafKey`), `:78-97` (`from_hir`).
 
 ---
 
@@ -210,29 +171,31 @@ champ ; soundness critique — un faux invariant sur un champ muté = miscompile
 
 ---
 
-### [P2-6] — **optimization/metadata/nonnull_md.rs:13-14 ; ctx/llvm_helpers.rs:112-140**
+### [P2-6 (reliquat load)] — **optimization/metadata/nonnull_md.rs:13-14 ; ctx/llvm_helpers.rs:112-140**
 
-**Métadonnée manquante.** `!dereferenceable(N)` est explicitement différé sur
-les loads de pointeurs (nonnull_md.rs:13-14 : « The `!noundef` and
-`!dereferenceable` siblings are deferred — they require pointee size data the
-load site does not always carry today »). Idem côté paramètre
-(attrs-param.md). Sans lui, LLVM ne peut pas spéculer un load au-delà d'une
+> Le volet **paramètre** est **résolu** : `dereferenceable(size_of(pointee))`
+> est stampé sur les params `own`/`shared`/`borrow`/`arenaref<Class>` non-null
+> (`param_attrs::dereferenceable`, via l'oracle kernel `AbiLayout`). Ne subsiste
+> que le volet **métadonnée de load**.
+
+**Métadonnée manquante.** `!dereferenceable(N)` sur les **loads** de pointeurs
+reste différé (nonnull_md.rs:13-14 : « The `!noundef` and `!dereferenceable`
+siblings are deferred — they require pointee size data the load site does not
+always carry today »). Sans lui, LLVM ne peut pas spéculer un load au-delà d'une
 branche (hoisting spéculatif) même sur un pointeur prouvé non-null.
 
-**Fait sema.** La taille du pointee est dérivable du layout du type pointé
-(`HirType` + table de types), déjà calculée pour les `alloca`/GEP/`malloc`. Le
-fait manquant est sa **propagation jusqu'au site de load/param** sous forme d'un
-`u64` stampé (`LoadAbiAttrs.dereferenceable: Option<u64>` /
-`ParamAbiAttrs.dereferenceable`). C'est un sur-ensemble du travail de [P2-4] :
-`nonnull` + `dereferenceable(N)` voyagent ensemble.
+**Fait sema.** La taille du pointee est dérivable du layout (déjà exposée par
+`AbiLayout::abi_size` côté codegen). Le fait manquant est sa **propagation
+jusqu'au site de load** sous forme d'un `u64` stampé
+(`LoadAbiAttrs.dereferenceable: Option<u64>`), lu par `attach_from_stamp` comme
+l'est déjà `load_attrs.nonnull`.
 
 **Gain attendu.** Débloque le hoisting spéculatif de loads et le if-conversion
-sur les accès à des objets non-null de taille connue. Gain modéré, ciblé sur les
-branches gardant un déréférencement. P2/P3 selon la fréquence ; soundness exige
-que `N` soit ≤ la taille réellement allouée (un `N` trop grand = UB sur lecture
-spéculative hors-borne).
+sur les accès à des objets non-null de taille connue. Gain modéré ; soundness
+exige que `N` soit ≤ la taille réellement allouée (un `N` trop grand = UB sur
+lecture spéculative hors-borne).
 
-**Réf.** metadata.md §`!nonnull` (siblings différés) ; attrs-param.md.
+**Réf.** metadata.md §`!nonnull` (siblings différés).
 
 ---
 
@@ -312,20 +275,25 @@ P3, hors-scope métadonnée.
 |---|---|---|---|---|---|
 | P1-1 | hot | range_md.rs:14 / read.rs:51 | `!range` entiers/induction | `bounds::infer` IntRange — **oui**, non propagé | stamper `value_range` sur les loads, lire dans `typed_load` |
 | P1-2 | hot | tbaa.rs:27 | TBAA struct-field hiérarchique | layout struct — **oui** | stamper une clé de nœud par `(TypeId, field)` |
-| P2-3 | P2 | tbaa.rs:88 | `!tbaa` sur Array/Vec | type pointeur-shaped — **oui** | ajouter `Array`/`Vec` au bras `Ptr` de `from_hir` (+ fix doc) |
-| P2-4 | P2 | api.rs:171 / declare.rs:60 | `nonnull`/`noundef` retour | `is_nonnull_pointer()` — **oui** (côté param) | projeter sur `effective_return_type`, appeler `add_return_enum` |
+| P2-3 | P2 | tbaa.rs:88 | `!tbaa` sur `Vec` (volet `Array` **résolu**) | `Vec` = valeur SIMD, pas pointeur | feuille TBAA dédiée (lane) — **pas** le bras `Ptr` |
 | P2-5 | P2 | invariant_md.rs:9 | `!invariant.load` champs immuables | mutabilité de champ — **à créer** | analyse de non-réassignation → stamp load_attr (+ fix doc string-globals) |
-| P2-6 | P2 | nonnull_md.rs:13 | `!dereferenceable(N)` | taille pointee (layout) — **oui**, non propagée | stamper `dereferenceable` sur load/param avec [P2-4] |
+| P2-6 | P2 | nonnull_md.rs:13 | `!dereferenceable(N)` **sur les loads** (volet param **résolu**) | taille pointee (layout) — **oui**, non propagée au load | stamper `LoadAbiAttrs.dereferenceable` |
 | P3-7 | P3 | branch_weights.rs:21 | `!prof` if/match user | probabilité de branche — **inexistant** | annotation `@likely`/`@cold` ou coldness transitive |
 | P3-8 | P3 | annotated.rs:1 | `noalias` sur borrows disjoints | escape analysis — **partiel** | élargir stamp `abi_attrs.noalias` |
 | P3-9 | P3 | llvm_helpers.rs:135 | align opérande scalaire (hors-md) | alignement alloca — **oui** | propager l'align de l'alloca au load scalaire |
 
+> **Résolus (retirés).** P2-4 (`nonnull`/`noundef` en position retour) — stampé
+> par `return_attrs`. Volet **paramètre** de P2-6 (`dereferenceable(N)`) — stampé
+> par `param_attrs::dereferenceable`. Volet `Array` de P2-3 — mappé sur `Ptr`.
+
 **Dérives doc↔code à corriger en même temps que le fix** (CONV-035) :
-1. tbaa.rs:41-43 — commentaire `Array → Ptr` faux (code : `Unknown`). → [P2-3].
-2. metadata.md §`!invariant.load` — « String globals » listé câblé, ne l'est
+1. metadata.md §`!invariant.load` — « String globals » listé câblé, ne l'est
    pas. → [P2-5].
-3. metadata.md §`!range` — « Induction bounds … when computed by `bounds::infer` »
+2. metadata.md §`!range` — « Induction bounds … when computed by `bounds::infer` »
    décrit un câblage absent. → [P1-1].
+
+_(La dérive tbaa.rs `Array → Ptr` est corrigée : le commentaire décrit
+désormais l'état réel — `Array` dynamique → `Ptr`, statique/agrégats → `Unknown`.)_
 
 **Soundness — aucun cas unsound émis aujourd'hui.** Les sites les plus risqués
 des futurs fixes : [P2-5] (`!invariant.load` sur un champ en réalité muté =

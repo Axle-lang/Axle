@@ -18,7 +18,7 @@
 //! "known non-null" keys instead of per-id `IntRange` entries).
 
 use axle_hir::{LocalId, ParamId};
-use std::collections::HashSet;
+use axle_sema_kernel::scope::ScopeStack;
 
 /// Stable identity for a binding the narrowing can mention. Locals
 /// and params are the only shapes today; field reads / call results
@@ -31,39 +31,33 @@ pub(crate) enum NullKey {
     Param(ParamId),
 }
 
-/// Per-binding "proven non-null" set, stacked like
-/// [`crate::hir_builder::bounds::BoundsScope`]. A binding mentioned
-/// in any frame on the stack is considered non-null in the current
-/// expression position.
+/// Per-binding "proven non-null" set over a [`ScopeStack`] — the generic
+/// frame-stack mechanism lives in the kernel; this type is the set-shaped
+/// consumer (payload `()`, so a binding present in any frame is proven
+/// non-null in the current expression position).
 #[derive(Debug, Default)]
 pub(crate) struct NullScope {
-    frames: Vec<HashSet<NullKey>>,
+    scope: ScopeStack<NullKey, ()>,
 }
 
 impl NullScope {
     pub(crate) fn new() -> Self {
         Self {
-            frames: vec![HashSet::new()],
+            scope: ScopeStack::new(),
         }
     }
 
     pub(crate) fn push(&mut self) {
-        self.frames.push(HashSet::new());
+        self.scope.push();
     }
 
     pub(crate) fn pop(&mut self) {
-        // Keep the root frame so a stray pop doesn't desync the
-        // stack — mirrors `BoundsScope::pop`.
-        if self.frames.len() > 1 {
-            self.frames.pop();
-        }
+        self.scope.pop();
     }
 
     /// Mark `key` as proven non-null in the top frame.
     pub(crate) fn mark_non_null(&mut self, key: NullKey) {
-        if let Some(frame) = self.frames.last_mut() {
-            frame.insert(key);
-        }
+        self.scope.insert(key, ());
     }
 
     /// Drop any "proven non-null" narrowing for `key` across **every**
@@ -77,21 +71,19 @@ impl NullScope {
     /// x.field }` — the proof lives in the `if`-body frame, the
     /// reassignment in the inner one.
     pub(crate) fn clear_non_null(&mut self, key: NullKey) {
-        for frame in &mut self.frames {
-            frame.remove(&key);
-        }
+        self.scope.remove_all(&key);
     }
 
     /// `true` if any frame on the stack proves `key` non-null.
     pub(crate) fn is_non_null(&self, key: NullKey) -> bool {
-        self.frames.iter().any(|f| f.contains(&key))
+        self.scope.contains(&key)
     }
 
     /// Number of frames currently on the stack — for tests that
     /// want to assert push / pop symmetry.
     #[cfg(test)]
     pub(crate) fn frame_count(&self) -> usize {
-        self.frames.len()
+        self.scope.depth()
     }
 }
 

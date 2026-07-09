@@ -10,7 +10,8 @@ Driver: `hir_passes::transforms_schedule::{run_pre_check, run_post_check}`, call
 | 2 | `peephole` | `peephole.rs` | Expression-level rewrites — `x + 0`, `x * 1`, `x == x`, etc. |
 | 3 | `abs_idiom` | `abs_idiom.rs` | Statement-pair — recognises `if x<0 { x = -x }` as `abs(x)` |
 | 4 | `array_idioms` | `array_idioms/` | `for i { a[i] = c }` → `HirStmtKind::ArrayFill`; `for i { dst[i] = src[i] }` → `ArrayCopy` |
-| 5 | `escape_promote` | `escape/` | Marks non-escaping allocations as stack — see [`escape-promote.md`](escape-promote.md) |
+| 5 | `ctor_inline` | `ctor_inline/` | Splices a synth-only-dtor owned container's ctor in at its `let p = new C(...)` site (`self` → local receiver) so `escape_promote` can arena-promote the owned children — see [`escape-promote.md`](escape-promote.md). **Skipped by LSP** |
+| 6 | `escape_promote` | `escape/` | Marks non-escaping allocations as stack, arena-promotes scope-only ones (incl. the inlined owned graph) — see [`escape-promote.md`](escape-promote.md) |
 
 See [`arithmetic-folds.md`](arithmetic-folds.md) for const_fold + peephole + abs_idiom grouped.
 See [`array-idioms.md`](array-idioms.md) for memset/memcpy recognition.
@@ -30,20 +31,20 @@ These three are rows of the blocking-check schedule (`hir_builder/pipeline/check
 
 | Order | Pass | Module | Role |
 |---|---|---|---|
-| 6 | `inline_trivial` | `inline_trivial/` | Substitutes small pure callees inline. **Skipped by LSP** |
-| 7 | `self_tail_call` | `self_tail_call/` | Tail-recursion → `while(true)` loop — see [`tail-call-tre.md`](tail-call-tre.md). **Skipped by LSP** |
-| 8 | `strength_reduce` | `strength_reduce.rs` | `x * 2^k → x << k` (signed widths only); `x + x*c → x*(c+1)` then folds to a shift. `Div`/`Mod` by `2^k` are deliberately **not** rewritten (signed rounding asymmetry). |
-| 9 | `licm` | `licm/` | Hoists loop-invariant scalar `let`s into the pre-header — see [`licm.md`](licm.md). **Skipped by LSP** |
-| 10 | `cse` | `cse.rs` | Folds a repeated pure-arithmetic subexpression into one temporary — see [`cse.md`](cse.md). **Skipped by LSP** |
-| 11 | `dce` | `dce.rs` | Drops unused `let` bindings + unreachable statements. **Skipped by LSP** |
-| 12 | `uninit_alloc` | `uninit_alloc/` | Skips calloc zero-fill when `let arr = T[N]` is fully overwritten — codegen swaps for `malloc` |
-| 13 | `monotonic_break` | `monotonic_break/` | Rewrites `for { if !flag { … flag = true on cond … } }` as `for { if flag break; … }` — see [`monotonic-break.md`](monotonic-break.md) |
-| 14 | `auto_vectorize` | `auto_vectorize/` | Affine element-wise loops → SIMD main loop + scalar tail — see [`../../simd/auto-vectorize.md`](../../simd/auto-vectorize.md). **Skipped by LSP** |
-| 15 | `slot_class` | `slot_class/` | Final storage-class annotation per local. Runs **last** — see [`slot-class.md`](slot-class.md) |
+| 7 | `inline_trivial` | `inline_trivial/` | Substitutes small pure callees inline. **Skipped by LSP** |
+| 8 | `self_tail_call` | `self_tail_call/` | Tail-recursion → `while(true)` loop — see [`tail-call-tre.md`](tail-call-tre.md). **Skipped by LSP** |
+| 9 | `strength_reduce` | `strength_reduce.rs` | `x * 2^k → x << k` (signed widths only); `x + x*c → x*(c+1)` then folds to a shift. `Div`/`Mod` by `2^k` are deliberately **not** rewritten (signed rounding asymmetry). |
+| 10 | `licm` | `licm/` | Hoists loop-invariant scalar `let`s into the pre-header — see [`licm.md`](licm.md). **Skipped by LSP** |
+| 11 | `cse` | `cse.rs` | Folds a repeated pure-arithmetic subexpression into one temporary — see [`cse.md`](cse.md). **Skipped by LSP** |
+| 12 | `dce` | `dce.rs` | Drops unused `let` bindings + unreachable statements. **Skipped by LSP** |
+| 13 | `uninit_alloc` | `uninit_alloc/` | Skips calloc zero-fill when `let arr = T[N]` is fully overwritten — codegen swaps for `malloc` |
+| 14 | `monotonic_break` | `monotonic_break/` | Rewrites `for { if !flag { … flag = true on cond … } }` as `for { if flag break; … }` — see [`monotonic-break.md`](monotonic-break.md) |
+| 15 | `auto_vectorize` | `auto_vectorize/` | Affine element-wise loops → SIMD main loop + scalar tail — see [`../../simd/auto-vectorize.md`](../../simd/auto-vectorize.md). **Skipped by LSP** |
+| 16 | `slot_class` | `slot_class/` | Final storage-class annotation per local. Runs **last** — see [`slot-class.md`](slot-class.md) |
 
 See [`structural.md`](structural.md) for dce + inline_trivial + uninit_alloc grouped, and the dedicated pages for [`tail-call-tre.md`](tail-call-tre.md), [`licm.md`](licm.md), and [`cse.md`](cse.md).
 
-Every post-check pass that rewrites or removes user expressions (`inline_trivial`, `self_tail_call`, `strength_reduce`, `licm`, `cse`, `dce`, `auto_vectorize`, and the pre-check `peephole`) would desync the LSP span index, so `PipelineConfig::for_lsp()` disables all of them ([`../pipeline/config.md`](../pipeline/config.md)).
+Every pass that rewrites or removes user expressions (the pre-check `ctor_inline` and `peephole`, and the post-check `inline_trivial`, `self_tail_call`, `strength_reduce`, `licm`, `cse`, `dce`, `auto_vectorize`) would desync the LSP span index, so `PipelineConfig::for_lsp()` disables all of them ([`../pipeline/config.md`](../pipeline/config.md)).
 
 ## Why the split
 

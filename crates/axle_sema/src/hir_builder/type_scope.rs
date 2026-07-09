@@ -20,7 +20,7 @@
 //! subclass type instead of a "known non-null" flag).
 
 use axle_hir::{HirType, LocalId, ParamId};
-use std::collections::HashMap;
+use axle_sema_kernel::scope::ScopeStack;
 
 /// Stable identity for a binding the narrowing can mention. Locals and
 /// params are the only shapes today; field reads / call results have no
@@ -32,53 +32,44 @@ pub(crate) enum TypeKey {
     Param(ParamId),
 }
 
-/// Per-binding "proven subclass" table, stacked like
-/// [`crate::hir_builder::null_scope::NullScope`]. The payload is the
-/// narrowed type (the binding's declared wrapper rebuilt around the
-/// proven subclass id). Inner frames shadow outer ones so a nested
-/// `if (b is Animal) { if (b is Dog) … }` reads `b` as the most
-/// specific proof in scope.
+/// Per-binding "proven subclass" table over a [`ScopeStack`] — the
+/// generic frame-stack mechanism lives in the kernel; this type only
+/// names the payload (the narrowed type: the binding's declared wrapper
+/// rebuilt around the proven subclass id) and the walker's vocabulary.
+/// Inner frames shadow outer ones so a nested
+/// `if (b is Animal) { if (b is Dog) … }` reads `b` as the most specific
+/// proof in scope.
 #[derive(Debug, Default)]
 pub(crate) struct TypeScope {
-    frames: Vec<HashMap<TypeKey, HirType>>,
+    scope: ScopeStack<TypeKey, HirType>,
 }
 
 impl TypeScope {
     pub(crate) fn new() -> Self {
         Self {
-            frames: vec![HashMap::new()],
+            scope: ScopeStack::new(),
         }
     }
 
     pub(crate) fn push(&mut self) {
-        self.frames.push(HashMap::new());
+        self.scope.push();
     }
 
     pub(crate) fn pop(&mut self) {
-        // Keep the root frame so a stray pop doesn't desync the stack —
-        // mirrors `NullScope::pop`.
-        if self.frames.len() > 1 {
-            self.frames.pop();
-        }
+        self.scope.pop();
     }
 
     /// Record that `key` is proven to have narrowed type `ty` in the top
     /// frame.
     pub(crate) fn mark(&mut self, key: TypeKey, ty: HirType) {
-        if let Some(frame) = self.frames.last_mut() {
-            frame.insert(key, ty);
-        }
+        self.scope.insert(key, ty);
     }
 
     /// The narrowed type proven for `key`, searching inner frames first
     /// so the most specific proof in scope wins. `None` when no frame
     /// narrows it.
     pub(crate) fn narrowed(&self, key: TypeKey) -> Option<HirType> {
-        self.frames
-            .iter()
-            .rev()
-            .find_map(|frame| frame.get(&key))
-            .cloned()
+        self.scope.get(&key).cloned()
     }
 
     /// Drop any narrowing for `key` across **every** frame on the stack.
@@ -90,16 +81,14 @@ impl TypeScope {
     /// established the proof — the same soundness reason as
     /// [`crate::hir_builder::null_scope::NullScope::clear_non_null`].
     pub(crate) fn clear(&mut self, key: TypeKey) {
-        for frame in &mut self.frames {
-            frame.remove(&key);
-        }
+        self.scope.remove_all(&key);
     }
 
     /// Number of frames currently on the stack — for tests that assert
     /// push / pop symmetry.
     #[cfg(test)]
     pub(crate) fn frame_count(&self) -> usize {
-        self.frames.len()
+        self.scope.depth()
     }
 }
 

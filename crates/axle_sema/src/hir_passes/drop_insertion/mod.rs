@@ -107,8 +107,8 @@ use axle_diagnostics::Span;
 use axle_hir::visitor::HirStmtRewrite;
 use axle_hir::NodeBuilder;
 use axle_hir::{
-    ArraySize, HirBlock, HirFunction, HirFunctionKind, HirNodeId, HirProgram, HirStmt, HirType,
-    LocalId, NodeIdAllocator, TypeId, TypeIndices,
+    ArraySize, FunctionId, HirBlock, HirFunction, HirFunctionKind, HirNodeId, HirProgram, HirStmt,
+    HirType, LocalId, NodeIdAllocator, TypeId, TypeIndices,
 };
 
 /// `true` for heap-allocated array types — `T[]` with
@@ -173,11 +173,17 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // `DropEnumPayload` at scope exit to free the active variant's owned
     // fields. A payload-free / scalar-only enum has nothing to drop.
     let owning_enums = collect_owning_enums(program);
+    // The arena pass (a pre-check transform) has already recorded which
+    // stack containers are fully arena — read it here (a disjoint field
+    // from the `&mut program.functions` loop below) so their destructors
+    // are elided.
+    let arena_container_bindings = &program.arena_container_bindings;
     let tables = ProgramTables {
         destructors: &destructors,
         owning_enums: &owning_enums,
         facts: &facts,
         returns_owned_fresh: &returns_owned_fresh,
+        arena_container_bindings,
     };
     // Per-call-site owned-local cleanup snapshots, collected across the
     // function loop and handed to the program once the (mutable) loop
@@ -213,6 +219,9 @@ struct ProgramTables<'a> {
     owning_enums: &'a HashSet<TypeId>,
     facts: &'a OwnershipFacts,
     returns_owned_fresh: &'a [bool],
+    /// `(function, local)` of every fully-arena-promoted stack container
+    /// (`hir_passes::escape::arena`); its destructor is elided.
+    arena_container_bindings: &'a HashSet<(FunctionId, LocalId)>,
 }
 
 fn rewrite_function(
@@ -224,12 +233,20 @@ fn rewrite_function(
 ) {
     let local_tys: HashMap<LocalId, HirType> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
+    // Container locals whose destructor the arena pass elided (its owned
+    // graph is fully arena) — this function's slice of the program set.
+    let arena_elided_containers: HashSet<LocalId> = tables
+        .arena_container_bindings
+        .iter()
+        .filter_map(|(fid, local)| (*fid == f.id).then_some(*local))
+        .collect();
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
         local_tys,
         errors,
         fn_span: f.span,
+        arena_elided_containers,
         loop_scope_depth: Vec::new(),
         owned_array_locals: HashSet::new(),
         field_aliases: HashMap::new(),
@@ -335,6 +352,10 @@ pub(super) struct Walker<'a> {
     /// allocation, just the user-defined dtor that must run before
     /// the frame pops.
     pub(super) stack_dtor_classes: HashMap<LocalId, TypeId>,
+    /// Container locals whose scope-exit destructor is **elided** (the
+    /// arena pass promoted their whole owned graph). `handle_decl` skips
+    /// registering these into [`Self::stack_dtor_classes`].
+    pub(super) arena_elided_containers: HashSet<LocalId>,
     /// Mints hoisted return-value temps — checked, seeded past every existing
     /// local in [`rewrite_function`] — and buffers them until the walk ends,
     /// when they are appended to the function's `locals`.

@@ -56,6 +56,18 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         }
     }
 
+    /// Build the ABI-layout oracle from this module's pinned datalayout
+    /// (`lib::pin_module_layout`). Single source of truth for the
+    /// `TargetData::create(module.get_data_layout())` plumbing — the
+    /// low-level LLVM mechanism lives in the codegen kernel
+    /// ([`AbiLayout`]), so lowerers query concrete `align N` /
+    /// `dereferenceable(N)` / allocation sizes without hand-rolling
+    /// `TargetData` at each site.
+    pub(in crate::hir_codegen) fn abi_layout(&self) -> axle_codegen_kernel::AbiLayout {
+        let dl = self.mcg.module.get_data_layout();
+        axle_codegen_kernel::AbiLayout::from_data_layout(&dl.as_str().to_string_lossy())
+    }
+
     /// Resolve the LLVM struct layout registered for `id` during
     /// `decl_types` Phase 1, or fail with `struct_layout_missing`.
     /// Every user `TypeId` is registered before any lowering reads its

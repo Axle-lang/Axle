@@ -31,8 +31,12 @@
 //!    explicit `HirType::ArenaRef` type.
 //!
 //! Bodies that fail the rule keep `meta.arena_per_iteration = false`: the
-//! function-exit `axle_arena_reset` still bounds total RSS, just not
-//! per-iteration.
+//! function-exit rewind still bounds total RSS, just not per-iteration.
+//!
+//! Every loop form is stamped by the same rule — `while`, `do-while`,
+//! `for`, and `for-of` over a `Range`. The last lowers outside
+//! `HirLoopBuilder` (`loops::range::for_of_range` builds its own
+//! induction phi) but honours the flag identically.
 //!
 //! The rule is intentionally conservative: skipping a legitimate
 //! per-iter candidate costs one iteration's worth of arena footprint,
@@ -40,7 +44,8 @@
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
+    HirBlock, HirExpr, HirExprKind, HirForPattern, HirProgram, HirStmt, HirStmtKind, HirType,
+    LocalId,
 };
 use std::collections::HashSet;
 
@@ -93,15 +98,12 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
             annotate_block(&mut fl.body, &body_outer);
         }
         HirStmtKind::ForOf(fo) => {
-            // `for-of` over a `Range` lowers through `loops::for_of_range`,
-            // which carries no per-iteration arena mark (it builds the
-            // induction phi outside `HirLoopBuilder`). Stamping `true`
-            // here would promise a per-iteration reset codegen never
-            // emits — a sema↔codegen drift (the flag would lie). Keep it
-            // `false` until the range lowering wires mark/reset; the
-            // function-exit `axle_arena_reset` still bounds total RSS.
-            fo.meta.arena_per_iteration = false;
-            let body_outer = visible.clone();
+            // The induction binding is bound once per iteration outside
+            // the body, so it is outer to it — same treatment as a
+            // `for` loop's init declarations.
+            let mut body_outer = visible.clone();
+            collect_for_pattern_locals(&fo.pattern, &mut body_outer);
+            fo.meta.arena_per_iteration = body_qualifies(&fo.body, &body_outer);
             annotate_block(&mut fo.body, &body_outer);
         }
         HirStmtKind::If(i) => {
@@ -153,6 +155,17 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
 fn collect_decl_locals_in_stmt(stmt: &HirStmt, out: &mut HashSet<LocalId>) {
     if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
         out.insert(decl.local);
+    }
+}
+
+/// The bindings a `for-of` pattern introduces. They live outside the
+/// body's scope — rebound per iteration, never assigned by it.
+fn collect_for_pattern_locals(pattern: &HirForPattern, out: &mut HashSet<LocalId>) {
+    match pattern {
+        HirForPattern::Identifier(id) => {
+            out.insert(*id);
+        }
+        HirForPattern::Destructure(ids) => out.extend(ids.iter().copied()),
     }
 }
 
@@ -390,6 +403,89 @@ mod tests {
             panic!("expected While")
         };
         assert!(w.meta.arena_per_iteration);
+    }
+
+    /// Build `for i of <range> { <stmts> }` with the induction bound to
+    /// `LocalId(9)`. The iterable expression's exact shape is irrelevant
+    /// to this pass — only the body and the pattern are read.
+    fn mk_for_of(stmts: Vec<HirStmt>) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::ForOf(axle_hir::HirForOfStmt {
+                pattern: axle_hir::HirForPattern::Identifier(LocalId::new(9)),
+                iterable: mk_expr(
+                    HirExprKind::IntLiteral(0),
+                    HirType::Range(Box::new(HirType::I64)),
+                ),
+                body: HirBlock::new(stmts, sp()),
+                has_outer_continue: false,
+                meta: Default::default(),
+            }),
+            sp(),
+        )
+    }
+
+    /// `for-of` lowers outside `HirLoopBuilder`, through its own range
+    /// engine, but honours the same per-iteration arena scope — so the
+    /// same qualification rule must stamp it.
+    #[test]
+    fn test_for_of_arena_alloc_bound_to_body_local_qualifies() {
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "p".into(),
+                ty: HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
+                init: Some(mk_arena_alloc()),
+                mutability: Mutability::Const,
+            }),
+            sp(),
+        );
+        let body = HirBlock::new(vec![mk_for_of(vec![decl])], sp());
+        let mut prog = HirProgram::new();
+        prog.push_function(make_fn(body));
+        compute(&mut prog);
+        let HirStmtKind::ForOf(fo) = &prog.functions[0].body.stmts[0].kind else {
+            panic!("expected ForOf")
+        };
+        assert!(fo.meta.arena_per_iteration);
+    }
+
+    /// The escape rule is what keeps the per-iteration rewind from
+    /// freeing a value the next iteration (or the code after the loop)
+    /// still reads. Assigning the arena alloc to a local declared
+    /// OUTSIDE the body must disqualify the loop.
+    #[test]
+    fn test_for_of_arena_alloc_assigned_to_outer_local_disqualifies() {
+        let outer_decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "last".into(),
+                ty: HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
+                init: None,
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let smuggle = HirStmt::new(
+            HirStmtKind::Expression(mk_expr(
+                HirExprKind::Assign(axle_hir::HirAssignExpr {
+                    target: axle_hir::HirLValue::Local(LocalId::new(0)),
+                    value: Box::new(mk_arena_alloc()),
+                }),
+                HirType::Unit,
+            )),
+            sp(),
+        );
+        let body = HirBlock::new(vec![outer_decl, mk_for_of(vec![smuggle])], sp());
+        let mut prog = HirProgram::new();
+        prog.push_function(make_fn(body));
+        compute(&mut prog);
+        let HirStmtKind::ForOf(fo) = &prog.functions[0].body.stmts[1].kind else {
+            panic!("expected ForOf")
+        };
+        assert!(
+            !fo.meta.arena_per_iteration,
+            "an arena value smuggled to an outer local outlives the iteration"
+        );
     }
 
     #[test]

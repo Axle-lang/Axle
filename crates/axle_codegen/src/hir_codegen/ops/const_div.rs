@@ -1,0 +1,157 @@
+//! Constant-divisor `/` `%` strength reduction — the IR emission that
+//! replaces a hardware `idiv` with a multiply/shift sequence so the
+//! profile holds at `-O0`, where the backend runs no strength reduction
+//! and otherwise keeps a ~40-90-cycle hardware `idiv`.
+//!
+//! The number theory (the magic-multiply constants) lives in the L0
+//! kernel [`axle_codegen_kernel::signed_magic_64`]; this module owns only
+//! the LLVM shape it drives and the constant-safety predicate the guard
+//! elision reads. Called from [`crate::hir_codegen::ops::arith::arith_int`].
+
+use crate::error::CodegenError;
+use crate::hir_codegen::ProgramCodegen;
+use crate::labels;
+use axle_codegen_kernel::signed_magic_64;
+use axle_hir::ArithOp;
+use inkwell::values::IntValue;
+
+/// Rewrite a constant-divisor `/` `%` into a multiply/shift sequence.
+/// `None` when `r` is not a constant this handles (the caller then falls
+/// through to the guarded `sdiv`/`srem`).
+///
+/// - **Positive power of two** (`2^k`): shifts. Signed division rounds
+///   toward zero, so it uses the sign-bias form
+///   `q = (l + ((l >>ₛ W−1) >>ᵤ W−k)) >>ₛ k` (exact for every input incl.
+///   `INT_MIN`); `%` is `l − (q << k)`. Unsigned is the plain `>>ᵤ` / `&`.
+/// - **Any other constant** (`|d| ≥ 2`, signed 64-bit): a magic-multiply.
+///   `q = (mulhiₛ(l, M) [± l]) >>ₛ s` then `+ signbit`, with `(M, s)` the
+///   [`signed_magic_64`] constants for `d`; `%` is `l − q·d`. Exact for
+///   every input, `INT_MIN` and negative `d` included. Restricted to i64
+///   (the magic table is 64-bit) and `d ∉ {−1, 0, 1}`; everything else
+///   falls through to the guarded `sdiv`/`srem`.
+pub(in crate::hir_codegen) fn const_int_div_strength_reduce<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: ArithOp,
+    l: IntValue<'ctx>,
+    r: IntValue<'ctx>,
+    signed: bool,
+) -> Result<Option<IntValue<'ctx>>, CodegenError> {
+    let Some(c) = r.get_sign_extended_constant() else {
+        return Ok(None);
+    };
+    let ty = l.get_type();
+    let width = ty.get_bit_width();
+
+    // Positive power of two → shift sequence.
+    if c >= 2 && (c as u64).is_power_of_two() {
+        let k = (c as u64).trailing_zeros();
+        let k_c = ty.const_int(u64::from(k), false);
+        if !signed {
+            let out = match op {
+                ArithOp::Div => cg.ir().right_shift(l, k_c, false, labels::LL_LSHR)?,
+                ArithOp::Mod => {
+                    let mask = ty.const_int((c as u64) - 1, false);
+                    cg.ir().and(l, mask, labels::LL_AND)?
+                }
+                _ => return Ok(None),
+            };
+            return Ok(Some(out));
+        }
+        let wm1 = ty.const_int(u64::from(width - 1), false);
+        let wmk = ty.const_int(u64::from(width - k), false);
+        let sign = cg.ir().right_shift(l, wm1, true, labels::LL_ASHR)?;
+        let bias = cg.ir().right_shift(sign, wmk, false, labels::LL_LSHR)?;
+        let biased = cg.ir().int_add(l, bias, labels::LL_ADD)?;
+        let q = cg.ir().right_shift(biased, k_c, true, labels::LL_ASHR)?;
+        let out = match op {
+            ArithOp::Div => q,
+            ArithOp::Mod => {
+                let q_shifted = cg.ir().left_shift(q, k_c, labels::LL_SHL)?;
+                cg.ir().int_sub(l, q_shifted, labels::LL_SUB)?
+            }
+            _ => return Ok(None),
+        };
+        return Ok(Some(out));
+    }
+
+    // Any other constant divisor → magic-multiply (i64 only; `d ∉ {−1,0,1}`).
+    if !signed || width != 64 || c == 0 || c == 1 || c == -1 {
+        return Ok(None);
+    }
+    let (magic, s) = signed_magic_64(c);
+    // mulhiₛ(l, M): high 64 bits of the signed 128-bit product.
+    let wide = cg.context.i128_type();
+    let l_ext = cg.ir().int_s_extend(l, wide, labels::LL_SEXT)?;
+    let m_ext = wide.const_int(magic as u64, true);
+    let prod = cg.ir().int_mul(l_ext, m_ext, labels::LL_MUL)?;
+    let sh = wide.const_int(64, false);
+    let hi_wide = cg.ir().right_shift(prod, sh, true, labels::LL_ASHR)?;
+    let mut q = cg.ir().int_truncate(hi_wide, ty, labels::LL_TRUNC)?;
+    // The magic omits a copy of the numerator when its sign disagrees with M.
+    if c > 0 && magic < 0 {
+        q = cg.ir().int_add(q, l, labels::LL_ADD)?;
+    } else if c < 0 && magic > 0 {
+        q = cg.ir().int_sub(q, l, labels::LL_SUB)?;
+    }
+    if s > 0 {
+        let s_c = ty.const_int(u64::from(s), false);
+        q = cg.ir().right_shift(q, s_c, true, labels::LL_ASHR)?;
+    }
+    // Add the sign bit: `+1` for a negative quotient, `+0` otherwise.
+    let wm1 = ty.const_int(u64::from(width - 1), false);
+    let sign_bit = cg.ir().right_shift(q, wm1, false, labels::LL_LSHR)?;
+    let quotient = cg.ir().int_add(q, sign_bit, labels::LL_ADD)?;
+    let out = match op {
+        ArithOp::Div => quotient,
+        ArithOp::Mod => {
+            let d_c = ty.const_int(c as u64, true);
+            let q_times_d = cg.ir().int_mul(quotient, d_c, labels::LL_MUL)?;
+            cg.ir().int_sub(l, q_times_d, labels::LL_SUB)?
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(out))
+}
+
+/// `true` when the constant-folded values of `l` and `r` rule out
+/// the two LLVM-`sdiv`/`srem` UB shapes:
+///
+/// - `r == 0` — division by zero (LLVM produces a poison value)
+/// - `l == INT_MIN && r == -1` — signed overflow (same)
+///
+/// Returns `false` whenever the divisor is non-constant. When the
+/// divisor is constant non-zero non-`-1`, both UB shapes are
+/// impossible regardless of the dividend, so the guard is dead and
+/// gets skipped — same conclusion clang/rustc reach. When the
+/// divisor is `-1`, the dividend's value matters; we only skip if
+/// the dividend is also a constant non-`INT_MIN`.
+pub(in crate::hir_codegen) fn is_const_signed_div_safe<'ctx>(
+    l: IntValue<'ctx>,
+    r: IntValue<'ctx>,
+) -> bool {
+    let Some(rs) = r.get_sign_extended_constant() else {
+        return false;
+    };
+    if rs == 0 {
+        return false;
+    }
+    if rs != -1 {
+        // Non-zero, non-(-1) divisor — neither UB shape can fire.
+        return true;
+    }
+    // Divisor is the constant -1: the only remaining UB shape is
+    // `INT_MIN / -1`, so skip the guard only when the dividend is a
+    // known constant that isn't `INT_MIN`.
+    let Some(ls) = l.get_sign_extended_constant() else {
+        return false;
+    };
+    let width = l.get_type().get_bit_width();
+    let min = match width {
+        8 => i8::MIN as i64,
+        16 => i16::MIN as i64,
+        32 => i32::MIN as i64,
+        64 => i64::MIN,
+        _ => return false,
+    };
+    ls != min
+}

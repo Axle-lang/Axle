@@ -27,38 +27,63 @@
 //!    branchy primitives. LLVM's inliner cost model would refuse
 //!    to inline an `External`-linkage function this size; the
 //!    explicit `alwaysinline` overrides that.
+//!
+//! 4. **Small non-recursive body** — any function whose recursive
+//!    statement count is ≤ [`INLINE_ALWAYS_STMT_THRESHOLD`], that is not
+//!    on a direct-call cycle ([`super::call_graph`]), does not use an
+//!    arena, and is neither native nor async. This is the `-O0` lever:
+//!    the only inliner that runs at `-O0` is the `always-inline` pass, so
+//!    a hot leaf helper with a loop (which shapes 1–3 never match) is
+//!    folded only if stamped `Always` here. Excludes cycle members
+//!    (`alwaysinline` on a recursive function is an LLVM hard error) and
+//!    `uses_arena` functions (inlining would merge the callee's arena
+//!    scope into the caller and could defeat its per-call reset).
 
-use axle_common::limits::INLINE_HINT_STMT_THRESHOLD;
+use crate::hir_analyses::call_graph;
+use axle_common::limits::{INLINE_ALWAYS_STMT_THRESHOLD, INLINE_HINT_STMT_THRESHOLD};
 use axle_hir::stmt::HirIfStmt;
+use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{
     FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
     HirStmtKind, InlineHint,
 };
+use std::collections::HashSet;
 
-/// Iterate every function and stamp `inline_hint`.
+/// Build the direct-call cycle set once, then stamp `inline_hint` for
+/// every function against it.
 pub(crate) fn run(program: &mut HirProgram) {
+    let recursive = call_graph::recursive_functions(program);
     for f in program.functions.iter_mut() {
-        f.inline_hint = decide(f);
+        f.inline_hint = decide(f, &recursive);
     }
 }
 
-/// Per-function rule, exposed to the module so test fixtures can build
-/// a `HirFunction` directly and reuse it without a whole `HirProgram`.
+/// Per-function rule. `recursive` is the set of functions on a
+/// direct-call cycle ([`super::call_graph`]); a member of it can never be
+/// `Always` (LLVM rejects `alwaysinline` on a recursive function). Passed
+/// in (rather than recomputed per function) so `run` builds it once, and
+/// so test fixtures can drive the cycle case with an explicit set.
 ///
-/// Three-tier decision:
-///   - `Always`: the trivial-inline shapes documented in the
-///     module header (single-return-leaf, thin wrapper, branch-then-
-///     return).
+/// Four-tier decision:
+///   - `Always`: the trivial-inline shapes 1–3 in the module header,
+///     OR shape 4 (small non-recursive non-arena body) — all gated on
+///     the function not being on a call cycle.
 ///   - `Hint`: bodies with ≤ `INLINE_HINT_STMT_THRESHOLD` top-level
 ///     statements that don't qualify for `Always`, OR any function the
 ///     source marked `inline fn` (an explicit user request escalates to
 ///     at least `Hint`).
 ///   - `None`: anything larger.
-pub(super) fn decide(f: &HirFunction) -> InlineHint {
+pub(super) fn decide(f: &HirFunction, recursive: &HashSet<FunctionId>) -> InlineHint {
     if f.is_native || f.is_async {
         return InlineHint::None;
     }
-    if is_trivial(f, f.id) {
+    let on_cycle = recursive.contains(&f.id);
+    // Shapes 1–3 (trivial one-liners) and shape 4 (small body) both
+    // demand the function is not on a call cycle.
+    if !on_cycle
+        && (is_trivial(f, f.id)
+            || (!f.uses_arena && body_size(&f.body) <= INLINE_ALWAYS_STMT_THRESHOLD))
+    {
         return InlineHint::Always;
     }
     // A user `inline fn` escalates to at least `Hint` regardless of
@@ -71,9 +96,33 @@ pub(super) fn decide(f: &HirFunction) -> InlineHint {
 
 /// Approximate body size — top-level statements only. A nested
 /// block counts as one statement; recursing inside would mis-
-/// classify short outer bodies whose inner block is large.
+/// classify short outer bodies whose inner block is large. Drives the
+/// softer `Hint` tier only.
 fn body_stmt_count(body: &HirBlock) -> usize {
     body.stmts.len() + usize::from(body.result.is_some())
+}
+
+/// Recursive statement count — statements at every nesting depth (a loop
+/// body, `if` arms, nested blocks all count). This is the real size proxy
+/// for the `Always` shape-4 budget: a body with few top-level statements
+/// but a large nested loop must NOT be judged small. Rides `HirVisit` so a
+/// new `HirStmtKind` is counted automatically (CONV-028).
+fn body_size(body: &HirBlock) -> usize {
+    let mut counter = StmtCounter { count: 0 };
+    walk_hir_block(&mut counter, body);
+    counter.count
+}
+
+/// Counts every statement in a body at any depth.
+struct StmtCounter {
+    count: usize,
+}
+
+impl HirVisit for StmtCounter {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        self.count += 1;
+        walk_hir_stmt(self, stmt);
+    }
 }
 
 /// `true` iff the body matches one of the inline-friendly shapes
@@ -197,11 +246,12 @@ mod tests {
     use super::*;
     use axle_diagnostics::Span;
 
-    /// A body with more statements than `INLINE_HINT_STMT_THRESHOLD`, so
-    /// the size heuristic alone yields `None` (isolating the `is_inline`
-    /// escalation).
+    /// A body larger than `INLINE_ALWAYS_STMT_THRESHOLD`, so shape 4
+    /// (small-body `Always`) cannot fire and the softer tiers alone
+    /// decide — isolating the `is_inline` escalation and the `None`
+    /// fallback.
     fn large_body() -> HirBlock {
-        let stmts = (0..(INLINE_HINT_STMT_THRESHOLD + 3))
+        let stmts = (0..(INLINE_ALWAYS_STMT_THRESHOLD + 3))
             .map(|_| HirStmt::new(HirStmtKind::Break, Span::dummy()))
             .collect();
         HirBlock::new(stmts, Span::dummy())
@@ -214,7 +264,7 @@ mod tests {
             is_inline: true,
             ..Default::default()
         };
-        assert_eq!(decide(&f), InlineHint::Hint);
+        assert_eq!(decide(&f, &HashSet::new()), InlineHint::Hint);
     }
 
     #[test]
@@ -223,7 +273,7 @@ mod tests {
             body: large_body(),
             ..Default::default()
         };
-        assert_eq!(decide(&f), InlineHint::None);
+        assert_eq!(decide(&f, &HashSet::new()), InlineHint::None);
     }
 
     #[test]
@@ -234,7 +284,60 @@ mod tests {
             is_native: true,
             ..Default::default()
         };
-        assert_eq!(decide(&f), InlineHint::None);
+        assert_eq!(decide(&f, &HashSet::new()), InlineHint::None);
+    }
+
+    /// Shape 4: a small non-recursive, non-arena body with a loop (which
+    /// shapes 1–3 never match) is stamped `Always` — the `-O0` lever.
+    #[test]
+    fn test_decide_small_loop_body_is_always() {
+        let body = HirBlock::new(
+            vec![
+                HirStmt::new(HirStmtKind::Break, Span::dummy()),
+                HirStmt::new(HirStmtKind::Break, Span::dummy()),
+            ],
+            Span::dummy(),
+        );
+        let f = HirFunction {
+            body,
+            ..Default::default()
+        };
+        assert_eq!(decide(&f, &HashSet::new()), InlineHint::Always);
+    }
+
+    /// The same small body, but the function sits on a call cycle: it must
+    /// NOT be `Always` (LLVM rejects `alwaysinline` on a recursive fn).
+    #[test]
+    fn test_decide_small_body_on_cycle_is_not_always() {
+        let id = FunctionId::new(3);
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Break, Span::dummy())],
+            Span::dummy(),
+        );
+        let f = HirFunction {
+            id,
+            body,
+            ..Default::default()
+        };
+        let recursive = HashSet::from([id]);
+        assert_eq!(decide(&f, &recursive), InlineHint::Hint);
+    }
+
+    /// A small `uses_arena` body is excluded from shape-4 `Always`
+    /// (inlining could merge its arena scope and defeat the per-call
+    /// reset) — it falls back to the size-based `Hint`.
+    #[test]
+    fn test_decide_small_arena_body_is_not_always() {
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Break, Span::dummy())],
+            Span::dummy(),
+        );
+        let f = HirFunction {
+            body,
+            uses_arena: true,
+            ..Default::default()
+        };
+        assert_eq!(decide(&f, &HashSet::new()), InlineHint::Hint);
     }
 
     /// `return f(arg);` where `f` is the function itself (direct
@@ -276,7 +379,11 @@ mod tests {
             return_type: HirType::I64,
             ..Default::default()
         };
-        assert_eq!(decide(&f), InlineHint::Hint);
+        // The call graph places a direct self-recursive function on a
+        // cycle; the cycle set (not the shape check) is what forbids
+        // `Always` and keeps it at the size-based `Hint`.
+        let recursive = HashSet::from([self_id]);
+        assert_eq!(decide(&f, &recursive), InlineHint::Hint);
     }
 
     /// The same thin-wrapper shape forwarding to a *different* function
@@ -314,6 +421,6 @@ mod tests {
             return_type: HirType::I64,
             ..Default::default()
         };
-        assert_eq!(decide(&f), InlineHint::Always);
+        assert_eq!(decide(&f, &HashSet::new()), InlineHint::Always);
     }
 }

@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// `@fast` opts a function into relaxed floating-point (LLVM fast-math
+// `reassoc`/`nnan`/…); the default is `Contract` (fma fusion only), and
+// `@strict` pins strict IEEE-754. The annotation only changes which
+// optimisations LLVM may apply — the value a well-behaved kernel computes
+// is unchanged. `fkern` is recursive (not inlined), so its float adds
+// keep the function's `@fast` mode; `pkern` is the `Contract` twin. Both
+// compute the same value for these inputs, so the exit code stays 0.
+@fast
+fn fkern(a : f64, n : i32) : f64 {
+    if (n <= 0) {
+        return a;
+    }
+    return fkern(a + a + 1.0, n - 1);
+}
+
+fn pkern(a : f64, n : i32) : f64 {
+    if (n <= 0) {
+        return a;
+    }
+    return pkern(a + a + 1.0, n - 1);
+}
+
+fn main() : i32 {
+    let x : f64 = fkern(1.0, 5);
+    let y : f64 = pkern(1.0, 5);
+    if (x != y) {
+        return 1;
+    }
+    return 0;
+}

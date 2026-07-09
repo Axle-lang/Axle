@@ -106,8 +106,9 @@ pub(crate) struct ModuleCg<'ctx> {
     /// Each is `internal thread_local global` zero-initialised;
     /// the slow path writes through their addresses, the inlined
     /// fast path loads/stores them directly, and
-    /// [`crate::hir_codegen::functions::arena_reset`] zeroes them
-    /// after every `axle_arena_reset` call.
+    /// `ProgramCodegen::emit_arena_rewind_if_used` hands their
+    /// addresses to `axle_arena_reset_to_mark`, which restores them
+    /// to the position the frame's entry-block mark captured.
     pub(crate) arena_globals: Option<ArenaGlobals<'ctx>>,
     /// Monotonic counter for synthesising unique LLVM thunk names
     /// (`__axle_spawn_thunk_<n>`). Bumped by `concurrency::spawn_expr`

@@ -32,104 +32,49 @@ et émission objet (`emit.rs:63`). Le gating cross-compile du tuning host
 
 **Le problème dominant est le niveau par défaut.**
 
-- **P1-hot**
-  - **[F1]** `-O0` (défaut de `Compiler`, `mod.rs:60`) ne lance **aucune
-    passe IR LLVM** : `pass_target_machine` renvoie `None`
-    (`pipeline.rs:150`) et `run_passes` court-circuite (`pipeline.rs:180`).
-    Le binding de paramètres/locales émis en `alloca`+`store` (pass 3,
-    `pipeline/overview.md:55`) n'est jamais promu : pas de mem2reg / SROA
-    / instcombine / simplifycfg. La promesse « Axle bat clang -O0 grâce à
-    l'IR pré-optimisé » ne tient pas tant que tout reste en mémoire.
+> **Résolus (retirés de ce fichier) :**
+> - **[F1]** `-O0` lance désormais une mini-pipeline neutre
+>   `mem2reg,sroa,simplifycfg` (via une machine générique dans
+>   `run_passes`) — les allocas de binding sont promues (vérifié : 0
+>   alloca dans `@main` d'un sample, exit inchangé). `instcombine`
+>   volontairement exclu (assertion de fixpoint LLVM en pass standalone).
+> - **[F4]** `mergefunc` activé à `O2`..`Oz` via
+>   `PassBuilderOptions::set_merge_functions` (SSOT `OptLevel::wants_merge_functions`).
+> - **[F7]** `-Wl,--icf=safe` + `-Wl,-O2` ajoutés au chemin lld ELF
+>   (`--icf=safe` et non `all` : préserve l'identité des pointeurs de fn
+>   entre instanciations monomorphisées). ELF-only, non exerçable sur le
+>   box Windows — couvert par la jambe Unix de la CI.
 
 - **P2**
-  - **[F2]** `function-sections` / `data-sections` non activées sur le
-    target-machine → `--gc-sections` / `-dead_strip` (passés au linker,
-    `linker.rs:316`) sont largement inertes sur l'objet émis par LLVM.
+  - **[F2] — BLOQUÉ (inkwell).** `function-sections` / `data-sections` non
+    activables : le `create_target_machine` d'inkwell 0.9 est un 6-arg
+    fixe sans paramètre pour ça, et aucun setter `TargetMachine`. Reste
+    ouvert jusqu'à une API (ou un attribut de section par `FunctionValue`).
+    `--gc-sections` / `-dead_strip` restent donc partiellement inertes.
   - **[F3]** Cross-compile : aucun chemin `target-cpu` / `target-features`
     → toujours générique même à `-O3`, et aucun passthrough CLI pour
     spécifier le CPU cible.
-  - **[F4]** `mergefunc` non activé (`PassBuilderOptions` par défaut, hors
-    `default<O…>`) alors que les génériques sont monomorphisés → fonctions
-    quasi-identiques non fusionnées.
   - **[F5]** `RelocMode::PIC` câblé partout, sans knob `Static` → coût
     GOT/PLT sur les globales pour des binaires statiques.
 
 - **P3**
   - **[F6]** Émission `-O0` : scheduler isel à `OptimizationLevel::None`.
-  - **[F7]** Pas de `--icf=all` / `-O` côté lld pour compléter mergefunc.
   - **[F8]** Aucun module flag (`PIC Level` / `PIE Level`) posé dans
     `pin_module_layout`.
   - **[F9]** `strip_dead_globals` reconstruit un target-machine à chaque
-    compile `-O0`.
+    compile `-O0` (le ctor est désormais centralisé dans
+    `generic_target_machine`, mais toujours pas caché entre compiles).
 
 ---
 
 ## Findings
 
-### [P1-hot] — **crates/axle_codegen/src/compiler/pipeline.rs:149-190, mod.rs:60, config.rs:41-43**
-
-**Gap.** Le niveau par défaut de `Compiler` est `OptLevel::O0`
-(`mod.rs:60`). À `O0`, `OptLevel::enables_passes()` est faux
-(`config.rs:41`), donc :
-
-- `pass_target_machine` retourne `Ok(None)` sans construire de machine
-  (`pipeline.rs:150-152`) ;
-- `run_passes` voit `None` et court-circuite (`pipeline.rs:180-182`) ;
-- l'émission prend le chemin `module_to_binary_with_cpu(... TargetCpu::
-  Generic, self.opt_level.to_inkwell() == None ...)` (`emit.rs:72-80`).
-
-Résultat : **zéro passe IR**. Or le pass 3 du codegen lie chaque
-paramètre et chaque locale via `alloca` + `store` (`pipeline/overview.md`
-pass 3, étape 3). Sans `mem2reg`/`SROA`, ces valeurs restent en pile :
-chaque lecture est un `load`, chaque écriture un `store`, aucune
-propagation de copie, aucun `instcombine`, aucun `simplifycfg` sur les
-branches générées (gardes overflow/bounds, déstructurations). Les passes
-HIR (`const_fold`, `licm`, `cse`, …) travaillent sur le HIR *avant* ce
-lowering ; elles ne suppriment pas le trafic mémoire alloca/store
-introduit par l'émission elle-même. La phrase fondatrice « on arrive au
-backend avec un IR déjà optimisé » est donc partiellement fausse au
-niveau par défaut : le backend ne nettoie rien.
-
-C'est la cause racine la plus coûteuse côté pipeline-de-passes : un
-`axle build` sans `-O` produit un binaire au profil « tout en pile »,
-typiquement 2–5× plus lent que nécessaire sur du code à locales
-chaudes **(à confirmer par `axle bench`)**.
-
-**Fix.** Découpler « nettoyage minimal toujours actif » de « optimisation
-agressive ». Deux options, par ordre de préférence :
-
-1. Faire tourner, même à `O0`, une mini-pipeline de canonicalisation
-   non-arbitrante : `mem2reg` (ou `sroa`) + `instcombine` + `simplifycfg`.
-   Concrètement : à `O0`, au lieu de `None`, `pass_target_machine`
-   construit une machine générique-host et `run_passes` lance un spec
-   dédié (p.ex. `"mem2reg,sroa,instcombine,simplifycfg"`) ajouté dans
-   `OptLevel::pass_pipeline_spec` (`config.rs:76`). Cela promeut le binding
-   alloca/store sans réordonner agressivement le code (build reste
-   raisonnablement reproductible, le scheduler isel peut rester `None`).
-2. À défaut, passer le défaut produit-utilisateur à `O1` côté CLI (laisser
-   `O0` réservé au build stdlib bitcode et au debug). Moins fin : `O1`
-   réintroduit l'asymétrie de reproductibilité que les commentaires
-   cherchent à préserver.
-
-Garde-fou contrat : ce fix reste côté **policy d'émission codegen**
-(quel spec de passes pour quel niveau), pas un walker HIR — conforme
-CONV-001 ; la décision « quelles passes » vit déjà dans `config.rs`.
-
-**Gain attendu.** Promotion mem2reg = suppression du gros du trafic
-pile sur les locales/params → gain médian significatif sur tout binaire
-construit sans `-O` explicite (le cas par défaut). **(à confirmer)** :
-ordre de grandeur 2–4× sur boucles à locales chaudes, sans changer le
-comportement (samples verts attendus, mem2reg/instcombine/simplifycfg
-sont sémantiquement neutres).
-
-**Ref.** `pipeline.rs:149-190` (`pass_target_machine` / `run_passes`),
-`config.rs:41-43` (`enables_passes`) et `:76-88` (`pass_pipeline_spec`),
-`mod.rs:60` (défaut `O0`), `emit.rs:64-81` (chemin émission `None`),
-`optimization/overview.md:73` (ligne `-O0 | none`).
-
----
 
 ### [P2] — **crates/axle_codegen/src/binary/object.rs:184-227 (et :107-126), linker.rs:316-322**
+
+> **STATUT : BLOQUÉ (inkwell 0.9).** Le `create_target_machine` 6-arg
+> n'expose pas de paramètre function/data-sections, et aucun setter
+> `TargetMachine` n'existe. Reste ouvert — voir le résumé en tête.
 
 **Gap.** Le linker Unix non-mac passe `-Wl,--gc-sections`
 (`linker.rs:320`) et macOS `-Wl,-dead_strip` (`linker.rs:317`). Mais ni
@@ -201,31 +146,6 @@ AVX2/AVX-512 etc. de la cible — sinon perdu intégralement à `-O3`.
 
 ---
 
-### [P2] — **crates/axle_codegen/src/compiler/pipeline.rs:183-190 (PassBuilderOptions par défaut)**
-
-**Gap.** `run_passes` construit `PassBuilderOptions::create()` sans rien
-configurer (`pipeline.rs:187`). Pour `default<O3>`, la
-vectorisation/unrolling/interleaving sont déjà actifs *dans* le spec,
-donc les réactiver serait redondant. En revanche **`mergefunc`
-(merge-functions) n'est PAS dans `default<O…>`** et n'est pas activé ici.
-Or Axle monomorphise les génériques (cf. `pipeline.rs:71` « pre-
-monomorphised stdlib bodies », et la métadonnée stdlib) : une fonction
-générique instanciée pour `i32`, `i64`, `User*`… produit des corps quasi
-identiques que ni le pipeline standard ni le linker (cf. F7) ne fusionnent.
-
-**Fix.** Activer `PassBuilderOptions::set_merge_functions(true)` dans
-`run_passes` (au moins pour `O2`/`O3`/`Os`/`Oz`) — option idempotente et
-sémantiquement neutre. **(à confirmer : nom exact du setter dans inkwell
-0.9)**. Centraliser la décision par niveau (p.ex. via un `bool` dérivé de
-`OptLevel`, pour rester SSOT côté `config.rs`).
-
-**Gain attendu.** Réduction de taille `.text` sur code générique-lourd
-et meilleure densité i-cache ; effet vitesse indirect. **(à confirmer)**.
-
-**Ref.** `pipeline.rs:175-190`, `config.rs:49-51` (`is_size_optimised`,
-point d'ancrage naturel d'un futur `wants_mergefunc`).
-
----
 
 ### [P2] — **crates/axle_codegen/src/compiler/pipeline.rs:106 & :167, binary/object.rs:218, lib.rs:182**
 
@@ -275,25 +195,6 @@ le `None` restant réservé au build bitcode reproductible si nécessaire.
 
 ---
 
-### [P3] — **crates/axle_codegen/src/binary/linker.rs:303-343**
-
-**Gap.** L'invocation lld n'utilise ni `-Wl,--icf=all` (identical code
-folding au link, qui fusionne fonctions binairement identiques —
-complément naturel de `mergefunc` F4 pour le code mort/dupliqué *après*
-codegen, y compris les `.o` des staticlibs C) ni `-Wl,-O2` (optimisation
-du link : fusion de chaînes, etc.). Pertinent précisément parce qu'Axle
-monomorphise.
-
-**Fix.** Ajouter `-Wl,--icf=all` (lld le supporte ; vérifier l'équivalent
-mac `-Wl,-no_deduplicate`/ICF Mach-O — ld64 fait de l'ICF par défaut sur
-certaines versions, **à confirmer**) et `-Wl,-O2` sur le chemin Unix
-(`configure_unix_linker`). Mesurer l'impact temps-de-link (ICF a un coût).
-
-**Gain attendu.** Taille `.text` réduite, i-cache. **(à confirmer)**.
-
-**Ref.** `linker.rs:303-343`.
-
----
 
 ### [P3] — **crates/axle_codegen/src/lib.rs:138-150 (pin_module_layout)**
 
@@ -338,22 +239,19 @@ ce chemin séparé disparaît.
 
 | # | Sévérité | Fichier:ligne | Gap (1 ligne) | Fix | Gain |
 |---|---|---|---|---|---|
-| F1 | **P1-hot** | `pipeline.rs:149-190` / `mod.rs:60` / `config.rs:41` | défaut `O0` = **zéro passe IR** ; alloca/store de binding jamais promus | mini-pipeline always-on (`mem2reg,sroa,instcombine,simplifycfg`) à `O0`, ou défaut CLI `O1` | élevé (2–4×, à conf.) |
-| F2 | P2 | `object.rs:184-227` / `linker.rs:316` | pas de function/data-sections → `--gc-sections` inerte | activer function/data-sections sur la machine | -5..-20 % `.text` (à conf.) |
+| F2 | P2 **BLOQUÉ** | `object.rs` / `linker.rs` | pas de function/data-sections → `--gc-sections` inerte | inkwell 0.9 n'expose pas de setter | -5..-20 % `.text` (à conf.) |
 | F3 | P2 | `pipeline.rs:206` / `emit.rs:151` / `object.rs:203` | cross-compile toujours générique, pas de `--target-cpu` | source CPU/features explicite + flag CLI | NEON/AVX cible (à conf.) |
-| F4 | P2 | `pipeline.rs:183-190` | `mergefunc` absent malgré monomorphisation | `set_merge_functions(true)` à O2/O3/Os/Oz | taille + i-cache (à conf.) |
 | F5 | P2 | `pipeline.rs:106,167` / `object.rs:218` / `lib.rs:182` | `RelocMode::PIC` câblé, pas de `Static` | knob reloc (helper SSOT), défaut PIC | -indirection GOT/PLT (à conf.) |
 | F6 | P3 | `emit.rs:77` / `config.rs:60` | scheduler isel `None` à `O0` | `to_inkwell()`→`Less` à `O0` | léger (à conf.) |
-| F7 | P3 | `linker.rs:303-343` | pas d'`--icf=all` / `-Wl,-O2` lld | ajouter ICF + `-O2` au link Unix | taille (à conf.) |
 | F8 | P3 | `lib.rs:138-150` | aucun module flag (`PIC/PIE Level`) | poser les flags dans `pin_module_layout` | cohérence addressing (à conf.) |
-| F9 | P3 | `pipeline.rs:91-117` | target-machine reconstruite par compile `O0` | cacher / fusionner dans la mini-pipeline F1 | quelques ms/compile (à conf.) |
+| F9 | P3 | `pipeline.rs:91-117` | target-machine reconstruite par compile `O0` | cacher la machine générique entre compiles | quelques ms/compile (à conf.) |
 
-**Ordre d'attaque recommandé.** F1 d'abord — c'est le levier dominant et
-il conditionne F6/F9 (une mini-pipeline `O0` les absorbe). Puis F2 + F4 +
-F7 ensemble (axe taille/i-cache, cohérents entre eux : function-sections
-rend `--gc-sections` utile, `mergefunc` + ICF fusionnent les corps
-monomorphisés). F3 et F5 sont des knobs de cible à exposer proprement
-(CLI + SSOT) plutôt que des hacks ponctuels. Tout reste côté **policy
+> **Résolus (retirés).** F1 (mini-pipeline `O0`), F4 (`mergefunc` à O2+),
+> F7 (`--icf=safe` + `-Wl,-O2` lld ELF) — voir le résumé en tête.
+
+**Ordre d'attaque restant.** F2 est bloqué côté inkwell (rouvrir si l'API
+expose function-sections). F3 et F5 sont des knobs de cible à exposer
+proprement (CLI + SSOT). F6/F9 restent mineurs. Tout reste côté **policy
 d'émission codegen** (quel spec/quelle machine pour quel niveau) — aucun
 de ces fix ne dérive un fait de la forme HIR (CONV-001 respecté).
 

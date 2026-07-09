@@ -28,7 +28,7 @@
 //!   code — precisely because those sites resolve dynamically.
 //! * **Direct `symbol::*` into `RuntimeCall::new`** — the canonical path
 //!   for a call site that names one *fixed* primitive at compile time
-//!   (`arena_reset.rs` → `symbol::ARENA_RESET`, `main_prologue.rs` →
+//!   (`arena_scope.rs` → `symbol::ARENA_RESET_TO_MARK`, `main_prologue.rs` →
 //!   `symbol::SIMD_INIT`, …). Prefer this whenever the symbol is a
 //!   compile-time constant: it skips the resolver entirely.
 //!

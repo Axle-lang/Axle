@@ -18,8 +18,9 @@ use super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
 use super::ProgramCodegen;
 use crate::hir_codegen::optimization::lifetime::LifetimeSlot;
 use crate::hir_codegen::slot;
+use axle_codegen_kernel::DenseMap;
 use inkwell::basic_block::BasicBlock;
-use inkwell::values::{BasicValueEnum, PointerValue};
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use std::collections::HashMap;
 
 /// Sentinel stored in [`BindingState::local_index`] for a `LocalId.0`
@@ -150,56 +151,6 @@ impl<'ctx> TryScope<'ctx> {
     }
 }
 
-/// Dense vec-backed map keyed by a monotone u32 (LocalId / ParamId).
-/// API mirrors the relevant subset of `HashMap<u32, T>` so call
-/// sites are drop-in : `.get(&id)` / `.insert(id, v)` / `.remove(&id)`.
-/// Resizes on insert when the id is beyond the current length,
-/// padding with `None`. The `T: Copy` bound lets `Vec::resize` clone
-/// the `None` filler in O(N) without invoking a user `Drop` impl
-/// (both `LocalSlot` and `ParamSlot` are `#[derive(Copy)]`).
-pub(crate) struct DenseMap<T: Copy> {
-    entries: Vec<Option<T>>,
-}
-
-impl<T: Copy> Default for DenseMap<T> {
-    fn default() -> Self {
-        Self {
-            entries: Vec::new(),
-        }
-    }
-}
-
-impl<T: Copy> DenseMap<T> {
-    /// HashMap-style lookup by reference to the key — keeps existing
-    /// `bindings.locals.get(&id.0)` call sites unchanged.
-    pub(crate) fn get(&self, id: &u32) -> Option<&T> {
-        self.entries.get(*id as usize).and_then(|opt| opt.as_ref())
-    }
-
-    /// HashMap-style insert : returns the previous occupant, if any.
-    /// Grows the backing vec with `None` padding when `id` is past
-    /// the current end — monotone ids keep that growth amortised.
-    pub(crate) fn insert(&mut self, id: u32, value: T) -> Option<T> {
-        let idx = id as usize;
-        if idx >= self.entries.len() {
-            // `saturating_add` over `idx + 1`: on a 32-bit host an
-            // `id == u32::MAX` (the `LOCAL_INDEX_NONE` sentinel) would
-            // overflow `usize`. Real `LocalId`/`ParamId`s are bounded far
-            // below by `MAX_FUNCTION_PARAMS`, so the saturation never
-            // changes a legal grow — it only removes the one unreachable
-            // arithmetic-panic path.
-            self.entries.resize(idx.saturating_add(1), None);
-        }
-        self.entries[idx].replace(value)
-    }
-
-    /// HashMap-style remove by reference — returns the prior value
-    /// if it was set. No vec shrink ; the slot just becomes `None`.
-    pub(crate) fn remove(&mut self, id: &u32) -> Option<T> {
-        self.entries.get_mut(*id as usize).and_then(|o| o.take())
-    }
-}
-
 /// Per-function bindings + class/method context. Reset by
 /// `BindingState::reset()` between functions.
 #[derive(Default)]
@@ -246,6 +197,17 @@ pub(crate) struct BindingState<'ctx> {
     /// Per-function arena-usage flag, mirrored from
     /// [`axle_hir::HirFunction::uses_arena`] at `emit_body` entry.
     pub(crate) current_fn_uses_arena: bool,
+    /// The `axle_arena_mark` snapshot taken in this function's entry
+    /// block when [`Self::current_fn_uses_arena`] is set, `None`
+    /// otherwise. Every exit rewinds to it rather than freeing the
+    /// whole chunk pool, so a callee cannot reclaim the arena objects
+    /// its caller is still holding.
+    ///
+    /// An SSA value, not a CONV-004 fact mirror: it names an LLVM
+    /// instruction produced during this emission, and no HIR field
+    /// carries it. Emitting it in the entry block is what makes it
+    /// dominate every exit, so no stack slot is needed.
+    pub(crate) current_fn_arena_mark: Option<IntValue<'ctx>>,
     /// `true` while the program-entry function is being lowered.
     /// Sourced from the HIR (`name == fn_name::MAIN`) at `emit_body`
     /// entry so the unwind terminator doesn't depend on LLVM-side
@@ -375,6 +337,16 @@ pub(crate) struct BlockCaches<'ctx> {
     /// `invalidate_all_gep_values`), so a stale identity cannot survive
     /// into a later block.
     pub(crate) gep_value_cache: HashMap<u64, BasicValueEnum<'ctx>>,
+    /// Per-basic-block **field**-load CSE (`obj.field` read forwarding),
+    /// keyed by the field GEP's SSA identity. Distinct from
+    /// `gep_value_cache` on purpose: it holds the value at its **HIR
+    /// type** (the field path loads at `map(result_ty)` with no
+    /// storage/narrow round-trip), so sharing that storage-typed cache
+    /// would read a field back at the wrong width. Read-only (seeded from
+    /// a load, never a store); invalidation régime documented on the
+    /// `cached_field_load` / `seed_field_load` / `invalidate_all_gep_values`
+    /// methods (block rotation, aliasing call, `Field`/`Deref` store).
+    pub(crate) field_load_cache: HashMap<u64, BasicValueEnum<'ctx>>,
     /// Per-basic-block arithmetic CSE.
     pub(crate) arith_cache: HashMap<ArithCacheKey, BasicValueEnum<'ctx>>,
     /// Per-basic-block CSE for *single-operand* casts
@@ -411,6 +383,7 @@ impl<'ctx> Default for BlockCaches<'ctx> {
             heap_ptr_cache_fn: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
             gep_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
             gep_value_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
+            field_load_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
             arith_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
             cast_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
             pending_local_stores: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
@@ -436,41 +409,10 @@ pub(crate) struct EmitState<'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DenseMap, LOCAL_INDEX_NONE};
+    use super::LOCAL_INDEX_NONE;
 
-    #[test]
-    fn test_dense_map_insert_get_remove_round_trip() {
-        let mut m: DenseMap<u32> = DenseMap::default();
-        assert_eq!(m.get(&0), None, "fresh map is empty");
-        assert_eq!(m.insert(2, 20), None, "first insert returns no prior");
-        assert_eq!(m.get(&2), Some(&20));
-        // A gap below the inserted id reads back `None` rather than
-        // aliasing the neighbour.
-        assert_eq!(m.get(&1), None);
-        assert_eq!(m.remove(&2), Some(20), "remove returns the prior value");
-        assert_eq!(m.get(&2), None, "removed slot is empty");
-    }
-
-    #[test]
-    fn test_dense_map_insert_returns_previous_occupant() {
-        let mut m: DenseMap<u32> = DenseMap::default();
-        assert_eq!(m.insert(5, 1), None);
-        assert_eq!(
-            m.insert(5, 2),
-            Some(1),
-            "re-insert returns the displaced value"
-        );
-        assert_eq!(m.get(&5), Some(&2));
-    }
-
-    #[test]
-    fn test_dense_map_remove_out_of_range_is_none() {
-        let mut m: DenseMap<u32> = DenseMap::default();
-        m.insert(0, 9);
-        // An id past the backing vec never panics — it returns `None`.
-        assert_eq!(m.remove(&100), None);
-        assert_eq!(m.get(&100), None);
-    }
+    // `DenseMap` lives in `axle_codegen_kernel::dense_map`, which owns its
+    // round-trip / grow / out-of-range unit tests.
 
     #[test]
     fn test_local_index_none_is_unreachable_position() {
