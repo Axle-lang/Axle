@@ -17,6 +17,10 @@
 //!   reports which nodes lie on a directed cycle, and
 //!   [`dataflow::iterate_to_fixpoint`] folds an arbitrary lattice state to
 //!   convergence under a caller step + hard iteration cap.
+//! - [`interval`] — the integer interval abstract domain
+//!   ([`interval::Interval`]): the `[lo, hi]` lattice (join / meet / widening)
+//!   and the monotone integer-arithmetic transfer functions a range analysis
+//!   rides on top of the [`dataflow`] fixpoint. Pure algebra, no Axle type.
 //!
 //! - [`scope`] — the lexically-scoped shadowing key→value stack
 //!   ([`scope::ScopeStack`]): the frame-stack discipline (push/pop a
@@ -30,5 +34,6 @@
 
 pub mod cfg;
 pub mod dataflow;
+pub mod interval;
 pub mod pass;
 pub mod scope;
