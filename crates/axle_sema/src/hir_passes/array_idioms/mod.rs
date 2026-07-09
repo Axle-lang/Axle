@@ -8,23 +8,26 @@
 //! codegen so codegen stays a strict transcriber — it never inspects
 //! loop body shape, it just lowers whichever variant sema produced.
 //!
-//! ## Interaction with `uninit_alloc` (a documented pessimum)
+//! ## Interaction with `uninit_alloc`
 //!
 //! This pass runs in `run_pre_check`; `uninit_alloc` runs later in
-//! `run_post_check`. `uninit_alloc` flips a zero-`ArrayRepeat` decl's
-//! `uninit_ok` (skipping the calloc zero-fill) only when it recognises an
-//! immediately-following `for (i of 0..N) { dst[i] = … }` that writes
-//! every element. Once this pass has canonicalised a *non-zero* exhaustive
-//! fill loop into an `ArrayFill`, that follow-up statement is no longer a
-//! `ForOf`, so `uninit_alloc` does not match it and the buffer keeps its
-//! calloc. The net effect for `let a = T[N]; for i { a[i] = nonzero }` is a
-//! full `memset(0)` (the calloc) followed by the `ArrayFill`'s `memset`
-//! over the same buffer — one redundant traversal. This is a missed
-//! optimisation, never a correctness fault (the buffer ends correctly
-//! filled); folding `uninit_ok` here in the same step that emits an
-//! exhaustive `ArrayFill` would recover it. The correctness of the
-//! doubled write is locked by
-//! `tests/samples/compile_pass/arrays/s08_zero_alloc_then_full_fill.axle`.
+//! `run_post_check`, and flips a zero-`ArrayRepeat` decl's `uninit_ok`
+//! (skipping the calloc zero-fill) when it recognises a following
+//! `for (i of 0..N) { dst[i] = … }` that writes every element. Once this
+//! pass has canonicalised a fill loop into an `ArrayFill`, that statement
+//! is no longer a `ForOf` and `uninit_alloc` cannot see it — so this pass
+//! flips `uninit_ok` itself, in the same step, whenever the `ArrayFill` it
+//! just emitted covers the whole buffer with a non-zero byte
+//! ([`calloc_elision`]). Otherwise `let a = T[N]; for i { a[i] =
+//! nonzero }` would `memset(0)` the buffer (the calloc) and then `memset`
+//! it again — one wasted traversal.
+//!
+//! The two post-passes are complementary and never overlap: a **zero**
+//! fill over a calloc is the dead write, and the `ArrayFill` is dropped; a
+//! **non-zero** exhaustive fill is the live write, and the calloc is
+//! dropped instead. `tests/samples/compile_pass/arrays/`
+//! `s08_zero_alloc_then_full_fill.axle` locks the correctness of the
+//! result either way.
 //!
 //! Soundness gates (mirrored from the retired codegen-side matcher):
 //!
@@ -50,6 +53,7 @@
 //!     at codegen.
 
 mod alias;
+mod calloc_elision;
 
 use alias::{peel_local, AliasMap};
 
@@ -95,93 +99,10 @@ impl HirVisitMut for ArrayIdioms {
                 block.stmts[i] = rewritten;
             }
         }
-        // Post-pass: drop a `ArrayFill { value: 0, dst }` when the
-        // immediately-preceding statement is a `let dst : T[N] = T[N]`
-        // (or `T[N](0)`). Sema lowers the bare `T[N]` initialiser to a
-        // `calloc` (`aggregates::array::try_calloc_buffer` in codegen),
-        // which already zero-fills the buffer. The follow-up
-        // `for (i of 0..N) { dst[i] = 0 }` peephole-becomes
-        // `ArrayFill(0)` and would otherwise re-zero the same memory.
-        let mut i = 1;
-        while i < block.stmts.len() {
-            if is_dead_zero_fill_after_calloc(&block.stmts[i - 1], &block.stmts[i]) {
-                block.stmts.remove(i);
-            } else {
-                i += 1;
-            }
-        }
+        // Reconcile each freshly-emitted `ArrayFill` with the allocation
+        // right before it: one of the two writes is always redundant.
+        calloc_elision::reconcile(block);
     }
-}
-
-/// `true` when `prev` is a `let dst = T[N]()` with a zero-replicable
-/// init AND `cur` is an `ArrayFill { dst, value: 0 }` targeting the
-/// same local — the second write is a no-op since calloc already
-/// zeroed every byte.
-fn is_dead_zero_fill_after_calloc(prev: &HirStmt, cur: &HirStmt) -> bool {
-    let HirStmtKind::ArrayFill(fill) = &cur.kind else {
-        return false;
-    };
-    let HirExprKind::Local(dst_id) = &fill.dst.kind else {
-        return false;
-    };
-    let HirStmtKind::VariableDecl(decl) = &prev.kind else {
-        return false;
-    };
-    if decl.local != *dst_id {
-        return false;
-    }
-    let Some(init) = &decl.init else {
-        return false;
-    };
-    if !is_zero_initialised_alloc(init) {
-        return false;
-    }
-    // The fill must write zero bytes. `fill_byte` is the emitted truth
-    // (the byte codegen memsets — `loops/idiom.rs` reads only this field),
-    // so test it directly rather than re-decoding `fill.value`: a memset
-    // of `0x00` over a calloc-zeroed buffer is the redundant write.
-    fill.fill_byte == 0
-}
-
-/// `true` when `init` is a heap-array allocator that produces a
-/// fully zero-initialised buffer. Codegen lowers a `T[N](0)` with
-/// `uninit_ok == false` via `calloc(count, sizeof(elem))`, so the
-/// initial bytes are guaranteed zero — see
-/// `aggregates::array::try_calloc_buffer`.
-///
-/// The `uninit_ok` guard makes the dead-fill peephole independent of
-/// pass order. Codegen's *only* path that leaves an `ArrayRepeat`
-/// buffer uninitialised is `if uninit_ok { malloc without fill }`
-/// (`aggregates::array::repeat`). Today `uninit_alloc` runs in
-/// `run_post_check`, after this pre-check pass, so `uninit_ok` is still
-/// `false` here and the behaviour is unchanged. Reading the flag
-/// anyway keeps the elimination correct should that ordering ever move:
-/// dropping an `ArrayFill { 0 }` in front of an `uninit_ok` buffer
-/// would expose raw heap memory to user code.
-fn is_zero_initialised_alloc(init: &HirExpr) -> bool {
-    match &init.kind {
-        // `T[N]` (no value) → calloc by default, unless the zero-fill was
-        // dropped (`uninit_ok`), in which case the buffer is raw malloc.
-        HirExprKind::ArrayRepeat {
-            value, uninit_ok, ..
-        } => !*uninit_ok && is_zero_byte_literal_any(value),
-        // `malloc<T>(N)` is NOT zero-initialised; explicit `T[N](0)`
-        // gets the calloc path via `ArrayRepeat`. The `MallocArray`
-        // codegen does NOT zero by default, so don't peephole it.
-        _ => false,
-    }
-}
-
-/// Zero-byte check that doesn't need to know the elem type — works
-/// against the post-array-idioms `ArrayFill.value` shape.
-fn is_zero_byte_literal_any(value: &HirExpr) -> bool {
-    matches!(
-        &value.kind,
-        HirExprKind::IntLiteral(0)
-            | HirExprKind::BoolLiteral(false)
-            | HirExprKind::CharLiteral('\0')
-            | HirExprKind::NullLiteral
-    )
 }
 
 /// Returns `Some(stmt)` when `stmt` is a `for i of lo..hi { … }`
