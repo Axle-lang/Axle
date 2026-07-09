@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// An owned container (`Pair` owns two `Wrap` children) is arena-promoted
+// through constructor inlining: the children become `arena Wrap` and
+// `Pair`'s synthesised destructor is elided at the fully-promoted site.
+//
+// This checks the promotion stays *correct*: `step(i)` returns
+// `i + (i+1) = 2i+1`, so the sum over `[0, n)` is exactly `n * n`. A
+// use-after-free from the per-frame arena rewind — a child freed then
+// read, or a later allocation overwriting a live one — would corrupt the
+// running sum and fail the equality. `argc()` keeps `n` opaque to constant
+// folding so the allocations survive to the binary.
+
+use std::system::process::argc;
+
+class Wrap {
+    value : i64;
+    constructor(v : i64) { self.value = v; }
+}
+
+class Pair {
+    a : Wrap;
+    b : Wrap;
+    constructor(v1 : i64, v2 : i64) {
+        self.a = new Wrap(v1);
+        self.b = new Wrap(v2);
+    }
+}
+
+fn step(seed : i64) : i64 {
+    let p : Pair = new Pair(seed, seed + 1);
+    return p.a.value + p.b.value;
+}
+
+fn main() : i32 {
+    let n : i64 = 1000 + (argc() as i64);
+    let i : i64 = 0;
+    let acc : i64 = 0;
+    while (i < n) {
+        acc = acc + step(i);
+        i = i + 1;
+    }
+    if (acc != n * n) {
+        return 1;
+    }
+    return 0;
+}

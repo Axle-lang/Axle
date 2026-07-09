@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// An owned container built fresh **inside a loop body** is arena-promoted
+// (constructor inlined, children → `arena Wrap`, synth destructor elided)
+// and reclaimed at the per-iteration rewind. `step(i)` contributes
+// `i + 2*i = 3*i`, so the running sum over `[0, n)` is `3 * n(n-1)/2`. A
+// use-after-free from the per-iteration reset — a child read after it was
+// reclaimed, or the next iteration's allocation overwriting a still-live
+// one — would corrupt the sum. `argc()` keeps `n` opaque to folding.
+
+use std::system::process::argc;
+
+class Wrap {
+    value : i64;
+    constructor(v : i64) { self.value = v; }
+}
+
+class Pair {
+    a : Wrap;
+    b : Wrap;
+    constructor(v1 : i64, v2 : i64) {
+        self.a = new Wrap(v1);
+        self.b = new Wrap(v2);
+    }
+}
+
+fn main() : i32 {
+    let n : i64 = 500 + (argc() as i64);
+    let i : i64 = 0;
+    let acc : i64 = 0;
+    while (i < n) {
+        let p : Pair = new Pair(i, i * 2);
+        acc = acc + p.a.value + p.b.value;
+        i = i + 1;
+    }
+    if (acc != 3 * (n * (n - 1) / 2)) {
+        return 1;
+    }
+    return 0;
+}
