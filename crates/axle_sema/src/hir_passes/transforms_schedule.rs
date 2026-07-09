@@ -125,10 +125,36 @@ fn post_check_schedule() -> Result<Schedule<HirProgram, (), TransformsToggle>, O
             |t| t.strength_reduce,
             |p, _| strength_reduce::run(p),
         ),
-        // Runs after `strength_reduce` (hoists its rewritten form).
+        // The canonicalisation catalogue runs a second time here because
+        // `inline_trivial` creates work for it after its pre-check turn is
+        // over. Substituting an argument for its parameter is verbatim, so
+        // inlining `addk(x, 0)` whose body is `a + k` yields `x + 0`, and a
+        // callee body `2 + k` reached with a const-propagated `3` yields
+        // `2 + 3`. Neither the pre-check `const_fold` nor the pre-check
+        // `peephole` ever sees those shapes, and at -O0 LLVM runs no
+        // instcombine to catch them, so they reach the emitted IR.
+        //
+        // `strength_reduce` sits under this row for the same reason a
+        // canonicaliser follows a rewriter, not because of a known residue:
+        // its own outputs are already canonical (the visitor folds children
+        // first, so `x*2 - x` becomes `(x << 1) - x`, never `x << 0`).
+        xform_req(
+            "const_fold_cleanup",
+            &["inline_trivial", "strength_reduce"],
+            |t| t.const_fold,
+            |p, _| const_fold::fold_program(p),
+        ),
+        xform_req(
+            "peephole_cleanup",
+            &["const_fold_cleanup"],
+            |t| t.peephole,
+            |p, _| peephole::run(p),
+        ),
+        // Runs after `strength_reduce` (hoists its rewritten form), and
+        // after the cleanup so it hoists the canonical shape.
         xform_req(
             "licm",
-            &["strength_reduce"],
+            &["strength_reduce", "peephole_cleanup"],
             |t| t.licm,
             |p, _| licm::run(p),
         ),
@@ -203,6 +229,66 @@ pub(crate) fn run_post_check(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArithOp, HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt,
+        HirStmtKind, HirType, LocalId,
+    };
+
+    /// `inline_trivial` substitutes a literal argument verbatim, so the
+    /// post-check half is where `x + 0` first appears. The pre-check
+    /// `peephole` has long finished; only the cleanup row can fold it.
+    #[test]
+    fn test_run_post_check_folds_an_identity_the_pre_check_half_never_saw() {
+        let x = HirExpr::new(
+            HirNodeId::new(1),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        let zero = HirExpr::new(
+            HirNodeId::new(2),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::IntLiteral(0),
+        );
+        let add = HirExpr::new(
+            HirNodeId::new(3),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
+                op: ArithOp::Add,
+                lhs: Box::new(x),
+                rhs: Box::new(zero),
+                unified_ty: HirType::I64,
+            }),
+        );
+        let mut program = HirProgram::new();
+        program.push_function(HirFunction {
+            name: "f".into(),
+            return_type: HirType::I64,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(add)), Span::dummy())],
+                Span::dummy(),
+            ),
+            ..Default::default()
+        });
+
+        let config = PipelineConfig::for_opt_level(0);
+        let mut errors = Vec::new();
+        run_post_check(&mut program, &config, None, &mut errors);
+
+        assert!(errors.is_empty(), "the authored table is well-ordered");
+        let HirStmtKind::Return(Some(ret)) = &program.functions[0].body.stmts[0].kind else {
+            panic!("expected a return");
+        };
+        assert!(
+            matches!(ret.kind, HirExprKind::Local(_)),
+            "`x + 0` must fold to `x`, got {:?}",
+            ret.kind
+        );
+    }
 
     #[test]
     fn test_pre_check_schedule_order_is_pinned() {
@@ -245,6 +331,8 @@ mod tests {
                 "inline_trivial",
                 "self_tail_call",
                 "strength_reduce",
+                "const_fold_cleanup",
+                "peephole_cleanup",
                 "licm",
                 "cse",
                 "dce",

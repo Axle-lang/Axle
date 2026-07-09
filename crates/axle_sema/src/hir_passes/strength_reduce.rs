@@ -332,6 +332,27 @@ mod tests {
         }
     }
 
+    /// `x*2 - x`: the visitor rewrites the inner `x*2` to `x << 1` before
+    /// the outer `Sub` is examined, so `match_self_times_lit` finds a
+    /// `BitBinary` where it wants a `Mul` and the linear-combo arm never
+    /// fires. The degenerate `x*(2-1)` = `x << 0` that arm would produce
+    /// is therefore unreachable through the visitor — only a direct
+    /// `try_rewrite_in_place` on an unwalked tree can reach it.
+    #[test]
+    fn sub_self_times_two_minus_self_stays_a_shift_and_a_sub() {
+        let inner = arith(ArithOp::Mul, var(), lit(2), HirType::I32);
+        let mut e = arith(ArithOp::Sub, inner, var(), HirType::I32);
+        let mut ids = NodeIdAllocator::new(1);
+        StrengthReducer { ids: &mut ids }.visit_expr(&mut e);
+        match &e.kind {
+            HirExprKind::ArithBinary(ab) => {
+                assert!(matches!(ab.op, ArithOp::Sub));
+                assert!(matches!(ab.lhs.kind, HirExprKind::BitBinary(_)));
+            }
+            _ => panic!("expected `(x << 1) - x`, got {:?}", e.kind),
+        }
+    }
+
     /// Negative case: `x + y*5` (distinct vars) — must not rewrite.
     #[test]
     fn distinct_vars_do_not_collapse() {
