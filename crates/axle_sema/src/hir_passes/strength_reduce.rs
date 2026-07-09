@@ -8,26 +8,40 @@
 //! * `Mul(x, -(2^n))` → `Neg(Shl(x, n))`, and `Mul(x, -1)` → `Neg(x)`.
 //!   Exact because Axle's `*` wraps in two's complement: `Shl` already
 //!   computes the product mod 2^n, and negation is exact mod 2^n.
-//! * `Div(x, 2^n)` is intentionally **NOT** applied: signed
-//!   integer division rounds toward zero, while `ashr` rounds
-//!   toward negative infinity. LLVM's instcombine handles the safe
-//!   sub-cases at -O1+.
-//! * `Mod(x, 2^n)` is also NOT applied for signed types — same
-//!   rounding asymmetry. The existing `srem_abs_peephole` covers
-//!   the `(x % k).abs()` shape post-codegen.
+//! * `Div(x, 2^n)` → `x >>> n` and `Mod(x, 2^n)` → `x & (2^n − 1)`,
+//!   applied **only** when the dividend `x` is provably ≥ 0 (a
+//!   non-negative literal, or a local in the per-body non-negativity set
+//!   shared with `hir_analyses::index_signedness`). For a non-negative
+//!   dividend the signed round-toward-zero rule and the round-toward-−∞
+//!   logical shift agree, so the single bit op is exact. A
+//!   possibly-negative dividend is left as `Div`/`Mod`: signed division
+//!   rounds toward zero while `ashr`/the mask round toward −∞, so
+//!   codegen's biased sequence (`ops::const_div`) — or LLVM's instcombine
+//!   at -O1+ — must handle it. Soundness first: no non-negativity proof
+//!   means no rewrite.
+//! * A **constant non-power-of-two** divisor (`x % C`, `x / C`) is
+//!   already lowered to an exact magic-multiply by codegen's
+//!   `ops::const_div::const_int_div_strength_reduce` at every opt level
+//!   (the number theory lives in `axle_codegen_kernel::signed_magic_64`),
+//!   so this HIR pass adds nothing there — a second producer would be a
+//!   drift channel for the same sequence.
 //!
 //! At -O0 LLVM does not run instcombine, so the HIR-level rewrite
 //! is the only path that surfaces the cheaper instruction. At -O1+
 //! the pass is a no-op for the optimiser's benefit — the rewrite
 //! ends up identical to what instcombine would emit.
 
+use crate::hir_analyses::index_signedness::compute_nonneg_locals;
 use axle_diagnostics::{Span, SyntheticReason};
-use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::visitor::{
+    walk_hir_expr_mut, walk_hir_function_mut, walk_hir_lambda_mut, HirVisitMut,
+};
 use axle_hir::NodeBuilder;
 use axle_hir::{
-    ArithOp, BitOp, HirBitBinary, HirExpr, HirExprKind, HirProgram, HirType, HirUnaryExpr,
-    NodeIdAllocator, UnaryOp,
+    ArithOp, BitOp, HirBitBinary, HirExpr, HirExprKind, HirFunction, HirLambda, HirProgram,
+    HirType, HirUnaryExpr, LocalId, NodeIdAllocator, UnaryOp,
 };
+use std::collections::HashSet;
 
 /// Public entry: apply strength reduction across every function in
 /// `program`.
@@ -35,13 +49,23 @@ pub(super) fn run(program: &mut HirProgram) {
     // Own the allocator so synthesised bit-shift / mul children get FRESH
     // node ids (a shared id would confuse later id-keyed analyses).
     let mut ids = program.take_node_id_allocator();
-    let mut sr = StrengthReducer { ids: &mut ids };
+    let mut sr = StrengthReducer {
+        ids: &mut ids,
+        nonneg: HashSet::new(),
+    };
     sr.visit_program(program);
     program.restore_node_id_allocator(ids);
 }
 
 struct StrengthReducer<'a> {
     ids: &'a mut NodeIdAllocator,
+    /// Locals provably ≥ 0 in the body currently being walked, recomputed
+    /// per function / lambda by [`Self::visit_function`] /
+    /// [`Self::visit_lambda`]. A `Div`/`Mod` by a power of two whose
+    /// dividend is in this set drops to `>>>` / `&` (the round-toward-zero
+    /// bias is unnecessary once the dividend is known non-negative). Empty
+    /// outside any body.
+    nonneg: HashSet<LocalId>,
 }
 
 impl NodeBuilder for StrengthReducer<'_> {
@@ -51,6 +75,19 @@ impl NodeBuilder for StrengthReducer<'_> {
 }
 
 impl HirVisitMut for StrengthReducer<'_> {
+    fn visit_function(&mut self, function: &mut HirFunction) {
+        // Recompute the non-negativity proof for this body before walking
+        // it: local ids are body-scoped, so a stale set from a sibling body
+        // could wrongly prove a same-numbered local ≥ 0.
+        self.nonneg = compute_nonneg_locals(&function.body);
+        walk_hir_function_mut(self, function);
+    }
+
+    fn visit_lambda(&mut self, lambda: &mut HirLambda) {
+        self.nonneg = compute_nonneg_locals(&lambda.body);
+        walk_hir_lambda_mut(self, lambda);
+    }
+
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         walk_hir_expr_mut(self, expr);
         self.try_rewrite_in_place(expr);
@@ -73,9 +110,19 @@ impl StrengthReducer<'_> {
         let HirExprKind::ArithBinary(ab) = &expr.kind else {
             return;
         };
-        if !matches!(ab.op, ArithOp::Mul) {
-            return;
+        match ab.op {
+            ArithOp::Mul => self.try_rewrite_mul_to_shl(expr),
+            ArithOp::Div | ArithOp::Mod => self.try_rewrite_nonneg_pow2(expr),
+            _ => {}
         }
+    }
+
+    /// `x * 2^n` → `x << n`. Multiplication is commutative for the
+    /// primitives reached here, so either operand may carry the literal.
+    fn try_rewrite_mul_to_shl(&mut self, expr: &mut HirExpr) {
+        let HirExprKind::ArithBinary(ab) = &expr.kind else {
+            return;
+        };
         // Pick the literal side. Multiplication is commutative for the
         // primitives we reach here, so try `rhs` first then `lhs`.
         let (var_side, lit_value) = match (ab.rhs.as_int_literal(), ab.lhs.as_int_literal()) {
@@ -128,6 +175,82 @@ impl StrengthReducer<'_> {
         } else {
             reduced.kind
         };
+    }
+
+    /// `x / 2^n` → `x >>> n` (logical shift) and `x % 2^n` → `x & (2^n − 1)`,
+    /// applied **only** when the dividend `x` is provably ≥ 0. For a
+    /// non-negative dividend the signed round-toward-zero rule and the
+    /// round-toward-−∞ logical shift / mask agree, so the single bit op is
+    /// exact; a possibly-negative dividend keeps its `Div`/`Mod` so
+    /// codegen's biased sequence (or instcombine at -O1+) preserves the
+    /// rounding.
+    ///
+    /// The divisor must be a positive power-of-two literal — a
+    /// non-power-of-two constant divisor is lowered by codegen's
+    /// `ops::const_div` magic-multiply, so it is left untouched here.
+    fn try_rewrite_nonneg_pow2(&mut self, expr: &mut HirExpr) {
+        let HirExprKind::ArithBinary(ab) = &expr.kind else {
+            return;
+        };
+        let op = ab.op;
+        let Some(divisor) = ab.rhs.as_int_literal() else {
+            return;
+        };
+        if divisor <= 0 {
+            return;
+        }
+        let value = divisor as u64;
+        if !value.is_power_of_two() {
+            return;
+        }
+        // Soundness gate: without a non-negativity proof the shift/mask
+        // would diverge from signed division on a negative dividend.
+        if !self.dividend_is_nonneg(&ab.lhs) {
+            return;
+        }
+        let var_side = ab.lhs.clone();
+        let ty = expr.ty.clone();
+        let span = Span::Inherited {
+            from: expr.span.primary(),
+            reason: SyntheticReason::StrengthReduce,
+        };
+        let bit = match op {
+            ArithOp::Div => {
+                // `x >>> n` (logical shift): exact `x / 2^n` for `x ≥ 0`.
+                let shift = value.trailing_zeros() as i64;
+                let shift_lit = self.build_expr(span, ty, HirExprKind::IntLiteral(shift));
+                HirBitBinary {
+                    op: BitOp::Ushr,
+                    lhs: var_side,
+                    rhs: Box::new(shift_lit),
+                }
+            }
+            ArithOp::Mod => {
+                // `x & (2^n − 1)`: exact `x % 2^n` for `x ≥ 0`.
+                let mask = (value - 1) as i64;
+                let mask_lit = self.build_expr(span, ty, HirExprKind::IntLiteral(mask));
+                HirBitBinary {
+                    op: BitOp::And,
+                    lhs: var_side,
+                    rhs: Box::new(mask_lit),
+                }
+            }
+            // Only `Div`/`Mod` reach here — the caller dispatches the op.
+            _ => return,
+        };
+        expr.kind = HirExprKind::BitBinary(bit);
+    }
+
+    /// `true` when `x` is provably ≥ 0 — a non-negative integer literal or
+    /// a local in the per-body non-negativity set (the same proof
+    /// `hir_analyses::index_signedness` consumes for index widening). Every
+    /// other shape stays unproven, so its `Div`/`Mod` is preserved.
+    fn dividend_is_nonneg(&self, x: &HirExpr) -> bool {
+        match &x.kind {
+            HirExprKind::IntLiteral(n) => *n >= 0,
+            HirExprKind::Local(id) => self.nonneg.contains(id),
+            _ => false,
+        }
     }
 
     /// `x + x*c` → `x*(c+1)` and `x*c + x` → `x*(c+1)`.
@@ -228,11 +351,22 @@ mod tests {
     use super::*;
     use axle_hir::{HirArithBinary, HirNodeId, LocalId, NodeIdAllocator};
 
-    /// Run the in-place rewrite with a throwaway allocator (the tests only
-    /// assert node *shape*, not id values).
+    /// Run the in-place rewrite with a throwaway allocator and no
+    /// proven-non-negative local (the tests only assert node *shape*, not
+    /// id values).
     fn reduce(e: &mut HirExpr) {
+        reduce_with_nonneg(e, HashSet::new());
+    }
+
+    /// Run the in-place rewrite with an explicit proven-non-negative local
+    /// set, exercising the `Div`/`Mod` power-of-two fast path.
+    fn reduce_with_nonneg(e: &mut HirExpr, nonneg: HashSet<LocalId>) {
         let mut ids = NodeIdAllocator::new(1);
-        StrengthReducer { ids: &mut ids }.try_rewrite_in_place(e);
+        StrengthReducer {
+            ids: &mut ids,
+            nonneg,
+        }
+        .try_rewrite_in_place(e);
     }
 
     fn lit(v: i64) -> HirExpr {
@@ -448,7 +582,11 @@ mod tests {
         let inner = arith(ArithOp::Mul, var(), lit(2), HirType::I32);
         let mut e = arith(ArithOp::Sub, inner, var(), HirType::I32);
         let mut ids = NodeIdAllocator::new(1);
-        StrengthReducer { ids: &mut ids }.visit_expr(&mut e);
+        StrengthReducer {
+            ids: &mut ids,
+            nonneg: HashSet::new(),
+        }
+        .visit_expr(&mut e);
         match &e.kind {
             HirExprKind::ArithBinary(ab) => {
                 assert!(matches!(ab.op, ArithOp::Sub));
@@ -482,5 +620,78 @@ mod tests {
         let mut e = arith(ArithOp::Mul, var(), lit(8), HirType::F32);
         reduce(&mut e);
         assert!(matches!(e.kind, HirExprKind::ArithBinary(_)));
+    }
+
+    fn nonneg_set(id: u32) -> HashSet<LocalId> {
+        let mut set = HashSet::new();
+        set.insert(LocalId::new(id));
+        set
+    }
+
+    /// `x / 8` with `x` proven non-negative → `x >>> 3` (logical shift).
+    #[test]
+    fn div_by_pow2_nonneg_local_becomes_ushr() {
+        let mut e = arith(ArithOp::Div, var(), lit(8), HirType::I32);
+        reduce_with_nonneg(&mut e, nonneg_set(0));
+        match &e.kind {
+            HirExprKind::BitBinary(bb) => {
+                assert!(matches!(bb.op, BitOp::Ushr));
+                assert!(matches!(bb.rhs.kind, HirExprKind::IntLiteral(3)));
+            }
+            _ => panic!("expected `x >>> 3`, got {:?}", e.kind),
+        }
+    }
+
+    /// `x % 8` with `x` proven non-negative → `x & 7`.
+    #[test]
+    fn mod_by_pow2_nonneg_local_becomes_and_mask() {
+        let mut e = arith(ArithOp::Mod, var(), lit(8), HirType::I32);
+        reduce_with_nonneg(&mut e, nonneg_set(0));
+        match &e.kind {
+            HirExprKind::BitBinary(bb) => {
+                assert!(matches!(bb.op, BitOp::And));
+                assert!(matches!(bb.rhs.kind, HirExprKind::IntLiteral(7)));
+            }
+            _ => panic!("expected `x & 7`, got {:?}", e.kind),
+        }
+    }
+
+    /// `4 / 2` — a non-negative literal dividend also qualifies → `4 >>> 1`.
+    #[test]
+    fn div_by_pow2_nonneg_literal_dividend_becomes_ushr() {
+        let mut e = arith(ArithOp::Div, lit(4), lit(2), HirType::I32);
+        reduce(&mut e);
+        match &e.kind {
+            HirExprKind::BitBinary(bb) => {
+                assert!(matches!(bb.op, BitOp::Ushr));
+                assert!(matches!(bb.rhs.kind, HirExprKind::IntLiteral(1)));
+            }
+            _ => panic!("expected `4 >>> 1`, got {:?}", e.kind),
+        }
+    }
+
+    /// Soundness gate: `x / 8` with an unproven (possibly-negative)
+    /// dividend stays a signed `Div` — the biased sequence must round
+    /// toward zero, which `>>>` would not.
+    #[test]
+    fn div_by_pow2_unproven_dividend_stays_div() {
+        let mut e = arith(ArithOp::Div, var(), lit(8), HirType::I32);
+        reduce(&mut e);
+        match &e.kind {
+            HirExprKind::ArithBinary(ab) => assert!(matches!(ab.op, ArithOp::Div)),
+            _ => panic!("must not rewrite an unproven-signed division"),
+        }
+    }
+
+    /// A non-power-of-two divisor is left for codegen's magic-multiply,
+    /// never rewritten here even with a proven-non-negative dividend.
+    #[test]
+    fn mod_by_non_pow2_stays_mod() {
+        let mut e = arith(ArithOp::Mod, var(), lit(3), HirType::I32);
+        reduce_with_nonneg(&mut e, nonneg_set(0));
+        match &e.kind {
+            HirExprKind::ArithBinary(ab) => assert!(matches!(ab.op, ArithOp::Mod)),
+            _ => panic!("must not rewrite a non-power-of-two modulo"),
+        }
     }
 }

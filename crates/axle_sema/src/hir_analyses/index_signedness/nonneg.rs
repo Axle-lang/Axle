@@ -16,7 +16,7 @@ use std::collections::HashSet;
 /// records bare-local targets — including one nested in an lvalue index
 /// such as `arr[i = -1]` — plus address-of); this pass only adds the seed
 /// scan and the demotion.
-pub(super) fn compute_nonneg_locals(body: &HirBlock) -> HashSet<LocalId> {
+pub(crate) fn compute_nonneg_locals(body: &HirBlock) -> HashSet<LocalId> {
     let written = axle_hir::collect_binding_writes(body).0;
     let mut seeds = NonNegSeeds {
         nonneg: HashSet::new(),
