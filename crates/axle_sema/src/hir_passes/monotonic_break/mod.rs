@@ -1,4 +1,4 @@
-//! `for-of` early-exit recognition for monotonic-flag patterns.
+//! Counted-loop early-exit recognition for monotonic-flag patterns.
 //!
 //! The Mandelbrot inner kernel — and any escape-style fixed-trip
 //! loop — produces this shape:
@@ -32,7 +32,10 @@
 //!
 //! ## Soundness gates
 //!
-//! For each candidate `for-of`:
+//! The loop must be a `for-of`, or a C-style `for` whose header owns its
+//! induction (`header_owns_its_induction`) — a `while` / `do-while` keeps
+//! its induction update in the body, outside the `if (!flag)` guard, so
+//! the body is never wholly the guard. Then, for each candidate:
 //!
 //!   1. Body has exactly one statement: an `if (Unary(LogicalNot,
 //!      Local(flag))) { then } else <none>`. No `else` / `else_if`.
@@ -114,11 +117,15 @@ impl<'a> HirVisitMut for Rewriter<'a> {
         // those inside switch / try / synchronized bodies.
         walk_hir_stmt_mut(self, stmt);
 
-        // Only ForOf carries the canonical iter induction + body
-        // shape we recognise. ForLoop (C-style `for(;;)`) has a
-        // different structure that this transform doesn't target.
+        // A `for-of` always owns its induction, so an early `break` leaves
+        // nothing observable behind. A C-style `for` qualifies only when
+        // its header owns the induction too (see `header_owns_its_induction`).
+        // `while` / `do-while` never qualify: their induction update sits
+        // in the body, outside the `if (!flag)` guard, so the body is never
+        // wholly the guard and the detector refuses them anyway.
         let body = match &mut stmt.kind {
             HirStmtKind::ForOf(f) => &mut f.body,
+            HirStmtKind::ForLoop(fl) if header_owns_its_induction(fl) => &mut fl.body,
             _ => return,
         };
         let Some(flag_id) = detect_monotonic_flag_pattern(body, self.forbidden) else {
@@ -128,13 +135,59 @@ impl<'a> HirVisitMut for Rewriter<'a> {
     }
 }
 
+/// `true` when breaking out of this C-style `for` early is unobservable.
+///
+/// The rewrite stops the loop the iteration after the flag flips, where
+/// the original ran the header to exhaustion. That is only invisible when
+/// the induction dies with the loop and the header touches nothing else:
+///
+///   * `init` declares the induction (`for (let i = 0; …)`), so no
+///     enclosing binding survives holding a different final count;
+///   * `update` writes that same local and nothing else — an update
+///     assigning some outer variable would run fewer times.
+///
+/// A header that assigns a pre-existing local (`for (i = 0; …)`), or has
+/// no `init` at all, is refused: the loop's exit value of `i` is
+/// observable after it.
+fn header_owns_its_induction(fl: &axle_hir::HirForLoopStmt) -> bool {
+    let Some(init) = &fl.init else {
+        return false;
+    };
+    let HirStmtKind::VariableDecl(vd) = &init.kind else {
+        return false;
+    };
+    match &fl.update {
+        None => true,
+        Some(u) => update_writes_only(u, vd.local),
+    }
+}
+
+/// `true` when `update` is an increment / assignment whose target is
+/// exactly `induction` and whose value only reads. Anything else — a
+/// foreign target, a call, an update whose right-hand side has an effect —
+/// would run fewer times under the early break.
+fn update_writes_only(update: &axle_hir::HirExpr, induction: axle_hir::LocalId) -> bool {
+    let (target, value) = match &update.kind {
+        axle_hir::HirExprKind::Assign(a) => (&a.target, Some(&*a.value)),
+        axle_hir::HirExprKind::Compound(c) => (&c.target, Some(&*c.value)),
+        axle_hir::HirExprKind::IncDec(i) => (&i.target, None),
+        _ => return false,
+    };
+    if value.is_some_and(|v| !v.is_read_only_expr()) {
+        return false;
+    }
+    matches!(target, axle_hir::HirLValue::Local(l) if *l == induction)
+}
+
 #[cfg(test)]
 mod tests {
     use super::pattern::{detect_monotonic_flag_pattern, ForbiddenLocals};
+    use super::{header_owns_its_induction, Rewriter};
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirNodeId, HirStmt,
-        HirStmtKind, HirType, HirUnaryExpr, LocalId, UnaryOp,
+        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirIfStmt, HirLValue,
+        HirNodeId, HirStmt, HirStmtKind, HirType, HirUnaryExpr, HirVariableDecl, LocalId,
+        NodeIdAllocator, UnaryOp,
     };
 
     fn sp() -> Span {
@@ -324,6 +377,168 @@ mod tests {
             None,
             "a then-block with a tail result must be rejected"
         );
+    }
+
+    fn int_lit(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn decl_stmt(id: u32) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(id),
+                name: format!("i{id}"),
+                ty: HirType::I32,
+                init: Some(int_lit(0)),
+                mutability: axle_ast::Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    /// `i = <expr>` as an update expression, targeting local `id`.
+    fn update_assign(id: u32, value: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(id)),
+                value: Box::new(value),
+            }),
+        )
+    }
+
+    fn for_loop(init: Option<HirStmt>, update: Option<HirExpr>) -> HirForLoopStmt {
+        HirForLoopStmt {
+            init: init.map(Box::new),
+            condition: None,
+            update,
+            body: HirBlock::new(vec![], sp()),
+            meta: Default::default(),
+        }
+    }
+
+    /// `for (let i = 0; …; i = i + 1)` owns its induction: an early break
+    /// leaves no binding behind holding a different count.
+    #[test]
+    fn header_owning_its_induction_qualifies() {
+        let fl = for_loop(Some(decl_stmt(3)), Some(update_assign(3, int_lit(1))));
+        assert!(header_owns_its_induction(&fl));
+    }
+
+    /// `for (i = 0; …)` reuses an enclosing `i`, whose value after the loop
+    /// would differ once the rewrite breaks early.
+    #[test]
+    fn header_assigning_an_outer_local_is_refused() {
+        let init = HirStmt::new(HirStmtKind::Expression(update_assign(3, int_lit(0))), sp());
+        let fl = for_loop(Some(init), Some(update_assign(3, int_lit(1))));
+        assert!(!header_owns_its_induction(&fl));
+    }
+
+    #[test]
+    fn header_without_init_is_refused() {
+        let fl = for_loop(None, Some(update_assign(3, int_lit(1))));
+        assert!(!header_owns_its_induction(&fl));
+    }
+
+    /// An update writing some *other* local runs fewer times under the
+    /// early break, so its effect would differ.
+    #[test]
+    fn header_whose_update_writes_a_foreign_local_is_refused() {
+        let fl = for_loop(Some(decl_stmt(3)), Some(update_assign(9, int_lit(1))));
+        assert!(!header_owns_its_induction(&fl));
+    }
+
+    /// `for (let i = 0; …; i = f())` — the call would run fewer times.
+    #[test]
+    fn header_whose_update_value_has_an_effect_is_refused() {
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                args: Vec::new(),
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let fl = for_loop(Some(decl_stmt(3)), Some(update_assign(3, call)));
+        assert!(!header_owns_its_induction(&fl));
+    }
+
+    /// The whole rewrite through the visitor, on a C-style `for` whose body
+    /// is exactly `if (!flag) { flag = true; }`.
+    #[test]
+    fn c_style_for_body_is_rewritten_with_break() {
+        let then_block = HirBlock::new(vec![assign(0, bool_lit(true))], sp());
+        let if_stmt = HirIfStmt {
+            condition: not_local(0),
+            then_block,
+            else_arm: None,
+        };
+        let mut fl = for_loop(Some(decl_stmt(3)), Some(update_assign(3, int_lit(1))));
+        fl.body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
+        let mut stmt = HirStmt::new(HirStmtKind::ForLoop(fl), sp());
+
+        let forbidden = ForbiddenLocals::for_tests(&[], &[]);
+        let mut ids = NodeIdAllocator::new(0);
+        let mut rw = Rewriter {
+            forbidden: &forbidden,
+            ids: &mut ids,
+        };
+        axle_hir::visitor::HirVisitMut::visit_stmt(&mut rw, &mut stmt);
+
+        let HirStmtKind::ForLoop(fl) = &stmt.kind else {
+            panic!("still a for-loop");
+        };
+        assert_eq!(fl.body.stmts.len(), 2, "break-check + hoisted assign");
+        let HirStmtKind::If(check) = &fl.body.stmts[0].kind else {
+            panic!("first stmt must be the break-check");
+        };
+        assert!(matches!(
+            check.then_block.stmts.as_slice(),
+            [HirStmt {
+                kind: HirStmtKind::Break,
+                ..
+            }]
+        ));
+    }
+
+    /// The same body under a header that reuses an outer induction must be
+    /// left alone — the break would change `i`'s value after the loop.
+    #[test]
+    fn c_style_for_with_foreign_induction_is_left_alone() {
+        let then_block = HirBlock::new(vec![assign(0, bool_lit(true))], sp());
+        let if_stmt = HirIfStmt {
+            condition: not_local(0),
+            then_block,
+            else_arm: None,
+        };
+        let init = HirStmt::new(HirStmtKind::Expression(update_assign(3, int_lit(0))), sp());
+        let mut fl = for_loop(Some(init), Some(update_assign(3, int_lit(1))));
+        fl.body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
+        let mut stmt = HirStmt::new(HirStmtKind::ForLoop(fl), sp());
+
+        let forbidden = ForbiddenLocals::for_tests(&[], &[]);
+        let mut ids = NodeIdAllocator::new(0);
+        let mut rw = Rewriter {
+            forbidden: &forbidden,
+            ids: &mut ids,
+        };
+        axle_hir::visitor::HirVisitMut::visit_stmt(&mut rw, &mut stmt);
+
+        let HirStmtKind::ForLoop(fl) = &stmt.kind else {
+            panic!("still a for-loop");
+        };
+        assert_eq!(fl.body.stmts.len(), 1, "body untouched");
+        assert!(matches!(fl.body.stmts[0].kind, HirStmtKind::If(_)));
     }
 
     /// `rewrite_body_with_break` turns `[If(!flag, [flag=true], …)]` into
