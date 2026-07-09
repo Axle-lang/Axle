@@ -24,7 +24,9 @@
 //! codegen emits the guard.
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::aggregates::array::static_size_bytes;
+use crate::hir_codegen::aggregates::array::{
+    attach_alloc_align, attach_dereferenceable, static_size_bytes,
+};
 use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::ProgramCodegen;
@@ -134,6 +136,17 @@ fn emit_buffer_alloc<'ctx, 'hir>(
             let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
             let huge = cg.declare_runtime_fn(ops.allocator, huge_ty)?;
             let site = cg.ir().call(huge, &[total.into()], labels::LL_MALLOC_ARR)?;
+            // The huge buffer is a fresh, container-owned allocation
+            // (`noalias` comes from the `__axle_runtime_huge_alloc` decl):
+            // give the optimiser the element alignment, and — the huge tier
+            // is only stamped for a constant total — the
+            // `dereferenceable_or_null(N)` byte count, so loads through the
+            // buffer can be hoisted / vectorised. Parity with the const
+            // malloc/calloc array paths.
+            attach_alloc_align(cg, site, elem_ty);
+            if let Some(bytes) = total.get_zero_extended_constant() {
+                attach_dereferenceable(cg, site, bytes);
+            }
             Ok(expect_ptr(
                 llvm_helpers::call_site_basic(site)
                     .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
