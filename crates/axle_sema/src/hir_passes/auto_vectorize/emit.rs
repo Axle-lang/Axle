@@ -14,20 +14,35 @@ use axle_hir::{
     ArithOp, CmpOp, FpMode, HirArithBinary, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget,
     HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIndexExpr,
     HirLValue, HirLocal, HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId,
-    VectorOp, VectorShape,
+    UnaryOp, VectorOp, VectorShape,
 };
 
 /// Source name given to the synthesised vector-loop induction local.
 const AUTOVEC_IV_NAME: &str = "autovec.iv";
 
+/// `true` when `rhs` is a literal divisor no lane can trap on.
+///
+/// Integer division aborts on `0`, and on `-1` paired with `INT_MIN`
+/// (the quotient overflows). Float division aborts on either zero —
+/// `-0.0 == 0.0`, so one comparison covers both. Every other operand
+/// shape, literal or not, is refused.
+fn divisor_cannot_trap(rhs: &HirExpr) -> bool {
+    match &rhs.kind {
+        HirExprKind::IntLiteral(v) => *v != 0 && *v != -1,
+        HirExprKind::FloatLiteral(f) => *f != 0.0,
+        _ => false,
+    }
+}
+
 impl Vectorizer<'_> {
     /// Recursively rebuild the scalar RHS as a `Vec<elem, lanes>` value:
     /// each same-index load `s[induction]` becomes a `VectorLoad` over
     /// the vector loop's own induction `iv`, each loop-invariant scalar
-    /// becomes a `Splat`, and `+ - * /` stay as a Vec-typed
-    /// `ArithBinary`. Returns `None` for any shape that can't be
-    /// vectorised (a shifted / foreign index, `i` used as a value, a
-    /// non-arith op, a side-effecting or wrong-typed leaf).
+    /// becomes a `Splat`, and `+ - *` (plus `/` by a provably safe literal
+    /// divisor) stay as a Vec-typed `ArithBinary`. Integer negation lowers
+    /// to `0 - x`. Returns `None` for any shape that can't be vectorised
+    /// (a shifted / foreign index, `i` used as a value, a non-arith op, a
+    /// side-effecting or wrong-typed leaf).
     pub(super) fn build_vec(&mut self, expr: &HirExpr, ctx: &VecCtx) -> Option<HirExpr> {
         match &expr.kind {
             HirExprKind::Index(HirIndexExpr { receiver, idx, .. }) => {
@@ -62,15 +77,37 @@ impl Vectorizer<'_> {
                 }
                 Some(self.splat(expr, ctx.shape))
             }
-            // `Div` is deliberately excluded: the scalar float path
-            // traps on a zero divisor (`ops::arith::arith_float`), but
-            // the Vec-typed `arith_vector` path emits a bare `fdiv` with
-            // no per-lane guard — vectorising a division would silently
-            // drop that trap. `+ - *` have no such divisor-zero
-            // semantics, so a loop containing `/` is left scalar (and
-            // keeps its guard).
+            // `-x` on integer lanes → `0 - x`, exact under wraparound.
+            // Float negation is *not* `0.0 - x` (they differ at `x = +0.0`,
+            // which IEEE distinguishes from `-0.0`), and the HIR has no
+            // vector unary op, so float negation stays scalar.
+            HirExprKind::Unary(u) if matches!(u.op, UnaryOp::Neg) && !ctx.shape.elem.is_float() => {
+                let operand = self.build_vec(&u.operand, ctx)?;
+                let zero =
+                    self.build_expr(expr.span, ctx.elem_ty.clone(), HirExprKind::IntLiteral(0));
+                let zero_vec = self.splat(&zero, ctx.shape);
+                let vec_ty = ctx.shape.vec();
+                Some(self.build_expr(
+                    expr.span,
+                    vec_ty.clone(),
+                    HirExprKind::ArithBinary(HirArithBinary {
+                        signedness: axle_hir::ScalarSignedness::default(),
+                        op: ArithOp::Sub,
+                        lhs: Box::new(zero_vec),
+                        rhs: Box::new(operand),
+                        unified_ty: vec_ty,
+                    }),
+                ))
+            }
+            // `Div` rides along only when its divisor is a literal that
+            // provably cannot trap. `arith_vector` does emit a per-lane
+            // divide guard, so a runtime divisor would still abort — but on
+            // a whole chunk rather than on the offending element, changing
+            // which stores happened first. A constant safe divisor sidesteps
+            // the question entirely; anything else keeps the loop scalar.
             HirExprKind::ArithBinary(ab)
-                if matches!(ab.op, ArithOp::Add | ArithOp::Sub | ArithOp::Mul) =>
+                if matches!(ab.op, ArithOp::Add | ArithOp::Sub | ArithOp::Mul)
+                    || (matches!(ab.op, ArithOp::Div) && divisor_cannot_trap(&ab.rhs)) =>
             {
                 if let Some(fma) = self.try_build_fma(ab, ctx, expr.span) {
                     return Some(fma);
@@ -732,36 +769,105 @@ mod tests {
         assert!(matches!(built.kind, HirExprKind::ArithBinary(_)));
     }
 
-    // ── build_vec: Div rejects (zero-divisor trap would be dropped) ──
+    // ── build_vec: safe-literal Div and integer negation ─────────────
 
-    #[test]
-    fn test_build_vec_rejects_div_to_preserve_zero_divisor_trap() {
-        let mut ids = fresh_alloc();
-        let mut locals = vec![];
-        let mut v = make_vectorizer(&mut ids, &mut locals);
-        let induction = LocalId::new(0);
-        let iv = LocalId::new(1);
-        let ctx = i32x4_ctx(induction, iv);
-        let recv = array_local(10);
-        let idx = local_expr(0, HirType::I32);
-        let load = index_expr(recv, idx);
-        // `load / 2` — Div on a vectorisable leaf must reject.
-        let div_expr = HirExpr::new(
+    fn i32_arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
             HirNodeId::new(0),
             span(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 signedness: axle_hir::ScalarSignedness::default(),
-                op: ArithOp::Div,
-                lhs: Box::new(load),
-                rhs: Box::new(i32_lit(2)),
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
                 unified_ty: HirType::I32,
             }),
-        );
-        assert!(
-            v.build_vec(&div_expr, &ctx).is_none(),
-            "Div must not vectorise (would drop zero-divisor trap)"
-        );
+        )
+    }
+
+    /// `s[i] / 8` — a literal divisor no lane can trap on.
+    #[test]
+    fn test_build_vec_accepts_div_by_a_safe_literal() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let ctx = i32x4_ctx(LocalId::new(0), LocalId::new(1));
+        let load = index_expr(array_local(10), local_expr(0, HirType::I32));
+        let div = i32_arith(ArithOp::Div, load, i32_lit(8));
+        let built = v.build_vec(&div, &ctx).expect("safe literal divisor");
+        assert!(matches!(built.kind, HirExprKind::ArithBinary(_)));
+    }
+
+    /// `/ 0` aborts, and `/ -1` overflows at `INT_MIN`.
+    #[test]
+    fn test_build_vec_rejects_div_by_zero_or_minus_one() {
+        for divisor in [0, -1] {
+            let mut ids = fresh_alloc();
+            let mut locals = vec![];
+            let mut v = make_vectorizer(&mut ids, &mut locals);
+            let ctx = i32x4_ctx(LocalId::new(0), LocalId::new(1));
+            let load = index_expr(array_local(10), local_expr(0, HirType::I32));
+            let div = i32_arith(ArithOp::Div, load, i32_lit(divisor));
+            assert!(
+                v.build_vec(&div, &ctx).is_none(),
+                "`/ {divisor}` can trap and must stay scalar"
+            );
+        }
+    }
+
+    /// A runtime divisor keeps the loop scalar: the vector guard aborts on
+    /// a whole chunk, changing which stores already happened.
+    #[test]
+    fn test_build_vec_rejects_div_by_a_runtime_value() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let ctx = i32x4_ctx(LocalId::new(0), LocalId::new(1));
+        let load = index_expr(array_local(10), local_expr(0, HirType::I32));
+        let div = i32_arith(ArithOp::Div, load, local_expr(7, HirType::I32));
+        assert!(v.build_vec(&div, &ctx).is_none());
+    }
+
+    fn neg_of(operand: HirExpr, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            ty,
+            HirExprKind::Unary(axle_hir::HirUnaryExpr {
+                op: UnaryOp::Neg,
+                operand: Box::new(operand),
+            }),
+        )
+    }
+
+    /// `-s[i]` on integer lanes becomes `0 - s[i]`, exact under wraparound.
+    #[test]
+    fn test_build_vec_lowers_integer_negation_to_zero_minus_x() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let ctx = i32x4_ctx(LocalId::new(0), LocalId::new(1));
+        let load = index_expr(array_local(10), local_expr(0, HirType::I32));
+        let built = v
+            .build_vec(&neg_of(load, HirType::I32), &ctx)
+            .expect("integer negation vectorises");
+        let HirExprKind::ArithBinary(ab) = &built.kind else {
+            panic!("expected `0 - x`, got {:?}", built.kind);
+        };
+        assert!(matches!(ab.op, ArithOp::Sub));
+    }
+
+    /// Float negation is not `0.0 - x`: they differ at `x = +0.0`, which
+    /// IEEE distinguishes from `-0.0`. It stays scalar.
+    #[test]
+    fn test_build_vec_leaves_float_negation_scalar() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let ctx = f32x4_ctx(LocalId::new(0), LocalId::new(1));
+        let load = index_expr(f32_array_local(10), local_expr(0, HirType::I32));
+        assert!(v.build_vec(&neg_of(load, HirType::F32), &ctx).is_none());
     }
 
     // ── build_vec: Add/Sub/Mul accept ───────────────────────────────
