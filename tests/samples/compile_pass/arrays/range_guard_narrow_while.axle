@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// Soundness guard for value-range loop-guard narrowing (`hir_analyses::range`):
+// a `while (j < N)` body may treat `j` as `<= N-1`, so `arr[j]` into a
+// length-N static array elides its bounds check — the sieve marking-store
+// shape. Both a unit-stride and a strided (`j += step`) monotone induction
+// are exercised; a wrongly-narrowed range that let `j` reach `N` would fault
+// or corrupt. Self-verifying against closed forms.
+
+fn main() : i32 {
+    let N : i64 = 100000;
+    let a : i64[100000] = i64[100000];
+
+    // Unit-stride marking, guarded by `j < N`.
+    let j : i64 = 0;
+    while (j < N) {
+        a[j] = j;
+        j = j + 1;
+    }
+    let sum : i64 = 0;
+    for (i of 0..100000) {
+        sum = sum + a[i];
+    }
+    if (sum != (N - 1) * N / 2) {
+        return 1;
+    }
+
+    // Strided marking (Eratosthenes shape): j starts at a non-constant base
+    // and grows by `step`, guarded by `j < N`. j stays in [base, N-1].
+    let step : i64 = 7;
+    let base : i64 = step * step;          // non-constant lower bound
+    let k : i64 = base;
+    let hits : i64 = 0;
+    while (k < N) {
+        a[k] = a[k] + 1;
+        hits = hits + 1;
+        k = k + step;
+    }
+    // Count of {base, base+step, …} below N.
+    if (hits != (N - base + step - 1) / step) {
+        return 2;
+    }
+    if (hits <= 0) {
+        return 3;
+    }
+
+    Console::println(sum);
+    Console::println(hits);
+    return 0;
+}

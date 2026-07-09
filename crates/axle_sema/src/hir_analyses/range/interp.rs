@@ -16,13 +16,14 @@
 //! invalidate the loop-control range assumption (mirrors the demotion in
 //! `index_signedness`).
 
-use crate::hir_analyses::range::env::{env_set, join_env, widen_env, Env};
+use crate::hir_analyses::range::env::{env_get, env_set, join_env, widen_env, Env};
 use crate::hir_analyses::range::eval::{eval, eval_pure};
 use crate::hir_analyses::range::RangeCtx;
 use axle_hir::{
-    HirBlock, HirElse, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId,
+    CmpOp, HirBlock, HirElse, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId,
+    LogicOp,
 };
-use axle_sema_kernel::interval::Interval;
+use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
 use std::collections::HashSet;
 
 /// Fixpoint round cap. Under the 0-threshold widening each tracked
@@ -76,6 +77,9 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
         HirStmtKind::While(w) => run_loop(ctx, env, None, stamp, |c, e, s| {
             let mut e = e;
             eval(c, &mut e, &mut w.condition, s);
+            // The body runs only when the guard holds, so refine the env by it
+            // (`while (j < N)` ⇒ the body sees `j <= N-1`).
+            narrow_true(c, &mut e, &w.condition);
             exec_block(c, &mut w.body, e, s)
         }),
         HirStmtKind::DoWhile(dw) => run_loop(ctx, env, None, stamp, |c, e, s| {
@@ -92,6 +96,7 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
                 let mut e = e;
                 if let Some(cond) = &mut fl.condition {
                     eval(c, &mut e, cond, s);
+                    narrow_true(c, &mut e, cond);
                 }
                 let mut e = exec_block(c, &mut fl.body, e, s);
                 if let Some(u) = &mut fl.update {
@@ -221,6 +226,82 @@ where
         post.remove(&v);
     }
     post
+}
+
+/// Refine `env` under the assumption that `cond` is true — the loop-guard
+/// filter that lets a `while (j < N)` body see `j <= N-1`. Only the simple
+/// `Local <cmp> expr` (and its mirror) and `&&` shapes tighten a range;
+/// every other condition leaves `env` unchanged (sound: a missed refinement
+/// only keeps a wider, still-valid range). Applied where the guard provably
+/// dominates the body (a `while` / `for` head), never a `do-while` tail.
+fn narrow_true(ctx: &RangeCtx, env: &mut Env, cond: &HirExpr) {
+    match &cond.kind {
+        HirExprKind::LogicBinary(l) if matches!(l.op, LogicOp::And) => {
+            // Both conjuncts hold on the taken edge.
+            narrow_true(ctx, env, &l.lhs);
+            narrow_true(ctx, env, &l.rhs);
+        }
+        HirExprKind::CmpBinary(c) => {
+            if let HirExprKind::Local(v) = &c.lhs.kind {
+                let bound = eval_pure(ctx, env, &c.rhs);
+                narrow_local(env, ctx, *v, c.op, bound);
+            } else if let HirExprKind::Local(v) = &c.rhs.kind {
+                let bound = eval_pure(ctx, env, &c.lhs);
+                narrow_local(env, ctx, *v, flip_cmp(c.op), bound);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Intersect `env[v]` with the constraint `v <op> bound`. A comparison
+/// against a range `bound = [blo, bhi]` yields the soundest one-sided bound
+/// (`v < bound` ⇒ `v <= bhi-1`, `v > bound` ⇒ `v >= blo+1`, …).
+fn narrow_local(env: &mut Env, ctx: &RangeCtx, v: LocalId, op: CmpOp, bound: Interval) {
+    let Interval::Range { lo: blo, hi: bhi } = bound else {
+        return;
+    };
+    let constraint = match op {
+        CmpOp::Less => Interval::range(NEG_INF, dec(bhi)),
+        CmpOp::LessEq => Interval::range(NEG_INF, bhi),
+        CmpOp::Greater => Interval::range(inc(blo), POS_INF),
+        CmpOp::GreaterEq => Interval::range(blo, POS_INF),
+        CmpOp::Eq => bound,
+        // `!=` cannot tighten a contiguous interval.
+        CmpOp::NotEq => return,
+    };
+    let refined = env_get(env, ctx, v).meet(constraint);
+    env_set(env, ctx, v, refined);
+}
+
+/// Flip a comparison when the tracked local is the right operand
+/// (`N > j` ⇒ `j < N`).
+fn flip_cmp(op: CmpOp) -> CmpOp {
+    match op {
+        CmpOp::Less => CmpOp::Greater,
+        CmpOp::LessEq => CmpOp::GreaterEq,
+        CmpOp::Greater => CmpOp::Less,
+        CmpOp::GreaterEq => CmpOp::LessEq,
+        CmpOp::Eq => CmpOp::Eq,
+        CmpOp::NotEq => CmpOp::NotEq,
+    }
+}
+
+/// Saturating `±1` that leaves the ∓∞ sentinels fixed.
+fn dec(x: i128) -> i128 {
+    if x == NEG_INF || x == POS_INF {
+        x
+    } else {
+        x.saturating_sub(1)
+    }
+}
+
+fn inc(x: i128) -> i128 {
+    if x == NEG_INF || x == POS_INF {
+        x
+    } else {
+        x.saturating_add(1)
+    }
 }
 
 /// The `[lo, hi-1]` (exclusive) / `[lo, hi]` (inclusive) interval a
