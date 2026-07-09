@@ -1,0 +1,56 @@
+// EXPECTED_EXIT: 0
+// A `for-of` body whose arena allocations are confined to one iteration
+// qualifies for the per-iteration arena scope: codegen wraps the body
+// between `axle_arena_mark` and `axle_arena_reset_to_mark`, so peak
+// arena footprint stays one iteration's worth instead of growing with
+// the trip count.
+//
+// `for-of` lowers outside `HirLoopBuilder` (its induction is a header
+// phi), so this exercises `loops::range::for_of_range`'s own wiring of
+// the scope rather than the shared builder's.
+//
+// The trip count is large enough that a missing per-iteration rewind
+// would grow the arena past a single 64 KiB chunk many times over; a
+// wrong rewind would instead free `p`'s operands mid-iteration. Exit 0
+// requires both the arithmetic and the lifetime to be right.
+
+use std::system::process::argc;
+
+class Wrap {
+    value : i64;
+
+    constructor(v : i64) {
+        self.value = v;
+    }
+}
+
+// Owns nothing, so no destructor: its borrowed arguments are
+// arena-promotable.
+class Pair {
+    n : i64;
+
+    constructor(a : Wrap, b : Wrap) {
+        self.n = a.value + b.value;
+    }
+}
+
+fn work(n : i64) : i64 {
+    let acc : i64 = 0;
+    for (i of 0 as i64..n) {
+        // Both `Wrap`s escape the block as borrowed ctor args but never
+        // the frame, and nothing outlives the iteration.
+        let p : Pair = new Pair(new Wrap(i), new Wrap(i + 1));
+        acc = acc + p.n;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    // argc() keeps `n` opaque to constant folding so the loop survives
+    // to the binary. With argc() == 1, n == 20000.
+    let n : i64 = 19999 + (argc() as i64);
+    // sum over i in [0, n) of (i + (i+1)) = n*n.
+    let expected : i64 = n * n;
+    if (work(n) != expected) { return 1; }
+    return 0;
+}

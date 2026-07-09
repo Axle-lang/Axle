@@ -170,14 +170,11 @@ This is **not** a roadmap item to fix — running per-object dtors would defeat 
   would be freed by the per-iteration reset then read on the next
   iteration — a use-after-free.
 
-  A `for-of` loop is the exception: it lowers through `loops::for_of_range`,
-  which builds its induction phi outside `HirLoopBuilder` and carries no
-  per-iteration mark. Sema therefore stamps `arena_per_iteration = false`
-  on every `ForOf` — stamping `true` would promise a per-iteration reset
-  codegen never emits, a sema↔codegen drift where the flag lies. The
-  function-exit `axle_arena_reset` still bounds total RSS; the
-  per-iteration bound simply does not apply until the range lowering
-  wires mark/reset.
+  Every loop form is stamped by that one rule — `while`, `do-while`,
+  `for`, and `for-of` over a `Range`. The last carries its induction as a
+  header φ and so builds its own blocks (`loops::range::for_of_range`)
+  rather than riding `HirLoopBuilder`, but it wires the same mark/rewind
+  pair around the body and reads the same stamped flag.
 - **Per-thread isolation.** A value produced in thread A's arena and
   referenced from thread B must be re-allocated as `Shared<T>`. Sema
   detects the flow and either rejects the cross-thread arena
