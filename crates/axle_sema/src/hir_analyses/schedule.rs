@@ -113,6 +113,13 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // `AnalysesRun` bit — an empty set keeps every guard (correct, just
         // unoptimised), like `scalar_signedness`.
         analysis!("div_guard", div_guard::compute),
+        // Value-range bounds-check elision — stamps `BoundsCheckPolicy::Elided`
+        // on array indices proven within `[0, N)` of a static-length receiver
+        // (a forward interval analysis with loop widening). Runs after
+        // `index_signedness` / `div_guard`. No `AnalysesRun` bit — an unproven
+        // index keeps the conservative `Checked` default, so an un-run pass
+        // can only lose optimisation, never miscompile (like `div_guard`).
+        analysis!("range", range::run),
         // Per-fn effective return type (`void main` → `i32 main`).
         analysis!(
             "main_signature",
@@ -206,6 +213,7 @@ mod tests {
         "index_signedness",
         "scalar_signedness",
         "div_guard",
+        "range",
         "main_signature",
         "tail_expr",
         "param_abi_attrs",

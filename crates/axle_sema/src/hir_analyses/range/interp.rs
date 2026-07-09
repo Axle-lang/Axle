@@ -1,0 +1,328 @@
+//! Structured abstract interpreter — drives the environment through a
+//! function body and, in `stamp` mode, elides provably-in-bounds index
+//! checks.
+//!
+//! Straight-line code threads the environment left to right; an `if`
+//! joins its branch environments at the merge; a loop runs its body to a
+//! **fixpoint with 0-threshold widening** (so it terminates) and then
+//! stamps the body once with the converged loop-head invariant — an
+//! over-approximation of every iteration's state, which is what makes an
+//! elision inside a loop sound. Cap exhaustion falls back to the ⊤
+//! environment (every index stays `Checked`).
+//!
+//! A `for-of` over a `lo..hi` range seeds its induction variable to
+//! `[lo, hi-1]` (or `[lo, hi]` when inclusive) — but only when the loop
+//! body never writes that variable, since a body reassignment would
+//! invalidate the loop-control range assumption (mirrors the demotion in
+//! `index_signedness`).
+
+use crate::hir_analyses::range::env::{env_set, join_env, widen_env, Env};
+use crate::hir_analyses::range::eval::{eval, eval_pure};
+use crate::hir_analyses::range::RangeCtx;
+use axle_hir::{
+    HirBlock, HirElse, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId,
+};
+use axle_sema_kernel::interval::Interval;
+use std::collections::HashSet;
+
+/// Fixpoint round cap. Under the 0-threshold widening each tracked
+/// endpoint moves at most a few times, so a real loop converges well
+/// within this bound; exhausting it falls back to the ⊤ environment
+/// (every index stays `Checked` — sound, just unoptimised).
+const WIDEN_ROUND_LIMIT: u32 = 32;
+
+/// Interpret a block, threading `env` through its statements and trailing
+/// expression. Returns the exit environment.
+pub(crate) fn exec_block(ctx: &RangeCtx, block: &mut HirBlock, mut env: Env, stamp: bool) -> Env {
+    for stmt in &mut block.stmts {
+        env = exec_stmt(ctx, stmt, env, stamp);
+    }
+    if let Some(result) = &mut block.result {
+        eval(ctx, &mut env, result, stamp);
+    }
+    env
+}
+
+fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> Env {
+    match &mut stmt.kind {
+        HirStmtKind::VariableDecl(d) => {
+            let iv = match &mut d.init {
+                Some(init) => eval(ctx, &mut env, init, stamp),
+                None => Interval::top(),
+            };
+            env_set(&mut env, ctx, d.local, iv);
+            env
+        }
+        HirStmtKind::Expression(e) => {
+            eval(ctx, &mut env, e, stamp);
+            env
+        }
+        HirStmtKind::Return(opt) => {
+            if let Some(e) = opt {
+                eval(ctx, &mut env, e, stamp);
+            }
+            env
+        }
+        HirStmtKind::If(i) => {
+            eval(ctx, &mut env, &mut i.condition, stamp);
+            let then_env = exec_block(ctx, &mut i.then_block, env.clone(), stamp);
+            let else_env = match &mut i.else_arm {
+                Some(HirElse::Block(b)) => exec_block(ctx, b, env.clone(), stamp),
+                Some(HirElse::ElseIf(s)) => exec_stmt(ctx, s, env.clone(), stamp),
+                None => env.clone(),
+            };
+            join_env(&then_env, &else_env)
+        }
+        HirStmtKind::While(w) => run_loop(ctx, env, None, stamp, |c, e, s| {
+            let mut e = e;
+            eval(c, &mut e, &mut w.condition, s);
+            exec_block(c, &mut w.body, e, s)
+        }),
+        HirStmtKind::DoWhile(dw) => run_loop(ctx, env, None, stamp, |c, e, s| {
+            let mut e = exec_block(c, &mut dw.body, e, s);
+            eval(c, &mut e, &mut dw.condition, s);
+            e
+        }),
+        HirStmtKind::ForLoop(fl) => {
+            // The init runs exactly once, before the loop.
+            if let Some(init) = &mut fl.init {
+                env = exec_stmt(ctx, init, env, stamp);
+            }
+            run_loop(ctx, env, None, stamp, |c, e, s| {
+                let mut e = e;
+                if let Some(cond) = &mut fl.condition {
+                    eval(c, &mut e, cond, s);
+                }
+                let mut e = exec_block(c, &mut fl.body, e, s);
+                if let Some(u) = &mut fl.update {
+                    eval(c, &mut e, u, s);
+                }
+                e
+            })
+        }
+        HirStmtKind::ForOf(fo) => {
+            eval(ctx, &mut env, &mut fo.iterable, stamp);
+            let written = axle_hir::collect_binding_writes(&fo.body).0;
+            let induction = induction_seed(ctx, &env, &fo.pattern, &fo.iterable, &written);
+            run_loop(ctx, env, induction, stamp, |c, e, s| {
+                exec_block(c, &mut fo.body, e, s)
+            })
+        }
+        HirStmtKind::Throw(t) => {
+            eval(ctx, &mut env, &mut t.value, stamp);
+            env
+        }
+        HirStmtKind::TryCatch(tc) => {
+            // A throw can leave the try block at any point, so each catch
+            // handler starts from the pre-try environment (conservative).
+            let mut merged = exec_block(ctx, &mut tc.try_block, env.clone(), stamp);
+            for clause in &mut tc.catches {
+                let ce = exec_block(ctx, &mut clause.body, env.clone(), stamp);
+                merged = join_env(&merged, &ce);
+            }
+            if let Some(fb) = &mut tc.finally_block {
+                merged = exec_block(ctx, fb, merged, stamp);
+            }
+            merged
+        }
+        HirStmtKind::TryResources(tr) => {
+            for r in &mut tr.resources {
+                eval(ctx, &mut env, &mut r.init, stamp);
+            }
+            exec_block(ctx, &mut tr.body, env, stamp)
+        }
+        HirStmtKind::Synchronized(s) => {
+            if let Some(lock) = &mut s.lock {
+                eval(ctx, &mut env, lock, stamp);
+            }
+            exec_block(ctx, &mut s.body, env, stamp)
+        }
+        HirStmtKind::SuperCall(sc) => {
+            for a in &mut sc.args {
+                eval(ctx, &mut env, a, stamp);
+            }
+            env
+        }
+        HirStmtKind::Block(b) => exec_block(ctx, b, env, stamp),
+        HirStmtKind::Defer(inner) => {
+            // A deferred statement runs at scope exit; its writes are not
+            // ordered here, so stamp its body but discard the env effect
+            // (keeping the pre-defer environment — conservative).
+            let _ = exec_stmt(ctx, inner, env.clone(), stamp);
+            env
+        }
+        // Compiler-inserted releases and control markers carry no user
+        // index site and write no tracked scalar local — pass the env
+        // through unchanged.
+        HirStmtKind::Break
+        | HirStmtKind::Continue
+        | HirStmtKind::Free(_)
+        | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::ReclaimSlot { .. }
+        | HirStmtKind::StringFree(_)
+        | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::StackDtor { .. }
+        | HirStmtKind::DropOwnedObject { .. }
+        | HirStmtKind::DropEnumPayload { .. }
+        | HirStmtKind::DropArray { .. }
+        | HirStmtKind::ArrayFill(_)
+        | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::NestedItem(_)
+        | HirStmtKind::Error => env,
+    }
+}
+
+/// Solve a loop to a fixpoint over the environment, then stamp its body
+/// once with the converged loop-head invariant and return the post-loop
+/// environment.
+///
+/// `induction` seeds a `for-of` counter to its range each round (the loop
+/// control owns it). `transfer` runs one iteration's env effect; it is
+/// called dry (`stamp = false`) during the fixpoint and once with the
+/// caller's `stamp` for the final pass. On cap exhaustion the stamping
+/// head is ⊤ (empty env) — sound, no elision.
+fn run_loop<F>(
+    ctx: &RangeCtx,
+    entry: Env,
+    induction: Option<(LocalId, Interval)>,
+    stamp: bool,
+    mut transfer: F,
+) -> Env
+where
+    F: FnMut(&RangeCtx, Env, bool) -> Env,
+{
+    let mut head = entry.clone();
+    if let Some((v, iv)) = induction {
+        env_set(&mut head, ctx, v, iv);
+    }
+    let mut converged = false;
+    for _ in 0..WIDEN_ROUND_LIMIT {
+        let body_exit = transfer(ctx, head.clone(), false);
+        let mut cand = join_env(&head, &body_exit);
+        if let Some((v, iv)) = induction {
+            env_set(&mut cand, ctx, v, iv);
+        }
+        let widened = widen_env(&head, &cand);
+        if widened == head {
+            converged = true;
+            break;
+        }
+        head = widened;
+    }
+    let mut stamp_head = if converged { head } else { Env::new() };
+    if let Some((v, iv)) = induction {
+        env_set(&mut stamp_head, ctx, v, iv);
+    }
+    let exit = transfer(ctx, stamp_head, stamp);
+    // Post-loop: the zero-iteration path (entry) joined with the body
+    // exit; the induction variable leaves scope.
+    let mut post = join_env(&entry, &exit);
+    if let Some((v, _)) = induction {
+        post.remove(&v);
+    }
+    post
+}
+
+/// The `[lo, hi-1]` (exclusive) / `[lo, hi]` (inclusive) interval a
+/// `for v of lo..hi` binds to `v`, or `None` when the iterable is not a
+/// literal-shaped range, the bounds are unknown, or the loop body writes
+/// `v` (which would break the loop-control range assumption).
+fn induction_seed(
+    ctx: &RangeCtx,
+    env: &Env,
+    pattern: &HirForPattern,
+    iterable: &HirExpr,
+    written: &HashSet<LocalId>,
+) -> Option<(LocalId, Interval)> {
+    let HirForPattern::Identifier(v) = pattern else {
+        return None;
+    };
+    if written.contains(v) {
+        return None;
+    }
+    let HirExprKind::RangeBinary(r) = &iterable.kind else {
+        return None;
+    };
+    let lo = eval_pure(ctx, env, &r.lo);
+    let hi = eval_pure(ctx, env, &r.hi);
+    let upper = if r.inclusive {
+        hi
+    } else {
+        hi.sub(Interval::constant(1))
+    };
+    match (lo, upper) {
+        (Interval::Range { lo: a, .. }, Interval::Range { hi: b, .. }) => {
+            Some((*v, Interval::range(a, b)))
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirNodeId, HirRangeBinary, HirType, RangeSignedness};
+
+    fn ctx() -> RangeCtx {
+        RangeCtx::for_test(Default::default(), Default::default())
+    }
+
+    fn int_lit(n: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::IntLiteral(n),
+        )
+    }
+
+    fn range(lo: HirExpr, hi: HirExpr, inclusive: bool) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Range(Box::new(HirType::I64)),
+            HirExprKind::RangeBinary(HirRangeBinary {
+                inclusive,
+                lo: Box::new(lo),
+                hi: Box::new(hi),
+                signedness: RangeSignedness::MixedSigned,
+            }),
+        )
+    }
+
+    #[test]
+    fn test_induction_seed_exclusive_range_binds_lo_to_hi_minus_one() {
+        // `for i of 0..8` binds i ∈ [0, 7].
+        let ctx = ctx();
+        let env = Env::new();
+        let written = HashSet::new();
+        let iterable = range(int_lit(0), int_lit(8), false);
+        let seed = induction_seed(
+            &ctx,
+            &env,
+            &HirForPattern::Identifier(LocalId::new(0)),
+            &iterable,
+            &written,
+        );
+        assert_eq!(seed, Some((LocalId::new(0), Interval::range(0, 7))));
+    }
+
+    #[test]
+    fn test_induction_seed_written_var_is_not_seeded() {
+        // A body reassignment of the induction var forbids the range seed.
+        let ctx = ctx();
+        let env = Env::new();
+        let mut written = HashSet::new();
+        written.insert(LocalId::new(0));
+        let iterable = range(int_lit(0), int_lit(8), false);
+        let seed = induction_seed(
+            &ctx,
+            &env,
+            &HirForPattern::Identifier(LocalId::new(0)),
+            &iterable,
+            &written,
+        );
+        assert_eq!(seed, None);
+    }
+}

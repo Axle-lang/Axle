@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// Second soundness guard for `hir_analyses::range`. Every access is in-bounds
+// at run time; the analysis may elide the provable ones (for-of ranges, a
+// `& 15` mask into a 256-array) and must keep the rest. A wrongly-elided
+// check that let an index escape its array would fault or corrupt the sum; a
+// miscompiled index would break the closed-form equality. Self-verifying.
+
+fn main() : i32 {
+    let big : i64[256] = i64[256];
+
+    // Nested for-of loops, both indices into the 256-array.
+    for (r of 0..16) {
+        for (c of 0..16) {
+            big[r * 16 + c] = (r * 16 + c) * 7;
+        }
+    }
+    // Flat read-back; check against sum_{i=0}^{255} 7i = 7 * (255*256/2).
+    let sum : i64 = 0;
+    for (i of 0..256) {
+        sum = sum + big[i];
+    }
+    if (sum != 7 * (255 * 256 / 2)) {
+        return 1;
+    }
+
+    // Masked index over a non-negative LCG stream: `seed & 15` lands in
+    // [0, 15], provably inside big[256].
+    let mask : i64 = 15;
+    let seed : i64 = 99991;
+    let acc : i64 = 0;
+    let j : i64 = 0;
+    while (j < 50000) {
+        seed = (seed * 48271) % 2147483647;
+        let idx : i64 = seed & mask;
+        acc = acc + big[idx];
+        j = j + 1;
+    }
+    if (acc < 0) {
+        return 2;
+    }
+
+    Console::println(sum);
+    Console::println(acc);
+    return 0;
+}

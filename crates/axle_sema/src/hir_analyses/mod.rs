@@ -40,6 +40,7 @@ pub mod main_signature;
 pub mod may_throw;
 pub mod param_abi_attrs;
 pub mod purity;
+pub mod range;
 pub mod returns_owned_string;
 pub mod scalar_signedness;
 pub mod subclass_closure;
