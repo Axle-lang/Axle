@@ -63,15 +63,18 @@ observable side effects the reset would skip. Such classes are routed to
 heap or shared instead.
 
 A class that only **owns heap fields** (and so gets a *compiler-
-synthesised* destructor that just frees those fields) is different: when
-a `let p = new Container(...)` provably doesn't escape its frame and its
-whole owned graph is arena-eligible, the compiler inlines the constructor
-at the allocation site, promotes each owned child into the arena, and
-drops the synthesised destructor for that instance — the bulk reset
-reclaims the children. So `class Pair { a : Wrap; b : Wrap; }` used
-locally allocates its `Wrap`s in the arena with zero `malloc`. A child
-that itself owns heap, a reassigned field, or an escaping container keeps
-the ordinary heap path.
+synthesised* destructor that just frees those fields) follows one rule:
+**a child's tier follows its container's.** When a `let p = new
+Container(...)` provably doesn't escape its frame, the compiler inlines the
+constructor at the allocation site, promotes the container to the stack,
+promotes each single-write owned child onto the stack with it, and drops
+the synthesised destructor for that instance — the frame pop reclaims the
+whole graph. So `class Pair { a : Wrap; b : Wrap; }` used locally puts the
+`Pair` and both `Wrap`s on the stack with zero `malloc`; the optimiser then
+dissolves the entire graph into registers (there's no allocation left to
+optimise). A child that itself owns heap, a reassigned field, or an
+escaping container keeps the ordinary heap path — and when the container
+escapes, its children stay on the heap with it, freed by the destructor.
 
 Stdlib **handle classes** (registry-backed integer handles like
 `ReentrantLock`, `BoundedChannel`, `ThreadPoolExecutor`) also
