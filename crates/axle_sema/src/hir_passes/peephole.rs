@@ -11,25 +11,38 @@
 //!
 //!   * `x + 0`, `0 + x`               → `x`
 //!   * `x - 0`                        → `x`
+//!   * `0 - x`                        → `-x`
 //!   * `x * 1`, `1 * x`               → `x`
 //!   * `x * 0`, `0 * x`               → `0`
 //!   * `x / 1`                        → `x`
 //!   * `x % 1`                        → `0`  (when `x` is pure)
 //!   * `x | 0`, `x ^ 0`               → `x`
 //!   * `x & 0`                        → `0`
+//!   * `x & -1`                       → `x`
+//!   * `x | -1`                       → `-1` (when the erased side is pure)
 //!   * `x << 0`, `x >> 0`             → `x`
 //!   * `c ? x : x`                    → `x`  (when `c` is pure, branches equal)
 //!   * `x ^ x`, `x - x`               → `0`  (when `x` is a pure leaf)
 //!   * `x & x`, `x | x`               → `x`  (idem)
 //!   * `x == x`                       → `true`  (non-float operands; idem)
 //!   * `x != x`                       → `false` (non-float operands; idem)
+//!   * `x < x`, `x > x`               → `false` (idem)
+//!   * `x <= x`, `x >= x`             → `true`  (idem)
+//!   * `-(-x)`, `~(~x)`               → `x`  (involutions)
 //!   * `!!b`                          → `b`  (bool double-negation)
+//!   * `b == true`, `b != false`      → `b`
+//!   * `b == false`, `b != true`      → `!b`
+//!   * `b && true`, `b || false`      → `b`
+//!   * `b && false`, `b || true`      → `false` / `true` (when `b` is pure)
 //!
-//! Comparison folds (`x == x`, `x != x`, and the `!(x < y)` →
-//! `x >= y` inversion) are gated to non-float operands: IEEE NaN makes
-//! `x == x` false and `x != x` true, so float self-comparisons and
-//! float `!(cmp)` are left for codegen to emit with the correct
-//! ordered / unordered `fcmp` predicate.
+//! Comparison folds (the reflexive `x == x` … `x >= x` family, and the
+//! `!(x < y)` → `x >= y` inversion) are gated to non-float operands:
+//! IEEE NaN makes `x == x` false and `x != x` true, and leaves every
+//! ordered predicate false, so float self-comparisons and float
+//! `!(cmp)` are left for codegen to emit with the correct ordered /
+//! unordered `fcmp` predicate. Arithmetic negation is exempt: `-(-x)`
+//! only flips the sign bit twice, which is exact for IEEE floats
+//! (NaN payloads and ±0.0 included) as well as for wrapping integers.
 //!
 //! The catalogue intentionally stops at simplifications LLVM's
 //! instcombine also performs at -O1+. The HIR-level rewrite matters for
@@ -38,7 +51,10 @@
 //! alone because neither side is itself a literal.
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirProgram, HirType, UnaryOp};
+use axle_hir::{
+    ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirProgram, HirType, HirUnaryExpr, LogicOp,
+    UnaryOp,
+};
 
 pub(super) fn run(program: &mut HirProgram) {
     let mut p = Peephole;
@@ -71,6 +87,13 @@ fn try_rewrite_in_place(expr: &mut HirExpr) {
     // booleans irrespective of operand type.
     if matches!(expr.ty, HirType::Bool) {
         try_rewrite_bool_pattern(expr);
+        return;
+    }
+    // `-(-x)` before the integer gate: double negation is an involution
+    // on IEEE floats too (it flips the sign bit twice, so NaN payloads
+    // and ±0.0 survive bit-for-bit).
+    if matches!(expr.kind, HirExprKind::Unary(_)) {
+        collapse_involution(expr);
         return;
     }
     if !expr.ty.is_integer() {
@@ -108,6 +131,15 @@ fn rewrite_arith(expr: &mut HirExpr) {
         ArithOp::Sub if ab.lhs.same_pure_leaf(&ab.rhs) => {
             expr.kind = HirExprKind::IntLiteral(0);
         }
+        // 0 - x → -x  (one instruction, no materialised zero). Reached
+        // only for integers: at `x = +0.0` the float `0.0 - x` is `+0.0`
+        // while `-x` is `-0.0`, a difference IEEE observes.
+        ArithOp::Sub if lhs_zero => {
+            expr.kind = HirExprKind::Unary(HirUnaryExpr {
+                op: UnaryOp::Neg,
+                operand: ab.rhs.clone(),
+            });
+        }
         // x * 1 / 1 * x → x
         ArithOp::Mul if rhs_one => *expr = (*ab.lhs).clone(),
         ArithOp::Mul if lhs_one => *expr = (*ab.rhs).clone(),
@@ -130,8 +162,9 @@ fn rewrite_arith(expr: &mut HirExpr) {
     }
 }
 
-/// Integer bitwise identities — `x|0`, `x^0`, `x<<0`, `x>>0`, idempotent
-/// `x&x` / `x|x`, and (only when the erased side is pure) `x&0` / `x^x`.
+/// Integer bitwise identities — `x|0`, `x^0`, `x&-1`, `x<<0`, `x>>0`,
+/// idempotent `x&x` / `x|x`, and (only when the erased side is pure)
+/// `x&0` / `x|-1` / `x^x`.
 /// Mutates `expr` in place; no-op otherwise. Caller guarantees `BitBinary`.
 fn rewrite_bitwise(expr: &mut HirExpr) {
     let HirExprKind::BitBinary(bb) = &expr.kind else {
@@ -140,6 +173,10 @@ fn rewrite_bitwise(expr: &mut HirExpr) {
     let op = bb.op;
     let rhs_zero = literal_eq(&bb.rhs, 0);
     let lhs_zero = literal_eq(&bb.lhs, 0);
+    // `-1` is the all-ones mask at every gated width: an `IntLiteral` is
+    // stored sign-extended, so the same `-1` matches `i8` … `i64`.
+    let rhs_ones = literal_eq(&bb.rhs, -1);
+    let lhs_ones = literal_eq(&bb.lhs, -1);
     match op {
         // x | 0 / 0 | x → x ; x ^ 0 / 0 ^ x → x
         BitOp::Or | BitOp::Xor if rhs_zero => *expr = (*bb.lhs).clone(),
@@ -150,6 +187,16 @@ fn rewrite_bitwise(expr: &mut HirExpr) {
         }
         BitOp::And if lhs_zero && is_droppable_arith(&bb.rhs) => {
             expr.kind = HirExprKind::IntLiteral(0);
+        }
+        // x & -1 / -1 & x → x  (masking with all ones keeps every bit)
+        BitOp::And if rhs_ones => *expr = (*bb.lhs).clone(),
+        BitOp::And if lhs_ones => *expr = (*bb.rhs).clone(),
+        // x | -1 → -1  (only when the erased side is pure)
+        BitOp::Or if rhs_ones && is_droppable_arith(&bb.lhs) => {
+            expr.kind = HirExprKind::IntLiteral(-1);
+        }
+        BitOp::Or if lhs_ones && is_droppable_arith(&bb.rhs) => {
+            expr.kind = HirExprKind::IntLiteral(-1);
         }
         // x << 0 / x >> 0 / x >>> 0 → x  (shifts by 0 are identity)
         BitOp::Shl | BitOp::Shr | BitOp::Ushr if rhs_zero => *expr = (*bb.lhs).clone(),
@@ -165,9 +212,31 @@ fn rewrite_bitwise(expr: &mut HirExpr) {
     }
 }
 
-/// Bool-typed peepholes: `!!b` → `b`, `x == x` → `true`,
-/// `x != x` → `false`. Kept separate from the integer dispatch so
-/// the `expr.ty` gate up front documents which arm is reachable.
+/// `-(-x)` → `x` and `~(~x)` → `x`. Both operators are involutions:
+/// arithmetic negation flips the sign bit (exact for wrapping integers,
+/// where `-(-i64::MIN)` is `i64::MIN`, and for IEEE floats, where the
+/// bit pattern is restored even for NaN and ±0.0); bitwise complement
+/// flips every bit. Caller guarantees `Unary`.
+fn collapse_involution(expr: &mut HirExpr) {
+    let HirExprKind::Unary(outer) = &expr.kind else {
+        return;
+    };
+    let HirExprKind::Unary(inner) = &outer.operand.kind else {
+        return;
+    };
+    let involutive = matches!(
+        (outer.op, inner.op),
+        (UnaryOp::Neg, UnaryOp::Neg) | (UnaryOp::BitNot, UnaryOp::BitNot)
+    );
+    if involutive {
+        *expr = (*inner.operand).clone();
+    }
+}
+
+/// Bool-typed peepholes: `!!b` → `b`, the reflexive comparison family,
+/// comparison against a bool literal, and the short-circuit identities.
+/// Kept separate from the integer dispatch so the `expr.ty` gate up
+/// front documents which arm is reachable.
 fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
     // `!CmpBinary(op, x, y)` → `CmpBinary(invert(op), x, y)` — cheaper
     // than emitting `xor i1 ..., true` after the cmp. Done before the
@@ -198,6 +267,9 @@ fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
             }
         }
     }
+    if fold_bool_literal_compare(expr) || fold_short_circuit(expr) {
+        return;
+    }
     match &expr.kind {
         // !!b — `Unary { op: Not, operand: Unary { op: Not, .. } }`
         HirExprKind::Unary(outer) if matches!(outer.op, UnaryOp::LogicalNot) => {
@@ -208,20 +280,94 @@ fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
             }
         }
         // Reflexive fold is sound only for non-float operands: when `x`
-        // is NaN, `x == x` is false and `x != x` is true, so folding to
-        // `true` / `false` would be wrong. Float self-comparisons fall
-        // through to codegen's `fcmp oeq` / `fcmp une`.
+        // is NaN, `x == x` is false, `x != x` is true, and every ordered
+        // predicate is false. Float self-comparisons fall through to
+        // codegen's `fcmp oeq` / `fcmp une`.
         HirExprKind::CmpBinary(cb)
             if cb.lhs.same_pure_leaf(&cb.rhs) && !cb.unified_ty.is_float() =>
         {
-            match cb.op {
-                CmpOp::Eq => expr.kind = HirExprKind::BoolLiteral(true),
-                CmpOp::NotEq => expr.kind = HirExprKind::BoolLiteral(false),
-                // `x < x` / `x <= x` / etc. left to const_fold or instcombine.
-                _ => {}
-            }
+            let folded = match cb.op {
+                CmpOp::Eq | CmpOp::LessEq | CmpOp::GreaterEq => true,
+                CmpOp::NotEq | CmpOp::Less | CmpOp::Greater => false,
+            };
+            expr.kind = HirExprKind::BoolLiteral(folded);
         }
         _ => {}
+    }
+}
+
+/// `b == true` / `b != false` → `b`; `b == false` / `b != true` → `!b`.
+/// Bool operands are exactly `{0, 1}`, so no NaN gate applies. Only the
+/// literal side is erased, so no purity gate applies either. Returns
+/// whether the rewrite fired.
+fn fold_bool_literal_compare(expr: &mut HirExpr) -> bool {
+    let HirExprKind::CmpBinary(cb) = &expr.kind else {
+        return false;
+    };
+    if !matches!(cb.unified_ty, HirType::Bool) {
+        return false;
+    }
+    // Two literals is `const_fold`'s business, not ours.
+    let (literal, other) = match (bool_literal(&cb.lhs), bool_literal(&cb.rhs)) {
+        (Some(_), Some(_)) => return false,
+        (Some(v), None) => (v, &cb.rhs),
+        (None, Some(v)) => (v, &cb.lhs),
+        (None, None) => return false,
+    };
+    // `== true` and `!= false` keep the operand; the other two negate it.
+    let keeps_operand = match cb.op {
+        CmpOp::Eq => literal,
+        CmpOp::NotEq => !literal,
+        // Ordered comparison of bools is never lowered by sema.
+        _ => return false,
+    };
+    let other = (**other).clone();
+    expr.kind = if keeps_operand {
+        other.kind
+    } else {
+        HirExprKind::Unary(HirUnaryExpr {
+            op: UnaryOp::LogicalNot,
+            operand: Box::new(other),
+        })
+    };
+    true
+}
+
+/// `b && true` / `b || false` → `b`, and `b && false` / `b || true` →
+/// the absorbing literal. The absorbing direction erases `b` unevaluated,
+/// so it is gated on `b` being droppable — `&&` / `||` short-circuit, but
+/// the *left* operand always runs. Returns whether the rewrite fired.
+fn fold_short_circuit(expr: &mut HirExpr) -> bool {
+    let HirExprKind::LogicBinary(lb) = &expr.kind else {
+        return false;
+    };
+    // Fold on the right operand only: the left one is always evaluated,
+    // so `true && b` keeps `b` but must not drop the (already-run) left.
+    let Some(rhs) = bool_literal(&lb.rhs) else {
+        return false;
+    };
+    let identity = match lb.op {
+        LogicOp::And => true,
+        LogicOp::Or => false,
+    };
+    if rhs == identity {
+        // `b && true` / `b || false` → `b`
+        *expr = (*lb.lhs).clone();
+        return true;
+    }
+    // `b && false` → `false` / `b || true` → `true`, only when dropping
+    // `b`'s evaluation observes nothing.
+    if is_droppable_arith(&lb.lhs) {
+        expr.kind = HirExprKind::BoolLiteral(rhs);
+        return true;
+    }
+    false
+}
+
+fn bool_literal(expr: &HirExpr) -> Option<bool> {
+    match expr.kind {
+        HirExprKind::BoolLiteral(v) => Some(v),
+        _ => None,
     }
 }
 
@@ -361,6 +507,207 @@ mod tests {
         assert!(matches!(e.kind, HirExprKind::CmpBinary(_)));
     }
 
+    #[test]
+    fn int_self_less_folds_to_false() {
+        let mut e = cmp_expr(CmpOp::Less, HirType::I32);
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::BoolLiteral(false)));
+    }
+
+    #[test]
+    fn int_self_greater_folds_to_false() {
+        let mut e = cmp_expr(CmpOp::Greater, HirType::I32);
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::BoolLiteral(false)));
+    }
+
+    #[test]
+    fn int_self_less_eq_folds_to_true() {
+        let mut e = cmp_expr(CmpOp::LessEq, HirType::I32);
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::BoolLiteral(true)));
+    }
+
+    #[test]
+    fn int_self_greater_eq_folds_to_true() {
+        let mut e = cmp_expr(CmpOp::GreaterEq, HirType::I32);
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::BoolLiteral(true)));
+    }
+
+    /// NaN leaves every ordered predicate false, so `x <= x` is not `true`.
+    #[test]
+    fn float_self_less_eq_is_not_folded() {
+        let mut e = cmp_expr(CmpOp::LessEq, HirType::F64);
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::CmpBinary(_)));
+    }
+
+    fn unary(op: UnaryOp, ty: HirType, operand: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::Unary(HirUnaryExpr {
+                op,
+                operand: Box::new(operand),
+            }),
+        )
+    }
+
+    #[test]
+    fn double_negation_collapses_for_integers() {
+        let inner = unary(UnaryOp::Neg, HirType::I32, var());
+        let mut e = unary(UnaryOp::Neg, HirType::I32, inner);
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::Local(_)));
+    }
+
+    /// Unlike every other float fold, `-(-x)` is exact: negation only
+    /// flips the sign bit, so NaN payloads and ±0.0 come back unchanged.
+    #[test]
+    fn double_negation_collapses_for_floats() {
+        let inner = unary(UnaryOp::Neg, HirType::F64, local_of(HirType::F64));
+        let mut e = unary(UnaryOp::Neg, HirType::F64, inner);
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::Local(_)));
+    }
+
+    #[test]
+    fn double_bit_complement_collapses() {
+        let inner = unary(UnaryOp::BitNot, HirType::I32, var());
+        let mut e = unary(UnaryOp::BitNot, HirType::I32, inner);
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::Local(_)));
+    }
+
+    /// `-(~x)` is not an involution — the two operators must match.
+    #[test]
+    fn mixed_unary_pair_does_not_collapse() {
+        let inner = unary(UnaryOp::BitNot, HirType::I32, var());
+        let mut e = unary(UnaryOp::Neg, HirType::I32, inner);
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::Unary(_)));
+    }
+
+    #[test]
+    fn zero_minus_x_becomes_negation() {
+        let mut e = arith(ArithOp::Sub, lit(0), var());
+        try_rewrite_in_place(&mut e);
+        match &e.kind {
+            HirExprKind::Unary(u) => {
+                assert!(matches!(u.op, UnaryOp::Neg));
+                assert!(matches!(u.operand.kind, HirExprKind::Local(_)));
+            }
+            _ => panic!("expected `-x`, got {:?}", e.kind),
+        }
+    }
+
+    fn bool_lit(v: bool) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(v),
+        )
+    }
+
+    fn bool_cmp(op: CmpOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::Bool,
+            }),
+        )
+    }
+
+    #[test]
+    fn bool_eq_true_yields_the_operand() {
+        let mut e = bool_cmp(CmpOp::Eq, local_of(HirType::Bool), bool_lit(true));
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::Local(_)));
+    }
+
+    #[test]
+    fn bool_eq_false_yields_the_negated_operand() {
+        let mut e = bool_cmp(CmpOp::Eq, local_of(HirType::Bool), bool_lit(false));
+        try_rewrite_in_place(&mut e);
+        match &e.kind {
+            HirExprKind::Unary(u) => assert!(matches!(u.op, UnaryOp::LogicalNot)),
+            _ => panic!("expected `!b`, got {:?}", e.kind),
+        }
+    }
+
+    #[test]
+    fn bool_neq_true_yields_the_negated_operand() {
+        let mut e = bool_cmp(CmpOp::NotEq, bool_lit(true), local_of(HirType::Bool));
+        try_rewrite_in_place(&mut e);
+        match &e.kind {
+            HirExprKind::Unary(u) => assert!(matches!(u.op, UnaryOp::LogicalNot)),
+            _ => panic!("expected `!b`, got {:?}", e.kind),
+        }
+    }
+
+    fn logic(op: LogicOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::LogicBinary(axle_hir::HirLogicBinary {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            }),
+        )
+    }
+
+    #[test]
+    fn and_true_is_identity() {
+        let mut e = logic(LogicOp::And, local_of(HirType::Bool), bool_lit(true));
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::Local(_)));
+    }
+
+    #[test]
+    fn or_false_is_identity() {
+        let mut e = logic(LogicOp::Or, local_of(HirType::Bool), bool_lit(false));
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::Local(_)));
+    }
+
+    #[test]
+    fn and_false_absorbs_a_pure_left_operand() {
+        let mut e = logic(LogicOp::And, local_of(HirType::Bool), bool_lit(false));
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::BoolLiteral(false)));
+    }
+
+    /// `f() && false` must keep the call: `&&` short-circuits on its
+    /// right operand, never on its left, so `f()` always runs.
+    #[test]
+    fn and_false_keeps_an_impure_left_operand() {
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                args: Vec::new(),
+                callee_span: Span::dummy(),
+                effect: axle_hir::CallEffect::default(),
+            }),
+        );
+        let mut e = logic(LogicOp::And, call, bool_lit(false));
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::LogicBinary(_)));
+    }
+
     fn bit(op: BitOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
@@ -445,6 +792,35 @@ mod tests {
         let mut e = bit(BitOp::And, var(), lit(0));
         try_rewrite_in_place(&mut e);
         assert!(matches!(e.kind, HirExprKind::IntLiteral(0)));
+    }
+
+    #[test]
+    fn and_all_ones_is_identity() {
+        let mut e = bit(BitOp::And, var(), lit(-1));
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::Local(_)));
+    }
+
+    #[test]
+    fn or_all_ones_is_all_ones_when_other_pure() {
+        let mut e = bit(BitOp::Or, var(), lit(-1));
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::IntLiteral(-1)));
+    }
+
+    /// `(a / b) | -1` must keep the divide: it aborts on `b == 0`.
+    #[test]
+    fn or_all_ones_does_not_erase_div_trap() {
+        let b = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(1)),
+        );
+        let div = arith(ArithOp::Div, var(), b);
+        let mut e = bit(BitOp::Or, div, lit(-1));
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::BitBinary(_)));
     }
 
     #[test]
