@@ -32,8 +32,8 @@ pub enum Tier {
     /// frame pop ; lifetime tied to the surrounding function.
     Stack,
     /// Thread-local bump allocator. Reclaimed by
-    /// `axle_arena_reset` at function exit (or
-    /// `axle_arena_reset_to_mark` at a per-loop boundary).
+    /// `axle_arena_reset_to_mark` at function exit, and at a
+    /// per-loop-iteration boundary when sema stamps one.
     Arena,
     /// Owned heap allocation (libc `malloc` or
     /// `__axle_runtime_huge_alloc`). Single-owner ; freed

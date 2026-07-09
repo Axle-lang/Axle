@@ -6,7 +6,7 @@
 //!
 //!   1. [`ProgramCodegen::flush_pending_defers`]   (LIFO over defer_stack)
 //!   2. [`ProgramCodegen::emit_pending_cleanups`]   (synchronized unlocks, …)
-//!   3. [`super::functions::emit_arena_reset_if_used`]
+//!   3. [`ProgramCodegen::emit_arena_rewind_if_used`]
 //!   4. terminator (`ret <value>` / `ret void`)
 //!
 //! Routing every site through [`ProgramCodegen::emit_function_exit`]
@@ -19,7 +19,7 @@
 //!
 //! `Throw` is **not** routed through here. The unwind chain
 //! ([`super::ctx::cleanup::unwind_chain::run`]) uses the same
-//! defers → cleanups → arena_reset order as this clean-exit chain,
+//! defers → cleanups → arena rewind order as this clean-exit chain,
 //! but the throw site still needs to branch on try-scope presence
 //! (dispatch vs propagate) before emitting the chain — folding it
 //! into [`ExitReason`] would obscure that branch without removing
@@ -29,12 +29,11 @@
 //! clean exit is possible) is also not in [`ExitReason`] — those
 //! call sites emit `cg.ir().unreachable()` directly. None
 //! of the clean-exit chain runs in that case (defers / cleanups /
-//! arena_reset would themselves be unreachable), so funnelling them
+//! arena rewind would themselves be unreachable), so funnelling them
 //! through this dispatcher would only add a no-op branch.
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::widen_value_to_i64;
-use crate::hir_codegen::functions;
 use crate::hir_codegen::optimization::lifetime;
 use crate::hir_codegen::ProgramCodegen;
 use axle_common::abi::{fn_name, symbol};
@@ -83,11 +82,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         }
         // Canonical clean-exit chain — defers first (they may read
         // bindings the cleanup chain is about to invalidate), then
-        // synchronized unlocks, then the per-function arena reset.
+        // synchronized unlocks, then the per-function arena rewind.
         self.flush_pending_defers()?;
         self.emit_pending_cleanups()?;
         self.emit_owned_ffi_string_frees()?;
-        functions::emit_arena_reset_if_used(self)?;
+        self.emit_arena_rewind_if_used()?;
 
         // Close every alloca lifetime registered during body emission.
         // `mem::take` empties the vec so the

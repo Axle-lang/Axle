@@ -22,12 +22,16 @@
 //! - [`dense_map`] — [`dense_map::DenseMap`], the monotone-`u32`-keyed
 //!   id → slot store the back-end's per-function binding state rides
 //!   instead of a `HashMap` (direct indexing for ids minted in order).
+//! - [`globals`] — module-global definition ([`globals::define_tls_global`]),
+//!   the linkage / storage-class plumbing a back-end would otherwise
+//!   open-code against inkwell.
 
 #![forbid(unsafe_code)]
 
 pub mod builder;
 pub mod dense_map;
 pub mod diamond;
+pub mod globals;
 pub mod layout;
 
 #[cfg(test)]
@@ -39,4 +43,5 @@ pub use builder::{
 };
 pub use dense_map::DenseMap;
 pub use diamond::Diamond;
+pub use globals::define_tls_global;
 pub use layout::AbiLayout;

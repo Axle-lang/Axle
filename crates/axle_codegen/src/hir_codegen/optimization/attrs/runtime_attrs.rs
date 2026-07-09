@@ -314,6 +314,29 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // Arena mark snapshots the chunk / big-alloc counts and the bump
+    // cursor the caller hands it. It allocates nothing and frees
+    // nothing, never unwinds, and always returns.
+    (
+        sym::ARENA_MARK,
+        RuntimeAttrSet {
+            nounwind: true,
+            nofree: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
+    // Rewinding to a mark releases every chunk and big allocation taken
+    // since it — it DOES free, so `nofree` stays off, exactly as for
+    // `ARENA_RESET`. It never unwinds and always returns.
+    (
+        sym::ARENA_RESET_TO_MARK,
+        RuntimeAttrSet {
+            nounwind: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
     // Mutex lock may block indefinitely under contention, so it is NOT
     // `willreturn`; it synchronises, so NOT `nosync`. It still never
     // unwinds across the FFI boundary.
@@ -595,6 +618,8 @@ mod tests {
             sym::REFCOUNT_DECREMENT,
             sym::ARENA_ALLOCATE,
             sym::ARENA_RESET,
+            sym::ARENA_MARK,
+            sym::ARENA_RESET_TO_MARK,
             sym::MUTEX_LOCK,
             sym::MUTEX_UNLOCK,
             sym::NOW,
@@ -605,12 +630,16 @@ mod tests {
     }
 
     /// `nofree` is OFF for the helpers that free (or sit on the free
-    /// chain): `refcount_decrement` (last-drop → dtor + shared_free) and
-    /// `arena_reset` (recycles chunks).
+    /// chain): `refcount_decrement` (last-drop → dtor + shared_free),
+    /// `arena_reset` (recycles every chunk) and `arena_reset_to_mark`
+    /// (recycles the chunks taken since the mark).
     #[test]
     fn freeing_helpers_omit_nofree() {
         assert!(!entry(sym::REFCOUNT_DECREMENT).nofree);
         assert!(!entry(sym::ARENA_RESET).nofree);
+        assert!(!entry(sym::ARENA_RESET_TO_MARK).nofree);
+        // The mark only reads the allocator's counters.
+        assert!(entry(sym::ARENA_MARK).nofree);
         // …while the non-freeing ones keep it.
         assert!(entry(sym::REFCOUNT_INCREMENT).nofree);
         assert!(entry(sym::MUTEX_UNLOCK).nofree);

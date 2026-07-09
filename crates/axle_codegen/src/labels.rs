@@ -12,8 +12,11 @@ pub const LL_HEAP_ALLOC: &str = "heap.alloc";
 pub const LL_STACK_ALLOC: &str = "stack.alloc";
 pub const LL_ARENA_ALLOC: &str = "arena.alloc";
 pub const LL_SHARED_ALLOC: &str = "shared.alloc";
-pub const LL_ARENA_RESET_CALL: &str = "arena.reset";
 pub const LL_ARENA_MARK_CALL: &str = "arena.mark";
+/// The `@axle_arena_cursor` load feeding `axle_arena_mark`'s argument.
+/// Distinct from [`LL_ARENA_CUR_LOAD`] (the bump prologue's own load)
+/// so the two sites stay tellable apart in a dumped module.
+pub const LL_ARENA_MARK_CUR_LOAD: &str = "arena.mark.cur";
 pub const LL_ARENA_RESET_TO_MARK_CALL: &str = "arena.reset.to.mark";
 // Basic-block / SSA names emitted by the inlined arena fast-path
 // (`alloc::arena_inline::emit_arena_alloc`). Centralised here so

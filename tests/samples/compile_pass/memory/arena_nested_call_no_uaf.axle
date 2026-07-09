@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// The arena is one thread-local chunk pool shared by every live frame.
+// An arena-using callee must rewind to the bump position it inherited,
+// never release the whole pool: its caller may still be holding arena
+// objects. This sample fails loudly if it does.
+//
+// `argc()` keeps the seed opaque to constant folding, so the allocations
+// survive to the binary instead of being folded away.
+
+use std::system::process::argc;
+
+class Wrap {
+    value : i64;
+    constructor(v : i64) { self.value = v; }
+}
+
+// A borrowed constructor argument does not take ownership, so `Wrap`
+// stays destructor-free and its instances are arena-promotable.
+class Pair {
+    n : i64;
+    constructor(a : Wrap, b : Wrap) { self.n = a.value + b.value; }
+}
+
+// Arena-using callee: it allocates, then returns.
+fn callee(k : i64) : i64 {
+    let p : Pair = new Pair(new Wrap(k), new Wrap(k + 1));
+    return p.n;
+}
+
+fn caller(k : i64) : i64 {
+    let live : Wrap = new Wrap(k);
+    let guard : Pair = new Pair(live, live);
+    let side : i64 = callee(k);
+    if (side != guard.n + 1) {
+        return -1;
+    }
+    // A fresh arena allocation *after* the callee returned. Had the
+    // callee released the chunk pool, this request would be served
+    // `live`'s storage and overwrite it.
+    let fresh : Wrap = new Wrap(k + 999);
+    let fresh_pair : Pair = new Pair(fresh, fresh);
+    if (fresh_pair.n != 2 * (k + 999)) {
+        return -2;
+    }
+    // `live` predates the callee, so it must still read back `k`.
+    return live.value;
+}
+
+fn main() : i32 {
+    let k : i64 = 7 + (argc() as i64);
+    if (caller(k) != k) {
+        return 1;
+    }
+    return 0;
+}

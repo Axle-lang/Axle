@@ -44,7 +44,7 @@ pub(in crate::hir_codegen) fn effective_return_type(f: &HirFunction) -> Cow<'_, 
 ///   so both shapes route through `emit_function_exit(Return { value: None })`
 ///   with no value-side handling here.
 /// - Any other shape → `unreachable` direct (no defers / cleanups
-///   / arena_reset — those would themselves be unreachable). Sema's
+///   / arena rewind — those would themselves be unreachable). Sema's
 ///   `type_check` emits a "missing return" diagnostic so this
 ///   branch is unreachable in a sema-clean program; emitting
 ///   `unreachable` makes LLVM verify loud if one slips through.

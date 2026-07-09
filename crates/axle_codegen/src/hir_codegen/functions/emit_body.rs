@@ -75,13 +75,20 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // The "function uses arena" decision is precomputed by sema's
     // `analysis::arena_usage::compute` and stored on
     // `HirFunction::uses_arena`. Mirror the flag onto the per-fn
-    // `EmitState` slot so `emit_arena_reset_if_used` reads a single
+    // `EmitState` slot so the arena-scope helpers read a single
     // `bool` instead of dereferencing through `cg.hir.functions[i]`
     // at every exit path.
     emit.state.bindings.current_fn_uses_arena = f.uses_arena;
     emit.state.bindings.current_fn_is_program_entry = f.name == axle_common::abi::fn_name::MAIN;
 
     bind_parameters(&mut emit, llvm_fn, f)?;
+
+    // Snapshot the arena position this frame inherits, while the
+    // builder is still in the entry block: the mark must dominate
+    // every exit edge that rewinds to it. Emitted before any body
+    // allocation so the rewind reclaims exactly this frame's chunks
+    // and leaves the caller's untouched.
+    emit.cg.emit_arena_mark_if_used()?;
 
     // `main` prologue: register every user-visible class with the
     // runtime exception-class table so native FFI throws (via
@@ -135,7 +142,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // Insert a fallback terminator if the body didn't branch/return.
     // `emit_default_return` routes Unit / main-promoted exits through
     // `emit_function_exit`, which owns the canonical
-    // defer → cleanup → arena_reset → ret chain.
+    // defer → cleanup → arena rewind → ret chain.
     if body_result.is_ok() && !emit.current_block_is_terminated() {
         let effective_return = effective_return_type(f);
         emit_default_return(&mut emit, f, &effective_return)?;

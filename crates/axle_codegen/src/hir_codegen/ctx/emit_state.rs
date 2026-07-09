@@ -20,7 +20,7 @@ use crate::hir_codegen::optimization::lifetime::LifetimeSlot;
 use crate::hir_codegen::slot;
 use axle_codegen_kernel::DenseMap;
 use inkwell::basic_block::BasicBlock;
-use inkwell::values::{BasicValueEnum, PointerValue};
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use std::collections::HashMap;
 
 /// Sentinel stored in [`BindingState::local_index`] for a `LocalId.0`
@@ -197,6 +197,17 @@ pub(crate) struct BindingState<'ctx> {
     /// Per-function arena-usage flag, mirrored from
     /// [`axle_hir::HirFunction::uses_arena`] at `emit_body` entry.
     pub(crate) current_fn_uses_arena: bool,
+    /// The `axle_arena_mark` snapshot taken in this function's entry
+    /// block when [`Self::current_fn_uses_arena`] is set, `None`
+    /// otherwise. Every exit rewinds to it rather than freeing the
+    /// whole chunk pool, so a callee cannot reclaim the arena objects
+    /// its caller is still holding.
+    ///
+    /// An SSA value, not a CONV-004 fact mirror: it names an LLVM
+    /// instruction produced during this emission, and no HIR field
+    /// carries it. Emitting it in the entry block is what makes it
+    /// dominate every exit, so no stack slot is needed.
+    pub(crate) current_fn_arena_mark: Option<IntValue<'ctx>>,
     /// `true` while the program-entry function is being lowered.
     /// Sourced from the HIR (`name == fn_name::MAIN`) at `emit_body`
     /// entry so the unwind terminator doesn't depend on LLVM-side

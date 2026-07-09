@@ -5,7 +5,7 @@
 //! cg.flush_pending_defers()?;
 //! cg.emit_pending_cleanups()?;
 //! cg.emit_owned_ffi_string_frees()?;
-//! crate::hir_codegen::functions::emit_arena_reset_if_used(cg)?;
+//! cg.emit_arena_rewind_if_used()?;
 //! ```
 //! is expressed, shared by `exceptions::lower_throw`,
 //! `exceptions::unwind::emit_unwind_propagation`, and
@@ -15,7 +15,7 @@
 //! Ordering matches the clean-exit chain in
 //! [`crate::hir_codegen::exit`]: **defers first**, then
 //! `synchronized` unlocks, then owned-FFI-string frees, then the
-//! per-function arena reset. Both chains agree, so a
+//! per-function arena rewind. Both chains agree, so a
 //! `synchronized (m) { defer X; throw }` observes the same sequence
 //! on the throw path as a `return` taken from the same body — `X`
 //! runs before the mutex unlock in both directions.
@@ -25,7 +25,7 @@ use crate::hir_codegen::ctx::ProgramCodegen;
 
 /// Run the standard unwind cleanup chain: pending `defer` blocks,
 /// `synchronized` unlocks, owned-FFI-string frees, then the
-/// per-function arena reset. The
+/// per-function arena rewind. The
 /// caller is responsible for emitting the matching terminator
 /// (typically `emit_unwind_terminator` or
 /// `emit_runtime_throw`-then-terminator) after this returns.
@@ -33,6 +33,6 @@ pub(in crate::hir_codegen) fn run(cg: &mut ProgramCodegen) -> Result<(), Codegen
     cg.flush_pending_defers()?;
     cg.emit_pending_cleanups()?;
     cg.emit_owned_ffi_string_frees()?;
-    crate::hir_codegen::functions::emit_arena_reset_if_used(cg)?;
+    cg.emit_arena_rewind_if_used()?;
     Ok(())
 }

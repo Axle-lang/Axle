@@ -41,7 +41,9 @@ fuzz_target!(|data: &[u8]| {
                     }
                 }
             }
-            1 => marks.push(axle_runtime::arena::axle_arena_mark()),
+            // The mark carries the caller's live bump cursor, exactly as
+            // codegen's entry-block `@axle_arena_cursor` load does.
+            1 => marks.push(axle_runtime::arena::axle_arena_mark(cursor)),
             2 => {
                 // Only marks obtained from `axle_arena_mark` on this
                 // thread are valid — a foreign value is documented UB,

@@ -255,9 +255,10 @@ pub struct HirFunction {
     /// once `lower_declarations` and the post-check transforms have
     /// settled the HIR shape. Codegen consults the field at every
     /// return / throw / unwind to decide whether to emit the
-    /// `axle_arena_reset` runtime call — without this, every exit
-    /// path would re-walk the body, an O(N×k) waste replicated
-    /// across the lowering of each fn.
+    /// `axle_arena_reset_to_mark` runtime call (paired with the
+    /// `axle_arena_mark` snapshot in the entry block) — without this,
+    /// every exit path would re-walk the body, an O(N×k) waste
+    /// replicated across the lowering of each fn.
     ///
     /// Defaults to `false` — a fresh `HirFunction` constructed
     /// before the analysis ran is conservatively arena-free; readers

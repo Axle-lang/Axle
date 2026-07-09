@@ -31,12 +31,12 @@ use inkwell::values::{BasicMetadataValueEnum, IntValue, PointerValue};
 /// chain unwinds frame by frame.
 ///
 /// Cleanups (emit_pending_cleanups / flush_pending_defers /
-/// emit_arena_reset_if_used) are the caller's responsibility — this
+/// emit_arena_rewind_if_used) are the caller's responsibility — this
 /// function only emits the terminator instruction so it can be
 /// shared between the direct-throw and post-call propagation
 /// paths.
-pub(in crate::hir_codegen) fn emit_unwind_terminator<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
+pub(in crate::hir_codegen) fn emit_unwind_terminator(
+    cg: &mut ProgramCodegen,
 ) -> Result<(), CodegenError> {
     let is_main = cg.state.bindings.current_fn_is_program_entry;
     let function = cg.current_function()?;
@@ -59,7 +59,7 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator<'ctx, 'hir>(
 }
 
 /// Emit the standard cleanup chain (synchronized unlocks, defers,
-/// arena reset), re-arm the exception held in SSA via `__axle_throw`,
+/// arena rewind), re-arm the exception held in SSA via `__axle_throw`,
 /// then close the block with `emit_unwind_terminator`. Used by the
 /// post-call polling check when no try-scope is active.
 ///
@@ -94,7 +94,7 @@ pub(super) fn emit_unwind_propagation<'ctx>(
 ///
 /// On the propagation path (no outer try) the cleanup chain
 /// (`emit_pending_cleanups` + `flush_pending_defers` +
-/// `emit_arena_reset_if_used`) fires here: the originating throw
+/// `emit_arena_rewind_if_used`) fires here: the originating throw
 /// only emitted the cleanups *above* its own try-scope depth, so
 /// any `synchronized` englobing the rethrown try is still pending
 /// and would otherwise leak. The runtime abort below never returns,

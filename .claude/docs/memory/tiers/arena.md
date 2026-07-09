@@ -5,23 +5,54 @@ Bump allocator with a freelist, 64 KiB chunks by default, thread-local. Designed
 ## Public ABI
 
 ```
-axle_arena_allocate(size)   → bump pointer; malloc fallback if size > chunk
-axle_arena_reset()          → return all chunks to freelist (memory live)
-axle_arena_free_all()       → free every chunk (thread shutdown)
+axle_arena_allocate(size)          → bump pointer; malloc fallback if size > chunk
+axle_arena_mark(cursor)            → opaque snapshot of the current position
+axle_arena_reset_to_mark(mark, …)  → rewind to a snapshot (memory live)
+axle_arena_reset(…)                → return all chunks to freelist (memory live)
+axle_arena_free_all()              → free every chunk (thread shutdown)
 ```
 
 Source: `axle_runtime/src/arena.rs`.
 
-## Hot path: `reset`
+`axle_arena_mark` takes the caller's live bump cursor — the value of the
+codegen-emitted `@axle_arena_cursor` thread-local, loaded at the mark
+site. The runtime cannot read that global itself, so the cursor crosses
+the FFI boundary explicitly and `axle_arena_reset_to_mark` writes it
+back.
 
-`axle_arena_reset()` returns all of the current thread's chunks to the freelist in O(chunks) without touching system malloc. The memory stays live; the chunks are ready for reuse on the next bump.
+`axle_arena_reset` is a whole-pool release and **codegen never emits
+it**: see the nesting contract below.
+
+## Hot path: `reset_to_mark`
+
+`axle_arena_reset_to_mark(mark)` rewinds the thread's arena to a
+previously captured position in O(chunks-since-mark), without touching
+system malloc. Chunks taken after the mark return to the freelist; the
+memory stays live and is ready for reuse on the next bump. Everything
+allocated *before* the mark is untouched.
 
 An HTTP worker serves N requests:
-1. First request: bump in chunk 0 (allocated for the first time)
-2. `reset` at end: chunk 0 returns to freelist
+1. First request: mark at entry, bump in chunk 0 (allocated for the first time)
+2. Rewind at end: chunk 0 returns to freelist
 3. Next request: bump in chunk 0 (reused, already hot in cache)
 
 No `malloc` after warm-up.
+
+## The nesting contract
+
+One thread-local chunk pool is shared by **every live frame**. A frame
+that released the whole pool on exit would reclaim the arena objects the
+frames below it are still holding — a use-after-free across the call
+boundary, silent and unchecked.
+
+So an arena-using frame captures the bump position it *inherited* and
+rewinds to exactly that: it returns the allocator to the state it found
+it in, and nothing more. That is what lets one arena function call
+another.
+
+Test: `tests/samples/compile_pass/memory/arena_nested_call_no_uaf.axle`,
+and `test_reset_to_mark_nested_scopes_preserve_outer_allocation` in the
+runtime.
 
 ## When sema picks the arena
 
@@ -38,63 +69,84 @@ Sema runs two escape passes back-to-back inside
    field writes through a local-receiver). An alloc whose only escape
    paths terminate in scope-only positions — never `return`, `throw`,
    `spawn`, a `Param`/`Deref` lvalue write, or a callee taking ownership
-   — is rewritten to `ArenaAlloc`. Classes with a user destructor or
-   stdlib handle classes are explicitly skipped.
+   — is rewritten to `ArenaAlloc`. Classes carrying **any** destructor,
+   and stdlib handle classes, are skipped.
 
-The canonical pattern that fires the promotion:
+The pattern that fires the promotion — the child is a **borrowed**
+constructor argument (the default), and the container carries no
+destructor:
 
 ```axle
-fn work(n : i64) : i64 {
-    let acc : i64 = 0;
-    let i   : i64 = 0;
-    while (i < n) {
-        // Pair → StackAlloc (no escape).
-        // Each `new Wrap(...)` is a child of the Pair's
-        // constructor args. Pair stays in-frame, so the Wraps
-        // are scope-only-escaping → ArenaAlloc.
-        let p : Pair = new Pair(new Wrap(i), new Wrap(i + 1));
-        acc = acc + p.a.value + p.b.value;
-        i = i + 1;
-    }
-    return acc;
+class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
+
+// `Pair` reads scalars out of its arguments and stores no reference,
+// so it owns nothing and gets no destructor.
+class Pair {
+    n : i64;
+    constructor(a : Wrap, b : Wrap) { self.n = a.value + b.value; }
+}
+
+fn work(k : i64) : i64 {
+    // Pair → StackAlloc (no escape). Both `new Wrap(...)` escape the
+    // block via the ctor args but not the frame → ArenaAlloc.
+    let p : Pair = new Pair(new Wrap(k), new Wrap(k + 1));
+    return p.n;
 }
 ```
 
-Before the wiring, both `new Wrap(...)` sites emitted `malloc`
-calls that were never freed (they escaped via ctor args, and no
-destructor was emitted). With the arena promotion they bump-allocate
-in the thread-local arena and the `axle_arena_reset()` at `work`'s
-exit reclaims them in one O(chunks) call.
+Post-`escape_promote` HIR:
 
-## When codegen emits the reset
+```
+let p : Pair* = stack Pair(arena Wrap(param#0), arena Wrap((param#0 + 1)));
+```
 
-Codegen emits exactly one `call void @axle_arena_reset()` per return point of any function whose body reaches an `HirExprKind::ArenaAlloc`. The decision is made in sema : the `hir_analyses::arena_usage` pass runs a `HirVisit` walker and stamps `HirFunction.uses_arena`. Codegen reads that flag (mirrored onto `current_fn_uses_arena` at `emit_body`) and never re-walks the HIR — arena-free functions pay nothing.
+### Limitation: the owned object graph stays on the heap
+
+A container that **owns** its children (`a : Wrap` as a field) does not
+reach the arena, and neither do the children. Two independent guards:
+
+1. Owning a heap field earns the class a *synthesised* destructor, and
+   the promoter skips every class with a destructor — an arena pointer
+   handed to `libc::free` would be fatal.
+2. Storing an owned child into `self.a` inside the constructor writes
+   through a `Param` receiver, which the frame-escape fixpoint treats
+   as escaping. Passing the child as a plain borrow instead is rejected
+   upstream by the borrow-escape check (**E0513**).
+
+So `class Pair { a : Wrap; b : Wrap; }` allocates its `Wrap`s with
+`malloc` and frees them one by one in `Pair::__dtor`. Lifting this is
+tracked in [`../../../roadmap/remaining.md`](../../../roadmap/remaining.md).
+
+## When codegen emits the mark and the rewind
+
+For any function whose body reaches an `HirExprKind::ArenaAlloc`, codegen emits one `call i64 @axle_arena_mark(i64 %cursor)` in the **entry block** — where it dominates every exit — and one `call void @axle_arena_reset_to_mark(...)` per exit point. The decision is made in sema : the `hir_analyses::arena_usage` pass runs a `HirVisit` walker and stamps `HirFunction.uses_arena`. Codegen reads that flag (mirrored onto `current_fn_uses_arena` at `emit_body`) and never re-walks the HIR — arena-free functions pay nothing.
 
 Emit order at return:
 1. Flush pending `defer`s (LIFO)
-2. `axle_arena_reset()`
+2. `axle_arena_reset_to_mark(mark, …)`
 3. `ret`
 
-The `unreachable` terminator (panic / abort fall-through) does **not** emit a reset.
+Unwind exits run the same chain (`ctx::cleanup::unwind_chain::run`), so a `throw` crossing an arena frame rewinds it. The `unreachable` terminator (panic / abort fall-through) emits neither — the chain would itself be unreachable.
 
-## ⚠ No destructors on reset — by design
+## ⚠ No destructors on rewind — by design
 
-`axle_arena_reset()` is a **bulk free**: chunks are returned to the freelist as raw bytes. The runtime has no record of what objects lived in them, so **no destructor runs**. This is intentional — it's the whole point of the arena's O(chunks) reset cost — but it means:
+A rewind is a **bulk free**: chunks return to the freelist as raw bytes. The runtime has no record of what objects lived in them, so **no destructor runs**. This is intentional — it's the whole point of the arena's O(chunks) reclaim cost — but it means:
 
 - Classes that own an OS resource (file handle, socket, mmap, mutex, child process) **must not** be allocated in an arena. The arena-promotion pass (`hir_passes::escape::arena`) never promotes a class that carries a user destructor — such allocations stay on the heap and follow the normal `dtor + free` path, so the destructor still runs.
-- For arena-allocated objects that do need cleanup, use an explicit `defer obj.close()` — `defer`s flush LIFO **before** the arena reset (see [`../runtime/destructors.md`](../runtime/destructors.md)).
+- For arena-allocated objects that do need cleanup, use an explicit `defer obj.close()` — `defer`s flush LIFO **before** the arena rewind (see [`../runtime/destructors.md`](../runtime/destructors.md)).
 - Long-lived collections, anything threaded, anything with a non-trivial dtor → use `Shared<T>`, not the arena.
 
-This is **not** a roadmap item to fix — running per-object dtors would defeat the bulk-reset performance model. The fix is the type-system check that routes resource-owning classes away from the arena.
+This is **not** a roadmap item to fix — running per-object dtors would defeat the bulk-reclaim performance model. The fix is the type-system check that routes resource-owning classes away from the arena.
 
 ## Scoping
 
-- **Per-function reset.** Every function with an `ArenaAlloc` ends on
-  `axle_arena_reset` so the chunks return to the freelist.
+- **Per-function scope.** Every function with an `ArenaAlloc` marks its
+  inherited bump position on entry and rewinds to it on every exit, so
+  the chunks it took return to the freelist and its caller's stay live.
 - **Per-loop scope.** When sema's `hir_analyses::loop_arena_scope::compute`
   proves a loop body allocates into the arena without leaking refs
   past the iteration boundary, it stamps `arena_per_iteration = true` and
-  codegen wraps the body between `axle_arena_mark()` and
+  codegen wraps the body between `axle_arena_mark(cursor)` and
   `axle_arena_reset_to_mark(mark)`. Peak arena RSS stays bounded by one
   iteration's footprint rather than growing across the loop. The two
   primitives are exposed by the runtime (`axle_runtime/src/arena.rs`).
@@ -138,7 +190,7 @@ scoping covers the dominant per-iteration allocation pattern.
 
 A chunk is the full `CHUNK_SIZE` (64 KiB) backing allocation with **no in-band header** — metadata lives out of band in the Rust-side `ArenaChunk { ptr, layout, legacy_cursor }`, so the entire 64 KiB is usable. The inlined fast path tracks its own bump cursor in the codegen-emitted thread-local globals `@axle_arena_cursor` / `@axle_arena_chunk_base` / `@axle_arena_chunk_end`; the legacy `axle_arena_allocate` entry point uses the per-chunk `legacy_cursor`.
 
-Chunks are kept in a per-thread freelist; `reset` returns them to it — capped at `MAX_FREELIST_CHUNKS` (8, ≈ 512 KiB resident per thread) rather than to libc, beyond which the chunk's backing alloc is dropped.
+Chunks are kept in a per-thread freelist; a rewind returns them to it — capped at `MAX_FREELIST_CHUNKS` (8, ≈ 512 KiB resident per thread) rather than to libc, beyond which the chunk's backing alloc is dropped.
 
 **Oversized** requests (> 64 KiB) bypass the pool and fall through to direct `malloc` — not pooled, so they don't disrupt the bump cursor.
 
@@ -146,4 +198,4 @@ Chunks are kept in a per-thread freelist; `reset` returns them to it — capped 
 
 - [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) — `lower_alloc` / `AllocKind` dispatch on ArenaAlloc
 - [`shared-refcount.md`](shared-refcount.md) — for crossing thread boundaries
-- [`../runtime/destructors.md`](../runtime/destructors.md) — LIFO defer flush before arena reset
+- [`../runtime/destructors.md`](../runtime/destructors.md) — LIFO defer flush before the arena rewind

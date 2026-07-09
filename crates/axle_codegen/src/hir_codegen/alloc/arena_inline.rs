@@ -47,10 +47,9 @@
 
 use axle_common::abi::symbol;
 use inkwell::basic_block::BasicBlock;
-use inkwell::module::{Linkage, Module};
-use inkwell::types::{BasicType, BasicTypeEnum};
-use inkwell::values::{FunctionValue, GlobalValue, IntValue, PointerValue};
-use inkwell::{AddressSpace, IntPredicate};
+use inkwell::types::BasicType;
+use inkwell::values::{FunctionValue, IntValue, PointerValue};
+use inkwell::IntPredicate;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::call_site_basic;
@@ -59,7 +58,7 @@ use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::runtime::call_builder::RuntimeReturn;
 use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr};
+use axle_codegen_kernel::{define_tls_global, expect_int, expect_ptr};
 
 // ─────────────────────────────────────────────────────────────────
 // Module-level lazy state
@@ -67,8 +66,8 @@ use axle_codegen_kernel::{expect_int, expect_ptr};
 
 /// Return the arena fast-path globals if they have already been
 /// created by an `arena_alloc` emission earlier in the module.
-/// `None` when no `ArenaAlloc` IR has been lowered yet — callers
-/// like the `axle_arena_reset` emission then pass null pointers
+/// `None` when no `ArenaAlloc` IR has been lowered yet — the
+/// `axle_arena_reset_to_mark` emission then passes null pointers
 /// so the runtime skips the in/out write half.
 pub(in crate::hir_codegen) fn arena_globals_if_present<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
@@ -79,6 +78,13 @@ pub(in crate::hir_codegen) fn arena_globals_if_present<'ctx, 'hir>(
 /// Lazily create-or-fetch the three arena fast-path globals.
 /// Idempotent across allocation sites: every `arena_alloc`
 /// emission reuses the same `@axle_arena_cursor` etc.
+///
+/// **INVARIANT — single-module-per-binary.** The kernel gives these
+/// globals `internal` linkage, so every Axle binary owns its own arena
+/// state. A future multi-TU compilation mode that links several Axle
+/// modules together would give each module its own globals,
+/// desynchronising the chunk pool from the cursor. Open a follow-up
+/// before introducing such a mode.
 fn arena_globals<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>) -> ArenaGlobals<'ctx> {
     if let Some(g) = cg.mcg.arena_globals {
         return g;
@@ -102,23 +108,6 @@ fn arena_globals<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>) -> ArenaGlobal
         chunk_end,
     };
     cg.mcg.arena_globals = Some(g);
-    g
-}
-
-/// One LLVM `internal thread_local global` for the arena fast path.
-/// **INVARIANT — single-module-per-binary.** With `Linkage::Internal`
-/// every Axle binary owns its own arena state. A future multi-TU
-/// compilation mode that links several Axle modules together would
-/// give each module its own globals, desynchronising the chunk pool
-/// from the cursor. Open a follow-up before introducing such a mode.
-fn define_tls_global<'ctx>(
-    module: &Module<'ctx>,
-    name: &str,
-    ty: BasicTypeEnum<'ctx>,
-) -> GlobalValue<'ctx> {
-    let g = module.add_global(ty, Some(AddressSpace::default()), name);
-    g.set_linkage(Linkage::Internal);
-    g.set_thread_local(true);
     g
 }
 
@@ -150,19 +139,35 @@ struct AllocSites<'ctx> {
     done: BasicBlock<'ctx>,
 }
 
-/// Emit a `%mark = call i64 @axle_arena_mark()` snapshot of the
-/// arena's current state. Paired with [`emit_arena_reset_to_mark`]
-/// at every exit edge of a per-iteration-arena-scoped loop body
-/// (`HirLoopMeta::arena_per_iteration` on every loop payload).
+/// Emit a `%mark = call i64 @axle_arena_mark(i64 %cursor)` snapshot of
+/// the arena's current state. Paired with [`emit_arena_reset_to_mark`]
+/// at every exit edge of the scope being marked — a function body
+/// (`HirFunction::uses_arena`) or a per-iteration-arena-scoped loop
+/// body (`HirLoopMeta::arena_per_iteration`).
+///
+/// The live bump position is `@axle_arena_cursor`, which only this
+/// module's inlined fast path advances. The runtime cannot read that
+/// global, so the mark site loads it and passes it across the FFI
+/// boundary; `reset_to_mark` writes it back. Creating the globals here
+/// rather than probing for them is load-bearing: a mark that precedes
+/// the module's first `ArenaAlloc` would otherwise find no globals and
+/// bake a constant `0` into the mark, rewinding the enclosing scope.
 pub(in crate::hir_codegen) fn emit_arena_mark<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
+    let cursor_ptr = arena_globals(cg).cursor.as_pointer_value();
+    let cursor = expect_int(
+        cg.ir()
+            .load(i64_ty, cursor_ptr, labels::LL_ARENA_MARK_CUR_LOAD)?,
+        "arena cursor global is an i64",
+    )?;
     let ret = RuntimeCall::new(
         cg,
         symbol::ARENA_MARK,
         RuntimeReturn::Basic(i64_ty.as_basic_type_enum()),
     )
+    .arg_int(cursor)
     .build(labels::LL_ARENA_MARK_CALL)?
     .ok_or_else(|| internal_err(msg::ARENA_MARK_VOID_RETURN))?;
     Ok(expect_int(ret, "axle_arena_mark returns i64")?)
