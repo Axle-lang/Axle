@@ -133,6 +133,10 @@ pub(crate) struct PipelineConfig {
     pub transforms: TransformsToggle,
     /// Diagnostic verbosity.
     pub diagnostics: DiagnosticToggle,
+    /// What the target CPU executes natively. `None` on the paths that
+    /// never asked (tests, LSP) — those fall back to the SIMD baseline,
+    /// so a wider host never silently changes their emitted shapes.
+    pub simd_capabilities: Option<axle_common::SimdCapabilities>,
 }
 
 impl PipelineConfig {
@@ -141,6 +145,16 @@ impl PipelineConfig {
         Self {
             transforms: TransformsToggle::for_opt_level(level),
             diagnostics: DiagnosticToggle::All,
+            simd_capabilities: None,
+        }
+    }
+
+    /// The target facts the transform schedule threads to its passes.
+    pub(crate) fn inputs(&self) -> super::transforms_schedule::XformInputs {
+        super::transforms_schedule::XformInputs {
+            simd: self
+                .simd_capabilities
+                .unwrap_or_else(axle_common::SimdCapabilities::baseline),
         }
     }
 

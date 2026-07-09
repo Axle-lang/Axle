@@ -16,7 +16,7 @@
 
 use crate::hir_shared::schedule_report::report_schedule_error;
 use crate::SemanticError;
-use axle_common::Profiler;
+use axle_common::{Profiler, SimdCapabilities};
 use axle_hir::HirProgram;
 use axle_sema_kernel::pass::{no_hook, OrderError, PassEntry, Schedule};
 
@@ -27,14 +27,23 @@ use super::{
     uninit_alloc,
 };
 
-type XformEntry = PassEntry<HirProgram, (), TransformsToggle>;
+/// Target facts a transform needs beyond the HIR itself. Threaded as the
+/// schedule's sink because the kernel hands `run` the unit and the sink
+/// but not the gating context; nothing here is ever written back.
+pub(crate) struct XformInputs {
+    /// What the target CPU executes natively — read by `auto_vectorize`
+    /// to pick a lane count.
+    pub(crate) simd: SimdCapabilities,
+}
+
+type XformEntry = PassEntry<HirProgram, XformInputs, TransformsToggle>;
 
 /// One transform row with no ordering dependency: its label, the toggle
 /// field that gates it, and the rewrite entry point. No `on_ran` hook.
 fn xform(
     label: &'static str,
     gate: fn(&TransformsToggle) -> bool,
-    run: fn(&mut HirProgram, &mut ()),
+    run: fn(&mut HirProgram, &mut XformInputs),
 ) -> XformEntry {
     xform_req(label, &[], gate, run)
 }
@@ -48,7 +57,7 @@ fn xform_req(
     label: &'static str,
     requires: &'static [&'static str],
     gate: fn(&TransformsToggle) -> bool,
-    run: fn(&mut HirProgram, &mut ()),
+    run: fn(&mut HirProgram, &mut XformInputs),
 ) -> XformEntry {
     PassEntry {
         label,
@@ -65,7 +74,7 @@ fn xform_req(
 /// [`OrderError`] when the authored table violates its own `requires`
 /// column — a table-authoring bug, unreachable while the pinned-order
 /// tests hold.
-fn pre_check_schedule() -> Result<Schedule<HirProgram, (), TransformsToggle>, OrderError> {
+fn pre_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsToggle>, OrderError> {
     Schedule::try_new(vec![
         xform(
             "const_fold",
@@ -106,7 +115,8 @@ fn pre_check_schedule() -> Result<Schedule<HirProgram, (), TransformsToggle>, Or
 /// [`OrderError`] when the authored table violates its own `requires`
 /// column — a table-authoring bug, unreachable while the pinned-order
 /// tests hold.
-fn post_check_schedule() -> Result<Schedule<HirProgram, (), TransformsToggle>, OrderError> {
+fn post_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsToggle>, OrderError>
+{
     Schedule::try_new(vec![
         xform(
             "inline_trivial",
@@ -182,7 +192,7 @@ fn post_check_schedule() -> Result<Schedule<HirProgram, (), TransformsToggle>, O
             "auto_vectorize",
             &["dce", "monotonic_break"],
             |t| t.auto_vectorize,
-            |p, _| auto_vectorize::run(p),
+            |p, x| auto_vectorize::run(p, x.simd),
         ),
         // Final annotation: after `self_tail_call` / `auto_vectorize` so it
         // keeps their reassigned induction/shadow locals as `Alloca`.
@@ -206,7 +216,7 @@ pub(crate) fn run_pre_check(
     errors: &mut Vec<SemanticError>,
 ) {
     match pre_check_schedule() {
-        Ok(schedule) => schedule.run(program, &mut (), &config.transforms, prof),
+        Ok(schedule) => schedule.run(program, &mut config.inputs(), &config.transforms, prof),
         Err(e) => report_schedule_error(errors, &e),
     }
 }
@@ -221,7 +231,7 @@ pub(crate) fn run_post_check(
     errors: &mut Vec<SemanticError>,
 ) {
     match post_check_schedule() {
-        Ok(schedule) => schedule.run(program, &mut (), &config.transforms, prof),
+        Ok(schedule) => schedule.run(program, &mut config.inputs(), &config.transforms, prof),
         Err(e) => report_schedule_error(errors, &e),
     }
 }

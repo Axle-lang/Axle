@@ -121,6 +121,20 @@ impl SimdCapabilities {
     pub fn supports_lane_width(&self, width: u32) -> bool {
         width <= self.max_f32_lanes()
     }
+
+    /// Widest vector register, in bits, this target executes natively.
+    /// `auto_vectorize` divides it by the element width to pick a lane
+    /// count, so a host without AVX still gets the 128-bit baseline —
+    /// the shape every supported target can execute.
+    pub fn max_lane_bits(&self) -> u32 {
+        if self.has_avx512f {
+            crate::limits::SIMD_AVX512_LANE_BITS
+        } else if self.has_avx2 {
+            crate::limits::SIMD_AVX2_LANE_BITS
+        } else {
+            crate::limits::SIMD_BASELINE_LANE_BITS
+        }
+    }
 }
 
 #[cfg(test)]
@@ -134,6 +148,29 @@ mod tests {
         assert!(!c.has_avx2);
         assert!(!c.has_avx512f);
         assert_eq!(c.max_f32_lanes(), 4);
+    }
+
+    #[test]
+    fn max_lane_bits_follows_the_widest_available_register() {
+        assert_eq!(SimdCapabilities::baseline().max_lane_bits(), 128);
+        assert_eq!(
+            SimdCapabilities::from_feature_string("+avx2").max_lane_bits(),
+            256
+        );
+        assert_eq!(
+            SimdCapabilities::from_feature_string("+avx2,+avx512f").max_lane_bits(),
+            512
+        );
+    }
+
+    /// A target with no vector unit at all still reports the baseline: the
+    /// 128-bit shapes are what every supported triple can execute, and
+    /// `auto_vectorize` divides this by the element width.
+    #[test]
+    fn max_lane_bits_falls_back_to_the_baseline_without_features() {
+        let none = SimdCapabilities::default();
+        assert!(!none.has_sse2_or_neon);
+        assert_eq!(none.max_lane_bits(), 128);
     }
 
     #[test]

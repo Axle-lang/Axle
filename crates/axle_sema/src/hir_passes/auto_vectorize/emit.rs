@@ -416,7 +416,13 @@ mod tests {
         ids: &'a mut NodeIdAllocator,
         locals: &'a mut Vec<HirLocal>,
     ) -> Vectorizer<'a> {
-        Vectorizer { ids, locals }
+        Vectorizer {
+            ids,
+            locals,
+            // The `build_vec` tests assert lane-independent shapes; the
+            // baseline keeps them pinned to the 128-bit `f32x4` context.
+            caps: axle_common::SimdCapabilities::baseline(),
+        }
     }
 
     fn f32x4_ctx(induction: LocalId, iv: LocalId) -> VecCtx {

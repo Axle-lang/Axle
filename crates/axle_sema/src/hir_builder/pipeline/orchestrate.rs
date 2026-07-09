@@ -97,11 +97,14 @@ impl<'a> SemaPipeline<'a> {
         // survive for signature-help; `for_lsp()` also disables
         // DCE / peephole / strength-reduce, which rewrite or remove
         // expressions the LSP span index relies on.
-        let cfg = if ctx.inline_trivial {
+        let mut cfg = if ctx.inline_trivial {
             PipelineConfig::for_opt_level(0)
         } else {
             PipelineConfig::for_lsp()
         };
+        // `auto_vectorize` picks its lane count from the target's widest
+        // register; the LSP path leaves this `None` and keeps the baseline.
+        cfg.simd_capabilities = ctx.simd_capabilities;
         Self {
             ctx,
             cfg,

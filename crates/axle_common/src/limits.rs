@@ -158,6 +158,14 @@ pub const AUTOVEC_MIN_TRIP_COUNT: u64 = 8;
 /// a tuning factor for the unroll directive, not a vectorisation gate.
 pub const RANDOM_ACCESS_UNROLL_FACTOR: u32 = 8;
 
+/// Lane width, in bits, an AVX2 host executes natively (`f32x8`,
+/// `i32x8`, …). Selected by `SimdCapabilities::max_lane_bits`.
+pub const SIMD_AVX2_LANE_BITS: u32 = 256;
+
+/// Lane width, in bits, an AVX-512F host executes natively (`f32x16`,
+/// `i32x16`, …). Selected by `SimdCapabilities::max_lane_bits`.
+pub const SIMD_AVX512_LANE_BITS: u32 = 512;
+
 /// Unroll factor stamped on the vector main loop `auto_vectorize` emits.
 /// One vector op per iteration leaves the loop latency-bound: the store
 /// depends on the load and the arithmetic, and LLVM does not interleave a
@@ -218,6 +226,12 @@ const _: () = assert!(SHARED_ALLOC_ALIGN == SHARED_HEADER_SIZE);
 // computes a fractional lane count.
 const _: () = assert!(SIMD_BASELINE_LANE_BITS.count_ones() == 1);
 const _: () = assert!(SIMD_BASELINE_LANE_BITS >= 64);
+// The wider lane widths are powers of two and strictly ordered above the
+// baseline, so `max_lane_bits` never narrows a host's vectors.
+const _: () = assert!(SIMD_AVX2_LANE_BITS.count_ones() == 1);
+const _: () = assert!(SIMD_AVX512_LANE_BITS.count_ones() == 1);
+const _: () = assert!(SIMD_BASELINE_LANE_BITS < SIMD_AVX2_LANE_BITS);
+const _: () = assert!(SIMD_AVX2_LANE_BITS < SIMD_AVX512_LANE_BITS);
 
 // Allocation tiers are ordered: stack-array budget ⊆ stack-alloc max ⊆
 // huge-page floor, and the huge-page floor sits on the 2 MiB boundary.
