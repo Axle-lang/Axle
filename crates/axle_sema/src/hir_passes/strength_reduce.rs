@@ -5,6 +5,9 @@
 //!
 //! * `Mul(x, 2^n)` → `Shl(x, n)` (signed widths only — Axle has no
 //!   unsigned integers).
+//! * `Mul(x, -(2^n))` → `Neg(Shl(x, n))`, and `Mul(x, -1)` → `Neg(x)`.
+//!   Exact because Axle's `*` wraps in two's complement: `Shl` already
+//!   computes the product mod 2^n, and negation is exact mod 2^n.
 //! * `Div(x, 2^n)` is intentionally **NOT** applied: signed
 //!   integer division rounds toward zero, while `ashr` rounds
 //!   toward negative infinity. LLVM's instcombine handles the safe
@@ -22,7 +25,8 @@ use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::NodeBuilder;
 use axle_hir::{
-    ArithOp, BitOp, HirBitBinary, HirExpr, HirExprKind, HirProgram, HirType, NodeIdAllocator,
+    ArithOp, BitOp, HirBitBinary, HirExpr, HirExprKind, HirProgram, HirType, HirUnaryExpr,
+    NodeIdAllocator, UnaryOp,
 };
 
 /// Public entry: apply strength reduction across every function in
@@ -79,26 +83,51 @@ impl StrengthReducer<'_> {
             (None, Some(v)) => (ab.rhs.clone(), v),
             _ => return,
         };
-        if lit_value <= 0 {
+        // `x * 0` erases its operand — that is `peephole`'s call to make,
+        // under its purity gate. Nothing to reduce here.
+        if lit_value == 0 {
             return;
         }
-        let value = lit_value as u64;
-        if !value.is_power_of_two() {
+        // A negative literal reduces through its magnitude: `x * -(2^k)` is
+        // exactly `-(x << k)`. Axle's `*` wraps rather than trapping (codegen
+        // emits a bare `mul`, no `nsw`/`nuw`), and `x << k` already computes
+        // `x * 2^k` mod 2^n, so negating the shift is exact for every input —
+        // `i64::MIN` included, where both spellings wrap to the same value.
+        // Widening to `i128` keeps `-(i64::MIN)` representable.
+        let negate = lit_value < 0;
+        let magnitude = i128::from(lit_value).unsigned_abs();
+        let Ok(magnitude) = u64::try_from(magnitude) else {
+            return;
+        };
+        if !magnitude.is_power_of_two() {
             return;
         }
-        let shift = value.trailing_zeros() as i64;
-        let lit_ty = expr.ty.clone();
-        let shift_span = Span::Inherited {
+        let shift = magnitude.trailing_zeros() as i64;
+        let ty = expr.ty.clone();
+        let span = Span::Inherited {
             from: expr.span.primary(),
             reason: SyntheticReason::StrengthReduce,
         };
-        let shift_lit = self.build_expr(shift_span, lit_ty, HirExprKind::IntLiteral(shift));
-        let bit = HirBitBinary {
-            op: BitOp::Shl,
-            lhs: var_side,
-            rhs: Box::new(shift_lit),
+        // `x * -1` is a plain negation — no shift by zero in between.
+        let reduced = if shift == 0 {
+            *var_side
+        } else {
+            let shift_lit = self.build_expr(span, ty.clone(), HirExprKind::IntLiteral(shift));
+            let bit = HirBitBinary {
+                op: BitOp::Shl,
+                lhs: var_side,
+                rhs: Box::new(shift_lit),
+            };
+            self.build_expr(span, ty.clone(), HirExprKind::BitBinary(bit))
         };
-        expr.kind = HirExprKind::BitBinary(bit);
+        expr.kind = if negate {
+            HirExprKind::Unary(HirUnaryExpr {
+                op: UnaryOp::Neg,
+                operand: Box::new(reduced),
+            })
+        } else {
+            reduced.kind
+        };
     }
 
     /// `x + x*c` → `x*(c+1)` and `x*c + x` → `x*(c+1)`.
@@ -253,6 +282,78 @@ mod tests {
     }
 
     #[test]
+    fn mul_by_negative_power_of_two_becomes_neg_shl() {
+        let mut e = arith(ArithOp::Mul, var(), lit(-8), HirType::I32);
+        reduce(&mut e);
+        match &e.kind {
+            HirExprKind::Unary(u) => {
+                assert!(matches!(u.op, UnaryOp::Neg));
+                let HirExprKind::BitBinary(bb) = &u.operand.kind else {
+                    panic!("expected `-(x << 3)`, got {:?}", u.operand.kind);
+                };
+                assert!(matches!(bb.op, BitOp::Shl));
+                assert!(matches!(bb.rhs.kind, HirExprKind::IntLiteral(3)));
+            }
+            _ => panic!("expected `-(x << 3)`, got {:?}", e.kind),
+        }
+    }
+
+    #[test]
+    fn mul_by_minus_one_becomes_a_bare_negation() {
+        let mut e = arith(ArithOp::Mul, var(), lit(-1), HirType::I32);
+        reduce(&mut e);
+        match &e.kind {
+            HirExprKind::Unary(u) => {
+                assert!(matches!(u.op, UnaryOp::Neg));
+                assert!(matches!(u.operand.kind, HirExprKind::Local(_)));
+            }
+            _ => panic!("expected `-x`, got {:?}", e.kind),
+        }
+    }
+
+    /// `i64::MIN` is `-(2^63)`; its magnitude only fits once widened. The
+    /// rewrite is still exact because both spellings wrap identically.
+    #[test]
+    fn mul_by_i64_min_reduces_to_neg_shl_63() {
+        let mut e = arith(ArithOp::Mul, var(), lit(i64::MIN), HirType::I64);
+        reduce(&mut e);
+        match &e.kind {
+            HirExprKind::Unary(u) => {
+                let HirExprKind::BitBinary(bb) = &u.operand.kind else {
+                    panic!("expected `-(x << 63)`, got {:?}", u.operand.kind);
+                };
+                assert!(matches!(bb.rhs.kind, HirExprKind::IntLiteral(63)));
+            }
+            _ => panic!("expected `-(x << 63)`, got {:?}", e.kind),
+        }
+    }
+
+    /// `x * 1` collapses to `x`; the `mul -> shl` arm must never emit the
+    /// degenerate `x << 0` that a naive `trailing_zeros()` would produce.
+    #[test]
+    fn mul_by_one_collapses_without_a_degenerate_shift() {
+        let mut e = arith(ArithOp::Mul, var(), lit(1), HirType::I32);
+        reduce(&mut e);
+        assert!(matches!(e.kind, HirExprKind::Local(_)), "got {:?}", e.kind);
+    }
+
+    /// `x * 0` belongs to `peephole`, which owns the purity gate that
+    /// decides whether `x` may be erased unevaluated.
+    #[test]
+    fn mul_by_zero_is_left_for_peephole() {
+        let mut e = arith(ArithOp::Mul, var(), lit(0), HirType::I32);
+        reduce(&mut e);
+        assert!(matches!(e.kind, HirExprKind::ArithBinary(_)));
+    }
+
+    #[test]
+    fn mul_by_negative_three_stays_unchanged() {
+        let mut e = arith(ArithOp::Mul, var(), lit(-3), HirType::I32);
+        reduce(&mut e);
+        assert!(matches!(e.kind, HirExprKind::ArithBinary(_)));
+    }
+
+    #[test]
     fn mul_by_three_stays_unchanged() {
         let mut e = arith(ArithOp::Mul, var(), lit(3), HirType::I32);
         reduce(&mut e);
@@ -298,18 +399,22 @@ mod tests {
         }
     }
 
-    /// `x - x*5` → `x*(1-5)` = `x*(-4)`.
+    /// `x - x*5` → `x*(1-5)` = `x*(-4)`, and the same invocation then
+    /// reaches the negative power-of-two arm → `-(x << 2)`.
     #[test]
-    fn sub_self_minus_self_times_c_becomes_mul_one_minus_c() {
+    fn sub_self_minus_self_times_c_chains_into_neg_shl() {
         let inner = arith(ArithOp::Mul, var(), lit(5), HirType::I32);
         let mut e = arith(ArithOp::Sub, var(), inner, HirType::I32);
         reduce(&mut e);
         match &e.kind {
-            HirExprKind::ArithBinary(ab) => {
-                assert!(matches!(ab.op, ArithOp::Mul));
-                assert!(matches!(ab.rhs.kind, HirExprKind::IntLiteral(-4)));
+            HirExprKind::Unary(u) => {
+                assert!(matches!(u.op, UnaryOp::Neg));
+                let HirExprKind::BitBinary(bb) = &u.operand.kind else {
+                    panic!("expected `-(x << 2)`, got {:?}", u.operand.kind);
+                };
+                assert!(matches!(bb.rhs.kind, HirExprKind::IntLiteral(2)));
             }
-            _ => panic!("expected Mul(x, -4)"),
+            _ => panic!("expected `-(x << 2)`, got {:?}", e.kind),
         }
     }
 
