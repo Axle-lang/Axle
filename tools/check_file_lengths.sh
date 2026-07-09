@@ -36,7 +36,9 @@ ORGANIC_ALLOWLIST=(
     'crates/axle_sema/src/pretty/hir_dump/expr.rs'  # one render arm per HirExprKind — flat dispatcher, no natural split
     'crates/axle_codegen/src/error/msg/invariants.rs'  # internal-invariant + unsupported message table — flat, no natural split
     'crates/axle_hir/src/program/function.rs'  # the HirFunction struct definition — cohesive field set, no natural split
+    'crates/axle_hir/src/program/mod.rs'  # the HirProgram state struct — one documented field per analysis result, no cohesion split (sibling of program/function.rs)
     'crates/axle_sema/src/hir_builder/ctx/lower_ctx.rs'  # the LowerCtx state container — cohesive lowering state, no natural split
+    'crates/axle_sema/src/hir_passes/drop_insertion/mod.rs'  # the drop-insertion pass module contract + the Walker state container; the pass logic is already split across handle_stmt / handle_decl / emit_dec / walker_ops
     'crates/axle_hir/src/ty/classify.rs'      # one enumerated verdict per HirType variant per predicate — flat predicate table, no natural split
     'crates/axle_sema/src/hir_passes/escape/arena/escape.rs'  # frame-escape walker + the rustfmt-expanded exhaustive HirExprKind no-op enumeration (compile-forced arena-UAF guard) — the overage is a flat variant list, no cohesion split
     'crates/axle_codegen_kernel/src/builder/ops.rs'  # kernel FnBuilder op-wrapper collection — cohesive one-statement wrappers over inkwell, split only arbitrarily

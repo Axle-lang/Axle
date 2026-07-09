@@ -134,7 +134,15 @@ fn lower_alloc<'ctx, 'hir>(
     if needs_zero_init(cg, ty) {
         cg.emit_memset_zero(ptr, st)?;
     }
-    invoke_ctor(cg, ty, ptr, args, unwind_id)?;
+    // When sema's `ctor_inline` pass spliced the constructor body in as
+    // explicit field-init statements right after this allocation, the
+    // ctor already runs at the site — re-invoking it here would
+    // double-construct. The alloca / zero-init / RTTI stamp still apply;
+    // only the ctor call is elided. (`args` is emptied by that pass, so
+    // the skip is also arg-free.)
+    if !cg.hir.inlined_ctor_sites.contains(&unwind_id) {
+        invoke_ctor(cg, ty, ptr, args, unwind_id)?;
+    }
     if is_class(cg, ty) {
         stamp_type_id(cg, ty, ptr, st)?;
     }

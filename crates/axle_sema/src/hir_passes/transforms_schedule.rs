@@ -22,8 +22,9 @@ use axle_sema_kernel::pass::{no_hook, OrderError, PassEntry, Schedule};
 
 use super::pipeline::{PipelineConfig, TransformsToggle};
 use super::{
-    abs_idiom, array_idioms, auto_vectorize, const_fold, cse, dce, escape, inline_trivial, licm,
-    monotonic_break, peephole, self_tail_call, slot_class, strength_reduce, uninit_alloc,
+    abs_idiom, array_idioms, auto_vectorize, const_fold, cse, ctor_inline, dce, escape,
+    inline_trivial, licm, monotonic_break, peephole, self_tail_call, slot_class, strength_reduce,
+    uninit_alloc,
 };
 
 type XformEntry = PassEntry<HirProgram, (), TransformsToggle>;
@@ -76,10 +77,23 @@ fn pre_check_schedule() -> Result<Schedule<HirProgram, (), TransformsToggle>, Or
         xform("peephole", |t| t.peephole, |p, _| peephole::run(p)),
         xform("abs_idiom", |t| t.peephole, |p, _| abs_idiom::run(p)),
         xform("array_idioms", |t| t.peephole, |p, _| array_idioms::run(p)),
+        // Ctor inlining runs before `escape_promote`: the spliced
+        // `p.field = new Child(...)` stores (local receiver) are what the
+        // stack / arena promotion must see, turning an owned-object graph
+        // the arena cannot otherwise reach into the intra-function pattern
+        // it already promotes. (The trivial-call inliner stays in the
+        // post-check half; only ctor inlining must precede the checks.)
+        xform_req(
+            "ctor_inline",
+            &["array_idioms"],
+            |t| t.ctor_inline,
+            |p, _| ctor_inline::run(p),
+        ),
         // The inliner itself moves to the post-check half so its
         // substituted bodies don't bypass the ownership / flow checks.
-        xform(
+        xform_req(
             "escape_promote",
+            &["ctor_inline"],
             |t| t.escape_promote,
             |p, _| escape::promote_stack_allocations(p),
         ),
@@ -201,6 +215,7 @@ mod tests {
                 "peephole",
                 "abs_idiom",
                 "array_idioms",
+                "ctor_inline",
                 "escape_promote",
             ]
         );

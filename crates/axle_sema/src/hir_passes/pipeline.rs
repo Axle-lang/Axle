@@ -23,6 +23,12 @@ pub(crate) struct TransformsToggle {
     pub escape_promote: bool,
     pub inline_trivial: bool,
 
+    // Constructor inlining at the allocation site (`transforms::ctor_inline`).
+    // Splices an owned-container ctor body in at its `let p = new C(...)`
+    // site so the escape / arena passes can promote the owned children.
+    // Runs in `run_pre_check` before `escape_promote`.
+    pub ctor_inline: bool,
+
     // Phase C — elimination & restructuring
     pub dce: bool,
     pub strength_reduce: bool,
@@ -87,6 +93,7 @@ impl TransformsToggle {
                 const_fold: true,
                 escape_promote: true,
                 inline_trivial: true,
+                ctor_inline: true,
                 slot_class: true,
                 peephole: true,
                 strength_reduce: true,
@@ -143,6 +150,10 @@ impl PipelineConfig {
     pub(crate) fn for_lsp() -> Self {
         let mut cfg = Self::for_opt_level(0);
         cfg.transforms.inline_trivial = false;
+        // Ctor inlining splices a constructor body into the caller at the
+        // `new C(...)` site; the LSP span index would lose the original
+        // allocation shape hover / go-to-def rely on.
+        cfg.transforms.ctor_inline = false;
         // DCE / peephole / strength-reduce rewrite or remove user
         // expressions; the span index would lose them and IDE
         // queries (hover, go-to-def on `let x = 42` when `x` is

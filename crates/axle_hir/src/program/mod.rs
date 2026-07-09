@@ -139,6 +139,18 @@ pub struct HirProgram {
     /// miss only costs a layout hint, never correctness.
     pub cold_functions: std::collections::HashSet<FunctionId>,
 
+    /// Class `TypeId`s with a **synthesised** (not user-written)
+    /// destructor, written by `synth_dtor::run`. The arena owned-graph
+    /// promotion promotes only these (their dtor is elidable). Rebuilt
+    /// every compile; not serialised.
+    pub synth_dtor_classes: std::collections::HashSet<TypeId>,
+
+    /// `(function, local)` of every stack container the arena pass
+    /// promoted **entirely** (every owned heap child → `ArenaAlloc`), so
+    /// `drop_insertion` elides its destructor — the atomic promote ⟺
+    /// elide signal (`escape::arena`). Rebuilt every compile.
+    pub arena_container_bindings: std::collections::HashSet<(FunctionId, crate::LocalId)>,
+
     /// Per-function memory-effect / purity summary, populated by
     /// `axle_sema::hir_analyses::purity`. Drives `memory(...)`,
     /// `nofree`, `nosync` LLVM attributes; an absent key means the
@@ -159,6 +171,11 @@ pub struct HirProgram {
     /// LLVM `tail` qualifier on the call site. Sema's
     /// `analysis::tail_call::compute` is the sole writer.
     pub tail_call_sites: std::collections::HashSet<HirNodeId>,
+
+    /// Allocation-node ids whose constructor `ctor_inline` spliced in as
+    /// field-init statements; codegen's `lower_alloc` skips `invoke_ctor`
+    /// for them (still emitting alloca / zero-init / RTTI). Not serialised.
+    pub inlined_ctor_sites: std::collections::HashSet<HirNodeId>,
 
     /// Per `Call` expression (`HirNodeId`), the owned-local scope-exit
     /// cleanups that were active at that call point, in LIFO drop order.

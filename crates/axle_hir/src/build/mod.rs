@@ -9,6 +9,6 @@ pub mod id_refresh;
 pub mod node_builder;
 pub mod type_id_rewrite;
 
-pub use id_refresh::refresh_subtree_ids;
+pub use id_refresh::{refresh_stmt_ids, refresh_subtree_ids};
 pub use node_builder::NodeBuilder;
 pub use type_id_rewrite::HirTypeIdRewrite;

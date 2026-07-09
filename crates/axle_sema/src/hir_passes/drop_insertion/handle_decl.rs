@@ -32,6 +32,14 @@ impl Walker<'_> {
         // The emit-site looks the type back up to pick the right cleanup
         // shape (`RefcountDec` / `FreeArray` / `LibcFree`).
         if let Some(class) = self.stack_alloc_class_with_dtor(&decl) {
+            // The arena pass promoted this container's whole owned graph:
+            // its synth dtor would `libc::free` each now-arena field, so it
+            // is elided — the arena reset reclaims the children. Push the
+            // decl with no scope-exit `StackDtor`.
+            if self.arena_elided_containers.contains(&decl.local) {
+                out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+                return;
+            }
             self.stack_dtor_classes.insert(decl.local, class);
             self.register_cleanup(decl.local);
             out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
