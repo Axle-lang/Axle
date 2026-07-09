@@ -18,8 +18,8 @@
 //! ## What we accept
 //!
 //! For each `VariableDecl(local, ArrayRepeat { value: 0, count: N })`
-//! followed immediately by a `ForOf` over an exclusive literal range
-//! whose endpoints match `0..N`, the body must:
+//! followed by a `ForOf` over a literal range covering every index
+//! (`0..N`, or the equivalent inclusive `0..=N-1`), the body must:
 //!
 //! * Contain a top-level `local[idx] = <expr>` assignment whose
 //!   index is the loop's pattern binding.
@@ -29,6 +29,11 @@
 //!   a conditional store would leave some elements observing the
 //!   pre-init bit pattern.
 //!
+//! The loop need not sit immediately after the declaration — the scan
+//! walks forward across statements that provably neither reference the
+//! buffer nor divert (`fill_loop_follows`), so the routine
+//! `let buf = i32[N]; let total = 0; for …` shape is still recognised.
+//!
 //! Anything outside that narrow shape falls through. This is a
 //! correctness pass first, perf pass second: a single false positive
 //! exposes uninitialised memory to user code.
@@ -37,9 +42,10 @@ mod detect;
 mod local_uses;
 
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir::{HirBlock, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirExprKind, HirProgram, HirStmt, HirStmtKind, LocalId};
 
 use detect::{decl_array_zero_count, for_loop_writes_all};
+use local_uses::{stmt_can_divert, stmt_references_local};
 
 /// Public entry: scan every function body and flip `uninit_ok` on
 /// every `ArrayRepeat` that matches the fill-loop pattern.
@@ -62,7 +68,7 @@ impl HirVisitMut for UninitAllocPass {
     }
 }
 
-/// Walk `block.stmts` looking for `decl ; for` pairs and rewrite the
+/// Walk `block.stmts` looking for a `decl … for` fill and rewrite the
 /// matching `ArrayRepeat` in place when the fill loop is exhaustive.
 fn scan_block(block: &mut HirBlock) {
     let n = block.stmts.len();
@@ -70,19 +76,44 @@ fn scan_block(block: &mut HirBlock) {
         return;
     }
     // Collect indices to mutate, then mutate in a second pass — we
-    // can't borrow the slice mutably while still peeking at `[i+1]`.
+    // can't borrow the slice mutably while still scanning ahead.
     let mut to_mark: Vec<usize> = Vec::new();
     for i in 0..n - 1 {
         let Some((local, count)) = decl_array_zero_count(&block.stmts[i]) else {
             continue;
         };
-        if for_loop_writes_all(&block.stmts[i + 1], local, count) {
+        if fill_loop_follows(&block.stmts[i + 1..], local, count) {
             to_mark.push(i);
         }
     }
     for i in to_mark {
         flip_uninit_ok(&mut block.stmts[i]);
     }
+}
+
+/// `true` when the exhaustive fill loop for `local` appears in `rest`,
+/// reachable across statements that provably leave the buffer alone.
+///
+/// `let buf = i32[N]; let total = 0; for (i of 0..N) { buf[i] = … }` is a
+/// routine shape, and demanding the decl and the loop be adjacent lost it
+/// to a single accumulator. Scanning forward is safe as long as nothing
+/// in between can observe the buffer's raw bytes or skip the fill:
+///
+///   * a statement referencing `local` at all — a read, a write, an
+///     `&local` — sees elements the fill has not reached;
+///   * a statement that can `return` / `throw` — the fill never runs.
+///
+/// Either ends the search, keeping the (always-sound) zero-fill.
+fn fill_loop_follows(rest: &[HirStmt], local: LocalId, count: i64) -> bool {
+    for stmt in rest {
+        if for_loop_writes_all(stmt, local, count) {
+            return true;
+        }
+        if stmt_references_local(stmt, local) || stmt_can_divert(stmt) {
+            return false;
+        }
+    }
+    false
 }
 
 fn flip_uninit_ok(stmt: &mut HirStmt) {
@@ -199,6 +230,45 @@ mod tests {
                 ty: HirType::HeapOwned(Box::new(HirType::I32)),
                 init: Some(init),
                 mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    /// `let vN : i32 = init;` — a scalar binding that touches no buffer.
+    fn decl_scalar(local_id: u32, init: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(local_id),
+                name: format!("v{local_id}"),
+                ty: HirType::I32,
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    fn for_of_inclusive(idx_local: u32, hi: i64, body: HirBlock) -> HirStmt {
+        let range = HirRangeBinary {
+            inclusive: true,
+            lo: Box::new(lit_int(0)),
+            hi: Box::new(lit_int(hi)),
+            signedness: axle_hir::RangeSignedness::default(),
+        };
+        let iterable = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::RangeBinary(range),
+        );
+        HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(idx_local)),
+                iterable,
+                body,
+                has_outer_continue: false,
+                meta: Default::default(),
             }),
             sp(),
         )
@@ -360,6 +430,105 @@ mod tests {
         );
         scan_block(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
+    }
+
+    /// `let acc = 0;` sits between the buffer decl and its fill loop. It
+    /// cannot observe the buffer, so the flip still applies.
+    #[test]
+    fn unrelated_stmt_between_decl_and_fill_still_matches() {
+        let acc = decl_scalar(2, lit_int(0));
+        let body = HirBlock::new(vec![store_arr_idx(0, 1, lit_int(7))], sp());
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(HEAP_N)),
+                acc,
+                for_of_zero_to_n(1, HEAP_N, body),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
+    }
+
+    /// A statement between the decl and the fill that *reads* the buffer
+    /// sees raw bytes — the zero-fill must be retained.
+    #[test]
+    fn stmt_reading_the_buffer_before_the_fill_keeps_calloc() {
+        let read = HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::I32,
+                HirExprKind::Index(HirIndexExpr {
+                    receiver: Box::new(local_expr(0)),
+                    idx: Box::new(lit_int(0)),
+                    idx_signedness: axle_hir::IndexSignedness::default(),
+                    check: axle_hir::BoundsCheckPolicy::default(),
+                }),
+            )),
+            sp(),
+        );
+        let body = HirBlock::new(vec![store_arr_idx(0, 1, lit_int(7))], sp());
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(HEAP_N)),
+                read,
+                for_of_zero_to_n(1, HEAP_N, body),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    }
+
+    /// An early `return` between the decl and the fill means the fill may
+    /// never run, leaving the buffer raw.
+    #[test]
+    fn diverting_stmt_before_the_fill_keeps_calloc() {
+        let early_return = HirStmt::new(HirStmtKind::Return(Some(lit_int(0))), sp());
+        let body = HirBlock::new(vec![store_arr_idx(0, 1, lit_int(7))], sp());
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(HEAP_N)),
+                early_return,
+                for_of_zero_to_n(1, HEAP_N, body),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    }
+
+    /// `for (idx of 0..=N-1)` covers the same N elements as `0..N`.
+    #[test]
+    fn inclusive_range_to_count_minus_one_flips_flag() {
+        let body = HirBlock::new(vec![store_arr_idx(0, 1, lit_int(7))], sp());
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(HEAP_N)),
+                for_of_inclusive(1, HEAP_N - 1, body),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
+    }
+
+    /// `for (idx of 0..=N)` writes one element past the buffer's cover
+    /// proof — the exclusive bound would have been `N`, so `0..=N` is the
+    /// wrong shape and the fill is retained.
+    #[test]
+    fn inclusive_range_to_count_keeps_calloc() {
+        let body = HirBlock::new(vec![store_arr_idx(0, 1, lit_int(7))], sp());
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(HEAP_N)),
+                for_of_inclusive(1, HEAP_N, body),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
     }
 
     /// Two writes in the same iteration — not a clean exhaustive

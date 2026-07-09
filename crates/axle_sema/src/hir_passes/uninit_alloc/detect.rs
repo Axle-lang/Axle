@@ -72,13 +72,16 @@ pub(super) fn for_loop_writes_all(stmt: &HirStmt, local: LocalId, count: i64) ->
     let HirExprKind::RangeBinary(range) = &for_of.iterable.kind else {
         return false;
     };
-    // Inclusive ranges (`0..=N-1`) cover the same N elements as the
-    // exclusive `0..N` shape, but we only accept the exclusive form
-    // here because the fill loops in the wild all use `0..count`.
-    if range.inclusive {
+    // `0..N` and `0..=N-1` cover the same N elements; the upper bound the
+    // range must carry differs by one between the two spellings.
+    let Some(expected_hi) = (if range.inclusive {
+        count.checked_sub(1)
+    } else {
+        Some(count)
+    }) else {
         return false;
-    }
-    if !int_literal_eq(&range.lo, 0) || !int_literal_eq(&range.hi, count) {
+    };
+    if !int_literal_eq(&range.lo, 0) || !int_literal_eq(&range.hi, expected_hi) {
         return false;
     }
     let body = &for_of.body;
