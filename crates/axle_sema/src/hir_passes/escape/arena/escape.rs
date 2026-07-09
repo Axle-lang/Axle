@@ -33,19 +33,6 @@ pub(super) struct FrameWalker<'a> {
     reassign_aliases: Vec<(u32, u32)>,
     local_origins: &'a OriginMap,
     facts: &'a OwnershipFacts,
-    /// Local slots bound to an inlined owned-container allocation
-    /// (`ctor_inline` spliced its ctor body at the `let` site). A
-    /// `HeapOwned<class>` store into such a container's field is tied to
-    /// the container instead of force-escaped — the arena owned-graph
-    /// guard lift (guard #2), sound because the container's synth dtor is
-    /// elided in lockstep (see [`crate::hir_passes::escape::arena`]).
-    inlined_container_locals: &'a HashSet<u32>,
-    /// `(local, field_index)` pairs written **exactly once** in the
-    /// function. The guard lift fires only for a single-assignment field:
-    /// a reassigned owned field would have its previous (arena) value
-    /// freed by `field_reclaim` via `libc::free` — a free of an arena
-    /// pointer. Single assignment rules that out.
-    single_write_fields: &'a HashSet<(u32, u32)>,
     /// Stack of currently visited alloc nodes — top is the parent
     /// container for any struct/array/tuple init child.
     alloc_stack: Vec<HirNodeId>,
@@ -223,29 +210,22 @@ impl<'a> FrameWalker<'a> {
                 // at a global / heap region the caller can read.
                 self.mark_frame(value);
             }
-            HirLValue::Field {
-                receiver, index, ..
-            } => {
+            HirLValue::Field { receiver, .. } => {
                 match &receiver.kind {
-                    // Local-receiver with a known origin alloc: the
-                    // write lifecycle is tied to that alloc's escape
-                    // status (handled by the fixpoint) — EXCEPT a
-                    // `HeapOwned<class>` object stored into a field is
-                    // reclaimed by the container's synthesised destructor
-                    // via `libc::free`. An arena pointer can't be
-                    // individually freed, so such a value normally stays
-                    // heap-resident: force a frame escape for it.
-                    //
-                    // GUARD LIFT: when the container is an inlined
-                    // synth-only-dtor container and this field is written
-                    // exactly once, tie the child to the container
-                    // instead. Its dtor is elided in lockstep (all owned
-                    // fields promoted ⟺ `StackDtor` dropped), so no
-                    // `libc::free` ever reaches the arena child.
+                    // Local-receiver with a known origin alloc: the write
+                    // lifecycle is tied to that alloc's escape status (handled
+                    // by the fixpoint) — EXCEPT a `HeapOwned<class>` object
+                    // stored into a field is reclaimed by the container's
+                    // synthesised destructor via `libc::free`. An arena pointer
+                    // can't be individually freed, so such a value stays
+                    // heap-resident: force a frame escape for it. (The owned
+                    // children of a *non-escaping* inlined container are
+                    // stack-promoted upstream by [`super::super::owned_stack`]
+                    // and are already `StackAlloc` here, so this arm no longer
+                    // needs a guard lift — an owned child that reaches it
+                    // belongs to a container that escaped.)
                     HirExprKind::Local(id) if self.local_origins.contains_local(id.0) => {
-                        if is_heap_owned_object(&value.ty)
-                            && !self.owned_field_promotable(id.0, *index)
-                        {
+                        if is_heap_owned_object(&value.ty) {
                             self.mark_frame(value);
                         } else {
                             self.add_local_dep(id.0, value);
@@ -279,16 +259,6 @@ impl<'a> FrameWalker<'a> {
                 _ => self.mark_frame(value),
             },
         }
-    }
-
-    /// `true` when a `HeapOwned<class>` store into `local`'s field
-    /// `index` may be tied to the container (arena-promotable) rather
-    /// than force-escaped: the container is an inlined synth-only-dtor
-    /// container and the field is written exactly once. Both conditions
-    /// are required for the guard lift to stay sound (see the field docs).
-    fn owned_field_promotable(&self, local: u32, index: u32) -> bool {
-        self.inlined_container_locals.contains(&local)
-            && self.single_write_fields.contains(&(local, index))
     }
 }
 
@@ -526,12 +496,7 @@ impl<'a> HirVisit for FrameWalker<'a> {
 /// **function**. Allocs whose only escape positions are scope-local
 /// (held by a non-frame-escaping container) end up outside the set,
 /// making them eligible for arena promotion.
-pub(super) fn collect_frame_escape(
-    block: &HirBlock,
-    facts: &OwnershipFacts,
-    inlined_container_locals: &HashSet<u32>,
-    single_write_fields: &HashSet<(u32, u32)>,
-) -> HashSet<HirNodeId> {
+pub(super) fn collect_frame_escape(block: &HirBlock, facts: &OwnershipFacts) -> HashSet<HirNodeId> {
     let local_origins = OriginMap::build(block, OriginVariants::AllFour);
     let mut w = FrameWalker {
         direct: HashSet::new(),
@@ -542,8 +507,6 @@ pub(super) fn collect_frame_escape(
         reassign_aliases: Vec::new(),
         local_origins: &local_origins,
         facts,
-        inlined_container_locals,
-        single_write_fields,
         alloc_stack: Vec::new(),
     };
     w.visit_block(block);

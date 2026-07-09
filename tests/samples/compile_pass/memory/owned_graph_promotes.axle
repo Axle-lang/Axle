@@ -1,14 +1,15 @@
 // EXPECTED_EXIT: 0
-// An owned container (`Pair` owns two `Wrap` children) is arena-promoted
-// through constructor inlining: the children become `arena Wrap` and
+// An owned container (`Pair` owns two `Wrap` children) built as a
+// non-escaping local is stack-promoted through constructor inlining: the
+// children follow the container's tier and become `stack Wrap`, and
 // `Pair`'s synthesised destructor is elided at the fully-promoted site.
 //
 // This checks the promotion stays *correct*: `step(i)` returns
 // `i + (i+1) = 2i+1`, so the sum over `[0, n)` is exactly `n * n`. A
-// use-after-free from the per-frame arena rewind — a child freed then
-// read, or a later allocation overwriting a live one — would corrupt the
-// running sum and fail the equality. `argc()` keeps `n` opaque to constant
-// folding so the allocations survive to the binary.
+// dangling stack child — a child read after its frame popped, or a missing
+// init — would corrupt the running sum and fail the equality. `argc()`
+// keeps `n` opaque to constant folding so the allocations survive to the
+// binary.
 
 use std::system::process::argc;
 

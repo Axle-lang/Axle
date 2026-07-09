@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // An owned container that **escapes** its declaring frame (returned to the
-// caller) must NOT have its children arena-promoted: the arena rewinds at
-// `make`'s exit, so an arena child would dangle in the caller. The
+// caller) must NOT have its children promoted off the heap: the frame pops
+// at `make`'s exit, so a stack child would dangle in the caller. The
 // constructor may be inlined at the site, but the escaping container keeps
 // its children on the heap and its synthesised destructor frees them on
 // the normal path. This checks that the promotion's escape gate holds —

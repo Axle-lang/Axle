@@ -73,14 +73,21 @@ variables:
   SCCACHE_CACHE_SIZE: "2G"
   # Quiet the sccache startup banner — verbose noise in every job.
   SCCACHE_LOG: "warn"
+  # Fast cache (de)compression. The default gzip level makes saving the
+  # `target/` cache (13k+ files) take minutes *after* a job already
+  # succeeded — the "job passed but the runner sits for 4 more minutes"
+  # symptom. fastzip + the fastest level cut that 3-5x. No effect on
+  # correctness — same tarball, faster codec.
+  FF_USE_FASTZIP: "true"
+  CACHE_COMPRESSION_LEVEL: "fastest"
 
 # ── Reusable templates ─────────────────────────────────────────────
 
 .cargo-cache: &cargo-cache
   cache:
-    key:
-      files:
-        - Cargo.lock
+    # Stable key — one reused volume, not one per Cargo.lock change (which
+    # piled up unbounded on the local-cache runner). Canonical template.
+    key: cargo-workspace
     paths:
       - .cargo/registry/index
       - .cargo/registry/cache
@@ -95,10 +102,8 @@ variables:
 # overlapping writes are safe — the worst case is a few duplicated
 # compiles, never corruption.
 .sccache-cache: &sccache-cache
-  key:
-    files:
-      - Cargo.lock
-    prefix: sccache-v1
+  # Stable key — see `.cargo-cache`. Canonical template.
+  key: sccache-v1
   paths:
     - .sccache/
   policy: pull-push

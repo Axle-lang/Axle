@@ -72,9 +72,23 @@ Collects a `HashSet<HirNodeId>` of escaped allocs.
 
 Mutates the HIR. For each `HirExprKind::HeapAlloc(node_id)` **not** in the escaped set, rewrites in place to `HirExprKind::StackAlloc(...)`. The `HirAllocation` payload is preserved verbatim — codegen dispatches on the variant, not the type.
 
+### 2b. `owned_stack` step
+
+`hir_passes/escape/owned_stack.rs` — runs between the heap → stack rewrite
+and the arena sub-pass. An inlined owned container (`ctor_inline` spliced
+its ctor at the `let` site) that the stack pass just made `StackAlloc` is
+frame-confined, so its single-write owned-heap **leaf** children belong on
+the stack with it — their tier follows the container's. This step rewrites
+those children `HeapAlloc` → `StackAlloc` and records the container in
+`HirProgram::dtor_elided_containers`, so `drop_insertion` elides its
+`StackDtor` (a stack child freed by `libc::free` would corrupt the frame;
+eliding the dtor also unblocks SROA on the container alloca). No fixpoint
+is needed — the container being `StackAlloc` proves it doesn't escape. The
+gate is atomic: promotion of every owned child ⟺ elision of the destructor.
+
 ### 3. `arena/` sub-pass
 
-`hir_passes/escape/arena/{mod, escape, promote, frame_util, container_record}.rs` —
+`hir_passes/escape/arena/{mod, escape, promote, frame_util}.rs` —
 a third sub-pass runs after the heap → stack rewrite. Inside a function
 that already uses an arena, it promotes still-`StackAlloc` allocations
 whose non-trivial destructors would otherwise have to fire at frame pop to
@@ -90,15 +104,10 @@ alloc's escape status (the fixpoint). The **exception** is a
 synthesised destructor reclaims that field with `libc::free`, and an arena
 pointer cannot be individually freed — so such a value is force-marked
 frame-escaping (`mark_frame`) and stays a real heap allocation (mirror of
-the `ShareOwned` case). **Guard lift:** that force-escape is skipped for a
-store into an **inlined synth-only-dtor container** (`ctor_inline` spliced
-its ctor at the `let` site) whose field is **single-assignment** — the
-child is tied to the container and arena-promoted with it, and
-`container_record.rs` records the container in
-`HirProgram::arena_container_bindings` when its whole owned graph is
-promoted so `drop_insertion` elides the now-redundant destructor. Promotion
-of every child ⟺ elision of the destructor is one fact; no `libc::free`
-ever reaches an arena child.
+the `ShareOwned` case). The owned children of a *non-escaping* inlined
+container never reach this arm as a `HeapAlloc`: the `owned_stack` step
+above already promoted them to `StackAlloc`. A child that reaches it
+therefore belongs to a container that escaped and correctly stays heap.
 
 ## Why run before checks
 

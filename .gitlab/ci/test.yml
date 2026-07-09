@@ -26,10 +26,12 @@
 
 # ── Reusable cache shape (inlined per job — anchors do not cross
 # `include:` boundaries in GitLab CI). ──
+# Stable key (each job overrides it with its own stable name below —
+# `clippy` / `unit`). Kept off `files: Cargo.lock` so a job that ever
+# uses the anchor un-overridden still reuses one volume, not one per
+# dependency change.
 .workspace-cache-key: &workspace-cache-key
-  key:
-    files:
-      - Cargo.lock
+  key: workspace
   paths:
     - .cargo/registry/index
     - .cargo/registry/cache
@@ -38,11 +40,17 @@
 
 # Same shape as the top-level `.sccache-cache` anchor. Re-declared
 # here because YAML anchors don't cross `include:` boundaries.
+#
+# STABLE key (not `files: Cargo.lock`). A file-hashed key mints a NEW
+# cache — a fresh multi-GB Docker volume — on every Cargo.lock change,
+# and GitLab Runner never evicts the old ones: they pile up until the
+# host volume fills (the "purge the volumes every 5 days" symptom). A
+# stable key reuses ONE volume, overwritten each run. Correctness is
+# unaffected: sccache is content-addressed (hash of source + flags), so
+# a restored cache from a different dependency set simply misses the
+# changed crates and recompiles them — never a stale object.
 .sccache-cache-key: &sccache-cache-key
-  key:
-    files:
-      - Cargo.lock
-    prefix: sccache-v1
+  key: sccache-v1
   paths:
     - .sccache/
   policy: pull-push
@@ -155,10 +163,10 @@ test:clippy:
   cache:
     - <<: *workspace-cache-key
       policy: pull-push
-      key:
-        files:
-          - Cargo.lock
-        prefix: clippy
+      # Stable key — one reused volume, not one per Cargo.lock (see the
+      # `.sccache-cache-key` note). cargo reconciles a restored `target/`
+      # against the current Cargo.lock and rebuilds only what changed.
+      key: clippy
     - *sccache-cache-key
   variables:
     LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
@@ -183,10 +191,8 @@ test:unit:
   cache:
     - <<: *workspace-cache-key
       policy: pull-push
-      key:
-        files:
-          - Cargo.lock
-        prefix: unit
+      # Stable key — see the clippy job / the `.sccache-cache-key` note.
+      key: unit
     - *sccache-cache-key
   variables:
     LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
@@ -216,10 +222,18 @@ test:unit:
 # `-C instrument-coverage` shim.
 #
 # Gating:
-#   * Auto on default branch + tags so the % is always fresh on the
-#     project badge / Releases page.
-#   * Manual on MR (button in the UI) so a contributor can request
-#     coverage feedback without paying the cost on every push.
+#   * Auto on a nightly SCHEDULE + on tags so the % is always fresh on
+#     the project badge / Releases page — WITHOUT paying the cost on
+#     every push to the default branch. Coverage is a full instrumented
+#     recompile with sccache disabled (a distinct, cache-less codegen
+#     shape), so running it alongside `test:unit` on every master commit
+#     doubled the compile+test work for a number that changes little
+#     between commits. A once-a-day schedule keeps the badge fresh at a
+#     fraction of the cost. (Requires a pipeline schedule in the project:
+#     Settings -> CI/CD -> Schedules, e.g. daily on the default branch.)
+#   * Manual on the default branch AND on MRs (button in the UI) so a
+#     coverage number can still be requested on demand without paying it
+#     automatically.
 #
 # The instrumented profile is a distinct codegen shape (different
 # fingerprints on every rlib), so we deliberately disable sccache
@@ -230,16 +244,19 @@ test:coverage:
   stage: test
   needs: []
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "schedule"
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: manual
       allow_failure: true
   cache:
-    key:
-      files:
-        - Cargo.lock
-      prefix: coverage-v1
+    # Stable key — one reused volume, not one per Cargo.lock (see the
+    # `.sccache-cache-key` note). The instrumented `target/` is a distinct
+    # cache from unit/clippy either way.
+    key: coverage-v1
     paths:
       - .cargo/registry/index
       - .cargo/registry/cache

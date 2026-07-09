@@ -37,10 +37,10 @@
 //!
 //! ## Layout
 //!
-//! - `mod.rs` — entry `promote_arena_allocations` + destructor-class
-//!   lookup. The local-origin map comes from the shared
-//!   [`super::OriginMap`] so the stack and arena passes see the
-//!   same alias graph.
+//! - `mod.rs` — entry `promote_arena_allocations`. The destructor-class
+//!   lookup is the shared [`super::owned_util::collect_destructor_classes`],
+//!   and the local-origin map comes from the shared [`super::OriginMap`] so
+//!   the stack and arena passes see the same alias graph.
 //! - `escape.rs` — `FrameWalker` + `collect_frame_escape`.
 //! - `promote.rs` — `ArenaPromoter` HirVisitMut.
 
@@ -48,39 +48,30 @@ mod escape;
 mod frame_util;
 mod promote;
 
-mod container_record;
-
 use crate::hir_shared::ownership_facts::OwnershipFacts;
-use axle_hir::visitor::{walk_hir_stmt, HirVisit, HirVisitMut};
-use axle_hir::{
-    FunctionId, HirBlock, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
-    LocalId, TypeId,
-};
-use std::collections::{HashMap, HashSet};
+use axle_hir::visitor::HirVisitMut;
+use axle_hir::HirProgram;
 
-use container_record::record_container_bindings;
+use super::owned_util::collect_destructor_classes;
 use escape::collect_frame_escape;
 use promote::ArenaPromoter;
 
-use axle_hir::HirFunctionKind;
-
 /// Promote every scope-only-escaped `HeapAlloc` to `ArenaAlloc`.
 /// Must run **after** `super::promote_stack_allocations` — the
-/// stack pass clears the trivially-non-escaping case first, leaving
-/// only allocs that escape SOMEWHERE for this pass to classify.
+/// stack pass clears the trivially-non-escaping case first, and
+/// [`super::owned_stack`] has already stack-promoted the owned children of
+/// non-escaping inlined containers, so this pass classifies only the allocs
+/// that escape their block but not their frame (borrowed ctor args, loop-body
+/// scopes, …).
 pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &OwnershipFacts) {
     let classes_with_dtor = collect_destructor_classes(program);
     let HirProgram {
         functions,
         lambdas,
         stdlib_handle_classes,
-        inlined_ctor_sites,
-        types,
-        arena_container_bindings,
         ..
     } = program;
 
-    let mut bindings: HashSet<(FunctionId, LocalId)> = HashSet::new();
     for f in functions.iter_mut() {
         // Skip async / native / carried — async bodies are state-machine-
         // lowered later and their alloc lifetimes don't follow the
@@ -93,136 +84,15 @@ pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &Owners
         if f.is_async || f.is_native || f.carried_body {
             continue;
         }
-        // The two facts the guard lift (`escape::owned_field_promotable`)
-        // needs: which locals are inlined owned containers, and which of
-        // their fields are written exactly once.
-        let inlined_locals = collect_inlined_container_locals(&f.body, inlined_ctor_sites);
-        let single_write = collect_single_write_fields(&f.body);
-        let frame = collect_frame_escape(&f.body, facts, &inlined_locals, &single_write);
+        let frame = collect_frame_escape(&f.body, facts);
         ArenaPromoter::new(frame, &classes_with_dtor, stdlib_handle_classes)
             .visit_block(&mut f.body);
-        // After promotion: record any inlined container whose owned graph
-        // is now *fully* arena — the atomic promote ⟺ dtor-elide signal.
-        record_container_bindings(f.id, &f.body, inlined_ctor_sites, types, &mut bindings);
     }
-    *arena_container_bindings = bindings;
     // Lambdas are intentionally skipped: they execute in a captured-
     // environment frame, and arena promotion inside their bodies is
     // gated on the closure / capture analysis. Touching `lambdas` here
     // would be a no-op — the loop is omitted entirely.
     let _ = lambdas;
-}
-
-/// Local slots bound by a `let` whose init is an allocation node that
-/// `ctor_inline` rewrote (its id is in `inlined_ctor_sites`). These are
-/// the inlined owned containers whose field stores may be arena-tied.
-fn collect_inlined_container_locals(
-    block: &HirBlock,
-    inlined_ctor_sites: &HashSet<HirNodeId>,
-) -> HashSet<u32> {
-    struct Collect<'a> {
-        sites: &'a HashSet<HirNodeId>,
-        out: HashSet<u32>,
-    }
-    impl HirVisit for Collect<'_> {
-        fn visit_stmt(&mut self, s: &HirStmt) {
-            if let HirStmtKind::VariableDecl(d) = &s.kind {
-                if let Some(init) = &d.init {
-                    if self.sites.contains(&init.id) {
-                        self.out.insert(d.local.0);
-                    }
-                }
-            }
-            walk_hir_stmt(self, s);
-        }
-    }
-    let mut c = Collect {
-        sites: inlined_ctor_sites,
-        out: HashSet::new(),
-    };
-    c.visit_block(block);
-    c.out
-}
-
-/// `(local, field_index)` pairs written **exactly once** in the body.
-/// A field written more than once (a reassignment) is excluded, so the
-/// guard lift never arena-promotes a value `field_reclaim` would later
-/// `libc::free` on reassignment.
-fn collect_single_write_fields(block: &HirBlock) -> HashSet<(u32, u32)> {
-    struct Count {
-        counts: HashMap<(u32, u32), usize>,
-    }
-    impl Count {
-        fn tally(&mut self, target: &axle_hir::HirLValue) {
-            if let axle_hir::HirLValue::Field {
-                receiver, index, ..
-            } = target
-            {
-                if let HirExprKind::Local(id) = &receiver.kind {
-                    *self.counts.entry((id.0, *index)).or_insert(0) += 1;
-                }
-            }
-        }
-    }
-    impl HirVisit for Count {
-        fn visit_expr(&mut self, e: &axle_hir::HirExpr) {
-            match &e.kind {
-                HirExprKind::Assign(a) => self.tally(&a.target),
-                HirExprKind::Compound(c) => self.tally(&c.target),
-                _ => {}
-            }
-            axle_hir::visitor::walk_hir_expr(self, e);
-        }
-    }
-    let mut c = Count {
-        counts: HashMap::new(),
-    };
-    c.visit_block(block);
-    c.counts
-        .into_iter()
-        .filter_map(|(k, n)| (n == 1).then_some(k))
-        .collect()
-}
-
-/// A `HeapOwned<class>` field's class id, for the owned-graph checks
-/// (`None` for a POD / buffer / shared / borrow field). Kept next to the
-/// pass that reads it; mirrors `frame_util::is_heap_owned_object`.
-fn owned_heap_field_class(ty: &axle_hir::HirType) -> Option<TypeId> {
-    match ty {
-        axle_hir::HirType::HeapOwned(inner) => inner.peel_class_id(),
-        _ => None,
-    }
-}
-
-/// Owned-heap field indices of a class/exception type-def, in layout
-/// order. Empty for a non-aggregate.
-fn owned_heap_field_indices(types: &[(TypeId, HirTypeDef)], class: TypeId) -> Vec<u32> {
-    let Some((_, def)) = types.get(class.0 as usize) else {
-        return Vec::new();
-    };
-    let fields = match def {
-        HirTypeDef::Class { fields, .. } | HirTypeDef::Exception { fields, .. } => fields,
-        _ => return Vec::new(),
-    };
-    fields
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| owned_heap_field_class(&f.ty).is_some())
-        .map(|(i, _)| i as u32)
-        .collect()
-}
-
-/// Set of class `TypeId`s declaring a user destructor — those classes
-/// must never be arena-promoted because `axle_arena_reset` skips
-/// per-object dtors.
-fn collect_destructor_classes(program: &HirProgram) -> HashSet<TypeId> {
-    let mut s = HashSet::new();
-    for f in &program.functions {
-        if let HirFunctionKind::Destructor { class, .. } = f.kind {
-            s.insert(class);
-        }
-    }
-    s
 }
 
 #[cfg(test)]

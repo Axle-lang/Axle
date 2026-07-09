@@ -33,11 +33,10 @@ variables:
 
 # Sccache cache (same shape as top-level `.sccache-cache`).
 # Re-declared because YAML anchors don't cross `include:` boundaries.
+# Stable key (not `files: Cargo.lock`) — one reused sccache volume shared
+# with the rest of the pipeline, not a fresh one per Cargo.lock change.
 .sccache-cache-fuzz: &sccache-cache-fuzz
-  key:
-    files:
-      - Cargo.lock
-    prefix: sccache-v1
+  key: sccache-v1
   paths:
     - .sccache/
   policy: pull-push

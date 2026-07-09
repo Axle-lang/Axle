@@ -15,10 +15,10 @@ build:linux-x64:
   rules:
     - !reference [.rules-tag, rules]
   cache:
-    - key:
-        prefix: linux-x64
-        files:
-          - Cargo.lock
+    # Stable key — one reused volume, not one per Cargo.lock (which minted
+    # a fresh multi-GB volume every release, never evicted). cargo
+    # reconciles the restored `target/` against the current Cargo.lock.
+    - key: linux-x64
       paths:
         - .cargo/registry/index
         - .cargo/registry/cache
@@ -29,10 +29,7 @@ build:linux-x64:
     # test:unit. Release-mode `.o` keyed differently from debug, so
     # the first tag pipeline still pays full compile cost — but
     # subsequent tags hit the cache and link in seconds.
-    - key:
-        files:
-          - Cargo.lock
-        prefix: sccache-v1
+    - key: sccache-v1
       paths:
         - .sccache/
       policy: pull-push
