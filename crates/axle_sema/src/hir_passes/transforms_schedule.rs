@@ -130,11 +130,6 @@ fn post_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsT
             |t| t.self_tail_call,
             |p, _| self_tail_call::run(p),
         ),
-        xform(
-            "strength_reduce",
-            |t| t.strength_reduce,
-            |p, _| strength_reduce::run(p),
-        ),
         // The canonicalisation catalogue runs a second time here because
         // `inline_trivial` creates work for it after its pre-check turn is
         // over. Substituting an argument for its parameter is verbatim, so
@@ -143,14 +138,9 @@ fn post_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsT
         // `2 + 3`. Neither the pre-check `const_fold` nor the pre-check
         // `peephole` ever sees those shapes, and at -O0 LLVM runs no
         // instcombine to catch them, so they reach the emitted IR.
-        //
-        // `strength_reduce` sits under this row for the same reason a
-        // canonicaliser follows a rewriter, not because of a known residue:
-        // its own outputs are already canonical (the visitor folds children
-        // first, so `x*2 - x` becomes `(x << 1) - x`, never `x << 0`).
         xform_req(
             "const_fold_cleanup",
-            &["inline_trivial", "strength_reduce"],
+            &["inline_trivial"],
             |t| t.const_fold,
             |p, _| const_fold::fold_program(p),
         ),
@@ -160,11 +150,10 @@ fn post_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsT
             |t| t.peephole,
             |p, _| peephole::run(p),
         ),
-        // Runs after `strength_reduce` (hoists its rewritten form), and
-        // after the cleanup so it hoists the canonical shape.
+        // Runs after the cleanup so it hoists the canonical shape.
         xform_req(
             "licm",
-            &["strength_reduce", "peephole_cleanup"],
+            &["peephole_cleanup"],
             |t| t.licm,
             |p, _| licm::run(p),
         ),
@@ -193,6 +182,18 @@ fn post_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsT
             &["dce", "monotonic_break"],
             |t| t.auto_vectorize,
             |p, x| auto_vectorize::run(p, x.simd),
+        ),
+        // Last rewriter, and deliberately after `auto_vectorize`: it turns
+        // `s[i] * 2` into `s[i] << 1`, and `build_vec` has no `BitBinary`
+        // arm (nor does codegen's `ops::bit` have a vector path), so a
+        // shift-reduced body cannot be vectorised. Reducing the scalar tail
+        // afterwards costs nothing, and the Vec-typed nodes the rewrite
+        // emitted are skipped by `strength_reduce`'s `I8..I64` type gate.
+        xform_req(
+            "strength_reduce",
+            &["auto_vectorize"],
+            |t| t.strength_reduce,
+            |p, _| strength_reduce::run(p),
         ),
         // Final annotation: after `self_tail_call` / `auto_vectorize` so it
         // keeps their reassigned induction/shadow locals as `Alloca`.
@@ -340,7 +341,6 @@ mod tests {
             vec![
                 "inline_trivial",
                 "self_tail_call",
-                "strength_reduce",
                 "const_fold_cleanup",
                 "peephole_cleanup",
                 "licm",
@@ -349,6 +349,7 @@ mod tests {
                 "uninit_alloc",
                 "monotonic_break",
                 "auto_vectorize",
+                "strength_reduce",
                 "slot_class",
             ]
         );
