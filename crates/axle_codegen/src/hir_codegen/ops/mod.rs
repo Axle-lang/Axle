@@ -15,6 +15,7 @@ use super::{ctx, optimization};
 
 mod arith;
 mod cmp;
+mod const_div;
 mod float_intrinsic;
 mod guard_msg;
 mod vector_div_guard;

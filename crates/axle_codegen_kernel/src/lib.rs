@@ -25,6 +25,9 @@
 //! - [`globals`] — module-global definition ([`globals::define_tls_global`]),
 //!   the linkage / storage-class plumbing a back-end would otherwise
 //!   open-code against inkwell.
+//! - [`strength_reduce`] — pure integer-division magic-multiply constants
+//!   ([`strength_reduce::signed_magic_64`]); the number theory a back-end
+//!   substitutes for a hardware `idiv`, IR-free.
 
 #![forbid(unsafe_code)]
 
@@ -33,6 +36,7 @@ pub mod dense_map;
 pub mod diamond;
 pub mod globals;
 pub mod layout;
+pub mod strength_reduce;
 
 #[cfg(test)]
 mod tests;
@@ -45,3 +49,4 @@ pub use dense_map::DenseMap;
 pub use diamond::Diamond;
 pub use globals::define_tls_global;
 pub use layout::AbiLayout;
+pub use strength_reduce::signed_magic_64;
