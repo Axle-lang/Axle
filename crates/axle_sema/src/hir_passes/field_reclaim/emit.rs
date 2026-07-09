@@ -14,16 +14,26 @@
 
 use super::eligibility::FieldPlan;
 use crate::hir_builder::synth_dtor::field_cleanup::{field_cleanup_stmt_with_receiver, OwnedField};
-use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    NodeIdAllocator,
+use axle_hir::visitor::{
+    walk_block_rewrite, walk_hir_stmt, walk_stmt_rewrite, HirStmtRewrite, HirVisit,
 };
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirLValue, HirNodeId, HirProgram, HirStmt,
+    HirStmtKind, NodeIdAllocator,
+};
+use std::collections::HashSet;
 
 /// Insert the reclaim before every eligible owned-field reassignment in
 /// every non-native, non-destructor function.
 pub(super) fn rewrite_program(program: &mut HirProgram, plan: &FieldPlan) {
     let mut ids = program.take_node_id_allocator();
+    // `ctor_inline` splices a container's constructor body — `p.field = new
+    // Child(..)` — at the `let p = new C(..)` site, so those init stores are
+    // no longer inside a `Constructor` function and the skip above cannot see
+    // them. Recover the same guarantee below by skipping the FIRST store to
+    // each inlined-container field (its initialisation), keyed off the alloc
+    // sites `ctor_inline` recorded.
+    let inlined_sites = program.inlined_ctor_sites.clone();
     for f in program.functions.iter_mut() {
         // A destructor already releases `self`'s fields at teardown; a
         // reclaim there would double-free. Native shims carry no HIR body.
@@ -44,15 +54,53 @@ pub(super) fn rewrite_program(program: &mut HirProgram, plan: &FieldPlan) {
         let mut emitter = Emitter {
             plan,
             ids: &mut ids,
+            inlined_container_locals: inlined_container_locals(&f.body, &inlined_sites),
+            field_initialized: HashSet::new(),
         };
         emitter.rewrite_block(&mut f.body);
     }
     program.restore_node_id_allocator(ids);
 }
 
+/// Local slots bound by a `let` whose init is an allocation `ctor_inline`
+/// spliced (its id is in `inlined_ctor_sites`) — the inlined owned
+/// containers whose first per-field store is a constructor initialisation.
+fn inlined_container_locals(block: &HirBlock, sites: &HashSet<HirNodeId>) -> HashSet<u32> {
+    struct Collect<'a> {
+        sites: &'a HashSet<HirNodeId>,
+        out: HashSet<u32>,
+    }
+    impl HirVisit for Collect<'_> {
+        fn visit_stmt(&mut self, s: &HirStmt) {
+            if let HirStmtKind::VariableDecl(d) = &s.kind {
+                if let Some(init) = &d.init {
+                    if self.sites.contains(&init.id) {
+                        self.out.insert(d.local.0);
+                    }
+                }
+            }
+            walk_hir_stmt(self, s);
+        }
+    }
+    let mut c = Collect {
+        sites,
+        out: HashSet::new(),
+    };
+    c.visit_block(block);
+    c.out
+}
+
 struct Emitter<'a> {
     plan: &'a FieldPlan,
     ids: &'a mut NodeIdAllocator,
+    /// Locals bound to an inlined-container allocation (see
+    /// [`inlined_container_locals`]).
+    inlined_container_locals: HashSet<u32>,
+    /// `(local, field_index)` pairs of an inlined container already seen
+    /// stored, tracked in program (straight-line) order so the FIRST store —
+    /// the spliced constructor init, whose old value is only zero-init null —
+    /// is skipped, and every LATER reassignment still reclaims.
+    field_initialized: HashSet<(u32, u32)>,
 }
 
 impl Emitter<'_> {
@@ -69,6 +117,19 @@ impl Emitter<'_> {
         };
         if !is_pure_place(receiver) {
             return None;
+        }
+        // The constructor-init store of an inlined container's field has no
+        // old value to reclaim (the slot is zero-init null). Skip its first
+        // store — mirroring the `Constructor`-function skip above for the
+        // inlined case — so no `free(null)`-before-init is spliced ahead of
+        // it (which the optimiser would treat as a read of an uninitialised
+        // field). Later reassignments of the same field still reclaim.
+        if let HirExprKind::Local(id) = &receiver.kind {
+            if self.inlined_container_locals.contains(&id.0)
+                && self.field_initialized.insert((id.0, *index))
+            {
+                return None;
+            }
         }
         let info = self.plan.lookup(*origin, *index)?;
         let mut recv = (**receiver).clone();
