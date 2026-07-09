@@ -127,6 +127,7 @@ pub(super) fn run(program: &mut HirProgram, caps: SimdCapabilities) {
             ids: &mut ids,
             locals: &mut f.locals,
             caps,
+            fp_mode: f.fp_mode,
         };
         v.visit_block(&mut f.body);
     }
@@ -139,6 +140,9 @@ struct Vectorizer<'a> {
     /// Widest lane the target executes. A baseline host keeps the 128-bit
     /// shapes; AVX2 / AVX-512F hosts get 256 / 512-bit ones.
     caps: SimdCapabilities,
+    /// Floating-point contract of the function being rewritten. `Contract`
+    /// (the default) permits fusing a multiply-add into one `fma`.
+    fp_mode: axle_hir::FpMode,
 }
 
 impl axle_hir::NodeBuilder for Vectorizer<'_> {

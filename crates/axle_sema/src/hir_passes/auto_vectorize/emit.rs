@@ -11,7 +11,7 @@ use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::NodeBuilder;
 use axle_hir::{
-    ArithOp, CmpOp, HirArithBinary, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget,
+    ArithOp, CmpOp, FpMode, HirArithBinary, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget,
     HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIndexExpr,
     HirLValue, HirLocal, HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId,
     VectorOp, VectorShape,
@@ -72,6 +72,9 @@ impl Vectorizer<'_> {
             HirExprKind::ArithBinary(ab)
                 if matches!(ab.op, ArithOp::Add | ArithOp::Sub | ArithOp::Mul) =>
             {
+                if let Some(fma) = self.try_build_fma(ab, ctx, expr.span) {
+                    return Some(fma);
+                }
                 let lhs = self.build_vec(&ab.lhs, ctx)?;
                 let rhs = self.build_vec(&ab.rhs, ctx)?;
                 let vec_ty = ctx.shape.vec();
@@ -89,6 +92,36 @@ impl Vectorizer<'_> {
             }
             _ => None,
         }
+    }
+
+    /// `a*b + c` (either operand order) → a single [`VectorOp::Fma`].
+    ///
+    /// The fused form rounds once where the separate multiply and add round
+    /// twice, so the result differs. Axle's default [`FpMode::Contract`]
+    /// permits exactly that fusion and nothing else; `Strict` forbids it.
+    /// The op is float-only (`VectorOp::requires_float`) and needs the
+    /// target's FMA unit, so a host without it keeps the two-op form.
+    ///
+    /// `None` falls through to the ordinary `ArithBinary` path — including
+    /// when an operand fails to vectorise, since the caller then rebuilds
+    /// it and reaches the same `None`.
+    fn try_build_fma(&mut self, ab: &HirArithBinary, ctx: &VecCtx, span: Span) -> Option<HirExpr> {
+        if !matches!(ab.op, ArithOp::Add)
+            || !ctx.shape.elem.is_float()
+            || !self.caps.has_fma
+            || self.fp_mode == FpMode::Strict
+        {
+            return None;
+        }
+        let (product, addend) = match (&ab.lhs.kind, &ab.rhs.kind) {
+            (HirExprKind::ArithBinary(m), _) if matches!(m.op, ArithOp::Mul) => (m, &*ab.rhs),
+            (_, HirExprKind::ArithBinary(m)) if matches!(m.op, ArithOp::Mul) => (m, &*ab.lhs),
+            _ => return None,
+        };
+        let a = self.build_vec(&product.lhs, ctx)?;
+        let b = self.build_vec(&product.rhs, ctx)?;
+        let c = self.build_vec(addend, ctx)?;
+        Some(self.vector_call(ctx.shape, VectorOp::Fma, vec![a, b, c], span))
     }
 
     /// Build `Block{ vector_main_loop ; scalar_tail }` replacing the
@@ -420,8 +453,26 @@ mod tests {
             ids,
             locals,
             // The `build_vec` tests assert lane-independent shapes; the
-            // baseline keeps them pinned to the 128-bit `f32x4` context.
+            // baseline keeps them pinned to the 128-bit `f32x4` context,
+            // and its `has_fma: false` keeps multiply-add unfused unless a
+            // test opts in.
             caps: axle_common::SimdCapabilities::baseline(),
+            fp_mode: FpMode::default(),
+        }
+    }
+
+    fn make_fma_vectorizer<'a>(
+        ids: &'a mut NodeIdAllocator,
+        locals: &'a mut Vec<HirLocal>,
+        fp_mode: FpMode,
+    ) -> Vectorizer<'a> {
+        let mut caps = axle_common::SimdCapabilities::baseline();
+        caps.has_fma = true;
+        Vectorizer {
+            ids,
+            locals,
+            caps,
+            fp_mode,
         }
     }
 
@@ -539,6 +590,146 @@ mod tests {
             v.build_vec(&rhs, &ctx).is_none(),
             "induction used as a value must not vectorise"
         );
+    }
+
+    // ── build_vec: AXPY contracts into one FMA ──────────────────────
+
+    /// `f32[]` typed local — receiver for a same-index float load.
+    fn f32_array_local(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            HirType::Array {
+                elem: Box::new(HirType::F32),
+                size: ArraySize::Dynamic,
+            },
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn f32_arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            HirType::F32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::F32,
+            }),
+        )
+    }
+
+    /// `a * s1[i] + s2[i]` — the AXPY shape, with the product on either
+    /// side of the `+`.
+    fn axpy_expr(induction: LocalId, product_first: bool) -> HirExpr {
+        let s1 = index_expr(f32_array_local(10), local_expr(induction.0, HirType::I32));
+        let s2 = index_expr(f32_array_local(11), local_expr(induction.0, HirType::I32));
+        let a = local_expr(5, HirType::F32);
+        let product = f32_arith(ArithOp::Mul, a, s1);
+        if product_first {
+            f32_arith(ArithOp::Add, product, s2)
+        } else {
+            f32_arith(ArithOp::Add, s2, product)
+        }
+    }
+
+    fn is_fma_call(e: &HirExpr) -> bool {
+        matches!(
+            &e.kind,
+            HirExprKind::Call(c)
+                if matches!(
+                    c.target,
+                    HirCallTarget::VectorBuiltin { op: VectorOp::Fma, .. }
+                ) && c.args.len() == 3
+        )
+    }
+
+    #[test]
+    fn test_build_vec_contracts_axpy_into_one_fma() {
+        for product_first in [true, false] {
+            let mut ids = fresh_alloc();
+            let mut locals = vec![];
+            let mut v = make_fma_vectorizer(&mut ids, &mut locals, FpMode::Contract);
+            let induction = LocalId::new(0);
+            let ctx = f32x4_ctx(induction, LocalId::new(1));
+            let built = v
+                .build_vec(&axpy_expr(induction, product_first), &ctx)
+                .expect("AXPY vectorises");
+            assert!(
+                is_fma_call(&built),
+                "expected one Fma call, got {:?}",
+                built.kind
+            );
+        }
+    }
+
+    /// `FpMode::Strict` forbids contraction: the fused form rounds once,
+    /// the separate multiply and add round twice.
+    #[test]
+    fn test_build_vec_keeps_axpy_unfused_under_strict_fp() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_fma_vectorizer(&mut ids, &mut locals, FpMode::Strict);
+        let induction = LocalId::new(0);
+        let ctx = f32x4_ctx(induction, LocalId::new(1));
+        let built = v
+            .build_vec(&axpy_expr(induction, true), &ctx)
+            .expect("AXPY still vectorises");
+        assert!(matches!(built.kind, HirExprKind::ArithBinary(_)));
+    }
+
+    /// A host without an FMA unit keeps the two-op form.
+    #[test]
+    fn test_build_vec_keeps_axpy_unfused_without_an_fma_unit() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let induction = LocalId::new(0);
+        let ctx = f32x4_ctx(induction, LocalId::new(1));
+        let built = v
+            .build_vec(&axpy_expr(induction, true), &ctx)
+            .expect("AXPY still vectorises");
+        assert!(matches!(built.kind, HirExprKind::ArithBinary(_)));
+    }
+
+    /// `Fma` is float-only: an integer multiply-add keeps `Mul` + `Add`.
+    #[test]
+    fn test_build_vec_does_not_fuse_an_integer_multiply_add() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_fma_vectorizer(&mut ids, &mut locals, FpMode::Contract);
+        let induction = LocalId::new(0);
+        let ctx = i32x4_ctx(induction, LocalId::new(1));
+        let load = index_expr(array_local(10), local_expr(0, HirType::I32));
+        let product = HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
+                op: ArithOp::Mul,
+                lhs: Box::new(load),
+                rhs: Box::new(i32_lit(3)),
+                unified_ty: HirType::I32,
+            }),
+        );
+        let sum = HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
+                op: ArithOp::Add,
+                lhs: Box::new(product),
+                rhs: Box::new(i32_lit(1)),
+                unified_ty: HirType::I32,
+            }),
+        );
+        let built = v.build_vec(&sum, &ctx).expect("integer map vectorises");
+        assert!(matches!(built.kind, HirExprKind::ArithBinary(_)));
     }
 
     // ── build_vec: Div rejects (zero-divisor trap would be dropped) ──
