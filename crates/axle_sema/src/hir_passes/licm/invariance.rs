@@ -73,9 +73,9 @@ pub(super) fn add_induction(pattern: &HirForPattern, deps: &mut LoopDeps) {
 
 /// `true` when `e` is a non-trivial, side-effect-free arithmetic tree
 /// safe to hoist out of a loop: it computes (has an operator at the
-/// root), reads no memory (`is_pure_arith_leaf`), and cannot trap — `Div`
-/// / `Mod` are excluded so hoisting never moves a divide-by-zero ahead of
-/// a guard or into a zero-trip loop.
+/// root), reads no memory (`is_pure_arith_leaf`), and cannot trap — a
+/// `Div` / `Mod` whose divisor might be `0` or `-1` is excluded so
+/// hoisting never moves a trap ahead of a guard or into a zero-trip loop.
 ///
 /// Integer overflow safety: `Add` / `Sub` / `Mul` are treated as
 /// non-trapping because Axle lowers them to plain LLVM `add` / `sub` /
@@ -89,19 +89,29 @@ pub(super) fn add_induction(pattern: &HirForPattern, deps: &mut LoopDeps) {
 pub(super) fn is_hoistable_init(e: &HirExpr) -> bool {
     e.trivial_leaf_children().is_some_and(|c| !c.is_empty())
         && e.is_pure_arith_leaf()
-        && !contains_div_mod(e)
+        && !contains_trapping_div_mod(e)
 }
 
-fn contains_div_mod(e: &HirExpr) -> bool {
+fn contains_trapping_div_mod(e: &HirExpr) -> bool {
     if let HirExprKind::ArithBinary(ab) = &e.kind {
-        if matches!(ab.op, ArithOp::Div | ArithOp::Mod) {
+        if matches!(ab.op, ArithOp::Div | ArithOp::Mod) && !divisor_cannot_trap(&ab.rhs) {
             return true;
         }
     }
     e.trivial_leaf_children()
         .into_iter()
         .flatten()
-        .any(contains_div_mod)
+        .any(contains_trapping_div_mod)
+}
+
+/// The only integer divisors codegen guards against are `0` (division by
+/// zero) and `-1` (which pairs with `INT_MIN` to overflow the quotient).
+/// Any other integer *literal* divisor makes the operation total, so
+/// hoisting it out of a possibly-zero-trip loop cannot move a trap. A
+/// non-literal divisor, and every float divisor (`as_int_literal` refuses
+/// them), stays behind the conservative rejection.
+fn divisor_cannot_trap(rhs: &HirExpr) -> bool {
+    matches!(rhs.as_int_literal(), Some(v) if v != 0 && v != -1)
 }
 
 /// `true` when every `Local` / `Param` leaf of `e` is defined outside the
@@ -187,6 +197,33 @@ mod tests {
             arith(ArithOp::Div, local(1), local(2)),
         );
         assert!(!is_hoistable_init(&nested));
+    }
+
+    fn lit(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    /// A literal divisor outside `{0, -1}` makes the division total, so
+    /// hoisting it cannot move a trap.
+    #[test]
+    fn test_is_hoistable_init_accepts_literal_divisor() {
+        assert!(is_hoistable_init(&arith(ArithOp::Div, local(0), lit(8))));
+        assert!(is_hoistable_init(&arith(ArithOp::Mod, local(0), lit(256))));
+        assert!(is_hoistable_init(&arith(ArithOp::Div, local(0), lit(-2))));
+    }
+
+    #[test]
+    fn test_is_hoistable_init_rejects_zero_and_minus_one_divisors() {
+        // Divide by zero aborts.
+        assert!(!is_hoistable_init(&arith(ArithOp::Div, local(0), lit(0))));
+        // `INT_MIN / -1` overflows the quotient — codegen guards it.
+        assert!(!is_hoistable_init(&arith(ArithOp::Div, local(0), lit(-1))));
+        assert!(!is_hoistable_init(&arith(ArithOp::Mod, local(0), lit(-1))));
     }
 
     #[test]

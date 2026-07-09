@@ -15,9 +15,12 @@
 //!   timing to disturb — `drop_insertion` already ran) and **never
 //!   reassigned** in the body.
 //! - The initialiser must be a non-trapping pure-arithmetic tree
-//!   (`is_hoistable_init`: no `Div` / `Mod`, no memory reads) whose
-//!   operands are **all defined outside the loop** (`operands_all_external`
-//!   — none reassigned, address-taken, body-declared, or the induction).
+//!   (`is_hoistable_init`: no memory reads, and no `Div` / `Mod` whose
+//!   divisor could be `0` or `-1`) whose operands are **all defined
+//!   outside the loop** (`operands_all_external` — none reassigned,
+//!   address-taken, body-declared, or the induction). A hoisted local
+//!   counts as outside for the statements that follow it, so a chain
+//!   `let a = w*h; let b = a*s;` lifts whole.
 //!
 //! Hoisting a pure non-trapping value ahead of a possibly-zero-trip loop
 //! is observationally free: the worst case is one wasted computation whose
@@ -97,6 +100,12 @@ impl Licm {
 
 /// Remove and return the loop body's hoistable top-level `let`s, leaving
 /// the rest of the body intact.
+///
+/// Statements are examined in program order, and a hoisted local leaves
+/// `body_decls` as it goes: once `let a = w*h` sits in the pre-header, `a`
+/// is defined outside the loop, so the following `let b = a*scale` is
+/// itself invariant. A `let` always precedes its uses, so one top-down
+/// sweep settles a whole chain — no fixpoint needed.
 fn pull_invariants(body: &mut HirBlock, pattern: Option<&HirForPattern>) -> Vec<HirStmt> {
     let mut deps = invariance::collect(body);
     if let Some(p) = pattern {
@@ -106,6 +115,9 @@ fn pull_invariants(body: &mut HirBlock, pattern: Option<&HirForPattern>) -> Vec<
     let mut kept = Vec::with_capacity(body.stmts.len());
     for stmt in std::mem::take(&mut body.stmts) {
         if is_candidate(&stmt, &deps) {
+            if let HirStmtKind::VariableDecl(vd) = &stmt.kind {
+                deps.body_decls.remove(&vd.local);
+            }
             hoisted.push(stmt);
         } else {
             kept.push(stmt);
@@ -265,6 +277,36 @@ mod tests {
             panic!("expected while");
         };
         assert!(w.body.stmts.is_empty());
+    }
+
+    /// `let a = w*h; let b = a*s;` — once `a` is in the pre-header it is
+    /// defined outside the loop, so `b` becomes invariant too and the
+    /// whole chain lifts in one top-down sweep.
+    #[test]
+    fn test_invariant_chain_is_hoisted_whole() {
+        let out = run_block(vec![while_loop(vec![
+            let_stmt(5, mul(local(0), local(1))),
+            let_stmt(6, mul(local(5), local(2))),
+        ])]);
+        assert_eq!(out.len(), 3, "two hoisted lets + while, got {out:#?}");
+        assert!(matches!(out[0].kind, HirStmtKind::VariableDecl(_)));
+        assert!(matches!(out[1].kind, HirStmtKind::VariableDecl(_)));
+        let HirStmtKind::While(w) = &out[2].kind else {
+            panic!("expected while");
+        };
+        assert!(w.body.stmts.is_empty(), "both lets left the body");
+    }
+
+    /// The chain stops where invariance stops: a link whose own local is
+    /// reassigned in the body stays, and so does everything built on it.
+    #[test]
+    fn test_invariant_chain_stops_at_a_reassigned_link() {
+        let out = run_block(vec![while_loop(vec![
+            let_stmt(5, mul(local(0), local(1))),
+            let_stmt(6, mul(local(5), local(2))),
+            assign_stmt(5, local(0)),
+        ])]);
+        assert_eq!(out.len(), 1, "nothing hoisted, got {out:#?}");
     }
 
     #[test]
