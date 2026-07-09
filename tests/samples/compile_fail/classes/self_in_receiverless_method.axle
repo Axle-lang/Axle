@@ -1,0 +1,24 @@
+// EXPECT_ERROR: E0001
+// Axle spells a method's receiver explicitly. Written `fn loaded()` rather
+// than `fn loaded(self)`, this is an associated function called through the
+// class, and sema injects no `self` parameter — so `self` in the body names
+// nothing. Left un-diagnosed, the `SelfExpr` reaches codegen with no
+// receiver bound and aborts with an internal error instead of pointing at
+// the source.
+class Clip {
+    ok : i32;
+
+    constructor() {
+        self.ok = 1;
+    }
+
+    fn loaded() : bool {
+        return self.ok == 1;
+    }
+}
+
+fn main() : i32 {
+    let c : Clip = new Clip();
+    if (c.loaded()) { return 0; }
+    return 1;
+}
