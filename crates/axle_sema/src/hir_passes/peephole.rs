@@ -22,6 +22,8 @@
 //!   * `x | -1`                       → `-1` (when the erased side is pure)
 //!   * `x << 0`, `x >> 0`             → `x`
 //!   * `c ? x : x`                    → `x`  (when `c` is pure, branches equal)
+//!   * `x ?? c`                       → branchless `select` (when `c` is
+//!     side-effect-free and non-trapping — stamps `NullCoalesce.branchless`)
 //!   * `x ^ x`, `x - x`               → `0`  (when `x` is a pure leaf)
 //!   * `x & x`, `x | x`               → `x`  (idem)
 //!   * `x == x`                       → `true`  (non-float operands; idem)
@@ -80,6 +82,18 @@ fn try_rewrite_in_place(expr: &mut HirExpr) {
     if let HirExprKind::Ternary(cond) = &expr.kind {
         if cond.then_expr.same_pure_leaf(&cond.else_expr) && is_droppable_arith(&cond.cond) {
             *expr = (*cond.then_expr).clone();
+        }
+        return;
+    }
+    // `x ?? c` → branchless. When the fallback `c` is droppable (pure and
+    // non-trapping — the same guard the erasing rewrites use), codegen may
+    // evaluate both arms and emit `select present, x, c` instead of a
+    // `cond-br` + phi diamond. `select` evaluates `c` unconditionally, so a
+    // fallback that could trap (a `Div`/`Mod`) or observe state (a `Call`)
+    // is refused and keeps the branch, where it runs only on the null path.
+    if let HirExprKind::NullCoalesce(nc) = &mut expr.kind {
+        if is_droppable_arith(&nc.rhs) {
+            nc.branchless = true;
         }
         return;
     }
@@ -865,6 +879,50 @@ mod tests {
         );
         try_rewrite_in_place(&mut e);
         assert!(matches!(e.kind, HirExprKind::Local(_)));
+    }
+
+    fn null_coalesce(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::NullCoalesce(axle_hir::HirNullCoalesce {
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                branchless: false,
+            }),
+        )
+    }
+
+    #[test]
+    fn null_coalesce_pure_default_is_marked_branchless() {
+        // `x ?? 0` — the fallback is a literal, so codegen may emit a
+        // branchless `select`.
+        let mut e = null_coalesce(var(), lit(0));
+        try_rewrite_in_place(&mut e);
+        let HirExprKind::NullCoalesce(nc) = &e.kind else {
+            panic!("expected NullCoalesce");
+        };
+        assert!(nc.branchless);
+    }
+
+    #[test]
+    fn null_coalesce_trapping_default_stays_branching() {
+        // `x ?? (a / b)` — the fallback can trap (zero divisor), so it must
+        // NOT run unconditionally: the branch is preserved.
+        let b = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(1)),
+        );
+        let div = arith(ArithOp::Div, var(), b);
+        let mut e = null_coalesce(var(), div);
+        try_rewrite_in_place(&mut e);
+        let HirExprKind::NullCoalesce(nc) = &e.kind else {
+            panic!("expected NullCoalesce");
+        };
+        assert!(!nc.branchless);
     }
 
     #[test]

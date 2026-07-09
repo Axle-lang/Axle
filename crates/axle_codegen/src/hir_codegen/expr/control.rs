@@ -9,15 +9,68 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::labels;
-use axle_hir::{HirBlock, HirExpr, HirType};
+use axle_hir::{HirBlock, HirExpr, HirNullCoalesce, HirType};
 use inkwell::values::BasicValueEnum;
 
-/// `lhs ?? rhs` — evaluate `lhs` once, branch on null, fall through
-/// to `rhs` when null. The phi at the merge picks the live value.
-/// `lhs` is evaluated *before* the branch so its potentially
-/// expensive sub-expression runs at most once; `rhs` only runs on
-/// the null path.
+/// `lhs ?? rhs` — routes to the branchless or the branching lowering by
+/// the sema-stamped `nc.branchless` flag (CONV-001: the shape decision is
+/// read off the HIR, never re-derived here). `branchless` is set only when
+/// `rhs` is side-effect-free and non-trapping, so a `select` that evaluates
+/// both arms is sound.
 pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    nc: &HirNullCoalesce,
+    result_ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if nc.branchless {
+        null_coalesce_select(cg, &nc.lhs, &nc.rhs, result_ty)
+    } else {
+        null_coalesce_branch(cg, &nc.lhs, &nc.rhs, result_ty)
+    }
+}
+
+/// Branchless `lhs ?? rhs` — `select present, lhs, rhs`. Both operands are
+/// evaluated unconditionally: sound because sema only stamps `branchless`
+/// when `rhs` is side-effect-free and non-trapping. Emits no basic block,
+/// so the value stays in a register across a hot loop instead of forcing a
+/// `cond-br` + phi. Mirrors the two nullable representations of the
+/// branching path: a tagged `{ i1, T }` selects on its present flag, an
+/// opaque pointer selects on `!= null`.
+fn null_coalesce_select<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    lhs: &HirExpr,
+    rhs: &HirExpr,
+    result_ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let lhs_val = cg.lower_expr(lhs)?;
+    // Coerce the fallback to the result width (`i64_null ?? -1` widens the
+    // i32 `-1`); a no-op for pointer-shaped results (string `?? "default"`).
+    let rhs_val = cg.lower_expr(rhs)?;
+    let rhs_val = super::numeric::coerce_numeric(cg, rhs_val, result_ty)?;
+    let (present, live_lhs) = if crate::hir_codegen::nullable::is_tagged_nullable(&lhs.ty) {
+        let present = crate::hir_codegen::nullable::present_flag(cg, lhs_val)?
+            .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
+        let value = crate::hir_codegen::nullable::extract_value(cg, lhs_val)?;
+        (present, value)
+    } else {
+        let lhs_ptr = match lhs_val {
+            BasicValueEnum::PointerValue(p) => p,
+            _ => return Err(internal_err(msg::NULL_COALESCE_LHS_NOT_PTR)),
+        };
+        let present = cg.ir().is_not_null(lhs_ptr, labels::LL_COALESCE_IS_NULL)?;
+        (present, lhs_val)
+    };
+    Ok(cg
+        .ir()
+        .select(present, live_lhs, rhs_val, labels::LL_COALESCE_SELECT)?)
+}
+
+/// Branching `lhs ?? rhs` — evaluate `lhs` once, branch on null, fall
+/// through to `rhs` when null. The phi at the merge picks the live value.
+/// `lhs` is evaluated *before* the branch so its potentially expensive
+/// sub-expression runs at most once; `rhs` only runs on the null path — the
+/// lowering chosen when `rhs` may have a side effect or trap.
+fn null_coalesce_branch<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     lhs: &HirExpr,
     rhs: &HirExpr,
@@ -252,6 +305,7 @@ mod tests {
             HirExprKind::NullCoalesce(axle_hir::HirNullCoalesce {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
+                branchless: false,
             }),
         );
         // fn f() : void { s ?? { return; }; }

@@ -356,6 +356,7 @@ mod tests {
         let nc = HirNullCoalesce {
             lhs: Box::new(lit(1)),
             rhs: Box::new(lit(2)),
+            branchless: false,
         };
         assert_eq!(count_branches(&wrap(HirExprKind::NullCoalesce(nc))), 2);
     }

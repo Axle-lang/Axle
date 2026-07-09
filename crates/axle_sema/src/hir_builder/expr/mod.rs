@@ -285,6 +285,7 @@ fn check_null_coalesce(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Spa
         HirExprKind::NullCoalesce(axle_hir::HirNullCoalesce {
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
+            branchless: false,
         }),
     )
 }

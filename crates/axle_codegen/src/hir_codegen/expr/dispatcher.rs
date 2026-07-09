@@ -155,7 +155,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
         HirExprKind::Lambda(_) => stubs::lambda(cg),
 
-        HirExprKind::NullCoalesce(nc) => control::null_coalesce(cg, &nc.lhs, &nc.rhs, &expr.ty),
+        HirExprKind::NullCoalesce(nc) => control::null_coalesce(cg, nc, &expr.ty),
 
         HirExprKind::Error => Err(internal_err(msg::HIR_ERROR_REACHED_CODEGEN)),
     }

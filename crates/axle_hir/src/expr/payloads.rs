@@ -181,6 +181,14 @@ pub struct HirIndexExpr {
 pub struct HirNullCoalesce {
     pub lhs: Box<HirExpr>,
     pub rhs: Box<HirExpr>,
+    /// Sema-stamped: when `true`, `rhs` is provably side-effect-free and
+    /// non-trapping, so codegen emits a branchless `select present, lhs,
+    /// rhs` instead of a `cond-br` + phi diamond. Stamped by
+    /// `hir_passes::peephole`; codegen reads it, never re-derives it
+    /// (CONV-001). `#[serde(default)]` keeps prebuilt stdlib metadata
+    /// blobs (written before the field existed) loadable.
+    #[serde(default)]
+    pub branchless: bool,
 }
 
 /// Payload of a `Ternary` expression — a condition plus two equal-typed
