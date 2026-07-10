@@ -854,6 +854,13 @@ capture struct, `captures: Vec<LocalId>` on `HirLambda`, dedicated
 - `Map.computeIfAbsent`
 - `Thread.start(runnable)` + `ThreadPoolExecutor.execute(task)`
   (today UOE because the Runnable callback ABI is missing)
+- `ArrayList<T>.sortBy(cmp)` — sort with a **custom comparison passed as a
+  function reference / closure** (TS-style `(a, b) => i32` returning `-1/0/1`),
+  instead of the default `sort()` order. The shipped `sort()` uses the built-in
+  `compare(a, b)`; `sortBy` wants a user predicate. A trait-`Comparator<T>` form
+  compiles today (`class X : Comparator<T>` passed to `sortBy(cmp : Comparator<T>)`)
+  but is rejected on ergonomics — the point of `sortBy` is the inline closure,
+  which is exactly the `=>` lambda gated by E0700. Blocked on this enabler.
 
 #### 3.7 Pure-Axle (regular/heap) stdlib classes
 
