@@ -212,6 +212,16 @@ fn check_assignability(
     slot_ty: &HirType,
     decl_span: Span,
 ) {
+    // A plain `let s : Shared<T> = new T(...)` promotes a non-shared
+    // allocation (no refcount header) into a refcounted slot — the same
+    // unsound tier jump the return path rejects. Give it the dedicated
+    // `new shared` hint rather than the generic type-mismatch, and skip
+    // the generic path so a single diagnostic fires.
+    if let Some(class_id) = crate::assignability::plain_new_into_shared(init, slot_ty) {
+        let name = ctx.pretty_type(&HirType::User(class_id));
+        ctx.err(SemanticError::plain_new_into_shared(&name, init.span));
+        return;
+    }
     if ctx.is_assignable_in(&init.ty, slot_ty, AssignContext::VariableInit) {
         return;
     }

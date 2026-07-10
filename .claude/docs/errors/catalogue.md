@@ -61,11 +61,12 @@ Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reac
 | E0027 | The named item does not exist in the referenced dependency |
 | E0028 | The item exists in the dependency but is not `pub` |
 
-## Shared allocation of a handle class (E0031)
+## Shared allocation & construction (E0031, E0034)
 
 | Code | Trigger |
 |---|---|
 | E0031 | `new shared T(…)` where `T` is a stdlib handle class (an `i64` registry handle, not a heap struct) — a refcounted `Shared<…>` header can't carry the handle, so methods read back a stale copy and abort cross-thread. Rejected in the `new` lowering (`expr::mem::allocation`); `Shared<UserClass>` stays valid. |
+| E0034 | A plain `new T(…)` (an owned allocation with no `{strong, weak}` refcount header, typed `HeapOwned<T>`) is **assigned or returned into a `Shared<T>` slot**. The pointer-peeling assignability rules would otherwise wave the promotion through — a function's signature return type keeps a redundant owning layer (`Shared<T*>` = `HeapShared<HeapOwned<..>>`), so `return new T(…)` matches the `T → Shared<T>` widening arm — and at runtime the shared inc/dec/free would read the counts off unrelated memory and corrupt the heap (a segfault, not a diagnostic). Detected by `assignability::plain_new_into_shared` (a `HirExprKind::HeapAlloc` value into a `HeapShared` target) and rejected at the two construction sites: the return check (`hir_checks::return_type`) and the `let`-binding check (`hir_builder::stmt::var_decl`). Hint: construct it shared (`new shared T(…)`) or share an existing value (`Shared::wrap(…)`). The valid forms — `new shared T(…)` (`SharedAlloc`), `Shared::wrap(x)` (a `Call`), and aliasing / returning an existing `Shared<T>` (a `HeapShared` value) — are never `HeapAlloc`, so none is caught. |
 
 ## Inheritance graph (E0001 subclasses-Exception, E0032 cycle, E0033 multiple bases)
 
