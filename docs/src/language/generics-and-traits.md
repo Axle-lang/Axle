@@ -12,6 +12,85 @@ compile-time type switch, and `@derive` boilerplate synthesis. For trait
 declaration basics and dynamic dispatch see
 [Object-oriented programming](../recipes/oop.md).
 
+## Concepts first — the vocabulary
+
+If generics and traits are new to you, three ideas underpin everything
+below. This section explains them in plain terms; the syntax follows.
+
+### A trait is a capability contract
+
+A **trait** names a set of methods a type promises to provide — a
+*capability*, not a data layout. `trait Drawable { fn draw(self) : void; }`
+says "anything `Drawable` can be drawn" and nothing about its fields. It is
+Axle's equivalent of a Kotlin/Java **interface**, a Rust **trait**, or a
+TypeScript **interface**. A **class** bundles *data* (fields) with
+behaviour; a **trait** bundles *behaviour only*, and a class satisfies it
+by providing the methods.
+
+| | Class | Trait |
+|---|---|---|
+| Carries fields (data) | yes | no |
+| Carries method bodies | yes | only optional defaults |
+| Can be instantiated (`new`) | yes | no |
+| Reads as | *is a thing* | *can do a thing* |
+
+Trait declaration, default bodies, and `dyn Trait` live in the
+[OOP recipe](../recipes/oop.md#traits); this page uses traits as **bounds**
+on generics.
+
+### Static vs dynamic dispatch — and the vtable
+
+**Dispatch** is the act of picking *which* method body a call runs. There
+are two ways:
+
+- **Static dispatch** — the compiler knows the concrete type at the call
+  site and wires in the one body directly. Zero runtime overhead. A call on
+  a class-typed receiver (`point.draw()`) dispatches statically.
+- **Dynamic dispatch** — the concrete type is known only at runtime, so the
+  call reads a **runtime type tag** on the value and looks the body up in a
+  table. A call on a **trait-typed** receiver (`fn render(d : Drawable)`
+  calling `d.draw()`) dispatches dynamically — `d` may be any implementer.
+
+The lookup table is the **vtable** (virtual method table): one row per
+concrete type, one column per trait method, each cell a function to call.
+Axle builds it at compile time and selects the row by the value's runtime
+tag (`__type_id`) — the receiver stays a plain object pointer, no fat
+pointer:
+
+```
+trait Drawable { draw; area }         vtable rows (trait Drawable):
+
+                          column:   draw          area
+        Circle  ───────►  row:      Circle.draw   Circle.area
+        Square  ───────►  row:      Square.draw   Square.area
+                          ▲
+    value's __type_id ────┘   picks the row; the method's position picks the column
+```
+
+| | Static dispatch | Dynamic dispatch |
+|---|---|---|
+| Concrete type known at | compile time | runtime |
+| Cost | none (direct call) | one tag read + one indexed load |
+| Triggered by | class-typed receiver | trait-typed / `dyn Trait` receiver |
+| Rust analogue | generic / `impl Trait` | `dyn Trait` |
+
+### Monomorphisation — one compiled copy per type argument
+
+A **generic** class or function is a *template* written once over a type
+parameter `T`. **Monomorphisation** is the strategy of stamping out a
+separate concrete copy for each distinct type argument actually used:
+`Box<i32>` and `Box<string>` compile to two independent bodies, each with
+`T` replaced by the real type.
+
+This is the opposite of **type erasure** (Java/Kotlin generics, where
+`Box<Integer>` and `Box<String>` share one `Box<Object>` body and the
+element type is forgotten at runtime). Axle monomorphises exactly like
+**Rust** and C++ templates: each instantiation is fully typed, its calls
+dispatch statically, and primitives are never boxed. The cost is code size
+(more copies); the benefit is zero abstraction overhead. TypeScript sits at
+neither extreme — its generics are erased and gone at runtime; Axle keeps
+and specialises them.
+
 > **Generic free functions infer their type arguments — or take them
 > explicitly.** A free function may be generic — `fn id<T>(v : T) : T` — and the
 > type argument is **inferred from the call** (`id(42)` instantiates `T = i32`).
@@ -82,9 +161,10 @@ trait Marker {
     }
 }
 
-// A delegate target receives the value-self first (`i32 => markI32` desugars
-// to `markI32(self)`), so it takes an `i32` self.
-fn markI32(self : i32) : i32 {
+// A delegate target receives the receiver value as its ordinary first
+// parameter (`i32 => markI32` desugars to `markI32(self)`), so it takes an
+// `i32`. The parameter is a normal name — not a typed `self`.
+fn markI32(x : i32) : i32 {
     return 1;
 }
 
@@ -256,9 +336,23 @@ satisfying instantiation during monomorphisation; on a non-satisfying one
 the method is absent (a call is `E0015`).
 
 ```axle
+trait Printable {
+    fn print(self) : void;
+}
+
+class Label : Printable {
+    text : string,
+    constructor(t : string) {
+        self.text = t;
+    }
+    fn print(self) : void {
+        Console::println(self.text);
+    }
+}
+
 class Wrapper<T> {
     value : T,
-    constructor(v : T) {
+    constructor(own v : T) {                 // `own` — a class-typed T moves into the field
         self.value = v;
     }
 
@@ -267,13 +361,22 @@ class Wrapper<T> {
     }
 
     when T : Printable {
-        // present only when T : Printable
+        // present only on an instantiation whose T satisfies Printable
         fn tag(self) : i32 {
             return 1;
         }
     }
 }
+
+fn main() : i32 {
+    let w : Wrapper<Label> = new Wrapper<Label>(new Label("hi"));
+    return w.tag();                          // 1 — Label is Printable, so tag() exists
+}
 ```
+
+On a non-satisfying instantiation the method is absent —
+`new Wrapper<i32>(5).tag()` is rejected with **E0015** (`i32` is not
+`Printable`, so `Wrapper<i32>` never grows a `tag` method).
 
 ## `@derive(...)` — synthesised boilerplate
 
@@ -324,5 +427,7 @@ is not yet supported.
 ## See also
 
 - [OOP recipe](../recipes/oop.md) — trait declaration, default bodies, `impl Self`, `dyn Trait`, `class : Base, Trait`
+- [Enums](./enums.md) — value-type variants, payloads, methods, and trait implementation
+- [Pattern matching](./pattern-matching.md) — the value `match` that `match type T` mirrors
 - [Collections recipe](../recipes/collections.md) — using generic stdlib containers
 - [Concept index](./concept-index.md) — quick lookup for every keyword

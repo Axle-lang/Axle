@@ -232,6 +232,7 @@ mod tests {
             HirExprKind::NullCoalesce(crate::expr::HirNullCoalesce {
                 lhs: Box::new(await_timeout),
                 rhs: Box::new(array_repeat),
+                branchless: false,
             }),
         )
     }
@@ -291,6 +292,7 @@ mod tests {
             HirExprKind::NullCoalesce(crate::expr::HirNullCoalesce {
                 lhs: Box::new(leaf(1)),
                 rhs: Box::new(leaf(2)),
+                branchless: false,
             }),
         );
         let mut c = IntCounter::default();

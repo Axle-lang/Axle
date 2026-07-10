@@ -608,6 +608,7 @@ fn returned_heap_alloc_via_null_coalesce_stays_heap_alloc() {
         HirExprKind::NullCoalesce(HirNullCoalesce {
             lhs: Box::new(lhs),
             rhs: Box::new(heap_node(51, ty)),
+            branchless: false,
         }),
     );
     let body = HirBlock::new(

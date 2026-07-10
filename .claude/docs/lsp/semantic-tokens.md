@@ -6,7 +6,10 @@ one token per classifiable node. The wire format is the LSP `Vec<u32>` of
 5-tuples `(deltaLine, deltaChar, length, tokenType, tokenModifiers)`
 delta-compressed against the previous token.
 
-## Legend (14 token types, ordered)
+## Legend (15 token types, ordered)
+
+The order is `Tok::ALL` in `legend.rs` (a `tok_all_in_discriminant_order`
+test enforces `ALL[i] as u32 == i`).
 
 | Index | Token type | Source |
 |---:|---|---|
@@ -20,10 +23,17 @@ delta-compressed against the previous token.
 | 7 | `NUMBER` | `IntLiteral`, `FloatLiteral` |
 | 8 | `KEYWORD` | `BoolLiteral`, `NullLiteral`, `SelfExpr` |
 | 9 | `CLASS` | `User(TypeId)` resolving to `HirTypeDef::Class`; emitted on `StructInit.name_span`, `Call(Constructor).callee_span`, scoped-path namespace |
-| 10 | `trait` (custom) | `User(TypeId)` resolving to `HirTypeDef::Trait` |
+| 10 | `INTERFACE` (theme: trait) | `User(TypeId)` resolving to `HirTypeDef::Trait` |
 | 11 | `ENUM` | `User(TypeId)` resolving to `HirTypeDef::Enum`; scoped-path namespace when it's an enum |
 | 12 | `ENUM_MEMBER` | Scoped-path leaf when the namespace is an enum |
 | 13 | `NAMESPACE` | Reserved for `use std::…` path tokens. Not yet emitted — planned. |
+| 14 | `TYPE_PARAMETER` | Reserved for a generic type-parameter name (`T` in `fn id<T>` / `class Box<T>`). Not yet emitted — planned. |
+
+## Modifiers (8, ordered by bit)
+
+`Mod::ALL` in `legend.rs` (bit `i` = `1 << i`), advertised so a client can
+resolve each token's `token_modifiers_bitset`: `declaration`, `definition`,
+`readonly`, `static`, `async`, `abstract`, `deprecated`, `documentation`.
 
 The legend is the public contract between the server and any client.
 **Re-ordering or removing indices is breaking.** New types append to
@@ -130,6 +140,8 @@ Pending:
   vector; planned.
 - **`NAMESPACE` emission** — type index 13 is reserved; emission for
   `use std::…` path segments is planned alongside import navigation.
+- **`TYPE_PARAMETER` emission** — type index 14 is reserved; painting a
+  generic parameter name (`T`) distinctly is planned.
 - **Multi-line tokens** — silently dropped today. Acceptable for
   current usage.
 

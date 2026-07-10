@@ -47,6 +47,45 @@ Three things to remember:
 
 ---
 
+## What is a reference count?
+
+The other three tiers each have exactly one owner, so the compiler
+always knows the single moment to free. But sometimes a value has
+**several** owners with no single "last" one decided at compile
+time — a cache three threads hold, a graph node two parents point
+at. Who frees it, and when?
+
+**Reference counting** answers that at runtime with a small
+integer stored alongside the object: *how many owners are alive
+right now.* Every new owner adds 1 (`inc`); every owner that goes
+away subtracts 1 (`dec`); when the count hits **0**, nobody is left
+and the object is freed — immediately, deterministically, no
+scan, no pause.
+
+```text
+   new shared Cell(42)        let q = p          scope end of q        scope end of p
+        count = 1        ──►   count = 2    ──►    count = 1     ──►    count = 0
+   ┌───────┬───────┐     inc  ┌───────┬───────┐   dec ┌────┬────┐  dec  ┌──────────┐
+   │ rc=1  │  42   │          │ rc=2  │  42   │       │rc=1│ 42 │       │  FREED   │
+   └───────┴───────┘          └───────┴───────┘       └────┴────┘       └──────────┘
+        p ────────────────────► p, q ──────────►      p ─────────►      (destructor
+                                                                          runs here)
+```
+
+The count is what makes multi-owner cleanup deterministic without
+a garbage collector: the free happens the instant the last owner
+drops, at a point in the code you can predict. The cost is that
+every `inc` and `dec` is a real operation — and because owners can
+live on different threads, they must be **atomic**, which is why
+`Shared<T>` is the one tier you opt into by hand.
+
+Axle inserts every `inc` and `dec` for you: an `inc` at each new
+binding that aliases the handle, a `dec` at each scope exit. You
+never write the arithmetic — you just decide, by reaching for
+`Shared<T>`, that this value has more than one owner.
+
+---
+
 ## Why `Shared<T>` is a type and not a prefix
 
 The other ownership keywords — `mut`, `own`, the default borrow —
@@ -100,7 +139,60 @@ must write the annotation when:
 - the binding is a field, parameter, or return type, where Axle
   has no inference at the declaration site.
 
+> **Always construct a shared value with `new shared` (or
+> [`Shared::wrap`](#owned--shared-transitions)) — never a plain `new`.**
+> A `Shared<T>` object carries a 16-byte refcount header (see below); the
+> `new shared` allocator is what reserves it. A plain `new T(...)` allocates
+> **without** that header, so a handle built from it would run its refcount
+> ops over memory that was never set aside for them. The compiler **rejects**
+> the mismatch: binding *or returning* a plain `new T(...)` where a `Shared<T>`
+> is expected is a compile error (**E0034**), whose hint tells you to allocate
+> it `new shared T(...)` — or to wrap an already-built object with
+> `Shared::wrap`. The word `shared` appears at every construction site.
+
 ---
+
+## Using a `Shared<T>`: fields, not methods
+
+A `Shared<T>` is a distinct type from a plain `T` — a refcounted handle
+in front of the payload, not the payload itself — and today there is **no
+automatic unwrap** from the handle to the underlying object. Two rules
+follow from that, and they shape how you write shared code:
+
+- **Read and write the payload's fields directly on the handle** —
+  `cache.hits` and `cache.hits = 1` both work, exactly as on a plain
+  object.
+- **Reach behaviour through free functions typed `Shared<T>`**, not
+  through the class's own instance methods.
+
+```axle
+class Cache {
+    hits : i32,
+    constructor() { self.hits = 0; }
+}
+
+// operate on a Shared<Cache> through a free function that takes it
+fn record_hit(c : Shared<Cache>) : void {
+    c.hits = c.hits + 1;          // field access on the handle — fine
+}
+
+fn main() : i32 {
+    let c = new shared Cache();
+    record_hit(c);
+    return c.hits - 1;            // reads the field back → 0
+}
+```
+
+**Current limitation.** An instance method declared on the class
+(`fn get(self) …`, `fn bump(mut self) …`) cannot be called on a
+`Shared<T>` receiver: the method's `self` is typed as the plain object, and
+the handle does not coerce to it (**E0001**, an argument-type mismatch on
+the receiver). A `Shared<T>` also does not pass where a plain `T` parameter
+is expected. Until handle-to-object coercion lands, model behaviour on a
+shared value as free functions that take the `Shared<T>` and touch its
+fields — the form the [thread example below](#passing-sharedt-across-threads)
+uses. Instance methods remain fully available on the stack / arena / heap
+tiers, where the receiver *is* the object.
 
 ## Storing `Shared<T>` in fields
 
@@ -149,20 +241,22 @@ Refcount operations are atomic, so a `Shared<T>` is safe to send
 through `spawn`:
 
 ```axle
-fn worker(cache : Shared<Cache>) : void ! InterruptedException {
-    while (true) {
-        let key = next_key();
-        let val = cache.lookup(key);
-        process(val);
-    }
+// A Shared<T> is operated on through free functions typed `Shared<T>`
+// (see the limitation note below) — not through instance methods.
+fn lookup(cache : Shared<Cache>, key : i32) : i32 {
+    return cache.hits + key;
 }
 
-fn main() : i32 ! InterruptedException {
+fn worker(cache : Shared<Cache>, key : i32) : i32 {
+    return lookup(cache, key);
+}
+
+fn main() : i32 {
     let cache = new shared Cache();
-    let h : Task<i32> = spawn worker(cache);
-    do_other_work(cache);    // both threads hold a live ref
-    h.join();
-    return 0;
+    let h : Task<i32> = spawn worker(cache, 0);   // one live ref crosses to the thread
+    let mine = lookup(cache, 0);                   // main holds another live ref
+    let got = h.join();
+    return got + mine;
 }                            // main and worker both released
                              // → refcount drops to 0 → free
 ```
@@ -185,7 +279,7 @@ inherits the existing count.
 ```axle
 fn build_cache() : Shared<Cache> {
     let c = new shared Cache();     // refcount = 1
-    c.warm_up();
+    c.hits = 1;                     // populate its fields directly
     return c;                       // count NOT dec'd here —
                                     // ownership transferred
 }
@@ -212,9 +306,8 @@ runs exactly once.
 
 Destructors are **synthesised by the compiler**: a class that
 owns heap fields — a dynamic array `T[]`, an owned object field,
-a `Shared<U>` or `Weak<U>` handle — gets a destructor that
-releases each owned field. You never write the cleanup, and you
-cannot forget it:
+a `Shared<U>` handle — gets a destructor that releases each owned
+field. You never write the cleanup, and you cannot forget it:
 
 ```axle
 class Holder {
@@ -294,47 +387,45 @@ for the header copy and atomic ordering.
 
 ---
 
-## Current limitations
+## Lifecycle patterns that work today
 
-The everyday lifecycle patterns work. The one thing strong
-refcounting cannot do on its own is reclaim a cyclic graph —
-`Weak<T>` is the tool for that, and the user picks which edge to
-weaken (the compiler does not detect cycles automatically).
+The everyday single-owner-plus-aliases patterns work: allocate,
+alias, pass around, transfer through a return, and let the
+scope-exit decrements free the object exactly once.
 
-### ✅ Works: single-binding lifecycle
+### Single-binding lifecycle
 
 ```axle
 fn main() : i32 {
     {
         let c = new shared Cell(42);
-        use(c);
+        Console::println(c.n);
     }                              // dec → free
     {
         let c : Shared<Cell> = new shared Cell(7);
-        use(c);
+        Console::println(c.n);
     }                              // dec → free
     return 0;
 }
 ```
 
-Allocation, scope-exit drop, dtor + free — the whole pipeline
-fires correctly.
+Allocation, scope-exit drop, destructor + free — the whole
+pipeline fires correctly.
 
-### ✅ Works: transfer through return
+### Transfer through return
 
 ```axle
 fn make() : Shared<Cell> {
-    return new shared Cell(42);
+    return new shared Cell(42);    // refcount stays at 1
 }
 
 fn main() : i32 {
-    let c = make();                // refcount stays at 1
-    use(c);
-    return 0;
+    let c = make();                // caller inherits the count
+    return c.n - 42;
 }                                   // dec → free
 ```
 
-### ✅ Works: aliasing
+### Aliasing
 
 ```axle
 fn main() : i32 {
@@ -344,12 +435,11 @@ fn main() : i32 {
 
     {
         let e = p;                 // third alias — refcount 3
-        use(e);
+        Console::println(e.n);
     }                              // inner dec → back to 2
 
-    use(p);
-    use(q);
-    return 0;
+    Console::println(p.n + q.n);
+    return total - 84;
 }                                   // two decs → 0 → free, exactly once
 ```
 
@@ -359,72 +449,116 @@ last drop frees the object. Aliasing within a scope, passing the
 handle as a parameter, and rebinding in a loop all keep the count
 balanced.
 
-### ⚠️ Pure-strong cycles leak
+---
+
+## Cycles, and `Weak<T>`
+
+A **reference cycle** is two (or more) objects that each hold a
+strong reference to the other:
+
+```text
+   ┌─────────┐   next (strong)   ┌─────────┐
+   │  Node a │ ────────────────► │  Node b │
+   │ strong=1│ ◄──────────────── │ strong=1│
+   └─────────┘   back  (strong)  └─────────┘
+```
+
+Neither strong count can ever reach 0: `a` keeps `b` alive and
+`b` keeps `a` alive, even after every *outside* owner drops. So a
+pure-strong cycle **leaks** its backing storage. Axle does not
+detect cycles automatically — strong refcounting fundamentally
+cannot.
+
+The fix is a **`Weak<T>`** reference: a non-owning observer that
+does **not** keep the payload alive. Make one edge of the cycle
+weak, and the count on that side no longer props the object up, so
+the strong owners can reach 0 and free it. You mint a weak
+reference from a strong one and recover a usable handle when the
+payload is still alive:
+
+- **`Shared::downgrade(s)`** → a `Weak<T>`. Non-owning; it bumps
+  only the *weak* count, never the strong count.
+- **`Weak::upgrade(w)`** → `Shared<T> | null`. Returns a fresh
+  strong reference if the payload is still alive, or `null` once
+  the last strong owner has dropped it.
 
 ```axle
-// Leaks: a strong cycle never reaches strong-count 0.
-class Node {
-    next : Shared<Node> | null,
-    constructor() {
-        self.next = null;
+fn main() : i32 {
+    let a = new shared Cell(42);
+    let w = Shared::downgrade(a);      // Weak<Cell> — does not keep a alive
+    let p = Weak::upgrade(w);          // Shared<Cell> | null
+    if (p != null) {                   // a still alive → non-null
+        return p.n - 42;               // → 0
+    }
+    return 1;
+}
+```
+
+The weak count keeps only the 16-byte header block alive — so an
+`upgrade` can safely observe "gone" and return `null` — while the
+payload itself is reclaimed the moment the strong owners drop.
+
+### Weak edges and nullable strong links in fields
+
+Breaking a *real* cycle means storing the weak edge as a field
+(`parent : Weak<Node>`), and building the cycle in the first place
+means a nullable strong link (`next : Shared<Node> | null`). Both shapes
+are first-class: a `Weak<T>` field, parameter, or return type, and a
+`Shared<T> | null` / `Weak<T> | null` field, all name the same handle the
+allocator and `downgrade` produce.
+
+Store the weak edge in a field and recover a strong handle on demand — the
+weak slot does not keep the payload alive:
+
+```axle
+class Cell {
+    n : i64,
+    constructor(v : i64) { self.n = v; }
+}
+
+// A back-reference that does NOT keep the Cell alive.
+class Observer {
+    watch : Weak<Cell>,
+    constructor(c : Shared<Cell>) {
+        self.watch = Shared::downgrade(c);   // store a weak edge in a field
+    }
+    fn read(self) : i64 {
+        let c = Weak::upgrade(self.watch);   // recover a strong handle if alive
+        if (c != null) { return c.n; }
+        return -1;                            // Cell already freed
     }
 }
 
 fn main() : i32 {
-    let a = new shared Node();
-    let b = new shared Node();
-    a.next = b;
-    b.next = a;                    // cycle: a→b→a→…
-                                   // neither will ever reach refcount 0
+    let cell = new shared Cell(42);
+    let obs = new Observer(cell);
+    return obs.read();                        // → 42, cell still alive
+}
+```
+
+The forward strong link is a nullable `Shared<T>` field, which accepts a
+`new shared` value or `null`:
+
+```axle
+class Node {
+    v : i64,
+    next : Shared<Node> | null,
+    constructor(val : i64) { self.v = val; self.next = null; }
+}
+
+fn main() : i32 {
+    let a = new shared Node(7);
+    let head = new Node(1);
+    head.next = a;                 // nullable strong link accepts a Shared<Node>
+    let n = head.next;
+    if (n != null) { return n.v; } // → 7
     return 0;
 }
 ```
 
-Strong refcounting doesn't break cycles: two `Shared<T>` values
-that reference each other never reach strong-count 0 and leak
-their backing storage.
-
-### ✅ Breaking cycles with `Weak<T>`
-
-A `Weak<T>` is a non-owning reference: it does **not** keep the
-payload alive. Make the back edge weak with `Shared::downgrade(…)`,
-and the payload is reclaimed when the strong owners drop. Recover
-a usable handle with `Weak::upgrade(…)`, which returns
-`Shared<T> | null` — `null` once the payload is gone.
-`Weak::upgrade` takes a non-null `Weak<T>`, so narrow a nullable
-field into a local first:
-
-```axle
-class Node {
-    n : i32,
-    next : Shared<Node> | null,
-    parent : Weak<Node> | null,        // back edge is weak — no cycle
-    constructor(v : i32) {
-        self.n = v; self.next = null; self.parent = null;
-    }
-}
-
-fn main() : i32 {
-    let a = new shared Node(1);
-    let b = new shared Node(2);
-    a.next = b;                        // strong, forward
-    b.parent = Shared::downgrade(a);    // weak, back — breaks the cycle
-
-    let back = b.parent;
-    if (back != null) {                // narrow the nullable field
-        let p = Weak::upgrade(back);    // Shared<Node> | null
-        if (p != null) {               // a still alive → non-null
-            return p.n - 1;            // → 0
-        }
-    }
-    return 1;
-}                                       // a and b both reclaimed
-```
-
-The weak count keeps only the 16-byte block alive (so an upgrade
-can safely observe "gone"), never the payload. The compiler does
-not detect cycles, so choosing which edge to weaken is the user's
-call.
+Model a cyclic or parent/child graph with a nullable `Shared<T>` field on
+the owning edge and a `Weak<T>` field on the back-edge, so the strong
+counts can still reach zero and free the graph.
 
 ---
 

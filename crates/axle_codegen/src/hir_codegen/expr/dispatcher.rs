@@ -36,7 +36,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // materialises that constant inline (no module storage).
         HirExprKind::Global(id) => leaves::globals::load_global(cg, id.0),
 
-        HirExprKind::ArithBinary(b) => ops::arith(cg, b.op, &b.lhs, &b.rhs, &expr.ty, b.signedness),
+        HirExprKind::ArithBinary(b) => {
+            ops::arith(cg, b.op, &b.lhs, &b.rhs, &expr.ty, b.signedness, expr.id)
+        }
         HirExprKind::CmpBinary(b) => {
             ops::cmp(cg, b.op, &b.lhs, &b.rhs, &b.unified_ty, b.signedness)
         }
@@ -153,7 +155,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
         HirExprKind::Lambda(_) => stubs::lambda(cg),
 
-        HirExprKind::NullCoalesce(nc) => control::null_coalesce(cg, &nc.lhs, &nc.rhs, &expr.ty),
+        HirExprKind::NullCoalesce(nc) => control::null_coalesce(cg, nc, &expr.ty),
 
         HirExprKind::Error => Err(internal_err(msg::HIR_ERROR_REACHED_CODEGEN)),
     }

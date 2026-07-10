@@ -112,10 +112,11 @@ fn main() : i32 {
 ```
 
 All draws come from one **process-wide** xoshiro256\*\* stream —
-`Random` is a static facade over it, and the free functions
-(`use std::numeric::random::nextI64;`) reach the same stream. For
-deterministic tests, `seed` it with a fixed value ; left unseeded,
-the stream seeds itself from the monotonic clock on first use.
+`Random` is a static facade over it, and the module's free functions
+(bind the module with `use std::numeric::random;` and call
+`random::nextI64()`) reach the same stream. For deterministic tests,
+`seed` it with a fixed value ; left unseeded, the stream seeds itself
+from the monotonic clock on first use.
 
 ### Picking a random list element
 
@@ -211,6 +212,54 @@ fn parseTimestamp(s : string) : i64 ! ParseException {
 }
 ```
 
+### Date arithmetic
+
+A `LocalDateTime` is immutable — the `plus*` methods return a **new**
+value, they don't mutate the receiver, so they chain:
+
+```axle
+use std::time::datetime::LocalDateTime;
+
+let start : LocalDateTime = LocalDateTime::fromComponents(2026, 5, 10, 14, 0, 0);
+let later : LocalDateTime = start.plusDays(3).plusHours(6);   // 2026-05-13 20:00
+Console::println(later.formatIso());                          // "2026-05-13T20:00:00.000Z"
+```
+
+| Method | Effect (returns a new `LocalDateTime`) |
+|---|---|
+| `plusDays(n)` | add `n` days |
+| `plusHours(n)` / `plusMinutes(n)` / `plusSeconds(n)` | add a time offset |
+| `toMillis()` | epoch milliseconds for this instant |
+
+To measure a span, subtract the two `toMillis()` values and convert the
+raw millisecond delta with `std/time` — the module binds as
+`use std::time;` (its free functions are top-level, not under a nested
+`time::time`):
+
+```axle
+use std::time;
+
+fn hoursBetween(a : LocalDateTime, b : LocalDateTime) : i64 {
+    let deltaMs : i64 = b.toMillis() - a.toMillis();
+    return time::durationToHours(deltaMs);        // truncated toward zero
+}
+```
+
+`std/time` also builds durations from a unit, for adding to an epoch
+timestamp without a `LocalDateTime`:
+
+```axle
+let twoHours : i64 = time::durationFromHours(2);  // 7_200_000 ms
+let secs     : i64 = time::durationToSeconds(twoHours);   // 7200
+```
+
+| Function | Effect |
+|---|---|
+| `durationFromSeconds/Minutes/Hours(n)` | a duration of `n` units, in **milliseconds** |
+| `durationToSeconds/Minutes/Hours(ms)` | a millisecond duration, in that unit |
+| `instantPlusMillis(t, ms)` / `instantMinusMillis(t, ms)` | shift an epoch-millis instant |
+| `instantUntil(start, end)` | millis from `start` to `end` |
+
 ## Decomposing an epoch timestamp
 
 ```axle
@@ -278,7 +327,7 @@ float to an integer — that rounding decision must be explicit. Use
 ```axle
 let t : i32 = Math::truncToInt(3.9) as i32;       // 3 — toward zero
 let r : i64 = Math::round(3.5);                   // 4
-let q : i64 = Math::round(2.5);                   // 2 (banker's rounding)
+let q : i64 = Math::round(2.5);                   // 3 — halves round away from zero
 ```
 
 ## Overflow semantics

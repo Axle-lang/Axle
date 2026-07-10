@@ -16,6 +16,26 @@ libc, libm, or any other C-ABI symbol directly. Four ingredients :
 - **`unsafe { }`** — block-level marker for pointer-dereferencing
   code.
 
+## What "the C ABI" means
+
+An **ABI** (Application Binary Interface) is the machine-level contract
+two pieces of compiled code agree on so they can call each other without
+sharing source : which registers carry the first, second, … argument,
+how a return value comes back, how the stack is laid out, how a
+structure is packed. The **C ABI** is the one every operating system
+publishes and every language can speak — it is the lingua franca of
+native code. When Axle calls `write` or `sqrt`, it is not calling "C" —
+it is emitting a call that follows the platform's C ABI, and the linker
+wires it to whatever symbol libc/libm exposes under that name.
+
+That is the whole reason FFI works : because Axle honours the same
+register/stack convention the C library was compiled with, an Axle
+`native fn` and the real C function meet in the middle with no glue. The
+flip side — and the source of every danger below — is that the ABI is a
+contract by *convention*, not one the compiler can verify across the
+boundary. Get the signature wrong and nothing warns you; the mismatch
+surfaces as a crash or silent corruption at run time.
+
 The stdlib already binds libc memory routines (`malloc`, `free`,
 `memset`) and the libm transcendentals (`sqrt`, `sin`, `log`, …) —
 import them from `std::ffi::libc::*` instead of re-declaring them.
@@ -110,6 +130,73 @@ fn norm(xs : ptr<f64>, n : i64) : f64 {
 > lowers to an ordinary block at codegen; it carries no runtime cost,
 > it only marks the unchecked region the gate allows.
 
+## Where a pointer comes from
+
+A `ptr<T>` is *raw C memory* — it does not point into a safe Axle value.
+An Axle array is a managed value, not a bare address: it does **not**
+decay to a pointer, so `someArray as i64` is rejected (`invalid cast`).
+To hand C a block it can read and write, allocate the block through the
+C allocator, keep the opaque `ptr` it returns, and reinterpret that
+address as the typed pointer you need :
+
+- `libc_malloc(n)` returns an **opaque** `ptr` (raw bytes, no element
+  type).
+- Cast it `ptr → i64 → ptr<T>` inside `unsafe` to get a typed view.
+- Step the address by `index × sizeof(T)` bytes to reach element `index`
+  (an `f64` is 8 bytes).
+- Store through the typed pointer with `*p = value`; read with `*p`.
+- `libc_free(raw)` releases it — pair every `malloc` with exactly one
+  `free`, on every path.
+
+## A complete example — allocate, fill, read, free
+
+This program allocates room for three `f64`, writes into the block
+through raw pointers, sums their squares, takes the square root through
+libm, and frees the block — a full round-trip across the FFI edge :
+
+```axle
+use std::io::Console;
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+use std::ffi::libm::sqrt;
+
+// Euclidean norm over a C-allocated f64 buffer.
+fn norm(xs : ptr<f64>, n : i64) : f64 {
+    let acc : f64 = 0.0;
+    unsafe {
+        let base : i64 = xs as i64;
+        let i : i64 = 0;
+        while (i < n) {
+            let p : ptr<f64> = (base + i * 8) as ptr<f64>;   // element i
+            acc = acc + (*p) * (*p);
+            i = i + 1;
+        }
+    }
+    return sqrt(acc);
+}
+
+fn main() : i32 {
+    let raw : ptr = libc_malloc(3 * 8);        // three f64 = 24 bytes
+    unsafe {
+        let base : i64 = raw as i64;
+        // Write 3.0, 4.0, 12.0 through typed pointers into the block.
+        let p0 : ptr<f64> =  base       as ptr<f64>;   *p0 = 3.0;
+        let p1 : ptr<f64> = (base + 8)  as ptr<f64>;   *p1 = 4.0;
+        let p2 : ptr<f64> = (base + 16) as ptr<f64>;   *p2 = 12.0;
+
+        let r : f64 = norm(base as ptr<f64>, 3);        // √(9+16+144)
+        Console::println("norm=" + r);                  // 13
+    }
+    libc_free(raw);                            // one free per malloc
+    return 0;
+}
+```
+
+`*p = value` is a **pointer store**: it writes one `T` at the pointer's
+address, the write-side counterpart of the `*p` read. Both are raw
+loads/stores with no bounds or null check — the address arithmetic
+(`base + i * 8`) is yours to keep in range.
+
 ## `static fn` — namespace-style class members
 
 Static methods live inside a class but take no implicit `self` :
@@ -154,6 +241,47 @@ class Posix {
 // Reach the static through `::`:
 let p : i32 = Posix::pid();
 ```
+
+## Dangers at the boundary
+
+Inside safe Axle the compiler tracks ownership, lifetimes, bounds and
+types, and refuses code that could corrupt memory. **All of that stops
+at the FFI edge.** A `native fn` is a hole the checker cannot see
+through — beyond it you are writing C's safety model by hand. The
+concrete hazards :
+
+- **No lifetime tracking.** Hand a pointer to C and the compiler no
+  longer knows how long C keeps it. If the Axle value it points into is
+  freed (or moves, or the arena scope ends) while C still holds the
+  pointer, the next C access is a use-after-free — with no diagnostic,
+  because the two sides never shared the fact.
+- **The signature is unchecked.** The linker matches a `native fn` to a
+  C symbol by **name only** — it never compares types. If your
+  declaration says `(i32, i64)` and the real function takes
+  `(i64, i32)`, or you get the return width wrong, the call still links
+  and then reads garbage off the wrong registers. The `native fn`
+  signature is a promise *you* must keep.
+- **A `string` is not a `char*`.** An Axle `string` carries a length and
+  is not guaranteed NUL-terminated the way C expects; passing its raw
+  bytes to a C function that scans for a NUL is wrong. Convert through
+  [`std::ffi::libc::cstr`](../stdlib/reference/ffi_libc_cstr.md) to get a
+  C-shaped view, and keep the Axle `string` alive for as long as C reads
+  the pointer.
+- **No null or bounds check on `*p`.** Dereferencing a `ptr<T>` emits a
+  raw load. A null, dangling, or past-the-end pointer is an immediate
+  segfault (or worse, a silent read of unrelated memory). The pointer
+  arithmetic for array walking — `(base + i * elem_size) as ptr<T>` — is
+  yours to keep in range; nothing clamps it.
+- **Exceptions must not cross.** An Axle exception unwinding out through
+  a C frame, or a C longjmp tearing through an Axle frame, is undefined
+  behaviour. Keep a `throw`/`catch` on the Axle side of the call.
+
+The `unsafe { }` block is the seam that makes these hazards *visible*.
+It does not make the code safe — it marks the exact region where the
+guarantees are suspended, so the risky lines are greppable and every
+reader knows the checker is off here. Keep the block as small as the
+pointer work requires, and validate lengths and non-null before you
+dereference.
 
 ## What's already in the stdlib
 

@@ -6,9 +6,12 @@ tags: ["memory", "refcount", "shared", "atomics"]
 
 # Refcount and transitions
 
-`Shared<T>` is a refcounted handle. This page covers what's
-actually allocated, how the atomics are ordered, and how the
-explicit `Shared::wrap` / `Shared::try_unwrap` transitions lower.
+This is the deep-dive companion to [`Shared<T>` reference
+counting](./shared.md) — read that page first for what a
+reference count *is* and how to use `Shared<T>`. Here we open the
+box: what's actually allocated, how the atomics are ordered, and
+how the explicit `Shared::wrap` / `Shared::try_unwrap` transitions
+lower to IR.
 
 Both transitions are fully implemented: `Shared::wrap` emits the
 shared allocation and copies the owned payload in;

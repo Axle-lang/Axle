@@ -486,8 +486,9 @@ fn arith_div_const_divisor_elides_guard() {
         ir,
     );
     assert!(
-        ir.contains("sdiv "),
-        "the bare sdiv must still be emitted — IR was:\n{}",
+        !ir.contains("sdiv "),
+        "a constant non-zero divisor is strength-reduced to a magic multiply, so \
+         no bare sdiv survives (nor the guard) — IR was:\n{}",
         ir,
     );
 }

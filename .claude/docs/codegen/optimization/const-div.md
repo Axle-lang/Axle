@@ -1,0 +1,130 @@
+# Constant-divisor strength reduction + division-guard elision
+
+Two related lowerings that keep integer `/` `%` fast and UB-free:
+
+- **Strength reduction** (`hir_codegen/ops/const_div.rs`) — a constant
+  divisor becomes a multiply/shift sequence instead of a hardware
+  `idiv`.
+- **Guard elision** (`hir_codegen/ops/arith.rs`) — the signed
+  `divisor == 0` / `INT_MIN / −1` UB guard is dropped when sema (or a
+  constant fold) proves it dead.
+
+Both are called from `ops::arith::arith_int`, the shared integer-op
+lowerer (standalone `x / y` and compound `x /= y` both route through
+it). The array-bounds guard is the parallel case on the memory side —
+[`../lowering/memory.md`](../lowering/memory.md) §"Bounds guard".
+
+## Why strength-reduce in codegen
+
+A hardware signed `idiv` is ~40–90 cycles on x86-64. At `-O ≥ 1` LLVM's
+own strength reduction replaces a constant-divisor `idiv` with a
+multiply/shift, but at `-O0` no IR pass runs, so the `idiv` survives
+into the object file and dominates any div-heavy loop. `const_div.rs`
+performs the substitution during lowering, so the profile holds even in
+an unoptimised build — the one place codegen emits a *shape* the backend
+would otherwise reach on its own, done here because the backend is switched
+off at `-O0`. At `-O ≥ 1` the emitted sequence is what LLVM would have
+produced anyway, so there is no pessimisation.
+
+The number theory — the Hacker's-Delight magic constant `(M, s)` for a
+divisor `d` — lives in the L0 kernel
+(`axle_codegen_kernel::signed_magic_64`, `strength_reduce.rs`): it
+manipulates plain machine integers, references no IR value and no Axle
+type, so the kernel owns the arithmetic while `axle_codegen` owns the
+*decision* to reduce and the LLVM *emission* (R-09). See
+`crates/axle_codegen_kernel/README.md`.
+
+## `const_int_div_strength_reduce` — the emitted shapes
+
+`const_int_div_strength_reduce(cg, op, l, r, signed)` returns
+`Some(value)` when it handled `r`, or `None` to fall through to the
+guarded `sdiv` / `srem`. The divisor `r` must be an LLVM constant
+(`get_sign_extended_constant`); a non-constant divisor is never reduced.
+
+| Divisor shape | `/` lowering | `%` lowering |
+|---|---|---|
+| Unsigned `2^k` | `lshr l, k` | `and l, (2^k − 1)` |
+| Signed `2^k` (positive) | `q = (l + ((l >>ₛ W−1) >>ᵤ W−k)) >>ₛ k` | `l − (q << k)` |
+| Signed `d`, `|d| ≥ 2`, not `2^k` | magic-multiply (below) | `l − q·d` |
+| `d ∈ {−1, 0, 1}` | — (`None`, falls through) | — |
+
+- **Power of two, unsigned** — a plain logical shift / mask.
+- **Power of two, signed** — signed division rounds *toward zero*, so a
+  bias is added before the arithmetic shift: `(l >>ₛ W−1)` broadcasts the
+  sign bit, `>>ᵤ W−k` turns it into `2^k − 1` for a negative `l` and `0`
+  otherwise. Exact for every input including `INT_MIN`.
+- **Any other constant** — the magic-multiply
+  `q = (mulhiₛ(l, M) [± l]) >>ₛ s` then `+ signbit`, with `(M, s)` the
+  `signed_magic_64` constants. `mulhiₛ` is the high 64 bits of the signed
+  128-bit product (emitted as an `i128` `mul` + `ashr 64` + `trunc`). The
+  optional `± l` correction fires when the numerator's sign disagrees
+  with `M` (`c > 0 && M < 0` → `+ l`; `c < 0 && M > 0` → `− l`); the final
+  `+ signbit` (a logical shift of the top bit) rounds toward zero. `%` is
+  `l − q·d`.
+
+**Narrow widths.** The magic table is 64-bit. An `iN` operand
+(`N < 64`) is `sext`ed to i64, lowered by the same magic, and the i64
+result `trunc`ated back to `iN` — value-identical because `d ∉ {−1,0,1}`
+rules out the one overflowing quotient (`iN::MIN / −1`). `i128`+ operands
+fall through (`None`). Every intermediate goes through the guarded
+`cg.ir()` builder with `labels::LL_*` opcodes (`LL_ASHR`, `LL_LSHR`,
+`LL_AND`, `LL_SEXT`, `LL_MUL`, `LL_TRUNC`, …) — no inline label literal
+(CONV-006).
+
+## Division-guard elision
+
+A signed `sdiv` / `srem` is UB in LLVM on two operand shapes — `r == 0`
+(divide by zero) and `l == INT_MIN && r == −1` (signed overflow) — both
+producing a poison value. Codegen guards against them with a runtime
+abort (`emit_signed_div_guard` → `axle_panic_msg`,
+`labels::LL_SDIV_GUARD_*`), so the user sees a named diagnostic instead
+of a poisoned result. The guard is skipped only when it is provably
+dead, along one of three paths, in this order:
+
+1. **Constant-divisor strength reduction** — when
+   `const_int_div_strength_reduce` returns `Some`, the divisor was a
+   constant `≠ 0, ±1`: neither UB shape can fire, and the multiply/shift
+   sequence has no `sdiv` to guard. The guard is never reached.
+2. **Sema `div_guard` stamp** — `arith` reads
+   `HirProgram::div_guard_safe.contains(node_id)` and passes
+   `SignedDivGuard::Elide`. Sema's `hir_analyses::div_guard` proved the
+   divisor `≥ 1` (so both `== 0` and `INT_MIN / −1` are impossible)
+   through the value-range scope. This is the CONV-001 read: codegen
+   consults the stamped `HirNodeId` set, never re-deriving the range.
+   The compound `x /= y` path carries no per-node stamp and always passes
+   `SignedDivGuard::Emit`.
+3. **Constant-fold fallback** — `is_const_signed_div_safe(l, r)` catches
+   a constant non-zero, non-`−1` divisor (both UB shapes dead regardless
+   of the dividend), or a constant `−1` divisor with a constant dividend
+   that isn't `INT_MIN`. Same conclusion clang / rustc reach on constant
+   operands. A non-constant divisor returns `false` and keeps the guard.
+
+`arith_int` emits the guard only when *all* of: the op is `Div`/`Mod`,
+the operands are signed, `guard == Emit`, and `is_const_signed_div_safe`
+is `false`. Every current scalar integer is signed, so the signed path
+is the one taken; `udiv`/`urem` carry no `INT_MIN / −1` shape and need no
+overflow guard (the vector-lane guard is `ops/vector_div_guard.rs`, and
+the float `f / 0.0` guard is `emit_float_div_guard`, both in
+`ops/arith.rs`).
+
+## Facts read off the HIR (CONV-001)
+
+| Fact | Source field | Producer |
+|---|---|---|
+| Divisor proven `≥ 1` → drop signed guard | `HirProgram::div_guard_safe` (`HirNodeId` set) | `hir_analyses::div_guard` |
+| Signed vs unsigned `div`/`rem` | `ScalarSignedness` on the arith node | `hir_analyses::scalar_signedness` |
+
+Codegen never inspects the operand range or re-classifies signedness at
+the emission site; it reads the stamped fact and emits the matching
+shape. See
+[`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md)
+for the producer side and
+[`../../sema/typing/bounds-analysis.md`](../../sema/typing/bounds-analysis.md)
+for the value-range interval that backs `div_guard`.
+
+## See also
+
+- [`overview.md`](overview.md) — the optimization catalog + pass pipeline
+- [`../lowering/memory.md`](../lowering/memory.md) — the parallel array-bounds guard + `BoundsCheckPolicy` elision
+- [`../pipeline/dispatch.md`](../pipeline/dispatch.md) — the `ArithBinary` routing into `ops::arith`
+- `crates/axle_codegen_kernel/README.md` — `signed_magic_64` (the number theory, R-09)

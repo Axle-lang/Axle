@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// The i64 LCG-modulo index the value-range analysis is *meant* to elide: a
+// non-negative i64 stream `seed = (seed*A) % M` never overflows i64 (the
+// product `seed*A <= (M-1)*A` fits i64 with headroom), so `seed % 4096` is
+// provably [0, 4095) and the check may drop. Threshold widening (`M-1` as a
+// landmark) is what keeps the bound alive across the loop fixpoint. Self-
+// verifying histogram: the K iterations must sum back to K. Unlike the i32
+// sibling, THIS one is genuinely elidable, so it also guards the recovered
+// optimisation from silently regressing to a wrong result.
+fn main() : i32 {
+    let count : i64[4096] = i64[4096];
+    let i : i64 = 0;
+    while (i < 4096) {
+        count[i] = 0;
+        i = i + 1;
+    }
+
+    let seed : i64 = 12345;
+    let k : i64 = 0;
+    while (k < 300000) {
+        seed = (seed * 48271) % 2147483647; // stays in [0, 2147483646]
+        let idx : i64 = seed % 4096;          // provably [0, 4095]
+        count[idx] = count[idx] + 1;
+        k = k + 1;
+    }
+
+    let total : i64 = 0;
+    let j : i64 = 0;
+    while (j < 4096) {
+        total = total + count[j];
+        j = j + 1;
+    }
+    if (total != 300000) {
+        return 1;
+    }
+    Console::println(total);
+    return 0;
+}

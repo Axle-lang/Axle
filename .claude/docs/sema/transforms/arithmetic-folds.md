@@ -21,18 +21,34 @@ Doesn't touch expressions with a single non-literal operand.
 | Pattern | Rewrite |
 |---|---|
 | `x + 0` / `x - 0` | `x` |
+| `0 - x` | `-x` (integer only) |
 | `x * 1` / `1 * x` | `x` |
 | `x * 0` / `0 * x` | `0` |
 | `x / 1` | `x` |
 | `x % 1` | `0` (purity-gated) |
 | `x | 0` / `x ^ 0` | `x` |
 | `x & 0` | `0` |
+| `x & -1` | `x` |
+| `x | -1` | `-1` (purity-gated) |
 | `x & x` / `x | x` | `x` |
 | `x ^ x` | `0` |
 | `x << 0` / `x >> 0` | `x` |
 | `x == x` / `x != x` | `true` / `false` (purity-gated) |
+| `x < x` / `x > x` | `false` (idem) |
+| `x <= x` / `x >= x` | `true` (idem) |
+| `-(-x)` / `~(~x)` | `x` |
+| `b == true` / `b != false` | `b` |
+| `b == false` / `b != true` | `!b` |
+| `b && true` / `b || false` | `b` |
+| `b && false` / `b || true` | `false` / `true` (purity-gated) |
 | `c ? x : x` | `x` (purity-gated) |
 | `!!b` | `b` |
+
+The comparison folds are gated to non-float operands: NaN makes `x == x`
+false, `x != x` true, and every ordered predicate false. Negation is
+exempt — it flips the sign bit, so `-(-x)` restores the bit pattern even
+for NaN and ±0.0. `0 - x → -x` is integer-only: at `x = +0.0` the float
+`0.0 - x` is `+0.0` while `-x` is `-0.0`.
 
 The purity gate (`is_side_effect_free`) accepts only literals / locals /
 params / `self` and pure-arith trees over them; it refuses `Field` /
@@ -57,8 +73,21 @@ unsigned integer types).
 | Pattern | Rewrite |
 |---|---|
 | `x * 2^k` | `x << k` |
+| `x * -(2^k)` | `-(x << k)` |
+| `x * -1` | `-x` |
+| `x * 1` | `x` (never the degenerate `x << 0`) |
 | `x + x*c` / `x*c + x` | `x*(c+1)` (then folds to `x << k` when `c+1` is a power of two) |
 | `x - x*c` / `x*c - x` | `x*(1-c)` (same fall-through into the `mul → shl` rewrite) |
+
+The negative rewrites are exact because Axle's `*` wraps in two's
+complement — codegen emits a bare `mul`, no `nsw` / `nuw`, no trap — so
+`x << k` already computes the product mod 2^n and negating it is exact
+mod 2^n, `i64::MIN` included. `x * 0` is left to `peephole`, which owns
+the purity gate that decides whether `x` may be erased unevaluated.
+
+The pass runs **after** `auto_vectorize`: `build_vec` has no `BitBinary`
+arm and codegen's `ops::bit` has no vector path, so reducing `s[i] * 2`
+to `s[i] << 1` upstream would leave the loop scalar.
 
 `Div(x, 2^k)` and `Mod(x, 2^k)` are **intentionally not** rewritten: signed
 division rounds toward zero while `ashr` rounds toward negative infinity, so

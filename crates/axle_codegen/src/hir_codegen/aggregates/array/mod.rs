@@ -35,4 +35,6 @@ pub(in crate::hir_codegen) use repeat::array_repeat;
 // `HirType::storage_size_bytes` on every primitive (a `fill::tests`
 // guard locks the inclusion). `scalar_align_bytes` is the derived
 // power-of-two alignment view of the same table.
-pub(in crate::hir_codegen) use alloc::{scalar_align_bytes, static_size_bytes};
+pub(in crate::hir_codegen) use alloc::{
+    attach_alloc_align, attach_dereferenceable, scalar_align_bytes, static_size_bytes,
+};

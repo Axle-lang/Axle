@@ -24,7 +24,7 @@ The caller receives the body verbatim (parameter → argument substitution, `Loc
 
 ## `uninit_alloc` — skip zero-fill
 
-`hir_passes/uninit_alloc/` — when a `let arr = T[N];` is **provably overwritten** by an immediately-following fill loop, flips `uninit_ok` on `HirExprKind::ArrayRepeat`. Codegen drops the zero memset and emits plain `malloc`.
+`hir_passes/uninit_alloc/` — when a `let arr = T[N];` is **provably overwritten** by a following fill loop, flips `uninit_ok` on `HirExprKind::ArrayRepeat`. Codegen drops the zero memset and emits plain `malloc`. The fill loop need not be the very next statement: a guarded forward scan (`fill_loop_follows`) walks the rest of the block and accepts the loop only if nothing between reads or diverts the buffer.
 
 ```axle
 let arr = i32[1_000_000];        // without uninit_ok: malloc + memset 4 MB
@@ -35,7 +35,7 @@ for (i of 0..1_000_000) {
 
 The matching is **narrow**:
 - Top-level `local[idx] = expr`
-- In the canonical `for (idx of 0..N)` head (not a while or rewritten for)
+- In the canonical `for (idx of 0..N)` head, or the equivalent inclusive `for (idx of 0..=N-1)` (not a while or rewritten for)
 - No aliasing of `local`
 - No nested conditional store
 

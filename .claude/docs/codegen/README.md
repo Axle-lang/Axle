@@ -56,7 +56,7 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
 - [`pipeline/`](pipeline/) — 3-pass orchestration + state carriers + dispatch
 - [`types/`](types/) — type mapping, naming, labels
 - [`lowering/`](lowering/) — control-flow, loops, memory, exceptions, concurrency
-- [`optimization/`](optimization/) — attrs-fn, attrs-param, metadata, lifetime
+- [`optimization/`](optimization/) — attrs-fn, attrs-param, metadata, lifetime, const-div (strength reduction + guard elision)
 - [`runtime-interface/`](runtime-interface/) — RuntimeCall builder, ffi-resolver, synchronized
 - [`binary/`](binary/) — target-spec, object emit, linker, lib lookup
 

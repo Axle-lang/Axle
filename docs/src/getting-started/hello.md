@@ -20,6 +20,24 @@ fn main() : i32 {
 # Hello, Axle!
 ```
 
+Four things to read off that program:
+
+- **`fn main() : i32`** — every program starts at `main`. The `: i32`
+  return type is the **process exit code**: `0` means success, non-zero
+  signals an error to the shell. (The `axle new` scaffold uses
+  `fn main() : void` instead — a program that always succeeds.)
+- **`Console::println(...)`** — prints a line to standard output.
+  `Console` is always in scope; no `use` needed for it.
+- **`::`** reaches a namespace member (here, the `println` on `Console`);
+  `.` is for instance members. More on that in the tour.
+- **No `free`, no garbage collector.** The compiler decides where each
+  value lives and inserts its cleanup for you — see the
+  [Memory model](../memory/memory.md).
+
+> **Tip** — `axle run hello.axle` compiles and runs in one step (it uses
+> LLVM's `lli`, which must be on your `PATH`). Use `axle build` when you
+> want a standalone binary to keep.
+
 ## Inspect what the compiler produced
 
 ```bash
@@ -89,9 +107,12 @@ fn main() : i32 {
 }
 ```
 
-The full type-system surface — variant payloads, `struct` value
-types, `trait` contracts, generics and `@derive` — is in the
-[Language tour](../language/tour.md) and
+Both constructs have a dedicated chapter: [Enums](../language/enums.md)
+covers variant payloads, backing types and enum methods, and
+[Pattern matching](../language/pattern-matching.md) covers every pattern
+kind and the exhaustiveness rule. The rest of the type-system surface —
+`struct` value types, `trait` contracts, generics and `@derive` — is in
+the [Language tour](../language/tour.md) and
 [Generics and traits](../language/generics-and-traits.md).
 
 ## See also
@@ -100,6 +121,9 @@ types, `trait` contracts, generics and `@derive` — is in the
   one pass.
 - [Memory model](../memory/memory.md) — what `new T(...)`
   actually does.
+- [Enums](../language/enums.md) and
+  [Pattern matching](../language/pattern-matching.md) — the two
+  constructs from the last example, in depth.
 - [Recipes](../recipes/README.md) — task-oriented examples
   (collections, I/O, multithreading, …).
 - [Concept index](../language/concept-index.md) — every concept on one

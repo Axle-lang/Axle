@@ -22,7 +22,7 @@ their source-level types distinct.
 ```axle
 use std::collections::ArrayList;
 
-fn main() : i32 {
+fn main() : i32 ! IndexOutOfBoundsException {
     let list : ArrayList<i32> = new ArrayList<i32>();
     list.add(10);
     list.add(20);
@@ -32,7 +32,7 @@ fn main() : i32 {
     if (list.get(0) != 10)      { return 2; }
     if (!list.contains(20))     { return 3; }
 
-    list.set(1, 200);
+    list.set(1, 200);                           // set / removeAt throw on a bad index
     let removed : i32 = list.removeAt(0);       // returns 10
     if (removed != 10)          { return 4; }
     if (list.size() != 2)       { return 5; }
@@ -49,12 +49,31 @@ API surface :
 |---|---|
 | `add(v)` | append |
 | `get(i)` | indexed read, returns `T \| null` (`null` if out of range) |
-| `set(i, v)` | indexed write, returns old value |
-| `removeAt(i)` | delete at index, returns removed value |
+| `set(i, v)` | indexed write, returns old value — throws `IndexOutOfBoundsException` |
+| `removeAt(i)` | delete at index, returns removed value — throws `IndexOutOfBoundsException` |
 | `indexOf(v)` | first index of `v`, or `-1` |
 | `contains(v)` | membership query |
 | `size()` / `isEmpty()` | size queries |
 | `clear()` | empties the list |
+
+`set` and `removeAt` are the two throwing members — a bad index is an
+`IndexOutOfBoundsException`, not a silent no-op. The example above lists
+it in `main`'s `!` set so the throw propagates. When you'd rather handle
+it right at the call, use the inline `catch` form — note the trailing
+`;`, because `expr catch e { … }` is an *expression* and the statement
+still needs its terminator :
+
+```axle
+list.set(1, 200) catch e {
+    Console::println("set: index out of range");
+};
+let removed : i32 = list.removeAt(0) catch e {
+    return -1;                    // the catch block supplies the value on the throw path
+};
+```
+
+`get(i)` never throws — it returns `T | null` and yields `null` past the
+end — so it needs neither a `!` clause nor a `catch`.
 
 ### Iteration
 
@@ -117,6 +136,80 @@ fn squared(list : ArrayList<i32>) : ArrayList<i32> {
     return out;
 }
 ```
+
+### Sorting and searching
+
+`ArrayList` has no built-in `sort` — order it yourself. For the small
+lists most programs deal with, an in-place insertion sort is enough, and
+it reads directly against the `get` / `set` surface. `set` throws on a
+bad index, so the sort lists `IndexOutOfBoundsException` in its `!` set
+(every index it touches is in range, so the throw never actually fires):
+
+```axle
+use std::collections::ArrayList;
+
+fn sortI32(xs : ArrayList<i32>) : void ! IndexOutOfBoundsException {
+    let i : i32 = 1;
+    while (i < xs.size()) {
+        let key : i32 = xs.get(i) ?? 0;
+        let j : i32 = i - 1;
+        // Shift everything greater than `key` one slot to the right.
+        while (j >= 0 && (xs.get(j) ?? 0) > key) {
+            xs.set(j + 1, xs.get(j) ?? 0);
+            j = j - 1;
+        }
+        xs.set(j + 1, key);
+        i = i + 1;
+    }
+}
+```
+
+To sort `string` elements, swap the `>` comparison for `compareTo` —
+never `==` / `>` on strings, which compare pointer identity, not content
+(see [Strings and text](./strings-text.md#equality-and-ordering)):
+
+```axle
+fn sortStrings(xs : ArrayList<string>) : void ! IndexOutOfBoundsException {
+    let i : i32 = 1;
+    while (i < xs.size()) {
+        let key : string = xs.get(i) ?? "";
+        let j : i32 = i - 1;
+        while (j >= 0 && (xs.get(j) ?? "").compareTo(key) > 0) {
+            xs.set(j + 1, xs.get(j) ?? "");
+            j = j - 1;
+        }
+        xs.set(j + 1, key);
+        i = i + 1;
+    }
+}
+```
+
+Insertion sort is O(n²) — fine up to a few thousand elements. For larger
+inputs write a quicksort or mergesort over the same `get` / `set`
+surface; the container imposes no algorithm.
+
+Once a list is sorted, a binary search finds an element in O(log n).
+Halve the `[lo, hi]` window each step; the midpoint is computed as
+`lo + (hi - lo) / 2` to avoid an `i32` overflow on large indices:
+
+```axle
+fn binarySearch(xs : ArrayList<i32>, target : i32) : i32 {
+    let lo : i32 = 0;
+    let hi : i32 = xs.size() - 1;
+    while (lo <= hi) {
+        let mid : i32 = lo + (hi - lo) / 2;
+        let v : i32 = xs.get(mid) ?? 0;
+        if (v == target) { return mid; }
+        if (v < target)  { lo = mid + 1; }
+        else             { hi = mid - 1; }
+    }
+    return -1;                                   // absent
+}
+```
+
+`indexOf` is the O(n) linear alternative — no sort required, but it scans
+the whole list. Sort once and binary-search when you probe the same list
+many times; reach for `indexOf` for a one-off lookup.
 
 ## `HashMap<K, V>` — key → value
 
@@ -257,8 +350,8 @@ fn unique(list : ArrayList<string>) : ArrayList<string> {
     let i : i32 = 0;
     while (i < list.size()) {
         let v : string = list.get(i) ?? "";
-        if (seen.add(v)) {
-            out.add(v);
+        if (seen.add(v + "")) {    // test membership with a copy …
+            out.add(v);            // … and move the original into the output
         }
         i = i + 1;
     }
@@ -269,6 +362,14 @@ fn unique(list : ArrayList<string>) : ArrayList<string> {
 `seen.add(v)` returns `true` exactly when `v` is being inserted
 for the first time — combine with an `ArrayList` to keep insertion
 order.
+
+Note the `v + ""`. Adding a `string` to a collection **moves** it —
+the container takes ownership — so the same `string` value can't be
+handed to two collections on one path (the compiler stops the reuse
+with `E0501`). `v + ""` produces a fresh, independent copy for the
+set, leaving the original `v` free to move into the output list. The
+same rule applies to a `string` that arrives as a borrowed parameter:
+insert `name + ""`, not the borrowed `name` itself.
 
 ## Collections of user classes
 
@@ -313,8 +414,8 @@ class Index {
     }
 
     fn add(self, id : i64, name : string) : void {
-        self.byId.put(id, name);
-        self.byName.put(name, id);
+        self.byId.put(id, name + "");     // a fresh copy for the value …
+        self.byName.put(name + "", id);   // … and one for the key
     }
 
     fn lookupById(self, id : i64) : string | null {
@@ -344,7 +445,7 @@ enforce the invariant, so wrap mutation in a single helper.
 ## Fixed arrays — built-in, no `use` needed
 
 ```axle
-fn main() : i32 ! IndexOutOfBoundsException {
+fn main() : i32 {
     let buf : i32[16] = i32[16](0);              // 16 zeros
     buf[0] = 7;
     buf[15] = 42;
@@ -352,7 +453,10 @@ fn main() : i32 ! IndexOutOfBoundsException {
 }
 ```
 
-Fixed arrays live on the stack when small, otherwise on the heap
+The `a[i]` operator does not raise a catchable exception: an
+out-of-bounds index aborts the process (stderr message + non-zero
+exit), it is never an `IndexOutOfBoundsException` you can list in a
+`!` set or `catch`. Fixed arrays live on the stack when small, otherwise on the heap
 via the same escape rules as classes. Use them when the size is
 known at compile time ; reach for `ArrayList<T>` when the size
 grows dynamically.

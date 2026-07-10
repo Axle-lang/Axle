@@ -30,6 +30,12 @@
 mod nonneg;
 mod stamp;
 
+/// The per-function non-negative-local set, shared with the
+/// `hir_passes::strength_reduce` transform so a `Div`/`Mod` by a power of
+/// two with a proven-non-negative dividend can drop to a logical shift /
+/// mask. Re-exported here rather than duplicated: one proof, one producer.
+pub(crate) use nonneg::compute_nonneg_locals;
+
 use axle_hir::{HirExpr, HirProgram};
 
 /// Entry point — run the per-function two-pass analysis.

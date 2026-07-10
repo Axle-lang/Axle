@@ -20,7 +20,35 @@
 
 mod rules;
 
-use axle_hir::{HirType, HirTypeDef, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirType, HirTypeDef, TypeId};
+
+/// Detects the unsound "plain `new` into a `Shared<T>` slot" shape: a
+/// value that is a non-shared heap allocation (`HirExprKind::HeapAlloc`,
+/// i.e. `new T(...)`) flowing into a refcounted `HeapShared` target.
+///
+/// A plain `new` yields a bare owned pointer with no `{strong, weak}`
+/// header; stored where a `Shared<T>` is expected, the runtime reads that
+/// header off unrelated memory and inc/dec/free corrupt the heap — a
+/// segfault, not a diagnostic. The assignability rule set peels pointer
+/// wrappers and would silently accept the promotion when the annotated
+/// slot type keeps a redundant owning layer (`Shared<T*>`), so the
+/// construction sites reject it explicitly with E0034 and steer the user
+/// to `new shared T(...)` / `Shared::wrap(...)`.
+///
+/// Returns the allocated class [`TypeId`] (to name it in the diagnostic)
+/// when the shape matches, else `None`. Every valid shared form is
+/// excluded: `new shared T(...)` lowers to `SharedAlloc`, `Shared::wrap`
+/// to a `Call`, and aliasing / returning an existing `Shared` carries a
+/// `HeapShared`-typed value — none is a `HeapAlloc`.
+pub(crate) fn plain_new_into_shared(value: &HirExpr, target: &HirType) -> Option<TypeId> {
+    if !matches!(target, HirType::HeapShared(_)) {
+        return None;
+    }
+    match &value.kind {
+        HirExprKind::HeapAlloc(alloc) => Some(alloc.ty),
+        _ => None,
+    }
+}
 
 /// Re-export the canonical slice-based trait-implements walker from
 /// `axle_hir` so `assignability` and `HirProgram` share one
@@ -582,5 +610,59 @@ mod tests {
         assert!(numeric_rank(&I64).unwrap() < numeric_rank(&F32).unwrap());
         assert!(numeric_rank(&F32).unwrap() < numeric_rank(&F64).unwrap());
         assert!(numeric_rank(&Bool).is_none());
+    }
+
+    // ── plain_new_into_shared ─────────────────────────────────────────
+
+    fn heap_alloc_expr(class: TypeId) -> HirExpr {
+        HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            axle_diagnostics::Span::dummy(),
+            HeapOwned(Box::new(User(class))),
+            HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+                ty: class,
+                args: vec![],
+                strategy: axle_hir::HirAllocStrategy::default(),
+            }),
+        )
+    }
+
+    /// A plain `HeapAlloc` (`new T`) flowing into a `HeapShared` slot is
+    /// flagged and yields the allocated class id — both the single-wrap
+    /// (`Shared<T>`) and the redundant owning-layer (`Shared<T*>`) slot
+    /// shapes match, so the check fires whatever the annotation resolved to.
+    #[test]
+    fn plain_new_into_shared_flags_heap_alloc_into_shared() {
+        let class = TypeId::new(5);
+        let value = heap_alloc_expr(class);
+        let single = HeapShared(Box::new(User(class)));
+        let double = HeapShared(Box::new(HeapOwned(Box::new(User(class)))));
+        assert_eq!(plain_new_into_shared(&value, &single), Some(class));
+        assert_eq!(plain_new_into_shared(&value, &double), Some(class));
+    }
+
+    /// A `SharedAlloc` (`new shared T`) is the valid shared form — even
+    /// into a `HeapShared` slot it is not flagged. Nor is a plain `new`
+    /// flowing into a non-shared (`HeapOwned`) slot.
+    #[test]
+    fn plain_new_into_shared_ignores_valid_shapes() {
+        let class = TypeId::new(5);
+        let shared_alloc = HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            axle_diagnostics::Span::dummy(),
+            HeapShared(Box::new(User(class))),
+            HirExprKind::SharedAlloc(axle_hir::HirAllocation {
+                ty: class,
+                args: vec![],
+                strategy: axle_hir::HirAllocStrategy::default(),
+            }),
+        );
+        let shared_slot = HeapShared(Box::new(User(class)));
+        assert_eq!(plain_new_into_shared(&shared_alloc, &shared_slot), None);
+
+        // Plain `new T` into an owned `T*` slot is a normal owning move.
+        let plain = heap_alloc_expr(class);
+        let owned_slot = HeapOwned(Box::new(User(class)));
+        assert_eq!(plain_new_into_shared(&plain, &owned_slot), None);
     }
 }

@@ -67,6 +67,7 @@ The following emission decisions are unconditional:
 | `!noundef` on every `typed_load` value | Axle's init-at-decl invariant makes every load defined ; LLVM can fold comparisons / phi ins without a poison escape hatch |
 | Per-fn `"target-cpu"` / `"target-features"` string attrs when opt passes are enabled | LLVM's IR-level pass pipeline sees the host CPU choice before object emission ; `-O0` stays empty for reproducible builds |
 | Global string constants are `private unnamed_addr` | Linker folds identical literals across translation units |
+| Constant-divisor `/` `%` lower to a multiply/shift instead of `idiv` (`ops/const_div.rs`) | Keeps div-heavy loops fast at `-O0`, where no IR strength-reduction pass runs — see [`const-div.md`](const-div.md) |
 | `!range` on `Bool` (`i8 [0, 2)`) and `Char` (`i32 [0, 0x110000)`) loads | Lets LLVM drop redundant extensions and fold downstream comparisons |
 | `!nonnull` on loads of heap-pointer locals | Eliminates the null-branch in downstream uses |
 | `!prof !{!"branch_weights", cold, hot}` on runtime guards | Overflow / OOM / divide-by-zero / bounds-check guards stay off the hot path |
@@ -113,3 +114,4 @@ Axle has a structural advantage: the static ownership system (`HeapOwned<T>`, `H
 - [`metadata.md`](metadata.md) — `!node` metadata catalog (`metadata/*.rs`)
 - [`lifetime-fn.md`](lifetime-fn.md) — `@llvm.lifetime.*` intrinsics (`intrinsics/lifetime.rs`)
 - [`runtime-attrs.md`](runtime-attrs.md) — runtime-fn attribute bundles (`attrs/runtime_attrs.rs`)
+- [`const-div.md`](const-div.md) — constant-divisor strength reduction + division-guard elision (`ops/const_div.rs`, `ops/arith.rs`)

@@ -135,10 +135,11 @@ crates/
 ├── axle_cli/            L4 — CLI (clap), pipeline orchestration, error display
 ├── axle_lsp/            L4 — Language Server Protocol implementation
 ├── axle_bench/          L4 — Benchmarking + profiling harness (axle bench / profile)
-└── axle_doc/            L4 — Stdlib doc-comment extractor → docs-site reference pages
+├── axle_doc/            L4 — Stdlib doc-comment extractor → docs-site reference pages
+└── axle_mcp/            L4 — MCP server (tooling endpoints, e.g. axle_restart)
 ```
 
-A 20th crate, `axle_fuzz`, lives outside the workspace (nightly-only
+A 21st crate, `axle_fuzz`, lives outside the workspace (nightly-only
 `cargo-fuzz` targets + the HIR structural oracle).
 
 **This isolation is critical**:
@@ -171,11 +172,11 @@ Error *message strings* are centralised: codegen diagnostics live in `axle_codeg
 
 ### 4. Layered Architecture (L0 kernel → L1 data → L2 front-end → L3 back-end → L4 drivers)
 
-The 19 crates form a strict descending hierarchy (rules R-01…R-09, see
+The 20 crates form a strict descending hierarchy (rules R-01…R-09, see
 `.claude/docs/overview/crate-layout.md`):
 
 ```
-L4 DRIVERS       axle_cli · axle_lsp · axle_bench · axle_doc
+L4 DRIVERS       axle_cli · axle_lsp · axle_bench · axle_doc · axle_mcp
   │ use          (pipeline orchestration, CLI, LSP, bench, doc gen)
   ▼
 L3 BACK-END      axle_codegen · axle_runtime · axle_stdlib · axle_stdlib_macros · axle_project · axle_fmt
@@ -278,7 +279,7 @@ first, then the targeted sub-page (e.g. `pipeline/dispatch.md` for
 adding a new HIR variant, `optimization/attrs-fn.md` for LLVM attribute
 work, …).
 
-### 2. Create the Crate (rare — the 19 crates cover the pipeline)
+### 2. Create the Crate (rare — the 20 crates cover the pipeline)
 
 `cargo init --lib crates/axle_<name>`, add it to the root `Cargo.toml`
 `[workspace] members`, pull shared deps from `[workspace.dependencies]`
@@ -405,7 +406,7 @@ Example: Parser uses Lexer output.
 When starting:
 
 1. **`.claude/docs/overview/pipeline.md`** + **`overview/crate-layout.md`** — 20 min read
-   - The compilation pipeline, the 19 crates, the L0-L4 layering, the 9 architectural rules (R-01 … R-09)
+   - The compilation pipeline, the 20 crates, the L0-L4 layering, the 9 architectural rules (R-01 … R-09)
 
 2. **`.claude/docs/sema/README.md` + `codegen/README.md` + `memory/README.md`** — core of the current pipeline
    - How AST → HIR is built, what walkers run, and which HIR variants codegen dispatches on

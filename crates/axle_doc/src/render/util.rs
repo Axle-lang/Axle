@@ -55,7 +55,7 @@ impl<'a> SignatureParts<'a> {
     }
 
     /// Plain-text signature for the JSON model:
-    /// `get(index : i32) : T ! IndexOutOfBoundsException`.
+    /// `set(index : i32, value : T) : T ! IndexOutOfBoundsException`.
     pub(super) fn plain_sig(&self) -> String {
         let mut s = self.method.to_string();
         if !self.ret_ty.is_empty() {

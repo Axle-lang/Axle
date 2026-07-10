@@ -2,6 +2,18 @@
 
 `hir_passes/monotonic_break/` — rewrites `for { if (!flag) { … flag = true on cond … } }` as `for { if (flag) break; … }`.
 
+## Loop kinds
+
+A `for-of` always owns its induction, so an early `break` leaves nothing
+observable behind. A C-style `for` qualifies too, but only when its header
+owns the induction (`header_owns_its_induction`): `init` must *declare* it
+and `update` must write that local and nothing else, with a read-only
+right-hand side. A header that reuses an enclosing `i`, or whose update
+calls a function, would let the break change what the loop leaves behind.
+`while` / `do-while` never qualify — their induction update sits in the
+body, outside the `if (!flag)` guard, so the body is never wholly the
+guard.
+
 ## The pattern
 
 Typical code:

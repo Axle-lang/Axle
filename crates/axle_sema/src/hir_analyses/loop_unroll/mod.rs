@@ -10,15 +10,22 @@
 //!      → `Disable`.
 //!   3. for-of with `Identifier` pattern + non-affine indexed read
 //!      → `Boost(RANDOM_ACCESS_UNROLL_FACTOR)`.
-//!   4. while/do-while/for: strided-scatter shape → `Scatter`.
-//!   5. Default → `Inherit`.
+//!   4. for: the vector main loop `auto_vectorize` emitted
+//!      → `Boost(AUTOVEC_INTERLEAVE_FACTOR)`.
+//!   5. while/do-while/for: strided-scatter shape → `Scatter`.
+//!   6. Default → `Inherit`.
+//!
+//! This pass runs after the `auto_vectorize` transform and overwrites
+//! whatever `meta.unroll_directive` a loop carries, so it — not the
+//! transform — is where the vector loop's interleave factor is decided.
 
 mod nested;
 mod random_access;
 mod small_unroll;
 mod strided;
+mod vector_main;
 
-use axle_common::limits::RANDOM_ACCESS_UNROLL_FACTOR;
+use axle_common::limits::{AUTOVEC_INTERLEAVE_FACTOR, RANDOM_ACCESS_UNROLL_FACTOR};
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::LoopUnrollDirective;
 use axle_hir::{HirBlock, HirExpr, HirForPattern, HirProgram, HirStmt, HirStmtKind};
@@ -72,13 +79,25 @@ impl HirVisitMut for LoopAnnotator {
 
 /// Decision for `while` / `do-while` / `for`: no induction-local
 /// available, so the random-access / small-unroll combo never
-/// triggers. Strided-scatter still applies.
+/// triggers. The auto-vectorised main loop and strided-scatter apply.
 fn decide_no_induction(
     source: Option<axle_common::VectorizeHint>,
     body: &HirBlock,
 ) -> LoopUnrollDirective {
     if let Some(h) = source {
         return LoopUnrollDirective::Source(h);
+    }
+    // The emitted vector loop advances one vector op per iteration, so the
+    // load → arithmetic → store chain is serial across the back edge and
+    // LLVM will not interleave a loop that already looks hand-vectorised.
+    // Asking for several iterations in flight is what breaks the chain.
+    if vector_main::is_vector_main_body(body) {
+        // `AUTOVEC_INTERLEAVE_FACTOR` is pinned non-zero by a
+        // `const _: () = assert!` in `axle_common::limits`.
+        return LoopUnrollDirective::Boost(
+            NonZeroU32::new(AUTOVEC_INTERLEAVE_FACTOR)
+                .expect("AUTOVEC_INTERLEAVE_FACTOR is nonzero"),
+        );
     }
     if strided::is_strided_scatter(body) {
         return LoopUnrollDirective::Scatter;
@@ -205,5 +224,54 @@ mod tests {
     fn test_decide_no_induction_plain_loop_inherits() {
         let d = decide_no_induction(None, &empty_body());
         assert_eq!(d, LoopUnrollDirective::Inherit);
+    }
+
+    /// The vector main loop `auto_vectorize` emits is latency-bound with
+    /// one op per iteration; it gets the interleave boost.
+    #[test]
+    fn test_decide_no_induction_boosts_the_vector_main_loop() {
+        use axle_hir::{CallEffect, HirCallExpr, HirCallTarget, VectorElem, VectorOp, VectorShape};
+        let store = expr(axle_hir::HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::VectorBuiltin {
+                shape: VectorShape::new(VectorElem::F32, 4),
+                op: VectorOp::Store,
+            },
+            args: Vec::new(),
+            callee_span: Span::dummy(),
+            effect: CallEffect::default(),
+        }));
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(store), Span::dummy())],
+            Span::dummy(),
+        );
+        let factor =
+            NonZeroU32::new(AUTOVEC_INTERLEAVE_FACTOR).expect("factor is non-zero in test");
+        assert_eq!(
+            decide_no_induction(None, &body),
+            LoopUnrollDirective::Boost(factor)
+        );
+    }
+
+    /// A source `@vectorize` still outranks the interleave boost.
+    #[test]
+    fn test_decide_no_induction_source_hint_wins_over_vector_main_boost() {
+        use axle_hir::{CallEffect, HirCallExpr, HirCallTarget, VectorElem, VectorOp, VectorShape};
+        let store = expr(axle_hir::HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::VectorBuiltin {
+                shape: VectorShape::new(VectorElem::F32, 4),
+                op: VectorOp::Store,
+            },
+            args: Vec::new(),
+            callee_span: Span::dummy(),
+            effect: CallEffect::default(),
+        }));
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(store), Span::dummy())],
+            Span::dummy(),
+        );
+        assert_eq!(
+            decide_no_induction(Some(VectorizeHint::Disable), &body),
+            LoopUnrollDirective::Source(VectorizeHint::Disable)
+        );
     }
 }

@@ -7,11 +7,26 @@ tags: ["internals", "optimization", "loops", "rewrites"]
 # Loop and idiom rewrites
 
 The compiler runs a set of source-level rewrites before any
-machine code is emitted. Most of them are tiny — a peephole that
-turns one expression into a cheaper one — but a few rewrite whole
-loops into single library calls. None of them changes the
-program's observable behaviour ; they exist so the optimiser
+machine code is emitted. Most of them are tiny — a **peephole**,
+which swaps a small fixed pattern for a cheaper equivalent one
+(`x * 1` → `x`) — but a few are **idiom recognition** : the
+compiler spots that a whole loop you wrote by hand *is* a
+well-known operation (filling an array with a constant, copying one
+buffer to another) and replaces it with the single, hand-tuned
+machine routine for that operation. None of these rewrites changes
+the program's observable behaviour ; they exist so the optimiser
 sees the simplest equivalent shape.
+
+A quick vocabulary for the sections below :
+
+- **peephole** — a local pattern → cheaper-pattern swap on a small
+  window of code (`x + 0` → `x`).
+- **idiom recognition** — spotting that a larger construct (a loop)
+  matches a known operation and emitting the specialised form.
+- **hoisting** — moving a computation *out* of a loop when its
+  result is the same on every iteration, so it runs once.
+- **strength reduction** — replacing an expensive op with a cheaper
+  one that gives the same answer (`x * 8` → `x << 3`).
 
 A `for … of` counter is incremented with signed-overflow (`nsw`)
 semantics, so a **negative-capable** range such as
@@ -40,12 +55,47 @@ route through `@llvm.memcpy.inline.*` / `@llvm.memset.inline.*`
 so LLVM expands them inline as a fixed load+store sequence
 instead of calling libc `memcpy`.
 
+Why it pays off is the shape of the emitted code. The hand-written
+loop runs the whole increment / compare / branch / store machinery
+*n* times ; the rewrite hands the same work to one call the C library
+already implements with word-at-a-time stores and SIMD :
+
+```text
+   for (i of 0..n) { arr[i] = 0; }          →   memset(arr, 0, n * 4)
+
+   BEFORE  (n turns of the loop)                AFTER  (one bulk call)
+   ┌──────────────────────────┐                ┌──────────────────────────┐
+   │ i = 0                     │                │ memset(arr, 0, n*4)      │
+   │ loop:                     │                │  → word/SIMD stores,     │
+   │   cmp  i, n  ; branch     │  n iterations  │    zero branches in user │
+   │   store 0 → arr[i]        │  ───────────>  │    code                  │
+   │   i = i + 1 ; jump loop   │                └──────────────────────────┘
+   └──────────────────────────┘
+   per-element: compare+branch+index+store       one call, hardware-tuned
+```
+
+The observable result is identical — the buffer ends up filled with
+the same bytes — but the induction-variable bookkeeping that dominated
+the scalar loop is gone.
+
 The recognised body shape is tight: exactly one assignment to
 `arr[i]` per iteration, the index is the loop induction variable
 (no offset arithmetic), the source/destination buffers are
 distinct pure expressions. Anything more general — strided
 writes, multiple stores per iteration, computed indices — stays
 as a scalar loop and the auto-vectoriser decides.
+
+One more gate matters for *which* buffers qualify: the receiver must
+be **pointer-backed** — a value that lowers to a single base pointer,
+which is what lets the loop become one `memset` / `memcpy` over a
+contiguous byte span. Heap-owned and `Shared<T>` buffers, arena
+references, and borrowed slices all satisfy this. A small fixed inline
+array (`let a : i32[64] = i32[64];`) that never leaves its scope is
+*not* pointer-backed — the compiler keeps it in a stack slot, and its
+element-wise loop stays scalar (LLVM's own back-end loop-idiom pass may
+still fold it at higher `-O`). So this rewrite is the one you rely on
+for the heap buffers behind the collections, not for a handful of
+locals on the stack.
 
 A `for (i of 0..N) { arr[i] = 0; }` that follows a fresh
 `T[N]` declaration is dropped entirely — the underlying `calloc`
@@ -146,6 +196,18 @@ integer literal — signed `srem` is undefined on zero, and the
 `if (v < 0) { v = -v; }` whose `v` came from somewhere other than
 `srem` against a positive literal.
 
+The branch really does disappear. For `let v = e % 100; if (v < 0)
+{ v = -v; }`, `--emit=llvm` ends the computation with a single
+intrinsic and no conditional jump over a negation :
+
+```llvm
+  ; … the `e % 100` remainder, in %rem …
+  %abs = call i32 @llvm.abs.i32(i32 %rem, i1 false)
+```
+
+There is no `br i1` guarding a `sub 0, v` — the whole
+`if (v < 0) { v = -v; }` collapsed into that one `@llvm.abs.i32`.
+
 ## Arithmetic peepholes
 
 Constant folding and the peephole rewrites walk each expression
@@ -175,6 +237,16 @@ The "pure leaf" constraint matters: rewrites that drop one
 operand can only fire when that operand has no observable side
 effect (a `Call` could still be load-bearing, even if its return
 value would have been multiplied by zero).
+
+Strength reduction is visible in the smallest possible program : a
+function that returns `x * 8` compiles, under `--emit=llvm`, to a
+shift rather than a multiply —
+
+```llvm
+  %shl = shl i32 %x, 3        ; x * 8  →  x << 3
+```
+
+— with no `mul` instruction anywhere in the body.
 
 ## Common-subexpression elimination
 
@@ -247,10 +319,17 @@ of elements per step, plus a scalar tail for the remainder.
 Because each lane reads and writes only its own column, the
 rewrite is sound even when the destination aliases a source, and
 the SIMD shape is guaranteed rather than left to the LLVM cost
-model. Loops the rewrite leaves scalar still get unroll /
-vectorise hints that LLVM's own pipeline acts on. The full story —
-eligible shapes, the `@vectorize` / `@unroll` annotations, the
-CPU-dispatch machinery — lives in the
+model.
+
+The recognised shape is deliberately **narrow** : a single
+same-index store (`d[i] = …`) built from `+ - *`, integer
+negation, and division by a non-trapping literal. Reductions
+(`sum = sum + a[i]`), shifted-index stencils (`a[i-1]`), `%`, and
+float negation are **not** covered by this guaranteed rewrite — they
+stay scalar and get unroll / vectorise hints that LLVM's own
+pipeline may act on. The full story — the exact eligible shapes,
+the `@vectorize` / `@unroll` annotations, the CPU-dispatch
+machinery — lives in the
 [vectorisation chapter](../vectorisation/simd.md).
 
 ## SSA-vs-stack-slot classifier

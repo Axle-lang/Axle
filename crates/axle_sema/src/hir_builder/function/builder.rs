@@ -412,6 +412,9 @@ impl<'a> HirFunctionBuilder<'a> {
             is_native,
             is_inline,
             locals,
+            // Carry the lowering counter forward: it knows the `for-of`
+            // induction ids, which never enter `locals`.
+            next_local_id: ctx.fn_ctx.next_local_id.high_water(),
             span,
             link_name,
             fp_mode,

@@ -26,7 +26,7 @@ use axle_common::Mutability;
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::NodeBuilder;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirLocal, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
+    HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
     NodeIdAllocator,
 };
 
@@ -40,9 +40,9 @@ pub(crate) fn run(program: &mut HirProgram) {
         if f.is_native {
             continue;
         }
-        let mut rw = Rewriter::new(&mut ids, &f.locals);
+        let mut rw = Rewriter::new(&mut ids, super::mint_seed(f));
         rw.visit_block(&mut f.body);
-        rw.minter.append_to(&mut f.locals);
+        rw.minter.commit_to(f);
     }
     program.restore_node_id_allocator(ids);
 }
@@ -60,10 +60,10 @@ impl NodeBuilder for Rewriter<'_> {
 }
 
 impl<'a> Rewriter<'a> {
-    fn new(ids: &'a mut NodeIdAllocator, locals: &[HirLocal]) -> Self {
+    fn new(ids: &'a mut NodeIdAllocator, mint_seed: u32) -> Self {
         Self {
             ids,
-            minter: LocalMinter::seeded(locals),
+            minter: LocalMinter::from_seed(mint_seed),
         }
     }
 

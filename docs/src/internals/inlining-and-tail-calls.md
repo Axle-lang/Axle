@@ -6,10 +6,56 @@ tags: ["internals", "inlining", "tail-calls", "optimization"]
 
 # Inlining and tail calls
 
-Three adjacent decisions the compiler makes on every function :
-should the body be inlined, can direct self-recursion be rewritten
-into a loop outright, and should the LLVM `tail` call qualifier be
-stamped on the matching `return f(args)` ?
+## The three terms, from scratch
+
+Calling a function has a cost the arithmetic inside it doesn't :
+the CPU pushes the arguments and a return address, jumps away,
+runs the body, then jumps back. For a one-line accessor like
+`fn size(self) { return self.len; }` that overhead can dwarf the
+actual work.
+
+- **Inlining** removes the call entirely by *pasting the function's
+  body into the caller* at the call site. `x = size(p)` becomes
+  `x = p.len` — no jump, and the surrounding optimiser can now see
+  through the body. The trade-off is code size: paste a big body
+  into a thousand call sites and the binary balloons, so the
+  compiler inlines small bodies eagerly and leaves large ones to a
+  cost model.
+
+  ```text
+  fn size(self) : i32 { return self.len; }   x = size(p)
+
+  BEFORE  (a real call)                AFTER  (body pasted in)
+    push p                               x = load p.len
+    call size   ─┐  jump away                       ▲
+    ...          │  run body            one load, no jump, and the
+    ret         ◄┘  jump back           optimiser now sees x's provenance
+    x = result                          straight through to the field
+  ```
+
+  The pasted `load p.len` isn't just cheaper by one jump — it lets
+  every later pass (constant-folding, dead-code elimination, the
+  slot classifier) reason about `x` as *the field itself*, which a
+  call boundary would have hidden.
+
+- **A tail call** is a call that is *the very last thing a function
+  does* — `return f(args)`, with nothing left to compute after `f`
+  returns. Its result becomes the caller's result directly. Because
+  the caller has no more work, its stack frame is dead the moment
+  the tail call starts.
+
+- **Tail-call elimination / tail-recursion elimination (TRE)**
+  exploits that dead frame: instead of stacking a new frame for the
+  call, reuse the current one. When a function tail-calls *itself*
+  (self-recursion), this turns the recursion into a plain loop that
+  runs at **constant stack depth** — the key reason a deep recursion
+  doesn't overflow the stack.
+
+Three adjacent decisions the compiler makes on every function
+follow from these : should the body be inlined, can direct
+self-recursion be rewritten into a loop outright, and should the
+LLVM `tail` call qualifier be stamped on the matching
+`return f(args)` ?
 
 ## Inline decision
 
@@ -75,6 +121,58 @@ The two-phase update is the soundness crux : `fact(n - 1, acc * n)`
 reads the *old* `n` in both arguments, so the new values are
 computed into temporaries before either parameter is overwritten.
 
+This is not a conceptual approximation — it is the shape the
+front-end actually stamps. `axle build fact.axle --emit=hir` prints
+the rewritten body, temporaries and all :
+
+```text
+149: fact {
+  params: [n: i64, acc: i64]
+  returns: i64
+  body:
+    let tre.n : i64 = param#0;
+    let tre.acc : i64 = param#1;
+    while (true) {
+      if ((local#0 <= 1)) { return local#1; }
+      let tre.tmp : i64 = (local#0 - 1);    // new n, from the old n
+      let tre.tmp : i64 = (local#1 * local#0);  // new acc, also from old n
+      local#0 = local#2;                    // … committed only now
+      local#1 = local#3;
+      continue;
+    }
+}
+```
+
+By the time LLVM sees the function there is no recursion left to
+optimise — `--emit=llvm` shows a single block loop whose induction
+values are plain φ nodes (named `tre.n` / `tre.acc`), a compare, and a
+back-edge :
+
+```llvm
+while.header:
+  %tre.n   = phi i64 [ %n0, %entry ], [ %sub, %if.merge ]
+  %tre.acc = phi i64 [ %acc0, %entry ], [ %mul, %if.merge ]
+  %done = icmp sle i64 %tre.n, 1
+  br i1 %done, label %fact.exit, label %if.merge
+if.merge:
+  %sub = sub i64 %tre.n, 1
+  %mul = mul i64 %tre.acc, %tre.n
+  br label %while.header          ; no `call`, no `ret` per turn
+```
+
+Why it matters is the stack. The recursive form stacks one frame
+per call ; the loop form reuses one frame forever :
+
+```text
+recursion (O(depth) frames)      loop rewrite (O(1) frame)
+  fact(5, 1)                       ┌─────────────────┐
+    fact(4, 5)                     │ n, acc          │ ← one frame,
+      fact(3, 20)                  │ updated in place│   overwritten
+        fact(2, 60)                └─────────────────┘   each turn
+          fact(1, 120) → 120
+  deep input → stack overflow      deep input → still fine
+```
+
 The rewrite fires only when it is provably equivalent : the
 function takes no implicit receiver, every parameter is a by-value
 scalar, the body returns on every path, and the rewritten
@@ -133,6 +231,10 @@ gate.
   (`fn size(self) : i32 { return self.len; }`) doesn't show up as a
   call in the disassembly — LLVM inlines it everywhere. The
   generated IR contains the field load directly at every call
+  site. Compiling a program whose `main` ends in `return b.size();`
+  and running `--emit=llvm` bears this out : the module defines only
+  `@main`, with no `@…size` function and no `call` to one — the
+  accessor has been folded into its single field load at the use
   site.
 - Marking a small function `inline fn` escalates it to at least
   `Hint` even when its body sits above the size threshold — the

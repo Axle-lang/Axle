@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// A value that CAN be negative feeds a modulo index — the case the analysis
+// must NOT blindly elide. `h` is a signed hash that ranges over all of i32
+// (it wraps), so `h % 64` is a SIGNED remainder in [-63, 63]. The program
+// guards it back into [0, 63] with `if (m < 0) m = m + 64;`. After the guard
+// the index is provably in range (so the analysis may elide the *post-guard*
+// access), but the guard itself is load-bearing: drop it and `count[-7]` writes
+// out of bounds. Self-verifying histogram: bins sum to K only if every index
+// stayed in [0, 64).
+fn main() : i32 {
+    let count : i32[64] = i32[64];
+    let i : i32 = 0;
+    while (i < 64) {
+        count[i] = 0;
+        i = i + 1;
+    }
+
+    let h : i32 = -12345; // start negative on purpose
+    let k : i32 = 0;
+    while (k < 150000) {
+        h = h * 214013 + 2531011; // signed hash, wraps through negatives
+        let m : i32 = h % 64;      // signed remainder: [-63, 63]
+        if (m < 0) {
+            m = m + 64;            // fold into [0, 63]
+        }
+        count[m] = count[m] + 1;
+        k = k + 1;
+    }
+
+    let total : i32 = 0;
+    let j : i32 = 0;
+    while (j < 64) {
+        total = total + count[j];
+        j = j + 1;
+    }
+    if (total != 150000) {
+        return 1;
+    }
+    Console::println(total);
+    return 0;
+}

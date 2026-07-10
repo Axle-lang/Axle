@@ -16,7 +16,7 @@
 
 use crate::hir_shared::schedule_report::report_schedule_error;
 use crate::SemanticError;
-use axle_common::Profiler;
+use axle_common::{Profiler, SimdCapabilities};
 use axle_hir::HirProgram;
 use axle_sema_kernel::pass::{no_hook, OrderError, PassEntry, Schedule};
 
@@ -27,14 +27,23 @@ use super::{
     uninit_alloc,
 };
 
-type XformEntry = PassEntry<HirProgram, (), TransformsToggle>;
+/// Target facts a transform needs beyond the HIR itself. Threaded as the
+/// schedule's sink because the kernel hands `run` the unit and the sink
+/// but not the gating context; nothing here is ever written back.
+pub(crate) struct XformInputs {
+    /// What the target CPU executes natively — read by `auto_vectorize`
+    /// to pick a lane count.
+    pub(crate) simd: SimdCapabilities,
+}
+
+type XformEntry = PassEntry<HirProgram, XformInputs, TransformsToggle>;
 
 /// One transform row with no ordering dependency: its label, the toggle
 /// field that gates it, and the rewrite entry point. No `on_ran` hook.
 fn xform(
     label: &'static str,
     gate: fn(&TransformsToggle) -> bool,
-    run: fn(&mut HirProgram, &mut ()),
+    run: fn(&mut HirProgram, &mut XformInputs),
 ) -> XformEntry {
     xform_req(label, &[], gate, run)
 }
@@ -48,7 +57,7 @@ fn xform_req(
     label: &'static str,
     requires: &'static [&'static str],
     gate: fn(&TransformsToggle) -> bool,
-    run: fn(&mut HirProgram, &mut ()),
+    run: fn(&mut HirProgram, &mut XformInputs),
 ) -> XformEntry {
     PassEntry {
         label,
@@ -65,7 +74,7 @@ fn xform_req(
 /// [`OrderError`] when the authored table violates its own `requires`
 /// column — a table-authoring bug, unreachable while the pinned-order
 /// tests hold.
-fn pre_check_schedule() -> Result<Schedule<HirProgram, (), TransformsToggle>, OrderError> {
+fn pre_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsToggle>, OrderError> {
     Schedule::try_new(vec![
         xform(
             "const_fold",
@@ -106,7 +115,8 @@ fn pre_check_schedule() -> Result<Schedule<HirProgram, (), TransformsToggle>, Or
 /// [`OrderError`] when the authored table violates its own `requires`
 /// column — a table-authoring bug, unreachable while the pinned-order
 /// tests hold.
-fn post_check_schedule() -> Result<Schedule<HirProgram, (), TransformsToggle>, OrderError> {
+fn post_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsToggle>, OrderError>
+{
     Schedule::try_new(vec![
         xform(
             "inline_trivial",
@@ -120,15 +130,30 @@ fn post_check_schedule() -> Result<Schedule<HirProgram, (), TransformsToggle>, O
             |t| t.self_tail_call,
             |p, _| self_tail_call::run(p),
         ),
-        xform(
-            "strength_reduce",
-            |t| t.strength_reduce,
-            |p, _| strength_reduce::run(p),
+        // The canonicalisation catalogue runs a second time here because
+        // `inline_trivial` creates work for it after its pre-check turn is
+        // over. Substituting an argument for its parameter is verbatim, so
+        // inlining `addk(x, 0)` whose body is `a + k` yields `x + 0`, and a
+        // callee body `2 + k` reached with a const-propagated `3` yields
+        // `2 + 3`. Neither the pre-check `const_fold` nor the pre-check
+        // `peephole` ever sees those shapes, and at -O0 LLVM runs no
+        // instcombine to catch them, so they reach the emitted IR.
+        xform_req(
+            "const_fold_cleanup",
+            &["inline_trivial"],
+            |t| t.const_fold,
+            |p, _| const_fold::fold_program(p),
         ),
-        // Runs after `strength_reduce` (hoists its rewritten form).
+        xform_req(
+            "peephole_cleanup",
+            &["const_fold_cleanup"],
+            |t| t.peephole,
+            |p, _| peephole::run(p),
+        ),
+        // Runs after the cleanup so it hoists the canonical shape.
         xform_req(
             "licm",
-            &["strength_reduce"],
+            &["peephole_cleanup"],
             |t| t.licm,
             |p, _| licm::run(p),
         ),
@@ -156,7 +181,19 @@ fn post_check_schedule() -> Result<Schedule<HirProgram, (), TransformsToggle>, O
             "auto_vectorize",
             &["dce", "monotonic_break"],
             |t| t.auto_vectorize,
-            |p, _| auto_vectorize::run(p),
+            |p, x| auto_vectorize::run(p, x.simd),
+        ),
+        // Last rewriter, and deliberately after `auto_vectorize`: it turns
+        // `s[i] * 2` into `s[i] << 1`, and `build_vec` has no `BitBinary`
+        // arm (nor does codegen's `ops::bit` have a vector path), so a
+        // shift-reduced body cannot be vectorised. Reducing the scalar tail
+        // afterwards costs nothing, and the Vec-typed nodes the rewrite
+        // emitted are skipped by `strength_reduce`'s `I8..I64` type gate.
+        xform_req(
+            "strength_reduce",
+            &["auto_vectorize"],
+            |t| t.strength_reduce,
+            |p, _| strength_reduce::run(p),
         ),
         // Final annotation: after `self_tail_call` / `auto_vectorize` so it
         // keeps their reassigned induction/shadow locals as `Alloca`.
@@ -180,7 +217,7 @@ pub(crate) fn run_pre_check(
     errors: &mut Vec<SemanticError>,
 ) {
     match pre_check_schedule() {
-        Ok(schedule) => schedule.run(program, &mut (), &config.transforms, prof),
+        Ok(schedule) => schedule.run(program, &mut config.inputs(), &config.transforms, prof),
         Err(e) => report_schedule_error(errors, &e),
     }
 }
@@ -195,7 +232,7 @@ pub(crate) fn run_post_check(
     errors: &mut Vec<SemanticError>,
 ) {
     match post_check_schedule() {
-        Ok(schedule) => schedule.run(program, &mut (), &config.transforms, prof),
+        Ok(schedule) => schedule.run(program, &mut config.inputs(), &config.transforms, prof),
         Err(e) => report_schedule_error(errors, &e),
     }
 }
@@ -203,6 +240,66 @@ pub(crate) fn run_post_check(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArithOp, HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt,
+        HirStmtKind, HirType, LocalId,
+    };
+
+    /// `inline_trivial` substitutes a literal argument verbatim, so the
+    /// post-check half is where `x + 0` first appears. The pre-check
+    /// `peephole` has long finished; only the cleanup row can fold it.
+    #[test]
+    fn test_run_post_check_folds_an_identity_the_pre_check_half_never_saw() {
+        let x = HirExpr::new(
+            HirNodeId::new(1),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        let zero = HirExpr::new(
+            HirNodeId::new(2),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::IntLiteral(0),
+        );
+        let add = HirExpr::new(
+            HirNodeId::new(3),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
+                op: ArithOp::Add,
+                lhs: Box::new(x),
+                rhs: Box::new(zero),
+                unified_ty: HirType::I64,
+            }),
+        );
+        let mut program = HirProgram::new();
+        program.push_function(HirFunction {
+            name: "f".into(),
+            return_type: HirType::I64,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(add)), Span::dummy())],
+                Span::dummy(),
+            ),
+            ..Default::default()
+        });
+
+        let config = PipelineConfig::for_opt_level(0);
+        let mut errors = Vec::new();
+        run_post_check(&mut program, &config, None, &mut errors);
+
+        assert!(errors.is_empty(), "the authored table is well-ordered");
+        let HirStmtKind::Return(Some(ret)) = &program.functions[0].body.stmts[0].kind else {
+            panic!("expected a return");
+        };
+        assert!(
+            matches!(ret.kind, HirExprKind::Local(_)),
+            "`x + 0` must fold to `x`, got {:?}",
+            ret.kind
+        );
+    }
 
     #[test]
     fn test_pre_check_schedule_order_is_pinned() {
@@ -244,13 +341,15 @@ mod tests {
             vec![
                 "inline_trivial",
                 "self_tail_call",
-                "strength_reduce",
+                "const_fold_cleanup",
+                "peephole_cleanup",
                 "licm",
                 "cse",
                 "dce",
                 "uninit_alloc",
                 "monotonic_break",
                 "auto_vectorize",
+                "strength_reduce",
                 "slot_class",
             ]
         );

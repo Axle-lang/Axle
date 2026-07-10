@@ -124,12 +124,13 @@ fn array_repeat_headered<'ctx, 'hir>(
     fill_byte: Option<u8>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let zero_fill = fill_byte == Some(0);
-    // `malloc_array` guards a non-positive count itself; a provably
-    // positive literal `N` elides the guard, matching `malloc<T>(N)`.
-    let runtime_check = if count.as_int_literal().is_some_and(|n| n > 0) {
+    // `malloc_array` guards a negative count itself; a provably
+    // non-negative literal `N` (including `0`, a valid empty buffer)
+    // elides the guard, matching `malloc<T>(N)`.
+    let runtime_check = if count.as_int_literal().is_some_and(|n| n >= 0) {
         MallocRuntimeCheck::None
     } else {
-        MallocRuntimeCheck::RequireNonZero
+        MallocRuntimeCheck::RequireNonNegative
     };
     // Zero the payload only when a zero fill is actually wanted: an
     // `uninit_ok` buffer is fully overwritten by a following loop, so

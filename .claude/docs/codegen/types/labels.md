@@ -113,9 +113,9 @@ homes rather than inline, on the same anti-drift principle:
     lane-wise (`vector_div_guard.rs`) guards phrase the identical
     failure through the one module.
   - The array-alloc guard messages (`ARRAY_ALLOC_SIZE_OVERFLOW_MSG`,
-    `ARRAY_ALLOC_COUNT_NONPOSITIVE_MSG`) live in `axle_common::abi`,
-    the single source for the `size overflow` / `count must be > 0`
-    abort strings.
+    `ARRAY_ALLOC_COUNT_NEGATIVE_MSG`) live in `axle_common::abi`,
+    the single source for the `size overflow` / `count must not be
+    negative` abort strings.
 
 ## Why centralise
 

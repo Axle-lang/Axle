@@ -162,7 +162,7 @@ pub(super) fn run_analysis_pipeline(
     let hir = match sema_result {
         Ok(hir) => hir,
         Err(sema_errors) => {
-            errors::print_semantic_errors(path, source, &sema_errors);
+            errors::print_semantic_errors(&errors::SourceIndex::single(path, source), &sema_errors);
             return Err(());
         }
     };
@@ -174,10 +174,13 @@ pub(super) fn run_analysis_pipeline(
 ///
 /// Parses each crate's merged source, runs crate-aware
 /// [`axle_sema::analyze_workspace`] into one `HirProgram`, then emits via
-/// the shared HIR-emit path. Lex / parse errors render against the
-/// offending crate; post-merge sema / codegen errors render against the
-/// root crate's source (dependency crates are typically already-correct
-/// libraries).
+/// the shared HIR-emit path.
+///
+/// Every crate is registered in **one** [`SourceMap`], so each carries a
+/// distinct [`SourceId`] and a diagnostic raised in a dependency frames
+/// against that dependency's own text. Sharing one id across crates would
+/// index one crate's byte offsets into another's source, and print a real
+/// line of the wrong file.
 ///
 /// # Errors
 /// `Err(())` if any crate fails to lex / parse / analyse, or codegen
@@ -192,11 +195,12 @@ pub fn compile_workspace_emit(
 ) -> Result<(), ()> {
     let prof = make_profiler(opts);
     let mut crate_inputs = Vec::with_capacity(sources.len());
-    let mut root_src = String::new();
-    let mut root_path = String::from("<workspace>");
-    for cs in sources {
+    let mut source_map = SourceMap::new();
+    let mut crate_ids = Vec::with_capacity(sources.len());
+    let mut paths = Vec::with_capacity(sources.len());
+    let mut root_index = 0usize;
+    for (i, cs) in sources.iter().enumerate() {
         let pseudo = format!("{}/src", cs.name);
-        let mut source_map = SourceMap::new();
         let sid = source_map.add_file(PathBuf::from(&pseudo), cs.source.clone());
         let tokens = match tokenize_with_source(&cs.source, sid) {
             Ok(t) => t,
@@ -213,9 +217,10 @@ pub fn compile_workspace_emit(
             }
         };
         if cs.id == root {
-            root_src = cs.source.clone();
-            root_path = pseudo.clone();
+            root_index = i;
         }
+        crate_ids.push(sid);
+        paths.push(pseudo);
         crate_inputs.push(axle_sema::CrateInput {
             id: cs.id,
             name: cs.name.clone(),
@@ -223,6 +228,14 @@ pub fn compile_workspace_emit(
             is_root: cs.id == root,
             program,
         });
+    }
+    let root_path = paths[root_index].as_str();
+    let root_src = sources[root_index].source.as_str();
+    // Synthesised nodes carry `SourceId::ANONYMOUS`; frame those against
+    // the root crate rather than dropping the report.
+    let mut source_index = errors::SourceIndex::with_fallback(root_path, root_src);
+    for (i, cs) in sources.iter().enumerate() {
+        source_index.push(crate_ids[i], paths[i].as_str(), cs.source.as_str());
     }
 
     let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata()).with_profiler(&prof);
@@ -232,12 +245,21 @@ pub fn compile_workspace_emit(
     }) {
         Ok(h) => h,
         Err(es) => {
-            errors::print_semantic_errors(&root_path, &root_src, &es);
+            errors::print_semantic_errors(&source_index, &es);
             return Err(());
         }
     };
 
-    let outcome = emit::emit_hir(&hir, &root_src, &root_path, output, emit, opts, &prof);
+    let outcome = emit::emit_hir(
+        &hir,
+        &source_index,
+        root_src,
+        root_path,
+        output,
+        emit,
+        opts,
+        &prof,
+    );
     render(&prof);
     outcome
 }
@@ -294,7 +316,10 @@ pub fn run_pipeline_with_opts(
     let ir = match make_compiler(path, &opts).compile_hir_to_ir_str(&hir) {
         Ok(llvm_ir) => llvm_ir,
         Err(codegen_errors) => {
-            errors::print_codegen_errors(path, source, &codegen_errors);
+            errors::print_codegen_errors(
+                &errors::SourceIndex::single(path, source),
+                &codegen_errors,
+            );
             return Err(());
         }
     };

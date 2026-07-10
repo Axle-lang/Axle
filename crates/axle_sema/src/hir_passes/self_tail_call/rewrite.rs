@@ -8,7 +8,8 @@
 //! sequence that loops instead of recursing.
 //!
 //! Entry invariant: the driver has already proved the function eligible
-//! (free/static, scalar params, terminating body, ≥1 rewritable site).
+//! (free/static, shadowable params, terminating body, ≥1 rewritable
+//! site).
 //! Exit invariant: the body reads its parameters only through shadow
 //! locals, and every top-level / `if`-nested tail self-return has become
 //! `let t_k = arg_k; … shadow_k = t_k; … continue;`.

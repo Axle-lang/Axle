@@ -118,14 +118,16 @@ pub(super) fn synthesize_module_namespace(
             // Walk the function's signature for every `User(name)`
             // reference. `use std;` / `use std::concurrent;` pulls
             // in every function the namespace covers, and many
-            // touch handle classes (`File`, `Socket`, …) or
-            // traits (`Runnable`, `Closeable`). A function is
-            // reachable through the namespace iff every user-type
-            // reference resolves to a synthesisable class **or**
-            // trait in the stdlib metadata ; names that bottom
-            // out in something we can't materialise yet (enums,
-            // type aliases) keep the function reachable only
-            // through an explicit `use std::module::fn;`.
+            // touch handle classes (`File`, `Socket`, …), traits
+            // (`Runnable`, `Closeable`) or enums (`LogLevel`,
+            // `FileOpenMode`). A function is reachable through the
+            // namespace iff every user-type reference resolves to a
+            // synthesisable class, trait **or** enum in the stdlib
+            // metadata — each one `lower_type_ref` materialises on
+            // demand (`synthesize` / `synthesize_trait` /
+            // `synthesize_enum`); a name that bottoms out in
+            // something we can't materialise keeps the function
+            // reachable only through an explicit `use std::module::fn;`.
             let mut referenced_classes: Vec<String> = Vec::new();
             for p in &export.params {
                 collect_user_class_refs(p, &mut referenced_classes);
@@ -134,6 +136,7 @@ pub(super) fn synthesize_module_namespace(
             let all_synthesisable = referenced_classes.iter().all(|n| {
                 ctx.stdlib_meta.find_class_any_module(n).is_some()
                     || ctx.stdlib_meta.find_trait_any_module(n).is_some()
+                    || ctx.stdlib_meta.find_enum_any_module(n).is_some()
             });
             if !all_synthesisable {
                 continue;

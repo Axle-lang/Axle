@@ -48,7 +48,8 @@ breaks the build on both sides at once. A body reaching an id with **no
 portable name** — a `LambdaId` (its subprogram lives in a separate table, not
 carried) or a `GlobalId` (program-relative) — fails the build with an
 actionable message rather than leaking a stale id; no generic collection uses
-either today. Schema is `CURRENT_SCHEMA_VERSION = 8`.
+either today. Schema is `CURRENT_SCHEMA_VERSION`
+(`axle_hir::stdlib_metadata::types`).
 
 ## The user-compilation side
 
@@ -176,7 +177,7 @@ per-element cleanup of a *stdlib collection* remains open.
 ## Files
 
 - Metadata carry: `crates/axle_hir/src/stdlib_metadata/types.rs`
-  (`generic_body`, `generic_body_refs`, schema v8),
+  (`generic_body`, `generic_body_refs`, `CURRENT_SCHEMA_VERSION`),
   `crates/axle_stdlib/build_modules/metadata.rs` (populate),
   `crates/axle_stdlib/build_modules/generic_body_refs.rs` (collector + guard).
 - Shared walker: `crates/axle_hir/src/build/type_id_rewrite.rs`

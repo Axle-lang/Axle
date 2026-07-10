@@ -14,6 +14,16 @@ This page explains how. The user-facing API is documented in
 [SIMD and auto-vectorisation](./simd.md); here we look at
 the dispatch model under it.
 
+Newer CPUs add wider and smarter SIMD instructions over time (SSE →
+AVX2 → AVX-512 on x86-64; NEON on ARM). A binary that uses an AVX2
+instruction runs faster on a chip that has it — but *crashes* on one
+that doesn't, with an illegal-instruction fault. **Runtime feature
+detection** solves the dilemma : the program asks the CPU what it
+supports (on x86-64 this is the `cpuid` instruction, a single query
+that reports the available feature bits), then, at startup, wires
+each SIMD operation to the best implementation the host can actually
+run. One binary, best kernel everywhere.
+
 ## The problem
 
 Modern x86-64 CPUs span four microarchitecture levels (Red Hat /

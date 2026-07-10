@@ -559,7 +559,7 @@ mod tests {
                 destructors: &self.destructors,
                 stack_dtor_classes: HashMap::new(),
                 dtor_elided_containers: HashSet::new(),
-                minter: LocalMinter::seeded(&[]),
+                minter: LocalMinter::from_seed(0),
                 transition_consumed: HashSet::new(),
                 moved_out: HashSet::new(),
                 explicit_freed: HashSet::new(),

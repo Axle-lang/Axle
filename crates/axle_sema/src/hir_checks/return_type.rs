@@ -6,9 +6,11 @@
 //! `assignability::is_assignable_checked` so `User↔User`
 //! honours the class `base` chain.
 
-use crate::assignability::{is_assignable_checked, is_subclass_of, AssignContext};
+use crate::assignability::{
+    is_assignable_checked, is_subclass_of, plain_new_into_shared, AssignContext,
+};
 use crate::error::SemanticError;
-use crate::pretty::pretty_type;
+use crate::pretty::{pretty_type, pretty_type_id};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId};
 
@@ -55,6 +57,19 @@ impl<'a> ReturnTypeChecker<'a> {
 impl<'a> HirVisit for ReturnTypeChecker<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::Return(Some(e)) = &stmt.kind {
+            // A plain `return new T(...)` into a `Shared<T>` return slot is
+            // an unsound tier promotion: the owned allocation carries no
+            // refcount header. The pointer-peeling assignability rules would
+            // accept it here (the signature's return type keeps a redundant
+            // owning layer, `Shared<T*>`), so reject it explicitly with the
+            // `new shared` hint before the generic check can wave it through.
+            if let Some(class_id) = plain_new_into_shared(e, self.expected) {
+                let name = pretty_type_id(self.types, class_id);
+                self.errors
+                    .push(SemanticError::plain_new_into_shared(&name, e.span));
+                walk_hir_stmt(self, stmt);
+                return;
+            }
             // When both sides are user types, walk the class `base`
             // chain so `return subclass_instance;` into a superclass
             // slot is accepted but unrelated classes are rejected.
@@ -156,6 +171,60 @@ mod tests {
         let errs = run(&HirType::I32, &body, &[]);
         assert_eq!(errs.len(), 1);
         assert_eq!(errs[0].code, ErrorCode::E0001);
+    }
+
+    /// `return new Report(...)` (a plain `HeapAlloc`) into a
+    /// `Shared<Report>` return slot is the unsound tier promotion — a
+    /// non-shared allocation has no refcount header. It is rejected with
+    /// the dedicated E0034 (carrying the `new shared` hint), even though
+    /// the signature's `HeapShared<HeapOwned<..>>` shape would let the
+    /// pointer-peeling assignability rule wave it through.
+    #[test]
+    fn test_return_plain_new_into_shared_reports_e0034() {
+        let report_id = TypeId::new(3);
+        let alloc = axle_hir::HirAllocation {
+            ty: report_id,
+            args: Vec::new(),
+            strategy: axle_hir::HirAllocStrategy::default(),
+        };
+        let body = return_stmt(HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::HeapOwned(Box::new(HirType::User(report_id))),
+            HirExprKind::HeapAlloc(alloc),
+        ));
+        let expected = HirType::HeapShared(Box::new(HirType::HeapOwned(Box::new(HirType::User(
+            report_id,
+        )))));
+        let errs = run(&expected, &body, &[]);
+        assert_eq!(errs.len(), 1, "exactly one diagnostic");
+        assert_eq!(errs[0].code, ErrorCode::E0034);
+        assert!(
+            errs[0].hint.is_some(),
+            "E0034 carries the `new shared` hint"
+        );
+    }
+
+    /// The valid contrast: `return new shared Report(...)` lowers to a
+    /// `SharedAlloc` typed `HeapShared<..>`, which flows into the
+    /// `Shared<Report>` return slot cleanly (identity) — no E0034.
+    #[test]
+    fn test_return_shared_alloc_into_shared_is_clean() {
+        let report_id = TypeId::new(3);
+        let shared_ty = HirType::HeapShared(Box::new(HirType::User(report_id)));
+        let alloc = axle_hir::HirAllocation {
+            ty: report_id,
+            args: Vec::new(),
+            strategy: axle_hir::HirAllocStrategy::default(),
+        };
+        let body = return_stmt(HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            shared_ty.clone(),
+            HirExprKind::SharedAlloc(alloc),
+        ));
+        let errs = run(&shared_ty, &body, &[]);
+        assert!(errs.is_empty(), "a shared allocation is a valid return");
     }
 
     /// `return cat;` (a `Cat` instance) into a function whose declared

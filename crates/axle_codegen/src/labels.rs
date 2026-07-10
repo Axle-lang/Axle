@@ -186,6 +186,10 @@ pub const LL_IFX_PHI: &str = "ifx.phi";
 /// readability in the emitted IR (the value flows phi-style at
 /// `ifx.merge`).
 pub const LL_COALESCE_IS_NULL: &str = "coalesce.is_null";
+/// Branchless `lhs ?? rhs` result — `select present, lhs, rhs`. Emitted
+/// when sema stamps `NullCoalesce.branchless` (the fallback is
+/// side-effect-free and non-trapping), so no diamond / phi is built.
+pub const LL_COALESCE_SELECT: &str = "coalesce.select";
 /// Tagged `Nullable<value-primitive>` `{ i1 present, T value }` field
 /// accesses — the present flag, the payload, and the `!present` test the
 /// `== null` compare / `??` coalesce read back.

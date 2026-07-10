@@ -98,6 +98,16 @@ pub(super) fn block_can_divert(block: &HirBlock) -> bool {
     f.found
 }
 
+/// `true` when `stmt` can leave the enclosing block. Used while scanning
+/// forward from a buffer's declaration to its fill loop: a statement that
+/// may `return` / `throw` before the fill runs would leave the buffer's
+/// elements raw.
+pub(super) fn stmt_can_divert(stmt: &HirStmt) -> bool {
+    let mut f = DivertFinder { found: false };
+    f.visit_stmt(stmt);
+    f.found
+}
+
 /// Visitor that flips `found = true` when `target` is the subject of a
 /// *write*: an assignment / compound-assignment / inc-dec target, or
 /// the operand of an `&target` address-of. A plain read (the canonical

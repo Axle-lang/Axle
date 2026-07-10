@@ -11,8 +11,21 @@ use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::{expect_float, expect_int, expect_vector, FnBuilder};
-use axle_hir::{ArithOp, HirExpr, HirType, ScalarSignedness};
+use axle_hir::{ArithOp, HirExpr, HirNodeId, HirType, ScalarSignedness};
 use inkwell::values::{BasicValueEnum, FloatMathValue, FloatValue, IntMathValue, IntValue};
+
+/// Whether codegen must emit the signed div/mod UB guard for a node, or
+/// sema proved it dead. `Elide` is set only when the node's `HirNodeId`
+/// is in `HirProgram::div_guard_safe` — sema's `hir_analyses::div_guard`
+/// proved the divisor `>= 1`, so both the `divisor == 0` and the
+/// `INT_MIN / -1` overflow shapes are impossible and the guard is dead.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::hir_codegen) enum SignedDivGuard {
+    /// Emit the runtime guard (the conservative default).
+    Emit,
+    /// Skip the guard — sema proved the divisor `>= 1`.
+    Elide,
+}
 
 /// Lower an arithmetic binary op. Dispatches on whether both
 /// operands are floats; integer `div` / `rem` pick the signed vs
@@ -37,6 +50,7 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     rhs: &HirExpr,
     result_ty: &HirType,
     signedness: ScalarSignedness,
+    node_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let l = cg.lower_expr(lhs)?;
     let r = cg.lower_expr(rhs)?;
@@ -59,7 +73,14 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
         if let Some(hit) = lookup_int_arith_cache(cg, op, li, ri) {
             return Ok(hit);
         }
-        let out = arith_int(cg, op, li, ri, signedness)?;
+        // Read sema's `div_guard` stamp for this node: `Elide` when the
+        // divisor is proven `>= 1` (dead guard), else `Emit`.
+        let guard = if cg.hir.div_guard_safe.contains(&node_id) {
+            SignedDivGuard::Elide
+        } else {
+            SignedDivGuard::Emit
+        };
+        let out = arith_int(cg, op, li, ri, signedness, guard)?;
         record_int_arith_cache(cg, op, li, ri, out.into());
         Ok(out.into())
     }
@@ -201,12 +222,18 @@ fn arith_cache_key<'ctx>(
 /// guard is only emitted on the signed path, where that shape is UB
 /// (`udiv` has no such overflow). Every current scalar is signed, so
 /// today the signed path is taken.
+///
+/// `guard` is the sema-stamped elision witness: `SignedDivGuard::Elide`
+/// when `hir_analyses::div_guard` proved the divisor `>= 1`, so the
+/// whole guard is dead and skipped. The compound `x /= y` path carries
+/// no per-node stamp and always passes `Emit`.
 pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
     l: IntValue<'ctx>,
     r: IntValue<'ctx>,
     signedness: ScalarSignedness,
+    guard: SignedDivGuard,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let signed = signedness.is_signed();
     // Constant `/` `%` → an exact multiply/shift sequence instead of the
@@ -222,6 +249,7 @@ pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
     }
     if signed
         && matches!(op, ArithOp::Div | ArithOp::Mod)
+        && matches!(guard, SignedDivGuard::Emit)
         && !const_div::is_const_signed_div_safe(l, r)
     {
         emit_signed_div_guard(cg, l, r)?;

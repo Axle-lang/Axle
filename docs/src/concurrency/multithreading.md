@@ -10,6 +10,24 @@ Axle has **two distinct concurrency worlds**. They are not different
 APIs for the same thing — they have different execution models,
 different costs, and different sweet spots.
 
+Before the APIs, the one distinction everything else follows from:
+
+- **Parallelism** — two things happening *at the same instant*, on two
+  physical CPU cores. This needs OS threads: only the operating system
+  can place two streams of instructions on two cores. That is the
+  **thread world**.
+- **Concurrency** — many things *in flight* but only one running at any
+  instant, interleaved on a single core by handing control back and
+  forth. No extra cores, no OS threads — just one thread that switches
+  between tasks whenever one would otherwise sit idle waiting. That is
+  the **async world**.
+
+A CPU-bound job (it never waits, it just computes) only goes faster with
+real parallelism — more cores. An I/O-bound job (it spends its life
+*waiting* for a socket, a disk, a timer) doesn't need more cores; it
+needs a way to keep thousands of waits in flight cheaply. The two worlds
+are Axle's answer to those two shapes.
+
 ## The two worlds
 
 ### Thread world — `spawn` / `Task<T>`
@@ -68,6 +86,26 @@ thread while a reactor wakes them as data arrives.
 of bytes for typical locals). No OS threads involved. Ten thousand
 concurrent coroutines is routine.
 
+### The two worlds, side by side
+
+| Dimension | Thread world (`spawn` / `Task<T>`) | Async world (`async fn` / `Future<T>`) |
+|---|---|---|
+| Unit | OS thread | coroutine state machine |
+| Parallelism | **true** — N cores run at once | **none** — one thread, interleaved |
+| Scheduling | pre-emptive (the OS) | cooperative (yields at `await`) |
+| Cost per unit | a stack, ~1–8 MiB | a heap frame, ~hundreds of bytes |
+| Practical ceiling | ~hundreds | tens of thousands |
+| Blocking is | fine — only that worker stalls | **poison** — stalls every coroutine on the thread |
+| Best at | CPU-bound crunching | I/O-bound waiting |
+| Consume with | `.join()` (blocks) / `.isAlive()` (peek) | `await` / `.timeout(ms)` |
+
+The dividing line is *blocking*. A thread may block freely — the OS
+just runs something else on that core. A coroutine must **never** block
+the thread: the whole point is that one thread hosts thousands of them,
+so a single blocking call freezes them all. That is why CPU crunching
+belongs in the thread world and waiting-on-I/O belongs in the async
+world.
+
 ### Quick pick
 
 | Situation | World |
@@ -122,11 +160,15 @@ Each frame compresses on its own core. Total time is
 does not block.
 
 ```axle
-fn longDownload(url : string) : string {
+use std::net::HttpClient;
+
+fn longDownload(url : string) : string ! IOException {
     return HttpClient::get(url);      // blocks the worker thread
 }
 
-fn main() : i32 {
+// `spawn`ing a throwing function carries its error set to the caller,
+// so `main` re-declares `! IOException`.
+fn main() : i32 ! IOException {
     let t : Task<string> = spawn longDownload("https://files.example.com/data.zip");
 
     let ticks : i32 = 0;
@@ -190,6 +232,8 @@ fn main() : i32 ! InterruptedException, IOException, FileNotFoundException {
 
     reader.join();
     hasher.join();
+    raw.close();          // a channel is Closeable — close it on every path
+    hashed.close();
     return count;
 }
 ```
@@ -225,6 +269,32 @@ At `Async::sleep` the machine saves `msg` into its heap frame and
 yields. The event loop parks for 100 ms, then resumes the machine
 exactly where it left off — `msg` is still there.
 
+The compiler splits `greet` at its one `await` into a small **state
+machine**. The locals live in a heap frame that outlives every
+suspension; a hidden `__state` word records where to resume:
+
+```text
+  heap frame (survives the suspension)
+  ┌─────────────────────────────────────────────┐
+  │  __state : 1        msg : "Hello, world"     │
+  └─────────────────────────────────────────────┘
+         ▲                       │
+         │ resume dispatches     │ locals restored from the frame
+         │ on __state            ▼
+  ── state 0 ─────────────────────────────────────────────────
+     msg = "Hello, " + name
+     arm the 100 ms timer;  __state = 1;  yield ──► event loop
+  ── event loop drives other machines for 100 ms ─────────────
+  ── state 1  (timer fired → scheduler resumes this machine) ──
+     return msg + "!"   ──►  Done("Hello, world!")
+```
+
+A plain function keeps its locals on the call stack and unwinds when it
+returns; a coroutine can't, because it must *pause* and let the stack be
+used by other machines. Moving the locals into a heap frame is what lets
+it freeze and thaw — and is why a suspended coroutine costs only its
+frame (a few hundred bytes), not a whole thread stack.
+
 ### A thousand concurrent timers on one thread
 
 When you `await f`, the loop drives **every** registered machine, not
@@ -257,6 +327,8 @@ fires — and all 1000 complete together.
 ### Concurrent HTTP health checks
 
 ```axle
+use std::net::HttpClient;
+
 async fn check(url : string) : bool {
     try {
         let body : string = await HttpClient::getAsync(url);
@@ -309,7 +381,9 @@ fn lineCount(path : string) : i32 ! IOException, FileNotFoundException {
     return n;
 }
 
-fn main() : i32 {
+// `spawn`ing a throwing function propagates its error set to the caller,
+// so `main` re-declares `! IOException, FileNotFoundException`.
+fn main() : i32 ! IOException, FileNotFoundException {
     let files : string[4] = ["a.txt", "b.txt", "c.txt", "d.txt"];
     let jobs  : Task<i32>[4];
     for (i of 0..4) { jobs[i] = spawn lineCount(files[i]); }
@@ -328,6 +402,7 @@ sockets, DNS and HTTP — see [Async I/O](./async-io.md).
 
 ```axle
 use std::dns::dnsResolveAsync;
+use std::net::Socket;
 
 async fn connectTo(host : string, port : i32) : Socket
     ! IOException
@@ -440,9 +515,11 @@ class Report { rows : i32, bytes : i64,
     }
 }
 
-// Return a heap pointer (portable) rather than a non-portable result.
+// Return a shared reference (portable) rather than a non-portable result.
+// A `Shared<T>` is built with `new shared T(…)` — the `shared` keyword puts
+// the instance under reference counting so it can outlive the worker thread.
 fn analyse(path : string) : Shared<Report> {
-    return new Report(countRows(path), fileSize(path));
+    return new shared Report(countRows(path), fileSize(path));
 }
 
 fn main() : i32 {

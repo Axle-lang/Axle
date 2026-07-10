@@ -73,9 +73,9 @@ pub(super) fn add_induction(pattern: &HirForPattern, deps: &mut LoopDeps) {
 
 /// `true` when `e` is a non-trivial, side-effect-free arithmetic tree
 /// safe to hoist out of a loop: it computes (has an operator at the
-/// root), reads no memory (`is_pure_arith_leaf`), and cannot trap — `Div`
-/// / `Mod` are excluded so hoisting never moves a divide-by-zero ahead of
-/// a guard or into a zero-trip loop.
+/// root), reads no memory (`is_pure_arith_leaf`), and cannot trap — a
+/// `Div` / `Mod` whose divisor might be `0` or `-1` is excluded so
+/// hoisting never moves a trap ahead of a guard or into a zero-trip loop.
 ///
 /// Integer overflow safety: `Add` / `Sub` / `Mul` are treated as
 /// non-trapping because Axle lowers them to plain LLVM `add` / `sub` /
@@ -89,19 +89,114 @@ pub(super) fn add_induction(pattern: &HirForPattern, deps: &mut LoopDeps) {
 pub(super) fn is_hoistable_init(e: &HirExpr) -> bool {
     e.trivial_leaf_children().is_some_and(|c| !c.is_empty())
         && e.is_pure_arith_leaf()
-        && !contains_div_mod(e)
+        && !contains_trapping_div_mod(e)
 }
 
-fn contains_div_mod(e: &HirExpr) -> bool {
+fn contains_trapping_div_mod(e: &HirExpr) -> bool {
     if let HirExprKind::ArithBinary(ab) = &e.kind {
-        if matches!(ab.op, ArithOp::Div | ArithOp::Mod) {
+        if matches!(ab.op, ArithOp::Div | ArithOp::Mod) && !divisor_cannot_trap(&ab.rhs) {
             return true;
         }
     }
     e.trivial_leaf_children()
         .into_iter()
         .flatten()
-        .any(contains_div_mod)
+        .any(contains_trapping_div_mod)
+}
+
+/// The only integer divisors codegen guards against are `0` (division by
+/// zero) and `-1` (which pairs with `INT_MIN` to overflow the quotient).
+/// Any other integer *literal* divisor makes the operation total, so
+/// hoisting it out of a possibly-zero-trip loop cannot move a trap. A
+/// non-literal divisor, and every float divisor (`as_int_literal` refuses
+/// them), stays behind the conservative rejection.
+fn divisor_cannot_trap(rhs: &HirExpr) -> bool {
+    matches!(rhs.as_int_literal(), Some(v) if v != 0 && v != -1)
+}
+
+/// `true` when `e` only reads memory and computes something — the wider
+/// surface a *load* hoist needs. `obj.scale`, `arr[k]`, `*p`, `x as f64`
+/// all qualify, as do arithmetic trees built from them.
+///
+/// This says nothing about whether the loop *writes* the memory `e` reads;
+/// [`body_writes_memory`] answers that, and the caller must consult it.
+/// It does exclude a trapping `Div` / `Mod`, for the same reason as
+/// [`is_hoistable_init`].
+pub(super) fn is_hoistable_load(e: &HirExpr) -> bool {
+    e.is_read_only_expr() && computes_something(e) && !contains_trapping_div_mod(e)
+}
+
+/// `true` when `e` is more than a bare leaf. A `let x = y` or `let x = 3`
+/// costs nothing to keep in the loop, and hoisting it only churns the HIR.
+fn computes_something(e: &HirExpr) -> bool {
+    match e.trivial_leaf_children() {
+        // An arithmetic node: it computes iff it has operands.
+        Some(children) => !children.is_empty(),
+        // Outside the arithmetic whitelist — a load, a cast. It computes.
+        None => true,
+    }
+}
+
+/// `true` when the loop body can write memory that a hoisted load might
+/// read, or hand its address to something that can.
+///
+/// `record_binding_write` — the analysis behind `LoopDeps` — deliberately
+/// ignores writes *through* a binding: `obj.f = …`, `arr[i] = …`, `*p = …`
+/// never enter `mutated_locals`. So a load hoist cannot lean on it. This
+/// is the sub-approximation that replaces the alias analysis Axle does not
+/// have: refuse the hoist whenever the body holds a store to a place, a
+/// call (which may write through any pointer it was handed), an `&x` whose
+/// address may be written through, or an allocation (whose constructor
+/// runs arbitrary code).
+///
+/// Coarse on purpose. The cost of a false `true` is a missed hoist; the
+/// cost of a false `false` is reading a stale value.
+pub(super) fn body_writes_memory(body: &HirBlock) -> bool {
+    let mut f = MemoryWriteFinder { found: false };
+    f.visit_block(body);
+    f.found
+}
+
+struct MemoryWriteFinder {
+    found: bool,
+}
+
+impl MemoryWriteFinder {
+    fn is_place(lvalue: &axle_hir::HirLValue) -> bool {
+        matches!(
+            lvalue,
+            axle_hir::HirLValue::Field { .. }
+                | axle_hir::HirLValue::Index { .. }
+                | axle_hir::HirLValue::Deref(_)
+        )
+    }
+}
+
+impl HirVisit for MemoryWriteFinder {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if self.found {
+            return;
+        }
+        self.found = match &expr.kind {
+            HirExprKind::Assign(a) => Self::is_place(&a.target),
+            HirExprKind::Compound(c) => Self::is_place(&c.target),
+            HirExprKind::IncDec(d) => Self::is_place(&d.target),
+            // A call may write through any pointer reachable from its
+            // arguments, or through a global. An `&x` lets someone else do
+            // the same. An allocation runs a constructor.
+            HirExprKind::Call(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::SharedAlloc(_) => true,
+            _ => false,
+        };
+        if self.found {
+            return;
+        }
+        walk_hir_expr(self, expr);
+    }
 }
 
 /// `true` when every `Local` / `Param` leaf of `e` is defined outside the
@@ -187,6 +282,33 @@ mod tests {
             arith(ArithOp::Div, local(1), local(2)),
         );
         assert!(!is_hoistable_init(&nested));
+    }
+
+    fn lit(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    /// A literal divisor outside `{0, -1}` makes the division total, so
+    /// hoisting it cannot move a trap.
+    #[test]
+    fn test_is_hoistable_init_accepts_literal_divisor() {
+        assert!(is_hoistable_init(&arith(ArithOp::Div, local(0), lit(8))));
+        assert!(is_hoistable_init(&arith(ArithOp::Mod, local(0), lit(256))));
+        assert!(is_hoistable_init(&arith(ArithOp::Div, local(0), lit(-2))));
+    }
+
+    #[test]
+    fn test_is_hoistable_init_rejects_zero_and_minus_one_divisors() {
+        // Divide by zero aborts.
+        assert!(!is_hoistable_init(&arith(ArithOp::Div, local(0), lit(0))));
+        // `INT_MIN / -1` overflows the quotient — codegen guards it.
+        assert!(!is_hoistable_init(&arith(ArithOp::Div, local(0), lit(-1))));
+        assert!(!is_hoistable_init(&arith(ArithOp::Mod, local(0), lit(-1))));
     }
 
     #[test]

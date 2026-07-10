@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 7
+// The escape-style fixed-trip loop written C-style. Its body is wholly the
+// `if (!escaped)` guard and its header owns the induction (`let i` is
+// declared there, `i = i + 1` writes only it), so stopping the moment the
+// flag flips is unobservable. `monotonic_break` rewrites it to an
+// `if (escaped) break;` — the result must stay 7 either way, and reading
+// `n` after the loop is what would catch a premature exit.
+fn escape_iter(limit : i32) : i32 {
+    let escaped : bool = false;
+    let n : i32 = 0;
+    for (let i : i32 = 0; i < limit; i = i + 1) {
+        if (!escaped) {
+            n = n + 1;
+            if (n >= 7) { escaped = true; }
+        }
+    }
+    return n;
+}
+
+fn main() : i32 {
+    return escape_iter(1000);
+}

@@ -42,6 +42,32 @@ Method: `close() : void ! IOException` (the `!` effect annotation marks `close()
 
 Implementers: `File`, `BufferedReader`, `BufferedWriter`, `PrintWriter`, `Scanner`, `FileInputStream`, `FileOutputStream`, `ByteArrayInputStream`, `ByteArrayOutputStream`, `UnboundedChannel`, `BoundedChannel`, `Socket`, `ServerSocket`, `Process`, `Pattern`. `trait Channel : Closeable` lifts the contract to every channel kind.
 
+### Derivable contract traits
+
+Five root traits are the contracts the `@derive(...)` class annotation
+synthesises against. Deriving one both injects the method body
+(field-by-field, in the parser's `declarations/derive/*`) and adds the
+trait to the class's `:` supertype list (`implement_trait`), so the class
+becomes a genuine subtype the trait vtable can dispatch. The trait names
+resolve by lazy synthesis at first reference (like the exception roots),
+so `@derive` and an explicit `: Eq` clause need no `use`.
+
+| Trait | Contract method | `@derive` synthesis |
+|---|---|---|
+| `Eq` | `equals(self, other : Eq) : bool` | field-by-field `==`, ANDed (`true` for a field-less class) |
+| `Ord` | `compareTo(self, other : Ord) : i32` | `-1`/`0`/`1`, declaration-order compare; first differing field decides |
+| `Hashable` | `hashCode(self) : i64` | polynomial fold `acc = acc * 31 + (field as i64)` from a seed of `17` |
+| `ToString` | `toString(self) : string` | `Class(<f1>, <f2>, …)` rendering (each field via `*ToString` coercion) |
+| `Clone` | `clone(self) : Clone` | shallow copy `new Class(self.f1, …)` through the positional constructor |
+
+The derivable set is the registry in
+`crates/axle_parser/src/declarations/derive/mod.rs` (`DERIVABLES`);
+extending it is one row plus its synthesiser file. A hand-written method
+of the same name is a derive/manual collision (parse error). `@derive` on
+a generic class is rejected. The formatter re-emits an `@derive` class
+verbatim from source (see [`../fmt/README.md`](../fmt/README.md)
+§"Verbatim re-emission") so it never prints the synthesised methods.
+
 ## See also
 
 - [`console.md`](console.md) — `Console` typed stdio

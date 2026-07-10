@@ -86,7 +86,7 @@ All four are auto-imported via `[builtin_classes]` in `prelude.toml`.
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(regex)` | `(string)` | `IllegalArgumentException` on bad syntax |
+| `constructor(regex)` | `(string)` | — |
 | `matcher(input)` | `(string) : Matcher` | — |
 | `matches(input)` (anchored) / `find(input)` | `(string) : bool` | — |
 | `replaceAll(input, repl)` / `replaceFirst(input, repl)` | `(string, string) : string` | — |

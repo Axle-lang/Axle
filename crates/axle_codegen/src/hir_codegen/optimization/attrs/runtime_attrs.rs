@@ -112,6 +112,22 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // `axle_string_byte_len(ptr) -> i64` — O(1) load of a string's
+    // `i64` length header at `ptr - 8`. A pure read of argument memory:
+    // writes nothing, frees nothing, never throws (null → 0), always
+    // returns. `readonly` lets LLVM CSE the repeated header loads a
+    // `HashMap<string, V>` `get` issues (the seeded hash + the two
+    // `__stringEquals` length reads) and hoist the loop-invariant one.
+    (
+        sym::STRING_BYTE_LEN,
+        RuntimeAttrSet {
+            nounwind: true,
+            nofree: true,
+            willreturn: true,
+            readonly: true,
+            ..STUB
+        },
+    ),
     // `axle_unhandled_exception` aborts the process — never
     // returns and never unwinds (a strict subset of "doesn't
     // unwind").
@@ -411,6 +427,39 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
     apply_set(context, fn_val, set);
 }
 
+/// Apply the catalogued attribute set for `symbol` to a *native*
+/// (`@link_name`) declaration, but only when the entry is a pure query
+/// (`readonly == true`). No-op for an absent or non-`readonly` symbol.
+///
+/// Native FFI declarations carry no analysed body, so the sema purity
+/// pass is silent on them and [`crate::hir_codegen::functions::declare`]
+/// otherwise stamps only `nounwind`. The catalogue is the single source
+/// of truth for the runtime queries whose effect IS known — this reads
+/// the same table the `declare_runtime_fn` path uses.
+///
+/// The `readonly` gate is deliberate: the allocator / mutating rows
+/// (`malloc`, `calloc`, `free`, the arena / refcount helpers) shape
+/// codegen-owned call sites through `allocsize` / `alloc_family` /
+/// return-`noalias`, which are meaningful only where codegen controls
+/// the exact ABI — never on a foreign binding. Gating on `readonly`
+/// leaves those bindings untouched (a pure reader carries none of those
+/// allocation-shaping columns, so `apply_set` stamps exactly the
+/// read-purity summary `nounwind` / `nofree` / `willreturn` /
+/// `memory(read)`).
+pub(in crate::hir_codegen) fn apply_if_readonly_query<'ctx>(
+    context: &'ctx Context,
+    symbol: &str,
+    fn_val: FunctionValue<'ctx>,
+) {
+    let Some(set) = CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a) else {
+        return;
+    };
+    if !set.readonly {
+        return;
+    }
+    apply_set(context, fn_val, set);
+}
+
 fn apply_set<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, set: RuntimeAttrSet) {
     if set.nounwind {
         attr::api::add_fn_enum(context, fn_val, attr::names::FN_NOUNWIND);
@@ -587,6 +636,36 @@ mod tests {
                 .map(|(_, a)| *a)
                 .unwrap_or_else(|| panic!("catalog missing entry for {}", s));
             assert!(entry.readonly, "{} must carry `readonly`", s);
+        }
+    }
+
+    /// `axle_string_byte_len` is a pure O(1) header read — `readonly`,
+    /// `willreturn`, `nofree`, `nounwind`, and no allocation-shaping
+    /// column (it returns an `i64`, not a fresh pointer). Locks the row
+    /// so the string-benchmark CSE lever can't silently regress.
+    #[test]
+    fn string_byte_len_is_a_readonly_query() {
+        let e = entry(sym::STRING_BYTE_LEN);
+        assert!(e.readonly, "byte_len is a pure read");
+        assert!(e.willreturn, "byte_len is straight-line, always returns");
+        assert!(e.nofree, "byte_len frees nothing");
+        assert!(e.nounwind, "byte_len never unwinds");
+        assert!(!e.returns_noalias, "byte_len returns an i64, not a pointer");
+        assert!(e.allocsize_args.is_none(), "byte_len is not an allocator");
+        assert!(e.alloc_family.is_none(), "byte_len is not an allocator");
+    }
+
+    /// The native-binding gate only fires for `readonly` rows, so the
+    /// `malloc` / `calloc` / `free` libc bindings (also `@link_name`
+    /// native fns) are never re-shaped through this path.
+    #[test]
+    fn readonly_query_gate_skips_allocators_and_free() {
+        for s in &[sym::MALLOC, sym::CALLOC, sym::FREE] {
+            let e = entry(s);
+            assert!(
+                !e.readonly,
+                "{s} is not a readonly query — the native gate must skip it"
+            );
         }
     }
 

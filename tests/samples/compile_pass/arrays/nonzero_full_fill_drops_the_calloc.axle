@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 7
+// `let a = i32[N]` lowers to `calloc`, which zeroes every byte. The fill
+// that follows overwrites every one of them with `0xFF`, so the zero-fill
+// is a wasted traversal of the whole buffer. `array_idioms` recognises the
+// fill as exhaustive and flips `uninit_ok`, turning the calloc into a
+// plain malloc.
+//
+// The elements must still read back as written — a partial fill, or a
+// buffer whose tier registers no free, must keep its calloc. Reading both
+// ends catches a fill that stopped short.
+fn main() : i32 {
+    let a : i32[] = i32[20000];
+    for (i of 0..20000) {
+        a[i] = -1;
+    }
+    if (a[0] != -1) { return 1; }
+    if (a[19999] != -1) { return 2; }
+    if (a[9999] != -1) { return 3; }
+    return 7;
+}

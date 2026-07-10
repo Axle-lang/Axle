@@ -1,6 +1,6 @@
 # Crate layout
 
-19 workspace crates organised in 5 layers (L0–L4). A 20th crate,
+20 workspace crates organised in 5 layers (L0–L4). A 21st crate,
 `axle_fuzz`, is kept outside the workspace (`exclude` in the root
 `Cargo.toml`) because it is a nightly-only `cargo-fuzz` target — see
 `crates/axle_fuzz/README.md`.
@@ -11,8 +11,8 @@
 | `axle_diagnostics` | L1 | Span, SourceId, SourceMap, Diagnostic, Severity, ErrorCode | `crates/axle_diagnostics/README.md` |
 | `axle_ast` | L1 | AST nodes + AstVisitor | `crates/axle_ast/README.md` |
 | `axle_hir` | L1 | HIR nodes + HirVisit/HirVisitMut + naming + stdlib_metadata | `crates/axle_hir/README.md` |
-| `axle_sema_kernel` | L0 | Language-agnostic semantic kernel: `pass::Schedule` (ordered pass runner) + `dataflow` (monotone fixpoint engine). Depends only on `axle_common`; references no Axle type. `axle_sema` builds its policy on top. | `crates/axle_sema_kernel/README.md` |
-| `axle_codegen_kernel` | L0 | Language-agnostic IR-construction kernel: `FnBuilder` (block / branch / φ / memory assembly) + `Diamond` (2-way φ-seal). Depends only on `inkwell`; references no HIR / Axle type. `axle_codegen` reaches it via `cg.ir()`; `IrError` maps back through one `From`. | `crates/axle_codegen_kernel/README.md` |
+| `axle_sema_kernel` | L0 | Language-agnostic semantic kernel: `pass::Schedule` (ordered pass runner), `dataflow` (fixpoint engines incl. `forward_dataflow`), `interval` (the integer-interval abstract domain — join / meet / widening + saturating transfers), `scope` (shadowing scope stack), `cfg` (predecessor-graph assembly). Depends only on `axle_common`; references no Axle type. `axle_sema` builds its policy on top. See [`kernels.md`](kernels.md). | `crates/axle_sema_kernel/README.md` |
+| `axle_codegen_kernel` | L0 | Language-agnostic IR-construction kernel: `FnBuilder` (guarded block / branch / φ / memory assembly + `expect_*` downcasts), `Diamond` (2-way φ-seal), `AbiLayout`, `DenseMap`, `globals`, `strength_reduce`. Depends only on `inkwell`; references no HIR / Axle type. `axle_codegen` reaches it via `cg.ir()`; `IrError` maps back through one `From`. See [`kernels.md`](kernels.md). | `crates/axle_codegen_kernel/README.md` |
 | `axle_lexer` | L2 | Tokenisation via logos | `crates/axle_lexer/README.md` |
 | `axle_parser` | L2 | Recursive descent + Pratt → AST | `crates/axle_parser/README.md` |
 | `axle_sema` | L2 | AST → HIR + ownership/exception/type/escape walkers | `crates/axle_sema/README.md` |
@@ -26,6 +26,7 @@
 | `axle_lsp` | L4 | Language Server Protocol (tower-lsp). See [`../lsp/`](../lsp/) | `crates/axle_lsp/README.md` |
 | `axle_bench` | L4 | Benchmarking + profiling (perf, flamegraphs, blondie/inferno) | `crates/axle_bench/README.md` |
 | `axle_doc` | L4 | `axle_doc` binary — scans `axle_stdlib/axle/`, extracts doc-comments via `axle_lexer`, emits markdown into `docs/src/stdlib/reference/` (+ patches `SUMMARY.md`) | `crates/axle_doc/README.md` |
+| `axle_mcp` | L4 | `axle-mcp` MCP server fronting the compiler-as-a-library: verdict-first, token-thin tools (build / diagnostics / `.ll` / HIR queries) returning small bounded JSON envelopes instead of shelling out to `axle` and re-reading multi-thousand-line dumps | `crates/axle_mcp/README.md` |
 
 > The single sema entry point is `axle_sema::analyze_with_opts(&Program, AnalyzeOptions) -> Result<HirProgram, Vec<SemanticError>>`. It builds a `LowerCtx` and hands it to `hir_builder::pipeline::SemaPipeline`, the named-stage orchestrator that drives AST→HIR lowering, the `hir_checks::*` blocking diagnostics (sequenced as data by the schedule table in `pipeline/checks_schedule.rs`, run by the kernel `Schedule`), the `hir_passes::*` HIR rewrites, and the `hir_analyses::*` read-only stamps. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
 
@@ -35,7 +36,7 @@
 - **L1 (domain)** — pure, no side effects, types + traits only
 - **L2 (analysis)** — pure functions on L1 structures (lexer, parser, sema)
 - **L3 (infrastructure)** — concrete implementations (LLVM codegen, runtime FFI, stdlib) + front-end support shared by the drivers (project/module resolution, source formatting)
-- **L4 (handlers)** — user entry points (CLI, LSP, bench, doc generator)
+- **L4 (handlers)** — user entry points (CLI, LSP, bench, doc generator, MCP server)
 
 ## Architectural rules (R-01 … R-09)
 
@@ -98,4 +99,5 @@ export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)
 ## See also
 
 - [`pipeline.md`](pipeline.md) — how the crates fit together
+- [`kernels.md`](kernels.md) — the two L0 kernels in detail (R-09 mechanism)
 - Detailed setup: project root `README.md`

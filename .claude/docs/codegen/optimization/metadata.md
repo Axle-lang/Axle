@@ -97,10 +97,25 @@ LLVM uses these for cold-path placement (off the hot icache line), inlining, and
 
 ## Fast-math flags
 
-`optimization/intrinsics/fast_math.rs` — on `fadd` / `fmul` / `fdiv` / `fsub` in numerically pure scopes:
-- `nnan`, `ninf`, `nsz`, `arcp`, `contract`, `afn`, `reassoc`
+`optimization/intrinsics/fast_math.rs` — the bundle stamped on every
+float-emitting instruction (`fadd` / `fsub` / `fmul` / `fdiv` / `frem`,
+plus SIMD lane arith and float compares) is driven by
+`HirFunction.fp_mode`. `flags_for(mode)` maps the three modes to LLVM
+`FastMathFlags`:
 
-Emitted for ops in `@fast_math`-marked fns. Not default — would break programs depending on strict IEEE 754.
+| `FpMode` | LLVM flags | Effect |
+|---|---|---|
+| `Strict` | *(none)* | full IEEE 754, no relaxation |
+| `Contract` | `contract` | FMA contraction allowed; reassociation forbidden |
+| `Fast` | `nnan` `ninf` `nsz` `arcp` `contract` `afn` `reassoc` | every relaxation |
+
+`FpMode::Contract` is the default carried by every `HirFunction`, so the
+`contract` flag ships on float ops out of the box — this is what lets the
+AXPY `a*x + y` shape contract to a single `fma`. The `@fast` / `@strict`
+source annotations that would drive `Fast` / `Strict` are not yet wired
+into the parser, so today every function stays `Contract`. `apply_to_float`
+/ `apply_to_instruction` / `apply_to_value` no-op when the bundle is empty
+(`Strict`) or the value isn't a genuine instruction (a constant).
 
 ## See also
 

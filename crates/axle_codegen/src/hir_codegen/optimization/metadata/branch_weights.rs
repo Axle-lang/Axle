@@ -180,6 +180,7 @@ mod tests {
                                 HirType::String,
                                 HirExprKind::Param(ParamId::new(1)),
                             )),
+                            branchless: false,
                         }),
                     ))),
                     sp,

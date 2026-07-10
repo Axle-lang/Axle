@@ -14,10 +14,16 @@
 //! - The bound local must be a **by-value scalar** (no drop / refcount
 //!   timing to disturb — `drop_insertion` already ran) and **never
 //!   reassigned** in the body.
-//! - The initialiser must be a non-trapping pure-arithmetic tree
-//!   (`is_hoistable_init`: no `Div` / `Mod`, no memory reads) whose
-//!   operands are **all defined outside the loop** (`operands_all_external`
-//!   — none reassigned, address-taken, body-declared, or the induction).
+//! - The initialiser must be a non-trapping computation whose operands are
+//!   **all defined outside the loop** (`operands_all_external` — none
+//!   reassigned, address-taken, body-declared, or the induction). A hoisted
+//!   local counts as outside for the statements that follow it, so a chain
+//!   `let a = w*h; let b = a*s;` lifts whole. Two surfaces qualify:
+//!   a pure-arithmetic tree (`is_hoistable_init`), always; and a read of
+//!   memory (`is_hoistable_load`: `obj.scale`, `arr[k]`, `*p`, a cast)
+//!   **only when the body writes no memory at all** (`body_writes_memory`)
+//!   — Axle has no alias analysis, and `record_binding_write` deliberately
+//!   ignores stores *through* a binding, so nothing weaker would be sound.
 //!
 //! Hoisting a pure non-trapping value ahead of a possibly-zero-trip loop
 //! is observationally free: the worst case is one wasted computation whose
@@ -97,15 +103,27 @@ impl Licm {
 
 /// Remove and return the loop body's hoistable top-level `let`s, leaving
 /// the rest of the body intact.
+///
+/// Statements are examined in program order, and a hoisted local leaves
+/// `body_decls` as it goes: once `let a = w*h` sits in the pre-header, `a`
+/// is defined outside the loop, so the following `let b = a*scale` is
+/// itself invariant. A `let` always precedes its uses, so one top-down
+/// sweep settles a whole chain — no fixpoint needed.
 fn pull_invariants(body: &mut HirBlock, pattern: Option<&HirForPattern>) -> Vec<HirStmt> {
     let mut deps = invariance::collect(body);
     if let Some(p) = pattern {
         invariance::add_induction(p, &mut deps);
     }
+    // Whether a load may leave the loop at all, decided once for the whole
+    // body: if anything in it writes memory, no read of memory is stable.
+    let loads_hoistable = !invariance::body_writes_memory(body);
     let mut hoisted = Vec::new();
     let mut kept = Vec::with_capacity(body.stmts.len());
     for stmt in std::mem::take(&mut body.stmts) {
-        if is_candidate(&stmt, &deps) {
+        if is_candidate(&stmt, &deps, loads_hoistable) {
+            if let HirStmtKind::VariableDecl(vd) = &stmt.kind {
+                deps.body_decls.remove(&vd.local);
+            }
             hoisted.push(stmt);
         } else {
             kept.push(stmt);
@@ -116,17 +134,26 @@ fn pull_invariants(body: &mut HirBlock, pattern: Option<&HirForPattern>) -> Vec<
 }
 
 /// A top-level `let x = e` whose local is a never-reassigned scalar and
-/// whose `e` is a loop-invariant non-trapping pure-arithmetic tree.
-fn is_candidate(stmt: &HirStmt, deps: &LoopDeps) -> bool {
+/// whose `e` is a loop-invariant non-trapping computation.
+///
+/// `e` is either a pure-arithmetic tree ([`invariance::is_hoistable_init`])
+/// or — when the body writes no memory — a read of it
+/// ([`invariance::is_hoistable_load`]): `obj.scale`, `arr[k]`, `*p`, and
+/// arithmetic over them. The `loads_hoistable` gate is the whole of the
+/// anti-aliasing proof, so it is decided over the entire body, not per
+/// statement.
+fn is_candidate(stmt: &HirStmt, deps: &LoopDeps, loads_hoistable: bool) -> bool {
     let HirStmtKind::VariableDecl(vd) = &stmt.kind else {
         return false;
     };
     let Some(init) = &vd.init else {
         return false;
     };
+    let computable = invariance::is_hoistable_init(init)
+        || (loads_hoistable && invariance::is_hoistable_load(init));
     vd.ty.is_by_value_scalar()
         && !deps.mutated_locals.contains(&vd.local)
-        && invariance::is_hoistable_init(init)
+        && computable
         && invariance::operands_all_external(init, deps)
 }
 
@@ -265,6 +292,129 @@ mod tests {
             panic!("expected while");
         };
         assert!(w.body.stmts.is_empty());
+    }
+
+    /// `let a = w*h; let b = a*s;` — once `a` is in the pre-header it is
+    /// defined outside the loop, so `b` becomes invariant too and the
+    /// whole chain lifts in one top-down sweep.
+    #[test]
+    fn test_invariant_chain_is_hoisted_whole() {
+        let out = run_block(vec![while_loop(vec![
+            let_stmt(5, mul(local(0), local(1))),
+            let_stmt(6, mul(local(5), local(2))),
+        ])]);
+        assert_eq!(out.len(), 3, "two hoisted lets + while, got {out:#?}");
+        assert!(matches!(out[0].kind, HirStmtKind::VariableDecl(_)));
+        assert!(matches!(out[1].kind, HirStmtKind::VariableDecl(_)));
+        let HirStmtKind::While(w) = &out[2].kind else {
+            panic!("expected while");
+        };
+        assert!(w.body.stmts.is_empty(), "both lets left the body");
+    }
+
+    /// The chain stops where invariance stops: a link whose own local is
+    /// reassigned in the body stays, and so does everything built on it.
+    #[test]
+    fn test_invariant_chain_stops_at_a_reassigned_link() {
+        let out = run_block(vec![while_loop(vec![
+            let_stmt(5, mul(local(0), local(1))),
+            let_stmt(6, mul(local(5), local(2))),
+            assign_stmt(5, local(0)),
+        ])]);
+        assert_eq!(out.len(), 1, "nothing hoisted, got {out:#?}");
+    }
+
+    // ── invariant loads ─────────────────────────────────────────────
+
+    fn field_of(receiver: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::Field(axle_hir::HirFieldExpr {
+                receiver: Box::new(receiver),
+                index: 0,
+                origin: axle_hir::TypeId::new(1),
+                load_attrs: axle_hir::LoadAbiAttrs::default(),
+            }),
+        )
+    }
+
+    fn obj_local(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::HeapOwned(Box::new(HirType::User(axle_hir::TypeId::new(1)))),
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    /// `while (..) { let s = obj.scale; }` — the body writes no memory, so
+    /// the load is stable across iterations and lifts out.
+    #[test]
+    fn test_invariant_load_is_hoisted_when_the_body_writes_no_memory() {
+        let out = run_block(vec![while_loop(vec![let_stmt(5, field_of(obj_local(0)))])]);
+        assert_eq!(out.len(), 2, "hoisted let + while, got {out:#?}");
+        assert!(matches!(out[0].kind, HirStmtKind::VariableDecl(_)));
+    }
+
+    /// The same load, in a body that stores through a place. `px[i]` may
+    /// alias `obj`, and Axle has no analysis that says otherwise.
+    #[test]
+    fn test_invariant_load_stays_when_the_body_stores_through_a_place() {
+        let store = HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::new(0, 1),
+                HirType::Unit,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Index {
+                        receiver: Box::new(local(9)),
+                        idx: Box::new(local(8)),
+                        idx_signedness: axle_hir::IndexSignedness::default(),
+                        check: axle_hir::BoundsCheckPolicy::default(),
+                    },
+                    value: Box::new(local(7)),
+                }),
+            )),
+            Span::new(0, 1),
+        );
+        let out = run_block(vec![while_loop(vec![
+            let_stmt(5, field_of(obj_local(0))),
+            store,
+        ])]);
+        assert_eq!(out.len(), 1, "nothing hoisted, got {out:#?}");
+    }
+
+    /// A call may write through any pointer it was handed.
+    #[test]
+    fn test_invariant_load_stays_when_the_body_calls() {
+        let call = HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::new(0, 1),
+                HirType::Unit,
+                HirExprKind::Call(axle_hir::HirCallExpr {
+                    target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                    args: Vec::new(),
+                    callee_span: Span::new(0, 1),
+                    effect: Default::default(),
+                }),
+            )),
+            Span::new(0, 1),
+        );
+        let out = run_block(vec![while_loop(vec![
+            let_stmt(5, field_of(obj_local(0))),
+            call,
+        ])]);
+        assert_eq!(out.len(), 1, "nothing hoisted, got {out:#?}");
+    }
+
+    /// A bare local read computes nothing; hoisting it only churns the HIR.
+    #[test]
+    fn test_bare_leaf_init_is_not_hoisted() {
+        let out = run_block(vec![while_loop(vec![let_stmt(5, local(0))])]);
+        assert_eq!(out.len(), 1, "a bare `let x = y` stays put");
     }
 
     #[test]

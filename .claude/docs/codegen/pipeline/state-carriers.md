@@ -64,9 +64,15 @@ Per-function bindings + class/method context.
   without re-threading the id at every call site. Cleared on function
   exit by `reset_per_function_state`.
 - `locals: DenseMap<LocalSlot<'ctx>>` — `LocalId.0` → storage slot.
-  Vec-backed map (drop-in `HashMap<u32, _>` API surface) — sema's
-  `IdTable::next_local_id` produces monotone ids, so direct indexing
-  beats hashing.
+  Vec-backed map (drop-in `HashMap<u32, _>` API surface) — sema mints
+  monotone `LocalId`s, so direct indexing beats hashing. The id space has
+  gaps: a `for-of` induction is bound to a phi, not a slot, so sema hands
+  it a `LocalId` without pushing a `HirLocal` — `f.locals` (and this map)
+  carry holes. The highest id ever handed out rides
+  `HirFunction.next_local_id` (a transported counter, not
+  `max(f.locals)+1`, which would land on an induction), so a pass minting
+  a temporary never collides with a live induction. A Vec-backed map
+  absorbs the gaps as unused slots.
 - `params: DenseMap<ParamSlot<'ctx>>` — `ParamId.0` → storage slot.
   Same dense-monotone rationale as `locals`.
 - `local_index: Vec<u32>` — dense positional index `LocalId.0 →

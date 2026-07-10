@@ -867,6 +867,7 @@ mod tests {
         let nc = str_expr(HirExprKind::NullCoalesce(HirNullCoalesce {
             lhs: Box::new(local_str(0)),
             rhs: Box::new(str_lit()),
+            branchless: false,
         }));
         assert!(
             !s0_flagged_after(vec![ret(nc)], vec![]),

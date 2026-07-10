@@ -300,8 +300,16 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         // is signed, so the signed witness matches the standalone path.
         let l = expect_arith_int(lhs)?;
         let r = expect_arith_int(rhs)?;
-        let out =
-            crate::hir_codegen::ops::arith_int(cg, op, l, r, axle_hir::ScalarSignedness::Signed)?;
+        // A compound target carries no per-node `div_guard` stamp, so the
+        // signed-div / -rem guard always fires on `x /= y` / `x %= y`.
+        let out = crate::hir_codegen::ops::arith_int(
+            cg,
+            op,
+            l,
+            r,
+            axle_hir::ScalarSignedness::Signed,
+            crate::hir_codegen::ops::SignedDivGuard::Emit,
+        )?;
         Ok(out.into())
     }
 }

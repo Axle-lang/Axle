@@ -51,8 +51,14 @@ shadows before either is overwritten.
 
 - Function kind is `Free` or `StaticMethod` (no implicit `self`).
 - The body has no tail-expression result (`block.result == None`).
-- **Every parameter is a by-value scalar** — no ownership / refcount
-  machinery to re-run each iteration (`drop_insertion` already ran).
+- **Every parameter is shadowable** (`is_tre_shadowable`) — reassigning
+  its shadow each iteration must be a plain value copy. By-value scalars
+  qualify; so does every **non-owning** parameter
+  (`!OwnershipKind::retains_argument()`), since the callee never had to
+  release the referent. The gate reads the ownership, not the type: a
+  class-typed parameter is spelled `HeapOwned(User(..))` whether it is
+  borrowed or owned. An `own` parameter is refused — overwriting its
+  shadow would leak.
 - The body terminates on every path, so `while(true)` can only leave via
   `return`.
 - At least one *rewritable* tail self-return exists.
@@ -70,7 +76,9 @@ not loop-optimised.
 
 - Mutual recursion (only direct self-calls are detected).
 - Non-tail self-calls (e.g. `return f() + 0;` — the call isn't terminal).
-- Non-scalar parameters (function is ineligible).
+- Functions with an `own` parameter (overwriting its shadow would leak,
+  so the whole function is ineligible — see the `is_tre_shadowable`
+  gate above; a *non-owning* class parameter does qualify).
 
 ## Pipeline placement
 

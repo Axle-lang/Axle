@@ -33,18 +33,20 @@ These three are rows of the blocking-check schedule (`hir_builder/pipeline/check
 |---|---|---|---|
 | 7 | `inline_trivial` | `inline_trivial/` | Substitutes small pure callees inline. **Skipped by LSP** |
 | 8 | `self_tail_call` | `self_tail_call/` | Tail-recursion → `while(true)` loop — see [`tail-call-tre.md`](tail-call-tre.md). **Skipped by LSP** |
-| 9 | `strength_reduce` | `strength_reduce.rs` | `x * 2^k → x << k` (signed widths only); `x + x*c → x*(c+1)` then folds to a shift. `Div`/`Mod` by `2^k` are deliberately **not** rewritten (signed rounding asymmetry). |
-| 10 | `licm` | `licm/` | Hoists loop-invariant scalar `let`s into the pre-header — see [`licm.md`](licm.md). **Skipped by LSP** |
-| 11 | `cse` | `cse.rs` | Folds a repeated pure-arithmetic subexpression into one temporary — see [`cse.md`](cse.md). **Skipped by LSP** |
-| 12 | `dce` | `dce.rs` | Drops unused `let` bindings + unreachable statements. **Skipped by LSP** |
-| 13 | `uninit_alloc` | `uninit_alloc/` | Skips calloc zero-fill when `let arr = T[N]` is fully overwritten — codegen swaps for `malloc` |
-| 14 | `monotonic_break` | `monotonic_break/` | Rewrites `for { if !flag { … flag = true on cond … } }` as `for { if flag break; … }` — see [`monotonic-break.md`](monotonic-break.md) |
-| 15 | `auto_vectorize` | `auto_vectorize/` | Affine element-wise loops → SIMD main loop + scalar tail — see [`../../simd/auto-vectorize.md`](../../simd/auto-vectorize.md). **Skipped by LSP** |
-| 16 | `slot_class` | `slot_class/` | Final storage-class annotation per local. Runs **last** — see [`slot-class.md`](slot-class.md) |
+| 9 | `const_fold_cleanup` | `const_fold.rs` | The pre-check catalogue, run again: `inline_trivial` substitutes an argument for its parameter verbatim, so it manufactures `x + 0` / `2 + 3` after `const_fold` and `peephole` have had their turn. |
+| 10 | `peephole_cleanup` | `peephole.rs` | Idem — folds the identities the inliner exposed. |
+| 11 | `licm` | `licm/` | Hoists loop-invariant scalar `let`s into the pre-header — see [`licm.md`](licm.md). **Skipped by LSP** |
+| 12 | `cse` | `cse.rs` | Folds a repeated pure-arithmetic subexpression into one temporary — see [`cse.md`](cse.md). **Skipped by LSP** |
+| 13 | `dce` | `dce.rs` | Drops unused `let` bindings + unreachable statements. **Skipped by LSP** |
+| 14 | `uninit_alloc` | `uninit_alloc/` | Skips calloc zero-fill when `let arr = T[N]` is fully overwritten — codegen swaps for `malloc` |
+| 15 | `monotonic_break` | `monotonic_break/` | Rewrites `for { if !flag { … flag = true on cond … } }` as `for { if flag break; … }`, for `for-of` and for a C-style `for` whose header owns its induction — see [`monotonic-break.md`](monotonic-break.md) |
+| 16 | `auto_vectorize` | `auto_vectorize/` | Affine element-wise loops → SIMD main loop + scalar tail — see [`../../simd/auto-vectorize.md`](../../simd/auto-vectorize.md). **Skipped by LSP** |
+| 17 | `strength_reduce` | `strength_reduce.rs` | `x * 2^k → x << k` and `x * -(2^k) → -(x << k)` (signed widths only); `x + x*c → x*(c+1)` then folds to a shift. `Div`/`Mod` by `2^k` are deliberately **not** rewritten (signed rounding asymmetry). Runs **after** `auto_vectorize`: a shifted body has no `BitBinary` vector arm, so reducing earlier would de-vectorise the loop. |
+| 18 | `slot_class` | `slot_class/` | Final storage-class annotation per local. Runs **last** — see [`slot-class.md`](slot-class.md) |
 
 See [`structural.md`](structural.md) for dce + inline_trivial + uninit_alloc grouped, and the dedicated pages for [`tail-call-tre.md`](tail-call-tre.md), [`licm.md`](licm.md), and [`cse.md`](cse.md).
 
-Every pass that rewrites or removes user expressions (the pre-check `ctor_inline` and `peephole`, and the post-check `inline_trivial`, `self_tail_call`, `strength_reduce`, `licm`, `cse`, `dce`, `auto_vectorize`) would desync the LSP span index, so `PipelineConfig::for_lsp()` disables all of them ([`../pipeline/config.md`](../pipeline/config.md)).
+Every pass that rewrites or removes user expressions (the pre-check `ctor_inline` and `peephole`, and the post-check `inline_trivial`, `self_tail_call`, `const_fold_cleanup`, `peephole_cleanup`, `licm`, `cse`, `dce`, `auto_vectorize`, `strength_reduce`) would desync the LSP span index, so `PipelineConfig::for_lsp()` disables all of them ([`../pipeline/config.md`](../pipeline/config.md)).
 
 ## Why the split
 

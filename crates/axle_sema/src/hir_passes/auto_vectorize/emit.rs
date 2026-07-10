@@ -11,23 +11,38 @@ use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::NodeBuilder;
 use axle_hir::{
-    ArithOp, CmpOp, HirArithBinary, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget,
+    ArithOp, CmpOp, FpMode, HirArithBinary, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget,
     HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIndexExpr,
     HirLValue, HirLocal, HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId,
-    VectorOp, VectorShape,
+    UnaryOp, VectorOp, VectorShape,
 };
 
 /// Source name given to the synthesised vector-loop induction local.
 const AUTOVEC_IV_NAME: &str = "autovec.iv";
 
+/// `true` when `rhs` is a literal divisor no lane can trap on.
+///
+/// Integer division aborts on `0`, and on `-1` paired with `INT_MIN`
+/// (the quotient overflows). Float division aborts on either zero —
+/// `-0.0 == 0.0`, so one comparison covers both. Every other operand
+/// shape, literal or not, is refused.
+fn divisor_cannot_trap(rhs: &HirExpr) -> bool {
+    match &rhs.kind {
+        HirExprKind::IntLiteral(v) => *v != 0 && *v != -1,
+        HirExprKind::FloatLiteral(f) => *f != 0.0,
+        _ => false,
+    }
+}
+
 impl Vectorizer<'_> {
     /// Recursively rebuild the scalar RHS as a `Vec<elem, lanes>` value:
     /// each same-index load `s[induction]` becomes a `VectorLoad` over
     /// the vector loop's own induction `iv`, each loop-invariant scalar
-    /// becomes a `Splat`, and `+ - * /` stay as a Vec-typed
-    /// `ArithBinary`. Returns `None` for any shape that can't be
-    /// vectorised (a shifted / foreign index, `i` used as a value, a
-    /// non-arith op, a side-effecting or wrong-typed leaf).
+    /// becomes a `Splat`, and `+ - *` (plus `/` by a provably safe literal
+    /// divisor) stay as a Vec-typed `ArithBinary`. Integer negation lowers
+    /// to `0 - x`. Returns `None` for any shape that can't be vectorised
+    /// (a shifted / foreign index, `i` used as a value, a non-arith op, a
+    /// side-effecting or wrong-typed leaf).
     pub(super) fn build_vec(&mut self, expr: &HirExpr, ctx: &VecCtx) -> Option<HirExpr> {
         match &expr.kind {
             HirExprKind::Index(HirIndexExpr { receiver, idx, .. }) => {
@@ -62,16 +77,41 @@ impl Vectorizer<'_> {
                 }
                 Some(self.splat(expr, ctx.shape))
             }
-            // `Div` is deliberately excluded: the scalar float path
-            // traps on a zero divisor (`ops::arith::arith_float`), but
-            // the Vec-typed `arith_vector` path emits a bare `fdiv` with
-            // no per-lane guard — vectorising a division would silently
-            // drop that trap. `+ - *` have no such divisor-zero
-            // semantics, so a loop containing `/` is left scalar (and
-            // keeps its guard).
+            // `-x` on integer lanes → `0 - x`, exact under wraparound.
+            // Float negation is *not* `0.0 - x` (they differ at `x = +0.0`,
+            // which IEEE distinguishes from `-0.0`), and the HIR has no
+            // vector unary op, so float negation stays scalar.
+            HirExprKind::Unary(u) if matches!(u.op, UnaryOp::Neg) && !ctx.shape.elem.is_float() => {
+                let operand = self.build_vec(&u.operand, ctx)?;
+                let zero =
+                    self.build_expr(expr.span, ctx.elem_ty.clone(), HirExprKind::IntLiteral(0));
+                let zero_vec = self.splat(&zero, ctx.shape);
+                let vec_ty = ctx.shape.vec();
+                Some(self.build_expr(
+                    expr.span,
+                    vec_ty.clone(),
+                    HirExprKind::ArithBinary(HirArithBinary {
+                        signedness: axle_hir::ScalarSignedness::default(),
+                        op: ArithOp::Sub,
+                        lhs: Box::new(zero_vec),
+                        rhs: Box::new(operand),
+                        unified_ty: vec_ty,
+                    }),
+                ))
+            }
+            // `Div` rides along only when its divisor is a literal that
+            // provably cannot trap. `arith_vector` does emit a per-lane
+            // divide guard, so a runtime divisor would still abort — but on
+            // a whole chunk rather than on the offending element, changing
+            // which stores happened first. A constant safe divisor sidesteps
+            // the question entirely; anything else keeps the loop scalar.
             HirExprKind::ArithBinary(ab)
-                if matches!(ab.op, ArithOp::Add | ArithOp::Sub | ArithOp::Mul) =>
+                if matches!(ab.op, ArithOp::Add | ArithOp::Sub | ArithOp::Mul)
+                    || (matches!(ab.op, ArithOp::Div) && divisor_cannot_trap(&ab.rhs)) =>
             {
+                if let Some(fma) = self.try_build_fma(ab, ctx, expr.span) {
+                    return Some(fma);
+                }
                 let lhs = self.build_vec(&ab.lhs, ctx)?;
                 let rhs = self.build_vec(&ab.rhs, ctx)?;
                 let vec_ty = ctx.shape.vec();
@@ -89,6 +129,36 @@ impl Vectorizer<'_> {
             }
             _ => None,
         }
+    }
+
+    /// `a*b + c` (either operand order) → a single [`VectorOp::Fma`].
+    ///
+    /// The fused form rounds once where the separate multiply and add round
+    /// twice, so the result differs. Axle's default [`FpMode::Contract`]
+    /// permits exactly that fusion and nothing else; `Strict` forbids it.
+    /// The op is float-only (`VectorOp::requires_float`) and needs the
+    /// target's FMA unit, so a host without it keeps the two-op form.
+    ///
+    /// `None` falls through to the ordinary `ArithBinary` path — including
+    /// when an operand fails to vectorise, since the caller then rebuilds
+    /// it and reaches the same `None`.
+    fn try_build_fma(&mut self, ab: &HirArithBinary, ctx: &VecCtx, span: Span) -> Option<HirExpr> {
+        if !matches!(ab.op, ArithOp::Add)
+            || !ctx.shape.elem.is_float()
+            || !self.caps.has_fma
+            || self.fp_mode == FpMode::Strict
+        {
+            return None;
+        }
+        let (product, addend) = match (&ab.lhs.kind, &ab.rhs.kind) {
+            (HirExprKind::ArithBinary(m), _) if matches!(m.op, ArithOp::Mul) => (m, &*ab.rhs),
+            (_, HirExprKind::ArithBinary(m)) if matches!(m.op, ArithOp::Mul) => (m, &*ab.lhs),
+            _ => return None,
+        };
+        let a = self.build_vec(&product.lhs, ctx)?;
+        let b = self.build_vec(&product.rhs, ctx)?;
+        let c = self.build_vec(addend, ctx)?;
+        Some(self.vector_call(ctx.shape, VectorOp::Fma, vec![a, b, c], span))
     }
 
     /// Build `Block{ vector_main_loop ; scalar_tail }` replacing the
@@ -133,6 +203,7 @@ impl Vectorizer<'_> {
             Some(v) => v,
             None => {
                 self.locals.pop();
+                self.next_local -= 1;
                 return None;
             }
         };
@@ -262,12 +333,13 @@ impl Vectorizer<'_> {
     /// for any real program, but checked rather than wrapped so the
     /// fresh id can never alias `0`. The caller then leaves the loop
     /// scalar.
+    /// Mint the vector loop's own induction. The seed is the function's id
+    /// counter, not `max(locals) + 1`: a `for-of` induction holds a
+    /// `LocalId` but no `HirLocal`, so the table has holes and `max + 1`
+    /// would alias one.
     fn fresh_local(&mut self, ty: &HirType, span: Span) -> Option<LocalId> {
-        let next = match self.locals.iter().map(|l| l.id.0).max() {
-            Some(m) => m.checked_add(1)?,
-            None => 0,
-        };
-        let id = LocalId::new(next);
+        let id = LocalId::new(self.next_local);
+        self.next_local = self.next_local.checked_add(1)?;
         self.locals.push(HirLocal {
             id,
             name: AUTOVEC_IV_NAME.to_string(),
@@ -416,7 +488,43 @@ mod tests {
         ids: &'a mut NodeIdAllocator,
         locals: &'a mut Vec<HirLocal>,
     ) -> Vectorizer<'a> {
-        Vectorizer { ids, locals }
+        seeded_vectorizer(ids, locals, 100)
+    }
+
+    /// A vectorizer whose id counter starts at `next_local` — the seed
+    /// `run` takes from `HirFunction::next_local_id`.
+    fn seeded_vectorizer<'a>(
+        ids: &'a mut NodeIdAllocator,
+        locals: &'a mut Vec<HirLocal>,
+        next_local: u32,
+    ) -> Vectorizer<'a> {
+        Vectorizer {
+            ids,
+            locals,
+            next_local,
+            // The `build_vec` tests assert lane-independent shapes; the
+            // baseline keeps them pinned to the 128-bit `f32x4` context,
+            // and its `has_fma: false` keeps multiply-add unfused unless a
+            // test opts in.
+            caps: axle_common::SimdCapabilities::baseline(),
+            fp_mode: FpMode::default(),
+        }
+    }
+
+    fn make_fma_vectorizer<'a>(
+        ids: &'a mut NodeIdAllocator,
+        locals: &'a mut Vec<HirLocal>,
+        fp_mode: FpMode,
+    ) -> Vectorizer<'a> {
+        let mut caps = axle_common::SimdCapabilities::baseline();
+        caps.has_fma = true;
+        Vectorizer {
+            ids,
+            locals,
+            next_local: 100,
+            caps,
+            fp_mode,
+        }
     }
 
     fn f32x4_ctx(induction: LocalId, iv: LocalId) -> VecCtx {
@@ -535,36 +643,245 @@ mod tests {
         );
     }
 
-    // ── build_vec: Div rejects (zero-divisor trap would be dropped) ──
+    // ── build_vec: AXPY contracts into one FMA ──────────────────────
+
+    /// `f32[]` typed local — receiver for a same-index float load.
+    fn f32_array_local(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            HirType::Array {
+                elem: Box::new(HirType::F32),
+                size: ArraySize::Dynamic,
+            },
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn f32_arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            HirType::F32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::F32,
+            }),
+        )
+    }
+
+    /// `a * s1[i] + s2[i]` — the AXPY shape, with the product on either
+    /// side of the `+`.
+    fn axpy_expr(induction: LocalId, product_first: bool) -> HirExpr {
+        let s1 = index_expr(f32_array_local(10), local_expr(induction.0, HirType::I32));
+        let s2 = index_expr(f32_array_local(11), local_expr(induction.0, HirType::I32));
+        let a = local_expr(5, HirType::F32);
+        let product = f32_arith(ArithOp::Mul, a, s1);
+        if product_first {
+            f32_arith(ArithOp::Add, product, s2)
+        } else {
+            f32_arith(ArithOp::Add, s2, product)
+        }
+    }
+
+    fn is_fma_call(e: &HirExpr) -> bool {
+        matches!(
+            &e.kind,
+            HirExprKind::Call(c)
+                if matches!(
+                    c.target,
+                    HirCallTarget::VectorBuiltin { op: VectorOp::Fma, .. }
+                ) && c.args.len() == 3
+        )
+    }
 
     #[test]
-    fn test_build_vec_rejects_div_to_preserve_zero_divisor_trap() {
+    fn test_build_vec_contracts_axpy_into_one_fma() {
+        for product_first in [true, false] {
+            let mut ids = fresh_alloc();
+            let mut locals = vec![];
+            let mut v = make_fma_vectorizer(&mut ids, &mut locals, FpMode::Contract);
+            let induction = LocalId::new(0);
+            let ctx = f32x4_ctx(induction, LocalId::new(1));
+            let built = v
+                .build_vec(&axpy_expr(induction, product_first), &ctx)
+                .expect("AXPY vectorises");
+            assert!(
+                is_fma_call(&built),
+                "expected one Fma call, got {:?}",
+                built.kind
+            );
+        }
+    }
+
+    /// `FpMode::Strict` forbids contraction: the fused form rounds once,
+    /// the separate multiply and add round twice.
+    #[test]
+    fn test_build_vec_keeps_axpy_unfused_under_strict_fp() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_fma_vectorizer(&mut ids, &mut locals, FpMode::Strict);
+        let induction = LocalId::new(0);
+        let ctx = f32x4_ctx(induction, LocalId::new(1));
+        let built = v
+            .build_vec(&axpy_expr(induction, true), &ctx)
+            .expect("AXPY still vectorises");
+        assert!(matches!(built.kind, HirExprKind::ArithBinary(_)));
+    }
+
+    /// A host without an FMA unit keeps the two-op form.
+    #[test]
+    fn test_build_vec_keeps_axpy_unfused_without_an_fma_unit() {
         let mut ids = fresh_alloc();
         let mut locals = vec![];
         let mut v = make_vectorizer(&mut ids, &mut locals);
         let induction = LocalId::new(0);
-        let iv = LocalId::new(1);
-        let ctx = i32x4_ctx(induction, iv);
-        let recv = array_local(10);
-        let idx = local_expr(0, HirType::I32);
-        let load = index_expr(recv, idx);
-        // `load / 2` — Div on a vectorisable leaf must reject.
-        let div_expr = HirExpr::new(
+        let ctx = f32x4_ctx(induction, LocalId::new(1));
+        let built = v
+            .build_vec(&axpy_expr(induction, true), &ctx)
+            .expect("AXPY still vectorises");
+        assert!(matches!(built.kind, HirExprKind::ArithBinary(_)));
+    }
+
+    /// `Fma` is float-only: an integer multiply-add keeps `Mul` + `Add`.
+    #[test]
+    fn test_build_vec_does_not_fuse_an_integer_multiply_add() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_fma_vectorizer(&mut ids, &mut locals, FpMode::Contract);
+        let induction = LocalId::new(0);
+        let ctx = i32x4_ctx(induction, LocalId::new(1));
+        let load = index_expr(array_local(10), local_expr(0, HirType::I32));
+        let product = HirExpr::new(
             HirNodeId::new(0),
             span(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 signedness: axle_hir::ScalarSignedness::default(),
-                op: ArithOp::Div,
+                op: ArithOp::Mul,
                 lhs: Box::new(load),
-                rhs: Box::new(i32_lit(2)),
+                rhs: Box::new(i32_lit(3)),
                 unified_ty: HirType::I32,
             }),
         );
-        assert!(
-            v.build_vec(&div_expr, &ctx).is_none(),
-            "Div must not vectorise (would drop zero-divisor trap)"
+        let sum = HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
+                op: ArithOp::Add,
+                lhs: Box::new(product),
+                rhs: Box::new(i32_lit(1)),
+                unified_ty: HirType::I32,
+            }),
         );
+        let built = v.build_vec(&sum, &ctx).expect("integer map vectorises");
+        assert!(matches!(built.kind, HirExprKind::ArithBinary(_)));
+    }
+
+    // ── build_vec: safe-literal Div and integer negation ─────────────
+
+    fn i32_arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
+            }),
+        )
+    }
+
+    /// `s[i] / 8` — a literal divisor no lane can trap on.
+    #[test]
+    fn test_build_vec_accepts_div_by_a_safe_literal() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let ctx = i32x4_ctx(LocalId::new(0), LocalId::new(1));
+        let load = index_expr(array_local(10), local_expr(0, HirType::I32));
+        let div = i32_arith(ArithOp::Div, load, i32_lit(8));
+        let built = v.build_vec(&div, &ctx).expect("safe literal divisor");
+        assert!(matches!(built.kind, HirExprKind::ArithBinary(_)));
+    }
+
+    /// `/ 0` aborts, and `/ -1` overflows at `INT_MIN`.
+    #[test]
+    fn test_build_vec_rejects_div_by_zero_or_minus_one() {
+        for divisor in [0, -1] {
+            let mut ids = fresh_alloc();
+            let mut locals = vec![];
+            let mut v = make_vectorizer(&mut ids, &mut locals);
+            let ctx = i32x4_ctx(LocalId::new(0), LocalId::new(1));
+            let load = index_expr(array_local(10), local_expr(0, HirType::I32));
+            let div = i32_arith(ArithOp::Div, load, i32_lit(divisor));
+            assert!(
+                v.build_vec(&div, &ctx).is_none(),
+                "`/ {divisor}` can trap and must stay scalar"
+            );
+        }
+    }
+
+    /// A runtime divisor keeps the loop scalar: the vector guard aborts on
+    /// a whole chunk, changing which stores already happened.
+    #[test]
+    fn test_build_vec_rejects_div_by_a_runtime_value() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let ctx = i32x4_ctx(LocalId::new(0), LocalId::new(1));
+        let load = index_expr(array_local(10), local_expr(0, HirType::I32));
+        let div = i32_arith(ArithOp::Div, load, local_expr(7, HirType::I32));
+        assert!(v.build_vec(&div, &ctx).is_none());
+    }
+
+    fn neg_of(operand: HirExpr, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            ty,
+            HirExprKind::Unary(axle_hir::HirUnaryExpr {
+                op: UnaryOp::Neg,
+                operand: Box::new(operand),
+            }),
+        )
+    }
+
+    /// `-s[i]` on integer lanes becomes `0 - s[i]`, exact under wraparound.
+    #[test]
+    fn test_build_vec_lowers_integer_negation_to_zero_minus_x() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let ctx = i32x4_ctx(LocalId::new(0), LocalId::new(1));
+        let load = index_expr(array_local(10), local_expr(0, HirType::I32));
+        let built = v
+            .build_vec(&neg_of(load, HirType::I32), &ctx)
+            .expect("integer negation vectorises");
+        let HirExprKind::ArithBinary(ab) = &built.kind else {
+            panic!("expected `0 - x`, got {:?}", built.kind);
+        };
+        assert!(matches!(ab.op, ArithOp::Sub));
+    }
+
+    /// Float negation is not `0.0 - x`: they differ at `x = +0.0`, which
+    /// IEEE distinguishes from `-0.0`. It stays scalar.
+    #[test]
+    fn test_build_vec_leaves_float_negation_scalar() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let ctx = f32x4_ctx(LocalId::new(0), LocalId::new(1));
+        let load = index_expr(f32_array_local(10), local_expr(0, HirType::I32));
+        assert!(v.build_vec(&neg_of(load, HirType::F32), &ctx).is_none());
     }
 
     // ── build_vec: Add/Sub/Mul accept ───────────────────────────────
@@ -605,10 +922,14 @@ mod tests {
 
     // ── fresh_local ──────────────────────────────────────────────────
 
+    /// `fresh_local` mints from the function's id counter, not from
+    /// `max(locals) + 1`. The counter knows the ids that carry no
+    /// `HirLocal` — the `for-of` inductions — so a temporary can never
+    /// alias a live one. Here the table stops at 5 while the counter says
+    /// 9, because ids 6..8 belong to inductions.
     #[test]
-    fn test_fresh_local_returns_one_past_max_even_with_gaps() {
+    fn test_fresh_local_mints_from_the_function_counter_not_the_table_max() {
         let mut ids = fresh_alloc();
-        // Locals with ids 0, 5, 3 (unsorted, with gaps).
         let mut locals = vec![
             HirLocal {
                 id: LocalId::new(0),
@@ -618,40 +939,27 @@ mod tests {
                 id: LocalId::new(5),
                 ..HirLocal::default()
             },
-            HirLocal {
-                id: LocalId::new(3),
-                ..HirLocal::default()
-            },
         ];
-        let mut v = make_vectorizer(&mut ids, &mut locals);
-        let id = v.fresh_local(&HirType::I32, span());
-        assert_eq!(
-            id,
-            Some(LocalId::new(6)),
-            "fresh_local must return max(ids)+1, not locals.len()"
-        );
+        let mut v = seeded_vectorizer(&mut ids, &mut locals, 9);
+        assert_eq!(v.fresh_local(&HirType::I32, span()), Some(LocalId::new(9)));
+        assert_eq!(v.fresh_local(&HirType::I32, span()), Some(LocalId::new(10)));
     }
 
     #[test]
-    fn test_fresh_local_on_empty_locals_returns_zero() {
+    fn test_fresh_local_on_a_zero_seed_returns_zero() {
         let mut ids = fresh_alloc();
         let mut locals = vec![];
-        let mut v = make_vectorizer(&mut ids, &mut locals);
-        let id = v.fresh_local(&HirType::I32, span());
-        assert_eq!(id, Some(LocalId::new(0)));
+        let mut v = seeded_vectorizer(&mut ids, &mut locals, 0);
+        assert_eq!(v.fresh_local(&HirType::I32, span()), Some(LocalId::new(0)));
     }
 
     #[test]
     fn test_fresh_local_saturated_id_space_returns_none() {
         let mut ids = fresh_alloc();
-        let mut locals = vec![HirLocal {
-            id: LocalId::new(u32::MAX),
-            ..HirLocal::default()
-        }];
-        let mut v = make_vectorizer(&mut ids, &mut locals);
-        let id = v.fresh_local(&HirType::I32, span());
+        let mut locals = vec![];
+        let mut v = seeded_vectorizer(&mut ids, &mut locals, u32::MAX);
         assert!(
-            id.is_none(),
+            v.fresh_local(&HirType::I32, span()).is_none(),
             "saturated u32 id space must return None, never alias"
         );
     }

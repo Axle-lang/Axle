@@ -9,6 +9,153 @@
 
 ---
 
+## Audit -O0/-O2 de toute la suite bench (2026-07, 8 benchs analysés)
+
+**Fait architectural cadrant tout** (`hir_passes/pipeline.rs` `TransformsToggle::for_opt_level`,
+`_ => for_opt_level(0)`) : **les transforms HIR sont identiques à tous les niveaux d'opt**.
+Donc tout delta -O0→-O2 vient **du backend LLVM**. Conséquence de tri :
+- « manquant à -O0, présent à -O2 » = LLVM nettoie → un fix sema n'aide **que** le -O0.
+- « manquant **même à -O2** » = LLVM ne peut pas (fait source manquant) → **le vrai backlog**.
+
+### LE fil rouge — l'index masqué `x & (len-1)` (survit -O2, taxe dominante)
+Le probing SwissTable/HashMap indexe par `slot = (pos+lane) & self.mask`, tableaux dimensionnés
+`cap = mask+1`. `slot ∈ [0,mask] = [0,len-1]` prouvable, mais LLVM ne peut pas (mask et la longueur
+= load opaque du header `-8` sont indépendants). **Bounds checks survivant -O2** : hashmap_int/string
+get (2-4/probe), hashset add/contains (5/op), strmap get/put (4/probe). C'est la **plus grosse taxe
+résiduelle de toute la suite**. Aussi : simd_sort `counts[key]` (key=truncToInt, pas de range),
+nucleotides `count[k]` (k-mer), euler10 `sieve[j]` (j=i*i, marking-store 60 Mo), euler27/euler7
+`sdiv.guard` sur diviseur `d≥3`. **Tous consommateurs du même `analysis/range.rs` inexistant**
+(prouver `x&m ∈ [0,m]`, `m+1==len`, ranges LCG/`srem`, `d≥1`, éléments masqués). → S1.1/S1.1b, le master-key.
+
+### Autres leviers survivant -O2 (vrais, hors range.rs)
+- **`axle_string_byte_len` sans `readonly`** (hashmap_string, strmap) : LLVM ne peut ni CSE ni hoister
+  → strlen recalculé 3×/get. **Cheap et fort impact.** Owner : `hir_analyses/purity.rs`/`call_effects.rs`/
+  `load_abi_attrs` → stamper `readonly nounwind willreturn` sur les FFI runtime pures.
+- **String `.equals` scalaire byte-à-byte** (pas de `memcmp`) + hash string en 2 passes (strlen+FNV) —
+  survit -O2. Owner : idiome codegen `memcmp` + hash single-pass.
+- **`Math::sinCos` = 2 appels** (`sin`+`cos`, pas de fusion `sincos`) — ~⅓ du temps trig, survit -O2.
+  Owner : `math.axle:300` + idiome `sincos` en intrinsic lowering.
+- **euler1 réduction masquée non vectorisée** (~190 ms, 3.75× — le plus gros gain isolé) → S2.6, gaté range.rs.
+- **hashset `add` non inliné à -O2** (rehash tail dans le corps → inliner décline) : hot/cold split.
+- **simd_sort `fdiv /1000` non reciprocal-mul** (opt-in fast-math `arcp`), vecteurs `align 1` (jamais 32).
+
+### -O0 only (LLVM corrige à -O2 ; pèse sur le run debug)
+- i32 `% C` reste `srem` brut à -O0 : `const_div.rs:78` gate le magic-multiply sur `width==64` →
+  i32/i16/i8 non couverts (strmap `j%20000`). Étendre const_div/strength_reduce aux largeurs <64.
+- Pas de mem2reg/LICM/CSE sur les **field-loads** à -O0 (self.mask/keys/… rechargés/probe ;
+  `i*i`, `sext k`, `x+1.0` recalculés) — le `cse`/`licm` sema ne couvre pas les loads de champ lowerés.
+- Réductions scalaires à -O0 (LLVM vectorise à -O2) ; casts non-CSE'd (`cse.rs:323` exclut les casts).
+
+### Corrigé cette passe (2026-07, 4 fixes, vérifiés sound + verts)
+- **Élision garde div** (`hir_analyses/div_guard.rs` + side-table `div_guard_safe`) : diviseur prouvé ≥1
+  (littéral ou local init≥1 + incréments monotones). euler7 `sdiv.guard` 1→0, euler3 peel supprimé.
+  **Perf-neutre à -O2** (garde idiv-bound, gratuite) — la « régression euler7 ~12 ms » était du bruit
+  de mesure ; euler7 désormais à parité (252 ≈ rust). Gain réel à -O0 + IR propre.
+- **`?? const → select`** branchless (flag `HirNullCoalesce.branchless`, prédicat `is_droppable_arith`).
+- **pow2 `/2^n`,`%2^n` non-biaisé** quand dividende prouvé ≥0 (`compute_nonneg_locals` réutilisé). -O0.
+- **Hygiène** `noalias`/`align`/`dereferenceable_or_null` sur mallocs de tableaux frais. (`!range` sur
+  `srem` **abandonné** : LLVM restreint `!range` à load/call/invoke → IR invalide.)
+
+### Notes de correction
+- math_intensive : divergence stdout `cbrt`/`hypot` vs cpp/rust (arrondi) — à trancher séparément.
+- nucleotides : **pas de régression** (A/B v0.4.1/0.4.2/0.4.3 = 272/278/280 ms, dans le bruit).
+
+---
+
+## Audit profond -O0/-O2 des 10 benchs (2026-07, 10 agents, post-range/purity/i32-mod)
+
+Principe (mandat) : « le sema sait tout ». Pour chaque non-opt, **quel fait le sema peut
+calculer et stamper** pour débloquer codegen/LLVM. Priorité aux **survit-O2** (LLVM ne
+peut pas sans un fait source) ; le -O0-only est du confort debug. Rangé par master-key.
+
+### M1 — Relationnel `mask == len-1` / longueur-runtime (LA taxe dominante ; survit -O2)
+Le probing SwissTable/open-addressing indexe `slot = X & self.mask` dans des tableaux
+**runtime-length** dimensionnés `cap`, `mask == cap-1`, `arr.len == cap` (ctrl : `cap+16`).
+`slot ∈ [0,mask] < len` prouvable, mais `mask` (champ) et `len` (load header `-8`) sont des
+SSA indépendants → LLVM ne peut pas relier. **Benchs** : hashmap_int (2/probe get, 4-6/put),
+hashmap_string (11 sites), hashset (data/ctrl + mirror `slot+cap<ctrl.len` via `ctrl.len==cap+16`),
+strmap (4/probe ×500k). **Fait sema** : invariant relationnel `mask+1 == arr.len` (et
+`ctrl.len == cap+16`), stampé à la construction/rehash → `llvm.assume(ult (x&mask), len)` ou
+un domaine de range **relationnel**. **Owner** : extension `hir_analyses/range` (récepteurs
+runtime-length + règle masquée). **Impact : le plus large de toute la suite.**
+Corollaire (M1b) : dériver `arr.len` depuis le `cap` tracké supprime 4 loads de header/insert
+(hashmap_int F7) ; ArrayList `idx % size` vs `backing_length ≥ size` (arraylist F1/F4).
+
+### M2 — Value-range d'**éléments** de tableau (survit -O2)
+Toutes les écritures d'un tableau masquées/const → intervalle d'élément → propagé aux **loads**
+→ élide les checks dérivés + `!range` sur le load. **Benchs** : nucleotides `count[k]` (seq
+écrit `&3` → `seq[i]∈[0,3]` → `k = Σseq[i]·cᵢ < 4^L = count.len`, 5 checks) ; simd_sort
+`counts[key]` (buf borné via FMA → `key = trunc(buf[i]) ∈ [0,2^20)`). **Fait sema** : un
+tableau dont *toute* écriture tombe dans un intervalle → stamper l'intervalle d'élément (pas
+d'alias échappant, pas d'écriture partielle). **Owner** : `hir_analyses/range` étendu aux
+éléments + `!range` sur les loads (l'annotation `!range` sur un `load` EST valide, contrairement
+à `srem`). **Impact : élevé** (2 benchs, boucles chaudes).
+
+### M3 — LCG non-négatif → magic-mod **non-signé** (drop la correction de signe ; survit -O2)
+`seed % C` sur un flux LCG (`seed = (seed*A)%M`, seed∈[0,M)) garde une correction de signe
+morte (`sar 63; shr 63; add`) parce que le magic est **signé** — LLVM ne prouve pas `seed≥0`.
+**Benchs** : hashset (`%2147483647`, `%800000`, ~3 instr ×2 mods ×3 boucles ×2M), hashmap,
+arraylist (branche negative-index morte + `?? 0` cmov redondant), strmap. **Fait sema** :
+l'analyse de range prouve DÉJÀ `seed ≥ 0` (clamp 0-threshold du fixpoint) → il suffit de
+**stamper `!range`/nneg** sur la valeur → InstCombine choisit le magic non-signé. **Owner** :
+`hir_analyses/range` → émettre `!range` sur les valeurs prouvées nonneg. **NOUVEAU, large,
+tractable** (la preuve existe déjà, seule l'émission manque).
+
+### M4 — Guard-narrowing + induction `while`/init-non-const monotone (survit -O2 euler10)
+Une garde de boucle `i < N` narrow la borne haute de `i` ; une induction `j = i*i; j += i`
+(init non-constante, réassignée en `while`) est prouvablement `∈ [i*i, N)`. **Benchs** :
+euler10 `sieve[j]` (marking-store, la boucle la plus chaude — le check est redondant avec la
+garde `j<N` !), arraylist (LCG), simd_sort (`while (i<N)`). **Fait sema** : extension de
+`hir_analyses/range` à (a) **guard-narrowing** (la condition de boucle borne l'induction), (b)
+inductions à init non-constante / réassignées en `while`. **Owner** : `hir_analyses/range`.
+Débloque aussi les checks -O0 de euler10 `sieve[i]`/`sieve[k]`.
+
+### M5 — Vectorisation de réduction (survit -O2 ; le plus gros gain isolé ~190 ms)
+euler1 : `sum += i` gardé par `i%3==0||i%5==0`, 250M iters, **scalaire** (axle-O2 263 vs cpp 70).
+LLVM dé-selectionne même la forme branchless -O0 en branche à -O2. **Fait sema** : prouver que
+l'accu i64 ne déborde pas sur un pas vectoriel (range analysis) + reconnaître la réduction
+masquée. **Owner** : nouveau `transforms/reduction.rs` (S2.6, émet 4 accus i64 + `select`-mask +
+`vector.reduce.add` + tail) gaté sur la range — `auto_vectorize` n'a **pas** de chemin réduction.
+
+### M6 — Idiomes exception / effet / inline (survit -O2)
+- **arraylist `set()` poll `axle_has_exception`** (500K appels PLT, **le coût/iter le plus élevé**) :
+  `set()` prouvablement non-throwing (une fois les bornes prouvées) → retirer le poll + la chaîne
+  unwind. Owner : `may_throw` / effect-inference.
+- **hashset `add` non inliné** (2.5M appels) : outliner la queue grow/rehash en `cold noinline`
+  → `add` (réduit à la sonde) s'inline. Owner : hot/cold split (`inline_decision`).
+
+### M7 — Idiomes string (survit -O2 ; hashmap_string, strmap)
+Hash string en 2 passes (strlen NUL-scan + FNV) → **single-pass** (hash-to-NUL) ; `.equals`
+scalaire byte-à-byte → **`memcmp`** (longueurs déjà égales, buffers noalias) ; `byte_len`
+invariant non hoisté → `speculatable` ; longueur string matérialisée **une fois** (réutilisée
+par hash + equals au lieu de scan + 2× FFI). Owner : lowering string codegen + fait "longueur
+string" en sema.
+
+### M8 — Bande passante / fast-math / attributs (survit -O2)
+- **nucleotides fusion 5 boucles** (chacune relit 136 Mo `seq`) → 1 passe fenêtre glissante
+  (5× moins de trafic ; `seq` immutable, tables count disjointes ; battrait cpp/rust). `loop_fusion.rs`.
+- **simd_sort `fdiv /1000`→ reciprocal-mul** (opt-in `arcp`) ; **fmax NaN-fixups** → `nnan` ;
+  **vecteurs `align 8`→64** (stamper l'alignement réel de `huge_calloc`). Fast-math opt-in.
+- **simd_sort/math `fptosi.sat`→`fptosi`** quand l'opérande est borné+non-NaN (truncToInt) —
+  divise la chaîne de gardes par lane (drive le blow-up code de la boucle round). Range+nnan.
+- **TBAA/noalias** distincts pour tableaux parallèles (keys/vals, ctrl/data, states/values) —
+  may-alias parasite. **Prefetch** du scatter histogramme (nucleotides 8-mer L2). **Overflow
+  guards** `cap*8+16` (froid, range sur `cap`). math : cbrt/hypot const-fold, FFI `readnone`/no-errno,
+  `round`→`@llvm.round`.
+
+### -O0-only (LLVM corrige à -O2 ; confort debug uniquement)
+mem2reg/LICM/CSE sur field-loads (rechargés/probe), CSE cross-bloc (`i*i`, `x+1.0`, `sext`),
+NaN-self-compare `sitofp` mort (math `sign`), double bounds-check sur le même index (simd_sort),
+1-mer loop non déroulée (nucleotides), tuple insert/extract (sinCos).
+
+### Déjà shippé cette session — VALIDÉ firant par l'audit
+range bounds-elision sur tableaux **statiques** (nucleotides `seq[idx…idx+7]`, hashmap_string
+`keys[seed%keyspace]`, euler10 `sieve[i]`/`[k]` à -O2), div-guard, `readonly` byte_len (présent),
+i8/16/32 + i64 const div/mod magic (plus de `srem`/`idiv`), `??`→select branchless, pow2 nonneg,
+malloc hygiène, **narrowing-cast qui rentre préserve la range**.
+
+---
+
 ## ⛔ S1 — Gros leviers (impact bench mesurable, > 5 ms)
 
 ### S1.1 — Saturating reduction → i64 accumulator (range analysis required)
@@ -201,3 +348,89 @@ peut émettre du SIMD partiel : 4 accumulateurs scalaires en parallèle
   retranscrire le HIR/HirProgram annoté.
 - **Tests unitaires** : chaque pass sema apporte ses fixtures HIR.
 - **Bench** : `--min-seconds 15 --warmup 15` minimum pour valider.
+
+---
+
+## Sprint-11 perf — reste à faire
+
+Ce qui est **sorti des huit fiches `audit/sprint-11/perf/sema-hir/`** sans
+être implémenté. Chaque entrée dit ce qui bloque, pas seulement ce qui
+manque. Les fiches réécrites portent le détail par finding.
+
+### Encore ouverts, effort M
+
+| Item | Où | Ce qui bloque |
+|---|---|---|
+| Réductions entières auto-vectorisées | `auto_vectorize::analyze` | `analyze` exige une lvalue `HirLValue::Index` ; `acc = acc + a[i]*b[i]` a une lvalue `Local` et n'est couvert **par aucune** des deux passes (l'hypothèse « c'est `auto_vectorize` qui s'en occupe » est fausse). `VectorOp::Sum` existe et codegen sait réduire. À livrer en **entier seulement** : la réduction flottante réassocie, illégale sous `FpMode::Contract`, et rien ne peut atteindre `Fast` (`@fast` non branché). |
+| CSE atteint l'arith sous un porteur | `cse.rs` collecte | La descente s'arrête sur `Index` / `Call` / `Cast` / `Field` (`trivial_leaf_children` rend `None`). `a[i*4] = a[i*4 + 1]` recalcule `i*4`. Élargir la **collecte** (gardée par `is_read_only_expr`), pas `build_key` ni la garde `writes`. Mémoïser `Key` par `HirNodeId` dans le même passage. |
+| Invalidation CSE sensible à la position | `cse.rs` `collect_writes` | L'ensemble des écritures est whole-block : une écriture **postérieure** tue un CSE légitime. Enregistrer l'indice du premier write par binding, autoriser le CSE avant. |
+| `array_idioms` sur le `for` C-style | `array_idioms/mod.rs` | `try_rewrite_for_of` ne matche que `ForOf`. La boucle indexée classique est la forme d'init/copie la plus répandue. Normaliser `init: i=lo` / `cond: i<hi` / `update: i=i+1` vers le même `HirRangeBinary` + induction, puis réutiliser la suite telle quelle. Pas unitaire ascendant, borne hoistable. |
+| Corps en expression-finale | `inline_trivial`, `self_tail_call` | `split_trailing_expr` (`hir_builder/stmt/block.rs`) lifte un trailing expr dans `body.result` ; les trois gates exigent `body.result.is_none()`. Le volet inline est déjà couvert par la « shape 4 » (`inline_decision`, tout corps ≤ 16 stmts reçoit `Always`) ; viser la **TRE expression-bodied**, que LLVM ne capte pas. |
+
+### Ouverts, effort L — prérequis manquant
+
+| Item | Prérequis absent |
+|---|---|
+| CSE : élimination de load redondant (`Key::Field`) | Un fait d'aliasing stampé par une passe `hir_analyses::*`. Aucun n'existe. |
+| CSE / GVN inter-bloc (PRE) | Un arbre de dominateurs sur le HIR. Aucun n'existe ; seule brique : `axle_sema_kernel::cfg::CfgGraph` + `forward_dataflow`, utilisée par `drop_insertion` seul. |
+| LICM : hoisting de sous-expressions | Le vrai cœur LICM. Minter via `LocalMinter` (**pas** les internals privés de `cse.rs`, qui hardcodent `_cse`). |
+| LICM : appels purs invariants | La passe n'a pas accès au `HirProgram` ; la purité vit dans `HirProgram::purity`, **pas** sur `CallEffect`. |
+| Escape : fusionner les deux walkers | Le collecteur stack n'a pas le fixpoint « held-by-container » du walker arène. Gain structurel (arène→stack généralisé), risque de soundness élevé. |
+| `slot_class` : coalescing d'allocas | `HirLocal` n'a pas de `slot_group` ; exige une analyse de liveness + lecture codegen. |
+| `slot_class` : locals de lambda | `HirLambda` n'a **structurellement aucun** `locals: Vec` — les locals d'un corps de lambda n'ont aucune entrée `HirLocal` à annoter. |
+| memcpy param→param | Deux `T[]` params peuvent aliaser à l'appel : memcpy serait UB. Exige un fait `own` / `noalias` stampé dans l'`AliasMap`. |
+| `ArrayMove` → `memmove` | Nouveau variant HIR. |
+| Gather / convert vectoriels | Nouveaux `VectorOp` (aucun `Gather`, aucun convert lane-wise dans l'enum). |
+| Récursion mutuelle tail | Analyse de cycle d'appels tail + fusion multi-corps. |
+
+### Explicitement refusés
+
+| Item | Raison |
+|---|---|
+| `SharedAlloc` → `HeapOwned` | L'escape est function-local ; un alias hors-vue casserait le refcount (UAF / double-free). |
+| `x * (2^k ± 1)` → shift+add | Exact sous wrap, mais gain target-dépendant : un `imul` pipeliné bat souvent shift+add sur cœur OoO. À gater derrière un bench. |
+| Réductions **flottantes** | Réassociation illégale sous `FpMode::Contract`, et `@fast` n'est pas branché : aucune source ne peut opter-in. |
+| `uninit_alloc` sur compte dynamique | **Finding fantôme.** Sema rejette `T[n]` à compte non-littéral (`array_repeat_non_const`, E0001), donc un `ArrayRepeat` symbolique n'existe pas dans un programme valide. Le tableau dynamique est `malloc<T>(n)` → `MallocArray`, routé `LibcMalloc` / `HugeAlloc` — jamais `calloc`. Il n'y a aucun memset à supprimer. |
+| `monotonic_break` : lambda global kill | Précision, faible fréquence. |
+| `uninit_alloc` : cover multi-store | La preuve de couverture d'index ne vaut pas son coût. |
+
+### Bugs ouverts trouvés pendant le sprint
+
+- **Spans multi-fichiers, moitié restante.** `axle_project::merge` concatène les fichiers d'un crate en une seule chaîne, donc un `SourceId` couvre un crate entier : le diagnostic nomme le bon crate et montre la bonne ligne de code, mais son *numéro* de ligne compte depuis le texte mergé (marqueur `// ==== module: … ====` par fichier). La numérotation par fichier exige le modèle par-fichier que `axle_project::unit` construit déjà pour la LSP. Le rendu par `SourceId` est en place (`axle_cli::errors::SourceIndex`).
+
+### Value-range : deux trous de soundness trouvés en review, corrigés
+
+Un audit adverse (`@bug-hunter`) a trouvé que la première version du
+value-range analysis **raisonnait en arithmétique mathématique** alors que les
+entiers Axle **wrappent en complément à deux** (codegen émet `add`/`mul` nus,
+sans `nsw`). Deux miscompiles en découlaient, tous deux **corrigés** :
+
+- **Bounds-check (OOB mémoire).** `range/eval.rs` appliquait `+ − × <<` sans
+  borner au width du type : un accumulateur i32 `acc = acc*3` gardait
+  l'intervalle mathématique `[3, +∞)` (non-négatif) alors qu'il wrappe négatif,
+  donc `acc % 16` passait pour `[0,15]` et l'index était élidé → écriture
+  hors-bornes. **Fix** : `fit_or_top` confine chaque transfert arithmétique à
+  `int_type_range(expr.ty)` — un intervalle qui déborde le type retombe sur ⊤
+  (la même discipline que le cast narrowing) ; `env_set` applique le même clamp
+  au store, par type déclaré du local.
+- **Div-guard (`SIGFPE` / `INT_MIN/-1`).** `div_guard.rs` prouvait un diviseur
+  « monotone » (`let d = 1; d += C`) `>= 1`, faux sous wrap. **Fix** : réduit au
+  **diviseur littéral ≥ 1** (seul cas non-wrappant ; les littéraux sont de toute
+  façon magic-multipliés par `const_div`).
+
+Le gain conservé sans perte : le **widening avec seuils** (`interval::
+widen_thresholds`, ladder des `C-1` de chaque `% C` + masques) garde vivante la
+borne `M-1` d'un LCG `seed = (seed*A) % M` à travers le fixpoint — donc le LCG
+**i64** reste élidé (sound : le produit fitte i64), le LCG **i32** ne l'est plus
+(sound : il déborde). Corpus de non-régression :
+`tests/samples/compile_pass/range_torture/` (10 samples auto-vérifiants,
+identiques `-O0..-O3`).
+
+### Ouvert : re-gagner euler7 (garde div sur diviseur variable) soundment
+
+La règle monotone retirée coûtait la garde div de `n % i` d'euler7 (~12 ms).
+La récupération **sound** : faire consommer à `div_guard` l'intervalle du
+diviseur calculé par `hir_analyses::range` (déjà width-safe) — stamper
+`div_guard_safe` quand `range` prouve le diviseur `is_positive()`. Prérequis :
+exposer la map `HirNodeId → Interval` du range analysis (aujourd'hui jetée
+après le stamp des bounds).

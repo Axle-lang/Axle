@@ -56,6 +56,16 @@ arithmetic — never a `Call`, the only kind keyed by id in
 `tail_call_sites` — mirroring the `auto_vectorize` contract. A temporary
 left single-use after rewriting is removed by the following `dce`.
 
+## Commutative operands
+
+`a + b` and `b + a` fingerprint alike: the two sub-keys of a commutative
+operator are sorted into a canonical order. That covers integer `Add` /
+`Mul`, `And` / `Or` / `Xor`, and `Eq` / `NotEq` (which agree on every
+input, NaN included). Float `Add` / `Mul` opt out — they commute in
+IEEE-754, but the NaN payload a unit propagates for `a + b` versus
+`b + a` is implementation-defined. Associativity is never normalised for
+any type.
+
 ## Not wired
 
 - Div / Mod, memory reads, calls, allocations.
@@ -64,11 +74,12 @@ left single-use after rewriting is removed by the following `dce`.
 
 ## Pipeline placement
 
-Runs in `run_post_check` after `strength_reduce` and `licm`, before
-`dce`: it matches the canonicalised shapes from strength-reduce, a
+Runs in `run_post_check` right after `licm`, before `dce`: a
 licm-hoisted invariant is itself a candidate, and the single-use temp it
-may leave is cleaned up by dce. Disabled on the LSP path — it rewrites
-user expressions into synthesised temporaries.
+may leave is cleaned up by dce. `strength_reduce` runs later still (after
+`auto_vectorize`), so it canonicalises the shapes cse leaves, not the
+reverse. Disabled on the LSP path — it rewrites user expressions into
+synthesised temporaries.
 
 ## See also
 

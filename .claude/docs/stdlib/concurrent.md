@@ -78,13 +78,13 @@
 | Method | Signature | Throws |
 |---|---|---|
 | `constructor(name)` | `(string)` | — |
-| `start` | `() : void` | `UnsupportedOperationException` (not implemented) |
-| `join` | `() : void` | `UnsupportedOperationException` (not implemented) |
-| `joinWithTimeout(millis)` | `(i64) : void` | `UnsupportedOperationException` (not implemented) |
+| `start` | `() : void` | `UnsupportedOperationException` |
+| `join` | `() : void` | `InterruptedException` |
+| `joinWithTimeout(millis)` | `(i64) : void` | `InterruptedException` |
 | `getName` / `getId` | `() : string` / `() : i64` | — |
 | `isAlive` | `() : bool` | — |
-| `isDaemon` | `() : bool` | `UnsupportedOperationException` (not implemented) |
-| `setDaemon(daemon)` | `(bool) : void` | `UnsupportedOperationException` (not implemented) |
+| `isDaemon` | `() : bool` | — |
+| `setDaemon(daemon)` | `(bool) : void` | — |
 
 ### `class ReentrantLock`
 
@@ -123,10 +123,10 @@ Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI exposes explicit `lo
 | Method | Signature | Throws |
 |---|---|---|
 | `constructor(core, max)` | `(i32, i32)` | — |
-| `execute(task)` | `(Runnable) : void` | `UnsupportedOperationException` (not implemented) |
+| `execute(task)` | `(Runnable) : void` | `UnsupportedOperationException` |
 | `shutdown` | `() : void` | — |
-| `waitForTermination` | `() : void` | `UnsupportedOperationException` (not implemented) |
-| `waitForTerminationWithTimeout(millis)` | `(i64) : bool` | `UnsupportedOperationException` (not implemented) |
+| `waitForTermination` | `() : void` | `InterruptedException` |
+| `waitForTerminationWithTimeout(millis)` | `(i64) : bool` | `InterruptedException` |
 
 ### `class AtomicI32`
 

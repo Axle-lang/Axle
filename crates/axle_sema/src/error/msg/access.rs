@@ -89,10 +89,25 @@ impl SemanticError {
 
     /// `self` outside a class method body.
     pub fn self_outside_class(span: Span) -> Self {
-        Self::new(
+        Self::with_hint(
             ErrorCode::E0001,
             "`self` used outside of a class method",
             span,
+            "`self` names the receiver of a method. Move this code into a class method.",
+        )
+    }
+
+    /// `self` in the body of a class function that declared no receiver.
+    ///
+    /// A method only has a receiver when it declares one — `fn area(self)`.
+    /// Written `fn area()`, it is an associated function called through the
+    /// class, with no object to bind `self` to.
+    pub fn self_in_receiverless_method(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0001,
+            "`self` used in a method that declares no receiver",
+            span,
+            "Add the receiver to the signature: `fn name(self, ...)`.",
         )
     }
 

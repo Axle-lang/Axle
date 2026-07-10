@@ -13,7 +13,7 @@ Axle rejects **both** GC and user-facing borrow checker. Instead:
 | Tier | When | Allocator | Cleanup | Header |
 |---|---|---|---|---|
 | **Stack** | Object proven local (doesn't escape) | LLVM `alloca` | Frame pop | none |
-| **Arena** | Request-scoped, ≥1 lifetime crossing | `axle_arena_allocate` | `axle_arena_reset` (O(chunks)) | none |
+| **Arena** | Request-scoped, ≥1 lifetime crossing | `axle_arena_allocate` | `axle_arena_reset_to_mark` (O(chunks-since-mark); codegen never emits the whole-pool `axle_arena_reset`) | none |
 | **Heap (owned)** | `new T(...)` that's neither stack nor arena | `malloc` (single objects; large `T[]` buffers use the huge tier — see [`tiers/huge-alloc.md`](tiers/huge-alloc.md)) | `free` / dtor | none |
 | **Shared** | Long-lived collections, threaded `spawn`, ctor return | `axle_shared_alloc` | refcount → `axle_shared_free(ptr)` | 16 B (strong + weak `AtomicU32` + payload `size`) |
 
@@ -50,7 +50,7 @@ Each statement below is an invariant the memory subsystem upholds end-to-end :
 sema.escape → HIR alloc-kind → codegen.lower_alloc → runtime allocator
                    │                                          │
                    ├── StackAlloc  → alloca                  ─→ frame pop
-                   ├── ArenaAlloc  → axle_arena_allocate     ─→ axle_arena_reset (per-fn) / axle_arena_free_all (process exit, unhandled throw)
+                   ├── ArenaAlloc  → axle_arena_allocate     ─→ axle_arena_reset_to_mark (per-fn + per-loop rewind) / axle_arena_free_all (process exit, unhandled throw)
                    ├── HeapAlloc   → malloc                  ─→ free / dtor
                    └── SharedAlloc → axle_shared_alloc (16 B refcount header)        ─→ refcount_dec → axle_shared_free
 ```

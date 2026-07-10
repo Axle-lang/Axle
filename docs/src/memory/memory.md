@@ -8,45 +8,251 @@ tags: ["memory", "ownership", "allocation", "no-gc"]
 
 Axle has neither a garbage collector nor a user-facing borrow
 checker. The compiler decides *for you* where each object lives
-and frees it deterministically when its lifetime ends. The one
-case where you opt in is `Shared<T>` — refcounted handles for
-cross-thread or aliased lifetime; see the dedicated
-[`Shared<T>` page](./shared.md).
+and frees it deterministically when its lifetime ends. This page
+teaches that model from the ground up — no prior systems-language
+knowledge assumed — then lists everything you can rely on as a
+user.
 
-This page covers everything you can rely on as a user: the tier
-rules, the ownership prefixes on parameters, the compiler
-optimisations that touch allocations, and the runtime guarantees
-that hold underneath.
+If you only remember one sentence: **you write `new T(...)`
+everywhere, and the compiler proves the cheapest place to put it.**
+
+---
+
+## First, the two classic places memory lives
+
+Every running program has two regions it can put data in. Axle
+adds two more on top, but you have to understand these two first.
+
+### The stack
+
+The **stack** is a scratch region that grows and shrinks as
+functions call each other. Every time you call a function, the
+program reserves a **frame** at the top of the stack for that
+call's local variables. When the function returns, the frame is
+popped — instantly, by moving one pointer back down.
+
+```text
+   call main()          main() calls f()        f() returns
+   ┌──────────┐         ┌──────────┐            ┌──────────┐
+   │ main:    │         │ main:    │            │ main:    │
+   │   a, b   │         │   a, b   │            │   a, b   │
+   └──────────┘         ├──────────┤            └──────────┘
+                        │ f:       │  ← frame        ▲
+   stack pointer →      │   x, y   │    pushed       │ frame popped:
+                        └──────────┘                 x, y gone for free
+                        stack pointer →
+```
+
+Allocating on the stack costs **nothing** — the frame is reserved
+as part of entering the function, and freed as part of leaving it.
+No bookkeeping, no fragmentation, no system call. The catch: a
+stack value cannot outlive the function that created it. Once the
+frame pops, the storage is gone.
+
+### The heap
+
+The **heap** is a big general-purpose pool you can carve pieces
+out of at any time, in any order, that live as long as you want.
+You ask the allocator (`malloc`) for `n` bytes; it finds a free
+gap and hands you a pointer. When you're done you must hand it
+back (`free`), or the space leaks.
+
+```text
+   heap: a shared pool, allocated/freed in any order
+   ┌────┬──────────┬────┬─────────────┬────┬──────────┐
+   │used│  free    │used│    used     │free│   used   │
+   └────┴──────────┴────┴─────────────┴────┴──────────┘
+         malloc looks for a gap big enough, marks it used;
+         free marks it free again.
+```
+
+The heap is flexible but **expensive**: every `malloc` searches
+for space, every `free` returns it, and forgetting a `free` leaks
+memory while freeing twice corrupts the pool. This bookkeeping is
+exactly what the two hard approaches — a GC and a borrow checker —
+exist to automate.
+
+---
+
+## Why no GC, why no borrow checker
+
+Two well-known ways to manage the heap automatically, and why
+Axle takes neither:
+
+- **A garbage collector** periodically scans memory to find and
+  free what's unreachable. It's convenient, but it pauses your
+  program at unpredictable moments to do the scan — fatal for a
+  server that must answer within a few milliseconds every time.
+  **Axle has no GC and no pauses.**
+- **A borrow checker** (as in Rust) proves memory-safety at
+  compile time with zero runtime cost — but it makes you annotate
+  lifetimes and fight the checker until the proof goes through.
+  Correct, but a steep tax on everyday code. **Axle asks for no
+  lifetime annotations.**
+
+Axle's bet: **let the compiler infer the cheapest safe storage
+for each object, using escape analysis**, and fall back to a small
+explicit opt-in (`Shared<T>`) only for the genuinely-shared cases.
+You get stack-allocation speed where it's provable, deterministic
+cleanup everywhere, and no annotations in the common case.
 
 ---
 
 ## The four tiers
 
-Every `new T(...)` ends up in exactly one of these tiers. You
+Axle keeps stack and heap, and slots two more tiers in between.
+Every `new T(...)` ends up in exactly one of these four. You
 don't choose — the compiler proves the right one.
 
-| Tier             | When the compiler picks it                                                                       | What "free" looks like                                                                          |
-|------------------|--------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|
-| **Stack**        | The object provably never escapes its declaring scope.                                           | Frame pop. Zero `malloc`, zero `free`.                                                          |
-| **Arena**        | The object escapes its declaring scope (e.g. captured by an in-frame parent) but not the function — no `return` / `throw` / `spawn` / store into an escaping owner. | Function exit resets the arena. **All** arena objects released in `O(chunks)` time.            |
-| **Heap (owned)** | The object outlives its scope but only one owner ever holds it.                                  | Single owner is dropped → `free`.                                                               |
-| **Shared**       | You wrote `new shared T(...)` (or the binding type is `Shared<T>`). Refcounted, cross-thread safe. | Atomic refcount decrement; last drop runs the destructor and frees.                            |
+| Tier             | When the compiler picks it                                                                       | Cost of allocating | What "free" looks like                                                              |
+|------------------|--------------------------------------------------------------------------------------------------|--------------------|-------------------------------------------------------------------------------------|
+| **Stack**        | The object provably never escapes its declaring scope.                                           | free (frame reservation) | Frame pop. Zero `malloc`, zero `free`.                                        |
+| **Arena**        | The object escapes its scope but not the function — no `return` / `throw` / `spawn` / store into an escaping owner, and the class has no user destructor. | one bump of a pointer | Function exit resets the arena. **All** its objects released in `O(chunks)` time. |
+| **Heap (owned)** | The object outlives its scope but only one owner ever holds it.                                  | one `malloc`       | Single owner is dropped → `free`.                                                   |
+| **Shared**       | You wrote `new shared T(...)` (or the binding type is `Shared<T>`). Refcounted, cross-thread safe. | `malloc` + a 16-byte header | Atomic refcount decrement; last drop runs the destructor and frees.            |
 
-In practice: short-lived locals → stack, intermediate
-allocations inside a function → arena. The first three tiers are
-all compiler decisions — you write `new T()` and the right one is
-picked. The Shared tier is the one place you opt in explicitly,
-because refcounted handles cost an atomic op per copy and you
-should know when you're paying that. See
-[`Shared<T>` reference counting](./shared.md) for the full
-treatment.
+The tiers form a ladder from cheapest to most flexible. The
+compiler always tries the cheapest tier that is provably safe and
+walks up only when it has to:
+
+```text
+   cheapest ───────────────────────────────────► most flexible
+   Stack          Arena           Heap (owned)        Shared
+   never escapes  escapes scope,  outlives scope,     multiple owners /
+   the scope      not the fn      single owner        crosses threads
+   frame pop      bulk reset      one free            atomic refcount
+```
+
+The first three tiers are pure compiler decisions — you write
+`new T()` and the right one is picked, invisibly. The **Shared**
+tier is the one place you opt in explicitly, because a refcounted
+handle costs an atomic operation per copy and you should know when
+you're paying for it. See [`Shared<T>` reference
+counting](./shared.md) for the full treatment.
+
+### What is an arena?
+
+The **arena** (also called a *bump allocator*) is the middle tier
+and the one most languages don't have. It fits a very common
+shape: a burst of work allocates a lot of temporary objects, then
+throws them all away at once — exactly what an HTTP request does.
+
+An arena is a big block of memory with a single **cursor**.
+Allocating means "return the cursor, then move it forward by the
+object's size" — one addition, no search:
+
+```text
+   arena chunk, allocating three objects
+   ┌─────┬─────┬───────┬───────────────────────────────┐
+   │  A  │  B  │   C   │              unused            │
+   └─────┴─────┴───────┴───────────────────────────────┘
+                       ▲
+                       cursor — each new object just bumps it right
+```
+
+Freeing is the trick: you never free A, B, C individually. When
+the burst is done, you move the cursor **back** to where it
+started — one assignment reclaims everything at once:
+
+```text
+   reset: move the cursor back to the start mark
+   ┌───────────────────────────────────────────────────┐
+   │                     all free                        │
+   └───────────────────────────────────────────────────┘
+   ▲
+   cursor reset — A, B, C all reclaimed in O(chunks)
+```
+
+Axle uses one arena per function call, reset when the function
+returns, and reset per loop iteration when it can prove the body's
+allocations don't outlive the iteration. Because reset is a bulk
+operation, arena objects **never run destructors** — which is why
+a class with a destructor (yours, or one the compiler synthesises
+for its owned fields) is kept off the arena.
+
+---
+
+## The same code, three different tiers
+
+Here is one class allocated three ways. The source barely
+changes; the tier the compiler picks changes completely. You can
+see the choice yourself with `axle build file.axle --emit=hir` —
+the HIR prints the allocation with a tier keyword (`stack`,
+`shared`, or a bare `new` for heap).
+
+```axle
+class Point {
+    x : i64,
+    y : i64,
+    constructor(x : i64, y : i64) {
+        self.x = x;
+        self.y = y;
+    }
+}
+
+// (1) STACK: p never leaves this function → frame slot, no malloc.
+fn local_use() : i64 {
+    let p : Point = new Point(3, 4);   // HIR: stack Point(3, 4)
+    return p.x + p.y;
+}
+
+// (2) HEAP (owned): p is returned, so it must outlive the frame.
+fn make() : Point {
+    let p : Point = new Point(3, 4);   // HIR: new Point(3, 4)  (heap)
+    return p;                          // one owner, freed at its drop
+}
+
+// (3) SHARED: you asked for a refcounted, cross-thread handle.
+fn shared_use() : i64 {
+    let p = new shared Point(3, 4);    // HIR: shared Point(3, 4)
+    return p.x + p.y;                  // atomic dec at scope exit → free
+}
+```
+
+The rule behind all three: **the compiler picks the cheapest tier
+the object's lifetime allows.** `local_use` proves the point never
+escapes → stack. `make` returns it → the value must survive the
+frame pop, so heap. `shared_use` asked for `shared` → refcount.
+The [escape analysis](./escape-and-promotion.md) page explains
+exactly what counts as "escaping".
+
+### Reading the tier you got
+
+You don't have to guess which tier the compiler picked — `--emit=hir`
+prints the allocation with a **tier keyword** in front of it. The three
+functions above lower to:
+
+```text
+   local_use:  let p : Point* = stack Point(3, 4);    ← stack slot, no malloc
+   make:       let p : Point* = new   Point(3, 4);    ← bare `new` = heap malloc
+   shared_use: let p : Shared<Point> = shared Point(3, 4);  ← refcount header
+```
+
+`stack` and `shared` are explicit; a bare `new` is the heap tier (and the
+arena, the subtle fourth case, is a routing decision the deep-dive pages
+spell out). So `axle build file.axle --emit=hir` is the ground truth for
+"where did this object actually go".
+
+### The arena — the fourth case
+
+Stack, heap, and shared are easy to see from the source: local use, a
+`return`, an explicit `shared`. The **arena** is the one the compiler
+reaches for on its own, for an object that outlives its immediate *block*
+but not its *function* — the dependency-closure analysis in [escape
+analysis](./escape-and-promotion.md) is what proves that shape. You never
+spell it, and it never runs a destructor (the reset is bulk), so a
+destructor-bearing class is kept off it. Treat it as "heap the compiler
+reclaims for free at function exit"; the [escape
+analysis](./escape-and-promotion.md) page shows exactly when it applies.
 
 ---
 
 ## Ownership keywords on parameters
 
-A parameter name can carry an optional **prefix keyword** that
-declares the calling-convention contract:
+The tier answers *where an object lives*. A second, orthogonal
+question is *what a function is allowed to do with an argument* —
+just read it, mutate it, or take it over. A parameter name can
+carry an optional **prefix keyword** that declares that contract:
 
 ```axle
 // default: borrowed, read-only
@@ -68,29 +274,36 @@ fn share(p : Shared<Point>) : void {
 }
 ```
 
-`mut` and `own` are **prefix qualifiers** (sit before the name).
-They don't change the runtime representation — a parameter still
-compiles to one pointer regardless of which keyword you used.
-Only the *contract* differs:
+| Form              | The callee may…                                | Ownership       |
+|-------------------|------------------------------------------------|-----------------|
+| `p : T` (default) | read `p` only, for the duration of the call    | stays with caller |
+| `mut p : T`       | read **and mutate** `p` in place               | stays with caller |
+| `own p : T`       | do anything, including store or free `p`       | **transferred** to callee |
+| `p : Shared<T>`   | take a co-owning refcounted reference          | shared          |
+
+`mut` and `own` are **prefix qualifiers** (they sit before the
+name). They don't change the runtime representation — a parameter
+still compiles to one pointer regardless. Only the *contract*
+differs, and that contract is what lets escape analysis work:
 
 - **Borrowed (default)** params cannot be stored, returned, or
   sent to threads — they end with the call. Because the callee
-  cannot retain a borrow, allocations passed through a borrowed
-  parameter are *proven not to escape the caller's frame* and
-  can be stack-promoted.
+  *cannot retain* a borrow, an allocation passed through a
+  borrowed parameter is **proven not to escape the caller's
+  frame** and can be stack-promoted.
 - **`mut`** allows in-place mutation but does not transfer
-  ownership.
+  ownership — same non-retention guarantee as a borrow.
 - **`own`** consumes the value; using it after the call is a
-  compile-time error. Moving a parameter *into a field* also takes
-  `own` — storing a user object or enum value (or a `Shared<T>`
-  handle) into a field needs ownership, so a borrowed parameter
-  cannot be stored (E0513).
+  compile-time error. Moving a value *into a field* also requires
+  `own` — storing a user object, enum value, or `Shared<T>` handle
+  into a field needs ownership, so a borrowed parameter cannot be
+  stored (**E0513**).
 
 `Shared<T>` is a **type wrapper**, not a prefix — it has a real
-runtime cost (atomic refcount, 16-byte header). It composes with
+runtime cost (atomic refcount, 16-byte header) and composes with
 the rest of the type system (`Shared<Cache>` as a class field, a
-`spawn` argument, a return type, …). See
-[its dedicated page](./shared.md).
+`spawn` argument, a return type). See [its dedicated
+page](./shared.md).
 
 You **never** annotate lifetimes, storage tiers, or `free` calls.
 The only memory-relevant annotation you can write is `Shared<T>`,
@@ -100,58 +313,65 @@ and that's the rare opt-in case.
 
 ## What the compiler does for you
 
-The compiler chooses each allocation's tier from the source
-shape — you write `new T(...)` and the right one is picked. A
-separate chain of rewrites turns hot loops into single vector
-or `memcpy`-style operations and prunes arithmetic the optimiser
+The compiler chooses each allocation's tier from the source shape
+— you write `new T(...)` and the right one is picked. A separate
+chain of rewrites turns hot loops into single vector or
+`memcpy`-style operations and prunes arithmetic the optimiser
 would have folded anyway.
 
-Two outcomes you can rely on :
+Two outcomes you can rely on:
 
 - **`new T(...)` whose receiver never leaves the function is a
-  stack slot.** No `malloc` ever runs for it.
+  stack slot.** No `malloc` ever runs for it — even inside a tight
+  loop, where the slot is materialised once at function entry and
+  overwritten in place each iteration.
 - **`for (i of 0..n) { dst[i] = byte; }`** lowers to a single
-  `memset` ; **`{ dst[i] = src[i]; }`** between distinct
-  buffers lowers to `memcpy`. You write the loop, the compiler
-  emits the intrinsic.
+  `memset`; **`{ dst[i] = src[i]; }`** between distinct buffers
+  lowers to `memcpy`. You write the loop, the compiler emits the
+  intrinsic.
 
-The full mechanism is documented page by page : escape analysis
-in [Escape analysis and promotion](./escape-and-promotion.md)
-(this section's last two pages), the loop and idiom rewriter and
-the arithmetic peepholes in [Compiler internals](../internals/README.md).
-You don't need to read any of it to write Axle code ; it's there
-when you want to know **why** a particular allocation went where
-it did.
+The full mechanism is documented page by page: escape analysis in
+[Escape analysis and promotion](./escape-and-promotion.md), the
+loop and idiom rewriter and the arithmetic peepholes in [Compiler
+internals](../internals/README.md). You don't need to read any of
+it to write Axle code; it's there when you want to know **why** a
+particular allocation went where it did.
 
 ---
 
 ## Runtime guarantees
 
-These properties hold for every program ; no user opt-in.
+These properties hold for every program; no user opt-in.
 
-- **Arena allocations are bulk-released** at function return
-  (and per-iteration when the compiler proves the body's
-  allocations don't escape).
+- **Arena allocations are bulk-released** at function return (and
+  per-iteration when the compiler proves the body's allocations
+  don't escape).
 - **`Shared<T>` is thread-safe** — the refcount inc/dec are atomic
   ops whose ordering guarantees the destructor on the last drop
   sees every write any prior holder made.
 - **Refcount overflow aborts** the process — saturating the
   32-bit count (about four billion live references to one object)
   is the symptom of a bug, never a useful program state.
-- **OOM is observable, not fatal.** Allocation failure raises
-  `IllegalStateException` and returns null ; user code that
-  catches the exception can recover.
-- **Owned locals are released when an exception propagates.**
-  When a call — or a constructor — throws out of a function with
-  no enclosing `try`, everything the abandoned scope owned
-  (shared handles, dynamic arrays, owned objects) is released on
-  the way out, and the function's `defer`s still fire. A
-  propagated exception never leaks what the scope owned.
+- **Out-of-memory is catchable on the managed tiers, fatal on the
+  raw heap.** When the shared allocator, the arena (growing a fresh
+  chunk), or the runtime's string builder can't obtain memory, it
+  raises a catchable `IllegalStateException` instead of aborting — a
+  `catch e : IllegalStateException` can recover. A plain owned-heap
+  `new T()` is the exception: it goes straight through libc `malloc`,
+  which on exhaustion returns null and the process faults rather than
+  raising. Stack slots never fail (their storage is already part of
+  the frame).
+- **Owned locals are released when an exception propagates.** When
+  a call — or a constructor — throws out of a function with no
+  enclosing `try`, everything the abandoned scope owned (shared
+  handles, dynamic arrays, owned objects) is released on the way
+  out, and the function's `defer`s still fire. A propagated
+  exception never leaks what the scope owned.
 - **Classes that own heap fields free them automatically.** A
   class whose fields are dynamic arrays, owned objects, or
-  `Shared<T>` / `Weak<T>` handles gets a compiler-synthesised
-  destructor that releases each owned field when the instance is
-  destroyed — you never write that cleanup.
+  `Shared<T>` handles gets a compiler-synthesised destructor that
+  releases each owned field when the instance is destroyed — you
+  never write that cleanup.
 - **Allocations ≥ 2 MiB route through huge pages** on Linux
   (`mmap` + `MADV_HUGEPAGE`) so large buffers don't fragment the
   general libc heap. The threshold is one constant shared by the
@@ -159,15 +379,19 @@ These properties hold for every program ; no user opt-in.
 - **Unhandled throws flush the arena** before `exit(1)` so
   Valgrind / ASAN don't report still-reachable chunks as leaks.
 
-Implementation details live in this section's deep-dive pages :
-exact atomic ordering on each refcount op in
-[Refcount and transitions](./refcount-and-transitions.md), and
-chunk size / huge-page flags in the [Compiler internals](../internals/README.md)
+Implementation details live in this section's deep-dive pages:
+exact atomic ordering on each refcount op in [Refcount and
+transitions](./refcount-and-transitions.md), and chunk size /
+huge-page flags in the [Compiler internals](../internals/README.md)
 pages.
 
 ---
 
 ## `defer` for ad-hoc cleanup
+
+Deterministic cleanup extends past memory. For an external
+resource — a file handle, a socket — you name the release with
+`defer`, and it runs on every exit path:
 
 ```axle
 use std::io::BufferedReader;
@@ -183,54 +407,53 @@ fn first_line(path : string) : string ! IOException {
 `fis.close()` runs on every exit path from the **enclosing
 function** — normal fall-through, early `return`, propagated
 `throw`. A `defer` written inside a nested block still fires at
-function exit, not at the inner block's end. Defers stack LIFO;
-if you have three of them, the last-registered fires first.
+function exit, not at the inner block's end. Defers stack LIFO; if
+you have three of them, the last-registered fires first.
 
 ---
 
 ## Common surprises
 
-- **`Shared<T>` is not free.** Each refcount inc/dec is an
-  atomic op. If you can prove single ownership, drop the `Shared`
-  wrapper and let the compiler stack- or arena-promote the
-  allocation.
-- **Arena objects do not run destructors.** The arena release is
-  a bulk reset, so per-object cleanup never runs there. The
-  compiler keeps destructor-bearing classes — including classes
-  whose destructor is synthesised because they own heap fields —
-  off the arena, even when escape analysis would otherwise allow
+- **`Shared<T>` is not free.** Each refcount inc/dec is an atomic
+  op. If you can prove single ownership, drop the `Shared` wrapper
+  and let the compiler stack- or arena-promote the allocation.
+- **Arena objects do not run destructors.** The arena release is a
+  bulk reset, so per-object cleanup never runs there. The compiler
+  keeps destructor-bearing classes — including classes whose
+  destructor is synthesised because they own heap fields — off the
+  arena, even when escape analysis would otherwise allow
   promotion. For external resources (file handle, socket), pair
   the object with a `defer … close()`.
-- **Escape through return demotes from stack to heap.** A
-  function that returns a `new T()` cannot stack-allocate it —
-  the value must survive the frame pop.
+- **Escape through return demotes from stack to heap.** A function
+  that returns a `new T()` cannot stack-allocate it — the value
+  must survive the frame pop.
 - **Long-running loops with arena allocations.** Per-loop arena
   scoping (mark/reset around the body) handles the common case
   where allocations don't escape the iteration — peak RSS stays
-  bounded by one iteration. The compiler bails on the scoping
-  when it can't prove non-escape ; allocations then accumulate
-  until the function exit reset. Factor the loop body into a
-  helper if you want a strict per-call reset.
-- **Refcount overflow aborts.** Holding > 2³² live references
-  to one object is not a useful program — the runtime treats it
-  as a bug and exits.
+  bounded by one iteration. The compiler bails on the scoping when
+  it can't prove non-escape; allocations then accumulate until the
+  function-exit reset. Factor the loop body into a helper if you
+  want a strict per-call reset.
+- **Refcount overflow aborts.** Holding > 2³² live references to
+  one object is not a useful program — the runtime treats it as a
+  bug and exits.
 
 ---
 
 ## See also
 
 - [Language tour](../language/tour.md) — surface syntax overview.
-- [`Shared<T>` reference counting](./shared.md) — the one
-  opt-in memory model.
+- [`Shared<T>` reference counting](./shared.md) — the one opt-in
+  memory model.
 - [Conventions → When to use which storage tier](../language/conventions.md#when-to-use-which-storage-tier)
   — idiomatic tier selection.
-- [Reading compiler errors](../errors/errors.md) — how diagnostics are
-  rendered, including E0501–E0508 ownership-flow errors.
-- [Escape analysis and promotion](./escape-and-promotion.md)
-  — the analysis that picks each tier.
-- [Refcount and transitions](./refcount-and-transitions.md)
-  — the `Shared<T>` header and atomic-ordering details.
-- [Standard library overview](../stdlib/overview.md) — what's
-  in `std/`.
-- [Concept index](../language/concept-index.md) — every memory concept
-  on one page.
+- [Reading compiler errors](../errors/errors.md) — how diagnostics
+  are rendered, including E0501–E0508 ownership-flow errors.
+- [Escape analysis and promotion](./escape-and-promotion.md) — the
+  analysis that picks each tier.
+- [Refcount and transitions](./refcount-and-transitions.md) — the
+  `Shared<T>` header and atomic-ordering details.
+- [Standard library overview](../stdlib/overview.md) — what's in
+  `std/`.
+- [Concept index](../language/concept-index.md) — every memory
+  concept on one page.

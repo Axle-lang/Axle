@@ -6,7 +6,8 @@
 |---|---|---|
 | `constructor(host, port)` | `(string, i32)` | — |
 | `connect` | `() : void` | `IOException` |
-| `getInputStream` / `getOutputStream` | `() : i32` | `IOException` |
+| `getInputStream` | `() : InputStream` | `IOException` |
+| `getOutputStream` | `() : OutputStream` | `IOException` |
 | `isConnected` | `() : bool` | — |
 | `getInetAddress` | `() : string` | — |
 | `getPort` | `() : i32` | — |
@@ -16,6 +17,20 @@
 | `writeAsync(data)` | `(string) : Future<void>` | `IOException` |
 
 `connectAsync` / `readAsync` / `writeAsync` are the readiness-driven async verbs (libuv-style): the socket is put in non-blocking mode and the event loop `poll(2)`s the fd while the awaiting machine is parked — IO never blocks the single thread. Impl in `axle_stdlib/native/net/async_io.rs` (shared verbatim) over the `async_io_sys.rs` platform seam (unix: `socket+SOCK_NONBLOCK+EINPROGRESS` reactor future; non-unix: bounded blocking connect on an offload worker, identical `Future` semantics). See [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md) §"IO as futures".
+
+## `class InputStream : Closeable` / `class OutputStream : Closeable`
+
+The blocking socket byte streams, obtained from `Socket.getInputStream()`
+/ `getOutputStream()` (distinct from the same-named polymorphic `trait`s
+in `std/io`). Each carries a single `handle : i64`.
+
+| Class | Method | Signature | Throws |
+|---|---|---|---|
+| `InputStream` | `read(max)` | `(i32) : string` (empty string = peer closed / EOF; `max` clamped to 65536) | `IOException` |
+| `InputStream` | `close` | `() : void` (shuts the read side) | `IOException` |
+| `OutputStream` | `write(data)` | `(string) : void` (blocks until the OS accepts every byte) | `IOException` |
+| `OutputStream` | `flush` | `() : void` (no-op at the Rust layer for TCP; still surfaces pending socket errors) | `IOException` |
+| `OutputStream` | `close` | `() : void` (shuts the write side) | `IOException` |
 
 ## `class ServerSocket : Closeable`
 
@@ -44,13 +59,14 @@
 
 ## `class HttpRequest`
 
-| Method | Signature |
-|---|---|
-| `constructor(url)` | `(string)` |
-| `setMethod(method)` / `setBody(body)` | `(string) : HttpRequest` |
-| `addHeader(name, value)` | `(string, string) : HttpRequest` |
-| `setTimeoutMillis(millis)` | `(i32) : HttpRequest` |
-| `getUrl` / `getMethod` / `getBody` | `() : string` |
+| Method | Signature | Throws |
+|---|---|---|
+| `constructor(url)` | `(string)` | — |
+| `setMethod(method)` | `(string) : HttpRequest` | `IllegalArgumentException` (unknown verb) |
+| `setBody(body)` | `(string) : HttpRequest` | — |
+| `addHeader(name, value)` | `(string, string) : HttpRequest` | — |
+| `setTimeoutMillis(millis)` | `(i32) : HttpRequest` | — |
+| `getUrl` / `getMethod` / `getBody` | `() : string` | — |
 
 ## `class HttpResponse`
 

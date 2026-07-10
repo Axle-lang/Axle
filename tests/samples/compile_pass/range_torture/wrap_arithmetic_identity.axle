@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// Two's-complement wrapping identities that must hold for EVERY i32 value —
+// the ground truth the value-range analysis leans on (and must never
+// contradict): `(a + K) - K == a` and `(a * 3) - (a * 2) == a`, both across the
+// full signed range where `a * 3` overflows and wraps. If codegen ever emitted
+// a non-wrapping (`nsw`) add/mul, or the analysis induced a wrong constant fold,
+// one of these equalities would fail.
+fn main() : i32 {
+    let bad : i32 = 0;
+    let a : i32 = -2000000000;
+    while (a < 2000000000) {
+        let k : i32 = 1234567;
+        if ((a + k) - k != a) {
+            bad = bad + 1;
+        }
+        if ((a * 3) - (a * 2) != a) {
+            bad = bad + 1;
+        }
+        a = a + 999983;
+    }
+    if (bad != 0) {
+        return 1;
+    }
+    Console::println(bad);
+    return 0;
+}

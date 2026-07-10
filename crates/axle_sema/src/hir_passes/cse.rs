@@ -50,7 +50,11 @@ use axle_hir::{
 /// id and span (two source occurrences differ there but must compare
 /// equal); floats are keyed by bit pattern so `+0.0` / `-0.0` / `NaN`
 /// never wrongly merge.
-#[derive(Clone, PartialEq, Eq, Hash)]
+///
+/// `Ord` exists only to give commutative operands a canonical order —
+/// `a + b` and `b + a` must fingerprint alike. The order itself carries no
+/// meaning.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Key {
     Local(u32),
     Param(u32),
@@ -79,10 +83,10 @@ pub(super) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
         let mut cse = Cse {
             ids: &mut ids,
-            minter: super::LocalMinter::seeded(&f.locals),
+            minter: super::LocalMinter::for_function(f),
         };
         cse.visit_block(&mut f.body);
-        cse.minter.append_to(&mut f.locals);
+        cse.minter.commit_to(f);
     }
     program.restore_node_id_allocator(ids);
 }
@@ -306,22 +310,57 @@ fn build_key(e: &HirExpr, writes: &BlockWrites) -> Option<Key> {
         HirExprKind::CharLiteral(c) => Some(Key::Char(*c)),
         HirExprKind::FloatLiteral(f) => Some(Key::FloatBits(f.to_bits())),
         HirExprKind::Unary(u) => Some(Key::Unary(u.op, Box::new(build_key(&u.operand, writes)?))),
-        HirExprKind::ArithBinary(ab) if !matches!(ab.op, ArithOp::Div | ArithOp::Mod) => Some(
-            Key::Arith(ab.op, key_box(&ab.lhs, writes)?, key_box(&ab.rhs, writes)?),
-        ),
-        HirExprKind::BitBinary(bb) => Some(Key::Bit(
-            bb.op,
-            key_box(&bb.lhs, writes)?,
-            key_box(&bb.rhs, writes)?,
-        )),
-        HirExprKind::CmpBinary(cb) => Some(Key::Cmp(
-            cb.op,
-            key_box(&cb.lhs, writes)?,
-            key_box(&cb.rhs, writes)?,
-        )),
+        HirExprKind::ArithBinary(ab) if !matches!(ab.op, ArithOp::Div | ArithOp::Mod) => {
+            let commutes =
+                matches!(ab.op, ArithOp::Add | ArithOp::Mul) && !ab.unified_ty.is_float();
+            let (l, r) = canonical_operands(
+                commutes,
+                key_box(&ab.lhs, writes)?,
+                key_box(&ab.rhs, writes)?,
+            );
+            Some(Key::Arith(ab.op, l, r))
+        }
+        HirExprKind::BitBinary(bb) => {
+            let commutes = matches!(bb.op, BitOp::And | BitOp::Or | BitOp::Xor);
+            let (l, r) = canonical_operands(
+                commutes,
+                key_box(&bb.lhs, writes)?,
+                key_box(&bb.rhs, writes)?,
+            );
+            Some(Key::Bit(bb.op, l, r))
+        }
+        HirExprKind::CmpBinary(cb) => {
+            // `x == y` and `y == x` agree on every input, NaN included
+            // (both answer `false`). The ordered predicates do not commute.
+            let commutes = matches!(cb.op, CmpOp::Eq | CmpOp::NotEq);
+            let (l, r) = canonical_operands(
+                commutes,
+                key_box(&cb.lhs, writes)?,
+                key_box(&cb.rhs, writes)?,
+            );
+            Some(Key::Cmp(cb.op, l, r))
+        }
         // Div / Mod, memory reads, calls, allocations, control flow,
         // string concat, casts — not CSE-able here.
         _ => None,
+    }
+}
+
+/// Put the operands of a commutative operator in a fixed order, so `a + b`
+/// and `b + a` fingerprint alike and the second one reuses the first one's
+/// temporary. The ordering relation is arbitrary; only its totality and
+/// stability matter.
+///
+/// Float `Add` / `Mul` opt out. They *are* commutative in IEEE-754, but
+/// which NaN payload a hardware unit propagates for `a + b` versus `b + a`
+/// is implementation-defined, and this pass never trades a bit pattern for
+/// a saved instruction. Associativity is never normalised for any type —
+/// that one genuinely changes float results.
+fn canonical_operands(commutes: bool, l: Box<Key>, r: Box<Key>) -> (Box<Key>, Box<Key>) {
+    if commutes && r < l {
+        (r, l)
+    } else {
+        (l, r)
     }
 }
 
@@ -394,15 +433,120 @@ mod tests {
         )
     }
 
+    fn float_local(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::F64,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn float_add(a: HirExpr, b: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::F64,
+            HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
+                op: ArithOp::Add,
+                lhs: Box::new(a),
+                rhs: Box::new(b),
+                unified_ty: HirType::F64,
+            }),
+        )
+    }
+
+    fn float_let_stmt(id: u32, init: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(id),
+                name: format!("f{id}"),
+                ty: HirType::F64,
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            Span::new(0, 1),
+        )
+    }
+
+    fn sub(a: HirExpr, b: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
+                op: ArithOp::Sub,
+                lhs: Box::new(a),
+                rhs: Box::new(b),
+                unified_ty: HirType::I32,
+            }),
+        )
+    }
+
+    /// The number of `_cse` temporaries the pass hoisted out of `stmts`.
+    fn hoisted_temps(stmts: &[HirStmt]) -> usize {
+        stmts
+            .iter()
+            .filter(|s| matches!(&s.kind, HirStmtKind::VariableDecl(vd) if vd.name == "_cse"))
+            .count()
+    }
+
+    /// `a*b` and `b*a` are the same value, so the second reuses the first's
+    /// temporary instead of computing a second one.
+    #[test]
+    fn test_commuted_operands_share_one_temp() {
+        let init = add(mul(local(0), local(1)), mul(local(1), local(0)));
+        let out = run_block(vec![let_stmt(5, init)], Vec::new());
+        assert_eq!(hoisted_temps(&out), 1, "one temp for both spellings");
+    }
+
+    /// Subtraction does not commute: `a - b` and `b - a` stay distinct, so
+    /// neither repeats and nothing is hoisted.
+    #[test]
+    fn test_commuted_subtraction_is_not_merged() {
+        let init = add(sub(local(0), local(1)), sub(local(1), local(0)));
+        let out = run_block(vec![let_stmt(5, init)], Vec::new());
+        assert_eq!(hoisted_temps(&out), 0, "`a - b` is not `b - a`");
+    }
+
+    /// Associativity is never normalised: `(a+b)+c` and `a+(b+c)` are the
+    /// same value for integers but differ for floats, and the pass keeps
+    /// one rule for both.
+    #[test]
+    fn test_reassociated_operands_are_not_merged() {
+        let lhs = add(add(local(0), local(1)), local(2));
+        let rhs = add(local(0), add(local(1), local(2)));
+        let out = run_block(vec![let_stmt(5, add(lhs, rhs))], Vec::new());
+        assert_eq!(hoisted_temps(&out), 0, "associativity is not commuted");
+    }
+
+    /// Float `Add` opts out of the canonical order: IEEE leaves the NaN
+    /// payload of `a + b` versus `b + a` up to the hardware, and this pass
+    /// never trades a bit pattern for a saved instruction.
+    #[test]
+    fn test_commuted_float_operands_are_not_merged() {
+        let init = float_add(
+            float_add(float_local(0), float_local(1)),
+            float_add(float_local(1), float_local(0)),
+        );
+        let out = run_block(vec![float_let_stmt(5, init)], Vec::new());
+        assert_eq!(hoisted_temps(&out), 0, "float add keeps its operand order");
+    }
+
     fn run_block(stmts: Vec<HirStmt>, mut locals: Vec<HirLocal>) -> Vec<HirStmt> {
         let mut ids = NodeIdAllocator::new(1000);
         let mut block = HirBlock::new(stmts, Span::new(0, 1));
         let mut cse = Cse {
             ids: &mut ids,
-            minter: crate::hir_passes::LocalMinter::seeded(&locals),
+            minter: crate::hir_passes::LocalMinter::from_seed(crate::hir_passes::next_local_id(
+                &locals,
+            )),
         };
         cse.visit_block(&mut block);
         cse.minter.append_to(&mut locals);
+        let _ = locals;
         block.stmts
     }
 

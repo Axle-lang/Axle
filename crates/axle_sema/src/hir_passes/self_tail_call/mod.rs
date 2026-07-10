@@ -16,10 +16,15 @@
 //! ## Eligibility (all required)
 //! - kind is `Free` or `StaticMethod` — no implicit `self` to re-bind;
 //! - the body has no tail-expression result (`block.result == None`);
-//! - **every parameter is a by-value scalar** — the shadow locals are
-//!   reassigned each iteration; restricting to scalars keeps that clear
-//!   of the ownership / refcount drop machinery, which has already run
-//!   (`drop_insertion` is a blocking-check transform, this is not);
+//! - **every parameter is shadowable** (`is_tre_shadowable`) — the shadow
+//!   locals are reassigned each iteration, so a parameter qualifies only
+//!   when that reassignment is a bare value copy with no ownership /
+//!   refcount machinery to re-run. By-value scalars qualify because they
+//!   carry none; every **non-owning** parameter qualifies because the
+//!   callee never had to release it, so copying its pointer is all the
+//!   reassignment does. An `own` parameter does not: the callee is
+//!   responsible for the referent, and silently overwriting the shadow
+//!   would leak it;
 //! - the body provably terminates on every path (so the `while(true)`
 //!   can only be left by a `return`, never by falling through);
 //! - at least one **rewritable** tail self-return exists.
@@ -33,8 +38,8 @@
 //!
 //! ## Owned body locals
 //!
-//! Eligibility restricts only the **parameters** to by-value scalars; the
-//! body may still declare owned heap locals (`let b = new Thing()`, a
+//! Eligibility constrains only the **parameters**; the body may still
+//! declare owned heap locals (`let b = new Thing()`, a
 //! `malloc<T>` array). Their lifetimes stay correct because
 //! `drop_insertion` (a blocking-check transform that runs *before* this
 //! pass) has already stamped the explicit scope-exit drop
@@ -100,8 +105,30 @@ fn is_eligible(f: &HirFunction) -> bool {
         HirFunctionKind::Free | HirFunctionKind::StaticMethod { .. }
     ) && !f.is_async
         && f.body.result.is_none()
-        && f.params.iter().all(|p| p.ty.is_by_value_scalar())
+        && f.params.iter().all(is_tre_shadowable)
         && axle_hir::control_flow::block_terminates(&f.body, true)
+}
+
+/// `true` when a parameter can live in a mutable shadow local that the
+/// loop reassigns once per iteration.
+///
+/// The bar is that reassigning the shadow must be a plain value copy.
+/// A by-value scalar carries no ownership at all, so it always qualifies.
+/// Otherwise the deciding fact is the parameter's **ownership**, not its
+/// type: a class-typed parameter is spelled `HeapOwned(User(..))` whether
+/// the callee borrows it or owns it, so the type alone cannot tell a
+/// borrowed tree node from an owned one. `OwnershipKind::retains_argument`
+/// is that fact — when it is false the callee never had to release the
+/// referent, and overwriting the shadow with the next iteration's pointer
+/// is exactly what the recursive call would have passed. When it is true
+/// (`own`), the callee is responsible for the referent and silently
+/// overwriting the shadow would leak it.
+///
+/// This is what turns a tail-recursive walk over a borrowed tree or list
+/// — the idiomatic `fn walk(node : Tree, acc : i32)` — from O(depth)
+/// stack frames into an O(1) loop.
+fn is_tre_shadowable(p: &axle_hir::HirParameter) -> bool {
+    p.ty.is_by_value_scalar() || !p.ownership.retains_argument()
 }
 
 /// Build the shadow locals + seed decls, then swap params, expand tail
@@ -110,19 +137,20 @@ fn transform(f: &mut HirFunction, ids: &mut NodeIdAllocator, self_id: FunctionId
     let span = synth(f.span);
     let (shadows, map, seeds) = prepare_shadows(f, ids, span);
 
-    let body_stmts = {
+    let seed = crate::hir_passes::mint_seed(f);
+    let (body_stmts, minter) = {
         let mut tre = Tre {
             ids,
-            minter: LocalMinter::seeded(&f.locals),
+            minter: LocalMinter::from_seed(seed),
             shadows,
             map,
         };
         tre.swap_params(&mut f.body);
         let original = std::mem::take(&mut f.body.stmts);
         let stmts = tre.expand_block(original, self_id, arity);
-        tre.minter.append_to(&mut f.locals);
-        stmts
+        (stmts, tre.minter)
     };
+    minter.commit_to(f);
 
     let body_span = f.body.span;
     let cond = HirExpr::new(
@@ -153,7 +181,7 @@ fn prepare_shadows(
     ids: &mut NodeIdAllocator,
     span: Span,
 ) -> (Vec<LocalId>, HashMap<ParamId, LocalId>, Vec<HirStmt>) {
-    let mut minter = LocalMinter::seeded(&f.locals);
+    let mut minter = LocalMinter::for_function(f);
     let mut shadows = Vec::with_capacity(f.params.len());
     let mut map = HashMap::new();
     let mut seeds = Vec::with_capacity(f.params.len());
@@ -164,7 +192,7 @@ fn prepare_shadows(
         let param = HirExpr::new(ids.fresh(), span, p.ty.clone(), HirExprKind::Param(p.id));
         seeds.push(seed_decl(local, &p.name, &p.ty, param, span));
     }
-    minter.append_to(&mut f.locals);
+    minter.commit_to(f);
     (shadows, map, seeds)
 }
 
@@ -252,6 +280,7 @@ fn count_in_stmt(stmt: &HirStmt, self_id: FunctionId, arity: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, CmpOp, FunctionId, HirArithBinary, HirBlock, HirCallExpr, HirCallTarget,
@@ -376,18 +405,62 @@ mod tests {
         assert!(matches!(last.kind, HirStmtKind::Continue));
     }
 
+    /// An `own` parameter is the callee's to release; overwriting its
+    /// shadow once per iteration would leak the referent.
     #[test]
-    fn test_tre_skips_non_scalar_params() {
-        let mut f = fact();
-        f.params[0].ty = HirType::HeapShared(Box::new(HirType::I32));
-        let mut p = HirProgram::new();
-        p.push_function(f);
-        run(&mut p);
-        // Ineligible (non-scalar param) → body shape unchanged (no while).
-        assert!(matches!(
-            p.functions[0].body.stmts.last().map(|s| &s.kind),
-            Some(HirStmtKind::Return(_))
-        ));
+    fn test_tre_skips_owned_pointer_params() {
+        for ty in [
+            HirType::String,
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            HirType::HeapShared(Box::new(HirType::I32)),
+            HirType::HeapWeak(Box::new(HirType::I32)),
+        ] {
+            let mut f = fact();
+            f.params[0].ty = ty.clone();
+            f.params[0].ownership = OwnershipKind::Owned;
+            let mut p = HirProgram::new();
+            p.push_function(f);
+            run(&mut p);
+            assert!(
+                matches!(
+                    p.functions[0].body.stmts.last().map(|s| &s.kind),
+                    Some(HirStmtKind::Return(_))
+                ),
+                "an owned {ty:?} must not be shadowed"
+            );
+        }
+    }
+
+    /// A borrowed or `mut` pointer parameter is a raw address the callee
+    /// never releases, so reassigning its shadow copies a pointer and
+    /// nothing else. A class-typed parameter is spelled `HeapOwned(User)`
+    /// regardless of ownership, which is why the gate reads `ownership`
+    /// and not the type — the borrowed tree / list walk is the shape this
+    /// unlocks.
+    #[test]
+    fn test_tre_accepts_non_owning_pointer_params() {
+        for ownership in [OwnershipKind::Borrowed, OwnershipKind::Mutable] {
+            for ty in [
+                HirType::HeapOwned(Box::new(HirType::I32)),
+                HirType::Borrow(Box::new(HirType::I32)),
+                HirType::Ptr(Some(Box::new(HirType::I32))),
+                HirType::ArenaRef(Box::new(HirType::I32), axle_hir::ArenaId::new(0)),
+            ] {
+                let mut f = fact();
+                f.params[0].ty = ty.clone();
+                f.params[0].ownership = ownership;
+                let mut p = HirProgram::new();
+                p.push_function(f);
+                run(&mut p);
+                assert!(
+                    matches!(
+                        p.functions[0].body.stmts.last().map(|s| &s.kind),
+                        Some(HirStmtKind::While(_))
+                    ),
+                    "a {ownership:?} {ty:?} carries no release and must be shadowable"
+                );
+            }
+        }
     }
 
     #[test]

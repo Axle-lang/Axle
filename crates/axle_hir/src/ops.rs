@@ -12,7 +12,9 @@
 /// `Add` here is strictly numeric addition; string concatenation has
 /// its own HIR variant (`HirExprKind::StringConcat`) so codegen
 /// doesn't need to re-classify the operands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum ArithOp {
     Add,
     Sub,
@@ -22,7 +24,9 @@ pub enum ArithOp {
 }
 
 /// Comparison operators: `== != < <= > >=`. Always produce a bool.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum CmpOp {
     Eq,
     NotEq,
@@ -41,7 +45,9 @@ pub enum LogicOp {
 }
 
 /// Bitwise / shift operators on integers: `& | ^ << >> >>>`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum BitOp {
     And,
     Or,
@@ -57,7 +63,9 @@ pub enum BitOp {
 }
 
 /// Unary prefix operators: `-`, `!`, `~`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum UnaryOp {
     /// `-x` — arithmetic negation.
     Neg,

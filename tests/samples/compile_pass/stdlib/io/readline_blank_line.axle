@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// Regression: a blank line makes BufferedReader.readLine build its result
+// from an EMPTY ByteArrayOutputStream, whose toString() allocates
+// `malloc<i8>(len)` with `len == 0`. A zero-length array allocation is a
+// valid empty buffer (header-only), so it must NOT abort — the readLine
+// loop over a file with blank lines is a documented I/O idiom.
+use std::io::BufferedReader;
+use std::io::BufferedWriter;
+use std::io::FileInputStream;
+use std::io::FileOutputStream;
+use std::io::FileOpenMode;
+
+fn main() : i32 ! IOException, FileNotFoundException {
+    let path : string = "axle_sample_readline_blank.tmp";
+
+    // File content: "\nx\n" — a leading blank line, then "x".
+    let bw : BufferedWriter = new BufferedWriter(new FileOutputStream(path, FileOpenMode::WRITE));
+    bw.writeLine("");
+    bw.writeLine("x");
+    bw.close();
+
+    let br : BufferedReader = new BufferedReader(new FileInputStream(path));
+    // The blank line must come back as an empty string, not a crash.
+    let first : string = br.readLine();
+    if (!first.isEmpty()) { return 1; }
+    let second : string = br.readLine();
+    if (!second.equals("x")) { return 2; }
+    br.close();
+    return 0;
+}

@@ -24,7 +24,7 @@ stamps the variant.
 |---|---|---|
 | `HirAllocation` | `strategy: HirAllocStrategy` | `StackAlloca` / `LibcCalloc` / `HugeCalloc` / `LibcMalloc` / `HugeAlloc` / `ArenaBump` / `SharedAlloc` / `StdlibFfiHandle` |
 | `HirArenaAllocation` | `strategy` | same enum |
-| `HirMallocArray` | `strategy`, `runtime_check: MallocRuntimeCheck` | `None` / `RequireNonZero` |
+| `HirMallocArray` | `strategy`, `runtime_check: MallocRuntimeCheck` | `None` / `RequireNonNegative` |
 | `HirExprKind::ArrayRepeat` payload | `strategy`, `fill_byte: Option<u8>` | strategy enum; `fill_byte` = the repeating byte or `None` |
 
 Thresholds (`STACK_ALLOC_BYTES_MAX`, `HUGE_PAGE_MIN_BYTES`) live in
@@ -303,6 +303,9 @@ semantic drift.
 
 ## See also
 
+- [`value-range.md`](value-range.md) — the guard-elision siblings
+  `div_guard` + `range` (the bounds-check-elision counterpart to
+  `index_signedness`'s GEP path)
 - [`effects.md`](effects.md) — `may_throw` + `purity` + `termination`
 - [`shape.md`](shape.md) — `arena_usage` + `ctor_init` + `loop_shape` + `main_signature`
 - [`tail-call-inline.md`](tail-call-inline.md) — `tail_call` + `inline_decision`

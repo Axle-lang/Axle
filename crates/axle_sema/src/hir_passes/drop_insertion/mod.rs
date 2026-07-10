@@ -259,7 +259,7 @@ fn rewrite_function(
         // Seeded past every existing id so a hoisted return temp (the
         // `Return` arm of `handle_stmt`) can't collide with a binding the
         // body already uses.
-        minter: LocalMinter::seeded(&f.locals),
+        minter: LocalMinter::for_function(f),
         transition_consumed: collect_transition_consumed(&f.body),
         moved_out: collect_moved_out(&f.body, tables.facts),
         explicit_freed: collect_explicit_freed(&f.body),
@@ -273,7 +273,7 @@ fn rewrite_function(
     walker.rewrite_block(&mut f.body);
     // Register any return-value temps minted during the walk so codegen
     // allocates a slot for them and the later analyses see them.
-    walker.minter.append_to(&mut f.locals);
+    walker.minter.commit_to(f);
 }
 
 /// `true` for a return-value type that is a self-contained scalar copy:

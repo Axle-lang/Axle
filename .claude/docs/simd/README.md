@@ -30,7 +30,18 @@ under `docs/src/vectorisation/simd.md` + `docs/src/vectorisation/simd-cpu-dispat
 | Cross-platform CPU dispatch | `__axle_simd_init` probes the host at startup, installs the best variant per shape into `AtomicPtr<()>` slots; every call from generated IR is one `Acquire` load + indirect call | ✅ |
 | Wired runtime kernels | FMA + `sum` / `max` / `min` for `f32x4`, `f32x8`, `f64x2`, `f64x4` (V3 = AVX2+FMA path) | ✅ |
 | Loop hint stamping (LLVM-delegated auto-vec) | `@vectorize` / `@unroll` annotations + `hir_analyses::loop_unroll` heuristic detectors → `!llvm.loop.*` metadata; LLVM performs the vectorisation | ✅ |
-| Sema-side scalar-loop → SIMD rewrite | `hir_passes::auto_vectorize` rewrites affine same-index element-wise loops → vector main loop + scalar tail | ✅ |
+| Sema-side scalar-loop → SIMD rewrite | `hir_passes::auto_vectorize` rewrites affine same-index element-wise loops → vector main loop + scalar tail | 🟡 PARTIAL |
+
+> **STATUS** : the typed SIMD surface (types, builtins, arithmetic, CPU
+> dispatch, `@vectorize`/`@unroll` hints) is **shipped**. The **sema-side
+> auto-vectoriser** (`hir_passes::auto_vectorize`) is **PARTIAL**: it
+> rewrites affine same-index element-wise loops (map / zip-map / AXPY
+> over `+ - *`, integer negation, and a non-trapping literal-divisor
+> `/`). It does **not** yet cover reductions (`sum`/`dot`), shifted-index
+> stencils, widening maps, or float negation — those loops fall back to
+> the LLVM-delegated hint path. See [`auto-vectorize.md`](auto-vectorize.md)
+> §"what is *not* yet covered" and
+> [`../../roadmap/remaining.md`](../../roadmap/remaining.md).
 
 ## Navigation
 

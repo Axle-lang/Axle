@@ -279,6 +279,61 @@ fn isValid(payload : string) : bool {
 document tree. For value extraction, run a `Pattern` (regex) over
 the raw text, or keep the payload flat enough to slice by hand.
 
+## CSV rows
+
+`std/text/csv` is an RFC 4180 single-row parser written in pure Axle. It
+reads one row at a time by index — no array is materialised — so you loop
+over the fields with `csvFieldCount` + `csvField`:
+
+```axle
+use std::text::csv;
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let row : string = "alice,\"Smith, Jr.\",42";
+    let n : i32 = csv::csvFieldCount(row);       // 3 — quoting-aware
+    let i : i32 = 0;
+    while (i < n) {
+        Console::println(csv::csvField(row, i));  // alice / Smith, Jr. / 42
+        i = i + 1;
+    }
+    return 0;
+}
+```
+
+A quoted field (`"…"`) may contain commas, and a doubled `""` inside it
+is a literal `"`. `csvField(row, i)` throws `IndexOutOfBoundsException`
+past the last field — the `!` clause above propagates it.
+
+To *write* a row, `csvEncode` wraps a field in quotes only when it has to
+(the field contains a comma, quote, or newline); `csvJoin2` encodes two
+fields and joins them with a comma:
+
+```axle
+csv::csvEncode("plain")          // "plain"        — no quoting needed
+csv::csvEncode("has,comma")      // "\"has,comma\"" — quoted
+```
+
+`csvJoin2` joins two **already-encoded** fields with a comma — encode
+each field first, then join (it does no quoting of its own):
+
+```axle
+csv::csvJoin2(csv::csvEncode("a,b"), csv::csvEncode("c"))   // "\"a,b\",c"
+```
+
+Wider rows compose: `csvJoin2(csvJoin2(a, b), c)`, or just build the row
+with a `StringBuilder` and `csvEncode` each cell as you go.
+
+| Function | Effect |
+|---|---|
+| `csvFieldCount(row)` | number of fields in one row (quoting-aware) |
+| `csvField(row, i)` | the i-th field, unquoted — throws `IndexOutOfBoundsException` |
+| `csvEncode(field)` | quote a field iff it contains `,` `"` or newline |
+| `csvJoin2(a, b)` | join two already-encoded fields with a comma |
+
+Multi-line records (a `"` straddling a newline) are not supported — feed
+each physical line separately. Split a multi-row document on `"\n"` first
+(see [Patterns § Splitting](#splitting) below), then parse each line.
+
 ## Regex
 
 `std::text::regex` (alias `std::regex`) is a `Pattern` / `Matcher`
@@ -312,11 +367,21 @@ lookaround.
 ```axle
 use std::text::encoding;
 
-let bytes : string = encoding::base64Encode("Hello");
-let plain : string = encoding::base64Decode(bytes);     // "Hello"
+fn roundTrip() : string ! ParseException {
+    let bytes : string = encoding::base64Encode("Hello");   // "SGVsbG8="
+    let plain : string = encoding::base64Decode(bytes);     // "Hello"
 
-let hex : string = encoding::hexEncode("AB");           // "4142"
+    let hex : string = encoding::hexEncode("AB");           // "4142"
+    let back : string = encoding::hexDecode(hex);           // "AB"
+    return plain;
+}
 ```
+
+The *encode* direction never fails ; the *decode* direction throws
+`ParseException` on malformed input (a bad base64 symbol, an odd-length
+hex string, bytes that aren't valid UTF-8), so `base64Decode` /
+`hexDecode` must sit in a function that lists `! ParseException` or
+wraps the call in a `catch`.
 
 ## URLs
 
@@ -341,7 +406,77 @@ let c : i64 = hashing::hashCombine(h, hashing::hashI64(42));
 
 These are fast **non-cryptographic** hashes. For integrity
 checksums (CRC-32, Adler-32), see `std/text/checksum` — neither
-module substitutes for a cryptographic hash.
+module substitutes for a cryptographic hash:
+
+```axle
+use std::text::checksum;
+
+let sum : i64 = checksum::crc32("hello");        // 907060870
+let adl : i64 = checksum::adler32("hello");
+```
+
+`crc32Update(seed, data)` / `adler32Update(seed, data)` fold more bytes
+into a running checksum — pass the previous result as `seed` to hash a
+stream in chunks.
+
+## UUIDs
+
+`std/text/uuid` generates and validates version-4 (random) UUIDs:
+
+```axle
+use std::text::uuid;
+
+fn main() : i32 ! ParseException {
+    let id : string = uuid::uuidV4();            // "f47ac10b-58cc-4372-a567-0e02b2c3d479"
+    let hex : string = uuid::uuidV4Hex();        // same, 32 hex chars, no dashes
+
+    if (uuid::uuidIsValid(id)) { Console::println("ok"); }
+
+    let canon : string = uuid::uuidNormalize("F47AC10B-58CC-4372-A567-0E02B2C3D479");
+    // → "f47ac10b58cc4372a5670e02b2c3d479" — dashes stripped, lowercased;
+    //   throws ParseException on a non-UUID
+    return 0;
+}
+```
+
+| Function | Effect |
+|---|---|
+| `uuidV4()` | fresh random UUID, canonical 36-char dashed form |
+| `uuidV4Hex()` | fresh random UUID, 32 hex chars, no dashes |
+| `uuidIsValid(s)` | `true` iff `s` is a well-formed UUID, dashed or not (never throws) |
+| `uuidNormalize(s)` | the 32 hex digits, dashes stripped and lowercased — throws `ParseException` |
+
+`uuidV4` draws from a cryptographically-seeded generator, so the values
+are suitable as unguessable identifiers.
+
+## Semantic versions
+
+`std/text/version` parses and compares [semver](https://semver.org)
+strings — the common "is this release newer" question, done right (so
+`1.10.0` sorts *after* `1.2.0`, which a plain string compare gets wrong):
+
+```axle
+use std::text::version;
+
+fn main() : i32 ! ParseException {
+    let cmp : i32 = version::versionCompare("1.2.0", "1.10.0");   // -1 (older)
+    if (version::versionIsValid("2.0.1-rc.1")) { Console::println("valid"); }
+
+    let major : i32 = version::versionMajor("2.0.1");            // 2
+    let pre : string = version::versionPrerelease("2.0.1-rc.1"); // "rc.1"
+    return cmp;
+}
+```
+
+| Function | Effect |
+|---|---|
+| `versionCompare(a, b)` | `-1` / `0` / `1` — precedence-correct (`prerelease < release`) |
+| `versionIsValid(v)` | `true` iff `v` parses as semver (never throws) |
+| `versionMajor/Minor/Patch(v)` | the numeric components — throw `ParseException` |
+| `versionPrerelease(v)` / `versionBuild(v)` | the `-…` / `+…` tags, or `""` |
+
+`versionCompare` orders by major, minor, patch, then prerelease per the
+semver spec — a release always outranks its own prereleases.
 
 ## Patterns
 

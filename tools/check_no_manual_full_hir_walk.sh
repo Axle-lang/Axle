@@ -68,6 +68,11 @@ ALLOWLIST=(
     'crates/axle_sema/src/hir_analyses/loop_shape.rs'
     # nonneg pre-pass: threads the accumulating non-negative-local set.
     'crates/axle_sema/src/hir_analyses/index_signedness/nonneg.rs'
+    # Value-range interpreter: a flow-sensitive abstract interpreter that
+    # threads a `LocalId → Interval` environment, joins it at branch
+    # merges, and drives loop bodies to a widened fixpoint — control-/
+    # data-flow state a uniform node visit cannot carry.
+    'crates/axle_sema/src/hir_analyses/range/interp.rs'
     # Loop-unroll heuristic detectors: bounded predicate walks that
     # stop at the first match / nested-loop boundary.
     'crates/axle_sema/src/hir_analyses/loop_unroll/nested.rs'

@@ -1,0 +1,356 @@
+# Value-range analysis — bounds-check & div-guard elision
+
+Two read-only guard-elision analyses that share one idea: a **runtime
+safety guard is dead when sema can prove the fact it checks**. Both stamp
+that proof on the HIR and let codegen drop the guard — *sema decides,
+codegen transcribes* (CONV-001). Neither ever asks codegen to re-derive
+anything; codegen reads a field and either emits the guard or does not.
+
+- **`range`** (`hir_analyses/range/`) — a forward abstract interpreter
+  over an integer-interval lattice that elides the **array bounds check**
+  on every index proven within `[0, N)` of a static-length receiver.
+- **`div_guard`** (`hir_analyses/div_guard.rs`) — a one-shot syntactic
+  scan that elides the **signed `div`/`mod` UB guard** on a divisor
+  proven `>= 1`.
+
+They are scheduled adjacently (`… index_signedness → scalar_signedness →
+div_guard → range → main_signature …`, see
+[`../analyses/lowering-stamps.md`](lowering-stamps.md) for the full
+table). `range` runs last of the three because the sound way to recover
+`div_guard`'s *variable* divisor case is the same interval domain (see
+[§div_guard](#sibling-signed-divmod-guard-elision-div_guard) below).
+
+> **STATUS**: SHIPPED. Both stamps are optimisation-only — an un-run pass
+> leaves every guard in place, which is correct, just unoptimised (see
+> [§Soundness](#soundness-the-only-thing-that-matters)).
+
+---
+
+## What `range` stamps
+
+The only durable output is the per-node bounds policy:
+
+| Stamps onto | Field | Written value |
+|---|---|---|
+| `HirIndexExpr` (a read `arr[i]`) | `check: BoundsCheckPolicy` | `Elided` (never `Checked`) |
+| `HirLValue::Index` (a write `arr[i] = …`) | `check: BoundsCheckPolicy` | `Elided` (never `Checked`) |
+
+Codegen's index lowering (`crates/axle_codegen/src/hir_codegen/mem/index/gep.rs`)
+reads `check`: a `Checked` index emits the `icmp uge idx, N → axle_panic_oob`
+trap before the GEP; an `Elided` index emits the bare `inbounds` GEP with
+no trap. The pass **only ever writes `Elided`** — it can tighten a guard
+away but never re-introduce one, so an index already proven at lowering
+(or by the auto-vectoriser, whose vector `Load`/`Store` builtins are
+`Elided` by contract) is untouched.
+
+`Elided` is *default-safe by omission*: the field is `Checked` unless
+this pass proves otherwise, so an un-run `range` pass (or one that fails
+to converge) simply keeps every trap.
+
+---
+
+## The abstract domain — kernel interval lattice
+
+The domain is `axle_sema_kernel::interval::Interval`
+(`crates/axle_sema_kernel/src/interval.rs`) — pure, language-agnostic L0
+mechanism (R-09; the kernel owns the algebra and the convergence, never
+an Axle type). See [`../../overview/crate-layout.md`](../../overview/crate-layout.md)
+for the L0 kernel's place in the layering.
+
+```
+Interval ::= Empty            (⊥ — no concrete value: unreachable / contradiction)
+           | Range { lo, hi } (lo ≤ hi, endpoints i128; NEG_INF / POS_INF = ∓∞)
+```
+
+`top()` = `[−∞, +∞]` (⊤, every integer). Endpoints are `i128`, wide
+enough to hold every `i64` (and narrower) Axle value with headroom, so
+`i128::MIN` / `i128::MAX` are the `∓∞` sentinels no real value collides
+with. Every arithmetic transfer **saturates** to those sentinels rather
+than wrapping — an abstract bound that overflows i128 is simply
+"unbounded on that side", which is sound (a superset of the concrete
+set).
+
+Lattice operations:
+
+- **`join` (⊔)** — smallest range covering both (a control-flow merge).
+- **`meet` (⊓)** — intersection, ⊥ if disjoint (constraint refinement).
+- **`le` (⊑)** — subset order; ⊥ ⊑ everything.
+- **`widen` / `widen_thresholds`** — the loop-fixpoint termination
+  guarantee (see [§Fixpoint](#fixpoint-with-threshold-widening)).
+
+Monotone integer transfer functions: `add` / `sub` / `mul` / `neg`
+(min/max of endpoint combinations, saturating), plus the two facts that
+make masked / modulo indices provable:
+
+- **`and_mask(mask)`** — `x & maskLit` with `mask >= 0` is `[0, mask]`
+  (every set bit is within the mask). This is exactly what a
+  power-of-two-sized hash table's `slot = h & (cap-1)` relies on: `h &
+  (cap-1) ∈ [0, cap-1] ⊂ [0, cap)`.
+- **`rem_const(c)`** — `x % c` for constant non-zero `c`: `[0, |c|-1]`
+  when the dividend is proven non-negative, else the symmetric signed
+  remainder `[-(|c|-1), |c|-1]`.
+
+Index-fitness is the single query codegen safety hinges on:
+`Interval::fits_index(len)` = every value is in `[0, len)` (`lo >= 0 &&
+hi < len`). ⊥ vacuously fits (unreachable code proves anything, and the
+degenerate zero-arm `match` is guarded against reaching an index proof in
+`eval`).
+
+The lattice also carries `excludes_zero` / `excludes_neg_one` /
+`is_positive` — the divisor predicates `div_guard`'s eventual
+interval-backed form will consume.
+
+---
+
+## The abstract interpreter
+
+Split across the `range/` submodules:
+
+| Module | Role |
+|---|---|
+| `mod.rs` | Entry `run` + per-function `RangeCtx` (poison set, buffer counts, local type-ranges, widening thresholds) |
+| `env.rs` | The abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env` / `receiver_static_len` |
+| `interp.rs` | Structured statement interpreter (`exec_block` / `exec_stmt`) + the loop fixpoint (`run_loop`) + guard narrowing (`narrow_true`) |
+| `eval.rs` | The expression evaluator (`eval`) — threads embedded writes, stamps index sites |
+| `eval_pure.rs` | Read-only sub-expression evaluator for range bounds / loop-guard RHS (no embedded write) |
+
+### The environment (`env.rs`)
+
+`Env` is a map `LocalId → Interval`, **canonical**: an absent key means
+⊤ (unknown). ⊤-valued keys are never stored, so map equality is a sound
+fixpoint test and the state stays bounded. Everything over-approximates:
+a local that is absent, or poisoned, reads as ⊤ and therefore can never
+be proven in bounds — its index stays `Checked`.
+
+- `join_env` keeps only the **intersection** of keys: a key present in
+  one side has ⊤ on the other, so its join is ⊤ and is dropped.
+- `env_set` confines the stored interval to the local's **declared
+  integer width** before storing (the two's-complement store clamp,
+  see [§Soundness](#soundness-the-only-thing-that-matters)).
+
+### Forward interpretation (`interp.rs`)
+
+`exec_block` threads `env` left-to-right through the statements and the
+trailing block expression. `exec_stmt` handles the full `HirStmtKind`
+surface structurally:
+
+- **straight-line code** threads the env through;
+- **`if`** interprets both arms from a cloned entry env and `join_env`s
+  the two exits at the merge;
+- **`while` / `do-while` / `for` / `for-of`** run to a fixpoint
+  (`run_loop`), then stamp the body once with the converged loop-head
+  invariant;
+- **`try/catch`** starts each handler from the pre-try env (a throw can
+  leave the try block at any point — conservative), then joins;
+- **`match` / ternary / null-coalesce** clone the env per branch and
+  join;
+- **compiler-inserted releases** (`Free`, `DropArray`, `ReclaimSlot`, …)
+  and control markers (`Break`, `Continue`) carry no tracked write and
+  pass the env through unchanged — the arm is exhaustive, so a new
+  `HirStmtKind` breaks the build (CONV-003 discipline).
+
+### Expression evaluation (`eval.rs`)
+
+`eval(ctx, env, expr, stamp)` computes an expression's abstract
+`Interval` **while threading the environment through every embedded
+write** — Axle assignments / `++` / compound ops are expressions, so an
+`arr[d += C]` must see the post-increment value. Key rules:
+
+- `IntLiteral(n)` → `[n, n]`; `Local(id)` → `env_get` (⊤ if poisoned /
+  absent).
+- `+ − × << unary‑` → the interval transfer, then **`fit_or_top`**: the
+  math interval is a sound value bound only when it wholly fits the
+  result type (no wrap possible); otherwise ⊤.
+- `x % C` (literal `C`) → `rem_const`; `x & maskLit` → `and_mask`.
+- `Cast` — `IntWidening` keeps the value exactly; `IntTruncation` keeps
+  it **iff** the operand already fits the narrower type (`fit_or_top`);
+  every other cast → ⊤ (a `_` default: any cast kind added later reads as
+  ⊤, never a wrong range).
+- `Index` — descend into receiver + idx, then (in `stamp` mode)
+  `maybe_elide`: if `receiver_static_len` gives `N` and the index
+  interval `fits_index(N)`, write `Elided`.
+- containers (`Call`, `*Alloc`, `StructInit`, …) descend to reach nested
+  index sites but yield ⊤ as their own value.
+
+`eval_pure` is the read-only twin used for `for-of` range bounds and the
+RHS of a loop guard — where no store is expected. Best-effort: any shape
+it does not model yields ⊤ (a wider bound), and its saturating arithmetic
+only over-approximates, so a bound it returns is never tighter than
+reality.
+
+### Loop-guard narrowing (`narrow_true`)
+
+Where the guard provably dominates the body (a `while` / `for` head,
+never a `do-while` tail), the body env is refined under "condition is
+true": `while (j < N)` lets the body see `j <= N-1`. Only the simple
+`Local <cmp> expr` (and its mirror `N > j`) and `&&` shapes tighten a
+range via `Interval::meet`; every other condition leaves the env
+unchanged (sound — a missed refinement only keeps a wider, still-valid
+range).
+
+### `for-of` induction seeding
+
+A `for v of lo..hi` seeds `v` to `[lo, hi-1]` (exclusive) / `[lo, hi]`
+(inclusive) each round — **only** when the loop body never writes `v`
+(`collect_binding_writes`), since a body reassignment would break the
+loop-control range assumption (mirrors the demotion in
+[`index_signedness`](lowering-stamps.md#index_signedness)). This is the
+common `for i of 0..arr.len { arr[i] }` elision.
+
+---
+
+## Fixpoint with threshold widening
+
+`run_loop` solves each loop to a fixpoint over the environment, then
+stamps its body once with the **converged loop-head invariant** — an
+over-approximation of every iteration's state, which is what makes an
+elision *inside* a loop sound.
+
+```
+head ← entry (+ induction seed)
+repeat up to WIDEN_ROUND_LIMIT (32):
+    body_exit ← transfer(head)            # one dry iteration (stamp = false)
+    cand      ← join_env(head, body_exit) # (+ re-seed induction)
+    widened   ← widen_env(head, cand)     # the termination lever
+    if widened == head: converged; break
+    head ← widened
+stamp_head ← converged ? head : ⊤ (empty env)   # cap exhaustion ⇒ no elision
+transfer(stamp_head, stamp = true)        # the real stamping pass
+```
+
+Plain interval widening (`Interval::widen`) pushes any outward-moving
+endpoint straight to ∓∞ so the ascending chain stabilises in one step.
+That is too blunt for the workloads that matter: a bound a **modulus or
+mask re-establishes every iteration** would be thrown away.
+
+**Threshold widening** (`Interval::widen_thresholds`) fixes that. The
+per-function `widen_thresholds` ladder (collected once in
+`collect_widen_thresholds`) holds, for every `x % C` in the body, the
+landmarks `C-1` / `-(C-1)`, and for every `x & mask`, the value `mask`.
+An outward-moving endpoint snaps to the **tightest threshold still
+covering the new value** instead of jumping to ∓∞. So for the classic LCG
+
+```
+seed = 12345;
+while (true) {
+    seed = (seed * 1103515245) % 2147483647;   // pinned to [0, M-1] each iter
+    x = arr[seed % 20000];                      // ∈ [0, 19999] ⊂ [0, 20000)
+}
+```
+
+the `hi = M-1` landmark stops `seed`'s widening at `2147483646` rather
+than `+∞`, keeping `seed` provably non-negative; `seed % 20000` then fits
+`[0, 20000)` and the bounds check is elided. On top of the ladder,
+`widen_env` clamps the widened result back up to `[0, +∞)` **when the
+post-join value is non-negative**, preserving the `lo = 0` of a
+non-negative induction.
+
+Both refinements stay **sound** (the result ⊒ both inputs) and
+**terminating** (each endpoint climbs a finite ladder `{concrete} ∪
+thresholds ∪ {∓∞}` monotonically, so the ascending chain stabilises).
+`WIDEN_ROUND_LIMIT = 32` caps the rounds; exhausting it falls back to the
+⊤ stamping head — every index stays `Checked`, sound and just
+unoptimised.
+
+---
+
+## Soundness — the only thing that matters
+
+A wrongly-elided bounds check is a memory-safety hole (an OOB read/write
+with the trap removed), so the analysis is conservative *by
+construction*. Five load-bearing guarantees:
+
+1. **⊤ is the default everywhere.** An unmodelled expression, an
+   untracked / poisoned local, or a loop that fails to converge yields ⊤,
+   which never `fits_index` any length. The pass writes `Elided` only on a
+   positive proof, `Checked` never.
+
+2. **Two's-complement wrap clamp (`fit_or_top`).** Axle integer `+ − × <<
+   unary‑` **wrap** in two's complement (codegen emits `add` / `mul` with
+   no `nsw`), so a math interval that overflows the result type is *not* a
+   sound value bound — the wrapped concrete value can land anywhere,
+   negatives included. `fit_or_top` keeps the interval only when it wholly
+   fits the type; otherwise ⊤. This is why the i64 LCG elides but the same
+   LCG at i32 width does not (`seed * 1103515245` overflows i32
+   immediately → ⊤ → the modulo is symmetric → the index is not provably
+   non-negative → `Checked`).
+
+3. **Store-side width clamp (`env_set`).** The twin of `fit_or_top` on the
+   store path: an interval written to a local is first confined to the
+   local's declared integer width. An accumulator widened to `[1, +∞)` and
+   stored in an `i32` does not stay `[1, +∞)` — the concrete value wraps
+   and can be negative — so it collapses to ⊤. This is what makes a later
+   `x % C` / `x & mask` on a *stored* local sound. (`local_ranges` is
+   built from each `HirLocal`'s declared type via `int_type_range`.)
+
+4. **Address-of poisoning.** A local whose address is taken (`&local`)
+   opens a store channel this value-blind pass cannot follow, so it is
+   demoted to ⊤ for the whole function (`PoisonCollector`, mirroring
+   `div_guard` / `index_signedness`). `env_get` masks even a stored value
+   for a poisoned local.
+
+5. **Length read from codegen's exact source (`receiver_static_len`).**
+   The length `N` proven against is read from the identical source codegen
+   builds the GEP against — `direct_array.and_then(static_array_len)
+   .or(static_buf_count)`: the static-array element count of the
+   pointer-peeled receiver type first, then a `Local` receiver's
+   `static_buf_count` (a `T[N]` / `malloc<T>(N)` const-count buffer). A
+   dynamic `T[]` (runtime length) has no compile-time `N` and is left
+   `Checked`. Proving `idx < N` here bounds the very allocation the
+   `inbounds` GEP is built against.
+
+---
+
+## Sibling: signed div/mod guard elision (`div_guard`)
+
+`hir_analyses/div_guard.rs` populates `HirProgram::div_guard_safe:
+HashSet<HirNodeId>` — the `ArithBinary` `Div` / `Mod` nodes whose divisor
+is provably `>= 1`. Codegen (`ops::arith`) drops the whole signed UB
+guard for a node in the set.
+
+**Why `>= 1` kills the whole guard.** A signed `div`/`mod` traps in two
+shapes, and a positive divisor makes **both** impossible at once:
+
+- `divisor == 0` — the divide-by-zero trap;
+- `divisor == -1 && dividend == INT_MIN` — the `sdiv` overflow trap
+  (`INT_MIN / -1` is not representable).
+
+So when the divisor is proven `>= 1` the guard is dead, and dropping it
+lifts the `idiv`'s panic edge off the loop's critical path — unblocking
+LLVM loop scheduling.
+
+**Proof rule — sound, intentionally narrow.** The divisor is accepted as
+`>= 1` **only when it is a positive integer literal** (`>= 1`). That is
+the sole shape whose value is fixed at compile time and cannot wrap.
+
+A **variable** divisor proven `>= 1` by arithmetic reasoning is *refused*
+here. Axle integers wrap in two's complement, so a "monotone" local (`let
+d = 1; d += C`) can wrap past `INT_MAX` back to `0` / `-1`, at which point
+the elided guard was the only thing between the program and a `SIGFPE` /
+an `INT_MIN / -1` overflow. This is exactly the wrap trap `range`'s
+`fit_or_top` / `env_set` clamps defend against — so the sound way to
+recover the variable-divisor case is to consult `range`'s interval for
+the divisor (`Interval::is_positive` / `excludes_zero` /
+`excludes_neg_one`) and stamp when it is provably positive. Wiring that
+into this stamp is tracked in the roadmap; until then a variable divisor
+keeps its guard.
+
+**Belt-and-braces.** A literal divisor is usually strength-reduced to a
+magic multiply by `codegen::ops::const_div` (no `idiv`, no guard at all),
+so this stamp is the residual path for the literal `idiv` sites that
+survive that rewrite. Like `range`, it is default-safe: an empty set (or
+un-run pass) keeps every guard — correct, just unoptimised — so it
+carries no `analyses_run` bit.
+
+---
+
+## See also
+
+- [`lowering-stamps.md`](lowering-stamps.md) — the sibling per-node
+  stamps (`index_signedness` feeds the same GEP path; `scalar_signedness`
+  the same wrap-aware signedness discipline)
+- [`../../overview/crate-layout.md`](../../overview/crate-layout.md) — the
+  L0 `axle_sema_kernel` (interval lattice + dataflow engines) and R-09
+- [`shape.md`](shape.md) · [`effects.md`](effects.md) — the other analyses
+- `crates/axle_codegen/src/hir_codegen/mem/index/gep.rs` — the `Elided`
+  consumer (bounds-check emission)

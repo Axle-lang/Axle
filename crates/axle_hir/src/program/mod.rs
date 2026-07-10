@@ -179,6 +179,18 @@ pub struct HirProgram {
     /// for them (still emitting alloca / zero-init / RTTI). Not serialised.
     pub inlined_ctor_sites: std::collections::HashSet<HirNodeId>,
 
+    /// `HirNodeId`s of `ArithBinary` `Div` / `Mod` nodes whose signed UB
+    /// guard (the `divisor == 0` **and** `INT_MIN / -1` overflow checks)
+    /// is provably dead because the divisor is proven `>= 1` — a positive
+    /// integer literal, or a local whose `let` init is a literal `>= 1`
+    /// and every write to it is a non-negative monotone add. Codegen's
+    /// `ops::arith` reads this set and drops the guard for a listed node,
+    /// so the `idiv`'s panic edge no longer blocks LLVM loop scheduling.
+    /// Sema's `hir_analyses::div_guard` is the sole writer; an empty set
+    /// (the default, and what an un-run pass leaves) keeps every guard —
+    /// correct, just unoptimised. Rebuilt every compile; not serialised.
+    pub div_guard_safe: std::collections::HashSet<HirNodeId>,
+
     /// Per `Call` expression (`HirNodeId`), the owned-local scope-exit
     /// cleanups that were active at that call point, in LIFO drop order.
     /// When a callee throws and the exception propagates out of the

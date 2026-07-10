@@ -46,8 +46,12 @@ compiler does the optimisations a hand-tuned C version would.
   Hashable, ToString, Clone)` to drop the hand-written boilerplate —
   see [Generics and traits](./language/generics-and-traits.md).
 - **No GC, no borrow checker.** Every `new T(...)` lands in the
-  right storage tier automatically — see
-  [Memory model](./memory/memory.md) for the rules you can
+  right storage tier automatically. The compiler proves the
+  cheapest safe home for each object across four tiers — **stack**
+  (never escapes), **arena** (request-scoped, bulk-reset),
+  **heap** (single owner), and **`Shared<T>`** (refcounted,
+  cross-thread) — with no GC pauses and no lifetime annotations.
+  See [Memory model](./memory/memory.md) for the rules you can
   rely on.
 - **Error sets in the type.** A function's failure set is part of its
   return type — `: R ! E1, E2` ("returns `R`, or fails with `E`").
@@ -62,6 +66,14 @@ compiler does the optimisations a hand-tuned C version would.
   [SIMD and auto-vectorisation](./vectorisation/simd.md).
 - **Deterministic cleanup with `defer`.** No try-with-resources
   ceremony — `defer f.close();` runs on every exit path.
+- **Two worlds of concurrency, one language.** Threads and
+  coroutines are separate, deliberate surfaces. `spawn f(x)` runs
+  `f` on its own OS thread and hands back a `Task<T>` you settle
+  with `t.join()`; `async fn` / `await` run cooperative coroutines
+  on an event loop and yield a `Future<T>`. The compiler keeps the
+  two apart — `await` on a `Task` is rejected with a hint pointing
+  you at `.join()` — so you always know whether a call costs a
+  thread or a coroutine. See [Multithreading](./concurrency/multithreading.md).
 - **Familiar stdlib.** `ArrayList<T>`, `HashMap<K,V>`,
   `Console::println`, `IOException` — the names you already
   know, in the [Standard library](./stdlib/overview.md).

@@ -147,7 +147,7 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
 /// values would be unsound for over-aligned types we don't support.
 /// The element-type alignment is taken as `min(elem_size, 16)` —
 /// matches what clang attaches when lowering `malloc(sizeof(T) * N)`.
-fn attach_alloc_align<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn attach_alloc_align<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     site: CallSiteValue<'ctx>,
     elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
@@ -162,7 +162,7 @@ fn attach_alloc_align<'ctx, 'hir>(
 /// Attach `dereferenceable_or_null(N)` on a malloc/calloc return so
 /// LLVM knows the resulting pointer either points at `N` valid bytes
 /// or is null (the libc OOM contract).
-fn attach_dereferenceable<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn attach_dereferenceable<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     site: CallSiteValue<'ctx>,
     bytes: u64,
@@ -307,8 +307,10 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Emit a call to the libc `malloc(i64)` declaration with an `i64`
-    /// byte count, attaching `elem_ty`'s alignment to the result. The
-    /// one choke point for the dynamic-size heap path: inkwell's
+    /// byte count, attaching `elem_ty`'s alignment to the result (and
+    /// `dereferenceable_or_null(N)` when the byte count is a compile-time
+    /// constant). The one choke point for the dynamic-size heap path:
+    /// inkwell's
     /// `build_array_malloc` / `build_malloc` auto-declare `malloc` with
     /// their own (32-bit) size type, which then collides with the
     /// `malloc(i64)` the static paths emit — two disagreeing signatures
@@ -326,6 +328,15 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .ir()
             .call(malloc, &[size_bytes.into()], labels::LL_MALLOC_ARR)?;
         attach_alloc_align(self, site, elem_ty);
+        // A compile-time-constant request size (e.g. the const-count
+        // `malloc<T>(N)` buffer routed through here) lets LLVM know the
+        // returned pointer is `dereferenceable_or_null(N)` — the libc OOM
+        // contract — so loads through it can be hoisted / vectorised. A
+        // dynamic size (the checked-`umul` product) folds to no constant
+        // and is left unannotated.
+        if let Some(bytes) = size_bytes.get_zero_extended_constant() {
+            attach_dereferenceable(self, site, bytes);
+        }
         Ok(expect_ptr(
             llvm_helpers::call_site_basic(site)
                 .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,

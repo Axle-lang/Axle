@@ -8,23 +8,26 @@
 //! lowerings recover the libc allocation base via
 //! [`dynamic_array_alloc_base`] before releasing it.
 //!
-//! Sema rejects a non-integer count up front; a literal zero or
-//! negative count is *not* a specialised literal in sema and reaches
-//! codegen under the runtime guard (`count > 0`) below. The guard runs
-//! before the allocation: `malloc(0)` is platform-dependent and a
-//! negative `count` underflows to a huge size on the unsigned-mul path
-//! inside LLVM, so the guard turns "garbage allocation + eventual
-//! segfault on access" into a clean abort at the offending call site.
+//! Sema rejects a non-integer count up front. A count of zero is a
+//! valid empty allocation: the buffer always carries the
+//! `[capacity|length]` header, so the real request is `header + 0`
+//! bytes — never a platform-dependent `malloc(0)`. Only a **negative**
+//! count is rejected by the runtime guard (`count >= 0`) below: it
+//! underflows to a huge size on the unsigned-mul path inside LLVM, so
+//! the guard turns "garbage allocation + eventual segfault on access"
+//! into a clean abort at the offending call site.
 //!
 //! The guard is elided only when sema's
 //! `axle_sema::hir_analyses::alloc_routing::decide_malloc_array` proves
-//! the count is a literal `> 0` and stamps [`MallocRuntimeCheck::None`].
-//! Every other count — a literal `0` / negative, or a dynamic
-//! expression — carries [`MallocRuntimeCheck::RequireNonZero`], and
+//! the count is a non-negative literal (`>= 0`) and stamps
+//! [`MallocRuntimeCheck::None`]. A negative literal or a dynamic
+//! expression carries [`MallocRuntimeCheck::RequireNonNegative`], and
 //! codegen emits the guard.
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::aggregates::array::static_size_bytes;
+use crate::hir_codegen::aggregates::array::{
+    attach_alloc_align, attach_dereferenceable, static_size_bytes,
+};
 use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::ProgramCodegen;
@@ -42,8 +45,8 @@ use inkwell::IntPredicate;
 /// `[ capacity | length ]` header plus `count * sizeof(T)` data bytes
 /// and returns the pointer to element 0 (past the header).
 ///
-/// Emits a runtime `count > 0` guard when sema stamped
-/// `MallocRuntimeCheck::RequireNonZero` — see module docs.
+/// Emits a runtime `count >= 0` guard when sema stamped
+/// `MallocRuntimeCheck::RequireNonNegative` — see module docs.
 ///
 /// `strategy` is the sema-stamped allocation tier. A constant
 /// `malloc<T>(N)` whose total reaches `HUGE_PAGE_MIN_BYTES` is stamped
@@ -65,8 +68,8 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let count_raw = cg.lower_int(count)?;
     // Guard at the source width: after widening a negative count would
-    // read as a huge positive value and slip past the `SLE 0` test.
-    if matches!(runtime_check, MallocRuntimeCheck::RequireNonZero) {
+    // read as a huge positive value and slip past the `SLT 0` test.
+    if matches!(runtime_check, MallocRuntimeCheck::RequireNonNegative) {
         emit_array_size_guard(cg, count_raw)?;
     }
     let count = widen_count_to_i64(cg, count_raw)?;
@@ -134,6 +137,17 @@ fn emit_buffer_alloc<'ctx, 'hir>(
             let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
             let huge = cg.declare_runtime_fn(ops.allocator, huge_ty)?;
             let site = cg.ir().call(huge, &[total.into()], labels::LL_MALLOC_ARR)?;
+            // The huge buffer is a fresh, container-owned allocation
+            // (`noalias` comes from the `__axle_runtime_huge_alloc` decl):
+            // give the optimiser the element alignment, and — the huge tier
+            // is only stamped for a constant total — the
+            // `dereferenceable_or_null(N)` byte count, so loads through the
+            // buffer can be hoisted / vectorised. Parity with the const
+            // malloc/calloc array paths.
+            attach_alloc_align(cg, site, elem_ty);
+            if let Some(bytes) = total.get_zero_extended_constant() {
+                attach_dereferenceable(cg, site, bytes);
+            }
             Ok(expect_ptr(
                 llvm_helpers::call_site_basic(site)
                     .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
@@ -189,10 +203,12 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
 ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     let elem_size = static_size_bytes(elem_ty);
-    // A *constant* count reaching here is sema-proven positive (literal
-    // `≤ 0` is rejected upstream), so reading it zero-extended is the
-    // correct unsigned byte count; `checked_mul`/`checked_add` abort on
-    // the (unreachable) overflow rather than wrap.
+    // A *constant* count reaching here is sema-proven non-negative
+    // (a negative literal carries the runtime guard, which aborts
+    // ahead of this), so reading it zero-extended is the correct
+    // unsigned byte count — a zero count folds to the header size, a
+    // valid empty buffer; `checked_mul`/`checked_add` abort on the
+    // (unreachable) overflow rather than wrap.
     if let (Some(count_const), Some(sz)) = (count.get_zero_extended_constant(), elem_size) {
         let bytes = count_const
             .checked_mul(sz)
@@ -216,9 +232,10 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
 /// count to add (`Some(ARRAY_HEADER_SIZE)` for the `[cap|len]`-prefixed
 /// `malloc<T>(n)` buffer, `None` for a raw header-less data buffer).
 ///
-/// `count` is the positive element count (the `count > 0` guard runs
-/// ahead of this, so its unsigned interpretation is its true value) and
-/// `size_v` the element storage size. Without this guard a large runtime
+/// `count` is the non-negative element count (the `count >= 0` guard
+/// runs ahead of this, so its unsigned interpretation is its true
+/// value) and `size_v` the element storage size. Without this guard a
+/// large runtime
 /// `count` wraps the i64 product to a small value, the buffer is sized
 /// for that wrapped total while the header records the full `count`, and
 /// every subsequent indexed write runs past the allocation — silent heap
@@ -377,13 +394,18 @@ pub(in crate::hir_codegen) fn dynamic_array_alloc_base<'ctx, 'hir>(
     header_slot(cg, user_ptr, ARRAY_CAP_OFFSET, labels::LL_ARR_HDR_BASE_GEP)
 }
 
-/// Emit `if (count <= 0) { axle_panic_msg(...); unreachable; }`
-/// and leave the builder positioned in the `ok` continuation block
-/// so the caller can keep emitting the malloc.
+/// Emit `if (count < 0) { axle_panic_msg(...); unreachable; }` and
+/// leave the builder positioned in the `ok` continuation block so the
+/// caller can keep emitting the malloc.
+///
+/// A zero count is *not* rejected: it is a valid empty allocation
+/// (`header + 0` bytes, a header-only buffer). Only a negative count
+/// traps — it underflows the unsigned byte-size product to a huge
+/// value.
 ///
 /// The shared `emit_runtime_guard` helper owns the panic_bb /
 /// ok_bb / cond_branch / position_at_end dance — this site only
-/// builds the `count <= 0` condition.
+/// builds the `count < 0` condition.
 fn emit_array_size_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     count_v: inkwell::values::IntValue<'ctx>,
@@ -393,13 +415,13 @@ fn emit_array_size_guard<'ctx, 'hir>(
     let zero = count_v.get_type().const_zero();
     let bad = cg
         .ir()
-        .int_compare(IntPredicate::SLE, count_v, zero, labels::LL_ARR_SIZE_CMP)?;
+        .int_compare(IntPredicate::SLT, count_v, zero, labels::LL_ARR_SIZE_CMP)?;
     emit_runtime_guard(
         cg,
         bad,
         labels::LL_ARR_SIZE_PANIC,
         labels::LL_ARR_SIZE_OK,
         labels::LL_ARR_SIZE_ABORT,
-        axle_common::abi::ARRAY_ALLOC_COUNT_NONPOSITIVE_MSG,
+        axle_common::abi::ARRAY_ALLOC_COUNT_NEGATIVE_MSG,
     )
 }

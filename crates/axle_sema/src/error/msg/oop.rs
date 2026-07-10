@@ -131,6 +131,16 @@ impl SemanticError {
     );
 
     def_error!(
+        plain_new_into_shared(name: &str) = E0034,
+        "`new {name}(...)` allocates a plain owned object, but it is assigned to a \
+         `Shared<{name}>` slot — a non-shared allocation carries no reference-count \
+         header, so the runtime would read the strong/weak counts off unrelated \
+         memory and corrupt the heap",
+        hint = "Allocate it shared with `new shared {name}(...)`, or share an \
+                existing value with `Shared::wrap(...)`."
+    );
+
+    def_error!(
         inheritance_cycle(name: &str) = E0032,
         "class `{name}` is part of an inheritance cycle — following its base \
          chain reaches `{name}` again",

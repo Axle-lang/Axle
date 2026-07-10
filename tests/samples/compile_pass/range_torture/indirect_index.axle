@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// Double indirection: `count[ b[k & 255] & 15 ]`. The outer index into `b` is
+// masked to [0, 255], and the VALUE read from `b` (arbitrary, wrapping) is
+// masked to [0, 15] for the inner index. Neither array access can escape, so
+// both checks are elidable — but a wrong elision anywhere corrupts the
+// histogram. Self-verifying: the bins must sum to K.
+fn main() : i32 {
+    let b : i32[256] = i32[256];
+    let count : i32[16] = i32[16];
+    let i : i32 = 0;
+    while (i < 256) {
+        b[i] = i * 1103515245 + 7; // arbitrary, wraps in i32
+        i = i + 1;
+    }
+    let z : i32 = 0;
+    while (z < 16) {
+        count[z] = 0;
+        z = z + 1;
+    }
+
+    let k : i32 = 0;
+    while (k < 256000) {
+        let outer : i32 = k & 255;         // [0, 255]
+        let idx : i32 = b[outer] & 15;      // [0, 15]
+        count[idx] = count[idx] + 1;
+        k = k + 1;
+    }
+
+    let total : i32 = 0;
+    let t : i32 = 0;
+    while (t < 16) {
+        total = total + count[t];
+        t = t + 1;
+    }
+    if (total != 256000) {
+        return 1;
+    }
+    Console::println(total);
+    return 0;
+}

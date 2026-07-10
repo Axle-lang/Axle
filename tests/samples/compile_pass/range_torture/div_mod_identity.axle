@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// The signed division identity `(n / d) * d + (n % d) == n` for a RUNTIME
+// divisor `d >= 1` over negative and positive dividends. This exercises the
+// div/mod lowering (magic-multiply where constant, `idiv` where variable) and,
+// crucially, the div-guard elision: after the soundness fix a *variable* d is
+// never proven positive, so its UB guard stays — but the identity must hold
+// regardless of whether the guard is present. A miscompiled remainder sign or a
+// broken magic-multiply breaks the identity and trips the counter.
+fn main() : i32 {
+    let bad : i32 = 0;
+    let d : i32 = 1;
+    while (d < 200) {
+        let n : i32 = -100000;
+        while (n < 100000) {
+            let q : i32 = n / d;
+            let r : i32 = n % d;
+            if (q * d + r != n) {
+                bad = bad + 1;
+            }
+            n = n + 337;
+        }
+        d = d + 1;
+    }
+    if (bad != 0) {
+        return 1;
+    }
+    Console::println(bad);
+    return 0;
+}

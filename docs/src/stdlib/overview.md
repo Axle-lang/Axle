@@ -10,10 +10,75 @@ Every public symbol in Axle's standard library is reachable
 from user code via `use`:
 
 ```axle
-use std::collections::ArrayList;     // import one symbol
-use std::numeric::random::nextI64;
+use std::collections::ArrayList;     // import one symbol (a type)
 use std::text;                        // or bind the module: text::parseI32("42")
+use std::numeric::random;             // bind, then call random::nextI64()
 ```
+
+## How the library is shaped
+
+Three recurring shapes cover almost every module. Recognising them
+tells you how to call a symbol before you open its reference page.
+
+- **Free functions** — a module exposes plain functions you call
+  module-qualified: `text::parseI32("42")`, `encoding::base64Encode(s)`,
+  `datetime::formatIso8601(ms)`. Bind the module once
+  (`use std::text;`) and reach every function through it —
+  `text::parseI32(…)`, never a one-function-per-line import list. When
+  a function's signature mentions a module-local *enum* (for example
+  `log::setLevel`, which takes a `LogLevel`), add a second `use` for the
+  enum *type* only — `use std::system::log; use std::system::log::LogLevel;`
+  — and keep calling through the module: `log::setLevel(LogLevel::INFO)`.
+  The type is imported; the functions never are.
+
+- **Façade classes** — a class with only *static* methods and no
+  instance state, reached through `::`. `Math::sqrt(2.0)`,
+  `System::now()`, `Random::seed(42)`. Several façades (`Math`,
+  `Console`) are auto-imported and need no `use`. A façade is just a
+  namespace for related operations — there is nothing to construct.
+
+- **Handle-backed classes** — a class wrapping a native resource behind
+  a single `handle : i64` field: file streams, `Pattern`, `Process`,
+  the `net` sockets. You construct one directly with
+  `new Foo(...)` — there is no factory function and no `Foo::create` —
+  and, because each satisfies the `Closeable` contract, you pair the
+  open with `defer close()` so the handle is released on every exit
+  path (the compiler enforces the close with `E0511`):
+
+  ```axle
+  let p : Pattern = new Pattern("[0-9]+");
+  defer p.close();
+  ```
+
+  Releasing a handle can itself fail, so `close()` carries `! IOException`
+  in its signature. A real program therefore either declares the set
+  onward (`fn main() : i32 ! IOException`) or wraps the work in
+  `try { … } catch e : IOException { … }` — the same no-silent-escape
+  rule every fallible call obeys, see [Error handling](../errors/error-handling.md).
+
+Ordinary data classes (`ArrayList<T>`, `HashMap<K,V>`, `StringBuilder`,
+`LocalDateTime`) are also built with `new`, but hold no OS handle, so
+they need no `close()`. A `string` handed to a collection is **moved**
+into it — see [Collections](../recipes/collections.md) for the `s + ""`
+copy idiom when the same value must live in two containers.
+
+### Recognising the shape at the call site
+
+The spelling of a name tells you which shape you are dealing with before
+you open its reference page :
+
+| You see… | It is a… | Reach it with |
+|---|---|---|
+| `mod::fn(args)` after `use std::mod;` | free function | bind the module, call through `mod::` |
+| `Class::method(args)`, nothing constructed | façade (static-only class) | call through `::`; some (`Math`, `Console`) are auto-imported |
+| `new Class(args)` then `.method(…)` | instance class | `new` to build; if it holds a handle, pair with `defer close()` |
+
+The rule of thumb: **capitalised name + `::` = façade or constructor**
+(a type), **lowercase name + `::` = module** (a namespace of free
+functions). A façade groups related operations behind a type with no
+state to construct ; a module groups free functions behind an import.
+Both read as `Name::thing`, and the case of `Name` is what tells them
+apart.
 
 ## Short module paths
 

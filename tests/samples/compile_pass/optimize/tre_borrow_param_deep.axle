@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// Tripwire for TRE over a non-owning pointer parameter. A class-typed
+// parameter is a `borrow`: reassigning its shadow local once per iteration
+// copies a pointer, with no refcount, free, or destructor to re-run. So it
+// is shadowable exactly like an `i32`, and `walk` runs in O(1) stack.
+// Without that, 2,000,000 tail frames SIGSEGV (exit None).
+class Box {
+    n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
+fn walk(b : Box, n : i32, acc : i32) : i32 {
+    if (n <= 0) { return acc; }
+    return walk(b, n - 1, acc + b.n);
+}
+
+fn main() : i32 {
+    let x = new Box(1);
+    let r : i32 = walk(x, 2000000, 0);
+    if (r != 2000000) { return 1; }
+    return 0;
+}

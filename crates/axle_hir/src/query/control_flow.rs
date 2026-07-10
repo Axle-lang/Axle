@@ -615,6 +615,7 @@ mod tests {
         let nc = HirNullCoalesce {
             lhs: Box::new(block_with_break()),
             rhs: Box::new(lit(0)),
+            branchless: false,
         };
         assert!(expr_can_break(&wrap(HirExprKind::NullCoalesce(nc))));
     }
@@ -624,6 +625,7 @@ mod tests {
         let nc = HirNullCoalesce {
             lhs: Box::new(lit(0)),
             rhs: Box::new(block_with_break()),
+            branchless: false,
         };
         assert!(expr_can_break(&wrap(HirExprKind::NullCoalesce(nc))));
     }
@@ -633,6 +635,7 @@ mod tests {
         let nc = HirNullCoalesce {
             lhs: Box::new(lit(1)),
             rhs: Box::new(lit(2)),
+            branchless: false,
         };
         assert!(!expr_can_break(&wrap(HirExprKind::NullCoalesce(nc))));
     }
@@ -646,6 +649,7 @@ mod tests {
         let nc = HirNullCoalesce {
             lhs: Box::new(block_with_break()),
             rhs: Box::new(lit(0)),
+            branchless: false,
         };
         let body = HirBlock::new(
             vec![HirStmt::new(
@@ -664,6 +668,7 @@ mod tests {
         let nc = HirNullCoalesce {
             lhs: Box::new(lit(1)),
             rhs: Box::new(lit(2)),
+            branchless: false,
         };
         let body = HirBlock::new(
             vec![HirStmt::new(
