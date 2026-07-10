@@ -102,10 +102,10 @@ fn pointer_wrapper_compatible(
         // hierarchy walker on the inner class ids, so a class pointer
         // flows into a base- or trait-typed slot (`Mem*` → `Reader`,
         // `Cat*` → `Animal`). The target is restricted to a bare `User`
-        // so a *wrapped* target (`Shared<Cell*>` = `HeapShared<Cell*>`)
-        // falls through to the same-wrapper arms below, which unwrap both
-        // sides — matching the inner whole wrapper here would wrongly
-        // reject `Shared<Cell> = new shared Cell()`.
+        // so a same-wrapper target (`HeapShared<Cls>`) falls through to
+        // the same-wrapper arms below, which unwrap both sides — matching
+        // the whole inner wrapper here would wrongly reject a class
+        // pointer flowing into a `HeapShared<Base>` slot.
         (HirType::HeapOwned(a), to @ HirType::User(_))
         | (HirType::HeapShared(a), to @ HirType::User(_))
             if a.peel_class_id().is_some() =>

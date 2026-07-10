@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 7
+// A `Shared<T> | null` field must accept a non-null `Shared<T>` value.
+// `new shared Node(7)` is a bare `HeapShared<Node>`; storing it into the
+// nullable field succeeds because the field annotation resolves to
+// `Nullable<HeapShared<Node>>` (bare element), matching the value. Were
+// the annotation to keep the class's owning wrap, the slot would read
+// `Shared<Node*>?` and reject the `Shared<Node>` value. The field aliases
+// the block (refcount inc); at scope exit the field and the original
+// alias each release once — exit 7 proves the strong count stays
+// balanced (a miscount would double-free → SIGSEGV).
+class Node {
+    v : i32;
+    next : Shared<Node> | null;
+
+    constructor(val : i32) {
+        self.v = val;
+        self.next = null;
+    }
+}
+
+fn main() : i32 {
+    let a = new shared Node(7); // inferred: bare Shared<Node>
+    let b = new Node(1);
+    b.next = a;
+    let n = b.next;
+    if (n != null) {
+        return n.v;
+    }
+    return 0;
+}

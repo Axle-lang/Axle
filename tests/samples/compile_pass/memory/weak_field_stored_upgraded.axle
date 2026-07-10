@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 42
+// A class `Weak<T>` field annotation resolves to the canonical bare
+// `HeapWeak<T>` — the same shape `Shared::downgrade` stamps — so storing
+// a downgrade into the field, then upgrading it back through a method,
+// reads the payload. The strong `s` stays live in `main`, so the weak
+// slot upgrades to a live `Shared<Cell>`. At scope exit the field's weak
+// slot is released once by `Holder::__dtor` (WeakDec) and the strong `s`
+// once (refcount dec) — exit 42 proves the strong / weak counts stay
+// balanced (a miscount would double-free → SIGSEGV).
+class Cell {
+    n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
+class Holder {
+    w : Weak<Cell>;
+
+    constructor(c : Shared<Cell>) {
+        self.w = Shared::downgrade(c);
+    }
+
+    fn peek(self) : i32 {
+        let up = Weak::upgrade(self.w);
+        if (up != null) {
+            return up.n;
+        }
+        return 0;
+    }
+}
+
+fn main() : i32 {
+    let s : Shared<Cell> = new shared Cell(42);
+    let h : Holder = new Holder(s);
+    return h.peek();
+}

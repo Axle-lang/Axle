@@ -365,8 +365,19 @@ impl<'a> ResolveCtx<'a> {
         match name {
             TASK_TYPE_NAME => HirType::Task(resolved_inner),
             FUTURE_TYPE_NAME => HirType::Future(resolved_inner),
-            SHARED_TYPE_NAME => HirType::HeapShared(resolved_inner),
-            WEAK_TYPE_NAME => HirType::HeapWeak(resolved_inner),
+            // `Shared<T>` / `Weak<T>` are themselves the reference
+            // wrapper for a class payload, so their element type is the
+            // bare `User(id)` — the exact form `new shared C`
+            // (`allocation::AllocShape::Shared`), `Shared::wrap`, and
+            // `Shared::downgrade` stamp on the runtime value. A class
+            // name resolves to `HeapOwned(User(id))` (classes are
+            // reference types); left in place that owning layer would
+            // make an annotated `Shared<Node>` read `HeapShared<Node*>`
+            // and fail to unify with the `HeapShared<Node>` a value
+            // carries. Peel the redundant owning wrap so annotation and
+            // value share one canonical form.
+            SHARED_TYPE_NAME => HirType::HeapShared(Box::new(peel_class_owner(*resolved_inner))),
+            WEAK_TYPE_NAME => HirType::HeapWeak(Box::new(peel_class_owner(*resolved_inner))),
             // `builtin_generic_wrapper` only returns `Some` for the four
             // names above; a fifth here means the two lists drifted.
             // Surface it as an internal diagnostic and yield `Error`
@@ -396,6 +407,25 @@ impl<'a> ResolveCtx<'a> {
         } else {
             HirType::Unit
         }
+    }
+}
+
+/// Strip the redundant `HeapOwned` a class name picks up when it is
+/// the element of a `Shared<T>` / `Weak<T>` wrapper.
+///
+/// A class type resolves to `HeapOwned(User(id))` because Axle classes
+/// are reference types (`resolve_user_type_in`). Inside a `HeapShared`
+/// / `HeapWeak` wrapper that owning layer is redundant — the shared /
+/// weak pointer already refers to the block — and it is *not* what the
+/// runtime value carries (`new shared C`, `Shared::wrap`,
+/// `Shared::downgrade` all stamp a bare `User(id)` inner). Peeling it
+/// here keeps the annotated form and the value form identical. A
+/// non-class inner (struct `User(id)`, primitive, raw `Ptr`) carries no
+/// such wrap and passes through unchanged.
+fn peel_class_owner(ty: HirType) -> HirType {
+    match ty {
+        HirType::HeapOwned(inner) => *inner,
+        other => other,
     }
 }
 

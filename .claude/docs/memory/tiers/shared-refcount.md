@@ -19,6 +19,14 @@ fn process(cache : Shared<Cache>) { … }
 
 Sema lowers `Shared<T>` to `HirType::HeapShared(T)` via `SHARED_TYPE_NAME` in [`naming.rs`](../../../../crates/axle_hir/src/naming.rs); the `new shared T(...)` form emits `HirExprKind::SharedAlloc`. The keyword `shared` is **not** an ownership qualifier (cf. [`../ownership/keywords.md`](../ownership/keywords.md) §"Shared is a type, not a qualifier").
 
+### Canonical element form
+
+The element `T` inside `HeapShared(T)` / `HeapWeak(T)` is the **bare** payload type — for a class, `User(id)`, **not** `HeapOwned(User(id))`. The `HeapShared` / `HeapWeak` wrapper *is* the reference wrapper for the class block; a second owning layer would be redundant, and it is not what the runtime value carries: `new shared C` (`AllocShape::Shared`), `Shared::wrap`, and `Shared::downgrade` all stamp a bare `User(id)` inner.
+
+The type-annotation resolver enforces the same form. A class name resolves to `HeapOwned(User(id))` because Axle classes are reference types, so a naïve `Shared<Node>` resolution would nest to `HeapShared(HeapOwned(User(Node)))` — rendered `Shared<Node*>`, with a parasitic `*`. `hir_builder::types::resolve_builtin_generic` peels that redundant owning wrap (`peel_class_owner`) for the `Shared` / `Weak` wrappers, so an annotated `Shared<Node>` / `Weak<Node>` field, parameter, return, or local carries the identical `HeapShared(User(Node))` / `HeapWeak(User(Node))` a value carries. Annotation and value therefore unify directly (a `Weak<Node>` slot no longer rejects a `Weak<Node>` value, and `Shared<Node> | null` no longer reads `Shared<Node*>?`). Non-class inners (struct `User(id)`, primitive, raw `Ptr`) pick up no such wrap and are unchanged.
+
+**Known limitation — instance methods on a `Shared<T>` receiver.** Field access on a `Shared<T>` value works (`s.n` peels the wrapper), but a *method* call `s.get()` is currently rejected: method dispatch types the injected `self` as `HeapOwned<Cls>` (`HirType::heap_owned_class`) and the call-argument check has no `HeapShared → HeapOwned` receiver coercion. Access the payload through a field, or `Weak::upgrade` / a bare `User` binding, until receiver-scoped coercion lands. This must stay **receiver-scoped**: a blanket `HeapShared → HeapOwned` assignability rule would also let a `Shared<T>` flow into an `own T` parameter a callee may `free`, double-freeing the shared block.
+
 ## Layout
 
 ```
