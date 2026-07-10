@@ -72,6 +72,7 @@ See [`../memory/runtime/destructors.md`](../memory/runtime/destructors.md)
 | `set(index, value)` | `(i32, T) : T` | `IndexOutOfBoundsException` |
 | `removeAt(index)` | `(i32) : T` | `IndexOutOfBoundsException` |
 | `indexOf(value)` / `contains(value)` | `(T) : i32` / `(T) : bool` | — |
+| `sort` / `sortDescending` | `() : void` — in-place introsort via the `compare(a, b)` builtin (numbers by value, `string` lexicographic, a class by identity); median-of-3 quicksort + heapsort depth-fallback + insertion-sort base case, O(n log n) worst case. Owned-string safe: swaps source from Index reads / locals, never an element `Param` store, so the reclaim rewrite never frees a live element mid-sort. | — |
 | `size` / `isEmpty` | `() : i32` / `() : bool` | — |
 | `clear` | `() : void` | — |
 
