@@ -22,6 +22,7 @@ pub const BUILTIN_NAMES: &[&str] = &[
     fn_name::BSWAP_I64,
     fn_name::ROTL_I64,
     fn_name::ROTR_I64,
+    fn_name::COMPARE,
 ];
 
 /// Best-effort lookup of the return type for a builtin call.
@@ -41,6 +42,7 @@ pub fn return_type_for(id: BuiltinId) -> Option<crate::HirType> {
         || name == fn_name::CTLZ_I32
         || name == fn_name::POPCNT_I32
         || name == fn_name::STRING_BYTE_AT
+        || name == fn_name::COMPARE
     {
         Some(HirType::I32)
     } else if name == fn_name::CTTZ_I64

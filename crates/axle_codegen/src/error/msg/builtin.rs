@@ -66,6 +66,25 @@ pub fn hash_key_unsupported_ty(ty: impl std::fmt::Debug) -> String {
 /// declared with the wrong return type).
 pub const HASH_KEY_NATIVE_NO_VALUE: &str = "hash_key: stdlib native returned void unexpectedly";
 
+/// `compare(a, b)` invoked with the wrong arity. The generic-sort
+/// enabler passes exactly two operands, so reaching codegen with
+/// another count is a builder bug rather than a user error.
+pub fn compare_arity(got: usize) -> String {
+    format!("compare: expected 2 arguments, got {}", got)
+}
+
+/// `compare(a, b)` with an operand type the three-way dispatcher can't
+/// order (e.g. a user class, tuple, or array — no total order defined).
+pub fn compare_unsupported_ty(ty: impl std::fmt::Debug) -> String {
+    format!("compare: unsupported operand type {:?}", ty)
+}
+
+/// `compare` lowering called the pure-Axle `__stringCompare` but the
+/// LLVM call site yielded no SSA value (extern declared with the wrong
+/// return type).
+pub const COMPARE_STRING_NATIVE_NO_VALUE: &str =
+    "compare: stdlib __stringCompare returned void unexpectedly";
+
 /// String `==` / `!=` lowering called `__stringEquals` but the LLVM
 /// call site yielded no SSA value (extern declared with the wrong
 /// return type).

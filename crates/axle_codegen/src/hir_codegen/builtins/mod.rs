@@ -21,6 +21,7 @@
 //! once per compilation unit.
 
 mod bits;
+mod cmp3;
 mod hash;
 mod print;
 mod strings;
@@ -48,6 +49,11 @@ enum Builtin {
     /// key's compile-time type to the right keyed hash backend (see
     /// `builtins::hash`).
     HashKey,
+    /// `compare(a, b) : i32` — static dispatch from a generic
+    /// operand's compile-time type to the right three-way ordering
+    /// backend (see `builtins::cmp3`). Returns `{-1, 0, +1}`; the
+    /// enabler for a pure-Axle generic `sort()`.
+    Compare,
     /// `cttz_i32` / `cttz_i64` — count trailing zeros, lowered to
     /// `@llvm.cttz` (one `tzcnt` on x86 BMI1).
     CttzI32,
@@ -89,6 +95,8 @@ fn classify(id: BuiltinId) -> Option<Builtin> {
         Some(Builtin::Abs)
     } else if name == fn_name::HASH_KEY {
         Some(Builtin::HashKey)
+    } else if name == fn_name::COMPARE {
+        Some(Builtin::Compare)
     } else if name == fn_name::CTTZ_I32 {
         Some(Builtin::CttzI32)
     } else if name == fn_name::CTTZ_I64 {
@@ -131,6 +139,7 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
         Builtin::Println => print::lower_print(cg, args, true),
         Builtin::Abs => bits::lower_abs(cg, args),
         Builtin::HashKey => hash::lower_hash_key(cg, args),
+        Builtin::Compare => cmp3::lower_compare(cg, args),
         Builtin::CttzI32 => bits::lower_cttz_i32(cg, args),
         Builtin::CttzI64 => bits::lower_cttz_i64(cg, args),
         Builtin::CtlzI32 => bits::lower_ctlz_i32(cg, args),
@@ -484,6 +493,81 @@ mod tests {
             errs.iter()
                 .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
             "hash_key(f64) must surface a typed Internal error — got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_compare_i32_folds_to_signed_three_way() {
+        // Constant operands let LLVM fold the whole `zext(gt) - zext(lt)`
+        // chain at IR-build time, so the emitted `ret i32 <k>` IS the
+        // three-way result — a stronger check than matching instruction
+        // text: `compare(3, 7)` must fold to exactly `-1`.
+        let ir = compile_builtin_returning(
+            fn_name::COMPARE,
+            vec![int_lit(HirType::I32, 3), int_lit(HirType::I32, 7)],
+            HirType::I32,
+        )
+        .expect("compare(i32, i32) must compile");
+        assert!(
+            ir.contains("ret i32 -1"),
+            "compare(3, 7) must fold to -1 — IR:\n{ir}"
+        );
+    }
+
+    #[test]
+    fn test_compare_f64_nan_sorts_last() {
+        // A NaN literal exercises the NaN-last total order at fold time:
+        // `compare(NaN, 2.5)` must be +1 (NaN after every non-NaN). A
+        // plain ordered compare would fold to 0 (both OGT/OLT false), so
+        // folding to 1 uniquely proves the NaN handling is wired.
+        let f = |v: f64| {
+            HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::F64,
+                HirExprKind::FloatLiteral(v),
+            )
+        };
+        let ir =
+            compile_builtin_returning(fn_name::COMPARE, vec![f(f64::NAN), f(2.5)], HirType::I32)
+                .expect("compare(f64, f64) must compile");
+        assert!(
+            ir.contains("ret i32 1"),
+            "compare(NaN, 2.5) must fold to +1 (NaN sorts last) — IR:\n{ir}"
+        );
+    }
+
+    #[test]
+    fn test_compare_wrong_arity_errors() {
+        let errs = compile_builtin_returning(
+            fn_name::COMPARE,
+            vec![int_lit(HirType::I32, 1)],
+            HirType::I32,
+        )
+        .expect_err("compare() with one arg must error");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "compare arity mismatch must be a typed Internal error — got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_compare_unsupported_type_errors() {
+        // A tuple has no total order; compare must surface a typed
+        // Internal error (no panic, CONV-023) rather than miscompile.
+        let t = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Tuple(vec![]),
+            HirExprKind::IntLiteral(0),
+        );
+        let errs = compile_builtin_returning(fn_name::COMPARE, vec![t.clone(), t], HirType::I32)
+            .expect_err("compare on a non-orderable type must error");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "compare(tuple) must surface a typed Internal error — got {errs:?}"
         );
     }
 

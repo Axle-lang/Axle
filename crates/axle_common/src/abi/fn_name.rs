@@ -34,6 +34,18 @@ pub const ABS: &str = "__axle_abs";
 /// normal builtin-id resolver.
 pub const HASH_KEY: &str = "hash_key";
 
+/// Generic three-way comparison builtin — dispatches at codegen time
+/// based on the argument type to the right ordering backend
+/// (inline signed/unsigned `icmp` for integers, NaN-last total-order
+/// `fcmp` for floats, `__stringCompare` for strings). Returns `i32`
+/// in `{-1, 0, +1}`. The enabler for a pure-Axle generic `sort()`:
+/// a generic body is type-checked once with `T = TypeParam` then
+/// substituted, so a `.compareTo()` method never resolves on a
+/// `TypeParam` — a name-resolved builtin is the only clean path.
+/// Bare name (no `__` prefix) so stdlib code reaches it through the
+/// normal builtin-id resolver, exactly like `hash_key`.
+pub const COMPARE: &str = "compare";
+
 /// Bit-counting intrinsics — single-instruction LLVM lowerings
 /// (`@llvm.cttz`, `@llvm.ctlz`, `@llvm.ctpop`) that the stdlib's
 /// `trailingZeros*` / `leadingZeros*` / `popCount*` wrappers call
