@@ -36,6 +36,10 @@
 //!   * `b == false`, `b != true`      → `!b`
 //!   * `b && true`, `b || false`      → `b`
 //!   * `b && false`, `b || true`      → `false` / `true` (when `b` is pure)
+//!   * `compare(a, b) <OP> 0`         → `a <OP> b`  (three-way compare
+//!     fold; mirror `0 <OP> compare(a, b)` → `a flip(OP) b`; integer /
+//!     `char` operands only — floats excluded, `compare` imposes a
+//!     NaN-last total order IEEE `fcmp` does not honour)
 //!
 //! Comparison folds (the reflexive `x == x` … `x >= x` family, and the
 //! `!(x < y)` → `x >= y` inversion) are gated to non-float operands:
@@ -57,6 +61,8 @@ use axle_hir::{
     ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirProgram, HirType, HirUnaryExpr, LogicOp,
     UnaryOp,
 };
+
+mod three_way;
 
 pub(super) fn run(program: &mut HirProgram) {
     let mut p = Peephole;
@@ -281,7 +287,7 @@ fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
             }
         }
     }
-    if fold_bool_literal_compare(expr) || fold_short_circuit(expr) {
+    if three_way::fold(expr) || fold_bool_literal_compare(expr) || fold_short_circuit(expr) {
         return;
     }
     match &expr.kind {
@@ -431,8 +437,9 @@ fn is_droppable_arith(expr: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirBitBinary, HirNodeId, LocalId};
+    use axle_hir::{HirArithBinary, HirBitBinary, HirCallTarget, HirNodeId, LocalId};
 
     fn lit(v: i64) -> HirExpr {
         HirExpr::new(
@@ -958,6 +965,106 @@ mod tests {
         let mut e = bit(BitOp::Or, var(), var());
         try_rewrite_in_place(&mut e);
         assert!(matches!(e.kind, HirExprKind::Local(_)));
+    }
+
+    /// `compare(a, b)` where `a` / `b` are locals of `ty`, wrapped so the
+    /// three-way fold can match it against a literal `0`.
+    fn compare_call(ty: HirType) -> HirExpr {
+        let id =
+            axle_hir::builtins::id_for(fn_name::COMPARE).expect("compare builtin is registered");
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: HirCallTarget::Builtin(id),
+                args: vec![local_of(ty.clone()), local_of(ty)],
+                callee_span: Span::dummy(),
+                effect: axle_hir::CallEffect::default(),
+            }),
+        )
+    }
+
+    fn bool_cmp_i32(op: CmpOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
+            }),
+        )
+    }
+
+    /// `compare(a, b) < 0` (numeric operands) folds to the direct
+    /// comparison `a < b` — a `CmpBinary` whose left side is now the
+    /// operand local, not the three-way `Call`.
+    #[test]
+    fn three_way_compare_lt_zero_folds_to_direct_compare() {
+        let mut e = bool_cmp_i32(CmpOp::Less, compare_call(HirType::I32), lit(0));
+        try_rewrite_in_place(&mut e);
+        let HirExprKind::CmpBinary(cb) = &e.kind else {
+            panic!("expected a CmpBinary, got {:?}", e.kind);
+        };
+        assert!(matches!(cb.op, CmpOp::Less));
+        assert!(
+            matches!(cb.lhs.kind, HirExprKind::Local(_)),
+            "lhs must be the operand local, not the compare Call: {:?}",
+            cb.lhs.kind
+        );
+        assert!(matches!(cb.rhs.kind, HirExprKind::Local(_)));
+        assert_eq!(cb.unified_ty, HirType::I32);
+    }
+
+    /// The mirror `0 < compare(a, b)` flips the predicate: `a > b`.
+    #[test]
+    fn three_way_compare_zero_lt_folds_with_flipped_op() {
+        let mut e = bool_cmp_i32(CmpOp::Less, lit(0), compare_call(HirType::I32));
+        try_rewrite_in_place(&mut e);
+        let HirExprKind::CmpBinary(cb) = &e.kind else {
+            panic!("expected a CmpBinary, got {:?}", e.kind);
+        };
+        assert!(matches!(cb.op, CmpOp::Greater), "0 < compare ≡ a > b");
+        assert!(matches!(cb.lhs.kind, HirExprKind::Local(_)));
+    }
+
+    /// `compare(x, y) < 0` on `f64` operands must NOT fold: the `compare`
+    /// builtin imposes a NaN-last total order (`compare(NaN, NaN) == 0`)
+    /// that IEEE `fcmp` does not honour, so replacing it with `x < y`
+    /// would silently change NaN behaviour. The left side stays a `Call`.
+    #[test]
+    fn three_way_compare_float_operands_is_not_folded() {
+        let mut e = bool_cmp_i32(CmpOp::Less, compare_call(HirType::F64), lit(0));
+        try_rewrite_in_place(&mut e);
+        let HirExprKind::CmpBinary(cb) = &e.kind else {
+            panic!("expected a CmpBinary, got {:?}", e.kind);
+        };
+        assert!(
+            matches!(cb.lhs.kind, HirExprKind::Call(_)),
+            "float compare must stay a Call, got {:?}",
+            cb.lhs.kind
+        );
+    }
+
+    /// `compare(s1, s2) < 0` on `string` operands must NOT fold: sema
+    /// rejects `<` on a string, so the `compare` (→ `__stringCompare`)
+    /// call has to survive — the left side stays a `Call`.
+    #[test]
+    fn three_way_compare_string_operands_is_not_folded() {
+        let mut e = bool_cmp_i32(CmpOp::Less, compare_call(HirType::String), lit(0));
+        try_rewrite_in_place(&mut e);
+        let HirExprKind::CmpBinary(cb) = &e.kind else {
+            panic!("expected a CmpBinary, got {:?}", e.kind);
+        };
+        assert!(
+            matches!(cb.lhs.kind, HirExprKind::Call(_)),
+            "string compare must stay a Call, got {:?}",
+            cb.lhs.kind
+        );
     }
 
     #[test]
