@@ -27,7 +27,7 @@ The matching is intentionally narrow: top-level `local[idx] = expr` inside the c
 
 ## `MallocArray` — dynamic-size arrays
 
-`HirExprKind::MallocArray(HirMallocArray)` for `malloc<T>(count)`. Always heap (no stack candidate for dynamic size). Sema rejects a literal non-positive `count`; for a dynamic `count`, `hir_analyses::alloc_routing` stamps `MallocRuntimeCheck::RequireNonZero` and codegen emits a runtime `count > 0` guard (a non-positive count would underflow to a huge unsigned size in LLVM's array malloc). A literal-positive `count` carries `MallocRuntimeCheck::None` and the guard is elided. When the constant total byte size is ≥ 2 MiB the routing stamps `HirAllocStrategy::HugeAlloc`.
+`HirExprKind::MallocArray(HirMallocArray)` for `malloc<T>(count)`. Always heap (no stack candidate for dynamic size). A `count` of zero is a valid empty allocation: the buffer always carries the `[capacity|length]` header, so the real request is `header + 0` bytes, never a platform-dependent `malloc(0)`. For a dynamic `count` (or a negative literal), `hir_analyses::alloc_routing` stamps `MallocRuntimeCheck::RequireNonNegative` and codegen emits a runtime `count >= 0` guard (only a negative count is rejected — it would underflow to a huge unsigned size in LLVM's array malloc). A non-negative literal `count` (including `0`) carries `MallocRuntimeCheck::None` and the guard is elided. When the constant total byte size is ≥ 2 MiB the routing stamps `HirAllocStrategy::HugeAlloc`.
 
 ## Free path
 

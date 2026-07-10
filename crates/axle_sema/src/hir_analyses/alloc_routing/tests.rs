@@ -196,7 +196,7 @@ fn malloc_array_dynamic_count_keeps_runtime_check() {
         zero_data: false,
     };
     let (_, check) = decide_malloc_array(&m);
-    assert_eq!(check, MallocRuntimeCheck::RequireNonZero);
+    assert_eq!(check, MallocRuntimeCheck::RequireNonNegative);
 }
 
 #[test]

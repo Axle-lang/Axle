@@ -97,9 +97,10 @@ pub const PTR_ALIGN_BYTES: u32 = 8;
 pub const ARRAY_ALLOC_SIZE_OVERFLOW_MSG: &str = "array allocation: size overflow";
 
 /// Runtime-abort message baked into the produced binary when a
-/// `malloc<T>(count)` array allocation is requested with a non-positive
-/// `count`. Single source for the codegen `count > 0` guard's abort string.
-pub const ARRAY_ALLOC_COUNT_NONPOSITIVE_MSG: &str = "array allocation: count must be > 0";
+/// `malloc<T>(count)` array allocation is requested with a **negative**
+/// `count` (a zero count is a valid empty allocation). Single source for
+/// the codegen `count >= 0` guard's abort string.
+pub const ARRAY_ALLOC_COUNT_NEGATIVE_MSG: &str = "array allocation: count must not be negative";
 
 /// Coroutine frame word-0 protocol: a fresh frame starts in state
 /// `ASYNC_STATE_START`; the resume function stores

@@ -24,7 +24,7 @@ stamps the variant.
 |---|---|---|
 | `HirAllocation` | `strategy: HirAllocStrategy` | `StackAlloca` / `LibcCalloc` / `HugeCalloc` / `LibcMalloc` / `HugeAlloc` / `ArenaBump` / `SharedAlloc` / `StdlibFfiHandle` |
 | `HirArenaAllocation` | `strategy` | same enum |
-| `HirMallocArray` | `strategy`, `runtime_check: MallocRuntimeCheck` | `None` / `RequireNonZero` |
+| `HirMallocArray` | `strategy`, `runtime_check: MallocRuntimeCheck` | `None` / `RequireNonNegative` |
 | `HirExprKind::ArrayRepeat` payload | `strategy`, `fill_byte: Option<u8>` | strategy enum; `fill_byte` = the repeating byte or `None` |
 
 Thresholds (`STACK_ALLOC_BYTES_MAX`, `HUGE_PAGE_MIN_BYTES`) live in

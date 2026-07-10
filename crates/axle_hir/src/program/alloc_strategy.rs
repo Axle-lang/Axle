@@ -70,22 +70,28 @@ impl Default for HirAllocStrategy {
 }
 
 /// Runtime guard for `malloc<T>(count)`. Sema decides whether a
-/// dynamic `count > 0` check must be emitted; codegen reads the
+/// dynamic `count >= 0` check must be emitted; codegen reads the
 /// field and elides the guard when sema marked it [`Self::None`].
+///
+/// A `count` of zero is a valid, empty (header-only) allocation: the
+/// buffer always carries the `[capacity|length]` header, so the real
+/// request is `header + 0` bytes, never a platform-dependent
+/// `malloc(0)`. Only a **negative** count is rejected — it underflows
+/// the unsigned byte-size product to a huge value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MallocRuntimeCheck {
-    /// No runtime guard — sema proved `count` is non-zero (typically
-    /// a positive literal).
+    /// No runtime guard — sema proved `count` is non-negative
+    /// (typically a non-negative literal).
     None,
-    /// Guard required — codegen emits `if count <= 0 { panic }`.
-    RequireNonZero,
+    /// Guard required — codegen emits `if count < 0 { panic }`.
+    RequireNonNegative,
 }
 
 impl Default for MallocRuntimeCheck {
     /// Conservative default: emit the guard. `alloc_routing::run`
     /// downgrades to [`Self::None`] when the count is provably
-    /// positive.
+    /// non-negative.
     fn default() -> Self {
-        Self::RequireNonZero
+        Self::RequireNonNegative
     }
 }

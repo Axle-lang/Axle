@@ -283,10 +283,10 @@ pub(super) fn decide_array_repeat(
 /// just under the threshold (within one header of it) stays on libc,
 /// a pure heuristic boundary, never a correctness issue.
 pub(super) fn decide_malloc_array(m: &HirMallocArray) -> (HirAllocStrategy, MallocRuntimeCheck) {
-    let runtime_check = if m.count.as_int_literal().is_some_and(|n| n > 0) {
+    let runtime_check = if m.count.as_int_literal().is_some_and(|n| n >= 0) {
         MallocRuntimeCheck::None
     } else {
-        MallocRuntimeCheck::RequireNonZero
+        MallocRuntimeCheck::RequireNonNegative
     };
     let strategy = match (const_count(&m.count), m.elem.storage_size_bytes()) {
         (Some(count_const), Some(elem_size)) => match elem_size.checked_mul(count_const) {
@@ -398,27 +398,36 @@ mod tests {
             elem: HirType::I64,
             count: Box::new(count),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: MallocRuntimeCheck::RequireNonZero,
+            runtime_check: MallocRuntimeCheck::RequireNonNegative,
             zero_data: false,
         }
     }
 
     #[test]
     fn test_decide_malloc_array_positive_literal_count_skips_guard() {
-        // `malloc<i64>(4)` — provably positive count → no runtime guard.
+        // `malloc<i64>(4)` — provably non-negative count → no runtime guard.
         let (strat, check) = decide_malloc_array(&malloc_array(int_lit(4)));
         assert_eq!(strat, HirAllocStrategy::LibcMalloc);
         assert_eq!(check, MallocRuntimeCheck::None);
     }
 
     #[test]
-    fn test_decide_malloc_array_dynamic_count_keeps_nonzero_guard() {
-        // `malloc<i64>(n)` — sema cannot prove `n > 0`, so codegen must
-        // emit the guard; eliding it would let a zero/negative count
-        // reach malloc.
+    fn test_decide_malloc_array_zero_literal_count_skips_guard() {
+        // `malloc<i64>(0)` — a literal zero is a valid empty allocation
+        // (header-only buffer), known non-negative → no runtime guard.
+        let (strat, check) = decide_malloc_array(&malloc_array(int_lit(0)));
+        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+        assert_eq!(check, MallocRuntimeCheck::None);
+    }
+
+    #[test]
+    fn test_decide_malloc_array_dynamic_count_keeps_nonneg_guard() {
+        // `malloc<i64>(n)` — sema cannot prove `n >= 0`, so codegen must
+        // emit the guard; eliding it would let a negative count reach
+        // malloc and underflow the byte-size product.
         let (strat, check) = decide_malloc_array(&malloc_array(dynamic_count()));
         assert_eq!(strat, HirAllocStrategy::LibcMalloc);
-        assert_eq!(check, MallocRuntimeCheck::RequireNonZero);
+        assert_eq!(check, MallocRuntimeCheck::RequireNonNegative);
     }
 
     fn array_repeat_init(value: HirExpr, count: HirExpr) -> HirExpr {

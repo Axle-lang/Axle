@@ -326,8 +326,8 @@ fn malloc_array_dynamic_count_emits_overflow_guard() {
             elem: HirType::I32,
             count: Box::new(count),
             strategy: axle_hir::HirAllocStrategy::LibcMalloc,
-            // A runtime count: sema stamps `RequireNonZero`.
-            runtime_check: axle_hir::MallocRuntimeCheck::RequireNonZero,
+            // A runtime count: sema stamps `RequireNonNegative`.
+            runtime_check: axle_hir::MallocRuntimeCheck::RequireNonNegative,
             zero_data: false,
         }),
     );
