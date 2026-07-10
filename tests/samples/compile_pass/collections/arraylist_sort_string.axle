@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// The owned-string guard for ArrayList<string>.sort(). The backing array is
+// element-owning (the destructor frees `[0, len)`), so an in-place sort that
+// swapped by storing an element *parameter* would reclaim a live string
+// mid-sort and double-free. The introsort swaps only through Index reads and
+// local temporaries, so each string moves between slots and exactly one live
+// reference survives per slot. This sample sorts a duplicate-heavy list and
+// exits 0 iff the order is lexicographic AND nothing is double-freed
+// (a double-free surfaces as a non-zero / signal exit under the anti-double-free
+// corpus).
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let l : ArrayList<string> = new ArrayList<string>();
+    l.add("banana"); l.add("apple"); l.add("cherry"); l.add("date");
+    l.add("fig"); l.add("elderberry"); l.add("apple"); l.add("banana");
+    l.add("cherry"); l.add("grape"); l.add("apple");
+    l.sort();
+
+    // Lexicographic order, duplicates preserved.
+    let i : i32 = 1;
+    while (i < l.size()) {
+        let prev : string = l.get(i - 1) ?? "";
+        let cur : string = l.get(i) ?? "";
+        if (compare(prev, cur) > 0) { return 1; }
+        i = i + 1;
+    }
+    if (l.size() != 11) { return 2; }             // no element dropped
+    if (compare(l.get(0) ?? "?", "apple") != 0) { return 3; }
+    if (compare(l.get(10) ?? "?", "grape") != 0) { return 4; }
+
+    Console::println(l.size());
+    return 0;
+}

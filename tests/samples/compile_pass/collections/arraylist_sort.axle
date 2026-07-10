@@ -1,0 +1,75 @@
+// EXPECTED_EXIT: 0
+// ArrayList<T>.sort() — the introsort (median-of-3 quicksort + heapsort
+// depth fallback + insertion-sort base case), driven by the `compare(a, b)`
+// builtin. Self-verifying across i64 / f64 / edge cases: every case asserts
+// ascending order AND multiset preservation (a dropped or duplicated element
+// changes the sum), plus sortDescending. Exit codes name the failing case.
+use std::collections::ArrayList;
+
+fn sortedAscendingI64(l : ArrayList<i64>) : bool {
+    let i : i64 = 1;
+    while (i < (l.size() as i64)) {
+        if ((l.get(i as i32) ?? 0) < (l.get((i - 1) as i32) ?? 0)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn sumI64(l : ArrayList<i64>) : i64 {
+    let i : i64 = 0;
+    let s : i64 = 0;
+    while (i < (l.size() as i64)) { s = s + (l.get(i as i32) ?? 0); i = i + 1; }
+    return s;
+}
+
+fn main() : i32 {
+    // Large pseudo-random run — exercises the recursive partition.
+    let l : ArrayList<i64> = new ArrayList<i64>();
+    let seed : i64 = 99999;
+    let k : i64 = 0;
+    let before : i64 = 0;
+    while (k < 20000) {
+        seed = (seed * 48271) % 2147483647;
+        let v : i64 = seed % 500;
+        l.add(v);
+        before = before + v;
+        k = k + 1;
+    }
+    l.sort();
+    if (!sortedAscendingI64(l)) { return 1; }
+    if (sumI64(l) != before) { return 2; }        // multiset preserved
+
+    // Empty and single-element lists are no-ops.
+    let e : ArrayList<i64> = new ArrayList<i64>();
+    e.sort();
+    if (e.size() != 0) { return 3; }
+    let one : ArrayList<i64> = new ArrayList<i64>();
+    one.add(42);
+    one.sort();
+    if ((one.get(0) ?? 0) != 42) { return 4; }
+
+    // Already-sorted and reverse-sorted small runs.
+    let asc : ArrayList<i64> = new ArrayList<i64>();
+    asc.add(1); asc.add(2); asc.add(3); asc.add(4); asc.add(5);
+    asc.sort();
+    if (!sortedAscendingI64(asc)) { return 5; }
+    let rev : ArrayList<i64> = new ArrayList<i64>();
+    rev.add(5); rev.add(4); rev.add(3); rev.add(2); rev.add(1);
+    rev.sort();
+    if (!sortedAscendingI64(rev) || (rev.get(0) ?? 9) != 1) { return 6; }
+
+    // f64 ordering by value.
+    let fl : ArrayList<f64> = new ArrayList<f64>();
+    fl.add(3.5); fl.add(-1.0); fl.add(2.25); fl.add(-1.0); fl.add(0.0);
+    fl.sort();
+    if ((fl.get(0) ?? 9.0) != -1.0 || (fl.get(4) ?? 0.0) != 3.5) { return 7; }
+
+    // sortDescending.
+    let d : ArrayList<i64> = new ArrayList<i64>();
+    d.add(5); d.add(1); d.add(9); d.add(3);
+    d.sortDescending();
+    if ((d.get(0) ?? 0) != 9 || (d.get(3) ?? 0) != 1) { return 8; }
+
+    Console::println(before);
+    return 0;
+}

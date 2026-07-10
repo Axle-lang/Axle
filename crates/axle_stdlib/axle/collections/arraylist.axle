@@ -189,4 +189,157 @@ class ArrayList<T> {
     fn contains(self, value : T) : bool {
         return self.indexOf(value) >= 0;
     }
+
+    /**
+     * Sort the elements in place into ascending natural order. Ordering is
+     * decided by the `compare(a, b)` builtin: numbers by value, `string`
+     * lexicographically, and — since `compare` is total on every element
+     * type — class elements by pointer identity (an unspecified but stable
+     * order). Introsort: a median-of-3 quicksort that switches to heapsort
+     * once recursion passes a `2*floor(log2 n)` depth budget (so the worst
+     * case stays `O(n log n)`), with insertion sort below 16 elements.
+     */
+    fn sort(mut self) : void {
+        if (self.len > 1) {
+            self.__introsort(0, self.len - 1, 2 * self.__floorLog2(self.len));
+        }
+    }
+
+    /** Sort into descending order: an ascending sort, then a reverse. */
+    fn sortDescending(mut self) : void {
+        self.sort();
+        if (self.len > 1) {
+            self.__reverseRange(0, self.len - 1);
+        }
+    }
+
+    /**
+     * Exchange the elements at `a` and `b`. The temporary is read out of a
+     * slot (an Index load) and written back into a slot, so for an owned
+     * `string` element the value moves between slots rather than being
+     * reclaimed — the permutation keeps exactly one live reference per slot.
+     */
+    fn __swap(mut self, a : i64, b : i64) : void {
+        let tmp : T = self.data[a];
+        self.data[a] = self.data[b];
+        self.data[b] = tmp;
+    }
+
+    /** `floor(log2 n)` for `n >= 1` — the recursion-depth-budget base. */
+    fn __floorLog2(self, n : i64) : i64 {
+        let r : i64 = 0;
+        let v : i64 = n;
+        while (v > 1) {
+            v = v / 2;
+            r = r + 1;
+        }
+        return r;
+    }
+
+    /** Reverse the elements in `[lo, hi]` in place. */
+    fn __reverseRange(mut self, lo : i64, hi : i64) : void {
+        let l : i64 = lo;
+        let h : i64 = hi;
+        while (l < h) {
+            self.__swap(l, h);
+            l = l + 1;
+            h = h - 1;
+        }
+    }
+
+    /** Introsort driver over `[lo, hi]`. Recurses the smaller partition and
+     *  loops the larger, bounding the stack to `O(log n)`. */
+    fn __introsort(mut self, lo : i64, hi : i64, depth : i64) : void {
+        let l : i64 = lo;
+        let h : i64 = hi;
+        let d : i64 = depth;
+        while (h - l > 16) {
+            if (d == 0) {
+                self.__heapSort(l, h);
+                return;
+            }
+            d = d - 1;
+            let p : i64 = self.__partition(l, h);
+            if (p - l < h - p) {
+                self.__introsort(l, p, d);
+                l = p + 1;
+            } else {
+                self.__introsort(p + 1, h, d);
+                h = p;
+            }
+        }
+        self.__insertionSort(l, h);
+    }
+
+    /** Hoare partition with a median-of-3 pivot. Returns the split index `j`
+     *  such that every element in `[lo, j]` orders `<=` every element in
+     *  `[j+1, hi]`. */
+    fn __partition(mut self, lo : i64, hi : i64) : i64 {
+        let mid : i64 = lo + (hi - lo) / 2;
+        if (compare(self.data[mid], self.data[lo]) < 0) { self.__swap(mid, lo); }
+        if (compare(self.data[hi], self.data[lo]) < 0)  { self.__swap(hi, lo); }
+        if (compare(self.data[hi], self.data[mid]) < 0) { self.__swap(hi, mid); }
+        let pivot : T = self.data[mid];
+        let i : i64 = lo - 1;
+        let j : i64 = hi + 1;
+        while (true) {
+            i = i + 1;
+            while (compare(self.data[i], pivot) < 0) { i = i + 1; }
+            j = j - 1;
+            while (compare(self.data[j], pivot) > 0) { j = j - 1; }
+            if (i >= j) { return j; }
+            self.__swap(i, j);
+        }
+    }
+
+    /** Insertion sort over `[lo, hi]` — the small-range base case. Shifts by
+     *  reading `data[j]` (an Index load) into the slot above, so an owned
+     *  `string` element moves rather than being reclaimed. */
+    fn __insertionSort(mut self, lo : i64, hi : i64) : void {
+        let i : i64 = lo + 1;
+        while (i <= hi) {
+            let key : T = self.data[i];
+            let j : i64 = i - 1;
+            while (j >= lo && compare(self.data[j], key) > 0) {
+                self.data[j + 1] = self.data[j];
+                j = j - 1;
+            }
+            self.data[j + 1] = key;
+            i = i + 1;
+        }
+    }
+
+    /** Heapsort over `[lo, hi]` — the depth-limit fallback that guarantees
+     *  the `O(n log n)` worst case. */
+    fn __heapSort(mut self, lo : i64, hi : i64) : void {
+        let n : i64 = hi - lo + 1;
+        let start : i64 = n / 2 - 1;
+        while (start >= 0) {
+            self.__siftDown(lo, n, start);
+            start = start - 1;
+        }
+        let end : i64 = n - 1;
+        while (end > 0) {
+            self.__swap(lo, lo + end);
+            self.__siftDown(lo, end, 0);
+            end = end - 1;
+        }
+    }
+
+    /** Sift the element at heap index `root` down through the `count`-element
+     *  max-heap based at slot `lo`. */
+    fn __siftDown(mut self, lo : i64, count : i64, root : i64) : void {
+        let r : i64 = root;
+        while (true) {
+            let child : i64 = 2 * r + 1;
+            if (child >= count) { return; }
+            if (child + 1 < count
+                && compare(self.data[lo + child], self.data[lo + child + 1]) < 0) {
+                child = child + 1;
+            }
+            if (compare(self.data[lo + r], self.data[lo + child]) >= 0) { return; }
+            self.__swap(lo + r, lo + child);
+            r = child;
+        }
+    }
 }
