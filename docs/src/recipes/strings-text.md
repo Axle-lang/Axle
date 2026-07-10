@@ -470,7 +470,7 @@ fn main() : i32 ! ParseException {
 
 | Function | Effect |
 |---|---|
-| `versionCompare(a, b)` | `-1` / `0` / `1` — precedence-correct (prerelease < release) |
+| `versionCompare(a, b)` | `-1` / `0` / `1` — precedence-correct (`prerelease < release`) |
 | `versionIsValid(v)` | `true` iff `v` parses as semver (never throws) |
 | `versionMajor/Minor/Patch(v)` | the numeric components — throw `ParseException` |
 | `versionPrerelease(v)` / `versionBuild(v)` | the `-…` / `+…` tags, or `""` |
