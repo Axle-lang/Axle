@@ -10,6 +10,10 @@
 //! HIR); this crate only *assembles* the IR it is told to.
 //!
 //! Modules:
+//! - [`builtins`] — [`builtins::BuiltinDispatcher`], the generic id →
+//!   (arity, lowering) router a back-end registers its builtins on, so
+//!   the parallel arity/dispatch string-compare chains collapse to one
+//!   declarative registration.
 //! - [`builder`] — [`FnBuilder`], the IR-assembly carrier, the typed
 //!   `expect_*` downcasts (the `IrResult` alternative to inkwell's
 //!   panicking `into_*_value()`), plus [`IrError`] (mapped back to
@@ -35,6 +39,7 @@
 #![forbid(unsafe_code)]
 
 pub mod builder;
+pub mod builtins;
 pub mod dense_map;
 pub mod diamond;
 pub mod globals;
@@ -49,6 +54,7 @@ pub use builder::{
     expect_aggregate_struct, expect_float, expect_int, expect_ptr, expect_struct, expect_vector,
     fat_pointer_type, FnBuilder, IrError, IrResult, PhiSeal,
 };
+pub use builtins::{Arity, BuiltinDispatcher};
 pub use dense_map::DenseMap;
 pub use diamond::Diamond;
 pub use globals::define_tls_global;

@@ -20,6 +20,7 @@
 //! | `bool` / `char`                   | two unsigned `icmp` → `zext(gt) - zext(lt)`  |
 //! | `f32` / `f64`                     | ordered `fcmp` with a NaN-last total order   |
 //! | `string`                          | `__stringCompare(a, b) : i32` (pure-Axle)    |
+//! | `User(_)` (class handle)          | `ptrtoint` → unsigned `icmp` (pointer identity) |
 //!
 //! Integers use two comparisons (`a>b`, `a<b`) each zero-extended to
 //! `i32` and subtracted, yielding exactly `{-1, 0, +1}` with no branch.
@@ -34,14 +35,15 @@
 //! `NaN` and `b` is not), and less when `a<b` OR (`b` is `NaN` and `a`
 //! is not) — both-`NaN` selects neither, giving `0`.
 //!
-//! Non-orderable operands (`User(_)`, tuple, array, …) are rejected
-//! with a typed internal error — sema is expected to reject them
-//! upstream, so reaching codegen is a builder bug.
+//! A `User(_)` class handle orders by pointer identity (see `three_way_ptr`)
+//! so `compare` stays total for every element type a collection can hold. A
+//! genuinely non-orderable operand (tuple, array, …) — which no `ArrayList<T>`
+//! element instantiation produces — is rejected with a typed internal error.
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_codegen_kernel::{expect_float, expect_int};
+use axle_codegen_kernel::{expect_float, expect_int, expect_ptr};
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
@@ -65,9 +67,8 @@ pub(super) fn lower_compare<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if args.len() != 2 {
-        return Err(internal_err(msg::compare_arity(args.len())));
-    }
+    // Arity (two operands) is guaranteed by the builtin dispatcher's
+    // `Arity::Exact(2)` check before this lowering runs.
     // Peel the ownership wrappers sema attaches to user bindings so the
     // dispatcher sees the underlying value type. `peel_hash_key` is the
     // single source of truth for the ownership-peel predicate (its ABI
@@ -83,8 +84,46 @@ pub(super) fn lower_compare<'ctx, 'hir>(
         HirType::Bool | HirType::Char => three_way_int(cg, a, b, Signedness::Unsigned),
         HirType::F32 | HirType::F64 => three_way_float(cg, a, b),
         HirType::String => call_string_compare(cg, a, b),
+        // A user-class handle compares by pointer identity — see
+        // `three_way_ptr`. Keeps `compare` total for every collection
+        // element type.
+        HirType::User(_) => three_way_ptr(cg, a, b),
         other => Err(internal_err(msg::compare_unsupported_ty(other))),
     }
+}
+
+/// User-class handles compare by **pointer identity**: `ptrtoint` each
+/// operand and order the addresses unsigned. This is a total order (distinct
+/// `new T(...)` sites get distinct addresses) with no inherent meaning — the
+/// same identity basis `hash_key` uses for a `User` key. It keeps `compare`
+/// total for every element type a collection can hold, so monomorphising
+/// `ArrayList<SomeClass>` (which pulls in the generic `sort()` body, calling
+/// `compare` on the element) never fails codegen even when the class declares
+/// no ordering. The resulting sort order is unspecified but stable within a
+/// run; a class that wants a meaningful order sorts by a projected key.
+fn three_way_ptr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    a: BasicValueEnum<'ctx>,
+    b: BasicValueEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let a = expect_ptr(a, "compare user-class operand lowers to a pointer")?;
+    let b = expect_ptr(b, "compare user-class operand lowers to a pointer")?;
+    let i64_ty = cg.context.i64_type();
+    let ai = cg
+        .mcg
+        .builder
+        .build_ptr_to_int(a, i64_ty, labels::LL_NOOP)?;
+    let bi = cg
+        .mcg
+        .builder
+        .build_ptr_to_int(b, i64_ty, labels::LL_NOOP)?;
+    let a_gt_b = cg
+        .ir()
+        .int_compare(IntPredicate::UGT, ai, bi, labels::LL_NOOP)?;
+    let a_lt_b = cg
+        .ir()
+        .int_compare(IntPredicate::ULT, ai, bi, labels::LL_NOOP)?;
+    three_way_from_flags(cg, a_gt_b, a_lt_b)
 }
 
 /// Two integer comparisons collapsed to `zext(a>b) - zext(a<b)`.

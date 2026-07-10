@@ -41,9 +41,8 @@ pub(super) fn lower_abs<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if args.len() != 1 {
-        return Err(internal_err(msg::BUILTIN_ABS_ARITY));
-    }
+    // Arity (exactly one arg) is guaranteed by the builtin dispatcher's
+    // `Arity::Exact(1)` check before this lowering runs.
     let lowered = cg.lower_expr(&args[0])?;
     let int_v = expect_int(lowered, "abs: operand is an integer")?;
     let int_ty = int_v.get_type();
@@ -217,12 +216,8 @@ fn lower_funnel_rotate<'ctx, 'hir>(
     intrinsic: &str,
     int_ty: IntType<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if args.len() != 2 {
-        return Err(internal_err(msg::rotate_intrinsic_arity(
-            intrinsic,
-            args.len(),
-        )));
-    }
+    // Arity (value + rotate count) is guaranteed by the builtin
+    // dispatcher's `Arity::Exact(2)` check before this lowering runs.
     let value = check_intrinsic_width(cg.lower_int(&args[0])?, int_ty, intrinsic)?;
     let intrinsic_bits = int_ty.get_bit_width();
     // The wrapper's rotate count is i32; the funnel-shift intrinsic is
@@ -264,12 +259,8 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
     int_ty: IntType<'ctx>,
     needs_is_zero_poison: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if args.len() != 1 {
-        return Err(internal_err(msg::bit_intrinsic_arity(
-            intrinsic,
-            args.len(),
-        )));
-    }
+    // Arity (exactly one arg) is guaranteed by the builtin dispatcher's
+    // `Arity::Exact(1)` check before this lowering runs.
     // The LLVM intrinsic is monomorphic on width. Sema's
     // implicit-widening cast already brings the operand to the exact
     // width (`cttz_i32` types its arg `i32`, `cttz_i64` types it

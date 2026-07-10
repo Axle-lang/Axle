@@ -13,9 +13,26 @@ pub fn system_fn_returned_void(name: impl std::fmt::Display) -> String {
     format!("stdlib system fn `{}` returned void unexpectedly", name)
 }
 
-/// BuiltinId indexed past `BUILTIN_NAMES`.
+/// BuiltinId indexed past the `axle_hir::builtins::BUILTINS` table.
 pub fn builtin_id_out_of_range(id: impl std::fmt::Display) -> String {
     format!("BuiltinId({}) not in BUILTIN_NAMES", id)
+}
+
+/// A builtin the codegen dispatcher registers by name has no entry in
+/// the `axle_hir::builtins::BUILTINS` table — a construction bug (the
+/// reserved name and the L1 table drifted).
+pub fn builtin_name_unregistered(name: impl std::fmt::Display) -> String {
+    format!("builtin `{}` has no entry in the BUILTINS table", name)
+}
+
+/// A builtin call reached codegen with an argument count its registered
+/// arity rejects. Sema's call sites enforce arity upstream, so a
+/// mismatch here is a builder bug rather than a user error.
+pub fn builtin_arity(id: u32, arity: axle_codegen_kernel::Arity, got: usize) -> String {
+    format!(
+        "BuiltinId({}) arity mismatch: {:?} does not accept {} argument(s)",
+        id, arity, got
+    )
 }
 
 /// `print` / `println` argument has a HIR type the printf
@@ -40,20 +57,6 @@ pub fn await_cannot_produce(other: impl std::fmt::Debug) -> String {
     format!("await cannot yet produce {:?}", other)
 }
 
-/// A builtin invoked with the wrong arity — sema's call sites are
-/// expected to enforce it, so reaching codegen with another count
-/// is a builder bug.
-pub fn builtin_wrong_arity(name: &str, expected: usize, got: usize) -> String {
-    format!("{} expects {} argument(s), got {}", name, expected, got)
-}
-
-/// `hash_key(k)` invoked with the wrong arity. Sema enforces 1
-/// arg at the call site, so reaching codegen with another count
-/// is a builder bug rather than a user error.
-pub fn hash_key_arity(got: usize) -> String {
-    format!("hash_key: expected 1 argument, got {}", got)
-}
-
 /// `hash_key(k)` with a key type the static dispatcher can't
 /// resolve to a keyed hash backend (e.g. `f64` — intentionally
 /// rejected, see `builtins::hash` doc).
@@ -65,13 +68,6 @@ pub fn hash_key_unsupported_ty(ty: impl std::fmt::Debug) -> String {
 /// native but the LLVM call site yielded no SSA value (extern
 /// declared with the wrong return type).
 pub const HASH_KEY_NATIVE_NO_VALUE: &str = "hash_key: stdlib native returned void unexpectedly";
-
-/// `compare(a, b)` invoked with the wrong arity. The generic-sort
-/// enabler passes exactly two operands, so reaching codegen with
-/// another count is a builder bug rather than a user error.
-pub fn compare_arity(got: usize) -> String {
-    format!("compare: expected 2 arguments, got {}", got)
-}
 
 /// `compare(a, b)` with an operand type the three-way dispatcher can't
 /// order (e.g. a user class, tuple, or array — no total order defined).
@@ -150,13 +146,6 @@ pub const VECTOR_BUILTIN_BAD_LANE_TYPE: &str =
 pub const VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA: &str =
     "vector_builtins::Fma: integer element kind leaked past sema E0718 check";
 
-/// `cttz_iN` / `ctlz_iN` / `popcnt_iN` invoked with the wrong
-/// arity. Sema enforces one arg at the call site, so reaching
-/// codegen with another count is a builder bug.
-pub fn bit_intrinsic_arity(intrinsic: impl std::fmt::Display, got: usize) -> String {
-    format!("{}: expected 1 argument, got {}", intrinsic, got)
-}
-
 /// `cttz_iN` / `ctlz_iN` / `popcnt_iN` lowering called the LLVM
 /// intrinsic but the call site yielded no SSA value — would
 /// happen if the intrinsic was declared with a void return type
@@ -179,28 +168,6 @@ pub fn bit_intrinsic_width_mismatch(
     format!(
         "{}: operand width {} does not match intrinsic width {}",
         intrinsic, operand_bits, intrinsic_bits
-    )
-}
-
-/// `rotl_i64(x, n)` / `rotr_i64(x, n)` reached codegen with the wrong
-/// arity. The funnel-shift lowering needs the value and the rotate
-/// count; sema's `rotateLeft64` / `rotateRight64` wrappers pass exactly
-/// two, so another count is a builder bug.
-pub fn rotate_intrinsic_arity(intrinsic: impl std::fmt::Display, got: usize) -> String {
-    format!("{}: expected 2 arguments, got {}", intrinsic, got)
-}
-
-/// `string_byte_at(s, i)` / `string_len(s)` reached codegen with
-/// the wrong arity. Sema enforces 2 / 1 args respectively; another
-/// count is a builder bug.
-pub fn string_intrinsic_arity(
-    intrinsic: impl std::fmt::Display,
-    expected: usize,
-    got: usize,
-) -> String {
-    format!(
-        "{}: expected {} argument(s), got {}",
-        intrinsic, expected, got
     )
 }
 

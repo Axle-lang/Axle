@@ -150,9 +150,14 @@ route into `alloc/` and ownership transitions into
 ### `Call(Builtin(id))` — the builtin lowerings
 
 `calls::lower_call` routes `HirCallTarget::Builtin(id)` to
-`builtins::lower_builtin_call`, an exhaustive `match` over a `Builtin`
-enum resolved by name via `axle_hir::builtins::name_for` (so reordering
-`BUILTIN_NAMES` never silently breaks the routing). The bit intrinsics
+`builtins::lower_builtin_call`, which builds a generic
+`axle_codegen_kernel::BuiltinDispatcher` (the L0 kernel router) and
+registers one entry per builtin from the `axle_hir::builtins::BUILTINS`
+SSOT table — each entry pairing the table's `Arity` with a per-area
+lowering fn, resolved by name so a `BUILTINS` reorder never silently
+misroutes. The kernel validates the argument count against the
+registered arity before handing off to the lowering; a mismatch or an
+unregistered id surfaces as a typed `internal_err`. The bit intrinsics
 (`builtins::bits`) each lower to one LLVM intrinsic the stdlib's
 `std/core/bits` wrappers call through:
 

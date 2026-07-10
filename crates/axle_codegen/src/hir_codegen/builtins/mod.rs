@@ -1,7 +1,12 @@
 //! Real-call lowering for `HirCallTarget::Builtin(id)`.
 //!
-//! Each entry in `axle_hir::builtins::BUILTIN_NAMES` routes
-//! through this dispatcher to a concrete LLVM lowering:
+//! Each entry in the `axle_hir::builtins::BUILTINS` SSOT table is
+//! registered on a generic [`BuiltinDispatcher`](axle_codegen_kernel::BuiltinDispatcher)
+//! (the L0 kernel router) with its arity — pulled from the same table —
+//! and a per-area lowering fn. `lower_builtin_call` builds that
+//! dispatcher and routes the call: the kernel validates the argument
+//! count against the registered arity, then hands off to the concrete
+//! LLVM lowering:
 //!
 //! - `__print` / `__println` — reachable only through
 //!   `Console.print` / `Console.println` method dispatch (see
@@ -30,100 +35,102 @@ pub(in crate::hir_codegen) use hash::emit_hash_seed_init;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use axle_codegen_kernel::{Arity, BuiltinDispatcher};
 use axle_common::abi::fn_name;
 use axle_hir::{BuiltinId, HirExpr};
 use inkwell::values::BasicValueEnum;
 
-/// Which builtin a `BuiltinId` refers to. Resolved by name via
-/// `axle_hir::builtins::name_for` so reordering `BUILTIN_NAMES`
-/// never silently breaks this match.
-#[derive(Clone, Copy)]
-enum Builtin {
-    Print,
-    Println,
-    /// `abs(x)` — synthesised by sema's `transforms::peephole::run`
-    /// from the `let v = x % c; if v < 0 { v = -v; }` shape, lowered
-    /// here to `@llvm.abs.iN`.
-    Abs,
-    /// `__hash_key(k) : i64` — static dispatch from a generic
-    /// key's compile-time type to the right keyed hash backend (see
-    /// `builtins::hash`).
-    HashKey,
-    /// `compare(a, b) : i32` — static dispatch from a generic
-    /// operand's compile-time type to the right three-way ordering
-    /// backend (see `builtins::cmp3`). Returns `{-1, 0, +1}`; the
-    /// enabler for a pure-Axle generic `sort()`.
-    Compare,
-    /// `cttz_i32` / `cttz_i64` — count trailing zeros, lowered to
-    /// `@llvm.cttz` (one `tzcnt` on x86 BMI1).
-    CttzI32,
-    CttzI64,
-    /// `ctlz_i32` / `ctlz_i64` — count leading zeros (`@llvm.ctlz`).
-    CtlzI32,
-    CtlzI64,
-    /// `popcnt_i32` / `popcnt_i64` — bit population count
-    /// (`@llvm.ctpop`).
-    PopcntI32,
-    PopcntI64,
-    /// `__string_byte_at(s, i) : i32` / `__string_byte_len(s) : i64`
-    /// — inline byte-level accessors over an `AxleString` ptr. No
-    /// FFI. Reserved-prefix names so user code can't reach them by
-    /// bare name; reached from stdlib hash sources only.
-    StringByteAt,
-    StringByteLen,
-    /// `bitreverse_i64` / `bswap_i64` — bit / byte permutations,
-    /// lowered to `@llvm.bitreverse.i64` / `@llvm.bswap.i64` (one
-    /// `rbit` / `bswap`). The stdlib's `bitReverse64` / `byteSwap64`
-    /// wrappers call through.
-    BitreverseI64,
-    BswapI64,
-    /// `rotl_i64` / `rotr_i64` — 64-bit rotates, lowered via the
-    /// funnel-shift intrinsics `@llvm.fshl.i64` / `@llvm.fshr.i64`
-    /// (`rotl(x, n) = fshl(x, x, n)`). The stdlib's `rotateLeft64` /
-    /// `rotateRight64` wrappers call through.
-    RotlI64,
-    RotrI64,
+/// The builtin router specialised for this back-end: it maps a
+/// `BuiltinId` to a lowering that reads `ProgramCodegen`, consumes
+/// `HirExpr` args, and yields a `BasicValueEnum` or a `CodegenError`.
+type BuiltinReg<'ctx, 'hir> =
+    BuiltinDispatcher<ProgramCodegen<'ctx, 'hir>, HirExpr, BasicValueEnum<'ctx>, CodegenError>;
+
+/// A lowering fn pointer as the dispatcher stores it.
+type LowerFn<'ctx, 'hir> =
+    fn(&mut ProgramCodegen<'ctx, 'hir>, &[HirExpr]) -> Result<BasicValueEnum<'ctx>, CodegenError>;
+
+/// `print(a, b, …)` — variadic, no trailing newline. A thin free fn so
+/// the variadic `print::lower_print` (which also takes an `append`
+/// flag) fits the dispatcher's `fn(&mut C, &[A])` shape.
+fn lower_print<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    print::lower_print(cg, args, false)
 }
 
-fn classify(id: BuiltinId) -> Option<Builtin> {
-    let name = axle_hir::builtins::name_for(id)?;
-    if name == fn_name::PRINT {
-        Some(Builtin::Print)
-    } else if name == fn_name::PRINTLN {
-        Some(Builtin::Println)
-    } else if name == fn_name::ABS {
-        Some(Builtin::Abs)
-    } else if name == fn_name::HASH_KEY {
-        Some(Builtin::HashKey)
-    } else if name == fn_name::COMPARE {
-        Some(Builtin::Compare)
-    } else if name == fn_name::CTTZ_I32 {
-        Some(Builtin::CttzI32)
-    } else if name == fn_name::CTTZ_I64 {
-        Some(Builtin::CttzI64)
-    } else if name == fn_name::CTLZ_I32 {
-        Some(Builtin::CtlzI32)
-    } else if name == fn_name::CTLZ_I64 {
-        Some(Builtin::CtlzI64)
-    } else if name == fn_name::POPCNT_I32 {
-        Some(Builtin::PopcntI32)
-    } else if name == fn_name::POPCNT_I64 {
-        Some(Builtin::PopcntI64)
-    } else if name == fn_name::STRING_BYTE_AT {
-        Some(Builtin::StringByteAt)
-    } else if name == fn_name::STRING_BYTE_LEN {
-        Some(Builtin::StringByteLen)
-    } else if name == fn_name::BITREVERSE_I64 {
-        Some(Builtin::BitreverseI64)
-    } else if name == fn_name::BSWAP_I64 {
-        Some(Builtin::BswapI64)
-    } else if name == fn_name::ROTL_I64 {
-        Some(Builtin::RotlI64)
-    } else if name == fn_name::ROTR_I64 {
-        Some(Builtin::RotrI64)
-    } else {
-        None
+/// `println(a, b, …)` — variadic, appends a trailing newline.
+fn lower_println<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    print::lower_print(cg, args, true)
+}
+
+/// Map the L1 spec-table arity onto the kernel's own `Arity`. The two
+/// enums are structurally identical but live in different layers (the
+/// kernel names no domain crate), so the crossing is explicit.
+fn kernel_arity(a: axle_hir::builtins::Arity) -> Arity {
+    match a {
+        axle_hir::builtins::Arity::Exact(n) => Arity::Exact(n),
+        axle_hir::builtins::Arity::AtLeast(n) => Arity::AtLeast(n),
+        axle_hir::builtins::Arity::Variadic => Arity::Variadic,
     }
+}
+
+/// Register one builtin, taking its id and arity from the L1 SSOT table
+/// (resolved by name so a `BUILTINS` reorder can't silently misroute).
+fn register<'ctx, 'hir>(
+    reg: &mut BuiltinReg<'ctx, 'hir>,
+    name: &str,
+    lower: LowerFn<'ctx, 'hir>,
+) -> Result<(), CodegenError> {
+    let id = axle_hir::builtins::id_for(name)
+        .ok_or_else(|| internal_err(msg::builtin_name_unregistered(name)))?;
+    let arity = axle_hir::builtins::arity_for(id)
+        .ok_or_else(|| internal_err(msg::builtin_id_out_of_range(id.0)))?;
+    reg.register(id.0, kernel_arity(arity), lower);
+    Ok(())
+}
+
+/// Build the builtin dispatcher: one registration per builtin, the
+/// arity pulled from the L1 spec table. Each lowering stays in its
+/// per-area module (`print` / `bits` / `hash` / `cmp3` / `strings`);
+/// this is the single routing table that replaces the former parallel
+/// `classify` + dispatch `match`.
+fn build_dispatcher<'ctx, 'hir>() -> Result<BuiltinReg<'ctx, 'hir>, CodegenError> {
+    let mut reg = BuiltinDispatcher::new();
+    register(&mut reg, fn_name::PRINT, lower_print)?;
+    register(&mut reg, fn_name::PRINTLN, lower_println)?;
+    register(&mut reg, fn_name::ABS, bits::lower_abs)?;
+    register(&mut reg, fn_name::HASH_KEY, hash::lower_hash_key)?;
+    register(&mut reg, fn_name::COMPARE, cmp3::lower_compare)?;
+    register(&mut reg, fn_name::CTTZ_I32, bits::lower_cttz_i32)?;
+    register(&mut reg, fn_name::CTTZ_I64, bits::lower_cttz_i64)?;
+    register(&mut reg, fn_name::CTLZ_I32, bits::lower_ctlz_i32)?;
+    register(&mut reg, fn_name::CTLZ_I64, bits::lower_ctlz_i64)?;
+    register(&mut reg, fn_name::POPCNT_I32, bits::lower_popcnt_i32)?;
+    register(&mut reg, fn_name::POPCNT_I64, bits::lower_popcnt_i64)?;
+    register(
+        &mut reg,
+        fn_name::STRING_BYTE_AT,
+        strings::lower_string_byte_at,
+    )?;
+    register(
+        &mut reg,
+        fn_name::STRING_BYTE_LEN,
+        strings::lower_string_byte_len,
+    )?;
+    register(
+        &mut reg,
+        fn_name::BITREVERSE_I64,
+        bits::lower_bitreverse_i64,
+    )?;
+    register(&mut reg, fn_name::BSWAP_I64, bits::lower_bswap_i64)?;
+    register(&mut reg, fn_name::ROTL_I64, bits::lower_rotl_i64)?;
+    register(&mut reg, fn_name::ROTR_I64, bits::lower_rotr_i64)?;
+    Ok(reg)
 }
 
 pub(super) fn lower_builtin_call<'ctx, 'hir>(
@@ -131,28 +138,14 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
     id: BuiltinId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let Some(which) = classify(id) else {
-        return Err(internal_err(msg::builtin_id_out_of_range(id.0)));
-    };
-    match which {
-        Builtin::Print => print::lower_print(cg, args, false),
-        Builtin::Println => print::lower_print(cg, args, true),
-        Builtin::Abs => bits::lower_abs(cg, args),
-        Builtin::HashKey => hash::lower_hash_key(cg, args),
-        Builtin::Compare => cmp3::lower_compare(cg, args),
-        Builtin::CttzI32 => bits::lower_cttz_i32(cg, args),
-        Builtin::CttzI64 => bits::lower_cttz_i64(cg, args),
-        Builtin::CtlzI32 => bits::lower_ctlz_i32(cg, args),
-        Builtin::CtlzI64 => bits::lower_ctlz_i64(cg, args),
-        Builtin::PopcntI32 => bits::lower_popcnt_i32(cg, args),
-        Builtin::PopcntI64 => bits::lower_popcnt_i64(cg, args),
-        Builtin::StringByteAt => strings::lower_string_byte_at(cg, args),
-        Builtin::StringByteLen => strings::lower_string_byte_len(cg, args),
-        Builtin::BitreverseI64 => bits::lower_bitreverse_i64(cg, args),
-        Builtin::BswapI64 => bits::lower_bswap_i64(cg, args),
-        Builtin::RotlI64 => bits::lower_rotl_i64(cg, args),
-        Builtin::RotrI64 => bits::lower_rotr_i64(cg, args),
-    }
+    let reg = build_dispatcher()?;
+    reg.dispatch(
+        id.0,
+        cg,
+        args,
+        |id, arity, got| internal_err(msg::builtin_arity(id, arity, got)),
+        |id| internal_err(msg::builtin_id_out_of_range(id)),
+    )
 }
 
 #[cfg(test)]
@@ -284,8 +277,8 @@ mod tests {
     }
 
     /// Resolve a builtin's `BuiltinId` by name so the tests survive a
-    /// reorder of `BUILTIN_NAMES` (the numeric ids are append-only but
-    /// not pinned here).
+    /// reorder of the `BUILTINS` table (the numeric ids are append-only
+    /// but not pinned here).
     fn builtin_id(name: &str) -> u32 {
         axle_hir::builtins::id_for(name)
             .expect("builtin name must resolve to an id")
