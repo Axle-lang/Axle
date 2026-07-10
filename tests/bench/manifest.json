@@ -1,4 +1,8 @@
 {
+  "sort_int": {
+    "category": "Algorithms",
+    "blurb": "Sort 2M i64 — Axle's stdlib ArrayList.sort() introsort vs std::sort and slice::sort_unstable."
+  },
   "mandelbrot": {
     "category": "Numerics",
     "blurb": "Escape-time fractal over a 13M-pixel grid — a tight floating-point inner loop."
