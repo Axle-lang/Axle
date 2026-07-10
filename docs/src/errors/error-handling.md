@@ -28,6 +28,139 @@ fail** is the error set `T ! E`. There is no `Result<T, E>` / `Option<T>`
 type to construct — `!` is a surface spelling over the exception
 machinery, not a separate value type.
 
+## Failure, from first principles
+
+Start from the problem every language has to solve: a function is asked to
+do something and **can't**. `read` is handed a path that doesn't exist;
+`parse` is handed bytes that aren't valid. It has a result type — a
+`string`, a `Config` — but on the failing run it has no such value to
+return. What does it hand back, and how does the caller find out?
+
+Three classic answers, each with the same flaw:
+
+```text
+  (1) sentinel value        read() : string
+      return "" on failure  ────► caller must remember to test for ""
+                                  — nothing forces the check
+
+  (2) error code + out-param  read(path, &out) : i32
+      0 = ok, non-0 = which   ────► caller must remember to test the code
+      failure                       — nothing forces the check
+
+  (3) out-of-band exception   read() : string   (may throw, unlisted)
+      unwinds past the caller  ────► caller need not know it can throw
+                                  — the type says nothing
+```
+
+In all three, **the failure can be dropped on the floor by accident.**
+(1) and (2) return an ordinary value the caller is free to ignore; (3)
+hides the failure from the type entirely, so the caller doesn't even know
+to handle it. This is the single defect Axle's model is built to remove.
+
+Axle's answer folds the failure **into the return type** and then makes
+the compiler refuse to let you ignore it:
+
+```text
+      fn read(path : string) : string ! IOException
+                               ▲▲▲▲▲▲   ▲▲▲▲▲▲▲▲▲▲▲
+                               result   failure set
+                               on the   part of the SAME type —
+                               ok path   you cannot call read
+                                         without seeing this
+```
+
+Two properties follow, and they are the whole point of the model:
+
+- **Visible.** The failure is written in the type. You can never call
+  `read` and be surprised by an `IOException` that wasn't declared.
+- **Never silent.** The compiler forces every listed failure to be either
+  propagated (re-declared in your own `!` set, or marked with `?`) or
+  caught. There is no path — not even an accidental one — where a declared
+  failure vanishes.
+
+### How a failure travels
+
+When something fails, the failure climbs the call chain frame by frame
+until a `try`/`catch` matches it. Every function on the way had to either
+list it in its own `!` set or catch it — so the climb is fully accounted
+for at compile time, never a surprise at runtime:
+
+```text
+   main ──calls──► load ──calls──► read ─── throw IOException
+    │                │               │
+    │                │               │   read has no local catch, so the
+    │                │               ▼   IOException becomes pending and…
+    │                │        …rides up because load's `! IOException`
+    │                ▼        set declared it could…
+    │         load re-declares it (or marks the call `?`) — the
+    │         failure keeps climbing…
+    ▼
+   main wraps the call in try { … } catch e : IOException { … }
+   ── the climb stops here; the handler runs.
+```
+
+If any frame on that path had *not* accounted for the `IOException`, the
+program would not have compiled. The failure never escapes unnoticed —
+that is what "total non-silence" means below.
+
+## Why failure lives in the return type
+
+Java-style languages put the failure set in a separate `throws` clause
+tacked onto the signature. Axle folds it into the **return type** with `!`,
+for one reason: a signature already tells you what a call *produces*, so it
+should tell you how it can *fail* in the same place. `: Config ! IOException`
+reads as one thing — "a `Config`, or an `IOException`" — the way a nullable
+return reads as "a `Config`, or nothing". There is no separate `throws`
+keyword to learn (`throws` was removed precisely because `!` subsumes it).
+
+Two guarantees fall out of this, and they are the whole point of the model:
+
+- **Visible.** A function that can fail *must* say so in its type. You can
+  never call something and be surprised by a failure that wasn't written
+  down.
+- **Never silent (total non-silence).** Every failure a function can
+  produce — whether it `throw`s directly or calls something that fails —
+  must be accounted for at compile time: listed in the caller's own `!`
+  set, or caught. There is no way to drop a failure on the floor by
+  accident. Unlike Java, this holds for **every** exception family: there
+  is no "unchecked" class the compiler lets you ignore in your own code
+  (see the hierarchy below).
+
+The terms **checked** and **unchecked** come from Java: a *checked*
+exception must appear in signatures; an *unchecked* one (Java's
+`RuntimeException` / `Error`) may propagate invisibly. **Axle keeps the
+vocabulary but not the loophole** — in your code, both are attested.
+
+```text
+                       must it be listed in ! ?         enforced by
+   ┌─────────────────┬──────────────────────────┬──────────────────────┐
+   │ YOUR code       │ every family — checked    │ the compiler:        │
+   │                 │ AND unchecked (Runtime-   │ omit one and it      │
+   │                 │ Exception / Error too)    │ won't compile (E0005)│
+   ├─────────────────┼──────────────────────────┼──────────────────────┤
+   │ STDLIB code     │ only the checked families │ a lenient build rule │
+   │                 │ (IOException / Parse- /   │ — a programmer-error │
+   │                 │ InterruptedException)     │ family may surface   │
+   │                 │                           │ un-listed            │
+   └─────────────────┴──────────────────────────┴──────────────────────┘
+```
+
+The split exists so stdlib signatures stay honest about the failures you
+are *expected to handle* without drowning every method in
+`RuntimeException`; **your** modules get the full guarantee. Read a stdlib
+method's `!` set as its contract for recoverable failures.
+
+> **The stdlib is compiled leniently — your code is not.** The standard
+> library itself is built under a more permissive rule where only the
+> *checked* families (the `IOException` / `ParseException` /
+> `InterruptedException` branches) are forced into `!` signatures; a
+> programmer-error family like `IllegalArgumentException` may surface from a
+> stdlib call without being listed. This keeps stdlib signatures honest
+> about the failures you are *expected to handle* without drowning every
+> method in `RuntimeException`. The rule flips for **your** modules: there,
+> every family is attested. Read a stdlib method's `!` set as its contract
+> for recoverable failures.
+
 ## The exception hierarchy
 
 Everything thrown derives from `Throwable` (its sole field is
@@ -178,8 +311,9 @@ operator, parenthesise it: `(read(p)?) + 1`.
 `expr catch e { … }` handles a **single** fallible expression in value
 position. On success it yields `expr`'s value; on failure it binds the
 exception and runs the handler, which must either supply a value of the
-expected type or exit (`return` / `throw`). `catch _ { … }` discards the
-binding:
+expected type — as its **final statement**, written `value;` with the
+trailing semicolon like any statement — or exit (`return` / `throw`).
+`catch _ { … }` discards the binding:
 
 ```axle
 fn loadOrDefault(p : string) : Config {   // no `!` — it handles everything
@@ -188,7 +322,7 @@ fn loadOrDefault(p : string) : Config {   // no `!` — it handles everything
         return defaultConfig();            // exit…
     };
     return parse(raw) catch _ {
-        defaultConfig()                     // …or supply a fallback value
+        defaultConfig();                    // …or supply a fallback value
     };
 }
 ```
@@ -436,6 +570,36 @@ would reach for `panic!`; reach for `throw` + `!` where Rust would reach
 for `Result`. Note `panicMsg` is typed `: void` (Axle has no diverging /
 `Never` type), so it stands as a **statement**, not a value — it can't
 fill a `catch _ { … }` value slot.
+
+## Choosing a failure signal
+
+Axle gives you four distinct ways a call can "not produce a value", and
+picking the right one is most of writing clear code. They are not
+interchangeable — each says something different about *what kind* of
+non-result it is:
+
+| You want to say… | Use | Shape | Who decides the outcome |
+|---|---|---|---|
+| "this value may legitimately be absent" (lookup miss, optional field) | a nullable | `: T \| null` | the caller tests `!= null` / `??` |
+| "this operation may fail in a way the caller can recover from" (I/O, parse, timeout) | an error set | `: T ! E` | the caller propagates or `catch`es |
+| "this is an unrecoverable bug; stop now" | a deliberate abort | `panicMsg(msg)` | nobody — the process exits |
+| an index / divide-by-zero fault | *(you don't choose)* | implicit abort | the runtime prints + exits |
+
+The decision flow:
+
+```text
+   can the caller sensibly continue if this "fails"?
+        │
+        ├─ it's just "no value here"          → T | null   (no unwind)
+        ├─ yes, with a recovery path          → T ! E      (throw / catch)
+        └─ no, the program is broken          → panicMsg   (abort)
+```
+
+Reach for `T | null` before `T ! E` whenever "failure" is really just
+absence — a missing key is not an exceptional condition, and the nullable
+carries no unwind cost. Reach for `panicMsg` only for "this can't happen":
+it is never listed in a `!` set and never caught (see [Aborting on a
+bug](#aborting-on-a-bug)).
 
 ## When **not** to use exceptions
 

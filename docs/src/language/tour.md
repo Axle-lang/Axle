@@ -6,9 +6,29 @@ tags: ["language", "syntax", "tour", "overview"]
 
 # Language tour
 
-A whirlwind tour of the surface syntax. The
-[stdlib reference](../stdlib/reference/README.md) covers the
-library types ; this page is just the language proper.
+A single-pass tour of the surface syntax — the language proper. The
+[stdlib reference](../stdlib/reference/README.md) covers the library
+types; here we stay on the syntax you write yourself.
+
+If you have written Java, TypeScript, or Rust, most of this will feel
+familiar. Axle's own flavour is in three places, flagged as you reach
+them: **error sets** live in the return type (`: i32 ! IOException`),
+**memory** is inferred (no garbage collector, no manual `free`), and
+**ownership keywords** annotate how a call treats its arguments.
+
+**Reading path.** The sections build on each other:
+
+1. **[Primitive types](#primitive-types)** and **[Variables](#variables)** — the values you start from.
+2. **[Control flow](#control-flow)** and **[Operators](#operators)** — how you compute with them.
+3. **[Structs](#structs--value-semantics)**, classes, traits, **[enums](#top-level-declarations)** — how you model data and behaviour.
+4. **[Exceptions](#exceptions)** and **[Deferred cleanup](#deferred-cleanup)** — how you handle failure.
+5. **[Ownership keywords](#ownership-keywords-on-parameters)**, **[concurrency](#concurrency)**, **[modules](#modules-and-imports)**, **[FFI](#ffi)** — the rest of the surface.
+
+> **Note** — every code block below is real Axle. The self-contained
+> ones (those with a `fn main`) compile as-is; the shorter fragments
+> show one form in isolation. The first section is a map of the shapes
+> that live at a file's top level — skim it, then read on; each shape is
+> expanded in its own section further down.
 
 ## Top-level declarations
 
@@ -320,8 +340,24 @@ fn main() : i32 {
 }
 ```
 
-Use a `struct` for small plain-data shapes; use a `class` when you
-want identity, methods, constructors and inheritance.
+The choice between the two is **value semantics vs identity**. A
+`struct` *is its fields* — copying it copies the data, and two copies
+with equal fields are interchangeable (think a 2-D point, an RGB colour,
+a size). A `class` *has an identity* — a binding refers to one object,
+assigning it shares that object, and it can carry methods, a
+constructor, and a base class:
+
+| | `struct` | `class` |
+|---|---|---|
+| Assignment (`let b = a`) | copies the data | shares the object |
+| Identity | none — equal fields are equal | each `new` is a distinct object |
+| Methods / constructor | no | yes |
+| Inheritance / traits | no | yes |
+| Created with | a `{ … }` literal | `new T(…)` |
+| Reach for it when | small plain data | behaviour, identity, or a lifecycle |
+
+Use a `struct` for small plain-data shapes; reach for a `class` the
+moment you want identity, methods, constructors, or inheritance.
 
 ## Visibility and field modifiers
 
@@ -385,6 +421,19 @@ for the refcount lifecycle in detail.
 
 ## Exceptions
 
+Axle's error handling is **checked, but without Java's ceremony**. A
+function that can fail declares what it fails with **in its return
+type** — the failure is part of the signature, as visible as the success
+type — and the compiler proves at every call site that each possible
+failure is handled or re-declared onward. Nothing fails silently, and a
+function that *can't* fail carries no error clause at all.
+
+Why put the error set in the return type instead of a separate `throws`
+list? Because a fallible function returns one of two things — a value or
+an error — and the type should say so. `: i32 ! ArithmeticException`
+reads as a sum: "an `i32`, **or** an `ArithmeticException`". The `!` is
+the seam between them.
+
 ```axle
 fn divide(a : i32, b : i32) : i32 ! ArithmeticException {
     if (b == 0) { throw ArithmeticException("division by zero"); }
@@ -400,16 +449,46 @@ fn safe() : i32 {
 }
 ```
 
-The failure component lives **in the return type**: `: i32 ! ArithmeticException`
-reads "returns `i32`, or fails with `ArithmeticException`". A call that
-fails with an error already in the enclosing `!` set propagates
-automatically; mark the site explicitly with a postfix `?`
-(`divide(a, b)?`) or handle it inline with `expr catch e { … }`. Any
-failure a function doesn't list in its `!` set must be caught — the
-compiler enforces it statically (E0005), and that holds for **every**
+Once a call *can* fail, the compiler forces you to say what happens to
+that failure. There are exactly three ways to discharge it:
+
+| Way | Written as | Meaning |
+|---|---|---|
+| **Handle inline** | `divide(a, b) catch e { … }` | run a recovery block right at the call |
+| **Propagate** | `divide(a, b)?` | re-throw to the caller — the `!` set of *this* fn must already list the error |
+| **Handle in a block** | `try { … } catch e : T { … }` | a `try` covering several fallible calls, one clause per error type |
+
+Any failure a function doesn't list in its `!` set must be caught — the
+compiler enforces it statically (**E0005**), and that holds for **every**
 family (`RuntimeException` and `Error` included): there is no unchecked
 exemption. There is no `panic` keyword; for a bug you never want to
 surface, hard-abort with `std::ffi::runtime::panicMsg`.
+
+Checked failure is not just for functions *you* mark — stdlib operations
+throw too, and the same rule applies. An out-of-range `ArrayList.set` /
+`removeAt` raises a **checked** `IndexOutOfBoundsException`; ignoring it
+is the same E0005. The inline `catch e { … }` form is the lightest way
+to discharge it — note the **trailing `;`**, since the whole
+`expr catch { … }` is one statement, and the block must do something
+(recover, log, or exit — an empty `{}` is rejected):
+
+```axle
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let xs : ArrayList<i32> = new ArrayList<i32>();
+    xs.add(10);
+    xs.set(0, 99) catch e { Console::println("index out of range"); };   // ← trailing ;
+    xs.removeAt(5) catch e { return 1; };            // recovery may also exit the fn
+    return xs.get(0) ?? -1;                          // get returns `T | null`, not a throw
+}
+```
+
+Note the asymmetry that runs through the collections: a **fallible read**
+like `get` returns a `T | null` you unwrap with `??`, while a **fallible
+write** like `set` / `removeAt` *throws*. The read has an obvious "no
+value" answer (`null`); the write does not, so it signals failure the
+only other way — an exception.
 
 Declare your own exception types with the `exception` keyword — the
 body uses the same grammar as a class. An exception implicitly
@@ -501,14 +580,19 @@ joined** (`.join()` blocks and takes the result, one-shot), a
 compiles to a coroutine state machine, lazy until awaited:
 
 ```axle
+async fn partA(x : i32) : i32 {
+    await Async::sleep(1);           // a leaf suspension point
+    return x * 10;
+}
+
 async fn fetch(x : i32) : i32 {
-    let r : i32 = await partA(x);    // suspension point
+    let r : i32 = await partA(x);    // suspends until partA resolves
     return r + 1;
 }
 
 fn main() : i32 {
     let f : Future<i32> = fetch(1);  // nothing runs yet
-    return await f;                  // pumps the machine
+    return await f;                  // pumps the machine → 11
 }
 ```
 
@@ -525,13 +609,34 @@ module in **braces**, or binds a whole **module** as a namespace:
 ```axle
 use std::collections::ArrayList;                  // one symbol — bare `ArrayList`
 use std::io::{FileInputStream, FileOutputStream}; // several from one module
-use std::numeric::math;                           // module alias — qualified access
+use std::text;                                    // whole module — qualified access
 
 fn main() : i32 {
-    let r : f64 = math::sqrt(2.0);                // module::name
+    let s : string = text::f64ToString(2.0);      // module::name
+    Console::println(s);
     return 0;
 }
 ```
+
+> **Note** — a module-qualified name like `text::f64ToString` reaches a
+> free function the module exports. Class utilities are reached through
+> the class instead: `Math::sqrt(2.0)`, not `math::sqrt` (see
+> [Operators — `::`](#operators)).
+
+Which form to reach for is a two-line rule:
+
+| You want… | Import | Then call |
+|---|---|---|
+| a **type** (class / trait / exception) | the name — `use std::collections::ArrayList;` | `new ArrayList<i32>()` |
+| a module's **free functions** | the module — `use std::text;` | `text::f64ToString(x)` |
+
+Import the **module**, not the individual function, when you want its
+free functions — `use std::text;` then `text::f64ToString(x)`, never
+`use std::text::f64ToString;`. One `use` line then covers every function
+the module exports, and each call carries the `module::` prefix that says
+where it came from. Importing a **type** by its bare name is the opposite
+default (`use std::collections::ArrayList;`) — a type is used unqualified
+(`new ArrayList<i32>()`), so its own name is enough to place it.
 
 Nested stdlib modules also answer to a **flat short spelling**:
 `use std::math;` is the same module as `use std::numeric::math;`.
@@ -543,9 +648,10 @@ User modules follow the same pattern with the `crate::` root
 (`use crate::config::SCREEN_W;` → `<src>/config.axle`) — see
 [Projects and dependencies](../getting-started/projects.md).
 
-Renaming (`use std::collections::ArrayList as List`) is accepted.
-Glob imports (`use std::collections::*`) are not supported —
-list each imported name explicitly.
+An imported **function** can be renamed with `as`
+(`use std::system::exit as quit;` — then call `quit(0)`). Glob imports
+(`use std::collections::*`) are not supported — list each imported name
+explicitly.
 
 ## FFI
 

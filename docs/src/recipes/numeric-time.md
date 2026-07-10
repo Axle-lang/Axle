@@ -112,10 +112,11 @@ fn main() : i32 {
 ```
 
 All draws come from one **process-wide** xoshiro256\*\* stream —
-`Random` is a static facade over it, and the free functions
-(`use std::numeric::random::nextI64;`) reach the same stream. For
-deterministic tests, `seed` it with a fixed value ; left unseeded,
-the stream seeds itself from the monotonic clock on first use.
+`Random` is a static facade over it, and the module's free functions
+(bind the module with `use std::numeric::random;` and call
+`random::nextI64()`) reach the same stream. For deterministic tests,
+`seed` it with a fixed value ; left unseeded, the stream seeds itself
+from the monotonic clock on first use.
 
 ### Picking a random list element
 
@@ -278,7 +279,7 @@ float to an integer — that rounding decision must be explicit. Use
 ```axle
 let t : i32 = Math::truncToInt(3.9) as i32;       // 3 — toward zero
 let r : i64 = Math::round(3.5);                   // 4
-let q : i64 = Math::round(2.5);                   // 2 (banker's rounding)
+let q : i64 = Math::round(2.5);                   // 3 — halves round away from zero
 ```
 
 ## Overflow semantics

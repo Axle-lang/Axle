@@ -7,11 +7,26 @@ tags: ["internals", "optimization", "loops", "rewrites"]
 # Loop and idiom rewrites
 
 The compiler runs a set of source-level rewrites before any
-machine code is emitted. Most of them are tiny — a peephole that
-turns one expression into a cheaper one — but a few rewrite whole
-loops into single library calls. None of them changes the
-program's observable behaviour ; they exist so the optimiser
+machine code is emitted. Most of them are tiny — a **peephole**,
+which swaps a small fixed pattern for a cheaper equivalent one
+(`x * 1` → `x`) — but a few are **idiom recognition** : the
+compiler spots that a whole loop you wrote by hand *is* a
+well-known operation (filling an array with a constant, copying one
+buffer to another) and replaces it with the single, hand-tuned
+machine routine for that operation. None of these rewrites changes
+the program's observable behaviour ; they exist so the optimiser
 sees the simplest equivalent shape.
+
+A quick vocabulary for the sections below :
+
+- **peephole** — a local pattern → cheaper-pattern swap on a small
+  window of code (`x + 0` → `x`).
+- **idiom recognition** — spotting that a larger construct (a loop)
+  matches a known operation and emitting the specialised form.
+- **hoisting** — moving a computation *out* of a loop when its
+  result is the same on every iteration, so it runs once.
+- **strength reduction** — replacing an expensive op with a cheaper
+  one that gives the same answer (`x * 8` → `x << 3`).
 
 A `for … of` counter is incremented with signed-overflow (`nsw`)
 semantics, so a **negative-capable** range such as
@@ -39,6 +54,29 @@ copy. Small constant byte counts (≤ 64 bytes, fixed threshold)
 route through `@llvm.memcpy.inline.*` / `@llvm.memset.inline.*`
 so LLVM expands them inline as a fixed load+store sequence
 instead of calling libc `memcpy`.
+
+Why it pays off is the shape of the emitted code. The hand-written
+loop runs the whole increment / compare / branch / store machinery
+*n* times ; the rewrite hands the same work to one call the C library
+already implements with word-at-a-time stores and SIMD :
+
+```text
+   for (i of 0..n) { arr[i] = 0; }          →   memset(arr, 0, n * 4)
+
+   BEFORE  (n turns of the loop)                AFTER  (one bulk call)
+   ┌──────────────────────────┐                ┌──────────────────────────┐
+   │ i = 0                     │                │ memset(arr, 0, n*4)      │
+   │ loop:                     │                │  → word/SIMD stores,     │
+   │   cmp  i, n  ; branch     │  n iterations  │    zero branches in user │
+   │   store 0 → arr[i]        │  ───────────>  │    code                  │
+   │   i = i + 1 ; jump loop   │                └──────────────────────────┘
+   └──────────────────────────┘
+   per-element: compare+branch+index+store       one call, hardware-tuned
+```
+
+The observable result is identical — the buffer ends up filled with
+the same bytes — but the induction-variable bookkeeping that dominated
+the scalar loop is gone.
 
 The recognised body shape is tight: exactly one assignment to
 `arr[i]` per iteration, the index is the loop induction variable
@@ -247,10 +285,17 @@ of elements per step, plus a scalar tail for the remainder.
 Because each lane reads and writes only its own column, the
 rewrite is sound even when the destination aliases a source, and
 the SIMD shape is guaranteed rather than left to the LLVM cost
-model. Loops the rewrite leaves scalar still get unroll /
-vectorise hints that LLVM's own pipeline acts on. The full story —
-eligible shapes, the `@vectorize` / `@unroll` annotations, the
-CPU-dispatch machinery — lives in the
+model.
+
+The recognised shape is deliberately **narrow** : a single
+same-index store (`d[i] = …`) built from `+ - *`, integer
+negation, and division by a non-trapping literal. Reductions
+(`sum = sum + a[i]`), shifted-index stencils (`a[i-1]`), `%`, and
+float negation are **not** covered by this guaranteed rewrite — they
+stay scalar and get unroll / vectorise hints that LLVM's own
+pipeline may act on. The full story — the exact eligible shapes,
+the `@vectorize` / `@unroll` annotations, the CPU-dispatch
+machinery — lives in the
 [vectorisation chapter](../vectorisation/simd.md).
 
 ## SSA-vs-stack-slot classifier

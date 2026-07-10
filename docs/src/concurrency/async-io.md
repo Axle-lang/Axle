@@ -1,6 +1,6 @@
 ---
 title: "Async I/O"
-description: "Non-blocking network and DNS in Axle: the *Async verbs return a Future<T> you await, with checked errors and an epoll/kqueue/IOCP reactor."
+description: "Non-blocking network and DNS in Axle: the *Async verbs return a Future<T> you await, with checked errors and a poll(2) / WSAPoll reactor."
 tags: ["async", "futures", "io", "networking"]
 ---
 
@@ -34,6 +34,9 @@ regular file, so file work belongs in the **thread world**: hand it to a
 ## Sockets
 
 ```axle
+use std::net::Socket;
+use std::net::ServerSocket;
+
 // The accept loop lives in a PLAIN `fn`: an `await` inside a loop is
 // only restricted in an `async fn` (E0721). Here each `await
 // acceptAsync()` drives the event loop, which in turn advances every
@@ -80,10 +83,16 @@ All throw `IOException` (raised at the `await`).
 ### Echo server — many clients, one thread
 
 ```axle
+use std::net::Socket;
+use std::net::ServerSocket;
+
 // A coroutine can't `await` in a loop (E0721), so a multi-message
 // session recurses instead: handle one message, then fire the next
-// round as a fresh coroutine the loop will drive.
-async fn echoClient(peer : Socket) : void {
+// round as a fresh coroutine the loop will drive. `close()` can raise
+// `IOException`, so the coroutine declares it in its `!` set (the
+// fire-and-forget caller never consumes the future, so nothing has to
+// catch it).
+async fn echoClient(peer : Socket) : void ! IOException {
     try {
         let msg : string = await peer.readAsync(1024);
         if (msg.length() == 0) {
@@ -140,7 +149,9 @@ fn loadLines(path : string) : i32 ! IOException, FileNotFoundException {
     return n;
 }
 
-fn main() : i32 {
+// `spawn`ing a throwing function carries its error set to the caller,
+// so `main` re-declares `! IOException, FileNotFoundException`.
+fn main() : i32 ! IOException, FileNotFoundException {
     let paths : string[3] = ["a.txt", "b.txt", "c.txt"];
     let jobs  : Task<i32>[3];
     for (i of 0..3) { jobs[i] = spawn loadLines(paths[i]); }   // each starts now
@@ -201,6 +212,8 @@ worker thread; the driving loop suspends until each resolves.
 (including DNS + TLS + body) on a worker thread:
 
 ```axle
+use std::net::HttpClient;
+
 // `! IOException`: minting a future with `getAsync` is itself a
 // throwing call (its signature declares it), so the call sites need the
 // error set; the per-future error at the `await` is handled by the `try`.
@@ -301,6 +314,29 @@ Each round the event loop calls `try_complete` on every pending IO
 operation — a single non-blocking syscall attempt. Only if nothing
 makes progress does it call `poll` / `WSAPoll` to park efficiently
 until a fd is ready.
+
+`poll(2)` is the key: it hands the kernel the whole list of fds the
+suspended coroutines are waiting on and sleeps the *one* OS thread until
+**any** of them becomes ready. One syscall watches a thousand sockets;
+the thread burns no CPU while nothing is happening, then wakes and
+resumes exactly the coroutines whose fds fired:
+
+```text
+  event loop (single OS thread)                fds the kernel watches
+  ─────────────────────────────                ──────────────────────
+  try_complete each pending op ──► none ready
+  poll([fd₇, fd₉, fd₄, …])  ── sleeps ──►      fd₄ ─ socket, no data yet
+        (thread parked, 0% CPU)                fd₇ ─ socket, no data yet
+                                               fd₉ ─ socket ← bytes arrive!
+  kernel returns: fd₉ readable  ◄──────────────┘
+  resume coroutine C₉ from its saved __state
+  loop again ──► poll([fd₇, fd₄, …])
+```
+
+Contrast the thread world, where a thousand blocked reads would mean a
+thousand parked OS threads (a thousand stacks). Here it is one thread,
+one `poll`, and a thousand cheap coroutine frames — which is why reactor
+I/O scales to connection counts the thread world cannot.
 
 ### Offload workers (DNS, HTTP)
 

@@ -38,9 +38,9 @@ use std::concurrent::AtomicI32;
 
 fn main() : i32 {
     let counter : AtomicI32 = new AtomicI32(0);
-    counter.increment();                       // 0 → 1, returns the new value
+    counter.incrementAndGet();                 // 0 → 1, returns the new value
     counter.addAndGet(10);                     // returns the new value (11)
-    counter.decrement();                       // back to 10
+    counter.decrementAndGet();                 // back to 10, returns it
     counter.set(0);
     if (counter.get() != 0) { return 1; }
     return 0;
@@ -49,15 +49,20 @@ fn main() : i32 {
 
 `AtomicI32` exposes :
 - `get()` / `set(v)` — atomic load / store
-- `increment()` / `decrement()` — add / subtract one, returning the new value
-- `addAndGet(d)` — returns new value after adding `d`
+- `incrementAndGet()` / `decrementAndGet()` — add / subtract one, each
+  returning the new value (there is no bare `increment()` / `decrement()`;
+  the value is always returned so the caller never needs a separate read)
+- `addAndGet(d)` — returns the new value after adding `d`
+
+Compare-and-swap and exchange are not exposed on the integer atomics —
+only `AtomicBoolean` carries `compareAndSet` (below).
 
 Cross-thread example :
 
 ```axle
 fn bump1000(hits : AtomicI32) : i32 {
     let i : i32 = 0;
-    while (i < 1000) { hits.increment(); i = i + 1; }
+    while (i < 1000) { hits.incrementAndGet(); i = i + 1; }
     return 0;
 }
 
@@ -83,9 +88,9 @@ bytes.addAndGet(4096);
 let total : i64 = bytes.get();
 ```
 
-Its single-step helpers are `incrementAndGet()` / `decrementAndGet()`
-(returning the new value) — `AtomicI64` does not use `AtomicI32`'s
-`increment()` / `decrement()` spelling.
+Identical method set to `AtomicI32` — `get()` / `set(v)` /
+`incrementAndGet()` / `decrementAndGet()` / `addAndGet(d)` — only the
+width differs (64-bit values, `i64` arguments and results).
 
 ### `AtomicBoolean` — flag with CAS
 
@@ -186,26 +191,33 @@ use std::collections::HashMap;
 
 class Cache {
     rw    : ReadWriteLock,
-    data  : HashMap<string, string>,
+    data  : HashMap<i32, i32>,
 
     constructor() {
         self.rw   = new ReadWriteLock();
-        self.data = new HashMap<string, string>();
+        self.data = new HashMap<i32, i32>();
     }
 
-    fn get(self, key : string) : string | null {
+    fn lookup(self, key : i32) : i32 {
         self.rw.readLock();
         defer self.rw.readUnlock();
-        return self.data.get(key);         // null on a miss
+        return self.data.getOrDefault(key, -1);   // -1 on a miss
     }
 
-    fn put(self, key : string, value : string) : void {
+    fn store(self, key : i32, value : i32) : void {
         self.rw.writeLock();
         defer self.rw.writeUnlock();
         self.data.put(key, value);
     }
 }
 ```
+
+> **Why `i32` keys, not `string`?** Inserting into a `HashMap` *moves* the
+> key and value into the container. A `string` parameter is only borrowed
+> from the caller, so forwarding it straight into `put` would try to give
+> away something you don't own (rejected as **E0504**). Scalar keys like
+> `i32` are copied, so they forward freely — see
+> [`Shared<T>` and ownership](../memory/shared.md) for the moving rules.
 
 Many readers can hold `readLock()` simultaneously ; `writeLock()`
 excludes all readers and other writers. Not re-entrant across the
@@ -369,7 +381,7 @@ fn workerLoop(jobs : BoundedChannel) : i32 ! InterruptedException {
     return done;
 }
 
-fn main() : i32 ! InterruptedException {
+fn main() : i32 ! InterruptedException, IOException {
     let jobs : BoundedChannel = new BoundedChannel(8);
 
     let pool : Task<i32>[4];
@@ -388,6 +400,7 @@ fn main() : i32 ! InterruptedException {
     for (w of 0..4) {
         handled = handled + (pool[w].join());
     }
+    jobs.close();                        // Closeable — close once drained
     return handled;                      // 20
 }
 ```

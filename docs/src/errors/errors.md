@@ -13,8 +13,8 @@ Knowing them up front makes the messages much easier to scan.
 
 1. **No jargon.** "type mismatch" is rendered as "the variable
    expects `i32`, but you gave it a `string`".
-2. **Every error carries a hint.** The next line tells you the
-   concrete fix.
+2. **Errors carry a hint.** Whenever there is a concrete fix to
+   point to, a `Help:` line spells it out.
 3. **Always with source context.** A snippet of your code with
    coloured arrows pointing at the relevant span.
 4. **One root cause = one message.** The compiler suppresses
@@ -25,25 +25,38 @@ Knowing them up front makes the messages much easier to scan.
 
 ## Anatomy
 
+Every diagnostic has the same shape. Here is a **real** one, produced by
+reaching a static member with `.` instead of `::`:
+
 ```
-error[E0001]: the variable `x` is declared `i32`, but the
-              expression is `string`
-  ┌─ hello.axle:3:9
-  │
-3 │ let x : i32 = "ten";
-  │     ─       ^^^^^^ this is a string literal
-  │     └ declared as i32 here
-  │
-  hint: parse the literal with `I32::parse("ten")` (it
-        throws `ParseException`) or change the declared type to
-        `string`
+[E0027] Error: static member `println` on `Console` must be reached with `::`, not `.`
+   ╭─[ main.axle:1:19 ]
+   │
+ 1 │ fn main() : i32 { Console.println("hi"); return 0; }
+   │                   ──────────┬──────────
+   │                             ╰──────────── static member `println` on `Console` must be reached with `::`, not `.`
+   │
+   │ Help: Write `Console::println(...)`. The `.` operator is for instance
+   │       members; class / utility statics use the `::` path.
+───╯
 ```
 
-- `error[E####]` — severity + stable error code.
-- `┌─ file:line:col` — the primary span.
-- The bottom block of arrows shows **two related spans**
-  (declaration vs. expression) so you don't have to scroll.
-- `hint:` is always actionable. Copy-paste-ready when possible.
+Read it top to bottom:
+
+- **`[E0027] Error:`** — the **stable error code** and severity, then the
+  one-line message. Plain language, no jargon (rules 1 & 5). The code
+  (`E0027`) is what you search for; it never changes between releases.
+- **`╭─[ main.axle:1:19 ]`** — the **primary span**: file, line, column
+  (rule 3). This is where to look first.
+- **The underline (`──┬──`) and its label** point at the exact source that
+  triggered the error and restate the problem right where your eye already
+  is — you don't cross-reference the message against a line number.
+- **`Help:`** — the **hint** (rule 2): the concrete fix, copy-paste-ready
+  when possible.
+
+When an error relates **two** locations — a declaration and a conflicting
+use, say — the diagnostic carries a second labelled span, so you see both
+ends of the problem without scrolling.
 
 ## Severity
 

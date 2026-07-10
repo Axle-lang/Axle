@@ -6,18 +6,72 @@ tags: ["simd", "vectorisation", "performance", "vectors"]
 
 # SIMD and auto-vectorisation
 
-Axle has two complementary SIMD surfaces :
+## What SIMD is (start here)
 
-1. **Manual SIMD** via the `f32x8`, `i32x4`, … vector types — when
-   you want to control lane operations explicitly (FMA, gather/scatter,
-   masked blend, shuffle).
-2. **Auto-vectorisation** of plain loops via `@vectorize` / `@unroll`
-   annotations — when you want LLVM to find the lane parallelism
-   itself.
+**SIMD** stands for *Single Instruction, Multiple Data*. A normal
+(*scalar*) CPU instruction operates on one value at a time: `add`
+takes two numbers and produces one sum. A SIMD instruction does the
+**same** operation on a whole bundle of values at once — one `add`
+that produces four (or eight, or sixteen) sums in a single step.
 
-Pick the first when you're writing the hot kernel (dot product,
-matmul block, FIR filter) and the second when you have a normal
-loop that should just go fast.
+The bundle lives in a **vector register** : a wide CPU register
+(128, 256, or 512 bits) sliced into equal **lanes**, one value per
+lane. A 256-bit register holds eight 32-bit integers, so it has
+*eight lanes*. A SIMD `add` on two such registers adds lane 0 to
+lane 0, lane 1 to lane 1, and so on — all eight additions happen
+in the time one scalar addition would take.
+
+```text
+Scalar: four separate adds, one per step
+   a0 + b0 → c0
+   a1 + b1 → c1          four instructions,
+   a2 + b2 → c2          four steps
+   a3 + b3 → c3
+
+Vector (SIMD): one add across four lanes, in one step
+   ┌────┬────┬────┬────┐   ┌────┬────┬────┬────┐
+   │ a0 │ a1 │ a2 │ a3 │ + │ b0 │ b1 │ b2 │ b3 │
+   └────┴────┴────┴────┘   └────┴────┴────┴────┘
+            │  one  vector  add  instruction  │
+            ▼    ▼    ▼    ▼
+   ┌────┬────┬────┬────┐
+   │ c0 │ c1 │ c2 │ c3 │   one instruction, one step
+   └────┴────┴────┴────┘
+```
+
+That is the entire idea : if a loop does the same arithmetic to
+every element of an array, doing four/eight/sixteen elements per
+step is a straight speed-up proportional to the lane count — the
+CPU already has the wide registers, SIMD just uses them. The lanes
+run in genuine parallel hardware, not a hidden loop.
+
+Two things make SIMD non-automatic in general :
+
+- the lanes must be **independent** — lane `i` can't need a result
+  that lane `i-1` produced in the same step (no *loop-carried
+  dependence*) ;
+- the operation must exist as a machine instruction for that lane
+  shape (every CPU adds vectors of integers; not every CPU fuses a
+  multiply-add, which is why the runtime picks the best kernel per
+  host — see [CPU dispatch](./simd-cpu-dispatch.md)).
+
+## Axle's two SIMD surfaces
+
+Axle gives you SIMD two ways :
+
+1. **Manual SIMD** via the `f32x8`, `i32x4`, … vector types — you
+   name the lane shape and call lane operations explicitly (FMA,
+   masked blend, shuffle, horizontal sum). Use this when you're
+   writing the hot kernel (dot product, matmul block, FIR filter)
+   and want exact control.
+2. **Auto-vectorisation** — the compiler recognises an ordinary
+   array loop and rewrites it into vector form for you, no special
+   types required. Use this when you have a normal `for` loop that
+   should just go fast. The `@vectorize` / `@unroll` annotations
+   let you nudge the loops the automatic rewrite doesn't cover.
+
+The rest of this page covers the manual surface first, then what
+the automatic rewrite does (and, honestly, does *not* do) for you.
 
 ## Manual SIMD
 
@@ -220,7 +274,10 @@ let w : f64x4 = v.withLane(2, 99.0);   // <10, 20, 99, 40>, v unchanged
 
 ## Auto-vectorisation
 
-Simple element-wise loops vectorise with no annotation at all :
+Some ordinary array loops vectorise with **no annotation and no
+vector types at all** — you write a plain `for` and the compiler
+rewrites it into the vector-add-across-lanes shape from the diagram
+above :
 
 ```axle
 for (i of 0..n) {
@@ -228,16 +285,82 @@ for (i of 0..n) {
 }
 ```
 
-A loop of this shape — same-index reads, loop-invariant scalars,
-and `+` / `-` / `*` in the body — is rewritten by the compiler into
-a vector main loop plus a scalar tail for the remainder,
-guaranteed, independent of any optimiser cost model. Loops
-containing `/` or `%` keep their scalar form (and their
-per-element divisor checks).
+The compiler turns this into a **vector main loop** that processes
+one full register of elements per step, followed by a **scalar
+tail** that mops up the `n % lanes` leftover elements the vector
+loop couldn't fill :
 
-For every other loop, the two annotations below attach to `for`,
-`while`, or `do-while` and steer LLVM's own vectoriser. Both are
-honoured at `-O1` and up.
+```text
+n = 10, lanes = 4
+
+vector main loop        scalar tail
+┌───────────┬───────────┐  ┌────┬────┐
+│ 0 1 2 3   │ 4 5 6 7   │  │ 8  │ 9  │
+└───────────┴───────────┘  └────┴────┘
+   step 1       step 2       one at a time
+```
+
+This rewrite happens **in the compiler front-end (sema), before
+LLVM**, so the SIMD form is *guaranteed* — it does not depend on
+any optimiser cost model deciding it was worthwhile. That is the
+difference from the `@vectorize` hint further down, which only
+*asks* LLVM to try.
+
+> **STATUS — the automatic rewrite is deliberately PARTIAL.** It
+> only fires on the narrow, provably-safe loop shape below. Anything
+> outside it stays a scalar loop (and may still be vectorised by
+> LLVM's own pass, but without the guarantee). It is not a general
+> vectoriser.
+
+### What the automatic rewrite covers
+
+The body must be a **single same-index store** —
+`d[i] = <expression>` where every array read is `s[i]` at the *same*
+loop index `i` (never `s[i-1]`, `s[i+1]`, or `s[j]`), and `i` is
+used only as an index, never as a value. Same-index means each lane
+touches only its own column, so the lanes are independent and the
+rewrite is sound even when `d` aliases a source (`d[i] = d[i] + s[i]`
+is fine) — no alias analysis needed.
+
+Inside that store, these build a vectorisable expression :
+
+| Shape | Example | Notes |
+|---|---|---|
+| **map** with a constant / invariant | `d[i] = s[i] * 2 + c` | loop-invariant scalars are broadcast (splatted) to every lane |
+| **zip-map** of two arrays | `d[i] = a[i] + b[i]` | |
+| **AXPY** (scale-and-add) | `d[i] = k * a[i] + b[i]` | on float lanes with an FMA-capable host this fuses into one `fma` |
+| `+`  `-`  `*` | `d[i] = a[i] - b[i]` | the core arithmetic |
+| **integer** negation | `d[i] = -a[i]` | lowered to `0 - a[i]` (exact for integers) |
+| `/` by a **non-trapping literal** | `d[i] = a[i] / 4` | integer: divisor ≠ `0` and ≠ `-1`; float: divisor ≠ `0.0` |
+
+The loop also needs its bounds provably in range (so the rewrite
+never drops a bounds check that the scalar loop would have run) and
+a trip count large enough to fill at least one vector — a constant
+count below 8 is left scalar as not worth the tail; a runtime count
+`n` is always rewritten (the main loop simply runs zero times when
+`n` is small).
+
+### What it does NOT do (stays scalar)
+
+| Not covered | Why |
+|---|---|
+| **Reductions** — `sum = sum + a[i]` | the store target isn't `d[i]`; the result carries across iterations (a loop-carried dependence) |
+| **Stencils / shifted index** — `d[i] = a[i-1] + a[i+1]` | lane `i` would need a neighbour's input — not independent |
+| **`%` (modulo)** | no safe vector form is emitted; kept scalar with its per-element divisor check |
+| **Runtime or trapping `/`** — `d[i] = a[i] / x` | a vector divide guard would abort on a whole chunk, changing which stores already happened |
+| **Float negation** — `d[i] = -f[i]` on float | `0.0 - x` differs from `-x` at `x = +0.0` (IEEE keeps `+0.0` and `-0.0` distinct), and the HIR has no vector unary-negate node |
+| Multi-statement bodies, conditional stores, computed indices | outside the single-same-index-store shape |
+
+A reduction like `for (i of 0..n) { sum = sum + a[i]; }` is a
+common thing to *want* vectorised — Axle does not do it
+automatically today. Write it with the manual surface
+(`v.sum()` over `f64x4` accumulators) when it's hot.
+
+### Steering the rest with annotations
+
+For every loop the automatic rewrite leaves scalar, the two
+annotations below attach to `for`, `while`, or `do-while` and steer
+LLVM's own vectoriser. Both are honoured at `-O1` and up.
 
 ### `@vectorize`
 
@@ -323,8 +446,13 @@ isn't disrupted.
   on a 2010 Westmere CPU, a 2015 Haswell, and a 2023 Zen 4.
 - Compile errors surface the wrong-shape problem at the call site
   (typed `E0714`-`E0718` codes), never as a runtime crash.
-- Auto-vectorisation honours `@vectorize` / `@unroll` at every
-  optimisation level above `-O0`.
+- The automatic loop rewrite covers same-index maps, zip-maps, and
+  AXPY (`+ - *`, integer negation, `/` by a safe literal) — and
+  *guarantees* the SIMD form for them, independent of `-O` level.
+  Reductions, stencils, `%`, and float negation are **not**
+  auto-vectorised; reach for the manual types there.
+- `@vectorize` / `@unroll` are honoured at every optimisation level
+  above `-O0`.
 
 ## See also
 

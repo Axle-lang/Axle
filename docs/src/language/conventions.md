@@ -166,6 +166,23 @@ Rules :
 - Don't swallow exceptions silently. If you really mean "ignore", say
   so with a one-line comment.
 
+Stdlib operations are held to the same rule — a fallible **write** like
+`ArrayList.set` / `removeAt` raises a **checked** `IndexOutOfBoundsException`
+you must discharge. For a single call, the inline `catch e { … }` form is
+lighter than a full `try` block. Mind the **trailing `;`** — the whole
+`expr catch { … }` is one statement, and the block must recover or exit
+(an empty `{}` is rejected):
+
+```axle
+let xs : ArrayList<i32> = new ArrayList<i32>();
+xs.add(10);
+xs.set(0, 99) catch e { Console::println("out of range"); };   // recover in place
+xs.removeAt(3) catch e { return; };                            // or exit the fn
+```
+
+A fallible **read** is the mirror image — `xs.get(i)` returns `T | null`,
+not a throw, so you unwrap it with `?? default` instead of catching.
+
 See [Reading compiler errors](../errors/errors.md) for diagnostic format
 and [errors/error-handling.md](../errors/error-handling.md) for
 patterns.
@@ -248,7 +265,7 @@ instruction instead of a lock dance :
 ```axle
 use std::concurrent::AtomicI32;
 let counter : AtomicI32 = new AtomicI32(0);
-counter.increment();         // thread-safe, lock-free
+counter.incrementAndGet();   // thread-safe, lock-free; returns the new value
 ```
 
 See [concurrency/multithreading.md](../concurrency/multithreading.md) for
@@ -328,16 +345,28 @@ than 5–7 fields or 10–15 methods, split it.
 
 ```axle
 // Group `use` declarations at the top, one per line.
-use std::collections::ArrayList;
-use std::collections::HashMap;
-use std::io::File;
-use std::lang::IOException;
+use std::collections::ArrayList;     // a TYPE — import by name
+use std::collections::HashMap;       // a TYPE — import by name
+use std::io::File;                   // a TYPE — import by name
+use std::text;                       // a MODULE — for its free functions
 ```
 
-One symbol per `use`. Wildcard imports (`use std::collections::*;`)
-are not supported — spell every imported name out. Greps for
-callers are faster and the diff says exactly what each file pulls
-in.
+Import a **type** by its bare name; import a **module** for its free
+functions. The two forms are not interchangeable — pick by what you're
+reaching for:
+
+| Reaching for… | Write | Call site |
+|---|---|---|
+| a type (class / trait / exception) | `use std::collections::ArrayList;` | `new ArrayList<i32>()` |
+| a module's free functions | `use std::text;` | `text::f64ToString(x)` |
+
+Do **not** import an individual free function
+(`use std::text::f64ToString;`). Import the module once (`use std::text;`)
+and call `text::f64ToString(...)` — the `module::` prefix documents the
+origin at every call site, and one `use` line then covers the whole
+module's surface. Wildcard imports (`use std::collections::*;`) are not
+supported either — spell every type name out. Greps for callers are
+faster and the diff says exactly what each file pulls in.
 
 ## Test programs
 

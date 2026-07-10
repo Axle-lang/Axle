@@ -44,11 +44,11 @@ fn main() : i32 ! IndexOutOfBoundsException {
 use std::system::cli;
 
 fn main() : i32 {
-    if (cli::argParseFlag("--verbose")) {
+    if (cli::argParseFlag("verbose")) {
         // -v / --verbose mode
     }
-    if (cli::argHasOption("--input")) {
-        let path : string = cli::argParseOption("--input");
+    if (cli::argHasOption("input")) {
+        let path : string = cli::argParseOption("input");
         // …
     }
     let firstPos : i32 = cli::argFirstPositional();
@@ -57,10 +57,12 @@ fn main() : i32 {
 }
 ```
 
-These match Unix-style `--name`, `--name=value`, and
-`--name value` conventions. For real CLIs with subcommands, use
-a proper argument parser (or build one on top — `process::argc` +
-`argAt` give you the raw vector).
+Pass the **bare** flag name — `"verbose"`, not `"--verbose"`. The
+helper adds the dashes itself and matches both the `--name` long form
+and the `-name` short form, plus `--name=value` and `--name value`
+for options. For real CLIs with subcommands, use a proper argument
+parser (or build one on top — `process::argc` + `argAt` give you the
+raw vector).
 
 ## Environment variables
 
@@ -148,8 +150,9 @@ fn main() : i32 {
 work ; the explicit form is needed when you want to bail from
 deep inside the call stack.
 
-`System::abort()` skips destructors and `defer` blocks — use only
-for unrecoverable corruption ; otherwise prefer `exit`.
+`process::abort()` (free function in `std::system::process`) skips
+destructors and `defer` blocks — use only for unrecoverable
+corruption ; otherwise prefer `exit`.
 
 ## Sleeping / timing
 
@@ -243,8 +246,8 @@ still-running child before releasing the handle, so a
 ## Logging
 
 ```axle
-use std::system::log;
-use std::system::log::LogLevel;
+use std::system::log;              // bind the module — call everything through log::
+use std::system::log::LogLevel;    // the enum type, needed to name a level
 
 fn main() : i32 {
     log::setLevel(LogLevel::INFO);               // TRACE / DEBUG / INFO / WARN / ERROR
@@ -262,12 +265,24 @@ fn main() : i32 {
 }
 ```
 
-Output goes to stderr (one line per call, with a millisecond
-timestamp + level prefix). Levels are the `LogLevel` enum
-(`TRACE=0`, `DEBUG=10`, `INFO=20`, `WARN=30`, `ERROR=40`). The
-default minimum is `INFO` ; `setLevel(level)` changes it
-process-wide and `getLevel()` reads it back. Calls below the
-threshold are O(1) — the message is not formatted.
+Bind the module once with `use std::system::log;` and reach every
+function through `log::` — `log::info(…)`, `log::setLevel(…)`,
+`log::isEnabled(…)`. The one extra `use` line imports the `LogLevel`
+enum *type*, which you need to spell a level (`LogLevel::INFO`); the
+functions themselves are never imported one-by-one. Output goes to
+stderr (one line per call, with a millisecond timestamp + level
+prefix). Levels are the `LogLevel` enum (`TRACE=0`, `DEBUG=10`,
+`INFO=20`, `WARN=30`, `ERROR=40`). The default minimum is `INFO` ;
+`log::setLevel(level)` changes it process-wide and `log::getLevel()`
+reads it back. Calls below the threshold are O(1) — the message is
+not formatted.
+
+| Call | Effect |
+|---|---|
+| `log::setLevel(LogLevel::INFO)` | raise/lower the process-wide threshold |
+| `log::getLevel()` | read the current `LogLevel` back |
+| `log::trace/debug/info/warn/error(msg)` | emit at that level (dropped below the threshold) |
+| `log::isEnabled(LogLevel::DEBUG)` | `true` iff a call at that level would emit |
 
 ### Conditional expensive logging
 
@@ -281,8 +296,9 @@ if (log::isEnabled(LogLevel::DEBUG)) {
 ```
 
 `log::debug(msg)` evaluates `msg` even when debug is disabled —
-the level gate is inside the helper. Guard expensive
-message-building with an explicit `isEnabled` check.
+the level gate is inside the helper, so the argument is built before
+the call decides to drop it. Guard expensive message-building with an
+explicit `log::isEnabled` check.
 
 ## System properties
 
@@ -313,18 +329,18 @@ use std::system::log::LogLevel;
 use std::system::env;
 
 fn main() : i32 ! IOException, IndexOutOfBoundsException {
-    if (cli::argParseFlag("--help")) {
+    if (cli::argParseFlag("help")) {
         printHelp();
         return 0;
     }
 
     let level : LogLevel = LogLevel::INFO;
-    if (cli::argParseFlag("--verbose")) { level = LogLevel::DEBUG; }
-    if (cli::argParseFlag("--quiet"))   { level = LogLevel::WARN; }
+    if (cli::argParseFlag("verbose")) { level = LogLevel::DEBUG; }
+    if (cli::argParseFlag("quiet"))   { level = LogLevel::WARN; }
     log::setLevel(level);
 
-    let cfg : string = cli::argHasOption("--config")
-        ? cli::argParseOption("--config")
+    let cfg : string = cli::argHasOption("config")
+        ? cli::argParseOption("config")
         : env::configDir() + "/myapp/config.toml";
 
     log::info("loading config from " + cfg);

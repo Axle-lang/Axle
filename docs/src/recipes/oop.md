@@ -446,7 +446,7 @@ bound mandatory for every use.
 class Holder<T> {
     item  : T,
     count : i32,
-    constructor(it : T, c : i32) {
+    constructor(own it : T, c : i32) {   // `own` moves a class-typed T into the field
         self.item = it;
         self.count = c;
     }
@@ -668,8 +668,8 @@ class Cache {
         self.map = new HashMap<string, i32>();
     }
 
-    fn put(self, key : string, value : i32) : void {
-        self.map.put(key, value);
+    fn put(self, own key : string, value : i32) : void {
+        self.map.put(key, value);          // `own` — the map takes the key
     }
     fn get(self, key : string) : i32 | null {
         return self.map.get(key);          // null on a miss

@@ -10,6 +10,49 @@ tags: ["memory", "escape-analysis", "stack", "optimization"]
 The compiler decides where it actually lives — and most of the
 time, that's not the heap.
 
+## What "escape" means
+
+An object **escapes** a function when something outside that
+function can still reach it after the function returns. That's the
+one question that decides whether the object can go on the cheap
+[stack tier](./memory.md#the-four-tiers): a stack slot vanishes
+when the frame pops, so anything that must outlive the call cannot
+live there.
+
+An object escapes when it is:
+
+```text
+   returned            stored in an        sent to a
+   from the fn         escaping owner      thread (spawn)
+   ┌────────┐          ┌────────┐          ┌────────┐
+   │  new T │──return─►│  new T │──field──►│  new T │──spawn──►
+   └────────┘          └────────┘          └────────┘  ▲
+        ▲                   ▲                           │
+        │                   │                    another thread
+   caller keeps it    outer object keeps    reads it after this
+   after we return    it after we return    fn returns
+```
+
+If **none** of those can happen — the object is created, used, and
+dropped entirely inside the function — then it does **not** escape,
+and the compiler puts it on the stack. **Escape analysis** is the
+pass that answers this question for every allocation site, by
+following where each `new T(...)` flows.
+
+```text
+   does the object escape its declaring function?
+        │
+        ├─ no, and never leaves its scope      → STACK  (alloca)
+        ├─ no, but leaves its scope in-frame   → ARENA  (bump + reset)
+        └─ yes (return / throw / field / spawn) → HEAP   (malloc / shared)
+```
+
+Escape analysis is **conservative**: when it cannot prove an object
+stays local, it assumes it escapes and keeps it on the heap. A
+false "it escapes" only costs a `malloc` that was avoidable; a
+false "it's local" would free memory still in use — so the analysis
+always errs toward the safe, heap-resident answer.
+
 ## Two-pass system
 
 A dedicated analysis examines every allocation site and asks two
@@ -54,6 +97,36 @@ but went heap) are common at refactor boundaries ; false
 negatives (escape that the analysis missed) would be unsound, so
 the rules err strictly.
 
+## Watch it happen
+
+One class, two call sites, two tiers — decided purely by whether
+the object escapes. Build with `--emit=hir` and read the keyword
+in front of the allocation (`stack` vs a bare `new` for heap):
+
+```axle
+class Box {
+    v : i64,
+    constructor(v : i64) { self.v = v; }
+}
+
+// Does NOT escape: b is read and dropped inside the function.
+fn sum_local() : i64 {
+    let b : Box = new Box(41);   // HIR: stack Box(41)   → alloca, no malloc
+    return b.v + 1;
+}
+
+// ESCAPES via return: the value must survive the frame pop.
+fn hand_out() : Box {
+    let b : Box = new Box(41);   // HIR: new Box(41)      → heap malloc
+    return b;                    // one owner; freed at the caller's drop
+}
+```
+
+The bodies are identical except for the last line. Returning `b`
+is an escape, so `hand_out` cannot use the stack; `sum_local`
+keeps `b` entirely local and pays nothing. You never annotate
+this — the analysis reads the `return` and routes accordingly.
+
 ## Restrictions
 
 Classes with a **user-declared destructor** stay off the arena. The
@@ -75,6 +148,18 @@ dissolves the entire graph into registers (there's no allocation left to
 optimise). A child that itself owns heap, a reassigned field, or an
 escaping container keeps the ordinary heap path — and when the container
 escapes, its children stay on the heap with it, freed by the destructor.
+
+```text
+   let p = new Pair(...)   provably local          p returned / stored → escapes
+   ┌────────────────────────────────────┐          ┌──────────────────────────┐
+   │ STACK frame                         │          │ HEAP                     │
+   │   Pair ──owns──► Wrap a             │          │   Pair ──owns──► Wrap a  │
+   │        └─owns──► Wrap b             │          │        └─owns──► Wrap b  │
+   └────────────────────────────────────┘          └──────────────────────────┘
+     child tier FOLLOWS the container:                the whole graph is heap;
+     all three on the stack, zero malloc,             the synthesised destructor
+     synthesised destructor dropped                   frees each owned child
+```
 
 Stdlib **handle classes** (registry-backed integer handles like
 `ReentrantLock`, `BoundedChannel`, `ThreadPoolExecutor`) also

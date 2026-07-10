@@ -46,8 +46,12 @@ compiler does the optimisations a hand-tuned C version would.
   Hashable, ToString, Clone)` to drop the hand-written boilerplate —
   see [Generics and traits](./language/generics-and-traits.md).
 - **No GC, no borrow checker.** Every `new T(...)` lands in the
-  right storage tier automatically — see
-  [Memory model](./memory/memory.md) for the rules you can
+  right storage tier automatically. The compiler proves the
+  cheapest safe home for each object across four tiers — **stack**
+  (never escapes), **arena** (request-scoped, bulk-reset),
+  **heap** (single owner), and **`Shared<T>`** (refcounted,
+  cross-thread) — with no GC pauses and no lifetime annotations.
+  See [Memory model](./memory/memory.md) for the rules you can
   rely on.
 - **Error sets in the type.** A function's failure set is part of its
   return type — `: R ! E1, E2` ("returns `R`, or fails with `E`").

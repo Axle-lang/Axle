@@ -70,6 +70,7 @@ use std::io::File;
 
 fn dump(path : string) : void ! IOException {
     let f : File = new File(path);
+    defer f.close();
     if (!f.exists()) {
         // File doesn't exist on disk yet ; treat as zero-byte.
         return;
@@ -80,7 +81,9 @@ fn dump(path : string) : void ! IOException {
 ```
 
 `exists()` and `length()` don't throw — they short-circuit on
-errors. A `File` holds no open handle, so its `close()` is a no-op.
+errors. A `File` satisfies `Closeable`, so the compiler still wants
+a visible `close()` even though a `File` holds no open handle and its
+`close()` is a no-op — pair it with `defer` like any other resource.
 
 ## Line-by-line read
 
@@ -89,8 +92,7 @@ use std::io::BufferedReader;
 use std::io::FileInputStream;
 
 fn countLines(path : string) : i32 ! IOException, FileNotFoundException {
-    let input : FileInputStream = new FileInputStream(path);
-    let reader : BufferedReader = new BufferedReader(input);
+    let reader : BufferedReader = new BufferedReader(new FileInputStream(path));
     defer reader.close();
 
     let count : i32 = 0;
@@ -105,8 +107,11 @@ fn countLines(path : string) : i32 ! IOException, FileNotFoundException {
 ```
 
 `BufferedReader` takes ownership of the `FileInputStream` handle —
-closing the reader closes the file, and the source stream becomes
-inert, so one `defer reader.close()` covers both. `readLine()`
+closing the reader closes the file. Construct the stream **inline**
+in the wrapper's constructor (as above) rather than binding it to its
+own local: a named stream is tracked as a second resource that would
+demand its own `close()`, whereas the inline stream is owned wholly by
+the reader, so one `defer reader.close()` covers both. `readLine()`
 strips the trailing newline and returns `""` at end of stream ; a
 blank line in the middle of a file also reads as `""`, so count
 files containing blank lines another way (e.g. `Path::readText`
@@ -123,8 +128,7 @@ use std::collections::ArrayList;
 fn writeLines(
   path : string, lines : ArrayList<string>
 ) : void ! IOException {
-    let output : FileOutputStream = new FileOutputStream(path, FileOpenMode::WRITE);
-    let writer : BufferedWriter = new BufferedWriter(output);
+    let writer : BufferedWriter = new BufferedWriter(new FileOutputStream(path, FileOpenMode::WRITE));
     defer writer.close();                       // close flushes too — and closes the stolen stream
 
     let i : i32 = 0;
@@ -355,11 +359,13 @@ no `defer` plumbing for the whole-file case.
 ```axle
 fn leak(path : string) : i32 ! IOException, FileNotFoundException {
     let input : FileInputStream = new FileInputStream(path);
-    return input.read();                        // stream handle leaks !
+    return input.read();                        // E0511 — no close() on this path
 }
 ```
 
-Always pair the open with a `defer close()` :
+You can't actually forget: a `Closeable` resource with no visible
+`close()` is rejected at compile time with `E0511`, not leaked at
+runtime. Pair the open with a `defer close()` :
 
 ```axle
 fn ok(path : string) : i32 ! IOException, FileNotFoundException {

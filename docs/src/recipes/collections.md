@@ -22,7 +22,7 @@ their source-level types distinct.
 ```axle
 use std::collections::ArrayList;
 
-fn main() : i32 {
+fn main() : i32 ! IndexOutOfBoundsException {
     let list : ArrayList<i32> = new ArrayList<i32>();
     list.add(10);
     list.add(20);
@@ -32,7 +32,7 @@ fn main() : i32 {
     if (list.get(0) != 10)      { return 2; }
     if (!list.contains(20))     { return 3; }
 
-    list.set(1, 200);
+    list.set(1, 200);                           // set / removeAt throw on a bad index
     let removed : i32 = list.removeAt(0);       // returns 10
     if (removed != 10)          { return 4; }
     if (list.size() != 2)       { return 5; }
@@ -49,12 +49,31 @@ API surface :
 |---|---|
 | `add(v)` | append |
 | `get(i)` | indexed read, returns `T \| null` (`null` if out of range) |
-| `set(i, v)` | indexed write, returns old value |
-| `removeAt(i)` | delete at index, returns removed value |
+| `set(i, v)` | indexed write, returns old value — throws `IndexOutOfBoundsException` |
+| `removeAt(i)` | delete at index, returns removed value — throws `IndexOutOfBoundsException` |
 | `indexOf(v)` | first index of `v`, or `-1` |
 | `contains(v)` | membership query |
 | `size()` / `isEmpty()` | size queries |
 | `clear()` | empties the list |
+
+`set` and `removeAt` are the two throwing members — a bad index is an
+`IndexOutOfBoundsException`, not a silent no-op. The example above lists
+it in `main`'s `!` set so the throw propagates. When you'd rather handle
+it right at the call, use the inline `catch` form — note the trailing
+`;`, because `expr catch e { … }` is an *expression* and the statement
+still needs its terminator :
+
+```axle
+list.set(1, 200) catch e {
+    Console::println("set: index out of range");
+};
+let removed : i32 = list.removeAt(0) catch e {
+    return -1;                    // the catch block supplies the value on the throw path
+};
+```
+
+`get(i)` never throws — it returns `T | null` and yields `null` past the
+end — so it needs neither a `!` clause nor a `catch`.
 
 ### Iteration
 
@@ -257,8 +276,8 @@ fn unique(list : ArrayList<string>) : ArrayList<string> {
     let i : i32 = 0;
     while (i < list.size()) {
         let v : string = list.get(i) ?? "";
-        if (seen.add(v)) {
-            out.add(v);
+        if (seen.add(v + "")) {    // test membership with a copy …
+            out.add(v);            // … and move the original into the output
         }
         i = i + 1;
     }
@@ -269,6 +288,14 @@ fn unique(list : ArrayList<string>) : ArrayList<string> {
 `seen.add(v)` returns `true` exactly when `v` is being inserted
 for the first time — combine with an `ArrayList` to keep insertion
 order.
+
+Note the `v + ""`. Adding a `string` to a collection **moves** it —
+the container takes ownership — so the same `string` value can't be
+handed to two collections on one path (the compiler stops the reuse
+with `E0501`). `v + ""` produces a fresh, independent copy for the
+set, leaving the original `v` free to move into the output list. The
+same rule applies to a `string` that arrives as a borrowed parameter:
+insert `name + ""`, not the borrowed `name` itself.
 
 ## Collections of user classes
 
@@ -313,8 +340,8 @@ class Index {
     }
 
     fn add(self, id : i64, name : string) : void {
-        self.byId.put(id, name);
-        self.byName.put(name, id);
+        self.byId.put(id, name + "");     // a fresh copy for the value …
+        self.byName.put(name + "", id);   // … and one for the key
     }
 
     fn lookupById(self, id : i64) : string | null {

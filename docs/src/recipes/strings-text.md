@@ -312,11 +312,21 @@ lookaround.
 ```axle
 use std::text::encoding;
 
-let bytes : string = encoding::base64Encode("Hello");
-let plain : string = encoding::base64Decode(bytes);     // "Hello"
+fn roundTrip() : string ! ParseException {
+    let bytes : string = encoding::base64Encode("Hello");   // "SGVsbG8="
+    let plain : string = encoding::base64Decode(bytes);     // "Hello"
 
-let hex : string = encoding::hexEncode("AB");           // "4142"
+    let hex : string = encoding::hexEncode("AB");           // "4142"
+    let back : string = encoding::hexDecode(hex);           // "AB"
+    return plain;
+}
 ```
+
+The *encode* direction never fails ; the *decode* direction throws
+`ParseException` on malformed input (a bad base64 symbol, an odd-length
+hex string, bytes that aren't valid UTF-8), so `base64Decode` /
+`hexDecode` must sit in a function that lists `! ParseException` or
+wraps the call in a `catch`.
 
 ## URLs
 

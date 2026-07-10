@@ -6,10 +6,56 @@ tags: ["internals", "inlining", "tail-calls", "optimization"]
 
 # Inlining and tail calls
 
-Three adjacent decisions the compiler makes on every function :
-should the body be inlined, can direct self-recursion be rewritten
-into a loop outright, and should the LLVM `tail` call qualifier be
-stamped on the matching `return f(args)` ?
+## The three terms, from scratch
+
+Calling a function has a cost the arithmetic inside it doesn't :
+the CPU pushes the arguments and a return address, jumps away,
+runs the body, then jumps back. For a one-line accessor like
+`fn size(self) { return self.len; }` that overhead can dwarf the
+actual work.
+
+- **Inlining** removes the call entirely by *pasting the function's
+  body into the caller* at the call site. `x = size(p)` becomes
+  `x = p.len` — no jump, and the surrounding optimiser can now see
+  through the body. The trade-off is code size: paste a big body
+  into a thousand call sites and the binary balloons, so the
+  compiler inlines small bodies eagerly and leaves large ones to a
+  cost model.
+
+  ```text
+  fn size(self) : i32 { return self.len; }   x = size(p)
+
+  BEFORE  (a real call)                AFTER  (body pasted in)
+    push p                               x = load p.len
+    call size   ─┐  jump away                       ▲
+    ...          │  run body            one load, no jump, and the
+    ret         ◄┘  jump back           optimiser now sees x's provenance
+    x = result                          straight through to the field
+  ```
+
+  The pasted `load p.len` isn't just cheaper by one jump — it lets
+  every later pass (constant-folding, dead-code elimination, the
+  slot classifier) reason about `x` as *the field itself*, which a
+  call boundary would have hidden.
+
+- **A tail call** is a call that is *the very last thing a function
+  does* — `return f(args)`, with nothing left to compute after `f`
+  returns. Its result becomes the caller's result directly. Because
+  the caller has no more work, its stack frame is dead the moment
+  the tail call starts.
+
+- **Tail-call elimination / tail-recursion elimination (TRE)**
+  exploits that dead frame: instead of stacking a new frame for the
+  call, reuse the current one. When a function tail-calls *itself*
+  (self-recursion), this turns the recursion into a plain loop that
+  runs at **constant stack depth** — the key reason a deep recursion
+  doesn't overflow the stack.
+
+Three adjacent decisions the compiler makes on every function
+follow from these : should the body be inlined, can direct
+self-recursion be rewritten into a loop outright, and should the
+LLVM `tail` call qualifier be stamped on the matching
+`return f(args)` ?
 
 ## Inline decision
 
@@ -74,6 +120,19 @@ fn fact(n : i64, acc : i64) : i64 {
 The two-phase update is the soundness crux : `fact(n - 1, acc * n)`
 reads the *old* `n` in both arguments, so the new values are
 computed into temporaries before either parameter is overwritten.
+
+Why it matters is the stack. The recursive form stacks one frame
+per call ; the loop form reuses one frame forever :
+
+```text
+recursion (O(depth) frames)      loop rewrite (O(1) frame)
+  fact(5, 1)                       ┌─────────────────┐
+    fact(4, 5)                     │ n, acc          │ ← one frame,
+      fact(3, 20)                  │ updated in place│   overwritten
+        fact(2, 60)                └─────────────────┘   each turn
+          fact(1, 120) → 120
+  deep input → stack overflow      deep input → still fine
+```
 
 The rewrite fires only when it is provably equivalent : the
 function takes no implicit receiver, every parameter is a by-value

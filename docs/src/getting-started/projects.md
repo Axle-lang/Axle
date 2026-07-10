@@ -51,10 +51,14 @@ paths = ["C:/SDL2/lib"]
 - **`[package]`** — `name` (also the artefact name), `version`, and an
   optional `entry` (defaults to `src/main.axle`).
 - **`[dependencies]`** — local path dependencies. A dependency is itself
-  a project (it has an `axle.toml` and a `src/`). Its whole `src/` tree
-  is compiled together with yours, so `use <name>::Symbol;` resolves into
-  it. A dependency's own `main.axle` is ignored, so libraries and
-  binaries don't collide.
+  a project (its own `axle.toml` and `src/`). A **library** dependency
+  has `src/lib.axle` as its entry file (and no `src/main.axle`) — the
+  compiler treats a project as a library exactly when `src/lib.axle` is
+  present and `src/main.axle` is not. A symbol becomes importable with
+  `use <name>::Symbol;` when it is marked `pub` **and** reachable from
+  `lib.axle`'s import closure (declared in `lib.axle`, or pulled in there
+  with a `use crate::…`). A dependency's own `main.axle` is never pulled
+  into your build, so its `main` can't collide with yours.
 - **`[link]`** — native libraries to link (`libs`) and the directories to
   search for them (`paths`). On Windows these become
   `/DEFAULTLIB:<name>.lib` / `/LIBPATH:<dir>`; on Unix `-l<name>` /
@@ -95,21 +99,32 @@ mathx = { path = "../mathx" }
 ```
 
 ```axle
-// app/src/main.axle
-use mathx::clampI32;
-
-fn main() : void {
-    Console::println("clamped: " + clampI32(15, 0, 10));   // 10
-}
-```
-
-```axle
-// mathx/src/clamp.axle  (mathx is a library — no main)
-fn clampI32(v : i32, lo : i32, hi : i32) : i32 {
+// mathx/src/lib.axle  (mathx is a library — a lib.axle entry, no main.axle)
+pub fn clampI32(v : i32, lo : i32, hi : i32) : i32 {   // `pub` = importable
     if (v < lo) { return lo; }
     if (v > hi) { return hi; }
     return v;
 }
+```
+
+```axle
+// app/src/main.axle
+use mathx::clampI32;
+
+fn main() : void {
+    Console::println("clamped: " + clampI32(15, 0, 10));   // clamped: 10
+}
+```
+
+The `clampI32` above is declared right in `lib.axle`. To keep a library
+split across several files, re-export each one from `lib.axle` with a
+`use crate::…` line — only what `lib.axle`'s closure reaches, and only
+the `pub` names in it, are visible to the consumer:
+
+```axle
+// mathx/src/lib.axle
+use crate::clamp::clampI32;      // pulls src/clamp.axle into the library surface
+use crate::interp::lerp;         // … and src/interp.axle
 ```
 
 ## Linking a native library
