@@ -69,7 +69,7 @@ same rule that governs the compiler's `method`-vs-`free-fn` choice
   are the archetype.
 - **Static method (façade)** — `Class.action(…)` — a stateless namespace
   that *delegates* to a module free fn or native shim, carrying no
-  instance state. `Math::sqrt(x)`, `System::getenv(k)`, `I32::max()`,
+  instance state. `Math::sqrt(x)`, `System::getProperty(k)`, `I32::max()`,
   `BufferedReader.open(path)`. `check_facade_delegates.sh` enforces that
   a façade never re-declares a `native fn` its module already exposes —
   one FFI symbol keeps one Axle-side contract.
@@ -78,7 +78,7 @@ same rule that governs the compiler's `method`-vs-`free-fn` choice
   conversion reads better as a verb (`from(s)`; `of` is reserved).
 
 The choice is never "everything is a method". A numeric boxing helper
-(`I32::parseInt`) is static because there is no `I32` instance; a stream
+(`I32::parse`) is static because there is no `I32` instance; a stream
 read is an instance method because the stream is the subject; a string
 slice is a free fn because the `string` is plumbing, not a stateful
 owner.

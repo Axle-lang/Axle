@@ -158,8 +158,9 @@ fn loadOrDefault() : Config {
 
 Rules :
 - Exceptions are **exceptional** — don't use them for control flow on
-  the happy path. `if (input == null)` is better than
-  `try { use(input) } catch e : NullPointerException { … }`.
+  the happy path. Narrow a nullable with `if (input == null)` rather
+  than reaching for exceptions: a null value is a `T | null` you must
+  check, not a `NullPointerException` the language throws for you.
 - Always catch the **most specific** subtype first.
 - Use `defer` for cleanup — see below.
 - Don't swallow exceptions silently. If you really mean "ignore", say

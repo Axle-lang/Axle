@@ -164,7 +164,7 @@ The HIR-level passes that run by default:
 |---|---|
 | `const_fold` | Compile-time arithmetic + bool folding |
 | `peephole` | Local rewrites in `hir_passes/peephole.rs` (≈12 pattern families: `x+0`, `x*1`, `x/1`, `x%1`, `x^x`, `c?x:x`, `!!b`, …) |
-| `strength_reduce` | `Mul` / `Div` / `Mod` by a power-of-two → shift / mask |
+| `strength_reduce` | `Mul` by a power-of-two → shift (negative: shift + negate). `Div` / `Mod` stay put — signed rounding asymmetry |
 | `self_tail_call` | Self-tail-recursion → `while(true)` loop (TRE) |
 | `licm` | Hoists loop-invariant scalar `let`s into the pre-header |
 | `cse` | Folds a repeated pure-arithmetic subexpression into one temp |

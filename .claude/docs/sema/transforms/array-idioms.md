@@ -1,6 +1,6 @@
 # Array idioms — fill → memset, copy → memcpy
 
-`hir_passes/array_idioms/` (`mod.rs` + `alias.rs`) — recognises canonical fill / copy loops and rewrites them as `HirStmtKind::ArrayFill` / `ArrayCopy`. Codegen lowers them to `@llvm.memset` / `@llvm.memcpy`.
+`hir_passes/array_idioms/` (`mod.rs` + `alias.rs` + `calloc_elision.rs`) — recognises canonical fill / copy loops and rewrites them as `HirStmtKind::ArrayFill` / `ArrayCopy`. Codegen lowers them to `@llvm.memset` / `@llvm.memcpy`.
 
 ## Fill pattern
 
@@ -22,7 +22,24 @@ call void @llvm.memset.p0.i64(ptr arr, i8 byte, i64 N * sizeof(T), i1 false)
 - No aliasing of `arr` in the body.
 - No nested conditional store.
 
-If `value` isn't byte-replicable (e.g. `arr : i32[N]` with `value = 42`), no memset — codegen emits a classical splat loop.
+If `value` isn't byte-replicable (e.g. `arr : i32[N]` with `value = 42`), no memset — the loop stays a `ForOf`, which `auto_vectorize` may later splat-vectorise, and which `uninit_alloc` can still recognise as an exhaustive fill.
+
+### Reconciling the fill with the allocation
+
+`let a = T[N]` lowers to `calloc`, which zeroes every byte, and the fill
+that follows writes every byte again. One of the two is redundant, and
+which one depends on the fill byte (`calloc_elision::reconcile`):
+
+- a **zero** fill repeats what the calloc did → the `ArrayFill` is dropped;
+- a **non-zero exhaustive** fill overwrites all of it → `uninit_ok` is
+  flipped and codegen mallocs raw memory instead.
+
+The two cases are mutually exclusive by their fill byte. The flip needs
+three guards: the cover must be exhaustive (`0..count`, or `0..=count-1`)
+— a partial fill would leave raw heap bytes readable; the byte must be
+non-zero; and the buffer must still route to a tier `drop_insertion` frees
+(`array_repeat_freed_when_uninit`), since a stack buffer registers no free
+and flipping it would malloc something nobody releases.
 
 ## Copy pattern
 

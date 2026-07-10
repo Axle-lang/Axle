@@ -89,12 +89,20 @@ gate is atomic: promotion of every owned child ⟺ elision of the destructor.
 ### 3. `arena/` sub-pass
 
 `hir_passes/escape/arena/{mod, escape, promote, frame_util}.rs` —
-a third sub-pass runs after the heap → stack rewrite. Inside a function
-that already uses an arena, it promotes still-`StackAlloc` allocations
-whose non-trivial destructors would otherwise have to fire at frame pop to
-`ArenaAlloc` (deferred reset at function exit). Functions that don't
-touch an arena are unaffected — the pass walks only `uses_arena`
-bodies.
+a third sub-pass runs after the heap → stack rewrite. It promotes
+still-`StackAlloc` allocations whose non-trivial destructors would
+otherwise have to fire at frame pop to `ArenaAlloc` (deferred reset at
+function exit). It walks every non-async, non-native, non-carried body
+(`arena/mod.rs`); a body with no arena-eligible allocation simply yields
+nothing, and the promoter refuses every class with a destructor.
+
+Constructor arguments follow the constructor's own ownership. A
+`new Foo(new Bar())` whose `Foo` constructor takes its parameter by
+`borrow` / `mut` does not make the `Bar` escape: `place_ctor_arg`
+(`arena/escape.rs`) consults the `ctor_ownership` table of
+`hir_shared::ownership_facts` and ties the argument to its container
+instead of marking it frame-escaping. An `own` parameter — the constructor
+stores the argument in a field — keeps the old refusal.
 
 `FrameWalker` (`arena/escape.rs`) decides which allocations must stay
 heap-resident (`collect_frame_escape`). A field/index store

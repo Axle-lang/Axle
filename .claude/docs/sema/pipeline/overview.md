@@ -80,9 +80,10 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │                           state machine; calls → CoroCreate│
 ├────────────────────────────────────────────────────────────┤
 │ 4b. Post-check transforms (run_post_check)                 │
-│    inline_trivial → self_tail_call → strength_reduce       │
-│    → licm → cse → dce → uninit_alloc → monotonic_break     │
-│    → auto_vectorize → slot_class                           │
+│    inline_trivial → self_tail_call → const_fold_cleanup    │
+│    → peephole_cleanup → licm → cse → dce → uninit_alloc    │
+│    → monotonic_break → auto_vectorize → strength_reduce    │
+│    → slot_class                                            │
 ├────────────────────────────────────────────────────────────┤
 │ 5. Analyses (hir_analyses::run_all over the                │
 │    hir_analyses/schedule.rs table), in this order          │

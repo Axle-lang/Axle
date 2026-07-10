@@ -64,14 +64,21 @@ line in **user code**: if you explicitly `throw` one, or call something
 that lists one in its `!` set, you must declare it onward or catch it,
 exactly like any other family. There is **no unchecked exemption**.
 
-> **Implicit faults are different.** A division by zero, an out-of-bounds
-> index, or a null dereference can raise `ArithmeticException` /
-> `IndexOutOfBoundsException` / `NullPointerException` at runtime, but
-> Axle does **not** force you to list those on every arithmetic or index
-> expression — only an *explicit* `throw` (or a call whose `!` set names
-> the type) enters the visibility contract. For a bug you never want to
-> surface as a recoverable failure, [abort the process](#aborting-on-a-bug)
-> instead of `throw`-ing.
+> **Implicit faults abort the process — they are not exceptions.** A
+> division by zero (`/` or `%` on a runtime-zero divisor) and an
+> out-of-bounds access through the built-in `a[i]` operator do **not**
+> raise a catchable exception. They print a diagnostic to stderr (e.g.
+> `axle: index 7 out of bounds for length 4`) and terminate the process
+> with a non-zero exit code — no `catch` can intercept them and you
+> **cannot** list them in a `!` set. The three bug-like classes only
+> enter the `!` contract when something *explicitly* `throw`s them:
+> `IndexOutOfBoundsException` is raised by stdlib methods that declare it
+> (e.g. `ArrayList.set` / `ArrayList.removeAt`, `argAt`, `substring`), not
+> by `a[i]`; `NullPointerException` and `ArithmeticException` are declared
+> classes the language never raises on its own — only your code or a
+> stdlib method (e.g. `Math::absCheckedI32`) that `throw`s them produces
+> them. For a bug you never want to surface as a recoverable failure,
+> [abort the process](#aborting-on-a-bug) deliberately with `panicMsg`.
 
 All exception classes live in `std/lang` and are auto-imported — no
 `use` required.

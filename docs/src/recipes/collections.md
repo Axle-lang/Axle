@@ -344,7 +344,7 @@ enforce the invariant, so wrap mutation in a single helper.
 ## Fixed arrays — built-in, no `use` needed
 
 ```axle
-fn main() : i32 ! IndexOutOfBoundsException {
+fn main() : i32 {
     let buf : i32[16] = i32[16](0);              // 16 zeros
     buf[0] = 7;
     buf[15] = 42;
@@ -352,7 +352,10 @@ fn main() : i32 ! IndexOutOfBoundsException {
 }
 ```
 
-Fixed arrays live on the stack when small, otherwise on the heap
+The `a[i]` operator does not raise a catchable exception: an
+out-of-bounds index aborts the process (stderr message + non-zero
+exit), it is never an `IndexOutOfBoundsException` you can list in a
+`!` set or `catch`. Fixed arrays live on the stack when small, otherwise on the heap
 via the same escape rules as classes. Use them when the size is
 known at compile time ; reach for `ArrayList<T>` when the size
 grows dynamically.

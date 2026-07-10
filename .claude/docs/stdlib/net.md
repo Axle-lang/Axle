@@ -6,7 +6,8 @@
 |---|---|---|
 | `constructor(host, port)` | `(string, i32)` | — |
 | `connect` | `() : void` | `IOException` |
-| `getInputStream` / `getOutputStream` | `() : i32` | `IOException` |
+| `getInputStream` | `() : InputStream` | `IOException` |
+| `getOutputStream` | `() : OutputStream` | `IOException` |
 | `isConnected` | `() : bool` | — |
 | `getInetAddress` | `() : string` | — |
 | `getPort` | `() : i32` | — |
@@ -44,13 +45,14 @@
 
 ## `class HttpRequest`
 
-| Method | Signature |
-|---|---|
-| `constructor(url)` | `(string)` |
-| `setMethod(method)` / `setBody(body)` | `(string) : HttpRequest` |
-| `addHeader(name, value)` | `(string, string) : HttpRequest` |
-| `setTimeoutMillis(millis)` | `(i32) : HttpRequest` |
-| `getUrl` / `getMethod` / `getBody` | `() : string` |
+| Method | Signature | Throws |
+|---|---|---|
+| `constructor(url)` | `(string)` | — |
+| `setMethod(method)` | `(string) : HttpRequest` | `IllegalArgumentException` (unknown verb) |
+| `setBody(body)` | `(string) : HttpRequest` | — |
+| `addHeader(name, value)` | `(string, string) : HttpRequest` | — |
+| `setTimeoutMillis(millis)` | `(i32) : HttpRequest` | — |
+| `getUrl` / `getMethod` / `getBody` | `() : string` | — |
 
 ## `class HttpResponse`
 

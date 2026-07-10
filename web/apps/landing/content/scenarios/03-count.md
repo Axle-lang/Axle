@@ -15,12 +15,13 @@ notes:
 ---
 
 ```axle
-fn count(words : ArrayList<string>)
-        : HashMap<string, i32> ! IndexOutOfBoundsException {
+fn count(words : ArrayList<string>) : HashMap<string, i32> {
     let counts : HashMap<string, i32> = new HashMap<string, i32>();
     for (i of 0..words.size()) {
-        let w : string = words.get(i);
-        counts.put(w, counts.getOrDefault(w, 0) + 1);
+        let w : string | null = words.get(i);
+        if (w != null) {
+            counts.put(w, counts.getOrDefault(w, 0) + 1);
+        }
     }
     return counts;
 }

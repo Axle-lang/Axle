@@ -18,10 +18,13 @@ notes:
 use std::collections::ArrayList;
 use std::collections::HashSet;
 
-fn unique(words : ArrayList<string>) : i32 ! IndexOutOfBoundsException {
+fn unique(words : ArrayList<string>) : i32 {
     let seen : HashSet<string> = new HashSet<string>();
     for (i of 0..words.size()) {
-        seen.add(words.get(i));
+        let w : string | null = words.get(i);
+        if (w != null) {
+            seen.add(w);
+        }
     }
     return seen.size();
 }

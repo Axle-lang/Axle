@@ -45,9 +45,16 @@ its own pre-header first and a chain settles over the nesting.
 
 ## Soundness
 
-- **No div / mod**: hoisting a trapping op ahead of a guard, or into a
-  possibly-zero-trip loop, would move the trap. Excluded; LLVM handles
-  speculative division downstream.
+- **No trapping div / mod**: hoisting a trapping op ahead of a guard, or
+  into a possibly-zero-trip loop, would move the trap. Only two integer
+  divisors trap — `0`, and `-1` paired with `INT_MIN` — so a literal
+  divisor outside that pair is hoistable and everything else is refused.
+  Non-literal and float divisors keep the conservative rejection.
+- **Loads need the whole body silent**: a `let s = obj.scale` may leave
+  the loop only when the body writes no memory at all (`body_writes_memory`
+  — no store to a place, no call, no `&x`, no allocation). Axle has no
+  alias analysis, and `record_binding_write` deliberately ignores stores
+  *through* a binding, so nothing weaker would be sound.
 - **Invariant operands**: with no reassignment / address-take / induction
   dependence, the value is identical every iteration.
 - **Scalar only**: `drop_insertion` already finalised cleanup order; a
@@ -59,14 +66,21 @@ its own pre-header first and a chain settles over the nesting.
 - Invariant *subexpressions* buried inside a larger term, a ternary, a
   short-circuit operand, or a nested `if`/block — only a whole top-level
   `let` is moved.
-- Invariance through pointer writes (no alias analysis).
+- Invariant loads out of a body that writes memory (no alias analysis).
+- Invariant pure calls: `HirProgram::purity` and `HirFunction::may_throw`
+  carry the fact, but the pass has no access to the `HirProgram`.
+- `do-while` and the C-style `for` (its `init` / update slots sit outside
+  `body.stmts`, so `collect` never sees them).
+- The loop condition and the `for-of` iterable.
 
 ## Pipeline placement
 
-Runs in `run_post_check` **after `strength_reduce`** (so its rewritten
-forms are hoisted) and **before `cse` / `dce`** (a hoisted value that
-ends up dead is then removed). Disabled on the LSP path — moving a `let`
-out of the loop would lose its source position in the span index.
+Runs in `run_post_check` **after `peephole_cleanup`** (so it hoists the
+canonicalised shape) and **before `cse` / `dce`** (a hoisted value that
+ends up dead is then removed, and a hoisted invariant is itself a `cse`
+candidate). `strength_reduce` runs later still, after `auto_vectorize`.
+Disabled on the LSP path — moving a `let` out of the loop would lose its
+source position in the span index.
 
 ## See also
 

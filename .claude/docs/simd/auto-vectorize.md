@@ -5,18 +5,29 @@ Axle vectorises along two complementary paths:
 1. **Sema rewrite (`hir_passes::auto_vectorize`).** An affine
    same-index element-wise loop —
    `for i of lo..hi { d[i] = <expr over s_k[i]> }` whose RHS is built
-   from same-index loads, loop-invariant scalar splats and `+ - * /`
-   (map / zip-map / AXPY) — is rewritten **in sema** into a vectorised
-   main loop (`SIMD_BASELINE_LANE_BITS`-wide steps) plus a scalar tail
-   for the `count % width` remainder. The vector body uses the existing
-   `VectorBuiltin` load/store and the Vec-typed `ArithBinary` path, so
-   codegen learns nothing new. This **guarantees** the SIMD form
-   independent of LLVM's cost model. Sound without an alias analysis:
-   the same-index restriction means each lane reads and writes only its
-   own column, so the lanes are independent even when `d` aliases a
-   source. See [`../../roadmap/remaining.md`](../../roadmap/remaining.md)
-   for what is *not* yet covered (pure-unary maps `-s[i]` / `abs`,
-   reductions, AVX2/512-width selection, shifted-index stencils).
+   from same-index loads, loop-invariant scalar splats, `+ - *`, integer
+   negation, and `/` by a literal divisor that cannot trap (map /
+   zip-map / AXPY) — is rewritten **in sema** into a vectorised main loop
+   plus a scalar tail for the `count % width` remainder. The vector body
+   uses the existing `VectorBuiltin` load/store and the Vec-typed
+   `ArithBinary` path, so codegen learns nothing new. This **guarantees**
+   the SIMD form independent of LLVM's cost model. Sound without an alias
+   analysis: the same-index restriction means each lane reads and writes
+   only its own column, so the lanes are independent even when `d` aliases
+   a source.
+
+   The lane count is the widest register the target executes that the trip
+   count actually fills (`legality::select_lanes`): 512-bit on AVX-512F,
+   256 on AVX2, else the 128-bit baseline, halving down when a constant
+   trip count cannot fill the widest shape. A float `a*s1[i] + s2[i]`
+   contracts into a single `VectorOp::Fma` when the target has an FMA unit
+   — Axle's default `FpMode::Contract` licenses exactly that fusion.
+   `hir_analyses::loop_unroll` then stamps `Boost(AUTOVEC_INTERLEAVE_FACTOR)`
+   on the emitted loop so several vector iterations run in flight.
+
+   See [`../../roadmap/remaining.md`](../../roadmap/remaining.md) for what
+   is *not* yet covered (float negation, reductions, shifted-index
+   stencils, widening maps).
 
 2. **LLVM-delegated hints.** Every other loop keeps the previous
    behaviour: sema stamps a `LoopUnrollDirective`
@@ -103,6 +114,8 @@ at the latch and translates it to `!llvm.loop.*` metadata.
 `axle_common::SimdCapabilities` carries the host capabilities (`has_sse2_or_neon` / `has_avx2` / `has_avx512f` / `has_fma`), parsed from the LLVM feature string produced by `TargetMachine::get_host_cpu_features()`.
 
 Sema consumes the snapshot via `AnalyzeOptions::simd_capabilities` (`Option<SimdCapabilities>`); the CLI populates it from `axle_codegen::host_simd_capabilities()`, LSP / tests leave it `None` and fall back to the permissive baseline. Sema rejects `@vectorize(width: N)` requests the host can't satisfy through `vectorize_width_unsupported` (**E0292** — `error::msg::simd`).
+
+The snapshot also reaches `hir_passes::auto_vectorize`, through `PipelineConfig::simd_capabilities` and the transform schedule's `XformInputs` sink: `max_lane_bits()` picks the lane width, and `has_fma` licenses the FMA contraction.
 
 See [`target-features.md`](target-features.md).
 
