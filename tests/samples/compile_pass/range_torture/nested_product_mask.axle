@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// Nested loops whose masked index mixes both induction variables:
+// `(i*31 + j*7) & 255`. Both `i` and `j` are bounded for-of inductions, the
+// product/sum wraps only within i32 (kept small here), and the `& 255` pins
+// the index to [0, 255]. Self-verifying histogram over the full i*j iteration
+// space: the bins must sum to exactly OUTER*INNER. A wrong elision on the
+// two-variable index expression, or a miscompiled nested-loop induction, breaks
+// the count.
+fn main() : i32 {
+    let count : i32[256] = i32[256];
+    let z : i32 = 0;
+    while (z < 256) {
+        count[z] = 0;
+        z = z + 1;
+    }
+
+    let outer : i32 = 500;
+    let inner : i32 = 400;
+    for (i of 0..500) {
+        for (j of 0..400) {
+            let idx : i32 = (i * 31 + j * 7) & 255; // [0, 255]
+            count[idx] = count[idx] + 1;
+        }
+    }
+
+    let total : i32 = 0;
+    let b : i32 = 0;
+    while (b < 256) {
+        total = total + count[b];
+        b = b + 1;
+    }
+    if (total != outer * inner) {
+        return 1;
+    }
+    Console::println(total);
+    return 0;
+}

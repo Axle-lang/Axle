@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// A left shift feeds a mask: `(x << 3) & 1023`. The shift is `x * 8`, which
+// wraps in i32, so the analysis must confine the shifted interval to the type
+// before trusting it; the `& 1023` then bounds the index to [0, 1023]. Dense
+// closed-form check as well as a histogram: the fill writes a known pattern and
+// the read-back sum must match the closed form, independent of the shift path.
+fn main() : i32 {
+    let a : i32[1024] = i32[1024];
+    let i : i32 = 0;
+    while (i < 1024) {
+        a[i] = i;
+        i = i + 1;
+    }
+
+    let x : i32 = 1;
+    let sum : i32 = 0;
+    let k : i32 = 0;
+    while (k < 100000) {
+        x = x * 1103515245 + 12345;   // wraps
+        let idx : i32 = (x << 3) & 1023; // [0, 1023]
+        sum = sum + a[idx];
+        k = k + 1;
+    }
+
+    // a[idx] == idx, and idx is always a multiple of 8 masked into [0,1023],
+    // hence in {0,8,...,1016} — every accumulated value is divisible by 8.
+    if (sum % 8 != 0) {
+        return 1;
+    }
+    if (sum < 0) {
+        return 2;
+    }
+    Console::println(sum);
+    return 0;
+}

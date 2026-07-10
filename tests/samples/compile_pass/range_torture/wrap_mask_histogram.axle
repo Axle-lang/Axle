@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// Twisted soundness: an i32 LCG accumulator that DELIBERATELY overflows (wraps
+// in two's complement every step) drives a masked histogram index `acc & 15`.
+// A bitwise AND with a positive mask lands in [0, 15] whatever the sign, so the
+// range analysis may elide the bounds check — but a wrongly-elided check that
+// let a wrapped index escape [0, 16) would corrupt an adjacent bin. Self-
+// verifying: every one of the K iterations bumps exactly one in-range bin, so
+// the bins must sum back to K. A miscompiled wrap or a stray OOB write breaks
+// that equality and the sample stops being exit 0.
+fn main() : i32 {
+    let count : i32[16] = i32[16];
+    let i : i32 = 0;
+    while (i < 16) {
+        count[i] = 0;
+        i = i + 1;
+    }
+
+    let acc : i32 = 1;
+    let k : i32 = 0;
+    while (k < 200000) {
+        acc = acc * 1103515245 + 12345; // i32 LCG — wraps constantly
+        let idx : i32 = acc & 15;        // provably [0, 15]
+        count[idx] = count[idx] + 1;
+        k = k + 1;
+    }
+
+    let total : i32 = 0;
+    let j : i32 = 0;
+    while (j < 16) {
+        total = total + count[j];
+        j = j + 1;
+    }
+    if (total != 200000) {
+        return 1;
+    }
+    Console::println(total);
+    return 0;
+}

@@ -397,3 +397,40 @@ manque. Les fiches réécrites portent le détail par finding.
 ### Bugs ouverts trouvés pendant le sprint
 
 - **Spans multi-fichiers, moitié restante.** `axle_project::merge` concatène les fichiers d'un crate en une seule chaîne, donc un `SourceId` couvre un crate entier : le diagnostic nomme le bon crate et montre la bonne ligne de code, mais son *numéro* de ligne compte depuis le texte mergé (marqueur `// ==== module: … ====` par fichier). La numérotation par fichier exige le modèle par-fichier que `axle_project::unit` construit déjà pour la LSP. Le rendu par `SourceId` est en place (`axle_cli::errors::SourceIndex`).
+
+### Value-range : deux trous de soundness trouvés en review, corrigés
+
+Un audit adverse (`@bug-hunter`) a trouvé que la première version du
+value-range analysis **raisonnait en arithmétique mathématique** alors que les
+entiers Axle **wrappent en complément à deux** (codegen émet `add`/`mul` nus,
+sans `nsw`). Deux miscompiles en découlaient, tous deux **corrigés** :
+
+- **Bounds-check (OOB mémoire).** `range/eval.rs` appliquait `+ − × <<` sans
+  borner au width du type : un accumulateur i32 `acc = acc*3` gardait
+  l'intervalle mathématique `[3, +∞)` (non-négatif) alors qu'il wrappe négatif,
+  donc `acc % 16` passait pour `[0,15]` et l'index était élidé → écriture
+  hors-bornes. **Fix** : `fit_or_top` confine chaque transfert arithmétique à
+  `int_type_range(expr.ty)` — un intervalle qui déborde le type retombe sur ⊤
+  (la même discipline que le cast narrowing) ; `env_set` applique le même clamp
+  au store, par type déclaré du local.
+- **Div-guard (`SIGFPE` / `INT_MIN/-1`).** `div_guard.rs` prouvait un diviseur
+  « monotone » (`let d = 1; d += C`) `>= 1`, faux sous wrap. **Fix** : réduit au
+  **diviseur littéral ≥ 1** (seul cas non-wrappant ; les littéraux sont de toute
+  façon magic-multipliés par `const_div`).
+
+Le gain conservé sans perte : le **widening avec seuils** (`interval::
+widen_thresholds`, ladder des `C-1` de chaque `% C` + masques) garde vivante la
+borne `M-1` d'un LCG `seed = (seed*A) % M` à travers le fixpoint — donc le LCG
+**i64** reste élidé (sound : le produit fitte i64), le LCG **i32** ne l'est plus
+(sound : il déborde). Corpus de non-régression :
+`tests/samples/compile_pass/range_torture/` (10 samples auto-vérifiants,
+identiques `-O0..-O3`).
+
+### Ouvert : re-gagner euler7 (garde div sur diviseur variable) soundment
+
+La règle monotone retirée coûtait la garde div de `n % i` d'euler7 (~12 ms).
+La récupération **sound** : faire consommer à `div_guard` l'intervalle du
+diviseur calculé par `hir_analyses::range` (déjà width-safe) — stamper
+`div_guard_safe` quand `range` prouve le diviseur `is_positive()`. Prérequis :
+exposer la map `HirNodeId → Interval` du range analysis (aujourd'hui jetée
+après le stamp des bounds).

@@ -34,18 +34,23 @@
 
 mod env;
 mod eval;
+mod eval_pure;
 mod interp;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, LocalId};
+use axle_sema_kernel::interval::Interval;
 use std::collections::{HashMap, HashSet};
 
-/// Read-only per-function context: the alias-poisoned locals (always ⊤)
-/// and the static element counts of `Local` buffer receivers
-/// (`static_buf_count`).
+/// Read-only per-function context: the alias-poisoned locals (always ⊤), the
+/// static element counts of `Local` buffer receivers (`static_buf_count`),
+/// and each integer local's declared-type value range (the two's-complement
+/// wrap bound `env_set` confines every stored interval to).
 pub(crate) struct RangeCtx {
     poisoned: HashSet<LocalId>,
     buf_counts: HashMap<LocalId, u64>,
+    local_ranges: HashMap<LocalId, Interval>,
+    widen_thresholds: Vec<i128>,
 }
 
 impl RangeCtx {
@@ -61,12 +66,35 @@ impl RangeCtx {
         self.buf_counts.get(&id).copied()
     }
 
-    /// Test-only constructor from a raw poison set and buffer-count map.
+    /// The declared integer-type range of `id`, or `None` for a non-integer
+    /// local. `env_set` confines every stored interval to this: an Axle
+    /// integer holds a two's-complement value, so a math-interval exceeding
+    /// the type is unsound as a bound and collapses to ⊤ (see `env::env_set`).
+    fn local_range(&self, id: LocalId) -> Option<Interval> {
+        self.local_ranges.get(&id).copied()
+    }
+
+    /// The loop-widening threshold ladder for this function: the `C-1` /
+    /// `-(C-1)` bounds of every `% C` and the `mask` of every `& mask` in the
+    /// body. Widening a moving endpoint snaps to the tightest of these instead
+    /// of jumping to ∓∞, so a bound a modulus re-establishes each iteration
+    /// (the LCG `seed = (seed*A) % M` staying `<= M-1`) survives the fixpoint.
+    fn widen_thresholds(&self) -> &[i128] {
+        &self.widen_thresholds
+    }
+
+    /// Test-only constructor from a raw poison set and buffer-count map, with
+    /// no local-type ranges (stores are left unclamped — the interval-domain
+    /// unit tests exercise the transfer functions directly; the store-clamp and
+    /// threshold paths are covered end-to-end through `run` via
+    /// `func_with_locals`).
     #[cfg(test)]
     pub(crate) fn for_test(poisoned: HashSet<LocalId>, buf_counts: HashMap<LocalId, u64>) -> Self {
         Self {
             poisoned,
             buf_counts,
+            local_ranges: HashMap::new(),
+            widen_thresholds: Vec::new(),
         }
     }
 }
@@ -86,10 +114,18 @@ pub(crate) fn run(program: &mut HirProgram) {
             .iter()
             .filter_map(|l| l.static_buf_count.map(|n| (l.id, n)))
             .collect();
+        let local_ranges: HashMap<LocalId, Interval> = f
+            .locals
+            .iter()
+            .filter_map(|l| eval::int_type_range(&l.ty).map(|iv| (l.id, iv)))
+            .collect();
         let poisoned = collect_poisoned(&f.body);
+        let widen_thresholds = collect_widen_thresholds(&f.body);
         let ctx = RangeCtx {
             poisoned,
             buf_counts,
+            local_ranges,
+            widen_thresholds,
         };
         let _ = interp::exec_block(&ctx, &mut f.body, env::Env::new(), true);
     }
@@ -116,6 +152,54 @@ impl HirVisit for PoisonCollector {
             if let HirExprKind::Local(id) = &inner.kind {
                 self.poisoned.insert(*id);
             }
+        }
+        walk_hir_expr(self, expr);
+    }
+}
+
+/// The loop-widening threshold ladder for `body`: for every `x % C` with a
+/// literal `C`, the bounds `C-1` and `-(C-1)` a signed remainder cannot
+/// exceed; for every `x & mask` with a literal non-negative `mask`, the bound
+/// `mask`. These are the values a modulus / mask pins an assigned variable to
+/// each iteration, so snapping the widening to them (rather than ∓∞) keeps the
+/// bound alive through the fixpoint. Sound regardless of what is collected —
+/// thresholds only make widening *tighter*, never wider.
+fn collect_widen_thresholds(body: &HirBlock) -> Vec<i128> {
+    let mut c = ThresholdCollector {
+        thresholds: Vec::new(),
+    };
+    c.visit_block(body);
+    c.thresholds.sort_unstable();
+    c.thresholds.dedup();
+    c.thresholds
+}
+
+struct ThresholdCollector {
+    thresholds: Vec<i128>,
+}
+
+impl HirVisit for ThresholdCollector {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        match &expr.kind {
+            HirExprKind::ArithBinary(b)
+                if matches!(b.op, axle_hir::ArithOp::Mod) && b.rhs.as_int_literal().is_some() =>
+            {
+                if let Some(c) = b.rhs.as_int_literal() {
+                    let m = (c as i128).abs().saturating_sub(1);
+                    self.thresholds.push(m);
+                    self.thresholds.push(-m);
+                }
+            }
+            HirExprKind::BitBinary(b) if matches!(b.op, axle_hir::BitOp::And) => {
+                for side in [&b.lhs, &b.rhs] {
+                    if let Some(m) = side.as_int_literal() {
+                        if m >= 0 {
+                            self.thresholds.push(m as i128);
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
         walk_hir_expr(self, expr);
     }
@@ -194,12 +278,57 @@ mod tests {
         node(HirType::I64, HirExprKind::Local(LocalId::new(id)))
     }
 
+    /// `i32`-typed variants — the width where two's-complement overflow bites
+    /// the value-range analysis (the bug-hunter scenarios).
+    fn arith_i32(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        node(
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
+                signedness: ScalarSignedness::Signed,
+            }),
+        )
+    }
+
+    fn int_lit_i32(n: i64) -> HirExpr {
+        node(HirType::I32, HirExprKind::IntLiteral(n))
+    }
+
+    fn local_read_i32(id: u32) -> HirExpr {
+        node(HirType::I32, HirExprKind::Local(LocalId::new(id)))
+    }
+
     fn func(body: HirBlock) -> HirFunction {
         HirFunction {
             name: "f".into(),
             return_type: HirType::Unit,
             body,
             span: Span::dummy(),
+            ..Default::default()
+        }
+    }
+
+    /// A one-function program whose locals are registered with the given
+    /// `(id, ty)` pairs — needed so `env_set` sees each local's declared width
+    /// and applies the two's-complement store clamp.
+    fn func_with_locals(body: HirBlock, locals: &[(u32, HirType)]) -> HirFunction {
+        let locals = locals
+            .iter()
+            .map(|(id, ty)| axle_hir::HirLocal {
+                id: LocalId::new(*id),
+                ty: ty.clone(),
+                ..Default::default()
+            })
+            .collect();
+        HirFunction {
+            name: "f".into(),
+            return_type: HirType::Unit,
+            body,
+            span: Span::dummy(),
+            locals,
             ..Default::default()
         }
     }
@@ -310,5 +439,90 @@ mod tests {
             Span::dummy(),
         )));
         assert_eq!(checks, vec![BoundsCheckPolicy::Elided]);
+    }
+
+    #[test]
+    fn test_run_i32_overflow_accumulator_modulo_index_stays_checked() {
+        // let acc : i32 = 1;
+        // while (true) {
+        //     acc = acc * 3;           // i32: wraps negative at 3^20
+        //     let x = arr[acc % 16];   // arr : i32[16]
+        // }
+        // `acc` widens to [1, +inf); `acc * 3` then overflows i32, so its
+        // interval collapses to ⊤ and `acc % 16` spans [-15, 15] — the check
+        // must stay Checked (a wrongly-elided one is the OOB write bug-hunter
+        // found). Registered as an i32 local so `env_set` clamps the store too.
+        let acc_decl = var_decl(0, int_lit_i32(1));
+        let mul = arith_i32(ArithOp::Mul, local_read_i32(0), int_lit_i32(3));
+        let assign = node(
+            HirType::I32,
+            HirExprKind::Assign(HirAssignExpr {
+                target: axle_hir::HirLValue::Local(LocalId::new(0)),
+                value: Box::new(mul),
+            }),
+        );
+        let idx = arith_i32(ArithOp::Mod, local_read_i32(0), int_lit_i32(16));
+        let use_stmt = var_decl(2, index_read(16, 1, idx));
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: node(HirType::Bool, HirExprKind::BoolLiteral(true)),
+                body: HirBlock::new(
+                    vec![
+                        HirStmt::new(HirStmtKind::Expression(assign), Span::dummy()),
+                        use_stmt,
+                    ],
+                    Span::dummy(),
+                ),
+                meta: HirLoopMeta::default(),
+            }),
+            Span::dummy(),
+        );
+        let f = func_with_locals(
+            HirBlock::new(vec![acc_decl, while_stmt], Span::dummy()),
+            &[(0, HirType::I32), (2, HirType::I32)],
+        );
+        assert_eq!(run_and_collect(f), vec![BoundsCheckPolicy::Checked]);
+    }
+
+    #[test]
+    fn test_run_i32_lcg_modulo_index_stays_checked() {
+        // The same LCG as the i64 elision test, but at i32 width: `seed *
+        // 1103515245` overflows i32 immediately, so the product is ⊤, the
+        // modulo is symmetric, and the index cannot be proven non-negative —
+        // Checked. (In i64 the product fits, so it elides; here it must not.)
+        let seed_decl = var_decl(0, int_lit_i32(12345));
+        let lcg = arith_i32(
+            ArithOp::Mod,
+            arith_i32(ArithOp::Mul, local_read_i32(0), int_lit_i32(1103515245)),
+            int_lit_i32(2147483647),
+        );
+        let assign = node(
+            HirType::I32,
+            HirExprKind::Assign(HirAssignExpr {
+                target: axle_hir::HirLValue::Local(LocalId::new(0)),
+                value: Box::new(lcg),
+            }),
+        );
+        let idx = arith_i32(ArithOp::Mod, local_read_i32(0), int_lit_i32(20000));
+        let use_stmt = var_decl(2, index_read(20000, 1, idx));
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: node(HirType::Bool, HirExprKind::BoolLiteral(true)),
+                body: HirBlock::new(
+                    vec![
+                        HirStmt::new(HirStmtKind::Expression(assign), Span::dummy()),
+                        use_stmt,
+                    ],
+                    Span::dummy(),
+                ),
+                meta: HirLoopMeta::default(),
+            }),
+            Span::dummy(),
+        );
+        let f = func_with_locals(
+            HirBlock::new(vec![seed_decl, while_stmt], Span::dummy()),
+            &[(0, HirType::I32), (2, HirType::I32)],
+        );
+        assert_eq!(run_and_collect(f), vec![BoundsCheckPolicy::Checked]);
     }
 }

@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// A wide i64 accumulator is narrowed to i32 and then masked. The i64 `acc`
+// grows past i32 range, so `(acc as i32)` truncates (keeps only the low 32
+// bits) — the value is unpredictable for range purposes, and the analysis must
+// fall to ⊤ across the truncation rather than carry the i64 interval. The
+// following `& 31` re-pins it to [0, 31] regardless, so every access is valid.
+// Self-verifying histogram guards both the narrowing-cast range rule and the
+// mask: bins must sum to K.
+fn main() : i32 {
+    let count : i32[32] = i32[32];
+    let i : i32 = 0;
+    while (i < 32) {
+        count[i] = 0;
+        i = i + 1;
+    }
+
+    let acc : i64 = 1;
+    let k : i32 = 0;
+    while (k < 120000) {
+        acc = acc * 6364136223846793005 + 1442695040888963407; // i64 LCG, wraps i64
+        let low : i32 = (acc as i32) & 31; // truncate then mask → [0, 31]
+        count[low] = count[low] + 1;
+        k = k + 1;
+    }
+
+    let total : i32 = 0;
+    let j : i32 = 0;
+    while (j < 32) {
+        total = total + count[j];
+        j = j + 1;
+    }
+    if (total != 120000) {
+        return 1;
+    }
+    Console::println(total);
+    return 0;
+}

@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// A DESCENDING loop (not a `for-of` induction) fills an array with squares, so
+// the index provably stays in [0, 1000) only through the `i >= 0` guard and the
+// init bound — the narrowing path, not the range-seed path. Read-back is
+// checked against the closed form sum_{k=0}^{999} k^2 = 999*1000*1999/6. A
+// wrong elision on the descending index, or a miscompiled countdown, breaks the
+// closed-form equality.
+fn main() : i32 {
+    let a : i64[1000] = i64[1000];
+    let i : i64 = 999;
+    while (i >= 0) {
+        a[i] = i * i;
+        i = i - 1;
+    }
+
+    let sum : i64 = 0;
+    let j : i64 = 0;
+    while (j < 1000) {
+        sum = sum + a[j];
+        j = j + 1;
+    }
+    let expect : i64 = 999 * 1000 * 1999 / 6;
+    if (sum != expect) {
+        return 1;
+    }
+    Console::println(sum);
+    return 0;
+}

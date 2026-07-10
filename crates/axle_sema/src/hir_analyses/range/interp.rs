@@ -17,7 +17,8 @@
 //! `index_signedness`).
 
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, widen_env, Env};
-use crate::hir_analyses::range::eval::{eval, eval_pure};
+use crate::hir_analyses::range::eval::eval;
+use crate::hir_analyses::range::eval_pure::eval_pure;
 use crate::hir_analyses::range::RangeCtx;
 use axle_hir::{
     CmpOp, HirBlock, HirElse, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId,
@@ -207,7 +208,7 @@ where
         if let Some((v, iv)) = induction {
             env_set(&mut cand, ctx, v, iv);
         }
-        let widened = widen_env(&head, &cand);
+        let widened = widen_env(&head, &cand, ctx.widen_thresholds());
         if widened == head {
             converged = true;
             break;

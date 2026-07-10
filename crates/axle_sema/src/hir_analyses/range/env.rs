@@ -35,12 +35,27 @@ pub(crate) fn env_get(
 /// Write a local's interval, keeping the map canonical: a poisoned local is
 /// never tracked, and a ⊤ value is the canonical "absent" so it is removed
 /// rather than stored.
+///
+/// The stored interval is first **confined to the local's declared integer
+/// width**. An Axle integer holds a two's-complement value, so a math-interval
+/// that overflows the type (e.g. an accumulator widened to `[1, +∞)` stored in
+/// an `i32`) is not a sound bound — the concrete value wraps and can be
+/// negative. Only an interval that wholly fits the type survives; otherwise the
+/// value is unknown and collapses to ⊤. This is the store-side twin of the
+/// arithmetic-transfer clamp in `eval`, and it is what makes a later `x % C` /
+/// `x & mask` on a stored local sound. A non-integer local (no range) is left
+/// unclamped.
 pub(crate) fn env_set(
     env: &mut Env,
     ctx: &crate::hir_analyses::range::RangeCtx,
     id: LocalId,
     iv: Interval,
 ) {
+    let iv = match ctx.local_range(id) {
+        Some(t) if iv.le(t) => iv,
+        Some(_) => Interval::top(),
+        None => iv,
+    };
     if ctx.is_poisoned(id) || iv == Interval::top() {
         env.remove(&id);
     } else {
@@ -68,11 +83,11 @@ pub(crate) fn join_env(a: &Env, b: &Env) -> Env {
 /// state (`new`, which satisfies `new ⊒ old`). A key that appears solely in
 /// `new` widens to ⊤ and is dropped — loop-body-local bindings do not need
 /// to be loop-carried, they are recomputed during the body pass.
-pub(crate) fn widen_env(old: &Env, new: &Env) -> Env {
+pub(crate) fn widen_env(old: &Env, new: &Env, thresholds: &[i128]) -> Env {
     let mut out = Env::new();
     for (k, ov) in old {
         let nv = new.get(k).copied().unwrap_or_else(Interval::top);
-        let w = widen_interval(*ov, nv);
+        let w = widen_interval(*ov, nv, thresholds);
         if w != Interval::top() {
             out.insert(*k, w);
         }
@@ -80,18 +95,21 @@ pub(crate) fn widen_env(old: &Env, new: &Env) -> Env {
     out
 }
 
-/// Interval widening with `0` as a threshold on the low end.
+/// Interval widening with the modulus / mask `thresholds` ladder plus `0` on
+/// the low end.
 ///
-/// The kernel widening pushes any endpoint that moved outward straight to
-/// ∓∞, which would erase the `lo = 0` of a non-negative induction (an LCG
-/// `seed = (seed*A) % M` seeded positive). Clamping the widened result back
-/// up to `[0, +∞)` **when the post-join value is non-negative** preserves
-/// that lower bound. It stays a sound widening (the result ⊒ both inputs,
-/// since `new ⊑ [0, +∞)` under the guard) and still terminates: the low
-/// endpoint visits at most `{concrete, 0, −∞}` and the high endpoint at
-/// most `{concrete, +∞}`, so the ascending chain stabilises.
-pub(crate) fn widen_interval(old: Interval, new: Interval) -> Interval {
-    let base = old.widen(new);
+/// The kernel `widen_thresholds` snaps an outward-moving endpoint to the
+/// tightest covering threshold (a `% C` landmark `C-1`, an `& mask`) instead
+/// of jumping to ∓∞ — that is what keeps the `hi = M-1` of an LCG
+/// `seed = (seed*A) % M` alive across the fixpoint (without it, `seed` widens
+/// to `[0, +∞)` and `seed*A` can no longer be proven non-overflowing). On top
+/// of that, clamping the widened result back up to `[0, +∞)` **when the
+/// post-join value is non-negative** preserves the `lo = 0` of a non-negative
+/// induction. It stays a sound widening (the result ⊒ both inputs) and still
+/// terminates: each endpoint climbs a finite ladder (`{concrete} ∪ thresholds ∪
+/// {∓∞}`) monotonically, so the ascending chain stabilises.
+pub(crate) fn widen_interval(old: Interval, new: Interval, thresholds: &[i128]) -> Interval {
+    let base = old.widen_thresholds(new, thresholds);
     if new.is_nonneg() {
         base.meet(Interval::range(0, POS_INF))
     } else {
@@ -144,7 +162,7 @@ mod tests {
         // proving the value stays non-negative.
         let old = Interval::constant(12345);
         let new = old.join(Interval::range(0, 32767));
-        let w = widen_interval(old, new);
+        let w = widen_interval(old, new, &[]);
         assert!(
             w.is_nonneg(),
             "widened value must stay provably non-negative"
@@ -157,7 +175,7 @@ mod tests {
         // the low end is allowed to reach −∞ (conservative, sound).
         let old = Interval::constant(5);
         let new = old.join(Interval::range(-3, 9));
-        let w = widen_interval(old, new);
+        let w = widen_interval(old, new, &[]);
         assert!(!w.is_nonneg());
     }
 

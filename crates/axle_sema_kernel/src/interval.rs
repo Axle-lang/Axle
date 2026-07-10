@@ -165,6 +165,45 @@ impl Interval {
         }
     }
 
+    /// Widening with a fixed **threshold ladder** — the precise variant of
+    /// [`Interval::widen`]. An endpoint that moves outward snaps to the tightest
+    /// threshold still covering `new` instead of jumping straight to ∓∞: the hi
+    /// end to the least `t >= new.hi`, the lo end to the greatest `t <= new.lo`,
+    /// falling back to ∓∞ when no threshold covers it. This recovers a bound a
+    /// modulus / mask re-establishes every iteration (`x = y % C` keeps
+    /// `x <= C-1`, so `C-1` as a threshold stops the widening there) while
+    /// staying sound (the result still ⊇ `old ⊔ new`) and terminating (the
+    /// finite ladder plus ∓∞ is climbed monotonically). `thresholds` need not
+    /// be sorted.
+    pub fn widen_thresholds(self, new: Interval, thresholds: &[i128]) -> Interval {
+        match (self, new) {
+            (Interval::Empty, x) | (x, Interval::Empty) => x,
+            (Interval::Range { lo: a, hi: b }, Interval::Range { lo: c, hi: d }) => {
+                let lo = if c < a {
+                    thresholds
+                        .iter()
+                        .copied()
+                        .filter(|&t| t <= c)
+                        .max()
+                        .unwrap_or(NEG_INF)
+                } else {
+                    a
+                };
+                let hi = if d > b {
+                    thresholds
+                        .iter()
+                        .copied()
+                        .filter(|&t| t >= d)
+                        .min()
+                        .unwrap_or(POS_INF)
+                } else {
+                    b
+                };
+                Interval::Range { lo, hi }
+            }
+        }
+    }
+
     /// `self + other`, saturating each endpoint to ∓∞ on i128 overflow.
     /// Named (not `std::ops::Add`) to read alongside the other lattice ops
     /// `join` / `meet` / `widen`.
@@ -396,6 +435,32 @@ mod tests {
             Interval::range(0, 5).widen(Interval::range(0, 5)),
             Interval::range(0, 5)
         );
+    }
+
+    #[test]
+    fn test_widen_thresholds_snaps_hi_to_modulus_landmark() {
+        // [0,12345] grows toward [0, 2147483646]; with 2147483646 (an `% M`
+        // landmark) in the ladder the hi snaps there instead of +inf, so the
+        // modulo bound survives the fixpoint (the LCG win).
+        let old = Interval::range(0, 12345);
+        let grown = Interval::range(0, 2147483646);
+        let w = old.widen_thresholds(grown, &[19999, 2147483646]);
+        assert_eq!(w, Interval::range(0, 2147483646));
+    }
+
+    #[test]
+    fn test_widen_thresholds_no_covering_threshold_is_infinity() {
+        // A hi beyond every threshold still widens to +inf (sound fallback).
+        let w = Interval::range(0, 5).widen_thresholds(Interval::range(0, 9), &[7]);
+        assert_eq!(w, Interval::range(0, POS_INF));
+    }
+
+    #[test]
+    fn test_widen_thresholds_empty_ladder_matches_plain_widen() {
+        // No thresholds ⇒ identical to the plain ∓∞ widening.
+        let old = Interval::range(0, 0);
+        let new = Interval::range(0, 1);
+        assert_eq!(old.widen_thresholds(new, &[]), old.widen(new),);
     }
 
     #[test]
