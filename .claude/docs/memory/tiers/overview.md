@@ -3,7 +3,7 @@
 | Tier | When | Allocator | Cleanup | Header |
 |---|---|---|---|---|
 | **Stack** | Object proven local by escape analysis | LLVM `alloca` | Frame pop | none |
-| **Arena** | Request-scoped, ≥1 lifetime crossing | `axle_arena_allocate(size)` | `axle_arena_reset` (O(chunks)) | none |
+| **Arena** | Request-scoped, ≥1 lifetime crossing | `axle_arena_allocate(size)` | `axle_arena_reset_to_mark` (O(chunks-since-mark); the whole-pool `axle_arena_reset` is never codegen-emitted) | none |
 | **Heap (owned)** | `new T(...)` that's neither stack nor arena | `malloc` (single objects; large `T[]` buffers use the huge tier — see [`huge-alloc.md`](huge-alloc.md)) | explicit `free` / dtor | none |
 | **Shared** | Long-lived collections, cross-thread `spawn`, ctor return | `axle_shared_alloc(size)` | atomic refcount → `axle_shared_free(ptr)` | 16 B (strong + weak `AtomicU32` + payload `size`) |
 

@@ -303,6 +303,9 @@ semantic drift.
 
 ## See also
 
+- [`value-range.md`](value-range.md) — the guard-elision siblings
+  `div_guard` + `range` (the bounds-check-elision counterpart to
+  `index_signedness`'s GEP path)
 - [`effects.md`](effects.md) — `may_throw` + `purity` + `termination`
 - [`shape.md`](shape.md) — `arena_usage` + `ctor_init` + `loop_shape` + `main_signature`
 - [`tail-call-inline.md`](tail-call-inline.md) — `tail_call` + `inline_decision`

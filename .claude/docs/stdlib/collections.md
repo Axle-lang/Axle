@@ -4,15 +4,15 @@ Generic collections are **fully monomorphised** — sema instantiates
 `ArrayList<i32>` etc. into a fresh `HirTypeDef::Class`, cached on
 `LowerCtx::generic_instances` keyed by the **concrete type-argument tuple**.
 `ArrayList<File>` and `ArrayList<Socket>` are **distinct instances**, each
-carrying its real `type_args`; nothing collapses to an ABI dimension and the
-return type is never frozen across uses (the old "dimension erasure" model,
-with its `(template_id, mono_dims)` key and shared `_i64` instance, is gone).
+carrying its real `type_args`; nothing collapses to an ABI dimension, and the
+return type is never frozen across uses — each concrete instance keeps its
+own `type_args` rather than sharing one erased `_i64` shape.
 
 These three classes are **pure Axle** (no native shim). They are
 instantiated **in the user's compilation, from method bodies carried in the
 stdlib metadata** — see
 [`../sema/lowering/stdlib-generic-monomorphisation.md`](../sema/lowering/stdlib-generic-monomorphisation.md).
-There are **no hand-written per-`(K, V)` factory shims** any more, and **no
+There are **no hand-written per-`(K, V)` factory shims** and **no
 fixed type matrix**: any type argument works (primitives, strings, user
 classes, nested generics), bounded only by what `hash_key` accepts for a
 *key* and by the owned-element rules below.

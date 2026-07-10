@@ -70,16 +70,21 @@ The first block in a file is the module header and is not bound. The raw
 doc text (description + `@tag` lines, `\n`-joined) is stored on the
 metadata exports:
 
-| `StdlibMetadata` export | Doc field(s) | Schema |
-|---|---|---|
-| `HirFunctionExport` | `doc: Option<String>` | v4 |
-| `HirTypeExport` | `doc: Option<String>` | v4 |
-| `HirClassExport` | `doc: Option<String>` + `method_docs: Vec<Option<String>>` (index-aligned with `methods`) | v4 |
+| `StdlibMetadata` export | Doc field(s) |
+|---|---|
+| `HirFunctionExport` | `doc: Option<String>` |
+| `HirTypeExport` | `doc: Option<String>` |
+| `HirClassExport` | `doc: Option<String>` + `method_docs: Vec<Option<String>>` (index-aligned with `methods`) |
 
 `method_docs` is keyed by position, so a method's doc lives at the same
-index as its name in `methods`. The `doc` fields are `#[serde(default)]`
-(`None` / empty when absent), and adding them bumped
-`CURRENT_SCHEMA_VERSION` 3 → 4.
+index as its name in `methods`. The `doc` fields carry `#[serde(default)]`,
+so a blob that predates them (or any additive field) still decodes with
+`None`. The blob's `schema_version` is the hard gate: every metadata
+shape change bumps `CURRENT_SCHEMA_VERSION`
+(`axle_hir::stdlib_metadata::types`) in lock-step, and
+`StdlibMetadata::decode_checked` rejects any blob whose version does not
+match the running compiler's — surfaced as a "reinstall / rebuild the
+stdlib" error rather than a bincode panic.
 
 At LSP request time, `doc_comments::render_doc_text(raw)` turns the
 stored raw text back into hover / completion Markdown — the same renderer

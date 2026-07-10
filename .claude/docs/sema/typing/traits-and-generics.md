@@ -311,11 +311,16 @@ conformance machinery with no new HIR type variant and no ABI change. A
 existing trait-typed-receiver assignability gate rejects a non-implementer
 at the call site. The real fat-pointer representation stays deferred.
 
-A trait with **zero implementing classes** is an **unguarded** edge: its
-`trait_vtables` row set is empty, so typing a value as such a trait could
-ICE at codegen on that uncommon path. Sema does not yet reject it — a
-dedicated zero-implementor guard (and its diagnostic) is a deferred roadmap
-item, not a minted code.
+A trait with **zero implementing classes** would be an unguarded edge: its
+`trait_vtables` row set is empty (and it has no `impl_self_methods` /
+`trait_box_rows` implementor either), so a value typed as such a trait could
+never be dispatched and would ICE at codegen on that uncommon path.
+`hir_checks::value_trait_use` closes it: after `hir_analyses::trait_vtables`
+fills the three implementor surfaces, this read-only pass rejects **every
+value-position use** (parameter / field / return / local) of a
+zero-implementor trait with **E0605** (`trait_no_implementors`). Carried
+generic-collection bodies are skipped — their trait-typed signatures resolve
+against an implementor in another unit, not a local dispatch table.
 
 ### `dyn Trait[]` — heterogeneous trait-object arrays
 

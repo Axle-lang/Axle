@@ -1,4 +1,4 @@
-# Ownership checks — E0281 + flow lattice E0501-E0508 + borrow escape E0513
+# Ownership checks — E0281 + E0283 + flow lattice E0501-E0508 + borrow escape E0513
 
 Details the ownership walkers in `hir_checks/ownership/`.
 
@@ -7,12 +7,17 @@ Details the ownership walkers in `hir_checks/ownership/`.
 | Sub-module | Codes | Role |
 |---|---|---|
 | `mutate.rs` | E0281 | Naive counter: `mut` parameter never mutated |
+| `receiver_mut.rs` | E0283 | A read-only `self` receiver is mutated |
 | `flow/` | E0501-E0508 (E0280 alias) | Fixpoint walker on `Live/Moved` lattice |
 | `borrow_escape.rs` | E0513 | A `borrowed`/`mut` reference binding escaping its owner |
 
-`check` runs all three per non-native function (a carried generic-collection
-body is skipped — it was ownership-checked on its stdlib template).
-`mutate.rs` is a simple linter; `flow/` is real flow-sensitive analysis. Double-consume of an `own` value is a flow-sensitive verdict (E0501), branch- and loop-aware. E0280 is the legacy spelling of E0501 — `axle_diagnostics::ErrorCode::E0501.legacy_name()` returns `Some("E0280")` so older diagnostics and external references still resolve.
+`check` (`ownership/mod.rs`) runs all four rules per non-native function (a
+carried generic-collection body is skipped — it was ownership-checked on its
+stdlib template). `mutate.rs` and `receiver_mut.rs` are simple linters; `flow/`
+is real flow-sensitive analysis. Double-consume of an `own` value is a
+flow-sensitive verdict (E0501), branch- and loop-aware. E0280 is the legacy
+spelling of E0501 — `axle_diagnostics::ErrorCode::E0501.legacy_name()` returns
+`Some("E0280")` so older diagnostics and external references still resolve.
 
 ## E0281 — `mut` parameter never mutated
 
@@ -28,6 +33,24 @@ write (`x.field = ...`), or an element write (`x.0 = ...`). A method call
 (`x.push(v)`) is **not** counted: distinguishing a mutating method from a
 read-only one needs callee introspection the E0281 walker does not do. If
 the write counter is 0, warn.
+
+## E0283 — read-only `self` receiver mutated
+
+`receiver_mut.rs` fires only for a method whose receiver is declared bare
+`self` (`OwnershipKind::Borrowed`, keyed on `naming::SELF_PARAM_NAME`) — not
+`mut self` / `own self`. Such a receiver borrows the object read-only, so the
+body may read `self.field` but may not, *through the receiver*:
+
+- **write a field** — `self.field = v` (`receiver_readonly_write`), nor
+- **call a `mut self` / `own self` method** on the receiver
+  (`receiver_readonly_call`) — that would mutate it transitively.
+
+Both spellings key on the same E0283. Constructors and destructors carry an
+implicitly mutable receiver (`OwnershipKind::Mutable`, injected by
+`hir_builder::function::builder`) and are never checked. The scope is the
+receiver only; an ordinary `borrowed` parameter is not yet read-only-enforced.
+Rejecting here keeps a `mut self` promise honest: a method that mutates must
+declare it, so a caller passing a shared receiver knows what can change.
 
 ## Flow lattice E0501-E0508
 

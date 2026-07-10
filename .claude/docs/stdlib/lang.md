@@ -39,6 +39,22 @@ Sema does **not** require a `!` error-set declaration or a `catch`.
 - `exception TimeoutException`
 - `exception ParseException`
 
+## Trait default-method carrier — `Rankable` / `DefaultRankable`
+
+`std/lang` also carries the cross-crate trait-default-body exemplar:
+
+- `trait Rankable { fn rank(self) : i32 { return 0; } }` — a trait with a
+  default method body.
+- `class DefaultRankable : Rankable` (a single `handle : i32`, zero-arg
+  ctor) — satisfies the trait and omits `rank()`, so the stdlib build
+  itself grafts and thus *carries* the default body.
+
+These are load-bearing, not a sample: the default body travels in the
+stdlib metadata as `HirTraitMethodExport::default_body` and is grafted
+into a user class that declares `: Rankable` and omits `rank()` by
+`axle_sema::hir_builder::type_def::trait_default`. Removing them drops the
+only in-tree proof that a trait default survives the metadata round-trip.
+
 ## See also
 
 - [`../runtime/lang.md`](../runtime/lang.md) — root types

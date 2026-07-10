@@ -7,15 +7,16 @@ Internal compiler specs. Not an index of the whole project — per-crate
 
 1. **`overview/philosophy.md`** — language philosophy (no-GC, no-borrow-checker, Kotlin-like readability)
 2. **`overview/pipeline.md`** — how AST → HIR → LLVM fits together
-3. **`overview/crate-layout.md`** — the 19 crates and the L0-L4 layering rules
-4. **`north-star.md`** — the coherent target surface (trait / `=>` / bounds / `match type` / `dyn` / `@derive`) and what is shipped vs design-only
-5. **`language.md`** — the shipped user surface in detail
+3. **`overview/crate-layout.md`** — the 20 crates and the L0-L4 layering rules
+4. **`overview/kernels.md`** — the two L0 kernels (pass scheduler, fixpoint / interval domain, guarded IR builder)
+5. **`north-star.md`** — the coherent target surface (trait / `=>` / bounds / `match type` / `dyn` / `@derive`) and what is shipped vs design-only
+6. **`language.md`** — the shipped user surface in detail
 
 ## Areas
 
 | Area | Contents |
 |---|---|
-| [`overview/`](overview/) | Philosophy + pipeline + layering |
+| [`overview/`](overview/) | Philosophy + pipeline + layering + L0 kernels |
 | [`memory/`](memory/) | Memory model: 4 tiers, ownership, escape analysis (flagship) |
 | [`concurrency/`](concurrency/) | Two worlds (threads + coroutines), event loop, handle space, IO reactor |
 | [`sema/`](sema/) | Sema internals: pipeline, transforms, checks, analyses |
@@ -37,7 +38,7 @@ Files without a marker describe production code.
 
 ## Per-crate docs
 
-The workspace has 19 crates (a 20th, `axle_fuzz`, is a nightly-only
+The workspace has 20 crates (a 21st, `axle_fuzz`, is a nightly-only
 `cargo-fuzz` target kept outside the workspace). Each crate carries its
 own README :
 
@@ -62,4 +63,5 @@ own README :
 | `axle_lsp` | `crates/axle_lsp/README.md` |
 | `axle_bench` | `crates/axle_bench/README.md` |
 | `axle_doc` | `crates/axle_doc/README.md` |
+| `axle_mcp` | `crates/axle_mcp/README.md` |
 | `axle_fuzz` | `crates/axle_fuzz/README.md` |

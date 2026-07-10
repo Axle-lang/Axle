@@ -190,3 +190,4 @@ Every `unsafe` block across `axle_runtime::{arena, refcount, memory, exception, 
 
 - [`philosophy.md`](philosophy.md) — why this pipeline
 - [`crate-layout.md`](crate-layout.md) — which crate does what
+- [`kernels.md`](kernels.md) — the L0 kernels the pass scheduler / fixpoint / IR builder come from

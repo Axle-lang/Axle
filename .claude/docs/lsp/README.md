@@ -34,8 +34,9 @@ extension in `editors/vscode/` is the reference client.
   `callee_span` / `name_span` / `HirTypeDef.span` contract sema
   guarantees and the LSP consumes.
 - [`doc-comments.md`](doc-comments.md) — `/** … */` recovery: the shared
-  `axle_lexer::doc_scan` primitive, build-time stdlib doc indexing
-  (metadata schema v4), and hover / completion surfacing.
+  `axle_lexer::doc_scan` primitive, build-time stdlib doc indexing (doc
+  fields on the metadata exports, `schema_version`-gated), and hover /
+  completion surfacing.
 - [`hover.md`](hover.md) — expression + declaration hover, the shared
   signature render, and the memory-behaviour block.
 - [`lints.md`](lints.md) — LSP-side editor lints (unused binding,

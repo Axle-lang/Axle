@@ -1,0 +1,207 @@
+# The L0 kernels — language-agnostic mechanism
+
+Two crates sit **below** every Axle domain type: `axle_sema_kernel` and
+`axle_codegen_kernel`. They hold the reusable *mechanism* a compiler
+phase repeats — a pass scheduler, fixpoint engines, abstract-domain
+algebra, a guarded IR builder — while the *policy* (which passes, what a
+lattice means, what IR to emit) stays in the L2/L3 consumer. This is
+rule **R-09** (see [`crate-layout.md`](crate-layout.md)): the kernels
+depend only on `axle_common` (`axle_sema_kernel`) or `inkwell`
+(`axle_codegen_kernel`), and reference no Axle domain type
+(`HirProgram`, `HirExpr`, `AxleType`, …). `tools/check_l0_purity.sh`
+greps their sources and manifests; `tools/check_layers.sh` pins the
+forbidden edges.
+
+Why a kernel at all: the loop, the timing, the convergence, the φ-seal
+guard are mechanical and identical across analyses. Isolating them makes
+the mechanism reusable and — the real payoff — **testable apart from
+Axle's semantics**. Each kernel module carries its own unit tests over
+toy lattices / toy graphs, so a bug in the convergence loop cannot hide
+behind a bug in the sema policy that rides it.
+
+The soundness responsibility is deliberately split: the kernel owns
+*termination* (structural — bounded working sets, hard iteration caps)
+and the *algebra*; the **consumer** owns *soundness* (monotonicity of its
+transfer functions, choosing the right widening thresholds, mapping HIR
+onto the domain). A non-monotone consumer still terminates; it merely
+converges to an order-dependent result. The kernel says so in every
+contract.
+
+---
+
+## `axle_sema_kernel` — the semantic construction kernel
+
+Five modules, each a mechanism `axle_sema` would otherwise hand-roll per
+analysis.
+
+### `pass` — the pass scheduler
+
+`Schedule<U, S, C>` runs an ordered list of `PassEntry` over a unit `U`,
+writing into a sink `S`, gated by a context `C`. It provides
+declared-order execution, per-pass timing (via `axle_common::Profiler`),
+a conditional `gate`, and an `on_ran` post-run hook (e.g. flipping an
+"analysis ran" bit). A pass is identified by its `&'static str` label —
+the label *is* the id, so there is no parallel enum to keep in sync.
+
+**Entry invariant: a `Schedule` only exists well-ordered.**
+`Schedule::try_new` is the sole constructor and rejects a table whose
+`requires` (declared predecessor labels) are unmet or whose labels
+collide — in every build profile. The scheduler never re-sorts: order is
+authored, not inferred, so the intermediate unit stays byte-stable.
+`axle_sema` builds its checks / transforms / analyses tables on top; the
+blocking-check order lives as data in
+[`../sema/pipeline/overview.md`](../sema/pipeline/overview.md)'s schedule
+table and is run by this scheduler.
+
+### `dataflow` — the fixpoint engines
+
+Four language-agnostic loops, over bare `u32` / `usize` node ids and a
+caller lattice:
+
+- **`grow_fixpoint(candidates, admits)`** — least fixpoint of a monotone
+  whole-set membership predicate. Termination is *structural*: the
+  working set is append-only and bounded by the candidates, so it runs at
+  most `candidates.len()` productive rounds regardless of the predicate.
+  Consumer: `returns_owned_string`.
+- **`propagate(seeds, successors)`** — worklist reachability over a
+  sparse edge relation; each node enqueued once, `O(nodes + edges)`.
+  Consumer: `may_throw` taint along inverse call edges.
+- **`nodes_on_cycle(succ)`** — which nodes lie on a directed cycle (a
+  recursion / feedback-loop test); iterative DFS per node. Consumer: the
+  "always inline" stamp excluding recursive definitions.
+- **`iterate_to_fixpoint(init, max_iters, step)`** — a bounded monotone
+  fixpoint over an arbitrary lattice `S: PartialEq`, folding `step` until
+  a round leaves the state unchanged or the cap elapses. Returns the
+  state, the round count, and whether it converged. Hitting the cap is
+  sound — the caller receives the last widening, never a half-updated
+  state.
+- **`forward_dataflow(preds, entry, init, meet, transfer, max_iters)`** —
+  a forward dataflow fixpoint over an explicit CFG given by predecessor
+  adjacency, built on `iterate_to_fixpoint` with chaotic (Jacobi) round
+  iteration so the result is independent of node numbering. The caller
+  supplies the CFG shape, the entry in-state, the branch `meet`, and the
+  per-node `transfer`; the kernel owns the solve. A monotone lattice of
+  height `h` converges within `h + 1` rounds.
+
+### `interval` — the integer interval abstract domain
+
+The lattice a **range analysis** rides. An `Interval` is either `Empty`
+(⊥ — an unreachable / contradictory state) or a `Range { lo, hi }` with
+`lo <= hi`. Endpoints are `i128`, wide enough to hold every `i64` (and
+narrower) Axle value with headroom, so `i128::MIN` / `i128::MAX` serve as
+the `∓∞` sentinels no real value collides with. **All arithmetic
+saturates** to those sentinels rather than wrapping — an abstract bound
+that overflows i128 is simply "unbounded on that side", which is sound (a
+superset of the concrete set).
+
+The lattice operations:
+
+| Op | Meaning |
+|---|---|
+| `top()` / `empty()` / `constant(c)` / `range(lo, hi)` | ⊤ / ⊥ / singleton / normalised range (`lo > hi` ⇒ ⊥) |
+| `le` | lattice order `⊑` (subset) |
+| `join` (⊔) / `meet` (⊓) | smallest covering range / intersection |
+| `widen` (▽) | termination guarantee: an endpoint that moved outward jumps straight to ∓∞ so the ascending chain stabilises in one step |
+| `widen_thresholds(new, ladder)` | the **precise** widening — an outward-moving endpoint snaps to the tightest ladder threshold still covering `new` instead of ∓∞, recovering a bound a modulus / mask re-establishes each iteration |
+
+`widen_thresholds` is the key to a useful range analysis over loops.
+Plain `widen` is correct but blunt: a loop counter's upper bound rockets
+to `+∞` on the first outward step, losing every derived fact. The
+threshold ladder lets the consumer name the landmarks a loop body
+re-establishes every iteration — `x = y % C` keeps `x <= C-1`, so feeding
+`C-1` into the ladder stops the widening there. The result still ⊇ `old
+⊔ new` (sound) and the finite ladder plus ∓∞ is climbed monotonically
+(terminating). Choosing the ladder — reading the modulus / mask constants
+off the loop body — is *consumer policy*; the kernel owns only the snap.
+
+The monotone transfer functions map an HIR arithmetic node onto the
+domain: `add` / `sub` / `neg` / `mul` (min/max of the four endpoint
+products), `and_mask(c)` (a non-negative constant mask bounds the result
+to `[0, mask]` — the fact `slot = h & (cap-1)` relies on), `rem_const(c)`
+(`[0, |c|-1]` for a proven-non-negative dividend, else the symmetric
+signed remainder), and `shl_const(shift)` (= `× 2^shift`). The query
+predicates a consumer reads back: `is_nonneg` / `is_positive` /
+`excludes_zero` (a proven non-zero divisor) / `excludes_neg_one` (no
+`INT_MIN / -1` overflow) / `fits_index(len)` (a valid `[0, len)` index —
+the bounds-check-elision fact).
+
+The kernel owns the algebra and the convergence; `axle_sema` maps HIR
+expressions onto it, picks the thresholds, and drives it to a fixpoint
+with `dataflow`. See the consumer at
+[`../sema/analyses/value-range.md`](../sema/analyses/value-range.md).
+
+### `scope` — the lexically-scoped shadowing stack
+
+`ScopeStack<K, V>` is a non-empty stack of `key → value` frames. The
+bottom frame is a permanent *root* (`push` enters a nested lexical scope,
+`pop` leaves it but never removes the root, so a stray pop can't desync
+the stack); a lookup searches inner frames first, so an inner binding
+**shadows** an outer one. This is the frame-stack discipline every
+flow-sensitive walker repeats for a scoped fact — type narrowings,
+null-ness proofs, value ranges — so a fact proven in an `if` branch does
+not leak to its siblings or its parent. The consumer wraps it in a domain
+type that renames the operations to its vocabulary (`mark` / `narrowed` /
+`is_non_null` / …); the mechanism lives here once.
+
+### `cfg` — control-flow-graph assembly
+
+`CfgGraph<N>` owns the two parallel arrays every structured-CFG builder
+maintains — the predecessor lists and a per-node payload — and keeps them
+in lock-step (`push` appends both; a loop's back edge is added after the
+body with `add_edge`). Its `preds()` view feeds `forward_dataflow`
+directly, so a flow-sensitive sema analysis assembles its CFG here rather
+than hand-rolling a predecessor graph.
+
+---
+
+## `axle_codegen_kernel` — the LLVM IR construction kernel
+
+The HIR-agnostic mechanism `axle_codegen` builds its lowerers on. It is
+`#![forbid(unsafe_code)]`: it exposes only safe LLVM operations, and the
+rare `unsafe` general GEPs stay confined in `axle_codegen`. The back-end
+reaches it through `ProgramCodegen::ir()`.
+
+- **`builder`** — `FnBuilder<'ctx, 'a>` holds the `Context` + `Builder`
+  and exposes intention-named operations (`append` / `position` / `br` /
+  `cond_br` / `unreachable` / `phi` / `alloca_in_entry` / `zero_of` / …).
+  It is the **guard** that keeps generated IR well-formed: the invalid-IR
+  shapes only a downstream `module.verify()` would catch are refused up
+  front as a typed `IrError::Shape` — an empty or type-mismatched φ, and
+  any **second terminator** on an already-terminated block. The
+  `expect_int` / `expect_float` / `expect_ptr` / `expect_struct` /
+  `expect_vector` downcasts are the fallible `IrResult` alternative to
+  inkwell's panicking `into_*_value()`: the caller states its operand-kind
+  invariant and a mismatch surfaces as the named `Shape` error, which `?`
+  propagates. Two watchdogs enforce the funnel:
+  `check_no_burst_builder.sh` (every IR op goes through `cg.ir()`, no raw
+  `cg.mcg.builder`) and `check_no_into_value_panic.sh` (no panicking
+  `into_*_value()` in codegen).
+- **`diamond`** — `Diamond::seal` joins a 2-way control-flow diamond with
+  a φ, handling both-live / one-live / both-dead shapes. Decoupled from
+  any HIR carrier: the caller lowers each branch (reading the HIR) and
+  hands in the resulting `(value, exit_block)` pairs.
+- **`layout`** — `AbiLayout`, the datalayout-driven size / alignment
+  oracle a back-end queries for concrete `align N` / `dereferenceable(N)`
+  operands.
+- **`dense_map`** — `DenseMap`, the monotone-`u32`-keyed id → slot store
+  the back-end's per-function binding state rides instead of a `HashMap`
+  (direct indexing for ids minted in order).
+- **`globals`** — module-global definition (`define_tls_global`), the
+  linkage / storage-class plumbing a back-end would otherwise open-code
+  against inkwell.
+- **`strength_reduce`** — the pure integer-division magic-multiply
+  constants (`signed_magic_64`); the number theory a back-end substitutes
+  for a hardware `idiv`, IR-free.
+
+`IrError` maps back to `CodegenError` through one `From` on the codegen
+side (structural violations render via `error::msg::ir_shape_violation`).
+The decision of *what* to emit stays in `axle_codegen`; the kernel only
+assembles the IR it is told to.
+
+## See also
+
+- [`crate-layout.md`](crate-layout.md) — the L0–L4 layers and R-09
+- [`pipeline.md`](pipeline.md) — where the kernels sit in the flow
+- [`../sema/analyses/value-range.md`](../sema/analyses/value-range.md) — the range analysis riding the `interval` domain
+- [`../memory/ownership/flow-lattice.md`](../memory/ownership/flow-lattice.md) — the ownership flow analysis riding `iterate_to_fixpoint`
+- `crates/axle_sema_kernel/README.md`, `crates/axle_codegen_kernel/README.md` — per-crate READMEs

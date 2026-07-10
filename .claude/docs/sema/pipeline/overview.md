@@ -91,6 +91,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    termination · cold_fn · arena_usage · ctor_init         │
 │    zero_init · loop_shape · alloc_routing · loop_arena_scope│
 │    loop_unroll · index_signedness · scalar_signedness      │
+│    div_guard · range                                       │
 │    main_signature · tail_expr · param_abi_attrs            │
 │    load_abi_attrs                                          │
 │    inline_decision · subclass_closure · trait_vtables      │
