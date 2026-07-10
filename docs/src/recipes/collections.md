@@ -137,6 +137,80 @@ fn squared(list : ArrayList<i32>) : ArrayList<i32> {
 }
 ```
 
+### Sorting and searching
+
+`ArrayList` has no built-in `sort` — order it yourself. For the small
+lists most programs deal with, an in-place insertion sort is enough, and
+it reads directly against the `get` / `set` surface. `set` throws on a
+bad index, so the sort lists `IndexOutOfBoundsException` in its `!` set
+(every index it touches is in range, so the throw never actually fires):
+
+```axle
+use std::collections::ArrayList;
+
+fn sortI32(xs : ArrayList<i32>) : void ! IndexOutOfBoundsException {
+    let i : i32 = 1;
+    while (i < xs.size()) {
+        let key : i32 = xs.get(i) ?? 0;
+        let j : i32 = i - 1;
+        // Shift everything greater than `key` one slot to the right.
+        while (j >= 0 && (xs.get(j) ?? 0) > key) {
+            xs.set(j + 1, xs.get(j) ?? 0);
+            j = j - 1;
+        }
+        xs.set(j + 1, key);
+        i = i + 1;
+    }
+}
+```
+
+To sort `string` elements, swap the `>` comparison for `compareTo` —
+never `==` / `>` on strings, which compare pointer identity, not content
+(see [Strings and text](./strings-text.md#equality-and-ordering)):
+
+```axle
+fn sortStrings(xs : ArrayList<string>) : void ! IndexOutOfBoundsException {
+    let i : i32 = 1;
+    while (i < xs.size()) {
+        let key : string = xs.get(i) ?? "";
+        let j : i32 = i - 1;
+        while (j >= 0 && (xs.get(j) ?? "").compareTo(key) > 0) {
+            xs.set(j + 1, xs.get(j) ?? "");
+            j = j - 1;
+        }
+        xs.set(j + 1, key);
+        i = i + 1;
+    }
+}
+```
+
+Insertion sort is O(n²) — fine up to a few thousand elements. For larger
+inputs write a quicksort or mergesort over the same `get` / `set`
+surface; the container imposes no algorithm.
+
+Once a list is sorted, a binary search finds an element in O(log n).
+Halve the `[lo, hi]` window each step; the midpoint is computed as
+`lo + (hi - lo) / 2` to avoid an `i32` overflow on large indices:
+
+```axle
+fn binarySearch(xs : ArrayList<i32>, target : i32) : i32 {
+    let lo : i32 = 0;
+    let hi : i32 = xs.size() - 1;
+    while (lo <= hi) {
+        let mid : i32 = lo + (hi - lo) / 2;
+        let v : i32 = xs.get(mid) ?? 0;
+        if (v == target) { return mid; }
+        if (v < target)  { lo = mid + 1; }
+        else             { hi = mid - 1; }
+    }
+    return -1;                                   // absent
+}
+```
+
+`indexOf` is the O(n) linear alternative — no sort required, but it scans
+the whole list. Sort once and binary-search when you probe the same list
+many times; reach for `indexOf` for a one-off lookup.
+
 ## `HashMap<K, V>` — key → value
 
 ```axle

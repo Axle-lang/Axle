@@ -12,6 +12,8 @@
 
 - [Language tour](./language/tour.md)
 - [Concept index](./language/concept-index.md)
+- [Enums](./language/enums.md)
+- [Pattern matching](./language/pattern-matching.md)
 - [Generics and traits](./language/generics-and-traits.md)
 - [Conventions](./language/conventions.md)
 

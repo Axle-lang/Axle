@@ -121,6 +121,45 @@ The two-phase update is the soundness crux : `fact(n - 1, acc * n)`
 reads the *old* `n` in both arguments, so the new values are
 computed into temporaries before either parameter is overwritten.
 
+This is not a conceptual approximation — it is the shape the
+front-end actually stamps. `axle build fact.axle --emit=hir` prints
+the rewritten body, temporaries and all :
+
+```text
+149: fact {
+  params: [n: i64, acc: i64]
+  returns: i64
+  body:
+    let tre.n : i64 = param#0;
+    let tre.acc : i64 = param#1;
+    while (true) {
+      if ((local#0 <= 1)) { return local#1; }
+      let tre.tmp : i64 = (local#0 - 1);    // new n, from the old n
+      let tre.tmp : i64 = (local#1 * local#0);  // new acc, also from old n
+      local#0 = local#2;                    // … committed only now
+      local#1 = local#3;
+      continue;
+    }
+}
+```
+
+By the time LLVM sees the function there is no recursion left to
+optimise — `--emit=llvm` shows a single block loop whose induction
+values are plain φ nodes (named `tre.n` / `tre.acc`), a compare, and a
+back-edge :
+
+```llvm
+while.header:
+  %tre.n   = phi i64 [ %n0, %entry ], [ %sub, %if.merge ]
+  %tre.acc = phi i64 [ %acc0, %entry ], [ %mul, %if.merge ]
+  %done = icmp sle i64 %tre.n, 1
+  br i1 %done, label %fact.exit, label %if.merge
+if.merge:
+  %sub = sub i64 %tre.n, 1
+  %mul = mul i64 %tre.acc, %tre.n
+  br label %while.header          ; no `call`, no `ret` per turn
+```
+
 Why it matters is the stack. The recursive form stacks one frame
 per call ; the loop form reuses one frame forever :
 
@@ -192,6 +231,10 @@ gate.
   (`fn size(self) : i32 { return self.len; }`) doesn't show up as a
   call in the disassembly — LLVM inlines it everywhere. The
   generated IR contains the field load directly at every call
+  site. Compiling a program whose `main` ends in `return b.size();`
+  and running `--emit=llvm` bears this out : the module defines only
+  `@main`, with no `@…size` function and no `call` to one — the
+  accessor has been folded into its single field load at the use
   site.
 - Marking a small function `inline fn` escalates it to at least
   `Hint` even when its body sits above the size threshold — the

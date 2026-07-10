@@ -107,9 +107,12 @@ fn main() : i32 {
 }
 ```
 
-The full type-system surface — variant payloads, `struct` value
-types, `trait` contracts, generics and `@derive` — is in the
-[Language tour](../language/tour.md) and
+Both constructs have a dedicated chapter: [Enums](../language/enums.md)
+covers variant payloads, backing types and enum methods, and
+[Pattern matching](../language/pattern-matching.md) covers every pattern
+kind and the exhaustiveness rule. The rest of the type-system surface —
+`struct` value types, `trait` contracts, generics and `@derive` — is in
+the [Language tour](../language/tour.md) and
 [Generics and traits](../language/generics-and-traits.md).
 
 ## See also
@@ -118,6 +121,9 @@ types, `trait` contracts, generics and `@derive` — is in the
   one pass.
 - [Memory model](../memory/memory.md) — what `new T(...)`
   actually does.
+- [Enums](../language/enums.md) and
+  [Pattern matching](../language/pattern-matching.md) — the two
+  constructs from the last example, in depth.
 - [Recipes](../recipes/README.md) — task-oriented examples
   (collections, I/O, multithreading, …).
 - [Concept index](../language/concept-index.md) — every concept on one

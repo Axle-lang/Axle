@@ -427,5 +427,7 @@ is not yet supported.
 ## See also
 
 - [OOP recipe](../recipes/oop.md) — trait declaration, default bodies, `impl Self`, `dyn Trait`, `class : Base, Trait`
+- [Enums](./enums.md) — value-type variants, payloads, methods, and trait implementation
+- [Pattern matching](./pattern-matching.md) — the value `match` that `match type T` mirrors
 - [Collections recipe](../recipes/collections.md) — using generic stdlib containers
 - [Concept index](./concept-index.md) — quick lookup for every keyword

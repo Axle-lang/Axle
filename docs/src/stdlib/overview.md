@@ -50,6 +50,12 @@ tells you how to call a symbol before you open its reference page.
   defer p.close();
   ```
 
+  Releasing a handle can itself fail, so `close()` carries `! IOException`
+  in its signature. A real program therefore either declares the set
+  onward (`fn main() : i32 ! IOException`) or wraps the work in
+  `try { … } catch e : IOException { … }` — the same no-silent-escape
+  rule every fallible call obeys, see [Error handling](../errors/error-handling.md).
+
 Ordinary data classes (`ArrayList<T>`, `HashMap<K,V>`, `StringBuilder`,
 `LocalDateTime`) are also built with `new`, but hold no OS handle, so
 they need no `close()`. A `string` handed to a collection is **moved**

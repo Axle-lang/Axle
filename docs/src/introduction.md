@@ -66,6 +66,14 @@ compiler does the optimisations a hand-tuned C version would.
   [SIMD and auto-vectorisation](./vectorisation/simd.md).
 - **Deterministic cleanup with `defer`.** No try-with-resources
   ceremony — `defer f.close();` runs on every exit path.
+- **Two worlds of concurrency, one language.** Threads and
+  coroutines are separate, deliberate surfaces. `spawn f(x)` runs
+  `f` on its own OS thread and hands back a `Task<T>` you settle
+  with `t.join()`; `async fn` / `await` run cooperative coroutines
+  on an event loop and yield a `Future<T>`. The compiler keeps the
+  two apart — `await` on a `Task` is rejected with a hint pointing
+  you at `.join()` — so you always know whether a call costs a
+  thread or a coroutine. See [Multithreading](./concurrency/multithreading.md).
 - **Familiar stdlib.** `ArrayList<T>`, `HashMap<K,V>`,
   `Console::println`, `IOException` — the names you already
   know, in the [Standard library](./stdlib/overview.md).

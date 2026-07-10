@@ -352,9 +352,15 @@ These properties hold for every program; no user opt-in.
 - **Refcount overflow aborts** the process — saturating the
   32-bit count (about four billion live references to one object)
   is the symptom of a bug, never a useful program state.
-- **OOM is observable, not fatal.** Allocation failure raises
-  `IllegalStateException` and returns null; user code that catches
-  the exception can recover.
+- **Out-of-memory is catchable on the managed tiers, fatal on the
+  raw heap.** When the shared allocator, the arena (growing a fresh
+  chunk), or the runtime's string builder can't obtain memory, it
+  raises a catchable `IllegalStateException` instead of aborting — a
+  `catch e : IllegalStateException` can recover. A plain owned-heap
+  `new T()` is the exception: it goes straight through libc `malloc`,
+  which on exhaustion returns null and the process faults rather than
+  raising. Stack slots never fail (their storage is already part of
+  the frame).
 - **Owned locals are released when an exception propagates.** When
   a call — or a constructor — throws out of a function with no
   enclosing `try`, everything the abandoned scope owned (shared

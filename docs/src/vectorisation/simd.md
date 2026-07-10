@@ -165,6 +165,18 @@ vector is only the value-receiver form. The type-name spelling of an
 instance op (`f32x8.sum(v)`, `f32x8.store(buf, i, v)`, …) is rejected
 with `E0714` — call it on the value instead.
 
+> **STATUS — `shuffle` is not usable end-to-end yet.** Sema accepts a
+> `v.shuffle(indices)` call and range-checks the index array, but the
+> back-end does not yet materialise that `i32[lanes]` array into the
+> constant `<lanes × i32>` mask LLVM's `shufflevector` requires, so a
+> program that reaches code generation with a `shuffle` is rejected with
+> an internal codegen error at every optimisation level. Until that
+> lowering lands, permute lanes by hand — read lanes with `v[k]` and
+> rebuild the vector with `withLane`, or `store` to a buffer, reorder,
+> and reload. The rest of the method set (`splat`, `load`, `store`,
+> `fma`, `sum`, `max`, `min`, `select`, `eq`, `movemask`, `lane`,
+> `withLane`, the literal constructor) lowers and runs today.
+
 The `eq` + `movemask` pair is the canonical SwissTable probe
 shape :
 
@@ -438,10 +450,11 @@ isn't disrupted.
 
 ## What you can rely on today
 
-- Every vector method ships on every supported lane shape, except:
-  `fma` is float-lane only (`E0718` on integer lanes), and `movemask`
-  is integer-lane only (`E0718` on float lanes — float-lane support is
-  deferred).
+- Every vector method ships on every supported lane shape, with three
+  exceptions: `fma` is float-lane only (`E0718` on integer lanes),
+  `movemask` is integer-lane only (`E0718` on float lanes — float-lane
+  support is deferred), and `shuffle` type-checks but does not yet lower
+  (see the status note under [Operations](#operations)).
 - A single binary adapts to the host CPU at startup — same `.exe`
   on a 2010 Westmere CPU, a 2015 Haswell, and a 2023 Zen 4.
 - Compile errors surface the wrong-shape problem at the call site

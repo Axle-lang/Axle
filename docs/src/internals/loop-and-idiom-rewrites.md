@@ -85,6 +85,18 @@ distinct pure expressions. Anything more general — strided
 writes, multiple stores per iteration, computed indices — stays
 as a scalar loop and the auto-vectoriser decides.
 
+One more gate matters for *which* buffers qualify: the receiver must
+be **pointer-backed** — a value that lowers to a single base pointer,
+which is what lets the loop become one `memset` / `memcpy` over a
+contiguous byte span. Heap-owned and `Shared<T>` buffers, arena
+references, and borrowed slices all satisfy this. A small fixed inline
+array (`let a : i32[64] = i32[64];`) that never leaves its scope is
+*not* pointer-backed — the compiler keeps it in a stack slot, and its
+element-wise loop stays scalar (LLVM's own back-end loop-idiom pass may
+still fold it at higher `-O`). So this rewrite is the one you rely on
+for the heap buffers behind the collections, not for a handful of
+locals on the stack.
+
 A `for (i of 0..N) { arr[i] = 0; }` that follows a fresh
 `T[N]` declaration is dropped entirely — the underlying `calloc`
 already zeroed the buffer, so the fill loop has no observable
@@ -184,6 +196,18 @@ integer literal — signed `srem` is undefined on zero, and the
 `if (v < 0) { v = -v; }` whose `v` came from somewhere other than
 `srem` against a positive literal.
 
+The branch really does disappear. For `let v = e % 100; if (v < 0)
+{ v = -v; }`, `--emit=llvm` ends the computation with a single
+intrinsic and no conditional jump over a negation :
+
+```llvm
+  ; … the `e % 100` remainder, in %rem …
+  %abs = call i32 @llvm.abs.i32(i32 %rem, i1 false)
+```
+
+There is no `br i1` guarding a `sub 0, v` — the whole
+`if (v < 0) { v = -v; }` collapsed into that one `@llvm.abs.i32`.
+
 ## Arithmetic peepholes
 
 Constant folding and the peephole rewrites walk each expression
@@ -213,6 +237,16 @@ The "pure leaf" constraint matters: rewrites that drop one
 operand can only fire when that operand has no observable side
 effect (a `Call` could still be load-bearing, even if its return
 value would have been multiplied by zero).
+
+Strength reduction is visible in the smallest possible program : a
+function that returns `x * 8` compiles, under `--emit=llvm`, to a
+shift rather than a multiply —
+
+```llvm
+  %shl = shl i32 %x, 3        ; x * 8  →  x << 3
+```
+
+— with no `mul` instruction anywhere in the body.
 
 ## Common-subexpression elimination
 

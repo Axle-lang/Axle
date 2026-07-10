@@ -130,6 +130,73 @@ fn norm(xs : ptr<f64>, n : i64) : f64 {
 > lowers to an ordinary block at codegen; it carries no runtime cost,
 > it only marks the unchecked region the gate allows.
 
+## Where a pointer comes from
+
+A `ptr<T>` is *raw C memory* — it does not point into a safe Axle value.
+An Axle array is a managed value, not a bare address: it does **not**
+decay to a pointer, so `someArray as i64` is rejected (`invalid cast`).
+To hand C a block it can read and write, allocate the block through the
+C allocator, keep the opaque `ptr` it returns, and reinterpret that
+address as the typed pointer you need :
+
+- `libc_malloc(n)` returns an **opaque** `ptr` (raw bytes, no element
+  type).
+- Cast it `ptr → i64 → ptr<T>` inside `unsafe` to get a typed view.
+- Step the address by `index × sizeof(T)` bytes to reach element `index`
+  (an `f64` is 8 bytes).
+- Store through the typed pointer with `*p = value`; read with `*p`.
+- `libc_free(raw)` releases it — pair every `malloc` with exactly one
+  `free`, on every path.
+
+## A complete example — allocate, fill, read, free
+
+This program allocates room for three `f64`, writes into the block
+through raw pointers, sums their squares, takes the square root through
+libm, and frees the block — a full round-trip across the FFI edge :
+
+```axle
+use std::io::Console;
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+use std::ffi::libm::sqrt;
+
+// Euclidean norm over a C-allocated f64 buffer.
+fn norm(xs : ptr<f64>, n : i64) : f64 {
+    let acc : f64 = 0.0;
+    unsafe {
+        let base : i64 = xs as i64;
+        let i : i64 = 0;
+        while (i < n) {
+            let p : ptr<f64> = (base + i * 8) as ptr<f64>;   // element i
+            acc = acc + (*p) * (*p);
+            i = i + 1;
+        }
+    }
+    return sqrt(acc);
+}
+
+fn main() : i32 {
+    let raw : ptr = libc_malloc(3 * 8);        // three f64 = 24 bytes
+    unsafe {
+        let base : i64 = raw as i64;
+        // Write 3.0, 4.0, 12.0 through typed pointers into the block.
+        let p0 : ptr<f64> =  base       as ptr<f64>;   *p0 = 3.0;
+        let p1 : ptr<f64> = (base + 8)  as ptr<f64>;   *p1 = 4.0;
+        let p2 : ptr<f64> = (base + 16) as ptr<f64>;   *p2 = 12.0;
+
+        let r : f64 = norm(base as ptr<f64>, 3);        // √(9+16+144)
+        Console::println("norm=" + r);                  // 13
+    }
+    libc_free(raw);                            // one free per malloc
+    return 0;
+}
+```
+
+`*p = value` is a **pointer store**: it writes one `T` at the pointer's
+address, the write-side counterpart of the `*p` read. Both are raw
+loads/stores with no bounds or null check — the address arithmetic
+(`base + i * 8`) is yours to keep in range.
+
 ## `static fn` — namespace-style class members
 
 Static methods live inside a class but take no implicit `self` :

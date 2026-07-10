@@ -110,7 +110,9 @@ match s {
 A `match` that names every variant needs no `_` arm; a missing variant is a
 compile error. An arm may name a variant **bare** — `Circle(r)` or `Empty`
 without the `Shape::` prefix — and it resolves against the scrutinee's enum
-as that variant, not as a fresh catch-all binding.
+as that variant, not as a fresh catch-all binding. Enums get their own
+chapter — backing types, discriminants, string / owned-object payloads,
+methods and trait implementation — in [Enums](./enums.md).
 
 An **or-pattern** arm (`A | B`) may match several tags at once but may **not**
 bind a value on any branch — `Some(x) | None` is rejected, because the `None`
@@ -226,6 +228,11 @@ match value {
 
 `break` and `continue` work in any loop ; nested loops are
 swallowed by the inner-most.
+
+`match` is a rich construct in its own right — literal, binding, range,
+or-pattern, struct-destructuring, enum-payload, `null` and guard patterns,
+plus the exhaustiveness rule. This section shows the common shapes; the
+complete reference is [Pattern matching](./pattern-matching.md).
 
 The `for … of` head iterates a **range** (`0..n`, `0..=n`).
 Iterating a collection or string directly is not supported —
@@ -698,6 +705,12 @@ That's the surface. The chapters below take each piece further:
 
 ## See also
 
+- [Pattern matching](./pattern-matching.md) — `match` and every pattern
+  kind in depth, with the exhaustiveness rule.
+- [Enums](./enums.md) — variants, backing types, payloads, methods, and
+  trait implementation.
+- [Generics and traits](./generics-and-traits.md) — generic classes,
+  bounds, `match type T`, and `@derive`.
 - [Conventions](./conventions.md) — idiomatic Axle: naming, file
   layout, when to reach for which ownership mode.
 - [Memory model](../memory/memory.md) — what `new T(...)` actually does,

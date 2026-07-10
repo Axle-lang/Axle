@@ -25,10 +25,12 @@ section covers it.
 | `impl Self` (equip types without declaring a trait) | [OOP recipe → impl Self](../recipes/oop.md#impl-self----equipping-types-without-declaring-a-trait) |
 | `when T : Bound` (conditional method group) | [OOP recipe → when T : Bound](../recipes/oop.md#when-t--bound----conditional-method-groups) · [Generics and traits](./generics-and-traits.md#conditional-methods----when-t--bound) |
 | `<T : A + B>` generic bounds | [Generics and traits → Generic bounds](./generics-and-traits.md#generic-bounds----t--a--b) |
+| `match` (value pattern match, exhaustive) | [Pattern matching](./pattern-matching.md) · [Language tour → Control flow](./tour.md#control-flow) |
+| Patterns (literal, binding, range, or, struct, enum, `null`, guard) | [Pattern matching → The pattern kinds](./pattern-matching.md#the-pattern-kinds) |
 | `match type T` (compile-time type switch) | [Language tour → Control flow](./tour.md#control-flow) · [Generics and traits → match type](./generics-and-traits.md#match-type-t----compile-time-type-switch) |
 | `@derive(Eq, Ord, Hashable, ToString, Clone)` | [OOP recipe → @derive](../recipes/oop.md#derive----synthesised-boilerplate) · [Generics and traits → @derive](./generics-and-traits.md#derive----synthesised-boilerplate) |
 | `=>` (the arm arrow in `match`, `impl Self`, lambdas) | [Language tour → Control flow](./tour.md#control-flow) |
-| `enum` (named integer tags + optional scalar/`string` payloads, `Color::Red`) | [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
+| `enum` (named integer tags, backing type, payloads, methods) | [Enums](./enums.md) · [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
 | `pub` (the only visibility marker) / `readonly` | [Language tour → Visibility and field modifiers](./tour.md#visibility-and-field-modifiers) |
 | `constructor` / `destructor` | [`Shared<T>` → Destructors](../memory/shared.md#destructors) |
 | `static fn` (namespace-style method) | [FFI → static fn](../interop/ffi.md#static-fn--namespace-style-class-members) |
@@ -168,5 +170,8 @@ feature it backs:
 ## See also
 
 - [Language tour](./tour.md) — every surface form in one pass
+- [Pattern matching](./pattern-matching.md) — `match` and every pattern kind in depth
+- [Enums](./enums.md) — variants, payloads, methods, trait implementation
+- [Generics and traits](./generics-and-traits.md) — the type-system surface
 - [Conventions](./conventions.md) — idiomatic Axle
 - [Recipes](../recipes/README.md) — patterns by task

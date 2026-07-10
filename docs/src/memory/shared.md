@@ -143,13 +143,12 @@ must write the annotation when:
 > [`Shared::wrap`](#owned--shared-transitions)) — never a plain `new`.**
 > A `Shared<T>` object carries a 16-byte refcount header (see below); the
 > `new shared` allocator is what reserves it. A plain `new T(...)` allocates
-> **without** that header, so binding it to a `Shared<T>` produces a handle
-> whose refcount ops read and write memory that was never set aside for
-> them. **Current limitation:** the type-checker does not yet reject this
-> mismatch, and the resulting binding misbehaves the moment a refcount op
-> fires (an alias, a scope-exit drop). The habit that keeps you safe: the
-> word `shared` appears at every construction site, or you go through
-> `Shared::wrap`.
+> **without** that header, so a handle built from it would run its refcount
+> ops over memory that was never set aside for them. The compiler **rejects**
+> the mismatch: binding *or returning* a plain `new T(...)` where a `Shared<T>`
+> is expected is a compile error (**E0034**), whose hint tells you to allocate
+> it `new shared T(...)` — or to wrap an already-built object with
+> `Shared::wrap`. The word `shared` appears at every construction site.
 
 ---
 
@@ -499,28 +498,67 @@ The weak count keeps only the 16-byte header block alive — so an
 `upgrade` can safely observe "gone" and return `null` — while the
 payload itself is reclaimed the moment the strong owners drop.
 
-### Current limitation: weak edges in fields
+### Weak edges and nullable strong links in fields
 
 Breaking a *real* cycle means storing the weak edge as a field
 (`parent : Weak<Node>`), and building the cycle in the first place
-means a nullable strong link (`next : Shared<Node> | null`). The
-current type-checker does **not** yet accept either shape: a
-**nullable** `Shared<T> | null` or `Weak<T> | null` field, and any
-**written** `Weak<T>` type (field, parameter, return, or annotated
-local), fail to unify with the value the allocator / `downgrade`
-produces. In practice today:
+means a nullable strong link (`next : Shared<Node> | null`). Both shapes
+are first-class: a `Weak<T>` field, parameter, or return type, and a
+`Shared<T> | null` / `Weak<T> | null` field, all name the same handle the
+allocator and `downgrade` produce.
 
-- `Weak<T>` is usable as an **inferred local** observer
-  (`let w = Shared::downgrade(s)`), exactly as shown above.
-- **Non-nullable** `Shared<T>` fields and parameters work (see
-  [Storing `Shared<T>` in fields](#storing-sharedt-in-fields)).
-- A cyclic or linked graph that needs `Shared<T> | null` /
-  `Weak<T> | null` fields cannot be expressed yet.
+Store the weak edge in a field and recover a strong handle on demand — the
+weak slot does not keep the payload alive:
 
-Until nullable shared/weak fields land, model shared graph
-structure with non-nullable `Shared<T>` fields where the shape
-allows, and keep `Weak<T>` for local, short-lived non-owning
-observation.
+```axle
+class Cell {
+    n : i64,
+    constructor(v : i64) { self.n = v; }
+}
+
+// A back-reference that does NOT keep the Cell alive.
+class Observer {
+    watch : Weak<Cell>,
+    constructor(c : Shared<Cell>) {
+        self.watch = Shared::downgrade(c);   // store a weak edge in a field
+    }
+    fn read(self) : i64 {
+        let c = Weak::upgrade(self.watch);   // recover a strong handle if alive
+        if (c != null) { return c.n; }
+        return -1;                            // Cell already freed
+    }
+}
+
+fn main() : i32 {
+    let cell = new shared Cell(42);
+    let obs = new Observer(cell);
+    return obs.read();                        // → 42, cell still alive
+}
+```
+
+The forward strong link is a nullable `Shared<T>` field, which accepts a
+`new shared` value or `null`:
+
+```axle
+class Node {
+    v : i64,
+    next : Shared<Node> | null,
+    constructor(val : i64) { self.v = val; self.next = null; }
+}
+
+fn main() : i32 {
+    let a = new shared Node(7);
+    let head = new Node(1);
+    head.next = a;                 // nullable strong link accepts a Shared<Node>
+    let n = head.next;
+    if (n != null) { return n.v; } // → 7
+    return 0;
+}
+```
+
+Model a cyclic or parent/child graph with a nullable `Shared<T>` field on
+the owning edge and a `Weak<T>` field on the back-edge, so the strong
+counts can still reach zero and free the graph.
 
 ---
 
