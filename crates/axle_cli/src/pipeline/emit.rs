@@ -20,14 +20,13 @@ const CODEGEN: &str = "codegen";
 /// shape lives once.
 fn consume_codegen<T>(
     result: Result<T, Vec<axle_codegen::CodegenError>>,
-    path: &str,
-    source: &str,
+    sources: &errors::SourceIndex,
     consume: impl FnOnce(T) -> Result<(), ()>,
 ) -> Result<(), ()> {
     match result {
         Ok(value) => consume(value),
         Err(codegen_errors) => {
-            errors::print_codegen_errors(path, source, &codegen_errors);
+            errors::print_codegen_errors(sources, &codegen_errors);
             Err(())
         }
     }
@@ -93,7 +92,9 @@ pub fn compile_to_binary_with_opts(
         make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path, Some(&prof))
     });
     render(&prof);
-    consume_codegen(result, path, source, |()| Ok(()))
+    consume_codegen(result, &errors::SourceIndex::single(path, source), |()| {
+        Ok(())
+    })
 }
 
 /// Run the pipeline up to codegen and write the chosen artefact to
@@ -109,7 +110,8 @@ pub fn compile_emit_with_opts(
 ) -> Result<(), ()> {
     let prof = make_profiler(&opts);
     let (_program, hir) = run_analysis_pipeline(source, path, &prof)?;
-    let outcome = emit_hir(&hir, source, path, output, emit, &opts, &prof);
+    let sources = errors::SourceIndex::single(path, source);
+    let outcome = emit_hir(&hir, &sources, source, path, output, emit, &opts, &prof);
     render(&prof);
     outcome
 }
@@ -117,11 +119,14 @@ pub fn compile_emit_with_opts(
 /// Emit the chosen artefact from an already-analysed [`HirProgram`].
 /// Shared by the single-source [`compile_emit_with_opts`] and the
 /// workspace [`super::compile_workspace_emit_with_opts`] paths — the only
-/// difference between them is how the `hir` is produced. `source` is used
-/// only for rendering any codegen diagnostic (rare; internal errors).
+/// difference between them is how the `hir` is produced. `sources` frames
+/// any codegen diagnostic (rare; internal errors) against the file its
+/// span belongs to; `source` / `path` drive the `--emit=ast` re-parse and
+/// the LLVM module name.
 #[allow(clippy::result_unit_err, clippy::too_many_arguments)]
 pub(super) fn emit_hir(
     hir: &axle_hir::HirProgram,
+    sources: &errors::SourceIndex,
     source: &str,
     path: &str,
     output: &str,
@@ -135,7 +140,7 @@ pub(super) fn emit_hir(
             let result = prof.time(CODEGEN, 0, || {
                 make_compiler(path, opts).compile_hir_to_binary(hir, &output_path, Some(prof))
             });
-            consume_codegen(result, path, source, |()| {
+            consume_codegen(result, sources, |()| {
                 deploy_link_dlls(opts, &output_path);
                 Ok(())
             })
@@ -144,13 +149,13 @@ pub(super) fn emit_hir(
             let ir = prof.time(CODEGEN, 0, || {
                 make_compiler(path, opts).compile_hir_to_ir_str(hir)
             });
-            consume_codegen(ir, path, source, |ir| write_artifact(output, ir))
+            consume_codegen(ir, sources, |ir| write_artifact(output, ir))
         }
         EmitKind::Bitcode => {
             let bytes = prof.time(CODEGEN, 0, || {
                 make_compiler(path, opts).compile_hir_to_bitcode(hir)
             });
-            consume_codegen(bytes, path, source, |bytes| write_artifact(output, bytes))
+            consume_codegen(bytes, sources, |bytes| write_artifact(output, bytes))
         }
         EmitKind::Hir => write_artifact(output, axle_sema::pretty::pretty_hir(hir)),
         EmitKind::Asm => {
@@ -158,14 +163,14 @@ pub(super) fn emit_hir(
             let result = prof.time(CODEGEN, 0, || {
                 make_compiler(path, opts).compile_hir_to_asm(hir, &output_path)
             });
-            consume_codegen(result, path, source, |()| Ok(()))
+            consume_codegen(result, sources, |()| Ok(()))
         }
         EmitKind::Object => {
             let output_path = std::path::PathBuf::from(output);
             let result = prof.time(CODEGEN, 0, || {
                 make_compiler(path, opts).compile_hir_to_object(hir, &output_path)
             });
-            consume_codegen(result, path, source, |()| Ok(()))
+            consume_codegen(result, sources, |()| Ok(()))
         }
         EmitKind::Ast => {
             // `--emit=ast` runs only through lex+parse. Re-parse here

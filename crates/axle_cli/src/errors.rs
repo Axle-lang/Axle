@@ -24,7 +24,59 @@
 //! [`labels`]: axle_sema::SemanticError::labels
 
 use ariadne::{Color, Label, Report, ReportKind, Source};
-use axle_diagnostics::Span;
+use axle_diagnostics::{SourceId, Span};
+
+/// The source texts a diagnostic may point into, keyed by the
+/// [`SourceId`] its span carries.
+///
+/// A `Span` is a byte offset *within one file*. Rendering it against a
+/// different file lands somewhere arbitrary — the report shows a real
+/// line of a real file, just not the one the error is about. A workspace
+/// build has one entry per crate, so an error raised in a dependency is
+/// framed by the dependency's own text.
+///
+/// Spans that carry no file — `SourceId::ANONYMOUS`, stamped on the nodes
+/// sema synthesises — resolve to the fallback, which is the root crate.
+///
+/// One `SourceId` covers a whole crate, not a file: `axle_project::merge`
+/// concatenates a crate's files into one text before lexing. The report
+/// therefore names the crate and shows the offending line verbatim, but
+/// its line *number* counts from the merged text, which carries a
+/// `// ==== module: … ====` marker per file. Per-file numbering needs the
+/// per-file source model `axle_project::unit` already builds for the LSP.
+pub struct SourceIndex<'a> {
+    files: Vec<(SourceId, &'a str, &'a str)>,
+    fallback: (&'a str, &'a str),
+}
+
+impl<'a> SourceIndex<'a> {
+    /// A single-file compilation: every span belongs to `path`.
+    pub fn single(path: &'a str, source: &'a str) -> Self {
+        Self {
+            files: Vec::new(),
+            fallback: (path, source),
+        }
+    }
+
+    /// A multi-file compilation whose unmapped spans frame against
+    /// `(path, source)`. Register each file with [`Self::push`].
+    pub fn with_fallback(path: &'a str, source: &'a str) -> Self {
+        Self::single(path, source)
+    }
+
+    pub fn push(&mut self, id: SourceId, path: &'a str, source: &'a str) {
+        self.files.push((id, path, source));
+    }
+
+    /// The text `span`'s offsets index into, and the path to name it by.
+    fn resolve(&self, span: Span) -> (&'a str, &'a str) {
+        let id = span.source();
+        self.files
+            .iter()
+            .find(|(fid, _, _)| *fid == id)
+            .map_or(self.fallback, |(_, path, text)| (*path, *text))
+    }
+}
 
 /// Convert an Axle [`Span`] (byte offsets, as produced by the lexer)
 /// into the **char**-offset range ariadne's `Source::from(&str)`
@@ -126,9 +178,12 @@ pub fn print_parse_errors(path: &str, source: &str, errors: &[axle_parser::Parse
     }
 }
 
-pub fn print_semantic_errors(path: &str, source: &str, errors: &[axle_sema::SemanticError]) {
+pub fn print_semantic_errors(sources: &SourceIndex, errors: &[axle_sema::SemanticError]) {
     for error in errors {
         let code = format!("{}", error.code);
+        // Each error frames against the file its own span indexes into —
+        // a workspace error raised in a dependency shows the dependency.
+        let (path, source) = sources.resolve(error.span);
         render(
             path,
             source,
@@ -141,19 +196,22 @@ pub fn print_semantic_errors(path: &str, source: &str, errors: &[axle_sema::Sema
     }
 }
 
-pub fn print_codegen_errors(path: &str, source: &str, errors: &[axle_codegen::CodegenError]) {
+pub fn print_codegen_errors(sources: &SourceIndex, errors: &[axle_codegen::CodegenError]) {
     for error in errors {
         let message = error.to_string();
         match error.span() {
-            Some(span) => render(
-                path,
-                source,
-                "CODEGEN",
-                &message,
-                span,
-                &[],
-                error.hint().as_deref(),
-            ),
+            Some(span) => {
+                let (path, source) = sources.resolve(span);
+                render(
+                    path,
+                    source,
+                    "CODEGEN",
+                    &message,
+                    span,
+                    &[],
+                    error.hint().as_deref(),
+                );
+            }
             None => {
                 // No span — fall back to a header-only report so the
                 // user still sees the error code prefix.
@@ -163,5 +221,42 @@ pub fn print_codegen_errors(path: &str, source: &str, errors: &[axle_codegen::Co
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn span_in(id: u32) -> Span {
+        Span::with_source(SourceId::new(id), 0, 1)
+    }
+
+    #[test]
+    fn test_source_index_single_resolves_every_span_to_the_one_file() {
+        let idx = SourceIndex::single("main.axle", "let x = 1;");
+        assert_eq!(idx.resolve(span_in(0)).0, "main.axle");
+        assert_eq!(idx.resolve(span_in(7)).0, "main.axle");
+    }
+
+    /// The bug this exists to prevent: a byte offset from one crate
+    /// framed against another crate's text lands on an unrelated line.
+    #[test]
+    fn test_source_index_frames_each_span_against_its_own_crate() {
+        let mut idx = SourceIndex::with_fallback("app/src", "root text");
+        idx.push(SourceId::new(0), "app/src", "root text");
+        idx.push(SourceId::new(1), "dep/src", "dep text");
+        assert_eq!(idx.resolve(span_in(0)), ("app/src", "root text"));
+        assert_eq!(idx.resolve(span_in(1)), ("dep/src", "dep text"));
+    }
+
+    /// A synthesised node carries no file; it frames against the root
+    /// rather than dropping the report.
+    #[test]
+    fn test_source_index_anonymous_span_falls_back_to_the_root() {
+        let mut idx = SourceIndex::with_fallback("app/src", "root text");
+        idx.push(SourceId::new(1), "dep/src", "dep text");
+        let anon = Span::with_source(SourceId::ANONYMOUS, 0, 1);
+        assert_eq!(idx.resolve(anon), ("app/src", "root text"));
     }
 }
