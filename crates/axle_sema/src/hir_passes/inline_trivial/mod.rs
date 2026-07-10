@@ -20,10 +20,16 @@
 //! The pass leaves the original `HirFunction` slot in place.
 //! Codegen still emits the body (with `alwaysinline`) so any
 //! call site we missed (recursion, dynamic dispatch, …) still
-//! compiles. This pass runs only at -O0, where LLVM's DCE does not
-//! run, so the now-duplicated body stays in the -O0 binary by
-//! design. At -O1+, where this pass does not run, `alwaysinline` +
-//! LLVM DCE inline the callee and drop the dead body instead.
+//! compiles.
+//!
+//! It runs at **every** opt level (`TransformsToggle::for_opt_level`
+//! maps `1..=3` onto the level-0 set), and is therefore redundant with
+//! LLVM's `AlwaysInliner` — which itself runs from -O0 up. The point of
+//! doing it at the HIR is not to beat that inliner but to hand the later
+//! sema passes an already-substituted body: `const_fold_cleanup` /
+//! `peephole_cleanup` fold the identities the substitution exposes, and
+//! `licm` / `cse` see through the call. At -O0 the duplicated body stays
+//! in the binary (no LLVM DCE); at -O1+ DCE drops it.
 
 mod substitute;
 
