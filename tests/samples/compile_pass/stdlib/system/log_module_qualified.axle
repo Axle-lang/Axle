@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// A `use std::system::log;` module import must expose EVERY free function
+// of the module through the `log::fn(...)` qualified path — including the
+// ones whose signature references `LogLevel`, an enum defined in that same
+// module (`setLevel`/`isEnabled` take it, `getLevel` returns it). The enum
+// itself comes into scope through its own `use`. The namespace-synthesis
+// pass materialises the enum on demand, exactly as it already does for
+// classes and traits, so these resolve identically to the `string`-typed
+// emitters (`log::info`).
+use std::system::log;
+use std::system::log::LogLevel;
+
+fn main() : i32 {
+    log::setLevel(LogLevel::INFO);
+    if (log::getLevel() != LogLevel::INFO) { return 1; }
+    if (!log::isEnabled(LogLevel::ERROR)) { return 2; }
+    if (log::isEnabled(LogLevel::TRACE)) { return 3; } // TRACE below INFO
+
+    log::info("info via module path");
+    log::warn("warn via module path");
+    log::error("error via module path");
+    return 0;
+}
