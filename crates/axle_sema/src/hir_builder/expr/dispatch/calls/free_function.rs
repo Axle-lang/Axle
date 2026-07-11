@@ -37,8 +37,14 @@ pub(crate) fn function_call(
         ExpressionKind::ScopedPath { namespace, name } => {
             return scoped_path_call(ctx, namespace, name, callee, args, span);
         }
+        // Any other callee shape is lowered as a value; if it types as a
+        // function it is called indirectly (`arr[i](x)`, `makeFn()(x)`, a
+        // function-typed field read), otherwise it is genuinely not callable.
         _ => {
-            let _ = convert_expression(ctx, callee);
+            let lowered = convert_expression(ctx, callee);
+            if matches!(lowered.ty, HirType::Function(_)) {
+                return indirect_call(ctx, lowered, args, span);
+            }
             ctx.err(SemanticError::callee_not_callable(callee.span));
             ctx.walk_args_for_errors(args);
             return ctx.make_error(span, HirType::Unit);
@@ -116,15 +122,20 @@ pub(crate) fn function_call(
     ctx.make_call(span, ty, target, hir_args, callee.span)
 }
 
-/// Lower `f(args)` where `f` is a binding of `HirType::Function` — an
-/// indirect call through the function value. The callee read is lowered via
-/// the ordinary identifier path, the arguments are checked against the
-/// callee's stamped `FunctionSig`, and the call types by the signature's
-/// return type.
-fn indirect_call(ctx: &mut LowerCtx, name: &str, args: &[AstExpression], span: Span) -> HirExpr {
-    let callee = crate::hir_builder::expr::leaves::identifier::check(ctx, name, span);
+/// Lower `f(args)` where the already-lowered `callee` is a `HirType::Function`
+/// value — an indirect call through the function value. The callee may be any
+/// expression that types as a function (a local / parameter, an `arr[i]` read,
+/// a `makeFn()` result, a function-typed field). The arguments are checked
+/// against the callee's stamped `FunctionSig`, and the call types by the
+/// signature's return type.
+fn indirect_call(
+    ctx: &mut LowerCtx,
+    callee: HirExpr,
+    args: &[AstExpression],
+    span: Span,
+) -> HirExpr {
     let HirType::Function(sig) = callee.ty.clone() else {
-        // The caller only enters here for a `Function`-typed binding.
+        // The caller only enters here for a `Function`-typed callee value.
         return ctx.make_error(span, HirType::Unit);
     };
     let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
@@ -183,7 +194,8 @@ fn resolve_identifier_target(
         ctx.fn_ctx.scope.lookup(name).map(|s| &s.ty),
         Some(HirType::Function(_))
     ) {
-        return IdentTarget::Ready(indirect_call(ctx, name, args, span));
+        let callee = crate::hir_builder::expr::leaves::identifier::check(ctx, name, span);
+        return IdentTarget::Ready(indirect_call(ctx, callee, args, span));
     }
     // The builtin → user fn → import alias → unknown cascade lives in
     // `LowerCtx::resolve_callable` — a single source of truth, so a new

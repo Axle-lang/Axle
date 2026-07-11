@@ -6,11 +6,15 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirType, MethodId, TypeId};
+use axle_hir::{
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirType, MethodId, TypeId,
+};
 
 use crate::hir_builder::expr::dispatch::calls::resolution::{resolve_method, resolve_overload};
 use crate::hir_builder::expr::dispatch::calls::return_ty::fn_return_type;
-use crate::hir_builder::expr::dispatch::calls::signature::check_call_signature_subst;
+use crate::hir_builder::expr::dispatch::calls::signature::{
+    check_call_signature_subst, check_indirect_signature,
+};
 use crate::hir_builder::expr::dispatch::calls::static_call::is_static_receiver;
 use crate::hir_builder::expr::dispatch::calls::struct_receiver::value_receiver_as_ptr;
 use crate::hir_builder::expr::dispatch::calls::{
@@ -192,6 +196,16 @@ pub(crate) fn method_call(
             method_span,
         ),
         None => {
+            // A function-typed field invoked as a method (`obj.cb(args)` — a
+            // callback stored on the object): resolve `method` as a field,
+            // read it, and call the resulting function value indirectly.
+            // Checked before the trait-default fallback since a field named
+            // `method` cannot also name a method on the same class.
+            if let Some(call) =
+                fn_field_call(ctx, &receiver, receiver_class_id, method, user_hir_args.clone(), span)
+            {
+                return call;
+            }
             // No class method resolved — fall back to a trait default body
             // grafted onto the class (the class omitted a defaulted method).
             // The grafted free function expects `[receiver, ...user args]`.
@@ -218,6 +232,40 @@ pub(crate) fn method_call(
             ctx.make_error(span, HirType::Unit)
         }
     }
+}
+
+/// Lower `obj.field(args)` where `field` is a function-typed field of the
+/// receiver's class — a callback stored on the object. Reads the field off the
+/// receiver and calls the resulting function value indirectly, checking the
+/// arguments against the field's stamped `FunctionSig`. Returns `None` when the
+/// receiver has no concrete class, no such field, or a non-function field.
+fn fn_field_call(
+    ctx: &mut LowerCtx,
+    receiver: &HirExpr,
+    class_id: Option<TypeId>,
+    field: &str,
+    mut args: Vec<HirExpr>,
+    span: Span,
+) -> Option<HirExpr> {
+    let id = class_id?;
+    let (index, field_ty) = crate::hir_builder::expr::access::lookup_field(ctx, id, field)?;
+    let HirType::Function(sig) = field_ty.clone() else {
+        return None;
+    };
+    let field_read = ctx.make_expr(
+        span,
+        field_ty,
+        HirExprKind::Field(HirFieldExpr::new(Box::new(receiver.clone()), index, id)),
+    );
+    check_indirect_signature(ctx, &sig, &mut args, span);
+    let ret = (*sig.return_type).clone();
+    Some(ctx.make_call(
+        span,
+        ret,
+        HirCallTarget::Indirect(Box::new(field_read)),
+        args,
+        span,
+    ))
 }
 
 /// Where the receiver value for a resolved method call comes from — the one

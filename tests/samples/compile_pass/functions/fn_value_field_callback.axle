@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// A function-typed field is a callback stored on an object. Reading and
+// invoking it as `obj.field(args)` resolves `field` as a field (no method of
+// that name exists), reads it off the receiver, and calls the function value
+// indirectly against the field's stamped signature.
+class Adder {
+    op : (i32, i32) => i32;
+    base : i32;
+    constructor(f : (i32, i32) => i32, base : i32) {
+        self.op = f;
+        self.base = base;
+    }
+    fn apply(self, a : i32, b : i32) : i32 {
+        // The callback is invoked from inside a real method too.
+        return self.op(a, b) + self.base;
+    }
+}
+
+fn main() : i32 {
+    let add : Adder = new Adder((a : i32, b : i32) => a + b, 2);
+    // Direct field-callback invocation.
+    if (add.op(19, 21) != 40) { return 1; }
+    // Field callback invoked via a method that reads `self.op`.
+    if (add.apply(19, 21) != 42) { return 2; }
+    return 0;
+}

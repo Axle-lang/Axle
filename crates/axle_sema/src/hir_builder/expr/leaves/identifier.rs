@@ -20,7 +20,9 @@ use crate::hir_builder::scope::SymbolKind;
 use crate::hir_builder::type_scope::TypeKey;
 use axle_diagnostics::Span;
 use axle_hir::naming::INTERNAL_PREFIX;
-use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirFieldExpr, HirType};
+use axle_hir::{
+    CastKind, FunctionSig, HirCastExpr, HirExpr, HirExprKind, HirFieldExpr, HirType,
+};
 
 pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
     // `__`-prefixed identifiers are reserved for the compiler and
@@ -70,6 +72,14 @@ pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
             if let Some((gid, ty)) = ctx.naming.ids.lookup_global(name) {
                 let ty = ty.clone();
                 return ctx.make_expr(span, ty, HirExprKind::Global(gid));
+            }
+            // A bare top-level function name in value position becomes a
+            // first-class function value (`apply(dbl, …)`, `let f = dbl;`) —
+            // the same `FnValue` a non-capturing lambda yields, typed by the
+            // callee's signature so it flows into a `(params) => ret` slot and
+            // is called indirectly.
+            if let Some(hir) = try_resolve_as_fn_value(ctx, name, span) {
+                return hir;
             }
             ctx.err(SemanticError::undefined_variable(name, span));
             ctx.make_error(span, HirType::Unit)
@@ -172,6 +182,28 @@ fn is_trait_type(ctx: &LowerCtx, id: axle_hir::TypeId) -> bool {
         ctx.program.types.get(id.0 as usize).map(|(_, d)| d),
         Some(axle_hir::HirTypeDef::Trait { .. })
     )
+}
+
+/// Resolve a bare top-level function name in value position to a first-class
+/// function value (`HirExprKind::FnValue`) typed by the callee's signature.
+///
+/// Restricted to a non-generic, non-async free function: a generic template
+/// has no single concrete signature to expose, and an async function yields a
+/// `Future` rather than a plain callable — both fall through to the
+/// undefined-variable diagnostic rather than minting an ill-typed value.
+fn try_resolve_as_fn_value(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirExpr> {
+    let fid = ctx.naming.ids.lookup_function(name)?;
+    let func = ctx.program.functions.get(fid.0 as usize)?;
+    if !func.type_params.is_empty() || func.is_async {
+        return None;
+    }
+    let sig = FunctionSig {
+        params: func.params.iter().map(|p| p.ty.clone()).collect(),
+        return_type: Box::new(func.return_type.clone()),
+        is_async: false,
+        is_variadic: false,
+    };
+    Some(ctx.make_expr(span, HirType::Function(sig), HirExprKind::FnValue(fid)))
 }
 
 fn try_resolve_as_self_field(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirExpr> {
