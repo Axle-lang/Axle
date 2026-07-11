@@ -713,7 +713,39 @@ fn hir_type_to_ref_with_hir(
         T::Future(inner) => R::Future(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::Ptr(None) => R::Ptr(None),
         T::Ptr(Some(inner)) => R::Ptr(Some(Box::new(hir_type_to_ref_with_hir(hir, inner)))),
-        other => hir_type_to_ref(other),
+        // A function type must recurse through THIS encoder so a `User`
+        // component keeps its name (the plain `hir_type_to_ref` would drop the
+        // id to `Void`) — e.g. a callback `(Node) => void` round-trips intact.
+        T::Function(sig) => R::Function {
+            params: sig
+                .params
+                .iter()
+                .map(|p| hir_type_to_ref_with_hir(hir, p))
+                .collect(),
+            return_type: Box::new(hir_type_to_ref_with_hir(hir, &sig.return_type)),
+            is_async: sig.is_async,
+            is_variadic: sig.is_variadic,
+        },
+        // The remaining variants carry no `TypeId` / name, so the plain
+        // encoder is lossless for them — delegate per-arm. Enumerated with
+        // no `_` wildcard (matching the sibling `hir_type_to_ref` and
+        // `collect_user_ids`) so a future id-bearing `HirType` variant
+        // breaks the build here too, rather than silently routing through the
+        // plain encoder and dropping its name — the exact drift the
+        // `Function` arm above exists to prevent.
+        T::I8
+        | T::I16
+        | T::I32
+        | T::I64
+        | T::F32
+        | T::F64
+        | T::Bool
+        | T::Char
+        | T::String
+        | T::Unit
+        | T::TypeParam(_)
+        | T::Vec { .. }
+        | T::Error => hir_type_to_ref(ty),
     }
 }
 
@@ -762,9 +794,17 @@ fn hir_type_to_ref(ty: &axle_hir::HirType) -> axle_hir::stdlib_metadata::HirType
         T::Ptr(None) => R::Ptr(None),
         T::Ptr(Some(inner)) => R::Ptr(Some(Box::new(hir_type_to_ref(inner)))),
         // `User(TypeId)` loses its numeric id at the serialization
-        // boundary — the id is session-local — and `Function`
-        // signatures are represented structurally elsewhere.
-        T::User(_) | T::Function(_) => R::Void,
+        // boundary — the id is session-local.
+        T::User(_) => R::Void,
+        // A function type serializes structurally (its component types
+        // recurse, so an inner `TypeParam` survives) — a generic method
+        // taking a comparator / callback round-trips.
+        T::Function(sig) => R::Function {
+            params: sig.params.iter().map(hir_type_to_ref).collect(),
+            return_type: Box::new(hir_type_to_ref(&sig.return_type)),
+            is_async: sig.is_async,
+            is_variadic: sig.is_variadic,
+        },
         // `Error` is a compile-time-only marker; serialize as `Void`
         // so the .bin format stays oblivious to error recovery.
         T::Error => R::Void,

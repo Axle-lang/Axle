@@ -177,6 +177,9 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
                 self.note_tid(cc.frame_type);
                 self.note_fid(cc.resume);
             }
+            // A function value references a top-level function by id — a
+            // portable reference, remapped like `CoroCreate.resume`.
+            K::FnValue(fid) => self.note_fid(*fid),
             // No portable name: a `GlobalId` is program-relative and a
             // `LambdaId` indexes a separate subprogram table — neither is
             // carried in `GenericBodyRefs`. Fail the build rather than leak
@@ -236,7 +239,9 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
             T::Constructor(class) => self.note_tid(*class),
             T::TraitMethod { trait_id, .. } => self.note_tid(*trait_id),
             T::Function(fid) => self.note_fid(*fid),
-            T::Lambda(_) => self.unportable.push("a lambda call target (LambdaId)"),
+            // The callee of an indirect call is a sub-expression walked
+            // separately, so nothing to note on the target itself.
+            T::Indirect(_) => {}
             T::Builtin(_) | T::VectorBuiltin { .. } | T::Import(_) => {}
         }
     }
