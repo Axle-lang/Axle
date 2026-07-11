@@ -91,6 +91,7 @@ fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropEnumPayload { .. }
         | HirStmtKind::DropArray { .. }
+        | HirStmtKind::DropClosureEnv { .. }
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)

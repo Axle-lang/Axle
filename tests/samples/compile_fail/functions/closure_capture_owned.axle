@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0731
+// Captures are by-value scalars only: capturing an owning / non-scalar value
+// (a `string`) is not yet supported.
+fn main() : i32 {
+    let s : string = "hi";
+    let f : () => string = () => s;
+    return 0;
+}

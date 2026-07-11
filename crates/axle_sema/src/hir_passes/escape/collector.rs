@@ -7,7 +7,9 @@
 use super::{OriginMap, OriginVariants};
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirType,
+};
 use std::collections::HashSet;
 
 /// Run a read-only escape walk on `block` and return the set of
@@ -67,6 +69,13 @@ impl<'a> EscapeCollector<'a> {
         }
         match &expr.kind {
             HirExprKind::HeapAlloc(_) => {
+                self.escaped.insert(expr.id);
+            }
+            // A capturing closure carries a heap environment when it
+            // escapes: treat the `Closure` node exactly like a `HeapAlloc`
+            // so the tier promoter downgrades a non-escaping one to a stack
+            // environment and keeps an escaping one on the heap.
+            HirExprKind::Closure(_) => {
                 self.escaped.insert(expr.id);
             }
             HirExprKind::Cast(c) => self.mark_if_heap(&c.expr),
@@ -143,6 +152,7 @@ impl<'a> EscapeCollector<'a> {
 fn reassign_source(rhs: &HirExpr) -> Option<ReassignSource> {
     match &rhs.kind {
         HirExprKind::HeapAlloc(_) => Some(ReassignSource::Origin(rhs.id)),
+        HirExprKind::Closure(_) => Some(ReassignSource::Origin(rhs.id)),
         HirExprKind::Cast(c) => reassign_source(&c.expr),
         HirExprKind::AddrOf(inner) => reassign_source(inner),
         HirExprKind::Local(id) => Some(ReassignSource::Alias(id.0)),
@@ -207,6 +217,7 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::Error => {}
         }
@@ -239,6 +250,14 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                 // arena — never a use-after-free.)
                 for (i, arg) in c.args.iter().enumerate() {
                     if self.facts.retains_arg_async(&c.target, i) {
+                        self.mark_if_heap(arg);
+                    }
+                    // A closure passed into any call may be stored by the
+                    // callee past this frame — a relation this pass cannot
+                    // see. Conservatively escape every function-value
+                    // argument so its heap environment is never wrongly
+                    // stack-promoted (at worst a leak, never a dangle).
+                    if matches!(arg.ty, HirType::Function(_)) {
                         self.mark_if_heap(arg);
                     }
                 }
@@ -395,6 +414,14 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
+            // The `Closure` node was already escape-classified by
+            // `mark_if_heap` at every escape position above (and via
+            // `local_origins` for a `let`-bound one); its captures are
+            // scalars copied into the env, so descending carries no further
+            // heap-escape decision. `EnvCapture` only appears in a hoisted
+            // body, never a creating frame.
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
             | HirExprKind::Error => {}
         }
         walk_hir_expr(self, expr);

@@ -285,6 +285,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::Error => axle_hir::visitor::walk_hir_stmt(self, stmt),
         }
     }
@@ -391,6 +392,8 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
             | HirExprKind::Call(_)
             | HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)

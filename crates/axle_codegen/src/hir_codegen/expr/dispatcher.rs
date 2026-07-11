@@ -161,6 +161,14 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // struct (`fn_value` builds the env-leading code pointer, adding
         // an adapter for a bare named fn).
         HirExprKind::FnValue(fid) => fn_value::lower(cg, *fid),
+        // A capturing closure: build the environment (each capture read in
+        // this frame) and assemble the fat `{ code, env }` value.
+        HirExprKind::Closure(c) => crate::hir_codegen::closures::lower_closure(cg, c),
+        // Inside a hoisted body: read the i-th capture out of the trailing
+        // env parameter.
+        HirExprKind::EnvCapture(i) => {
+            crate::hir_codegen::closures::lower_env_capture(cg, *i, &expr.ty)
+        }
 
         HirExprKind::NullCoalesce(nc) => control::null_coalesce(cg, nc, &expr.ty),
 

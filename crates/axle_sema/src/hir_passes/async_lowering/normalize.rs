@@ -229,6 +229,8 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
         | HirExprKind::SelfExpr
         | HirExprKind::Lambda(_)
         | HirExprKind::FnValue(_)
+        | HirExprKind::Closure(_)
+        | HirExprKind::EnvCapture(_)
         | HirExprKind::Error => Vec::new(),
 
         // Remaining value forms — not await-hoisting sites here. The

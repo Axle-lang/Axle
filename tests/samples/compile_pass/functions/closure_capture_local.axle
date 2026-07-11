@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// A lambda that reads an enclosing scalar local captures it by value. The
+// closure does not escape `main`, so its environment lives on the stack.
+fn main() : i32 {
+    let k : i32 = 3;
+    let add_k : (i32) => i32 = (x : i32) => x + k;
+    if (add_k(1) != 4) { return 1; }
+
+    // Several scalar captures share one environment.
+    let base : i32 = 100;
+    let scale : i32 = 2;
+    let f : (i32) => i32 = (x : i32) => x * scale + base + k;
+    if (f(5) != 113) { return 2; }
+    return 0;
+}

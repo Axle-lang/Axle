@@ -29,6 +29,16 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
         // Walk children first so inner HeapAlloc nodes are also considered.
         walk_hir_expr_mut(self, expr);
 
+        // A capturing closure defaults to a heap environment (always
+        // safe). When the collector proved it does NOT escape the creating
+        // frame, downgrade the environment to the stack — reclaimed with
+        // the frame, no scope-exit free. An escaping closure keeps `Heap`.
+        if let HirExprKind::Closure(closure) = &mut expr.kind {
+            if !self.escaped.contains(&expr.id) {
+                closure.env_tier = axle_hir::EnvTier::Stack;
+            }
+        }
+
         // Stdlib handle classes never allocate a real struct — the
         // LLVM value is a registry `i32` handed back by
         // `__axle_stdlib_..._new(args)`. Promoting them to

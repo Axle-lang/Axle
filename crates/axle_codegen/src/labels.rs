@@ -118,6 +118,19 @@ pub const LL_FNVAL_CODE: &str = "fnval.code";
 /// leading argument of the env-leading indirect call
 /// (`extractvalue %fnval, 1`).
 pub const LL_FNVAL_ENV: &str = "fnval.env";
+/// A capturing closure's assembled fat value (`{ code, env }`).
+pub const LL_CLOSURE_VALUE: &str = "closure";
+/// The freshly-allocated closure environment pointer (stack alloca or
+/// heap malloc) before the captures are stored into it.
+pub const LL_CLOSURE_ENV: &str = "closure.env";
+/// GEP to the `i`-th field of a closure environment struct.
+pub fn ll_closure_env_gep(i: u32) -> String {
+    format!("closure.env.gep.{i}")
+}
+/// Load of the `i`-th capture out of the current function's environment.
+pub fn ll_closure_env_load(i: u32) -> String {
+    format!("closure.env.load.{i}")
+}
 
 // ── Index / aggregates ───────────────────────────────────────────────────────
 pub const LL_INDEX_GEP: &str = "idx";

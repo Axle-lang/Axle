@@ -180,6 +180,14 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
             // A function value references a top-level function by id — a
             // portable reference, remapped like `CoroCreate.resume`.
             K::FnValue(fid) => self.note_fid(*fid),
+            // A capturing closure references its hoisted body by id (portable)
+            // and carries the captured field types.
+            K::Closure(c) => {
+                self.note_fid(c.fid);
+                for capture in &c.captures {
+                    self.note_type(&capture.ty);
+                }
+            }
             // No portable name: a `GlobalId` is program-relative and a
             // `LambdaId` indexes a separate subprogram table — neither is
             // carried in `GenericBodyRefs`. Fail the build rather than leak
@@ -227,6 +235,7 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
             | K::TaskIsAlive(_)
             | K::FutureIsDone(_)
             | K::AwaitTimeout(_)
+            | K::EnvCapture(_)
             | K::Error => {}
         }
         axle_hir::visitor::walk_hir_expr(self, expr);
@@ -290,6 +299,8 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
             | S::StringFree(_)
             | S::MutexDestroy(_)
             | S::DropArray { .. }
+            // Inserted only at instantiation; a template body never carries it.
+            | S::DropClosureEnv { .. }
             | S::Block(_)
             | S::NestedItem(_)
             | S::Error => {}

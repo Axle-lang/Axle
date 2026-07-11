@@ -103,6 +103,7 @@ fn scan_block(block: &HirBlock, out: &mut std::collections::HashSet<HirNodeId>) 
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)

@@ -116,6 +116,14 @@ impl HirVisit for LocalReadCollector {
         }
         walk_hir_lvalue(self, lvalue);
     }
+    fn visit_capture_source(&mut self, source: &axle_hir::CaptureSource) {
+        // A closure captures its source binding by reading it in the
+        // creating frame — the captured local must stay live, or dropping
+        // its `VariableDecl` here leaves codegen with an unbound capture.
+        if let axle_hir::CaptureSource::Local(id) = source {
+            self.0.insert(id.0);
+        }
+    }
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         // Reads inside a VariableDecl's init should count as reads
         // of those locals.

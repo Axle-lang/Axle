@@ -664,12 +664,13 @@ fn catch_arm_binds_caught_variable() {
     );
 }
 
-/// **Invariant**: a lambda that captures an enclosing binding is rejected
-/// with E0700 (non-capturing-only lowering). `lambda::check` detects the
-/// capture at build time and yields an `Error` node with a span-pointed
-/// diagnostic, so codegen never sees a capturing closure.
+/// **Invariant** (Stage 1 closure capture): a lambda that captures an
+/// enclosing **scalar** binding by value compiles. `lambda::check`
+/// collects the capture, rewrites the body's reads into `EnvCapture`, and
+/// yields a `HirExprKind::Closure`, so `(x) => x + k` over an `i32` `k`
+/// analyses without error.
 #[test]
-fn capturing_lambda_rejected_with_e0700() {
+fn capturing_scalar_lambda_compiles() {
     let src = r#"
         fn main() : i32 {
             let k : i32 = 3;
@@ -677,13 +678,33 @@ fn capturing_lambda_rejected_with_e0700() {
             return f(1);
         }
     "#;
-    let errs = analyze(src).expect_err("a capturing lambda must produce diagnostics");
+    let res = analyze(src);
+    assert!(
+        res.is_ok(),
+        "a lambda capturing an enclosing scalar must compile in Stage 1 — \
+         the by-value scalar capture path regressed. Got: {:?}",
+        res.err()
+    );
+}
+
+/// **Invariant** (Stage 1 closure capture): capturing a non-scalar / owning
+/// value (`string`) by value is not yet supported and is rejected with
+/// E0731, so codegen never sees an unsupported capture shape.
+#[test]
+fn capturing_owning_value_rejected_with_e0731() {
+    let src = r#"
+        fn main() : i32 {
+            let s : string = "hi";
+            let f : () => i32 = () => s.length();
+            return f();
+        }
+    "#;
+    let errs = analyze(src).expect_err("capturing an owning value must produce diagnostics");
     assert!(
         errs.iter()
-            .any(|e| e.code == axle_sema::error::ErrorCode::E0700),
-        "a capturing lambda was not rejected with E0700 — the \
-         non-capturing-only gate in `lambda::check` has regressed. \
-         Diagnostics: {:?}",
+            .any(|e| e.code == axle_sema::error::ErrorCode::E0731),
+        "capturing an owning `string` value was not rejected with E0731 — the \
+         Stage-1 scalar-only capture gate has regressed. Diagnostics: {:?}",
         errs.iter()
             .map(|e| (e.code, &e.message))
             .collect::<Vec<_>>()

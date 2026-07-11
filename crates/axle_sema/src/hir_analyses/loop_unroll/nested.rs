@@ -45,6 +45,7 @@ pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)

@@ -84,6 +84,8 @@ pub(super) fn describe_kind(kind: &HirExprKind, hir: &HirProgram) -> String {
         CoroCreate(_) => "async call (coroutine creation)".into(),
         Lambda(_) => "lambda expression".into(),
         FnValue(_) => "function value".into(),
+        Closure(_) => "closure (captures by value)".into(),
+        EnvCapture(_) => "captured variable".into(),
         NullCoalesce(_) => "null-coalesce (`??`)".into(),
         Error => "error-recovery placeholder".into(),
     }

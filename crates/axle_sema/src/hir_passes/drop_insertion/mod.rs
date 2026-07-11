@@ -104,12 +104,66 @@ use crate::error::SemanticError;
 use crate::hir_passes::LocalMinter;
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_diagnostics::Span;
-use axle_hir::visitor::HirStmtRewrite;
+use axle_hir::visitor::{HirStmtRewrite, HirVisit};
 use axle_hir::NodeBuilder;
 use axle_hir::{
-    ArraySize, FunctionId, HirBlock, HirFunction, HirFunctionKind, HirNodeId, HirProgram, HirStmt,
-    HirType, LocalId, NodeIdAllocator, TypeId, TypeIndices,
+    ArraySize, FunctionId, HirBlock, HirExpr, HirFunction, HirFunctionKind, HirNodeId, HirProgram,
+    HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, TypeId, TypeIndices,
 };
+
+/// Per-function `returns_owned_closure[fid.0]`: `true` when the function
+/// provably hands its caller a freshly-allocated **heap-environment**
+/// closure on a return / tail path. A caller binding the result
+/// (`let g = make(...)`) is then the sole owner of that environment and
+/// frees it once at scope exit via [`HirStmtKind::DropClosureEnv`].
+///
+/// Detected structurally: a `Closure` node with `env_tier == Heap`
+/// appearing directly as a `Return` value or the body's tail result
+/// (peeling nothing — a returned alias / local is deliberately excluded,
+/// mirroring `returns_fresh` for owned objects, so this never double-frees
+/// a value another owner already frees). `env_tier` is stamped by escape
+/// analysis, which runs before drop-insertion.
+fn compute_returns_owned_closure(program: &HirProgram) -> Vec<bool> {
+    program
+        .functions
+        .iter()
+        .map(|f| {
+            let mut w = ClosureReturnWalk { returns: false };
+            w.visit_block(&f.body);
+            w.returns
+        })
+        .collect()
+}
+
+struct ClosureReturnWalk {
+    returns: bool,
+}
+
+impl axle_hir::visitor::HirVisit for ClosureReturnWalk {
+    fn visit_block(&mut self, block: &HirBlock) {
+        if let Some(tail) = &block.result {
+            self.note(tail);
+        }
+        axle_hir::visitor::walk_hir_block(self, block);
+    }
+
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::Return(Some(e)) = &stmt.kind {
+            self.note(e);
+        }
+        axle_hir::visitor::walk_hir_stmt(self, stmt);
+    }
+}
+
+impl ClosureReturnWalk {
+    fn note(&mut self, e: &HirExpr) {
+        if let axle_hir::HirExprKind::Closure(c) = &e.kind {
+            if matches!(c.env_tier, axle_hir::EnvTier::Heap) {
+                self.returns = true;
+            }
+        }
+    }
+}
 
 /// `true` for heap-allocated array types — `T[]` with
 /// `ArraySize::Dynamic`. Static-size arrays (`i32[5]`, …) come
@@ -168,6 +222,9 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // borrow, before the mutable per-function rewrite loop.
     let facts = OwnershipFacts::build(program);
     let returns_owned_fresh = returns_fresh::compute(program);
+    // Which functions hand back a fresh heap-env closure (`make(): (i32)=>i32
+    // { return (x)=>x+n; }`) — a caller binding the result owns the env.
+    let returns_owned_closure = compute_returns_owned_closure(program);
     // Enums with a resource-owning payload field (`string` or an owning
     // object `HeapOwned<User>`): a local of one needs a tag-keyed
     // `DropEnumPayload` at scope exit to free the active variant's owned
@@ -183,6 +240,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         owning_enums: &owning_enums,
         facts: &facts,
         returns_owned_fresh: &returns_owned_fresh,
+        returns_owned_closure: &returns_owned_closure,
         dtor_elided_containers,
     };
     // Per-call-site owned-local cleanup snapshots, collected across the
@@ -219,6 +277,8 @@ struct ProgramTables<'a> {
     owning_enums: &'a HashSet<TypeId>,
     facts: &'a OwnershipFacts,
     returns_owned_fresh: &'a [bool],
+    /// `returns_owned_closure[fid.0]` — see [`compute_returns_owned_closure`].
+    returns_owned_closure: &'a [bool],
     /// `(function, local)` of every inlined stack container whose owned graph
     /// was fully promoted off the heap (`hir_passes::escape::owned_stack`);
     /// its destructor is elided.
@@ -264,8 +324,10 @@ fn rewrite_function(
         moved_out: collect_moved_out(&f.body, tables.facts),
         explicit_freed: collect_explicit_freed(&f.body),
         array_drops: HashMap::new(),
+        owned_closure_env_locals: HashSet::new(),
         facts: tables.facts,
         returns_owned_fresh: tables.returns_owned_fresh,
+        returns_owned_closure: tables.returns_owned_closure,
         unwind_stamps,
         reclaim_locals: local_reclaim::eligible_reassigned_locals(f, tables.facts),
         reclaim_flow_sites: local_reclaim::flow_extra_sites(f, tables.facts),
@@ -402,6 +464,16 @@ pub(super) struct Walker<'a> {
     /// `Call`-init `DropOwnedObject` registration so a returned alias
     /// (`return this` builder chaining) is never double-freed.
     pub(super) returns_owned_fresh: &'a [bool],
+    /// `returns_owned_closure[fid.0]` — `true` when that function returns a
+    /// fresh heap-env closure on every path. Gates the `Call`-init
+    /// `DropClosureEnv` registration for a `let g = make(...)` binding so the
+    /// caller frees the environment once at scope exit.
+    pub(super) returns_owned_closure: &'a [bool],
+    /// Closure-env locals registered for a scope-exit `DropClosureEnv` — a
+    /// `let g = make(...)` binding whose init is a fresh heap-env closure.
+    /// The `let b = g` alias / `moved_out` / `explicit_freed` defuses keep
+    /// the single owner freeing the environment exactly once.
+    pub(super) owned_closure_env_locals: HashSet<LocalId>,
     /// Per-call-site owned-local cleanup snapshots (program-wide), keyed
     /// by the `Call` expression's `HirNodeId`. Written by
     /// [`Self::stamp_throwing_calls`]; drained into

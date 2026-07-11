@@ -105,6 +105,11 @@ fn blocking_checks() -> Result<Schedule<HirProgram, Vec<SemanticError>, CheckFla
         step("closeable_check", &[], |p, e| {
             checks::closeable_check::check(p, e)
         }),
+        // Capturing-closure concurrency gate (E0734). Runs after the
+        // other concurrency checks; no hard data dependency.
+        step("closure_capture", &[], |p, e| {
+            checks::closure_capture::check(p, e)
+        }),
         step("trait_conformance", &[], |p, e| {
             checks::trait_conformance::check(p, e)
         }),
@@ -156,6 +161,7 @@ mod tests {
         "double_await",
         "async_check",
         "closeable_check",
+        "closure_capture",
         "trait_conformance",
         "unsupported_features",
         "main_present",

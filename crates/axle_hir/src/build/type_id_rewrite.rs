@@ -148,6 +148,14 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             // it when function ids are remapped (a stale id would call the
             // wrong function).
             HirExprKind::FnValue(fid) => *fid = (self.map_fid)(*fid),
+            // A capturing closure references its hoisted body by id and
+            // carries the captured field types — retarget both.
+            HirExprKind::Closure(c) => {
+                c.fid = (self.map_fid)(c.fid);
+                for capture in &mut c.captures {
+                    capture.ty = self.ty(&capture.ty);
+                }
+            }
             // Everything else embeds no type/id beyond `expr.ty` and its
             // sub-expressions.
             HirExprKind::IntLiteral(_)
@@ -192,6 +200,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirExprKind::FutureIsDone(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::Lambda(_)
+            | HirExprKind::EnvCapture(_)
             | HirExprKind::Error => {}
         }
         crate::visitor::walk_hir_expr_mut(self, expr);
@@ -232,6 +241,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::Block(_)
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::Error => {}

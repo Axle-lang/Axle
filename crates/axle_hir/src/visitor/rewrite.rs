@@ -162,6 +162,7 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
         | HirStmtKind::StackDtor { .. }
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropEnumPayload { .. }
+        | HirStmtKind::DropClosureEnv { .. }
         | HirStmtKind::DropArray { .. }
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::ArrayFill(_)
@@ -258,6 +259,7 @@ pub fn rewrite_value_blocks_in_stmt<V: HirStmtRewrite + ?Sized>(v: &mut V, stmt:
         | HirStmtKind::StackDtor { .. }
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropEnumPayload { .. }
+        | HirStmtKind::DropClosureEnv { .. }
         | HirStmtKind::DropArray { .. }
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::Block(_)

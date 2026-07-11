@@ -234,6 +234,7 @@ impl<'a> HirVisit for DoubleAwait<'a> {
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::Error => {}
         }
         walk_hir_stmt(self, stmt);
@@ -331,6 +332,8 @@ impl<'a> HirVisit for DoubleAwait<'a> {
             | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
             | HirExprKind::Call(_)
             | HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)

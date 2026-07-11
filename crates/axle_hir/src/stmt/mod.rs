@@ -357,6 +357,22 @@ pub enum HirStmtKind {
         free_size: Option<u64>,
     },
 
+    /// Compiler-inserted teardown of a capturing closure's environment at
+    /// scope exit. `env_local` is the binding holding the closure's fat
+    /// `{ code, env }` value; codegen loads it, extracts the `env` half,
+    /// and — for a `Heap` tier — `libc::free`s it. A `Stack`-tier
+    /// environment is reclaimed with the frame, so drop-insertion emits
+    /// this statement only for the `Heap` tier (never `Stack`).
+    ///
+    /// Inserted only for a uniquely-owned heap-env closure local (not
+    /// escaping via return, not moved into a callee), so this free is the
+    /// sole release — the anti-double-free discipline the integration
+    /// corpus guards.
+    DropClosureEnv {
+        env_local: LocalId,
+        tier: crate::expr::EnvTier,
+    },
+
     /// `super(args);` — inside a derived-class constructor.
     SuperCall(HirSuperCall),
 

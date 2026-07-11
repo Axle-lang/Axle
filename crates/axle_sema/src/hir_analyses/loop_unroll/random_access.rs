@@ -102,6 +102,7 @@ fn collect_stmt(s: &HirStmt, indexed: &mut HashSet<u32>) {
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropEnumPayload { .. }
         | HirStmtKind::DropArray { .. }
+        | HirStmtKind::DropClosureEnv { .. }
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)

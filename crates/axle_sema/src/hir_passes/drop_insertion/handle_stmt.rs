@@ -44,6 +44,7 @@ impl Walker<'_> {
         self.owned_array_locals.remove(&local);
         self.owned_weak_locals.remove(&local);
         self.owned_enum_locals.remove(&local);
+        self.owned_closure_env_locals.remove(&local);
     }
 
     /// Defuse every single-owner double-free a reassignment opens, for
@@ -338,6 +339,7 @@ impl Walker<'_> {
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::Error) => {
                 match &other {
@@ -380,6 +382,7 @@ mod tests {
         let facts =
             crate::hir_shared::ownership_facts::OwnershipFacts::from_tables(Vec::new(), Vec::new());
         let returns_owned_fresh: Vec<bool> = Vec::new();
+        let returns_owned_closure: Vec<bool> = Vec::new();
         let mut unwind_stamps = HashMap::new();
         let mut walker = Walker {
             ids: &mut ids,
@@ -399,10 +402,12 @@ mod tests {
             moved_out: HashSet::new(),
             explicit_freed: HashSet::new(),
             array_drops: HashMap::new(),
+            owned_closure_env_locals: HashSet::new(),
             owning_enums: &owning_enums,
             owned_enum_locals: HashSet::new(),
             facts: &facts,
             returns_owned_fresh: &returns_owned_fresh,
+            returns_owned_closure: &returns_owned_closure,
             unwind_stamps: &mut unwind_stamps,
             reclaim_locals: HashSet::new(),
             reclaim_flow_sites: HashSet::new(),

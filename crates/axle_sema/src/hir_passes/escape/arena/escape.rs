@@ -318,6 +318,7 @@ impl<'a> HirVisit for FrameWalker<'a> {
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::Error => {}
         }
@@ -487,6 +488,11 @@ impl<'a> HirVisit for FrameWalker<'a> {
             | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
+            // A closure's captured scalars carry no arena pointer, and its
+            // environment is stack/heap-managed (never arena); `EnvCapture`
+            // only appears in a hoisted body.
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
             | HirExprKind::Error => {}
         }
         walk_hir_expr(self, expr);

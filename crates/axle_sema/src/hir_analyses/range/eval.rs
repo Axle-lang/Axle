@@ -364,6 +364,8 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         | HirExprKind::ScopedPath { .. }
         | HirExprKind::Lambda(_)
         | HirExprKind::FnValue(_)
+        | HirExprKind::Closure(_)
+        | HirExprKind::EnvCapture(_)
         | HirExprKind::Error => Interval::top(),
     }
 }

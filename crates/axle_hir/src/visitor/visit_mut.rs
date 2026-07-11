@@ -3,7 +3,9 @@
 //! refcount-insert and storage-rewrite can modify the tree without
 //! an auxiliary sidecar map.
 
-use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirLValue, HirMatchArm};
+use crate::expr::{
+    CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirLValue, HirMatchArm,
+};
 use crate::pattern::HirPattern;
 use crate::program::{HirFunction, HirLambda, HirProgram};
 use crate::stmt::{
@@ -46,6 +48,11 @@ pub trait HirVisitMut {
     }
 
     fn visit_call_target(&mut self, _target: &mut HirCallTarget) {}
+
+    /// Mutable mirror of [`super::visit::HirVisit::visit_capture_source`].
+    /// Default no-op; a rewrite pass that renumbers captured bindings
+    /// overrides it.
+    fn visit_capture_source(&mut self, _source: &mut CaptureSource) {}
 
     fn visit_catch_clause(&mut self, clause: &mut HirCatchClause) {
         walk_hir_catch_clause_mut(self, clause);
@@ -141,7 +148,10 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
             v.visit_expr(&mut fo.iterable);
             v.visit_block(&mut fo.body);
         }
-        HirStmtKind::DropEnumPayload { .. } | HirStmtKind::Break | HirStmtKind::Continue => {}
+        HirStmtKind::DropEnumPayload { .. }
+        | HirStmtKind::DropClosureEnv { .. }
+        | HirStmtKind::Break
+        | HirStmtKind::Continue => {}
         HirStmtKind::Throw(t) => v.visit_expr(&mut t.value),
         HirStmtKind::TryCatch(tc) => {
             v.visit_block(&mut tc.try_block);
@@ -209,8 +219,15 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         | HirExprKind::SelfExpr
         | HirExprKind::Lambda(_)
         | HirExprKind::FnValue(_)
+        | HirExprKind::EnvCapture(_)
         | HirExprKind::ScopedPath { .. }
         | HirExprKind::Error => {}
+
+        HirExprKind::Closure(c) => {
+            for capture in &mut c.captures {
+                v.visit_capture_source(&mut capture.source);
+            }
+        }
 
         HirExprKind::EnumCtor { payload, .. } => {
             for arg in payload {

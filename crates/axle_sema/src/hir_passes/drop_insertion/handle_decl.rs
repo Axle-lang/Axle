@@ -53,6 +53,34 @@ impl Walker<'_> {
             out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
             return;
         }
+        // `let g = make(...)` where `make` returns a fresh heap-env closure:
+        // this binding is the environment's sole owner, so it frees it once
+        // at scope exit via `DropClosureEnv`. Skipped when moved out (passed
+        // to a callee / stored) or aliased onto an already-owned closure
+        // local — the same anti-double-free discipline the array path uses.
+        // The `Return` handler's escape-skip handles a `return g` that hands
+        // the closure back to the caller. A directly-bound `Closure` literal
+        // is NOT registered here: a heap-env literal has escaped (env_tier is
+        // `Heap` only when escape analysis could not prove non-escape), so its
+        // owner is whoever it escaped to — freeing it here could dangle.
+        if matches!(decl.ty, HirType::Function(_))
+            && self.call_returns_owned_closure(decl.init.as_ref())
+        {
+            let is_alias = decl
+                .init
+                .as_ref()
+                .and_then(peel_to_local)
+                .is_some_and(|src| self.owned_closure_env_locals.contains(&src));
+            let skip = is_alias
+                || self.moved_out.contains(&decl.local)
+                || self.explicit_freed.contains(&decl.local);
+            if !skip {
+                self.owned_closure_env_locals.insert(decl.local);
+                self.register_cleanup(decl.local);
+            }
+            out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+            return;
+        }
         if is_drop_owned_object(&decl.ty) {
             self.register_owned_object_cleanup(decl, span, out);
             return;

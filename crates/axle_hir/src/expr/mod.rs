@@ -41,7 +41,9 @@ mod vector_op;
 
 pub use call_effect::{CallEffect, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
-pub use closure::ClosureEnvLayout;
+pub use closure::{
+    Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, HirClosure,
+};
 pub use family::ExprFamily;
 pub use payloads::{
     AwaitRuntime, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr,
@@ -377,6 +379,19 @@ pub enum HirExprKind {
     /// function pointer; an [`HirCallTarget::Indirect`] over it is an
     /// indirect call.
     FnValue(FunctionId),
+    /// A **capturing** lambda value. The hoisted body lives at
+    /// `HirClosure::fid`; the ordered capture set and the environment tier
+    /// are stamped by sema. Typed `HirType::Function(sig)`. Codegen builds
+    /// the environment (each capture read in this — the creating — frame),
+    /// then assembles the fat `{ code, env }` value. A non-capturing lambda
+    /// stays [`Self::FnValue`].
+    Closure(closure::HirClosure),
+    /// Inside a hoisted closure body: read the `i`-th capture out of the
+    /// current function's environment (the trailing `ptr env` parameter).
+    /// A leaf — the environment field type comes from the function's
+    /// `closure_env` layout. Minted only by the lambda-hoist body rewrite;
+    /// never appears in a creating frame.
+    EnvCapture(u32),
 
     // === Error recovery ===
     /// Sema emitted a diagnostic on this node but kept the tree

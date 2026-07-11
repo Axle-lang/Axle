@@ -22,6 +22,13 @@ pub fn collect_local_reads(expr: &HirExpr) -> HashSet<LocalId> {
             }
             walk_hir_expr(self, expr);
         }
+        fn visit_capture_source(&mut self, source: &crate::CaptureSource) {
+            // A closure captures its source binding by reading it in the
+            // creating frame — count a captured local as a read.
+            if let crate::CaptureSource::Local(id) = source {
+                self.0.insert(*id);
+            }
+        }
     }
     let mut r = Reads(HashSet::new());
     r.visit_expr(expr);

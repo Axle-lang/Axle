@@ -93,6 +93,11 @@ pub(crate) struct FunctionCtx {
     /// …, NO => … }` over `const` boolean patterns is proven to cover both
     /// `true` and `false` rather than being reported non-exhaustive.
     pub(crate) const_bool_locals: HashMap<LocalId, bool>,
+    /// Lexical nesting depth of lambda bodies currently being lowered.
+    /// `> 0` at the entry of a lambda's `check` means it sits inside
+    /// another lambda — a nested capturing closure, rejected in Stage 1
+    /// with E0700. Per-function (reset by [`Self::fresh`]).
+    pub(crate) lambda_depth: u32,
 }
 
 impl FunctionCtx {
@@ -114,6 +119,7 @@ impl FunctionCtx {
             expected_lambda_sig: None,
             unsafe_depth: 0,
             const_bool_locals: HashMap::new(),
+            lambda_depth: 0,
         }
     }
 

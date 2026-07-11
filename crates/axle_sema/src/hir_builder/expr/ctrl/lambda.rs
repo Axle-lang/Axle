@@ -4,17 +4,29 @@
 //! fresh scope frame for the parameters, then the body walk. What happens
 //! next depends on the lambda:
 //!
-//! * **capturing** (reads an enclosing local / param / `self`) → rejected
-//!   with E0700 (non-capturing-only lowering);
 //! * **untyped params with no inferable type** → rejected (annotate, or use
 //!   the lambda where its function type is known);
+//! * **async** → kept as a `HirLambda` on `HirProgram.lambdas` +
+//!   `HirExprKind::Lambda(id)` (async lowering is still gated by E0700);
 //! * **non-async, non-capturing** → *hoisted* into a fresh top-level
 //!   `HirFunction` and the expression becomes `HirExprKind::FnValue(fid)`, a
 //!   first-class function value, so the body flows through every function
 //!   pass (drop / escape / slot-class / may-throw) like a named function;
-//! * **async** → kept as a `HirLambda` on `HirProgram.lambdas` +
-//!   `HirExprKind::Lambda(id)` (async lowering is still gated by E0700).
+//! * **non-async, capturing by-value scalars** → the outer bindings the body
+//!   reads are collected into an ordered capture set; the body is rewritten
+//!   so each such read becomes an [`HirExprKind::EnvCapture`], the hoisted
+//!   function carries the capture layout on its `closure_env`, and the
+//!   expression becomes [`HirExprKind::Closure`] carrying the capture set
+//!   (each read in *this* — the creating — frame). Escape analysis then
+//!   picks a stack or heap environment tier.
+//!
+//! Captures are restricted to by-value scalars in Stage 1. Capturing an
+//! owning / non-scalar value (E0731), a `Shared<T>` (E0732), `self` or a
+//! nested capturing closure (E0700), writing to a captured binding
+//! (E0733), or letting a capturing closure cross `spawn` / `await` (E0734)
+//! are each rejected with a pointed diagnostic.
 
+use super::lambda_capture::{reject_capture, rewrite_body_captures, scan_captures};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
@@ -22,11 +34,11 @@ use crate::hir_builder::stmt::block;
 use crate::hir_builder::types::resolve_type;
 use axle_ast::expression::{LambdaBody, LambdaParam};
 use axle_diagnostics::Span;
-use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{
-    FunctionSig, HirBlock, HirExpr, HirExprKind, HirLValue, HirLambda, HirParameter, HirType,
-    LambdaId,
+    Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, FunctionId, FunctionSig,
+    HirBlock, HirClosure, HirExpr, HirExprKind, HirLambda, HirParameter, HirType, LambdaId,
 };
+use std::collections::HashMap;
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,
@@ -44,10 +56,14 @@ pub(crate) fn check(
     // The expected function signature (set by the call / `let` site that is
     // about to receive this lambda) types any untyped parameter.
     let expected = ctx.fn_ctx.expected_lambda_sig.take();
+    // Whether this lambda is being lowered *inside* another lambda's body — a
+    // nested capturing closure, rejected in Stage 1 (E0700). Read before the
+    // depth is bumped for this lambda's own body walk.
+    let is_nested = ctx.fn_ctx.lambda_depth > 0;
     // Snapshot the param / local id high-water marks before lowering the
     // lambda. Every id the lambda mints for its own params and body-locals is
     // ≥ these marks; a referenced `Param` / `Local` *below* a mark therefore
-    // belongs to an enclosing scope — a capture (§ non-capturing-only).
+    // belongs to an enclosing scope — a capture.
     let param_lo = ctx.fn_ctx.next_param_id.high_water();
     let local_lo = ctx.fn_ctx.next_local_id.high_water();
     // The expected return type (from the context's function-type slot) pins the
@@ -55,12 +71,16 @@ pub(crate) fn check(
     // rather than a trailing expression, and lets the body's `return e` be
     // checked against it.
     let expected_return = expected.as_ref().map(|s| (*s.return_type).clone());
-    let (hir_params, hir_body, body_return) = ctx.with_scope(|ctx| {
+    // Bump the nesting depth while this body walks so any lambda lowered
+    // inside it sees `is_nested == true`.
+    ctx.fn_ctx.lambda_depth += 1;
+    let (hir_params, mut hir_body, body_return) = ctx.with_scope(|ctx| {
         let hir_params = lower_params(ctx, params, expected.as_ref(), span);
         ctx.fn_ctx.current_return_type = expected_return.clone();
         let (hir_body, body_return) = lower_body(ctx, body);
         (hir_params, hir_body, body_return)
     });
+    ctx.fn_ctx.lambda_depth -= 1;
     ctx.fn_ctx.current_return_type = prev_return;
     let return_type = resolve_lambda_return_type(&hir_body, body_return, expected_return);
 
@@ -74,18 +94,14 @@ pub(crate) fn check(
         return ctx.make_error(span, HirType::Unit);
     }
 
-    // Non-capturing lambdas only: a lambda that reads or writes an enclosing
-    // local / parameter (or `self`) is rejected with E0700 + a hint. The
-    // hoist pass turns every surviving (non-capturing) lambda into a top-level
-    // function, which has no environment to carry captures.
-    if captures_outer(&hir_body, param_lo, local_lo) {
-        ctx.err(crate::error::SemanticError::lambda_not_implemented(span));
-        return ctx.make_error(span, HirType::Unit);
-    }
+    // The ordered, de-duplicated set of enclosing bindings the body reads
+    // (first-seen order = environment field order), plus whether it reads
+    // `self` or writes a captured binding.
+    let scan = scan_captures(&hir_body, param_lo, local_lo);
 
     // Async lambdas are not lowered yet: keep the `HirLambda` on
-    // `HirProgram.lambdas` so `unsupported_features` rejects it with E0700.
-    // (Async needs the same closure capture the non-capturing path defers.)
+    // `HirProgram.lambdas` so `unsupported_features` rejects it with E0701.
+    // (Async capture needs a coroutine-frame environment, still queued.)
     if is_async {
         let lambda = HirLambda {
             id: LambdaId::new(0),
@@ -103,6 +119,13 @@ pub(crate) fn check(
         );
     }
 
+    let sig = FunctionSig {
+        params: hir_params.iter().map(|p| p.ty.clone()).collect(),
+        return_type: Box::new(return_type.clone()),
+        is_async: false,
+        is_variadic: false,
+    };
+
     // Non-async, non-capturing lambda: hoist the body into a fresh top-level
     // `HirFunction` and yield a first-class function value (`FnValue`). The
     // hoisted function then flows through every function pass (drop/escape/
@@ -111,15 +134,64 @@ pub(crate) fn check(
     // `program.functions`). Pushing a function during body lowering appends a
     // fresh slot; the enclosing function updates its own reserved slot, so
     // there is no collision (mirrors ordinary nested-fn pushes).
-    let param_types: Vec<HirType> = hir_params.iter().map(|p| p.ty.clone()).collect();
-    let sig = FunctionSig {
-        params: param_types,
-        return_type: Box::new(return_type.clone()),
-        is_async: false,
-        is_variadic: false,
+    // A lambda touches its enclosing scope when it reads an outer binding,
+    // reads `self`, or writes an outer binding. Only a lambda with none of
+    // these is truly non-capturing and hoists to a bare `FnValue`.
+    let is_capturing = !scan.captures.is_empty() || scan.captures_self || scan.writes_capture;
+    if !is_capturing {
+        let fid = hoist_to_function(
+            ctx,
+            hir_params,
+            return_type,
+            hir_body,
+            local_lo,
+            ClosureEnvLayout::default(),
+            span,
+        );
+        return ctx.make_expr(span, HirType::Function(sig), HirExprKind::FnValue(fid));
+    }
+
+    // Capturing lambda: enforce the Stage-1 restrictions (by-value scalars
+    // only, no `self`, no nested capture, no writes to captures).
+    if let Some(err) = reject_capture(ctx, &scan, is_nested, span) {
+        return err;
+    }
+
+    // Build the capture set + environment layout, rewrite each captured read
+    // in the body into an `EnvCapture(i)`, hoist the rewritten body carrying
+    // the layout, and yield a `Closure`. The environment tier defaults to
+    // `Heap` (always safe); escape analysis downgrades a non-escaping one to
+    // `Stack`.
+    let captures: Vec<Capture> = scan
+        .captures
+        .iter()
+        .map(|c| Capture {
+            source: c.source,
+            ty: c.ty.clone(),
+            mode: CaptureMode::ByValueCopy,
+            refcount_on_capture: false,
+        })
+        .collect();
+    let layout = ClosureEnvLayout {
+        field_tys: captures.iter().map(|c| c.ty.clone()).collect(),
     };
-    let fid = hoist_to_function(ctx, hir_params, return_type, hir_body, local_lo, span);
-    ctx.make_expr(span, HirType::Function(sig), HirExprKind::FnValue(fid))
+    let index_of: HashMap<CaptureSource, u32> = scan
+        .captures
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (c.source, i as u32))
+        .collect();
+    rewrite_body_captures(&mut hir_body, &index_of, param_lo, local_lo);
+    let fid = hoist_to_function(ctx, hir_params, return_type, hir_body, local_lo, layout, span);
+    ctx.make_expr(
+        span,
+        HirType::Function(sig),
+        HirExprKind::Closure(HirClosure {
+            fid,
+            captures,
+            env_tier: EnvTier::Heap,
+        }),
+    )
 }
 
 /// The lambda's own return type: adopt the expected return type only when the
@@ -143,19 +215,22 @@ fn resolve_lambda_return_type(
     }
 }
 
-/// Move a non-capturing lambda's params, return type, body, and the locals it
-/// declared into a fresh top-level `HirFunction`, returning its `FunctionId`.
-/// The lambda's body-locals (id ≥ `local_lo`) are drained off the enclosing
-/// function's `current_locals` so they land on the hoisted function, not its
-/// parent.
+/// Move a lambda's params, return type, body, and the locals it declared
+/// into a fresh top-level `HirFunction`, returning its `FunctionId`. The
+/// lambda's body-locals (id ≥ `local_lo`) are drained off the enclosing
+/// function's `current_locals` so they land on the hoisted function, not
+/// its parent. `env_layout` is the closure environment layout stamped on
+/// `closure_env` — empty for a non-capturing lambda, the captured field
+/// types for a capturing one.
 fn hoist_to_function(
     ctx: &mut LowerCtx,
     params: Vec<HirParameter>,
     return_type: HirType,
     body: HirBlock,
     local_lo: u32,
+    env_layout: ClosureEnvLayout,
     span: Span,
-) -> axle_hir::FunctionId {
+) -> FunctionId {
     let mut owned_locals = Vec::new();
     let mut kept = Vec::with_capacity(ctx.fn_ctx.current_locals.len());
     for l in std::mem::take(&mut ctx.fn_ctx.current_locals) {
@@ -182,63 +257,26 @@ fn hoist_to_function(
         next_local_id: ctx.fn_ctx.next_local_id.high_water(),
         span,
         // Every hoisted lambda is a function *value* target, so it takes
-        // the env-leading calling convention (LLVM param 0 = opaque
-        // `ptr env`) even though a non-capturing lambda reads nothing
-        // from it. This is what lets a bare fn, a hoisted lambda, and a
-        // future capturing closure share one `(params) => ret` slot
-        // representation. Empty layout — Stage 0 captures nothing.
-        closure_env: Some(axle_hir::ClosureEnvLayout::default()),
+        // the closure calling convention (the opaque `ptr env` is the
+        // trailing LLVM parameter). This is what lets a bare fn, a hoisted
+        // non-capturing lambda, and a capturing closure share one
+        // `(params) => ret` slot representation. The layout is empty for a
+        // non-capturing lambda (env is null and never read) and carries the
+        // captured field types for a capturing one — codegen reads field `i`
+        // for each `EnvCapture(i)`.
+        closure_env: Some(env_layout),
         ..Default::default()
     };
     ctx.program.push_function(hf)
 }
 
-/// `true` when the lambda body reads or writes a binding that belongs to an
-/// enclosing scope — an outer local / parameter (id below the pre-lambda
-/// high-water mark) or `self`. Such a lambda would need a closure
-/// environment, which the non-capturing-only lowering does not build.
-fn captures_outer(body: &HirBlock, param_lo: u32, local_lo: u32) -> bool {
-    let mut scan = CaptureScan {
-        param_lo,
-        local_lo,
-        captured: false,
-    };
-    scan.visit_block(body);
-    scan.captured
-}
-
-/// Walks a lambda body flagging any reference to a binding minted before the
-/// lambda (an enclosing local / param) or to `self`. A nested lambda's body
-/// lives out-of-line on `HirProgram.lambdas`, so [`walk_hir_expr`] treats it
-/// as a leaf and this scan does not descend into it — each lambda is checked
-/// against its own scope when it is built.
-struct CaptureScan {
-    param_lo: u32,
-    local_lo: u32,
-    captured: bool,
-}
-
-impl HirVisit for CaptureScan {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        match &expr.kind {
-            HirExprKind::Param(id) if id.0 < self.param_lo => self.captured = true,
-            HirExprKind::Local(id) if id.0 < self.local_lo => self.captured = true,
-            HirExprKind::SelfExpr => self.captured = true,
-            _ => {}
-        }
-        walk_hir_expr(self, expr);
-    }
-
-    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
-        match lvalue {
-            HirLValue::Param(id) if id.0 < self.param_lo => self.captured = true,
-            HirLValue::Local(id) if id.0 < self.local_lo => self.captured = true,
-            _ => {}
-        }
-        walk_hir_lvalue(self, lvalue);
-    }
-}
-
+/// Scan a lambda body for the enclosing bindings it touches: the ordered,
+/// de-duplicated set of captured reads (first-seen order = environment
+/// field order), whether it reads `self`, and whether it writes any
+/// captured binding. A `Local` / `Param` whose id is below the pre-lambda
+/// high-water mark belongs to an enclosing scope. A nested lambda is a leaf
+/// (`FnValue` / `Closure` / `Lambda`), so this scan never descends into
+/// another lambda's body.
 fn lower_params(
     ctx: &mut LowerCtx,
     params: &[LambdaParam],
@@ -406,17 +444,16 @@ mod tests {
         assert!(!sig.is_async);
     }
 
-    #[test]
-    fn capturing_lambda_is_rejected() {
-        // A lambda that reads an enclosing local captures it — rejected
-        // (non-capturing-only), yielding an `Error` node rather than a value.
+    /// Declare an outer binding named `outer` of type `ty` and lower a
+    /// lambda whose body reads it — the capturing case.
+    fn check_capturing(ty: HirType) -> (LowerCtx, HirExpr) {
         let mut ctx = LowerCtx::new();
         let outer = ctx.alloc_local_id();
         ctx.fn_ctx.scope.declare(
             "outer".into(),
             Symbol {
                 kind: SymbolKind::Local(outer),
-                ty: HirType::I32,
+                ty,
                 mutability: axle_ast::Mutability::Mutable,
             },
         );
@@ -426,9 +463,39 @@ mod tests {
             NodeId::new(0),
         )));
         let e = check(&mut ctx, &[], &body, false, sp());
+        (ctx, e)
+    }
+
+    #[test]
+    fn capturing_scalar_lambda_yields_closure() {
+        // A lambda reading an enclosing *scalar* local captures it by value:
+        // the value is a `Closure` carrying the single capture, and the
+        // hoisted body no longer reads the outer local (it reads its env).
+        let (ctx, e) = check_capturing(HirType::I32);
+        let HirExprKind::Closure(c) = &e.kind else {
+            panic!("expected a Closure, got {:?}", e.kind);
+        };
+        assert_eq!(c.captures.len(), 1, "one captured binding");
+        assert!(matches!(c.captures[0].source, CaptureSource::Local(_)));
+        assert_eq!(c.captures[0].ty, HirType::I32);
+        // The hoisted body's read is rewritten to an env load, and the
+        // hoisted function carries the capture layout.
+        let f = &ctx.program.functions[c.fid.0 as usize];
+        assert_eq!(
+            f.closure_env.as_ref().map(|l| l.field_tys.len()),
+            Some(1),
+            "the hoisted function carries a one-field env layout"
+        );
+    }
+
+    #[test]
+    fn capturing_owning_value_is_rejected() {
+        // Capturing a non-scalar (`string`) by value is not yet supported
+        // (E0731) — yields an `Error` node rather than a value.
+        let (_ctx, e) = check_capturing(HirType::String);
         assert!(
             matches!(e.kind, HirExprKind::Error),
-            "a capturing lambda must be rejected, got {:?}",
+            "capturing an owning value must be rejected, got {:?}",
             e.kind
         );
     }

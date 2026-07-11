@@ -40,6 +40,19 @@ impl Walker<'_> {
                 );
             }
         }
+        // A `let g = make(...)` closure-env owner: free the heap environment
+        // once at scope exit. Stage 1 registers only heap-env closures here
+        // (a stack env is reclaimed with the frame), so the tier is always
+        // `Heap`.
+        if self.owned_closure_env_locals.contains(&local) {
+            return HirStmt::new(
+                HirStmtKind::DropClosureEnv {
+                    env_local: local,
+                    tier: axle_hir::EnvTier::Heap,
+                },
+                span,
+            );
+        }
         let inner = self.build_expr(span, local_ty.clone(), HirExprKind::Local(local));
         // A heap array buffer local (`T[N](v)` / `malloc<T>(n)`) freed
         // tier-correctly — the plan (header + libc/huge size) was
@@ -188,6 +201,7 @@ mod tests {
         owning_enums: HashSet<TypeId>,
         facts: OwnershipFacts,
         returns_owned_fresh: Vec<bool>,
+        returns_owned_closure: Vec<bool>,
         unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
     }
 
@@ -200,6 +214,7 @@ mod tests {
                 owning_enums: HashSet::new(),
                 facts: OwnershipFacts::from_tables(Vec::new(), Vec::new()),
                 returns_owned_fresh: Vec::new(),
+                returns_owned_closure: Vec::new(),
                 unwind_stamps: HashMap::new(),
             }
         }
@@ -223,10 +238,12 @@ mod tests {
                 moved_out: HashSet::new(),
                 explicit_freed: HashSet::new(),
                 array_drops: HashMap::new(),
+                owned_closure_env_locals: HashSet::new(),
                 owning_enums: &self.owning_enums,
                 owned_enum_locals: HashSet::new(),
                 facts: &self.facts,
                 returns_owned_fresh: &self.returns_owned_fresh,
+                returns_owned_closure: &self.returns_owned_closure,
                 unwind_stamps: &mut self.unwind_stamps,
                 reclaim_locals: HashSet::new(),
                 reclaim_flow_sites: HashSet::new(),

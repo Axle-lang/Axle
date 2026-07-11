@@ -266,6 +266,22 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             // named function referenced as a value).
             let _ = write!(out, "fn#{}", fid.0);
         }
+        HirExprKind::Closure(c) => {
+            // A capturing closure: its hoisted body id and the captured
+            // environment tier, so a dump shows both the code and the
+            // env-storage decision sema stamped.
+            let _ = write!(out, "closure#{}[{:?}](", c.fid.0, c.env_tier);
+            for (i, capture) in c.captures.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                let _ = write!(out, "{:?}", capture.source);
+            }
+            out.push(')');
+        }
+        HirExprKind::EnvCapture(i) => {
+            let _ = write!(out, "env#{}", i);
+        }
         HirExprKind::Error => out.push_str("<error>"),
     }
 }
