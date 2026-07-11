@@ -108,6 +108,17 @@ pub const LL_ENTRY_BB: &str = "entry";
 pub const LL_CALL: &str = "call";
 pub const LL_MCALL: &str = "mcall";
 
+// ── Function values (fat pointer `{ ptr code, ptr env }`) ────────────────────
+// A first-class function value lowers to a two-pointer struct; the
+// `FnValue` site builds it and the indirect-call site tears it apart.
+/// The `code` half extracted from a fat function value before an
+/// indirect call (`extractvalue %fnval, 0`).
+pub const LL_FNVAL_CODE: &str = "fnval.code";
+/// The `env` half extracted from a fat function value — passed as the
+/// leading argument of the env-leading indirect call
+/// (`extractvalue %fnval, 1`).
+pub const LL_FNVAL_ENV: &str = "fnval.env";
+
 // ── Index / aggregates ───────────────────────────────────────────────────────
 pub const LL_INDEX_GEP: &str = "idx";
 pub const LL_TUPLE_ALLOCA: &str = "tuple";

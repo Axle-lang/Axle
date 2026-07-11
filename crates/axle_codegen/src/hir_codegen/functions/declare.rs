@@ -21,10 +21,20 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     let effective_return = effective_return_type(f);
     let effective_params = abi_param_slice(cg, f);
     let param_types: Vec<&HirType> = effective_params.iter().map(|p| &p.ty).collect();
-    let fn_ty = cg
-        .mcg
-        .type_mapper
-        .function_type(&effective_return, &param_types)?;
+    // A function-value target (`closure_env.is_some()`) takes the closure
+    // calling convention `ret (params…, ptr env)` — the env is the
+    // trailing parameter, so the user parameters keep their natural LLVM
+    // slots and the param-position attribute stamps below need no offset.
+    // Every other function keeps its bare signature.
+    let fn_ty = if f.closure_env.is_some() {
+        cg.mcg
+            .type_mapper
+            .closure_code_fn_type(&effective_return, &param_types)?
+    } else {
+        cg.mcg
+            .type_mapper
+            .function_type(&effective_return, &param_types)?
+    };
     let linkage = if cg.opts.internal_linkage_default
         && !f.is_native
         && f.name != axle_common::abi::fn_name::MAIN

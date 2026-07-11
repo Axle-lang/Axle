@@ -181,6 +181,13 @@ fn hoist_to_function(
         locals: owned_locals,
         next_local_id: ctx.fn_ctx.next_local_id.high_water(),
         span,
+        // Every hoisted lambda is a function *value* target, so it takes
+        // the env-leading calling convention (LLVM param 0 = opaque
+        // `ptr env`) even though a non-capturing lambda reads nothing
+        // from it. This is what lets a bare fn, a hoisted lambda, and a
+        // future capturing closure share one `(params) => ret` slot
+        // representation. Empty layout — Stage 0 captures nothing.
+        closure_env: Some(axle_hir::ClosureEnvLayout::default()),
         ..Default::default()
     };
     ctx.program.push_function(hf)

@@ -12,6 +12,7 @@ pub mod casts;
 pub mod control;
 pub mod diamond;
 pub mod dispatcher;
+pub mod fn_value;
 pub mod leaves;
 pub mod logic;
 mod match_enum;

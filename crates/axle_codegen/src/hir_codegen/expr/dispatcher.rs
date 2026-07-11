@@ -8,8 +8,8 @@
 use super::leaves;
 use super::ProgramCodegen;
 use super::{
-    aggregates, allocation, assignment, calls, casts, concurrency, control, logic, match_expr, mem,
-    ops, range_value, refcount, rtti, strings, stubs,
+    aggregates, allocation, assignment, calls, casts, concurrency, control, fn_value, logic,
+    match_expr, mem, ops, range_value, refcount, rtti, strings, stubs,
 };
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::transitions;
@@ -157,10 +157,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // and rewritten to `FnValue`; a surviving `Lambda` is a
         // capturing/rejected one and must never reach codegen.
         HirExprKind::Lambda(_) => stubs::lambda(cg),
-        HirExprKind::FnValue(fid) => {
-            let f = cg.resolve_function(*fid)?;
-            Ok(f.as_global_value().as_pointer_value().into())
-        }
+        // A first-class function value: the fat `{ code, null_env }`
+        // struct (`fn_value` builds the env-leading code pointer, adding
+        // an adapter for a bare named fn).
+        HirExprKind::FnValue(fid) => fn_value::lower(cg, *fid),
 
         HirExprKind::NullCoalesce(nc) => control::null_coalesce(cg, nc, &expr.ty),
 

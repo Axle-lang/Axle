@@ -31,6 +31,7 @@
 
 mod call_effect;
 mod call_target;
+mod closure;
 mod family;
 mod payloads;
 mod predicates;
@@ -40,6 +41,7 @@ mod vector_op;
 
 pub use call_effect::{CallEffect, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
+pub use closure::ClosureEnvLayout;
 pub use family::ExprFamily;
 pub use payloads::{
     AwaitRuntime, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr,

@@ -11,8 +11,8 @@ use super::ProgramCodegen;
 use super::{allocation, args, builtins, exceptions};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers;
-use crate::labels::LL_CALL;
-use axle_codegen_kernel::expect_ptr;
+use crate::labels::{LL_CALL, LL_FNVAL_CODE, LL_FNVAL_ENV};
+use axle_codegen_kernel::expect_struct;
 use axle_hir::{CallEffect, HirCallTarget, HirExpr, HirNodeId, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -116,14 +116,26 @@ fn lower_indirect_call<'ctx, 'hir>(
         return Err(internal_err(msg::INDIRECT_CALLEE_NOT_FUNCTION));
     };
     let param_refs: Vec<&HirType> = sig.params.iter().collect();
+    // The callee's `code` pointer takes the fixed ABI
+    // `ret (params…, ptr env)` — the same convention every function
+    // value's code pointer is built with. Not re-derived per value.
     let fn_ty = cg
         .mcg
         .type_mapper
-        .function_type(&sig.return_type, &param_refs)?;
+        .closure_code_fn_type(&sig.return_type, &param_refs)?;
+    // The callee lowers to a fat `{ code, env }` value: field 0 is the
+    // code pointer, field 1 the environment passed as the trailing arg.
     let callee_val = cg.lower_expr(callee)?;
-    let fn_ptr = expect_ptr(callee_val, "indirect call callee is a function pointer")?;
+    let fat = expect_struct(callee_val, "indirect call callee is a fat function value")?;
+    let (code, env) = cg
+        .ir()
+        .split_fat_pointer(fat, LL_FNVAL_CODE, LL_FNVAL_ENV)?;
     let lowered = args::lower_args(cg, args)?;
-    let site = cg.ir().call_indirect(fn_ty, fn_ptr, &lowered, LL_CALL)?;
+    let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+        Vec::with_capacity(lowered.len() + 1);
+    call_args.extend(lowered);
+    call_args.push(env.into());
+    let site = cg.ir().call_indirect(fn_ty, code, &call_args, LL_CALL)?;
     let result = match (llvm_helpers::call_site_basic(site), result_ty) {
         (Some(v), _) => v,
         (None, HirType::Unit) => cg.unit_placeholder(),

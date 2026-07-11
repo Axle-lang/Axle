@@ -75,7 +75,8 @@ pub use tables::{builtins, primitive_methods};
 // === Re-exports: new HIR ===
 pub use build::{refresh_stmt_ids, refresh_subtree_ids, HirTypeIdRewrite, NodeBuilder};
 pub use expr::{
-    AwaitRuntime, BoundsCheckPolicy, CallEffect, CompoundOp, ControlFlowRef, ExprFamily,
+    AwaitRuntime, BoundsCheckPolicy, CallEffect, ClosureEnvLayout, CompoundOp, ControlFlowRef,
+    ExprFamily,
     HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirAwait, HirAwaitTimeout,
     HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirCmpBinary, HirCompoundExpr,
     HirConditional, HirCoroCreate, HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr,

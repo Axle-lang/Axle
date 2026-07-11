@@ -27,12 +27,18 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
     llvm_fn: inkwell::values::FunctionValue<'ctx>,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
+    // A function-value target carries a synthetic **trailing** `ptr env`
+    // (the closure ABI puts it last), so the user parameters keep LLVM
+    // slots `0..n` and only the total count grows by the env slot. Stage 0
+    // never reads the env; a later capture stage loads it from slot `n`.
+    let env_slots = usize::from(f.closure_env.is_some());
     debug_assert_eq!(
         llvm_fn.count_params() as usize,
-        f.params.len(),
-        "bind_parameters assumes a 1:1 LLVM-param ↔ HirParameter mapping; a \
-         self-stripped signature (native handle-class ctor) must be skipped \
-         upstream by should_skip_body_emission before reaching body emission"
+        f.params.len() + env_slots,
+        "bind_parameters assumes a 1:1 LLVM-param ↔ HirParameter mapping (plus the \
+         optional trailing closure env slot); a self-stripped signature (native \
+         handle-class ctor) must be skipped upstream by should_skip_body_emission \
+         before reaching body emission"
     );
     for (i, p) in f.params.iter().enumerate() {
         let incoming = llvm_fn

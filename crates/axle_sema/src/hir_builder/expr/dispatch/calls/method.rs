@@ -201,9 +201,14 @@ pub(crate) fn method_call(
             // read it, and call the resulting function value indirectly.
             // Checked before the trait-default fallback since a field named
             // `method` cannot also name a method on the same class.
-            if let Some(call) =
-                fn_field_call(ctx, &receiver, receiver_class_id, method, user_hir_args.clone(), span)
-            {
+            if let Some(call) = fn_field_call(
+                ctx,
+                &receiver,
+                receiver_class_id,
+                method,
+                user_hir_args.clone(),
+                span,
+            ) {
                 return call;
             }
             // No class method resolved — fall back to a trait default body

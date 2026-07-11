@@ -5,6 +5,7 @@
 
 use super::binding;
 use super::binding::HirParameter;
+use crate::expr::ClosureEnvLayout;
 use crate::ids::{CrateId, FunctionId, LambdaId, ParamId, TypeId};
 use crate::stmt::HirBlock;
 use crate::ty::HirType;
@@ -410,6 +411,23 @@ pub struct HirFunction {
     /// copy has it empty. Empty for ordinary functions and class methods.
     #[serde(default)]
     pub type_params: Vec<String>,
+    /// `Some(layout)` when this function is a function *value* target
+    /// under the uniform closure ABI: its LLVM signature takes a leading
+    /// opaque `ptr env` parameter (parameter 0, ignored when the layout
+    /// is empty) and the real user parameters follow shifted by one.
+    /// Set by the lambda-hoisting pass for every non-capturing lambda so
+    /// a `(params) => ret` value has one calling convention regardless of
+    /// whether it captures. `None` for an ordinary named function, whose
+    /// signature carries no env slot — a named `fn` used as a value gets a
+    /// synthesised env-leading adapter at the `FnValue` site instead.
+    ///
+    /// Stage 0 only ever stores [`ClosureEnvLayout::default`] (empty) —
+    /// the env pointer is passed null and never read.
+    /// `#[serde(default)]` keeps the derive total for metadata blobs
+    /// predating the field (rejected wholesale by the schema-version
+    /// gate, never silently defaulted).
+    #[serde(default)]
+    pub closure_env: Option<ClosureEnvLayout>,
 }
 
 /// Compiler hint to the LLVM inliner — set by sema, read by codegen.
