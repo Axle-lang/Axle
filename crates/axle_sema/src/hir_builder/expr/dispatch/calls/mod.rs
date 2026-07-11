@@ -26,14 +26,13 @@ mod task_methods;
 mod trait_box;
 mod trait_dispatch;
 pub(crate) mod trait_fallback;
-pub(crate) mod unchecked_index;
 pub(crate) mod vector_builtins;
 mod weak_call;
 
 pub(crate) use free_function::function_call;
 pub(crate) use method::method_call;
 pub(crate) use safe_method::safe_method_call;
-pub(crate) use signature::{coerce_call_args, pad_trailing_optionals, wrap_implicit_widening};
+pub(crate) use signature::wrap_implicit_widening;
 pub(crate) use trait_box::try_box_coercion;
 
 #[cfg(test)]

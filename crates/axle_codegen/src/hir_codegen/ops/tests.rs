@@ -127,7 +127,6 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
         slot_class: axle_hir::SlotClass::default(),
         abi_attrs: axle_hir::ParamAbiAttrs::default(),
         container_move: Default::default(),
-        optional: false,
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -184,7 +183,6 @@ fn arith_int_plus_float_converts_int_to_float() {
         slot_class: axle_hir::SlotClass::default(),
         abi_attrs: axle_hir::ParamAbiAttrs::default(),
         container_move: Default::default(),
-        optional: false,
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -280,7 +278,6 @@ fn unary_logical_not_over_bool_index_verifies() {
         slot_class: axle_hir::SlotClass::default(),
         abi_attrs: axle_hir::ParamAbiAttrs::default(),
         container_move: Default::default(),
-        optional: false,
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);

@@ -143,10 +143,10 @@ mod tests {
             HirType::I32,
         );
         run(&mut p);
-        assert_eq!(
+        assert!(matches!(
             call_target_of(&p),
-            HirCallTarget::Function(FunctionId::new(7))
-        );
+            HirCallTarget::Function(f) if f == FunctionId::new(7)
+        ));
     }
 
     #[test]
@@ -159,6 +159,10 @@ mod tests {
         };
         let mut p = program_with_call(original.clone(), HirType::User(TypeId::new(9)));
         run(&mut p);
-        assert_eq!(call_target_of(&p), original);
+        assert!(matches!(
+            call_target_of(&p),
+            HirCallTarget::TraitMethod { trait_id, method_index }
+                if trait_id == TypeId::new(3) && method_index == 0
+        ));
     }
 }

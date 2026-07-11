@@ -96,7 +96,6 @@ fn lower_to_free_fn(
     // `__stringByteAt(string, i64)` slot — codegen then emits an
     // `i32` argument against an `i64` declaration (invalid IR caught
     // by `module.verify()`).
-    signature::pad_optional_args(ctx, fid, &mut hir_args, span, &[]);
     signature::check_call_signature(ctx, fid, &mut hir_args, span);
     Some(ctx.make_call(
         span,

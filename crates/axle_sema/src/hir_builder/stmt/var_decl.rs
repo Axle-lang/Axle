@@ -77,6 +77,15 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
                 );
                 expr::collections::array_init_with_target(ctx, elems, target_elem, dynamic, e.span)
             }
+            // `let f : (T) => R = (x) => …` — thread the declared function type
+            // so an untyped lambda parameter infers and a block-body lambda
+            // adopts the declared return type.
+            AstExprKind::Lambda { .. } => {
+                if let Some(HirType::Function(sig)) = declared_ty.as_ref() {
+                    ctx.fn_ctx.expected_lambda_sig = Some(sig.clone());
+                }
+                expr::convert_expression(ctx, e)
+            }
             _ => expr::convert_expression(ctx, e),
         }
     });

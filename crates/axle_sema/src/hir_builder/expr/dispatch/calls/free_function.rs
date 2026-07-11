@@ -9,9 +9,9 @@ use axle_hir::{HirCallTarget, HirExpr, HirType};
 
 use crate::hir_builder::expr::dispatch::calls::return_ty::{fn_return_type, resolve_return_type};
 use crate::hir_builder::expr::dispatch::calls::signature::{
-    check_builtin_signature, check_call_signature, check_indirect_signature, pad_optional_args,
+    check_builtin_signature, check_call_signature, check_indirect_signature,
 };
-use crate::hir_builder::expr::dispatch::calls::{lambda_args, unchecked_index, vector_builtins};
+use crate::hir_builder::expr::dispatch::calls::{lambda_args, vector_builtins};
 
 /// Lower `f(args)` into a `HirExprKind::Call`, routing the callee by
 /// shape (bare identifier / scoped path) and stamping the resolved
@@ -45,15 +45,6 @@ pub(crate) fn function_call(
         }
     };
     let mut hir_args: Vec<HirExpr> = lambda_args::convert_fn_args(ctx, &target, args);
-    // Pad dropped trailing optional (`b? : i32`) arguments with `null` BEFORE
-    // the monomorphisation gate below, which requires the arg count to equal
-    // the param count to specialise a generic callee. Without padding first, a
-    // generic call that omits an optional (`pick(7)` for `fn pick<T>(a : T,
-    // b? : i32)`) would skip monomorphisation and then mismatch against the raw
-    // `TypeParam` params with a meaningless `T0` diagnostic.
-    if let HirCallTarget::Function(fid) = &target {
-        pad_optional_args(ctx, *fid, &mut hir_args, span, &[]);
-    }
     // Explicit type arguments from a turbofish call `f<T>(…)`. When present
     // they pin the monomorphisation directly, so a free fn whose `T` appears
     // only in the body (uninferrable from the value args) becomes callable.
@@ -177,12 +168,6 @@ fn resolve_identifier_target(
         ));
         ctx.walk_args_for_errors(args);
         return IdentTarget::Ready(ctx.make_error(span, HirType::Unit));
-    }
-    // Trusted unchecked array access `getUnchecked(arr, i)` /
-    // `setUnchecked(arr, i, v)`: lowers to an `Elided`-guard index
-    // read / write. Reserved names, gated to `unsafe` (E0708).
-    if let Some(call) = unchecked_index::try_unchecked_access(ctx, name, args, span) {
-        return IdentTarget::Ready(call);
     }
     // SIMD literal-list constructor `f32x8(1.0, 2.0, …)`, dispatched by
     // name shape: lowers straight to a `VectorBuiltin{LiteralConstruct}`.
@@ -354,7 +339,6 @@ fn build_function_call(
     span: Span,
 ) -> HirExpr {
     let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
-    pad_optional_args(ctx, fid, &mut hir_args, span, &[]);
     check_call_signature(ctx, fid, &mut hir_args, span);
     let ty = fn_return_type(ctx, fid);
     ctx.make_call(

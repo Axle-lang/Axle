@@ -10,9 +10,7 @@ use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirType, MethodI
 
 use crate::hir_builder::expr::dispatch::calls::resolution::{resolve_method, resolve_overload};
 use crate::hir_builder::expr::dispatch::calls::return_ty::fn_return_type;
-use crate::hir_builder::expr::dispatch::calls::signature::{
-    check_call_signature_subst, pad_optional_args,
-};
+use crate::hir_builder::expr::dispatch::calls::signature::check_call_signature_subst;
 use crate::hir_builder::expr::dispatch::calls::static_call::is_static_receiver;
 use crate::hir_builder::expr::dispatch::calls::struct_receiver::value_receiver_as_ptr;
 use crate::hir_builder::expr::dispatch::calls::{
@@ -297,7 +295,6 @@ pub(super) fn finish_method_call(
     };
     // Arity + arg-type checks against the method's full signature
     // (params[0] is the implicit `self`, mirrored by `hir_args[0]`).
-    pad_optional_args(ctx, fn_id, &mut hir_args, span, &subst);
     check_call_signature_subst(ctx, fn_id, &mut hir_args, span, &subst);
     ctx.make_call(
         span,
