@@ -320,7 +320,7 @@ fn collect_member_types(
 /// every `cwd()` / `pid()` call site would surface as
 /// `undefined variable`. The hardcoded builtins (`print` /
 /// `println` / `exit` / `sleep` / `now`) bypass this path because
-/// they live in `axle_hir::builtins::BUILTIN_NAMES`.
+/// they live in the `axle_hir::builtins::BUILTINS` table.
 ///
 /// Exception hierarchy + the rest of the stdlib types reach user
 /// code via lazy synthesis at the point of first reference

@@ -70,6 +70,20 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
         Ptr(None) => HirType::Ptr(None),
         Ptr(Some(inner)) => HirType::Ptr(Some(Box::new(lower_type_ref(ctx, inner, span)))),
         TypeParam(idx) => HirType::TypeParam(*idx),
+        Function {
+            params,
+            return_type,
+            is_async,
+            is_variadic,
+        } => HirType::Function(axle_hir::FunctionSig {
+            params: params
+                .iter()
+                .map(|p| lower_type_ref(ctx, p, span))
+                .collect(),
+            return_type: Box::new(lower_type_ref(ctx, return_type, span)),
+            is_async: *is_async,
+            is_variadic: *is_variadic,
+        }),
     }
 }
 

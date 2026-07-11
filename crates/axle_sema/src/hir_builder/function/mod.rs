@@ -443,6 +443,7 @@ mod tests {
                 ownership: OwnershipKind::default(),
                 span: sp(),
                 noalias: false,
+                optional: false,
             },
             Parameter {
                 name: "flag".into(),
@@ -450,6 +451,7 @@ mod tests {
                 ownership: OwnershipKind::default(),
                 span: sp(),
                 noalias: false,
+                optional: false,
             },
         ];
         let f = decl("f", params, AxleType::Void, Block::empty(sp()));
@@ -506,6 +508,7 @@ mod tests {
                 ownership: OwnershipKind::default(),
                 span: sp(),
                 noalias: false,
+                optional: false,
             }],
             AxleType::Void,
             Block::empty(sp()),
@@ -613,6 +616,7 @@ mod tests {
             ownership,
             span: sp(),
             noalias: false,
+            optional: false,
         }
     }
 

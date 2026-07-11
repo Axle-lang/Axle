@@ -120,6 +120,85 @@ struct SignatureDesc<'a> {
     is_async: bool,
 }
 
+/// Record the provisional signature for one class member. Methods,
+/// constructors and destructors each take an implicit `self`, so the
+/// class's `self_class` id flows in as the receiver; fields carry no
+/// signature. Called inside the class's type-param scope so a `T` in
+/// the member signature resolves to `TypeParam`.
+fn record_member(
+    ctx: &mut LowerCtx,
+    class_name: &str,
+    self_class: Option<axle_hir::TypeId>,
+    span: Span,
+    m: &ClassMember,
+) {
+    match m {
+        ClassMember::Method(meth) => record_method(ctx, class_name, self_class, span, meth),
+        ClassMember::Constructor(ctor) => SignatureVisitor::record_with_self(
+            ctx,
+            SignatureDesc {
+                fn_name: &naming::ctor_of(class_name),
+                return_ty: axle_hir::HirType::Unit,
+                ast_params: &ctor.params,
+                span,
+                self_class,
+                is_async: false,
+            },
+        ),
+        ClassMember::Destructor(_) => SignatureVisitor::record_with_self(
+            ctx,
+            SignatureDesc {
+                fn_name: &naming::dtor_of(class_name),
+                return_ty: axle_hir::HirType::Unit,
+                ast_params: &[],
+                span,
+                self_class,
+                is_async: false,
+            },
+        ),
+        ClassMember::Field(_) => {}
+    }
+}
+
+/// Record a method's provisional signature, mirroring
+/// `convert_method`: a method is an instance method iff it declares a
+/// leading `self` receiver and is not `static`. The synthetic `self` is
+/// prepended via `self_class`, so an instance method's explicit `self`
+/// must be STRIPPED from the user params — else the recorded arity is
+/// `2 + n` against the real `1 + n`, a spurious `E0006` at a forward
+/// call. An associated function (no `self`) records no receiver.
+fn record_method(
+    ctx: &mut LowerCtx,
+    class_name: &str,
+    self_class: Option<axle_hir::TypeId>,
+    span: Span,
+    meth: &axle_ast::declaration::FunctionDecl,
+) {
+    let ty = types::resolve_type_silent(ctx, &meth.return_type, span);
+    let key = naming::qualify(class_name, &meth.name);
+    let has_self = meth.params.first().is_some_and(|p| {
+        p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, axle_ast::AxleType::Inferred)
+    });
+    let is_instance = has_self && !meth.is_static;
+    let member_self = if is_instance { self_class } else { None };
+    let user_params: &[_] = if is_instance {
+        &meth.params[1..]
+    } else {
+        &meth.params
+    };
+    SignatureVisitor::record_with_self(
+        ctx,
+        SignatureDesc {
+            fn_name: &key,
+            return_ty: ty,
+            ast_params: user_params,
+            span,
+            self_class: member_self,
+            is_async: meth.is_async,
+        },
+    );
+}
+
 impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
     fn on_function(
         &mut self,
@@ -153,70 +232,18 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         // declaration is registered, which `preregister_ids` rules out
         // by walking the AST in declaration order before this pass.
         let self_class = ctx.naming.ids.lookup_type(&c.name);
-        for m in &c.members {
-            match m {
-                ClassMember::Method(meth) => {
-                    let ty = types::resolve_type_silent(ctx, &meth.return_type, span);
-                    let key = naming::qualify(&c.name, &meth.name);
-                    // Mirror `convert_method`: a method is an instance method
-                    // iff it declares a leading `self` receiver (and is not
-                    // `static`). The provisional signature prepends the
-                    // synthetic `self` via `self_class` and must therefore
-                    // STRIP the explicit `self` from the user params — else the
-                    // recorded arity is `2 + n` against the real `1 + n`, a
-                    // spurious `E0006` at a forward call. An associated
-                    // function (no `self`) records no receiver.
-                    let has_self = meth.params.first().is_some_and(|p| {
-                        p.name == naming::SELF_PARAM_NAME
-                            && matches!(p.param_type, axle_ast::AxleType::Inferred)
-                    });
-                    let is_instance = has_self && !meth.is_static;
-                    let member_self = if is_instance { self_class } else { None };
-                    let user_params: &[_] = if is_instance {
-                        &meth.params[1..]
-                    } else {
-                        &meth.params
-                    };
-                    Self::record_with_self(
-                        ctx,
-                        SignatureDesc {
-                            fn_name: &key,
-                            return_ty: ty,
-                            ast_params: user_params,
-                            span,
-                            self_class: member_self,
-                            is_async: meth.is_async,
-                        },
-                    );
-                }
-                ClassMember::Constructor(ctor) => {
-                    Self::record_with_self(
-                        ctx,
-                        SignatureDesc {
-                            fn_name: &naming::ctor_of(&c.name),
-                            return_ty: axle_hir::HirType::Unit,
-                            ast_params: &ctor.params,
-                            span,
-                            self_class,
-                            is_async: false,
-                        },
-                    );
-                }
-                ClassMember::Destructor(_) => {
-                    Self::record_with_self(
-                        ctx,
-                        SignatureDesc {
-                            fn_name: &naming::dtor_of(&c.name),
-                            return_ty: axle_hir::HirType::Unit,
-                            ast_params: &[],
-                            span,
-                            self_class,
-                            is_async: false,
-                        },
-                    );
-                }
-                ClassMember::Field(_) => {}
+        // Bind the class's type parameters so a method signature's `T` — bare
+        // (`value : T`) or nested in a function type (`cmp : (T, T) => i32`) —
+        // resolves to `TypeParam`, exactly as `function::convert_method`'s body
+        // scope does. Without this the provisional signature a *forward* call
+        // checks against (e.g. `sortBy` calling a later `__heapSortBy(cmp, …)`)
+        // would disagree with the body-lowered one, spuriously failing E0001.
+        let type_param_names: Vec<String> =
+            c.generic_params.iter().map(|p| p.name.clone()).collect();
+        ctx.with_type_param_scope(&type_param_names, |ctx| {
+            for m in &c.members {
+                record_member(ctx, &c.name, self_class, span, m);
             }
-        }
+        });
     }
 }
