@@ -6,7 +6,7 @@
 //!
 //! * **Invariants** — sema-vs-codegen contract violations (a
 //!   variant of `HirExprKind::Error` reaches codegen, an LLVM
-//!   index slips past `BUILTIN_NAMES`, a stdlib handle class
+//!   index slips past the `BUILTINS` table, a stdlib handle class
 //!   misses its synthetic ctor, …). Surface as
 //!   [`crate::error::CodegenError::Internal`] at the call site.
 //! * **Unsupported** — features the HIR accepts but the backend
@@ -98,6 +98,9 @@ pub const HIR_ERROR_REACHED_CODEGEN: &str =
     "HirExprKind::Error reached codegen — sema should have stopped compilation";
 pub const MATCH_TYPE_REACHED_CODEGEN: &str =
     "HirExprKind::MatchType reached codegen — sema must resolve every `match type`";
+pub const INDIRECT_CALLEE_NOT_FUNCTION: &str =
+    "HirCallTarget::Indirect callee is not `HirType::Function` — sema must type an \
+     indirect callee by its function signature";
 
 /// `CoroCreate` requires the coroutine lowering (frame alloc +
 /// `axle_coro_create`); reaching the dispatcher before it is wired
@@ -335,7 +338,6 @@ pub fn set_metadata_loop_failed(e: impl std::fmt::Display) -> String {
 
 pub const SREM_ABS_UNSUPPORTED_TY: &str = "abs builtin: unsupported integer type";
 pub const LLVM_ABS_NO_VALUE: &str = "@llvm.abs returned no value";
-pub const BUILTIN_ABS_ARITY: &str = "builtin abs: expected exactly one argument";
 
 // ── Slot / direct-local invariants — `hir_codegen::slot` ─────────────────
 

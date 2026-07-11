@@ -164,7 +164,7 @@ fn is_inline_friendly_return_depth(expr: &HirExpr, self_id: FunctionId, depth: u
         // function: `return self(args);` is direct self-recursion, and
         // `alwaysinline` on a self-recursive function is rejected by LLVM.
         HirExprKind::Call(call) => {
-            call.target != HirCallTarget::Function(self_id)
+            !matches!(&call.target, HirCallTarget::Function(fid) if *fid == self_id)
                 && call.args.iter().all(HirExpr::is_pure_arith_leaf)
         }
         HirExprKind::Cast(cast) if depth < MAX_CAST_DEPTH => {

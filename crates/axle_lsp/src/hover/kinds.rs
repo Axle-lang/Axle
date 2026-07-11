@@ -83,6 +83,7 @@ pub(super) fn describe_kind(kind: &HirExprKind, hir: &HirProgram) -> String {
         AwaitTimeout(_) => "await with deadline".into(),
         CoroCreate(_) => "async call (coroutine creation)".into(),
         Lambda(_) => "lambda expression".into(),
+        FnValue(_) => "function value".into(),
         NullCoalesce(_) => "null-coalesce (`??`)".into(),
         Error => "error-recovery placeholder".into(),
     }
@@ -117,7 +118,7 @@ fn describe_call_target(target: &HirCallTarget, hir: &HirProgram) -> String {
             crate::render::render_type_id(hir, *id)
         ),
         VectorBuiltin { shape, op } => format!("call — SIMD {}.{}", shape.name(), op.method_name()),
-        Lambda(_) => "call — lambda".into(),
+        Indirect(_) => "call — indirect (function value)".into(),
         Import(_) => "call — imported symbol".into(),
     }
 }

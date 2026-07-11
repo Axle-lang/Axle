@@ -171,6 +171,7 @@ impl HirExpr {
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::Error => false,
         }
@@ -259,6 +260,7 @@ impl HirExpr {
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::Error => None,
         }
@@ -331,6 +333,7 @@ impl HirExpr {
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::Error => None,
         }

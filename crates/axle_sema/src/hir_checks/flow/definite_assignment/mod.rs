@@ -390,6 +390,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
             | HirExprKind::Call(_)
             | HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)

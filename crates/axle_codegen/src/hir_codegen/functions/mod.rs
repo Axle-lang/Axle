@@ -303,6 +303,7 @@ mod tests {
             slot_class: axle_hir::SlotClass::default(),
             abi_attrs: axle_hir::ParamAbiAttrs::default(),
             container_move: Default::default(),
+            optional: false,
         }
     }
 
@@ -388,6 +389,7 @@ mod tests {
             slot_class: axle_hir::SlotClass::default(),
             abi_attrs: axle_hir::ParamAbiAttrs::default(),
             container_move: Default::default(),
+            optional: false,
         };
         let body = HirBlock::new(
             vec![HirStmt::new(

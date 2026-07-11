@@ -228,6 +228,7 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
         | HirExprKind::ScopedPath { .. }
         | HirExprKind::SelfExpr
         | HirExprKind::Lambda(_)
+        | HirExprKind::FnValue(_)
         | HirExprKind::Error => Vec::new(),
 
         // Remaining value forms — not await-hoisting sites here. The

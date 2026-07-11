@@ -208,6 +208,7 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         | HirExprKind::Global(_)
         | HirExprKind::SelfExpr
         | HirExprKind::Lambda(_)
+        | HirExprKind::FnValue(_)
         | HirExprKind::ScopedPath { .. }
         | HirExprKind::Error => {}
 
@@ -254,6 +255,11 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         HirExprKind::Unary(u) => v.visit_expr(&mut u.operand),
         HirExprKind::Call(c) => {
             v.visit_call_target(&mut c.target);
+            // Descend into an indirect call's callee expression (the
+            // function value being invoked) so mutating walkers reach it.
+            if let HirCallTarget::Indirect(callee) = &mut c.target {
+                v.visit_expr(callee);
+            }
             for a in c.args.iter_mut() {
                 v.visit_expr(a);
             }

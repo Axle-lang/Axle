@@ -53,7 +53,7 @@ pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef
 pub use signedness::{BoundsCheckPolicy, IndexSignedness, RangeSignedness, ScalarSignedness};
 pub use vector_op::{VectorElem, VectorOp, VectorShape};
 
-use crate::ids::{GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
+use crate::ids::{FunctionId, GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::ty::HirType;
 use axle_diagnostics::Span;
 
@@ -363,8 +363,18 @@ pub enum HirExprKind {
     CoroCreate(HirCoroCreate),
 
     // === Lambdas ===
-    /// Lambda body lives on `HirProgram.lambdas[id]`.
+    /// Lambda body lives on `HirProgram.lambdas[id]`. A non-capturing
+    /// lambda is hoisted to a top-level `HirFunction` by
+    /// `hir_builder::lambda_hoist` and this node is rewritten to
+    /// [`HirExprKind::FnValue`]; a `Lambda` surviving into a function body
+    /// is a capturing/rejected one and never reaches codegen.
     Lambda(LambdaId),
+    /// A first-class function value: the address of a top-level function
+    /// (a hoisted non-capturing lambda, or a named function referenced as a
+    /// value). Typed `HirType::Function(sig)`. Codegen lowers it to the
+    /// function pointer; an [`HirCallTarget::Indirect`] over it is an
+    /// indirect call.
+    FnValue(FunctionId),
 
     // === Error recovery ===
     /// Sema emitted a diagnostic on this node but kept the tree
@@ -405,7 +415,11 @@ mod tests {
         };
         let _ = HirCallTarget::Builtin(BuiltinId::new(3));
         let _ = HirCallTarget::Constructor(TypeId::new(4));
-        let _ = HirCallTarget::Lambda(LocalId::new(5));
+        let _ = HirCallTarget::Indirect(Box::new(HirExpr::error(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+        )));
         let _ = HirCallTarget::Import(ImportId::new(6));
     }
 

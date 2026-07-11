@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// Non-capturing lambdas as first-class function values. A lambda that
+// references only its own parameters (and globals / top-level fns) is
+// hoisted to a top-level function and yields a callable value of a
+// function type `(params) => ret`. Covers: a function-typed local, a
+// function-typed parameter (indirect call inside `apply`), a typed lambda
+// argument, and an untyped lambda whose parameter types are inferred from
+// the callee's declared function-type slot.
+
+fn apply(f : (i32) => i32, x : i32) : i32 {
+    return f(x);
+}
+
+fn combine(op : (i32, i32) => i32, a : i32, b : i32) : i32 {
+    return op(a, b);
+}
+
+fn main() : i32 {
+    // A function-typed local holding a typed lambda, called indirectly.
+    let inc : (i32) => i32 = (x : i32) => x + 1;
+    if (inc(9) != 10) { return 1; }
+
+    // A typed lambda passed as an argument (indirect call inside `apply`).
+    if (apply((n : i32) => n * 2, 20) != 40) { return 2; }
+
+    // An untyped lambda argument — `a`, `b` infer from `(i32, i32) => i32`.
+    if (combine((a, b) => a - b, 50, 8) != 42) { return 3; }
+
+    // A lambda that reads its own parameter's field is still non-capturing.
+    if (apply((n) => n * n, 6) != 36) { return 4; }
+    return 0;
+}

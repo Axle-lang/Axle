@@ -394,6 +394,7 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
             | HirExprKind::Error => {}
         }
         walk_hir_expr(self, expr);

@@ -153,7 +153,14 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // means resolution was skipped — an internal error, never user-facing.
         HirExprKind::MatchType(_) => Err(internal_err(msg::MATCH_TYPE_REACHED_CODEGEN)),
 
+        // A non-capturing lambda is hoisted to a top-level function by sema
+        // and rewritten to `FnValue`; a surviving `Lambda` is a
+        // capturing/rejected one and must never reach codegen.
         HirExprKind::Lambda(_) => stubs::lambda(cg),
+        HirExprKind::FnValue(fid) => {
+            let f = cg.resolve_function(*fid)?;
+            Ok(f.as_global_value().as_pointer_value().into())
+        }
 
         HirExprKind::NullCoalesce(nc) => control::null_coalesce(cg, nc, &expr.ty),
 

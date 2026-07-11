@@ -174,7 +174,7 @@ impl<'a> Collector<'a> {
             HirCallTarget::Builtin(_)
             | HirCallTarget::Constructor(_)
             | HirCallTarget::VectorBuiltin { .. }
-            | HirCallTarget::Lambda(_)
+            | HirCallTarget::Indirect(_)
             | HirCallTarget::Import(_) => return,
         };
         let Some(callee) = crate::signature_help::resolve_callee(call, self.hir) else {

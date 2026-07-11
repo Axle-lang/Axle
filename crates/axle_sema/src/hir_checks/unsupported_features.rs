@@ -138,7 +138,7 @@ impl<'a> UnsupportedCheck<'a> {
                 }
                 HirCallTarget::Constructor(_)
                 | HirCallTarget::TraitMethod { .. }
-                | HirCallTarget::Lambda(_)
+                | HirCallTarget::Indirect(_)
                 | HirCallTarget::Import(_) => {
                     self.errors
                         .push(SemanticError::spawn_target_not_direct(span));

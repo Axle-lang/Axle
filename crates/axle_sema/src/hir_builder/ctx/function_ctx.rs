@@ -67,6 +67,12 @@ pub(crate) struct FunctionCtx {
     pub(in crate::hir_builder) next_local_id: IdAllocator<LocalId>,
     /// Per-function `ParamId` counter.
     pub(in crate::hir_builder) next_param_id: IdAllocator<ParamId>,
+    /// The expected function signature for the **next** lambda expression
+    /// lowered, set by a call/`let` site right before it converts a lambda
+    /// argument or initialiser. `lambda::check` `take()`s it to type an
+    /// untyped lambda parameter (`(a, b) => …`) from its context. `None`
+    /// outside that narrow window.
+    pub(crate) expected_lambda_sig: Option<axle_hir::FunctionSig>,
     /// Declared return type of the function currently being lowered, pinned
     /// by `HirFunctionBuilder::build` around the body walk. `None` outside a
     /// body (or for the rare builder path that doesn't set it). Read by
@@ -105,6 +111,7 @@ impl FunctionCtx {
             current_return_type: None,
             next_local_id: IdAllocator::new(0),
             next_param_id: IdAllocator::new(0),
+            expected_lambda_sig: None,
             unsafe_depth: 0,
             const_bool_locals: HashMap::new(),
         }

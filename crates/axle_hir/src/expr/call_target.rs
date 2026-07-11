@@ -13,15 +13,13 @@ use crate::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, Ty
 /// Which callable a `Call` resolves to.
 ///
 /// Variant support asymmetry: `Function` / `Method` / `Constructor`
-/// / `Builtin` / `VectorBuiltin` are fully supported. `Lambda` and
-/// `Import` are accepted by sema (so analysis on partial programs
-/// keeps walking) but rejected by
-/// `axle_codegen::hir_codegen::calls` with
+/// / `Builtin` / `VectorBuiltin` / `Indirect` are fully supported.
+/// `Import` is accepted by sema (so analysis on partial programs keeps
+/// walking) but rejected by `axle_codegen::hir_codegen::calls` with
 /// `Unsupported(call_target_not_implemented(...))`. The HIR is
-/// deliberately more expressive than the backend so closure
-/// conversion / link-time import resolution can land independently
-/// without retooling the IR shape.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// deliberately more expressive than the backend so link-time import
+/// resolution can land independently without retooling the IR shape.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum HirCallTarget {
     /// Top-level function.
     Function(FunctionId),
@@ -46,8 +44,12 @@ pub enum HirCallTarget {
     /// the builtin. Codegen lowers via
     /// `crates/axle_codegen/src/hir_codegen/vector_builtins/`.
     VectorBuiltin { shape: VectorShape, op: VectorOp },
-    /// Closure captured as a local. **Codegen rejects.**
-    Lambda(LocalId),
+    /// Indirect call through a function value — the callee expression is
+    /// anything of `HirType::Function` (a `Local` / `Param` holding a
+    /// lambda / function value, an `FnValue`, a field read). Codegen loads
+    /// the pointer and emits an indirect call whose signature comes from the
+    /// callee's stamped `FunctionSig`.
+    Indirect(Box<HirExpr>),
     /// Imported symbol, resolved at link time. **Codegen rejects.**
     Import(ImportId),
 }
@@ -67,7 +69,7 @@ impl HirCallTarget {
             | HirCallTarget::Builtin(_)
             | HirCallTarget::Constructor(_)
             | HirCallTarget::VectorBuiltin { .. }
-            | HirCallTarget::Lambda(_)
+            | HirCallTarget::Indirect(_)
             | HirCallTarget::Import(_) => None,
         }
     }
@@ -146,7 +148,11 @@ mod tests {
                 shape,
                 op: VectorOp::Splat,
             },
-            HirCallTarget::Lambda(LocalId::new(0)),
+            HirCallTarget::Indirect(Box::new(HirExpr::error(
+                crate::ids::HirNodeId::new(0),
+                axle_diagnostics::Span::dummy(),
+                crate::ty::HirType::Unit,
+            ))),
             HirCallTarget::Import(ImportId::new(0)),
         ];
         for t in non_function {

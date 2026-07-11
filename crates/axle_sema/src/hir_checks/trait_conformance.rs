@@ -424,6 +424,7 @@ mod tests {
             slot_class: Default::default(),
             abi_attrs: Default::default(),
             container_move: Default::default(),
+            optional: false,
         };
         let rest: Vec<HirParameter> = params
             .into_iter()
@@ -437,6 +438,7 @@ mod tests {
                 slot_class: Default::default(),
                 abi_attrs: Default::default(),
                 container_move: Default::default(),
+                optional: false,
             })
             .collect();
         HirFunction {
@@ -485,6 +487,7 @@ mod tests {
                     slot_class: Default::default(),
                     abi_attrs: Default::default(),
                     container_move: Default::default(),
+                    optional: false,
                 })
                 .collect(),
             return_type: ret,

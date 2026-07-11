@@ -217,6 +217,10 @@ pub enum ErrorCode {
     /// dereference of a `ptr<T>`, or a `i64 ↔ ptr<T>` cast. Confines
     /// the unchecked surface so it is grep-exhaustive in `unsafe`.
     E0707,
+    /// `getUnchecked` / `setUnchecked` (a bounds-guard-skipping array
+    /// access) used outside an `unsafe { … }` block. Keeps the
+    /// unchecked-index surface confined to `unsafe`, like E0707.
+    E0708,
     /// `spawn` cannot schedule a `#[axle_native]` function — the
     /// Rust-side ABI does not match the spawn thunk's argument
     /// unpack.
@@ -294,6 +298,12 @@ pub enum ErrorCode {
     /// have no defined round-trip. Gated in sema so codegen never has to
     /// reject the type with an internal error.
     E0729,
+    /// A lambda parameter's type cannot be inferred: it is untyped and the
+    /// lambda is not in a position that supplies an expected function type
+    /// (a call argument against a `(T, T) => …` slot, or a typed `let`).
+    /// Distinct from the capturing-closure rejection (E0700). Hint: annotate
+    /// the parameters, or use the lambda where its function type is known.
+    E0730,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -329,9 +339,9 @@ error_code_wire!(
     E0017, E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0026, E0027, E0028, E0029, E0030,
     E0031, E0032, E0033, E0034, E0281, E0282, E0283, E0292, E0293, E0294, E0501, E0504, E0505,
     E0506, E0508, E0509, E0510, E0511, E0512, E0513, E0517, E0518, E0601, E0602, E0603, E0604,
-    E0605, E0606, E0608, E0609, E0700, E0701, E0703, E0705, E0707, E0710, E0711, E0712, E0713,
-    E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726,
-    E0727, E0728, E0729,
+    E0605, E0606, E0608, E0609, E0700, E0701, E0703, E0705, E0707, E0708, E0710, E0711, E0712,
+    E0713, E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725,
+    E0726, E0727, E0728, E0729, E0730,
 );
 
 impl fmt::Display for ErrorCode {

@@ -50,8 +50,8 @@ pub(super) fn run(program: &mut HirProgram) {
     let abs_id = match abs_builtin_id() {
         Some(id) => id,
         // No `abs` builtin registered → nothing to rewrite. Should
-        // never happen in production (`BUILTIN_NAMES` is append-only)
-        // but a missing entry must not panic the pipeline.
+        // never happen in production (the `BUILTINS` table is
+        // append-only) but a missing entry must not panic the pipeline.
         None => return,
     };
     let mut p = AbsIdiom { abs_id };
@@ -60,10 +60,7 @@ pub(super) fn run(program: &mut HirProgram) {
 
 /// Resolve `BuiltinId` for `fn_name::ABS` once per pipeline run.
 fn abs_builtin_id() -> Option<BuiltinId> {
-    axle_hir::builtins::BUILTIN_NAMES
-        .iter()
-        .position(|n| *n == fn_name::ABS)
-        .map(|i| BuiltinId::new(i as u32))
+    axle_hir::builtins::id_for(fn_name::ABS)
 }
 
 struct AbsIdiom {

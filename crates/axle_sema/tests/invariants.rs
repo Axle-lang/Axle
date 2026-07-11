@@ -664,32 +664,48 @@ fn catch_arm_binds_caught_variable() {
     );
 }
 
-/// **Invariant**: `(x: i32) => x + 1` reaches `HirExprKind::Lambda`
-/// and is rejected by sema's `checks::unsupported_features` walker
-/// with E0700, *before* codegen runs.
-///
-/// `hir_builder::expr::ctrl::lambda::check` builds
-/// `HirExprKind::Lambda(LambdaId)` ; the walker at
-/// `checks::unsupported_features::visit_expr` is the unique
-/// gatekeeper that produces a span-pointed diagnostic. Without it,
-/// codegen would surface a spanless `Unsupported feature: lambda`.
+/// **Invariant**: a lambda that captures an enclosing binding is rejected
+/// with E0700 (non-capturing-only lowering). `lambda::check` detects the
+/// capture at build time and yields an `Error` node with a span-pointed
+/// diagnostic, so codegen never sees a capturing closure.
 #[test]
-fn lambda_rejected_with_e0700_via_unsupported_walker() {
+fn capturing_lambda_rejected_with_e0700() {
     let src = r#"
-        fn main() : void {
-            let f = (a, b) => a + b;
+        fn main() : i32 {
+            let k : i32 = 3;
+            let f : (i32) => i32 = (x : i32) => x + k;
+            return f(1);
         }
     "#;
-    let errs = analyze(src).expect_err("lambda expression must produce diagnostics");
+    let errs = analyze(src).expect_err("a capturing lambda must produce diagnostics");
     assert!(
         errs.iter()
             .any(|e| e.code == axle_sema::error::ErrorCode::E0700),
-        "lambda was not rejected by `checks::unsupported_features` \
-         with E0700 — the gatekeeper that prevents codegen from \
-         seeing `HirExprKind::Lambda` has regressed. Diagnostics: {:?}",
+        "a capturing lambda was not rejected with E0700 — the \
+         non-capturing-only gate in `lambda::check` has regressed. \
+         Diagnostics: {:?}",
         errs.iter()
             .map(|e| (e.code, &e.message))
             .collect::<Vec<_>>()
+    );
+}
+
+/// **Invariant**: a non-capturing lambda now compiles cleanly — it is
+/// hoisted to a top-level function and yields a first-class function value
+/// (`HirExprKind::FnValue`), so `let inc = …; inc(x)` analyses without error.
+#[test]
+fn non_capturing_lambda_compiles() {
+    let src = r#"
+        fn main() : i32 {
+            let inc : (i32) => i32 = (x : i32) => x + 1;
+            return inc(41);
+        }
+    "#;
+    assert!(
+        analyze(src).is_ok(),
+        "a non-capturing lambda must compile (hoisted to a function value); \
+         got {:?}",
+        analyze(src).err()
     );
 }
 

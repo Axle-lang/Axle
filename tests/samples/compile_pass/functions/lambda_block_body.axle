@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// Block-body lambdas: `(params) => { statements; return expr; }`. The block
+// may declare locals and return via `return`; the return type is taken from
+// the expected function-type slot (or the trailing result). Covers a
+// function-typed local, an inferred untyped block-body lambda argument, and a
+// nested `if` inside the body.
+fn apply(f : (i32) => i32, x : i32) : i32 {
+    return f(x);
+}
+
+fn main() : i32 {
+    // A function-typed local holding a block-body lambda.
+    let clamp : (i32) => i32 = (x : i32) => {
+        let v : i32 = x;
+        if (v < 0)   { v = 0; }
+        if (v > 100) { v = 100; }
+        return v;
+    };
+    if (clamp(150) != 100) { return 1; }
+    if (clamp(-7) != 0)    { return 2; }
+    if (clamp(42) != 42)   { return 3; }
+
+    // An untyped block-body lambda argument — its param and return type infer
+    // from `apply`'s `(i32) => i32` slot.
+    let r : i32 = apply((n) => {
+        let doubled : i32 = n * 2;
+        return doubled + 1;
+    }, 20);
+    if (r != 41) { return 4; }
+    return 0;
+}

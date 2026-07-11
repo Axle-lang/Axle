@@ -301,6 +301,7 @@ impl HirVisit for MovedOutCollector<'_> {
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
             | HirExprKind::Error => {}
         }
     }

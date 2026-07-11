@@ -278,11 +278,11 @@ impl<'a> HirVisit for BodyScanner<'a> {
                     // (the caller emits its post-call poll).
                     self.unresolvable = true;
                 }
-                HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => {
-                    // A lambda body is opaque to this positional scan and
-                    // an import is an unresolved cross-module callee — the
-                    // concrete throws-behaviour is unknown here, so stay
-                    // conservative (mirrors the `TraitMethod` arm above).
+                HirCallTarget::Indirect(_) | HirCallTarget::Import(_) => {
+                    // An indirect call through a function value has no
+                    // resolvable callee here and an import is an unresolved
+                    // cross-module callee — the concrete throws-behaviour is
+                    // unknown, so stay conservative (mirrors `TraitMethod`).
                     // Assuming non-throwing could drop the caller's
                     // post-call unwind poll and let an exception silently
                     // skip its handler; the taint only ever adds a poll.
@@ -473,7 +473,12 @@ mod tests {
             Span::dummy(),
             HirType::Unit,
             HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Lambda(axle_hir::LocalId::new(0)),
+                target: HirCallTarget::Indirect(Box::new(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::Unit,
+                    HirExprKind::Local(axle_hir::LocalId::new(0)),
+                ))),
                 args: vec![],
                 callee_span: Span::dummy(),
                 effect: Default::default(),

@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0700
+// Non-capturing lambdas only: a lambda that reads an enclosing local
+// (`k`) captures it, which needs a closure environment that is not yet
+// built. Rejected with E0700 and a hint to make the lambda self-contained.
+fn main() : i32 {
+    let k : i32 = 3;
+    let f : (i32) => i32 = (x : i32) => x + k;
+    return f(1);
+}

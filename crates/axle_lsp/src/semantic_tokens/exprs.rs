@@ -28,7 +28,7 @@ pub(super) fn color_expr(c: &mut TokenCollector, expr: &HirExpr) {
                 c.push_callee(call.callee_span, Tok::Method)
             }
             HirCallTarget::Constructor(class) => c.push(call.callee_span, c.type_token_for(class)),
-            HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => {}
+            HirCallTarget::Indirect(_) | HirCallTarget::Import(_) => {}
         },
         HirExprKind::StringLiteral(_) | HirExprKind::CharLiteral(_) => {
             c.push(expr.span, Tok::String)

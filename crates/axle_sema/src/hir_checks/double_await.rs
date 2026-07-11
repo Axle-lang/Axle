@@ -330,6 +330,7 @@ impl<'a> HirVisit for DoubleAwait<'a> {
             | HirExprKind::FutureIsDone(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
             | HirExprKind::Call(_)
             | HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)

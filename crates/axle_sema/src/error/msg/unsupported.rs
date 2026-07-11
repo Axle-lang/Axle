@@ -14,10 +14,19 @@ use crate::error::SemanticError;
 impl SemanticError {
     def_error!(
         lambda_not_implemented() = E0700,
-        "lambdas / closures are not yet implemented",
-        hint = "Use a top-level `fn` and pass it by name. \
-                Lambda lowering (capture analysis + closure conversion) \
-                is queued."
+        "closures that capture outer variables are not yet supported",
+        hint = "Make the lambda self-contained — reference only its own \
+                parameters, globals, and top-level functions (not an \
+                enclosing local, parameter, or `self`). A non-capturing \
+                lambda compiles; capturing closures are queued."
+    );
+
+    def_error!(
+        lambda_param_type_unresolved() = E0730,
+        "cannot infer the type of a lambda parameter",
+        hint = "Annotate the parameters (`(x : i32, y : i32) => …`), or pass \
+                the lambda where its function type is known (a call argument \
+                against a `(T, T) => …` parameter, or a typed `let`)."
     );
 
     def_error!(

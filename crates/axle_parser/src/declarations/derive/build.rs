@@ -154,6 +154,7 @@ impl Parser {
             ownership: OwnershipKind::Borrowed,
             span,
             noalias: false,
+            optional: false,
         }];
         if let Some(ty) = other_ty {
             params.push(Parameter {
@@ -162,6 +163,7 @@ impl Parser {
                 ownership: OwnershipKind::Borrowed,
                 span,
                 noalias: false,
+                optional: false,
             });
         }
         let method = FunctionDecl {

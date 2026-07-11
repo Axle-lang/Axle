@@ -254,6 +254,7 @@ impl HirVisit for AsyncRules<'_> {
                 | HirExprKind::FutureIsDone(_)
                 | HirExprKind::CoroCreate(_)
                 | HirExprKind::Lambda(_)
+                | HirExprKind::FnValue(_)
                 | HirExprKind::Call(_)
                 | HirExprKind::HeapAlloc(_)
                 | HirExprKind::StackAlloc(_)

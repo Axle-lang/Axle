@@ -49,6 +49,39 @@ fn test_parse_int_literal() {
     }
 }
 
+fn parse_expr_str(src: &str) -> ExpressionKind {
+    let tokens = axle_lexer::tokenize(src).expect("source lexes");
+    let mut parser = Parser::new(tokens);
+    parser
+        .parse_expression()
+        .unwrap_or_else(|e| panic!("parse error on {src:?}: {e:?}"))
+        .kind
+}
+
+#[test]
+fn test_parse_lambda_block_body_produces_block() {
+    // `(x : i32) => { x }` — a block body, distinct from an expression body.
+    let kind = parse_expr_str("(x : i32) => { x }");
+    let ExpressionKind::Lambda { params, body, .. } = kind else {
+        panic!("expected a Lambda, got {kind:?}");
+    };
+    assert_eq!(params.len(), 1);
+    assert!(
+        matches!(body, axle_ast::LambdaBody::Block(_)),
+        "a `=> {{ … }}` lambda must carry a Block body"
+    );
+}
+
+#[test]
+fn test_parse_lambda_expression_body_produces_expression() {
+    let kind = parse_expr_str("(a, b) => a - b");
+    let ExpressionKind::Lambda { body, params, .. } = kind else {
+        panic!("expected a Lambda, got {kind:?}");
+    };
+    assert_eq!(params.len(), 2);
+    assert!(matches!(body, axle_ast::LambdaBody::Expression(_)));
+}
+
 #[test]
 fn test_binding_power_assignment() {
     assert_eq!(infix_binding_power(&Token::Assign), Some((2, 1)));

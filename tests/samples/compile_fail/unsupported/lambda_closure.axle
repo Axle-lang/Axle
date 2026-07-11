@@ -1,4 +1,4 @@
-// EXPECT_ERROR: E0700
+// EXPECT_ERROR: E0730
 // Lambda / closure expressions need capture analysis + closure
 // conversion, not yet lowered. Use a named `fn` and pass it by name.
 // (Lambda params are untyped in the surface syntax: `(x, y) => …`.)
