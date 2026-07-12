@@ -69,3 +69,15 @@ pub const TBAA_LEAF_PTR: &str = "axle_ptr";
 /// Fallback leaf for unclassified types — loads carrying it opt out of
 /// TBAA entirely.
 pub const TBAA_LEAF_UNKNOWN: &str = "axle_unknown";
+
+/// Node-label prefix for a per-user-type struct-path TBAA descriptor
+/// (`!{ !"axle_struct.<id>", leaf0, i64 off0, leaf1, i64 off1, … }`).
+/// The `<id>` suffix (the type's interned `TypeId`) makes each user
+/// type's descriptor a distinct metadata identity, so two structurally
+/// identical structs never collapse and a field access on one is never
+/// assumed to alias a field access on the other. A field access tag
+/// `!{ struct_node, field_leaf, i64 offset }` names this node as its
+/// base type, giving LLVM's struct-path alias analysis the containment
+/// (`struct` aliases every field under it) and the field disjointness
+/// (two fields at distinct offsets do not alias).
+pub const TBAA_STRUCT_PREFIX: &str = "axle_struct";

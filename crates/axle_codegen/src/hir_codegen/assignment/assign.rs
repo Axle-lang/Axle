@@ -8,10 +8,11 @@
 use super::lvalue::lvalue_ptr;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::numeric::coerce_numeric;
+use crate::hir_codegen::optimization::tbaa;
 use crate::hir_codegen::{HeapPtrSlot, ProgramCodegen};
 use crate::labels;
 use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType};
-use inkwell::values::{BasicValueEnum, FloatValue, IntValue, PointerValue};
+use inkwell::values::{BasicValueEnum, FloatValue, InstructionValue, IntValue, PointerValue};
 
 /// Lower `target = value`: resolve the lvalue pointer, coerce the RHS
 /// to the slot width (and `Bool`→`i8` array-storage shape), store, then
@@ -38,6 +39,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
         v
     };
     let store_inst = cg.typed_store(ptr, stored, target_ty)?;
+    attach_field_tbaa_store(cg, target, store_inst);
     refresh_local_cache_after_store(cg, target, v);
     track_pending_store_for_dse(cg, target, store_inst);
     record_gep_store_forwarding(cg, target, ptr, stored);
@@ -70,6 +72,7 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
         cg.mcg.type_mapper.map(result_ty)?
     };
     let loaded = cg.typed_load(storage_ty, ptr, result_ty, labels::LL_CPD_LOAD)?;
+    attach_field_tbaa_load(cg, target, loaded);
     let current = crate::hir_codegen::array_storage::narrow_to_hir(cg, loaded, result_ty)?;
     // The load consumed the slot's most recent store, so it can no
     // longer be treated as a dead pending store. Without this the
@@ -95,6 +98,7 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
         combined
     };
     let store_inst = cg.typed_store(ptr, stored, result_ty)?;
+    attach_field_tbaa_store(cg, target, store_inst);
     refresh_local_cache_after_store(cg, target, combined);
     track_pending_store_for_dse(cg, target, store_inst);
     record_gep_store_forwarding(cg, target, ptr, stored);
@@ -143,6 +147,43 @@ fn expect_int<'ctx>(v: BasicValueEnum<'ctx>) -> Result<IntValue<'ctx>, CodegenEr
     match v {
         BasicValueEnum::IntValue(iv) => Ok(iv),
         _ => Err(internal_err(msg::COMPOUND_BIT_NON_INTEGER)),
+    }
+}
+
+/// Refine a field store's flat `!tbaa` into its path-aware field tag,
+/// so LLVM can prove a write to `obj.x` does not alias a load of
+/// `obj.y` (distinct fields of the same struct) and reorder / vectorise
+/// across it. No-op for a non-`Field` target or a struct that is not
+/// fully describable as single-slot scalar/pointer fields — the flat
+/// tag `typed_store` already stamped stands, staying conservatively
+/// sound. Shared by `assign` / `compound` / `super::inc_dec`.
+pub(super) fn attach_field_tbaa_store<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    target: &HirLValue,
+    store_inst: InstructionValue<'ctx>,
+) {
+    if let HirLValue::Field { index, origin, .. } = target {
+        if let Some(plan) = tbaa::field_tbaa_plan(cg, *origin, *index) {
+            cg.mcg
+                .tbaa
+                .attach_field_store(cg.context, store_inst, &plan);
+        }
+    }
+}
+
+/// Read-side counterpart of [`attach_field_tbaa_store`]: refine the flat
+/// `!tbaa` on a field load (the read half of a `+=` / `++` RMW on
+/// `obj.field`) into its path-aware field tag. Same describability
+/// guard, same conservative fallback.
+pub(super) fn attach_field_tbaa_load<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    target: &HirLValue,
+    loaded: BasicValueEnum<'ctx>,
+) {
+    if let HirLValue::Field { index, origin, .. } = target {
+        if let Some(plan) = tbaa::field_tbaa_plan(cg, *origin, *index) {
+            cg.mcg.tbaa.attach_field_load(cg.context, loaded, &plan);
+        }
     }
 }
 

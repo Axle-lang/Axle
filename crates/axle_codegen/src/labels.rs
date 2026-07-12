@@ -546,6 +546,15 @@ pub fn ll_user_struct_name(name: &str) -> String {
     format!("T.{}", name)
 }
 
+/// Node-label string for a user type's struct-path TBAA descriptor,
+/// `axle_struct.{id}` (prefix from `axle_common::abi::llvm_md`). Keyed
+/// on the interned `TypeId` so each user type owns a distinct metadata
+/// node — identity, not structural equality, is what LLVM's struct-path
+/// TBAA relies on to disjoin one type's fields from another's.
+pub fn ll_tbaa_struct_node(id: u32) -> String {
+    format!("{}.{}", axle_common::abi::llvm_md::TBAA_STRUCT_PREFIX, id)
+}
+
 // ── Fixed-name LLVM intrinsics ───────────────────────────────────────────────
 // The non-parametric counterparts of the `ll_*_intrinsic(width)` factories
 // below. Centralised here (with the factories) so one file answers "what LLVM

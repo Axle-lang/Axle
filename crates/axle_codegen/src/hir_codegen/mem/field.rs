@@ -14,7 +14,7 @@
 use super::cached_struct_field_gep;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
-use crate::hir_codegen::optimization::{dereferenceable_md, nonnull_md};
+use crate::hir_codegen::optimization::{dereferenceable_md, nonnull_md, tbaa};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
@@ -58,9 +58,19 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     let st = cg.resolve_struct_type(origin)?;
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
+    // Build the path-aware TBAA plan from the *logical* index before it
+    // is shifted to the physical slot — `field_tbaa_plan` does its own
+    // header shift off the layout.
+    let field_tbaa = tbaa::field_tbaa_plan(cg, origin, index);
     // Shift past the class `__type_id` header (no-op for structs).
-    let index = cg.phys_field_index(origin, index);
-    let gep = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
+    let phys_index = cg.phys_field_index(origin, index);
+    let gep = cached_struct_field_gep(
+        cg,
+        st,
+        recv_ptr,
+        phys_index,
+        &labels::ll_field_gep(phys_index),
+    )?;
     // Forward a repeated `obj.field` read in the same block: the field
     // GEP is CSE'd (same SSA pointer), so a prior load through it is
     // still valid until a store/call invalidates the cache. Mirrors the
@@ -74,6 +84,12 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     let loaded = cg.typed_load(llvm_ty, gep, result_ty, labels::LL_FIELD_LOAD)?;
     nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs);
     attach_dereferenceable(cg, loaded, load_attrs);
+    // Refine the flat per-primitive `!tbaa` `typed_load` stamped into the
+    // path-aware field tag (distinct fields prove non-aliasing) when the
+    // parent struct is fully describable; otherwise the flat tag stands.
+    if let Some(plan) = field_tbaa {
+        cg.mcg.tbaa.attach_field_load(cg.context, loaded, &plan);
+    }
     cg.seed_field_load(gep, loaded);
     Ok(loaded)
 }

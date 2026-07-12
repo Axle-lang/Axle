@@ -15,8 +15,8 @@
 //! `x++` follows IEEE 754 (saturates at ±Inf).
 
 use super::assign::{
-    apply_arith_op, record_gep_store_forwarding, refresh_local_cache_after_store,
-    track_pending_store_for_dse,
+    apply_arith_op, attach_field_tbaa_load, attach_field_tbaa_store, record_gep_store_forwarding,
+    refresh_local_cache_after_store, track_pending_store_for_dse,
 };
 use super::lvalue::lvalue_ptr;
 use crate::error::{internal_err, msg, CodegenError};
@@ -50,6 +50,7 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     // between the two callers, and a raw load silently strips the
     // aliasing info the optimiser uses.
     let loaded = cg.typed_load(storage_ty, ptr, result_ty, labels::LL_ID_LOAD)?;
+    attach_field_tbaa_load(cg, target, loaded);
     let current = crate::hir_codegen::array_storage::narrow_to_hir(cg, loaded, result_ty)?;
     // The load consumed the slot's most recent store; drop it from the
     // pending-store DSE tracker so the upcoming increment store doesn't
@@ -77,6 +78,7 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
         new_val
     };
     let store_inst = cg.typed_store(ptr, stored, result_ty)?;
+    attach_field_tbaa_store(cg, target, store_inst);
     refresh_local_cache_after_store(cg, target, new_val);
     track_pending_store_for_dse(cg, target, store_inst);
     // `arr[i]++` writes through `ptr` and must invalidate / refresh

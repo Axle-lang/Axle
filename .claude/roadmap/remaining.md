@@ -1298,13 +1298,18 @@ sema-stamped and read off the field; the per-callee facts (`purity`,
 `termination`, `arena_usage`, `throws`) are program maps read at
 declaration time, not call-node facts.
 
-The one residual — TBAA leaf (`optimization/metadata/tbaa.rs`), pointer
-alignment, Bool/Char range — is matched on `&HirType` but is a pure total
-function of the type (no competing sema decision), so there is nothing to
-diverge today. It becomes a real "sema decides" win only when §6.3 makes
-the alias class hierarchical (per-field offsets + scoped `noalias`); at
-that point stamp an `AliasClass`/`AccessMetadata` on the access nodes and
-thread it to `typed_load`/`typed_store`.
+The residual leaf-classification facts — TBAA leaf
+(`optimization/metadata/tbaa/`), pointer alignment, Bool/Char range — are
+matched on `&HirType`/the registered layout but are a pure total function
+of the type (no competing sema decision), so there is nothing to diverge
+today. Path-aware struct-field TBAA (per-`(TypeId, field offset)` access
+tags, clang's struct-path scheme) is landed codegen-locally in
+`tbaa/plan.rs`: the offsets come from the same `TargetData` oracle the
+field GEPs use, so the tag can never claim an offset the GEP disagrees
+with. The remaining "sema decides" win is scoped `noalias` (§6.3): once
+an aliasing analysis stamps disjoint-provenance facts, stamp an
+`AliasScope` on the access nodes and thread it to
+`typed_load`/`typed_store`.
 
 #### 6.3 LLVM metadata polish (sprint-01 LLVM_EMISSION_GAPS)
 

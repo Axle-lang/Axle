@@ -14,8 +14,10 @@ inline literals at the attach site. The constants:
   `KIND_DEREFERENCEABLE` (`"dereferenceable"`), `KIND_ALIGN` (`"align"`),
   `KIND_PROF` (`"prof"`), and the branch-weights tag `BRANCH_WEIGHTS`
   (`"branch_weights"`);
-- TBAA node names — `TBAA_ROOT` (`"axle_root"`) and the per-scalar leaves
-  `TBAA_LEAF_{I8,I16,I32,I64,F32,F64,BOOL,CHAR,PTR,UNKNOWN}`.
+- TBAA node names — `TBAA_ROOT` (`"axle_root"`), the per-scalar leaves
+  `TBAA_LEAF_{I8,I16,I32,I64,F32,F64,BOOL,CHAR,PTR,UNKNOWN}`, and the
+  struct-path descriptor prefix `TBAA_STRUCT_PREFIX` (`"axle_struct"`,
+  formatted per-`TypeId` by `labels::ll_tbaa_struct_node`).
 
 Every module under `optimization/metadata/` reads the kind id off this
 table (`context.get_kind_id(llvm_md::KIND_TBAA)`, …) before
@@ -29,17 +31,53 @@ shape each.
 
 ## `!tbaa` (Type-Based Alias Analysis)
 
-`optimization/metadata/tbaa.rs` — on every typed `load`/`store`. Lets LLVM prove two loads can't alias (different types).
+`optimization/metadata/tbaa/` — on every typed `load`/`store`. Lets LLVM
+prove two accesses can't alias. Two layered schemes; the folder splits
+into `class.rs` (alias classification), `tree.rs` (memoised metadata node
+cache + attachers), `plan.rs` (layout glue).
 
-TBAA tree:
+**Flat per-primitive** — the fallback `attach_load` / `attach_store`
+reach for any typed access:
 ```
 root
 ├── axle_i8 / axle_i16 / axle_i32 / axle_i64
 ├── axle_f32 / axle_f64
 ├── axle_bool / axle_char
-├── axle_ptr (all pointer variants collapse here)
-└── (per-struct nodes — future, see roadmap)
+└── axle_ptr (all pointer variants collapse here)
 ```
+An access tag is `!{ leaf, leaf, i64 0 }`; a SIMD `Vec` takes its lane's
+leaf; an inline aggregate (static array, struct value) resolves to
+`Unknown` and opts out entirely.
+
+**Path-aware struct fields** (clang's struct-path TBAA) — refines a
+genuine `obj.field` access whose parent type and byte offset are exactly
+known. Per user `TypeId` a struct node
+`!{ !"axle_struct.<id>", leaf0, i64 off0, leaf1, i64 off1, … }` lists
+every physical field (RTTI `__type_id` header included as its real
+`i32`); a field access tag is `!{ struct_node, field_leaf, i64 offset }`.
+`mem/field.rs::field` (reads) and `assignment/{assign,inc_dec}` (writes)
+call `tbaa::field_tbaa_plan(cg, origin, logical_index)` and replace the
+flat tag with the field tag. This proves:
+- **field disjointness** — `A.x @0` and `A.y @8` are distinct offsets of
+  the same struct node, so a loop reading one field and writing another
+  may reorder / CSE / vectorise;
+- **containment** — the access type is the *scalar leaf*, so the field
+  still may-alias a plain scalar access of the same type, and a
+  whole-struct access aliases every field under it.
+
+**Soundness (a wrong tree miscompiles silently, `verify()` won't catch
+it):** a struct node is built only when *every* physical field is a
+single known scalar/pointer slot (`class::field_leaf`) **and** the LLVM
+slot count matches the expected `header + fields (+ trailing tag)`
+layout; offsets come from the same `TargetData` oracle the field GEPs
+use. Any inline-aggregate field (SIMD `Vec`, static array, tuple,
+`Range`, tagged `Nullable<scalar>`, inline user struct) makes the whole
+struct opt back to the flat scheme, so a whole-aggregate access is never
+falsely disjoined from a field access. Value structs are held in SSA
+(insert/extractvalue), so path tags fire on heap / arena / borrowed
+receivers — the field node label `TBAA_STRUCT_PREFIX` lives in
+`axle_common::abi::llvm_md`, the per-id name factory in
+`labels::ll_tbaa_struct_node`.
 
 Gain: 5-10% on array-heavy code, up to 30% on SIMD-able code.
 

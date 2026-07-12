@@ -1,0 +1,98 @@
+// EXPECTED_EXIT: 0
+// Path-aware struct-field TBAA (axle_codegen optimization::metadata::tbaa).
+// Two sibling fields of one struct get distinct `!tbaa` field access tags,
+// so at -O3 LLVM may prove `p.x` and `p.y` do not alias and reorder / CSE /
+// vectorise a "read one field, write another" loop. Every result is checked
+// against an independent accumulator, so a WRONG disjointness that reordered
+// a write past a real read — or a broken containment relation that hoisted a
+// field read above a whole-aggregate write — would corrupt an output and
+// exit non-zero. `module.verify()` does not catch such an aliasing
+// miscompile; only running the optimised binary does.
+//
+// `argc()` seeds the values and loop bound so the optimiser cannot
+// constant-fold the loops away (argv[0] is always present, so `seed == 1`
+// in the harness), keeping the field arithmetic live at runtime.
+
+use std::system::process::argc;
+
+struct Vec2 {
+    x : i32;
+    y : i32;
+}
+
+// A heap class carries a leading `__type_id` RTTI header, so its user
+// fields sit at shifted offsets — exercises the class path of the field
+// descriptor (header slot + fields), distinct from the value-struct path.
+class Box {
+    a : i32;
+    b : i32;
+
+    constructor(pa : i32, pb : i32) {
+        self.a = pa;
+        self.b = pb;
+    }
+}
+
+// Nested inline struct field: `Outer.inner` is an inline aggregate, so
+// `Outer` opts OUT of path-aware TBAA (its accesses keep the flat scheme),
+// while `Inner`'s own scalar fields stay path-aware. A whole-field replace
+// of `inner` followed by a nested read proves containment holds.
+struct Inner {
+    x : i32;
+    y : i32;
+}
+
+struct Outer {
+    id    : i32;
+    inner : Inner;
+}
+
+fn main() : i32 {
+    let seed : i32 = argc(); // opaque to the optimizer (1 in the harness)
+    let n : i32 = 40 + seed; // opaque loop bound
+
+    // --- value-struct field disjointness (read x, write y in a loop) ---
+    let v : Vec2 = Vec2 { x: seed, y: 0 };
+    for (i of 0..n) {
+        v.x = v.x + i;   // read+write x
+        v.y = v.y + v.x; // read x, read+write y
+    }
+    let vx_ref : i32 = seed;
+    let vy_ref : i32 = 0;
+    for (j of 0..n) {
+        vx_ref = vx_ref + j;
+        vy_ref = vy_ref + vx_ref;
+    }
+    if (v.x != vx_ref) { exit(11); }
+    if (v.y != vy_ref) { exit(12); }
+
+    // --- heap-class field disjointness (RTTI-header layout) ---
+    let bx : Box = new Box(seed, 0);
+    for (k of 0..n) {
+        bx.a = bx.a + k;
+        bx.b = bx.b + bx.a;
+    }
+    let ba_ref : i32 = seed;
+    let bb_ref : i32 = 0;
+    for (m of 0..n) {
+        ba_ref = ba_ref + m;
+        bb_ref = bb_ref + ba_ref;
+    }
+    if (bx.a != ba_ref) { exit(21); }
+    if (bx.b != bb_ref) { exit(22); }
+
+    // --- containment: whole-aggregate write then field read ---
+    let o : Outer = Outer { id: seed, inner: Inner { x: 0, y: 0 } };
+    o.inner = Inner { x: seed * 3, y: seed * 7 }; // whole-field write of the sub-struct
+    if (o.inner.x != seed * 3) { exit(31); }       // must observe the write, not a stale value
+    if (o.inner.y != seed * 7) { exit(32); }
+    if (o.id != seed) { exit(33); }                // untouched sibling
+
+    // Mutate one nested scalar field; the sibling and outer id survive.
+    o.inner.x = o.inner.x + o.id;
+    if (o.inner.x != seed * 3 + seed) { exit(34); }
+    if (o.inner.y != seed * 7) { exit(35); }
+    if (o.id != seed) { exit(36); }
+
+    return 0;
+}
