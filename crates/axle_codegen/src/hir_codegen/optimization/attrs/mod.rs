@@ -4,6 +4,7 @@
 //! `inlinehint` / runtime-helper attribute set does this function /
 //! parameter deserve?" — never modify IR control flow.
 
+pub mod call_conv;
 pub mod fn_attrs;
 pub mod inline_hint;
 pub mod param_attrs;

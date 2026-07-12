@@ -80,6 +80,15 @@ pub const EXCEPTION_MESSAGE_FIELD_INDEX: u32 = 0;
 /// runtime exception slot's empty state.
 pub const NO_CLASS_ID: u32 = u32::MAX;
 
+/// LLVM `fastcc` calling-convention id (`llvm::CallingConv::Fast`). The
+/// single source for the numeric convention codegen stamps — via
+/// `FunctionValue::set_call_conventions` on an eligible definition and
+/// `CallSiteValue::set_call_convention` on its direct call sites — so the
+/// decl↔call convention stays symmetric from one constant (a mismatch is
+/// UB). Applied only to `Internal`, non-address-taken free functions
+/// (see `HirProgram::address_taken`).
+pub const LLVM_CALLCONV_FAST: u32 = 8;
+
 /// ABI alignment, in bytes, of every Axle pointer kind on the
 /// supported 64-bit targets. All heap / shared / arena / borrow /
 /// nullable / string values lower to LLVM `ptr`, which is 8-byte

@@ -1,0 +1,74 @@
+//! LLVM calling-convention policy — `fastcc` on internal, non
+//! address-taken free functions.
+//!
+//! Entry: a resolved `FunctionValue` (definition) or `CallSiteValue`
+//! (direct call) plus the callee's [`HirFunction`]. Exit: the LLVM
+//! `fastcc` convention stamped on it when eligible, else the default
+//! `ccc` left untouched.
+//!
+//! **Symmetry is the whole point.** A calling-convention mismatch
+//! between a function's definition and any of its call sites is
+//! undefined behaviour, so `fastcc` is applied to the declaration
+//! ([`apply_to_decl`], `functions/declare.rs`) AND every direct call
+//! site ([`apply_to_call_site`], `expr/calls.rs`) through the single
+//! predicate [`is_fastcc_eligible`] — never one without the other.
+//!
+//! Eligibility reads sema's stamped [`HirProgram::address_taken`]
+//! (CONV-001): a function reached through a `trait_vtables` slot, a
+//! `spawn` thunk, or an `async` resume is called by codegen / the
+//! runtime with `ccc`, so it is excluded. The predicate further
+//! restricts to `HirFunctionKind::Free` because constructors,
+//! destructors, methods and static methods are invoked through direct
+//! `ccc` paths outside the `expr/calls.rs` call lowerer (the `new`
+//! allocation ctor call, `super(...)`, the scope-exit destructor calls,
+//! the trait-dispatch switch), which this policy does not stamp — a free
+//! function that is not address-taken is reached *only* through
+//! `expr/calls.rs`, so its decl↔call convention stays symmetric.
+
+use crate::hir_codegen::ProgramCodegen;
+use axle_common::abi::{fn_name, LLVM_CALLCONV_FAST};
+use axle_hir::{FunctionId, HirFunction, HirFunctionKind};
+use inkwell::values::{CallSiteValue, FunctionValue};
+
+/// `true` when `f` may carry the LLVM `fastcc` convention: an
+/// `Internal`-linkage (the `internal_linkage_default` build knob is on,
+/// and `f` is neither native nor `main`), non-address-taken free
+/// function. Both the declaration and every direct call site gate on
+/// this identical predicate so the convention stays symmetric.
+pub(in crate::hir_codegen) fn is_fastcc_eligible(
+    cg: &ProgramCodegen<'_, '_>,
+    f: &HirFunction,
+) -> bool {
+    cg.opts.internal_linkage_default
+        && !f.is_native
+        && f.name != fn_name::MAIN
+        && matches!(f.kind, HirFunctionKind::Free)
+        && !cg.hir.address_taken.contains(&f.id)
+}
+
+/// Stamp `fastcc` on an eligible function *definition*. No-op otherwise
+/// (the LLVM default `ccc` is left in place).
+pub(in crate::hir_codegen) fn apply_to_decl<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    llvm_fn: FunctionValue<'ctx>,
+    f: &HirFunction,
+) {
+    if is_fastcc_eligible(cg, f) {
+        llvm_fn.set_call_conventions(LLVM_CALLCONV_FAST);
+    }
+}
+
+/// Stamp `fastcc` on a *direct call site* whose resolved callee is
+/// eligible — the mirror of [`apply_to_decl`]. No-op when the callee is
+/// unknown or ineligible, keeping the call `ccc`.
+pub(in crate::hir_codegen) fn apply_to_call_site<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    site: CallSiteValue<'ctx>,
+    callee: FunctionId,
+) {
+    if let Some(f) = cg.hir.try_function(callee) {
+        if is_fastcc_eligible(cg, f) {
+            site.set_call_convention(LLVM_CALLCONV_FAST);
+        }
+    }
+}

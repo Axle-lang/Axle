@@ -194,6 +194,17 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             intrinsic_lowering::run,
             flips = intrinsic_lowering
         ),
+        // Which functions are referenced indirectly (a `trait_vtables`
+        // slot, a `spawn` thunk, or an `async` resume) — codegen keeps
+        // these on `ccc` and stamps `fastcc` on every other internal
+        // free function. Reads the filled `trait_vtables` table, so it
+        // must run after it.
+        analysis!(
+            "address_taken",
+            address_taken::run,
+            requires = &["trait_vtables"],
+            flips = address_taken
+        ),
     ])
 }
 
@@ -234,6 +245,7 @@ mod tests {
         "trait_impl_closure",
         "template_body",
         "intrinsic_lowering",
+        "address_taken",
     ];
 
     #[test]

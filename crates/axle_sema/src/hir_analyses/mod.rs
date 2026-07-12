@@ -21,6 +21,7 @@
 //! Adding a new transform that inserts statements: land it in
 //! `super::transforms`, not here.
 
+pub mod address_taken;
 pub mod alloc_routing;
 pub mod arena_usage;
 pub mod bounds_dom;

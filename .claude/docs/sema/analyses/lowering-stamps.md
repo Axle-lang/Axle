@@ -301,6 +301,32 @@ transcendentals (`sin` / `exp` / `pow` / …) are excluded — their
 / precision contracts, so there is no speed win and a real risk of
 semantic drift.
 
+## `address_taken`
+
+Program-level stamp: `HirProgram::address_taken: HashSet<FunctionId>` —
+the functions referenced **other than as the callee of a direct call**,
+which codegen must keep on the C calling convention. Runs last (after
+`trait_vtables` fills the dispatch table and async lowering stamps
+`async_frame`) and unions the three indirect-reference edges the current
+HIR surface admits:
+
+- every `FunctionId` in a `trait_vtables` slot — trait dispatch selects
+  the concrete body by the receiver's `__type_id` and calls it `ccc`;
+- every `spawn` target (the walked `Spawn` inner call / `new Class`
+  ctor) — the synthesised `__axle_spawn_thunk_*` calls it `ccc`;
+- every async resume function (`async_frame.is_some()`) — driven only
+  through the runtime's `axle_coro_create` function pointer.
+
+Codegen's calling-convention policy reads this set: an `Internal`,
+non-address-taken **free** function is stamped LLVM `fastcc` on its
+definition (`functions/declare.rs`) AND every direct call site
+(`expr/calls.rs`), through the single `is_fastcc_eligible` predicate — a
+decl↔call convention mismatch is UB, so both sides gate on the identical
+fact (CONV-001). Constructors / destructors / methods stay `ccc` (they
+are invoked through direct paths outside the call lowerer); a function in
+`address_taken` stays `ccc` on both sides. An empty set (un-run pass)
+keeps every function `ccc` — correct, merely unoptimised.
+
 ## See also
 
 - [`value-range.md`](value-range.md) — the guard-elision siblings

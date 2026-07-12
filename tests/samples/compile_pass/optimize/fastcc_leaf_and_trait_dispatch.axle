@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 42
+// Calling-convention symmetry (A5): internal, non-address-taken free
+// functions (`combine`, `doubleUp`, `use_reader`) are emitted `fastcc`
+// on both their definition and every direct call site. A trait method
+// reached through a trait-typed receiver (`Mem::read` via `use_reader`'s
+// `r.read()`) sits in a `trait_vtables` slot, so it stays `ccc` on the
+// dispatch switch and its definition alike. If the decl and a call site
+// ever disagreed on the convention, the arguments / return value would
+// be read from the wrong registers and this end-to-end result would be
+// wrong (or the program would crash) — verify alone cannot catch that.
+// Mem(9) -> read = 9 -> doubleUp = 18 -> combine(18, 24) = 42.
+trait Reader {
+    fn read(self) : i32;
+}
+
+class Mem : Reader {
+    v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+    fn read(self) : i32 {
+        return self.v;
+    }
+}
+
+fn combine(a : i32, b : i32) : i32 {
+    return a + b;
+}
+
+fn doubleUp(x : i32) : i32 {
+    return x + x;
+}
+
+fn use_reader(r : Reader) : i32 {
+    return r.read();
+}
+
+fn main() : i32 {
+    let m : Mem = new Mem(9);
+    let viaTrait : i32 = use_reader(m);
+    let doubled : i32 = doubleUp(viaTrait);
+    return combine(doubled, 24);
+}

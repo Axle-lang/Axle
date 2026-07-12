@@ -1,0 +1,220 @@
+//! Address-taken function analysis — which functions are referenced
+//! **other than as the callee of a direct call**.
+//!
+//! Entry: a whole [`HirProgram`] (after `trait_vtables` has filled the
+//! dispatch table and async lowering has stamped `async_frame`). Exit:
+//! [`HirProgram::address_taken`] — the set of [`FunctionId`]s codegen
+//! must keep on the C calling convention.
+//!
+//! # Why it exists
+//!
+//! Codegen stamps LLVM `fastcc` on an `Internal`, non-address-taken free
+//! function, symmetrically on the definition and every direct call site
+//! (`functions/declare.rs` + `expr/calls.rs`). A calling-convention
+//! mismatch between a declaration and any of its callers is UB, so a
+//! function reached through an edge codegen emits with `ccc` must be
+//! excluded. Three such edges exist:
+//!
+//! - a **`trait_vtables` slot** — `expr/trait_dispatch.rs` selects the
+//!   concrete body by the receiver's `__type_id` and calls it with `ccc`;
+//! - a **`spawn` thunk** — the synthesised `__axle_spawn_thunk_*` calls
+//!   its target with `ccc` (`concurrency/thunk.rs`);
+//! - an **`async` resume** — registered as a function pointer with
+//!   `axle_coro_create` and driven by the runtime with `ccc`
+//!   (`concurrency/coro_create.rs`).
+//!
+//! At the current HIR surface a top-level function has no *value* form —
+//! there is no `HirExpr` that turns a `FunctionId` into a first-class
+//! pointer — so these three edges are the complete set of indirect
+//! references. The analysis is an over-approximation by construction:
+//! anything it lists stays `ccc` (correct, merely unoptimised), and it
+//! never omits a live edge, so the decl↔call symmetry codegen relies on
+//! cannot break.
+
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram};
+use std::collections::HashSet;
+
+/// Compute [`HirProgram::address_taken`] and store it on the program.
+///
+/// Idempotent: a second run over an unchanged HIR yields the same set.
+pub(crate) fn run(program: &mut HirProgram) {
+    program.address_taken = collect(program);
+}
+
+/// The union of the three indirect-reference edges (vtable slot, spawn
+/// thunk target, async resume). Reads the already-computed
+/// `trait_vtables` result rather than re-deriving dispatch rows.
+fn collect(program: &HirProgram) -> HashSet<FunctionId> {
+    let mut scanner = SpawnScanner {
+        program,
+        taken: HashSet::new(),
+    };
+
+    // Vtable slots: every concrete body a trait dispatch can select.
+    for fids in program.trait_vtables.values() {
+        scanner.taken.extend(fids.iter().copied());
+    }
+
+    // Async resume functions: after async lowering the body IS the
+    // coroutine machine, invoked only through the runtime's
+    // `axle_coro_create` function pointer, never a direct call.
+    for f in &program.functions {
+        if f.is_async || f.async_frame.is_some() {
+            scanner.taken.insert(f.id);
+        }
+    }
+
+    // Spawn thunk targets: the thunk calls its captured target directly
+    // with the C convention.
+    for f in &program.functions {
+        walk_hir_block(&mut scanner, &f.body);
+    }
+
+    scanner.taken
+}
+
+/// One body walk collecting each `spawn`ed call/constructor target. Only
+/// `visit_expr` is overridden — the default descent visits every
+/// sub-expression, so a `spawn` nested anywhere in the body is seen.
+struct SpawnScanner<'a> {
+    program: &'a HirProgram,
+    taken: HashSet<FunctionId>,
+}
+
+impl SpawnScanner<'_> {
+    /// Record the function a `spawn <inner>` dispatches to. Sema's
+    /// spawn checks (E0710–E0713) constrain `inner` to a direct call or
+    /// a `new Class(args)` allocation, so a `Function` / `Method` call
+    /// resolves through the canonical resolver and a constructor through
+    /// the allocation's class type.
+    fn collect_spawn_target(&mut self, inner: &HirExpr) {
+        if let HirExprKind::Call(call) = &inner.kind {
+            if let Some(fid) = self.program.resolve_call_fid(&call.target) {
+                self.taken.insert(fid);
+                return;
+            }
+            if let HirCallTarget::Constructor(tid) = &call.target {
+                if let Some(fid) = self.program.resolve_ctor_fid(*tid) {
+                    self.taken.insert(fid);
+                }
+                return;
+            }
+        }
+        // `spawn new Class(args)` lowers to a `HeapAlloc`, whose ctor is
+        // recovered from the allocation's class type.
+        if let Some(ty) = inner.allocation_ctor_type() {
+            if let Some(fid) = self.program.resolve_ctor_fid(ty) {
+                self.taken.insert(fid);
+            }
+        }
+    }
+}
+
+impl HirVisit for SpawnScanner<'_> {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Spawn(inner) = &expr.kind {
+            self.collect_spawn_target(inner);
+        }
+        walk_hir_expr(self, expr);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirBlock, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
+        HirStmtKind, HirType, TypeId,
+    };
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn leaf_fn(id: u32, name: &str) -> HirFunction {
+        HirFunction {
+            id: FunctionId::new(id),
+            name: name.into(),
+            body: HirBlock::new(vec![], sp()),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn test_address_taken_plain_leaf_is_not_taken() {
+        // A free function never referenced indirectly stays off the set.
+        let mut p = HirProgram::new();
+        p.push_function(leaf_fn(0, "helper"));
+        run(&mut p);
+        assert!(!p.address_taken.contains(&FunctionId::new(0)));
+    }
+
+    #[test]
+    fn test_address_taken_vtable_method_is_taken() {
+        // A concrete body sitting in a trait_vtables slot is address-taken.
+        let mut p = HirProgram::new();
+        p.push_function(leaf_fn(0, "Impl::speak"));
+        p.trait_vtables
+            .insert((TypeId::new(1), TypeId::new(2)), vec![FunctionId::new(0)]);
+        run(&mut p);
+        assert!(p.address_taken.contains(&FunctionId::new(0)));
+    }
+
+    #[test]
+    fn test_address_taken_async_resume_is_taken() {
+        // An async resume function is driven only through the runtime.
+        let mut p = HirProgram::new();
+        let mut f = leaf_fn(0, "fetch");
+        f.async_frame = Some(TypeId::new(3));
+        p.push_function(f);
+        run(&mut p);
+        assert!(p.address_taken.contains(&FunctionId::new(0)));
+    }
+
+    #[test]
+    fn test_address_taken_spawn_target_is_taken() {
+        // `spawn worker()` captures `worker` into the thunk.
+        let mut p = HirProgram::new();
+        p.push_function(leaf_fn(0, "worker"));
+
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let spawn = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::Task(Box::new(HirType::Unit)),
+            HirExprKind::Spawn(Box::new(call)),
+        );
+        let caller_body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(spawn), sp())],
+            sp(),
+        );
+        p.push_function(HirFunction {
+            id: FunctionId::new(1),
+            name: "main".into(),
+            body: caller_body,
+            span: sp(),
+            ..Default::default()
+        });
+
+        run(&mut p);
+        assert!(
+            p.address_taken.contains(&FunctionId::new(0)),
+            "the spawn target must be address-taken"
+        );
+        // The caller that merely issues the spawn is not itself taken.
+        assert!(!p.address_taken.contains(&FunctionId::new(1)));
+    }
+}

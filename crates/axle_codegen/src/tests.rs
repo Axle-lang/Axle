@@ -381,14 +381,98 @@ fn internal_linkage_default_keeps_main_external() {
         ir
     );
     assert!(
-        ir.contains("define internal i32 @helper"),
-        "helper must be internal; got:\n{}",
+        ir.contains("define internal fastcc i32 @helper"),
+        "helper must be internal (and fastcc — an internal, non-address-taken free fn); got:\n{}",
         ir
     );
     assert!(
         !ir.contains("internal i32 @native_shim"),
         "native FFI declaration must stay External; got:\n{}",
         ir
+    );
+}
+
+/// `fastcc` is stamped on an internal, non-address-taken free function's
+/// `define` AND its direct `call` site, symmetrically; a function marked
+/// address-taken (standing in for a `trait_vtables` member, reached by
+/// trait dispatch with `ccc`) stays `ccc` on both sides. A decl↔call
+/// convention mismatch would fail the `module.verify()` that
+/// `compile_hir_to_ir_str` runs, so a clean emit is itself part of the
+/// assertion.
+#[test]
+fn fastcc_on_internal_leaf_symmetric_and_vtable_member_stays_ccc() {
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        CallEffect, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
+        HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
+    };
+
+    let sp = Span::dummy();
+    let call = |callee: u32| {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp,
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(callee)),
+                args: vec![],
+                callee_span: sp,
+                effect: CallEffect::default(),
+            }),
+        )
+    };
+
+    // id 0: leaf free helper — fastcc-eligible.
+    let helper = mk_trivial_int_return_fn("helper", 0, false);
+    // id 1: a free function standing in for a trait vtable member.
+    let worker = mk_trivial_int_return_fn("worker", 1, false);
+    // id 2: main calls worker as a statement, helper in the return — both
+    // call sites are emitted so their conventions can be checked.
+    let main = HirFunction {
+        id: FunctionId::new(2),
+        name: "main".into(),
+        return_type: HirType::I32,
+        body: HirBlock::new(
+            vec![
+                HirStmt::new(HirStmtKind::Expression(call(1)), sp),
+                HirStmt::new(HirStmtKind::Return(Some(call(0))), sp),
+            ],
+            sp,
+        ),
+        span: sp,
+        ..Default::default()
+    };
+
+    let mut hir = HirProgram::new();
+    hir.push_function(helper);
+    hir.push_function(worker);
+    hir.push_function(main);
+    // Simulate sema's `address_taken` stamp: `worker` sits in a vtable
+    // slot, so codegen keeps it `ccc`.
+    hir.address_taken.insert(FunctionId::new(1));
+
+    let ir = Compiler::new("fastcc_sym")
+        .with_internal_linkage_default(true)
+        .compile_hir_to_ir_str(&hir)
+        .expect("IR must emit and verify");
+
+    // Leaf helper: fastcc on both the define and its call site.
+    assert!(
+        ir.contains("define internal fastcc i32 @helper"),
+        "helper define must be fastcc; got:\n{ir}"
+    );
+    assert!(
+        ir.contains("call fastcc i32 @helper"),
+        "the call to helper must be fastcc; got:\n{ir}"
+    );
+    // Address-taken worker: ccc (no fastcc) on both the define and call.
+    assert!(
+        ir.contains("define internal i32 @worker"),
+        "worker define must stay ccc; got:\n{ir}"
+    );
+    assert!(
+        !ir.contains("fastcc i32 @worker"),
+        "an address-taken function must not be fastcc anywhere; got:\n{ir}"
     );
 }
 

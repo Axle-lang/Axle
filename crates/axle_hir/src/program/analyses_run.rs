@@ -34,4 +34,5 @@ pub struct AnalysesRun {
     pub trait_impl_closure: bool,
     pub template_body: bool,
     pub intrinsic_lowering: bool,
+    pub address_taken: bool,
 }

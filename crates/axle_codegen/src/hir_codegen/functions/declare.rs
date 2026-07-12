@@ -6,6 +6,7 @@
 use super::return_policy::effective_return_type;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::attr;
+use crate::hir_codegen::optimization::attrs::call_conv;
 use crate::hir_codegen::optimization::param_attrs::{annotated, dereferenceable, nullness};
 use crate::hir_codegen::optimization::{fn_attrs, inline_hint, return_attrs, runtime_attrs};
 use crate::hir_codegen::ProgramCodegen;
@@ -91,6 +92,11 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     apply_purity_attrs(cg, llvm_fn, f);
     apply_native_readonly_query(cg, llvm_fn, f, llvm_name);
     apply_cold_attr(cg, llvm_fn, f);
+    // `fastcc` on an internal, non-address-taken free function. Stamped
+    // symmetrically here and on every direct call site (`expr::calls`);
+    // a decl↔call convention mismatch is UB, so both gate on the same
+    // `is_fastcc_eligible` predicate reading sema's `address_taken`.
+    call_conv::apply_to_decl(cg, llvm_fn, f);
     cg.mcg.declare_function(llvm_fn);
     Ok(())
 }
