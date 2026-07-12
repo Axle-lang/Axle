@@ -26,6 +26,11 @@ pub const KIND_NOUNDEF: &str = "noundef";
 /// program's lifetime, so LLVM may hoist / CSE the load.
 pub const KIND_INVARIANT_LOAD: &str = "invariant.load";
 
+/// `!dereferenceable` — the loaded pointer addresses at least `N`
+/// bytes that are always safe to read (`!{ i64 N }`), so LLVM may
+/// hoist / speculate loads through it (LICM).
+pub const KIND_DEREFERENCEABLE: &str = "dereferenceable";
+
 /// `!align` — the pointer operand is aligned to at least N bytes.
 pub const KIND_ALIGN: &str = "align";
 

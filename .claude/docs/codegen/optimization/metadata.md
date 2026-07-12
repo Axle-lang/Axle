@@ -1,6 +1,6 @@
-# LLVM metadata — `!tbaa` + `!range` + `!invariant.load` + `!nonnull` + `!noundef` + `!align` + `!prof` + `distinct !{}` + fast-math
+# LLVM metadata — `!tbaa` + `!range` + `!invariant.load` + `!nonnull` + `!dereferenceable` + `!noundef` + `!align` + `!prof` + `distinct !{}` + fast-math
 
-`hir_codegen/optimization/metadata/{tbaa,range_md,invariant_md,nonnull_md,noundef_md,branch_weights,align_md,distinct_md}.rs` — `!node` metadata attached to LLVM instructions. Fast-math is an *intrinsic flag* (lives in `optimization/intrinsics/fast_math.rs`) but listed here because it ships with the same kind of "stamp on the instruction" feel.
+`hir_codegen/optimization/metadata/{tbaa,range_md,invariant_md,nonnull_md,dereferenceable_md,noundef_md,branch_weights,align_md,distinct_md}.rs` — `!node` metadata attached to LLVM instructions. Fast-math is an *intrinsic flag* (lives in `optimization/intrinsics/fast_math.rs`) but listed here because it ships with the same kind of "stamp on the instruction" feel.
 
 ## SSOT — metadata-kind names + the load probe
 
@@ -10,7 +10,8 @@ inline literals at the attach site. The constants:
 
 - kind ids — `KIND_TBAA` (`"tbaa"`), `KIND_RANGE` (`"range"`),
   `KIND_NONNULL` (`"nonnull"`), `KIND_NOUNDEF` (`"noundef"`),
-  `KIND_INVARIANT_LOAD` (`"invariant.load"`), `KIND_ALIGN` (`"align"`),
+  `KIND_INVARIANT_LOAD` (`"invariant.load"`),
+  `KIND_DEREFERENCEABLE` (`"dereferenceable"`), `KIND_ALIGN` (`"align"`),
   `KIND_PROF` (`"prof"`), and the branch-weights tag `BRANCH_WEIGHTS`
   (`"branch_weights"`);
 - TBAA node names — `TBAA_ROOT` (`"axle_root"`) and the per-scalar leaves
@@ -63,14 +64,26 @@ LLVM eliminates redundant checks (`if (b > 2)` when `b` is bool, e.g.).
 - RTTI class_id (never mutated post-allocation)
 - Dynamic-array length header (never resized after allocation)
 - Vtable entries (future, gated on virtual dispatch wired)
-- Immutable user fields / string globals (future, gated on a
-  field-mutability analysis stamping the load site)
+- Immutable user fields (future, gated on a field non-reassignment +
+  no-aliased-write analysis stamping the load site — a field slot is
+  writable through a `Deref` lvalue or an aliased pointer, so proving a
+  field never observes a post-construction store needs an escape/alias
+  proof, not a syntactic "no `x.field =`" scan)
+
+String constants carry no `!invariant.load`: their backing globals are
+already emitted `constant` (`expr/leaves/string_literal.rs`), a stronger
+immutability guarantee that LLVM already exploits without per-load
+metadata.
 
 LLVM can hoist these loads out of loops.
 
 ## `!nonnull`
 
 `optimization/metadata/nonnull_md.rs` — on loads whose result value is guaranteed non-null. The fact is **read off a sema stamp**, not recomputed from the HIR type at the load site (CONV-001): field loads read `HirFieldExpr.load_attrs.nonnull`, local loads read `HirLocal::load_nonnull`, both set by `hir_analyses::load_abi_attrs` via the shared `HirType::is_nonnull_pointer` predicate (same rule as the parameter-side `nonnull` in [`attrs-param.md`](attrs-param.md)). See [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md).
+
+## `!dereferenceable`
+
+`optimization/metadata/dereferenceable_md.rs` — on field-pointer loads whose result addresses a live, statically-sized user class (`!{ i64 N }`). Sema (`hir_analyses::load_abi_attrs`) stamps `HirFieldExpr.load_attrs.dereferenceable` with the *pointee class id* when the field is an `own` / `shared` / `borrow` / `arenaref` of a class (`weak` excluded — its payload may already be freed). The *size* `N` is **not** carried from sema: codegen projects `abi_size` off its authoritative `TargetData` layout at the load site (the same oracle the parameter-side `dereferenceable` applier in [`attrs-param.md`](attrs-param.md) uses), so an over-stated `N` — which would be a UB speculative read — cannot arise from a sema↔codegen drift. LLVM may then hoist / speculate the load (LICM). The load-`!dereferenceable` sits alongside the parameter attribute of the same name; the load form applies it to a *loaded* field pointer rather than a function argument.
 
 ## `!noundef`
 

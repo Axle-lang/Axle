@@ -4,7 +4,7 @@
 //!
 //! * [`metadata`]   — per-instruction `!xxx` MD attachers
 //!   (`tbaa`, `range_md`, `nonnull_md`, `invariant_md`,
-//!   `align_md`, `branch_weights`).
+//!   `dereferenceable_md`, `align_md`, `branch_weights`).
 //! * [`attrs`]      — function-, parameter- and return-level attribute
 //!   derivers (`fn_attrs`, `inline_hint`, `runtime_attrs`,
 //!   `param_attrs`, `return_attrs`).
@@ -28,4 +28,4 @@ pub use intrinsics::{fast_math, lifetime};
 // `align_md`, `distinct_md` and `noundef_md` are reached only via the
 // full `metadata::*` path by their single call sites, so they are not
 // re-exported at the short `optimization::*` path.
-pub use metadata::{branch_weights, invariant_md, nonnull_md, range_md, tbaa};
+pub use metadata::{branch_weights, dereferenceable_md, invariant_md, nonnull_md, range_md, tbaa};

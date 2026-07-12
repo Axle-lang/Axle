@@ -14,11 +14,33 @@
 use super::cached_struct_field_gep;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
-use crate::hir_codegen::optimization::nonnull_md;
+use crate::hir_codegen::optimization::{dereferenceable_md, nonnull_md};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
 use inkwell::values::BasicValueEnum;
+
+/// Attach `!dereferenceable(N)` to a freshly-loaded field pointer when
+/// sema stamped an eligible pointee class on `load_attrs`. The class id
+/// is the sema decision (`hir_analyses::load_abi_attrs`); the size `N`
+/// is projected here off codegen's authoritative `TargetData` layout, so
+/// the two never drift on an over-stated `N`. No-op when the class
+/// layout can't be resolved (drift is caught elsewhere) — an
+/// optimisation hint is never worth aborting emission.
+fn attach_dereferenceable<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    loaded: BasicValueEnum<'ctx>,
+    load_attrs: LoadAbiAttrs,
+) {
+    let Some(pointee) = load_attrs.dereferenceable else {
+        return;
+    };
+    let Ok(st) = cg.resolve_struct_type(pointee) else {
+        return;
+    };
+    let n = cg.abi_layout().abi_size(&st);
+    dereferenceable_md::attach(cg.context, loaded, n);
+}
 
 /// `obj.field` — receiver must resolve to a value-or-pointer of a
 /// user type. We GEP at the given field index on the struct layout
@@ -51,6 +73,7 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
     let loaded = cg.typed_load(llvm_ty, gep, result_ty, labels::LL_FIELD_LOAD)?;
     nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs);
+    attach_dereferenceable(cg, loaded, load_attrs);
     cg.seed_field_load(gep, loaded);
     Ok(loaded)
 }
@@ -134,6 +157,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     let gep = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
     let loaded = cg.typed_load(inner_llvm, gep, inner_hir, labels::LL_FIELD_LOAD)?;
     nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs);
+    attach_dereferenceable(cg, loaded, load_attrs);
     cg.typed_store(slot, loaded, result_ty)?;
     cg.ir().br(merge_bb)?;
 

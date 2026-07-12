@@ -76,7 +76,14 @@ mod tests {
         builder.position_at_end(entry);
         let pp = f.get_nth_param(0).expect("p0").into_pointer_value();
         let loaded = builder.build_load(ptr_ty, pp, "v").expect("load");
-        attach_from_stamp(&context, loaded, LoadAbiAttrs { nonnull });
+        attach_from_stamp(
+            &context,
+            loaded,
+            LoadAbiAttrs {
+                nonnull,
+                ..Default::default()
+            },
+        );
         builder
             .build_return(Some(&loaded))
             .expect("build_return must succeed");

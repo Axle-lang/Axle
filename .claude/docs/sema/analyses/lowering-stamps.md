@@ -168,23 +168,32 @@ applies the matching LLVM attribute without re-inspecting `HirType`.
 
 ## `load_abi_attrs`
 
-Stamps the `nonnull` fact on two load paths, both via the
-`HirType::is_nonnull_pointer` predicate shared with `param_abi_attrs`:
+Stamps two load-ABI facts. The `nonnull` fact rides two load paths, both
+via the `HirType::is_nonnull_pointer` predicate shared with
+`param_abi_attrs`:
 
-- **Field loads** — `load_attrs: LoadAbiAttrs { nonnull }` on every
-  `HirFieldExpr` (`Field` and `SafeField`). For `SafeField`
-  (`obj?.field` → `expr.ty == Nullable(inner)`), the analysis peels the
-  Nullable wrapper before testing, so the inner load — emitted inside the
+- **Field loads** — `load_attrs.nonnull` on every `HirFieldExpr`
+  (`Field` and `SafeField`). For `SafeField` (`obj?.field` →
+  `expr.ty == Nullable(inner)`), the analysis peels the Nullable wrapper
+  before testing, so the inner load — emitted inside the
   receiver-non-null branch — gets the correct `!nonnull`.
 - **Local loads** — `HirLocal::load_nonnull: bool`. The bare `Local(id)`
   read carries no access-node payload, so the fact lives on the binding;
   codegen reads `cg.current_local(id).load_nonnull` and stamps `!nonnull`
   on the local-load instruction (mirror of the field-load path, §6.2).
 
-Codegen attaches `!nonnull` from the stamp instead of testing the HIR
-type. `LoadAbiAttrs` carries only the `nonnull` flag — `noundef` /
-`dereferenceable` need pointee-size data the load site doesn't always
-carry.
+The `dereferenceable` fact rides the field-load path only:
+`load_attrs.dereferenceable: Option<TypeId>` holds the **pointee class
+id** when the field materialises an `own` / `shared` / `borrow` /
+`arenaref` of a user class (`weak` excluded — its payload may already be
+freed). The eligibility mirrors the parameter-side
+[`attrs/param_attrs/dereferenceable.rs`](../../codegen/optimization/attrs-param.md)
+gate. The *size* `N` is deliberately **not** stamped here: codegen
+projects `abi_size` off its authoritative `TargetData` layout, so sema
+and codegen cannot drift on an over-stated `N` (which would be a UB
+speculative read). Codegen attaches `!nonnull` / `!dereferenceable(N)`
+from the stamps instead of testing the HIR type. The `noundef` slot
+still needs a witness the load site doesn't always carry.
 
 ## `call_effects`
 
