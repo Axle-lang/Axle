@@ -71,25 +71,31 @@ pub(crate) fn prune_dead_externals(module: &Module<'_>) {
     }
 }
 
-/// Put every defined function and named global in its own per-symbol
-/// section (`.text.<name>` / `.rodata.<name>` / `.data.<name>`) — the
-/// manual equivalent of `-ffunction-sections` / `-fdata-sections`, which
-/// inkwell 0.9 cannot request on the `TargetMachine`. With each symbol
-/// isolated, the ELF linker's `--gc-sections` (passed by the linker
-/// driver) drops a symbol whose whole section is unreferenced, and
-/// `--icf` folds identical sections.
+/// Put every defined function in its own `.text.<name>` section — the
+/// manual equivalent of `-ffunction-sections`, which inkwell 0.9 cannot
+/// request on the `TargetMachine`. With each function isolated, the ELF
+/// linker's `--gc-sections` (passed by the linker driver) drops a
+/// function whose whole section is unreferenced, and `--icf` folds
+/// identical ones.
+///
+/// **Functions only, never globals.** Data-sections is deliberately not
+/// done: a global may be **thread-local** (`axle_arena_cursor` carries
+/// `SHF_TLS`), and naming its section `.data.<name>` keeps the TLS flag
+/// while placing it in a `.data.*` section — the linker then merges it
+/// into `.data` with incompatible flags (`0x403` vs `0x3`) and the link
+/// fails. Functions carry no such per-symbol flag surprise, so the
+/// `.text` split is the safe, standard part (rustc emits it by default);
+/// the marginal data-sections win is not worth the TLS / comdat hazard.
 ///
 /// **ELF-only**: the pipeline invokes this only for a Linux target,
 /// where `--gc-sections` is passed. On COFF (Windows) the linker has no
 /// `--gc-sections`, and on Mach-O `-dead_strip` is already
-/// subsection-granular, so partitioning there would only perturb section
-/// naming for no gain — the caller gates on `TargetSpec::is_linux`.
+/// subsection-granular — the caller gates on `TargetSpec::is_linux`.
 ///
-/// Skipped: declarations (bodyless functions, uninitialised globals) —
-/// they carry no section; any symbol that already chose a section
-/// (codegen picked it deliberately); and anonymous globals (no name to
-/// key a section on). The section suffix is the symbol's own mangled
-/// name, already deterministic, so the emitted object stays reproducible.
+/// Skipped: declarations (bodyless functions — they carry no section)
+/// and any function that already chose a section (codegen picked it
+/// deliberately). The section suffix is the function's own mangled name,
+/// already deterministic, so the emitted object stays reproducible.
 pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
     for f in module.get_functions() {
         if f.count_basic_blocks() == 0 || f.get_section().is_some() {
@@ -98,23 +104,6 @@ pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
         if let Ok(name) = f.get_name().to_str() {
             f.set_section(Some(&crate::labels::ll_text_section(name)));
         }
-    }
-    for g in module.get_globals() {
-        if g.get_initializer().is_none() || g.get_section().is_some() {
-            continue;
-        }
-        let Ok(name) = g.get_name().to_str() else {
-            continue;
-        };
-        if name.is_empty() {
-            continue;
-        }
-        let section = if g.is_constant() {
-            crate::labels::ll_rodata_section(name)
-        } else {
-            crate::labels::ll_data_section(name)
-        };
-        g.set_section(Some(&section));
     }
 }
 
@@ -166,14 +155,15 @@ mod tests {
         module.verify().expect("module must verify after prune");
     }
 
-    /// `apply_section_partitioning` names the section of every *defined*
-    /// symbol after its own name (`.text.` / `.rodata.` / `.data.`) and
-    /// leaves a bodyless declare untouched — the layout `--gc-sections`
-    /// needs. Host-independent: it only sets a string attribute, so it
-    /// validates the mechanism on any platform (the pipeline gates the
-    /// call on an ELF target).
+    /// `apply_section_partitioning` names every *defined function*'s
+    /// section after its own name (`.text.<name>`), leaves a bodyless
+    /// declare untouched, and — crucially — **never touches a global**
+    /// (a thread-local global in a `.data.*` section breaks the ELF link).
+    /// Host-independent: it only sets a string attribute, so it validates
+    /// the mechanism on any platform (the pipeline gates the call on ELF).
     #[test]
-    fn test_apply_section_partitioning_names_defined_symbols() {
+    fn test_apply_section_partitioning_sections_functions_not_globals() {
+        use inkwell::values::BasicValue;
         let ctx = Context::create();
         let module = ctx.create_module("sections_probe");
         let void_ty = ctx.void_type();
@@ -189,14 +179,10 @@ mod tests {
         // (b) a bodyless declare → no section.
         let declare = module.add_function("extern_fn", void_ty.fn_type(&[], false), None);
 
-        // (c) a defined constant global → `.rodata.<name>`.
-        let ro = module.add_global(i32_ty, None, "myconst");
-        ro.set_initializer(&i32_ty.const_int(7, false));
-        ro.set_constant(true);
-
-        // (d) a defined mutable global → `.data.<name>`.
-        let rw = module.add_global(i32_ty, None, "myvar");
-        rw.set_initializer(&i32_ty.const_int(0, false));
+        // (c) a defined global — must be LEFT ALONE (data-sections is unsafe:
+        // a thread-local would land in `.data.*` with a TLS flag conflict).
+        let g = module.add_global(i32_ty, None, "myvar");
+        g.set_initializer(&i32_ty.const_int(0, false).as_basic_value_enum());
 
         apply_section_partitioning(&module);
 
@@ -209,15 +195,9 @@ mod tests {
             declare.get_section().is_none(),
             "a bodyless declare must not get a section"
         );
-        assert_eq!(
-            ro.get_section().and_then(|s| s.to_str().ok()),
-            Some(".rodata.myconst"),
-            "a defined constant must land in its own .rodata section"
-        );
-        assert_eq!(
-            rw.get_section().and_then(|s| s.to_str().ok()),
-            Some(".data.myvar"),
-            "a defined mutable global must land in its own .data section"
+        assert!(
+            g.get_section().is_none(),
+            "a global must never be sectioned (TLS flag-conflict hazard)"
         );
         module
             .verify()

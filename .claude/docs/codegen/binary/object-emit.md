@@ -77,14 +77,16 @@ Target registration is triple-aware (`ensure_targets_for_triple`):
 native-only init for the host (cheap), full all-targets init only when
 cross-compiling.
 
-> inkwell 0.9 exposes no `TargetMachine` setter for `function-sections` /
-> `data-sections`, so the ELF path emulates them manually: on a Linux
-> target `post_link::apply_section_partitioning` puts every defined
-> function / named global in its own `.text.<name>` / `.rodata.<name>` /
-> `.data.<name>` section (invoked from `prepare_user_module` after
-> internalize/globaldce), letting the linker's `--gc-sections` / `--icf`
-> drop or fold them. COFF (no `--gc-sections`) and Mach-O (already
-> subsection-granular `-dead_strip`) are left untouched.
+> inkwell 0.9 exposes no `TargetMachine` setter for `function-sections`,
+> so the ELF path emulates it manually: on a Linux target
+> `post_link::apply_section_partitioning` puts every defined **function**
+> in its own `.text.<name>` section (invoked from `prepare_user_module`
+> after internalize/globaldce), letting the linker's `--gc-sections` /
+> `--icf` drop or fold dead functions. **Data-sections is deliberately not
+> done** — a thread-local global (`axle_arena_cursor`, `SHF_TLS`) placed
+> in a `.data.*` section conflicts with `.data`'s flags at link time.
+> COFF (no `--gc-sections`) and Mach-O (already subsection-granular
+> `-dead_strip`) are left untouched.
 
 ## Scratch dir — `TempBuildDir`
 
