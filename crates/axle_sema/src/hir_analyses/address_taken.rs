@@ -21,15 +21,18 @@
 //!   its target with `ccc` (`concurrency/thunk.rs`);
 //! - an **`async` resume** — registered as a function pointer with
 //!   `axle_coro_create` and driven by the runtime with `ccc`
-//!   (`concurrency/coro_create.rs`).
+//!   (`concurrency/coro_create.rs`);
+//! - a **function value** — a bare named-function value (`let f = foo;`)
+//!   or a lambda hoisted to a top-level function, both reached at a call
+//!   site through the uniform fat-pointer ABI with `ccc`. A `FnValue` /
+//!   `Closure` node names the referenced `FunctionId`.
 //!
-//! At the current HIR surface a top-level function has no *value* form —
-//! there is no `HirExpr` that turns a `FunctionId` into a first-class
-//! pointer — so these three edges are the complete set of indirect
-//! references. The analysis is an over-approximation by construction:
-//! anything it lists stays `ccc` (correct, merely unoptimised), and it
-//! never omits a live edge, so the decl↔call symmetry codegen relies on
-//! cannot break.
+//! Every function that can flow into a fat function pointer is created by
+//! exactly one `FnValue` / `Closure` node, so these edges are the complete
+//! set of indirect references. The analysis is an over-approximation by
+//! construction: anything it lists stays `ccc` (correct, merely
+//! unoptimised), and it never omits a live edge, so the decl↔call symmetry
+//! codegen relies on cannot break.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram};
@@ -113,8 +116,19 @@ impl SpawnScanner<'_> {
 
 impl HirVisit for SpawnScanner<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Spawn(inner) = &expr.kind {
-            self.collect_spawn_target(inner);
+        match &expr.kind {
+            HirExprKind::Spawn(inner) => self.collect_spawn_target(inner),
+            // A function materialised as a first-class value flows into a
+            // fat function pointer and is invoked indirectly with `ccc`, so
+            // it must stay off `fastcc`. `FnValue` names a bare/named
+            // function; `Closure` names the hoisted lambda body.
+            HirExprKind::FnValue(fid) => {
+                self.taken.insert(*fid);
+            }
+            HirExprKind::Closure(c) => {
+                self.taken.insert(c.fid);
+            }
+            _ => {}
         }
         walk_hir_expr(self, expr);
     }
@@ -216,5 +230,36 @@ mod tests {
         );
         // The caller that merely issues the spawn is not itself taken.
         assert!(!p.address_taken.contains(&FunctionId::new(1)));
+    }
+
+    #[test]
+    fn test_address_taken_fn_value_target_is_taken() {
+        // `let f = helper;` materialises `helper` as a fat function value,
+        // invoked indirectly with `ccc` — it must be address-taken so it
+        // never gets `fastcc` on its direct-call decl.
+        let mut p = HirProgram::new();
+        p.push_function(leaf_fn(0, "helper"));
+        let fn_value = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::FnValue(FunctionId::new(0)),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(fn_value), sp())],
+            sp(),
+        );
+        p.push_function(HirFunction {
+            id: FunctionId::new(1),
+            name: "main".into(),
+            body,
+            span: sp(),
+            ..Default::default()
+        });
+        run(&mut p);
+        assert!(
+            p.address_taken.contains(&FunctionId::new(0)),
+            "a function used as a value must be address-taken"
+        );
     }
 }
