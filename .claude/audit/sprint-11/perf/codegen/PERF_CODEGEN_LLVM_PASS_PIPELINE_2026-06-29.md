@@ -30,13 +30,6 @@ target-machine host-tuné est construit une fois et partagé entre passes
 et émission objet (`emit.rs:63`). Le gating cross-compile du tuning host
 (`pipeline.rs:206`) est correct côté correction (évite un SIGILL).
 
-- **P2**
-  - **[F2] — BLOQUÉ (inkwell).** `function-sections` / `data-sections` non
-    activables : le `create_target_machine` d'inkwell 0.9 est un 6-arg
-    fixe sans paramètre pour ça, et aucun setter `TargetMachine`. Reste
-    ouvert jusqu'à une API (ou un attribut de section par `FunctionValue`).
-    `--gc-sections` / `-dead_strip` restent donc partiellement inertes.
-
 - **P3**
   - **[F9]** `strip_dead_globals` reconstruit un target-machine générique à
     chaque compile `-O0` : le ctor est centralisé (`generic_target_machine`)
@@ -46,49 +39,6 @@ et émission objet (`emit.rs:63`). Le gating cross-compile du tuning host
 
 ## Findings
 
-
-### [P2] — **crates/axle_codegen/src/binary/object.rs:184-227 (et :107-126), linker.rs:316-322**
-
-> **STATUT : BLOQUÉ (inkwell 0.9).** Le `create_target_machine` 6-arg
-> n'expose pas de paramètre function/data-sections, et aucun setter
-> `TargetMachine` n'existe. Reste ouvert — voir le résumé en tête.
-
-**Gap.** Le linker Unix non-mac passe `-Wl,--gc-sections`
-(`linker.rs:320`) et macOS `-Wl,-dead_strip` (`linker.rs:317`). Mais ni
-`write_module_to_file` (`object.rs:211` `create_target_machine`) ni le
-chemin partagé `module_to_binary_with_machine` (la machine vient de
-`pass_target_machine`, `pipeline.rs:160`) **n'activent function-sections /
-data-sections**. Par défaut LLVM place toutes les fonctions dans un seul
-`.text` (et les données dans `.data`/`.rodata` communs). `--gc-sections`
-ne peut éliminer que des *sections entières* non référencées : sans
-découpage par fonction, il ne peut pas retirer une fonction morte
-individuelle de l'objet émis par Axle. Le `globaldce`/internalize
-(`pipeline.rs:70-82`) couvre le mort *au niveau IR Axle*, mais les
-symboles non-internalisés et surtout les `.o` des staticlibs C
-(`libaxle_runtime.a`, `libaxle_stdlib.a`, `linker.rs:207-208`) ne
-bénéficient pas d'un GC par fonction. Le flag `--gc-sections` est donc
-en grande partie décoratif sur la contribution LLVM.
-
-**Fix.** Activer function-sections + data-sections sur le target-machine
-avant émission objet. inkwell 0.9 / `llvm18-1` n'expose pas de setter
-direct `set_function_sections` sur `TargetMachine` **(à confirmer : API
-exacte ; sinon passer par `TargetMachineOptions` si exposé, ou un attr
-`"function-sections"`/section explicite par fonction au niveau module)**.
-À défaut d'API, marquer chaque `FunctionValue` avec sa propre section, ou
-poser l'attribut module correspondant. Sans découpage, retirer
-`--gc-sections`/`-dead_strip` du linker serait au moins honnête (le flag
-suggère un bénéfice inexistant).
-
-**Gain attendu.** Binaire plus petit (suppression effective des fonctions
-mortes non-inlinées) et meilleure localité i-cache. Surtout sensible pour
-un langage qui monomorphise. **(à confirmer)** : -5 à -20 % de
-taille de section `.text` sur programmes important large stdlib.
-
-**Ref.** `object.rs:184-227` (`write_module_to_file`), `:107-126`
-(`module_to_binary_with_machine`), `pipeline.rs:160-171`
-(`create_target_machine` côté passes), `linker.rs:316-322`.
-
----
 
 ### [P3] — **crates/axle_codegen/src/compiler/pipeline.rs:91-117 (strip_dead_globals)**
 
@@ -113,14 +63,16 @@ compiles successives.
 
 | # | Sévérité | Fichier:ligne | Gap (1 ligne) | Fix | Gain |
 |---|---|---|---|---|---|
-| F2 | P2 **BLOQUÉ** | `object.rs` / `linker.rs` | pas de function/data-sections → `--gc-sections` inerte | inkwell 0.9 n'expose pas de setter | -5..-20 % `.text` (à conf.) |
 | F9 | P3 | `pipeline.rs:91-117` | target-machine reconstruite par compile `O0` | cacher la machine générique par triple entre compiles | quelques ms/compile (à conf.) |
 
-**Ordre d'attaque restant.** F2 est bloqué côté inkwell (rouvrir si l'API
-expose function-sections). F9 reste mineur (caching de la machine
-générique entre compiles). Les deux restent côté **policy d'émission
-codegen** (quel spec/quelle machine pour quel niveau) — aucun de ces fix
-ne dérive un fait de la forme HIR (CONV-001 respecté).
+**Ordre d'attaque restant.** F9 reste mineur — et en fait **bloqué par le
+type** : `TargetMachine` est `!Send + !Sync + !Clone`, donc un cache global
+ne compile pas et un `unsafe impl Send` sur une machine partagée serait de
+l'UB sous le harnais de test parallèle ; seul un `thread_local` serait sûr,
+pour amortir un ctor générique bon marché dont le scrape de layout coûteux
+est déjà caché (`lib.rs:155`). Non prioritaire. Ce fix reste côté **policy
+d'émission codegen** — il ne dérive aucun fait de la forme HIR (CONV-001
+respecté).
 
 **Méthode de validation (non exécutée ici).** Chaque fix doit être
 mesuré : `axle bench` avant/après, `--emit=asm` + taille de section pour

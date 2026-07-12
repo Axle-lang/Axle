@@ -87,6 +87,16 @@ impl Compiler {
                 self.strip_dead_globals(&module)?;
             }
         }
+        // ELF only: put each defined symbol in its own section so the
+        // linker's `--gc-sections` (passed only for ELF) can drop an
+        // unreferenced symbol's whole section — the manual equivalent of
+        // `-ffunction-sections` inkwell 0.9 cannot request on the machine.
+        // Runs after internalize/globaldce so it only tags the survivors,
+        // and never on the reproducible `stdlib.bc` / `runtime.bc` blobs
+        // (they bypass `prepare_user_module` via `compile_hir_to_bitcode`).
+        if self.effective_target().is_linux() {
+            crate::post_link::apply_section_partitioning(&module);
+        }
         // Every user-facing emit path (binary / ir / object / asm)
         // inherits this single verification: invalid-but-linkable IR
         // fails here as a typed `module_verify_failed` instead of an

@@ -71,9 +71,56 @@ pub(crate) fn prune_dead_externals(module: &Module<'_>) {
     }
 }
 
+/// Put every defined function and named global in its own per-symbol
+/// section (`.text.<name>` / `.rodata.<name>` / `.data.<name>`) — the
+/// manual equivalent of `-ffunction-sections` / `-fdata-sections`, which
+/// inkwell 0.9 cannot request on the `TargetMachine`. With each symbol
+/// isolated, the ELF linker's `--gc-sections` (passed by the linker
+/// driver) drops a symbol whose whole section is unreferenced, and
+/// `--icf` folds identical sections.
+///
+/// **ELF-only**: the pipeline invokes this only for a Linux target,
+/// where `--gc-sections` is passed. On COFF (Windows) the linker has no
+/// `--gc-sections`, and on Mach-O `-dead_strip` is already
+/// subsection-granular, so partitioning there would only perturb section
+/// naming for no gain — the caller gates on `TargetSpec::is_linux`.
+///
+/// Skipped: declarations (bodyless functions, uninitialised globals) —
+/// they carry no section; any symbol that already chose a section
+/// (codegen picked it deliberately); and anonymous globals (no name to
+/// key a section on). The section suffix is the symbol's own mangled
+/// name, already deterministic, so the emitted object stays reproducible.
+pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
+    for f in module.get_functions() {
+        if f.count_basic_blocks() == 0 || f.get_section().is_some() {
+            continue;
+        }
+        if let Ok(name) = f.get_name().to_str() {
+            f.set_section(Some(&crate::labels::ll_text_section(name)));
+        }
+    }
+    for g in module.get_globals() {
+        if g.get_initializer().is_none() || g.get_section().is_some() {
+            continue;
+        }
+        let Ok(name) = g.get_name().to_str() else {
+            continue;
+        };
+        if name.is_empty() {
+            continue;
+        }
+        let section = if g.is_constant() {
+            crate::labels::ll_rodata_section(name)
+        } else {
+            crate::labels::ll_data_section(name)
+        };
+        g.set_section(Some(&section));
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::prune_dead_externals;
+    use super::{apply_section_partitioning, prune_dead_externals};
     use inkwell::context::Context;
 
     /// `prune_dead_externals` deletes exactly the bodyless declares with
@@ -117,5 +164,63 @@ mod tests {
             "an unused declare must be deleted by prune"
         );
         module.verify().expect("module must verify after prune");
+    }
+
+    /// `apply_section_partitioning` names the section of every *defined*
+    /// symbol after its own name (`.text.` / `.rodata.` / `.data.`) and
+    /// leaves a bodyless declare untouched — the layout `--gc-sections`
+    /// needs. Host-independent: it only sets a string attribute, so it
+    /// validates the mechanism on any platform (the pipeline gates the
+    /// call on an ELF target).
+    #[test]
+    fn test_apply_section_partitioning_names_defined_symbols() {
+        let ctx = Context::create();
+        let module = ctx.create_module("sections_probe");
+        let void_ty = ctx.void_type();
+        let i32_ty = ctx.i32_type();
+
+        // (a) a defined function → `.text.<name>`.
+        let defined = module.add_function("myfn", void_ty.fn_type(&[], false), None);
+        let bb = ctx.append_basic_block(defined, "entry");
+        let builder = ctx.create_builder();
+        builder.position_at_end(bb);
+        builder.build_return(None).expect("ret must build");
+
+        // (b) a bodyless declare → no section.
+        let declare = module.add_function("extern_fn", void_ty.fn_type(&[], false), None);
+
+        // (c) a defined constant global → `.rodata.<name>`.
+        let ro = module.add_global(i32_ty, None, "myconst");
+        ro.set_initializer(&i32_ty.const_int(7, false));
+        ro.set_constant(true);
+
+        // (d) a defined mutable global → `.data.<name>`.
+        let rw = module.add_global(i32_ty, None, "myvar");
+        rw.set_initializer(&i32_ty.const_int(0, false));
+
+        apply_section_partitioning(&module);
+
+        assert_eq!(
+            defined.get_section().and_then(|s| s.to_str().ok()),
+            Some(".text.myfn"),
+            "a defined function must land in its own .text section"
+        );
+        assert!(
+            declare.get_section().is_none(),
+            "a bodyless declare must not get a section"
+        );
+        assert_eq!(
+            ro.get_section().and_then(|s| s.to_str().ok()),
+            Some(".rodata.myconst"),
+            "a defined constant must land in its own .rodata section"
+        );
+        assert_eq!(
+            rw.get_section().and_then(|s| s.to_str().ok()),
+            Some(".data.myvar"),
+            "a defined mutable global must land in its own .data section"
+        );
+        module
+            .verify()
+            .expect("module must verify after partitioning");
     }
 }

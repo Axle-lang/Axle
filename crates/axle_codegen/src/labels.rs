@@ -901,6 +901,29 @@ pub fn ll_field_lvalue_gep(i: u32) -> String {
     format!("lv.f.{}", i)
 }
 
+// ── ELF per-symbol section names ─────────────────────────────────────────────
+//
+// `post_link::apply_section_partitioning` puts every defined function /
+// named global in its own section — the manual equivalent of
+// `-ffunction-sections` / `-fdata-sections` — so the ELF linker's
+// `--gc-sections` can drop an unreferenced symbol's whole section. The
+// suffix is the symbol's own (already-deterministic) mangled name.
+
+/// `.text.<name>` — per-function code section.
+pub fn ll_text_section(name: &str) -> String {
+    format!(".text.{}", name)
+}
+
+/// `.rodata.<name>` — per-constant read-only data section.
+pub fn ll_rodata_section(name: &str) -> String {
+    format!(".rodata.{}", name)
+}
+
+/// `.data.<name>` — per-mutable-global data section.
+pub fn ll_data_section(name: &str) -> String {
+    format!(".data.{}", name)
+}
+
 // ── Test-only labels ────────────────────────────────────────────────────────
 // Used by `#[cfg(test)]` modules that build LLVM IR through inkwell to
 // pin invariants on small carrier helpers (`slot`, `ctx`, …). Centralised

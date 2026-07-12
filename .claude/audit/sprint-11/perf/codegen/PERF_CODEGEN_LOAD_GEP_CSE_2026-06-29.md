@@ -107,50 +107,20 @@ cache-hit). Surtout de la lisibilité, pas du runtime.
 
 ---
 
-### [P3] — **mem/field.rs:31-32** (récepteur re-lowered/spillé par accès)
-
-**Redondance.** `field()` fait `recv_val = cg.lower_expr(receiver)` puis
-`recv_ptr = cg.as_ptr_or_spill(recv_val, …)` à **chaque** accès de champ.
-Pour un récepteur pointeur-like (instance de classe, `this`), `lower_expr`
-d'un `Local`/`Param` passe par `cached_local_load` et `as_ptr_or_spill`
-rend le pointeur tel quel → `recv_ptr` SSA stable → la CSE GEP
-(`base = recv_ptr`) fonctionne. **Mais** pour un récepteur **rvalue
-non-pointeur** (struct par valeur issue d'un appel, temporaire), chaque
-`as_ptr_or_spill` peut produire une **alloca de spill fraîche** → `base`
-différent à chaque accès → `cached_struct_field_gep` **rate** le cache,
-ré-émettant le GEP de champ pour chaque `obj.a`, `obj.b` du même temporaire.
-
-**Fix.** Mettre en cache le pointeur de récepteur spillé par identité de
-nœud récepteur (per-bloc), ou — mieux, CONV-001 — laisser sema matérialiser
-une fois le temporaire dans un local (slot) et faire porter les accès de
-champ sur ce local, de sorte que `base` soit stable.
-
-**Gain attendu.** Sur accès multi-champs d'un même temporaire struct
-(`f().a + f().b` une fois `f()` matérialisé, decomposition de tuple/struct),
-un seul spill + GEP CSE effectif au lieu de N.
-
-**Risque-correctness : FAIBLE** (cache par-bloc + invalidations existantes).
-À confirmer : fréquence réelle de récepteurs rvalue non-pointeur arrivant
-ici (sema rejette déjà les mutations de temporaires —
-`cannot_mutate_temporary_field`, receiver.rs:101 — donc surtout en lecture).
-
-**Ref.** `mem/field.rs:31-35` ; `mem/index/field_gep.rs:30-37`
-(clé `base = recv_ptr.as_value_ref()`).
-
----
-
 ## Synthèse priorisée
 
 | Prio | Lieu | Redondance | Fix | Gain | Risque |
 |---|---|---|---|---|---|
 | P2 | `mem/index/gep.rs:247-264` | `length` de tableau dynamique rechargée par accès | cache par-bloc clé `base_ptr` (ou `gep_value_cache` sur GEP header) ; déféré (LLVM CSE via `!invariant.load` dès `-O1`) | 1 charge `length` / bloc au lieu de N | FAIBLE (invariant + invalidation existante) |
 | P3 | `mem/index/gep.rs:99-205` | keying/lowering payé avant le lookup GEP (gaspillé sur hit) | non prioritaire (type_mapper mémoïse) | marginal | NUL |
-| P3 | `mem/field.rs:31-35` | récepteur rvalue re-spillé → `base` instable → CSE GEP ratée | cache du ptr spillé par nœud, ou matérialisation sema | 1 spill+GEP / temporaire multi-champs | FAIBLE |
 
 **Ligne directrice.** Le reload de `length` (**P2**) reste déféré à LLVM :
 un hoist en bloc d'entrée est disproportionné pour un gain **-O0 uniquement**,
-`!invariant.load` couvrant déjà la CSE dès `-O1`. Les items **P3** sont du
-durcissement structurel et de la lisibilité — protéger les gains de caching
-existants (store-forwarding, heap-ptr fn-scope) contre une régression de
-correction lors d'une future extension, sans rouvrir de trou de correction.
-Tout fait manquant se stampe en sema (CONV-001), jamais par un hack codegen.
+`!invariant.load` couvrant déjà la CSE dès `-O1`. Le P3 restant (keying
+pré-lookup) est de la lisibilité, non prioritaire (`type_mapper` mémoïse
+déjà). Le récepteur rvalue re-spillé a été investigué puis **abandonné** :
+le seul fix CONV-001 sûr (matérialisation sema d'un temporaire lu par ≥2
+champs) n'a pas de forme HIR déclencheuse — Axle n'a pas de `let (a,b) =
+f()`, et le scrutinee d'un `match` est un nœud unique évalué une seule fois
+(pas de récepteur re-lowered par champ). Tout fait manquant se stampe en
+sema (CONV-001), jamais par un hack codegen.
