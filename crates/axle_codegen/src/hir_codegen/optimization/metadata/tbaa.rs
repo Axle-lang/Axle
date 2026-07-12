@@ -46,6 +46,13 @@ use std::collections::HashMap;
 /// inline aggregate whose storage overlaps its own elements, so it
 /// stays `Unknown` (a `Ptr` tag would falsely disjoin the whole-array
 /// access from its element accesses) — the same treatment structs get.
+///
+/// A SIMD `Vec { elem, lanes }` collapses onto its **lane** class
+/// (`f32x4` → `F32`), not onto a fresh disjoint class: a vector load
+/// can legitimately overlap scalar loads of the same lane type in
+/// memory (`f32x4` over a `f32[]`), so it must may-alias them — while
+/// still being proven disjoint from unrelated primitives. Mirrors
+/// clang's "vector aliases its element" TBAA rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum TbaaLeafKey {
     I8,
@@ -105,6 +112,11 @@ impl TbaaLeafKey {
                 size: axle_hir::ArraySize::Dynamic,
                 ..
             } => Self::Ptr,
+            // A SIMD vector aliases scalar accesses of its lane type, so
+            // it takes the lane's leaf (never `Ptr` — a `Vec` is a value,
+            // not a pointer). Lanes are always scalar primitives, so this
+            // recursion terminates on a concrete leaf (or `Unknown`).
+            HirType::Vec { elem, .. } => Self::from_hir(elem),
             _ => Self::Unknown,
         }
     }
@@ -259,5 +271,42 @@ mod tests {
             TbaaLeafKey::from_hir(&HirType::Unit),
             TbaaLeafKey::Unknown
         ));
+    }
+
+    /// A SIMD `Vec` takes its lane's alias class — `f32x4` shares the
+    /// `F32` leaf (so it may-alias scalar `f32` accesses, sound for a
+    /// vector load over a `f32[]`) while staying distinct from an
+    /// unrelated lane class (`i32`). A `Vec` must never collapse onto
+    /// `Ptr` (it is a value, not a pointer) or `Unknown` (that would
+    /// forfeit the disjointness win against other primitives).
+    #[test]
+    fn vec_takes_lane_alias_class() {
+        let f32x4 = HirType::Vec {
+            elem: Box::new(HirType::F32),
+            lanes: 4,
+            signed: true,
+        };
+        let i32x8 = HirType::Vec {
+            elem: Box::new(HirType::I32),
+            lanes: 8,
+            signed: true,
+        };
+        assert_eq!(
+            TbaaLeafKey::from_hir(&f32x4),
+            TbaaLeafKey::from_hir(&HirType::F32),
+            "f32x4 must share the f32 lane leaf"
+        );
+        assert_ne!(
+            TbaaLeafKey::from_hir(&f32x4),
+            TbaaLeafKey::from_hir(&i32x8),
+            "distinct lane types stay distinct classes"
+        );
+        assert!(
+            !matches!(
+                TbaaLeafKey::from_hir(&f32x4),
+                TbaaLeafKey::Ptr | TbaaLeafKey::Unknown
+            ),
+            "a Vec must not collapse onto Ptr or Unknown"
+        );
     }
 }
