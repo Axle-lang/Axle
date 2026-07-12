@@ -400,6 +400,33 @@ safe, bounded residuals were closed; a few remain deferred with a reason.
   la garde pragmatique. F8 : intentionnel (miroir du lowering sema).
 - **RUNTIME S3-1** : voir ci-dessus (fix 4 couches + bump schéma pour une fuite bornée).
 
+### 0.06. Sprint-11 perf review — latent soundness hazards (deferred)
+
+Sound today but load-bearing on an external invariant, not on the analysis
+itself — none reachable at the current language surface, each deferred with a
+fix sketch (🟡).
+
+- **`returns_fresh` ignores owned-local reassignment** (`escape/origin.rs`
+  `OriginMap` records origin only from a `VariableDecl` init, never an `Assign`).
+  A6's return-`noalias` reads this. Not reachable today: the escape checker
+  rejects returning a reassigned *borrowed* param (E0513), and an *owned*
+  move-through relinquishes the caller's copy (so `noalias` stays sound). Fix
+  when reachable: invalidate a local's origin on any `Assign`/`Compound`/`IncDec`.
+- **`param_ref_attrs` write-through-a-computed-pointer** (A15). `write_base_root`
+  roots only through Field/Index/Deref/Tuple/Cast; a write through pointer
+  arithmetic would be neither `written` nor `captured` → false `readonly`. Sound
+  today only because the type system has no pointer arithmetic (`ptr+off` never
+  typechecks). Fix if raw-pointer arithmetic lands: route `write_base`'s residual
+  through the capture backstop.
+- **`termination` loop detection is a `matches!(While|DoWhile|ForLoop|ForOf)`**
+  (A8) — a new loop-bearing `HirStmtKind` would leave `has_unproven_loop` false
+  → false `mustprogress` → deleted-loop. Fix: default an unrecognised
+  control-flow statement to `has_unproven_loop = true`.
+- **`termination` accepts unbounded *mutual* recursion** (pre-existing; A8's
+  `mustprogress` decoupling touches it). `a()→b()→a()` side-effect-free is
+  stamped `mustprogress` → deletable. Fix: a call-graph SCC check, or deny the
+  local proof on any call to a non-proven-`will_return` callee.
+
 ### 0.1. Sprint-08 drop/refcount — end-to-end sample proof (deferred)
 
 The sprint-08 `hir_passes` audits (refcount_balance / drop_insertion /

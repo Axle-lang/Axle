@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 99
+// Struct-path TBAA must NOT disjoin a base field accessed through a base
+// type-view from the same field accessed through the derived view (same
+// object, same byte). `touch` writes `Base.x` via an upcast param; `run`
+// reads it back through `Derived.x`. A wrong (path-aware) TBAA node per
+// class would prove the store/load NoAlias and forward the stale `5` at
+// -O2/-O3; the flat fallback for inheritance classes keeps them may-alias.
+class Base { x : i32; constructor(x : i32) { self.x = x; } }
+class Derived : Base { y : i32; constructor(x : i32, y : i32) { super(x); self.y = y; } }
+fn touch(b : Base) : void { b.x = 99; }
+fn run(d : Derived) : i32 {
+    d.x = 5;
+    touch(d);
+    return d.x;
+}
+fn main() : i32 {
+    let d : Derived = new Derived(0, 0);
+    return run(d);
+}

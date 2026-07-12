@@ -29,9 +29,25 @@ fn physical_field_descs(
 ) -> Option<Vec<FieldDesc>> {
     let def = cg.type_def(origin)?;
     let user_fields = match def {
-        HirTypeDef::Struct { fields, .. }
-        | HirTypeDef::Class { fields, .. }
-        | HirTypeDef::Exception { fields, .. } => fields,
+        // A value struct has no field inheritance — always path-eligible.
+        HirTypeDef::Struct { fields, .. } => fields,
+        // A class / exception participating in inheritance carries its base's
+        // fields FLATTENED into its own field list, so a base and a subclass
+        // describe the SAME physical field (same offset) under two DIFFERENT
+        // struct nodes. LLVM's struct-path alias analysis climbs the base DAG
+        // for the other tag's node and, finding only a flat scalar leaf (the
+        // base is not nested as a subobject node), proves the two NoAlias —
+        // a base-vs-derived-view miscompile of the same byte, invisible to
+        // `module.verify()`. Path-aware TBAA is therefore sound only for an
+        // inheritance-free class; any class with a base, or that is itself a
+        // base of another, falls back to the flat scheme (which correctly
+        // may-aliases the shared field).
+        HirTypeDef::Class { fields, base, .. } | HirTypeDef::Exception { fields, base, .. } => {
+            if base.is_some() || is_base_of_another(cg, origin) {
+                return None;
+            }
+            fields
+        }
         // Enums / aliases / traits are not accessed as `obj.field` with
         // this origin; opt them out of path-aware TBAA.
         _ => return None,
@@ -69,6 +85,22 @@ fn physical_field_descs(
         descs.push(FieldDesc { leaf, offset });
     }
     Some(descs)
+}
+
+/// `true` when some other class / exception extends `origin` — i.e.
+/// `origin` is a base whose fields are flattened into a subclass. Such a
+/// type shares physical field offsets with its subclasses under distinct
+/// struct nodes, so it must not carry a path-aware TBAA node (see
+/// [`physical_field_descs`]). A linear scan of the (small) type table;
+/// path-aware TBAA is a codegen-time cost, not a hot path.
+fn is_base_of_another(cg: &ProgramCodegen<'_, '_>, origin: TypeId) -> bool {
+    cg.hir.types.iter().any(|(_, d)| {
+        matches!(
+            d,
+            HirTypeDef::Class { base: Some(b), .. } | HirTypeDef::Exception { base: Some(b), .. }
+                if *b == origin
+        )
+    })
 }
 
 /// Build the path-aware `!tbaa` plan for `origin.field_{logical_index}`,
