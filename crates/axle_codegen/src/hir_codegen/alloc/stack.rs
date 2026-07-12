@@ -62,7 +62,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 .ir()
                 .position(alloca_inst.get_parent().unwrap_or(saved)),
         }
-        let slot = LifetimeSlot { ptr: alloca, ty };
+        // The exact padded allocation size feeds the lifetime marker's
+        // `immarg i64` size operand (see `LifetimeSlot::size`). `ty` is the
+        // very type handed to `alloca_in_entry`, so `abi_size` is the exact
+        // reservation — never under-reported, so stack colouring stays sound.
+        let size = self.abi_layout().abi_size(&ty);
+        let slot = LifetimeSlot { ptr: alloca, size };
         lifetime::emit_start(self.context, &self.mcg.module, self.ir(), slot);
         self.state.scopes.lifetime_slots.push(slot);
         self.ir().position(saved);

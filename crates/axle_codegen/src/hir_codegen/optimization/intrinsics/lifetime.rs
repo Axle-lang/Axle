@@ -37,7 +37,6 @@ use crate::labels;
 use axle_codegen_kernel::FnBuilder;
 use inkwell::context::Context;
 use inkwell::module::Module;
-use inkwell::types::BasicTypeEnum;
 use inkwell::values::{FunctionValue, PointerValue};
 use inkwell::AddressSpace;
 
@@ -45,12 +44,15 @@ use inkwell::AddressSpace;
 const INTR_LIFETIME_START: &str = labels::LL_INTR_LIFETIME_START;
 const INTR_LIFETIME_END: &str = labels::LL_INTR_LIFETIME_END;
 
-/// One registered alloca: the pointer plus the element type whose
-/// `size_of()` constant feeds the intrinsic's `i64 size` operand.
+/// One registered alloca: the pointer plus the exact ABI size (in
+/// bytes) of the allocated type, which feeds the intrinsic's
+/// `i64 size` operand. The size is the full padded allocation the
+/// alloca reserves (`AbiLayout::abi_size` off the module's pinned
+/// datalayout), computed at the alloca site where the type is known.
 #[derive(Clone, Copy)]
 pub(crate) struct LifetimeSlot<'ctx> {
     pub(crate) ptr: PointerValue<'ctx>,
-    pub(crate) ty: BasicTypeEnum<'ctx>,
+    pub(crate) size: u64,
 }
 
 /// Idempotently fetch / declare a `void(i64, ptr)` lifetime intrinsic
@@ -84,13 +86,14 @@ fn intr_end<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> FunctionValu
     declare_lifetime_intrinsic(context, module, INTR_LIFETIME_END)
 }
 
-/// Emit `llvm.lifetime.start(i64 -1, ptr)` at the builder's current
-/// position. The size operand uses LLVM's "whole allocation" sentinel
-/// (`-1`) — `BasicTypeEnum::size_of()` returns a `ptrtoint(GEP)`
-/// constant expression which the intrinsic's `immarg i64` operand
-/// rejects. Stack-colouring still benefits from the `-1` form: the
-/// pass uses lifetime markers to bound *when* the slot is live, not
-/// to know its exact size.
+/// Emit `llvm.lifetime.start(i64 N, ptr)` at the builder's current
+/// position, where `N = slot.size` is the exact ABI byte-size of the
+/// allocation. A literal `ConstantInt` — unlike `size_of()`'s
+/// `ptrtoint(GEP)` constant expression — is accepted by the
+/// intrinsic's `immarg i64` operand. The exact size lets stack
+/// colouring pack differently-sized slots tightly, and is always
+/// sound: it is the full allocation the alloca reserves, never
+/// under-reported.
 pub(in crate::hir_codegen) fn emit_start<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
@@ -98,19 +101,15 @@ pub(in crate::hir_codegen) fn emit_start<'ctx>(
     slot: LifetimeSlot<'ctx>,
 ) {
     let f = intr_start(context, module);
-    // Size operand `-1` is LLVM's "whole allocation" sentinel.
-    let size = context.i64_type().const_int(u64::MAX, true);
+    let size = context.i64_type().const_int(slot.size, false);
     // Builder error is swallowed by design: lifetime markers are a
     // pure stack-colouring hint to LLVM. A failure to emit one
     // pessimises layout but cannot produce incorrect code, so we
     // never want to abort compilation over it.
     let _ = fb.call(f, &[size.into(), slot.ptr.into()], labels::LL_NOOP);
-    // `slot.ty` is part of the public signature; bind it so the
-    // unused-arg lint stays quiet when the size-of path is dropped.
-    let _: BasicTypeEnum<'_> = slot.ty;
 }
 
-/// Emit `llvm.lifetime.end(i64 -1, ptr)`. Symmetric counterpart to
+/// Emit `llvm.lifetime.end(i64 N, ptr)`. Symmetric counterpart to
 /// [`emit_start`].
 pub(in crate::hir_codegen) fn emit_end<'ctx>(
     context: &'ctx Context,
@@ -119,10 +118,9 @@ pub(in crate::hir_codegen) fn emit_end<'ctx>(
     slot: LifetimeSlot<'ctx>,
 ) {
     let f = intr_end(context, module);
-    let size = context.i64_type().const_int(u64::MAX, true);
+    let size = context.i64_type().const_int(slot.size, false);
     // See `emit_start` for why the builder error is swallowed.
     let _ = fb.call(f, &[size.into(), slot.ptr.into()], labels::LL_NOOP);
-    let _: BasicTypeEnum<'_> = slot.ty;
 }
 
 #[cfg(test)]
@@ -156,11 +154,12 @@ mod tests {
         assert_eq!(count_decls(&module, INTR_LIFETIME_END), 1);
     }
 
-    /// `emit_start` / `emit_end` use the `-1` whole-allocation
-    /// sentinel and bracket the alloca with a start/end pair. The
-    /// printed IR carries the `i64 -1` operand and the module verifies.
+    /// `emit_start` / `emit_end` bracket the alloca with a start/end
+    /// pair carrying the exact ABI byte-size as a literal `immarg`
+    /// operand (`i64 4` for an `i32` slot, not the `-1` sentinel), and
+    /// the module verifies.
     #[test]
-    fn emit_start_end_uses_whole_allocation_sentinel() {
+    fn emit_start_end_uses_exact_abi_size() {
         let context = Context::create();
         let module = context.create_module("lifetime_emit_test");
         let builder = context.create_builder();
@@ -172,7 +171,7 @@ mod tests {
         let slot_ptr = builder.build_alloca(i32_ty, "tmp").expect("alloca");
         let slot = LifetimeSlot {
             ptr: slot_ptr,
-            ty: i32_ty.into(),
+            size: 4,
         };
         emit_start(&context, &module, FnBuilder::new(&context, &builder), slot);
         emit_end(&context, &module, FnBuilder::new(&context, &builder), slot);
@@ -184,8 +183,12 @@ mod tests {
             "both lifetime markers must be emitted; got:\n{ir}"
         );
         assert!(
-            ir.contains("i64 -1"),
-            "size operand must be the -1 whole-allocation sentinel; got:\n{ir}"
+            ir.contains("i64 4"),
+            "size operand must be the exact ABI byte-size (4 for i32); got:\n{ir}"
+        );
+        assert!(
+            !ir.contains("i64 -1"),
+            "the -1 whole-allocation sentinel must no longer be emitted; got:\n{ir}"
         );
         module
             .verify()
