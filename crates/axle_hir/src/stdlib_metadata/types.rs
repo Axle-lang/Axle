@@ -12,7 +12,13 @@ use std::sync::OnceLock;
 /// change to the shapes below — including a layout change of any
 /// serialized HIR payload (e.g. the loop payloads carrying their
 /// optimisation fields grouped in `HirLoopMeta`).
-pub const CURRENT_SCHEMA_VERSION: u32 = 14;
+///
+/// v15: the `Shared<T>` closure-capture co-ownership work grew the
+/// serialized HIR — `HirStmtKind::DropClosureEnv` gained `field_tys` /
+/// `owned_fields` and the new `OwnedEnvField` type — a bincode
+/// (non-self-describing) layout change no `#[serde(default)]` can rescue,
+/// so a pre-existing v14 blob must be rejected, not silently mis-decoded.
+pub const CURRENT_SCHEMA_VERSION: u32 = 15;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
