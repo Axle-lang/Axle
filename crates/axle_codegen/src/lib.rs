@@ -138,6 +138,7 @@ fn host_triple_str() -> &'static str {
 pub fn pin_module_layout(module: &inkwell::module::Module, triple: &str) {
     use inkwell::targets::{TargetData, TargetTriple};
     module.set_triple(&TargetTriple::create(triple));
+    pin_reloc_flags(module);
     // Skip the layout cache lookup when the module already carries
     // one — repeated pins on the same module per compile are a no-op.
     if !module.get_data_layout().as_str().to_bytes().is_empty() {
@@ -154,11 +155,47 @@ pub fn pin_module_layout(module: &inkwell::module::Module, triple: &str) {
     }
 }
 
+/// PIC / PIE level LLVM records for a position-independent build (`2` —
+/// the level clang emits under `-fPIC -fPIE`). Paired with the module
+/// flags so the backend's relocation handling matches the PIC
+/// `TargetMachine` the emit sites build by default.
+const PIC_PIE_LEVEL: u64 = 2;
+
+/// Stamp the `PIC Level` / `PIE Level` module flags so a module's
+/// recorded relocation policy is coherent with the position-independent
+/// `TargetMachine` every emit site builds by default. The flags
+/// reflect the default `RelocMode::PIC`; a static-release build that
+/// opts into `RelocMode::Static` would clear them.
+///
+/// Idempotent: re-stamping a module that already carries the flag is a
+/// no-op, so the verifier's "module flags must be unique" rule is never
+/// tripped by the 2-3 pins one compile performs on the same module.
+fn pin_reloc_flags(module: &inkwell::module::Module) {
+    use inkwell::module::FlagBehavior;
+    if module.get_flag(labels::LL_MODULE_FLAG_PIC_LEVEL).is_some() {
+        return;
+    }
+    let level = module
+        .get_context()
+        .i32_type()
+        .const_int(PIC_PIE_LEVEL, false);
+    module.add_basic_value_flag(
+        labels::LL_MODULE_FLAG_PIC_LEVEL,
+        FlagBehavior::Warning,
+        level,
+    );
+    module.add_basic_value_flag(
+        labels::LL_MODULE_FLAG_PIE_LEVEL,
+        FlagBehavior::Warning,
+        level,
+    );
+}
+
 /// Layout string for `triple`, cached process-wide. First miss spins
 /// up a generic target machine (~ms); subsequent calls are HashMap
 /// lookup + clone. `None` when LLVM can't resolve the triple.
 fn cached_layout_string(triple: &str) -> Option<String> {
-    use inkwell::targets::{CodeModel, RelocMode, Target, TargetTriple};
+    use inkwell::targets::TargetTriple;
     use inkwell::OptimizationLevel;
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
@@ -177,25 +214,25 @@ fn cached_layout_string(triple: &str) -> Option<String> {
     }
     ensure_targets_for_triple(triple);
     let t = TargetTriple::create(triple);
-    let layout = Target::from_triple(&t)
-        .ok()
-        .and_then(|tg| {
-            tg.create_target_machine(
-                &t,
-                "generic",
-                "",
-                OptimizationLevel::None,
-                RelocMode::PIC,
-                CodeModel::Small,
-            )
-        })
-        .map(|tm| {
-            tm.get_target_data()
-                .get_data_layout()
-                .as_str()
-                .to_string_lossy()
-                .into_owned()
-        });
+    // The data layout is canonical per triple — CPU / features / opt
+    // level / relocation model do not influence it — so this scrape
+    // uses the generic CPU and the kernel's default relocation model.
+    let layout = axle_codegen_kernel::build_machine(
+        &t,
+        "generic",
+        "",
+        OptimizationLevel::None,
+        axle_codegen_kernel::DEFAULT_RELOC,
+        axle_codegen_kernel::DEFAULT_CODE_MODEL,
+    )
+    .ok()
+    .map(|tm| {
+        tm.get_target_data()
+            .get_data_layout()
+            .as_str()
+            .to_string_lossy()
+            .into_owned()
+    });
     {
         let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
         guard.insert(triple.to_string(), layout.clone());

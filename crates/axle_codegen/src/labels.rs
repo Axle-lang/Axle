@@ -7,6 +7,15 @@
 //! Convention: constants are named `LL_<CONTEXT>` (no dots in Rust idents —
 //! the dots are preserved inside the string value for readability in `.ll`).
 
+// ── Module flags (relocation-model coherence) ───────────────────────────────
+/// LLVM module-flag key recording the position-independent-code level.
+/// Set alongside the PIC `TargetMachine` every emit site builds so the
+/// module's relocation policy is self-describing.
+pub const LL_MODULE_FLAG_PIC_LEVEL: &str = "PIC Level";
+/// LLVM module-flag key recording the position-independent-executable
+/// level, paired with [`LL_MODULE_FLAG_PIC_LEVEL`].
+pub const LL_MODULE_FLAG_PIE_LEVEL: &str = "PIE Level";
+
 // ── Allocation ──────────────────────────────────────────────────────────────
 pub const LL_HEAP_ALLOC: &str = "heap.alloc";
 pub const LL_STACK_ALLOC: &str = "stack.alloc";

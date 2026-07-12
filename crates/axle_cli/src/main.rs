@@ -74,6 +74,8 @@ fn main() {
             timings,
             verbose,
             target,
+            target_cpu,
+            target_features,
         }) => {
             let emit: EmitKind = emit.into();
             let effective_level = if opt_level > 0 {
@@ -127,6 +129,8 @@ fn main() {
                     target: target_spec,
                     link_libs: Vec::new(),
                     lib_paths: Vec::new(),
+                    target_cpu,
+                    target_features,
                 };
                 if let Err(e) = build_project_command(&dir, output, emit, opts, link_lib, lib_path)
                 {
@@ -154,6 +158,8 @@ fn main() {
                     target: target_spec,
                     link_libs: link_lib,
                     lib_paths: lib_path,
+                    target_cpu,
+                    target_features,
                 };
                 if let Err(e) = build_command(&input, &output_name, emit, opts) {
                     if !e.is_empty() {
@@ -182,6 +188,8 @@ fn main() {
                     target: None,
                     link_libs: Vec::new(),
                     lib_paths: Vec::new(),
+                    target_cpu: None,
+                    target_features: None,
                 };
                 match build_project_command(&dir, None, EmitKind::Binary, opts, link_lib, lib_path)
                 {
@@ -215,6 +223,8 @@ fn main() {
                     target: None,
                     link_libs: link_lib,
                     lib_paths: lib_path,
+                    target_cpu: None,
+                    target_features: None,
                 };
                 if let Err(e) = run_command(&input, opts, &args) {
                     eprintln!("{}", format!("error: {}", e).red());

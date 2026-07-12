@@ -20,6 +20,7 @@ mod pipeline;
 use crate::config::OptLevel;
 use crate::target::TargetSpec;
 use axle_hir::stdlib_metadata::StdlibMetadata;
+use inkwell::targets::RelocMode;
 
 /// Configuration for a single codegen run.
 #[derive(Debug, Clone)]
@@ -49,6 +50,21 @@ pub struct Compiler {
     /// `[link]` table. Empty by default. See [`binary::LinkConfig`].
     link_libs: Vec<String>,
     lib_paths: Vec<String>,
+    /// Relocation model for every `TargetMachine` this compiler builds.
+    /// `PIC` by default (position-independent — required for PIE
+    /// executables and shared objects); a fully static release build
+    /// sets `Static`. Read through [`Compiler::reloc_mode`] so one
+    /// policy governs the pass, generic, and object-emit machines.
+    reloc: RelocMode,
+    /// Explicit `"target-cpu"` override from `--target-cpu`. When
+    /// `Some`, it wins over the host-tuned default at every emit path
+    /// (stamped as a per-fn attribute and handed to the pass machine).
+    /// `None` keeps the host-tuned-or-generic default that guards
+    /// cross-compile safety and bitcode reproducibility.
+    target_cpu: Option<String>,
+    /// Explicit `"target-features"` override from `--target-features`,
+    /// paired with [`Compiler::target_cpu`].
+    target_features: Option<String>,
 }
 
 impl Compiler {
@@ -62,6 +78,9 @@ impl Compiler {
             extra_bitcodes: Vec::new(),
             link_libs: Vec::new(),
             lib_paths: Vec::new(),
+            reloc: axle_codegen_kernel::DEFAULT_RELOC,
+            target_cpu: None,
+            target_features: None,
         }
     }
 
@@ -137,8 +156,37 @@ impl Compiler {
         self
     }
 
+    /// Select the relocation model. Default `PIC`; pass
+    /// [`RelocMode::Static`] for a fully static release build. Governs
+    /// every `TargetMachine` the compiler constructs.
+    pub fn with_reloc_mode(mut self, reloc: RelocMode) -> Self {
+        self.reloc = reloc;
+        self
+    }
+
+    /// Set the explicit `"target-cpu"` / `"target-features"` overrides —
+    /// the `--target-cpu` / `--target-features` passthrough. Each axis
+    /// is independent: a features-only override keeps the generic CPU
+    /// with the requested feature set. When either is `Some`, the
+    /// override wins over the host-tuned default on every emit path;
+    /// both `None` (the default) preserves the host-tuned-or-generic
+    /// behaviour that guards cross-compile safety and bitcode
+    /// reproducibility.
+    pub fn with_target_cpu_attrs(mut self, cpu: Option<String>, features: Option<String>) -> Self {
+        self.target_cpu = cpu;
+        self.target_features = features;
+        self
+    }
+
     /// Effective target — `with_target` override, host fallback.
     fn effective_target(&self) -> TargetSpec {
         self.target.clone().unwrap_or_else(TargetSpec::host)
+    }
+
+    /// Relocation model for every machine this compiler builds — the
+    /// single policy point the pass / generic / object-emit machines
+    /// all read.
+    pub(crate) fn reloc_mode(&self) -> RelocMode {
+        self.reloc
     }
 }

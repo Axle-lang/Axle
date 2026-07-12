@@ -92,7 +92,13 @@ shot. At `-O ≥ 1` the pass target machine is host-CPU-tuned
 (`host_cpu_attrs()`, cached per process) and shared between the pass
 run and object emission; per-fn `"target-cpu"` / `"target-features"`
 attrs are stamped only at `-O ≥ 1` too — `-O0` keeps both empty for
-host-reproducible unoptimised builds.
+host-reproducible unoptimised builds. An explicit `--target-cpu` /
+`--target-features` (`Compiler::effective_cpu_attrs`) overrides that
+default on every emit path (including `-O0`), while the no-flag branch
+stays host-tuned-or-generic so cross-compile and bitcode
+reproducibility hold. Every machine is built through the one kernel
+constructor `axle_codegen_kernel::build_machine` (reloc / code-model
+SSOT).
 
 One exception at `-O0`: when stdlib bitcode was merged,
 `prepare_user_module` runs a **standalone `globaldce`**

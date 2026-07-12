@@ -9,18 +9,20 @@ to an object file (`.o` / `.obj`), assembly, or a full binary via
 ```rust
 // Public surface (re-exported from axle_codegen::binary)
 pub fn module_to_binary(module, target, output) -> Result<(), CodegenError>
-pub fn module_to_binary_with_cpu(module, target, output, cpu: TargetCpu, opt) -> Result<(), CodegenError>
-pub fn module_to_binary_with_machine(module, target, output, machine) -> Result<(), CodegenError>
+pub fn module_to_binary_with_cpu(module, target, cpu: TargetCpu, opt, reloc, output, link) -> Result<(), CodegenError>
+pub fn module_to_binary_with_machine(module, target, machine, output, link) -> Result<(), CodegenError>
 pub fn ir_to_binary(ir: &str, target, output) -> Result<(), CodegenError>
 
 // Crate-internal worker behind --emit=asm / --emit=object
-pub(crate) fn write_module_to_file(module, output, file_type, cpu, opt) -> Result<(), CodegenError>
+pub(crate) fn write_module_to_file(module, output, file_type, cpu, opt, reloc) -> Result<(), CodegenError>
 ```
 
 `module_to_binary*` emits the object into a scratch dir then drives the
 linker ([`linker.md`](linker.md)). `module_to_binary_with_machine`
 reuses the pass pipeline's host-tuned machine so the pass run and the
-emit agree on CPU/features.
+emit agree on CPU/features. The fresh-machine paths build their
+`TargetMachine` through the one kernel constructor
+`axle_codegen_kernel::build_machine` (see *Reloc / code model*).
 
 ## CPU selection
 
@@ -33,6 +35,15 @@ pub enum TargetCpu { Generic, Native }   // default: Generic
 - `Native` — `TargetMachine::get_host_cpu_name()` + host features, so
   tight loops light up AVX2 / SSE4 / etc.
 
+An explicit `--target-cpu` / `--target-features`
+(`Compiler::with_target_cpu_attrs`) overrides the host-tuned default. It
+reaches codegen as the per-fn `"target-cpu"` / `"target-features"`
+attributes (which LLVM honours over the machine's own CPU during isel)
+and as the pass machine's CPU string, so the object-emit machine's
+`TargetCpu` enum need not carry it. Priority: explicit flag > host-tuned
+(when target == host, `-O ≥ 1`) > generic; the generic default on a
+cross target with no flag guards bitcode reproducibility.
+
 ## Optimization level
 
 The user's `-O` level **is** forwarded to the codegen scheduler:
@@ -43,12 +54,31 @@ carries the size-vs-speed signal for `Os`/`Oz`; see
 
 ## Reloc / code model
 
-- `RelocMode::PIC` — needed for ELF + Mach-O
-- `CodeModel::Small` — the default code model for user-size binaries
+Every `TargetMachine` — here, the pass machine
+([`../pipeline`](../optimization/overview.md)), and the layout scrape
+(`lib::cached_layout_string`) — is built through the single kernel
+constructor `axle_codegen_kernel::build_machine(triple, cpu, features,
+opt, reloc, code_model)` (SSOT, CONV-005/007). The relocation and
+code-model choices live in one place:
+
+- relocation model — `Compiler::reloc_mode()`, default
+  `axle_codegen_kernel::DEFAULT_RELOC` (`RelocMode::PIC`, needed for ELF
+  + Mach-O and PIE executables); a static-release build sets
+  `RelocMode::Static` via `Compiler::with_reloc_mode`.
+- code model — `axle_codegen_kernel::DEFAULT_CODE_MODEL`
+  (`CodeModel::Small`, the default for user-size binaries).
+
+For reloc↔flag coherence, `lib::pin_module_layout` stamps the
+`PIC Level` / `PIE Level` module flags (value `2`) matching the default
+PIC machine; the stamp is idempotent across the 2-3 pins one compile
+performs.
 
 Target registration is triple-aware (`ensure_targets_for_triple`):
 native-only init for the host (cheap), full all-targets init only when
 cross-compiling.
+
+> `function-sections` / `data-sections` are **not** set: inkwell 0.9
+> exposes no `TargetMachine` setter for them.
 
 ## Scratch dir — `TempBuildDir`
 

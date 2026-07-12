@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use inkwell::context::Context;
 use inkwell::memory_buffer::MemoryBuffer;
 use inkwell::module::Module;
-use inkwell::targets::{CodeModel, FileType, RelocMode, Target};
+use inkwell::targets::{FileType, RelocMode};
 use inkwell::OptimizationLevel;
 
 use crate::binary::linker::{link_to_executable, LinkConfig};
@@ -53,17 +53,17 @@ pub enum TargetCpu {
 /// and the linker choice — anything that reads `cfg!(windows)` here
 /// would silently ignore cross-compile requests.
 pub fn module_to_binary(
-    context: &Context,
+    _context: &Context,
     module: &Module,
     target: &TargetSpec,
     output: &Path,
 ) -> Result<(), CodegenError> {
     module_to_binary_with_cpu(
-        context,
         module,
         target,
         TargetCpu::Generic,
         OptimizationLevel::Default,
+        axle_codegen_kernel::DEFAULT_RELOC,
         output,
         &LinkConfig::default(),
     )
@@ -75,17 +75,17 @@ pub fn module_to_binary(
 /// scheduler. Ad-hoc callers of [`module_to_binary`] keep the
 /// default `OptimizationLevel::Default` / `TargetCpu::Generic` mix.
 pub fn module_to_binary_with_cpu(
-    _context: &Context,
     module: &Module,
     target: &TargetSpec,
     cpu: TargetCpu,
     opt: OptimizationLevel,
+    reloc: RelocMode,
     output: &Path,
     link: &LinkConfig,
 ) -> Result<(), CodegenError> {
     crate::pin_module_layout(module, target.triple());
     emit_and_link(target, output, link, |obj_file| {
-        compile_module_to_object(module, obj_file, cpu, opt)
+        compile_module_to_object(module, obj_file, cpu, opt, reloc)
     })
 }
 
@@ -178,8 +178,9 @@ fn compile_module_to_object(
     obj_file: &Path,
     cpu: TargetCpu,
     opt: OptimizationLevel,
+    reloc: RelocMode,
 ) -> Result<(), CodegenError> {
-    write_module_to_file(module, obj_file, FileType::Object, cpu, opt)
+    write_module_to_file(module, obj_file, FileType::Object, cpu, opt, reloc)
 }
 
 /// Lower `module` to either an object file (`.o` / `.obj`) or a
@@ -193,14 +194,13 @@ pub(crate) fn write_module_to_file(
     file_type: FileType,
     cpu: TargetCpu,
     opt: OptimizationLevel,
+    reloc: RelocMode,
 ) -> Result<(), CodegenError> {
     let target_triple = module.get_triple();
     // Triple-aware init: native-only for the host (cheap), full init
     // for cross-compile (paid once per process). Avoids forcing every
     // host build to pay the heavyweight all-targets registration.
     crate::ensure_targets_for_triple(&target_triple.as_str().to_string_lossy());
-    let target = Target::from_triple(&target_triple)
-        .map_err(|e| emit_err(crate::error::msg::target_lookup_failed(e)))?;
 
     // When the caller asks for the host CPU, surface
     // its name + feature string to LLVM so tight loops light up
@@ -214,22 +214,35 @@ pub(crate) fn write_module_to_file(
         ),
     };
 
-    let target_machine = target
-        .create_target_machine(
-            &target_triple,
-            &cpu_name,
-            &cpu_features,
-            opt,
-            RelocMode::PIC,
-            CodeModel::Small,
-        )
-        .ok_or_else(|| emit_err(crate::error::msg::target_machine_create_failed()))?;
+    let target_machine = axle_codegen_kernel::build_machine(
+        &target_triple,
+        &cpu_name,
+        &cpu_features,
+        opt,
+        reloc,
+        axle_codegen_kernel::DEFAULT_CODE_MODEL,
+    )
+    .map_err(object_machine_error)?;
 
     target_machine
         .write_to_file(module, file_type, output)
         .map_err(|e| emit_err(crate::error::msg::emit_object_failed(e)))?;
 
     Ok(())
+}
+
+/// Map a kernel [`TargetMachineError`](axle_codegen_kernel::TargetMachineError)
+/// onto the object-emit diagnostic factories, preserving the distinct
+/// "triple lookup failed" vs "machine creation failed" messages.
+fn object_machine_error(e: axle_codegen_kernel::TargetMachineError) -> CodegenError {
+    match e {
+        axle_codegen_kernel::TargetMachineError::UnknownTriple(detail) => {
+            emit_err(crate::error::msg::target_lookup_failed(detail))
+        }
+        axle_codegen_kernel::TargetMachineError::MachineUnavailable => {
+            emit_err(crate::error::msg::target_machine_create_failed())
+        }
+    }
 }
 
 /// Allocate a per-build scratch directory for object + linker

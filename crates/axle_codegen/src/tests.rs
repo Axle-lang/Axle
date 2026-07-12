@@ -659,3 +659,75 @@ fn test_cached_layout_string_unknown_triple_returns_none() {
         "an unresolvable triple must yield None, not a panic"
     );
 }
+
+/// The compiler's relocation policy defaults to PIC — the position-
+/// independent model every machine ctor (pass, generic, object emit)
+/// shares through `reloc_mode`. A silent flip would change the
+/// relocation model of every emitted binary.
+#[test]
+fn test_compiler_reloc_mode_defaults_to_pic() {
+    use inkwell::targets::RelocMode;
+    assert_eq!(
+        Compiler::new("reloc_probe").reloc_mode(),
+        RelocMode::PIC,
+        "the default relocation model must be PIC"
+    );
+    // The kernel default the four machine sites read must agree — the
+    // single source of truth for the relocation model / code model.
+    assert_eq!(axle_codegen_kernel::DEFAULT_RELOC, RelocMode::PIC);
+    assert_eq!(
+        axle_codegen_kernel::DEFAULT_CODE_MODEL,
+        inkwell::targets::CodeModel::Small
+    );
+}
+
+/// `with_reloc_mode(Static)` overrides the default — the static-release
+/// hook the object-emit machine reads. The RÈGLE requires a `Static`
+/// build to still verify, so the produced module (with the default PIC
+/// module flags) must remain valid IR.
+#[test]
+fn test_compiler_with_reloc_mode_static_overrides_and_module_verifies() {
+    use inkwell::context::Context;
+    use inkwell::targets::{RelocMode, TargetMachine};
+    let compiler = Compiler::new("static_probe").with_reloc_mode(RelocMode::Static);
+    assert_eq!(compiler.reloc_mode(), RelocMode::Static);
+
+    let ctx = Context::create();
+    let module = ctx.create_module("static_verify");
+    let triple = TargetMachine::get_default_triple();
+    super::pin_module_layout(&module, &triple.as_str().to_string_lossy());
+    assert!(
+        module.verify().is_ok(),
+        "a module carrying the relocation module flags must remain valid IR"
+    );
+}
+
+/// `pin_module_layout` stamps the `PIC Level` / `PIE Level` module
+/// flags (reloc↔flag coherence) and stays idempotent across the 2-3
+/// pins one compile performs — a duplicated module flag would trip the
+/// verifier's uniqueness rule.
+#[test]
+fn test_pin_module_layout_sets_reloc_flags_idempotently() {
+    use inkwell::context::Context;
+    use inkwell::targets::TargetMachine;
+    let ctx = Context::create();
+    let module = ctx.create_module("reloc_flags");
+    let triple = TargetMachine::get_default_triple();
+    let triple_str = triple.as_str().to_string_lossy().into_owned();
+
+    super::pin_module_layout(&module, &triple_str);
+    super::pin_module_layout(&module, &triple_str);
+
+    assert!(
+        module.get_flag(labels::LL_MODULE_FLAG_PIC_LEVEL).is_some(),
+        "the PIC Level module flag must be set"
+    );
+    assert!(
+        module.get_flag(labels::LL_MODULE_FLAG_PIE_LEVEL).is_some(),
+        "the PIE Level module flag must be set"
+    );
+    assert!(
+        module.verify().is_ok(),
+        "re-pinning must not duplicate the module flags (verifier uniqueness rule)"
+    );
+}

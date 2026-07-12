@@ -12,7 +12,7 @@ use crate::post_link::{internalize_post_link, prune_dead_externals};
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use inkwell::context::Context;
 use inkwell::module::Module;
-use inkwell::targets::{CodeModel, RelocMode, Target, TargetMachine, TargetTriple};
+use inkwell::targets::{TargetMachine, TargetTriple};
 
 impl Compiler {
     /// Lower HIR to a fresh module with stdlib metadata routed and
@@ -39,7 +39,7 @@ impl Compiler {
                 &default_meta
             }
         };
-        let (target_cpu, target_features) = self.host_tuned_cpu_attrs();
+        let (target_cpu, target_features) = self.effective_cpu_attrs();
         crate::hir_codegen::compile_hir_to_module_with_meta_and_opts(
             hir,
             context,
@@ -104,19 +104,15 @@ impl Compiler {
         let triple_str = self.effective_target().triple().to_string();
         crate::ensure_targets_for_triple(&triple_str);
         let triple = TargetTriple::create(&triple_str);
-        let target = Target::from_triple(&triple).map_err(|e| {
-            codegen_err_vec(crate::error::msg::pass_manager_target_resolution_failed(e))
-        })?;
-        target
-            .create_target_machine(
-                &triple,
-                "",
-                "",
-                self.opt_level.to_inkwell(),
-                RelocMode::PIC,
-                CodeModel::Small,
-            )
-            .ok_or_else(|| codegen_err_vec(crate::error::msg::pass_manager_target_machine_failed()))
+        axle_codegen_kernel::build_machine(
+            &triple,
+            "",
+            "",
+            self.opt_level.to_inkwell(),
+            self.reloc_mode(),
+            axle_codegen_kernel::DEFAULT_CODE_MODEL,
+        )
+        .map_err(|e| codegen_err_vec(pass_manager_machine_error(e)))
     }
 
     /// Run `globaldce` alone against a generic target machine, to drop
@@ -171,21 +167,17 @@ impl Compiler {
         let triple_str = self.effective_target().triple().to_string();
         crate::ensure_targets_for_triple(&triple_str);
         let triple = TargetTriple::create(&triple_str);
-        let target = Target::from_triple(&triple).map_err(|e| {
-            codegen_err_vec(crate::error::msg::pass_manager_target_resolution_failed(e))
-        })?;
-        let (cpu, features) = self.host_tuned_cpu_attrs();
-        target
-            .create_target_machine(
-                &triple,
-                cpu.as_deref().unwrap_or(""),
-                features.as_deref().unwrap_or(""),
-                self.opt_level.to_inkwell(),
-                RelocMode::PIC,
-                CodeModel::Small,
-            )
-            .map(Some)
-            .ok_or_else(|| codegen_err_vec(crate::error::msg::pass_manager_target_machine_failed()))
+        let (cpu, features) = self.effective_cpu_attrs();
+        axle_codegen_kernel::build_machine(
+            &triple,
+            cpu.as_deref().unwrap_or(""),
+            features.as_deref().unwrap_or(""),
+            self.opt_level.to_inkwell(),
+            self.reloc_mode(),
+            axle_codegen_kernel::DEFAULT_CODE_MODEL,
+        )
+        .map(Some)
+        .map_err(|e| codegen_err_vec(pass_manager_machine_error(e)))
     }
 
     /// Run the pass pipeline for the current level.
@@ -247,6 +239,35 @@ impl Compiler {
             host_cpu_attrs()
         } else {
             (None, None)
+        }
+    }
+
+    /// CPU + feature attribute pair the emit paths actually use, in
+    /// priority order: an explicit `--target-cpu` /
+    /// `--target-features` (either axis) wins unconditionally;
+    /// otherwise the host-tuned default (host CPU at `-O ≥ 1` on a host
+    /// target, else generic). Keeping the no-flag branch on
+    /// `host_tuned_cpu_attrs` preserves the cross-compile-safety and
+    /// bitcode-reproducibility guarantees (a cross target with no flag
+    /// stays generic).
+    fn effective_cpu_attrs(&self) -> (Option<String>, Option<String>) {
+        if self.target_cpu.is_none() && self.target_features.is_none() {
+            return self.host_tuned_cpu_attrs();
+        }
+        (self.target_cpu.clone(), self.target_features.clone())
+    }
+}
+
+/// Map a kernel [`TargetMachineError`](axle_codegen_kernel::TargetMachineError)
+/// onto the pass-manager diagnostic factories: an unresolved triple and
+/// an unavailable machine surface as distinct user-facing messages.
+fn pass_manager_machine_error(e: axle_codegen_kernel::TargetMachineError) -> String {
+    match e {
+        axle_codegen_kernel::TargetMachineError::UnknownTriple(detail) => {
+            crate::error::msg::pass_manager_target_resolution_failed(detail)
+        }
+        axle_codegen_kernel::TargetMachineError::MachineUnavailable => {
+            crate::error::msg::pass_manager_target_machine_failed().to_string()
         }
     }
 }

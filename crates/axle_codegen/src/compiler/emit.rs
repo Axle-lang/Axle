@@ -70,11 +70,11 @@ impl Compiler {
                 crate::binary::module_to_binary_with_machine(&module, &target, &m, output, &link)
             }
             None => module_to_binary_with_cpu(
-                &context,
                 &module,
                 &target,
                 TargetCpu::Generic,
                 self.opt_level.to_inkwell(),
+                self.reloc_mode(),
                 output,
                 &link,
             ),
@@ -160,6 +160,7 @@ impl Compiler {
             file_type,
             cpu,
             self.opt_level.to_inkwell(),
+            self.reloc_mode(),
         )
         .map_err(|e| vec![e])
     }
