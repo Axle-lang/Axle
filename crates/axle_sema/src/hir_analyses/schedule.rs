@@ -148,6 +148,17 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             param_abi_attrs::run,
             flips = param_abi_attrs
         ),
+        // Per-parameter `readonly` / `nocapture` bits — a writes-through
+        // walk (no write lvalue roots at the param) plus a conservative
+        // escape walk (the pointer reaches no capturing position). Runs
+        // after `param_abi_attrs`, whose `derive` rebuilds `abi_attrs`
+        // and would otherwise clobber these bits.
+        analysis!(
+            "param_ref_attrs",
+            param_ref_attrs::run,
+            requires = &["param_abi_attrs"],
+            flips = param_ref_attrs
+        ),
         // Per-field-load ABI attribute summary.
         analysis!(
             "load_abi_attrs",
@@ -237,6 +248,7 @@ mod tests {
         "main_signature",
         "tail_expr",
         "param_abi_attrs",
+        "param_ref_attrs",
         "load_abi_attrs",
         "inline_decision",
         "subclass_closure",

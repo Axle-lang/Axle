@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// A read-only helper: `sumxy` only reads `p.x` / `p.y`, never writes
+// through `p` and never lets its pointer escape. Sema's `param_ref_attrs`
+// stamps `readonly` + `nocapture` on the parameter, and the program must
+// still compute the correct result — the attribute must not corrupt a
+// correct program.
+class Pt {
+    x : i32,
+    y : i32,
+    constructor(x : i32, y : i32) { self.x = x; self.y = y; }
+}
+
+fn sumxy(p : Pt) : i32 {
+    return p.x + p.y;
+}
+
+fn main() : i32 {
+    let p : Pt = new Pt(3, 4);
+    if (sumxy(p) != 7) { return 5; }
+    return 0;
+}

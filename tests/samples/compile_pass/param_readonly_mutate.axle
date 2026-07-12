@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// A `mut self` method mutates the receiver's field; the caller reads the
+// mutated value back. Sema's `param_ref_attrs` must NOT stamp `readonly`
+// on `bump`'s receiver (it is written through), so the store survives and
+// `get()` observes the new value. A wrong `readonly` would let an
+// optimising build delete the store and return the stale `0`.
+class Counter {
+    n : i32,
+    constructor() { self.n = 0; }
+    fn bump(mut self) { self.n = self.n + 1; }
+    fn get(self) : i32 { return self.n; }
+}
+
+fn main() : i32 {
+    let c : Counter = new Counter();
+    c.bump();
+    c.bump();
+    c.bump();
+    // The mutated field must read back as 3.
+    if (c.get() != 3) { return 7; }
+    return 0;
+}

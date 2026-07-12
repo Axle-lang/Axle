@@ -27,6 +27,7 @@ pub struct AnalysesRun {
     pub main_signature: bool,
     pub tail_expr: bool,
     pub param_abi_attrs: bool,
+    pub param_ref_attrs: bool,
     pub load_abi_attrs: bool,
     pub inline_decision: bool,
     pub subclass_closure: bool,

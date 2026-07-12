@@ -175,6 +175,34 @@ pub struct ParamAbiAttrs {
     /// mutable aliasing). Codegen applies the attribute only on
     /// pointer-shaped slots.
     pub noalias: bool,
+    /// LLVM `readonly` — the function never writes to memory **through
+    /// this pointer argument**. Stamped by sema's
+    /// `analysis::param_ref_attrs::run` only when a writes-through walk
+    /// proves the body contains no write lvalue rooted at the parameter
+    /// (`p.f = …`, `p[i] = …`, `*p = …`, `p.f++`, an `ArrayFill`/`Copy`
+    /// into `p`) **and** the parameter's pointer never escapes (never
+    /// passed to a call, stored, returned, or address-taken — an escaped
+    /// copy could be written through an alias). Conservative by
+    /// construction: any use it cannot prove read-only leaves the bit
+    /// `false`. Never derived from `OwnershipKind::Borrowed`, which is
+    /// not enforced read-only — `self` is `Borrowed` yet a method writes
+    /// `this.field`. Codegen applies it only on pointer-shaped slots.
+    #[serde(default)]
+    pub readonly: bool,
+    /// LLVM `nocapture` — the function does not capture this pointer
+    /// argument (no copy of it outlives the call). Stamped by
+    /// `analysis::param_ref_attrs::run` only when the parameter's pointer
+    /// provably does not escape (never returned, thrown, stored into
+    /// memory / an aggregate, passed to a call, spawned, captured by a
+    /// closure, or address-taken) **and** its type is an escapable-ref
+    /// shape (`HeapOwned` / `HeapShared` / `HeapWeak` / `Borrow` /
+    /// `ArenaRef` / `User` / their `Nullable`). `Array` / `Function` /
+    /// `Task` / `Future` / `Ptr` are excluded — the attribute would
+    /// misstate their capture semantics. Conservative: any unmodelled
+    /// escape route leaves the bit `false`. Codegen applies it only on
+    /// pointer-shaped slots.
+    #[serde(default)]
+    pub nocapture: bool,
 }
 
 /// One local binding introduced inside a function body.

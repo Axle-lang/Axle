@@ -1,6 +1,6 @@
-# Parameter attributes — `noalias` / `nonnull` / `nocapture` / `dereferenceable`
+# Parameter attributes — `noalias` / `nonnull` / `nocapture` / `readonly` / `dereferenceable`
 
-`hir_codegen/optimization/attrs/param_attrs/` — attaches LLVM attributes to pointer parameters. Split into sub-modules by concern: `nullness.rs::apply` (lowers the sema-stamped `abi_attrs.nonnull` / `abi_attrs.noundef`), `annotated.rs::apply` (lowers the sema-stamped `abi_attrs.noalias`), and `mod.rs` (the param-attr application entry point). Both `apply` functions read `HirParameter.abi_attrs` and never inspect `HirType` — the classification is decided in sema.
+`hir_codegen/optimization/attrs/param_attrs/` — attaches LLVM attributes to pointer parameters. Split into sub-modules by concern: `nullness.rs::apply` (lowers the sema-stamped `abi_attrs.nonnull` / `abi_attrs.noundef`), `annotated.rs::apply` (lowers the sema-stamped `abi_attrs.noalias`), `ref_attrs.rs::apply` (lowers the sema-stamped `abi_attrs.readonly` / `abi_attrs.nocapture`), and `mod.rs` (the param-attr application entry point). Every `apply` function reads `HirParameter.abi_attrs` and never inspects `HirType` — the classification is decided in sema.
 
 ## Attached attributes
 
@@ -9,10 +9,10 @@
 | `noalias` | `@noalias`-annotated params, and the lone `own<T>` pointer param of a function | sema `param_abi_attrs` (via `ParamAbiAttrs.noalias`) |
 | `nonnull` | params whose non-`Nullable` type is pointer-like | sema `param_abi_attrs` (via `ParamAbiAttrs.nonnull`) |
 | `noundef` | params sema proves are always initialised | sema `param_abi_attrs` (via `ParamAbiAttrs.noundef`) |
-| `nocapture` | params escape analysis proves don't escape past call | escape analysis (future) |
+| `nocapture` | escapable-ref pointer params whose pointer provably never escapes the call | sema `param_ref_attrs` (via `ParamAbiAttrs.nocapture`) |
 | `dereferenceable(N)` | pointer params with known layout | type size lookup |
 | `dereferenceable_or_null(N)` | nullable pointer params with known layout | type size + nullable check |
-| `readonly` | borrowed params (read-only) | ownership keyword |
+| `readonly` | pointer params the body never writes through **and** whose pointer never escapes | sema `param_ref_attrs` (via `ParamAbiAttrs.readonly`) |
 | `writeonly` | output params (out-param) | (future, gated on param_mutation analysis) |
 | `align N` | pointer params with known alignment | datalayout lookup |
 
@@ -43,6 +43,42 @@ pointer functions get no structural `noalias`, since Axle does not
 reject mutable aliasing). `ParamAbiAttrs` is the single ABI-attribute
 surface a parameter carries — "sema decides, codegen transcribes". See
 [`../../memory/runtime/abi-attributes.md`](../../memory/runtime/abi-attributes.md).
+
+## The `readonly` / `nocapture` classification (sema-owned)
+
+`readonly` and `nocapture` are **not** derived from an ownership keyword.
+`OwnershipKind::Borrowed` is the default and is *not* enforced read-only —
+every `self` is `Borrowed`, yet a method writes `this.field` — so reading
+either attribute off the keyword would be a miscompile. Instead
+`axle_sema::hir_analyses::param_ref_attrs` walks each function body once and
+stamps `ParamAbiAttrs.readonly` / `nocapture`; `ref_attrs.rs::apply` lowers
+the two bits to the LLVM attributes on the pointer slot (skipping any
+non-pointer slot, where both are invalid).
+
+The walk is a conservative over-approximation of "written-through" and
+"escapes":
+
+- **`readonly`** — stamped only when *no* write lvalue in the body roots at
+  the parameter (`p.f = …`, `p[i] = …`, `*p = …`, `p.f++`, an
+  `ArrayFill`/`ArrayCopy` into `p`) **and** the pointer never escapes. The
+  escape clause is load-bearing: a captured copy (`other.f = p`) could be
+  written through an alias later (`other.f.x = …`), which *would* write
+  through `p`, so a captured parameter is never `readonly`.
+- **`nocapture`** — stamped only when the pointer never reaches a capturing
+  position (returned, thrown, stored into memory / an aggregate, passed to
+  a call, spawned, captured by a closure, `&p`) **and** the type is an
+  escapable-ref shape (`is_escapable_ref`): `Array` / `Function` / `Task` /
+  `Future` / `Ptr` are excluded, their capture semantics the attribute
+  would misstate.
+
+The only parameter use that leaves a pointer provably clean is a load
+*through* it (a read `Field`/`Index`/`Deref` receiver) or a comparison;
+every other syntactic occurrence marks it captured (and, for a direct write
+lvalue rooted at it, written). A parameter reaching the walk's generic
+descent as a bare reference is captured by the backstop arm, so an
+unmodelled leak defaults to "captured" — never to a false attribute. A
+wrong `readonly` would let `-O2` delete a store, a wrong `nocapture` reuse a
+live allocation; the soundness lives wholly in this sema proof.
 
 ## Return-position attributes (`nonnull` / `noundef` / `noalias`)
 

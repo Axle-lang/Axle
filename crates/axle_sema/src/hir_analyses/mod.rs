@@ -41,6 +41,7 @@ pub mod loop_unroll;
 pub mod main_signature;
 pub mod may_throw;
 pub mod param_abi_attrs;
+pub mod param_ref_attrs;
 pub mod purity;
 pub mod range;
 pub mod returns_owned_string;

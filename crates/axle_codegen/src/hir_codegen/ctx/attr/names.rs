@@ -30,6 +30,15 @@ pub const FN_COLD: &str = "cold";
 pub const PARAM_NONNULL: &str = "nonnull";
 pub const PARAM_NOUNDEF: &str = "noundef";
 pub const PARAM_NOALIAS: &str = "noalias";
+/// `readonly` — the function never writes to memory through this pointer
+/// argument. Stamped only where sema's `param_ref_attrs` proved the body
+/// contains no write rooted at the parameter and the pointer never
+/// escapes (`ParamAbiAttrs.readonly`).
+pub const PARAM_READONLY: &str = "readonly";
+/// `nocapture` — no copy of this pointer argument outlives the call.
+/// Stamped only where sema's `param_ref_attrs` proved the parameter's
+/// escapable-ref pointer never escapes (`ParamAbiAttrs.nocapture`).
+pub const PARAM_NOCAPTURE: &str = "nocapture";
 /// `align(N)` — integer-payload param attribute (the pointee
 /// alignment in bytes). Stamped on the `@llvm.memcpy.inline` pointer
 /// args so LLVM can widen the inlined load+store to a vector store.
