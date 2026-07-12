@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 15
+// Dominance-based bounds-check elision, exercised end to end.
+//
+// `i` comes from an opaque call, so the interval pass (`hir_analyses::
+// range`) cannot bound it and every `a[i]` access is stamped `Checked`.
+// The stencil `a[i] = a[i] + a[i - 1]` then repeats the identical `a[i]`
+// guard three times (the write target plus the two reads on the RHS).
+// `hir_analyses::bounds_dom` proves the two RHS reads are dominated by
+// the write target's guard (codegen resolves the target place — and its
+// `icmp uge i, 4 → trap` — before the value) and stamps them `Elided`,
+// leaving the runtime-first guard in place.
+//
+// At runtime `i == 2` is in bounds, so no guard trips and the program
+// computes `a[2] = a[2] + a[1] = 10 + 5 = 15`. A wrongly-placed elision
+// would corrupt memory or skip the dominating guard — this exercises the
+// real lowering → dominance-stamp → guard-emission → run path and asserts
+// the result is exactly 15.
+
+fn opaque(x : i32) : i32 {
+    return x;
+}
+
+fn main() : i32 {
+    let a : i32[4] = i32[4];
+    let i : i32 = opaque(2);
+    a[1] = 5;
+    a[i] = 10;
+    a[i] = a[i] + a[i - 1];
+    return a[i];
+}

@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 1
+// The dominance elision must never drop a genuinely-needed guard.
+//
+// `i` comes from an opaque call (out of bounds at runtime), so every
+// `a[i]` in `a[i] = a[i] + a[i]` is stamped `Checked`. `hir_analyses::
+// bounds_dom` elides the two dominated RHS reads but keeps the write
+// target's guard — the runtime-first access — intact. Codegen emits that
+// `icmp uge i, 4 → axle_panic_oob` before the GEP, so the out-of-bounds
+// index traps (exit 1) instead of corrupting memory.
+//
+// If the pass had wrongly elided the dominating access instead of the
+// dominated ones, the OOB write would run unguarded and this sample would
+// exit 0 (or segfault) rather than trapping — the anti-miscompile proof.
+
+fn opaque(x : i32) : i32 {
+    return x;
+}
+
+fn main() : i32 {
+    let a : i32[4] = i32[4];
+    let i : i32 = opaque(9);
+    a[i] = a[i] + a[i];
+    return a[i];
+}

@@ -120,6 +120,14 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // index keeps the conservative `Checked` default, so an un-run pass
         // can only lose optimisation, never miscompile (like `div_guard`).
         analysis!("range", range::run),
+        // Dominance-based bounds-check elision — stamps
+        // `BoundsCheckPolicy::Elided` on an `arr[i]` guard already covered by
+        // an identical guard earlier on the same straight-line path
+        // (`arr[i] = arr[i] + arr[i-1]`, `a[i] op= a[i]`). Runs after `range`
+        // so it only ever upgrades a still-`Checked` access. No `AnalysesRun`
+        // bit — a duplicate it cannot prove dominated keeps the conservative
+        // guard, so an un-run pass can only lose optimisation (like `range`).
+        analysis!("bounds_dom", bounds_dom::run),
         // Per-fn effective return type (`void main` → `i32 main`).
         analysis!(
             "main_signature",
@@ -214,6 +222,7 @@ mod tests {
         "scalar_signedness",
         "div_guard",
         "range",
+        "bounds_dom",
         "main_signature",
         "tail_expr",
         "param_abi_attrs",

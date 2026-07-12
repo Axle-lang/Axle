@@ -23,6 +23,7 @@
 
 pub mod alloc_routing;
 pub mod arena_usage;
+pub mod bounds_dom;
 pub mod call_effects;
 mod call_graph;
 pub mod cold_fn;
