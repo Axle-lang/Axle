@@ -71,9 +71,45 @@ pub(crate) fn prune_dead_externals(module: &Module<'_>) {
     }
 }
 
+/// Put every defined function in its own `.text.<name>` section — the
+/// manual equivalent of `-ffunction-sections`, which inkwell 0.9 cannot
+/// request on the `TargetMachine`. With each function isolated, the ELF
+/// linker's `--gc-sections` (passed by the linker driver) drops a
+/// function whose whole section is unreferenced, and `--icf` folds
+/// identical ones.
+///
+/// **Functions only, never globals.** Data-sections is deliberately not
+/// done: a global may be **thread-local** (`axle_arena_cursor` carries
+/// `SHF_TLS`), and naming its section `.data.<name>` keeps the TLS flag
+/// while placing it in a `.data.*` section — the linker then merges it
+/// into `.data` with incompatible flags (`0x403` vs `0x3`) and the link
+/// fails. Functions carry no such per-symbol flag surprise, so the
+/// `.text` split is the safe, standard part (rustc emits it by default);
+/// the marginal data-sections win is not worth the TLS / comdat hazard.
+///
+/// **ELF-only**: the pipeline invokes this only for a Linux target,
+/// where `--gc-sections` is passed. On COFF (Windows) the linker has no
+/// `--gc-sections`, and on Mach-O `-dead_strip` is already
+/// subsection-granular — the caller gates on `TargetSpec::is_linux`.
+///
+/// Skipped: declarations (bodyless functions — they carry no section)
+/// and any function that already chose a section (codegen picked it
+/// deliberately). The section suffix is the function's own mangled name,
+/// already deterministic, so the emitted object stays reproducible.
+pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
+    for f in module.get_functions() {
+        if f.count_basic_blocks() == 0 || f.get_section().is_some() {
+            continue;
+        }
+        if let Ok(name) = f.get_name().to_str() {
+            f.set_section(Some(&crate::labels::ll_text_section(name)));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::prune_dead_externals;
+    use super::{apply_section_partitioning, prune_dead_externals};
     use inkwell::context::Context;
 
     /// `prune_dead_externals` deletes exactly the bodyless declares with
@@ -117,5 +153,54 @@ mod tests {
             "an unused declare must be deleted by prune"
         );
         module.verify().expect("module must verify after prune");
+    }
+
+    /// `apply_section_partitioning` names every *defined function*'s
+    /// section after its own name (`.text.<name>`), leaves a bodyless
+    /// declare untouched, and — crucially — **never touches a global**
+    /// (a thread-local global in a `.data.*` section breaks the ELF link).
+    /// Host-independent: it only sets a string attribute, so it validates
+    /// the mechanism on any platform (the pipeline gates the call on ELF).
+    #[test]
+    fn test_apply_section_partitioning_sections_functions_not_globals() {
+        use inkwell::values::BasicValue;
+        let ctx = Context::create();
+        let module = ctx.create_module("sections_probe");
+        let void_ty = ctx.void_type();
+        let i32_ty = ctx.i32_type();
+
+        // (a) a defined function → `.text.<name>`.
+        let defined = module.add_function("myfn", void_ty.fn_type(&[], false), None);
+        let bb = ctx.append_basic_block(defined, "entry");
+        let builder = ctx.create_builder();
+        builder.position_at_end(bb);
+        builder.build_return(None).expect("ret must build");
+
+        // (b) a bodyless declare → no section.
+        let declare = module.add_function("extern_fn", void_ty.fn_type(&[], false), None);
+
+        // (c) a defined global — must be LEFT ALONE (data-sections is unsafe:
+        // a thread-local would land in `.data.*` with a TLS flag conflict).
+        let g = module.add_global(i32_ty, None, "myvar");
+        g.set_initializer(&i32_ty.const_int(0, false).as_basic_value_enum());
+
+        apply_section_partitioning(&module);
+
+        assert_eq!(
+            defined.get_section().and_then(|s| s.to_str().ok()),
+            Some(".text.myfn"),
+            "a defined function must land in its own .text section"
+        );
+        assert!(
+            declare.get_section().is_none(),
+            "a bodyless declare must not get a section"
+        );
+        assert!(
+            g.get_section().is_none(),
+            "a global must never be sectioned (TLS flag-conflict hazard)"
+        );
+        module
+            .verify()
+            .expect("module must verify after partitioning");
     }
 }

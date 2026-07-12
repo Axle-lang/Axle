@@ -61,6 +61,13 @@ pub struct PipelineOptions {
     /// Directories searched for those libraries (`--lib-path`, or the
     /// manifest `[link] paths`).
     pub lib_paths: Vec<String>,
+    /// Explicit `target-cpu` (`--target-cpu`). When `Some`, it overrides
+    /// the host-tuned default and is threaded to codegen's machine
+    /// constructors and per-fn attributes. `None` keeps the default.
+    pub target_cpu: Option<String>,
+    /// Explicit `target-features` (`--target-features`), paired with
+    /// [`PipelineOptions::target_cpu`].
+    pub target_features: Option<String>,
 }
 
 /// Deserialize the embedded `stdlib_meta.bin` once per process,
@@ -273,7 +280,8 @@ pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen:
         .with_opt_level(opts.opt_level)
         .with_internal_linkage_default(true)
         .with_extra_bitcode(axle_stdlib::STDLIB_BITCODE)
-        .with_extra_bitcode(axle_runtime::RUNTIME_BITCODE);
+        .with_extra_bitcode(axle_runtime::RUNTIME_BITCODE)
+        .with_target_cpu_attrs(opts.target_cpu.clone(), opts.target_features.clone());
     if let Some(target) = opts.target.clone() {
         compiler = compiler.with_target(target);
     }

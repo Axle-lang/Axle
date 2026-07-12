@@ -291,6 +291,15 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // Which functions hand back a fresh heap-env closure (`make(): (i32)=>i32
     // { return (x)=>x+n; }`) — a caller binding the result owns the env.
     let returns_owned_closure = compute_returns_owned_closure(program);
+    // Persist the per-function freshness verdict on the HIR so codegen can
+    // stamp return-position `noalias` (a freshly-minted owned allocation
+    // aliases nothing the caller already holds). Same SSOT the `Call`-init
+    // teardown below consumes — one proof, two readers. Stamped for every
+    // function (positional with `compute`'s output) before the rewrite loop
+    // skips destructors / carried bodies.
+    for (f, &fresh) in program.functions.iter_mut().zip(returns_owned_fresh.iter()) {
+        f.returns_fresh_alloc = fresh;
+    }
     // Enums with a resource-owning payload field (`string` or an owning
     // object `HeapOwned<User>`): a local of one needs a tag-keyed
     // `DropEnumPayload` at scope exit to free the active variant's owned
@@ -1190,6 +1199,79 @@ mod tests {
             count_weak_decs(&prog.functions[0].body),
             1,
             "a nested reassignment between two Weak slots must collapse to one WeakDec"
+        );
+    }
+
+    fn box_owned_ty() -> HirType {
+        HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))))
+    }
+
+    /// `fn make() : own T { return new T(); }` — the sole return is a
+    /// fresh `new T()`, so `run` stamps `returns_fresh_alloc = true`, the
+    /// signal codegen reads to emit return-position `noalias`.
+    #[test]
+    fn test_returns_fresh_alloc_factory_is_stamped_true() {
+        let alloc = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            box_owned_ty(),
+            HirExprKind::HeapAlloc(HirAllocation {
+                ty: TypeId::new(1),
+                args: vec![],
+                strategy: HirAllocStrategy::default(),
+            }),
+        );
+        let f = HirFunction {
+            name: "make".into(),
+            return_type: box_owned_ty(),
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(alloc)), sp())],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut prog = HirProgram::new();
+        prog.push_function(f);
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert!(
+            prog.functions[0].returns_fresh_alloc,
+            "a factory returning `new T()` must be stamped returns_fresh_alloc"
+        );
+    }
+
+    /// `fn id(p : own T) : own T { return p; }` — a move-through return
+    /// aliases the caller's pointer, so `run` must leave
+    /// `returns_fresh_alloc = false`: stamping `noalias` there would
+    /// miscompile.
+    #[test]
+    fn test_returns_fresh_alloc_move_through_is_stamped_false() {
+        let param_read = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            box_owned_ty(),
+            HirExprKind::Param(axle_hir::ParamId::new(0)),
+        );
+        let f = HirFunction {
+            name: "id".into(),
+            return_type: box_owned_ty(),
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(param_read)), sp())],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut prog = HirProgram::new();
+        prog.push_function(f);
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert!(
+            !prog.functions[0].returns_fresh_alloc,
+            "a move-through return must not be stamped returns_fresh_alloc"
         );
     }
 }

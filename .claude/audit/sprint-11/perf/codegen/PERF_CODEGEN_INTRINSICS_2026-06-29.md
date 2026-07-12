@@ -40,7 +40,6 @@ Constat de cadrage important (anti-faux-positif) :
 |---|---|---|---|
 | **P2** | F-4 — lifetime function-scope only → pas de stack-coloring des bindings disjoints | lifetime | sema (scope tracker) |
 | **P3** | F-7 — `IntRange` (bounds::infer) non publié sur HIR → pas de `!range`/`assume` sur les entiers généraux | assume/range | sema (publier le champ) |
-| note | F-10 — lifetime size operand `-1` (immarg) au lieu de la taille réelle | lifetime | bloqué LLVM (documenter) |
 
 > **Résolus (retirés de ce fichier).** Le cluster **FpMode** est câblé de
 > bout en bout : **F-1** — l'annotation source `@fast` / `@strict` est
@@ -89,6 +88,11 @@ ultérieur.
 **Réf** : `lifetime.rs:14-18, 29-34` ; doc `codegen/lowering/memory.md:166-173` ;
 `codegen/optimization/lifetime-fn.md:16-23`.
 
+**Statut** : investigué puis différé. Les allocas qui bénéficieraient d'un
+marquage lexical sont exactement celles que `mem2reg`/`SROA` suppriment (le
+pipeline les fait tourner à chaque niveau) : il n'existe pas de sous-ensemble
+à la fois sûr et bénéfique. Ouvert, non appliqué.
+
 ---
 
 
@@ -125,21 +129,12 @@ non-négativité **mieux** qu'un `assume` redondant ; donc pas de gisement
 **Réf** : `bounds/mod.rs:110-142` (IntRange, lowering-only) ;
 `bounds/infer.rs:20-58` ; `range_md.rs:14-16, 39-74`.
 
----
-
-
-### [note] — **crates/axle_codegen/src/hir_codegen/optimization/intrinsics/lifetime.rs:80-95**
-**Observation (pas un gisement actionnable)** : `emit_start`/`emit_end`
-passent `i64 -1` (sentinelle « whole allocation ») au lieu de la taille
-réelle. C'est une **contrainte LLVM**, pas un oubli : `BasicTypeEnum::
-size_of()` renvoie une `ptrtoint(GEP)` const-expr que l'opérande
-`immarg i64` de l'intrinsèque **rejette** (`lifetime.rs:82-86`). Le
-stack-coloring fonctionne quand même avec `-1` (les marqueurs bornent le
-*quand*, pas le *combien*). Une taille précise affinerait le coloring
-mais nécessiterait un const-fold de `size_of` en littéral. À documenter
-comme limitation connue, pas à « corriger » naïvement.
+**Statut** : investigué puis différé. Une expérience `opt -O3` montre que
+`mem2reg` retire le `!range` des seuls loads que l'analyse sait borner : la
+métadonnée est inerte une fois le pipeline passé. Ouvert, non appliqué.
 
 ---
+
 
 ## Synthèse priorisée
 
@@ -147,7 +142,6 @@ comme limitation connue, pas à « corriger » naïvement.
 |---|---|---|---|---|
 | 4 | **F-4** lifetime function-scope (pas de stack-coloring lexical) | `lifetime.rs:29-34` | sema (scope tracker) | oui si escape revérifié/bloc |
 | 7 | **F-7** `IntRange` non publié → pas de `!range`/`assume` entiers | `bounds/mod.rs:110-142` | sema (champ HIR) | oui si range jamais élargi |
-| — | **F-10** lifetime size `-1` (immarg) | `lifetime.rs:80-95` | bloqué LLVM | documenter |
 
 > **Résolus (retirés).** Le cluster **FpMode** (F-1 `@fast`/`@strict`
 > câblé, F-2 reduce, F-5 fma+cmp, F-9 sqrt) et **F-6** `memset.inline` —
@@ -157,9 +151,8 @@ comme limitation connue, pas à « corriger » naïvement.
 chiffrée dominante du bench par `optimisations.md`) est désormais
 **débloqué** : `@fast` rend `FpMode::Fast` stampable et les sites
 reduce/fma/sqrt lisent le mode. Restent **F-4** (stack-coloring lexical,
-sema scope tracker), **F-7** (`!range` sur entiers généraux, champ HIR à
-publier — marginal, `@llvm.assume` déjà bien câblé ailleurs) et **F-10**
-(bloqué LLVM). Suite naturelle du cluster FP : rendre l'inlining HIR
+sema scope tracker) et **F-7** (`!range` sur entiers généraux, champ HIR à
+publier — marginal, `@llvm.assume` déjà bien câblé ailleurs). Suite naturelle du cluster FP : rendre l'inlining HIR
 *fp-mode-aware* pour qu'un `@fast` inliné ne retombe pas sur `Contract`.
 
 **Méthodo de validation** (rappel `optimisations.md`) : tout fix se

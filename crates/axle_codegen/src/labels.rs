@@ -7,6 +7,15 @@
 //! Convention: constants are named `LL_<CONTEXT>` (no dots in Rust idents —
 //! the dots are preserved inside the string value for readability in `.ll`).
 
+// ── Module flags (relocation-model coherence) ───────────────────────────────
+/// LLVM module-flag key recording the position-independent-code level.
+/// Set alongside the PIC `TargetMachine` every emit site builds so the
+/// module's relocation policy is self-describing.
+pub const LL_MODULE_FLAG_PIC_LEVEL: &str = "PIC Level";
+/// LLVM module-flag key recording the position-independent-executable
+/// level, paired with [`LL_MODULE_FLAG_PIC_LEVEL`].
+pub const LL_MODULE_FLAG_PIE_LEVEL: &str = "PIE Level";
+
 // ── Allocation ──────────────────────────────────────────────────────────────
 pub const LL_HEAP_ALLOC: &str = "heap.alloc";
 pub const LL_STACK_ALLOC: &str = "stack.alloc";
@@ -335,6 +344,27 @@ pub const LL_REFCOUNT_END_BB: &str = "rc.end";
 pub const LL_REFCOUNT_DTOR_CALL: &str = "rc.dtor.call";
 pub const LL_REFCOUNT_FREE_CALL: &str = "rc.shared.free";
 
+// ── inlined strong-count atomicrmw (alloc/refcount.rs) ───────────────────────
+// The `strong` field sits at offset 0 of the shared header, so the header
+// pointer (`user_ptr - SHARED_HEADER_SIZE`) IS the i32 strong-field pointer.
+pub const LL_REFCOUNT_STRONG_GEP: &str = "rc.strong.gep";
+pub const LL_REFCOUNT_INC_NULL_CMP: &str = "rc.inc.null";
+pub const LL_REFCOUNT_INC_DO_BB: &str = "rc.inc.do";
+pub const LL_REFCOUNT_INC_CONT_BB: &str = "rc.inc.cont";
+pub const LL_REFCOUNT_INC_OVF_CMP: &str = "rc.inc.ovf";
+pub const LL_REFCOUNT_INC_OVF_PANIC: &str = "rc.inc.ovf.panic";
+pub const LL_REFCOUNT_INC_OVF_OK: &str = "rc.inc.ovf.ok";
+pub const LL_REFCOUNT_INC_OVF_ABORT: &str = "rc.inc.ovf.abort";
+pub const LL_REFCOUNT_DEC_NULL_CMP: &str = "rc.dec.null";
+pub const LL_REFCOUNT_DEC_DO_BB: &str = "rc.dec.do";
+pub const LL_REFCOUNT_DEC_NULL_BB: &str = "rc.dec.null.bb";
+pub const LL_REFCOUNT_DEC_CONT_BB: &str = "rc.dec.cont";
+pub const LL_REFCOUNT_DEC_UF_CMP: &str = "rc.dec.underflow";
+pub const LL_REFCOUNT_DEC_UF_PANIC: &str = "rc.dec.uf.panic";
+pub const LL_REFCOUNT_DEC_UF_OK: &str = "rc.dec.uf.ok";
+pub const LL_REFCOUNT_DEC_UF_ABORT: &str = "rc.dec.uf.abort";
+pub const LL_REFCOUNT_IS_LAST_PHI: &str = "rc.dec.is_last";
+
 // ── own ↔ Shared<T> transitions (alloc/transitions.rs) ───────────────────────
 pub const LL_SHARE_WRAP_FREE: &str = "share.wrap.free";
 pub const LL_TRY_UNWRAP_IS_UNIQUE: &str = "unwrap.is_unique";
@@ -514,6 +544,15 @@ pub fn ll_frame_owned_str_offsets(resume_fid: u32) -> String {
 /// the canonical wrapper.
 pub fn ll_user_struct_name(name: &str) -> String {
     format!("T.{}", name)
+}
+
+/// Node-label string for a user type's struct-path TBAA descriptor,
+/// `axle_struct.{id}` (prefix from `axle_common::abi::llvm_md`). Keyed
+/// on the interned `TypeId` so each user type owns a distinct metadata
+/// node — identity, not structural equality, is what LLVM's struct-path
+/// TBAA relies on to disjoin one type's fields from another's.
+pub fn ll_tbaa_struct_node(id: u32) -> String {
+    format!("{}.{}", axle_common::abi::llvm_md::TBAA_STRUCT_PREFIX, id)
 }
 
 // ── Fixed-name LLVM intrinsics ───────────────────────────────────────────────
@@ -860,6 +899,20 @@ pub fn ll_system_call(short_name: &str) -> String {
 
 pub fn ll_field_lvalue_gep(i: u32) -> String {
     format!("lv.f.{}", i)
+}
+
+// ── ELF per-function section names ───────────────────────────────────────────
+//
+// `post_link::apply_section_partitioning` puts every defined function in
+// its own section — the manual equivalent of `-ffunction-sections` — so
+// the ELF linker's `--gc-sections` can drop an unreferenced function's
+// whole section. The suffix is the function's own (already-deterministic)
+// mangled name. Globals are deliberately NOT sectioned (a thread-local in
+// a `.data.*` section is a link-time flag conflict — see that fn's doc).
+
+/// `.text.<name>` — per-function code section.
+pub fn ll_text_section(name: &str) -> String {
+    format!(".text.{}", name)
 }
 
 // ── Test-only labels ────────────────────────────────────────────────────────

@@ -59,56 +59,105 @@ pub struct PurityInfo {
 }
 ```
 
-Today sema's classifier is conservative — a function that's purely
-arithmetic over locals + params + literals + `self` (plus
-`Return(maybe_pure_expr)`) maps to `None`; anything else falls back to
-`Unknown`. The richer variants (`ReadOnly`, `WriteOnly`, `ArgMem*`)
-are reserved for the deeper walker that will land alongside the
-escape / alias analyses.
+The classifier walks a flat body (variable declarations + expression
+statements + `Return`) over the effect-free expression whitelist and
+maps it to one of three refined effects; anything that assigns, calls,
+allocates, throws, or branches falls back to `Unknown`:
+
+- `None` — purely arithmetic over locals + params + literals + `self`
+  (`HirExpr::is_pure_arith_leaf`); touches no memory.
+- `ArgMemRead` — reads memory, but **every** access is reached through
+  the function's own pointer parameters (`self` included) —
+  `p.field`, `p[i]`, `*p`, and projections thereof
+  (`HirExpr::is_arg_mem_read_expr`). A read rooted at a `Local` (which
+  could alias a global / capture), a `Global`, or a string literal is
+  *not* argmem, so the classifier keeps it out of this class rather
+  than claim it falsely — a false `argmem` lets LLVM reorder past a
+  global read it cannot see (a miscompile).
+- `ReadOnly` — reads memory (`HirExpr::is_read_only_expr`) but at least
+  one access is rooted outside the parameter set; never writes / calls
+  / allocates / throws.
+
+`WriteOnly` / `ArgMemWrite` / `InaccessibleMem` remain reserved for the
+deeper write-through / escape walker.
 
 ## `analyses/termination.rs`
 
-Computes whether the function **terminates**:
-- No infinite loop without `break`
-- No detected infinite recursion
+Stamps two independent facts on each `TerminationInfo`:
+
+- `will_return` — the function is proven to **terminate**: no loop
+  (`while` / `do-while` / `for` / `for-of`) and no direct self-recursion.
+  Conservative: any loop or self-call denies it.
+- `must_progress` — every loop makes **forward progress**, which is
+  sound even when `will_return` is false. It is set when there is no
+  direct self-recursion and every loop in the body is a *proven-bounded
+  counted `for`*: a loop-owned induction (`for (let i = init; …)`)
+  stepped by exactly ±1 (`i++` / `i += 1` / `i = i + 1`, and the `--`
+  mirror) toward a **loop-invariant** bound under a **strict** `<` / `>`.
+  Strictness matters: `i <= n` with `n` at the type maximum would wrap
+  past it and spin forever, so it is rejected — the same wrapping-integer
+  hazard the value-range analyses guard against. A moving bound
+  (rebound in the body) or an address-taken induction/bound is refused.
+  Any `while` / `do-while` / `for-of`, any `for` that fails the proof, or
+  any self-call pins `must_progress` back to `will_return`.
 
 Stored on `HirProgram::termination: HashMap<FunctionId, TerminationInfo>`.
-Codegen attaches `willreturn` + `mustprogress`.
+Codegen attaches `willreturn` (from `will_return`) and `mustprogress`
+(from `must_progress`) independently — a bounded looping function that
+never returns still earns `mustprogress`.
 
-LLVM uses this to hoist calls to fns proven terminating out of loops
-(otherwise it could introduce UB if the fn didn't terminate).
+LLVM uses `mustprogress` to delete a provably side-effect-free bounded
+loop's redundant back-edge and to hoist loop-invariant work; a false
+`mustprogress` on a genuinely infinite side-effect-free loop would let it
+delete the loop entirely, which is why the counted proof is strict.
 
 ## `analyses/cold_fn.rs`
 
-Computes whether a user function's body leaves via `throw` on **every**
-path — an error-reporting helper that never returns normally. Stored on
-`HirProgram::cold_functions: HashSet<FunctionId>`. The classifier scans
-statements for the first guaranteed exit: a `throw` (cold), a `return` /
-any non-throw divergence (not cold), or fall-through (not cold); an
-`if`/`else` is cold only when both arms are. Codegen attaches the LLVM
-`cold` attribute (`functions/declare.rs::apply_cold_attr`), so the
-optimiser sinks the call sites off the hot path and weights branches
-reaching them as unlikely. Advisory — a miss only forgoes a layout hint.
-Transitive coldness (a body that unconditionally calls a cold fn) is a
-deliberate follow-up; this pass only sees a syntactic `throw`.
+Computes two advisory layout facts.
+
+**Function coldness** — whether a user function's body leaves via `throw`
+on **every** path (an error-reporting helper that never returns normally).
+Stored on `HirProgram::cold_functions: HashSet<FunctionId>`. The classifier
+scans statements for the first guaranteed exit: a `throw` (cold), a
+`return` / any non-throw divergence (not cold), or fall-through (not cold);
+an `if`/`else` is cold only when both arms are. Computed with an **empty**
+cold set (purely syntactic `throw`), so this half needs no fixpoint.
+Codegen attaches the LLVM `cold` attribute
+(`functions/declare.rs::apply_cold_attr`).
+
+**Per-`if` cold-arm hints** — for every user `if`, which single arm is
+provably always-cold: it leaves via `throw`, **or** unconditionally calls
+a `cold_functions` member (transitive coldness, including a branch whose
+tail expression is a bare `fail(...)`), on every path. Stored on
+`HirProgram::cold_if_arms: HashMap<HirNodeId, ColdArm>`, keyed by the
+condition node, and read by codegen's `stmt::if_stmt` lowering to attach a
+`!prof` `branch_weights` node (`BranchProfile::UserColdArm`). Computed
+*after* the cold set is finished, so the transitive rule sees it. `Neither`
+(both or no arm cold) stamps nothing.
+
+Both stamps are advisory — a miss only forgoes a layout hint, never
+affects correctness.
 
 ## Codegen projection
 
-`functions/declare.rs::apply_purity_attrs` projects every
-`MemoryEffect` variant onto the LLVM attribute set exhaustively:
+`functions/declare.rs::apply_purity_attrs` hands the sema-stamped
+`MemoryEffect` to `attr::api::add_fn_memory_effect`, which packs the
+per-location access bits exactly like LLVM's `MemoryEffects::toIntValue`
+(`argmem | (inaccessible << 2) | (other << 4)`) and attaches a single
+typed `memory(...)` attribute:
 
 | Variant | LLVM attribute |
 |---|---|
-| `None` | `readnone` |
-| `ReadOnly` / `ArgMemRead` | `readonly` |
-| `WriteOnly` / `ArgMemWrite` | `writeonly` |
+| `None` | `memory(none)` |
+| `ReadOnly` | `memory(read)` |
+| `WriteOnly` | `memory(write)` |
+| `ArgMemRead` | `memory(argmem: read)` |
+| `ArgMemWrite` | `memory(argmem: write)` |
 | `InaccessibleMem` / `Unknown` | none (LLVM treats absent attr as full r/w) |
 
-`ArgMemRead` / `ArgMemWrite` currently collapse to the coarser
-`readonly` / `writeonly` form because inkwell 0.9 lacks the typed
-`MemoryEffects` builder. When inkwell ships it the projection swaps
-in one place; sema can already produce the richer variants without
-any codegen edit.
+The `argmem`-scoped forms are the sharper claim — LLVM may assume the
+function touches no global / captured / heap-rooted state — so sema
+only emits them when every access is provably parameter-rooted.
 
 ## `analyses/returns_owned_string.rs`
 

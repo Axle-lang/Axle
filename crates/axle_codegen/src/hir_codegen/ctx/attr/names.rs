@@ -30,6 +30,21 @@ pub const FN_COLD: &str = "cold";
 pub const PARAM_NONNULL: &str = "nonnull";
 pub const PARAM_NOUNDEF: &str = "noundef";
 pub const PARAM_NOALIAS: &str = "noalias";
+/// `readonly` — the function never writes to memory through this pointer
+/// argument. Stamped only where sema's `param_ref_attrs` proved the body
+/// contains no write rooted at the parameter and the pointer never
+/// escapes (`ParamAbiAttrs.readonly`).
+pub const PARAM_READONLY: &str = "readonly";
+/// `nocapture` — no copy of this pointer argument outlives the call.
+/// Stamped only where sema's `param_ref_attrs` proved the parameter's
+/// escapable-ref pointer never escapes (`ParamAbiAttrs.nocapture`).
+pub const PARAM_NOCAPTURE: &str = "nocapture";
+/// `writeonly` — the function writes through this pointer argument but
+/// never reads its pointee. Stamped only where sema's `param_ref_attrs`
+/// proved the body writes through the parameter, reads none of its
+/// pointee, and never captures it (`ParamAbiAttrs.writeonly`). Mutually
+/// exclusive with `readonly`.
+pub const PARAM_WRITEONLY: &str = "writeonly";
 /// `align(N)` — integer-payload param attribute (the pointee
 /// alignment in bytes). Stamped on the `@llvm.memcpy.inline` pointer
 /// args so LLVM can widen the inlined load+store to a vector store.
@@ -41,6 +56,11 @@ pub const PARAM_ALIGN: &str = "align";
 pub const PARAM_DEREFERENCEABLE: &str = "dereferenceable";
 
 // ── Return-position enum attributes ──────────────────────────────────────────
+/// `noalias` on the return slot — the malloc-style contract that the
+/// returned pointer is based on no pre-existing pointer and is not
+/// otherwise reachable to the caller. Stamped on the libc allocator FFI
+/// declarations and on user factories sema proved return a freshly-minted
+/// owned allocation (`returns_fresh_alloc`, via `return_attrs`).
 pub const RET_NOALIAS: &str = "noalias";
 /// `nonnull` on the return slot — stamped when a function's effective
 /// return type is one of the non-null pointer wrappers

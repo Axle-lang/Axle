@@ -78,7 +78,10 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// the ABI boundary: declared classes that are not stdlib handle
 /// classes (handles lower to `i64`). Mirrors codegen's
 /// `is_pointer_class_param`.
-fn pointer_class_ids(program: &HirProgram, handle_ids: &HashSet<TypeId>) -> HashSet<TypeId> {
+pub(crate) fn pointer_class_ids(
+    program: &HirProgram,
+    handle_ids: &HashSet<TypeId>,
+) -> HashSet<TypeId> {
     program
         .types
         .iter()
@@ -97,7 +100,7 @@ fn pointer_class_ids(program: &HirProgram, handle_ids: &HashSet<TypeId>) -> Hash
 /// Borrow / ArenaRef / Nullable` wrapper lowers to `i64` only when it
 /// wraps a stdlib **handle** class; wrapping a real heap struct it
 /// stays a pointer.
-fn param_lowers_to_pointer(
+pub(crate) fn param_lowers_to_pointer(
     ty: &HirType,
     class_ptr_ids: &HashSet<TypeId>,
     handle_ids: &HashSet<TypeId>,
@@ -133,6 +136,10 @@ pub(super) fn derive(ty: &HirType, noalias: bool) -> ParamAbiAttrs {
         // call site — `noundef` is safe across the board.
         noundef: true,
         noalias,
+        // `readonly` / `nocapture` are decided by the later
+        // `param_ref_attrs` analysis; leave them at their `false`
+        // default here so this pass does not clobber that stamp.
+        ..Default::default()
     }
 }
 

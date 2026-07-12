@@ -165,6 +165,14 @@ fn lower_llvm_call<'ctx, 'hir>(
     if matches!(effect.tail_position, axle_hir::TailPosition::Tail) {
         site.set_tail_call(true);
     }
+    // Mirror the declaration's calling convention (`functions::declare`):
+    // an internal, non-address-taken free callee is `fastcc` on both its
+    // definition and here. The same `is_fastcc_eligible` predicate gates
+    // both sides so the convention never diverges (a mismatch is UB); an
+    // ineligible or `None`-keyed callee stays `ccc`.
+    if let Some(id) = callee_id {
+        crate::hir_codegen::optimization::attrs::call_conv::apply_to_call_site(cg, site, id);
+    }
     let result = match (llvm_helpers::call_site_basic(site), result_ty) {
         (Some(v), _) => v,
         // Callee returned void and HIR agrees: produce the canonical

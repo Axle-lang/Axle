@@ -139,6 +139,19 @@ pub struct HirProgram {
     /// miss only costs a layout hint, never correctness.
     pub cold_functions: std::collections::HashSet<FunctionId>,
 
+    /// Per-`if` "which arm is provably always-cold" hint, keyed by the
+    /// `if`'s **condition** node id. An entry is present only for an `if`
+    /// whose `then` **or** `else` arm leaves via `throw` (or an
+    /// unconditional call to a [`Self::cold_functions`] member) on every
+    /// path — never both, never neither. Populated by
+    /// `axle_sema::hir_analyses::cold_fn`; codegen's `stmt::if_stmt`
+    /// lowering reads it to attach a `!prof` `branch_weights` node steering
+    /// the optimiser away from the cold arm. Advisory only (a wrong or
+    /// absent value pessimises, never miscompiles); an absent key means the
+    /// conservative `ColdArm::Neither` (no weight). Rebuilt every compile;
+    /// not serialised.
+    pub cold_if_arms: std::collections::HashMap<HirNodeId, crate::stmt::ColdArm>,
+
     /// Class `TypeId`s with a **synthesised** (not user-written)
     /// destructor, written by `synth_dtor::run`. The arena owned-graph
     /// promotion promotes only these (their dtor is elidable). Rebuilt
@@ -306,6 +319,23 @@ pub struct HirProgram {
     /// Primitive→trait coercion boxes (§5.11.5); `trait_box_synth`
     /// materialises one `trait_vtables` row per entry. See [`TraitBoxRow`].
     pub trait_box_rows: Vec<TraitBoxRow>,
+
+    /// FunctionIds whose LLVM function is referenced **other than as the
+    /// callee of a direct call** — held in a `trait_vtables` dispatch row,
+    /// captured by a `spawn` thunk, or registered as an `async` coroutine
+    /// resume with the runtime. Such a function is reached through a path
+    /// codegen emits with the C calling convention (a vtable/`spawn`/
+    /// runtime edge), so its declaration must keep `ccc`.
+    ///
+    /// Codegen's calling-convention policy reads this set: an `Internal`,
+    /// non-address-taken **free** function is stamped `fastcc` on its
+    /// definition AND every direct call site, symmetrically (a decl↔call
+    /// convention mismatch is UB). A function in this set is excluded, so
+    /// it stays `ccc` on both sides. Populated by
+    /// `axle_sema::hir_analyses::address_taken`; an empty set (an un-run
+    /// pass) keeps every function `ccc` — correct, just unoptimised.
+    /// Rebuilt every compile; not serialised.
+    pub address_taken: std::collections::HashSet<FunctionId>,
 
     /// Per-analysis "has-run" flags. `assert_well_formed` consults
     /// this in debug builds to flag a HirProgram reaching codegen

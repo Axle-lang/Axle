@@ -144,7 +144,7 @@ pub(crate) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
 /// - **`Function` / `Task` / `Future`** — an escaping closure / handle is
 ///   governed by capture-ownership and the concurrency handle model, not
 ///   by the second-class-borrow escape gate.
-fn is_escapable_ref(ty: &HirType) -> bool {
+pub(crate) fn is_escapable_ref(ty: &HirType) -> bool {
     match ty {
         HirType::HeapOwned(_)
         | HirType::HeapShared(_)

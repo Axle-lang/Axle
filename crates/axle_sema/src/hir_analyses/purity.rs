@@ -9,21 +9,27 @@
 //!
 //! A flat body (variable declarations + expression statements +
 //! `Return`) over a whitelist of effect-free expression shapes maps to
-//! one of two refined effects; anything else is `Unknown` (the
+//! one of three refined effects; anything else is `Unknown` (the
 //! conservative attribute LLVM treats as full r/w):
 //!
 //! - `MemoryEffect::None` — the body is built exclusively from
 //!   arithmetic / bit / cmp / unary operations over locals + params +
 //!   literals + `self`. No memory is touched (`memory(none)`).
-//! - `MemoryEffect::ReadOnly` — the body additionally reads memory
-//!   (a field / index / deref) but never writes, calls, allocates, or
-//!   throws (`memory(read)`).
+//! - `MemoryEffect::ArgMemRead` — the body additionally reads memory
+//!   but every access is reached through the function's own pointer
+//!   parameters (`self` included): `p.field`, `p[i]`, `*p`, and
+//!   projections thereof (`memory(argmem: read)`).
+//! - `MemoryEffect::ReadOnly` — the body reads memory but at least one
+//!   access is rooted outside the parameter set (a local pointer that
+//!   could alias a global / capture, a string literal); it still never
+//!   writes, calls, allocates, or throws (`memory(read)`).
 //!
 //! Anything that assigns, calls, indexes for write, allocates, throws,
 //! or branches via `if`/loop/`switch`/`try`/`defer` falls back to
-//! `Unknown`. The two refined effects ride
-//! [`HirExpr::is_pure_arith_leaf`] / [`HirExpr::is_read_only_expr`],
-//! which are sound over-approximations: a body classified `None` /
+//! `Unknown`. The refined effects ride
+//! [`HirExpr::is_pure_arith_leaf`] / [`HirExpr::is_read_only_expr`] /
+//! [`HirExpr::is_arg_mem_read_expr`], which are sound
+//! over-approximations: a body classified `None` / `ArgMemRead` /
 //! `ReadOnly` provably performs no more than the named effect.
 //!
 //! `no_free` is set when the body holds no `Free` statement and no
@@ -34,6 +40,7 @@
 //!
 //! [`HirExpr::is_pure_arith_leaf`]: axle_hir::HirExpr::is_pure_arith_leaf
 //! [`HirExpr::is_read_only_expr`]: axle_hir::HirExpr::is_read_only_expr
+//! [`HirExpr::is_arg_mem_read_expr`]: axle_hir::HirExpr::is_arg_mem_read_expr
 
 use axle_hir::analysis::{MemoryEffect, PurityInfo};
 use axle_hir::{HirBlock, HirExpr, HirFunction, HirProgram, HirStmt, HirStmtKind};
@@ -57,9 +64,17 @@ fn classify_function(f: &HirFunction) -> PurityInfo {
     let memory_effect = if walker.observed_side_effect {
         MemoryEffect::Unknown
     } else if walker.observed_memory_read {
-        // No write / call / alloc / throw seen, but the body reads
-        // memory (a field / index / deref) — `memory(read)`.
-        MemoryEffect::ReadOnly
+        if walker.observed_non_argmem_read {
+            // Reads memory, but at least one access is rooted outside
+            // the parameter set (a local pointer, a string literal) —
+            // the coarse `memory(read)`.
+            MemoryEffect::ReadOnly
+        } else {
+            // Every memory access is reached through the function's own
+            // pointer parameters (`self` included) — the sharper
+            // `memory(argmem: read)`.
+            MemoryEffect::ArgMemRead
+        }
     } else {
         MemoryEffect::None
     };
@@ -78,6 +93,12 @@ struct PurityWalker {
     /// `true` once a read-only memory access (field / index / deref) is
     /// observed. Only meaningful while `observed_side_effect` is false.
     observed_memory_read: bool,
+    /// `true` once a read-only access is rooted outside the parameter
+    /// set (a local pointer, a global, a string literal). Distinguishes
+    /// `memory(argmem: read)` (all reads param-rooted) from the coarser
+    /// `memory(read)`. Only meaningful while `observed_side_effect` is
+    /// false.
+    observed_non_argmem_read: bool,
     has_free: bool,
     has_sync: bool,
 }
@@ -133,6 +154,13 @@ impl PurityWalker {
         }
         if expr.is_read_only_expr() {
             self.observed_memory_read = true;
+            // A read reached through anything but the function's own
+            // pointer parameters (`self` included) forbids the sharper
+            // `argmem` claim — claiming argmem on a global / local-rooted
+            // read would let LLVM reorder past memory it cannot see.
+            if !expr.is_arg_mem_read_expr() {
+                self.observed_non_argmem_read = true;
+            }
         } else {
             self.observed_side_effect = true;
         }
@@ -144,11 +172,38 @@ mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, HirArithBinary, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType, ParamId,
+        ArithOp, GlobalId, HirArithBinary, HirExprKind, HirFieldExpr, HirFunction, HirIndexExpr,
+        HirNodeId, HirStmt, HirStmtKind, HirType, ParamId, TypeId,
     };
 
     fn make_block(stmts: Vec<HirStmt>) -> HirBlock {
         HirBlock::new(stmts, Span::dummy())
+    }
+
+    fn i32_expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I32, kind)
+    }
+
+    /// Classify a single-`return <expr>;` body through the real
+    /// `classify_function` entry point.
+    fn classify_return(expr: HirExpr) -> MemoryEffect {
+        let body = make_block(vec![HirStmt::new(
+            HirStmtKind::Return(Some(expr)),
+            Span::dummy(),
+        )]);
+        let f = HirFunction {
+            body,
+            ..Default::default()
+        };
+        classify_function(&f).memory_effect
+    }
+
+    fn param_field(param_id: u32) -> HirExpr {
+        i32_expr(HirExprKind::Field(HirFieldExpr::new(
+            Box::new(i32_expr(HirExprKind::Param(ParamId::new(param_id)))),
+            0,
+            TypeId::new(1),
+        )))
     }
 
     fn pure_arith_block() -> HirBlock {
@@ -190,28 +245,50 @@ mod tests {
     }
 
     #[test]
-    fn deref_read_body_is_classified_read_only() {
-        // `return *p;` — reads memory, writes nothing → ReadOnly.
-        let param = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::I32,
-            HirExprKind::Param(ParamId::new(0)),
-        );
-        let deref = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::I32,
-            HirExprKind::Deref(Box::new(param)),
-        );
-        let body = make_block(vec![HirStmt::new(
-            HirStmtKind::Return(Some(deref)),
-            Span::dummy(),
-        )]);
-        let mut walker = PurityWalker::default();
-        walker.visit_block(&body);
-        assert!(!walker.observed_side_effect);
-        assert!(walker.observed_memory_read);
+    fn deref_param_body_is_classified_arg_mem_read() {
+        // `return *p;` — reads only through a pointer parameter → argmem.
+        let deref = i32_expr(HirExprKind::Deref(Box::new(i32_expr(HirExprKind::Param(
+            ParamId::new(0),
+        )))));
+        assert_eq!(classify_return(deref), MemoryEffect::ArgMemRead);
+    }
+
+    #[test]
+    fn field_read_of_param_is_classified_arg_mem_read() {
+        // `return p.field;` — a field read rooted at a parameter → argmem.
+        assert_eq!(classify_return(param_field(0)), MemoryEffect::ArgMemRead);
+    }
+
+    #[test]
+    fn index_read_of_param_is_classified_arg_mem_read() {
+        // `return p[i];` — receiver and index both param-rooted → argmem.
+        let indexed = i32_expr(HirExprKind::Index(HirIndexExpr {
+            receiver: Box::new(i32_expr(HirExprKind::Param(ParamId::new(0)))),
+            idx: Box::new(i32_expr(HirExprKind::Param(ParamId::new(1)))),
+            idx_signedness: Default::default(),
+            check: Default::default(),
+        }));
+        assert_eq!(classify_return(indexed), MemoryEffect::ArgMemRead);
+    }
+
+    #[test]
+    fn local_field_read_is_classified_read_only_not_argmem() {
+        // `return local.field;` — a local pointer may alias a global /
+        // capture, so the read stays the coarse `memory(read)`.
+        let local_field = i32_expr(HirExprKind::Field(HirFieldExpr::new(
+            Box::new(i32_expr(HirExprKind::Local(axle_hir::LocalId::new(0)))),
+            0,
+            TypeId::new(1),
+        )));
+        assert_eq!(classify_return(local_field), MemoryEffect::ReadOnly);
+    }
+
+    #[test]
+    fn global_read_is_not_classified_arg_mem_read() {
+        // `return GLOBAL;` — a global read is not argument memory
+        // (`is_read_only_expr` rejects `Global`, so it lands in Unknown).
+        let global = i32_expr(HirExprKind::Global(GlobalId::new(0)));
+        assert_ne!(classify_return(global), MemoryEffect::ArgMemRead);
     }
 
     #[test]

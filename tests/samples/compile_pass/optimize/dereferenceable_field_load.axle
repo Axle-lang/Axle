@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 0
+// A2: `!dereferenceable` on a field-pointer load. `o` is a class-typed
+// (borrow) parameter — an opaque pointer in `readTwice` — so `o.inner`
+// is a real field load codegen cannot store-forward. `inner` is an owned
+// class field, so sema stamps `load_attrs.dereferenceable` with `Inner`'s
+// class id and codegen attaches `!dereferenceable(sizeof Inner)` to the
+// load; LLVM may then hoist / CSE the two `o.inner` reads. The computed
+// result must be unchanged. An over-stated size would make the hoisted /
+// speculated read OOB (SIGSEGV under the loop); exit 0 proves the value
+// is honoured across 10 iterations.
+class Inner {
+    value : i32;
+
+    constructor(value : i32) {
+        self.value = value;
+    }
+}
+
+class Outer {
+    inner : Inner;
+
+    constructor(v : i32) {
+        self.inner = new Inner(v);
+    }
+}
+
+fn readTwice(o : Outer) : i32 {
+    // `o.inner` (own<Inner> field) → deref-eligible class-pointer load.
+    return o.inner.value + o.inner.value;
+}
+
+fn main() : i32 {
+    let sum : i32 = 0;
+    let i : i32 = 0;
+    while (i < 10) {
+        let o = new Outer(21);
+        sum = sum + readTwice(o);
+        i = i + 1;
+    }
+    // 10 * (21 + 21) = 420.
+    if (sum != 420) { return 1; }
+    return 0;
+}

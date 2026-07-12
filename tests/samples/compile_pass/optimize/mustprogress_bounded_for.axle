@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 45
+// A bounded counted `for (let i = 0; i < 10; i = i + 1)` whose bound is a
+// loop-invariant literal and whose induction steps by +1 under a strict
+// `<`. The termination analysis proves forward progress and stamps
+// `must_progress = true` even though `will_return` stays false (the loop
+// denies the will-return proof). Codegen then attaches LLVM
+// `mustprogress` independently of `willreturn`.
+//
+// The loop genuinely runs to completion: it accumulates 0+1+…+9 = 45 and
+// returns it. If the bounded-progress proof were unsound and LLVM deleted
+// the loop, the sum would collapse to 0 and this sample would stop
+// returning 45 — the anti-miscompile tripwire.
+fn sum_below(n : i32) : i32 {
+    let acc : i32 = 0;
+    for (let i : i32 = 0; i < n; i = i + 1) {
+        acc = acc + i;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    return sum_below(10);
+}

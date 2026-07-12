@@ -80,6 +80,15 @@ pub const EXCEPTION_MESSAGE_FIELD_INDEX: u32 = 0;
 /// runtime exception slot's empty state.
 pub const NO_CLASS_ID: u32 = u32::MAX;
 
+/// LLVM `fastcc` calling-convention id (`llvm::CallingConv::Fast`). The
+/// single source for the numeric convention codegen stamps — via
+/// `FunctionValue::set_call_conventions` on an eligible definition and
+/// `CallSiteValue::set_call_convention` on its direct call sites — so the
+/// decl↔call convention stays symmetric from one constant (a mismatch is
+/// UB). Applied only to `Internal`, non-address-taken free functions
+/// (see `HirProgram::address_taken`).
+pub const LLVM_CALLCONV_FAST: u32 = 8;
+
 /// ABI alignment, in bytes, of every Axle pointer kind on the
 /// supported 64-bit targets. All heap / shared / arena / borrow /
 /// nullable / string values lower to LLVM `ptr`, which is 8-byte
@@ -101,6 +110,23 @@ pub const ARRAY_ALLOC_SIZE_OVERFLOW_MSG: &str = "array allocation: size overflow
 /// `count` (a zero count is a valid empty allocation). Single source for
 /// the codegen `count >= 0` guard's abort string.
 pub const ARRAY_ALLOC_COUNT_NEGATIVE_MSG: &str = "array allocation: count must not be negative";
+
+/// Runtime-abort message for the inlined `shared<T>` strong-count
+/// increment when the count is already at `u32::MAX` (the next bump would
+/// wrap it to zero and free still-live data). Mirrors the runtime
+/// `axle_refcount_increment` overflow-abort (and `Arc::clone`'s policy);
+/// reaching `u32::MAX` live strong references is unreachable in practice
+/// (the handles alone would exhaust memory first), so the guard is a
+/// cold defence never taken in a correct program.
+pub const REFCOUNT_INC_OVERFLOW_MSG: &str = "shared refcount: strong count overflow";
+
+/// Runtime-abort message for the inlined `shared<T>` strong-count
+/// decrement when the pre-decrement count is already zero (a
+/// double-decrement — a compiler-side balance bug). Mirrors the runtime
+/// `axle_refcount_decrement` underflow-abort: aborting deterministically
+/// beats wrapping the count to `u32::MAX`, reviving freed data and arming
+/// a later genuine double-free.
+pub const REFCOUNT_DEC_UNDERFLOW_MSG: &str = "shared refcount: strong count underflow";
 
 /// Coroutine frame word-0 protocol: a fresh frame starts in state
 /// `ASYNC_STATE_START`; the resume function stores

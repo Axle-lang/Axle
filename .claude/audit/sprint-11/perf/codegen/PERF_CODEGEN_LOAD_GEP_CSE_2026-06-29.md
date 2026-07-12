@@ -26,16 +26,8 @@ valeur périmée** dans le code lu (les règles d'invalidation tiennent).
 Les redondances sont des **occasions de CSE manquées**, pas des bugs de
 staleness :
 
-- **P1 (hot)** — Le chemin lecture de **champ** (`obj.field`) ré-émet un
-  `load` à chaque accès : il réutilise le GEP (`cached_struct_field_gep`)
-  mais **n'alimente pas le store-forwarding** `gep_value_cache`, contrairement
-  au chemin `arr[i]` (`read::index`) qui le fait. Asymétrie pure → `this.x`
-  relu N fois = N `load`.
-- **P2** — (a) un index `Checked` répété ré-émet un **bounds guard
-  identique** (trap-avant-lookup), le GEP est CSE mais pas la garde ;
-  (b) la longueur d'un tableau dynamique (`length` du header) est rechargée
-  par accès, jamais mise en cache par bloc ; (c) `obj?.field` matérialise
-  toujours slot + branche null même quand le récepteur est prouvé non-null.
+- **P2** — la longueur d'un tableau dynamique (`length` du header) est
+  rechargée par accès, jamais mise en cache par bloc.
 - **P3** — travail de keying (`elem_llvm_for_key`, lowering récepteur/idx)
   exécuté **avant** le lookup GEP (gaspillé sur hit) ; récepteur de champ
   re-lowered/spillé par accès (peut casser la CSE GEP) ; fragilité
@@ -46,75 +38,18 @@ staleness :
 
 ## Findings
 
-### [P1 — RÉSOLU] — **mem/field.rs** (store-forwarding des lectures de champ)
-
-**Implémenté.** `field()` consulte désormais un cache de charge **dédié aux
-champs** avant le `typed_load` et le seed après : `cg.cached_field_load(gep)`
-/ `cg.seed_field_load(gep, loaded)` (`ctx/cache_api.rs`). Un `this.x` relu
-plusieurs fois dans un bloc émet **un** `load` (vérifié en IR : `twice()` →
-un seul `%f.load` alimentant `add %f.load, %f.load`).
-
-Le risque de typage relevé (storage-typed vs HIR-typed) est levé en
-**n'utilisant pas** `gep_value_cache` (storage-typed, réservé aux
-tableaux) : le nouveau `field_load_cache` stocke la valeur **au type HIR**
-(le chemin champ charge à `map(result_ty)`), et il est **read-only**
-(seed sur load, jamais sur store) — donc aucun couplage avec le chemin
-d'écriture. Invalidation : rotation BB + appels (via `rotate_for_new_block`)
-et stores `Field`/`Deref` (via `invalidate_all_gep_values`). Vérifié en IR
-qu'un store de champ intercalé force bien un reload (`mutate_between()` →
-deux loads, résultat correct). Test `rotate_clears_all_per_block_caches`
-étendu au nouveau cache.
-
----
-
-### [P2] — **mem/index/gep.rs:166-176 + 213-215**
-
-**Redondance.** Pour un index `Checked`, la garde de bornes (`icmp uge`
-+ branche + bloc panic via `emit_bounds_trap`) est émise **avant** le
-lookup du `gep_cache` (gep.rs:213). Le commentaire l'assume sciemment
-(« trap-then-lookup keeps the guard dominating every reuse », gep.rs:162-165)
-pour éviter qu'un accès `Elided` peuple le cache et qu'un `Checked`
-ultérieur saute sa trappe. Mais la conséquence directe : deux accès
-`Checked` identiques dans le même bloc (`arr[i] = arr[i] + arr[i-1]`, où
-`arr[i]` apparaît en lvalue **et** rvalue) ré-émettent **deux gardes
-`icmp uge` + branches identiques** ; seul le GEP est CSE au second tour.
-
-**Fix (côté SEMA, CONV-001).** La déduplication de garde ne peut pas se
-faire en codegen sans dériver un fait (« cette borne domine déjà ») —
-interdit. Le bon fix : étendre `bounds::check_index_access` (sema) à
-l'élision par **dominance** — une fois qu'un accès `Checked` à `arr[i]`
-(mêmes opérandes) domine, les accès identiques suivants dans la même
-région sont stampés `Elided`. Codegen lit alors `BoundsCheckPolicy::Elided`
-et émet le GEP nu. C'est l'extension naturelle de l'analyse qui stampe
-déjà `Elided` pour `0 ≤ idx < N` prouvé.
-
-**Gain attendu.** Supprime les `icmp`+branche+bloc panic dupliqués sur les
-patterns d'accès répété (très fréquents : `a[i] op= …`, stencils,
-`a[i] = f(a[i])`). Réduit la taille d'IR et le nombre de blocs → compile
-plus rapide ; à -O0, garde runtime en moins.
-
-**Risque-correctness : FAIBLE** si fait en sema (l'analyse de dominance est
-conservatrice par construction). **ÉLEVÉ** si tenté en codegen (cacher la
-garde rouvre exactement le trou décrit gep.rs:162-165 — un `Elided`
-précédent ferait sauter un `Checked` réel).
-
-**Ref.** `mem/index/gep.rs:166-176`, `gep.rs:206-215`,
-`gep.rs:274-295` (`emit_bounds_trap`) ; doc `lowering/memory.md` §"Bounds guard".
-
----
-
 ### [P2] — **mem/index/gep.rs:247-264** (`load_dynamic_array_len`)
 
-> **Tenté puis reverté (round 2).** Un cache par-bloc clé `base_ptr` est
-> **inefficace** ici : la garde de bornes (`emit_bounds_trap`) émet un
-> `cond_br` qui *scinde le bloc* entre `arr[i]` et `arr[j]`, donc la
-> rotation vide le cache entre deux accès gardés (vérifié en IR : 2 charges
-> de `length` subsistent). Le rendre **fonction-scope** serait **unsound**
-> sur branches disjointes (`if(c){a[0]}else{a[1]}` — la valeur SSA cachée ne
-> domine pas l'usage → échec `module.verify()`). Un fix correct exige un
-> hoist de la charge `length` dans le bloc d'entrée (modèle `heap_ptr_cache_fn`)
-> — disproportionné pour un gain **-O0 uniquement** (LLVM CSE déjà la charge
-> via `!invariant.load` dès `-O1`). Déféré. _Constat original ci-dessous._
+> **Déféré.** Un cache par-bloc clé `base_ptr` est **inefficace** ici : la
+> garde de bornes (`emit_bounds_trap`) émet un `cond_br` qui *scinde le
+> bloc* entre `arr[i]` et `arr[j]`, donc la rotation vide le cache entre
+> deux accès gardés (vérifié en IR : 2 charges de `length` subsistent).
+> Le rendre **fonction-scope** serait **unsound** sur branches disjointes
+> (`if(c){a[0]}else{a[1]}` — la valeur SSA cachée ne domine pas l'usage →
+> échec `module.verify()`). Un fix correct exige un hoist de la charge
+> `length` dans le bloc d'entrée (modèle `heap_ptr_cache_fn`) —
+> disproportionné pour un gain **-O0 uniquement** (LLVM CSE déjà la charge
+> via `!invariant.load` dès `-O1`). _Constat original ci-dessous._
 
 
 **Redondance.** Pour un tableau **dynamique** `T[]` indexé `Checked`, chaque
@@ -145,36 +80,6 @@ Veiller à invalider si le `base_ptr` (slot heap-ptr) est invalidé.
 
 ---
 
-### [P2] — **mem/field.rs:56-137** (`safe_field`, `obj?.field`)
-
-**Redondance.** `safe_field` matérialise **systématiquement** : un slot
-`alloca` (field.rs:90), une init zéro (`typed_store`, field.rs:93), trois
-blocs (`null`/`load`/`merge`), une branche conditionnelle et un reload du
-slot au merge (field.rs:135). Si sema a déjà prouvé le récepteur non-null
-(narrowing — cf. `load_attrs`/`nonnull` doc `lowering/memory.md` §"Null-pointer
-treatment"), toute cette danse est de l'IR mort : un `obj?.field` sur
-récepteur prouvé non-null équivaut à un `obj.field` simple.
-
-**Fix (côté SEMA, CONV-001).** Quand `nullable-narrowing` prouve le
-récepteur non-null, sema doit réécrire `HirExprKind::SafeField` →
-`HirExprKind::Field` (le fait existe déjà côté analyse nonnull). Codegen
-n'a alors plus à choisir : il lit un `Field`. Aucune dérivation de forme
-en codegen.
-
-**Gain attendu.** Sur les chaînes `a?.b?.c` où le narrowing tient, supprime
-slot + 3 blocs + branche + reload par maillon → IR nettement plus court et
-moins de pression sur le backend.
-
-**Risque-correctness : FAIBLE** (fait en sema, sur une preuve nonnull déjà
-calculée). À confirmer : le narrowing nonnull réécrit-il déjà certains
-`SafeField` en `Field`, ou la réécriture est-elle absente (à confirmer —
-passe nonnull hors périmètre lu).
-
-**Ref.** `mem/field.rs:56-137` ; doc `lowering/memory.md` §"Null-pointer
-treatment" / §"Safe field".
-
----
-
 ### [P3] — **mem/index/gep.rs:99-205** (travail pré-lookup gaspillé sur hit)
 
 **Redondance.** Sur un **cache-hit** GEP (gep.rs:213), tout le travail en
@@ -202,95 +107,20 @@ cache-hit). Surtout de la lisibilité, pas du runtime.
 
 ---
 
-### [P3] — **mem/field.rs:31-32** (récepteur re-lowered/spillé par accès)
-
-**Redondance.** `field()` fait `recv_val = cg.lower_expr(receiver)` puis
-`recv_ptr = cg.as_ptr_or_spill(recv_val, …)` à **chaque** accès de champ.
-Pour un récepteur pointeur-like (instance de classe, `this`), `lower_expr`
-d'un `Local`/`Param` passe par `cached_local_load` et `as_ptr_or_spill`
-rend le pointeur tel quel → `recv_ptr` SSA stable → la CSE GEP
-(`base = recv_ptr`) fonctionne. **Mais** pour un récepteur **rvalue
-non-pointeur** (struct par valeur issue d'un appel, temporaire), chaque
-`as_ptr_or_spill` peut produire une **alloca de spill fraîche** → `base`
-différent à chaque accès → `cached_struct_field_gep` **rate** le cache,
-ré-émettant le GEP de champ pour chaque `obj.a`, `obj.b` du même temporaire.
-
-**Fix.** Mettre en cache le pointeur de récepteur spillé par identité de
-nœud récepteur (per-bloc), ou — mieux, CONV-001 — laisser sema matérialiser
-une fois le temporaire dans un local (slot) et faire porter les accès de
-champ sur ce local, de sorte que `base` soit stable.
-
-**Gain attendu.** Sur accès multi-champs d'un même temporaire struct
-(`f().a + f().b` une fois `f()` matérialisé, decomposition de tuple/struct),
-un seul spill + GEP CSE effectif au lieu de N.
-
-**Risque-correctness : FAIBLE** (cache par-bloc + invalidations existantes).
-À confirmer : fréquence réelle de récepteurs rvalue non-pointeur arrivant
-ici (sema rejette déjà les mutations de temporaires —
-`cannot_mutate_temporary_field`, receiver.rs:101 — donc surtout en lecture).
-
-**Ref.** `mem/field.rs:31-35` ; `mem/index/field_gep.rs:30-37`
-(clé `base = recv_ptr.as_value_ref()`).
-
----
-
-### [P3] — **ctx/cache_api.rs:269-334** (fragilité des caches fn-scope / pending-store)
-
-**Redondance / sûreté.** Pas une redondance d'IR mais une **surface de
-risque** pour toute optimisation future de caching. Deux caches ont une
-sûreté qui repose entièrement sur l'exhaustivité de hooks d'invalidation
-*manuels*, non gardés par un test mécanique :
-
-- `heap_ptr_cache_fn` (fn-scope, survit à la rotation BB,
-  cache_api.rs:317-325) : sain **tant que** toute mutation du local passe
-  par `invalidate_heap_ptr` (réassignation) ou `clear_local_load_cache`
-  (call/addr_of). Un futur chemin de mutation oubliant ce hook →
-  pointeur buffer périmé → **miscompile silencieuse** (lecture d'un ancien
-  buffer après realloc/réassignation).
-- `pending_local_stores` (DSE, cache_api.rs:179-195) : `record_pending_local_store`
-  **efface** le store précédent en supposant qu'aucun consommateur
-  observable n'est intervenu. Sûr **tant que** tout chemin de lecture
-  appelle `drop_pending_local_store` / `clear_local_load_cache` /
-  `invalidate_loads_through_buffer` avant. Un nouveau lowerer lisant le
-  local sans ce hook → store vivant effacé → **miscompile**.
-
-**Fix.** Documenter ces invariants comme contrat (déjà partiellement fait
-dans les doc-comments) **et** ajouter une garde mécanique analogue à
-`rotate_clears_all_per_block_caches` : un test/`debug_assert` qui, pour
-`pending_local_stores`, vérifie qu'un store en attente n'est jamais effacé
-sans qu'un consommateur ait tourné (p. ex. via un compteur d'événements
-d'invalidation). Pour `heap_ptr_cache_fn`, envisager un watchdog
-recensant les chemins de mutation de local et exigeant l'appel
-d'invalidation.
-
-**Gain attendu.** Aucun gain perf direct — protège les gains existants
-(le store-forwarding et le cache heap-ptr fn-scope sont des accélérateurs
-réels) contre une régression de correction lors d'une future extension.
-
-**Risque-correctness : N/A** (durcissement, pas de changement de comportement).
-
-**Ref.** `ctx/cache_api.rs:269-334` (`heap_ptr_cache_fn`),
-`ctx/cache_api.rs:179-195` (`pending_local_stores`) ;
-`ctx/block_caches.rs:43-52` (le modèle de garde à imiter).
-
----
-
 ## Synthèse priorisée
 
 | Prio | Lieu | Redondance | Fix | Gain | Risque |
 |---|---|---|---|---|---|
-| ~~P1~~ **RÉSOLU** | `mem/field.rs` | charge de champ ré-émise | cache de charge champ **dédié** HIR-typed, read-only (`cached_field_load`/`seed_field_load`) | `this.x` ×N → 1 load/bloc (vérifié IR) | levé : cache dédié, pas de couplage storage/HIR ni store-side |
-| P2 | `mem/index/gep.rs:166-176,213` | bounds guard `Checked` dupliqué pour index répété | **sema** : `check_index_access` élision par dominance → stamp `Elided` | gardes runtime + blocs dupliqués supprimés (`a[i] op= …`) | FAIBLE (sema) / ÉLEVÉ si tenté en codegen |
-| P2 | `mem/index/gep.rs:247-264` | `length` de tableau dynamique rechargée par accès | cache par-bloc clé `base_ptr` (ou `gep_value_cache` sur GEP header) | 1 charge `length` / bloc au lieu de N | FAIBLE (invariant + invalidation existante) |
-| P2 | `mem/field.rs:56-137` | `obj?.field` matérialise slot+branche même si non-null prouvé | **sema** : nonnull-narrowing réécrit `SafeField`→`Field` | slot+3 blocs+branche+reload supprimés par maillon | FAIBLE (sema, preuve déjà calculée) |
+| P2 | `mem/index/gep.rs:247-264` | `length` de tableau dynamique rechargée par accès | cache par-bloc clé `base_ptr` (ou `gep_value_cache` sur GEP header) ; déféré (LLVM CSE via `!invariant.load` dès `-O1`) | 1 charge `length` / bloc au lieu de N | FAIBLE (invariant + invalidation existante) |
 | P3 | `mem/index/gep.rs:99-205` | keying/lowering payé avant le lookup GEP (gaspillé sur hit) | non prioritaire (type_mapper mémoïse) | marginal | NUL |
-| P3 | `mem/field.rs:31-35` | récepteur rvalue re-spillé → `base` instable → CSE GEP ratée | cache du ptr spillé par nœud, ou matérialisation sema | 1 spill+GEP / temporaire multi-champs | FAIBLE |
-| P3 | `ctx/cache_api.rs:179-195,269-334` | fragilité : sûreté fn-scope/pending-store = hooks manuels | garde mécanique (test/assert) façon `rotate_clears_all_per_block_caches` | protège les gains existants | N/A (durcissement) |
 
-**Ligne directrice.** Le gain « pur codegen » **P1 est implémenté** (cache
-de charge champ dédié, HIR-typed, read-only — le risque de typage a été levé
-en ne partageant PAS `gep_value_cache`). Les gains de premier ordre restants
-(**P2** garde dupliquée, **P2** `obj?.field`) sont des **faits manquants à
-stamper en sema** (CONV-001), pas des hacks codegen : respecter ça protège
-l'avantage « IR pré-optimisé » d'Axle au lieu de rouvrir des trous de
-correction déjà identifiés dans `gep.rs`.
+**Ligne directrice.** Le reload de `length` (**P2**) reste déféré à LLVM :
+un hoist en bloc d'entrée est disproportionné pour un gain **-O0 uniquement**,
+`!invariant.load` couvrant déjà la CSE dès `-O1`. Le P3 restant (keying
+pré-lookup) est de la lisibilité, non prioritaire (`type_mapper` mémoïse
+déjà). Le récepteur rvalue re-spillé a été investigué puis **abandonné** :
+le seul fix CONV-001 sûr (matérialisation sema d'un temporaire lu par ≥2
+champs) n'a pas de forme HIR déclencheuse — Axle n'a pas de `let (a,b) =
+f()`, et le scrutinee d'un `match` est un nœud unique évalué une seule fois
+(pas de récepteur re-lowered par champ). Tout fait manquant se stampe en
+sema (CONV-001), jamais par un hack codegen.

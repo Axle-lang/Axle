@@ -21,8 +21,10 @@
 //! Adding a new transform that inserts statements: land it in
 //! `super::transforms`, not here.
 
+pub mod address_taken;
 pub mod alloc_routing;
 pub mod arena_usage;
+pub mod bounds_dom;
 pub mod call_effects;
 mod call_graph;
 pub mod cold_fn;
@@ -39,6 +41,7 @@ pub mod loop_unroll;
 pub mod main_signature;
 pub mod may_throw;
 pub mod param_abi_attrs;
+pub mod param_ref_attrs;
 pub mod purity;
 pub mod range;
 pub mod returns_owned_string;

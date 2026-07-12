@@ -27,6 +27,7 @@ macro_rules! assert_valid {
 mod builder_core;
 mod diamond;
 mod ops_coverage;
+mod target;
 
 /// A `fn f(i64) -> i64` fixture with the builder positioned at a fresh
 /// `entry` block — the boilerplate every test repeats.

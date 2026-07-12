@@ -23,8 +23,8 @@ use axle_sema_kernel::pass::{no_hook, OrderError, PassEntry, Schedule};
 use super::pipeline::{PipelineConfig, TransformsToggle};
 use super::{
     abs_idiom, array_idioms, auto_vectorize, const_fold, cse, ctor_inline, dce, escape,
-    inline_trivial, licm, monotonic_break, peephole, self_tail_call, slot_class, strength_reduce,
-    uninit_alloc,
+    inline_trivial, licm, monotonic_break, peephole, safe_field_narrow, self_tail_call, slot_class,
+    strength_reduce, uninit_alloc,
 };
 
 /// Target facts a transform needs beyond the HIR itself. Threaded as the
@@ -149,6 +149,17 @@ fn post_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsT
             &["const_fold_cleanup"],
             |t| t.peephole,
             |p, _| peephole::run(p),
+        ),
+        // Narrow `obj?.field` → `obj.field` on a proven-non-null receiver.
+        // Runs after `inline_trivial` so a receiver substituted inline
+        // (a `new T()` argument replacing a nullable parameter) is seen at
+        // its post-inline type. Order-independent otherwise: it only flips
+        // an access node's kind, leaving types and control flow untouched.
+        xform_req(
+            "safe_field_narrow",
+            &["inline_trivial"],
+            |t| t.safe_field_narrow,
+            |p, _| safe_field_narrow::run(p),
         ),
         // Runs after the cleanup so it hoists the canonical shape.
         xform_req(
@@ -343,6 +354,7 @@ mod tests {
                 "self_tail_call",
                 "const_fold_cleanup",
                 "peephole_cleanup",
+                "safe_field_narrow",
                 "licm",
                 "cse",
                 "dce",

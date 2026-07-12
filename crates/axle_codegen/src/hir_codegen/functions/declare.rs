@@ -6,7 +6,10 @@
 use super::return_policy::effective_return_type;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::attr;
-use crate::hir_codegen::optimization::param_attrs::{annotated, dereferenceable, nullness};
+use crate::hir_codegen::optimization::attrs::call_conv;
+use crate::hir_codegen::optimization::param_attrs::{
+    annotated, dereferenceable, nullness, ref_attrs,
+};
 use crate::hir_codegen::optimization::{fn_attrs, inline_hint, return_attrs, runtime_attrs};
 use crate::hir_codegen::ProgramCodegen;
 use axle_hir::{HirFunction, HirType};
@@ -78,19 +81,35 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // `abi_attrs.nonnull` stamp plus the class layout (`resolve_struct_type`
     // + the kernel's `AbiLayout`); no HIR-shape fact derived here.
     dereferenceable::apply(cg, llvm_fn, effective_params);
-    // Return-position `nonnull` / `noundef`, the mirror of `nullness`
-    // on the result slot — a pure projection of sema's
-    // `is_nonnull_pointer(effective_return_type)`. Native (`@link_name`)
-    // declarations are excluded: a foreign body's return-nullness is
-    // the FFI author's contract, not a fact codegen should assert (a
-    // fallible allocator wrapper would be typed `Nullable<T>` anyway).
+    // `readonly` / `nocapture` from sema's `param_ref_attrs` writes-through
+    // + escape proof. Both ride `HirParameter.abi_attrs`; codegen only
+    // reads the bits and stamps the LLVM attribute on the pointer slot.
+    ref_attrs::apply(cg.context, llvm_fn, effective_params);
+    // Return-position `nonnull` / `noundef` (mirror of `nullness` on the
+    // result slot) plus `noalias` when sema proved the body returns a
+    // fresh allocation (`returns_fresh_alloc`). Both are pure projections
+    // of sema stamps. Native (`@link_name`) declarations are excluded: a
+    // foreign body's return-nullness / freshness is the FFI author's
+    // contract, not a fact codegen should assert (a fallible allocator
+    // wrapper would be typed `Nullable<T>`, and `returns_fresh` leaves a
+    // bodyless native decl `false` anyway).
     if !f.is_native {
-        return_attrs::apply(cg.context, llvm_fn, &effective_return);
+        return_attrs::apply(
+            cg.context,
+            llvm_fn,
+            &effective_return,
+            f.returns_fresh_alloc,
+        );
     }
     apply_nounwind_if_pure(cg, llvm_fn, f);
     apply_purity_attrs(cg, llvm_fn, f);
     apply_native_readonly_query(cg, llvm_fn, f, llvm_name);
     apply_cold_attr(cg, llvm_fn, f);
+    // `fastcc` on an internal, non-address-taken free function. Stamped
+    // symmetrically here and on every direct call site (`expr::calls`);
+    // a decl↔call convention mismatch is UB, so both gate on the same
+    // `is_fastcc_eligible` predicate reading sema's `address_taken`.
+    call_conv::apply_to_decl(cg, llvm_fn, f);
     cg.mcg.declare_function(llvm_fn);
     Ok(())
 }

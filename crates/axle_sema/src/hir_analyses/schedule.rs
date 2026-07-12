@@ -120,6 +120,14 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // index keeps the conservative `Checked` default, so an un-run pass
         // can only lose optimisation, never miscompile (like `div_guard`).
         analysis!("range", range::run),
+        // Dominance-based bounds-check elision — stamps
+        // `BoundsCheckPolicy::Elided` on an `arr[i]` guard already covered by
+        // an identical guard earlier on the same straight-line path
+        // (`arr[i] = arr[i] + arr[i-1]`, `a[i] op= a[i]`). Runs after `range`
+        // so it only ever upgrades a still-`Checked` access. No `AnalysesRun`
+        // bit — a duplicate it cannot prove dominated keeps the conservative
+        // guard, so an un-run pass can only lose optimisation (like `range`).
+        analysis!("bounds_dom", bounds_dom::run),
         // Per-fn effective return type (`void main` → `i32 main`).
         analysis!(
             "main_signature",
@@ -139,6 +147,17 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             "param_abi_attrs",
             param_abi_attrs::run,
             flips = param_abi_attrs
+        ),
+        // Per-parameter `readonly` / `nocapture` bits — a writes-through
+        // walk (no write lvalue roots at the param) plus a conservative
+        // escape walk (the pointer reaches no capturing position). Runs
+        // after `param_abi_attrs`, whose `derive` rebuilds `abi_attrs`
+        // and would otherwise clobber these bits.
+        analysis!(
+            "param_ref_attrs",
+            param_ref_attrs::run,
+            requires = &["param_abi_attrs"],
+            flips = param_ref_attrs
         ),
         // Per-field-load ABI attribute summary.
         analysis!(
@@ -186,6 +205,17 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             intrinsic_lowering::run,
             flips = intrinsic_lowering
         ),
+        // Which functions are referenced indirectly (a `trait_vtables`
+        // slot, a `spawn` thunk, or an `async` resume) — codegen keeps
+        // these on `ccc` and stamps `fastcc` on every other internal
+        // free function. Reads the filled `trait_vtables` table, so it
+        // must run after it.
+        analysis!(
+            "address_taken",
+            address_taken::run,
+            requires = &["trait_vtables"],
+            flips = address_taken
+        ),
     ])
 }
 
@@ -214,9 +244,11 @@ mod tests {
         "scalar_signedness",
         "div_guard",
         "range",
+        "bounds_dom",
         "main_signature",
         "tail_expr",
         "param_abi_attrs",
+        "param_ref_attrs",
         "load_abi_attrs",
         "inline_decision",
         "subclass_closure",
@@ -225,6 +257,7 @@ mod tests {
         "trait_impl_closure",
         "template_body",
         "intrinsic_lowering",
+        "address_taken",
     ];
 
     #[test]

@@ -21,8 +21,8 @@ mod payloads;
 pub use loop_unroll::LoopUnrollDirective;
 
 pub use payloads::{
-    ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirCatchClause, HirDoWhileStmt, HirElse,
-    HirElseRef, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirLoopMeta,
+    ArrayBulkMode, ColdArm, HirArrayCopyStmt, HirArrayFillStmt, HirCatchClause, HirDoWhileStmt,
+    HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirLoopMeta,
     HirResourceDecl, HirSuperCall, HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt,
     HirTryResourcesStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
 };

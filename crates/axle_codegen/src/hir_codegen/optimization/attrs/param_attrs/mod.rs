@@ -9,6 +9,8 @@
 //!                     pointer-non-null evidence.
 //!   - [`dereferenceable`] — `dereferenceable(N)` where the non-null
 //!                     pointee is a sized, live user class.
+//!   - [`ref_attrs`]  — `readonly` / `nocapture` from the sema
+//!                     `param_ref_attrs` writes-through + escape proof.
 //!
 //! The modules run side-by-side in `functions::declare`; they emit
 //! non-overlapping attribute sets.
@@ -16,3 +18,4 @@
 pub mod annotated;
 pub mod dereferenceable;
 pub mod nullness;
+pub mod ref_attrs;

@@ -85,6 +85,88 @@ fn compile_hir_to_ir_roundtrips_for_minimal_program() {
     assert!(ir.contains("@main"), "IR must contain main");
 }
 
+/// End-to-end wiring for return-position `noalias`: a `HirFunction` whose
+/// sema stamp `returns_fresh_alloc` is set emits `noalias` (plus
+/// `nonnull` / `noundef`) on its owned-pointer return slot through the
+/// real `declare` path, and the module verifies. Proves `declare.rs`
+/// reads the field — not just the isolated `return_attrs::apply`. The
+/// pre-opt `compile_hir_to_ir_str` path (internal-linkage default off, no
+/// inliner) keeps `@make` out of line so the attribute is observable.
+#[test]
+fn returns_fresh_alloc_stamps_return_noalias_end_to_end() {
+    use axle_diagnostics::Span;
+    use axle_hir::{HirBlock, HirFunction, HirProgram, HirType};
+
+    let sp = Span::dummy();
+    let make = HirFunction {
+        name: "make".into(),
+        return_type: HirType::HeapOwned(Box::new(HirType::I64)),
+        returns_fresh_alloc: true,
+        body: HirBlock::new(vec![], sp),
+        span: sp,
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(make);
+
+    let ir = Compiler::new("fresh_noalias")
+        .compile_hir_to_ir_str(&hir)
+        .expect("hir_codegen must produce IR");
+    // Assert on the `@make` define line specifically — the module's
+    // `malloc` declaration carries its own `noalias`, so a whole-module
+    // `contains` would be trivially true.
+    let make_def = ir
+        .lines()
+        .find(|l| l.trim_start().starts_with("define") && l.contains("@make"))
+        .expect("IR must define @make out of line");
+    assert!(
+        make_def.contains("noalias")
+            && make_def.contains("nonnull")
+            && make_def.contains("noundef"),
+        "a returns_fresh_alloc factory must carry noalias/nonnull/noundef; got:\n{make_def}"
+    );
+}
+
+/// The negative half: an owned-pointer return whose `returns_fresh_alloc`
+/// stamp is clear (a move-through / interior return) keeps the nullness
+/// attributes but must NOT carry `noalias` — the returned pointer may
+/// alias the caller's storage, so a `noalias` there would miscompile.
+#[test]
+fn no_fresh_alloc_stamp_omits_return_noalias_end_to_end() {
+    use axle_diagnostics::Span;
+    use axle_hir::{HirBlock, HirFunction, HirProgram, HirType};
+
+    let sp = Span::dummy();
+    let identity = HirFunction {
+        name: "identity".into(),
+        return_type: HirType::HeapOwned(Box::new(HirType::I64)),
+        returns_fresh_alloc: false,
+        body: HirBlock::new(vec![], sp),
+        span: sp,
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(identity);
+
+    let ir = Compiler::new("no_fresh_noalias")
+        .compile_hir_to_ir_str(&hir)
+        .expect("hir_codegen must produce IR");
+    // Inspect the `@identity` define line specifically (the module's
+    // `malloc` declare carries an unrelated `noalias`).
+    let id_def = ir
+        .lines()
+        .find(|l| l.trim_start().starts_with("define") && l.contains("@identity"))
+        .expect("IR must define @identity out of line");
+    assert!(
+        !id_def.contains("noalias"),
+        "a non-fresh owned-pointer return must not carry noalias; got:\n{id_def}"
+    );
+    assert!(
+        id_def.contains("nonnull"),
+        "expected nonnull; got:\n{id_def}"
+    );
+}
+
 /// `compile_hir_to_bitcode` accepts a raw `HirProgram` and
 /// returns LLVM bitcode bytes.
 #[test]
@@ -381,14 +463,98 @@ fn internal_linkage_default_keeps_main_external() {
         ir
     );
     assert!(
-        ir.contains("define internal i32 @helper"),
-        "helper must be internal; got:\n{}",
+        ir.contains("define internal fastcc i32 @helper"),
+        "helper must be internal (and fastcc — an internal, non-address-taken free fn); got:\n{}",
         ir
     );
     assert!(
         !ir.contains("internal i32 @native_shim"),
         "native FFI declaration must stay External; got:\n{}",
         ir
+    );
+}
+
+/// `fastcc` is stamped on an internal, non-address-taken free function's
+/// `define` AND its direct `call` site, symmetrically; a function marked
+/// address-taken (standing in for a `trait_vtables` member, reached by
+/// trait dispatch with `ccc`) stays `ccc` on both sides. A decl↔call
+/// convention mismatch would fail the `module.verify()` that
+/// `compile_hir_to_ir_str` runs, so a clean emit is itself part of the
+/// assertion.
+#[test]
+fn fastcc_on_internal_leaf_symmetric_and_vtable_member_stays_ccc() {
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        CallEffect, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
+        HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
+    };
+
+    let sp = Span::dummy();
+    let call = |callee: u32| {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp,
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(callee)),
+                args: vec![],
+                callee_span: sp,
+                effect: CallEffect::default(),
+            }),
+        )
+    };
+
+    // id 0: leaf free helper — fastcc-eligible.
+    let helper = mk_trivial_int_return_fn("helper", 0, false);
+    // id 1: a free function standing in for a trait vtable member.
+    let worker = mk_trivial_int_return_fn("worker", 1, false);
+    // id 2: main calls worker as a statement, helper in the return — both
+    // call sites are emitted so their conventions can be checked.
+    let main = HirFunction {
+        id: FunctionId::new(2),
+        name: "main".into(),
+        return_type: HirType::I32,
+        body: HirBlock::new(
+            vec![
+                HirStmt::new(HirStmtKind::Expression(call(1)), sp),
+                HirStmt::new(HirStmtKind::Return(Some(call(0))), sp),
+            ],
+            sp,
+        ),
+        span: sp,
+        ..Default::default()
+    };
+
+    let mut hir = HirProgram::new();
+    hir.push_function(helper);
+    hir.push_function(worker);
+    hir.push_function(main);
+    // Simulate sema's `address_taken` stamp: `worker` sits in a vtable
+    // slot, so codegen keeps it `ccc`.
+    hir.address_taken.insert(FunctionId::new(1));
+
+    let ir = Compiler::new("fastcc_sym")
+        .with_internal_linkage_default(true)
+        .compile_hir_to_ir_str(&hir)
+        .expect("IR must emit and verify");
+
+    // Leaf helper: fastcc on both the define and its call site.
+    assert!(
+        ir.contains("define internal fastcc i32 @helper"),
+        "helper define must be fastcc; got:\n{ir}"
+    );
+    assert!(
+        ir.contains("call fastcc i32 @helper"),
+        "the call to helper must be fastcc; got:\n{ir}"
+    );
+    // Address-taken worker: ccc (no fastcc) on both the define and call.
+    assert!(
+        ir.contains("define internal i32 @worker"),
+        "worker define must stay ccc; got:\n{ir}"
+    );
+    assert!(
+        !ir.contains("fastcc i32 @worker"),
+        "an address-taken function must not be fastcc anywhere; got:\n{ir}"
     );
 }
 
@@ -491,5 +657,109 @@ fn test_cached_layout_string_unknown_triple_returns_none() {
     assert!(
         super::cached_layout_string("definitely-not-a-real-triple").is_none(),
         "an unresolvable triple must yield None, not a panic"
+    );
+}
+
+/// The compiler's relocation policy defaults to PIC — the position-
+/// independent model every machine ctor (pass, generic, object emit)
+/// shares through `reloc_mode`. A silent flip would change the
+/// relocation model of every emitted binary.
+#[test]
+fn test_compiler_reloc_mode_defaults_to_pic() {
+    use inkwell::targets::RelocMode;
+    assert_eq!(
+        Compiler::new("reloc_probe").reloc_mode(),
+        RelocMode::PIC,
+        "the default relocation model must be PIC"
+    );
+    // The kernel default the four machine sites read must agree — the
+    // single source of truth for the relocation model / code model.
+    assert_eq!(axle_codegen_kernel::DEFAULT_RELOC, RelocMode::PIC);
+    assert_eq!(
+        axle_codegen_kernel::DEFAULT_CODE_MODEL,
+        inkwell::targets::CodeModel::Small
+    );
+}
+
+/// `with_reloc_mode(Static)` overrides the default — the static-release
+/// hook the object-emit machine reads. The RÈGLE requires a `Static`
+/// build to still verify, so the produced module (with the default PIC
+/// module flags) must remain valid IR.
+#[test]
+fn test_compiler_with_reloc_mode_static_overrides_and_module_verifies() {
+    use inkwell::context::Context;
+    use inkwell::targets::{RelocMode, TargetMachine};
+    let compiler = Compiler::new("static_probe").with_reloc_mode(RelocMode::Static);
+    assert_eq!(compiler.reloc_mode(), RelocMode::Static);
+
+    let ctx = Context::create();
+    let module = ctx.create_module("static_verify");
+    let triple = TargetMachine::get_default_triple();
+    pin_module_layout(&module, &triple.as_str().to_string_lossy());
+    assert!(
+        module.verify().is_ok(),
+        "a module carrying the relocation module flags must remain valid IR"
+    );
+}
+
+/// `pin_reloc_flags` stamps the `PIC Level` / `PIE Level` module flags
+/// for a PIC build (reloc↔flag coherence) and stays idempotent across the
+/// repeated pins one compile performs — a duplicated module flag would
+/// trip the verifier's uniqueness rule. `pin_module_layout` itself no
+/// longer stamps them (it runs before the reloc model is known).
+#[test]
+fn test_pin_reloc_flags_pic_sets_flags_idempotently() {
+    use inkwell::context::Context;
+    use inkwell::targets::{RelocMode, TargetMachine};
+    let ctx = Context::create();
+    let module = ctx.create_module("reloc_flags");
+    let triple = TargetMachine::get_default_triple();
+    let triple_str = triple.as_str().to_string_lossy().into_owned();
+
+    // Layout pin alone must not stamp reloc flags.
+    pin_module_layout(&module, &triple_str);
+    assert!(
+        module.get_flag(labels::LL_MODULE_FLAG_PIC_LEVEL).is_none(),
+        "pin_module_layout must not stamp reloc flags (no reloc context yet)"
+    );
+
+    pin_reloc_flags(&module, RelocMode::PIC);
+    pin_reloc_flags(&module, RelocMode::PIC);
+
+    assert!(
+        module.get_flag(labels::LL_MODULE_FLAG_PIC_LEVEL).is_some(),
+        "the PIC Level module flag must be set for a PIC build"
+    );
+    assert!(
+        module.get_flag(labels::LL_MODULE_FLAG_PIE_LEVEL).is_some(),
+        "the PIE Level module flag must be set for a PIC build"
+    );
+    assert!(
+        module.verify().is_ok(),
+        "re-pinning must not duplicate the module flags (verifier uniqueness rule)"
+    );
+}
+
+/// A static (position-dependent) build carries NO PIC/PIE-level flags:
+/// stamping them would contradict the absolute relocations codegen emits.
+#[test]
+fn test_pin_reloc_flags_static_omits_flags() {
+    use inkwell::context::Context;
+    use inkwell::targets::{RelocMode, TargetMachine};
+    let ctx = Context::create();
+    let module = ctx.create_module("reloc_flags_static");
+    let triple = TargetMachine::get_default_triple();
+    let triple_str = triple.as_str().to_string_lossy().into_owned();
+
+    pin_module_layout(&module, &triple_str);
+    pin_reloc_flags(&module, RelocMode::Static);
+
+    assert!(
+        module.get_flag(labels::LL_MODULE_FLAG_PIC_LEVEL).is_none(),
+        "a static build must not carry the PIC Level flag"
+    );
+    assert!(
+        module.get_flag(labels::LL_MODULE_FLAG_PIE_LEVEL).is_none(),
+        "a static build must not carry the PIE Level flag"
     );
 }

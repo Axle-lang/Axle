@@ -37,7 +37,14 @@ pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
             let nonnull = cg
                 .current_local(LocalId(id))
                 .is_some_and(|l| l.load_nonnull);
-            nonnull_md::attach_from_stamp(cg.context, value, LoadAbiAttrs { nonnull });
+            nonnull_md::attach_from_stamp(
+                cg.context,
+                value,
+                LoadAbiAttrs {
+                    nonnull,
+                    ..Default::default()
+                },
+            );
             cg.record_local_load(id, value);
             cg.drop_pending_local_store(id);
             Ok(value)

@@ -14,7 +14,7 @@ use inkwell::values::{
     CallSiteValue, FloatValue, FunctionValue, GlobalValue, InstructionValue, IntMathValue,
     IntValue, PointerValue,
 };
-use inkwell::{AddressSpace, AtomicOrdering, FloatPredicate, IntPredicate};
+use inkwell::{AddressSpace, AtomicOrdering, AtomicRMWBinOp, FloatPredicate, IntPredicate};
 
 use super::{FnBuilder, IrError, IrResult};
 
@@ -207,7 +207,39 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         Ok(self.builder.build_extract_value(agg, index, name)?)
     }
 
-    /// Emit a `fence` with the given atomic ordering.
+    /// Emit an `atomicrmw <op> ptr, value <ordering>`, returning the value
+    /// held at `ptr` **before** the operation (LLVM `atomicrmw` yields the
+    /// old value). The kernel-guarded read-modify-write: the caller supplies
+    /// the target pointer, the integer operand, and the `AtomicRMWBinOp` +
+    /// `AtomicOrdering`. The ordering must match the memory contract the
+    /// pointed-to location obeys — the kernel takes it verbatim and does not
+    /// decide it (an inlined refcount bump, for one, must reuse the exact
+    /// ordering its runtime counterpart uses, or a data race results).
+    ///
+    /// `ptr` must be aligned to `value`'s width and the width a power-of-two
+    /// ≥ 8; both are enforced by inkwell and surface as a
+    /// [`BuilderError`](inkwell::builder::BuilderError).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`] (an operand width that is not a
+    /// power-of-two ≥ 8, or an ordering invalid for a read-modify-write such
+    /// as `NotAtomic` / `Unordered`).
+    pub fn atomicrmw(
+        &self,
+        op: AtomicRMWBinOp,
+        ptr: PointerValue<'ctx>,
+        value: IntValue<'ctx>,
+        ordering: AtomicOrdering,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        let old = self.builder.build_atomicrmw(op, ptr, value, ordering)?;
+        old.set_name(name);
+        Ok(old)
+    }
+
+    /// Emit a `fence` with the given atomic ordering. A fence is void-typed,
+    /// so `name` must be empty (`""`) — naming a void instruction is invalid
+    /// IR that `module.verify()` rejects.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].

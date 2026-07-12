@@ -80,6 +80,13 @@ pub(crate) struct TransformsToggle {
     // peephole / DCE / inline_trivial so the predicate hasn't been
     // constant-folded out.
     pub monotonic_break: bool,
+
+    // `obj?.field` → `obj.field` narrowing on a proven-non-null receiver
+    // (`transforms::safe_field_narrow`). Rewrites a `SafeField` whose
+    // receiver type is one of Axle's non-null pointer wrappers into a
+    // plain `Field`, so codegen drops the dead null-check branch. Runs in
+    // `run_post_check` after `inline_trivial` (sees inlined receivers).
+    pub safe_field_narrow: bool,
 }
 
 impl TransformsToggle {
@@ -104,6 +111,7 @@ impl TransformsToggle {
                 self_tail_call: true,
                 licm: true,
                 cse: true,
+                safe_field_narrow: true,
             },
             // Every level ≥ 1 converges on the O0 transform set — the HIR
             // passes are level-independent and the LLVM-IR opt level is left
@@ -186,6 +194,10 @@ impl PipelineConfig {
         // CSE rewrites user expressions into synthesised temporaries —
         // same span-index hazard as dce / peephole.
         cfg.transforms.cse = false;
+        // Narrowing `obj?.field` → `obj.field` rewrites the access node's
+        // kind; the LSP wants the source-shaped `SafeField` for hover /
+        // semantic tokens, and never codegens, so keep the guard shape.
+        cfg.transforms.safe_field_narrow = false;
         cfg.diagnostics = DiagnosticToggle::ErrorsOnly;
         cfg
     }

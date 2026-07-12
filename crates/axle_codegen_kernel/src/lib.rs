@@ -28,6 +28,9 @@
 //! - [`strength_reduce`] — pure integer-division magic-multiply constants
 //!   ([`strength_reduce::signed_magic_64`]); the number theory a back-end
 //!   substitutes for a hardware `idiv`, IR-free.
+//! - [`target`] — [`target::build_machine`], the single `TargetMachine`
+//!   constructor (relocation / code-model defaults live here), so the
+//!   back-end never hand-rolls `create_target_machine` per emit site.
 
 #![forbid(unsafe_code)]
 
@@ -37,6 +40,7 @@ pub mod diamond;
 pub mod globals;
 pub mod layout;
 pub mod strength_reduce;
+pub mod target;
 
 #[cfg(test)]
 mod tests;
@@ -50,3 +54,4 @@ pub use diamond::Diamond;
 pub use globals::define_tls_global;
 pub use layout::AbiLayout;
 pub use strength_reduce::signed_magic_64;
+pub use target::{build_machine, TargetMachineError, DEFAULT_CODE_MODEL, DEFAULT_RELOC};

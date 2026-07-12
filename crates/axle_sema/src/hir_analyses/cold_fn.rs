@@ -1,39 +1,73 @@
-//! Per-function "always throws" analysis.
+//! Per-function "always throws" analysis + per-`if` cold-arm hints.
 //!
-//! Targets the LLVM `cold` attribute. Populates
-//! [`HirProgram::cold_functions`] with every user function whose body
-//! leaves the function via `throw` on **every** path — error-reporting
-//! helpers (`fn fail(msg) : void { throw new IllegalStateException(msg); }`)
-//! that never return normally. Codegen stamps `cold` on these
-//! (`functions/declare.rs`), so the optimiser sinks their call sites off
-//! the hot path and weights branches reaching them as unlikely.
+//! Targets two LLVM layout hints, both advisory:
+//!
+//! * The `cold` **function attribute** — [`HirProgram::cold_functions`]
+//!   gets every user function whose body leaves via `throw` on **every**
+//!   path (error-reporting helpers like
+//!   `fn fail(msg) : void { throw new IllegalStateException(msg); }` that
+//!   never return normally). Codegen stamps `cold` on these
+//!   (`functions/declare.rs`).
+//!
+//! * A per-`if` `!prof` **branch weight** — [`HirProgram::cold_if_arms`]
+//!   records, keyed by the `if`'s condition node, which arm is provably
+//!   always-cold: it leaves via `throw`, **or** unconditionally calls a
+//!   `cold_functions` member (transitive coldness), on every path.
+//!   Codegen's `stmt::if_stmt` lowering reads it and attaches a
+//!   `branch_weights` node steering block layout away from the cold arm.
 //!
 //! ## Classification rule
 //!
-//! A function is cold iff [`block_throw_exit`] of its body is
-//! `Some(Exit::Throw)` — the first statement that guarantees a function
-//! exit does so via `throw`, on every path. A guaranteed `return` (or
-//! any non-throw exit) before a throw, or a body that can fall through,
-//! is **not** cold.
+//! A block leaves "cold" iff [`block_cold_exit`] is `Some(Exit::Throw)` —
+//! the first statement that guarantees a function exit does so via `throw`
+//! (or an unconditional call to a cold function), on every path. A
+//! guaranteed `return` (or any non-throw exit) before a throw, or a body
+//! that can fall through, is **not** cold.
 //!
-//! The rule is conservative by construction: `cold` is advisory, so a
-//! miss only forgoes a layout hint, never affects correctness. The pass
-//! sees only a syntactic `throw`; transitive coldness (a body that
-//! unconditionally calls another cold function) is not modelled.
+//! Both stamps are conservative by construction: they are advisory, so a
+//! miss only forgoes a layout hint, never affects correctness. Function
+//! coldness itself sees only a **syntactic** `throw` (the cold set is
+//! computed with no transitive input, a single pass with no fixpoint); the
+//! per-`if` hint then reads the finished cold set, so a branch that
+//! unconditionally calls `fail(...)` is recognised as cold.
 
-use axle_hir::{HirBlock, HirFunction, HirProgram, HirStmt, HirStmtKind};
+use std::collections::{HashMap, HashSet};
+
+use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+use axle_hir::{
+    ColdArm, FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
+    HirStmtKind,
+};
 
 #[cfg(test)]
-use axle_hir::{HirExpr, HirExprKind, HirIfStmt, HirNodeId, HirThrowStmt, HirType};
+use axle_hir::{HirIfStmt, HirNodeId, HirThrowStmt, HirType};
 
-/// Populate `program.cold_functions` with every user function whose body
-/// leaves via `throw` on every path.
+/// Populate `program.cold_functions` (functions that always throw) and
+/// `program.cold_if_arms` (per-`if` cold-arm branch hints).
 pub(crate) fn run(program: &mut HirProgram) {
-    let cold: Vec<_> = program
+    // Function coldness is purely syntactic — an empty cold set means the
+    // exit classifier ignores the transitive cold-call rule, so this pass
+    // needs no fixpoint.
+    let cold: HashSet<FunctionId> = program
         .iter_user_functions()
         .filter(|f| always_throws(f))
         .map(|f| f.id)
         .collect();
+
+    // The per-`if` hints read the *finished* cold set, so a branch whose
+    // guaranteed exit is a call to `fail(...)` counts as cold.
+    let arms = {
+        let mut collector = ColdArmCollector {
+            cold: &cold,
+            arms: HashMap::new(),
+        };
+        for f in program.iter_user_functions() {
+            collector.visit_function(f);
+        }
+        collector.arms
+    };
+
+    program.cold_if_arms = arms;
     program.cold_functions.extend(cold);
 }
 
@@ -41,7 +75,8 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// so on every path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Exit {
-    /// Every path exits via `throw`.
+    /// Every path exits via `throw` (or an unconditional call to a cold
+    /// function, which itself always throws).
     Throw,
     /// Every path exits, but at least one does so without throwing
     /// (a `return`, or a divergent infinite loop).
@@ -49,38 +84,51 @@ enum Exit {
 }
 
 fn always_throws(f: &HirFunction) -> bool {
-    block_throw_exit(&f.body) == Some(Exit::Throw)
+    // Empty cold set: no transitive cold-call recognition, so this stays
+    // the syntactic-`throw` definition (`HashSet::new()` does not allocate).
+    block_cold_exit(&f.body, &HashSet::new()) == Some(Exit::Throw)
 }
 
 /// The exit behaviour of `block`: `Some(Exit::Throw)` when every path
-/// leaves via `throw`, `Some(Exit::Other)` when every path exits but
-/// not all by throwing, `None` when control can fall through the block.
+/// leaves cold, `Some(Exit::Other)` when every path exits but not all
+/// coldly, `None` when control can fall through the block.
 ///
 /// Scans statements in order: the first one that *guarantees* an exit
 /// decides the block's exit kind (subsequent statements are
-/// unreachable). A block with no guaranteed-exit statement falls
-/// through (its tail value, if any, is a normal return).
-fn block_throw_exit(block: &HirBlock) -> Option<Exit> {
-    block.stmts.iter().find_map(stmt_throw_exit)
+/// unreachable). If none forces an exit, a **tail expression** that is an
+/// unconditional call to a cold function is itself a cold exit (a bare
+/// `fail(...)` at the end of a branch lands as the block's tail result,
+/// not a statement). Otherwise the block falls through.
+fn block_cold_exit(block: &HirBlock, cold: &HashSet<FunctionId>) -> Option<Exit> {
+    if let Some(exit) = block.stmts.iter().find_map(|s| stmt_cold_exit(s, cold)) {
+        return Some(exit);
+    }
+    match &block.result {
+        Some(tail) if is_cold_call(tail, cold) => Some(Exit::Throw),
+        _ => None,
+    }
 }
 
-fn stmt_throw_exit(stmt: &HirStmt) -> Option<Exit> {
+fn stmt_cold_exit(stmt: &HirStmt, cold: &HashSet<FunctionId>) -> Option<Exit> {
     match &stmt.kind {
         HirStmtKind::Throw(_) => Some(Exit::Throw),
+        // A bare call to a function that itself always throws diverges
+        // here, so this arm is cold too (transitive coldness).
+        HirStmtKind::Expression(e) if is_cold_call(e, cold) => Some(Exit::Throw),
         HirStmtKind::Return(_) | HirStmtKind::Break | HirStmtKind::Continue => Some(Exit::Other),
-        HirStmtKind::Block(b) => block_throw_exit(b),
+        HirStmtKind::Block(b) => block_cold_exit(b, cold),
         HirStmtKind::If(i) => {
-            let then_exit = block_throw_exit(&i.then_block);
+            let then_exit = block_cold_exit(&i.then_block, cold);
             let else_exit = match (i.else_block(), i.else_if()) {
-                (Some(b), _) => block_throw_exit(b),
-                (None, Some(ei)) => stmt_throw_exit(ei),
+                (Some(b), _) => block_cold_exit(b, cold),
+                (None, Some(ei)) => stmt_cold_exit(ei, cold),
                 // No `else` — the `if` can fall through, so it never
                 // guarantees an exit on its own.
                 (None, None) => None,
             };
             match (then_exit, else_exit) {
                 (Some(Exit::Throw), Some(Exit::Throw)) => Some(Exit::Throw),
-                // Both arms exit, but not both by throw → at least one
+                // Both arms exit, but not both coldly → at least one
                 // path returns normally.
                 (Some(_), Some(_)) => Some(Exit::Other),
                 // At least one arm can fall through.
@@ -88,10 +136,63 @@ fn stmt_throw_exit(stmt: &HirStmt) -> Option<Exit> {
             }
         }
         // Every other statement either falls through or exits non-fatally,
-        // so it does not guarantee a `throw`. Wildcard is deliberate: this is
-        // a conservative predicate, not a dispatcher, and a new non-exit
+        // so it does not guarantee a cold exit. Wildcard is deliberate: this
+        // is a conservative predicate, not a dispatcher, and a new non-exit
         // `HirStmtKind` defaulting to `None` keeps the answer sound.
         _ => None,
+    }
+}
+
+/// `true` when `e` is a direct call to a function proven cold (always
+/// throws). Method / trait / builtin / indirect targets are treated as
+/// non-cold — conservative, so an unrecognised call never fabricates a
+/// cold hint.
+fn is_cold_call(e: &HirExpr, cold: &HashSet<FunctionId>) -> bool {
+    let HirExprKind::Call(c) = &e.kind else {
+        return false;
+    };
+    c.target
+        .referenceable_function_id()
+        .is_some_and(|fid| cold.contains(&fid))
+}
+
+/// Classify which arm of `i` is provably always-cold, given the finished
+/// cold-function set. `Neither` when both arms or no arm is cold — a
+/// weight would not help either way.
+fn classify_if(i: &axle_hir::HirIfStmt, cold: &HashSet<FunctionId>) -> ColdArm {
+    let then_cold = block_cold_exit(&i.then_block, cold) == Some(Exit::Throw);
+    let else_cold = match (i.else_block(), i.else_if()) {
+        (Some(b), _) => block_cold_exit(b, cold) == Some(Exit::Throw),
+        (None, Some(ei)) => stmt_cold_exit(ei, cold) == Some(Exit::Throw),
+        (None, None) => false,
+    };
+    match (then_cold, else_cold) {
+        (true, false) => ColdArm::Then,
+        (false, true) => ColdArm::Else,
+        (true, true) | (false, false) => ColdArm::Neither,
+    }
+}
+
+/// Read-only walker that records, per `if`, which arm is always-cold. It
+/// stamps nothing on the HIR nodes — the hint lands in a side map keyed by
+/// the condition node id, mirroring `tail_call_sites` / `loop_shape`.
+struct ColdArmCollector<'a> {
+    cold: &'a HashSet<FunctionId>,
+    arms: HashMap<axle_hir::HirNodeId, ColdArm>,
+}
+
+impl HirVisit for ColdArmCollector<'_> {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::If(i) = &stmt.kind {
+            let arm = classify_if(i, self.cold);
+            if arm != ColdArm::Neither {
+                // Key by the condition node so codegen can recover the hint
+                // at the `if` lowering site without a new HIR field.
+                self.arms.insert(i.condition.id, arm);
+            }
+        }
+        // Descend so nested / `else if`-chained ifs are classified too.
+        walk_hir_stmt(self, stmt);
     }
 }
 
@@ -102,6 +203,15 @@ mod tests {
 
     fn sp() -> Span {
         Span::dummy()
+    }
+
+    fn cond() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        )
     }
 
     fn dummy_expr() -> HirExpr {
@@ -132,14 +242,40 @@ mod tests {
         HirStmt::new(HirStmtKind::Block(HirBlock::new(vec![], sp())), sp())
     }
 
+    /// A call expression to `fid`.
+    fn call_expr(fid: FunctionId) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: axle_hir::HirCallTarget::Function(fid),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// A bare call statement to `fid`.
+    fn call_stmt(fid: FunctionId) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(call_expr(fid)), sp())
+    }
+
     fn block(stmts: Vec<HirStmt>) -> HirBlock {
         HirBlock::new(stmts, sp())
+    }
+
+    /// A block whose **tail result** (not a statement) is a call to `fid`,
+    /// mirroring how sema stores a branch ending in `fail(...)`.
+    fn block_with_tail_call(fid: FunctionId) -> HirBlock {
+        HirBlock::with_result(vec![], call_expr(fid), sp())
     }
 
     fn if_stmt(then: HirBlock, els: Option<HirBlock>) -> HirStmt {
         HirStmt::new(
             HirStmtKind::If(HirIfStmt {
-                condition: dummy_expr(),
+                condition: cond(),
                 then_block: then,
                 else_arm: els.map(axle_hir::HirElse::Block),
             }),
@@ -147,51 +283,147 @@ mod tests {
         )
     }
 
-    #[test]
-    fn bare_throw_is_cold() {
-        assert_eq!(block_throw_exit(&block(vec![throw()])), Some(Exit::Throw));
+    fn no_cold() -> HashSet<FunctionId> {
+        HashSet::new()
     }
 
-    #[test]
-    fn bare_return_is_not_cold() {
-        assert_eq!(block_throw_exit(&block(vec![ret()])), Some(Exit::Other));
-    }
+    // ── function coldness (syntactic throw) ─────────────────────────────
 
     #[test]
-    fn statement_before_throw_still_cold() {
-        // A leading non-exit statement (logging, a decl) doesn't stop
-        // the scan reaching the guaranteed `throw`.
+    fn test_block_cold_exit_bare_throw_is_cold() {
         assert_eq!(
-            block_throw_exit(&block(vec![fallthrough(), throw()])),
+            block_cold_exit(&block(vec![throw()]), &no_cold()),
             Some(Exit::Throw)
         );
     }
 
     #[test]
-    fn if_both_arms_throw_is_cold() {
-        let s = if_stmt(block(vec![throw()]), Some(block(vec![throw()])));
-        assert_eq!(block_throw_exit(&block(vec![s])), Some(Exit::Throw));
-    }
-
-    #[test]
-    fn if_one_arm_returns_is_not_cold() {
-        let s = if_stmt(block(vec![throw()]), Some(block(vec![ret()])));
-        assert_eq!(block_throw_exit(&block(vec![s])), Some(Exit::Other));
-    }
-
-    #[test]
-    fn guarded_throw_then_return_is_not_cold() {
-        // `if (c) { throw; } return;` — the `if` has no `else`, so it
-        // falls through to the `return`: a normal exit exists.
-        let guard = if_stmt(block(vec![throw()]), None);
+    fn test_block_cold_exit_bare_return_is_not_cold() {
         assert_eq!(
-            block_throw_exit(&block(vec![guard, ret()])),
+            block_cold_exit(&block(vec![ret()]), &no_cold()),
             Some(Exit::Other)
         );
     }
 
     #[test]
-    fn empty_body_falls_through() {
-        assert_eq!(block_throw_exit(&block(vec![])), None);
+    fn test_block_cold_exit_statement_before_throw_still_cold() {
+        assert_eq!(
+            block_cold_exit(&block(vec![fallthrough(), throw()]), &no_cold()),
+            Some(Exit::Throw)
+        );
+    }
+
+    #[test]
+    fn test_block_cold_exit_if_both_arms_throw_is_cold() {
+        let s = if_stmt(block(vec![throw()]), Some(block(vec![throw()])));
+        assert_eq!(
+            block_cold_exit(&block(vec![s]), &no_cold()),
+            Some(Exit::Throw)
+        );
+    }
+
+    #[test]
+    fn test_block_cold_exit_if_one_arm_returns_is_not_cold() {
+        let s = if_stmt(block(vec![throw()]), Some(block(vec![ret()])));
+        assert_eq!(
+            block_cold_exit(&block(vec![s]), &no_cold()),
+            Some(Exit::Other)
+        );
+    }
+
+    #[test]
+    fn test_block_cold_exit_guarded_throw_then_return_is_not_cold() {
+        // `if (c) { throw; } return;` — the `if` has no `else`, so it falls
+        // through to the `return`: a normal exit exists.
+        let guard = if_stmt(block(vec![throw()]), None);
+        assert_eq!(
+            block_cold_exit(&block(vec![guard, ret()]), &no_cold()),
+            Some(Exit::Other)
+        );
+    }
+
+    #[test]
+    fn test_block_cold_exit_empty_body_falls_through() {
+        assert_eq!(block_cold_exit(&block(vec![]), &no_cold()), None);
+    }
+
+    // ── transitive coldness (call to a cold fn) ─────────────────────────
+
+    #[test]
+    fn test_stmt_cold_exit_call_to_cold_fn_is_cold() {
+        let fid = FunctionId::new(7);
+        let cold: HashSet<_> = [fid].into_iter().collect();
+        assert_eq!(stmt_cold_exit(&call_stmt(fid), &cold), Some(Exit::Throw));
+    }
+
+    #[test]
+    fn test_stmt_cold_exit_call_to_non_cold_fn_falls_through() {
+        // The same call, but the callee is not in the cold set → the
+        // statement returns normally, so it does not guarantee an exit.
+        let fid = FunctionId::new(7);
+        assert_eq!(stmt_cold_exit(&call_stmt(fid), &no_cold()), None);
+    }
+
+    #[test]
+    fn test_block_cold_exit_tail_call_to_cold_fn_is_cold() {
+        // `{ fail(); }` lands with `fail()` as the block's tail *result*,
+        // not a statement — the branch is still cold.
+        let fid = FunctionId::new(7);
+        let cold: HashSet<_> = [fid].into_iter().collect();
+        assert_eq!(
+            block_cold_exit(&block_with_tail_call(fid), &cold),
+            Some(Exit::Throw)
+        );
+    }
+
+    #[test]
+    fn test_block_cold_exit_tail_call_to_non_cold_fn_falls_through() {
+        let fid = FunctionId::new(7);
+        assert_eq!(
+            block_cold_exit(&block_with_tail_call(fid), &no_cold()),
+            None
+        );
+    }
+
+    // ── per-`if` arm classification ─────────────────────────────────────
+
+    #[test]
+    fn test_classify_if_else_throws_marks_else_cold() {
+        let HirStmtKind::If(i) = &if_stmt(block(vec![ret()]), Some(block(vec![throw()]))).kind
+        else {
+            unreachable!("if_stmt builds an If");
+        };
+        assert_eq!(classify_if(i, &no_cold()), ColdArm::Else);
+    }
+
+    #[test]
+    fn test_classify_if_then_calls_cold_fn_marks_then_cold() {
+        // Bare `if (c) { fail(); }` where `fail` is cold → the then arm is
+        // transitively cold; the (absent) else edge stays hot. The call
+        // lands as the then block's tail result (the shape sema produces).
+        let fid = FunctionId::new(3);
+        let cold: HashSet<_> = [fid].into_iter().collect();
+        let HirStmtKind::If(i) = &if_stmt(block_with_tail_call(fid), None).kind else {
+            unreachable!("if_stmt builds an If");
+        };
+        assert_eq!(classify_if(i, &cold), ColdArm::Then);
+    }
+
+    #[test]
+    fn test_classify_if_both_arms_throw_is_neither() {
+        // Both cold → a weight helps neither side.
+        let HirStmtKind::If(i) = &if_stmt(block(vec![throw()]), Some(block(vec![throw()]))).kind
+        else {
+            unreachable!("if_stmt builds an If");
+        };
+        assert_eq!(classify_if(i, &no_cold()), ColdArm::Neither);
+    }
+
+    #[test]
+    fn test_classify_if_neutral_branch_is_neither() {
+        let HirStmtKind::If(i) = &if_stmt(block(vec![ret()]), Some(block(vec![ret()]))).kind else {
+            unreachable!("if_stmt builds an If");
+        };
+        assert_eq!(classify_if(i, &no_cold()), ColdArm::Neither);
     }
 }

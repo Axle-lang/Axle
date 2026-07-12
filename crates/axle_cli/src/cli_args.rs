@@ -117,6 +117,17 @@ pub(crate) enum Commands {
         /// before codegen runs.
         #[arg(long, value_name = "TRIPLE")]
         target: Option<String>,
+
+        /// Target CPU to tune for (e.g. `znver3`, `skylake`), passed
+        /// through to LLVM as the `target-cpu`. Overrides the
+        /// host-tuned default; omit for portable, reproducible codegen.
+        #[arg(long = "target-cpu", value_name = "CPU")]
+        target_cpu: Option<String>,
+
+        /// Target feature string (e.g. `+avx2,+fma`), passed through to
+        /// LLVM as `target-features`. Overrides the host-tuned default.
+        #[arg(long = "target-features", value_name = "FEATURES")]
+        target_features: Option<String>,
     },
 
     /// Compile and run an Axle source file or project

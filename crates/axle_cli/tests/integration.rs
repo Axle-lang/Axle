@@ -29,3 +29,6 @@ mod stdlib_uses;
 
 #[path = "integration/emit.rs"]
 mod emit;
+
+#[path = "integration/tbaa_o3.rs"]
+mod tbaa_o3;

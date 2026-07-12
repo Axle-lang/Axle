@@ -24,6 +24,7 @@ pub mod pipeline;
 pub mod prim_bound_dispatch;
 pub mod refcount_balance;
 pub mod return_widening;
+pub mod safe_field_narrow;
 pub mod self_tail_call;
 pub mod slot_class;
 pub mod strength_reduce;

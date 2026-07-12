@@ -1,19 +1,31 @@
-//! Stamp the load `!nonnull` summary for every field access
-//! (`HirFieldExpr.load_attrs`) and local binding (`HirLocal.load_nonnull`)
-//! in the program.
+//! Stamp the load `!nonnull` + `!dereferenceable` summary for every
+//! field access (`HirFieldExpr.load_attrs`) and the load `!nonnull`
+//! fact for every local binding (`HirLocal.load_nonnull`) in the
+//! program.
 //!
 //! The rule mirrors the parameter-side `analysis::param_abi_attrs`:
 //! a field load whose materialised value is one of the owning /
 //! borrowing pointer wrappers (`HeapOwned<T>` / `HeapShared<T>` /
-//! `Borrow<T>` / `ArenaRef<T>`) is guaranteed non-null by Axle's
-//! ownership system. Codegen reads `field.load_attrs.nonnull` and
-//! attaches the `!nonnull` metadata to the LLVM load instruction
+//! `HeapWeak<T>` / `Borrow<T>` / `ArenaRef<T>`) is guaranteed non-null
+//! by Axle's ownership system. Codegen reads `field.load_attrs.nonnull`
+//! and attaches the `!nonnull` metadata to the LLVM load instruction
 //! ; the predicate itself lives on [`HirType::is_nonnull_pointer`],
 //! shared with the param side.
 //!
-//! `noundef` and `dereferenceable` slots on `LoadAbiAttrs` stay
-//! defaulted-false until the load site carries the pointee-size
-//! data those attributes need.
+//! # `!dereferenceable`
+//!
+//! When the loaded field is an `own` / `shared` / `borrow` / `arenaref`
+//! of a user class (never `weak`, whose payload may already be freed),
+//! the load addresses a live object of statically-known size. The class
+//! id is stamped on `load_attrs.dereferenceable`; codegen projects the
+//! `abi_size(N)` off its authoritative `TargetData` layout and attaches
+//! `!dereferenceable(N)`. Keeping `N` in codegen (never carried from
+//! sema) rules out a sema↔codegen drift on the size — an over-stated
+//! `N` would be a UB speculative read. The eligibility mirrors the
+//! parameter-side `attrs/param_attrs/dereferenceable.rs` gate exactly.
+//!
+//! `noundef` stays defaulted until the load site carries the witness
+//! that attribute needs.
 //!
 //! # `SafeField` peeling
 //!
@@ -27,7 +39,23 @@
 //! `!nonnull` metadata attaches as it did pre-stamp.
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirProgram, HirType, TypeId};
+
+/// The pointee class id when `ty` is an `own` / `shared` / `borrow` /
+/// `arenaref` of a user class — the deref-eligible set. `weak` is
+/// deliberately excluded (its payload may already be freed, so its bytes
+/// are not guaranteed dereferenceable); `Nullable<T>` and non-class
+/// shapes yield `None`. Mirrors the parameter-side
+/// `attrs/param_attrs/dereferenceable.rs` gate.
+fn deref_class(ty: &HirType) -> Option<TypeId> {
+    match ty {
+        HirType::HeapOwned(_)
+        | HirType::HeapShared(_)
+        | HirType::Borrow(_)
+        | HirType::ArenaRef(_, _) => ty.peel_class_id(),
+        _ => None,
+    }
+}
 
 /// Stamp the load `!nonnull` summary on both field accesses and local
 /// bindings. Field accesses carry an access-node payload
@@ -48,22 +76,26 @@ struct LoadAbiAttrsPass;
 
 impl HirVisitMut for LoadAbiAttrsPass {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
-        // Compute the predicate against the load's effective type
-        // before borrowing `expr.kind` mutably. For SafeField the
-        // effective type is the inner type of the Nullable wrapper.
-        let nonnull = match &expr.kind {
-            HirExprKind::Field(_) => expr.ty.is_nonnull_pointer(),
-            HirExprKind::SafeField(_) => match &expr.ty {
-                HirType::Nullable(inner) => inner.is_nonnull_pointer(),
-                other => other.is_nonnull_pointer(),
-            },
-            _ => false,
+        // Compute both facts against the load's *effective* type before
+        // borrowing `expr.kind` mutably. For `Field` the effective type
+        // is `expr.ty`; for `SafeField` (`obj?.field`) the LLVM load
+        // codegen emits inside the receiver-non-null branch materialises
+        // the inner (non-null) type, so peel the `Nullable` wrapper.
+        let effective_ty = match &expr.kind {
+            HirExprKind::Field(_) => Some(&expr.ty),
+            HirExprKind::SafeField(_) => Some(match &expr.ty {
+                HirType::Nullable(inner) => inner.as_ref(),
+                other => other,
+            }),
+            _ => None,
         };
-        match &mut expr.kind {
-            HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
+        if let Some(ty) = effective_ty {
+            let nonnull = ty.is_nonnull_pointer();
+            let dereferenceable = deref_class(ty);
+            if let HirExprKind::Field(f) | HirExprKind::SafeField(f) = &mut expr.kind {
                 f.load_attrs.nonnull = nonnull;
+                f.load_attrs.dereferenceable = dereferenceable;
             }
-            _ => {}
         }
         walk_hir_expr_mut(self, expr);
     }
@@ -133,6 +165,81 @@ mod tests {
     fn safe_field_peels_nullable_then_tests() {
         let ty = HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(HirType::I32))));
         assert!(run_on(field_expr(ty, HirExprKind::SafeField)));
+    }
+
+    fn run_deref_on(expr: HirExpr) -> Option<TypeId> {
+        let mut p = HirProgram::new();
+        let mut f = HirFunction::default();
+        f.body.result = Some(Box::new(expr));
+        p.push_function(f);
+        run(&mut p);
+        let result = p.functions[0].body.result.as_ref().unwrap();
+        match &result.kind {
+            HirExprKind::Field(f) | HirExprKind::SafeField(f) => f.load_attrs.dereferenceable,
+            _ => panic!("unexpected expr kind"),
+        }
+    }
+
+    /// A field that materialises `own<Class>` is stamped with the
+    /// pointee class id — codegen projects its `abi_size` for
+    /// `!dereferenceable(N)`.
+    #[test]
+    fn field_of_owned_class_stamps_pointee_class() {
+        let ty = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(7))));
+        assert_eq!(
+            run_deref_on(field_expr(ty, HirExprKind::Field)),
+            Some(TypeId::new(7))
+        );
+    }
+
+    /// A `borrow<Class>` field also qualifies (immutable borrow of a
+    /// live object).
+    #[test]
+    fn field_of_borrow_class_stamps_pointee_class() {
+        let ty = HirType::Borrow(Box::new(HirType::User(TypeId::new(3))));
+        assert_eq!(
+            run_deref_on(field_expr(ty, HirExprKind::Field)),
+            Some(TypeId::new(3))
+        );
+    }
+
+    /// `weak<Class>` is NOT dereferenceable — its payload may already be
+    /// freed (the strong count hit zero), so no size is promised.
+    #[test]
+    fn field_of_weak_class_is_not_dereferenceable() {
+        let ty = HirType::HeapWeak(Box::new(HirType::User(TypeId::new(4))));
+        assert_eq!(run_deref_on(field_expr(ty, HirExprKind::Field)), None);
+    }
+
+    /// A primitive-pointee field (`own<i32>`) carries no resolvable class
+    /// layout — no `!dereferenceable`.
+    #[test]
+    fn field_of_owned_primitive_is_not_dereferenceable() {
+        let ty = HirType::HeapOwned(Box::new(HirType::I32));
+        assert_eq!(run_deref_on(field_expr(ty, HirExprKind::Field)), None);
+    }
+
+    /// A by-value primitive field is neither non-null nor
+    /// dereferenceable.
+    #[test]
+    fn field_of_primitive_is_not_dereferenceable() {
+        assert_eq!(
+            run_deref_on(field_expr(HirType::I32, HirExprKind::Field)),
+            None
+        );
+    }
+
+    /// `obj?.field` peels the `Nullable` wrapper, so an `own<Class>`
+    /// field under it is stamped dereferenceable on the inner-load.
+    #[test]
+    fn safe_field_of_owned_class_stamps_pointee_class() {
+        let ty = HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(HirType::User(
+            TypeId::new(9),
+        )))));
+        assert_eq!(
+            run_deref_on(field_expr(ty, HirExprKind::SafeField)),
+            Some(TypeId::new(9))
+        );
     }
 
     #[test]

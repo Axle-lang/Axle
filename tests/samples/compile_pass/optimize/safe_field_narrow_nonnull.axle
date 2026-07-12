@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 42
+// `obj?.field` on a receiver whose static type is a non-null pointer
+// wrapper is redundant: the receiver can never be null, so the null
+// guard is dead. The `safe_field_narrow` post-check sema pass rewrites
+// the `SafeField` node into a plain `Field`, and codegen emits the flat
+// field load instead of the alloca + three-block null-check dance.
+//
+// `node` is typed `Node` (a non-null owned class value), so `node?.leaf`
+// is narrowed. The result is still correct — the receiver genuinely is
+// non-null — and the pointer field is read for a null comparison only
+// (no ownership transfer), so `node`'s destructor frees the one `Leaf`
+// exactly once.
+
+class Leaf {
+    pub n : i32;
+}
+
+class Node {
+    pub leaf : Leaf;
+}
+
+fn main() : i32 {
+    let node : Node = new Node();
+    node.leaf = new Leaf();
+    node.leaf.n = 42;
+
+    // `node?.leaf` narrows to `node.leaf`; the receiver is provably
+    // non-null. The safe access yields `Leaf | null`, compared to null.
+    if (node?.leaf != null) {
+        return node.leaf.n;
+    }
+    return 0;
+}

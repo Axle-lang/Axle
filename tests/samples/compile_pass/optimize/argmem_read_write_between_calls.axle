@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// A helper that reads only through its own pointer parameter earns
+// `memory(argmem: read)` (axle_sema hir_analyses::purity classifies
+// `read_box` as ArgMemRead — every access is rooted at the parameter
+// `b`). This locks the semantics end-to-end: writing `b.n` through the
+// same pointer between two calls must invalidate the first read. A
+// false `argmem`/`readnone` claim would let LLVM reuse the stale value,
+// so `second` would wrongly observe 10 and the sample would exit 2.
+
+class Box {
+    n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
+// Reads only `b.n` — the single memory access is rooted at the pointer
+// parameter `b`, so purity stamps `memory(argmem: read)`.
+fn read_box(b : Box) : i32 {
+    return b.n;
+}
+
+fn main() : i32 {
+    let b = new Box(10);
+    let first : i32 = read_box(b);   // 10
+    b.n = 20;                        // write through the same argmem
+    let second : i32 = read_box(b);  // must observe 20, not the cached 10
+
+    if (first != 10) { return 1; }
+    if (second != 20) { return 2; }
+    return 0;
+}

@@ -19,6 +19,107 @@ use axle_hir::{
 };
 use inkwell::context::Context;
 
+/// Compile a `fn touch(c : shared<Cell>)` whose body both aliases
+/// (`RefcountInc`) and drops (`RefcountDec`) the shared parameter, so the
+/// inlined strong-count atomicrmw paths are emitted. Returns the IR text.
+fn compile_refcount_roundtrip_ir() -> String {
+    let mut hir = HirProgram::new();
+    let cell = add_cell_class(&mut hir);
+    let shared_ty = HirType::HeapShared(Box::new(HirType::User(cell)));
+
+    let param_ref = |id: HirNodeId| {
+        HirExpr::new(
+            id,
+            Span::dummy(),
+            shared_ty.clone(),
+            HirExprKind::Param(axle_hir::ParamId::new(0)),
+        )
+    };
+    let inc = HirExpr::new(
+        HirNodeId::new(1),
+        Span::dummy(),
+        shared_ty.clone(),
+        HirExprKind::RefcountInc {
+            class_id: Some(cell),
+            inner: Box::new(param_ref(HirNodeId::new(2))),
+        },
+    );
+    let dec = HirExpr::new(
+        HirNodeId::new(3),
+        Span::dummy(),
+        shared_ty.clone(),
+        HirExprKind::RefcountDec {
+            class_id: Some(cell),
+            inner: Box::new(param_ref(HirNodeId::new(4))),
+        },
+    );
+    let f = HirFunction {
+        name: "touch".into(),
+        params: vec![axle_hir::HirParameter {
+            id: axle_hir::ParamId::new(0),
+            name: "c".into(),
+            ty: shared_ty.clone(),
+            ..Default::default()
+        }],
+        return_type: HirType::Unit,
+        body: HirBlock::new(
+            vec![
+                HirStmt::new(HirStmtKind::Expression(inc), Span::dummy()),
+                HirStmt::new(HirStmtKind::Expression(dec), Span::dummy()),
+            ],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    hir.push_function(f);
+
+    let ctx = Context::create();
+    let module = compile_hir_to_module(&hir, &ctx, "t").expect("module compiles");
+    module.verify().expect("module verifies");
+    module.print_to_string().to_string()
+}
+
+/// The inlined strong-count bump emits an `atomicrmw add … monotonic` on the
+/// shared header's `strong` field instead of a `call @axle_refcount_increment`.
+#[test]
+fn test_refcount_inc_emits_inline_atomicrmw_add() {
+    let ir = compile_refcount_roundtrip_ir();
+    assert!(
+        ir.contains("atomicrmw add") && ir.contains("monotonic"),
+        "RefcountInc must lower to an inline `atomicrmw add … monotonic` — IR:\n{ir}"
+    );
+    assert!(
+        !ir.contains(&format!("call void @{}", symbol::REFCOUNT_INCREMENT)),
+        "RefcountInc must not emit a runtime increment call — IR:\n{ir}"
+    );
+}
+
+/// The inlined strong-count drop emits an `atomicrmw sub … release` plus the
+/// `fence acquire` on the last-drop edge, and still frees via
+/// `axle_shared_free` — the drop diamond is preserved — instead of a
+/// `call @axle_refcount_decrement`.
+#[test]
+fn test_refcount_dec_emits_inline_atomicrmw_sub_and_keeps_free_diamond() {
+    let ir = compile_refcount_roundtrip_ir();
+    assert!(
+        ir.contains("atomicrmw sub") && ir.contains("release"),
+        "RefcountDec must lower to an inline `atomicrmw sub … release` — IR:\n{ir}"
+    );
+    assert!(
+        ir.contains("fence acquire"),
+        "the last-drop edge must carry an `Acquire` fence — IR:\n{ir}"
+    );
+    assert!(
+        ir.contains(symbol::SHARED_FREE),
+        "the last-drop diamond must still free via axle_shared_free — IR:\n{ir}"
+    );
+    assert!(
+        !ir.contains(&format!("call i32 @{}", symbol::REFCOUNT_DECREMENT)),
+        "RefcountDec must not emit a runtime decrement call — IR:\n{ir}"
+    );
+}
+
 /// Register `class Cell { n : i32 }` (no ctor) and return its id.
 fn add_cell_class(hir: &mut HirProgram) -> axle_hir::TypeId {
     hir.add_type(HirTypeDef::Class {

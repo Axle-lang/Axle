@@ -1,6 +1,6 @@
-# LLVM metadata — `!tbaa` + `!range` + `!invariant.load` + `!nonnull` + `!noundef` + `!align` + `!prof` + `distinct !{}` + fast-math
+# LLVM metadata — `!tbaa` + `!range` + `!invariant.load` + `!nonnull` + `!dereferenceable` + `!noundef` + `!align` + `!prof` + `distinct !{}` + fast-math
 
-`hir_codegen/optimization/metadata/{tbaa,range_md,invariant_md,nonnull_md,noundef_md,branch_weights,align_md,distinct_md}.rs` — `!node` metadata attached to LLVM instructions. Fast-math is an *intrinsic flag* (lives in `optimization/intrinsics/fast_math.rs`) but listed here because it ships with the same kind of "stamp on the instruction" feel.
+`hir_codegen/optimization/metadata/{tbaa,range_md,invariant_md,nonnull_md,dereferenceable_md,noundef_md,branch_weights,align_md,distinct_md}.rs` — `!node` metadata attached to LLVM instructions. Fast-math is an *intrinsic flag* (lives in `optimization/intrinsics/fast_math.rs`) but listed here because it ships with the same kind of "stamp on the instruction" feel.
 
 ## SSOT — metadata-kind names + the load probe
 
@@ -10,11 +10,14 @@ inline literals at the attach site. The constants:
 
 - kind ids — `KIND_TBAA` (`"tbaa"`), `KIND_RANGE` (`"range"`),
   `KIND_NONNULL` (`"nonnull"`), `KIND_NOUNDEF` (`"noundef"`),
-  `KIND_INVARIANT_LOAD` (`"invariant.load"`), `KIND_ALIGN` (`"align"`),
+  `KIND_INVARIANT_LOAD` (`"invariant.load"`),
+  `KIND_DEREFERENCEABLE` (`"dereferenceable"`), `KIND_ALIGN` (`"align"`),
   `KIND_PROF` (`"prof"`), and the branch-weights tag `BRANCH_WEIGHTS`
   (`"branch_weights"`);
-- TBAA node names — `TBAA_ROOT` (`"axle_root"`) and the per-scalar leaves
-  `TBAA_LEAF_{I8,I16,I32,I64,F32,F64,BOOL,CHAR,PTR,UNKNOWN}`.
+- TBAA node names — `TBAA_ROOT` (`"axle_root"`), the per-scalar leaves
+  `TBAA_LEAF_{I8,I16,I32,I64,F32,F64,BOOL,CHAR,PTR,UNKNOWN}`, and the
+  struct-path descriptor prefix `TBAA_STRUCT_PREFIX` (`"axle_struct"`,
+  formatted per-`TypeId` by `labels::ll_tbaa_struct_node`).
 
 Every module under `optimization/metadata/` reads the kind id off this
 table (`context.get_kind_id(llvm_md::KIND_TBAA)`, …) before
@@ -28,17 +31,53 @@ shape each.
 
 ## `!tbaa` (Type-Based Alias Analysis)
 
-`optimization/metadata/tbaa.rs` — on every typed `load`/`store`. Lets LLVM prove two loads can't alias (different types).
+`optimization/metadata/tbaa/` — on every typed `load`/`store`. Lets LLVM
+prove two accesses can't alias. Two layered schemes; the folder splits
+into `class.rs` (alias classification), `tree.rs` (memoised metadata node
+cache + attachers), `plan.rs` (layout glue).
 
-TBAA tree:
+**Flat per-primitive** — the fallback `attach_load` / `attach_store`
+reach for any typed access:
 ```
 root
 ├── axle_i8 / axle_i16 / axle_i32 / axle_i64
 ├── axle_f32 / axle_f64
 ├── axle_bool / axle_char
-├── axle_ptr (all pointer variants collapse here)
-└── (per-struct nodes — future, see roadmap)
+└── axle_ptr (all pointer variants collapse here)
 ```
+An access tag is `!{ leaf, leaf, i64 0 }`; a SIMD `Vec` takes its lane's
+leaf; an inline aggregate (static array, struct value) resolves to
+`Unknown` and opts out entirely.
+
+**Path-aware struct fields** (clang's struct-path TBAA) — refines a
+genuine `obj.field` access whose parent type and byte offset are exactly
+known. Per user `TypeId` a struct node
+`!{ !"axle_struct.<id>", leaf0, i64 off0, leaf1, i64 off1, … }` lists
+every physical field (RTTI `__type_id` header included as its real
+`i32`); a field access tag is `!{ struct_node, field_leaf, i64 offset }`.
+`mem/field.rs::field` (reads) and `assignment/{assign,inc_dec}` (writes)
+call `tbaa::field_tbaa_plan(cg, origin, logical_index)` and replace the
+flat tag with the field tag. This proves:
+- **field disjointness** — `A.x @0` and `A.y @8` are distinct offsets of
+  the same struct node, so a loop reading one field and writing another
+  may reorder / CSE / vectorise;
+- **containment** — the access type is the *scalar leaf*, so the field
+  still may-alias a plain scalar access of the same type, and a
+  whole-struct access aliases every field under it.
+
+**Soundness (a wrong tree miscompiles silently, `verify()` won't catch
+it):** a struct node is built only when *every* physical field is a
+single known scalar/pointer slot (`class::field_leaf`) **and** the LLVM
+slot count matches the expected `header + fields (+ trailing tag)`
+layout; offsets come from the same `TargetData` oracle the field GEPs
+use. Any inline-aggregate field (SIMD `Vec`, static array, tuple,
+`Range`, tagged `Nullable<scalar>`, inline user struct) makes the whole
+struct opt back to the flat scheme, so a whole-aggregate access is never
+falsely disjoined from a field access. Value structs are held in SSA
+(insert/extractvalue), so path tags fire on heap / arena / borrowed
+receivers — the field node label `TBAA_STRUCT_PREFIX` lives in
+`axle_common::abi::llvm_md`, the per-id name factory in
+`labels::ll_tbaa_struct_node`.
 
 Gain: 5-10% on array-heavy code, up to 30% on SIMD-able code.
 
@@ -63,14 +102,26 @@ LLVM eliminates redundant checks (`if (b > 2)` when `b` is bool, e.g.).
 - RTTI class_id (never mutated post-allocation)
 - Dynamic-array length header (never resized after allocation)
 - Vtable entries (future, gated on virtual dispatch wired)
-- Immutable user fields / string globals (future, gated on a
-  field-mutability analysis stamping the load site)
+- Immutable user fields (future, gated on a field non-reassignment +
+  no-aliased-write analysis stamping the load site — a field slot is
+  writable through a `Deref` lvalue or an aliased pointer, so proving a
+  field never observes a post-construction store needs an escape/alias
+  proof, not a syntactic "no `x.field =`" scan)
+
+String constants carry no `!invariant.load`: their backing globals are
+already emitted `constant` (`expr/leaves/string_literal.rs`), a stronger
+immutability guarantee that LLVM already exploits without per-load
+metadata.
 
 LLVM can hoist these loads out of loops.
 
 ## `!nonnull`
 
 `optimization/metadata/nonnull_md.rs` — on loads whose result value is guaranteed non-null. The fact is **read off a sema stamp**, not recomputed from the HIR type at the load site (CONV-001): field loads read `HirFieldExpr.load_attrs.nonnull`, local loads read `HirLocal::load_nonnull`, both set by `hir_analyses::load_abi_attrs` via the shared `HirType::is_nonnull_pointer` predicate (same rule as the parameter-side `nonnull` in [`attrs-param.md`](attrs-param.md)). See [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md).
+
+## `!dereferenceable`
+
+`optimization/metadata/dereferenceable_md.rs` — on field-pointer loads whose result addresses a live, statically-sized user class (`!{ i64 N }`). Sema (`hir_analyses::load_abi_attrs`) stamps `HirFieldExpr.load_attrs.dereferenceable` with the *pointee class id* when the field is an `own` / `shared` / `borrow` / `arenaref` of a class (`weak` excluded — its payload may already be freed). The *size* `N` is **not** carried from sema: codegen projects `abi_size` off its authoritative `TargetData` layout at the load site (the same oracle the parameter-side `dereferenceable` applier in [`attrs-param.md`](attrs-param.md) uses), so an over-stated `N` — which would be a UB speculative read — cannot arise from a sema↔codegen drift. LLVM may then hoist / speculate the load (LICM). The load-`!dereferenceable` sits alongside the parameter attribute of the same name; the load form applies it to a *loaded* field pointer rather than a function argument.
 
 ## `!noundef`
 
@@ -82,14 +133,15 @@ LLVM can hoist these loads out of loops.
 
 ## `!prof` — branch weights
 
-`optimization/metadata/branch_weights.rs` — on `br` / `switch` instructions for the known cold/hot patterns the codegen owns without sema input. The `BranchProfile` enum catalogs the supported sites :
+`optimization/metadata/branch_weights.rs` — on `br` / `switch` instructions for the known cold/hot patterns. The `BranchProfile` enum catalogs the supported sites :
 
 - `ExceptionUnwind` — the throw path after a `axle_has_exception` poll
 - `RuntimeErrorGuard` — divide-by-zero / OOM / bounds-check / arena trim guards
 - `LoopContinuation` — back-edge branches of `while` / `do-while` / `for-of-range`
 - `NullCheck` — `??` / `?.` branches built on `is_null` (true=null=cold). Stamped via `attach_flipped`, which swaps the `(true, false)` weight pair so the physical branch order encodes the cold-when-null intent
+- `UserColdArm` — a user `if` / `else` arm sema proved always-cold: it leaves via `throw`, or unconditionally calls a `cold` function, on every path. The fact is a **sema stamp** (`hir_analyses::cold_fn` fills `HirProgram::cold_if_arms`, keyed by the condition node); the `stmt::if_stmt` lowering reads it and attaches the weight — `attach` when the `then` arm is cold, `attach_flipped` when the `else` arm is. Absent key → `ColdArm::Neither` → no metadata. Advisory only, so a wrong or missing value pessimises but never miscompiles
 
-LLVM uses these for cold-path placement (off the hot icache line), inlining, and register-allocation priority.
+The first four are codegen-owned patterns (no sema input); `UserColdArm` is the one sema-stamped entry. LLVM uses these for cold-path placement (off the hot icache line), inlining, and register-allocation priority.
 
 ## `distinct !{}` — identity-pinned MDNodes
 

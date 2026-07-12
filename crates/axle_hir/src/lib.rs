@@ -104,7 +104,7 @@ pub use query::{
     collect_binding_writes, collect_local_reads, collect_local_writes, record_binding_write,
 };
 pub use stmt::{
-    ArrayBulkMode, ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock,
+    ArrayBulkMode, ArrayElementCleanup, ColdArm, HirArrayCopyStmt, HirArrayFillStmt, HirBlock,
     HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt,
     HirForPattern, HirIfStmt, HirLoopMeta, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall,
     HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,

@@ -400,6 +400,33 @@ safe, bounded residuals were closed; a few remain deferred with a reason.
   la garde pragmatique. F8 : intentionnel (miroir du lowering sema).
 - **RUNTIME S3-1** : voir ci-dessus (fix 4 couches + bump schéma pour une fuite bornée).
 
+### 0.06. Sprint-11 perf review — latent soundness hazards (deferred)
+
+Sound today but load-bearing on an external invariant, not on the analysis
+itself — none reachable at the current language surface, each deferred with a
+fix sketch (🟡).
+
+- **`returns_fresh` ignores owned-local reassignment** (`escape/origin.rs`
+  `OriginMap` records origin only from a `VariableDecl` init, never an `Assign`).
+  A6's return-`noalias` reads this. Not reachable today: the escape checker
+  rejects returning a reassigned *borrowed* param (E0513), and an *owned*
+  move-through relinquishes the caller's copy (so `noalias` stays sound). Fix
+  when reachable: invalidate a local's origin on any `Assign`/`Compound`/`IncDec`.
+- **`param_ref_attrs` write-through-a-computed-pointer** (A15). `write_base_root`
+  roots only through Field/Index/Deref/Tuple/Cast; a write through pointer
+  arithmetic would be neither `written` nor `captured` → false `readonly`. Sound
+  today only because the type system has no pointer arithmetic (`ptr+off` never
+  typechecks). Fix if raw-pointer arithmetic lands: route `write_base`'s residual
+  through the capture backstop.
+- **`termination` loop detection is a `matches!(While|DoWhile|ForLoop|ForOf)`**
+  (A8) — a new loop-bearing `HirStmtKind` would leave `has_unproven_loop` false
+  → false `mustprogress` → deleted-loop. Fix: default an unrecognised
+  control-flow statement to `has_unproven_loop = true`.
+- **`termination` accepts unbounded *mutual* recursion** (pre-existing; A8's
+  `mustprogress` decoupling touches it). `a()→b()→a()` side-effect-free is
+  stamped `mustprogress` → deletable. Fix: a call-graph SCC check, or deny the
+  local proof on any call to a non-proven-`will_return` callee.
+
 ### 0.1. Sprint-08 drop/refcount — end-to-end sample proof (deferred)
 
 The sprint-08 `hir_passes` audits (refcount_balance / drop_insertion /
@@ -1298,13 +1325,18 @@ sema-stamped and read off the field; the per-callee facts (`purity`,
 `termination`, `arena_usage`, `throws`) are program maps read at
 declaration time, not call-node facts.
 
-The one residual — TBAA leaf (`optimization/metadata/tbaa.rs`), pointer
-alignment, Bool/Char range — is matched on `&HirType` but is a pure total
-function of the type (no competing sema decision), so there is nothing to
-diverge today. It becomes a real "sema decides" win only when §6.3 makes
-the alias class hierarchical (per-field offsets + scoped `noalias`); at
-that point stamp an `AliasClass`/`AccessMetadata` on the access nodes and
-thread it to `typed_load`/`typed_store`.
+The residual leaf-classification facts — TBAA leaf
+(`optimization/metadata/tbaa/`), pointer alignment, Bool/Char range — are
+matched on `&HirType`/the registered layout but are a pure total function
+of the type (no competing sema decision), so there is nothing to diverge
+today. Path-aware struct-field TBAA (per-`(TypeId, field offset)` access
+tags, clang's struct-path scheme) is landed codegen-locally in
+`tbaa/plan.rs`: the offsets come from the same `TargetData` oracle the
+field GEPs use, so the tag can never claim an offset the GEP disagrees
+with. The remaining "sema decides" win is scoped `noalias` (§6.3): once
+an aliasing analysis stamps disjoint-provenance facts, stamp an
+`AliasScope` on the access nodes and thread it to
+`typed_load`/`typed_store`.
 
 #### 6.3 LLVM metadata polish (sprint-01 LLVM_EMISSION_GAPS)
 
@@ -1314,14 +1346,11 @@ Three high-value annotations missing from codegen's emission path:
   (A-23). Stamp on `axle_arena_alloc_slow`, `axle_shared_alloc`,
   `huge_alloc`, `huge_calloc`, and libc-backed variants. Unlocks
   malloc-like CSE / DCE / hoist. Expected +1–3% at -O2.
-- **TBAA struct hierarchy** (A-1). Today `!tbaa` is emitted as flat
-  primitive classes ; promote to a hierarchy with per-field offsets
-  + alignments so LLVM can disambiguate struct member load/store
-  across types. Expected +4–8% on struct-of-array patterns.
-- **`!align` + `!dereferenceable` on every typed load** (A-18). Add
-  a centralized helper in `optimization/` that stamps both
-  metadata pieces uniformly on field loads, array indexing, and
-  parameter dereferences. Expected +1–2% at -O2.
+- **`!dereferenceable` on the remaining load sites** (A-18, residual).
+  `!align` is stamped on every pointer-valued `typed_load` and
+  `!dereferenceable` on class field-pointer loads (`dereferenceable_md.rs`);
+  the residual is array-indexing element loads and parameter dereferences,
+  which still carry no `!dereferenceable`. Expected +1–2% at -O2.
 - **`!alias.scope` / `!noalias` scoped metadata** (A-2). Intra-fn
   alias scope on distinct `calloc` / `arena_alloc` results so LLVM
   can vectorise loops over independent buffers without falling
@@ -1669,10 +1698,11 @@ Multiple weeks across several PRs.
 Mostly resolved — §6.2's reconciliation closed the genuine residuals
 (nonnull on params / field loads / local loads, call effects /
 tail-position, auto-vectorize hints all sema-stamped; branch weights
-and per-callee facts ruled N/A). What survives of this chantier is the
-TBAA / alignment / Bool-Char-range trio: pure total functions of the
-type today, to be stamped as an `AliasClass`/`AccessMetadata` only
-when §6.3's hierarchical TBAA (A-1) lands. Tackle as part of §6.3.
+and per-callee facts ruled N/A). Path-aware struct-field TBAA and
+per-load `!align` have since landed (`tbaa/`, `align_md.rs`); the only
+survivor of this chantier is scoped `!alias.scope`/`!noalias` (§6.3, A-2),
+which needs an intra-fn aliasing analysis before it can stamp an
+`AliasScope` on the access nodes.
 
 ## E. Tooling & infrastructure 🛠️
 

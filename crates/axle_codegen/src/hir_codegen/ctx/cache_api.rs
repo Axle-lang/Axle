@@ -95,8 +95,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // (Casts of the same SSA source stay valid across calls, but the
         // cache is block-scoped and rotation drops it anyway, keeping the
         // value-cache family's invalidation uniform.)
-        block_caches::BlockCacheRegistry::new(&mut self.state).rotate_for_new_block();
-        self.state.caches.heap_ptr_cache_fn.clear();
+        block_caches::BlockCacheRegistry::new(&mut self.state).clear_for_alias_leaking_call();
     }
 
     /// Narrower variant of [`Self::clear_local_load_cache`] for
@@ -185,6 +184,15 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) {
         self.rotate_caches_for_current_block();
         if let Some(prior) = self.state.caches.pending_local_stores.insert(id, new) {
+            // Rotate (above) clears pending on a block change, so a
+            // surviving prior belongs to the current block; one living
+            // elsewhere means a missed rotation — erasing it would drop a
+            // still-live store. Debug-caught, no release behaviour.
+            debug_assert_eq!(
+                prior.get_parent(),
+                self.ir().insert_block(),
+                "pending store to slot {id} erased from a stale block — missed rotation"
+            );
             prior.erase_from_basic_block();
         }
     }
