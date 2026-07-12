@@ -133,14 +133,15 @@ LLVM can hoist these loads out of loops.
 
 ## `!prof` — branch weights
 
-`optimization/metadata/branch_weights.rs` — on `br` / `switch` instructions for the known cold/hot patterns the codegen owns without sema input. The `BranchProfile` enum catalogs the supported sites :
+`optimization/metadata/branch_weights.rs` — on `br` / `switch` instructions for the known cold/hot patterns. The `BranchProfile` enum catalogs the supported sites :
 
 - `ExceptionUnwind` — the throw path after a `axle_has_exception` poll
 - `RuntimeErrorGuard` — divide-by-zero / OOM / bounds-check / arena trim guards
 - `LoopContinuation` — back-edge branches of `while` / `do-while` / `for-of-range`
 - `NullCheck` — `??` / `?.` branches built on `is_null` (true=null=cold). Stamped via `attach_flipped`, which swaps the `(true, false)` weight pair so the physical branch order encodes the cold-when-null intent
+- `UserColdArm` — a user `if` / `else` arm sema proved always-cold: it leaves via `throw`, or unconditionally calls a `cold` function, on every path. The fact is a **sema stamp** (`hir_analyses::cold_fn` fills `HirProgram::cold_if_arms`, keyed by the condition node); the `stmt::if_stmt` lowering reads it and attaches the weight — `attach` when the `then` arm is cold, `attach_flipped` when the `else` arm is. Absent key → `ColdArm::Neither` → no metadata. Advisory only, so a wrong or missing value pessimises but never miscompiles
 
-LLVM uses these for cold-path placement (off the hot icache line), inlining, and register-allocation priority.
+The first four are codegen-owned patterns (no sema input); `UserColdArm` is the one sema-stamped entry. LLVM uses these for cold-path placement (off the hot icache line), inlining, and register-allocation priority.
 
 ## `distinct !{}` — identity-pinned MDNodes
 

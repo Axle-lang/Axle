@@ -113,17 +113,30 @@ delete the loop entirely, which is why the counted proof is strict.
 
 ## `analyses/cold_fn.rs`
 
-Computes whether a user function's body leaves via `throw` on **every**
-path — an error-reporting helper that never returns normally. Stored on
-`HirProgram::cold_functions: HashSet<FunctionId>`. The classifier scans
-statements for the first guaranteed exit: a `throw` (cold), a `return` /
-any non-throw divergence (not cold), or fall-through (not cold); an
-`if`/`else` is cold only when both arms are. Codegen attaches the LLVM
-`cold` attribute (`functions/declare.rs::apply_cold_attr`), so the
-optimiser sinks the call sites off the hot path and weights branches
-reaching them as unlikely. Advisory — a miss only forgoes a layout hint.
-Transitive coldness (a body that unconditionally calls a cold fn) is a
-deliberate follow-up; this pass only sees a syntactic `throw`.
+Computes two advisory layout facts.
+
+**Function coldness** — whether a user function's body leaves via `throw`
+on **every** path (an error-reporting helper that never returns normally).
+Stored on `HirProgram::cold_functions: HashSet<FunctionId>`. The classifier
+scans statements for the first guaranteed exit: a `throw` (cold), a
+`return` / any non-throw divergence (not cold), or fall-through (not cold);
+an `if`/`else` is cold only when both arms are. Computed with an **empty**
+cold set (purely syntactic `throw`), so this half needs no fixpoint.
+Codegen attaches the LLVM `cold` attribute
+(`functions/declare.rs::apply_cold_attr`).
+
+**Per-`if` cold-arm hints** — for every user `if`, which single arm is
+provably always-cold: it leaves via `throw`, **or** unconditionally calls
+a `cold_functions` member (transitive coldness, including a branch whose
+tail expression is a bare `fail(...)`), on every path. Stored on
+`HirProgram::cold_if_arms: HashMap<HirNodeId, ColdArm>`, keyed by the
+condition node, and read by codegen's `stmt::if_stmt` lowering to attach a
+`!prof` `branch_weights` node (`BranchProfile::UserColdArm`). Computed
+*after* the cold set is finished, so the transitive rule sees it. `Neither`
+(both or no arm cold) stamps nothing.
+
+Both stamps are advisory — a miss only forgoes a layout hint, never
+affects correctness.
 
 ## Codegen projection
 

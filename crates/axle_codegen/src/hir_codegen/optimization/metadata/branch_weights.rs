@@ -34,6 +34,12 @@ pub enum BranchProfile {
     /// non-null branch is the common case in idiomatic code.
     /// (256 / 1).
     NullCheck,
+    /// A user `if` / `else` arm sema proved always-cold — it leaves via
+    /// `throw`, or unconditionally calls a `cold` function, on every path
+    /// (`hir_analyses::cold_fn`). The true edge is the cold one; a site
+    /// whose *else* arm is the cold one attaches via [`attach_flipped`].
+    /// (1 / 1000).
+    UserColdArm,
 }
 
 impl BranchProfile {
@@ -48,6 +54,7 @@ impl BranchProfile {
             BranchProfile::RuntimeErrorGuard => (1, 1000),
             BranchProfile::LoopContinuation => (1024, 1),
             BranchProfile::NullCheck => (256, 1),
+            BranchProfile::UserColdArm => (1, 1000),
         }
     }
 }

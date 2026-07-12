@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// Exercises the A14 `!prof` cold-arm branch weight: an `if` arm that leaves
+// via `throw` — directly, or by unconditionally calling a `cold`
+// (always-throw) helper — is stamped by sema's `cold_fn` and lowered with a
+// cold branch weight. The weight is advisory (it never changes program
+// semantics), so this run must still produce the exact same result: any
+// mis-stamped arm would only pessimise the layout, never alter the answer.
+
+exception RangeError : Exception {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+// Always throws on every path → a `cold` function.
+fn fail(msg : string) : void ! RangeError {
+    throw RangeError(msg);
+}
+
+// The then-arm is transitively cold (it unconditionally calls `fail`); the
+// fall-through path returns normally → sema stamps `ColdArm::Then`.
+fn doubleNonNeg(n : i32) : i32 ! RangeError {
+    if (n < 0) {
+        fail("negative");
+    }
+    return n * 2;
+}
+
+// The else-arm throws directly → sema stamps `ColdArm::Else`.
+fn tripleSmall(n : i32) : i32 ! RangeError {
+    if (n < 100) {
+        return n * 3;
+    } else {
+        throw RangeError("too big");
+    }
+}
+
+fn main() : i32 {
+    // Hot arms — the cold classification must not disturb the normal path.
+    let x : i32 = doubleNonNeg(5) catch _ { 0; };    // 10
+    let y : i32 = tripleSmall(4) catch _ { 0; };     // 12
+    // Cold arms — the throw is caught and the fallback supplied.
+    let a : i32 = doubleNonNeg(-1) catch _ { 100; }; // 100
+    let b : i32 = tripleSmall(200) catch _ { 200; }; // 200
+    let total : i32 = x + y + a + b;                 // 322
+    if (total == 322) {
+        return 0;
+    }
+    return 1;
+}
