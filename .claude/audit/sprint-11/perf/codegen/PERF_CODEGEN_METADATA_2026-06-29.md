@@ -26,27 +26,14 @@ doc↔code sont à corriger (commentaires qui sur-promettent).
 
 **Priorisation :**
 
-- **P1 (hot path)** — 2 findings
+- **P1 (hot path)** — 1 finding
   - [P1-1] `!range` issu de `bounds::infer` (IntRange) jamais propagé aux loads
     d'entiers / variable d'induction.
-  - [P1-2] TBAA plat par primitive : pas de hiérarchie struct-field → deux
-    loads de champs `i32` de structs différentes supposés aliasés.
-- **P2** — 4 findings
-  - [P2-3] `HirType::Array` (et `Vec` SIMD) classés `Unknown` en TBAA → aucun
-    `!tbaa` sur les loads de handle de tableau (dérive doc : le commentaire
-    annonce `Array → Ptr`).
-  - [P2-4] `nonnull` / `noundef` absents en **position de retour** des fonctions
-    user renvoyant un pointeur non-null (`add_return_enum` n'est câblé que pour
-    le `noalias` runtime).
+- **P2** — 1 finding
   - [P2-5] `!invariant.load` limité au tag RTTI + longueur de tableau ; champs
     user immuables et globales string non couverts (dérive doc : « String
     globals » annoncé câblé, ne l'est pas).
-  - [P2-6] `!dereferenceable(N)` différé partout (loads + params) faute de
-    taille de pointee au site.
-- **P3** — 3 findings
-  - [P3-7] `!prof` sur les `if`/`match` user : aucune entrée sema de
-    probabilité (seuls 4 patterns codegen-owned). `cold_functions` ne pose que
-    l'attribut `cold` de fonction, pas de poids de branche au site d'appel.
+- **P3** — 2 findings
   - [P3-8] `!noalias` seulement via `@noalias` + `own<T>` solitaire ; les
     `borrow` prouvés non-aliasants par l'escape analysis ne l'obtiennent pas.
   - [P3-9] `!align` jamais sur les loads scalaires (correct côté LLVM) — mais
@@ -89,56 +76,10 @@ compilateur), c'est le gain le plus large des findings ; classé hot.
 **Réf.** metadata.md §`!range` (« Induction bounds: `!{i32 0, i32 max+1}` when
 computed by `bounds::infer` ») — décrit un comportement non encore câblé.
 
----
-
-### [P1-2] — **optimization/metadata/tbaa.rs:27-29, 44-98**
-
-**Métadonnée manquante.** Le schéma TBAA est **plat, une feuille par primitive**
-(`I8…F64, Bool, Char, Ptr`). Tous les champs `i32` de toutes les structs
-partagent le **même** access-tag `i32` (memoïsé par classe sur l'arbre). LLVM en
-déduit que `a.x` et `b.y` (deux `i32`) **peuvent aliaser**, ce qui bloque la
-réordonnance load/store, le CSE et la vectorisation dès qu'un store de champ
-sépare deux loads de champs. La hiérarchie struct-field (TBAA « path-aware ») est
-explicitement différée (doc-comment lignes 27-29 : « Struct-field offsets … are
-deferred »).
-
-**Fait sema.** Le layout de chaque type user (offsets de champs, type de chaque
-champ) est entièrement connu côté sema/HIR (utilisé par le `HirTypeMapper` et les
-GEP de `mem/field.rs`). Une feuille TBAA par `(TypeId, field_index)` rattachée au
-parent struct produirait l'arbre hiérarchique clang-like
-(`!{!struct_node, !field_leaf, i64 offset}`). Le fait — la position (struct,
-offset, type) de chaque accès de champ — est déjà porté par `HirFieldExpr`
-(`receiver.ty`, `index`, `origin`). Il faut une analyse qui stampe une clé de
-nœud TBAA stable par champ, lue par `attach_load`/`attach_store` au lieu de la
-réduction `from_hir` purement primitive.
-
-**Gain attendu.** Documenté à 5-10 % sur du code array-friendly, jusqu'à 30 % sur
-du SIMD-able (metadata.md §`!tbaa`). La hiérarchie struct débloque
-spécifiquement les boucles qui lisent un champ et écrivent un autre du même type
-primitif (très fréquent : `node.left` / `node.right`, `p.x` / `p.y`). C'est le
-plus gros gain structurel restant. À confirmer par bench ; la borne haute (30 %)
-suppose des kernels vectorisables.
-
-**Réf.** metadata.md §`!tbaa` (arbre TBAA, ligne « per-struct nodes — future,
-see roadmap »).
-
----
-
-### [P2-3 (reliquat Vec)] — **optimization/metadata/tbaa.rs:88-96**
-
-> Le volet `Array` est **résolu** : le tableau dynamique `T[]` (handle
-> pointeur, région distincte de ses éléments) est mappé sur `Ptr` dans
-> `from_hir` et le doc-comment est corrigé. Le tableau statique `T[N]`
-> reste `Unknown` à dessein (agrégat inline chevauchant ses éléments —
-> comme les structs). Ne subsiste que le cas `Vec`.
-
-**Métadonnée manquante.** `HirType::Vec` (registre SIMD chargé par valeur)
-tombe encore dans `_ => Self::Unknown` → aucun `!tbaa`. Le mapper sur `Ptr`
-serait **faux** (une `Vec` est une valeur, pas un pointeur) ; le fix correct
-est une **feuille TBAA dédiée** (ou la primitive du lane), pas un ajout au
-bras `Ptr`. Petit item de complétude, distinct du volet `Array`.
-
-**Réf.** `tbaa.rs:44-60` (enum `TbaaLeafKey`), `:78-97` (`from_hir`).
+**Investigué, différé.** Une expérience `opt -O3` montre que mem2reg retire la
+métadonnée des seuls loads que l'analyse sait borner : le câblage serait donc
+inerte tant qu'il ne s'attache pas à des loads survivant à la promotion. Reste
+ouvert.
 
 ---
 
@@ -169,59 +110,9 @@ champ ; soundness critique — un faux invariant sur un champ muté = miscompile
 **Réf.** metadata.md §`!invariant.load` (liste « String globals » comme câblé —
 à corriger).
 
----
-
-### [P2-6 (reliquat load)] — **optimization/metadata/nonnull_md.rs:13-14 ; ctx/llvm_helpers.rs:112-140**
-
-> Le volet **paramètre** est **résolu** : `dereferenceable(size_of(pointee))`
-> est stampé sur les params `own`/`shared`/`borrow`/`arenaref<Class>` non-null
-> (`param_attrs::dereferenceable`, via l'oracle kernel `AbiLayout`). Ne subsiste
-> que le volet **métadonnée de load**.
-
-**Métadonnée manquante.** `!dereferenceable(N)` sur les **loads** de pointeurs
-reste différé (nonnull_md.rs:13-14 : « The `!noundef` and `!dereferenceable`
-siblings are deferred — they require pointee size data the load site does not
-always carry today »). Sans lui, LLVM ne peut pas spéculer un load au-delà d'une
-branche (hoisting spéculatif) même sur un pointeur prouvé non-null.
-
-**Fait sema.** La taille du pointee est dérivable du layout (déjà exposée par
-`AbiLayout::abi_size` côté codegen). Le fait manquant est sa **propagation
-jusqu'au site de load** sous forme d'un `u64` stampé
-(`LoadAbiAttrs.dereferenceable: Option<u64>`), lu par `attach_from_stamp` comme
-l'est déjà `load_attrs.nonnull`.
-
-**Gain attendu.** Débloque le hoisting spéculatif de loads et le if-conversion
-sur les accès à des objets non-null de taille connue. Gain modéré ; soundness
-exige que `N` soit ≤ la taille réellement allouée (un `N` trop grand = UB sur
-lecture spéculative hors-borne).
-
-**Réf.** metadata.md §`!nonnull` (siblings différés).
-
----
-
-### [P3-7] — **optimization/metadata/branch_weights.rs:21-53 ; hir_analyses/cold_fn.rs**
-
-**Métadonnée manquante.** Le `BranchProfile` ne couvre que **4 patterns
-codegen-owned** (`ExceptionUnwind`, `RuntimeErrorGuard`, `LoopContinuation`,
-`NullCheck`). Aucun `!prof` n'est posé sur les `if`/`match` **user** : il n'y a
-pas d'entrée sema de probabilité de branche. `cold_fn.rs` peuple
-`HirProgram.cold_functions` et codegen pose l'attribut `cold` sur la **fonction**
-(`functions/declare.rs`), mais aucune branche de site d'appel vers une fonction
-cold ne reçoit de `!prof` explicite — on s'en remet à l'inférence LLVM depuis
-l'attribut `cold` (suffisant, mais moins directif).
-
-**Fait sema.** Aujourd'hui inexistant pour les branches user : il faudrait soit
-une annotation surface (`@likely`/`@cold` sur un `if`), soit une heuristique
-(une branche dont **toutes** les sorties atteignent un `throw` / une fonction
-`cold_functions` est froide — extension transitive que `cold_fn.rs` note comme
-non modélisée). Tant que ce fait n'est pas stampé, rien à lire côté codegen.
-
-**Gain attendu.** Placement cold-path (sortie de l'icache chaud), priorité
-d'inlining et d'allocation de registres. Gain réel mais P3 : nécessite d'abord un
-fait sema (annotation ou analyse de coldness transitive) qui n'existe pas encore.
-
-**Réf.** metadata.md §`!prof` (catalogue `BranchProfile`) ; cold_fn.rs (note
-« transitive coldness … is not modelled »).
+**Investigué, différé.** Un champ reste inscriptible via un `Deref` aliasé ; une
+version sound exige donc une preuve d'escape/alias complète, pas une simple
+analyse de non-réassignation. Reste ouvert.
 
 ---
 
@@ -244,6 +135,10 @@ fonctions à plusieurs pointeurs. P3 car l'analyse d'aliasing inter-paramètres 
 non triviale et la soundness y est critique (un `noalias` faux = miscompile
 silencieux).
 
+**Investigué, différé.** Prouver la disjonction d'un `borrow<T>` demande une
+analyse whole-program des sites d'appel — indécidable en présence d'appels
+indirects. Reste ouvert.
+
 **Réf.** attrs-param.md ; annotated.rs.
 
 ---
@@ -265,6 +160,9 @@ pour complétude.
 primitives) ; pertinent seulement si des allocas sur-alignées (SIMD) existent.
 P3, hors-scope métadonnée.
 
+**Investigué, différé.** Hors du scope métadonnée et gain marginal ; conservé
+comme observation. Reste ouvert.
+
 **Réf.** metadata.md §`!align`.
 
 ---
@@ -273,18 +171,10 @@ P3, hors-scope métadonnée.
 
 | # | Prio | Site | Métadonnée | Fait sema (existant ?) | Action (sema d'abord) |
 |---|---|---|---|---|---|
-| P1-1 | hot | range_md.rs:14 / read.rs:51 | `!range` entiers/induction | `bounds::infer` IntRange — **oui**, non propagé | stamper `value_range` sur les loads, lire dans `typed_load` |
-| P1-2 | hot | tbaa.rs:27 | TBAA struct-field hiérarchique | layout struct — **oui** | stamper une clé de nœud par `(TypeId, field)` |
-| P2-3 | P2 | tbaa.rs:88 | `!tbaa` sur `Vec` (volet `Array` **résolu**) | `Vec` = valeur SIMD, pas pointeur | feuille TBAA dédiée (lane) — **pas** le bras `Ptr` |
-| P2-5 | P2 | invariant_md.rs:9 | `!invariant.load` champs immuables | mutabilité de champ — **à créer** | analyse de non-réassignation → stamp load_attr (+ fix doc string-globals) |
-| P2-6 | P2 | nonnull_md.rs:13 | `!dereferenceable(N)` **sur les loads** (volet param **résolu**) | taille pointee (layout) — **oui**, non propagée au load | stamper `LoadAbiAttrs.dereferenceable` |
-| P3-7 | P3 | branch_weights.rs:21 | `!prof` if/match user | probabilité de branche — **inexistant** | annotation `@likely`/`@cold` ou coldness transitive |
-| P3-8 | P3 | annotated.rs:1 | `noalias` sur borrows disjoints | escape analysis — **partiel** | élargir stamp `abi_attrs.noalias` |
+| P1-1 | hot | range_md.rs:14 / read.rs:51 | `!range` entiers/induction | `bounds::infer` IntRange — **oui**, non propagé | stamper `value_range` sur les loads, lire dans `typed_load` — inerte tant que mem2reg strippe la métadonnée |
+| P2-5 | P2 | invariant_md.rs:9 | `!invariant.load` champs immuables | mutabilité de champ — **à créer** | analyse de non-réassignation → stamp load_attr (+ fix doc string-globals) ; sound seulement avec preuve d'alias complète |
+| P3-8 | P3 | annotated.rs:1 | `noalias` sur borrows disjoints | escape analysis — **partiel** | élargir stamp `abi_attrs.noalias` ; requiert analyse whole-program des sites d'appel |
 | P3-9 | P3 | llvm_helpers.rs:135 | align opérande scalaire (hors-md) | alignement alloca — **oui** | propager l'align de l'alloca au load scalaire |
-
-> **Résolus (retirés).** P2-4 (`nonnull`/`noundef` en position retour) — stampé
-> par `return_attrs`. Volet **paramètre** de P2-6 (`dereferenceable(N)`) — stampé
-> par `param_attrs::dereferenceable`. Volet `Array` de P2-3 — mappé sur `Ptr`.
 
 **Dérives doc↔code à corriger en même temps que le fix** (CONV-035) :
 1. metadata.md §`!invariant.load` — « String globals » listé câblé, ne l'est
@@ -292,11 +182,7 @@ P3, hors-scope métadonnée.
 2. metadata.md §`!range` — « Induction bounds … when computed by `bounds::infer` »
    décrit un câblage absent. → [P1-1].
 
-_(La dérive tbaa.rs `Array → Ptr` est corrigée : le commentaire décrit
-désormais l'état réel — `Array` dynamique → `Ptr`, statique/agrégats → `Unknown`.)_
-
 **Soundness — aucun cas unsound émis aujourd'hui.** Les sites les plus risqués
 des futurs fixes : [P2-5] (`!invariant.load` sur un champ en réalité muté =
-miscompile), [P2-6] (`dereferenceable(N)` trop grand = lecture spéculative
-hors-borne), [P3-8] (`noalias` faux). Tout fix doit passer par un fait sema
+miscompile), [P3-8] (`noalias` faux). Tout fix doit passer par un fait sema
 prouvé, jamais une heuristique codegen.

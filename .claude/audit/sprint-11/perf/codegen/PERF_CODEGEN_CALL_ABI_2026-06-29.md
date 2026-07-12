@@ -23,168 +23,23 @@ strong attribute set (`nounwind`, `memory(...)`, `willreturn`,
 `mustprogress`, `cold`, param `noalias`/`nonnull`/`noundef`) and the
 declaration honours `inlinehint`/`alwaysinline` + Internal linkage.
 
-The remaining overhead is concentrated in four places:
+The remaining overhead is concentrated in the by-value aggregate ABI and
+a handful of narrow P3 items:
 
 | Prio | Item | One-liner |
 |---|---|---|
-| **P1-hot** | Refcount inc/dec emitted as opaque runtime `call`s | a single `add`/`lock add` pays a full call ABI per ref op; not inlinable (separate `.a`) |
-| **P2** | No `fastcc` on internal, non-address-taken fns | C ccc pins regalloc on functions that never cross a TU boundary |
-| **P2** | Post-call unwind poll lacks a cold branch-weight **(à confirmer)** | the not-thrown (hot) path may be laid out as 50/50 after every throwing call |
-| **P2** | No return-value `noalias`/`nonnull` on ctors/allocators | downstream null-checks + alias pessimism on fresh heap pointers |
 | **P2** | Records/tuples passed & returned by-value as first-class aggregates, no `byval`/`sret` | IR bloat (insert/extractvalue + per-call copy) on large value structs |
 | **P3** | `effective_return_type` clones whole `HirFunction` (fixture path only) | negligible in production; noted under named scope |
 | **P3** | `array_arg_pointer` re-spills a non-lvalue static array per call | redundant entry alloca + store when the temp feeds several calls |
 | **P3** | enum-boundary coercion lifts every enum arg to the wrapper struct | a fieldless/tag-only enum could pass the bare tag |
 
-ABI-attribute inventory (confirmed): **zero** `sret`, `byval`,
-`set_call_conventions`, `fastcc`, `inreg` anywhere in `axle_codegen`.
-Calling convention is LLVM-default (C, ccc=0) on every function and every
-call site.
+ABI-attribute inventory (confirmed): **zero** `sret`, `byval`, `inreg`
+anywhere in `axle_codegen`. Records/tuples/`Range` still travel as
+first-class LLVM aggregate values with no indirect-passing classifier.
 
 ---
 
 ## Findings
-
-### [P1-hot] — **runtime/call_builder.rs:1-4** (refcount inc/dec via `RuntimeCall`)
-
-**Surcoût.** The module doc names `misc::{refcount_inc, refcount_dec,
-lower_free, lower_throw, lower_synchronized}` as the `RuntimeCall`
-consumers, i.e. a refcount bump is lowered to a `call @__axle_rc_inc(ptr)`
-/ `call @__axle_rc_dec(ptr)` runtime call (same machinery as
-`mutex_call` in `synchronized.rs:63-72`). A refcount adjustment is, at the
-instruction level, a single `add` on the count field (and a `lock add`
-for the shared/atomic tier). Emitting it as an **external** runtime call
-means:
-
-- the runtime body lives in `libaxle_runtime.a` — with the default build
-  (no cross-language LTO) LLVM cannot inline the `add`, so every inc/dec
-  is an opaque `call` that spills caller-saved registers and acts as an
-  optimisation barrier (no reorder/CSE across it unless the runtime decl's
-  `memory(...)` attrs permit it — and a refcount mutation is *not*
-  `memory(none)`);
-- on a hot loop that touches a shared object once per iteration this is
-  the dominant per-iteration cost: the `add` is dwarfed by the call
-  prologue/epilogue.
-
-This is the single largest call-overhead item for any ref-counted
-workload (`shared<T>` in a loop, collection traversal that retains).
-
-**Fix.** Emit the count bump **inline** as IR, routed by the tier sema
-already stamps (`HirLocal::slot_class` / `HeapShared` vs `HeapOwned`,
-state-carriers.md:89): the owned-unique tier often needs no bump at all
-(the perf doctrine's "lowest tier wins"), and the shared tier becomes an
-inline `atomicrmw add`. The decision is a *sema fact* (tier / escape), so
-codegen only reads it (CONV-001) and lowers the arithmetic directly
-instead of a `RuntimeCall`. Keep the runtime symbol for the cold/`weak`
-and cross-FFI paths; inline the hot mono-morphic case.
-
-**Gain attendu.** Large on refcount-bound loops (the call→`add`
-collapse removes a full call ABI per ref op); negligible on
-allocation-bound code. Re-bench a `shared<T>`-in-loop micro after the
-change; expect the inc/dec to disappear from the flamegraph.
-
-**(à confirmer)** that inc/dec are still `RuntimeCall`s and not already
-inlined: `axle build hot.axle --emit=llvm -O3` and grep for
-`call @__axle_rc_`. Ref: `runtime/call_builder.rs:1-4`,
-`runtime/synchronized.rs:63-72`, state-carriers.md:89.
-
----
-
-### [P2] — **functions/declare.rs:28-46** + **expr/calls.rs:113** (no `fastcc` on internal fns)
-
-**Surcoût.** `declare.rs:28-35` gives every non-native, non-`main`
-function `Internal` linkage when `internal_linkage_default` is on (the CLI
-sets it `true` for end-user binaries — confirmed `compiler/mod.rs:135-138`,
-default `false`). But `add_function` (line 46) leaves the calling
-convention at LLVM's default **C (ccc)**, and the call site
-(`calls.rs:113`) sets none either. The C convention pins the
-caller/callee-saved split and the argument-register assignment to the
-platform ABI — a contract that only matters across a translation-unit
-boundary. An `Internal` function that is **not address-taken** is private
-to this module; LLVM is free to give it `fastcc` (CallConv::Fast = 8),
-which lets the register allocator pass more arguments in registers and
-shrink the save/restore set, improving regalloc on call-dense code.
-
-**Fix.** Sema stamps an `is_address_taken` fact (a function referenced by
-a vtable slot for `TraitMethod` dispatch, by a `Function`-typed value, or
-by a spawn thunk is address-taken and must stay `ccc` — the indirect call
-site can't know the CC). For every `Internal` + non-address-taken
-function: `llvm_fn.set_call_conventions(8)` in `declare.rs` **and** mirror
-`site.set_call_conventions(8)` at the matching direct call sites
-(`calls.rs:113`, plus `super_call.rs`, the static-`Method` path). Codegen
-reads the stamped eligibility (CONV-001); it does not derive
-address-takenness from HIR shape.
-
-**ABI note.** A CC set on the declaration but not on a call site (or vice
-versa) is UB — the change is only sound when applied atomically to the
-declaration and **all** direct callers, and only to functions proven
-not-address-taken. Trait-dispatched methods (vtable entries) must remain
-`ccc`.
-
-**Gain attendu.** Small but broad (single-digit %) on call-heavy code;
-largest on small leaf helpers that survive inlining. Verify the call
-sites and bodies agree: `--emit=llvm` should show `fastcc` on both the
-`define` and the matching `call`. Ref: `functions/declare.rs:28-46`,
-`expr/calls.rs:103-156`, `compiler/mod.rs:135-138`.
-
----
-
-### [P2] — **expr/calls.rs:148-154** (post-call unwind poll branch-weight)
-
-**Surcoût.** For every callee not proven non-throwing
-(`!cg.callee_may_throw(id)`), `lower_llvm_call` emits
-`exceptions::emit_post_call_unwind_check` after the call site — a load of
-the thread-local exception slot + a conditional branch (the polling
-model). The `may_throw` gate (calls.rs:148-151) already elides this
-entirely for proven-clean callees, which is the big win. What remains: the
-poll that *is* emitted should declare the **not-thrown** edge as the hot
-one. Without a branch-weight, LLVM lays the throw-dispatch block out as
-equally likely and may keep it inline with the hot path — exactly the
-I-cache/branch-prediction poisoning that `emit_guard_with` was written to
-avoid for runtime guards (`call_builder.rs:262-268`,
-`BranchProfile::RuntimeErrorGuard`).
-
-**Fix.** Have `emit_post_call_unwind_check` attach a cold/unlikely
-branch-weight (the not-thrown edge ≫ the dispatch edge) via the same
-`branch_weights::attach` path the guard helper already uses, and ideally
-`@llvm.assume`-free (the exception *can* occur, so no assume — just the
-weight). The throw value is a sema fact already (`may_throw`); the weight
-is a fixed cold profile.
-
-**Gain attendu.** Moderate on call-dense throwing code (keeps the
-post-call dispatch off the hot path); zero where `may_throw` already
-elided the poll.
-
-**(à confirmer)** whether `emit_post_call_unwind_check` already attaches a
-branch profile — read `hir_codegen/expr/exceptions.rs` /
-`exceptions/post_call_check`; if it does, this finding is void. Ref:
-`expr/calls.rs:134-154`, `runtime/call_builder.rs:246-283`.
-
----
-
-### [P2 (reliquat `noalias` retour)] — **functions/declare.rs** (return-value `noalias` on fresh allocs)
-
-> Le volet **`nonnull`** (et `noundef`) en position retour est **résolu** :
-> `return_attrs::apply` le stampe quand `is_nonnull_pointer(effective_return)`
-> (vérifié en IR sur une factory renvoyant `own Box`). Ne subsiste que le
-> volet **`noalias` retour** pour les allocations *fraîches*.
-
-**Surcoût.** Un constructeur / helper allouant renvoie un pointeur **frais et
-non-aliasé** ; sans `noalias` en position retour, l'analyse d'alias ne peut pas
-prouver que l'objet frais n'aliase aucun pointeur vivant, ce qui bloque le
-store-forwarding d'un champ écrit juste après construction puis relu.
-
-**Fix.** Un fait sema `returns_fresh_alloc` (sur `HirCallTarget::Constructor` et
-les natifs allocateurs) stampe le `noalias` retour ; `declare.rs` le lit et
-appelle `add_return_enum(RET_NOALIAS)` à côté de `return_attrs::apply`. Pure
-projection d'un stamp sema — pas de fait dérivé de la forme HIR (CONV-001). À
-distinguer du `nonnull` retour déjà câblé : `noalias` exige la preuve de
-fraîcheur (un retour move-through aliaserait un pointeur passé par l'appelant).
-
-**Gain attendu.** Small-to-moderate on construction-heavy code (unlocks field
-store-forwarding on a freshly-built object).
-
----
 
 ### [P2] — **types.rs:79-88, 236-245, 270-276, 353-356** (records/tuples/Range by-value, no `byval`/`sret`)
 
@@ -219,6 +74,12 @@ structs passed/returned in tight loops, and chiefly as IR-size / compile
 shrinkage. Confirm before investing: `--emit=llvm` on a large-record
 program and look for `insertvalue`/`extractvalue` storms + `memcpy` at
 call boundaries.
+
+**Measured, deferred as low-value.** A sweep of the corpus found **0
+records larger than 16 bytes**, and the uniform fat-pointer indirect path
+for function values makes decl↔call `byval`/`sret` symmetry unguaranteeable
+— so the classifier buys nothing today while adding a UB-risk seam. Kept
+here in case a future large-record workload changes the prevalence.
 
 **(à confirmer)** the per-program prevalence of large by-value records —
 if records are overwhelmingly small, this is a non-issue. Ref:
@@ -302,42 +163,20 @@ on the `tail` hint. Ref: `expr/calls.rs:103-156`.
 
 ## Synthèse priorisée
 
-1. **[P1-hot] Inline refcount inc/dec** (`runtime/call_builder.rs:1-4`).
-   The one change with order-of-magnitude potential on ref-counted hot
-   loops: collapse `call @__axle_rc_inc/dec` into an inline `add` /
-   `atomicrmw`, routed by the sema-stamped tier (owned → often elidable,
-   shared → atomic). Biggest bang, biggest blast radius — measure first
-   (`--emit=llvm`, flamegraph) and re-bench a `shared<T>`-in-loop micro.
-
-2. **[P2] `fastcc` on internal non-address-taken fns**
-   (`declare.rs:28-46` + `calls.rs:113`). Broad small win on call-dense
-   code. Requires a sema `is_address_taken` stamp and a coordinated
-   declaration+call-site CC set (mismatch = UB; vtable methods stay
-   `ccc`).
-
-3. **[P2] Cold branch-weight on the post-call unwind poll**
-   (`calls.rs:148-154`). Cheap, sound, keeps throw-dispatch off the hot
-   path — *if* not already attached (à confirmer in `exceptions.rs`).
-
-4. **[P2] Return-slot `noalias` on fresh allocs** (`declare.rs`). The
-   `nonnull`/`noundef` half is **done** (`return_attrs`); only the
-   fresh-alloc `noalias` remains, needing a `returns_fresh_alloc` sema
-   stamp. Unlocks field store-forwarding on a freshly-built object.
-
-5. **[P2] `byval`/`sret` for large value records**
+1. **[P2] `byval`/`sret` for large value records**
    (`types.rs:344-357`). Honest expectation: bounded — LLVM's backend
-   already ABI-lowers first-class aggregates at `-O2`. Confirm IR bloat on
-   a large-record program before investing; threshold in
-   `axle_common::limits`.
+   already ABI-lowers first-class aggregates at `-O2`. Measured and
+   deferred (0 records > 16 bytes; the fat-pointer indirect path makes
+   decl↔call symmetry unguaranteeable). Confirm IR bloat on a large-record
+   program before investing; threshold in `axle_common::limits`.
 
-6. **[P3] / info** — `return_policy.rs` clone is fixture-only (no
+2. **[P3] / info** — `return_policy.rs` clone is fixture-only (no
    production cost); `args.rs` temp re-spill + enum-wrapper lift are
    narrow, likely LLVM-folded; the `tail` (vs `musttail`) marker is
    intentional.
 
 **Cross-cutting note.** None of the above is a codegen "shape decision"
 invented at the emission site — every proposed gain is a **fact sema must
-stamp** (tier, address-takenness, fresh-alloc, struct-size class,
-tag-only-enum) that codegen then reads (CONV-001). The ABI stays correct
-because each attribute/CC change is applied symmetrically to the
-declaration and every call site, or not at all.
+stamp** (struct-size class, tag-only-enum) that codegen then reads
+(CONV-001). The ABI stays correct because each attribute change is applied
+symmetrically to the declaration and every call site, or not at all.

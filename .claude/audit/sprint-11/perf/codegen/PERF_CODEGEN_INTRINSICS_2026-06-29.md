@@ -89,6 +89,11 @@ ultérieur.
 **Réf** : `lifetime.rs:14-18, 29-34` ; doc `codegen/lowering/memory.md:166-173` ;
 `codegen/optimization/lifetime-fn.md:16-23`.
 
+**Statut** : investigué puis différé. Les allocas qui bénéficieraient d'un
+marquage lexical sont exactement celles que `mem2reg`/`SROA` suppriment (le
+pipeline les fait tourner à chaque niveau) : il n'existe pas de sous-ensemble
+à la fois sûr et bénéfique. Ouvert, non appliqué.
+
 ---
 
 
@@ -124,6 +129,10 @@ non-négativité **mieux** qu'un `assume` redondant ; donc pas de gisement
 
 **Réf** : `bounds/mod.rs:110-142` (IntRange, lowering-only) ;
 `bounds/infer.rs:20-58` ; `range_md.rs:14-16, 39-74`.
+
+**Statut** : investigué puis différé. Une expérience `opt -O3` montre que
+`mem2reg` retire le `!range` des seuls loads que l'analyse sait borner : la
+métadonnée est inerte une fois le pipeline passé. Ouvert, non appliqué.
 
 ---
 
