@@ -82,6 +82,10 @@ impl Tok {
 /// is its **bit position**: [`Mod::bit`] is `1 << position`, and a token's
 /// modifier bitset is the OR of its modifiers. The legend lists them in
 /// this order so a client maps bit `i` back to `ALL[i]`.
+///
+/// Every modifier here is actually emitted by [`super::decls`] /
+/// [`super::exprs`]; the legend advertises exactly the set the collector
+/// produces, never a superset a client could not observe.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u32)]
 pub(super) enum Mod {
@@ -96,27 +100,21 @@ pub(super) enum Mod {
     Static,
     /// An `async fn` and its `await` sites.
     Async,
-    /// An `abstract fn` / `abstract class` — declared, body supplied by a
-    /// subclass / implementor.
+    /// An abstract trait-method contract — declared, body supplied by an
+    /// implementor.
     Abstract,
-    /// A symbol the stdlib metadata marks deprecated.
-    Deprecated,
-    /// A documentation token.
-    Documentation,
 }
 
 impl Mod {
     /// Every modifier in legend (= bit) order. The
     /// `mod_all_in_discriminant_order` test enforces `ALL[i] as u32 == i`.
-    const ALL: [Mod; 8] = [
+    const ALL: [Mod; 6] = [
         Mod::Declaration,
         Mod::Definition,
         Mod::Readonly,
         Mod::Static,
         Mod::Async,
         Mod::Abstract,
-        Mod::Deprecated,
-        Mod::Documentation,
     ];
 
     /// The bit this modifier sets in a token's `token_modifiers_bitset`.
@@ -133,8 +131,6 @@ impl Mod {
             Mod::Static => SemanticTokenModifier::STATIC,
             Mod::Async => SemanticTokenModifier::ASYNC,
             Mod::Abstract => SemanticTokenModifier::ABSTRACT,
-            Mod::Deprecated => SemanticTokenModifier::DEPRECATED,
-            Mod::Documentation => SemanticTokenModifier::DOCUMENTATION,
         }
     }
 }

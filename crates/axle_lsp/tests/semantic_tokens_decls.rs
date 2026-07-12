@@ -112,6 +112,48 @@ fn parameter_declaration_carries_declaration_modifier() {
 }
 
 #[test]
+fn generic_function_type_parameter_is_a_declaration() {
+    let src = "fn id<T>(x : T) : T { return x; }";
+    let decoded = decode(&semantic_tokens::tokens(&doc_with(src)));
+
+    let tparam = type_index(&SemanticTokenType::TYPE_PARAMETER);
+    let decl = mod_bit(&SemanticTokenModifier::DECLARATION);
+    // Only the `<T>` declaration is coloured; the `T`s in the parameter /
+    // return annotations are not (type annotations carry no token), so the
+    // document holds exactly one TYPE_PARAMETER token.
+    let params: Vec<_> = decoded
+        .iter()
+        .filter(|(_, _, _, ty, _)| *ty == tparam)
+        .collect();
+    assert_eq!(
+        params.len(),
+        1,
+        "the generic parameter `<T>` must yield one TYPE_PARAMETER token, got {params:?}"
+    );
+    let (_, _, len, _, mods) = params[0];
+    assert!(
+        *len == 1 && mods & decl != 0,
+        "`T` must be a length-1 declaration TYPE_PARAMETER, got len {len} bits {mods:#b}"
+    );
+}
+
+#[test]
+fn generic_class_type_parameter_is_a_declaration() {
+    let src = "class Box<T> { v : T }";
+    let decoded = decode(&semantic_tokens::tokens(&doc_with(src)));
+
+    let tparam = type_index(&SemanticTokenType::TYPE_PARAMETER);
+    let decl = mod_bit(&SemanticTokenModifier::DECLARATION);
+    let hit = decoded
+        .iter()
+        .find(|(_, _, _, ty, mods)| *ty == tparam && mods & decl != 0);
+    assert!(
+        hit.is_some(),
+        "the class generic parameter `<T>` must be a declaration TYPE_PARAMETER, got {decoded:?}"
+    );
+}
+
+#[test]
 fn function_name_is_a_definition() {
     let src = "fn main() : void { }";
     let decoded = decode(&semantic_tokens::tokens(&doc_with(src)));
