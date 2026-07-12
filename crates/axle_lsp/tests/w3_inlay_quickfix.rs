@@ -30,9 +30,13 @@ fn full_range() -> Range {
 
 #[test]
 fn test_lambda_inlay_hints_annotate_inferred_param() {
-    // `(x) => x + 1` — `x` carries no annotation, so a `: T` type hint
-    // sits just past the name (inside the parens, before the `)`).
-    let src = "fn main() : void { let f = (x) => x + 1; }";
+    // `(x) => x + 1` — `x` carries no annotation but its type is pinned by
+    // the `let`'s `(i32) => i32` target, so a `: T` type hint sits just past
+    // the name (inside the parens, before the `)`). A bare `let f = (x) =>
+    // …` is rejected up front (E0730: an un-annotated lambda parameter needs
+    // an inferable target), so the hint only ever applies where a target
+    // type exists.
+    let src = "fn main() : void { let f : (i32) => i32 = (x) => x + 1; }";
     let doc = doc_with(src);
     let hints = inlay_hints::hints_in_range(&doc, full_range());
 
@@ -69,6 +73,24 @@ fn test_lambda_inlay_hints_skip_annotated_param() {
     assert!(
         !inside_parens,
         "an annotated lambda param must not get a type hint; hints: {hints:?}"
+    );
+}
+
+#[test]
+fn test_named_function_value_gets_no_lambda_hint() {
+    // `let g : … = inc;` binds a bare named-function value, not a lambda.
+    // Its `FnValue` node shares a kind with a hoisted lambda, but its span
+    // is the identifier `inc`, not a `(…)` head — so the hoisted-lambda hint
+    // path must not fire and scan the `(i32)` of the type annotation.
+    let src = "fn inc(a : i32) : i32 { return a + 1; } \
+               fn main() : void { let g : (i32) => i32 = inc; }";
+    let doc = doc_with(src);
+    let hints = inlay_hints::hints_in_range(&doc, full_range());
+
+    let spurious = hints.iter().any(|h| h.kind == Some(InlayHintKind::TYPE));
+    assert!(
+        !spurious,
+        "a named-function value must not receive a lambda type hint; hints: {hints:?}"
     );
 }
 
