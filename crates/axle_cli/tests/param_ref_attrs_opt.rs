@@ -117,6 +117,38 @@ fn main() : i32 {
     }
 }
 
+/// A helper that read-modify-writes through its parameter (`p.n = p.n +
+/// 1`) both reads and writes the pointee, so it must **not** be stamped
+/// `writeonly`. A wrong `writeonly` would let `-O2` treat the callee as
+/// never reading `p`, dropping the caller's initial `n = 10` store as
+/// dead — the second `incr` would then read undef and the final value
+/// would be wrong. Both `-O2` and `-O3` must observe `10 → 12` → exit `0`.
+#[test]
+fn test_rmw_through_param_not_writeonly_survives_o2_o3() {
+    let src = "\
+class Box {
+    n : i32,
+    constructor(v : i32) { self.n = v; }
+}
+fn incr(p : Box) { p.n = p.n + 1; }
+fn main() : i32 {
+    let b : Box = new Box(10);
+    incr(b);
+    incr(b);
+    if (b.n != 12) { return 8; }
+    return 0;
+}
+";
+    for opt in [OptLevel::O2, OptLevel::O3] {
+        let exe = compile_at("rmw_param", src, opt);
+        assert_eq!(
+            run_exit(&exe),
+            Some(0),
+            "an RMW through a param must not be miscompiled as writeonly at {opt:?}"
+        );
+    }
+}
+
 /// A read-only helper (`sumxy` only reads `p.x` / `p.y`) is used
 /// correctly. Its parameter earns `readonly` + `nocapture`; the program
 /// must still compute the right answer at `-O2` / `-O3` and exit `0`.

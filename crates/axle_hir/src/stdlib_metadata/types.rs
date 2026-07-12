@@ -25,7 +25,11 @@ use std::sync::OnceLock;
 /// snapshot is unchanged (they pack into padding), bincode reads fields
 /// positionally, so the extra bytes shift the wire format — a stale v15
 /// blob must be rejected, not read short.
-pub const CURRENT_SCHEMA_VERSION: u32 = 16;
+///
+/// v17: the `writeonly` out-param analysis added `ParamAbiAttrs::writeonly`.
+/// Same story as v16 — one more positional bool on the serialized parameter
+/// shifts the bincode wire format, so a stale v16 blob must be rejected.
+pub const CURRENT_SCHEMA_VERSION: u32 = 17;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.

@@ -1,20 +1,25 @@
-//! `readonly` + `nocapture` parameter attributes — lowering only.
+//! `readonly` + `writeonly` + `nocapture` parameter attributes —
+//! lowering only.
 //!
-//! The two facts are decided in sema
+//! The three facts are decided in sema
 //! (`axle_sema::hir_analyses::param_ref_attrs`): `readonly` when a
 //! writes-through walk proves the body never writes through the pointer
-//! and the pointer never escapes; `nocapture` when the pointer's
-//! escapable-ref value never escapes the call. This file reads the
-//! stamped `HirParameter.abi_attrs.readonly` / `nocapture` and applies
+//! and the pointer never escapes; `writeonly` the mirror — the body
+//! writes through the pointer but never reads its pointee and never
+//! captures it; `nocapture` when the pointer's escapable-ref value never
+//! escapes the call. This file reads the stamped
+//! `HirParameter.abi_attrs.{readonly, writeonly, nocapture}` and applies
 //! the matching LLVM attribute — it never inspects `HirType` or the body
-//! (CONV-001).
+//! (CONV-001). `readonly` and `writeonly` are mutually exclusive by
+//! construction in sema, so at most one attaches.
 //!
-//! Both attributes are meaningful only on a pointer-shaped LLVM slot, so
-//! a stamp landing on a non-pointer slot (an `i64`-lowered handle, a
+//! All three are meaningful only on a pointer-shaped LLVM slot, so a
+//! stamp landing on a non-pointer slot (an `i64`-lowered handle, a
 //! scalar) is silently skipped. A wrong `readonly` would let `-O2`
-//! delete a store, and a wrong `nocapture` would let it reuse a live
-//! allocation — both silent miscompiles — so the soundness lives wholly
-//! in the sema proof this module transcribes.
+//! delete a store, a wrong `writeonly` would let it drop a load, and a
+//! wrong `nocapture` would let it reuse a live allocation — all silent
+//! miscompiles — so the soundness lives wholly in the sema proof this
+//! module transcribes.
 
 use crate::hir_codegen::ctx::attr;
 use axle_hir::HirParameter;
@@ -22,16 +27,16 @@ use inkwell::context::Context;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::FunctionValue;
 
-/// Apply `readonly` / `nocapture` to every parameter sema stamped, on
-/// its pointer-shaped LLVM slot. No-op for a parameter carrying neither
-/// bit or lowered to a non-pointer slot.
+/// Apply `readonly` / `writeonly` / `nocapture` to every parameter sema
+/// stamped, on its pointer-shaped LLVM slot. No-op for a parameter
+/// carrying none of the bits or lowered to a non-pointer slot.
 pub(in crate::hir_codegen) fn apply<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     params: &[HirParameter],
 ) {
     for (i, p) in params.iter().enumerate() {
-        if !p.abi_attrs.readonly && !p.abi_attrs.nocapture {
+        if !p.abi_attrs.readonly && !p.abi_attrs.writeonly && !p.abi_attrs.nocapture {
             continue;
         }
         let Some(param_value) = llvm_fn.get_nth_param(i as u32) else {
@@ -42,6 +47,11 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
         }
         if p.abi_attrs.readonly {
             attr::api::add_param_enum(context, llvm_fn, i, attr::names::PARAM_READONLY);
+        }
+        // `writeonly` is mutually exclusive with `readonly` in sema, so
+        // the two `if`s never both fire.
+        if p.abi_attrs.writeonly {
+            attr::api::add_param_enum(context, llvm_fn, i, attr::names::PARAM_WRITEONLY);
         }
         if p.abi_attrs.nocapture {
             attr::api::add_param_enum(context, llvm_fn, i, attr::names::PARAM_NOCAPTURE);
@@ -85,7 +95,35 @@ mod tests {
         module.verify().expect("module must verify");
     }
 
-    /// Both attributes are pointer-only: a stamp on a non-pointer slot is
+    /// A pointer param stamped `writeonly` carries the LLVM attribute on
+    /// its slot (and not `readonly`); the module verifies.
+    #[test]
+    fn writeonly_lands_on_pointer_slot() {
+        let context = Context::create();
+        let module = context.create_module("ref_attrs_wo");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let fn_ty = context.void_type().fn_type(&[ptr_ty.into()], false);
+        let f = module.add_function("wo_ptr", fn_ty, None);
+
+        let p = HirParameter {
+            abi_attrs: ParamAbiAttrs {
+                writeonly: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        apply(&context, f, &[p]);
+
+        let ir = module.print_to_string().to_string();
+        assert!(ir.contains("writeonly"), "expected writeonly; got:\n{ir}");
+        assert!(
+            !ir.contains("readonly"),
+            "writeonly slot must not also carry readonly; got:\n{ir}"
+        );
+        module.verify().expect("module must verify");
+    }
+
+    /// The attributes are pointer-only: a stamp on a non-pointer slot is
     /// silently skipped (they are invalid on a scalar slot).
     #[test]
     fn ref_attrs_skipped_on_non_pointer_slot() {

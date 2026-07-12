@@ -17,16 +17,14 @@
 
 L'infrastructure d'attributs est mûre côté codegen (table runtime riche,
 `memory(...)` typé LLVM 18, `noalias`/`nonnull`/`noundef`/`dereferenceable`/
-`align` param, `nounwind`/`willreturn`/`mustprogress`/`cold` fn, `nonnull`/
-`noundef`/`noalias` en position retour). Les deux manques restants dépendent
-d'une **surface source ou d'une analyse qui n'existe pas encore** : un attribut
-`hot` (symétrique de `cold`) sans annotation `@hot` ni profil, et `writeonly`
-sur out-params sans analyse de mutation par paramètre.
+`align`/`readonly`/`writeonly` param, `nounwind`/`willreturn`/`mustprogress`/
+`cold` fn, `nonnull`/`noundef`/`noalias` en position retour). Le manque restant
+dépend d'une **surface source qui n'existe pas encore** : un attribut `hot`
+(symétrique de `cold`) sans annotation `@hot` ni profil PGO.
 
 | Prio | Finding | Attribut manquant | Fait sema porteur |
 |---|---|---|---|
 | **P3** | F8 | `hot` (pas de `@hot`/`hot_functions`) | annotation source absente |
-| **P3** | F9 | `writeonly` sur out-params | pas de champ `ParamAbiAttrs` ni d'analyse mutation |
 
 **Soundness des attributs actuellement émis :** aucun attribut clairement
 unsound détecté (voir §Soundness).
@@ -48,20 +46,6 @@ unsound détecté (voir §Soundness).
 - **Gain attendu** : block-placement et branch-weights favorables (chemin chaud
   sur la ligne icache chaude). À traiter avec le système d'annotations.
 - **Réf** : `attrs-fn.md:14-15`, `declare.rs:167-178`, `names.rs:24-27`.
-
----
-
-### [P3] — **ParamAbiAttrs (binding.rs:77-103)**, `writeonly` jamais modélisé pour les out-params
-
-- **Attribut manquant** : `writeonly` sur un param de sortie. Listé « (future,
-  gated on param_mutation analysis) » (`attrs-param.md:16`). `ParamAbiAttrs`
-  n'a aucun champ correspondant.
-- **Fait sema qui l'autorise** : nécessiterait une analyse de mutation par
-  paramètre (le param est écrit mais jamais lu avant écriture). `OwnershipKind`
-  ne distingue pas « out » de « in-out » (seul `Mutable` existe). Faible valeur :
-  un `Mutable` lit *et* écrit en général ⇒ pas `writeonly`. À garder pour plus
-  tard.
-- **Réf** : `attrs-param.md:16`, `binding.rs:34-103`.
 
 ---
 
@@ -99,9 +83,6 @@ Aucun attribut clairement **unsound** relevé. Points vérifiés :
 1. **F8 `hot` (P3)** — dépend d'une nouvelle surface : annotation source `@hot`
    (symétrique de `@cold`) ou profil PGO. Sans elle, aucun fait porteur ⇒ rien
    à émettre.
-2. **F9 `writeonly` (P3)** — dépend d'une analyse de mutation par paramètre.
-   `OwnershipKind::Mutable` ne distingue pas out de in-out ; sans preuve
-   « écrit mais jamais lu avant écriture », `writeonly` serait un miscompile.
 
 > **Règle d'or** : un attribut est adossé à un fait *effectivement appliqué* en
 > sema, pas à un fait *documenté*. Un attribut posé sur une propriété

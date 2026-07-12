@@ -203,6 +203,18 @@ pub struct ParamAbiAttrs {
     /// pointer-shaped slots.
     #[serde(default)]
     pub nocapture: bool,
+    /// LLVM `writeonly` — the function writes through this pointer
+    /// argument but never reads its pointee. Stamped by
+    /// `analysis::param_ref_attrs::run` only when the body writes through
+    /// the parameter (a write lvalue rooted at it), performs **no** read
+    /// of its pointee (no read `Field`/`Index`/`Deref`/`TupleAccess`
+    /// receiver, no read-modify-write, no `ArrayCopy` source, no
+    /// deep-projection write that could load an intermediate pointer),
+    /// **and** the pointer never escapes. Mutually exclusive with
+    /// `readonly`. Conservative: any unmodelled read leaves the bit
+    /// `false`. Codegen applies it only on pointer-shaped slots.
+    #[serde(default)]
+    pub writeonly: bool,
 }
 
 /// One local binding introduced inside a function body.

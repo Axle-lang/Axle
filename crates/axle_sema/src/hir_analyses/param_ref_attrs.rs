@@ -1,6 +1,7 @@
-//! Stamp the `readonly` / `nocapture` bits of `HirParameter.abi_attrs`.
+//! Stamp the `readonly` / `writeonly` / `nocapture` bits of
+//! `HirParameter.abi_attrs`.
 //!
-//! Two sound facts codegen lowers to LLVM parameter attributes, both
+//! Three sound facts codegen lowers to LLVM parameter attributes, all
 //! computed by one read-only walk of each function body:
 //!
 //! - **`readonly`** — the function never writes to memory *through this
@@ -10,6 +11,14 @@
 //!   never escapes: a captured copy could be written through an alias
 //!   later in the body (`other.f = p; other.f.x = …`), which *would*
 //!   write through `p`, so a captured parameter is never `readonly`.
+//! - **`writeonly`** — the mirror: the function writes through the
+//!   pointer but never *reads* its pointee. Proved when the walk finds a
+//!   write rooted at the parameter, **no** read of its pointee, and no
+//!   capture. Only a **direct** store (`p.f = …`, `p[i] = …`, `*p = …`)
+//!   is read-free; a deeper write (`p.a.b = …`) may load an intermediate
+//!   pointer field/element — a read of `p`'s pointee — so it is marked
+//!   read (conservative: loses `writeonly`, never miscompiles). Mutually
+//!   exclusive with `readonly` by construction (`written` ⇒ not `readonly`).
 //! - **`nocapture`** — no copy of the pointer outlives the call. Proved
 //!   when the parameter's pointer never reaches an escaping position and
 //!   its type is an escapable-ref shape (`is_escapable_ref`); `Array` /
@@ -18,12 +27,15 @@
 //!
 //! ## Soundness by construction (the miscompile guard)
 //!
-//! A wrong `readonly` lets `-O2` delete a store; a wrong `nocapture`
-//! lets it reuse a still-live allocation — both silent miscompiles. The
-//! walk is therefore a conservative over-approximation of "escapes" and
-//! "written-through": the **only** parameter use that leaves a pointer
-//! provably clean is a load *through* it (a read `Field` / `Index` /
-//! `Deref` receiver) or a comparison. *Every other* syntactic occurrence
+//! A wrong `readonly` lets `-O2` delete a store; a wrong `writeonly`
+//! lets it drop a load; a wrong `nocapture` lets it reuse a still-live
+//! allocation — all silent miscompiles. The walk is therefore a
+//! conservative over-approximation of "escapes", "written-through", and
+//! "read-through": a read of the parameter's pointee (a read `Field` /
+//! `Index` / `Deref` / `TupleAccess` receiver, a read-modify-write
+//! target, an `ArrayCopy` source, or a deep-projection write) marks it
+//! `read` and kills `writeonly`; the **only** parameter use that leaves
+//! a pointer provably clean is a load *through* it or a comparison. *Every other* syntactic occurrence
 //! of the bare parameter — a call argument, a store, a return, an
 //! aggregate element, a copy into a local, `&p`, a `spawn`, a closure
 //! capture — marks it captured (and, for a direct write lvalue rooted at
@@ -39,7 +51,7 @@
 //! pointer-argument reasoning does not hold there.
 //!
 //! Entry: the built HIR after drop-insertion / async lowering. Exit:
-//! every `HirParameter.abi_attrs.readonly` / `nocapture` stamped.
+//! every `HirParameter.abi_attrs.{readonly, writeonly, nocapture}` stamped.
 
 use super::param_abi_attrs::{param_lowers_to_pointer, pointer_class_ids};
 use crate::hir_checks::ownership::borrow_escape::is_escapable_ref;
@@ -48,7 +60,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind};
 use std::collections::HashSet;
 
-/// Stamp `abi_attrs.readonly` / `abi_attrs.nocapture` on every parameter
+/// Stamp `abi_attrs.{readonly, writeonly, nocapture}` on every parameter
 /// of every user function in `program`.
 pub(crate) fn run(program: &mut HirProgram) {
     let handle_ids = program.stdlib_handle_classes.clone();
@@ -67,6 +79,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             .map(|p| p.id.0);
         let mut walk = RefWalk {
             written: HashSet::new(),
+            read: HashSet::new(),
             captured: HashSet::new(),
             self_id,
         };
@@ -75,22 +88,34 @@ pub(crate) fn run(program: &mut HirProgram) {
             let is_ptr = param_lowers_to_pointer(&p.ty, &class_ptr_ids, &handle_ids);
             let captured = walk.captured.contains(&p.id.0);
             let written = walk.written.contains(&p.id.0);
+            let read = walk.read.contains(&p.id.0);
             p.abi_attrs.readonly = is_ptr && !captured && !written;
+            // A `writeonly` pointer is written through but its pointee is
+            // never read and never captured. Mutually exclusive with
+            // `readonly`: `written` is true here, so the `readonly` line
+            // above is already false.
+            p.abi_attrs.writeonly = is_ptr && written && !read && !captured;
             p.abi_attrs.nocapture = is_ptr && is_escapable_ref(&p.ty) && !captured;
         }
     }
 }
 
-/// One body walk collecting, per parameter id, the two disqualifying
-/// facts: `written` (a write lvalue rooted at the parameter) and
-/// `captured` (the pointer value reaches any position that is not a
-/// pure load-through / comparison).
+/// One body walk collecting, per parameter id, the three disqualifying
+/// facts: `written` (a write lvalue rooted at the parameter), `read`
+/// (the pointee is loaded), and `captured` (the pointer value reaches
+/// any position that is not a pure load-through / comparison).
 struct RefWalk {
     /// Parameter ids (`ParamId.0`) whose pointee is written through a
     /// direct write lvalue in the body — disqualifies `readonly`.
     written: HashSet<u32>,
+    /// Parameter ids whose pointee is *read* in the body — a read
+    /// `Field` / `Index` / `Deref` / `TupleAccess` receiver, a
+    /// read-modify-write target, an `ArrayCopy` source, or a
+    /// deep-projection write that may load an intermediate pointer.
+    /// Disqualifies `writeonly`.
+    read: HashSet<u32>,
     /// Parameter ids whose pointer value reaches an escaping / opaque
-    /// position — disqualifies both `nocapture` and `readonly`.
+    /// position — disqualifies `nocapture`, `readonly` and `writeonly`.
     captured: HashSet<u32>,
     /// The receiver parameter id (`self`), when this function is a
     /// method / constructor — so a bare `SelfExpr` roots like `Param`.
@@ -128,8 +153,41 @@ impl RefWalk {
     fn write_base(&mut self, e: &HirExpr) {
         if let Some(p) = self.write_base_root(e) {
             self.written.insert(p);
+            // A direct store (`p.f = …`, `p[i] = …`, `*p = …`) computes
+            // the target address by GEP with no load of `p`'s pointee, so
+            // it is read-free. A deeper base (`p.a.b = …`, base `p.a` is
+            // not the bare parameter) may load an intermediate pointer
+            // field/element — a read of `p`'s pointee — so mark it read.
+            if self.value_root(e).is_none() {
+                self.read.insert(p);
+            }
         }
         self.read_use(e);
+    }
+
+    /// `e` is read *through* (its pointee is loaded): a read `Field` /
+    /// `Index` / `Deref` / `TupleAccess` receiver. Root it to a parameter
+    /// and mark that parameter `read` (disqualifying `writeonly`).
+    /// Rooting peels the whole projection chain, so `p.a.b` roots to `p`.
+    fn mark_read(&mut self, e: &HirExpr) {
+        if let Some(p) = self.write_base_root(e) {
+            self.read.insert(p);
+        }
+    }
+
+    /// A read-modify-write lvalue (`p.f += …`, `p.f++`) reads the pointee
+    /// before writing it. Root the lvalue's base to a parameter and mark
+    /// it `read` — even a direct `p.f` RMW reads, unlike a plain store.
+    fn mark_read_lvalue(&mut self, lvalue: &HirLValue) {
+        let root = match lvalue {
+            HirLValue::Field { receiver, .. } => self.write_base_root(receiver),
+            HirLValue::Index { receiver, .. } => self.write_base_root(receiver),
+            HirLValue::Deref(inner) => self.write_base_root(inner),
+            HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => None,
+        };
+        if let Some(p) = root {
+            self.read.insert(p);
+        }
     }
 
     /// The parameter a bare value expression *is* — peeling only casts,
@@ -177,14 +235,26 @@ impl HirVisit for RefWalk {
                     self.captured.insert(s);
                 }
             }
-            // Load-through / comparison positions: absorb a bare receiver.
-            K::Field(f) | K::SafeField(f) => self.read_use(&f.receiver),
+            // Load-through positions: the receiver's pointee is read, so
+            // mark it `read` (kills `writeonly`); `read_use` still absorbs
+            // a bare receiver / descends a computed one for capture.
+            K::Field(f) | K::SafeField(f) => {
+                self.mark_read(&f.receiver);
+                self.read_use(&f.receiver);
+            }
             K::Index(i) => {
+                self.mark_read(&i.receiver);
                 self.read_use(&i.receiver);
                 self.read_use(&i.idx);
             }
-            K::Deref(inner) => self.read_use(inner),
-            K::TupleAccess { base, .. } => self.read_use(base),
+            K::Deref(inner) => {
+                self.mark_read(inner);
+                self.read_use(inner);
+            }
+            K::TupleAccess { base, .. } => {
+                self.mark_read(base);
+                self.read_use(base);
+            }
             K::ArithBinary(b) => {
                 self.read_use(&b.lhs);
                 self.read_use(&b.rhs);
@@ -215,10 +285,16 @@ impl HirVisit for RefWalk {
                 self.visit_expr(&a.value);
             }
             K::Compound(c) => {
+                // Read-modify-write: the target pointee is read before the
+                // store, so mark it read in addition to written.
+                self.mark_read_lvalue(&c.target);
                 self.visit_lvalue(&c.target);
                 self.visit_expr(&c.value);
             }
-            K::IncDec(d) => self.visit_lvalue(&d.target),
+            K::IncDec(d) => {
+                self.mark_read_lvalue(&d.target);
+                self.visit_lvalue(&d.target);
+            }
             // A capturing closure moves its captured bindings into a heap /
             // stack environment; a captured PARAMETER's pointer escapes the
             // frame, so mark it captured (never readonly / nocapture). A
@@ -321,6 +397,8 @@ impl HirVisit for RefWalk {
             }
             S::ArrayCopy(ac) => {
                 self.write_base(&ac.dst);
+                // The source buffer's pointee is read (copied out).
+                self.mark_read(&ac.src);
                 self.read_use(&ac.src);
                 self.read_use(&ac.range.lo);
                 self.read_use(&ac.range.hi);
@@ -468,6 +546,7 @@ mod tests {
     fn walk(stmts: Vec<HirStmt>, self_id: Option<u32>) -> RefWalk {
         let mut w = RefWalk {
             written: HashSet::new(),
+            read: HashSet::new(),
             captured: HashSet::new(),
             self_id,
         };
@@ -598,6 +677,49 @@ mod tests {
         assert!(w.captured.is_empty());
     }
 
+    // ── read set (writeonly) ─────────────────────────────────────────────
+
+    #[test]
+    fn test_walk_direct_field_store_is_not_read() {
+        // `p.f = 5` writes but does not read `p`'s pointee — writeonly-eligible.
+        let w = walk(vec![assign(field_lv(param(0)), int(5))], None);
+        assert!(w.written.contains(&0));
+        assert!(!w.read.contains(&0));
+    }
+
+    #[test]
+    fn test_walk_direct_index_store_is_not_read() {
+        // `p[0] = 5` — a direct buffer store, read-free.
+        let w = walk(vec![assign(index_lv(param(0)), int(5))], None);
+        assert!(w.written.contains(&0));
+        assert!(!w.read.contains(&0));
+    }
+
+    #[test]
+    fn test_walk_field_read_marks_read() {
+        // Reading `p.f` loads `p`'s pointee → read (not writeonly-eligible).
+        let w = walk(vec![expr_stmt(field(param(0)))], None);
+        assert!(w.read.contains(&0));
+        assert!(!w.written.contains(&0));
+    }
+
+    #[test]
+    fn test_walk_deep_field_store_marks_read() {
+        // `p.a.b = 5` projects through `p.a`, which may load an intermediate
+        // pointer → conservatively read, so not writeonly.
+        let w = walk(vec![assign(field_lv(field(param(0))), int(5))], None);
+        assert!(w.written.contains(&0));
+        assert!(w.read.contains(&0));
+    }
+
+    #[test]
+    fn test_walk_field_incdec_marks_read() {
+        // `p.f++` reads the pointee before writing → read + written.
+        let w = walk(vec![incdec(field_lv(param(0)))], None);
+        assert!(w.written.contains(&0));
+        assert!(w.read.contains(&0));
+    }
+
     // ── end-to-end stamping through the real analyses pipeline ───────────
 
     fn func_named<'a>(p: &'a HirProgram, name: &str) -> &'a axle_hir::HirFunction {
@@ -646,5 +768,45 @@ mod tests {
         let caller = func_named(&hir, "caller");
         assert!(!caller.params[0].abi_attrs.nocapture);
         assert!(!caller.params[0].abi_attrs.readonly);
+    }
+
+    #[test]
+    fn test_run_array_writer_is_writeonly() {
+        // A helper that only writes into its array parameter earns
+        // `writeonly` (and not `readonly` — it writes).
+        let src = "fn fill(a : i32[]) { a[0] = 42; }";
+        let hir = crate::tests::analyze_code(src).expect("array writer compiles");
+        let fill = func_named(&hir, "fill");
+        let a = &fill.params[0].abi_attrs;
+        assert!(a.writeonly, "a write-only array param must be `writeonly`");
+        assert!(!a.readonly, "a written param must not be `readonly`");
+    }
+
+    #[test]
+    fn test_run_array_reader_is_not_writeonly() {
+        // A helper that reads its array parameter is `readonly`, never
+        // `writeonly`.
+        let src = "fn peek(a : i32[]) : i32 { return a[0]; }";
+        let hir = crate::tests::analyze_code(src).expect("array reader compiles");
+        let peek = func_named(&hir, "peek");
+        let a = &peek.params[0].abi_attrs;
+        assert!(!a.writeonly, "a read param must not be `writeonly`");
+        assert!(a.readonly, "a read-only param must be `readonly`");
+    }
+
+    #[test]
+    fn test_run_rmw_receiver_is_not_writeonly() {
+        // A read-modify-write of `self.n` reads the pointee, so the
+        // receiver is neither `readonly` (it writes) nor `writeonly` (it
+        // reads).
+        let src = "class Box { n : i32,\n  constructor() { self.n = 0; }\n  fn bump(mut self) { self.n = self.n + 1; } }";
+        let hir = crate::tests::analyze_code(src).expect("rmw class compiles");
+        let bump = func_named(&hir, "bump");
+        let recv = &bump.params[0].abi_attrs;
+        assert!(
+            !recv.writeonly,
+            "a param whose pointee is read is not `writeonly`"
+        );
+        assert!(!recv.readonly, "a written receiver is not `readonly`");
     }
 }

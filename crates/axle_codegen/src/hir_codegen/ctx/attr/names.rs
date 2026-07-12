@@ -39,6 +39,12 @@ pub const PARAM_READONLY: &str = "readonly";
 /// Stamped only where sema's `param_ref_attrs` proved the parameter's
 /// escapable-ref pointer never escapes (`ParamAbiAttrs.nocapture`).
 pub const PARAM_NOCAPTURE: &str = "nocapture";
+/// `writeonly` — the function writes through this pointer argument but
+/// never reads its pointee. Stamped only where sema's `param_ref_attrs`
+/// proved the body writes through the parameter, reads none of its
+/// pointee, and never captures it (`ParamAbiAttrs.writeonly`). Mutually
+/// exclusive with `readonly`.
+pub const PARAM_WRITEONLY: &str = "writeonly";
 /// `align(N)` — integer-payload param attribute (the pointee
 /// alignment in bytes). Stamped on the `@llvm.memcpy.inline` pointer
 /// args so LLVM can widen the inlined load+store to a vector store.
