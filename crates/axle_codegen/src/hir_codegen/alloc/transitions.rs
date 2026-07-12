@@ -154,6 +154,11 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // a fresh owned buffer, release the now-orphaned refcount header,
     // and yield the owned pointer.
     cg.ir().position(unique_bb);
+    // Acquire fence before reading the payload, mirroring the runtime's
+    // last-drop `fence(Acquire)`: the decrement above used `Release`, so this
+    // fence synchronises with every prior release-decrement and the memcpy
+    // below sees the latest payload bytes (the `Arc::drop` discipline).
+    cg.ir().fence(inkwell::AtomicOrdering::Acquire, false, "")?;
     let own = cg.emit_struct_malloc(st)?;
     let align = cg.abi_layout().abi_alignment(&st);
     cg.ir().memcpy(own, align, shared, align, size)?;

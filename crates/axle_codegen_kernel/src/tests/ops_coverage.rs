@@ -6,7 +6,7 @@
 use super::i64_fn_fixture;
 use crate::FnBuilder;
 use inkwell::context::Context;
-use inkwell::{FloatPredicate, IntPredicate};
+use inkwell::{AtomicOrdering, AtomicRMWBinOp, FloatPredicate, IntPredicate};
 
 #[test]
 fn arithmetic_and_pointer_ops_build_valid_ir() {
@@ -216,4 +216,74 @@ fn call_and_global_string_build_valid_ir() {
     fb.ret(Some(&out)).unwrap();
 
     assert_valid!(module);
+}
+
+#[test]
+fn atomicrmw_add_and_sub_build_valid_ir() {
+    let ctx = Context::create();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let i32t = ctx.i32_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    // A stack i32 stands in for the refcount field; the two atomicrmw ops
+    // mirror the inlined inc (`add … monotonic`) and dec (`sub … release`).
+    let slot = fb.alloca_in_entry(i32t, "count").unwrap();
+    let one = i32t.const_int(1, false);
+    let prev_inc = fb
+        .atomicrmw(
+            AtomicRMWBinOp::Add,
+            slot,
+            one,
+            AtomicOrdering::Monotonic,
+            "inc",
+        )
+        .unwrap();
+    let prev_dec = fb
+        .atomicrmw(
+            AtomicRMWBinOp::Sub,
+            slot,
+            one,
+            AtomicOrdering::Release,
+            "dec",
+        )
+        .unwrap();
+    // A fence is void-typed, so it takes no SSA name.
+    fb.fence(AtomicOrdering::Acquire, false, "").unwrap();
+    let sum = fb.int_add(prev_inc, prev_dec, "sum").unwrap();
+    let wide = fb.int_z_extend(sum, ctx.i64_type(), "wide").unwrap();
+    fb.ret(Some(&wide)).unwrap();
+
+    let ir = module.print_to_string().to_string();
+    assert!(
+        ir.contains("atomicrmw add") && ir.contains("atomicrmw sub"),
+        "the kernel op must emit both atomicrmw forms — IR was:\n{ir}"
+    );
+    assert!(
+        ir.contains("monotonic") && ir.contains("release"),
+        "the orderings passed through must appear verbatim — IR was:\n{ir}"
+    );
+    assert_valid!(module);
+}
+
+#[test]
+fn atomicrmw_unordered_is_a_builder_error() {
+    let ctx = Context::create();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let i32t = ctx.i32_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let slot = fb.alloca_in_entry(i32t, "count").unwrap();
+    // `Unordered` is invalid for a read-modify-write; inkwell rejects it and
+    // the kernel surfaces the error rather than emitting invalid IR.
+    let bad = fb.atomicrmw(
+        AtomicRMWBinOp::Add,
+        slot,
+        i32t.const_int(1, false),
+        AtomicOrdering::Unordered,
+        "bad",
+    );
+    assert!(
+        bad.is_err(),
+        "an Unordered atomicrmw ordering must be a builder error"
+    );
 }
