@@ -18,7 +18,14 @@ use std::sync::OnceLock;
 /// `owned_fields` and the new `OwnedEnvField` type — a bincode
 /// (non-self-describing) layout change no `#[serde(default)]` can rescue,
 /// so a pre-existing v14 blob must be rejected, not silently mis-decoded.
-pub const CURRENT_SCHEMA_VERSION: u32 = 15;
+///
+/// v16: the sprint-11 codegen-perf work added serialized HIR fields —
+/// `HirFunction::returns_fresh_alloc`, `LoadAbiAttrs::dereferenceable`, and
+/// `ParamAbiAttrs::{readonly, nocapture}`. Even though the `size_of`
+/// snapshot is unchanged (they pack into padding), bincode reads fields
+/// positionally, so the extra bytes shift the wire format — a stale v15
+/// blob must be rejected, not read short.
+pub const CURRENT_SCHEMA_VERSION: u32 = 16;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
