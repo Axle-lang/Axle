@@ -59,12 +59,27 @@ pub struct PurityInfo {
 }
 ```
 
-Today sema's classifier is conservative — a function that's purely
-arithmetic over locals + params + literals + `self` (plus
-`Return(maybe_pure_expr)`) maps to `None`; anything else falls back to
-`Unknown`. The richer variants (`ReadOnly`, `WriteOnly`, `ArgMem*`)
-are reserved for the deeper walker that will land alongside the
-escape / alias analyses.
+The classifier walks a flat body (variable declarations + expression
+statements + `Return`) over the effect-free expression whitelist and
+maps it to one of three refined effects; anything that assigns, calls,
+allocates, throws, or branches falls back to `Unknown`:
+
+- `None` — purely arithmetic over locals + params + literals + `self`
+  (`HirExpr::is_pure_arith_leaf`); touches no memory.
+- `ArgMemRead` — reads memory, but **every** access is reached through
+  the function's own pointer parameters (`self` included) —
+  `p.field`, `p[i]`, `*p`, and projections thereof
+  (`HirExpr::is_arg_mem_read_expr`). A read rooted at a `Local` (which
+  could alias a global / capture), a `Global`, or a string literal is
+  *not* argmem, so the classifier keeps it out of this class rather
+  than claim it falsely — a false `argmem` lets LLVM reorder past a
+  global read it cannot see (a miscompile).
+- `ReadOnly` — reads memory (`HirExpr::is_read_only_expr`) but at least
+  one access is rooted outside the parameter set; never writes / calls
+  / allocates / throws.
+
+`WriteOnly` / `ArgMemWrite` / `InaccessibleMem` remain reserved for the
+deeper write-through / escape walker.
 
 ## `analyses/termination.rs`
 
@@ -112,21 +127,24 @@ deliberate follow-up; this pass only sees a syntactic `throw`.
 
 ## Codegen projection
 
-`functions/declare.rs::apply_purity_attrs` projects every
-`MemoryEffect` variant onto the LLVM attribute set exhaustively:
+`functions/declare.rs::apply_purity_attrs` hands the sema-stamped
+`MemoryEffect` to `attr::api::add_fn_memory_effect`, which packs the
+per-location access bits exactly like LLVM's `MemoryEffects::toIntValue`
+(`argmem | (inaccessible << 2) | (other << 4)`) and attaches a single
+typed `memory(...)` attribute:
 
 | Variant | LLVM attribute |
 |---|---|
-| `None` | `readnone` |
-| `ReadOnly` / `ArgMemRead` | `readonly` |
-| `WriteOnly` / `ArgMemWrite` | `writeonly` |
+| `None` | `memory(none)` |
+| `ReadOnly` | `memory(read)` |
+| `WriteOnly` | `memory(write)` |
+| `ArgMemRead` | `memory(argmem: read)` |
+| `ArgMemWrite` | `memory(argmem: write)` |
 | `InaccessibleMem` / `Unknown` | none (LLVM treats absent attr as full r/w) |
 
-`ArgMemRead` / `ArgMemWrite` currently collapse to the coarser
-`readonly` / `writeonly` form because inkwell 0.9 lacks the typed
-`MemoryEffects` builder. When inkwell ships it the projection swaps
-in one place; sema can already produce the richer variants without
-any codegen edit.
+The `argmem`-scoped forms are the sharper claim — LLVM may assume the
+function touches no global / captured / heap-rooted state — so sema
+only emits them when every access is provably parameter-rooted.
 
 ## `analyses/returns_owned_string.rs`
 

@@ -29,6 +29,7 @@
 //! their `use axle_hir::expr::HirArithBinary` etc. imports
 //! unchanged.
 
+mod arg_mem;
 mod call_effect;
 mod call_target;
 mod closure;
