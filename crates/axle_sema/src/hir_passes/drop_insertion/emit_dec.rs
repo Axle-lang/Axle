@@ -41,14 +41,21 @@ impl Walker<'_> {
             }
         }
         // A `let g = make(...)` closure-env owner: free the heap environment
-        // once at scope exit. Stage 1 registers only heap-env closures here
-        // (a stack env is reclaimed with the frame), so the tier is always
-        // `Heap`.
+        // once at scope exit. Only heap-env closures are registered here (a
+        // stack env is reclaimed with the frame), so the tier is always
+        // `Heap`. The stamped layout names each co-owned `Shared<T>` field
+        // whose strong count the teardown drops before freeing the buffer.
         if self.owned_closure_env_locals.contains(&local) {
+            let drop = self.owned_closure_env_drops.get(&local).cloned();
+            let (field_tys, owned_fields) = drop
+                .map(|d| (d.field_tys, d.owned_fields))
+                .unwrap_or_default();
             return HirStmt::new(
                 HirStmtKind::DropClosureEnv {
                     env_local: local,
                     tier: axle_hir::EnvTier::Heap,
+                    field_tys,
+                    owned_fields,
                 },
                 span,
             );
@@ -201,7 +208,7 @@ mod tests {
         owning_enums: HashSet<TypeId>,
         facts: OwnershipFacts,
         returns_owned_fresh: Vec<bool>,
-        returns_owned_closure: Vec<bool>,
+        returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>>,
         unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
     }
 
@@ -239,6 +246,7 @@ mod tests {
                 explicit_freed: HashSet::new(),
                 array_drops: HashMap::new(),
                 owned_closure_env_locals: HashSet::new(),
+                owned_closure_env_drops: HashMap::new(),
                 owning_enums: &self.owning_enums,
                 owned_enum_locals: HashSet::new(),
                 facts: &self.facts,

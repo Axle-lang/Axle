@@ -54,11 +54,13 @@ pub(super) fn scan_captures(body: &HirBlock, param_lo: u32, local_lo: u32) -> Ca
     }
 }
 
-/// Reject a capturing lambda that steps outside the Stage-1 subset,
+/// Reject a capturing lambda that steps outside the supported subset,
 /// returning `Some(error_node)` when it does. Checks, in order: capturing
 /// `self` or a nested capturing closure (E0700), writing to a captured
-/// binding (E0733), capturing a `Shared<T>` (E0732), and capturing an
-/// owning / non-scalar value (E0731).
+/// binding (E0733), and capturing an owning / non-scalar value (E0731).
+/// A `Shared<T>` capture is co-owned into the environment and is allowed
+/// (its refcount is balanced by escape / drop-insertion), so it is exempt
+/// from the by-value-scalar restriction.
 pub(super) fn reject_capture(
     ctx: &mut LowerCtx,
     scan: &CaptureScanResult,
@@ -74,9 +76,11 @@ pub(super) fn reject_capture(
         return Some(ctx.make_error(span, HirType::Unit));
     }
     for c in &scan.captures {
+        // A `Shared<T>` is a refcounted handle: capturing it co-owns the
+        // referent (an escaping environment bumps the strong count, a
+        // non-escaping one borrows). Balanced downstream, so allowed.
         if matches!(c.ty, HirType::HeapShared(_)) {
-            ctx.err(crate::error::SemanticError::closure_capture_shared(span));
-            return Some(ctx.make_error(span, HirType::Unit));
+            continue;
         }
         if !c.ty.is_by_value_scalar() {
             ctx.err(crate::error::SemanticError::closure_capture_owning_value(

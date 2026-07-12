@@ -159,9 +159,19 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
             write_indent(out, indent);
             let _ = writeln!(out, "drop_enum[enum#{}](local#{});", enum_ty.0, local.0);
         }
-        HirStmtKind::DropClosureEnv { env_local, tier } => {
+        HirStmtKind::DropClosureEnv {
+            env_local,
+            tier,
+            owned_fields,
+            ..
+        } => {
             write_indent(out, indent);
-            let _ = writeln!(out, "drop_closure_env[{:?}](local#{});", tier, env_local.0);
+            let owned: Vec<u32> = owned_fields.iter().map(|f| f.index).collect();
+            let _ = writeln!(
+                out,
+                "drop_closure_env[{:?}](local#{}) owned={:?};",
+                tier, env_local.0, owned
+            );
         }
         HirStmtKind::DropArray {
             ptr,

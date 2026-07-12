@@ -1,9 +1,0 @@
-// EXPECT_ERROR: E0732
-// A lambda cannot capture a `Shared<T>` value: the captured refcount would
-// need a co-ownership handoff into the environment.
-class Cell { v : i32; constructor(v : i32) { self.v = v; } }
-fn main() : i32 {
-    let c : Shared<Cell> = new shared Cell(7);
-    let f : () => i32 = () => c.v;
-    return 0;
-}

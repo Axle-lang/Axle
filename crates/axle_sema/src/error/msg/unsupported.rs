@@ -31,14 +31,6 @@ impl SemanticError {
     );
 
     def_error!(
-        closure_capture_shared() = E0732,
-        "a lambda cannot yet capture a `Shared<T>` value",
-        hint = "Capturing a reference-counted `Shared<T>` needs co-ownership \
-                tracking, which is queued. Pass the `Shared<T>` as a parameter \
-                to the lambda instead."
-    );
-
-    def_error!(
         closure_capture_written() = E0733,
         "cannot assign to a captured variable — captures are by value",
         hint = "A lambda captures an enclosing binding by copying its value, so \

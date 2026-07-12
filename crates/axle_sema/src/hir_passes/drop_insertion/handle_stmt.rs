@@ -382,7 +382,8 @@ mod tests {
         let facts =
             crate::hir_shared::ownership_facts::OwnershipFacts::from_tables(Vec::new(), Vec::new());
         let returns_owned_fresh: Vec<bool> = Vec::new();
-        let returns_owned_closure: Vec<bool> = Vec::new();
+        let returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>> =
+            Vec::new();
         let mut unwind_stamps = HashMap::new();
         let mut walker = Walker {
             ids: &mut ids,
@@ -403,6 +404,7 @@ mod tests {
             explicit_freed: HashSet::new(),
             array_drops: HashMap::new(),
             owned_closure_env_locals: HashSet::new(),
+            owned_closure_env_drops: HashMap::new(),
             owning_enums: &owning_enums,
             owned_enum_locals: HashSet::new(),
             facts: &facts,

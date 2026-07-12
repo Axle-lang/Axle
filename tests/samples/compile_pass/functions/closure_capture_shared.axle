@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// A `Shared<T>` captured into an ESCAPING (returned) closure is co-owned:
+// the heap environment holds an independent strong reference, bumped at
+// capture and released by the environment teardown. The source binding's
+// own scope-exit drop releases the other reference, so the referent is
+// freed exactly once — a double-free would segfault, a premature free
+// would read freed memory. A non-escaping capture merely borrows.
+class Cell { v : i32; constructor(v : i32) { self.v = v; } }
+
+fn make(c : Shared<Cell>) : () => i32 {
+    return () => c.v;
+}
+
+fn main() : i32 {
+    let a : Shared<Cell> = new shared Cell(7);
+    let f : () => i32 = make(a);
+    // The environment co-owns the cell; `a` is still live in this frame.
+    if (f() != 7) { return 1; }
+    if (f() != 7) { return 2; }
+
+    // A second, independent co-owning environment.
+    let b : Shared<Cell> = new shared Cell(35);
+    let g : () => i32 = make(b);
+    if (f() + g() != 42) { return 3; }
+
+    // A non-escaping capture borrows the source reference: the stack
+    // environment dies with the frame, so no extra strong count is taken.
+    let local : Shared<Cell> = new shared Cell(9);
+    let h : () => i32 = () => local.v;
+    if (h() != 9) { return 4; }
+    return 0;
+}

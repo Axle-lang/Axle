@@ -307,8 +307,10 @@ pub enum ErrorCode {
     /// A lambda captures an owning / non-scalar value by value (Stage 1
     /// captures only by-value scalars). Hint: pass it as a parameter.
     E0731,
-    /// A lambda captures a `Shared<T>` value (co-ownership tracking is
-    /// queued). Hint: pass the `Shared<T>` as a parameter.
+    /// Reserved (retired). Formerly rejected a lambda capturing a
+    /// `Shared<T>` value; such a capture is now co-owned into the closure
+    /// environment (its refcount balanced by escape / drop-insertion), so
+    /// no diagnostic fires. The wire slot is kept stable.
     E0732,
     /// An assignment writes to a captured variable — captures are by value,
     /// so the write would not be visible outside the lambda.

@@ -12,9 +12,10 @@
 //! is null) — is refused inside a `spawn` subtree or an `async` body.
 //!
 //! Read-only: it walks the lowered HIR and only appends diagnostics. The
-//! per-lambda capture-set restrictions (by-value scalars, no `self`, no
-//! nested capture, no writes — E0700 / E0731 / E0732 / E0733) are enforced
-//! earlier, at lambda lowering; this pass owns only the concurrency gate.
+//! per-lambda capture-set restrictions (by-value scalars or a co-owned
+//! `Shared<T>`, no `self`, no nested capture, no writes — E0700 / E0731 /
+//! E0733) are enforced earlier, at lambda lowering; this pass owns only the
+//! concurrency gate.
 
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
@@ -122,7 +123,10 @@ mod tests {
         );
         let f = HirFunction {
             name: "f".into(),
-            body: HirBlock::new(vec![HirStmt::new(HirStmtKind::Expression(spawn), sp())], sp()),
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Expression(spawn), sp())],
+                sp(),
+            ),
             span: sp(),
             ..Default::default()
         };

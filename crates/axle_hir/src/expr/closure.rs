@@ -16,7 +16,7 @@
 //! Stage 1 captures by value only scalar bindings (`is_by_value_scalar`);
 //! everything else is rejected in sema with a pointed diagnostic.
 
-use crate::ids::{LocalId, ParamId};
+use crate::ids::{LocalId, ParamId, TypeId};
 use crate::ty::HirType;
 
 /// The field types of a closure's captured environment, in capture
@@ -75,8 +75,8 @@ pub enum CaptureMode {
 }
 
 /// One captured binding: its source, its type, how it is captured, and
-/// whether capturing it must bump a refcount (never in Stage 1 — scalars
-/// are refcount-neutral).
+/// whether capturing it must bump a refcount (a `Shared<T>` co-owned into
+/// an escaping environment; a scalar copy is refcount-neutral).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Capture {
     /// The enclosing binding this field captures.
@@ -85,9 +85,28 @@ pub struct Capture {
     pub ty: HirType,
     /// How the value enters the environment.
     pub mode: CaptureMode,
-    /// `true` when storing the capture must increment a refcount
-    /// (`Shared<T>` co-ownership). Always `false` in Stage 1.
+    /// `true` when storing the capture must increment a refcount:
+    /// a `Shared<T>` captured into an **escaping** (heap) environment is
+    /// co-owned, so the store bumps the strong count and the env teardown
+    /// (`DropClosureEnv`) drops it. `false` for a scalar copy (refcount-
+    /// neutral) and for a `Shared<T>` captured into a non-escaping (stack)
+    /// environment, which merely *borrows* the source binding's reference.
+    /// Stamped by escape analysis once the environment tier is known.
     pub refcount_on_capture: bool,
+}
+
+/// A co-owned `Shared<T>` field of a closure environment that the env
+/// teardown must `RefcountDec` before freeing the buffer. Stamped by
+/// drop-insertion from the returned closure's capture set (each capture
+/// whose [`Capture::refcount_on_capture`] is set); codegen reads it
+/// verbatim and never re-derives which fields carry a refcount.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OwnedEnvField {
+    /// Index of the co-owned field in the environment struct.
+    pub index: u32,
+    /// The `Shared<T>` payload class carrying a destructor, if any —
+    /// invoked on the last-strong drop before `axle_shared_free`.
+    pub class_id: Option<TypeId>,
 }
 
 /// A capturing lambda value: the hoisted code (`fid`), its ordered

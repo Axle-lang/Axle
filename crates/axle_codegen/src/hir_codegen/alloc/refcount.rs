@@ -57,6 +57,25 @@ pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
     Ok(val)
 }
 
+/// Increment the strong count of an already-materialised refcounted
+/// pointer via `axle_refcount_increment`. The raw-pointer sibling of
+/// [`refcount_inc`] (which lowers an `HirExpr` first): used where the
+/// pointer is already in hand — a `Shared<T>` capture co-owned into a
+/// closure environment at capture time.
+///
+/// # Errors
+/// Propagates the runtime-symbol resolution / IR-assembly failures.
+pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ptr: PointerValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let sym = cg.abi().resolve_runtime(fn_name::REFCOUNT_INCREMENT)?;
+    RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
+        .arg_ptr(ptr)
+        .build(labels::LL_REFCOUNT_INC)?;
+    Ok(())
+}
+
 /// `RefcountDec { class_id, inner }` — emit the conditional drop
 /// pattern documented in the module header. `class_id` is read
 /// directly from the HIR variant (stamped by sema), not re-derived

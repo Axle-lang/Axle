@@ -20,11 +20,11 @@
 //!   (each read in *this* — the creating — frame). Escape analysis then
 //!   picks a stack or heap environment tier.
 //!
-//! Captures are restricted to by-value scalars in Stage 1. Capturing an
-//! owning / non-scalar value (E0731), a `Shared<T>` (E0732), `self` or a
-//! nested capturing closure (E0700), writing to a captured binding
-//! (E0733), or letting a capturing closure cross `spawn` / `await` (E0734)
-//! are each rejected with a pointed diagnostic.
+//! Captures are by-value scalars or a `Shared<T>` handle (co-owned into
+//! the environment). Capturing an owning / non-scalar value (E0731),
+//! `self` or a nested capturing closure (E0700), writing to a captured
+//! binding (E0733), or letting a capturing closure cross `spawn` / `await`
+//! (E0734) are each rejected with a pointed diagnostic.
 
 use super::lambda_capture::{reject_capture, rewrite_body_captures, scan_captures};
 use crate::hir_builder::ctx::LowerCtx;
@@ -182,7 +182,15 @@ pub(crate) fn check(
         .map(|(i, c)| (c.source, i as u32))
         .collect();
     rewrite_body_captures(&mut hir_body, &index_of, param_lo, local_lo);
-    let fid = hoist_to_function(ctx, hir_params, return_type, hir_body, local_lo, layout, span);
+    let fid = hoist_to_function(
+        ctx,
+        hir_params,
+        return_type,
+        hir_body,
+        local_lo,
+        layout,
+        span,
+    );
     ctx.make_expr(
         span,
         HirType::Function(sig),

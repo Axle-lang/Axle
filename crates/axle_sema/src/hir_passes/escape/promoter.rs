@@ -37,6 +37,23 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
             if !self.escaped.contains(&expr.id) {
                 closure.env_tier = axle_hir::EnvTier::Stack;
             }
+            // Once the environment tier is settled, decide the refcount
+            // discipline for each `Shared<T>` capture. An escaping (heap)
+            // environment outlives the creating frame, so it co-owns the
+            // referent: capturing bumps the strong count, and the env
+            // teardown drops it. A non-escaping (stack) environment dies
+            // with the frame and merely borrows the source binding's
+            // reference (whose own scope-exit drop covers it) — no inc, no
+            // dec. Scalars are refcount-neutral and stay `false`.
+            let co_owns = matches!(
+                closure.env_tier,
+                axle_hir::EnvTier::Heap | axle_hir::EnvTier::Shared
+            );
+            for capture in &mut closure.captures {
+                if matches!(capture.ty, axle_hir::HirType::HeapShared(_)) {
+                    capture.refcount_on_capture = co_owns;
+                }
+            }
         }
 
         // Stdlib handle classes never allocate a real struct — the

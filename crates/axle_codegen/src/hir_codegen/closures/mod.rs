@@ -58,10 +58,23 @@ pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
     // environment field, in capture order.
     for (i, capture) in closure.captures.iter().enumerate() {
         let value = read_capture_source(cg, &capture.source, &capture.ty)?;
-        let field_ptr =
-            cg.ir()
-                .struct_gep(env_st, env_ptr, i as u32, &labels::ll_closure_env_gep(i as u32))?;
+        let field_ptr = cg.ir().struct_gep(
+            env_st,
+            env_ptr,
+            i as u32,
+            &labels::ll_closure_env_gep(i as u32),
+        )?;
         cg.ir().store(field_ptr, value)?;
+        // A `Shared<T>` captured into an escaping environment is co-owned:
+        // the environment holds an independent strong reference, so bump the
+        // count now. Sema stamps `refcount_on_capture` (only for a heap tier
+        // and a `Shared` field); codegen transcribes the inc, matched by the
+        // `DropClosureEnv` teardown's per-field dec. A scalar copy and a
+        // borrowing (stack-tier) capture leave the flag unset.
+        if capture.refcount_on_capture {
+            let shared_ptr = expect_ptr(value, "a co-owned Shared capture is a pointer")?;
+            crate::hir_codegen::alloc::refcount::emit_refcount_inc_ptr(cg, shared_ptr)?;
+        }
     }
 
     let fat = cg
@@ -107,9 +120,9 @@ pub(in crate::hir_codegen) fn lower_env_capture<'ctx, 'hir>(
         "closure environment is the trailing pointer parameter",
     )?;
 
-    let field_ptr = cg
-        .ir()
-        .struct_gep(env_st, env_ptr, index, &labels::ll_closure_env_gep(index))?;
+    let field_ptr =
+        cg.ir()
+            .struct_gep(env_st, env_ptr, index, &labels::ll_closure_env_gep(index))?;
     let field_ty = cg.mcg.type_mapper.map(result_ty)?;
     Ok(cg
         .ir()
@@ -117,12 +130,15 @@ pub(in crate::hir_codegen) fn lower_env_capture<'ctx, 'hir>(
 }
 
 /// Lower `HirStmtKind::DropClosureEnv` — free a heap-tier closure
-/// environment at scope exit. A `Stack` tier is reclaimed with the frame,
+/// environment at scope exit, first releasing each co-owned `Shared<T>`
+/// field's strong reference. A `Stack` tier is reclaimed with the frame,
 /// so it emits nothing.
 pub(in crate::hir_codegen) fn lower_drop_closure_env<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     env_local: LocalId,
     tier: EnvTier,
+    field_tys: &[HirType],
+    owned_fields: &[axle_hir::OwnedEnvField],
 ) -> Result<(), CodegenError> {
     match tier {
         // A stack environment lives in the frame's entry alloca — nothing
@@ -136,12 +152,45 @@ pub(in crate::hir_codegen) fn lower_drop_closure_env<'ctx, 'hir>(
                 .current_local(env_local)
                 .map(|l| l.ty.clone())
                 .ok_or_else(|| internal_err(msg::ENV_CAPTURE_OUTSIDE_CLOSURE))?;
-            let fat_val =
-                super::expr::leaves::locals::load_local(cg, env_local.0, &local_ty)?;
+            let fat_val = super::expr::leaves::locals::load_local(cg, env_local.0, &local_ty)?;
             let fat = expect_struct(fat_val, "closure binding holds a fat function value")?;
             let (_code, env) =
                 cg.ir()
                     .split_fat_pointer(fat, labels::LL_FNVAL_CODE, labels::LL_FNVAL_ENV)?;
+            // Release each co-owned `Shared<T>` field before freeing the
+            // buffer: load the captured pointer and run the conditional
+            // decrement-and-drop (the last-strong ref frees the referent).
+            // Sema stamps `owned_fields`, so codegen never re-derives which
+            // fields carry a refcount (CONV-001). Matched one-for-one by the
+            // `RefcountInc` emitted at capture time.
+            if !owned_fields.is_empty() {
+                let env_st = env_struct_type(cg, field_tys)?;
+                for field in owned_fields {
+                    let field_ty = field_tys
+                        .get(field.index as usize)
+                        .ok_or_else(|| internal_err(msg::ENV_CAPTURE_OUTSIDE_CLOSURE))?;
+                    let llvm_field_ty = cg.mcg.type_mapper.map(field_ty)?;
+                    let field_ptr = cg.ir().struct_gep(
+                        env_st,
+                        env,
+                        field.index,
+                        &labels::ll_closure_env_gep(field.index),
+                    )?;
+                    let shared = expect_ptr(
+                        cg.ir().load(
+                            llvm_field_ty,
+                            field_ptr,
+                            &labels::ll_closure_env_load(field.index),
+                        )?,
+                        "a co-owned Shared env field holds a pointer",
+                    )?;
+                    crate::hir_codegen::alloc::refcount::emit_refcount_dec_with_drop(
+                        cg,
+                        shared,
+                        field.class_id,
+                    )?;
+                }
+            }
             crate::hir_codegen::alloc::tier_resolver::emit_buffer_free(cg, env, None)
         }
     }

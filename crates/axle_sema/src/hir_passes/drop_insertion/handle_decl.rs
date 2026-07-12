@@ -75,6 +75,12 @@ impl Walker<'_> {
                 || self.moved_out.contains(&decl.local)
                 || self.explicit_freed.contains(&decl.local);
             if !skip {
+                // Record the callee's env-teardown layout so the scope-exit
+                // `DropClosureEnv` releases each co-owned `Shared<T>` field
+                // before freeing the buffer (empty for a scalar-only env).
+                if let Some(drop) = self.closure_env_drop_of(decl.init.as_ref()) {
+                    self.owned_closure_env_drops.insert(decl.local, drop);
+                }
                 self.owned_closure_env_locals.insert(decl.local);
                 self.register_cleanup(decl.local);
             }

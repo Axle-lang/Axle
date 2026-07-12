@@ -711,6 +711,33 @@ fn capturing_owning_value_rejected_with_e0731() {
     );
 }
 
+/// **Invariant** (closure capture): a lambda capturing a `Shared<T>`
+/// handle compiles — the reference-counted value is co-owned into the
+/// environment (escape analysis stamps `refcount_on_capture`, drop-insertion
+/// balances it), so no diagnostic fires and the retired E0732 slot never
+/// re-emits.
+#[test]
+fn capturing_shared_value_compiles() {
+    let src = r#"
+        class Cell { v : i32; constructor(v : i32) { self.v = v; } }
+        fn make(c : Shared<Cell>) : () => i32 {
+            return () => c.v;
+        }
+        fn main() : i32 {
+            let a : Shared<Cell> = new shared Cell(7);
+            let f : () => i32 = make(a);
+            return f();
+        }
+    "#;
+    let res = analyze(src);
+    assert!(
+        res.is_ok(),
+        "a lambda capturing a `Shared<T>` must compile (co-owned into the \
+         environment) — the retired E0732 gate has regressed. Got: {:?}",
+        res.err()
+    );
+}
+
 /// **Invariant**: a non-capturing lambda now compiles cleanly — it is
 /// hoisted to a top-level function and yields a first-class function value
 /// (`HirExprKind::FnValue`), so `let inc = …; inc(x)` analyses without error.
