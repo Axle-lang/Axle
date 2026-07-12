@@ -83,6 +83,9 @@
           "type": [
             "entity.name.type"
           ],
+          "typeParameter": [
+            "entity.name.type.parameter"
+          ],
           "function": [
             "entity.name.function"
           ],
@@ -132,21 +135,22 @@
             "foreground": "#4EC9B0",
             "fontStyle": "italic"
           },
-          "function:axle": "#DCDCAA",
-          "method:axle": "#DCDCAA",
-          "variable:axle": "#D4D4D4",
-          "property:axle": "#D4D4D4",
-          "parameter:axle": {
-            "foreground": "#D4D4D4",
+          "typeParameter:axle": {
+            "foreground": "#4EC9B0",
             "fontStyle": "italic"
           },
+          "function:axle": "#DCDCAA",
+          "method:axle": "#DCDCAA",
+          "variable:axle": "#9CDCFE",
+          "property:axle": "#9CDCFE",
+          "parameter:axle": "#9CDCFE",
+          "enumMember:axle": "#4FC1FF",
+          "variable.readonly:axle": "#4FC1FF",
           "keyword:axle": "#569CD6",
-          "enumMember:axle": "#569CD6",
-          "variable.readonly:axle": "#569CD6",
           "string:axle": "#CE9178",
           "number:axle": "#B5CEA8",
-          "*.deprecated:axle": {
-            "fontStyle": "strikethrough"
+          "*.abstract:axle": {
+            "fontStyle": "italic"
           }
         },
         "[Default Light+][Light Modern][Visual Studio Light][Light (Visual Studio)]": {
@@ -159,21 +163,22 @@
               "foreground": "#267F99",
               "fontStyle": "italic"
             },
-            "function:axle": "#795E26",
-            "method:axle": "#795E26",
-            "variable:axle": "#000000",
-            "property:axle": "#000000",
-            "parameter:axle": {
-              "foreground": "#000000",
+            "typeParameter:axle": {
+              "foreground": "#267F99",
               "fontStyle": "italic"
             },
+            "function:axle": "#795E26",
+            "method:axle": "#795E26",
+            "variable:axle": "#001080",
+            "property:axle": "#001080",
+            "parameter:axle": "#001080",
+            "enumMember:axle": "#0070C1",
+            "variable.readonly:axle": "#0070C1",
             "keyword:axle": "#0000FF",
-            "enumMember:axle": "#0000FF",
-            "variable.readonly:axle": "#0000FF",
             "string:axle": "#A31515",
             "number:axle": "#098658",
-            "*.deprecated:axle": {
-              "fontStyle": "strikethrough"
+            "*.abstract:axle": {
+              "fontStyle": "italic"
             }
           }
         }
