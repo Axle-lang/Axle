@@ -139,47 +139,6 @@ ici (sema rejette déjà les mutations de temporaires —
 
 ---
 
-### [P3] — **ctx/cache_api.rs:269-334** (fragilité des caches fn-scope / pending-store)
-
-**Redondance / sûreté.** Pas une redondance d'IR mais une **surface de
-risque** pour toute optimisation future de caching. Deux caches ont une
-sûreté qui repose entièrement sur l'exhaustivité de hooks d'invalidation
-*manuels*, non gardés par un test mécanique :
-
-- `heap_ptr_cache_fn` (fn-scope, survit à la rotation BB,
-  cache_api.rs:317-325) : sain **tant que** toute mutation du local passe
-  par `invalidate_heap_ptr` (réassignation) ou `clear_local_load_cache`
-  (call/addr_of). Un futur chemin de mutation oubliant ce hook →
-  pointeur buffer périmé → **miscompile silencieuse** (lecture d'un ancien
-  buffer après realloc/réassignation).
-- `pending_local_stores` (DSE, cache_api.rs:179-195) : `record_pending_local_store`
-  **efface** le store précédent en supposant qu'aucun consommateur
-  observable n'est intervenu. Sûr **tant que** tout chemin de lecture
-  appelle `drop_pending_local_store` / `clear_local_load_cache` /
-  `invalidate_loads_through_buffer` avant. Un nouveau lowerer lisant le
-  local sans ce hook → store vivant effacé → **miscompile**.
-
-**Fix.** Documenter ces invariants comme contrat (déjà partiellement fait
-dans les doc-comments) **et** ajouter une garde mécanique analogue à
-`rotate_clears_all_per_block_caches` : un test/`debug_assert` qui, pour
-`pending_local_stores`, vérifie qu'un store en attente n'est jamais effacé
-sans qu'un consommateur ait tourné (p. ex. via un compteur d'événements
-d'invalidation). Pour `heap_ptr_cache_fn`, envisager un watchdog
-recensant les chemins de mutation de local et exigeant l'appel
-d'invalidation.
-
-**Gain attendu.** Aucun gain perf direct — protège les gains existants
-(le store-forwarding et le cache heap-ptr fn-scope sont des accélérateurs
-réels) contre une régression de correction lors d'une future extension.
-
-**Risque-correctness : N/A** (durcissement, pas de changement de comportement).
-
-**Ref.** `ctx/cache_api.rs:269-334` (`heap_ptr_cache_fn`),
-`ctx/cache_api.rs:179-195` (`pending_local_stores`) ;
-`ctx/block_caches.rs:43-52` (le modèle de garde à imiter).
-
----
-
 ## Synthèse priorisée
 
 | Prio | Lieu | Redondance | Fix | Gain | Risque |
@@ -187,7 +146,6 @@ réels) contre une régression de correction lors d'une future extension.
 | P2 | `mem/index/gep.rs:247-264` | `length` de tableau dynamique rechargée par accès | cache par-bloc clé `base_ptr` (ou `gep_value_cache` sur GEP header) ; déféré (LLVM CSE via `!invariant.load` dès `-O1`) | 1 charge `length` / bloc au lieu de N | FAIBLE (invariant + invalidation existante) |
 | P3 | `mem/index/gep.rs:99-205` | keying/lowering payé avant le lookup GEP (gaspillé sur hit) | non prioritaire (type_mapper mémoïse) | marginal | NUL |
 | P3 | `mem/field.rs:31-35` | récepteur rvalue re-spillé → `base` instable → CSE GEP ratée | cache du ptr spillé par nœud, ou matérialisation sema | 1 spill+GEP / temporaire multi-champs | FAIBLE |
-| P3 | `ctx/cache_api.rs:179-195,269-334` | fragilité : sûreté fn-scope/pending-store = hooks manuels | garde mécanique (test/assert) façon `rotate_clears_all_per_block_caches` | protège les gains existants | N/A (durcissement) |
 
 **Ligne directrice.** Le reload de `length` (**P2**) reste déféré à LLVM :
 un hoist en bloc d'entrée est disproportionné pour un gain **-O0 uniquement**,
