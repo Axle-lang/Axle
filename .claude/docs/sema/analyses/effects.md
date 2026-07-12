@@ -68,15 +68,33 @@ escape / alias analyses.
 
 ## `analyses/termination.rs`
 
-Computes whether the function **terminates**:
-- No infinite loop without `break`
-- No detected infinite recursion
+Stamps two independent facts on each `TerminationInfo`:
+
+- `will_return` — the function is proven to **terminate**: no loop
+  (`while` / `do-while` / `for` / `for-of`) and no direct self-recursion.
+  Conservative: any loop or self-call denies it.
+- `must_progress` — every loop makes **forward progress**, which is
+  sound even when `will_return` is false. It is set when there is no
+  direct self-recursion and every loop in the body is a *proven-bounded
+  counted `for`*: a loop-owned induction (`for (let i = init; …)`)
+  stepped by exactly ±1 (`i++` / `i += 1` / `i = i + 1`, and the `--`
+  mirror) toward a **loop-invariant** bound under a **strict** `<` / `>`.
+  Strictness matters: `i <= n` with `n` at the type maximum would wrap
+  past it and spin forever, so it is rejected — the same wrapping-integer
+  hazard the value-range analyses guard against. A moving bound
+  (rebound in the body) or an address-taken induction/bound is refused.
+  Any `while` / `do-while` / `for-of`, any `for` that fails the proof, or
+  any self-call pins `must_progress` back to `will_return`.
 
 Stored on `HirProgram::termination: HashMap<FunctionId, TerminationInfo>`.
-Codegen attaches `willreturn` + `mustprogress`.
+Codegen attaches `willreturn` (from `will_return`) and `mustprogress`
+(from `must_progress`) independently — a bounded looping function that
+never returns still earns `mustprogress`.
 
-LLVM uses this to hoist calls to fns proven terminating out of loops
-(otherwise it could introduce UB if the fn didn't terminate).
+LLVM uses `mustprogress` to delete a provably side-effect-free bounded
+loop's redundant back-edge and to hoist loop-invariant work; a false
+`mustprogress` on a genuinely infinite side-effect-free loop would let it
+delete the loop entirely, which is why the counted proof is strict.
 
 ## `analyses/cold_fn.rs`
 
