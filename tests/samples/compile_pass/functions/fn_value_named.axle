@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// A bare top-level function name in value position becomes a first-class
+// function value (the same `FnValue` a non-capturing lambda yields), typed by
+// the callee's signature. Covers passing a named `fn` as an argument, binding
+// one to a function-typed local, and calling it indirectly.
+fn dbl(x : i32) : i32 { return x * 2; }
+fn addThree(a : i32, b : i32, c : i32) : i32 { return a + b + c; }
+
+fn apply(f : (i32) => i32, x : i32) : i32 {
+    return f(x);
+}
+
+fn main() : i32 {
+    // Named fn passed as an argument, called indirectly inside `apply`.
+    if (apply(dbl, 21) != 42) { return 1; }
+
+    // Named fn bound to a function-typed local, then called.
+    let g : (i32) => i32 = dbl;
+    if (g(5) != 10) { return 2; }
+
+    // A multi-parameter named fn as a value.
+    let h : (i32, i32, i32) => i32 = addThree;
+    if (h(10, 20, 12) != 42) { return 3; }
+    return 0;
+}

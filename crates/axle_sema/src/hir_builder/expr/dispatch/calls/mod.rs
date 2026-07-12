@@ -12,6 +12,7 @@
 
 mod enum_ctor;
 mod free_function;
+mod lambda_args;
 mod method;
 mod primitives;
 mod resolution;
@@ -19,6 +20,7 @@ mod return_ty;
 mod safe_method;
 mod shared_call;
 mod signature;
+mod static_call;
 mod struct_receiver;
 mod task_methods;
 mod trait_box;

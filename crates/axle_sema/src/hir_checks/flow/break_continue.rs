@@ -120,6 +120,7 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::Error => {}
         }
         walk_hir_stmt(self, stmt);

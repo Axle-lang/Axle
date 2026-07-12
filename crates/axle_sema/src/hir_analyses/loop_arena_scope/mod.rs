@@ -144,6 +144,7 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropEnumPayload { .. }
         | HirStmtKind::DropArray { .. }
+        | HirStmtKind::DropClosureEnv { .. }
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)

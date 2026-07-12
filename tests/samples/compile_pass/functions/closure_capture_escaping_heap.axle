@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// A closure that captures a scalar parameter and is RETURNED escapes its
+// creating frame, so escape analysis stamps a heap environment. The owner of
+// each returned closure frees its environment exactly once — calling an
+// earlier closure again proves its env was not freed prematurely.
+fn make_adder(n : i32) : (i32) => i32 {
+    return (x : i32) => x + n;
+}
+
+fn apply(f : (i32) => i32, x : i32) : i32 {
+    return f(x);
+}
+
+fn main() : i32 {
+    let add7 : (i32) => i32 = make_adder(7);
+    let add100 : (i32) => i32 = make_adder(100);
+    if (add7(3) != 10) { return 1; }
+    if (add100(1) != 101) { return 2; }
+    // add7's environment must still be live here.
+    if (add7(5) != 12) { return 3; }
+
+    // A capturing closure passed straight into a higher-order call.
+    let bias : i32 = 40;
+    if (apply((x : i32) => x + bias, 2) != 42) { return 4; }
+    return 0;
+}

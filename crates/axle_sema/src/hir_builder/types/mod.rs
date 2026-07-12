@@ -17,29 +17,22 @@
 //! - `AxleType::Error` silently becomes `HirType::Unit`: the parser
 //!   has already reported its syntactic issue.
 //!
-//! ## Three `AxleType` walkers
+//! ## Two `AxleType` walkers
 //!
-//! Three manual descents over the `AxleType` tree coexist, each with a
-//! distinct purpose — they must evolve together when a wrapper variant is
-//! added:
+//! Two manual descents over the `AxleType` tree coexist — both exhaustive,
+//! so adding a wrapper variant breaks the build on each:
 //!
-//! 1. `named_refs::collect_named_refs` — gathers every referenced type
-//!    name (exhaustive match; a new variant breaks the build).
-//! 2. `type_params::resolve_with_type_params` — rewrites `TypeParam`
-//!    occurrences; intentionally `_ => None` for the shapes it doesn't
-//!    handle (it does NOT descend `Tuple` / `Function`, unlike the other
-//!    two).
-//! 3. `ResolveCtx::resolve` — the final `AxleType → HirType` resolution
-//!    (exhaustive).
-//!
-//! Adding a wrapper variant obliges updating all three; only (1) and (3)
-//! break at compile time, so (2)'s coverage is the drift surface to check.
+//! 1. `named_refs::collect_named_refs` — gathers every referenced type name
+//!    (drives lazy stdlib synthesis).
+//! 2. `ResolveCtx::resolve` — the final `AxleType → HirType` resolution. It is
+//!    threaded the in-scope generic-parameter names (`type_params`) and
+//!    rewrites a matching `Named` to `TypeParam` wherever it nests, so there
+//!    is a single type-parameter resolver.
 
 use super::{stdlib_class, tables};
 
 mod named_refs;
 mod names;
-mod type_params;
 
 use super::ctx::{IdTable, LowerCtx, SignatureTable};
 use crate::SemanticError;
@@ -52,7 +45,16 @@ use axle_hir::{ArraySize, FunctionSig, HirType};
 use named_refs::collect_named_refs;
 use names::builtin_generic_wrapper;
 pub(crate) use names::parse_simd_vec_name;
-use type_params::resolve_with_type_params;
+
+/// Position of `name` in a positional type-parameter list, as the
+/// `u32` index a `HirType::TypeParam` carries. First match wins, so an
+/// outer parameter shadows an inner one of the same name. This is the
+/// single home of the type-parameter shadowing rule: both the read-only
+/// resolver (`ResolveCtx::resolve_named`) and [`LowerCtx::lookup_type_param`]
+/// delegate here, so the two lookups cannot drift.
+pub(super) fn type_param_index(params: &[String], name: &str) -> Option<u32> {
+    params.iter().position(|p| p == name).map(|i| i as u32)
+}
 
 /// Resolve an `AxleType` into its `HirType` counterpart.
 ///
@@ -117,15 +119,10 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
             let _ = stdlib_class::synthesize_trait(ctx, &name, span);
         }
     }
-    // Type-param scope intercept: walk the AST tree and rewrite
-    // every `Named { name }` whose `name` is in scope into the
-    // `TypeParam` HIR variant. Done before the read-only resolver
-    // so we don't have to thread the scope into `resolve_type_in`.
-    if !ctx.type_param_scope.is_empty() {
-        if let Some(ty_hir) = resolve_with_type_params(ctx, ty) {
-            return ty_hir;
-        }
-    }
+    // Type parameters are resolved by the canonical `resolve_type_in` below,
+    // which is threaded `ctx.type_param_scope` and rewrites a `Named` matching
+    // an in-scope parameter to `TypeParam` wherever it nests (`T`, `T[]`,
+    // `(T, T) => i32`).
     // Generic-class instantiation: if the AST type is `Name<args>`
     // where `Name` is a generic class, resolve the args, build
     // (or retrieve cached) the instantiation, and return a
@@ -146,6 +143,7 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
         &ctx.naming.sigs,
         &mut ctx.errors,
         ctx.is_stdlib_module,
+        &ctx.type_param_scope,
         ty,
         span,
     )
@@ -172,6 +170,7 @@ pub(crate) fn resolve_type_silent(ctx: &LowerCtx, ty: &AxleType, span: Span) -> 
         &ctx.naming.sigs,
         &mut sink,
         ctx.is_stdlib_module,
+        &ctx.type_param_scope,
         ty,
         span,
     )
@@ -194,6 +193,7 @@ pub(crate) fn resolve_type_in(
     sigs: &SignatureTable,
     errors: &mut Vec<SemanticError>,
     is_stdlib_module: bool,
+    type_params: &[String],
     ty: &AxleType,
     span: Span,
 ) -> HirType {
@@ -202,6 +202,7 @@ pub(crate) fn resolve_type_in(
         sigs,
         errors,
         is_stdlib_module,
+        type_params,
         span,
     };
     ctx.resolve(ty)
@@ -216,6 +217,12 @@ struct ResolveCtx<'a> {
     sigs: &'a SignatureTable,
     errors: &'a mut Vec<SemanticError>,
     is_stdlib_module: bool,
+    /// In-scope generic type-parameter names, positional — a bare `Named`
+    /// matching one resolves to `TypeParam(index)`. Threaded so this
+    /// read-only resolver rewrites a type-param anywhere it nests
+    /// (`T`, `T[]`, `(T, T) => i32`), consistently with the `&mut`
+    /// [`resolve_type`] entry (threaded from `ctx.type_param_scope`).
+    type_params: &'a [String],
     span: Span,
 }
 
@@ -350,6 +357,13 @@ impl<'a> ResolveCtx<'a> {
             return self.resolve_builtin_generic(name, inner);
         }
         if generic_args.is_empty() {
+            // A bare name matching an in-scope generic parameter is a
+            // `TypeParam` — checked before the SIMD-sugar and user-type
+            // lookups so a class type parameter never collides with a
+            // same-named registered type.
+            if let Some(i) = type_param_index(self.type_params, name) {
+                return HirType::TypeParam(i);
+            }
             if let Some(vec_ty) = parse_simd_vec_name(name) {
                 return vec_ty;
             }

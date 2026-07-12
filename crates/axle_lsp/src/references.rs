@@ -138,7 +138,7 @@ impl HirVisit for CursorClassifier {
                     HirCallTarget::TraitMethod { trait_id, .. } => Some(RefTarget::Type(trait_id)),
                     HirCallTarget::Builtin(_)
                     | HirCallTarget::VectorBuiltin { .. }
-                    | HirCallTarget::Lambda(_)
+                    | HirCallTarget::Indirect(_)
                     | HirCallTarget::Import(_) => None,
                 },
                 HirExprKind::Field(fe) | HirExprKind::SafeField(fe) => Some(RefTarget::Field {

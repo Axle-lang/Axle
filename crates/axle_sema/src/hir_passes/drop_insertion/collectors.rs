@@ -301,6 +301,13 @@ impl HirVisit for MovedOutCollector<'_> {
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            // A `Closure` literal copies its scalar captures into a fresh
+            // environment rather than adopting a source local's storage;
+            // `EnvCapture` reads the env in a hoisted body. Neither moves a
+            // source local out of this scope.
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
             | HirExprKind::Error => {}
         }
     }

@@ -159,7 +159,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
                 | HirCallTarget::TraitMethod { .. }
                 | HirCallTarget::Builtin(_)
                 | HirCallTarget::VectorBuiltin { .. }
-                | HirCallTarget::Lambda(_)
+                | HirCallTarget::Indirect(_)
                 | HirCallTarget::Import(_) => {
                     // Sema's E0713 rejects these call-target shapes
                     // before they reach codegen.

@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// Indirect calls on any function-typed callee expression, not just a bare
+// identifier: the result of a call (`makeAdder()(x)`), and a function value
+// returned from a function then called through a local. Each callee lowers to
+// a value of `HirType::Function` and the call routes to `HirCallTarget::Indirect`.
+fn makeInc() : (i32) => i32 {
+    return (x : i32) => x + 1;
+}
+
+fn chooseOp(pick : i32) : (i32, i32) => i32 {
+    if (pick == 0) { return (a : i32, b : i32) => a + b; }
+    return (a : i32, b : i32) => a * b;
+}
+
+fn main() : i32 {
+    // Call the result of a call directly.
+    if (makeInc()(41) != 42) { return 1; }
+
+    // Function value returned from a function, bound then called.
+    let op : (i32, i32) => i32 = chooseOp(1);
+    if (op(6, 7) != 42) { return 2; }
+    if (chooseOp(0)(40, 2) != 42) { return 3; }
+    return 0;
+}

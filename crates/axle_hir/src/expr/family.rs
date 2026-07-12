@@ -49,7 +49,7 @@ pub enum ExprFamily {
     /// `Spawn`, `AsyncBlock`, `Await`, `TaskIsAlive`, `FutureIsDone`,
     /// `AwaitTimeout`, `CoroCreate`.
     Concurrency,
-    /// `Lambda`.
+    /// `Lambda`, `FnValue` — function-value expressions.
     Lambda,
     /// `Error` — sema already diagnosed.
     Error,
@@ -77,6 +77,7 @@ impl HirExprKind {
             | HirExprKind::Index(_)
             | HirExprKind::ScopedPath { .. }
             | HirExprKind::SelfExpr
+            | HirExprKind::EnvCapture(_)
             | HirExprKind::TupleAccess { .. } => ExprFamily::Place,
 
             HirExprKind::ArithBinary(_)
@@ -132,7 +133,9 @@ impl HirExprKind {
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_) => ExprFamily::Concurrency,
 
-            HirExprKind::Lambda(_) => ExprFamily::Lambda,
+            HirExprKind::Lambda(_) | HirExprKind::FnValue(_) | HirExprKind::Closure(_) => {
+                ExprFamily::Lambda
+            }
 
             HirExprKind::Error => ExprFamily::Error,
         }

@@ -102,6 +102,18 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirStmtKind::DropEnumPayload { local, enum_ty } => {
             drop_enum::lower_drop_enum_payload(cg, *local, *enum_ty)
         }
+        HirStmtKind::DropClosureEnv {
+            env_local,
+            tier,
+            field_tys,
+            owned_fields,
+        } => crate::hir_codegen::closures::lower_drop_closure_env(
+            cg,
+            *env_local,
+            *tier,
+            field_tys,
+            owned_fields,
+        ),
 
         // Statements whose runtime implementation is pending fail
         // loudly with `CodegenError::Unsupported` — silently walking

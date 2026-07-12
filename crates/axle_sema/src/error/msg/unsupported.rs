@@ -14,10 +14,46 @@ use crate::error::SemanticError;
 impl SemanticError {
     def_error!(
         lambda_not_implemented() = E0700,
-        "lambdas / closures are not yet implemented",
-        hint = "Use a top-level `fn` and pass it by name. \
-                Lambda lowering (capture analysis + closure conversion) \
-                is queued."
+        "capturing `self` or a nested capturing closure is not yet supported",
+        hint = "A lambda may capture an enclosing local or parameter by value \
+                (a scalar), but it cannot capture `self`, and a capturing \
+                lambda cannot be nested inside another lambda. Pass the value \
+                you need as a parameter instead; these cases are queued."
+    );
+
+    def_error!(
+        closure_capture_owning_value() = E0731,
+        "a lambda cannot yet capture an owning or non-scalar value by value",
+        hint = "Today a lambda captures only by-value scalars (`i32`, `f64`, \
+                `bool`, …). Capturing a `string`, an array, a class instance, \
+                or another owning value is queued. Pass it as a parameter, or \
+                capture a scalar derived from it."
+    );
+
+    def_error!(
+        closure_capture_written() = E0733,
+        "cannot assign to a captured variable — captures are by value",
+        hint = "A lambda captures an enclosing binding by copying its value, so \
+                a write inside the lambda would not be visible outside it. \
+                Return the new value from the lambda, or operate on a \
+                parameter you pass in."
+    );
+
+    def_error!(
+        closure_in_concurrency() = E0734,
+        "a capturing closure cannot yet cross a `spawn` or `await`",
+        hint = "A closure's captured environment is owned by the creating \
+                frame, so passing it to `spawn` or holding it live across \
+                `await` could outlive that frame. Pass the captured values as \
+                explicit arguments instead; this case is queued."
+    );
+
+    def_error!(
+        lambda_param_type_unresolved() = E0730,
+        "cannot infer the type of a lambda parameter",
+        hint = "Annotate the parameters (`(x : i32, y : i32) => …`), or pass \
+                the lambda where its function type is known (a call argument \
+                against a `(T, T) => …` parameter, or a typed `let`)."
     );
 
     def_error!(

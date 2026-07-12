@@ -144,6 +144,18 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
                 cc.frame_type = self.tid(cc.frame_type);
                 cc.resume = (self.map_fid)(cc.resume);
             }
+            // A function value references a top-level function by id — retarget
+            // it when function ids are remapped (a stale id would call the
+            // wrong function).
+            HirExprKind::FnValue(fid) => *fid = (self.map_fid)(*fid),
+            // A capturing closure references its hoisted body by id and
+            // carries the captured field types — retarget both.
+            HirExprKind::Closure(c) => {
+                c.fid = (self.map_fid)(c.fid);
+                for capture in &mut c.captures {
+                    capture.ty = self.ty(&capture.ty);
+                }
+            }
             // Everything else embeds no type/id beyond `expr.ty` and its
             // sub-expressions.
             HirExprKind::IntLiteral(_)
@@ -188,6 +200,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirExprKind::FutureIsDone(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::Lambda(_)
+            | HirExprKind::EnvCapture(_)
             | HirExprKind::Error => {}
         }
         crate::visitor::walk_hir_expr_mut(self, expr);
@@ -228,6 +241,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::Block(_)
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::Error => {}
@@ -249,9 +263,11 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             HirCallTarget::Constructor(class) => *class = self.tid(*class),
             HirCallTarget::TraitMethod { trait_id, .. } => *trait_id = self.tid(*trait_id),
             HirCallTarget::Function(fid) => *fid = (self.map_fid)(*fid),
+            // `Indirect`'s callee is a sub-expression walked by
+            // `walk_hir_expr_mut`, so its embedded ids are retargeted there.
             HirCallTarget::Builtin(_)
             | HirCallTarget::VectorBuiltin { .. }
-            | HirCallTarget::Lambda(_)
+            | HirCallTarget::Indirect(_)
             | HirCallTarget::Import(_) => {}
         }
     }
@@ -366,13 +382,11 @@ mod tests {
             rewrite_match_arms: true,
         };
         rw.visit_call_target(&mut t);
-        assert_eq!(
+        assert!(matches!(
             t,
-            HirCallTarget::Method {
-                class: tid(11),
-                method: MethodId::new(1),
-            }
-        );
+            HirCallTarget::Method { class, method }
+                if class == tid(11) && method == MethodId::new(1)
+        ));
     }
 
     #[test]

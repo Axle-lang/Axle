@@ -19,12 +19,24 @@ language and `axle-lsp`.
   document highlight, rename (with `prepareRename`), document & workspace
   symbols, signature help, inlay hints, folding ranges, selection ranges,
   code actions, and call hierarchy.
-- **Precise semantic highlighting** — 14 token types
-  (variable, parameter, function, method, property, type, string,
-  number, keyword, class, interface, enum, enumMember, namespace) × 8
-  modifiers (declaration, definition, readonly, static, async, abstract,
-  deprecated, documentation), themed for the built-in Dark+ / Light+
-  themes via `contributes.semanticTokenScopes`.
+- **Precise semantic highlighting** — the full 15 token types
+  (variable, parameter, function, method, property, type, typeParameter,
+  string, number, keyword, class, interface, enum, enumMember, namespace)
+  × 6 modifiers (declaration, definition, readonly, static, async,
+  abstract). The legend advertises exactly the set the server emits —
+  generic parameters (`fn id<T>` / `class Box<T>`) now colour as
+  `typeParameter`. Every type is mapped to a TextMate scope via
+  `contributes.semanticTokenScopes` (so any theme colours it through its
+  own rules), with a curated Dark+ / Light+ default palette in
+  `configurationDefaults`.
+- **Coherent colour scheme** — a TypeScript-flavoured palette with
+  Rust-leaning choices: types / classes / enums / traits in teal
+  (interfaces and generic parameters italic), functions and methods in
+  yellow, variables / properties / parameters in the editor's light blue
+  (`#9CDCFE`), constants and enum members in a distinct constant blue
+  (`#4FC1FF`) rather than the keyword colour, and the fallback TextMate
+  grammar aligned so the look is stable whether or not semantic tokens are
+  live.
 - **Document formatting** — full-document `textDocument/formatting` backed
   by the `axle_fmt` crate, configurable per project through the `axle.toml`
   `[fmt]` table (line width, indent, brace placement, trailing comma,
@@ -84,7 +96,11 @@ language and `axle-lsp`.
 - **Grammar accuracy.** The SIMD rule now matches the parser's full set
   (`<i8|i16|i32|i64|f32|f64>x<2|4|8|16|32|64>`); the annotation list is
   the real set (`@vectorize`, `@unroll`, `@noalias`, `@link_name`); the
-  negated type test `!is` is highlighted.
+  negated type test `!is` is highlighted. The reserved-word set is now
+  aligned with the lexer `KEYWORDS` source of truth: the receiver keyword
+  `self` is highlighted (was mis-set to `this`), and the non-reserved
+  words `abstract` / `extends` / `implements` are no longer coloured as
+  keywords (inheritance and trait conformance are written with `:`).
 - **Project-aware analysis**: `use crate::…` resolves across sibling
   modules; goto / references / `workspace/symbol` cross project files;
   saving refreshes cross-file diagnostics.

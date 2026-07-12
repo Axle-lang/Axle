@@ -2,15 +2,17 @@
 //!
 //! `HirCallTarget::Function` dispatches to the registered user
 //! function. `HirCallTarget::Builtin` delegates to
-//! [`super::builtins::lower_builtin_call`]. A `Lambda` target is an
-//! internal error (sema rejects lambdas with E0700) and an `Import`
-//! target is `Unsupported` (deferred link-time resolution).
+//! [`super::builtins::lower_builtin_call`]. `HirCallTarget::Indirect`
+//! loads a function value and emits an indirect call from its stamped
+//! `FunctionSig`. An `Import` target is `Unsupported` (deferred link-time
+//! resolution).
 
 use super::ProgramCodegen;
 use super::{allocation, args, builtins, exceptions};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers;
-use crate::labels::LL_CALL;
+use crate::labels::{LL_CALL, LL_FNVAL_CODE, LL_FNVAL_ENV};
+use axle_codegen_kernel::expect_struct;
 use axle_hir::{CallEffect, HirCallTarget, HirExpr, HirNodeId, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -83,16 +85,64 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             // and escape analysis found no stack candidate".
             allocation::heap_alloc(cg, *ty, args, expr_id)
         }
-        // Lambda is rejected by sema's `checks::unsupported_features`
-        // with E0700, so reaching this arm means the check was bypassed
-        // — fail loudly as an internal error. Import targets are a
-        // sema-time citizen (deferred link-time resolution); codegen
-        // surfaces `Unsupported` for them.
-        HirCallTarget::Lambda(_) => Err(internal_err(msg::LAMBDA_LEAKED_PAST_SEMA)),
+        // Indirect call through a function value (a hoisted lambda / function
+        // reference held in a local, param, or field). The callee's
+        // `FunctionSig` — stamped on its `HirType::Function` — gives the LLVM
+        // signature; codegen loads the pointer and emits an indirect call.
+        HirCallTarget::Indirect(callee) => {
+            lower_indirect_call(cg, callee, args, result_ty, expr_id)
+        }
+        // Import targets are a sema-time citizen (deferred link-time
+        // resolution); codegen surfaces `Unsupported` for them.
         HirCallTarget::Import(_) => Err(unsupported(msg::call_target_not_implemented(
             std::mem::discriminant(target),
         ))),
     }
+}
+
+/// Lower an indirect call through a function value. The callee expression is
+/// lowered to a function pointer and invoked with the LLVM signature built
+/// from its stamped `FunctionSig`. There is no resolvable callee
+/// `FunctionId`, so the post-call unwind check is always emitted
+/// (conservative — mirrors `hir_analyses::may_throw`'s `Indirect` arm).
+fn lower_indirect_call<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    callee: &HirExpr,
+    args: &[HirExpr],
+    result_ty: &HirType,
+    expr_id: HirNodeId,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let HirType::Function(sig) = &callee.ty else {
+        return Err(internal_err(msg::INDIRECT_CALLEE_NOT_FUNCTION));
+    };
+    let param_refs: Vec<&HirType> = sig.params.iter().collect();
+    // The callee's `code` pointer takes the fixed ABI
+    // `ret (params…, ptr env)` — the same convention every function
+    // value's code pointer is built with. Not re-derived per value.
+    let fn_ty = cg
+        .mcg
+        .type_mapper
+        .closure_code_fn_type(&sig.return_type, &param_refs)?;
+    // The callee lowers to a fat `{ code, env }` value: field 0 is the
+    // code pointer, field 1 the environment passed as the trailing arg.
+    let callee_val = cg.lower_expr(callee)?;
+    let fat = expect_struct(callee_val, "indirect call callee is a fat function value")?;
+    let (code, env) = cg
+        .ir()
+        .split_fat_pointer(fat, LL_FNVAL_CODE, LL_FNVAL_ENV)?;
+    let lowered = args::lower_args(cg, args)?;
+    let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+        Vec::with_capacity(lowered.len() + 1);
+    call_args.extend(lowered);
+    call_args.push(env.into());
+    let site = cg.ir().call_indirect(fn_ty, code, &call_args, LL_CALL)?;
+    let result = match (llvm_helpers::call_site_basic(site), result_ty) {
+        (Some(v), _) => v,
+        (None, HirType::Unit) => cg.unit_placeholder(),
+        (None, _) => return Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
+    };
+    exceptions::emit_post_call_unwind_check(cg, Some(expr_id))?;
+    Ok(result)
 }
 
 fn lower_llvm_call<'ctx, 'hir>(

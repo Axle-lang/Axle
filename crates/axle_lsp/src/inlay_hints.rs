@@ -13,9 +13,13 @@
 //!   (no `: T` spelled in source), placed immediately after the parameter
 //!   name so `(x) => …` renders as `(x[: T]) => …`. A parameter that
 //!   already spells its type (`(x: i32) => …`) gets none, for the same
-//!   reason the annotated `let` does. Because every lambda parameter
-//!   shares the lambda's span, the `(params)` head is scanned in the
-//!   source to anchor each hint and to spot the explicit `:`.
+//!   reason the annotated `let` does. A lambda is hoisted to a top-level
+//!   function and appears at its use site as a `FnValue` (non-capturing)
+//!   or `Closure` (capturing): the inferred parameter types are read off
+//!   that callee, and the `(params)` head is scanned from the reference's
+//!   span to anchor each hint and to spot the explicit `:`. The guard that
+//!   the span begins with `(` keeps a bare named-function value
+//!   (`let g = foo;`), which shares the `FnValue` kind, off this path.
 //! - **Parameter-name hints** at call sites, one `name:` per positional
 //!   argument, placed immediately before the argument. Emitted for both
 //!   free-function and instance-method calls: an instance method's
@@ -33,11 +37,14 @@ use crate::conversions::to_tower_range;
 use crate::document::Document;
 use axle_diagnostics::{SourceId, Span};
 use axle_hir::{
-    walk_hir_program, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-    HirLambda, HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, HirVisit, TypeId,
+    walk_hir_program, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
+    HirFunction, HirLambda, HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVisit, TypeId,
 };
 use ropey::Rope;
 use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position, Range};
+
+mod anchors;
+use anchors::{build_hint, lambda_param_region, name_end_anchor, starts_with_paren};
 
 pub fn hints_in_range(doc: &Document, range: Range) -> Vec<InlayHint> {
     let Some(report) = &doc.report else {
@@ -138,8 +145,15 @@ impl<'a> HirVisit for Collector<'a> {
             && e.span.start() < self.visible_end
             && e.span.end() > self.visible_start
         {
-            if let HirExprKind::Call(call) = &e.kind {
-                self.collect_param_hints(call);
+            match &e.kind {
+                HirExprKind::Call(call) => self.collect_param_hints(call),
+                // A lambda is hoisted to a top-level function and referenced
+                // here as a `FnValue` (non-capturing) or `Closure`
+                // (capturing); its inferred parameter types live on that
+                // callee, surfaced as `: T` hints on the source head.
+                HirExprKind::FnValue(fid) => self.collect_hoisted_lambda_hints(e.span, *fid),
+                HirExprKind::Closure(c) => self.collect_hoisted_lambda_hints(e.span, c.fid),
+                _ => {}
             }
         }
         axle_hir::walk_hir_expr(self, e);
@@ -174,7 +188,7 @@ impl<'a> Collector<'a> {
             HirCallTarget::Builtin(_)
             | HirCallTarget::Constructor(_)
             | HirCallTarget::VectorBuiltin { .. }
-            | HirCallTarget::Lambda(_)
+            | HirCallTarget::Indirect(_)
             | HirCallTarget::Import(_) => return,
         };
         let Some(callee) = crate::signature_help::resolve_callee(call, self.hir) else {
@@ -247,7 +261,8 @@ impl<'a> Collector<'a> {
         {
             return;
         }
-        let Some((region, region_start)) = lambda_param_region(self.rope, lambda) else {
+        let Some((region, region_start)) = lambda_param_region(self.rope, lambda.span.start())
+        else {
             return;
         };
         // Walk the params and the comma-separated source segments in
@@ -255,6 +270,43 @@ impl<'a> Collector<'a> {
         // so a stray segment never mislabels a parameter.
         let mut seg_start = 0usize;
         for (param, segment) in lambda.params.iter().zip(region.split(',')) {
+            if !segment.contains(':') {
+                if let Some(anchor) = name_end_anchor(segment, seg_start, region_start) {
+                    if let Some(hint) = self.lambda_type_hint(param, anchor) {
+                        self.hints.push(hint);
+                    }
+                }
+            }
+            seg_start += segment.len() + 1; // +1 for the `,` delimiter
+        }
+    }
+
+    /// Emit `: T` type hints for a lambda hoisted to the top-level function
+    /// `fid` and referenced at `lambda_span` (a `FnValue` / `Closure`). The
+    /// same node kinds also back a bare named-function value
+    /// (`let g = foo;`), whose span is an identifier rather than a `(…)`
+    /// head — so a leading `(` is required before scanning, and the source
+    /// parameter list must line up one-for-one with the callee's, so a hint
+    /// is never anchored onto an unrelated `(` further down the line (a
+    /// capturing closure's synthetic env slot, a nearby call).
+    fn collect_hoisted_lambda_hints(&mut self, lambda_span: Span, fid: FunctionId) {
+        if lambda_span.source() != self.source || !starts_with_paren(self.rope, lambda_span.start())
+        {
+            return;
+        }
+        let Some(callee) = self.hir.functions.get(fid.0 as usize) else {
+            return;
+        };
+        let Some((region, region_start)) = lambda_param_region(self.rope, lambda_span.start())
+        else {
+            return;
+        };
+        let segments: Vec<&str> = region.split(',').collect();
+        if segments.len() != callee.params.len() {
+            return;
+        }
+        let mut seg_start = 0usize;
+        for (param, segment) in callee.params.iter().zip(&segments) {
             if !segment.contains(':') {
                 if let Some(anchor) = name_end_anchor(segment, seg_start, region_start) {
                     if let Some(hint) = self.lambda_type_hint(param, anchor) {
@@ -309,127 +361,4 @@ impl<'a> Collector<'a> {
             data: None,
         })
     }
-}
-
-fn build_hint(
-    stmt_span: Span,
-    decl: &HirVariableDecl,
-    rope: &Rope,
-    source_map: &axle_diagnostics::SourceMap,
-    hir: &axle_hir::HirProgram,
-) -> Option<InlayHint> {
-    // Anchor the hint just before the assignment `=`. Bound the search
-    // to the declaration's left-hand side — statement start up to the
-    // initializer's start — so the only `=` it can find is the
-    // assignment one. A `=` inside a string / char literal on the RHS
-    // (`let s = "a=b";`) lives past `lhs_end` and can't be mistaken for
-    // it. Without an initializer there's no `=`, hence no hint.
-    let lhs_end = decl.init.as_ref().map(|e| e.span.start())?;
-    let head = rope_slice(rope, stmt_span.start(), lhs_end)?;
-    let eq_off = head.find('=')?;
-    // Skip a declaration that already carries an explicit type: in the
-    // `let`/`const` grammar the only `:` before the `=` is the
-    // type-annotation separator (`let x : i64 = …`). Inferred
-    // declarations (`let x = …`) have none, and only those get a hint —
-    // otherwise the label would just echo the type already on screen.
-    if head.get(..eq_off).is_some_and(|h| h.contains(':')) {
-        return None;
-    }
-    let ty = &decl.ty;
-    // A zero-width span at the `=` byte; the hint renders just before it.
-    // Drop the hint (rather than mis-anchor at column 0) if the offset
-    // can't be represented — unreachable for a real LHS, but cheap.
-    let anchor_byte = stmt_span.start() + u32::try_from(eq_off).ok()?;
-    let anchor_span = Span::with_source(stmt_span.source(), anchor_byte, anchor_byte);
-    let range_start = to_tower_range(source_map.span_to_lsp_range(anchor_span)?).start;
-    let ty_str = crate::render::render_type(hir, ty);
-
-    Some(InlayHint {
-        position: Position {
-            line: range_start.line,
-            character: range_start.character,
-        },
-        label: InlayHintLabel::String(format!(": {} ", ty_str)),
-        kind: Some(InlayHintKind::TYPE),
-        text_edits: None,
-        tooltip: None,
-        padding_left: None,
-        padding_right: None,
-        data: None,
-    })
-}
-
-/// A lambda head longer than this isn't a real parameter list — bail out
-/// rather than scan the rest of a large buffer when a recovered HIR's
-/// parens don't balance.
-const MAX_LAMBDA_HEAD_BYTES: usize = 4096;
-
-/// The source text *between* a lambda's head `(` and its matching `)`,
-/// plus the absolute byte offset of the first character past the `(`. The
-/// lambda span covers only the `(` token, so the rope is scanned forward
-/// from it tracking bracket depth — a `(`/`)` in the body can't close the
-/// list early, and the matching `)` ends it. `None` for a lambda with no
-/// parenthesised head, or an unbalanced one within the scan bound.
-fn lambda_param_region(rope: &Rope, lambda: &HirLambda) -> Option<(String, u32)> {
-    let start = lambda.span.start() as usize;
-    if start >= rope.len_bytes() {
-        return None;
-    }
-    let mut byte = 0usize; // byte offset within the slice, from `start`
-    let mut open_at: Option<usize> = None; // slice offset of the head `(`
-    let mut depth = 0i32;
-    let mut region = String::new();
-    for c in rope.byte_slice(start..).chars() {
-        match c {
-            '(' => {
-                depth += 1;
-                open_at.get_or_insert(byte);
-            }
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    let region_start = u32::try_from(start + open_at? + 1).ok()?;
-                    return Some((region, region_start));
-                }
-            }
-            _ => {}
-        }
-        // Accumulate everything strictly inside the head parens.
-        if open_at.is_some_and(|o| byte > o) {
-            region.push(c);
-        }
-        byte += c.len_utf8();
-        if byte > MAX_LAMBDA_HEAD_BYTES {
-            return None;
-        }
-    }
-    None
-}
-
-/// Absolute byte offset just past the parameter name in one comma-split
-/// segment of a lambda head (`seg_start` is the segment's byte offset
-/// within the region, `region_start` the region's absolute byte offset).
-/// `None` for a segment with no leading identifier (an empty or malformed
-/// slot).
-fn name_end_anchor(segment: &str, seg_start: usize, region_start: u32) -> Option<u32> {
-    let leading = segment.len() - segment.trim_start().len();
-    let rest = segment.get(leading..)?;
-    let name_len = rest
-        .char_indices()
-        .find(|(_, c)| !(c.is_ascii_alphanumeric() || *c == '_'))
-        .map_or(rest.len(), |(i, _)| i);
-    if name_len == 0 {
-        return None;
-    }
-    let end_in_region = seg_start + leading + name_len;
-    region_start.checked_add(u32::try_from(end_in_region).ok()?)
-}
-
-fn rope_slice(rope: &Rope, start: u32, end: u32) -> Option<String> {
-    let s = start as usize;
-    let e = end as usize;
-    if e > rope.len_bytes() {
-        return None;
-    }
-    Some(rope.byte_slice(s..e).to_string())
 }

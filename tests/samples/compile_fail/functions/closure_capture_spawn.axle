@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0734
+// A capturing closure cannot cross a `spawn`: its environment is owned by the
+// creating frame and would dangle on the spawned thread.
+fn run(f : (i32) => i32) : i32 { return f(1); }
+fn main() : i32 {
+    let n : i32 = 5;
+    let c : (i32) => i32 = (x : i32) => x + n;
+    let t : Task<i32> = spawn run(c);
+    return t.join();
+}

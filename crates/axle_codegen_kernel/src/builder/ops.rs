@@ -8,7 +8,7 @@
 
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::BuilderError;
-use inkwell::types::{BasicType, BasicTypeEnum, FloatType, IntType, PointerType};
+use inkwell::types::{BasicType, BasicTypeEnum, FloatType, FunctionType, IntType, PointerType};
 use inkwell::values::{
     AggregateValue, AggregateValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum,
     CallSiteValue, FloatValue, FunctionValue, GlobalValue, InstructionValue, IntMathValue,
@@ -232,6 +232,25 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         name: &str,
     ) -> IrResult<CallSiteValue<'ctx>> {
         Ok(self.builder.build_call(function, args, name)?)
+    }
+
+    /// Emit an indirect `call` through a function pointer, given the callee's
+    /// LLVM `fn_ty` signature. Used for calling a first-class function value
+    /// (a lambda / function reference) whose concrete callee is not known at
+    /// build time.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn call_indirect(
+        &self,
+        fn_ty: FunctionType<'ctx>,
+        fn_ptr: PointerValue<'ctx>,
+        args: &[BasicMetadataValueEnum<'ctx>],
+        name: &str,
+    ) -> IrResult<CallSiteValue<'ctx>> {
+        Ok(self
+            .builder
+            .build_indirect_call(fn_ty, fn_ptr, args, name)?)
     }
 
     /// `memset(dest, val, size)` with `dest` aligned to `align` bytes.

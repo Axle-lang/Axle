@@ -359,6 +359,30 @@ impl Walker<'_> {
                 .is_some_and(|&fresh| fresh)
         })
     }
+
+    /// `true` when `init` is a `Call` to a function that provably returns a
+    /// fresh heap-env closure (`returns_owned_closure`). Gates the
+    /// `Call`-init `DropClosureEnv` registration — the mirror of
+    /// [`Self::call_returns_fresh_owned`] for closure environments.
+    pub(super) fn call_returns_owned_closure(&self, init: Option<&HirExpr>) -> bool {
+        self.closure_env_drop_of(init).is_some()
+    }
+
+    /// The env-teardown layout of the heap-env closure `init`'s callee
+    /// returns, or `None` when `init` is not such a call. Resolves the
+    /// callee through `facts` and reads its stamped `returns_owned_closure`
+    /// entry so the caller's `DropClosureEnv` releases the exact co-owned
+    /// `Shared<T>` fields.
+    pub(super) fn closure_env_drop_of(
+        &self,
+        init: Option<&HirExpr>,
+    ) -> Option<super::ClosureEnvDrop> {
+        let HirExprKind::Call(call) = &init?.kind else {
+            return None;
+        };
+        let fid = self.facts.resolve(&call.target)?;
+        self.returns_owned_closure.get(fid as usize)?.clone()
+    }
 }
 
 /// Collect the `HirNodeId` of every `Call` expression in a subtree.
@@ -525,6 +549,7 @@ mod tests {
         owning_enums: HashSet<TypeId>,
         facts: OwnershipFacts,
         returns_owned_fresh: Vec<bool>,
+        returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>>,
         unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
     }
 
@@ -537,6 +562,7 @@ mod tests {
                 owning_enums: HashSet::new(),
                 facts: OwnershipFacts::from_tables(Vec::new(), Vec::new()),
                 returns_owned_fresh: Vec::new(),
+                returns_owned_closure: Vec::new(),
                 unwind_stamps: HashMap::new(),
             }
         }
@@ -564,10 +590,13 @@ mod tests {
                 moved_out: HashSet::new(),
                 explicit_freed: HashSet::new(),
                 array_drops: HashMap::new(),
+                owned_closure_env_locals: HashSet::new(),
+                owned_closure_env_drops: HashMap::new(),
                 owning_enums: &self.owning_enums,
                 owned_enum_locals: HashSet::new(),
                 facts: &self.facts,
                 returns_owned_fresh: &self.returns_owned_fresh,
+                returns_owned_closure: &self.returns_owned_closure,
                 unwind_stamps: &mut self.unwind_stamps,
                 reclaim_locals: HashSet::new(),
                 reclaim_flow_sites: HashSet::new(),

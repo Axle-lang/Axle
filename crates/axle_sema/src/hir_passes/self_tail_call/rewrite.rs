@@ -126,6 +126,7 @@ impl Tre<'_> {
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)
@@ -188,6 +189,7 @@ impl Tre<'_> {
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)

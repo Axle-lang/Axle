@@ -261,6 +261,27 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             // the lambdas list so a value links to its body.
             let _ = write!(out, "lambda#{}", id.0);
         }
+        HirExprKind::FnValue(fid) => {
+            // The address of a top-level function (a hoisted lambda or a
+            // named function referenced as a value).
+            let _ = write!(out, "fn#{}", fid.0);
+        }
+        HirExprKind::Closure(c) => {
+            // A capturing closure: its hoisted body id and the captured
+            // environment tier, so a dump shows both the code and the
+            // env-storage decision sema stamped.
+            let _ = write!(out, "closure#{}[{:?}](", c.fid.0, c.env_tier);
+            for (i, capture) in c.captures.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                let _ = write!(out, "{:?}", capture.source);
+            }
+            out.push(')');
+        }
+        HirExprKind::EnvCapture(i) => {
+            let _ = write!(out, "env#{}", i);
+        }
         HirExprKind::Error => out.push_str("<error>"),
     }
 }
@@ -356,10 +377,14 @@ fn call_target_str(program: &HirProgram, t: &HirCallTarget) -> String {
             // user-visible surface `f32x8.splat` etc.
             format!("@vec.{}.{}", shape.name(), op.method_name())
         }
-        // `HirCallTarget::Lambda` carries a `LocalId` (a closure captured
-        // in a local slot), not a `LambdaId` — spell it `local#{}()` so it
-        // does not collide with the `lambda#` rendering of a `LambdaId`.
-        HirCallTarget::Lambda(id) => format!("local#{}()", id.0),
+        // `HirCallTarget::Indirect` carries the callee function-value
+        // expression — render it as `<expr>()` so the indirect call site
+        // reads distinctly from a direct one.
+        HirCallTarget::Indirect(callee) => {
+            let mut inner = String::new();
+            write_expr(&mut inner, program, callee);
+            format!("{inner}()")
+        }
         HirCallTarget::Import(id) => format!("import#{:?}", id),
     }
 }

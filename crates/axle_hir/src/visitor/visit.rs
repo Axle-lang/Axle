@@ -3,7 +3,9 @@
 //! strictly parallel so adding a new HIR variant updates both walkers
 //! in lockstep.
 
-use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirLValue, HirMatchArm};
+use crate::expr::{
+    CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirLValue, HirMatchArm,
+};
 use crate::pattern::HirPattern;
 use crate::program::{HirFunction, HirLambda, HirProgram};
 use crate::stmt::{
@@ -59,6 +61,10 @@ pub trait HirVisit {
     }
 
     fn visit_call_target(&mut self, _target: &HirCallTarget) {}
+
+    /// A closure's captured binding, read in the creating frame (default
+    /// no-op; read-collection passes override it to count the capture).
+    fn visit_capture_source(&mut self, _source: &CaptureSource) {}
 
     fn visit_catch_clause(&mut self, clause: &HirCatchClause) {
         walk_hir_catch_clause(self, clause);
@@ -154,9 +160,11 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
             v.visit_expr(&fo.iterable);
             v.visit_block(&fo.body);
         }
-        // A leaf cleanup stmt: it carries only a LocalId + TypeId, no
-        // sub-expression to descend into.
-        HirStmtKind::DropEnumPayload { .. } | HirStmtKind::Break | HirStmtKind::Continue => {}
+        // Leaf cleanup / control stmts: no sub-expression to descend into.
+        HirStmtKind::DropEnumPayload { .. }
+        | HirStmtKind::DropClosureEnv { .. }
+        | HirStmtKind::Break
+        | HirStmtKind::Continue => {}
         HirStmtKind::Throw(t) => v.visit_expr(&t.value),
         HirStmtKind::TryCatch(tc) => {
             v.visit_block(&tc.try_block);
@@ -224,9 +232,15 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         | HirExprKind::Global(_)
         | HirExprKind::SelfExpr
         | HirExprKind::Lambda(_)
+        | HirExprKind::FnValue(_)
+        | HirExprKind::EnvCapture(_)
         | HirExprKind::ScopedPath { .. }
         | HirExprKind::Error => {}
-
+        // A closure is a hoisted-body leaf; its captures are read here.
+        HirExprKind::Closure(c) => c
+            .captures
+            .iter()
+            .for_each(|capture| v.visit_capture_source(&capture.source)),
         // Sub-expression holders.
         HirExprKind::EnumCtor { payload, .. } => {
             for arg in payload {
@@ -271,6 +285,11 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         HirExprKind::Unary(u) => v.visit_expr(&u.operand),
         HirExprKind::Call(c) => {
             v.visit_call_target(&c.target);
+            // An indirect call carries its callee as an expression (a
+            // function value); descend into it so every walker sees the read.
+            if let HirCallTarget::Indirect(callee) = &c.target {
+                v.visit_expr(callee);
+            }
             for a in &c.args {
                 v.visit_expr(a);
             }

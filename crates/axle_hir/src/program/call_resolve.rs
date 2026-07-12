@@ -31,7 +31,7 @@ impl HirProgram {
             | HirCallTarget::Builtin(_)
             | HirCallTarget::Constructor(_)
             | HirCallTarget::VectorBuiltin { .. }
-            | HirCallTarget::Lambda(_)
+            | HirCallTarget::Indirect(_)
             | HirCallTarget::Import(_) => None,
         }
     }

@@ -114,6 +114,8 @@ impl HirExpr {
             | HirExprKind::NullLiteral
             | HirExprKind::Local(_)
             | HirExprKind::Param(_)
+            // A closure env read is a pure load — no write / call / alloc.
+            | HirExprKind::EnvCapture(_)
             | HirExprKind::SelfExpr => true,
             // Memory reads — read-only iff the read sub-expressions are.
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => f.receiver.is_read_only_expr(),
@@ -171,6 +173,8 @@ impl HirExpr {
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::Error => false,
         }
@@ -259,6 +263,9 @@ impl HirExpr {
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::Error => None,
         }
@@ -331,6 +338,9 @@ impl HirExpr {
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::Error => None,
         }

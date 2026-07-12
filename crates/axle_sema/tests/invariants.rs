@@ -664,32 +664,96 @@ fn catch_arm_binds_caught_variable() {
     );
 }
 
-/// **Invariant**: `(x: i32) => x + 1` reaches `HirExprKind::Lambda`
-/// and is rejected by sema's `checks::unsupported_features` walker
-/// with E0700, *before* codegen runs.
-///
-/// `hir_builder::expr::ctrl::lambda::check` builds
-/// `HirExprKind::Lambda(LambdaId)` ; the walker at
-/// `checks::unsupported_features::visit_expr` is the unique
-/// gatekeeper that produces a span-pointed diagnostic. Without it,
-/// codegen would surface a spanless `Unsupported feature: lambda`.
+/// **Invariant** (Stage 1 closure capture): a lambda that captures an
+/// enclosing **scalar** binding by value compiles. `lambda::check`
+/// collects the capture, rewrites the body's reads into `EnvCapture`, and
+/// yields a `HirExprKind::Closure`, so `(x) => x + k` over an `i32` `k`
+/// analyses without error.
 #[test]
-fn lambda_rejected_with_e0700_via_unsupported_walker() {
+fn capturing_scalar_lambda_compiles() {
     let src = r#"
-        fn main() : void {
-            let f = (a, b) => a + b;
+        fn main() : i32 {
+            let k : i32 = 3;
+            let f : (i32) => i32 = (x : i32) => x + k;
+            return f(1);
         }
     "#;
-    let errs = analyze(src).expect_err("lambda expression must produce diagnostics");
+    let res = analyze(src);
+    assert!(
+        res.is_ok(),
+        "a lambda capturing an enclosing scalar must compile in Stage 1 — \
+         the by-value scalar capture path regressed. Got: {:?}",
+        res.err()
+    );
+}
+
+/// **Invariant** (Stage 1 closure capture): capturing a non-scalar / owning
+/// value (`string`) by value is not yet supported and is rejected with
+/// E0731, so codegen never sees an unsupported capture shape.
+#[test]
+fn capturing_owning_value_rejected_with_e0731() {
+    let src = r#"
+        fn main() : i32 {
+            let s : string = "hi";
+            let f : () => i32 = () => s.length();
+            return f();
+        }
+    "#;
+    let errs = analyze(src).expect_err("capturing an owning value must produce diagnostics");
     assert!(
         errs.iter()
-            .any(|e| e.code == axle_sema::error::ErrorCode::E0700),
-        "lambda was not rejected by `checks::unsupported_features` \
-         with E0700 — the gatekeeper that prevents codegen from \
-         seeing `HirExprKind::Lambda` has regressed. Diagnostics: {:?}",
+            .any(|e| e.code == axle_sema::error::ErrorCode::E0731),
+        "capturing an owning `string` value was not rejected with E0731 — the \
+         Stage-1 scalar-only capture gate has regressed. Diagnostics: {:?}",
         errs.iter()
             .map(|e| (e.code, &e.message))
             .collect::<Vec<_>>()
+    );
+}
+
+/// **Invariant** (closure capture): a lambda capturing a `Shared<T>`
+/// handle compiles — the reference-counted value is co-owned into the
+/// environment (escape analysis stamps `refcount_on_capture`, drop-insertion
+/// balances it), so no diagnostic fires and the retired E0732 slot never
+/// re-emits.
+#[test]
+fn capturing_shared_value_compiles() {
+    let src = r#"
+        class Cell { v : i32; constructor(v : i32) { self.v = v; } }
+        fn make(c : Shared<Cell>) : () => i32 {
+            return () => c.v;
+        }
+        fn main() : i32 {
+            let a : Shared<Cell> = new shared Cell(7);
+            let f : () => i32 = make(a);
+            return f();
+        }
+    "#;
+    let res = analyze(src);
+    assert!(
+        res.is_ok(),
+        "a lambda capturing a `Shared<T>` must compile (co-owned into the \
+         environment) — the retired E0732 gate has regressed. Got: {:?}",
+        res.err()
+    );
+}
+
+/// **Invariant**: a non-capturing lambda now compiles cleanly — it is
+/// hoisted to a top-level function and yields a first-class function value
+/// (`HirExprKind::FnValue`), so `let inc = …; inc(x)` analyses without error.
+#[test]
+fn non_capturing_lambda_compiles() {
+    let src = r#"
+        fn main() : i32 {
+            let inc : (i32) => i32 = (x : i32) => x + 1;
+            return inc(41);
+        }
+    "#;
+    assert!(
+        analyze(src).is_ok(),
+        "a non-capturing lambda must compile (hoisted to a function value); \
+         got {:?}",
+        analyze(src).err()
     );
 }
 

@@ -125,7 +125,7 @@ impl<'a> HirVisit for EdgeScanner<'a> {
                 HirCallTarget::TraitMethod { .. }
                 | HirCallTarget::Builtin(_)
                 | HirCallTarget::VectorBuiltin { .. }
-                | HirCallTarget::Lambda(_)
+                | HirCallTarget::Indirect(_)
                 | HirCallTarget::Import(_) => {}
             }
         }

@@ -108,6 +108,7 @@ pub fn stmt_terminates(stmt: &HirStmt, tail_is_exit: bool) -> bool {
         | HirStmtKind::StackDtor { .. }
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropEnumPayload { .. }
+        | HirStmtKind::DropClosureEnv { .. }
         | HirStmtKind::DropArray { .. }
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::ArrayFill(_)
@@ -184,6 +185,7 @@ fn stmt_leaves_via_jump(stmt: &HirStmt) -> bool {
         | HirStmtKind::StackDtor { .. }
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropEnumPayload { .. }
+        | HirStmtKind::DropClosureEnv { .. }
         | HirStmtKind::DropArray { .. }
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::ArrayFill(_)
@@ -246,6 +248,7 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
         | HirStmtKind::StackDtor { .. }
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropEnumPayload { .. }
+        | HirStmtKind::DropClosureEnv { .. }
         | HirStmtKind::DropArray { .. }
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::ArrayFill(_)

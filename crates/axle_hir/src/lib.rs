@@ -75,15 +75,16 @@ pub use tables::{builtins, primitive_methods};
 // === Re-exports: new HIR ===
 pub use build::{refresh_stmt_ids, refresh_subtree_ids, HirTypeIdRewrite, NodeBuilder};
 pub use expr::{
-    AwaitRuntime, BoundsCheckPolicy, CallEffect, CompoundOp, ControlFlowRef, ExprFamily,
-    HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirAwait, HirAwaitTimeout,
-    HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirCmpBinary, HirCompoundExpr,
+    AwaitRuntime, BoundsCheckPolicy, CallEffect, Capture, CaptureMode, CaptureSource,
+    ClosureEnvLayout, CompoundOp, ControlFlowRef, EnvTier, ExprFamily, HirAllocation,
+    HirArenaAllocation, HirArithBinary, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary,
+    HirCallExpr, HirCallTarget, HirCastExpr, HirClosure, HirCmpBinary, HirCompoundExpr,
     HirConditional, HirCoroCreate, HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr,
     HirIndexExpr, HirLValue, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirMatchType,
     HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary, HirStructInit,
     HirTypeCheck, HirUnaryExpr, IncDecOp, IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef,
-    OperatorRef, PlaceRef, RangeSignedness, ScalarSignedness, TailPosition, VectorElem, VectorOp,
-    VectorShape,
+    OperatorRef, OwnedEnvField, PlaceRef, RangeSignedness, ScalarSignedness, TailPosition,
+    VectorElem, VectorOp, VectorShape,
 };
 pub use ids::{
     ArenaId, BuiltinId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId,

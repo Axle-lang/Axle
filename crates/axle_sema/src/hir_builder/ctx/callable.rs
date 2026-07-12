@@ -88,7 +88,7 @@ impl LowerCtx {
             .map(|c| c.name.clone())
     }
 
-    /// Thin wrapper — `BUILTIN_NAMES` only carries genuinely free
+    /// Thin wrapper — the `BUILTINS` table only carries genuinely free
     /// builtins. Class-method dispatches use `__`-prefixed ids
     /// reachable only via [`axle_hir::builtins::id_for_method`].
     fn bare_callable_builtin(&self, name: &str) -> Option<BuiltinId> {

@@ -93,7 +93,7 @@ fn call_target_span(target: &HirCallTarget, hir: &HirProgram) -> Option<Span> {
                 .or_else(|| type_span(*trait_id, hir))
         }
         Constructor(id) => type_span(*id, hir),
-        Builtin(_) | VectorBuiltin { .. } | Lambda(_) | Import(_) => None,
+        Builtin(_) | VectorBuiltin { .. } | Indirect(_) | Import(_) => None,
     }
 }
 

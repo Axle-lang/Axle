@@ -40,5 +40,13 @@ pub(crate) fn format_type_ref(t: &HirTypeRef) -> String {
         Ptr(None) => "ptr".into(),
         Ptr(Some(inner)) => format!("ptr<{}>", format_type_ref(inner)),
         TypeParam(idx) => format!("T{idx}"),
+        Function {
+            params,
+            return_type,
+            ..
+        } => {
+            let ps: Vec<_> = params.iter().map(format_type_ref).collect();
+            format!("({}) => {}", ps.join(", "), format_type_ref(return_type))
+        }
     }
 }

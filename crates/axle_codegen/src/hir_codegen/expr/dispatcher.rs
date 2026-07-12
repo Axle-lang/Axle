@@ -8,8 +8,8 @@
 use super::leaves;
 use super::ProgramCodegen;
 use super::{
-    aggregates, allocation, assignment, calls, casts, concurrency, control, logic, match_expr, mem,
-    ops, range_value, refcount, rtti, strings, stubs,
+    aggregates, allocation, assignment, calls, casts, concurrency, control, fn_value, logic,
+    match_expr, mem, ops, range_value, refcount, rtti, strings, stubs,
 };
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::transitions;
@@ -153,7 +153,22 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // means resolution was skipped — an internal error, never user-facing.
         HirExprKind::MatchType(_) => Err(internal_err(msg::MATCH_TYPE_REACHED_CODEGEN)),
 
+        // A non-capturing lambda is hoisted to a top-level function by sema
+        // and rewritten to `FnValue`; a surviving `Lambda` is a
+        // capturing/rejected one and must never reach codegen.
         HirExprKind::Lambda(_) => stubs::lambda(cg),
+        // A first-class function value: the fat `{ code, null_env }`
+        // struct (`fn_value` builds the env-leading code pointer, adding
+        // an adapter for a bare named fn).
+        HirExprKind::FnValue(fid) => fn_value::lower(cg, *fid),
+        // A capturing closure: build the environment (each capture read in
+        // this frame) and assemble the fat `{ code, env }` value.
+        HirExprKind::Closure(c) => crate::hir_codegen::closures::lower_closure(cg, c),
+        // Inside a hoisted body: read the i-th capture out of the trailing
+        // env parameter.
+        HirExprKind::EnvCapture(i) => {
+            crate::hir_codegen::closures::lower_env_capture(cg, *i, &expr.ty)
+        }
 
         HirExprKind::NullCoalesce(nc) => control::null_coalesce(cg, nc, &expr.ty),
 

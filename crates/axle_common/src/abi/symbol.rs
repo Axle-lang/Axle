@@ -238,6 +238,21 @@ pub fn spawn_thunk_name(idx: u32) -> String {
     format!("{}{}", SPAWN_THUNK_PREFIX, idx)
 }
 
+/// Prefix for the env-leading adapters synthesised when a bare named
+/// function is taken as a first-class value. A named `fn` has no `env`
+/// parameter in its real signature, but every function *value*'s code
+/// pointer must take the uniform env-leading ABI — so codegen emits one
+/// internal `{ret}(ptr env, params…)` adapter per named-function target
+/// that ignores `env` and tail-calls the real function. Keyed by the
+/// target's `FunctionId` so the adapter is emitted at most once.
+pub const FNVAL_ADAPTER_PREFIX: &str = "__axle_fnval_adapter_";
+
+/// Build the env-leading adapter symbol for a named function taken as a
+/// value, keyed by its `FunctionId`.
+pub fn fnval_adapter_name(fid: u32) -> String {
+    format!("{}{}", FNVAL_ADAPTER_PREFIX, fid)
+}
+
 // ── SIMD multi-version dispatch (see `axle_runtime::simd_dispatch`).
 //
 // Codegen emits a `call` to the matching trampoline for each
@@ -278,6 +293,8 @@ mod tests {
     fn test_symbol_builders_produce_the_documented_spellings() {
         assert_eq!(spawn_thunk_name(3), "__axle_spawn_thunk_3");
         assert!(spawn_thunk_name(0).starts_with(SPAWN_THUNK_PREFIX));
+        assert_eq!(fnval_adapter_name(7), "__axle_fnval_adapter_7");
+        assert!(fnval_adapter_name(0).starts_with(FNVAL_ADAPTER_PREFIX));
         assert_eq!(simd_fma_symbol("f32", 4), "__axle_simd_fma_f32x4");
         assert_eq!(
             simd_reduce_symbol("fadd", "f64", 2),

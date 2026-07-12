@@ -31,6 +31,7 @@
 
 mod call_effect;
 mod call_target;
+mod closure;
 mod family;
 mod payloads;
 mod predicates;
@@ -40,6 +41,9 @@ mod vector_op;
 
 pub use call_effect::{CallEffect, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
+pub use closure::{
+    Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, HirClosure, OwnedEnvField,
+};
 pub use family::ExprFamily;
 pub use payloads::{
     AwaitRuntime, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr,
@@ -53,7 +57,7 @@ pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef
 pub use signedness::{BoundsCheckPolicy, IndexSignedness, RangeSignedness, ScalarSignedness};
 pub use vector_op::{VectorElem, VectorOp, VectorShape};
 
-use crate::ids::{GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
+use crate::ids::{FunctionId, GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::ty::HirType;
 use axle_diagnostics::Span;
 
@@ -363,8 +367,31 @@ pub enum HirExprKind {
     CoroCreate(HirCoroCreate),
 
     // === Lambdas ===
-    /// Lambda body lives on `HirProgram.lambdas[id]`.
+    /// Lambda body lives on `HirProgram.lambdas[id]`. A non-capturing
+    /// lambda is hoisted to a top-level `HirFunction` by
+    /// `hir_builder::lambda_hoist` and this node is rewritten to
+    /// [`HirExprKind::FnValue`]; a `Lambda` surviving into a function body
+    /// is a capturing/rejected one and never reaches codegen.
     Lambda(LambdaId),
+    /// A first-class function value: the address of a top-level function
+    /// (a hoisted non-capturing lambda, or a named function referenced as a
+    /// value). Typed `HirType::Function(sig)`. Codegen lowers it to the
+    /// function pointer; an [`HirCallTarget::Indirect`] over it is an
+    /// indirect call.
+    FnValue(FunctionId),
+    /// A **capturing** lambda value. The hoisted body lives at
+    /// `HirClosure::fid`; the ordered capture set and the environment tier
+    /// are stamped by sema. Typed `HirType::Function(sig)`. Codegen builds
+    /// the environment (each capture read in this — the creating — frame),
+    /// then assembles the fat `{ code, env }` value. A non-capturing lambda
+    /// stays [`Self::FnValue`].
+    Closure(closure::HirClosure),
+    /// Inside a hoisted closure body: read the `i`-th capture out of the
+    /// current function's environment (the trailing `ptr env` parameter).
+    /// A leaf — the environment field type comes from the function's
+    /// `closure_env` layout. Minted only by the lambda-hoist body rewrite;
+    /// never appears in a creating frame.
+    EnvCapture(u32),
 
     // === Error recovery ===
     /// Sema emitted a diagnostic on this node but kept the tree
@@ -405,7 +432,11 @@ mod tests {
         };
         let _ = HirCallTarget::Builtin(BuiltinId::new(3));
         let _ = HirCallTarget::Constructor(TypeId::new(4));
-        let _ = HirCallTarget::Lambda(LocalId::new(5));
+        let _ = HirCallTarget::Indirect(Box::new(HirExpr::error(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+        )));
         let _ = HirCallTarget::Import(ImportId::new(6));
     }
 

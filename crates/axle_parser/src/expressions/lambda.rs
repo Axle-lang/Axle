@@ -23,11 +23,17 @@ impl Parser {
         start: Span,
     ) -> Result<Expression, ParseError> {
         self.expect_arm_arrow()?;
-        let body_expr = self.parse_expression()?;
+        // `=> { … }` is a block body (statements + an optional trailing
+        // result); anything else is a single expression body.
+        let body = if self.check(&Token::LBrace) {
+            LambdaBody::Block(self.parse_block()?)
+        } else {
+            LambdaBody::Expression(Box::new(self.parse_expression()?))
+        };
         Ok(self.make_expr(
             ExpressionKind::Lambda {
                 params,
-                body: LambdaBody::Expression(Box::new(body_expr)),
+                body,
                 is_async: false,
             },
             start,
@@ -69,10 +75,15 @@ impl Parser {
                     };
                     let name = name.clone();
                     p.advance();
-                    params.push(LambdaParam {
-                        name,
-                        param_type: None,
-                    });
+                    // An optional `: type` annotation — `(x : i32) => …`.
+                    // Untyped params (`(x, y) => …`) infer their type from
+                    // the expected function type at the call site.
+                    let param_type = if p.match_token(&Token::Colon) {
+                        Some(p.parse_type()?)
+                    } else {
+                        None
+                    };
+                    params.push(LambdaParam { name, param_type });
                     if !p.match_token(&Token::Comma) {
                         break;
                     }

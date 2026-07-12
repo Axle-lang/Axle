@@ -158,13 +158,27 @@ impl Parser {
                 }
             }
             Token::LParen => {
-                // Tuple type: (i32, f64)
+                // A parenthesised type list is either a tuple `(i32, f64)`
+                // or the parameter list of a function type when a `=>`
+                // return arrow follows: `(i32, i32) => i32`, `() => void`.
                 self.advance();
-                let mut types = vec![self.parse_type()?];
-                while self.match_token(&Token::Comma) {
+                let mut types = Vec::new();
+                if !self.check(&Token::RParen) {
                     types.push(self.parse_type()?);
+                    while self.match_token(&Token::Comma) {
+                        types.push(self.parse_type()?);
+                    }
                 }
                 self.expect(Token::RParen)?;
+                if self.match_token(&Token::FatArrow) {
+                    let return_type = self.parse_type()?;
+                    return Ok(AxleType::Function {
+                        params: types,
+                        return_type: Box::new(return_type),
+                        is_async: false,
+                        is_variadic: false,
+                    });
+                }
                 Ok(AxleType::Tuple(types))
             }
             Token::Identifier(name) => {

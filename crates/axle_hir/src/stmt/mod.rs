@@ -357,6 +357,37 @@ pub enum HirStmtKind {
         free_size: Option<u64>,
     },
 
+    /// Compiler-inserted teardown of a capturing closure's environment at
+    /// scope exit. `env_local` is the binding holding the closure's fat
+    /// `{ code, env }` value; codegen loads it, extracts the `env` half,
+    /// and — for a `Heap` tier — `libc::free`s it. A `Stack`-tier
+    /// environment is reclaimed with the frame, so drop-insertion emits
+    /// this statement only for the `Heap` tier (never `Stack`).
+    ///
+    /// Inserted only for a uniquely-owned heap-env closure local (not
+    /// escaping via return, not moved into a callee), so this free is the
+    /// sole release — the anti-double-free discipline the integration
+    /// corpus guards.
+    ///
+    /// A `Heap` environment that captured a `Shared<T>` by co-ownership
+    /// (`refcount_on_capture`) must release each such field's strong
+    /// reference before freeing the buffer: `owned_fields` names those
+    /// fields and `field_tys` is the full environment struct layout codegen
+    /// GEPs into. Both are stamped by drop-insertion from the returned
+    /// closure's capture set — codegen never re-derives which fields own a
+    /// refcount (CONV-001). Empty for a scalar-only environment.
+    DropClosureEnv {
+        env_local: LocalId,
+        tier: crate::expr::EnvTier,
+        /// The environment struct's field types, in capture order — the
+        /// layout codegen builds the struct type from to GEP an owned
+        /// field. Empty when no field needs a per-field decrement.
+        field_tys: Vec<HirType>,
+        /// The co-owned `Shared<T>` fields to `RefcountDec` before freeing
+        /// the environment buffer. Empty for a scalar-only environment.
+        owned_fields: Vec<crate::expr::OwnedEnvField>,
+    },
+
     /// `super(args);` — inside a derived-class constructor.
     SuperCall(HirSuperCall),
 

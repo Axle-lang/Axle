@@ -7,9 +7,11 @@ use axle_ast::{AxleType, Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{HirCallTarget, HirExpr, HirType};
 
-use super::return_ty::{fn_return_type, resolve_return_type};
-use super::signature::{check_builtin_signature, check_call_signature};
-use super::vector_builtins;
+use crate::hir_builder::expr::dispatch::calls::return_ty::{fn_return_type, resolve_return_type};
+use crate::hir_builder::expr::dispatch::calls::signature::{
+    check_builtin_signature, check_call_signature, check_indirect_signature,
+};
+use crate::hir_builder::expr::dispatch::calls::{lambda_args, vector_builtins};
 
 /// Lower `f(args)` into a `HirExprKind::Call`, routing the callee by
 /// shape (bare identifier / scoped path) and stamping the resolved
@@ -35,14 +37,20 @@ pub(crate) fn function_call(
         ExpressionKind::ScopedPath { namespace, name } => {
             return scoped_path_call(ctx, namespace, name, callee, args, span);
         }
+        // Any other callee shape is lowered as a value; if it types as a
+        // function it is called indirectly (`arr[i](x)`, `makeFn()(x)`, a
+        // function-typed field read), otherwise it is genuinely not callable.
         _ => {
-            let _ = convert_expression(ctx, callee);
+            let lowered = convert_expression(ctx, callee);
+            if matches!(lowered.ty, HirType::Function(_)) {
+                return indirect_call(ctx, lowered, args, span);
+            }
             ctx.err(SemanticError::callee_not_callable(callee.span));
             ctx.walk_args_for_errors(args);
             return ctx.make_error(span, HirType::Unit);
         }
     };
-    let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    let mut hir_args: Vec<HirExpr> = lambda_args::convert_fn_args(ctx, &target, args);
     // Explicit type arguments from a turbofish call `f<T>(…)`. When present
     // they pin the monomorphisation directly, so a free fn whose `T` appears
     // only in the body (uninferrable from the value args) becomes callable.
@@ -101,6 +109,8 @@ pub(crate) fn function_call(
     // implicit-widening `Cast` so codegen sees the right LLVM type.
     match &target {
         HirCallTarget::Function(fid) => {
+            // Already padded above (before the monomorphisation gate); a
+            // second pad is a no-op since the arg count is now full.
             check_call_signature(ctx, *fid, &mut hir_args, span);
         }
         HirCallTarget::Builtin(bid) => {
@@ -110,6 +120,34 @@ pub(crate) fn function_call(
     }
     let ty = resolve_return_type(ctx, &target);
     ctx.make_call(span, ty, target, hir_args, callee.span)
+}
+
+/// Lower `f(args)` where the already-lowered `callee` is a `HirType::Function`
+/// value — an indirect call through the function value. The callee may be any
+/// expression that types as a function (a local / parameter, an `arr[i]` read,
+/// a `makeFn()` result, a function-typed field). The arguments are checked
+/// against the callee's stamped `FunctionSig`, and the call types by the
+/// signature's return type.
+fn indirect_call(
+    ctx: &mut LowerCtx,
+    callee: HirExpr,
+    args: &[AstExpression],
+    span: Span,
+) -> HirExpr {
+    let HirType::Function(sig) = callee.ty.clone() else {
+        // The caller only enters here for a `Function`-typed callee value.
+        return ctx.make_error(span, HirType::Unit);
+    };
+    let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    check_indirect_signature(ctx, &sig, &mut hir_args, span);
+    let ret = (*sig.return_type).clone();
+    ctx.make_call(
+        span,
+        ret,
+        HirCallTarget::Indirect(Box::new(callee)),
+        hir_args,
+        span,
+    )
 }
 
 /// Outcome of resolving a bare-identifier callee: either the call is
@@ -147,6 +185,18 @@ fn resolve_identifier_target(
     if let Some(call) = vector_builtins::try_vector_construct(ctx, name, args, span) {
         return IdentTarget::Ready(call);
     }
+    // A name bound to a function *value* (a local / parameter holding a
+    // lambda or function reference) is called indirectly through the
+    // pointer — `cmp(a, b)` inside `sortBy`, or `f(3)` after `let f = …`.
+    // Checked before the free-function cascade so a function-typed binding
+    // shadows a same-named top-level function.
+    if matches!(
+        ctx.fn_ctx.scope.lookup(name).map(|s| &s.ty),
+        Some(HirType::Function(_))
+    ) {
+        let callee = crate::hir_builder::expr::leaves::identifier::check(ctx, name, span);
+        return IdentTarget::Ready(indirect_call(ctx, callee, args, span));
+    }
     // The builtin → user fn → import alias → unknown cascade lives in
     // `LowerCtx::resolve_callable` — a single source of truth, so a new
     // resolution path touches one site instead of every caller.
@@ -159,9 +209,8 @@ fn resolve_identifier_target(
         CallableResolution::OpaqueImport => {
             // Sentinel id: every consumer (codegen, LSP, exception_check,
             // may_throw) matches `HirCallTarget::Import(_)` with the
-            // wildcard and rejects the call, so the id value is never
-            // observed. When import lowering ships (Lambda + Import are
-            // jointly Unsupported today) this site allocates the real id.
+            // wildcard and rejects the call, so this sentinel id is never
+            // observed.
             IdentTarget::Target(HirCallTarget::Import(axle_hir::ImportId::new(0)))
         }
         CallableResolution::MethodImport { class, method } => {
@@ -218,7 +267,14 @@ fn scoped_path_call(
     // not mistaken for a (missing) static method.
     if let ExpressionKind::Identifier(class_name) = &namespace.kind {
         if let Some(call) =
-            super::method::static_identifier_call(ctx, class_name, name, callee.span, args, span)
+            crate::hir_builder::expr::dispatch::calls::static_call::static_identifier_call(
+                ctx,
+                class_name,
+                name,
+                callee.span,
+                args,
+                span,
+            )
         {
             return call;
         }

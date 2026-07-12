@@ -92,6 +92,10 @@ impl OriginMap {
     pub(in crate::hir_passes) fn resolve(&self, expr: &HirExpr) -> Option<HirNodeId> {
         match &expr.kind {
             HirExprKind::HeapAlloc(_) => Some(expr.id),
+            // A `let f = <closure>` binds a closure whose heap env escape is
+            // tracked exactly like a `HeapAlloc` origin, so a later
+            // `return f` reaches the closure node through the binding.
+            HirExprKind::Closure(_) => Some(expr.id),
             HirExprKind::StackAlloc(_)
             | HirExprKind::ArenaAlloc(_)
             | HirExprKind::SharedAlloc(_)

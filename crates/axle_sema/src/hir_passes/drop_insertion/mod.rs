@@ -104,12 +104,132 @@ use crate::error::SemanticError;
 use crate::hir_passes::LocalMinter;
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_diagnostics::Span;
-use axle_hir::visitor::HirStmtRewrite;
+use axle_hir::visitor::{HirStmtRewrite, HirVisit};
 use axle_hir::NodeBuilder;
 use axle_hir::{
-    ArraySize, FunctionId, HirBlock, HirFunction, HirFunctionKind, HirNodeId, HirProgram, HirStmt,
-    HirType, LocalId, NodeIdAllocator, TypeId, TypeIndices,
+    ArraySize, FunctionId, HirBlock, HirExpr, HirFunction, HirFunctionKind, HirNodeId, HirProgram,
+    HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, TypeId, TypeIndices,
 };
+
+/// The environment-teardown layout a caller's `DropClosureEnv` needs: the
+/// full env-struct field types (so codegen builds the struct type to GEP)
+/// and the co-owned `Shared<T>` fields to `RefcountDec` before freeing the
+/// buffer. A scalar-only environment carries both empty — the free needs
+/// no layout.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct ClosureEnvDrop {
+    pub(super) field_tys: Vec<HirType>,
+    pub(super) owned_fields: Vec<axle_hir::OwnedEnvField>,
+}
+
+/// Per-function `returns_owned_closure[fid.0]`: `Some(drop)` when the
+/// function provably hands its caller a freshly-allocated **heap-environment**
+/// closure on a return / tail path. A caller binding the result
+/// (`let g = make(...)`) is then the sole owner of that environment and
+/// frees it once at scope exit via [`HirStmtKind::DropClosureEnv`], releasing
+/// each co-owned `Shared<T>` field named in `drop` first.
+///
+/// Detected structurally: a `Closure` node with `env_tier == Heap`
+/// appearing directly as a `Return` value or the body's tail result
+/// (peeling nothing — a returned alias / local is deliberately excluded,
+/// mirroring `returns_fresh` for owned objects, so this never double-frees
+/// a value another owner already frees). `env_tier` and each capture's
+/// `refcount_on_capture` are stamped by escape analysis, which runs before
+/// drop-insertion.
+///
+/// When a function returns heap-env closures on several paths, the caller's
+/// single `DropClosureEnv` cannot tell which env-field layout is live at
+/// runtime. A scalar-only free needs no layout, so divergent scalar shapes
+/// stay `Some` (empty layout). But divergent shapes that carry co-owned
+/// `Shared<T>` fields cannot be released soundly from one site, so the
+/// function is conservatively left `None` — the caller registers no
+/// teardown and the environment leaks (memory-safe), never double-frees.
+fn compute_returns_owned_closure(program: &HirProgram) -> Vec<Option<ClosureEnvDrop>> {
+    program
+        .functions
+        .iter()
+        .map(|f| {
+            let mut w = ClosureReturnWalk {
+                returned: Vec::new(),
+            };
+            w.visit_block(&f.body);
+            reconcile_returned_closures(w.returned)
+        })
+        .collect()
+}
+
+/// Collapse the heap-env closures a function returns into one teardown
+/// layout, or `None` when none escape / the owning shapes diverge.
+fn reconcile_returned_closures(returned: Vec<ClosureEnvDrop>) -> Option<ClosureEnvDrop> {
+    let mut iter = returned.into_iter();
+    let first = iter.next()?;
+    let any_owned = |d: &ClosureEnvDrop| !d.owned_fields.is_empty();
+    // A scalar-only free needs no layout, so an environment with no co-owned
+    // field is released the same way regardless of its field types.
+    if !any_owned(&first) && iter.clone().all(|d| !any_owned(&d)) {
+        return Some(ClosureEnvDrop::default());
+    }
+    // At least one path co-owns a `Shared<T>`: every returned closure must
+    // agree on the exact teardown, or the single caller site cannot release
+    // the right fields soundly.
+    if iter.all(|d| d == first) {
+        Some(first)
+    } else {
+        None
+    }
+}
+
+struct ClosureReturnWalk {
+    returned: Vec<ClosureEnvDrop>,
+}
+
+impl axle_hir::visitor::HirVisit for ClosureReturnWalk {
+    fn visit_block(&mut self, block: &HirBlock) {
+        if let Some(tail) = &block.result {
+            self.note(tail);
+        }
+        axle_hir::visitor::walk_hir_block(self, block);
+    }
+
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::Return(Some(e)) = &stmt.kind {
+            self.note(e);
+        }
+        axle_hir::visitor::walk_hir_stmt(self, stmt);
+    }
+}
+
+impl ClosureReturnWalk {
+    fn note(&mut self, e: &HirExpr) {
+        if let axle_hir::HirExprKind::Closure(c) = &e.kind {
+            if matches!(c.env_tier, axle_hir::EnvTier::Heap) {
+                self.returned.push(closure_env_drop(c));
+            }
+        }
+    }
+}
+
+/// Build the teardown layout of one heap-env closure: its ordered field
+/// types plus the co-owned `Shared<T>` fields (`refcount_on_capture`) that
+/// the env teardown must `RefcountDec`. The owning decision is read off
+/// each capture's stamped flag — never re-derived from the field type here.
+pub(super) fn closure_env_drop(c: &axle_hir::HirClosure) -> ClosureEnvDrop {
+    let field_tys = c.captures.iter().map(|cap| cap.ty.clone()).collect();
+    let owned_fields = c
+        .captures
+        .iter()
+        .enumerate()
+        .filter(|(_, cap)| cap.refcount_on_capture)
+        .map(|(i, cap)| axle_hir::OwnedEnvField {
+            index: i as u32,
+            class_id: cap.ty.peel_class_id(),
+        })
+        .collect();
+    ClosureEnvDrop {
+        field_tys,
+        owned_fields,
+    }
+}
 
 /// `true` for heap-allocated array types — `T[]` with
 /// `ArraySize::Dynamic`. Static-size arrays (`i32[5]`, …) come
@@ -168,6 +288,9 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // borrow, before the mutable per-function rewrite loop.
     let facts = OwnershipFacts::build(program);
     let returns_owned_fresh = returns_fresh::compute(program);
+    // Which functions hand back a fresh heap-env closure (`make(): (i32)=>i32
+    // { return (x)=>x+n; }`) — a caller binding the result owns the env.
+    let returns_owned_closure = compute_returns_owned_closure(program);
     // Enums with a resource-owning payload field (`string` or an owning
     // object `HeapOwned<User>`): a local of one needs a tag-keyed
     // `DropEnumPayload` at scope exit to free the active variant's owned
@@ -183,6 +306,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         owning_enums: &owning_enums,
         facts: &facts,
         returns_owned_fresh: &returns_owned_fresh,
+        returns_owned_closure: &returns_owned_closure,
         dtor_elided_containers,
     };
     // Per-call-site owned-local cleanup snapshots, collected across the
@@ -219,6 +343,8 @@ struct ProgramTables<'a> {
     owning_enums: &'a HashSet<TypeId>,
     facts: &'a OwnershipFacts,
     returns_owned_fresh: &'a [bool],
+    /// `returns_owned_closure[fid.0]` — see [`compute_returns_owned_closure`].
+    returns_owned_closure: &'a [Option<ClosureEnvDrop>],
     /// `(function, local)` of every inlined stack container whose owned graph
     /// was fully promoted off the heap (`hir_passes::escape::owned_stack`);
     /// its destructor is elided.
@@ -264,8 +390,11 @@ fn rewrite_function(
         moved_out: collect_moved_out(&f.body, tables.facts),
         explicit_freed: collect_explicit_freed(&f.body),
         array_drops: HashMap::new(),
+        owned_closure_env_locals: HashSet::new(),
+        owned_closure_env_drops: HashMap::new(),
         facts: tables.facts,
         returns_owned_fresh: tables.returns_owned_fresh,
+        returns_owned_closure: tables.returns_owned_closure,
         unwind_stamps,
         reclaim_locals: local_reclaim::eligible_reassigned_locals(f, tables.facts),
         reclaim_flow_sites: local_reclaim::flow_extra_sites(f, tables.facts),
@@ -402,6 +531,22 @@ pub(super) struct Walker<'a> {
     /// `Call`-init `DropOwnedObject` registration so a returned alias
     /// (`return this` builder chaining) is never double-freed.
     pub(super) returns_owned_fresh: &'a [bool],
+    /// `returns_owned_closure[fid.0]` — `Some(layout)` when that function
+    /// returns a fresh heap-env closure on every path. Gates the `Call`-init
+    /// `DropClosureEnv` registration for a `let g = make(...)` binding so the
+    /// caller frees the environment once at scope exit, and carries the
+    /// env-field layout so the teardown releases each co-owned `Shared<T>`.
+    pub(super) returns_owned_closure: &'a [Option<ClosureEnvDrop>],
+    /// Closure-env locals registered for a scope-exit `DropClosureEnv` — a
+    /// `let g = make(...)` binding whose init is a fresh heap-env closure.
+    /// The `let b = g` alias / `moved_out` / `explicit_freed` defuses keep
+    /// the single owner freeing the environment exactly once.
+    pub(super) owned_closure_env_locals: HashSet<LocalId>,
+    /// The env-teardown layout for each `owned_closure_env_locals` entry —
+    /// the field types codegen GEPs and the co-owned `Shared<T>` fields the
+    /// `DropClosureEnv` decrements before freeing the buffer. Keyed by the
+    /// owning local so `mk_dec_stmt` stamps the exact fields to release.
+    pub(super) owned_closure_env_drops: HashMap<LocalId, ClosureEnvDrop>,
     /// Per-call-site owned-local cleanup snapshots (program-wide), keyed
     /// by the `Call` expression's `HirNodeId`. Written by
     /// [`Self::stamp_throwing_calls`]; drained into

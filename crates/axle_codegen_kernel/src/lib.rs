@@ -43,7 +43,7 @@ mod tests;
 
 pub use builder::{
     expect_aggregate_struct, expect_float, expect_int, expect_ptr, expect_struct, expect_vector,
-    FnBuilder, IrError, IrResult, PhiSeal,
+    fat_pointer_type, FnBuilder, IrError, IrResult, PhiSeal,
 };
 pub use dense_map::DenseMap;
 pub use diamond::Diamond;

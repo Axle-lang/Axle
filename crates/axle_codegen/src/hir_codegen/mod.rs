@@ -50,6 +50,7 @@ pub(crate) mod alloc;
 pub(crate) mod array_storage;
 pub(crate) mod assignment;
 pub(crate) mod builtins;
+pub(crate) mod closures;
 pub(crate) mod concurrency;
 mod ctx;
 pub(crate) mod decl_types;

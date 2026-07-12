@@ -98,6 +98,20 @@ pub const HIR_ERROR_REACHED_CODEGEN: &str =
     "HirExprKind::Error reached codegen — sema should have stopped compilation";
 pub const MATCH_TYPE_REACHED_CODEGEN: &str =
     "HirExprKind::MatchType reached codegen — sema must resolve every `match type`";
+pub const INDIRECT_CALLEE_NOT_FUNCTION: &str =
+    "HirCallTarget::Indirect callee is not `HirType::Function` — sema must type an \
+     indirect callee by its function signature";
+
+/// A closure environment was stamped with the `Shared` tier, which Stage 1
+/// never emits (a refcounted environment is a later stage).
+pub const UNSUPPORTED_CLOSURE_SHARED_ENV: &str =
+    "internal: a closure environment carries the Shared tier — Stage 1 emits only Stack / Heap";
+/// An `EnvCapture` / `DropClosureEnv` was lowered outside an active
+/// closure body — sema mints these only inside a hoisted closure body /
+/// for a registered closure binding.
+pub const ENV_CAPTURE_OUTSIDE_CLOSURE: &str =
+    "internal: closure environment access outside a closure context — sema stamps EnvCapture \
+     only inside a hoisted closure body";
 
 /// `CoroCreate` requires the coroutine lowering (frame alloc +
 /// `axle_coro_create`); reaching the dispatcher before it is wired

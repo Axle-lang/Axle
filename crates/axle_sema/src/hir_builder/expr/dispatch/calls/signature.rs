@@ -104,12 +104,29 @@ pub(super) fn check_call_signature_subst(
             .map(|p| crate::hir_builder::stdlib_class::substitute(p, subst))
             .collect()
     };
+    coerce_call_args(ctx, &params, args);
+}
+
+/// Coerce each call argument into its parameter slot, in order: primitive→
+/// trait boxing, then assignability (emitting `E0001` on mismatch), then
+/// implicit numeric widening and nullable materialisation. This is the
+/// single per-argument boundary shared by the resolved-call path
+/// ([`check_call_signature_subst`]) and the indirect / function-value path
+/// ([`check_indirect_signature`]), so both apply the coercions uniformly and
+/// neither can drift out of the box-coercion step (a missed
+/// `try_box_coercion` diverges a primitive into a `dyn Trait` slot).
+///
+/// The box wrap replaces the argument and stands in for the assignability
+/// check, so the numeric / nullable wraps are skipped for a boxed arg. The
+/// numeric wrap matters because, without an HIR cast node, codegen passes the
+/// source-width LLVM value into the target-width slot — on x86_64 the high
+/// bits are then left zero-filled, so `getOrDefault("dan", -1)` would surface
+/// as `4294967295` instead of `-1`. The nullable wrap materialises the tagged
+/// `{ i1, T }` representation a value flowing into a `T | null` slot needs;
+/// without it a value-primitive nullable parameter receives a bare scalar (a
+/// silent miscompile).
+pub(crate) fn coerce_call_args(ctx: &mut LowerCtx, params: &[HirType], args: &mut [HirExpr]) {
     for (arg, pty) in args.iter_mut().zip(params.iter()) {
-        // Primitive→trait coercion (§5.11.5): a primitive flowing into a
-        // trait-typed slot with an `impl Self` body is boxed so it carries
-        // the `__type_id` RTTI header trait dispatch needs. The box wrap
-        // replaces the argument and stands in for the assignability check,
-        // so the numeric/nullable wraps below are skipped for it.
         if super::trait_box::try_box_coercion(ctx, arg, pty) {
             continue;
         }
@@ -117,24 +134,31 @@ pub(super) fn check_call_signature_subst(
             ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
             continue;
         }
-        // Sema accepts implicit numeric widening at call sites
-        // (`i32 → i64`, `f32 → f64`, `i32 → f64`, …) but without
-        // an HIR cast node, codegen passes the source-width LLVM
-        // value into the target-width slot — which on x86_64
-        // calling conventions leaves the high bits zero-filled.
-        // Concretely: `m.getOrDefault("dan", -1)` would surface as
-        // `4294967295` instead of `-1`. Wrap mismatched numeric
-        // args in a [`HirExprKind::Cast`] so codegen emits the
-        // matching `sext` / `fpext` / `sitofp` instruction.
         wrap_implicit_widening(arg, pty);
-        // A non-null value (or `null`) flowing into a `T | null` slot
-        // needs the nullable representation materialised; the argument's
-        // own type can't carry it, so wrap a `NullableWrap` cast codegen
-        // lowers — without it a value-primitive nullable parameter would
-        // receive a bare scalar where the `{ i1, T }` struct is expected
-        // (a silent miscompile).
         wrap_nullable_param(arg, pty);
     }
+}
+
+/// Validate the arguments of an indirect call against the callee value's
+/// `FunctionSig`. Mirrors [`check_call_signature_subst`]'s per-argument pass
+/// (arity → assignability → implicit-widening / nullable wraps) but keys off
+/// the stamped signature rather than a callee `FunctionId`. A mismatched
+/// count is a straight E0006.
+pub(super) fn check_indirect_signature(
+    ctx: &mut LowerCtx,
+    sig: &axle_hir::FunctionSig,
+    args: &mut [HirExpr],
+    call_span: Span,
+) {
+    if sig.params.len() != args.len() {
+        ctx.err(SemanticError::wrong_argument_count(
+            sig.params.len(),
+            args.len(),
+            call_span,
+        ));
+        return;
+    }
+    coerce_call_args(ctx, &sig.params, args);
 }
 
 /// Wrap an argument that widens into a `T | null` parameter in a

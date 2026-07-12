@@ -22,7 +22,21 @@ pub(super) fn color_type_defs(c: &mut TokenCollector, program: &HirProgram) {
 fn color_type_def(c: &mut TokenCollector, def: &HirTypeDef) {
     let decl = Mod::Declaration.bit();
     match def {
-        HirTypeDef::Class { fields, span, .. } | HirTypeDef::Exception { fields, span, .. } => {
+        HirTypeDef::Class {
+            fields,
+            type_params,
+            span,
+            ..
+        } => {
+            c.push_mod(*span, Tok::Class, decl);
+            // `class Box<T>` — colour the generic parameter list following
+            // the class name. Non-empty only on the source template.
+            color_generic_params(c, *span, type_params);
+            for f in fields {
+                c.push_mod(f.span, Tok::Property, decl);
+            }
+        }
+        HirTypeDef::Exception { fields, span, .. } => {
             c.push_mod(*span, Tok::Class, decl);
             for f in fields {
                 c.push_mod(f.span, Tok::Property, decl);
@@ -87,6 +101,10 @@ pub(super) fn color_function_decl(c: &mut TokenCollector, f: &HirFunction) {
     if let Some((name_ty, name_mods)) = name_token_kind(f) {
         if let Some(span) = name_span(c, f) {
             c.push_mod(span, name_ty, name_mods);
+            // `fn id<T>(…)` — colour the generic parameter list that follows
+            // the function name. Non-empty only on a generic free-function
+            // template; empty for ordinary functions and specialisations.
+            color_generic_params(c, span, &f.type_params);
         }
     }
     for p in &f.params {
@@ -135,6 +153,59 @@ fn binding_name_span(c: &TokenCollector, decl_span: Span, name: &str) -> Option<
 /// annotation) fits comfortably; the search stops at the first identifier
 /// match regardless.
 const BINDING_LOOKAHEAD: usize = 256;
+
+/// Colour a generic parameter list `<T, U>` that follows a declaration's
+/// name. `name_span` is the span of the type / function identifier; the
+/// angle-bracketed parameters follow it directly in the source. Each
+/// identifier inside the `<…>` whose text is one of the stamped
+/// `type_params` is painted as a [`Tok::TypeParameter`] declaration.
+///
+/// The parameter names are read off the HIR (`type_params`), never
+/// re-decided here: an identifier that is not a stamped parameter (a
+/// future `<T: Bound>`, a stray token) is skipped rather than mis-coloured,
+/// keeping the collector a transcriber of sema's facts.
+fn color_generic_params(c: &mut TokenCollector, name_span: Span, type_params: &[String]) {
+    if type_params.is_empty() {
+        return;
+    }
+    let start = name_span.start() as usize;
+    let end = (start + GENERIC_LOOKAHEAD).min(c.rope.len_bytes());
+    let Some(text) = c.rope.get_byte_slice(start..end).map(|s| s.to_string()) else {
+        return;
+    };
+    let Ok(toks) = axle_lexer::tokenize(&text) else {
+        return;
+    };
+    let mut inside = false;
+    for t in &toks {
+        match &t.token {
+            // The `<` opening the parameter list — everything up to its `>`
+            // is the declaration. The leading name identifier precedes it,
+            // so `inside` guards against colouring the name itself.
+            axle_lexer::Token::Less if !inside => inside = true,
+            // The list closes at `>`; `(` / `{` bound the scan when the
+            // source is malformed and the `>` is absent, so a same-named
+            // identifier further into the signature is never reached.
+            axle_lexer::Token::Greater | axle_lexer::Token::LParen | axle_lexer::Token::LBrace => {
+                break
+            }
+            axle_lexer::Token::Identifier(n) if inside && type_params.iter().any(|p| p == n) => {
+                let span = Span::with_source(
+                    name_span.source(),
+                    start as u32 + t.span.start(),
+                    start as u32 + t.span.end(),
+                );
+                c.push_mod(span, Tok::TypeParameter, Mod::Declaration.bit());
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Byte look-ahead from a declaration's name used to find its generic
+/// parameter list. A `<T, U, …>` header fits comfortably; the scan stops
+/// at the closing `>` (or a following `(` / `{`) regardless.
+const GENERIC_LOOKAHEAD: usize = 256;
 
 /// The token type + modifiers for a function's *name*, or `None` when it
 /// has no user-written name to colour (constructor / destructor /

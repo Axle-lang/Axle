@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0001
+// A lambda whose body yields a different type than the expected function-type
+// slot is a type error (E0001), not an invalid-IR codegen failure: the
+// expected return type never masks the body's real type.
+fn apply(f : (i32) => i32, x : i32) : i32 {
+    return f(x);
+}
+
+fn main() : i32 {
+    return apply((n) => "not an int", 5);
+}

@@ -60,10 +60,7 @@ pub(super) fn run(program: &mut HirProgram) {
 
 /// Resolve `BuiltinId` for `fn_name::ABS` once per pipeline run.
 fn abs_builtin_id() -> Option<BuiltinId> {
-    axle_hir::builtins::BUILTIN_NAMES
-        .iter()
-        .position(|n| *n == fn_name::ABS)
-        .map(|i| BuiltinId::new(i as u32))
+    axle_hir::builtins::id_for(fn_name::ABS)
 }
 
 struct AbsIdiom {

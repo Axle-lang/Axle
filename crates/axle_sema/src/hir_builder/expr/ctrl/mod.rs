@@ -11,6 +11,7 @@
 
 pub mod catch_expr;
 pub mod lambda;
+mod lambda_capture;
 pub mod match_expr;
 pub mod match_type;
 

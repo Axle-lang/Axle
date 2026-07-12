@@ -201,10 +201,7 @@ impl LowerCtx {
     /// returned `idx` is the position in the scope (used to build
     /// `HirType::TypeParam(idx)`).
     pub(crate) fn lookup_type_param(&self, name: &str) -> Option<u32> {
-        self.type_param_scope
-            .iter()
-            .position(|p| p == name)
-            .map(|i| i as u32)
+        crate::hir_builder::types::type_param_index(&self.type_param_scope, name)
     }
 
     /// Construct a `LowerCtx` that uses the supplied

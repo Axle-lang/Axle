@@ -6,13 +6,20 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirType, MethodId, TypeId};
+use axle_hir::{
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirType, MethodId, TypeId,
+};
 
-use super::resolution::{resolve_method, resolve_overload};
-use super::return_ty::fn_return_type;
-use super::signature::check_call_signature_subst;
-use super::struct_receiver::value_receiver_as_ptr;
-use super::{primitives, shared_call, task_methods, vector_builtins, weak_call};
+use crate::hir_builder::expr::dispatch::calls::resolution::{resolve_method, resolve_overload};
+use crate::hir_builder::expr::dispatch::calls::return_ty::fn_return_type;
+use crate::hir_builder::expr::dispatch::calls::signature::{
+    check_call_signature_subst, check_indirect_signature,
+};
+use crate::hir_builder::expr::dispatch::calls::static_call::is_static_receiver;
+use crate::hir_builder::expr::dispatch::calls::struct_receiver::value_receiver_as_ptr;
+use crate::hir_builder::expr::dispatch::calls::{
+    lambda_args, primitives, task_methods, vector_builtins,
+};
 
 /// Lower `obj.method(args)` (or static-style `ClassName.method(args)`)
 /// into a `HirExprKind::Call`, resolving the overload and stamping the
@@ -163,9 +170,8 @@ pub(crate) fn method_call(
     // walk the `extends` chain if the class didn't declare it
     // locally — so `derived.handle()` calls `Base::handle` when
     // the derived class inherits without overriding.
-    // Convert args first so overload resolution can match on
-    // their HIR types.
-    let user_hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    let user_hir_args =
+        lambda_args::convert_method_args(ctx, receiver.ty.peel_class_id(), method, args);
     // The concrete receiver's class id — the instantiation that carries
     // the call-site `type_args`. This, not the *defining* class returned
     // by resolution, drives the generic substitution below: a method
@@ -190,6 +196,21 @@ pub(crate) fn method_call(
             method_span,
         ),
         None => {
+            // A function-typed field invoked as a method (`obj.cb(args)` — a
+            // callback stored on the object): resolve `method` as a field,
+            // read it, and call the resulting function value indirectly.
+            // Checked before the trait-default fallback since a field named
+            // `method` cannot also name a method on the same class.
+            if let Some(call) = fn_field_call(
+                ctx,
+                &receiver,
+                receiver_class_id,
+                method,
+                user_hir_args.clone(),
+                span,
+            ) {
+                return call;
+            }
             // No class method resolved — fall back to a trait default body
             // grafted onto the class (the class omitted a defaulted method).
             // The grafted free function expects `[receiver, ...user args]`.
@@ -218,153 +239,45 @@ pub(crate) fn method_call(
     }
 }
 
-/// `true` when `name` is a static receiver whose members must be reached
-/// with `::` — a class / enum type, a builtin class (`Console`, …), or
-/// the `Shared` / `Weak` ownership intrinsics. SIMD vector type names are
-/// deliberately excluded: they keep the dot form. An instance binding
-/// (local / param) is not a static receiver, so it falls through to
-/// value-receiver dispatch.
-fn is_static_receiver(ctx: &LowerCtx, name: &str) -> bool {
-    name == "Shared"
-        || name == "Weak"
-        || ctx.stdlib_meta.prelude.builtin_classes.contains_key(name)
-        || ctx.naming.ids.lookup_type(name).is_some()
-}
-
-/// Static-style call on a bare identifier that names a class /
-/// intrinsic / builtin / vector type — `Console::println(…)`,
-/// `Shared::wrap(x)`, `f32x8::splat(0.0)`, `Math::sqrt(x)`. Reached only
-/// from the `::` scoped-path form (`method_call` rejects a `.` on a static
-/// receiver with a migration hint). Returns `None` when `name` is not a
-/// static receiver so the caller can fall through to value-receiver
-/// dispatch.
-pub(crate) fn static_identifier_call(
+/// Lower `obj.field(args)` where `field` is a function-typed field of the
+/// receiver's class — a callback stored on the object. Reads the field off the
+/// receiver and calls the resulting function value indirectly, checking the
+/// arguments against the field's stamped `FunctionSig`. Returns `None` when the
+/// receiver has no concrete class, no such field, or a non-function field.
+fn fn_field_call(
     ctx: &mut LowerCtx,
-    name: &str,
-    method: &str,
-    method_span: Span,
-    args: &[AstExpression],
+    receiver: &HirExpr,
+    class_id: Option<TypeId>,
+    field: &str,
+    mut args: Vec<HirExpr>,
     span: Span,
 ) -> Option<HirExpr> {
-    // `Shared::wrap(x)` / `Shared::try_unwrap(s)` are compiler intrinsics
-    // that move ownership across the `own ↔ Shared<T>` boundary. They
-    // lower to dedicated HIR variants — codegen turns them into
-    // `axle_shared_alloc` + memcpy + `libc::free` (wrap) and speculative
-    // `axle_refcount_decrement` + diamond (try_unwrap).
-    if name == "Shared" {
-        if let Some(call) = shared_call::shared_transition_call(ctx, method, args, span) {
-            return Some(call);
-        }
-    }
-    // `Weak::upgrade(w)` — recover a `Shared<T>` if the payload is still
-    // alive (`axle_weak_upgrade`), mirroring the `Shared::*` intrinsics.
-    if name == "Weak" {
-        if let Some(call) = weak_call::weak_transition_call(ctx, method, args, span) {
-            return Some(call);
-        }
-    }
-    // SIMD vector receiver: `f32x8::splat(0.0)`, `i32x4::fma(...)` etc.
-    // Detected by name shape and dispatched to a dedicated module that
-    // emits HirCallTarget::VectorBuiltin (per-op arity/type checks).
-    if let Some(call) = vector_builtins::try_vector_method(ctx, name, method, args, span) {
-        return Some(call);
-    }
-    // Builtin classes (`Console`, `System`, …): a matching `__`-prefixed
-    // `BuiltinId` routes through codegen's typed-variadic dispatch instead
-    // of per-overload FFI symbols.
-    if ctx.stdlib_meta.prelude.builtin_classes.contains_key(name) {
-        if let Some(id) = axle_hir::builtins::id_for_method(method) {
-            ctx.note_builtin_usage(id);
-            let hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
-            // Same arity/type guard the free-function path applies to a
-            // `HirCallTarget::Builtin` — a builtin reached via a builtin
-            // class (`Console::println(…)`) must not escape the check the
-            // bare-call form runs. A no-op for the variadic `__print` /
-            // `__println` entries; uniform for any future non-variadic
-            // builtin made addressable this way.
-            super::signature::check_builtin_signature(ctx, id, &hir_args, span);
-            // Type the call by the builtin's real return shape — a flat
-            // `Unit` corrupts typechecks on value-returning builtins.
-            let ret_ty = axle_hir::builtins::return_type_for(id).unwrap_or(HirType::Unit);
-            return Some(ctx.make_call(
-                span,
-                ret_ty,
-                HirCallTarget::Builtin(id),
-                hir_args,
-                method_span,
-            ));
-        }
-    }
-    // A user class (`Math`, `Path`, `F64`, …): resolve `method` on its
-    // table via the static-method path.
-    if let Some(class_id) = ctx.naming.ids.lookup_type(name) {
-        return Some(static_method_call(
-            ctx,
-            class_id,
-            method,
-            method_span,
-            args,
-            span,
-        ));
-    }
-    None
-}
-
-/// `ClassName::method(args)` — static-style dispatch. A resolved
-/// `static fn` takes the user args verbatim; an instance method desugars
-/// to `(new ClassName()).method(args)`, where a fresh zero-arg allocation
-/// drives the receiver and the regular method dispatch handles the rest.
-/// Allocation is cheap (an i32 handle) and the underlying class methods
-/// (e.g. `Console`) ignore the handle since they act on process-wide
-/// stdio state.
-fn static_method_call(
-    ctx: &mut LowerCtx,
-    class_id: TypeId,
-    method: &str,
-    method_span: Span,
-    args: &[AstExpression],
-    span: Span,
-) -> HirExpr {
-    // Convert user args first — they are the same in both the
-    // static and the instance dispatch shapes. Receiver synthesis
-    // only happens once we know the resolved method is an instance
-    // method (`StaticMethod` kinds skip it entirely).
-    let user_hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
-
-    let resolution = resolve_overload(ctx, class_id, method, class_id, &user_hir_args)
-        .or_else(|| resolve_method(ctx, class_id, method));
-    match resolution {
-        // A `static fn` takes the user args verbatim; an instance method
-        // desugars to `(new ClassName()).method(args)` — the shared tail
-        // synthesises the allocation only when the resolved method is an
-        // instance method.
-        Some(resolved) => finish_method_call(
-            ctx,
-            resolved,
-            ReceiverSource::SynthAlloc(class_id),
-            Some(class_id),
-            user_hir_args,
-            span,
-            method_span,
-        ),
-        None => {
-            let recv_ty = ctx.pretty_type(&HirType::User(class_id));
-            ctx.err(SemanticError::method_not_found(&recv_ty, method, span));
-            // The args were already lowered into `user_hir_args` above (each
-            // visited for nested errors, its NodeId minted). Re-walking `args`
-            // here would re-lower the same AST, doubling every nested-arg
-            // diagnostic and inflating the NodeId counter — so nothing is
-            // re-converted; `user_hir_args` is simply dropped.
-            ctx.make_error(span, HirType::Unit)
-        }
-    }
+    let id = class_id?;
+    let (index, field_ty) = crate::hir_builder::expr::access::lookup_field(ctx, id, field)?;
+    let HirType::Function(sig) = field_ty.clone() else {
+        return None;
+    };
+    let field_read = ctx.make_expr(
+        span,
+        field_ty,
+        HirExprKind::Field(HirFieldExpr::new(Box::new(receiver.clone()), index, id)),
+    );
+    check_indirect_signature(ctx, &sig, &mut args, span);
+    let ret = (*sig.return_type).clone();
+    Some(ctx.make_call(
+        span,
+        ret,
+        HirCallTarget::Indirect(Box::new(field_read)),
+        args,
+        span,
+    ))
 }
 
 /// Where the receiver value for a resolved method call comes from — the one
 /// axis on which the instance (`obj.method()`) and static-style
 /// (`ClassName::method()`) call tails differ. Everything downstream of
 /// resolution is identical and lives in [`finish_method_call`].
-enum ReceiverSource {
+pub(super) enum ReceiverSource {
     /// A converted value receiver (`obj.method()`): prepended as `self` for an
     /// instance method, dropped for a static one.
     Value(HirExpr),
@@ -386,7 +299,7 @@ enum ReceiverSource {
 /// (non-generic class, or a static-style call with no call-site `type_args`)
 /// is a no-op — so unifying the tails gives the static path the substitution
 /// it previously lacked.
-fn finish_method_call(
+pub(super) fn finish_method_call(
     ctx: &mut LowerCtx,
     resolved: (TypeId, MethodId, FunctionId),
     receiver: ReceiverSource,
