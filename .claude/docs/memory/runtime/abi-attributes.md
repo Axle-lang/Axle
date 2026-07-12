@@ -1,6 +1,6 @@
 # Parameter ABI attributes — `ParamAbiAttrs`
 
-LLVM-level parameter attributes (`nonnull`, `noundef`, `noalias`) that sema computes and codegen stamps on every function parameter. The rule is **"sema decides, codegen reads"** — codegen never re-derives attributes from `HirType`.
+LLVM-level parameter attributes (`nonnull`, `noundef`, `noalias`, `readonly`, `writeonly`, `nocapture`) that sema computes and codegen stamps on every function parameter. The rule is **"sema decides, codegen reads"** — codegen never re-derives attributes from `HirType`.
 
 Source: `axle_hir::program::binding::{ParamAbiAttrs, HirParameter}` (`HirParameter.abi_attrs`).
 
@@ -8,9 +8,12 @@ Source: `axle_hir::program::binding::{ParamAbiAttrs, HirParameter}` (`HirParamet
 
 ```rust
 pub struct ParamAbiAttrs {
-    pub nonnull: bool,   // pointer is guaranteed non-null at every callsite
-    pub noundef: bool,   // value is always fully initialised (no poison)
-    pub noalias: bool,   // pointer doesn't alias any other parameter
+    pub nonnull: bool,    // pointer is guaranteed non-null at every callsite
+    pub noundef: bool,    // value is always fully initialised (no poison)
+    pub noalias: bool,    // pointer doesn't alias any other parameter
+    pub readonly: bool,   // never written through this pointer, never escapes
+    pub nocapture: bool,  // no copy of the pointer outlives the call
+    pub writeonly: bool,  // written through but never read; never escapes
 }
 
 pub struct HirParameter {
@@ -19,16 +22,18 @@ pub struct HirParameter {
 }
 ```
 
-`noalias` is one of the three `ParamAbiAttrs` booleans — not a separate `HirParameter` field. `ParamAbiAttrs` is the single ABI-attribute surface a parameter carries.
+`ParamAbiAttrs` is the single ABI-attribute surface a parameter carries. Its six booleans are filled by **two** sema passes: `param_abi_attrs` stamps the per-type / structural three (`nonnull`, `noundef`, `noalias`); `param_ref_attrs` stamps the body-walk three (`readonly`, `writeonly`, `nocapture`).
 
 ## Derivation rules (sema)
 
-The `hir_analyses::param_abi_attrs::run` pass walks every `HirFunction` and fills all three `abi_attrs` booleans. `nonnull` / `noundef` are derived per-parameter from the `HirType` (via `HirType::is_nonnull_pointer`); `noalias` is decided here too, OR-ing the source annotation with a structural rule that needs the whole function's parameter list.
+The `hir_analyses::param_abi_attrs::run` pass walks every `HirFunction` and fills the first three `abi_attrs` booleans. `nonnull` / `noundef` are derived per-parameter from the `HirType` (via `HirType::is_nonnull_pointer`); `noalias` is decided here too, OR-ing the source annotation with a structural rule that needs the whole function's parameter list.
 
 | Attribute | True when |
 |---|---|
-| `nonnull` | `is_nonnull_pointer()` — the type is `HeapOwned`, `HeapShared`, `Borrow`, or `ArenaRef` (and not `Nullable<…>`), which Axle's type system rules out a null value for. |
+| `nonnull` | `is_nonnull_pointer()` — the type is `HeapOwned`, `HeapShared`, `HeapWeak`, `Borrow`, or `ArenaRef` (and not `Nullable<…>`), which Axle's type system rules out a null value for. |
 | `noundef` | Always — Axle parameters are fully initialised at every call site, so `noundef` is safe across the board. |
+
+The remaining three — `readonly`, `writeonly`, `nocapture` — are stamped by the separate `hir_analyses::param_ref_attrs::run` pass, a single read-only walk of each function body (**not** derived from an ownership keyword: `OwnershipKind::Borrowed` is the default and is not enforced read-only). `readonly` when no write lvalue roots at the parameter and it never escapes; `writeonly` the mirror (writes through it, never reads its pointee, never escapes — dynamic `T[]` excluded, its bounds guard loads the length through the pointer); `nocapture` when the escapable-ref pointer never escapes the call. See [`../../codegen/optimization/attrs-param.md`](../../codegen/optimization/attrs-param.md).
 
 `bool`, `i32`, etc. get `noundef` but not `nonnull` (not a pointer).
 
@@ -51,12 +56,16 @@ On the HTTP-handler microbench, stamping `noalias` on an `own req: Request` para
 
 ## Codegen consumption
 
-`axle_codegen::hir_codegen::optimization::attrs::param_attrs::annotated` reads each `HirParameter.abi_attrs` and calls `Function::add_attribute(idx, …)` for each true field. The codegen file contains **no derivation logic** — it's a pure projection of sema's decision, including the structural `noalias`.
+Three codegen appliers under `axle_codegen::hir_codegen::optimization::attrs::param_attrs` read each `HirParameter.abi_attrs` and call `Function::add_attribute(idx, …)` for each true field: `nullness` (`nonnull` / `noundef`), `annotated` (`noalias`), and `ref_attrs` (`readonly` / `writeonly` / `nocapture`, on pointer slots only, `readonly`/`writeonly` mutually exclusive). Each contains **no derivation logic** — a pure projection of sema's decision.
 
 ```rust
 if is_ptr && param.abi_attrs.nonnull { fn_value.add_attribute(idx, nonnull_attr); }
 if param.abi_attrs.noundef           { fn_value.add_attribute(idx, noundef_attr); }
 if param.abi_attrs.noalias           { fn_value.add_attribute(idx, noalias_attr); }
+// pointer-slot only:
+if param.abi_attrs.readonly          { fn_value.add_attribute(idx, readonly_attr); }
+if param.abi_attrs.writeonly         { fn_value.add_attribute(idx, writeonly_attr); }
+if param.abi_attrs.nocapture         { fn_value.add_attribute(idx, nocapture_attr); }
 ```
 
 ## Invariant — single source of truth

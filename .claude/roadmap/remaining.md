@@ -1346,14 +1346,11 @@ Three high-value annotations missing from codegen's emission path:
   (A-23). Stamp on `axle_arena_alloc_slow`, `axle_shared_alloc`,
   `huge_alloc`, `huge_calloc`, and libc-backed variants. Unlocks
   malloc-like CSE / DCE / hoist. Expected +1–3% at -O2.
-- **TBAA struct hierarchy** (A-1). Today `!tbaa` is emitted as flat
-  primitive classes ; promote to a hierarchy with per-field offsets
-  + alignments so LLVM can disambiguate struct member load/store
-  across types. Expected +4–8% on struct-of-array patterns.
-- **`!align` + `!dereferenceable` on every typed load** (A-18). Add
-  a centralized helper in `optimization/` that stamps both
-  metadata pieces uniformly on field loads, array indexing, and
-  parameter dereferences. Expected +1–2% at -O2.
+- **`!dereferenceable` on the remaining load sites** (A-18, residual).
+  `!align` is stamped on every pointer-valued `typed_load` and
+  `!dereferenceable` on class field-pointer loads (`dereferenceable_md.rs`);
+  the residual is array-indexing element loads and parameter dereferences,
+  which still carry no `!dereferenceable`. Expected +1–2% at -O2.
 - **`!alias.scope` / `!noalias` scoped metadata** (A-2). Intra-fn
   alias scope on distinct `calloc` / `arena_alloc` results so LLVM
   can vectorise loops over independent buffers without falling
@@ -1701,10 +1698,11 @@ Multiple weeks across several PRs.
 Mostly resolved — §6.2's reconciliation closed the genuine residuals
 (nonnull on params / field loads / local loads, call effects /
 tail-position, auto-vectorize hints all sema-stamped; branch weights
-and per-callee facts ruled N/A). What survives of this chantier is the
-TBAA / alignment / Bool-Char-range trio: pure total functions of the
-type today, to be stamped as an `AliasClass`/`AccessMetadata` only
-when §6.3's hierarchical TBAA (A-1) lands. Tackle as part of §6.3.
+and per-callee facts ruled N/A). Path-aware struct-field TBAA and
+per-load `!align` have since landed (`tbaa/`, `align_md.rs`); the only
+survivor of this chantier is scoped `!alias.scope`/`!noalias` (§6.3, A-2),
+which needs an intra-fn aliasing analysis before it can stamp an
+`AliasScope` on the access nodes.
 
 ## E. Tooling & infrastructure 🛠️
 

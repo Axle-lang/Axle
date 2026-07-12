@@ -11,22 +11,29 @@ module emits — function/parameter **attribute**, instruction
 ```
 optimization/
 ├── attrs/
-│   ├── fn_attrs.rs          # nounwind / willreturn / memory(...) on fn decls
-│   ├── inline_hint.rs       # alwaysinline / cold / hot
+│   ├── fn_attrs.rs          # inlinehint on fn decls
+│   ├── inline_hint.rs       # alwaysinline
+│   ├── call_conv.rs         # fastcc on internal non-address-taken fns (decl + call site)
+│   ├── return_attrs.rs      # return-slot nonnull / noundef / noalias
 │   ├── runtime_attrs.rs     # pre-computed attr bundles for runtime fns
 │   └── param_attrs/
-│       ├── annotated.rs     # ParamAbiAttrs → LLVM (nonnull / noundef / noalias)
-│       ├── nullness.rs      # nonnull bookkeeping
-│       └── mod.rs           # param-attr application entry (+ nocapture)
+│       ├── annotated.rs     # noalias
+│       ├── nullness.rs      # nonnull / noundef
+│       ├── dereferenceable.rs # dereferenceable(N) / align on field-pointer loads
+│       ├── ref_attrs.rs     # readonly / writeonly / nocapture
+│       └── mod.rs           # param-attr application entry
+│   # (nounwind / cold / willreturn / mustprogress / memory(...) / nofree /
+│   #  nosync are attached in ../functions/declare.rs, not here)
 ├── metadata/
 │   ├── align_md.rs          # align N on loads / stores
 │   ├── branch_weights.rs    # !prof !{!"branch_weights", N1, N2}
+│   ├── dereferenceable_md.rs # !dereferenceable on field-pointer loads
 │   ├── distinct_md.rs       # patch_self_reference — `distinct !{!N, …}` shape
 │   ├── invariant_md.rs      # !invariant.load
 │   ├── nonnull_md.rs        # !nonnull
 │   ├── noundef_md.rs        # !noundef on every typed_load
 │   ├── range_md.rs          # !range
-│   └── tbaa.rs              # !tbaa (root/leaf/access-tag nodes)
+│   └── tbaa/               # !tbaa — path-aware struct fields (class / tree / plan / mod)
 └── intrinsics/
     ├── assume.rs            # @llvm.assume(i1 cond)
     ├── fast_math.rs         # nnan/ninf/nsz/arcp/contract/afn/reassoc flags

@@ -137,11 +137,13 @@ flows from an `ArenaAlloc` node (directly or through a `Cast` / `Local` /
 
 ## `param_abi_attrs`
 
-Stamps `abi_attrs: ParamAbiAttrs { nonnull, noundef, noalias }` on
-every `HirParameter`. Codegen reads the booleans and applies the
-matching LLVM `nonnull` / `noundef` / `noalias` parameter attribute
-without re-inspecting the HIR type — `ParamAbiAttrs` is the single
-ABI-attribute surface a parameter carries.
+Stamps the per-type / structural three of `abi_attrs: ParamAbiAttrs` —
+`nonnull`, `noundef`, `noalias` — on every `HirParameter` (the other
+three, `readonly` / `writeonly` / `nocapture`, are stamped by the
+separate `param_ref_attrs` pass below). Codegen reads the booleans and
+applies the matching LLVM `nonnull` / `noundef` / `noalias` parameter
+attribute without re-inspecting the HIR type — `ParamAbiAttrs` is the
+single ABI-attribute surface a parameter carries.
 
 `nonnull` / `noundef` are type-derived (predicate
 `HirType::is_nonnull_pointer`, the single source of truth shared with
@@ -165,6 +167,37 @@ function in hand; the pointer-ness predicate mirrors codegen's
 / function pointer / non-handle `User(class)`; stdlib handle classes
 lower to `i64`, not a pointer). Codegen reads the three booleans and
 applies the matching LLVM attribute without re-inspecting `HirType`.
+
+## `param_ref_attrs`
+
+Stamps the body-walk three of `ParamAbiAttrs` — `readonly`, `writeonly`,
+`nocapture` — from one read-only walk of each function body. These are
+**not** derived from an ownership keyword (`OwnershipKind::Borrowed` is
+the default and is *not* enforced read-only — every `self` is `Borrowed`
+yet a method writes `this.field`), so reading them off the keyword would
+be a miscompile. The walk is a conservative over-approximation of
+"written-through", "read-through", and "escapes":
+
+- **`readonly`** — no write lvalue roots at the parameter (`p.f = …`,
+  `p[i] = …`, `*p = …`, `p.f++`, an `ArrayFill`/`ArrayCopy` into `p`)
+  **and** the pointer never escapes (a captured copy could be written
+  through an alias later).
+- **`writeonly`** — the mirror: the body writes through the parameter,
+  reads none of its pointee, and never captures it. A read `Field` /
+  `Index` / `Deref` / `TupleAccess` receiver, a read-modify-write target,
+  or an `ArrayCopy` source marks it `read` and kills the bit; only a
+  direct store is read-free (a deep-projection write is conservatively a
+  read). A **dynamic array `T[]`** is excluded outright — codegen's bounds
+  guard loads the length header *through* the parameter, a read the HIR
+  never carries. Mutually exclusive with `readonly`.
+- **`nocapture`** — the pointer never reaches a capturing position
+  (returned, thrown, stored, passed to a call, spawned, closure-captured,
+  `&p`) **and** its type is an escapable-ref shape (`Array` / `Function` /
+  `Task` / `Future` / `Ptr` excluded).
+
+A wrong `readonly` lets `-O2` delete a store, a wrong `writeonly` drop a
+load, a wrong `nocapture` reuse a live allocation — all silent
+miscompiles — so any unmodelled use defaults to the disqualifying case.
 
 ## `load_abi_attrs`
 
