@@ -1,4 +1,4 @@
-# Function attributes — `alwaysinline` / `cold` / `hot` / `nounwind` / `willreturn` / `memory(...)`
+# Function attributes — `alwaysinline` / `cold` / `nounwind` / `willreturn` / `memory(...)`
 
 `hir_codegen/optimization/attrs/fn_attrs.rs` + `attrs/inline_hint.rs`
 + `functions/declare.rs::apply_purity_attrs` — attaches LLVM
@@ -11,8 +11,7 @@ attributes on fn `declare` / `define`.
 | `alwaysinline` | `inline_hint == Always` | `hir_analyses::inline_decision` or user `@alwaysinline` |
 | `inlinehint` | `inline_hint == Hint` | `hir_analyses::inline_decision` — size heuristic, **or** a source `inline fn` keyword (escalates the hint to ≥ `Hint`) |
 | `noinline` | `inline_hint == Never` | idem |
-| `cold` | user `@cold` annotation | source-level |
-| `hot` | user `@hot` annotation | source-level |
+| `cold` | function always throws (+ transitive callers) | `hir_analyses::cold_fn` (`HirProgram::cold_functions`) |
 | `nounwind` | `may_throw == false` | `hir_analyses::may_throw` |
 | `willreturn` | `termination.will_return` | `hir_analyses::termination` |
 | `mustprogress` | `termination.must_progress` | `hir_analyses::termination` |
@@ -38,7 +37,7 @@ LLVM reads these to:
 - **Inline** more aggressively (`alwaysinline` / `inlinehint`)
 - **Hoist** calls out of loops (`memory(none)` + `nounwind` + `willreturn`)
 - **DCE** calls whose result isn't used (`memory(none)` / `memory(read)` + no side-effects)
-- **Optimise scheduling** (`cold` vs `hot` block placement)
+- **Optimise scheduling** (`cold` block placement — always-throwing paths sunk off the hot path)
 
 ## See also
 
