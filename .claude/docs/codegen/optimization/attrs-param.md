@@ -44,6 +44,34 @@ reject mutable aliasing). `ParamAbiAttrs` is the single ABI-attribute
 surface a parameter carries — "sema decides, codegen transcribes". See
 [`../../memory/runtime/abi-attributes.md`](../../memory/runtime/abi-attributes.md).
 
+## Return-position attributes (`nonnull` / `noundef` / `noalias`)
+
+`hir_codegen/optimization/attrs/return_attrs.rs::apply` stamps the result
+slot, the mirror of the parameter attributes above. It reads two sema
+facts and never inspects HIR shape:
+
+| Attribute | When | Source |
+|---|---|---|
+| `nonnull` | `is_nonnull_pointer(effective_return_type)` — the return is one of the five non-null pointer wrappers | `HirType::is_nonnull_pointer` (same SSOT as the param `nonnull`) |
+| `noundef` | same predicate — Axle returns no `undef` / `poison` value | as above |
+| `noalias` | `HirFunction.returns_fresh_alloc` — every return path (and the body tail) provably yields a freshly-minted `new T()` owned object | sema `hir_passes::drop_insertion` (from the `returns_fresh` proof) |
+
+`noalias` on the return is the malloc-style contract: the returned
+pointer is based on no pre-existing pointer and is not otherwise reachable
+to the caller. It is stamped **only** on a proven-fresh allocation. A
+move-through return (`return p;`), an interior projection
+(`return self.f;`), or any non-allocating path classifies
+`returns_fresh_alloc = false`, so a pointer that may alias the caller's
+own storage never earns `noalias` — a wrong stamp there would let LLVM
+assume no aliasing and reorder illegally (a miscompile). The stamp rides
+the same freshness proof `drop_insertion` uses to decide `Call`-init
+ownership teardown: one proof, two readers.
+
+Native (`@link_name`) declarations are excluded by the call site
+(`functions/declare.rs`, gated `!is_native`): a foreign body's
+return-nullness / freshness is the FFI author's contract, and `returns_fresh`
+leaves a bodyless native decl `false` regardless.
+
 ## Why attach
 
 `noalias` + `nonnull` + `dereferenceable` let LLVM hoist loads from these params out of loops, CSE between loads/stores, and vectorise copies through the param.

@@ -79,14 +79,21 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // `abi_attrs.nonnull` stamp plus the class layout (`resolve_struct_type`
     // + the kernel's `AbiLayout`); no HIR-shape fact derived here.
     dereferenceable::apply(cg, llvm_fn, effective_params);
-    // Return-position `nonnull` / `noundef`, the mirror of `nullness`
-    // on the result slot — a pure projection of sema's
-    // `is_nonnull_pointer(effective_return_type)`. Native (`@link_name`)
-    // declarations are excluded: a foreign body's return-nullness is
-    // the FFI author's contract, not a fact codegen should assert (a
-    // fallible allocator wrapper would be typed `Nullable<T>` anyway).
+    // Return-position `nonnull` / `noundef` (mirror of `nullness` on the
+    // result slot) plus `noalias` when sema proved the body returns a
+    // fresh allocation (`returns_fresh_alloc`). Both are pure projections
+    // of sema stamps. Native (`@link_name`) declarations are excluded: a
+    // foreign body's return-nullness / freshness is the FFI author's
+    // contract, not a fact codegen should assert (a fallible allocator
+    // wrapper would be typed `Nullable<T>`, and `returns_fresh` leaves a
+    // bodyless native decl `false` anyway).
     if !f.is_native {
-        return_attrs::apply(cg.context, llvm_fn, &effective_return);
+        return_attrs::apply(
+            cg.context,
+            llvm_fn,
+            &effective_return,
+            f.returns_fresh_alloc,
+        );
     }
     apply_nounwind_if_pure(cg, llvm_fn, f);
     apply_purity_attrs(cg, llvm_fn, f);

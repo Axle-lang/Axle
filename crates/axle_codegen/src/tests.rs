@@ -85,6 +85,88 @@ fn compile_hir_to_ir_roundtrips_for_minimal_program() {
     assert!(ir.contains("@main"), "IR must contain main");
 }
 
+/// End-to-end wiring for return-position `noalias`: a `HirFunction` whose
+/// sema stamp `returns_fresh_alloc` is set emits `noalias` (plus
+/// `nonnull` / `noundef`) on its owned-pointer return slot through the
+/// real `declare` path, and the module verifies. Proves `declare.rs`
+/// reads the field — not just the isolated `return_attrs::apply`. The
+/// pre-opt `compile_hir_to_ir_str` path (internal-linkage default off, no
+/// inliner) keeps `@make` out of line so the attribute is observable.
+#[test]
+fn returns_fresh_alloc_stamps_return_noalias_end_to_end() {
+    use axle_diagnostics::Span;
+    use axle_hir::{HirBlock, HirFunction, HirProgram, HirType};
+
+    let sp = Span::dummy();
+    let make = HirFunction {
+        name: "make".into(),
+        return_type: HirType::HeapOwned(Box::new(HirType::I64)),
+        returns_fresh_alloc: true,
+        body: HirBlock::new(vec![], sp),
+        span: sp,
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(make);
+
+    let ir = Compiler::new("fresh_noalias")
+        .compile_hir_to_ir_str(&hir)
+        .expect("hir_codegen must produce IR");
+    // Assert on the `@make` define line specifically — the module's
+    // `malloc` declaration carries its own `noalias`, so a whole-module
+    // `contains` would be trivially true.
+    let make_def = ir
+        .lines()
+        .find(|l| l.trim_start().starts_with("define") && l.contains("@make"))
+        .expect("IR must define @make out of line");
+    assert!(
+        make_def.contains("noalias")
+            && make_def.contains("nonnull")
+            && make_def.contains("noundef"),
+        "a returns_fresh_alloc factory must carry noalias/nonnull/noundef; got:\n{make_def}"
+    );
+}
+
+/// The negative half: an owned-pointer return whose `returns_fresh_alloc`
+/// stamp is clear (a move-through / interior return) keeps the nullness
+/// attributes but must NOT carry `noalias` — the returned pointer may
+/// alias the caller's storage, so a `noalias` there would miscompile.
+#[test]
+fn no_fresh_alloc_stamp_omits_return_noalias_end_to_end() {
+    use axle_diagnostics::Span;
+    use axle_hir::{HirBlock, HirFunction, HirProgram, HirType};
+
+    let sp = Span::dummy();
+    let identity = HirFunction {
+        name: "identity".into(),
+        return_type: HirType::HeapOwned(Box::new(HirType::I64)),
+        returns_fresh_alloc: false,
+        body: HirBlock::new(vec![], sp),
+        span: sp,
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(identity);
+
+    let ir = Compiler::new("no_fresh_noalias")
+        .compile_hir_to_ir_str(&hir)
+        .expect("hir_codegen must produce IR");
+    // Inspect the `@identity` define line specifically (the module's
+    // `malloc` declare carries an unrelated `noalias`).
+    let id_def = ir
+        .lines()
+        .find(|l| l.trim_start().starts_with("define") && l.contains("@identity"))
+        .expect("IR must define @identity out of line");
+    assert!(
+        !id_def.contains("noalias"),
+        "a non-fresh owned-pointer return must not carry noalias; got:\n{id_def}"
+    );
+    assert!(
+        id_def.contains("nonnull"),
+        "expected nonnull; got:\n{id_def}"
+    );
+}
+
 /// `compile_hir_to_bitcode` accepts a raw `HirProgram` and
 /// returns LLVM bitcode bytes.
 #[test]

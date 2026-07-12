@@ -41,6 +41,11 @@ pub const PARAM_ALIGN: &str = "align";
 pub const PARAM_DEREFERENCEABLE: &str = "dereferenceable";
 
 // ── Return-position enum attributes ──────────────────────────────────────────
+/// `noalias` on the return slot — the malloc-style contract that the
+/// returned pointer is based on no pre-existing pointer and is not
+/// otherwise reachable to the caller. Stamped on the libc allocator FFI
+/// declarations and on user factories sema proved return a freshly-minted
+/// owned allocation (`returns_fresh_alloc`, via `return_attrs`).
 pub const RET_NOALIAS: &str = "noalias";
 /// `nonnull` on the return slot — stamped when a function's effective
 /// return type is one of the non-null pointer wrappers

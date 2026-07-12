@@ -266,6 +266,26 @@ pub struct HirFunction {
     /// owned.
     #[serde(default)]
     pub returns_owned_string: bool,
+    /// `true` when every return path (and the body tail) provably yields a
+    /// **freshly-minted, non-aliased** owned heap object — a `new T()` the
+    /// caller now solely owns. A move-through return (`return p;`), an
+    /// interior projection (`return self.field;`), or any body without a
+    /// visible allocation classifies `false`, so the returned pointer is
+    /// never assumed unique when it might alias the caller's own storage.
+    ///
+    /// Populated by
+    /// [`axle_sema::hir_passes::drop_insertion`] from the same
+    /// `returns_fresh` freshness proof it uses to decide `Call`-init
+    /// ownership teardown — one proof, two readers. Codegen reads it in
+    /// `optimization::attrs::return_attrs` to stamp return-position
+    /// `noalias` (the malloc-style contract) on the function's result
+    /// slot; a wrong stamp on an aliased return would miscompile, so the
+    /// flag rides the proven-fresh verdict and nothing weaker.
+    ///
+    /// Defaults to `false` — a fresh `HirFunction` built before the pass
+    /// ran is conservatively non-fresh, so no `noalias` is asserted.
+    #[serde(default)]
+    pub returns_fresh_alloc: bool,
     /// `true` when this function's body contains a reachable
     /// `HirExprKind::ArenaAlloc`. Computed by
     /// [`axle_sema::hir_analyses::arena_usage::compute`]
