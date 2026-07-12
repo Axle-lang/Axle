@@ -273,7 +273,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
 
     // Bump this in lock-step with `CURRENT_SCHEMA_VERSION` whenever the
     // sizes below change — a mismatch here means the on-disk layout moved.
-    const PINNED_SCHEMA_VERSION: u32 = 11;
+    const PINNED_SCHEMA_VERSION: u32 = 15;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -308,14 +308,14 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     const EXPECTED: &[(&str, usize)] = &[
         ("StdlibMetadata", 280),
         ("HirModuleExport", 96),
-        ("HirTypeExport", 104),
-        ("HirTypeExportKind", 56),
+        ("HirTypeExport", 112),
+        ("HirTypeExportKind", 64),
         ("HirClassExport", 288),
         ("HirTraitExport", 72),
-        ("HirTraitMethodExport", 536),
-        ("HirFieldExport", 64),
-        ("HirFunctionExport", 640),
-        ("HirFunction", 360),
+        ("HirTraitMethodExport", 568),
+        ("HirFieldExport", 72),
+        ("HirFunctionExport", 672),
+        ("HirFunction", 384),
         ("HirType", 40),
     ];
     assert_eq!(
