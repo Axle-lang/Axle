@@ -13,7 +13,7 @@
 | `dereferenceable(N)` | pointer params with known layout | type size lookup |
 | `dereferenceable_or_null(N)` | nullable pointer params with known layout | type size + nullable check |
 | `readonly` | pointer params the body never writes through **and** whose pointer never escapes | sema `param_ref_attrs` (via `ParamAbiAttrs.readonly`) |
-| `writeonly` | pointer params the body writes through but never reads (no pointee load) **and** never captures | sema `param_ref_attrs` (via `ParamAbiAttrs.writeonly`) |
+| `writeonly` | pointer params the body writes through but never reads (no pointee load) **and** never captures (dynamic `T[]` excluded — hidden length-load) | sema `param_ref_attrs` (via `ParamAbiAttrs.writeonly`) |
 | `align N` | pointer params with known alignment | datalayout lookup |
 
 ## The `nonnull` classification (sema-owned)
@@ -71,7 +71,13 @@ The walk is a conservative over-approximation of "written-through",
   `read` and kills the bit. Only a **direct** store (`p.f = …`, `p[i] = …`,
   `*p = …`) is read-free; a deeper write (`p.a.b = …`) may load an
   intermediate pointer field/element and is conservatively counted as a
-  read. Mutually exclusive with `readonly` (`written` ⇒ not `readonly`).
+  read. A dynamic array `T[]` is **excluded outright**: codegen's `Checked`
+  bounds guard loads the length header *through* the pointer (`a[-8]`) — a
+  read the HIR never carries — so a `T[]` writer would be a false positive
+  (static `T[N]` uses a compile-time length, no load, and stays eligible).
+  The realistic wins are class out-params (`fn init(p: Pt){ p.x=1; }`) and
+  static-array / `*p` writers. Mutually exclusive with `readonly`
+  (`written` ⇒ not `readonly`).
 - **`nocapture`** — stamped only when the pointer never reaches a capturing
   position (returned, thrown, stored into memory / an aggregate, passed to
   a call, spawned, captured by a closure, `&p`) **and** the type is an

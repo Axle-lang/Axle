@@ -149,6 +149,38 @@ fn main() : i32 {
     }
 }
 
+/// A class out-param writer (`init` writes `p.x` / `p.y`, reads neither)
+/// earns `writeonly`. The caller reads the written fields back; the value
+/// must be observed at `-O2` / `-O3`. A wrong `writeonly` (claiming the
+/// callee never touches `p`'s memory when it in fact reads it, or the
+/// caller mis-forwarding around a callee it thinks is write-only) would
+/// corrupt the result. Both levels must exit `0`.
+#[test]
+fn test_writeonly_class_out_param_survives_o2_o3() {
+    let src = "\
+class Pt {
+    x : i32,
+    y : i32,
+    constructor(x : i32, y : i32) { self.x = x; self.y = y; }
+}
+fn init(p : Pt) { p.x = 7; p.y = 9; }
+fn main() : i32 {
+    let p : Pt = new Pt(0, 0);
+    init(p);
+    if (p.x + p.y != 16) { return 8; }
+    return 0;
+}
+";
+    for opt in [OptLevel::O2, OptLevel::O3] {
+        let exe = compile_at("writeonly_out", src, opt);
+        assert_eq!(
+            run_exit(&exe),
+            Some(0),
+            "a writeonly class out-param must be observed by the caller at {opt:?}"
+        );
+    }
+}
+
 /// A read-only helper (`sumxy` only reads `p.x` / `p.y`) is used
 /// correctly. Its parameter earns `readonly` + `nocapture`; the program
 /// must still compute the right answer at `-O2` / `-O3` and exit `0`.

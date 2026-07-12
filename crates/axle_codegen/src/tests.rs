@@ -695,39 +695,71 @@ fn test_compiler_with_reloc_mode_static_overrides_and_module_verifies() {
     let ctx = Context::create();
     let module = ctx.create_module("static_verify");
     let triple = TargetMachine::get_default_triple();
-    super::pin_module_layout(&module, &triple.as_str().to_string_lossy());
+    pin_module_layout(&module, &triple.as_str().to_string_lossy());
     assert!(
         module.verify().is_ok(),
         "a module carrying the relocation module flags must remain valid IR"
     );
 }
 
-/// `pin_module_layout` stamps the `PIC Level` / `PIE Level` module
-/// flags (reloc↔flag coherence) and stays idempotent across the 2-3
-/// pins one compile performs — a duplicated module flag would trip the
-/// verifier's uniqueness rule.
+/// `pin_reloc_flags` stamps the `PIC Level` / `PIE Level` module flags
+/// for a PIC build (reloc↔flag coherence) and stays idempotent across the
+/// repeated pins one compile performs — a duplicated module flag would
+/// trip the verifier's uniqueness rule. `pin_module_layout` itself no
+/// longer stamps them (it runs before the reloc model is known).
 #[test]
-fn test_pin_module_layout_sets_reloc_flags_idempotently() {
+fn test_pin_reloc_flags_pic_sets_flags_idempotently() {
     use inkwell::context::Context;
-    use inkwell::targets::TargetMachine;
+    use inkwell::targets::{RelocMode, TargetMachine};
     let ctx = Context::create();
     let module = ctx.create_module("reloc_flags");
     let triple = TargetMachine::get_default_triple();
     let triple_str = triple.as_str().to_string_lossy().into_owned();
 
-    super::pin_module_layout(&module, &triple_str);
-    super::pin_module_layout(&module, &triple_str);
+    // Layout pin alone must not stamp reloc flags.
+    pin_module_layout(&module, &triple_str);
+    assert!(
+        module.get_flag(labels::LL_MODULE_FLAG_PIC_LEVEL).is_none(),
+        "pin_module_layout must not stamp reloc flags (no reloc context yet)"
+    );
+
+    pin_reloc_flags(&module, RelocMode::PIC);
+    pin_reloc_flags(&module, RelocMode::PIC);
 
     assert!(
         module.get_flag(labels::LL_MODULE_FLAG_PIC_LEVEL).is_some(),
-        "the PIC Level module flag must be set"
+        "the PIC Level module flag must be set for a PIC build"
     );
     assert!(
         module.get_flag(labels::LL_MODULE_FLAG_PIE_LEVEL).is_some(),
-        "the PIE Level module flag must be set"
+        "the PIE Level module flag must be set for a PIC build"
     );
     assert!(
         module.verify().is_ok(),
         "re-pinning must not duplicate the module flags (verifier uniqueness rule)"
+    );
+}
+
+/// A static (position-dependent) build carries NO PIC/PIE-level flags:
+/// stamping them would contradict the absolute relocations codegen emits.
+#[test]
+fn test_pin_reloc_flags_static_omits_flags() {
+    use inkwell::context::Context;
+    use inkwell::targets::{RelocMode, TargetMachine};
+    let ctx = Context::create();
+    let module = ctx.create_module("reloc_flags_static");
+    let triple = TargetMachine::get_default_triple();
+    let triple_str = triple.as_str().to_string_lossy().into_owned();
+
+    pin_module_layout(&module, &triple_str);
+    pin_reloc_flags(&module, RelocMode::Static);
+
+    assert!(
+        module.get_flag(labels::LL_MODULE_FLAG_PIC_LEVEL).is_none(),
+        "a static build must not carry the PIC Level flag"
+    );
+    assert!(
+        module.get_flag(labels::LL_MODULE_FLAG_PIE_LEVEL).is_none(),
+        "a static build must not carry the PIE Level flag"
     );
 }

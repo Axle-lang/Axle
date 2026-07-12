@@ -25,16 +25,29 @@
 //!
 //! `noalias` on the return slot is the malloc-style contract: the
 //! returned pointer is based on no pointer that existed before the call
-//! and is not otherwise reachable to the caller. Sema's
-//! `hir_passes::drop_insertion::returns_fresh` proof guarantees exactly
-//! that — every return path (and the body tail) yields a freshly-minted
-//! `new T()` owned object. A move-through return (`return p;`), an
-//! interior projection (`return self.f;`), or any non-allocating path
-//! classifies `returns_fresh_alloc = false`, so a returned pointer that
-//! may alias the caller's own storage is never stamped. A wrong `noalias`
-//! there would let LLVM assume no aliasing and reorder illegally — a
-//! miscompile — which is why the stamp rides the proven-fresh verdict and
-//! nothing weaker.
+//! and is not otherwise reachable to the caller. This rests on **two**
+//! facts, not on the freshness proof alone:
+//!
+//! 1. **Fresh origin** — sema's `hir_passes::drop_insertion::returns_fresh`
+//!    proves every return path (and the body tail) yields a freshly-minted
+//!    `new T()` owned object. A move-through return (`return p;`), an
+//!    interior projection (`return self.f;`), or any non-allocating path
+//!    classifies `returns_fresh_alloc = false`, so it is never stamped.
+//! 2. **No second channel** — the fresh object must not also be reachable
+//!    through another caller-visible path. `returns_fresh` itself performs
+//!    no escape check; the no-aliasing half is closed by Axle's ownership
+//!    model: `own T` is **move-only** (a second owning store makes the
+//!    `return x` a use-after-move error), E0513 forbids a borrow of the
+//!    object escaping into a field / global / through a pointer, and E0707
+//!    gates interior address-of (`&x`) behind `unsafe`. In safe Axle the
+//!    fresh object therefore cannot acquire a second caller-reachable
+//!    channel before it is returned.
+//!
+//! A wrong `noalias` would let LLVM assume no aliasing and reorder
+//! illegally — a miscompile — so if any of those ownership invariants
+//! were relaxed (first-class references, a weaker E0513), this stamp would
+//! need a freshness-side "did not escape before return" check to stay
+//! self-contained.
 //!
 //! Only user functions are stamped. Native (`@link_name`) declarations
 //! are excluded by the call site: a foreign body's return-nullness /
@@ -62,9 +75,9 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
         attr::api::add_return_enum(context, llvm_fn, attr::names::RET_NOUNDEF);
     }
     // The returned pointer is a fresh allocation, unique to this call —
-    // the malloc-style `noalias` contract. Gated wholly on sema's
-    // freshness proof (which excludes move-through / interior returns), so
-    // codegen asserts uniqueness only where it is verified.
+    // the malloc-style `noalias` contract. Gated on sema's freshness proof
+    // (which excludes move-through / interior returns); the no-second-channel
+    // half rests on Axle's move-only `own` + E0513 + E0707 (see module doc).
     if returns_fresh_alloc {
         attr::api::add_return_enum(context, llvm_fn, attr::names::RET_NOALIAS);
     }

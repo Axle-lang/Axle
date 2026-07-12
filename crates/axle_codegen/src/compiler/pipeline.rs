@@ -64,6 +64,10 @@ impl Compiler {
     ) -> Result<Module<'ctx>, Vec<CodegenError>> {
         let module = self.compile_module(hir, context)?;
         crate::pin_module_layout(&module, self.effective_target().triple());
+        // Stamp the PIC/PIE-level module flags now that the relocation
+        // model is known (skipped for a static build). `pin_module_layout`
+        // runs earlier without this context, so it deliberately omits them.
+        crate::pin_reloc_flags(&module, self.reloc_mode());
         let stdlib_merged = !self.extra_bitcodes.is_empty();
         self.link_extra_bitcodes(&module, context)?;
         prune_dead_externals(&module);

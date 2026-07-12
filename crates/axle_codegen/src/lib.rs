@@ -138,7 +138,10 @@ fn host_triple_str() -> &'static str {
 pub fn pin_module_layout(module: &inkwell::module::Module, triple: &str) {
     use inkwell::targets::{TargetData, TargetTriple};
     module.set_triple(&TargetTriple::create(triple));
-    pin_reloc_flags(module);
+    // Reloc-policy module flags are NOT stamped here: this runs first from
+    // `ProgramCodegen::new` (during IR emission), which has no relocation
+    // context, and the flag is write-once. The emission driver stamps them
+    // via `pin_reloc_flags` once it knows its `RelocMode` (see that fn).
     // Skip the layout cache lookup when the module already carries
     // one — repeated pins on the same module per compile are a no-op.
     if !module.get_data_layout().as_str().to_bytes().is_empty() {
@@ -162,16 +165,28 @@ pub fn pin_module_layout(module: &inkwell::module::Module, triple: &str) {
 const PIC_PIE_LEVEL: u64 = 2;
 
 /// Stamp the `PIC Level` / `PIE Level` module flags so a module's
-/// recorded relocation policy is coherent with the position-independent
-/// `TargetMachine` every emit site builds by default. The flags
-/// reflect the default `RelocMode::PIC`; a static-release build that
-/// opts into `RelocMode::Static` would clear them.
+/// recorded relocation policy is coherent with the `TargetMachine` the
+/// emit site builds. Stamped **only for `RelocMode::PIC`** (the default):
+/// a static build (`RelocMode::Static`) is position-*dependent*, so the
+/// PIC/PIE-level flags must be absent — stamping them would contradict
+/// the absolute relocations codegen emits and can mislead the linker into
+/// a PIE-vs-static mismatch.
 ///
-/// Idempotent: re-stamping a module that already carries the flag is a
-/// no-op, so the verifier's "module flags must be unique" rule is never
-/// tripped by the 2-3 pins one compile performs on the same module.
-fn pin_reloc_flags(module: &inkwell::module::Module) {
+/// Called by the emission driver (`prepare_user_module`), which is the
+/// single point that both finalises the module and knows the compiler's
+/// `RelocMode`; the earlier `pin_module_layout` pins only the (reloc-
+/// independent) data layout. Idempotent: re-stamping a module that
+/// already carries the flag is a no-op, so the verifier's "module flags
+/// must be unique" rule is never tripped.
+pub(crate) fn pin_reloc_flags(
+    module: &inkwell::module::Module,
+    reloc: inkwell::targets::RelocMode,
+) {
     use inkwell::module::FlagBehavior;
+    // A static (position-dependent) build carries no PIC/PIE level.
+    if !matches!(reloc, inkwell::targets::RelocMode::PIC) {
+        return;
+    }
     if module.get_flag(labels::LL_MODULE_FLAG_PIC_LEVEL).is_some() {
         return;
     }

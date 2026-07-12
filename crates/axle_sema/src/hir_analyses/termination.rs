@@ -37,9 +37,14 @@
 //!     mirrors).
 //!
 //! Any `while` / `do-while` / `for-of`, any `for` that fails the counted
-//! proof, or any direct self-call keeps `must_progress` at the safe
-//! default (`= will_return`) — a potentially-infinite construct is never
-//! stamped progressing.
+//! proof, any direct self-call, or **any call inside a loop body** keeps
+//! `must_progress` at the safe default (`= will_return`). The call clause
+//! matters: this pass does not prove callees return, so a bounded loop
+//! whose body calls a function that never returns would hang without
+//! progress — claiming `mustprogress` there is UB (the optimiser may
+//! delete the "terminating" loop). Pure counted loops (no calls — exactly
+//! the vectorisable ones) keep the attribute; loops carrying a call drop
+//! it (they don't vectorise, so the loss costs nothing).
 
 use std::collections::HashSet;
 
@@ -72,15 +77,21 @@ fn classify(f: &HirFunction) -> TerminationInfo {
         has_loop: false,
         has_self_call: false,
         has_unproven_loop: false,
+        loop_depth: 0,
+        call_in_loop: false,
     };
     walker.visit_block(&f.body);
     let will_return = !walker.has_loop && !walker.has_self_call;
     // `must_progress` is allowed to exceed `will_return`: a bounded
     // counted loop makes forward progress even though the function is not
-    // proven to return. It stays conservative — any unproven loop or any
-    // direct self-recursion pins it back to the safe default, which for a
-    // loop-free / non-recursive body coincides with `will_return`.
-    let must_progress = !walker.has_self_call && !walker.has_unproven_loop;
+    // proven to return. It stays conservative — any unproven loop, any
+    // direct self-recursion, or any call inside a loop body pins it back
+    // to the safe default (which for a loop-free / non-recursive body
+    // coincides with `will_return`). The call clause is load-bearing: a
+    // callee that never returns would hang a bounded loop, and this pass
+    // does not prove callees return, so a loop containing a call is not
+    // provably progressing.
+    let must_progress = !walker.has_self_call && !walker.has_unproven_loop && !walker.call_in_loop;
     TerminationInfo {
         will_return,
         must_progress,
@@ -111,6 +122,14 @@ struct TerminationWalker<'a> {
     has_loop: bool,
     has_self_call: bool,
     has_unproven_loop: bool,
+    /// Nesting depth of the loops currently being descended (0 outside any
+    /// loop). A call reached at depth > 0 sits inside a loop body.
+    loop_depth: u32,
+    /// A call appears inside some loop body. This analysis cannot prove
+    /// the callee returns, so a bounded counted `for` whose body calls
+    /// anything might never make progress (the callee could loop forever)
+    /// — it must not lift `must_progress` above `will_return`.
+    call_in_loop: bool,
 }
 
 impl TerminationWalker<'_> {
@@ -145,7 +164,22 @@ impl HirVisit for TerminationWalker<'_> {
         // Descend through the canonical walker so a nested loop (e.g. a
         // `while (true)` inside an otherwise-bounded `for`) is seen too —
         // it flips `has_unproven_loop` and the whole function stays safe.
-        walk_hir_stmt(self, stmt);
+        // Track loop nesting so a call anywhere inside a loop body (or its
+        // header) is seen as a progress hazard.
+        let is_loop = matches!(
+            stmt.kind,
+            HirStmtKind::While(_)
+                | HirStmtKind::DoWhile(_)
+                | HirStmtKind::ForLoop(_)
+                | HirStmtKind::ForOf(_)
+        );
+        if is_loop {
+            self.loop_depth += 1;
+            walk_hir_stmt(self, stmt);
+            self.loop_depth -= 1;
+        } else {
+            walk_hir_stmt(self, stmt);
+        }
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
@@ -154,6 +188,12 @@ impl HirVisit for TerminationWalker<'_> {
                 if *fid == self.own_id {
                     self.has_self_call = true;
                 }
+            }
+            // A call inside a loop is a progress hazard: the callee may
+            // never return, hanging the loop. We cannot prove otherwise,
+            // so it bars `must_progress` from exceeding `will_return`.
+            if self.loop_depth > 0 {
+                self.call_in_loop = true;
             }
         }
         // Recurse into every operand-bearing variant (Field / Index /
@@ -365,8 +405,8 @@ mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirArithBinary, HirAssignExpr, HirCmpBinary, HirIncDecExpr, HirLoopMeta, HirNodeId,
-        HirType, HirVariableDecl, HirWhileStmt, ScalarSignedness,
+        HirArithBinary, HirAssignExpr, HirCallExpr, HirCmpBinary, HirIncDecExpr, HirLoopMeta,
+        HirNodeId, HirType, HirVariableDecl, HirWhileStmt, ScalarSignedness,
     };
 
     fn sp() -> Span {
@@ -535,6 +575,30 @@ mod tests {
         let fl = counted_for(local(5), incdec(0), vec![stmt(HirStmtKind::While(w))]);
         let f = func(vec![stmt(HirStmtKind::ForLoop(fl))]);
         assert!(!classify(&f).must_progress);
+    }
+
+    /// A bounded `for` whose body calls another function must NOT be
+    /// stamped `must_progress`: the callee could never return, hanging the
+    /// loop, and this pass does not prove callees return. Claiming
+    /// progress there is UB (LLVM could delete the "terminating" loop).
+    #[test]
+    fn test_classify_bounded_for_with_call_in_body_is_not_progressing() {
+        let call = node(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(99)),
+            args: vec![],
+            callee_span: sp(),
+            effect: Default::default(),
+        }));
+        let fl = counted_for(
+            local(5),
+            incdec(0),
+            vec![stmt(HirStmtKind::Expression(call))],
+        );
+        let f = func(vec![stmt(HirStmtKind::ForLoop(fl))]);
+        assert!(
+            !classify(&f).must_progress,
+            "a call inside a bounded loop bars must_progress — the callee may not return"
+        );
     }
 
     /// A loop-free non-recursive body keeps `must_progress == will_return`

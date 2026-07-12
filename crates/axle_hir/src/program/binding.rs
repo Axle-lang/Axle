@@ -210,9 +210,11 @@ pub struct ParamAbiAttrs {
     /// of its pointee (no read `Field`/`Index`/`Deref`/`TupleAccess`
     /// receiver, no read-modify-write, no `ArrayCopy` source, no
     /// deep-projection write that could load an intermediate pointer),
-    /// **and** the pointer never escapes. Mutually exclusive with
-    /// `readonly`. Conservative: any unmodelled read leaves the bit
-    /// `false`. Codegen applies it only on pointer-shaped slots.
+    /// **and** the pointer never escapes. A dynamic array `T[]` is
+    /// excluded outright: codegen's bounds guard loads the length header
+    /// through the pointer, a read the HIR never carries. Mutually
+    /// exclusive with `readonly`. Conservative: any unmodelled read leaves
+    /// the bit `false`. Codegen applies it only on pointer-shaped slots.
     #[serde(default)]
     pub writeonly: bool,
 }

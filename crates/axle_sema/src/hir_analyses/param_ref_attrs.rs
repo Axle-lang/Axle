@@ -17,8 +17,12 @@
 //!   capture. Only a **direct** store (`p.f = …`, `p[i] = …`, `*p = …`)
 //!   is read-free; a deeper write (`p.a.b = …`) may load an intermediate
 //!   pointer field/element — a read of `p`'s pointee — so it is marked
-//!   read (conservative: loses `writeonly`, never miscompiles). Mutually
-//!   exclusive with `readonly` by construction (`written` ⇒ not `readonly`).
+//!   read (conservative: loses `writeonly`, never miscompiles). A
+//!   **dynamic array `T[]`** is excluded outright: codegen's `Checked`
+//!   bounds guard loads the length header *through* the parameter, a read
+//!   the HIR does not carry (static `T[N]` uses a compile-time length, so
+//!   it stays eligible). Mutually exclusive with `readonly` by
+//!   construction (`written` ⇒ not `readonly`).
 //! - **`nocapture`** — no copy of the pointer outlives the call. Proved
 //!   when the parameter's pointer never reaches an escaping position and
 //!   its type is an escapable-ref shape (`is_escapable_ref`); `Array` /
@@ -90,11 +94,12 @@ pub(crate) fn run(program: &mut HirProgram) {
             let written = walk.written.contains(&p.id.0);
             let read = walk.read.contains(&p.id.0);
             p.abi_attrs.readonly = is_ptr && !captured && !written;
-            // A `writeonly` pointer is written through but its pointee is
-            // never read and never captured. Mutually exclusive with
-            // `readonly`: `written` is true here, so the `readonly` line
-            // above is already false.
-            p.abi_attrs.writeonly = is_ptr && written && !read && !captured;
+            // Written through, pointee never read, never captured — and not
+            // a dynamic `T[]` (its bounds guard loads the length header
+            // through the pointer, a read the HIR cannot show). Mutually
+            // exclusive with `readonly` (`written` is true here). See `//!`.
+            p.abi_attrs.writeonly =
+                is_ptr && written && !read && !captured && !p.ty.is_dynamic_array();
             p.abi_attrs.nocapture = is_ptr && is_escapable_ref(&p.ty) && !captured;
         }
     }
@@ -771,15 +776,35 @@ mod tests {
     }
 
     #[test]
-    fn test_run_array_writer_is_writeonly() {
-        // A helper that only writes into its array parameter earns
-        // `writeonly` (and not `readonly` — it writes).
+    fn test_run_dynamic_array_writer_is_not_writeonly() {
+        // A dynamic-array writer is written (so not `readonly`) but must
+        // NOT be `writeonly`: codegen's `Checked` bounds guard loads the
+        // length header through the pointer — a read the HIR never carries.
         let src = "fn fill(a : i32[]) { a[0] = 42; }";
         let hir = crate::tests::analyze_code(src).expect("array writer compiles");
         let fill = func_named(&hir, "fill");
         let a = &fill.params[0].abi_attrs;
-        assert!(a.writeonly, "a write-only array param must be `writeonly`");
+        assert!(
+            !a.writeonly,
+            "a dynamic-array param has a hidden length-load, never `writeonly`"
+        );
         assert!(!a.readonly, "a written param must not be `readonly`");
+    }
+
+    #[test]
+    fn test_run_class_out_param_is_writeonly() {
+        // A class out-param written field-by-field with no read of its
+        // pointee earns `writeonly` — a direct field store computes the
+        // address by GEP with no load through the pointer.
+        let src = "class Pt {\n  x : i32,\n  y : i32,\n  constructor(x : i32, y : i32) { self.x = x; self.y = y; }\n}\nfn init(p : Pt) { p.x = 1; p.y = 2; }";
+        let hir = crate::tests::analyze_code(src).expect("class out-param writer compiles");
+        let init = func_named(&hir, "init");
+        let p = &init.params[0].abi_attrs;
+        assert!(
+            p.writeonly,
+            "a write-only class out-param must be `writeonly`"
+        );
+        assert!(!p.readonly, "a written param must not be `readonly`");
     }
 
     #[test]
