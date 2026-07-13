@@ -19,7 +19,9 @@ and the project manifest's `[link]` table); empty by default.
 Command anatomy, in order:
 
 1. `<obj> <libaxle_stdlib.lib> <libaxle_runtime.lib>`
-2. `/out:<exe>` `/ENTRY:main` `/SUBSYSTEM:console`
+2. `/out:<exe>` `/ENTRY:main` `/SUBSYSTEM:console` `/OPT:REF,ICF`
+   (drop dead sections + fold identical COFF sections — the lld-link
+   analogue of Unix `--gc-sections` + `--icf`)
 3. `/DEBUG` — only when the `AXLE_DEBUG_INFO` env var is set (sidecar
    `.pdb` from the COFF public-symbol table; consumed by `axle
    profile` / blondie)
@@ -46,9 +48,21 @@ segfault. Command anatomy, in order:
 
 1. `-B<scratch>` — only when the `ld.lld` alias was needed (below)
 2. `-fuse-ld=lld` (short name — gcc rejects absolute paths there)
-3. Dead-code stripping, per platform: macOS (ld64 rejects GNU
-   spellings) gets `-Wl,-dead_strip -Wl,-S`; other Unix gets
-   `-Wl,--gc-sections -Wl,--strip-debug`
+3. macOS (ld64 rejects GNU spellings) gets `-Wl,-dead_strip -Wl,-S`.
+   Other Unix (ELF) gets, in order and **before** any `-l` entry:
+   - `-Wl,--as-needed` — drop `DT_NEEDED` for unreferenced shared libs;
+     order-sensitive, only affects libraries that follow it
+   - `-Wl,-z,noexecstack` — non-executable stack (hardening)
+   - `-Wl,--exclude-libs,ALL` — keep archive-member symbols out of the
+     dynamic symbol table
+   - `-Wl,--gc-sections`
+   - strip: `-Wl,--strip-all` by default, or `-Wl,--strip-debug` (keeps
+     `.symtab` for profilable names) when `AXLE_DEBUG_INFO` is set
+   - `-Wl,--icf=safe -Wl,-O2`
+
+   RELR relative relocations (`-z pack-relative-relocs`) are
+   deliberately not emitted — they need a glibc ≥ 2.36 loader on the
+   target, below Axle's supported floor.
 4. `<obj> <libaxle_stdlib.a> <libaxle_runtime.a>` then `-o <exe>`
 5. `-lpthread -ldl -lm -lrt -lutil` — referenced directly by Rust std,
    kept explicit
