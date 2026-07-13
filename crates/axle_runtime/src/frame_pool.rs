@@ -32,8 +32,7 @@
 //! built on thread-local arenas would not be, and is unsupported here.
 
 use std::alloc::Layout;
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::cell::UnsafeCell;
 
 /// Frame blocks are allocated with 8-byte alignment (the widest scalar
 /// Axle stores inline). Must match `axle_spawn_args_alloc`.
@@ -47,18 +46,52 @@ pub(crate) const FRAME_ALIGN: usize = 8;
 const BUCKET_CAP: usize = 1024;
 
 thread_local! {
-    static POOL: RefCell<FramePool> = RefCell::new(FramePool::default());
+    // `UnsafeCell` rather than `RefCell`, on the same single-mutator-TLS
+    // precedent as the arena (`arena::ARENA`): the pool is thread-local and
+    // every access below takes a transient `&mut` inside a `POOL.with`
+    // closure that makes no call able to re-enter the pool, so no two live
+    // borrows ever overlap. An `UnsafeCell` therefore carries no per-access
+    // borrow-flag check-and-branch on the `spawn`/coroutine alloc/free hot
+    // path, which a `RefCell` would.
+    static POOL: UnsafeCell<FramePool> = UnsafeCell::new(FramePool::default());
 }
 
 #[derive(Default)]
 struct FramePool {
-    buckets: HashMap<usize, Vec<*mut u8>>,
+    /// One free-list per distinct frame size. Distinct sizes are few — the
+    /// spawn-args struct size plus a handful of coroutine-frame sizes — so a
+    /// linear scan over `(size, list)` pairs beats a `HashMap`: it spares the
+    /// SipHash of the `usize` key on every alloc/free and keeps the whole
+    /// structure a single small contiguous vector.
+    buckets: Vec<(usize, Vec<*mut u8>)>,
+}
+
+impl FramePool {
+    /// Free-list for `size`, or `None` when this size was never parked.
+    fn bucket(&mut self, size: usize) -> Option<&mut Vec<*mut u8>> {
+        self.buckets
+            .iter_mut()
+            .find(|(s, _)| *s == size)
+            .map(|(_, list)| list)
+    }
+
+    /// Free-list for `size`, creating an empty one on first park.
+    fn bucket_or_default(&mut self, size: usize) -> &mut Vec<*mut u8> {
+        let idx = match self.buckets.iter().position(|(s, _)| *s == size) {
+            Some(idx) => idx,
+            None => {
+                self.buckets.push((size, Vec::new()));
+                self.buckets.len() - 1
+            }
+        };
+        &mut self.buckets[idx].1
+    }
 }
 
 impl Drop for FramePool {
     fn drop(&mut self) {
-        for (&size, blocks) in &self.buckets {
-            let Ok(layout) = Layout::from_size_align(size, FRAME_ALIGN) else {
+        for (size, blocks) in &self.buckets {
+            let Ok(layout) = Layout::from_size_align(*size, FRAME_ALIGN) else {
                 continue;
             };
             for &ptr in blocks {
@@ -82,7 +115,14 @@ pub(crate) unsafe fn alloc(size: usize) -> *mut u8 {
     if size == 0 {
         return std::ptr::null_mut();
     }
-    let pooled = POOL.with(|p| p.borrow_mut().buckets.get_mut(&size).and_then(Vec::pop));
+    let pooled = POOL.with(|c| {
+        // SAFETY: single-mutator TLS — this `&mut` lives only for the
+        // closure, and nothing it calls (`bucket`, `Vec::pop`) re-enters
+        // `POOL`, so no aliasing borrow can exist. Same discipline as
+        // `arena::with_state`.
+        let pool = unsafe { &mut *c.get() };
+        pool.bucket(size).and_then(Vec::pop)
+    });
     if let Some(ptr) = pooled {
         return ptr;
     }
@@ -123,9 +163,13 @@ pub(crate) unsafe fn free(ptr: *mut u8, size: usize) {
     let parked = if crate::thread::threads_spawned() {
         false
     } else {
-        POOL.with(|p| {
-            let mut pool = p.borrow_mut();
-            let bucket = pool.buckets.entry(size).or_default();
+        POOL.with(|c| {
+            // SAFETY: single-mutator TLS — the `&mut` lives only for this
+            // closure and nothing it calls (`bucket_or_default`, `Vec::push`)
+            // re-enters `POOL`, so no aliasing borrow overlaps it. Same
+            // discipline as `arena::with_state`.
+            let pool = unsafe { &mut *c.get() };
+            let bucket = pool.bucket_or_default(size);
             if bucket.len() < BUCKET_CAP {
                 bucket.push(ptr);
                 true
@@ -182,8 +226,10 @@ mod tests {
         let _g = crate::thread::test_override::force(true);
         // Start from a clean 64-bucket so a reused test thread's leftover
         // parked blocks can't taint the emptiness assertion below.
-        POOL.with(|p| {
-            p.borrow_mut().buckets.remove(&64);
+        POOL.with(|c| {
+            // SAFETY: single-mutator TLS, no reentrancy (test).
+            let pool = unsafe { &mut *c.get() };
+            pool.buckets.retain(|(s, _)| *s != 64);
         });
         unsafe {
             let a = alloc(64);
@@ -194,11 +240,14 @@ mod tests {
             // is a fresh allocation. (A global allocator *may* coincidentally
             // hand back the same address, so we assert the pool stayed empty
             // rather than `a != b`.)
-            let pool_empty = POOL.with(|p| {
-                p.borrow()
-                    .buckets
-                    .get(&64)
-                    .map(Vec::is_empty)
+            let pool_empty = POOL.with(|c| {
+                // SAFETY: single-mutator TLS, no reentrancy (test); the raw
+                // deref is already covered by the enclosing `unsafe` block.
+                let pool = &*c.get();
+                pool.buckets
+                    .iter()
+                    .find(|(s, _)| *s == 64)
+                    .map(|(_, list)| list.is_empty())
                     .unwrap_or(true)
             });
             assert!(

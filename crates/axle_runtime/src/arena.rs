@@ -660,7 +660,12 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
     }
     // SAFETY: top-level entry, no reentrancy.
     unsafe {
-        with_state(|state| {
+        // One `with_state` take of the TLS: pop past the mark, restore the
+        // cursor, then read back the surviving active chunk's base — all the
+        // reads the output writes below need — so the fast-path globals are
+        // derived from a single coherent snapshot instead of three separate
+        // borrows.
+        let base = with_state(|state| {
             // Clamp the counters to the live table lengths before any pop:
             // a corrupt mark could encode more chunks / big allocations
             // than currently exist, and the pop loops below are guarded by
@@ -699,6 +704,13 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
             if let Some(chunk) = state.chunks.last_mut() {
                 chunk.legacy_cursor = target_cursor;
             }
+            // Active chunk base after the rewind. Null when no chunks
+            // remain (mark was taken before any allocation).
+            state
+                .chunks
+                .last()
+                .map(|c| c.ptr)
+                .unwrap_or(ptr::null_mut())
         });
 
         // Update the inlined-fast-path globals so the next
@@ -711,15 +723,6 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
             *out_cursor = (mark & 0xFFFF_FFFF) as i64;
         }
         if !out_base.is_null() {
-            // Active chunk base after the rewind. Null when no
-            // chunks remain (mark was taken before any allocation).
-            let base = with_state(|state| {
-                state
-                    .chunks
-                    .last()
-                    .map(|c| c.ptr)
-                    .unwrap_or(ptr::null_mut())
-            });
             *out_base = base;
         }
         if !out_end.is_null() {
@@ -729,11 +732,12 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
             // `base + offset`. It must therefore be `CHUNK_SIZE` — exactly
             // what `axle_arena_alloc_slow` writes — whenever a chunk
             // survives the rewind, and `0` when none does (no active chunk,
-            // so the next allocation slow-paths). Writing the *address*
-            // `chunk.ptr + size` here (an earlier mismatch) left the
-            // fast-path `fits` check comparing an offset against a pointer.
-            let has_chunk = with_state(|state| state.chunks.last().is_some());
-            *out_end = if has_chunk { CHUNK_SIZE as i64 } else { 0 };
+            // so the next allocation slow-paths). A non-null `base` is
+            // exactly "a chunk survived", so it is the same discriminator.
+            // Writing the *address* `chunk.ptr + size` here (an earlier
+            // mismatch) left the fast-path `fits` check comparing an offset
+            // against a pointer.
+            *out_end = if base.is_null() { 0 } else { CHUNK_SIZE as i64 };
         }
     }
 }
@@ -1045,6 +1049,31 @@ mod tests {
             assert_eq!(
                 arena.end, CHUNK_SIZE as i64,
                 "end is the offset cap CHUNK_SIZE, not the chunk end address"
+            );
+            axle_arena_free_all();
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// The three fast-path outputs must stay mutually coherent after the
+    /// single-`with_state` rewind: the cursor is the marked offset, and a
+    /// surviving active chunk yields a non-null base paired with the
+    /// `CHUNK_SIZE` offset cap (both derived from the same snapshot).
+    #[test]
+    fn test_reset_to_mark_outputs_coherent_from_single_snapshot() {
+        std::thread::spawn(|| {
+            let mut arena = InlineBump::new();
+            let _pre = arena.alloc(64);
+            let m = arena.mark();
+            let marked_cursor = arena.cursor;
+            let _a = arena.alloc(256);
+            arena.rewind(m);
+            assert_eq!(arena.cursor, marked_cursor, "cursor rewinds to the mark");
+            assert!(!arena.base.is_null(), "surviving chunk yields a base");
+            assert_eq!(
+                arena.end, CHUNK_SIZE as i64,
+                "end is the offset cap paired with the non-null base",
             );
             axle_arena_free_all();
         })
