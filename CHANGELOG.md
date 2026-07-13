@@ -15,6 +15,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   codegen — `axle_runtime` / `axle_stdlib` are pinned to `opt-level = 3`
   in dev and test as well.
 
+## [0.5.2] - 2026-07-13
+
+Additive release. The language only gains capabilities — v0.5.1 sources
+compile and run identically. `ArrayList<T>.sort()`, written entirely in
+Axle, now beats Rust `slice::sort_unstable` and C++ `std::sort` on 2M
+random i64 (53.8 ms vs 59.4 ms vs 149 ms, -O3 -march=native, identical
+output).
+
+### Added
+- `ArrayList<T>.sort()` picks its algorithm by element type via a
+  `match type T`: an in-place **LSD radix sort** for integer / `bool` /
+  `char` / `f32` / `f64`, and the comparison **introsort** over
+  `compare(a, b)` for `string` / class.
+- `ArrayList<T>.sort(dir : Sort)` overload with `enum Sort { Up, Down }`,
+  and `reserve(capacity)` (pre-sizes the backing buffer, like
+  `Vec::with_capacity`). `sortDescending()` now radixes on the inverted
+  key — descending with no separate reverse pass.
+- `getUnchecked` / `setUnchecked` (E0708) — trusted bounds-guard-skipping
+  array read/write, confined to `unsafe` (the Axle counterpart of Rust
+  `slice::get_unchecked`).
+- `sortKey(x) : i64` builtin — an order-preserving radix key,
+  type-dispatched at codegen (a sibling of `compare`).
+- `|`-alternation in `match type` patterns (`i8 | i16 | i32 => …`), and
+  `match type` usable in statement position.
+
+### Changed
+- The kernel `BuiltinDispatcher` is built once per compilation (stored on
+  `ProgramCodegen`, consulted via a copy-out `lookup`) instead of rebuilt
+  on every builtin call; codegen wires its builtins as one declarative
+  table fed to `from_entries`.
+
+### Fixed
+- Method overloading on a generic stdlib class: slot remap by (name,
+  ordinal), per-occurrence metadata lookup, user-side enum resolution +
+  global dedup, and a generic-body type-map that resolves referenced
+  enums / traits, not only classes.
+- `char` excluded from the three-way compare fold (it lowers unsigned;
+  the fold stamped signed). The out-of-range builtin message no longer
+  names the removed `BUILTIN_NAMES`.
+
 ## [0.1.0] - 2026-04-26
 
 First packaged release. The compiler is functional end-to-end and now
