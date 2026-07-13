@@ -380,7 +380,7 @@ pub(crate) fn index_access(
     // uses the same logic. Its return value is the bounds-guard policy
     // codegen reads (Elided when provably in-bounds, else Checked).
     let check = crate::hir_builder::bounds::check_index_access(
-        &receiver.ty,
+        &receiver,
         &idx,
         &ctx.fn_ctx.bounds_scope,
         &mut ctx.errors,

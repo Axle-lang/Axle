@@ -141,7 +141,7 @@ fn index_access_lvalue(
     // is rejected for the same provable cases and carries the same
     // bounds-guard policy for codegen.
     let check = crate::hir_builder::bounds::check_index_access(
-        &receiver.ty,
+        &receiver,
         &idx,
         &ctx.fn_ctx.bounds_scope,
         &mut ctx.errors,

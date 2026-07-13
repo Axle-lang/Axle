@@ -29,8 +29,35 @@ pub mod propagate;
 
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirType, LocalId};
+use axle_hir::{HirExpr, HirExprKind, HirType, LocalId};
 use axle_sema_kernel::scope::ScopeStack;
+
+/// Identity of an array *place* whose `.length` bounds an index — the
+/// symbolic upper bound a numeric [`IntRange`] cannot express. Two
+/// occurrences of the same place (the `arr` in `0..arr.length` and the
+/// `arr` in `arr[i]`) map to the same key, which is how the elision proof
+/// links an index's proven upper bound to the array it indexes.
+///
+/// Only bindings whose length is stable between the proof and the access
+/// are representable: a plain `Local` / `Param`. A field / index / call
+/// receiver yields `None` (no symbolic bound → the access stays guarded),
+/// because proving its length loop-invariant needs alias reasoning this
+/// pass does not attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LenKey {
+    Local(u32),
+    Param(u32),
+}
+
+/// The [`LenKey`] of an array-valued place expression, or `None` when the
+/// place is not a bare binding (see [`LenKey`]).
+pub(crate) fn len_key_of(expr: &HirExpr) -> Option<LenKey> {
+    match &expr.kind {
+        HirExprKind::Local(id) => Some(LenKey::Local(id.0)),
+        HirExprKind::Param(id) => Some(LenKey::Param(id.0)),
+        _ => None,
+    }
+}
 
 /// Run the index-access bounds check against a statically-sized
 /// receiver. Shared by `expr::collections::index_access` (rvalue
@@ -53,7 +80,7 @@ use axle_sema_kernel::scope::ScopeStack;
 /// `BoundsScope` range info is live, so the policy is finalised here at
 /// lowering rather than in a later analysis pass.
 pub(crate) fn check_index_access(
-    receiver_ty: &HirType,
+    receiver: &HirExpr,
     idx: &HirExpr,
     scope: &BoundsScope,
     errors: &mut Vec<SemanticError>,
@@ -65,7 +92,7 @@ pub(crate) fn check_index_access(
     // the negative-index check (`arr[-1]` is wrong regardless of the
     // runtime length). Non-array receivers fall through to the
     // codegen index lowering with no compile-time guarantee.
-    let static_len = match receiver_ty {
+    let static_len = match &receiver.ty {
         HirType::Array {
             size: axle_hir::ArraySize::Static(n),
             ..
@@ -78,6 +105,12 @@ pub(crate) fn check_index_access(
         // guard for it, so the policy is moot — `Checked` is harmless.
         _ => return BoundsCheckPolicy::Checked,
     };
+    // Dynamic array: no static length to compare against, but a symbolic
+    // `i < length(arr)` proof (from `0..arr.length` or an `i < arr.length`
+    // guard) plus a proven non-negative `i` elides the runtime guard.
+    if static_len.is_none() && proves_len_bound(receiver, idx, scope) {
+        return BoundsCheckPolicy::Elided;
+    }
     // `IntRange` is `[lo, hi)` (exclusive on `hi`), so the in-bounds
     // proof is `lo >= 0 && hi <= n`.
     let r = infer::infer_range(idx, scope);
@@ -114,6 +147,32 @@ pub(crate) fn check_index_access(
         // Dynamic array → codegen emits the bare GEP today.
         _ => BoundsCheckPolicy::Checked,
     }
+}
+
+/// Whether the scope proves `0 <= idx < length(receiver)` for a dynamic
+/// array — the condition to elide its runtime bounds guard.
+///
+/// Both halves are required and both are soundness-critical:
+/// - `idx` is a bare `Local(i)` whose symbolic bound is exactly this
+///   receiver's place (`len_bound_of(i) == len_key_of(receiver)`), so
+///   `i < length(receiver)` holds; and
+/// - `i`'s numeric range proves `lo >= 0`, so the index is non-negative
+///   (the runtime guard's `icmp uge` would otherwise catch a negative `i`
+///   reinterpreted as a huge unsigned value).
+///
+/// Anything less — a computed index, an unranged `i`, a length bound
+/// against a *different* array — fails the proof and the guard stays.
+fn proves_len_bound(receiver: &HirExpr, idx: &HirExpr, scope: &BoundsScope) -> bool {
+    let HirExprKind::Local(i) = &idx.kind else {
+        return false;
+    };
+    let (Some(bound), Some(recv_key)) = (scope.len_bound_of(*i), len_key_of(receiver)) else {
+        return false;
+    };
+    if bound != recv_key {
+        return false;
+    }
+    matches!(scope.range_of(*i), Some(r) if matches!(r.lo, Some(lo) if lo >= 0))
 }
 
 /// Statically-known integer range `[lo, hi[`. Exclusive on `hi` to
@@ -159,21 +218,31 @@ impl IntRange {
 #[derive(Debug, Default)]
 pub(crate) struct BoundsScope {
     scope: ScopeStack<u32, IntRange>,
+    /// Index local (`.0`) → the array place its value is strictly below.
+    /// The symbolic sibling of `scope`: `scope` proves `lo <= i < hi` for
+    /// constant bounds, `len_bound` proves `i < length(place)` when the
+    /// upper bound is a runtime `.length`. Both frames move in lockstep
+    /// through [`Self::push`] / [`Self::pop`] so a narrowing never leaks
+    /// past its `if` / loop scope.
+    len_bound: ScopeStack<u32, LenKey>,
 }
 
 impl BoundsScope {
     pub(crate) fn new() -> Self {
         Self {
             scope: ScopeStack::new(),
+            len_bound: ScopeStack::new(),
         }
     }
 
     pub(crate) fn push(&mut self) {
         self.scope.push();
+        self.len_bound.push();
     }
 
     pub(crate) fn pop(&mut self) {
         self.scope.pop();
+        self.len_bound.pop();
     }
 
     /// Number of frames currently on the stack. For tests that need
@@ -234,8 +303,56 @@ impl BoundsScope {
     /// `a[i]` against the stale `[0, n)` range — a silent out-of-bounds.
     /// The invalidating write can sit in an inner frame while the proof
     /// lives in an outer one, so the clear spans every frame.
+    ///
+    /// Reassignment invalidates in **both** directions: `id`'s own numeric
+    /// range and length bound go (it holds a new value), and every *other*
+    /// index whose length bound was `length(id)` goes too — `id` was the
+    /// array, and its new binding may be shorter, so a proof built on its
+    /// former length is stale.
     pub(crate) fn invalidate_local(&mut self, id: LocalId) {
         self.scope.remove_all(&id.0);
+        self.len_bound.remove_all(&id.0);
+        self.len_bound
+            .retain(|_idx, key| *key != LenKey::Local(id.0));
+    }
+
+    /// Invalidate every bounds fact tied to a place whose address was just
+    /// taken (`&x`): the pointer is an opaque mutation channel this
+    /// value-blind pass cannot follow, so any range or length proof about
+    /// `x` — or any index bounded by `length(x)` — is dropped. Mirrors the
+    /// `range` interpreter's address-of poisoning at lowering time. For a
+    /// `Local` place its own numeric range and index bound go too; for a
+    /// `Param` (never numerically narrowed here) only the dependent length
+    /// bounds are cleared.
+    pub(crate) fn invalidate_place_key(&mut self, key: LenKey) {
+        if let LenKey::Local(id) = key {
+            self.scope.remove_all(&id);
+            self.len_bound.remove_all(&id);
+        }
+        self.len_bound.retain(|_idx, k| *k != key);
+    }
+
+    /// Record that index local `idx` is strictly below `length(key)` — the
+    /// symbolic upper bound propagated from `i < arr.length` or a
+    /// `0..arr.length` induction range.
+    pub(crate) fn bind_len_bound(&mut self, idx: LocalId, key: LenKey) {
+        self.len_bound.insert(idx.0, key);
+    }
+
+    /// The array place `idx` was proven strictly below, if any.
+    pub(crate) fn len_bound_of(&self, idx: LocalId) -> Option<LenKey> {
+        self.len_bound.get(&idx.0).copied()
+    }
+
+    /// Drop every symbolic length bound. Called when lowering any
+    /// expression that can run arbitrary code (a call, constructor,
+    /// `await`, `spawn`): the callee may reallocate or shrink an array
+    /// whose length a bound relies on, and this pass does not track which.
+    /// Clearing all of them is the conservative choice — an access after
+    /// the call falls back to the runtime guard. Numeric ranges are
+    /// untouched: a call cannot change an integer local's value.
+    pub(crate) fn clear_len_bounds(&mut self) {
+        self.len_bound.retain(|_idx, _key| false);
     }
 }
 
@@ -322,10 +439,29 @@ mod tests {
         }
     }
 
+    /// A receiver expression of a given type — the array being indexed.
+    /// Its place is `Local(0)`, so a length bound recorded against
+    /// `LenKey::Local(0)` links to it.
+    fn recv_of(ty: &HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty.clone(),
+            HirExprKind::Local(LocalId::new(0)),
+        )
+    }
+
+    fn dyn_arr() -> HirType {
+        HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Dynamic,
+        }
+    }
+
     /// Run `check_index_access` and return `(policy, error_count)`.
     fn run(recv: &HirType, idx: &HirExpr, scope: &BoundsScope) -> (BoundsCheckPolicy, usize) {
         let mut errs = Vec::new();
-        let p = check_index_access(recv, idx, scope, &mut errs, Span::dummy());
+        let p = check_index_access(&recv_of(recv), idx, scope, &mut errs, Span::dummy());
         (p, errs.len())
     }
 
@@ -373,13 +509,113 @@ mod tests {
     fn dynamic_array_unknown_index_is_checked_without_error() {
         // No static length → `Checked`; codegen emits the bare GEP for
         // a dynamic receiver. No diagnostic.
-        let dyn_arr = HirType::Array {
-            elem: Box::new(HirType::I32),
-            size: ArraySize::Dynamic,
-        };
-        let (p, n) = run(&dyn_arr, &local(0), &BoundsScope::new());
+        let (p, n) = run(&dyn_arr(), &local(0), &BoundsScope::new());
         assert_eq!(p, BoundsCheckPolicy::Checked);
         assert_eq!(n, 0);
+    }
+
+    /// Bind `i` (`Local(1)`) below `length(arr)` where `arr` is the
+    /// receiver's place (`Local(0)`), with `i >= 0`. Mirrors
+    /// `for i in 0..arr.length { arr[i] }`.
+    fn scope_with_len_bound() -> BoundsScope {
+        let mut s = BoundsScope::new();
+        s.bind_local(
+            LocalId::new(1),
+            IntRange {
+                lo: Some(0),
+                hi: None,
+            },
+        );
+        s.bind_len_bound(LocalId::new(1), LenKey::Local(0));
+        s
+    }
+
+    #[test]
+    fn dynamic_array_with_len_bound_and_nonneg_index_is_elided() {
+        let (p, n) = run(&dyn_arr(), &local(1), &scope_with_len_bound());
+        assert_eq!(p, BoundsCheckPolicy::Elided);
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn dynamic_array_len_bound_against_other_array_is_checked() {
+        // `i < length(other)` proves nothing about `this[i]` — the bound
+        // is keyed to `Local(0)` but the receiver here is `Local(5)`.
+        let s = scope_with_len_bound();
+        let other = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            dyn_arr(),
+            HirExprKind::Local(LocalId::new(5)),
+        );
+        let mut errs = Vec::new();
+        let p = check_index_access(&other, &local(1), &s, &mut errs, Span::dummy());
+        assert_eq!(p, BoundsCheckPolicy::Checked);
+    }
+
+    #[test]
+    fn dynamic_array_len_bound_without_nonneg_lower_is_checked() {
+        // `i < length(arr)` alone does not prove `i >= 0`; a negative `i`
+        // reinterpreted unsigned would slip past. Without the lower bound
+        // the guard must stay.
+        let mut s = BoundsScope::new();
+        s.bind_len_bound(LocalId::new(1), LenKey::Local(0));
+        let (p, _) = run(&dyn_arr(), &local(1), &s);
+        assert_eq!(p, BoundsCheckPolicy::Checked);
+    }
+
+    #[test]
+    fn clear_len_bounds_reinstates_the_guard() {
+        let mut s = scope_with_len_bound();
+        s.clear_len_bounds();
+        let (p, _) = run(&dyn_arr(), &local(1), &s);
+        assert_eq!(p, BoundsCheckPolicy::Checked);
+    }
+
+    #[test]
+    fn invalidate_array_local_drops_dependent_len_bound() {
+        // Reassigning the array (`Local(0)`) invalidates `i`'s bound
+        // against its length even though the *index* was untouched.
+        let mut s = scope_with_len_bound();
+        s.invalidate_local(LocalId::new(0));
+        let (p, _) = run(&dyn_arr(), &local(1), &s);
+        assert_eq!(p, BoundsCheckPolicy::Checked);
+    }
+
+    #[test]
+    fn address_of_index_poisons_its_len_bound() {
+        // `&i` (index `Local(1)`) opens an opaque mutation channel, so the
+        // proof `i < length(arr)` must be dropped — `arr[i]` re-guards.
+        let mut s = scope_with_len_bound();
+        s.invalidate_place_key(LenKey::Local(1));
+        let (p, _) = run(&dyn_arr(), &local(1), &s);
+        assert_eq!(p, BoundsCheckPolicy::Checked);
+    }
+
+    #[test]
+    fn address_of_array_param_poisons_dependent_len_bound() {
+        // `&arr` where `arr` is a param place: the length may change
+        // through the pointer, so every index bounded by it re-guards.
+        let mut s = BoundsScope::new();
+        s.bind_local(
+            LocalId::new(1),
+            IntRange {
+                lo: Some(0),
+                hi: None,
+            },
+        );
+        s.bind_len_bound(LocalId::new(1), LenKey::Param(3));
+        s.invalidate_place_key(LenKey::Param(3));
+        // Receiver is the param array `Param(3)`.
+        let recv = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            dyn_arr(),
+            HirExprKind::Param(axle_hir::ParamId::new(3)),
+        );
+        let mut errs = Vec::new();
+        let p = check_index_access(&recv, &local(1), &s, &mut errs, Span::dummy());
+        assert_eq!(p, BoundsCheckPolicy::Checked);
     }
 
     #[test]

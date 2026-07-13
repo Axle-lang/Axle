@@ -41,6 +41,16 @@ use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirType, IncDecOp, L
 
 /// Convert an AST expression to its HIR counterpart.
 pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
+    // A call / constructor / await / spawn can reallocate or shrink an
+    // array whose `.length` a bounds proof relies on. This pass does not
+    // track which, so any such expression drops every symbolic length
+    // bound before it is lowered: an `arr[i]` after the call falls back to
+    // the runtime guard. Post-order lowering means a call nested in a
+    // sub-expression (`arr[f()]`) has already fired this by the time the
+    // enclosing index is checked.
+    if kind_may_run_arbitrary_code(&expr.kind) {
+        ctx.fn_ctx.bounds_scope.clear_len_bounds();
+    }
     match &expr.kind {
         ExpressionKind::IntLiteral(v) => literals::int_literal(ctx, *v, expr.span),
         ExpressionKind::FloatLiteral(v) => literals::float_literal(ctx, *v, expr.span),
@@ -201,6 +211,26 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
 
         ExpressionKind::Error => error_placeholder(ctx, expr),
     }
+}
+
+/// Whether lowering this expression node can transitively execute user
+/// code — a call, a constructor, or a concurrency op — and so may
+/// reallocate or shrink an array a length bound depends on. Nested calls
+/// need not be listed: post-order lowering fires this on the inner node
+/// first. Kept a conservative over-approximation — a false negative would
+/// let a stale length bound elide a now-out-of-bounds access, so any new
+/// code-running `ExpressionKind` must be added here.
+fn kind_may_run_arbitrary_code(kind: &ExpressionKind) -> bool {
+    matches!(
+        kind,
+        ExpressionKind::FunctionCall { .. }
+            | ExpressionKind::MethodCall { .. }
+            | ExpressionKind::SafeMethodCall { .. }
+            | ExpressionKind::New { .. }
+            | ExpressionKind::ArenaAllocate { .. }
+            | ExpressionKind::Spawn(_)
+            | ExpressionKind::Await(_)
+    )
 }
 
 /// Classify a binary operator and dispatch to its thematic module.

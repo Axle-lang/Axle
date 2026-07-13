@@ -47,6 +47,25 @@ away but never re-introduce one, so an index already proven at lowering
 this pass proves otherwise, so an un-run `range` pass (or one that fails
 to converge) simply keeps every trap.
 
+### Sibling stamp source: lowering-time length-bound elision
+
+The same `check` field is also stamped **at lowering** by
+`hir_builder/bounds/` (`check_index_access`), the two sources composing
+because both only ever write `Elided`. Alongside the constant-interval
+proof for static arrays, that pass carries a **symbolic length bound**
+(`BoundsScope::len_bound`): an index local recorded strictly below
+`length(place)` — propagated from `for (i of 0..arr.length)` or an
+`if/while (i < arr.length)` guard. A **dynamic** `arr[i]` elides when the
+scope proves both `0 <= i` (a numeric lower bound) *and* `i <
+length(arr)` against the **same** array place (`LenKey`). This is the one
+path that elides a dynamic `T[]` — the `range` interpreter below never
+does (guarantee 5). Its soundness rests on the same reassignment
+invalidation the numeric range uses, plus two length-specific kills:
+reassigning the array binding drops every bound against its length, and
+any call / constructor / `await` in scope drops **all** length bounds
+(the callee may reallocate the buffer). See
+[§Soundness](#soundness-the-only-thing-that-matters) point 5.
+
 ---
 
 ## The abstract domain — kernel interval lattice
@@ -295,9 +314,13 @@ construction*. Five load-bearing guarantees:
    .or(static_buf_count)`: the static-array element count of the
    pointer-peeled receiver type first, then a `Local` receiver's
    `static_buf_count` (a `T[N]` / `malloc<T>(N)` const-count buffer). A
-   dynamic `T[]` (runtime length) has no compile-time `N` and is left
-   `Checked`. Proving `idx < N` here bounds the very allocation the
-   `inbounds` GEP is built against.
+   dynamic `T[]` (runtime length) has no compile-time `N`, so **this
+   interpreter** leaves it `Checked`; the only way a dynamic `T[]` elides
+   is the lowering-time *symbolic* length bound described under
+   [§Sibling stamp source](#sibling-stamp-source-lowering-time-length-bound-elision),
+   which proves `i < length(arr)` against the array's own runtime header
+   rather than a compile-time `N`. Proving `idx < N` here bounds the very
+   allocation the `inbounds` GEP is built against.
 
 ---
 

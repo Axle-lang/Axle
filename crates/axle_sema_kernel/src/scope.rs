@@ -106,6 +106,18 @@ impl<K: Eq + Hash, V> ScopeStack<K, V> {
     pub fn depth(&self) -> usize {
         self.frames.len()
     }
+
+    /// Drop, across **every** frame, each binding whose `(key, value)`
+    /// fails the predicate. The value-directed invalidation a consumer
+    /// needs when a fact keyed by one entity is invalidated by a change
+    /// to a *different* entity it references — e.g. a range keyed by an
+    /// index variable but proven against an array whose binding was just
+    /// reassigned. `remove_all` clears by key; this clears by predicate.
+    pub fn retain(&mut self, mut keep: impl FnMut(&K, &V) -> bool) {
+        for frame in &mut self.frames {
+            frame.retain(|k, v| keep(k, v));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -206,5 +218,21 @@ mod tests {
     fn get_mut_of_absent_key_is_none() {
         let mut s: ScopeStack<u32, i64> = ScopeStack::new();
         assert!(s.get_mut(&9).is_none());
+    }
+
+    #[test]
+    fn retain_drops_by_value_across_all_frames() {
+        // Two entries reference value 7; a reassignment of entity 7 must
+        // clear both, even the one proven in an outer frame.
+        let mut s = ScopeStack::new();
+        s.insert(1u32, 7u32);
+        s.push();
+        s.insert(2u32, 7u32);
+        s.insert(3u32, 9u32);
+        s.retain(|_k, v| *v != 7);
+        assert_eq!(s.get(&2), None);
+        assert_eq!(s.get(&3), Some(&9));
+        s.pop();
+        assert_eq!(s.get(&1), None);
     }
 }
