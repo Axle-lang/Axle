@@ -592,4 +592,80 @@ mod tests {
             HirStmtKind::Expression(e) if matches!(e.kind, HirExprKind::Assign(_))
         ));
     }
+
+    /// Build a value-position `Closure` capturing each of `locals` by value.
+    fn closure_capturing(locals: &[u32]) -> HirExpr {
+        use axle_hir::{Capture, CaptureMode, CaptureSource, EnvTier, FunctionId, HirClosure};
+        let captures = locals
+            .iter()
+            .map(|&id| Capture {
+                source: CaptureSource::Local(LocalId::new(id)),
+                ty: HirType::I32,
+                mode: CaptureMode::ByValueCopy,
+                refcount_on_capture: false,
+            })
+            .collect();
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Closure(HirClosure {
+                fid: FunctionId::new(0),
+                captures,
+                env_tier: EnvTier::Stack,
+            }),
+        )
+    }
+
+    fn expr_stmt(e: HirExpr) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(e), sp())
+    }
+
+    /// A closure that captures the monotonic flag's local disqualifies it:
+    /// its out-of-line body could reset the flag unseen, so `scan` records
+    /// the captured local and `contains` reports it forbidden.
+    #[test]
+    fn test_forbidden_locals_closure_capturing_flag_breaks_monotonicity() {
+        let body = HirBlock::new(vec![expr_stmt(closure_capturing(&[0]))], sp());
+        let f = ForbiddenLocals::scan(&body);
+        assert!(
+            f.contains(LocalId::new(0)),
+            "a local captured by a closure must be disqualified"
+        );
+    }
+
+    /// A closure capturing an *unrelated* local leaves the flag optimisable:
+    /// the disqualification is scoped to the captured set, not the whole
+    /// function (the precision over the old blanket lambda bail).
+    #[test]
+    fn test_forbidden_locals_closure_capturing_other_local_keeps_flag_ok() {
+        let body = HirBlock::new(vec![expr_stmt(closure_capturing(&[7]))], sp());
+        let f = ForbiddenLocals::scan(&body);
+        assert!(
+            f.contains(LocalId::new(7)),
+            "the captured local is itself forbidden"
+        );
+        assert!(
+            !f.contains(LocalId::new(0)),
+            "an uncaptured flag stays optimisable despite the closure"
+        );
+    }
+
+    /// An opaque `Lambda` (no materialised capture set) falls back to the
+    /// conservative blanket disqualification: every local is forbidden.
+    #[test]
+    fn test_forbidden_locals_opaque_lambda_disqualifies_every_local() {
+        let lambda = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Lambda(axle_hir::LambdaId::new(0)),
+        );
+        let body = HirBlock::new(vec![expr_stmt(lambda)], sp());
+        let f = ForbiddenLocals::scan(&body);
+        assert!(
+            f.contains(LocalId::new(0)) && f.contains(LocalId::new(42)),
+            "an opaque lambda must fall back to forbidding every local"
+        );
+    }
 }

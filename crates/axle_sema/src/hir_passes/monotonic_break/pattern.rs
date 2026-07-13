@@ -7,8 +7,8 @@
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmtKind, HirType,
-    HirUnaryExpr, LocalId, UnaryOp,
+    CaptureSource, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue,
+    HirStmtKind, HirType, HirUnaryExpr, LocalId, UnaryOp,
 };
 
 /// Walks the function body once and records every `LocalId` that:
@@ -25,33 +25,46 @@ use axle_hir::{
 /// transform.
 pub(super) struct ForbiddenLocals {
     forbidden: std::collections::HashSet<u32>,
-    /// `true` when the scanned body contains a `HirExprKind::Lambda`.
-    /// A lambda's body lives in `HirProgram.lambdas[id]`, NOT inline, so
-    /// this walker never sees a `flag = false` hidden inside it. Closure
-    /// capture by reference is rejected by codegen today, so a lambda
-    /// cannot actually mutate the outer flag — but rather than rely on
-    /// that downstream guarantee, the presence of any lambda makes every
-    /// local non-monotonic (the candidate falls back to the un-optimised
-    /// phi-shuffle path, iso-semantic). Should reference capture ever
-    /// land, this stays sound by construction.
-    has_lambda: bool,
+    /// Locals captured by a `HirExprKind::Closure` environment (fed from
+    /// each capture's `CaptureSource::Local`). A captured local is
+    /// disqualified from the monotonic-flag transform: even though Stage-1
+    /// capture is a by-value copy (the closure holds an independent copy
+    /// and cannot write the outer binding), a future by-reference capture
+    /// could reset the flag from inside the out-of-line closure body this
+    /// inline walker never sees. Scoping the disqualification to the
+    /// *captured* set — rather than blanket-forbidding every local in the
+    /// function — is the precision this buys: a monotonic flag that no
+    /// closure captures stays optimisable even when the body builds an
+    /// unrelated closure.
+    lambda_captured: std::collections::HashSet<u32>,
+    /// `true` when an opaque `HirExprKind::Lambda` — a function value with
+    /// no materialised capture set — was seen. Such a node carries no
+    /// capture information (its body lives out-of-line in
+    /// `HirProgram.lambdas`), so the walker cannot tell which locals it
+    /// might reach and falls back to the conservative blanket
+    /// disqualification of every local (the un-optimised phi-shuffle path,
+    /// iso-semantic).
+    opaque_lambda: bool,
 }
 
 impl ForbiddenLocals {
     pub(super) fn scan(body: &HirBlock) -> Self {
         let mut s = ForbiddenLocals {
             forbidden: std::collections::HashSet::new(),
-            has_lambda: false,
+            lambda_captured: std::collections::HashSet::new(),
+            opaque_lambda: false,
         };
         s.visit_block(body);
         s
     }
 
     pub(super) fn contains(&self, id: LocalId) -> bool {
-        // A lambda anywhere in the function disqualifies every local: its
-        // body is out-of-line and could (under a future reference-capture
-        // feature) reset the flag without this walker observing it.
-        self.has_lambda || self.forbidden.contains(&id.0)
+        // An opaque lambda anywhere in the function disqualifies every
+        // local (no capture set to narrow with). Otherwise only a local a
+        // closure actually captures is disqualified — its out-of-line body
+        // could, under a future reference-capture feature, reset the flag
+        // without this walker observing it.
+        self.opaque_lambda || self.lambda_captured.contains(&id.0) || self.forbidden.contains(&id.0)
     }
 
     /// Test-only constructor: build the set directly from id lists.
@@ -59,7 +72,8 @@ impl ForbiddenLocals {
     pub(super) fn for_tests(false_assigned: &[u32], addr_taken: &[u32]) -> Self {
         let mut s = ForbiddenLocals {
             forbidden: std::collections::HashSet::new(),
-            has_lambda: false,
+            lambda_captured: std::collections::HashSet::new(),
+            opaque_lambda: false,
         };
         for id in false_assigned.iter().chain(addr_taken.iter()) {
             s.forbidden.insert(*id);
@@ -97,14 +111,29 @@ impl HirVisit for ForbiddenLocals {
                 }
                 walk_hir_expr(self, expr);
             }
-            // A lambda's body is stored out-of-line in `HirProgram.lambdas`,
-            // so this inline walk cannot see a `flag = false` inside it.
-            // Disqualify the whole function defensively (see `has_lambda`).
+            // An opaque lambda carries no capture set, so this inline walk
+            // cannot tell which locals its out-of-line body reaches.
+            // Disqualify the whole function defensively (see `opaque_lambda`).
+            // A `Closure` — which DOES carry a materialised capture set —
+            // falls through to `walk_hir_expr` below, which routes each
+            // capture through `visit_capture_source`.
             HirExprKind::Lambda(_) => {
-                self.has_lambda = true;
+                self.opaque_lambda = true;
                 walk_hir_expr(self, expr);
             }
             _ => walk_hir_expr(self, expr),
+        }
+    }
+
+    fn visit_capture_source(&mut self, source: &CaptureSource) {
+        // A closure captures its source binding by reading it in the
+        // creating frame. Record a captured local so `contains` disqualifies
+        // it from the monotonic-flag transform (its out-of-line body could,
+        // under a future reference-capture, reset the flag unseen). A
+        // captured `Param` / `SelfRecv` is not a monotonic-flag candidate
+        // (the transform only tracks `Local` flags), so it is ignored.
+        if let CaptureSource::Local(id) = source {
+            self.lambda_captured.insert(id.0);
         }
     }
 }
