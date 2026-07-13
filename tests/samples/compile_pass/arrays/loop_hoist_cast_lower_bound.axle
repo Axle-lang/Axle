@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 100
+// Hoisting through the `(0 as i64)` lower bound the stdlib uses to type an
+// i64 range — the shape of `StringBuilder.length` / text helpers that loop
+// `for (i of (0 as i64)..self.len) { self.data[i] }`.
+//
+// A widening cast is value-preserving, so `0 as i64` is still the literal
+// `0`; the hoist sees through it and lifts each field-array guard to one
+// preheader precheck (verified: zero per-iteration `icmp uge`). A class
+// that owns its buffer (malloc in the constructor) avoids aliasing, so the
+// fill + sum loops both hoist. 0+10+20+30+40 = 100.
+class Buf {
+    data : i32[];
+    len : i64;
+
+    constructor(n : i64) {
+        self.data = malloc<i32>(n);
+        self.len = n;
+        for (i of (0 as i64)..n) {
+            self.data[i] = (i as i32) * 10;
+        }
+    }
+
+    fn total(self) : i32 {
+        let s : i32 = 0;
+        for (i of (0 as i64)..self.len) {
+            s = s + self.data[i];
+        }
+        return s;
+    }
+}
+
+fn main() : i32 {
+    let b : Buf = new Buf(5);
+    return b.total();
+}

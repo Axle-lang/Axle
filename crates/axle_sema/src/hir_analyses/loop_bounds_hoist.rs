@@ -137,10 +137,23 @@ fn hoistable_shape(fo: &HirForOfStmt) -> Option<LocalId> {
     if rb.inclusive {
         return None;
     }
-    let HirExprKind::IntLiteral(lo) = &rb.lo.kind else {
+    let HirExprKind::IntLiteral(lo) = &peel_widening_cast(&rb.lo).kind else {
         return None;
     };
     (*lo >= 0).then_some(*induction)
+}
+
+/// See through a value-preserving `IntWidening` cast — the idiomatic
+/// `0 as i64` lower bound is still the literal `0`. A truncating cast is
+/// NOT peeled: `129 as i8` is `-127`, so its sign cannot be read off the
+/// pre-cast literal.
+fn peel_widening_cast(expr: &HirExpr) -> &HirExpr {
+    match &expr.kind {
+        HirExprKind::Cast(c) if matches!(c.kind, axle_hir::CastKind::IntWidening) => {
+            peel_widening_cast(&c.expr)
+        }
+        _ => expr,
+    }
 }
 
 fn try_hoist(fo: &mut HirForOfStmt) {
