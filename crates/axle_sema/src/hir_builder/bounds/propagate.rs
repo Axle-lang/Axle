@@ -100,6 +100,11 @@ pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut Bound
             if let Some((id, op, n)) = local_literal_pair(&cb.lhs, &cb.rhs, cb.op) {
                 apply_cmp(id, negate_cmp(op), n, scope);
             }
+            // The negated form of a length compare: `!(i >= arr.length)` is
+            // `i < arr.length`, the guard-clause shape
+            // `if (i >= arr.length) return;`. Apply the length bound under
+            // the flipped predicate so the fall-through elides `arr[i]`.
+            apply_len_bound(&cb.lhs, &cb.rhs, negate_cmp(cb.op), scope);
         }
         _ => {}
     }
