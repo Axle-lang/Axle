@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 1
+// Reassigning a range-narrowed index invalidates the bounds proof.
+//
+// The `if (x >= 0 && x < 4)` guard proves `x` in `[0, 4)`, which alone
+// would let the compiler elide the `a[x]` bounds check. But `x` is then
+// reassigned to an opaque out-of-range value: the narrowing no longer
+// describes `x`, so the elision must be dropped and the runtime guard
+// kept. The guard catches `a[100]` and traps (`axle_panic_oob`, exit 1)
+// rather than silently reading past the array — the soundness contract
+// this sample locks.
+fn opaque(v : i32) : i32 {
+    return v;
+}
+
+fn main() : i32 {
+    let a : i32[4] = [10, 20, 30, 40];
+    let x : i32 = 0;
+    if (x >= 0 && x < 4) {
+        x = opaque(100);
+        return a[x];
+    }
+    return 0;
+}

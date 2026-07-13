@@ -226,6 +226,17 @@ impl BoundsScope {
     pub(crate) fn range_of(&self, id: LocalId) -> Option<IntRange> {
         self.scope.get(&id.0).cloned()
     }
+
+    /// Drop every range fact about `id` across all frames — called when
+    /// `id` is reassigned. The narrowing proven from an earlier
+    /// `if (id < N)` no longer describes `id`'s new value, so leaving it
+    /// in place would let `if (i >= 0 && i < n) { i = k; a[i] }` elide
+    /// `a[i]` against the stale `[0, n)` range — a silent out-of-bounds.
+    /// The invalidating write can sit in an inner frame while the proof
+    /// lives in an outer one, so the clear spans every frame.
+    pub(crate) fn invalidate_local(&mut self, id: LocalId) {
+        self.scope.remove_all(&id.0);
+    }
 }
 
 #[cfg(test)]
@@ -257,6 +268,21 @@ mod tests {
         let r = s.range_of(id).unwrap();
         assert_eq!(r.hi, Some(10));
         assert_eq!(r.lo, Some(0));
+    }
+
+    #[test]
+    fn invalidate_local_drops_range_across_frames() {
+        // A range proven in an outer frame must be dropped even when the
+        // invalidating reassignment happens in an inner frame — otherwise
+        // an `a[i]` after `i = k` would elide against the stale range.
+        let mut s = BoundsScope::new();
+        let id = LocalId::new(0);
+        s.bind_local(id, IntRange::from_range(0, 4));
+        s.push();
+        s.invalidate_local(id);
+        assert!(s.range_of(id).is_none());
+        s.pop();
+        assert!(s.range_of(id).is_none());
     }
 
     #[test]
