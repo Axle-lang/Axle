@@ -53,9 +53,27 @@ mod whileloop;
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{HirProgram, HirStmt, HirStmtKind};
 
-/// Stamp loop bounds prechecks across every function body.
+/// Stamp loop bounds prechecks across every user function body.
+///
+/// Skips native and `is_template_body` generic templates. The template
+/// skip is load-bearing for soundness AND for the stdlib optimisation: a
+/// generic template compiled at stdlib-build time is stored as a class's
+/// carried `generic_body`; hoisting it there would flip its `arr[i]` guard
+/// to `Elided` while the precheck (stamped on the loop, not the `Index`)
+/// does not round-trip through the generic-body clone — leaving each
+/// instance with an elided guard and no trap. Skipping the template keeps
+/// the carried body `Checked`; the concrete **instance** (`carried_body`,
+/// `is_template_body == false`) is then hoisted here, at use time, where its
+/// precheck references the instance's own locals and is emitted straight to
+/// codegen. So the stdlib collections DO get the elision — just on the
+/// instance, never the template. (Async frames are rewritten before this
+/// phase — a leftover `is_async` body carries none of the index loops this
+/// targets.)
 pub(crate) fn run(program: &mut HirProgram) {
-    for function in &mut program.functions {
+    for function in program.iter_user_functions_mut() {
+        if function.is_async || function.is_template_body {
+            continue;
+        }
         let mut hoister = Hoister;
         hoister.visit_block(&mut function.body);
     }
