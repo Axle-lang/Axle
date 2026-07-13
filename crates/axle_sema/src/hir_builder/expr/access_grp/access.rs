@@ -49,6 +49,20 @@ pub(crate) fn field_access(
         ));
         return ctx.make_error(span, HirType::Unit);
     }
+    // `arr.length` — the element count of an array / heap buffer. Read as
+    // an `i64`; codegen returns the static size for a `T[N]` and loads the
+    // `[cap | length]` header for a `T[]`. A raw `ptr<T>` carries no header,
+    // so it is excluded and falls through to the field lookup (an error).
+    if field == "length"
+        && receiver.ty.peel_indexable().is_some()
+        && !matches!(receiver.ty, HirType::Ptr(_))
+    {
+        return ctx.make_expr(
+            span,
+            HirType::I64,
+            HirExprKind::ArrayLen(Box::new(receiver)),
+        );
+    }
     let Some((index, ty, class_id)) = resolve_field_or_error(ctx, &receiver, field, span) else {
         return ctx.make_error(span, HirType::Unit);
     };

@@ -121,6 +121,7 @@ impl HirExpr {
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => f.receiver.is_read_only_expr(),
             HirExprKind::Index(i) => i.receiver.is_read_only_expr() && i.idx.is_read_only_expr(),
             HirExprKind::Deref(inner) => inner.is_read_only_expr(),
+            HirExprKind::ArrayLen(inner) => inner.is_read_only_expr(),
             HirExprKind::TupleAccess { base, .. } => base.is_read_only_expr(),
             // Pure combinators over read-only operands.
             HirExprKind::Unary(u) => u.operand.is_read_only_expr(),
@@ -220,6 +221,7 @@ impl HirExpr {
             | HirExprKind::Field(_)
             | HirExprKind::SafeField(_)
             | HirExprKind::Index(_)
+            | HirExprKind::ArrayLen(_)
             | HirExprKind::ScopedPath { .. }
             | HirExprKind::EnumCtor { .. }
             | HirExprKind::LogicBinary(_)
@@ -295,6 +297,7 @@ impl HirExpr {
             | HirExprKind::Field(_)
             | HirExprKind::SafeField(_)
             | HirExprKind::Index(_)
+            | HirExprKind::ArrayLen(_)
             | HirExprKind::ScopedPath { .. }
             | HirExprKind::EnumCtor { .. }
             | HirExprKind::LogicBinary(_)

@@ -261,6 +261,21 @@ fn load_dynamic_array_len<'ctx, 'hir>(
     )?)
 }
 
+/// Lower `arr.length` ([`axle_hir::HirExprKind::ArrayLen`]) to an `i64`
+/// element count. A static array `T[N]` yields the compile-time constant
+/// `N`; a dynamic array / heap buffer loads its `[cap | length]` header.
+pub(in crate::hir_codegen) fn array_len<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
+    if let Some(n) = receiver.ty.static_array_len() {
+        return Ok(cg.context.i64_type().const_int(n, false).into());
+    }
+    let base_ptr = receiver::receiver_base_ptr(cg, receiver, labels::LL_IDX_LEN_GEP)?;
+    let len = load_dynamic_array_len(cg, base_ptr)?;
+    Ok(len.into())
+}
+
 /// Emit the array-bounds trap shared by every `arr[i]` guard:
 /// `icmp uge idx, len → axle_panic_oob(idx, len)`. One unsigned
 /// compare covers both bounds — a negative index sext'd to i64 becomes

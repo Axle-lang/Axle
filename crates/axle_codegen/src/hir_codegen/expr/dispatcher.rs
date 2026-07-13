@@ -100,6 +100,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::Index(i) => {
             mem::index(cg, &i.receiver, &i.idx, i.idx_signedness, i.check, &expr.ty)
         }
+        HirExprKind::ArrayLen(inner) => mem::array_len(cg, inner),
         HirExprKind::StructInit(s) => mem::struct_init(cg, s.ty, &s.fields),
         HirExprKind::HeapAlloc(a) => allocation::heap_alloc(cg, a.ty, &a.args, expr.id),
         HirExprKind::StackAlloc(a) => allocation::stack_alloc(cg, a.ty, &a.args, expr.id),

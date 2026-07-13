@@ -377,6 +377,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirExprKind::Block(_)
             | HirExprKind::MatchType(_)
             | HirExprKind::Deref(_)
+            | HirExprKind::ArrayLen(_)
             | HirExprKind::AddrOf(_)
             | HirExprKind::TryUnwrapShared(_)
             | HirExprKind::Downgrade(_)

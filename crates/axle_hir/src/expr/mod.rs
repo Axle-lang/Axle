@@ -124,6 +124,11 @@ pub enum HirExprKind {
     SafeField(HirFieldExpr),
     /// `receiver[idx]` — array / pointer indexing.
     Index(HirIndexExpr),
+    /// `arr.length` — the element count of an array. For a static array
+    /// `T[N]` this is the constant `N`; for a dynamic array `T[]` it loads
+    /// the `[cap | length]` header. The bounds analysis reads it to prove
+    /// `i < arr.length` and elide a dynamic index guard.
+    ArrayLen(Box<HirExpr>),
     /// `Namespace::name` — enum variant or associated constant.
     ScopedPath {
         namespace: TypeId,

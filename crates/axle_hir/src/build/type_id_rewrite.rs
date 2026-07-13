@@ -173,6 +173,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirExprKind::Param(_)
             | HirExprKind::Global(_)
             | HirExprKind::Index(_)
+            | HirExprKind::ArrayLen(_)
             | HirExprKind::SelfExpr
             | HirExprKind::LogicBinary(_)
             | HirExprKind::BitBinary(_)

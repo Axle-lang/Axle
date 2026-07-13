@@ -452,6 +452,7 @@ impl<'a> HirVisit for FrameWalker<'a> {
             | HirExprKind::Local(_)
             | HirExprKind::Param(_)
             | HirExprKind::Global(_)
+            | HirExprKind::ArrayLen(_)
             | HirExprKind::Field(_)
             | HirExprKind::SafeField(_)
             | HirExprKind::Index(_)

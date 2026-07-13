@@ -346,6 +346,7 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         }
         HirExprKind::IncDec(d) => v.visit_lvalue(&mut d.target),
         HirExprKind::Deref(inner)
+        | HirExprKind::ArrayLen(inner)
         | HirExprKind::AddrOf(inner)
         | HirExprKind::ShareOwned(inner)
         | HirExprKind::TryUnwrapShared(inner)

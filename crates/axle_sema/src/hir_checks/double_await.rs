@@ -318,6 +318,7 @@ impl<'a> HirVisit for DoubleAwait<'a> {
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::IncDec(_)
             | HirExprKind::Deref(_)
+            | HirExprKind::ArrayLen(_)
             | HirExprKind::AddrOf(_)
             | HirExprKind::TryUnwrapShared(_)
             | HirExprKind::Downgrade(_)
