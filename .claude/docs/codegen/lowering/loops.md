@@ -10,9 +10,22 @@ loops/
 ├── range/            — for-of-range specialised
 │   ├── mod.rs        — for_of_range: phi-driven induction, nuw/nsw step
 │   └── compare.rs    — unpack_range_pattern + emit_range_compare (predicate table)
+├── precheck.rs       — hoisted bounds prechecks (shared preheader trap)
 ├── idiom.rs          — ArrayFill / ArrayCopy emission (memset / memcpy)
 └── metadata.rs       — attach !llvm.loop at latch
 ```
+
+## Hoisted bounds prechecks — `precheck.rs`
+
+When `hir_analyses::loop_bounds_hoist` proves a counted loop's `arr[i]`
+guards loop-invariant (a `for (i of L..n)` or a counted `while`), it stamps
+one `HirBoundsPrecheck { receiver, bound }` per array on the loop node and
+flips those guards to `Elided`. `precheck::emit_bounds_prechecks` transcribes
+each into the **preheader**: `if (bound sgt arr.length) axle_panic_oob(bound,
+length)` — a **signed** compare so an empty / negative bound never traps. It
+is called by both `HirLoopBuilder::build` (while / for) and `for_of_range`,
+so one trap covers both loop shapes. Codegen makes no shape decision — it
+reads the stamped list (CONV-001).
 
 There is no `lowering.rs` file — `HirLoopBuilder` lives in `mod.rs`.
 Both the while/do-while builder (`mod.rs`) and the range lowering

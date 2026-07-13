@@ -25,8 +25,14 @@ anything; codegen reads a field and either emits the guard or does not.
   moves up by a positive-literal step exactly once as the loop's last act;
   the bound is loop-invariant (a body that reassigns it re-guards); the body
   is call-free (pure builtins exempt); and the array is never reassigned /
-  address-taken / shared / body-declared. See the module doc's soundness
-  section, and `loops/precheck.rs` for the shared preheader emission.
+  address-taken / shared / body-declared. Runs **after** `template_body` and
+  skips native + `is_template_body` bodies: a generic template is carried as
+  its class's `generic_body` and the loop-node precheck does not survive the
+  per-instance clone, so hoisting the template would leave each instance
+  elided-with-no-trap; the concrete **instance** (`carried_body`) is hoisted
+  here instead, its precheck emitted straight to codegen. See the module
+  doc's soundness section, and `loops/precheck.rs` for the shared preheader
+  emission.
 
 They are scheduled adjacently (`… index_signedness → scalar_signedness →
 div_guard → range → main_signature …`, see
