@@ -47,6 +47,10 @@ impl Arity {
     }
 }
 
+/// A builtin lowering: consumes the carrier `C` and the call args `&[A]`,
+/// yielding a value `V` or an error `E`. A plain fn pointer (so `Copy`).
+pub type LowerFn<C, A, V, E> = fn(&mut C, &[A]) -> Result<V, E>;
+
 /// One registered builtin: its arity contract and its lowering fn.
 ///
 /// Manually `Copy`/`Clone` (unconditionally, no bound on the generics):
@@ -55,7 +59,7 @@ impl Arity {
 /// `T: Copy` [`DenseMap`] store.
 struct Entry<C, A, V, E> {
     arity: Arity,
-    lower: fn(&mut C, &[A]) -> Result<V, E>,
+    lower: LowerFn<C, A, V, E>,
 }
 
 impl<C, A, V, E> Clone for Entry<C, A, V, E> {
@@ -91,9 +95,27 @@ impl<C, A, V, E> BuiltinDispatcher<C, A, V, E> {
         Self::default()
     }
 
+    /// Build a dispatcher from a declarative `(id, arity, lowering)`
+    /// sequence in one shot — the table-driven alternative to `new()`
+    /// followed by a hand-rolled `register` loop. A back-end keeps its
+    /// wired builtins as one data table and hands it here. Last write per
+    /// id wins, matching [`register`]'s replace semantics.
+    ///
+    /// [`register`]: BuiltinDispatcher::register
+    #[must_use]
+    pub fn from_entries(
+        entries: impl IntoIterator<Item = (u32, Arity, LowerFn<C, A, V, E>)>,
+    ) -> Self {
+        let mut dispatcher = Self::new();
+        for (id, arity, lower) in entries {
+            dispatcher.register(id, arity, lower);
+        }
+        dispatcher
+    }
+
     /// Register `id`'s arity contract and lowering fn. A re-registration
     /// of the same id replaces the previous entry.
-    pub fn register(&mut self, id: u32, arity: Arity, lower: fn(&mut C, &[A]) -> Result<V, E>) {
+    pub fn register(&mut self, id: u32, arity: Arity, lower: LowerFn<C, A, V, E>) {
         self.entries.insert(id, Entry { arity, lower });
     }
 
@@ -120,6 +142,26 @@ impl<C, A, V, E> BuiltinDispatcher<C, A, V, E> {
             Some(entry) => Err(on_arity_err(id, entry.arity, args.len())),
             None => Err(on_unknown(id)),
         }
+    }
+
+    /// Look up `id`'s registered [`Arity`] and lowering fn **without**
+    /// running it, returning a *copy* of the entry.
+    ///
+    /// Both fields are `Copy` (an [`Arity`] and a plain fn pointer), so
+    /// the returned pair borrows nothing from `self`. A back-end that
+    /// stores the dispatcher *inside* its own carrier `C` can therefore
+    /// release the `&self` borrow this call takes before re-borrowing
+    /// `C` mutably to run the lowering — sidestepping the borrow
+    /// conflict [`dispatch`] would hit in that setup (it holds `&self`
+    /// across the `&mut C` it passes on). Unlike [`dispatch`], the
+    /// caller shapes its own unknown-id / arity errors.
+    ///
+    /// [`dispatch`]: BuiltinDispatcher::dispatch
+    #[must_use]
+    pub fn lookup(&self, id: u32) -> Option<(Arity, LowerFn<C, A, V, E>)> {
+        self.entries
+            .get(&id)
+            .map(|entry| (entry.arity, entry.lower))
     }
 }
 

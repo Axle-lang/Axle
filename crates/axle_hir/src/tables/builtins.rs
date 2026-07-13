@@ -130,6 +130,11 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         arity: Arity::Exact(2),
         ret: Some(crate::HirType::I32),
     },
+    BuiltinSpec {
+        name: fn_name::SORT_KEY,
+        arity: Arity::Exact(1),
+        ret: Some(crate::HirType::I64),
+    },
 ];
 
 /// Best-effort lookup of the return type for a builtin call.

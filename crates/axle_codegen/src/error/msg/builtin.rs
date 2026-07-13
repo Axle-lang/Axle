@@ -15,7 +15,7 @@ pub fn system_fn_returned_void(name: impl std::fmt::Display) -> String {
 
 /// BuiltinId indexed past the `axle_hir::builtins::BUILTINS` table.
 pub fn builtin_id_out_of_range(id: impl std::fmt::Display) -> String {
-    format!("BuiltinId({}) not in BUILTIN_NAMES", id)
+    format!("BuiltinId({}) not in the BUILTINS table", id)
 }
 
 /// A builtin the codegen dispatcher registers by name has no entry in
@@ -73,6 +73,14 @@ pub const HASH_KEY_NATIVE_NO_VALUE: &str = "hash_key: stdlib native returned voi
 /// order (e.g. a user class, tuple, or array — no total order defined).
 pub fn compare_unsupported_ty(ty: impl std::fmt::Debug) -> String {
     format!("compare: unsupported operand type {:?}", ty)
+}
+
+/// `sortKey(x)` with an operand type that has no order-preserving radix
+/// key (string / user class / tuple / array). The radix dispatch only
+/// routes integer / float element types here, so a non-eligible operand
+/// signals a sema↔codegen drift rather than a user error.
+pub fn sort_key_unsupported_ty(ty: impl std::fmt::Debug) -> String {
+    format!("sortKey: unsupported operand type {:?}", ty)
 }
 
 /// `compare` lowering called the pure-Axle `__stringCompare` but the

@@ -46,6 +46,17 @@ pub const HASH_KEY: &str = "hash_key";
 /// normal builtin-id resolver, exactly like `hash_key`.
 pub const COMPARE: &str = "compare";
 
+/// Order-preserving radix-key builtin — dispatches at codegen time on
+/// the argument type to an unsigned `i64` key whose plain unsigned byte
+/// order reproduces the type's total order (`compare`'s order): signed
+/// integers flip bit 63, unsigned / `bool` / `char` zero-extend, floats
+/// take the NaN-last order-preserving bit transform. The enabler for the
+/// pure-Axle LSD radix `sort()` fast path: a single generic radix body
+/// keys every radix-eligible `T` through this one builtin, exactly like
+/// `compare` keys the comparison sort. Bare name (no `__` prefix) so
+/// stdlib code reaches it through the normal builtin-id resolver.
+pub const SORT_KEY: &str = "sortKey";
+
 /// Bit-counting intrinsics — single-instruction LLVM lowerings
 /// (`@llvm.cttz`, `@llvm.ctlz`, `@llvm.ctpop`) that the stdlib's
 /// `trailingZeros*` / `leadingZeros*` / `popCount*` wrappers call

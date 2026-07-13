@@ -1,12 +1,11 @@
 //! Real-call lowering for `HirCallTarget::Builtin(id)`.
 //!
-//! Each entry in the `axle_hir::builtins::BUILTINS` SSOT table is
-//! registered on a generic [`BuiltinDispatcher`](axle_codegen_kernel::BuiltinDispatcher)
-//! (the L0 kernel router) with its arity — pulled from the same table —
-//! and a per-area lowering fn. `lower_builtin_call` builds that
-//! dispatcher and routes the call: the kernel validates the argument
-//! count against the registered arity, then hands off to the concrete
-//! LLVM lowering:
+//! Each entry in the `axle_hir::builtins::BUILTINS` SSOT table has an
+//! arity — pulled from that table — and a per-area lowering fn.
+//! `lower_builtin_call` routes a call in O(1): it reads the arity by
+//! index (`arity_for`) and validates the argument count against it, then
+//! selects the concrete LLVM lowering from the `codegen_builtins` table
+//! (one `(name, lowering)` row each) — no per-call router rebuild:
 //!
 //! - `__print` / `__println` — reachable only through
 //!   `Console.print` / `Console.println` method dispatch (see
@@ -29,6 +28,7 @@ mod bits;
 mod cmp3;
 mod hash;
 mod print;
+mod sortkey;
 mod strings;
 
 pub(in crate::hir_codegen) use hash::emit_hash_seed_init;
@@ -40,15 +40,61 @@ use axle_common::abi::fn_name;
 use axle_hir::{BuiltinId, HirExpr};
 use inkwell::values::BasicValueEnum;
 
-/// The builtin router specialised for this back-end: it maps a
-/// `BuiltinId` to a lowering that reads `ProgramCodegen`, consumes
-/// `HirExpr` args, and yields a `BasicValueEnum` or a `CodegenError`.
-type BuiltinReg<'ctx, 'hir> =
-    BuiltinDispatcher<ProgramCodegen<'ctx, 'hir>, HirExpr, BasicValueEnum<'ctx>, CodegenError>;
-
-/// A lowering fn pointer as the dispatcher stores it.
+/// A lowering fn pointer selected by [`lower_fn_for`].
 type LowerFn<'ctx, 'hir> =
     fn(&mut ProgramCodegen<'ctx, 'hir>, &[HirExpr]) -> Result<BasicValueEnum<'ctx>, CodegenError>;
+
+/// The back-end's [`BuiltinDispatcher`], specialised to this codegen's
+/// carrier / arg / value / error types. Held as a field on
+/// `ProgramCodegen`, built once per compilation by
+/// [`build_builtin_dispatcher`].
+pub(in crate::hir_codegen) type BuiltinRouter<'ctx, 'hir> =
+    BuiltinDispatcher<ProgramCodegen<'ctx, 'hir>, HirExpr, BasicValueEnum<'ctx>, CodegenError>;
+
+/// The single codegen-side registry of wired builtins: one
+/// `(reserved dispatch name, lowering fn)` row each. This is the whole
+/// codegen surface for builtins — adding one = one row here + its
+/// lowering fn (+ the L1 `axle_hir::builtins::BUILTINS` spec sema reads
+/// for name/arity/ret). Keyed by name so a `BUILTINS` reorder resolves
+/// through `id_for` rather than misrouting a raw index. The `; N` length
+/// is compiler-checked: a new row that forgets to bump it reddens here.
+fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 18] {
+    [
+        (fn_name::PRINT, lower_print),
+        (fn_name::PRINTLN, lower_println),
+        (fn_name::ABS, bits::lower_abs),
+        (fn_name::HASH_KEY, hash::lower_hash_key),
+        (fn_name::COMPARE, cmp3::lower_compare),
+        (fn_name::SORT_KEY, sortkey::lower_sort_key),
+        (fn_name::CTTZ_I32, bits::lower_cttz_i32),
+        (fn_name::CTTZ_I64, bits::lower_cttz_i64),
+        (fn_name::CTLZ_I32, bits::lower_ctlz_i32),
+        (fn_name::CTLZ_I64, bits::lower_ctlz_i64),
+        (fn_name::POPCNT_I32, bits::lower_popcnt_i32),
+        (fn_name::POPCNT_I64, bits::lower_popcnt_i64),
+        (fn_name::STRING_BYTE_AT, strings::lower_string_byte_at),
+        (fn_name::STRING_BYTE_LEN, strings::lower_string_byte_len),
+        (fn_name::BITREVERSE_I64, bits::lower_bitreverse_i64),
+        (fn_name::BSWAP_I64, bits::lower_bswap_i64),
+        (fn_name::ROTL_I64, bits::lower_rotl_i64),
+        (fn_name::ROTR_I64, bits::lower_rotr_i64),
+    ]
+}
+
+/// Build the codegen builtin dispatcher **once** per compilation.
+///
+/// Resolves each [`codegen_builtins`] row's reserved name to its L1
+/// `BuiltinId` and arity, bridges the arity onto the kernel enum, and
+/// hands the lot to `BuiltinDispatcher::from_entries`. A row whose name
+/// is absent from the L1 `BUILTINS` table is skipped (a construction
+/// bug — name/spec drift — never a user error).
+pub(in crate::hir_codegen) fn build_builtin_dispatcher<'ctx, 'hir>() -> BuiltinRouter<'ctx, 'hir> {
+    BuiltinDispatcher::from_entries(codegen_builtins().into_iter().filter_map(|(name, lower)| {
+        let id = axle_hir::builtins::id_for(name)?;
+        let arity = axle_hir::builtins::arity_for(id)?;
+        Some((id.0, kernel_arity(arity), lower))
+    }))
+}
 
 /// `print(a, b, …)` — variadic, no trailing newline. A thin free fn so
 /// the variadic `print::lower_print` (which also takes an `append`
@@ -79,73 +125,27 @@ fn kernel_arity(a: axle_hir::builtins::Arity) -> Arity {
     }
 }
 
-/// Register one builtin, taking its id and arity from the L1 SSOT table
-/// (resolved by name so a `BUILTINS` reorder can't silently misroute).
-fn register<'ctx, 'hir>(
-    reg: &mut BuiltinReg<'ctx, 'hir>,
-    name: &str,
-    lower: LowerFn<'ctx, 'hir>,
-) -> Result<(), CodegenError> {
-    let id = axle_hir::builtins::id_for(name)
-        .ok_or_else(|| internal_err(msg::builtin_name_unregistered(name)))?;
-    let arity = axle_hir::builtins::arity_for(id)
-        .ok_or_else(|| internal_err(msg::builtin_id_out_of_range(id.0)))?;
-    reg.register(id.0, kernel_arity(arity), lower);
-    Ok(())
-}
-
-/// Build the builtin dispatcher: one registration per builtin, the
-/// arity pulled from the L1 spec table. Each lowering stays in its
-/// per-area module (`print` / `bits` / `hash` / `cmp3` / `strings`);
-/// this is the single routing table that replaces the former parallel
-/// `classify` + dispatch `match`.
-fn build_dispatcher<'ctx, 'hir>() -> Result<BuiltinReg<'ctx, 'hir>, CodegenError> {
-    let mut reg = BuiltinDispatcher::new();
-    register(&mut reg, fn_name::PRINT, lower_print)?;
-    register(&mut reg, fn_name::PRINTLN, lower_println)?;
-    register(&mut reg, fn_name::ABS, bits::lower_abs)?;
-    register(&mut reg, fn_name::HASH_KEY, hash::lower_hash_key)?;
-    register(&mut reg, fn_name::COMPARE, cmp3::lower_compare)?;
-    register(&mut reg, fn_name::CTTZ_I32, bits::lower_cttz_i32)?;
-    register(&mut reg, fn_name::CTTZ_I64, bits::lower_cttz_i64)?;
-    register(&mut reg, fn_name::CTLZ_I32, bits::lower_ctlz_i32)?;
-    register(&mut reg, fn_name::CTLZ_I64, bits::lower_ctlz_i64)?;
-    register(&mut reg, fn_name::POPCNT_I32, bits::lower_popcnt_i32)?;
-    register(&mut reg, fn_name::POPCNT_I64, bits::lower_popcnt_i64)?;
-    register(
-        &mut reg,
-        fn_name::STRING_BYTE_AT,
-        strings::lower_string_byte_at,
-    )?;
-    register(
-        &mut reg,
-        fn_name::STRING_BYTE_LEN,
-        strings::lower_string_byte_len,
-    )?;
-    register(
-        &mut reg,
-        fn_name::BITREVERSE_I64,
-        bits::lower_bitreverse_i64,
-    )?;
-    register(&mut reg, fn_name::BSWAP_I64, bits::lower_bswap_i64)?;
-    register(&mut reg, fn_name::ROTL_I64, bits::lower_rotl_i64)?;
-    register(&mut reg, fn_name::ROTR_I64, bits::lower_rotr_i64)?;
-    Ok(reg)
-}
-
 pub(super) fn lower_builtin_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: BuiltinId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let reg = build_dispatcher()?;
-    reg.dispatch(
-        id.0,
-        cg,
-        args,
-        |id, arity, got| internal_err(msg::builtin_arity(id, arity, got)),
-        |id| internal_err(msg::builtin_id_out_of_range(id)),
-    )
+    // Route through the compilation-wide `BuiltinDispatcher` built once
+    // in `ProgramCodegen::new_with_opts` — no per-call rebuild.
+    //
+    // `lookup` COPIES the entry out (`Arity` + a plain `fn` pointer are
+    // both `Copy`), so the `&cg.builtins` borrow ends at this `let`
+    // before `lower(cg, args)` re-borrows `cg` mutably. Calling the
+    // kernel's `dispatch(id, cg, …)` in place is impossible here: it
+    // would hold `&cg.builtins` across the `&mut cg` it forwards.
+    let (arity, lower) = cg
+        .builtins
+        .lookup(id.0)
+        .ok_or_else(|| internal_err(msg::builtin_id_out_of_range(id.0)))?;
+    if !arity.accepts(args.len()) {
+        return Err(internal_err(msg::builtin_arity(id.0, arity, args.len())));
+    }
+    lower(cg, args)
 }
 
 #[cfg(test)]
@@ -651,5 +651,20 @@ mod tests {
             "expected an Internal CodegenError mentioning BuiltinId(99) — got {:?}",
             errs,
         );
+    }
+
+    /// Lock the hand-written `axle_hir::builtins::Arity` → kernel
+    /// `axle_codegen_kernel::Arity` bridge (`kernel_arity`). The two enums
+    /// are structurally identical but live in different layers; the
+    /// `match` in `kernel_arity` is already exhaustive at compile time (a
+    /// new source variant reddens it), and this pins the value mapping so
+    /// an `Exact`↔`AtLeast` transposition can't slip through silently.
+    #[test]
+    fn kernel_arity_bridges_every_variant_in_phase() {
+        use axle_codegen_kernel::Arity as K;
+        use axle_hir::builtins::Arity as H;
+        assert_eq!(super::kernel_arity(H::Exact(3)), K::Exact(3));
+        assert_eq!(super::kernel_arity(H::AtLeast(2)), K::AtLeast(2));
+        assert_eq!(super::kernel_arity(H::Variadic), K::Variadic);
     }
 }
