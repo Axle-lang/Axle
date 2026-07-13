@@ -130,6 +130,34 @@ fn norm(xs : ptr<f64>, n : i64) : f64 {
 > lowers to an ordinary block at codegen; it carries no runtime cost,
 > it only marks the unchecked region the gate allows.
 
+## Unchecked array access — `getUnchecked` / `setUnchecked`
+
+A normal `arr[i]` read/write on a dynamic array carries a runtime bounds
+guard. When a hot loop already proves `0 ≤ i < arr.length` itself — a
+sort inner loop, a hand-verified scan — the two intrinsics skip that
+guard, the Axle counterpart of Rust's `slice::get_unchecked`:
+
+```axle
+fn dot(a : f64[], b : f64[], n : i64) : f64 {
+    let acc : f64 = 0.0;
+    let i : i64 = 0;
+    unsafe {
+        while (i < n) {                       // caller guarantees n <= len
+            acc = acc + getUnchecked(a, i) * getUnchecked(b, i);
+            i = i + 1;
+        }
+    }
+    return acc;
+}
+```
+
+- `getUnchecked(arr, i)` returns the element at `i`; `setUnchecked(arr,
+  i, v)` writes `v` there.
+- A wrong index is out-of-bounds memory access with **no diagnostic**, so
+  both are gated to an `unsafe { }` block — used outside one they are
+  rejected with **E0708**. Prefer `arr[i]` unless the guard is a proven
+  bottleneck.
+
 ## Where a pointer comes from
 
 A `ptr<T>` is *raw C memory* — it does not point into a safe Axle value.
