@@ -26,7 +26,7 @@ impl Parser {
         Ok(self.make_expr(ExpressionKind::Match { value, arms }, start))
     }
 
-    fn parse_match_type_expr(&mut self, start: Span) -> Result<Expression, ParseError> {
+    pub(crate) fn parse_match_type_expr(&mut self, start: Span) -> Result<Expression, ParseError> {
         let scrutinee = Box::new(self.parse_type()?);
         self.expect(Token::LBrace)?;
         let mut arms = vec![];

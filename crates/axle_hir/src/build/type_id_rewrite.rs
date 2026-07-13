@@ -132,8 +132,14 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
                 mt.scrutinee_ty = self.ty(&mt.scrutinee_ty);
                 if self.rewrite_match_arms {
                     for arm in &mut mt.arms {
-                        if let HirMatchTypePattern::Exact(p) = &mut arm.pattern {
-                            *p = self.ty(p);
+                        match &mut arm.pattern {
+                            HirMatchTypePattern::Exact(p) => *p = self.ty(p),
+                            HirMatchTypePattern::AnyOf(ps) => {
+                                for p in ps.iter_mut() {
+                                    *p = self.ty(p);
+                                }
+                            }
+                            HirMatchTypePattern::Wildcard => {}
                         }
                     }
                 }

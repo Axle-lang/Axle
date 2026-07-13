@@ -75,12 +75,21 @@ pub(in crate::hir_builder) fn resolve_impl_self_types(
 ) -> Vec<HirType> {
     branches
         .iter()
-        .filter_map(|b| match &b.pattern {
+        .flat_map(|b| match &b.pattern {
             TypePattern::Type(ty) => {
                 let resolved = resolve_type(ctx, ty, span);
-                (!matches!(resolved, HirType::Error)).then_some(resolved)
+                if matches!(resolved, HirType::Error) {
+                    vec![]
+                } else {
+                    vec![resolved]
+                }
             }
-            TypePattern::Wildcard | TypePattern::WildcardWhere(_) => None,
+            TypePattern::AnyOf(types) => types
+                .iter()
+                .map(|ty| resolve_type(ctx, ty, span))
+                .filter(|r| !matches!(r, HirType::Error))
+                .collect(),
+            TypePattern::Wildcard | TypePattern::WildcardWhere(_) => vec![],
         })
         .collect()
 }

@@ -71,7 +71,7 @@ fn fold_concrete(
 ) -> HirExpr {
     let chosen = arms
         .iter()
-        .position(|a| matches!(&a.pattern, HirMatchTypePattern::Exact(t) if t == scrut_ty))
+        .position(|a| pattern_matches(&a.pattern, scrut_ty))
         .or_else(|| {
             arms.iter()
                 .position(|a| matches!(a.pattern, HirMatchTypePattern::Wildcard))
@@ -106,7 +106,21 @@ fn fold_concrete(
 fn lower_pattern(ctx: &mut LowerCtx, pat: &TypePattern, span: Span) -> HirMatchTypePattern {
     match pat {
         TypePattern::Type(t) => HirMatchTypePattern::Exact(resolve_type(ctx, t, span)),
+        TypePattern::AnyOf(types) => {
+            HirMatchTypePattern::AnyOf(types.iter().map(|t| resolve_type(ctx, t, span)).collect())
+        }
         TypePattern::Wildcard | TypePattern::WildcardWhere(_) => HirMatchTypePattern::Wildcard,
+    }
+}
+
+/// Does a concrete `scrut_ty` match this arm pattern? An `Exact` matches
+/// on equality, an `AnyOf` on membership; `Wildcard` is handled by the
+/// caller's fallback so it is not a match here.
+fn pattern_matches(pat: &HirMatchTypePattern, scrut_ty: &HirType) -> bool {
+    match pat {
+        HirMatchTypePattern::Exact(t) => t == scrut_ty,
+        HirMatchTypePattern::AnyOf(types) => types.iter().any(|t| t == scrut_ty),
+        HirMatchTypePattern::Wildcard => false,
     }
 }
 

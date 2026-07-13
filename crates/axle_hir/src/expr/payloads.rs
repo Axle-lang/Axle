@@ -254,6 +254,8 @@ pub struct HirMatchTypeArm {
 pub enum HirMatchTypePattern {
     /// Exact type — matches when the (substituted) scrutinee equals it.
     Exact(HirType),
+    /// A `|`-separated alternation (`i8 | i16 | i32`), two or more types.
+    AnyOf(Vec<HirType>),
     /// `_` — the catch-all.
     Wildcard,
 }
