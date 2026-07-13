@@ -523,4 +523,161 @@ mod tests {
             a.args[0].kind
         );
     }
+
+    /// Wrap `inner` as the tail result of a value-position `Block`.
+    fn block_value(inner: HirExpr, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(100),
+            sp(),
+            ty,
+            HirExprKind::Block(Box::new(HirBlock::with_result(vec![], inner, sp()))),
+        )
+    }
+
+    /// F3 — a `let x = { new T() }` whose binding does not escape arena-
+    /// promotes the block-tail alloc. The nested block tail is no longer
+    /// auto-marked frame (`is_fn_body_tail`), and the `OriginMap` `Block`
+    /// arm keeps `x` tied to the alloc so a later escape would still catch it.
+    #[test]
+    fn block_tail_alloc_promotes_to_arena_when_binding_local() {
+        let ty = TypeId::new(0);
+        let obj_ty = HirType::HeapOwned(Box::new(HirType::User(ty)));
+        let init = block_value(heap_node(1, ty), obj_ty.clone());
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: axle_hir::LocalId::new(0),
+                name: "x".into(),
+                ty: obj_ty,
+                init: Some(init),
+                mutability: axle_ast::Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let body = HirBlock::new(vec![decl], sp());
+        let mut prog = make_program(body);
+        let facts = OwnershipFacts::build(&prog);
+        promote_arena_allocations(&mut prog, &facts);
+        let HirStmtKind::VariableDecl(v) = &prog.functions[0].body.stmts[0].kind else {
+            unreachable!("fixture inserted a VariableDecl");
+        };
+        let init = v.init.as_ref().expect("decl has an init");
+        let HirExprKind::Block(b) = &init.kind else {
+            unreachable!("init is a value-position block");
+        };
+        let tail = b.result.as_ref().expect("block has a tail result");
+        assert!(
+            matches!(tail.kind, HirExprKind::ArenaAlloc(_)),
+            "a non-escaping block-tail alloc must promote to arena; got {:?}",
+            tail.kind
+        );
+    }
+
+    /// F3 (soundness) — `return { new T() }` keeps the block-tail alloc on
+    /// the heap: `collect_alloc_ids` peels the value-position block to its
+    /// tail, so a returned block value never leaves an arena pointer dangling
+    /// once the frame's arena resets.
+    #[test]
+    fn returned_block_tail_alloc_stays_heap() {
+        let ty = TypeId::new(0);
+        let obj_ty = HirType::HeapOwned(Box::new(HirType::User(ty)));
+        let blk = block_value(heap_node(1, ty), obj_ty);
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Return(Some(blk)), sp())],
+            sp(),
+        );
+        let mut prog = make_program(body);
+        let facts = OwnershipFacts::build(&prog);
+        promote_arena_allocations(&mut prog, &facts);
+        let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
+            unreachable!("fixture inserted a Return(Some(_))");
+        };
+        let HirExprKind::Block(b) = &e.kind else {
+            unreachable!("returned a value-position block");
+        };
+        let tail = b.result.as_ref().expect("block has a tail result");
+        assert!(
+            matches!(tail.kind, HirExprKind::HeapAlloc(_)),
+            "a returned block-tail alloc must stay HeapAlloc; got {:?}",
+            tail.kind
+        );
+    }
+
+    /// F4 — the branches of a conditional value are tied all-or-nothing:
+    /// `return cond ? new A() : new B()` keeps BOTH branch allocs on the
+    /// heap. The conditional's value crosses the function boundary, so an
+    /// arena pointer in either branch would dangle; neither is arena-promoted
+    /// (if one branch escapes, none are — here both do).
+    #[test]
+    fn conditional_branches_both_stay_heap_all_or_nothing() {
+        let ty = TypeId::new(0);
+        let cond = HirExpr::new(
+            HirNodeId::new(4),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        let tern = HirExpr::new(
+            HirNodeId::new(3),
+            sp(),
+            HirType::HeapOwned(Box::new(HirType::User(ty))),
+            HirExprKind::Ternary(axle_hir::HirConditional {
+                cond: Box::new(cond),
+                then_expr: Box::new(heap_node(1, ty)),
+                else_expr: Box::new(heap_node(2, ty)),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Return(Some(tern)), sp())],
+            sp(),
+        );
+        let mut prog = make_program(body);
+        let facts = OwnershipFacts::build(&prog);
+        promote_arena_allocations(&mut prog, &facts);
+        let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
+            unreachable!("fixture inserted a Return(Some(_))");
+        };
+        let HirExprKind::Ternary(t) = &e.kind else {
+            unreachable!("returned a ternary");
+        };
+        assert!(
+            matches!(t.then_expr.kind, HirExprKind::HeapAlloc(_))
+                && matches!(t.else_expr.kind, HirExprKind::HeapAlloc(_)),
+            "both conditional branches must stay HeapAlloc (all-or-nothing); got then={:?} else={:?}",
+            t.then_expr.kind,
+            t.else_expr.kind
+        );
+    }
+
+    /// Escaping-guard preserved — a `spawn(new T())` argument crosses the
+    /// thread boundary and must stay HeapAlloc: the thunk reads it after the
+    /// spawning frame's arena resets, so the arena refinement must not
+    /// promote it.
+    #[test]
+    fn spawned_alloc_stays_heap() {
+        let ty = TypeId::new(0);
+        let spawn = HirExpr::new(
+            HirNodeId::new(2),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Spawn(Box::new(heap_node(1, ty))),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(spawn), sp())],
+            sp(),
+        );
+        let mut prog = make_program(body);
+        let facts = OwnershipFacts::build(&prog);
+        promote_arena_allocations(&mut prog, &facts);
+        let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
+            unreachable!("fixture inserted an Expression");
+        };
+        let HirExprKind::Spawn(inner) = &e.kind else {
+            unreachable!("spawn expression");
+        };
+        assert!(
+            matches!(inner.kind, HirExprKind::HeapAlloc(_)),
+            "a spawned alloc must stay HeapAlloc; got {:?}",
+            inner.kind
+        );
+    }
 }

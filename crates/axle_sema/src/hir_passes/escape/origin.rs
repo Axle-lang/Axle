@@ -108,6 +108,12 @@ impl OriginMap {
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => self.resolve(&f.receiver),
             HirExprKind::Index(i) => self.resolve(&i.receiver),
             HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => self.resolve(inner),
+            // A value-position block yields its tail `result`; peel to it so a
+            // `let x = { …; new T() }` binding maps to the tail alloc's
+            // origin. Without this, the arena frame-escape refinement (which
+            // stops conservatively marking every nested block tail) would lose
+            // track of a block-produced alloc that later escapes through `x`.
+            HirExprKind::Block(b) => b.result.as_deref().and_then(|r| self.resolve(r)),
             _ => None,
         }
     }
