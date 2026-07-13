@@ -23,9 +23,9 @@ use axle_hir::{CmpOp, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType}
 /// with a single `icmp`; it matters at -O0, where LLVM runs no instcombine
 /// to collapse the chain. Returns whether the rewrite fired.
 ///
-/// Gated to integer (`i8`..`i64`) or `char` operands — the domain where
-/// `compare`'s result and the direct predicate agree exactly. `float`,
-/// `string`, `bool`, and user operands are refused:
+/// Gated to integer (`i8`..`i64`) operands — the domain where `compare`'s
+/// result and the direct predicate agree exactly. `float`, `string`,
+/// `bool`, `char`, and user operands are refused:
 ///
 ///   * **float** — `compare` implements a NaN-*last total order*
 ///     (`compare(NaN, NaN) == 0`, `compare(y, NaN) == -1`), which diverges
@@ -108,11 +108,16 @@ fn flip_cmp(op: CmpOp) -> CmpOp {
 }
 
 /// `true` for the operand types where `compare(a, b) <OP> 0` and the
-/// direct `a <OP> b` agree exactly: the signed integers (`i8`..`i64`) and
-/// `char` (an unsigned codepoint). Floats are excluded because `compare`
+/// direct `a <OP> b` agree exactly: the signed integers (`i8`..`i64`).
+/// `char` is excluded even though it is orderable: the `compare` builtin
+/// lowers `char` as *unsigned* (`icmp ult`, see `builtins::cmp3`), but a
+/// synthesised `CmpBinary` is re-stamped `Signed` by the later
+/// `scalar_signedness` analysis (`Char.scalar_signedness() == Signed`),
+/// so the fold would emit `icmp slt` and silently diverge from the
+/// builtin on codepoints ≥ 2^31. Floats are excluded because `compare`
 /// imposes a NaN-last total order that IEEE `fcmp` does not honour;
 /// `string` / `bool` / user types are excluded because sema does not lower
 /// an ordering on them, so their `compare` call must be preserved.
 fn is_directly_comparable(ty: &HirType) -> bool {
-    ty.is_integer() || matches!(ty, HirType::Char)
+    ty.is_integer()
 }
