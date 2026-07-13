@@ -183,27 +183,36 @@ fn __axle_stdlib_text___stringIsBlank(s: AxleString) -> bool {
 
 #[axle_native]
 fn __axle_stdlib_text___stringTrim(s: AxleString) -> AxleString {
-    AxleString::from_rust(s.as_str().trim().to_string())
+    // `trim()` is a free slice (no allocation); build the result directly
+    // from it instead of routing through an intermediate `String` that
+    // `from_rust` would only copy again — one allocation instead of two.
+    AxleString::from_bytes(s.as_str().trim().as_bytes())
 }
 
 #[axle_native]
 fn __axle_stdlib_text___stringTrimStart(s: AxleString) -> AxleString {
-    AxleString::from_rust(s.as_str().trim_start().to_string())
+    AxleString::from_bytes(s.as_str().trim_start().as_bytes())
 }
 
 #[axle_native]
 fn __axle_stdlib_text___stringTrimEnd(s: AxleString) -> AxleString {
-    AxleString::from_rust(s.as_str().trim_end().to_string())
+    AxleString::from_bytes(s.as_str().trim_end().as_bytes())
 }
 
 #[axle_native]
 fn __axle_stdlib_text___stringToLowerCase(s: AxleString) -> AxleString {
-    AxleString::from_rust(s.as_str().to_lowercase())
+    // Case folding can change the byte length (`'İ'` → `"i̇"`), so the
+    // intermediate `String` is unavoidable; construct the final
+    // `AxleString` from its bytes directly rather than handing the
+    // owned `String` to `from_rust` (same cost, but keeps every
+    // "already have a byte slice" site on the same `from_bytes` entry
+    // point instead of splitting between it and `from_rust`).
+    AxleString::from_bytes(s.as_str().to_lowercase().as_bytes())
 }
 
 #[axle_native]
 fn __axle_stdlib_text___stringToUpperCase(s: AxleString) -> AxleString {
-    AxleString::from_rust(s.as_str().to_uppercase())
+    AxleString::from_bytes(s.as_str().to_uppercase().as_bytes())
 }
 
 // ─── Parsing ───────────────────────────────────────────────
@@ -255,25 +264,78 @@ fn __axle_stdlib_text_parseF64(s: AxleString, err: *mut AxleException) -> f64 {
 
 #[axle_native]
 fn __axle_stdlib_text_parseBool(s: AxleString, err: *mut AxleException) -> bool {
-    match s.as_str().trim().to_ascii_lowercase().as_str() {
-        "true" | "1" | "yes" => true,
-        "false" | "0" | "no" => false,
-        other => {
-            raise(
-                err,
-                exception_class_name::PARSE_EXCEPTION,
-                format!("parseBool({:?})", other),
-            );
-            false
-        }
+    // `to_ascii_lowercase()` would allocate a whole `String` just to compare
+    // against six literals; `eq_ignore_ascii_case` compares in place.
+    let t = s.as_str().trim();
+    if t.eq_ignore_ascii_case("true") || t == "1" || t.eq_ignore_ascii_case("yes") {
+        true
+    } else if t.eq_ignore_ascii_case("false") || t == "0" || t.eq_ignore_ascii_case("no") {
+        false
+    } else {
+        raise(
+            err,
+            exception_class_name::PARSE_EXCEPTION,
+            format!("parseBool({:?})", t),
+        );
+        false
     }
 }
 
 // ─── Float formatting ──────────────────────────────────────
 
+/// A `std::fmt::Write` sink over a caller-owned stack buffer. Returns
+/// `Err` the instant the payload would overflow the buffer rather than
+/// truncating it, so a caller that hits the (unexpected) overflow path
+/// can fall back to a representation guaranteed to fit instead of
+/// silently returning a wrong value.
+struct StackBuf<'a> {
+    buf: &'a mut [u8],
+    len: usize,
+}
+
+impl std::fmt::Write for StackBuf<'_> {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        let bytes = s.as_bytes();
+        let end = self.len + bytes.len();
+        if end > self.buf.len() {
+            return Err(std::fmt::Error);
+        }
+        self.buf[self.len..end].copy_from_slice(bytes);
+        self.len = end;
+        Ok(())
+    }
+}
+
+/// `f64`'s `Display` never switches to scientific notation, so the
+/// plain-decimal expansion of a value near the smallest subnormal
+/// (~4.94e-324) needs on the order of 340 bytes (leading zeros after the
+/// decimal point) and a value near `f64::MAX` (~1.8e308) needs on the
+/// order of 310 (integer digits). 512 bytes covers both with margin.
+const F64_STACK_BUF_LEN: usize = 512;
+
+/// `std/text::__f64ToString(v : f64) : string` — IEEE-754 double formatted
+/// via `Display`, backing `f64ToString`. Formats into a stack buffer (no
+/// intermediate heap `String`) and builds the `AxleString` in a single
+/// allocation from the filled prefix; on the (never observed for a real
+/// `f64`, but never assumed) overflow of `F64_STACK_BUF_LEN` it falls back
+/// to the heap-allocating `to_string()` path rather than truncating the
+/// value.
 #[axle_native]
 fn __axle_stdlib_text___f64ToString(v: f64) -> AxleString {
-    AxleString::from_rust(v.to_string())
+    use std::fmt::Write as _;
+    let mut stack = [0u8; F64_STACK_BUF_LEN];
+    let mut w = StackBuf {
+        buf: &mut stack,
+        len: 0,
+    };
+    let outcome = write!(w, "{v}");
+    // Copy the filled length out and let `w` (which holds `&mut stack`)
+    // fall out of use, so the `&stack[..]` read below borrows freely.
+    let len = w.len;
+    match outcome {
+        Ok(()) => AxleString::from_bytes(&stack[..len]),
+        Err(_) => AxleString::from_rust(v.to_string()),
+    }
 }
 
 // `StringBuilder` and the byte-level string operations are pure-Axle
@@ -294,6 +356,30 @@ mod tests {
     }
 
     #[test]
+    fn trim_start_strips_only_leading() {
+        assert_eq!(
+            __axle_stdlib_text___stringTrimStart(s("  hi  ")).as_str(),
+            "hi  "
+        );
+        assert!(__axle_stdlib_text___stringTrimStart(s("   ")).is_empty());
+    }
+
+    #[test]
+    fn trim_end_strips_only_trailing() {
+        assert_eq!(
+            __axle_stdlib_text___stringTrimEnd(s("  hi  ")).as_str(),
+            "  hi"
+        );
+        assert!(__axle_stdlib_text___stringTrimEnd(s("   ")).is_empty());
+    }
+
+    #[test]
+    fn trim_variants_are_no_ops_on_untrimmed_input() {
+        assert_eq!(__axle_stdlib_text___stringTrim(s("hi")).as_str(), "hi");
+        assert!(__axle_stdlib_text___stringTrim(s("")).is_empty());
+    }
+
+    #[test]
     fn case_round_trip() {
         assert_eq!(
             __axle_stdlib_text___stringToLowerCase(s("Hello")).as_str(),
@@ -306,10 +392,71 @@ mod tests {
     }
 
     #[test]
+    fn case_conversion_handles_length_changing_folds() {
+        // German sharp s uppercases to the two-letter "SS" — the byte
+        // length grows, exercising the "intermediate String has a
+        // different length than the source" path.
+        assert_eq!(
+            __axle_stdlib_text___stringToUpperCase(s("straße")).as_str(),
+            "STRASSE"
+        );
+    }
+
+    #[test]
     fn parse_i32_round_trip() {
         let mut e = AxleException;
         let v = __axle_stdlib_text_parseI32(s("  42 "), &mut e);
         assert_eq!(v, 42);
+    }
+
+    #[test]
+    fn parse_bool_accepts_case_insensitive_literals() {
+        let mut e = AxleException;
+        assert!(__axle_stdlib_text_parseBool(s("TRUE"), &mut e));
+        assert!(__axle_stdlib_text_parseBool(s("Yes"), &mut e));
+        assert!(__axle_stdlib_text_parseBool(s("1"), &mut e));
+        assert!(!__axle_stdlib_text_parseBool(s("false"), &mut e));
+        assert!(!__axle_stdlib_text_parseBool(s("No"), &mut e));
+        assert!(!__axle_stdlib_text_parseBool(s("0"), &mut e));
+    }
+
+    #[test]
+    fn parse_bool_rejects_unrecognized_input() {
+        let mut e = AxleException;
+        // The unrecognized-input path raises `PARSE_EXCEPTION` and returns
+        // `false` as the post-exception placeholder value.
+        assert!(!__axle_stdlib_text_parseBool(s("x"), &mut e));
+    }
+
+    #[test]
+    fn f64_to_string_matches_rust_display() {
+        for v in [
+            0.0f64,
+            -0.0,
+            1.5,
+            -1.5,
+            std::f64::consts::PI,
+            f64::MAX,
+            f64::MIN,
+            f64::MIN_POSITIVE,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ] {
+            assert_eq!(
+                __axle_stdlib_text___f64ToString(v).as_str(),
+                v.to_string(),
+                "f64ToString({v})"
+            );
+        }
+    }
+
+    #[test]
+    fn f64_to_string_handles_smallest_subnormal() {
+        // The worst case for the stack-buffer path: the smallest positive
+        // subnormal needs ~324 leading zero digits after the decimal point.
+        let v = 5e-324f64;
+        assert_eq!(__axle_stdlib_text___f64ToString(v).as_str(), v.to_string());
     }
 
     #[test]

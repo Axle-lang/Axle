@@ -243,6 +243,7 @@ impl HirVisit for AsyncRules<'_> {
                 | HirExprKind::NullCoalesce(_)
                 | HirExprKind::IncDec(_)
                 | HirExprKind::Deref(_)
+                | HirExprKind::ArrayLen(_)
                 | HirExprKind::AddrOf(_)
                 | HirExprKind::TryUnwrapShared(_)
                 | HirExprKind::Downgrade(_)
@@ -396,6 +397,7 @@ mod tests {
                     result: None,
                     span: sp(),
                 },
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),

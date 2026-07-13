@@ -529,6 +529,7 @@ mod tests {
         let w = HirWhileStmt {
             condition: node(HirExprKind::BoolLiteral(true)),
             body: HirBlock::new(vec![], sp()),
+            bounds_prechecks: Vec::new(),
             meta: HirLoopMeta::default(),
         };
         let f = func(vec![stmt(HirStmtKind::While(w))]);
@@ -570,6 +571,7 @@ mod tests {
         let w = HirWhileStmt {
             condition: node(HirExprKind::BoolLiteral(true)),
             body: HirBlock::new(vec![], sp()),
+            bounds_prechecks: Vec::new(),
             meta: HirLoopMeta::default(),
         };
         let fl = counted_for(local(5), incdec(0), vec![stmt(HirStmtKind::While(w))]);

@@ -82,8 +82,14 @@ impl HirVisitMut for ConstFolder {
     }
 }
 
-/// If `stmt` is `const x : iN = <int_literal>`, remember the value
-/// so subsequent `Local(x)` references can fold to the literal.
+/// If `stmt` is `const x : iN = <const-foldable>`, remember the value so
+/// subsequent `Local(x)` references can fold to the literal.
+///
+/// The init need not be a bare literal: any tree [`int_eval::try_eval`]
+/// can evaluate qualifies — `const K = 2 * 8` records `16`. `try_eval`
+/// applies the same overflow / div-by-zero rules as the fold, and the
+/// value must fit the binding's declared integer type, so the substituted
+/// literal is bit-identical to the value the running program would hold.
 fn record_const_local_binding(stmt: &HirStmt, out: &mut HashMap<u32, i64>) {
     let HirStmtKind::VariableDecl(d) = &stmt.kind else {
         return;
@@ -94,10 +100,16 @@ fn record_const_local_binding(stmt: &HirStmt, out: &mut HashMap<u32, i64>) {
     let Some(init) = &d.init else {
         return;
     };
-    let HirExprKind::IntLiteral(v) = init.kind else {
+    if !d.ty.is_integer() {
+        return;
+    }
+    let Some(value) = int_eval::try_eval(init) else {
         return;
     };
-    out.insert(d.local.0, v);
+    if !int_eval::limits::fits(value, &d.ty) {
+        return;
+    }
+    out.insert(d.local.0, value);
 }
 
 /// Replace a `Local(id)` reference with its recorded literal when
@@ -247,6 +259,68 @@ mod tests {
         let mut e = lit(42);
         try_fold_in_place(&mut e);
         assert!(matches!(e.kind, HirExprKind::IntLiteral(42)));
+    }
+
+    /// `const K : i32 = 2 * 8;` — a const-foldable arithmetic init (not a
+    /// bare literal) records its evaluated value so later `Local(K)`
+    /// references can fold to `16`.
+    #[test]
+    fn record_const_binding_accepts_foldable_arith_init() {
+        use axle_hir::{HirVariableDecl, LocalId};
+        let stmt = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(3),
+                name: "K".into(),
+                ty: HirType::I32,
+                init: Some(binop(ArithOp::Mul, lit(2), lit(8))),
+                mutability: axle_common::Mutability::Const,
+            }),
+            Span::dummy(),
+        );
+        let mut map = HashMap::new();
+        record_const_local_binding(&stmt, &mut map);
+        assert_eq!(map.get(&3), Some(&16));
+    }
+
+    /// A foldable init whose value overflows the binding's declared type is
+    /// NOT recorded — `const K : i8 = 100 + 100` (200) would miscompile any
+    /// `Local(K)` substitution, so the fits-gate refuses it.
+    #[test]
+    fn record_const_binding_rejects_out_of_range_init() {
+        use axle_hir::{HirVariableDecl, LocalId};
+        let i8_lit = |v: i64| {
+            HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I8,
+                HirExprKind::IntLiteral(v),
+            )
+        };
+        let init = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I8,
+            HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
+                op: ArithOp::Add,
+                lhs: Box::new(i8_lit(100)),
+                rhs: Box::new(i8_lit(100)),
+                unified_ty: HirType::I8,
+            }),
+        );
+        let stmt = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(5),
+                name: "K".into(),
+                ty: HirType::I8,
+                init: Some(init),
+                mutability: axle_common::Mutability::Const,
+            }),
+            Span::dummy(),
+        );
+        let mut map = HashMap::new();
+        record_const_local_binding(&stmt, &mut map);
+        assert!(!map.contains_key(&5), "out-of-range const must not record");
     }
 
     #[test]

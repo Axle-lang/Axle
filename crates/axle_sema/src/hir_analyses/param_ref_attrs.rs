@@ -256,6 +256,10 @@ impl HirVisit for RefWalk {
                 self.mark_read(inner);
                 self.read_use(inner);
             }
+            K::ArrayLen(inner) => {
+                self.mark_read(inner);
+                self.read_use(inner);
+            }
             K::TupleAccess { base, .. } => {
                 self.mark_read(base);
                 self.read_use(base);

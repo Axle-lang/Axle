@@ -316,6 +316,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         }
         HirExprKind::Deref(inner)
         | HirExprKind::AddrOf(inner)
+        | HirExprKind::ArrayLen(inner)
         | HirExprKind::ShareOwned(inner)
         | HirExprKind::TryUnwrapShared(inner)
         | HirExprKind::Downgrade(inner)

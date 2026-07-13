@@ -14,6 +14,12 @@ Four complementary passes reducing arithmetic expressions. Const_fold + peephole
 
 Doesn't touch expressions with a single non-literal operand.
 
+A `const x : iN = <init>` binding whose `init` is const-foldable (any tree
+`int_eval::try_eval` evaluates, not only a bare literal — e.g. `const K =
+2 * 8`) is recorded, so later `Local(x)` references fold to the value. The
+value must fit the binding's declared integer type, or it is not recorded
+(a substitution that overflowed the type would miscompile).
+
 ## `peephole`
 
 `hir_passes/peephole.rs` — expression rewriting patterns.
@@ -78,6 +84,7 @@ unsigned integer types).
 | `x * 1` | `x` (never the degenerate `x << 0`) |
 | `x + x*c` / `x*c + x` | `x*(c+1)` (then folds to `x << k` when `c+1` is a power of two) |
 | `x - x*c` / `x*c - x` | `x*(1-c)` (same fall-through into the `mul → shl` rewrite) |
+| `x as T` where `T == typeof(x)`, `Reinterpret` | `x` (identity bitcast elided; any type, checked ahead of the integer-width gate) |
 
 The negative rewrites are exact because Axle's `*` wraps in two's
 complement — codegen emits a bare `mul`, no `nsw` / `nuw`, no trap — so

@@ -129,7 +129,12 @@ class ArrayList<T> {
         if (index < 0 || (index as i64) >= self.len) {
             return null;
         }
-        return self.data[index as i64];
+        // The guard proves `0 <= index < len <= capacity`, so the backing
+        // access is in bounds; skip the redundant per-access check exactly
+        // as `Vec::get` does with `unsafe { get_unchecked }`.
+        unsafe {
+            return getUnchecked(self.data, index as i64);
+        }
     }
 
     /**
@@ -144,9 +149,13 @@ class ArrayList<T> {
             throw IndexOutOfBoundsException("ArrayList.set: index out of bounds");
         }
         let slot : i64 = index as i64;
-        let previous : T = self.data[slot];
-        self.data[slot] = value;
-        return previous;
+        // Guard-proven in bounds (`0 <= slot < len <= capacity`) — the
+        // read and write skip their redundant per-access checks.
+        unsafe {
+            let previous : T = getUnchecked(self.data, slot);
+            setUnchecked(self.data, slot, value);
+            return previous;
+        }
     }
 
     /**

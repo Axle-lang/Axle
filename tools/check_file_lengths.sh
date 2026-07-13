@@ -44,6 +44,8 @@ ORGANIC_ALLOWLIST=(
     'crates/axle_sema/src/hir_passes/escape/arena/escape.rs'  # frame-escape walker + the rustfmt-expanded exhaustive HirExprKind no-op enumeration (compile-forced arena-UAF guard) — the overage is a flat variant list, no cohesion split
     'crates/axle_codegen_kernel/src/builder/ops.rs'  # kernel FnBuilder op-wrapper collection — cohesive one-statement wrappers over inkwell, split only arbitrarily
     'crates/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs.rs'  # one LLVM attribute set per runtime symbol — flat catalogue, no natural split
+    'crates/axle_hir/src/visitor/visit.rs'  # the HIR visitor descent skeleton — one arm per HirExprKind/HirStmtKind, the exhaustiveness contract lives in one match, no cohesion split
+    'crates/axle_sema/src/hir_analyses/param_ref_attrs.rs'  # per-variant reference-attribute walker — flat HirExprKind enumeration, no natural split (sibling of escape/arena/escape.rs)
 )
 
 # One awk pass over every crate `.rs` file emits `<boundary> <total> <path>`

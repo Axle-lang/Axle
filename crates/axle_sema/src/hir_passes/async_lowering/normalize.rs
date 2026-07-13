@@ -247,6 +247,7 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
         | HirExprKind::Compound(_)
         | HirExprKind::IncDec(_)
         | HirExprKind::Deref(_)
+        | HirExprKind::ArrayLen(_)
         | HirExprKind::AddrOf(_)
         | HirExprKind::RefcountInc { .. }
         | HirExprKind::RefcountDec { .. }

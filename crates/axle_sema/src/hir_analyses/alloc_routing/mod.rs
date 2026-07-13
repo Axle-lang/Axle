@@ -181,6 +181,7 @@ impl HirVisitMut for AllocRouter {
             | HirExprKind::Compound(_)
             | HirExprKind::IncDec(_)
             | HirExprKind::Deref(_)
+            | HirExprKind::ArrayLen(_)
             | HirExprKind::AddrOf(_)
             | HirExprKind::RefcountInc { .. }
             | HirExprKind::RefcountDec { .. }

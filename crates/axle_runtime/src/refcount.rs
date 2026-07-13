@@ -145,8 +145,14 @@ pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
     // SAFETY: `mem` points to `HEADER_SIZE + size` bytes just allocated.
     unsafe {
         let header = mem as *mut Header;
-        (*header).strong.store(1, Ordering::Release);
-        (*header).weak.store(1, Ordering::Release);
+        // `Relaxed`, exactly like `Arc::new`: the object is not yet
+        // published, so no other thread can observe these counters before
+        // the caller stores the returned pointer somewhere reachable — and
+        // that publishing store carries its own release/acquire edge. A
+        // `Release` here would order writes against observers that provably
+        // cannot exist yet, emitting a barrier for no added guarantee.
+        (*header).strong.store(1, Ordering::Relaxed);
+        (*header).weak.store(1, Ordering::Relaxed);
         // Stash the user-payload size so the dealloc rebuilds the
         // matching `Layout` without a caller-supplied argument.
         (*header).size = size as u64;

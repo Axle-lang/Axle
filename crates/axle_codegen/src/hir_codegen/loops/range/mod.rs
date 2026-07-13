@@ -48,6 +48,10 @@ pub(in crate::hir_codegen) struct RangeLoopPlan<'h> {
     /// `axle_arena_mark` and `axle_arena_reset_to_mark`, bounding peak
     /// arena footprint by one iteration instead of the whole loop.
     pub(in crate::hir_codegen) arena_per_iteration: bool,
+    /// `HirForOfStmt::bounds_prechecks` — arrays whose `.length` is
+    /// asserted `>= hi` once in the preheader so their `arr[i]` guards are
+    /// elided in the body (`hir_analyses::loop_bounds_hoist`).
+    pub(in crate::hir_codegen) bounds_prechecks: &'h [axle_hir::HirBoundsPrecheck],
 }
 
 /// Lower `for x of (lo..hi)` when the iterable
@@ -98,6 +102,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         vectorize_hint,
         body_has_outer_continue,
         arena_per_iteration,
+        bounds_prechecks,
     } = *plan;
     let (local_id, range) = unpack_range_pattern(pattern, iterable)?;
     // The induction phi steps by 1 and is compared / incremented as an
@@ -133,6 +138,13 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // Same shape mem2reg produces at -O1+.
     let lo_val = cg.lower_expr(&range.lo)?;
     let lo_val = crate::hir_codegen::numeric::coerce_numeric(cg, lo_val, elem_ty)?;
+    // Hoisted bounds checks — one `hi <= arr.length` trap per array before
+    // the loop, so its per-iteration guards are `Elided` (stamped by
+    // `hir_analyses::loop_bounds_hoist`). Emitted here, in the preheader,
+    // before `preheader_bb` is captured: each guard lands the fall-through
+    // on a fresh `ok` block, and that final block becomes the phi's
+    // preheader predecessor below (`lo_val` dominates it).
+    super::precheck::emit_bounds_prechecks(cg, bounds_prechecks)?;
     let preheader_bb = cg
         .ir()
         .insert_block()

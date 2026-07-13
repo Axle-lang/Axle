@@ -151,6 +151,7 @@ impl HirVisit for SpawnScanner<'_> {
             | K::SafeField(_)
             | K::Index(_)
             | K::Deref(_)
+            | K::ArrayLen(_)
             | K::TupleAccess { .. }
             | K::Unary(_)
             | K::ArithBinary(_)

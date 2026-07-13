@@ -36,6 +36,7 @@ pub mod inline_decision;
 pub mod intrinsic_lowering;
 pub mod load_abi_attrs;
 pub mod loop_arena_scope;
+pub mod loop_bounds_hoist;
 pub mod loop_shape;
 pub mod loop_unroll;
 pub mod main_signature;

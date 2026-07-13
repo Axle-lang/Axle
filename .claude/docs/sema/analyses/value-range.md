@@ -12,6 +12,27 @@ anything; codegen reads a field and either emits the guard or does not.
 - **`div_guard`** (`hir_analyses/div_guard.rs`) — a one-shot syntactic
   scan that elides the **signed `div`/`mod` UB guard** on a divisor
   proven `>= 1`.
+- **`loop_bounds_hoist`** (`hir_analyses/loop_bounds_hoist/`) — replaces a
+  counted loop's **per-iteration** bounds guard with ONE preheader precheck
+  `n <= arr.length`, then elides the in-body guards. Covers both
+  `for (i of L..n) { arr[i] }` and the counted `while`
+  (`i = L; while (i < n) { …; i = i + step }`, the dominant stdlib shape).
+  Where `range` proves an index in bounds at compile time, this pass proves
+  it *loop-invariant*: a runtime bound `n` unrelated to `arr.length` cannot
+  be folded away, but `n <= length` checked once covers every `i < n`. It
+  is the one path that elides a **runtime-length `T[]`** under a runtime
+  bound. Sound only when: `i >= 0` (literal-`>= 0` init/range start) and `i`
+  moves up by a positive-literal step exactly once as the loop's last act;
+  the bound is loop-invariant (a body that reassigns it re-guards); the body
+  is call-free (pure builtins exempt); and the array is never reassigned /
+  address-taken / shared / body-declared. Runs **after** `template_body` and
+  skips native + `is_template_body` bodies: a generic template is carried as
+  its class's `generic_body` and the loop-node precheck does not survive the
+  per-instance clone, so hoisting the template would leave each instance
+  elided-with-no-trap; the concrete **instance** (`carried_body`) is hoisted
+  here instead, its precheck emitted straight to codegen. See the module
+  doc's soundness section, and `loops/precheck.rs` for the shared preheader
+  emission.
 
 They are scheduled adjacently (`… index_signedness → scalar_signedness →
 div_guard → range → main_signature …`, see
@@ -46,6 +67,25 @@ away but never re-introduce one, so an index already proven at lowering
 `Elided` is *default-safe by omission*: the field is `Checked` unless
 this pass proves otherwise, so an un-run `range` pass (or one that fails
 to converge) simply keeps every trap.
+
+### Sibling stamp source: lowering-time length-bound elision
+
+The same `check` field is also stamped **at lowering** by
+`hir_builder/bounds/` (`check_index_access`), the two sources composing
+because both only ever write `Elided`. Alongside the constant-interval
+proof for static arrays, that pass carries a **symbolic length bound**
+(`BoundsScope::len_bound`): an index local recorded strictly below
+`length(place)` — propagated from `for (i of 0..arr.length)` or an
+`if/while (i < arr.length)` guard. A **dynamic** `arr[i]` elides when the
+scope proves both `0 <= i` (a numeric lower bound) *and* `i <
+length(arr)` against the **same** array place (`LenKey`). This is the one
+path that elides a dynamic `T[]` — the `range` interpreter below never
+does (guarantee 5). Its soundness rests on the same reassignment
+invalidation the numeric range uses, plus two length-specific kills:
+reassigning the array binding drops every bound against its length, and
+any call / constructor / `await` in scope drops **all** length bounds
+(the callee may reallocate the buffer). See
+[§Soundness](#soundness-the-only-thing-that-matters) point 5.
 
 ---
 
@@ -295,9 +335,13 @@ construction*. Five load-bearing guarantees:
    .or(static_buf_count)`: the static-array element count of the
    pointer-peeled receiver type first, then a `Local` receiver's
    `static_buf_count` (a `T[N]` / `malloc<T>(N)` const-count buffer). A
-   dynamic `T[]` (runtime length) has no compile-time `N` and is left
-   `Checked`. Proving `idx < N` here bounds the very allocation the
-   `inbounds` GEP is built against.
+   dynamic `T[]` (runtime length) has no compile-time `N`, so **this
+   interpreter** leaves it `Checked`; the only way a dynamic `T[]` elides
+   is the lowering-time *symbolic* length bound described under
+   [§Sibling stamp source](#sibling-stamp-source-lowering-time-length-bound-elision),
+   which proves `i < length(arr)` against the array's own runtime header
+   rather than a compile-time `N`. Proving `idx < N` here bounds the very
+   allocation the `inbounds` GEP is built against.
 
 ---
 

@@ -10,9 +10,22 @@ loops/
 ├── range/            — for-of-range specialised
 │   ├── mod.rs        — for_of_range: phi-driven induction, nuw/nsw step
 │   └── compare.rs    — unpack_range_pattern + emit_range_compare (predicate table)
+├── precheck.rs       — hoisted bounds prechecks (shared preheader trap)
 ├── idiom.rs          — ArrayFill / ArrayCopy emission (memset / memcpy)
 └── metadata.rs       — attach !llvm.loop at latch
 ```
+
+## Hoisted bounds prechecks — `precheck.rs`
+
+When `hir_analyses::loop_bounds_hoist` proves a counted loop's `arr[i]`
+guards loop-invariant (a `for (i of L..n)` or a counted `while`), it stamps
+one `HirBoundsPrecheck { receiver, bound }` per array on the loop node and
+flips those guards to `Elided`. `precheck::emit_bounds_prechecks` transcribes
+each into the **preheader**: `if (bound sgt arr.length) axle_panic_oob(bound,
+length)` — a **signed** compare so an empty / negative bound never traps. It
+is called by both `HirLoopBuilder::build` (while / for) and `for_of_range`,
+so one trap covers both loop shapes. Codegen makes no shape decision — it
+reads the stamped list (CONV-001).
 
 There is no `lowering.rs` file — `HirLoopBuilder` lives in `mod.rs`.
 Both the while/do-while builder (`mod.rs`) and the range lowering
@@ -70,10 +83,16 @@ Common pattern:
 
 `loops/idiom.rs` lowers `HirStmtKind::ArrayFill` and `HirStmtKind::ArrayCopy`
 to `@llvm.memset` / `@llvm.memcpy`. Sema's `hir_passes::array_idioms`
-recognised the source-level pattern and pre-stamped both the
-extracted memset byte (`HirArrayFillStmt.fill_byte`) and the lowering
-shape (`HirArrayCopyStmt.lower_mode: ArrayBulkMode`). Codegen reads
-the variant and emits — no shape inspection at lowering time.
+recognised the source-level pattern (from a `for-of` or a normalised
+C-style `for`) and pre-stamped both the settled memset byte
+(`HirArrayFillStmt.fill_byte: FillByte`) and the lowering shape
+(`HirArrayCopyStmt.lower_mode: ArrayBulkMode`). Codegen reads the variant
+and emits — no shape inspection at lowering time.
+
+`FillByte::Const(b)` passes a constant `i8` to the memset;
+`FillByte::Runtime(expr)` — reserved for a single-byte element — lowers
+`expr` once and normalises it to the `i8` memset operand (a `bool`/`i1`
+zero-extends, an `i8` is used as-is).
 
 `ArrayBulkMode::Inline { bytes }` routes through `@llvm.memcpy.inline`
 for small constant byte counts ; `RuntimeIntrinsic` falls back to

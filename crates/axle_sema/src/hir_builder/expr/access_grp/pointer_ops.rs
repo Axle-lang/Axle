@@ -26,6 +26,14 @@ use axle_hir::{HirExpr, HirExprKind, HirType};
 
 pub(crate) fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
+    // `&x` hands out an opaque mutation channel: a later write through the
+    // pointer can change `x` past any range/length proof this pass made.
+    // Drop those facts so a subsequent `arr[x]` (or `x[i]`) keeps its
+    // runtime guard — the lowering-time mirror of `range`'s address-of
+    // poisoning.
+    if let Some(key) = crate::hir_builder::bounds::len_key_of(&inner) {
+        ctx.fn_ctx.bounds_scope.invalidate_place_key(key);
+    }
     let ty = HirType::HeapOwned(Box::new(inner.ty.clone()));
     ctx.make_expr(span, ty, HirExprKind::AddrOf(Box::new(inner)))
 }

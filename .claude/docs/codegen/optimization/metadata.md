@@ -173,4 +173,4 @@ into the parser, so today every function stays `Contract`. `apply_to_float`
 
 - [`overview.md`](overview.md)
 - [`attrs-param.md`](attrs-param.md) — `nonnull` attribute (complement to !nonnull metadata)
-- [`../../sema/typing/bounds-analysis.md`](../../sema/typing/bounds-analysis.md) — bounds inference feeding !range
+- [`../../sema/typing/bounds-analysis.md`](../../sema/typing/bounds-analysis.md) — bounds inference (the interval `!range` would consume once it is published as a persistent load-site field)

@@ -1,0 +1,578 @@
+//! Auto-vectorisation of integer accumulator reductions.
+//!
+//! Second form recognised by [`super`]: a scalar
+//! `for i of lo..hi { acc = acc + <expr in s_k[i]> }` whose body folds a
+//! same-index element-wise addend into a scalar **accumulator local**.
+//! It rewrites to a vector accumulator plus a seeded scalar tail:
+//!
+//! ```text
+//! {
+//!     let vacc = splat(0);
+//!     for (iv = lo; iv < n_vec; iv += width) { vacc = vacc + <vec addend> }
+//!     acc = acc + vacc.sum();          // horizontal reduce-add
+//!     for i of n_vec..hi { acc = acc + <addend> }   // scalar tail
+//! }
+//! ```
+//!
+//! ## Why integer `Add` only
+//!
+//! Splitting `acc = acc + a[0] + a[1] + …` into per-lane partial sums and
+//! folding them at the end **reassociates** the additions. For
+//! two's-complement integers `+` is associative and commutative (it wraps
+//! identically regardless of grouping), so the result is bit-exact. For
+//! floats it is not — the rounding differs — and Axle's default
+//! [`axle_hir::FpMode::Contract`] does not permit that reassociation. The
+//! accumulator element type is therefore required to be integer; a float
+//! accumulator, or any op other than `+` (`Product`, `Sub`, …), leaves the
+//! loop scalar.
+//!
+//! ## Seeding and ordering
+//!
+//! `vacc` starts at the additive identity `0`, so folding it into `acc`
+//! adds nothing spurious. The fold runs **before** the scalar tail, so by
+//! the time the tail iterates the remainder `acc` already holds the vector
+//! partial sum — the tail simply continues accumulating. Because integer
+//! `+` is associative, the vector/tail split reaches the same total as the
+//! original loop.
+//!
+//! Bounds-guard preservation, the degenerate `hi < lo` neutralisation, and
+//! the `HirNodeId` duplication contract are exactly as documented in
+//! [`super`]: this form emits `Elided` source loads (so `analyze_reduction`
+//! proves every source in bounds), shares [`Vectorizer::build_n_vec`], and
+//! clones only `Local | Param | IntLiteral` bounds and the original body.
+
+use super::emit::AUTOVEC_IV_NAME;
+use super::legality::{
+    collect_index_receivers, index_bounds_proven_safe, is_pure_bound, select_lanes,
+};
+use super::{is_local, single_index_assign, VecCtx, Vectorizer};
+use axle_ast::Mutability;
+use axle_hir::NodeBuilder;
+use axle_hir::{
+    ArithOp, CmpOp, HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt,
+    HirForPattern, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl,
+    LocalId, RangeSignedness, ScalarSignedness, VectorElem, VectorOp, VectorShape,
+};
+
+/// One vectorisable integer reduction, fully classified: the induction and
+/// its bounds, the scalar accumulator local, the per-iteration addend, the
+/// lane shape, and the original scalar body (reused verbatim for the tail).
+pub(super) struct ReducePlan {
+    induction: LocalId,
+    iv_ty: HirType,
+    lo: HirExpr,
+    hi: HirExpr,
+    inclusive: bool,
+    range_signedness: RangeSignedness,
+    /// The scalar accumulator local written by `acc = acc + addend`.
+    acc: LocalId,
+    /// The accumulator's scalar type — also the vector element type.
+    elem_ty: HirType,
+    /// The non-accumulator operand of the `+`, vectorised into the lanes.
+    addend: HirExpr,
+    shape: VectorShape,
+    body: HirBlock,
+    span: axle_diagnostics::Span,
+}
+
+impl Vectorizer<'_> {
+    /// Legality + classification for the reduction form. Returns a
+    /// [`ReducePlan`] only for a body `acc = acc + <vectorisable addend>`
+    /// over an integer accumulator, with pure bounds and every source load
+    /// provably in bounds.
+    pub(super) fn analyze_reduction(&mut self, stmt: &HirStmt) -> Option<ReducePlan> {
+        let HirStmtKind::ForOf(HirForOfStmt {
+            pattern,
+            iterable,
+            body,
+            ..
+        }) = &stmt.kind
+        else {
+            return None;
+        };
+        let induction = match pattern {
+            HirForPattern::Identifier(id) => *id,
+            HirForPattern::Destructure(_) => return None,
+        };
+        let HirExprKind::RangeBinary(range) = &iterable.kind else {
+            return None;
+        };
+        if !is_pure_bound(&range.lo) || !is_pure_bound(&range.hi) {
+            return None;
+        }
+        // The counter type is the element the range wraps.
+        let HirType::Range(iv_ty) = &iterable.ty else {
+            return None;
+        };
+        let iv_ty = (**iv_ty).clone();
+        // Single `acc = acc + addend` body with a scalar accumulator local.
+        let assign = single_index_assign(body)?;
+        let HirLValue::Local(acc) = &assign.target else {
+            return None;
+        };
+        let acc = *acc;
+        // Integer `Add` only — the cross-lane fold reassociates the sum,
+        // exact for integers, illegal for floats under `FpMode::Contract`.
+        let HirExprKind::ArithBinary(add) = &assign.value.kind else {
+            return None;
+        };
+        if !matches!(add.op, ArithOp::Add) || add.unified_ty.is_float() {
+            return None;
+        }
+        // Exactly one operand is a bare read of the accumulator; the other
+        // is the per-iteration addend fed into the vector accumulator.
+        let addend = match (is_local(&add.lhs, acc), is_local(&add.rhs, acc)) {
+            (true, false) => add.rhs.as_ref(),
+            (false, true) => add.lhs.as_ref(),
+            _ => return None,
+        };
+        // The addend must not itself read `acc`: `build_vec` would splat a
+        // bare local as loop-invariant, but the accumulator changes each
+        // iteration, so a hidden `acc` read is unsound.
+        if expr_reads_local(addend, acc) {
+            return None;
+        }
+        let elem_ty = add.unified_ty.clone();
+        let elem = VectorElem::from_hir_type(&elem_ty)?;
+        if elem.is_float() {
+            return None;
+        }
+        let lanes = select_lanes(self.caps, elem, &range.lo, &range.hi, range.inclusive)?;
+        let shape = VectorShape::new(elem, lanes);
+        // Verify the addend vectorises into `Vec<elem, lanes>`. `iv ==
+        // induction` is a discardable placeholder — only the `Some`/`None`
+        // verdict matters (see the store-form `analyze`).
+        let check_ctx = VecCtx {
+            induction,
+            iv: induction,
+            iv_ty: iv_ty.clone(),
+            elem_ty: elem_ty.clone(),
+            shape,
+        };
+        self.build_vec(addend, &check_ctx)?;
+        // Every source load is emitted `Elided`; only vectorise when each
+        // scalar load would also have been `Elided` (no dropped guard).
+        let mut sources = Vec::new();
+        collect_index_receivers(addend, &mut sources);
+        for src in sources {
+            if !index_bounds_proven_safe(src, &range.hi, range.inclusive, self.locals) {
+                return None;
+            }
+        }
+        Some(ReducePlan {
+            induction,
+            iv_ty,
+            lo: (*range.lo).clone(),
+            hi: (*range.hi).clone(),
+            inclusive: range.inclusive,
+            range_signedness: range.signedness,
+            acc,
+            elem_ty,
+            addend: addend.clone(),
+            shape,
+            body: body.clone(),
+            span: stmt.span,
+        })
+    }
+
+    /// Build `Block{ vacc init ; vector main loop ; horizontal fold ;
+    /// scalar tail }` replacing the original reduction `for`. `None` (loop
+    /// left scalar) if the addend can't be rebuilt — `analyze_reduction`
+    /// already proved it can, so this is a belt-and-braces fallback that
+    /// rolls back any minted local rather than panicking.
+    pub(super) fn emit_reduction(&mut self, plan: ReducePlan) -> Option<HirStmt> {
+        let span = plan.span;
+        let width = plan.shape.lanes as i64;
+        let vec_ty = plan.shape.vec();
+
+        // The vector loop's own scalar induction.
+        let iv = self.fresh_local(&plan.iv_ty, span)?;
+        let ctx = VecCtx {
+            induction: plan.induction,
+            iv,
+            iv_ty: plan.iv_ty.clone(),
+            elem_ty: plan.shape.elem.to_hir_type(),
+            shape: plan.shape,
+        };
+        let vec_addend = match self.build_vec(&plan.addend, &ctx) {
+            Some(v) => v,
+            None => {
+                self.locals.pop();
+                self.next_local -= 1;
+                return None;
+            }
+        };
+        // The vector accumulator, seeded to the additive identity below.
+        let vacc = match self.fresh_local(&vec_ty, span) {
+            Some(id) => id,
+            None => {
+                self.locals.pop();
+                self.next_local -= 1;
+                return None;
+            }
+        };
+
+        let vacc_init = self.reduce_vacc_init(vacc, plan.shape, &vec_ty, span);
+        let main = self.reduce_main(&plan, vacc, iv, vec_addend, width);
+        let fold = self.reduce_fold(&plan, vacc, &vec_ty);
+        let tail = self.reduce_tail(&plan, width);
+        Some(HirStmt::new(
+            HirStmtKind::Block(HirBlock::new(vec![vacc_init, main, fold, tail], span)),
+            span,
+        ))
+    }
+
+    /// `let vacc = splat(0)` — the vector accumulator at the additive
+    /// identity, so folding it into `acc` contributes nothing spurious.
+    fn reduce_vacc_init(
+        &mut self,
+        vacc: LocalId,
+        shape: VectorShape,
+        vec_ty: &HirType,
+        span: axle_diagnostics::Span,
+    ) -> HirStmt {
+        let zero = self.int_lit(0, &shape.elem.to_hir_type(), span);
+        let splat = self.vector_call(shape, VectorOp::Splat, vec![zero], span);
+        decl(vacc, vec_ty.clone(), splat, span)
+    }
+
+    /// `for (iv = lo; iv < n_vec; iv += width) { vacc = vacc + <vec addend> }`.
+    fn reduce_main(
+        &mut self,
+        plan: &ReducePlan,
+        vacc: LocalId,
+        iv: LocalId,
+        vec_addend: HirExpr,
+        width: i64,
+    ) -> HirStmt {
+        let span = plan.span;
+        let ty = plan.iv_ty.clone();
+        let vec_ty = plan.shape.vec();
+
+        let init = decl(iv, ty.clone(), plan.lo.clone(), span);
+
+        let iv_ref = self.local_ref(iv, &ty, span);
+        let n_vec = self.build_n_vec(&plan.lo, &plan.hi, plan.inclusive, &ty, width, span);
+        let cond = self.build_expr(
+            span,
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                signedness: ScalarSignedness::default(),
+                op: CmpOp::Less,
+                lhs: Box::new(iv_ref),
+                rhs: Box::new(n_vec),
+                unified_ty: ty.clone(),
+            }),
+        );
+
+        let iv_ref2 = self.local_ref(iv, &ty, span);
+        let w = self.int_lit(width, &ty, span);
+        let step = self.arith(ArithOp::Add, iv_ref2, w, &ty, span);
+        let update = self.assign_local(iv, step, span);
+
+        let vacc_ref = self.local_ref(vacc, &vec_ty, span);
+        let acc = self.arith(ArithOp::Add, vacc_ref, vec_addend, &vec_ty, span);
+        let store = self.assign_local(vacc, acc, span);
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(store), span)],
+            span,
+        );
+        HirStmt::new(
+            HirStmtKind::ForLoop(HirForLoopStmt {
+                init: Some(Box::new(init)),
+                condition: Some(cond),
+                update: Some(update),
+                body,
+                meta: Default::default(),
+            }),
+            span,
+        )
+    }
+
+    /// `acc = acc + vacc.sum()` — fold the vector partial sums into the
+    /// scalar accumulator via the horizontal reduce-add (integer lanes).
+    fn reduce_fold(&mut self, plan: &ReducePlan, vacc: LocalId, vec_ty: &HirType) -> HirStmt {
+        let span = plan.span;
+        let vacc_ref = self.local_ref(vacc, vec_ty, span);
+        let horizontal = self.vector_call(plan.shape, VectorOp::Sum, vec![vacc_ref], span);
+        let acc_ref = self.local_ref(plan.acc, &plan.elem_ty, span);
+        let added = self.arith(ArithOp::Add, acc_ref, horizontal, &plan.elem_ty, span);
+        let assign = self.assign_local(plan.acc, added, span);
+        HirStmt::new(HirStmtKind::Expression(assign), span)
+    }
+
+    /// `for i of n_vec..hi { <original body> }` — the remainder the vector
+    /// loop didn't cover, reusing the original scalar body and induction.
+    /// Seeded: `acc` already holds the vector partial sum, so the tail
+    /// continues accumulating from it.
+    fn reduce_tail(&mut self, plan: &ReducePlan, width: i64) -> HirStmt {
+        let span = plan.span;
+        let n_vec = self.build_n_vec(&plan.lo, &plan.hi, plan.inclusive, &plan.iv_ty, width, span);
+        let iterable = self.build_expr(
+            span,
+            HirType::Range(Box::new(plan.iv_ty.clone())),
+            HirExprKind::RangeBinary(HirRangeBinary {
+                inclusive: plan.inclusive,
+                lo: Box::new(n_vec),
+                hi: Box::new(plan.hi.clone()),
+                signedness: plan.range_signedness,
+            }),
+        );
+        HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(plan.induction),
+                iterable,
+                body: plan.body.clone(),
+                bounds_prechecks: Vec::new(),
+                has_outer_continue: false,
+                meta: Default::default(),
+            }),
+            span,
+        )
+    }
+}
+
+/// `let <local>: <ty> = <init>;` binding a synthesised reduction local.
+fn decl(local: LocalId, ty: HirType, init: HirExpr, span: axle_diagnostics::Span) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local,
+            name: AUTOVEC_IV_NAME.to_string(),
+            ty,
+            init: Some(init),
+            mutability: Mutability::Mutable,
+        }),
+        span,
+    )
+}
+
+/// `true` when `target` is read anywhere in `e`, over the positions
+/// `build_vec` admits (pure-arith operands plus the read halves of an
+/// `Index`). Any shape `build_vec` rejects is irrelevant — the loop is
+/// left scalar regardless — so this covers every reachable read.
+fn expr_reads_local(e: &HirExpr, target: LocalId) -> bool {
+    if matches!(&e.kind, HirExprKind::Local(l) if *l == target) {
+        return true;
+    }
+    match e.trivial_leaf_children() {
+        Some(children) => children.iter().any(|c| expr_reads_local(c, target)),
+        None => match &e.kind {
+            HirExprKind::Index(ix) => {
+                expr_reads_local(&ix.receiver, target) || expr_reads_local(&ix.idx, target)
+            }
+            _ => false,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArraySize, HirArithBinary, HirAssignExpr, HirIndexExpr, HirNodeId, IndexSignedness,
+        NodeIdAllocator,
+    };
+
+    fn span() -> Span {
+        Span::dummy()
+    }
+
+    fn seeded<'a>(
+        ids: &'a mut NodeIdAllocator,
+        locals: &'a mut Vec<axle_hir::HirLocal>,
+    ) -> Vectorizer<'a> {
+        Vectorizer {
+            ids,
+            locals,
+            next_local: 100,
+            caps: axle_common::SimdCapabilities::baseline(),
+            fp_mode: axle_hir::FpMode::default(),
+        }
+    }
+
+    fn local(id: u32, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            ty,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn array_local(id: u32, elem: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            HirType::Array {
+                elem: Box::new(elem),
+                size: ArraySize::Dynamic,
+            },
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn load(arr: u32, induction: u32, elem: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            elem.clone(),
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(array_local(arr, elem)),
+                idx: Box::new(local(induction, HirType::I32)),
+                idx_signedness: IndexSignedness::default(),
+                check: axle_hir::BoundsCheckPolicy::Checked,
+            }),
+        )
+    }
+
+    fn arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            ty.clone(),
+            HirExprKind::ArithBinary(HirArithBinary {
+                signedness: ScalarSignedness::default(),
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: ty,
+            }),
+        )
+    }
+
+    /// `for i of 0..64 { acc = acc <op> arr[i] }` with element type `elem`.
+    fn reduction_loop(op: ArithOp, elem: HirType) -> HirStmt {
+        let acc = 5;
+        let value = arith(
+            op,
+            local(acc, elem.clone()),
+            load(10, 0, elem.clone()),
+            elem,
+        );
+        let assign = HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(acc)),
+                value: Box::new(value),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(assign), span())],
+            span(),
+        );
+        let range = HirRangeBinary {
+            inclusive: false,
+            lo: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                span(),
+                HirType::I32,
+                HirExprKind::IntLiteral(0),
+            )),
+            hi: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                span(),
+                HirType::I32,
+                HirExprKind::IntLiteral(64),
+            )),
+            signedness: RangeSignedness::default(),
+        };
+        let iterable = HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            HirType::Range(Box::new(HirType::I32)),
+            HirExprKind::RangeBinary(range),
+        );
+        HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(0)),
+                iterable,
+                body,
+                bounds_prechecks: Vec::new(),
+                has_outer_continue: false,
+                meta: Default::default(),
+            }),
+            span(),
+        )
+    }
+
+    #[test]
+    fn test_analyze_reduction_integer_add_returns_some() {
+        let mut ids = NodeIdAllocator::new(0);
+        let mut locals = vec![];
+        let mut v = seeded(&mut ids, &mut locals);
+        let stmt = reduction_loop(ArithOp::Add, HirType::I32);
+        assert!(
+            v.analyze_reduction(&stmt).is_some(),
+            "integer `acc = acc + arr[i]` must classify as a reduction"
+        );
+    }
+
+    #[test]
+    fn test_analyze_reduction_rejects_float_accumulator() {
+        let mut ids = NodeIdAllocator::new(0);
+        let mut locals = vec![];
+        let mut v = seeded(&mut ids, &mut locals);
+        let stmt = reduction_loop(ArithOp::Add, HirType::F32);
+        assert!(
+            v.analyze_reduction(&stmt).is_none(),
+            "float reassociation is illegal under FpMode::Contract → must stay scalar"
+        );
+    }
+
+    #[test]
+    fn test_analyze_reduction_rejects_product_and_non_add() {
+        for op in [ArithOp::Mul, ArithOp::Sub] {
+            let mut ids = NodeIdAllocator::new(0);
+            let mut locals = vec![];
+            let mut v = seeded(&mut ids, &mut locals);
+            let stmt = reduction_loop(op, HirType::I32);
+            assert!(
+                v.analyze_reduction(&stmt).is_none(),
+                "`acc = acc {op:?} arr[i]` is out of scope (Add only)"
+            );
+        }
+    }
+
+    #[test]
+    fn test_emit_reduction_shapes_vector_main_and_seeded_scalar_tail() {
+        let mut ids = NodeIdAllocator::new(0);
+        let mut locals = vec![];
+        let mut v = seeded(&mut ids, &mut locals);
+        let stmt = reduction_loop(ArithOp::Add, HirType::I32);
+        let plan = v.analyze_reduction(&stmt).expect("integer reduction");
+        let out = v.emit_reduction(plan).expect("reduction emits");
+        let HirStmtKind::Block(block) = &out.kind else {
+            panic!("expected a Block, got {:?}", out.kind);
+        };
+        assert_eq!(block.stmts.len(), 4, "vacc init + main + fold + tail");
+        assert!(matches!(block.stmts[0].kind, HirStmtKind::VariableDecl(_)));
+        assert!(
+            matches!(block.stmts[1].kind, HirStmtKind::ForLoop(_)),
+            "second stmt is the vectorised main loop"
+        );
+        assert!(
+            matches!(block.stmts[2].kind, HirStmtKind::Expression(_)),
+            "third stmt folds vacc.sum() into acc"
+        );
+        assert!(
+            matches!(block.stmts[3].kind, HirStmtKind::ForOf(_)),
+            "fourth stmt is the seeded scalar tail"
+        );
+    }
+
+    #[test]
+    fn test_expr_reads_local_detects_a_hidden_accumulator_read() {
+        // `acc + arr[i]` as an addend would splat `acc` wrongly — caught.
+        let e = arith(
+            ArithOp::Add,
+            local(5, HirType::I32),
+            load(10, 0, HirType::I32),
+            HirType::I32,
+        );
+        assert!(expr_reads_local(&e, LocalId::new(5)));
+        assert!(!expr_reads_local(&e, LocalId::new(6)));
+    }
+}

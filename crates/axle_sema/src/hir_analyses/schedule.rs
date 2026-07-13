@@ -199,6 +199,14 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         ),
         // Per-fn "is a generic-template body" stamp.
         analysis!("template_body", template_body::run, flips = template_body),
+        // Loop bounds-check hoisting — replaces a counted loop's per-iteration
+        // `arr[i]` guard with one preheader precheck `n <= arr.length`. Runs
+        // AFTER `template_body` so it can skip generic templates by the stamped
+        // `is_template_body` flag (hoisting a template would flip a guard the
+        // carried generic-body clone keeps but whose precheck it drops — an
+        // unsound elision); the concrete instance is hoisted here instead. Only
+        // ever writes `Elided`, so an un-run pass keeps every guard.
+        analysis!("loop_bounds_hoist", loop_bounds_hoist::run),
         // Per-fn faithful-libm intrinsic stamp (order-independent).
         analysis!(
             "intrinsic_lowering",
@@ -256,6 +264,7 @@ mod tests {
         "trait_box_synth",
         "trait_impl_closure",
         "template_body",
+        "loop_bounds_hoist",
         "intrinsic_lowering",
         "address_taken",
     ];

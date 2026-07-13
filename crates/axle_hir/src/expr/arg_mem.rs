@@ -57,6 +57,7 @@ impl HirExpr {
                 i.receiver.is_param_rooted_place() && i.idx.is_arg_mem_read_expr()
             }
             HirExprKind::Deref(inner) => inner.is_param_rooted_place(),
+            HirExprKind::ArrayLen(inner) => inner.is_param_rooted_place(),
             HirExprKind::TupleAccess { base, .. } => base.is_param_rooted_place(),
             // Pure combinators over argmem-only operands.
             HirExprKind::Unary(u) => u.operand.is_arg_mem_read_expr(),

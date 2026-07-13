@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 100
+// Loop bounds-check hoisting extended to a field array (`self.data`).
+//
+// `for (i of 0..n) { self.data[i] }` — the array is a class field, not a
+// bare local. `hir_analyses::loop_bounds_hoist` proves the method body
+// call-free and `self.data` never reassigned, so it hoists ONE precheck
+// `n <= self.data.length` before the loop and elides every in-body guard
+// (verified: zero per-iteration `icmp uge`). Result stays correct:
+// 10+20+30+40 = 100.
+class Buf {
+    data : i32[];
+
+    constructor(d : i32[]) {
+        self.data = d;
+    }
+
+    fn sum(self, n : i32) : i32 {
+        let total : i32 = 0;
+        for (i of 0..n) {
+            total = total + self.data[i];
+        }
+        return total;
+    }
+}
+
+fn main() : i32 {
+    let d : i32[] = [10, 20, 30, 40];
+    let b : Buf = new Buf(d);
+    return b.sum(4);
+}

@@ -30,8 +30,6 @@ pas d'édition). Les renvois pointent du code réel `fichier:ligne`.
 - **[P2-b]** Offload/Thread sondés en *passive poll* à 200 µs : attendre une
   offload = réveil toutes les 200 µs (pas de notification de complétion).
   `coro/types.rs:15`, `coro_scheduler.rs:141`.
-- **[P2-c]** Compteurs `LOCKS`/`UNLOCKS` atomiques **inconditionnels** sur chaque
-  lock/unlock (cache-line partagée). `mutex.rs:48`, `:129`, `:173`.
 - **[P2-d]** `synchronized` paie le coût plein même en mono-thread ; pas de
   court-circuit `threads_spawned()` (les collections, elles, l'ont). `mutex.rs:127`.
 - **[P2-e]** Park reconstruit le `Vec<PollInterest>` + le `Vec<pollfd>` à chaque
@@ -198,26 +196,6 @@ suppression du busy-wakeup CPU `(à confirmer)`.
 
 ---
 
-### [P2-c] — **mutex.rs:48-51 / :129 / :173** (`LOCKS` / `UNLOCKS`)
-
-**Coût.** Deux `AtomicU64::fetch_add` **inconditionnels** sur chaque lock et
-chaque unlock (`:129`, `:173`), décrits comme « Debug counters » mais **non**
-gardés par `cfg`. Sous multithread, ces deux compteurs sont une cache-line
-partagée touchée par tous les threads à chaque section critique → faux-partage et
-contention pure, hors de tout bénéfice en release. Le commentaire (`:25-27`) dit
-qu'ils existent pour « the existing balance test in axle_codegen ».
-
-**Fix.** Gater derrière `#[cfg(debug_assertions)]` (ou une feature `mutex-counters`)
-et exposer les accesseurs `locks_count`/`unlocks_count` sous le même gate. Le test
-de balance reste vert en debug ; release ne paie rien.
-
-**Gain attendu.** Suppression de 2 atomiques contendues par section critique en
-release ; pertinent dès que plusieurs threads entrent des `synchronized` `(à confirmer)`.
-
-**Ref.** `mutex.rs:46-51`, `:126-161`, `:170-238`, `:286-296`.
-
----
-
 ### [P2-d] — **mutex.rs:127** (court-circuit mono-thread absent)
 
 **Coût.** Un programme mono-thread utilisant `synchronized` paie le coût plein
@@ -319,7 +297,6 @@ sous des sections de verrou minimisées et regroupées.
 | **P1-c** | `mutex.rs:127`,`:171` | registre global sérialise tous les `synchronized` + `Arc` + 2 atomiques | sharder le registre / no-op mono-thread / mot de verrou dans l'objet (sema) | contention cross-clé supprimée | non |
 | **P2-a** | `coro_scheduler.rs:321/339/343` | N locks/round en settle | batcher les outcomes (comme `advance_io_round`) | N→1 lock/passe | non |
 | **P2-b** | `coro/types.rs:15` | busy-wakeup offload @200 µs | notification de complétion (condvar/unpark) | réveil immédiat, 0 spin | non |
-| **P2-c** | `mutex.rs:48`,`:129`,`:173` | 2 atomiques inconditionnelles/section | `#[cfg(debug_assertions)]` | 0 atomique en release | non |
 | **P2-d** | `mutex.rs:127` | coût plein en mono-thread | court-circuit `threads_spawned()` | `synchronized` ≈ gratuit mono-thread | à cadrer |
 | **P2-e** | `coro_scheduler.rs:162`,`:177` | 2 allocs + lock/park | scratch thread-local / passe unique | 0 alloc/park | non |
 | **P3-a** | `coro_scheduler.rs:139` | réveils 20×/s amplifiant P1-a | dépend de P1-a | marginal | non |

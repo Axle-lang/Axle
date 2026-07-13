@@ -18,14 +18,15 @@ use axle_hir::HirNodeId;
 /// thread-locals) or runs the propagation chain (cleanups + return
 /// undef OR `axle_unhandled_exception` for `main`).
 ///
-/// The hot path (no exception) becomes a single load + zero-branch.
-/// LLVM would fold the load across consecutive call sites if
-/// `axle_has_exception` carried the `memory(read)` attribute (LLVM
-/// 18 retired `readonly` as a fn-attr in favour of typed memory
-/// effects). inkwell 0.9 doesn't expose the typed builder, so the
-/// attribute is absent — the function carries `nounwind` via
-/// `runtime_attrs::apply_runtime_purity_attrs`, which already lets
-/// LLVM elide unwind tables.
+/// The hot path (no exception) is a single load + zero-branch. LLVM
+/// could coalesce that load across consecutive call sites only if
+/// `axle_has_exception` carried the read-only memory effect
+/// (`memory(read)`), which promises the call mutates no state the
+/// caller can observe. inkwell 0.9 exposes no API to set that
+/// memory-effect attribute, so it is absent and each poll re-loads the
+/// flag. The function does carry `nounwind` (via
+/// `runtime_attrs::apply_runtime_purity_attrs`), which lets LLVM elide
+/// unwind tables around the poll.
 pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     cg: &mut ProgramCodegen,
     call_id: Option<HirNodeId>,

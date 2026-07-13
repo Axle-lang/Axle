@@ -318,6 +318,7 @@ impl<'a> HirVisit for DoubleAwait<'a> {
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::IncDec(_)
             | HirExprKind::Deref(_)
+            | HirExprKind::ArrayLen(_)
             | HirExprKind::AddrOf(_)
             | HirExprKind::TryUnwrapShared(_)
             | HirExprKind::Downgrade(_)
@@ -518,6 +519,7 @@ mod tests {
             HirStmtKind::While(axle_hir::HirWhileStmt {
                 condition: bool_lit(),
                 body: axle_hir::stmt::HirBlock::new(body, sp()),
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),

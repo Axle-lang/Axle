@@ -36,6 +36,16 @@ pub(super) struct FrameWalker<'a> {
     /// Stack of currently visited alloc nodes — top is the parent
     /// container for any struct/array/tuple init child.
     alloc_stack: Vec<HirNodeId>,
+    /// `true` until the outermost (function-body) block's tail has been
+    /// processed. Only that tail is a genuine implicit return that must
+    /// frame-escape its value; a *nested* block's tail is either a
+    /// value-position `Block` expression (whose escape is decided by the
+    /// context it flows into — the enclosing `mark_frame` / origin peel that
+    /// now descends through `Block`) or a discarded statement-block tail. So
+    /// [`Self::visit_block`] marks the tail for the function body only,
+    /// letting a nested block's alloc be arena-promoted when the binding it
+    /// feeds does not itself escape.
+    is_fn_body_tail: bool,
 }
 
 impl<'a> FrameWalker<'a> {
@@ -60,6 +70,17 @@ impl<'a> FrameWalker<'a> {
             HirExprKind::Local(id) => {
                 if let Some(origin) = origins.lookup_local(id.0) {
                     set.insert(origin);
+                }
+            }
+            // A value-position block flows its tail `result` outward; peel to
+            // it so an alloc produced as a block's value escapes with the
+            // block (`return { …; new T() }`, a match arm that is a block, …).
+            // This is what keeps the `is_fn_body_tail` refinement sound: the
+            // nested-block tail is no longer auto-marked in `visit_block`, so
+            // every value-out path that reaches a block must peel it here.
+            HirExprKind::Block(b) => {
+                if let Some(tail) = &b.result {
+                    Self::collect_alloc_ids(set, tail, origins);
                 }
             }
             _ => {}
@@ -87,6 +108,13 @@ impl<'a> FrameWalker<'a> {
             }
             HirExprKind::Cast(c) => self.record_escaped_slot(&c.expr),
             HirExprKind::AddrOf(inner) => self.record_escaped_slot(inner),
+            // Peel a value-position block to its tail so a slot read through
+            // a block's value is recorded (parity with `collect_alloc_ids`).
+            HirExprKind::Block(b) => {
+                if let Some(tail) = &b.result {
+                    self.record_escaped_slot(tail);
+                }
+            }
             _ => {}
         }
     }
@@ -264,13 +292,20 @@ impl<'a> FrameWalker<'a> {
 
 impl<'a> HirVisit for FrameWalker<'a> {
     fn visit_block(&mut self, block: &HirBlock) {
-        // Block-tail-as-expression is a frame escape only when the
-        // block IS the function body — but `visit_block` is called
-        // for every nested block too. Conservative: mark frame.
-        // (Refinement would require threading a "is_fn_body_tail"
-        // bit through the visitor.)
-        if let Some(tail) = &block.result {
-            self.mark_frame(tail);
+        // A block-tail expression is a frame escape only when the block IS the
+        // function body (its tail is the implicit return). `visit_block` is
+        // called for every nested block too, so only the *first* call — the
+        // function body, reached directly from `collect_frame_escape` — marks
+        // its tail; the `is_fn_body_tail` bit is consumed here. A nested
+        // block's tail is not auto-marked: if it flows out as a value it is
+        // peeled by the enclosing `mark_frame` / `collect_alloc_ids` `Block`
+        // arm; if it is discarded (a statement block) it cannot escape. This
+        // lets `let x = { …; new T() }` arena-promote the alloc when `x`
+        // does not escape.
+        if std::mem::replace(&mut self.is_fn_body_tail, false) {
+            if let Some(tail) = &block.result {
+                self.mark_frame(tail);
+            }
         }
         walk_hir_block(self, block);
     }
@@ -452,6 +487,7 @@ impl<'a> HirVisit for FrameWalker<'a> {
             | HirExprKind::Local(_)
             | HirExprKind::Param(_)
             | HirExprKind::Global(_)
+            | HirExprKind::ArrayLen(_)
             | HirExprKind::Field(_)
             | HirExprKind::SafeField(_)
             | HirExprKind::Index(_)
@@ -515,6 +551,9 @@ pub(super) fn collect_frame_escape(block: &HirBlock, facts: &OwnershipFacts) -> 
         local_origins: &local_origins,
         facts,
         alloc_stack: Vec::new(),
+        // The first `visit_block` call below is the function body; its tail is
+        // the only genuine implicit-return escape (consumed by `visit_block`).
+        is_fn_body_tail: true,
     };
     w.visit_block(block);
     // Reconcile reassignment-laundered values into `direct` before the

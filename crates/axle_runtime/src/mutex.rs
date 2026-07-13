@@ -21,9 +21,12 @@
 //! registry access, which is off the hot path once a lock is already
 //! in the map.
 //!
-//! Debug counters (`LOCKS` / `UNLOCKS`) are preserved so the existing
-//! balance test in `axle_codegen` still works — every
-//! `synchronized` entry still calls exactly one lock and one unlock.
+//! Debug-only counters (`LOCKS` / `UNLOCKS`, compiled in only under
+//! `debug_assertions` or `test`) record that every `synchronized`
+//! entry issues exactly one lock and exactly one unlock; the
+//! `LOCKS == UNLOCKS` balance is the invariant the module's tests
+//! assert. A release build compiles them out entirely, so they add no
+//! atomic traffic to the hot path.
 //!
 //! ## Lifetime of registry entries
 //!
@@ -45,9 +48,16 @@ use std::sync::{Arc, OnceLock};
 
 /// Debug counter: total `axle_mutex_lock` calls. One per
 /// `synchronized` entry, regardless of whether the call blocks.
+///
+/// Debug/test only: a release build carries no lock-balance
+/// assertions, so the counter (and its atomic traffic) is elided.
+#[cfg(any(debug_assertions, test))]
 static LOCKS: AtomicU64 = AtomicU64::new(0);
 /// Debug counter: total `axle_mutex_unlock` calls. Must equal
 /// `LOCKS` at program exit in a well-formed Axle program.
+///
+/// Debug/test only: elided in a release build alongside `LOCKS`.
+#[cfg(any(debug_assertions, test))]
 static UNLOCKS: AtomicU64 = AtomicU64::new(0);
 
 /// Per-lock state. `raw` serialises inter-thread acquisition;
@@ -126,6 +136,7 @@ fn axle_thread_id() -> u64 {
 #[no_mangle]
 pub unsafe extern "C" fn axle_mutex_lock(lock_ptr: *const c_void) {
     let key = lock_ptr as usize;
+    #[cfg(any(debug_assertions, test))]
     LOCKS.fetch_add(1, Ordering::Relaxed);
 
     let state = {
@@ -201,6 +212,7 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
     // non-owner both return above without releasing a real lock), so the
     // debug balance `LOCKS == UNLOCKS` stays exact after a rejected
     // double-unlock.
+    #[cfg(any(debug_assertions, test))]
     UNLOCKS.fetch_add(1, Ordering::Relaxed);
     let prev = state.reentries.fetch_sub(1, Ordering::AcqRel);
     // The non-owner path returned above, so the owner always holds at
@@ -280,20 +292,31 @@ pub fn registry_len() -> usize {
 /// tests only.
 #[doc(hidden)]
 pub fn __reset_counters_for_tests() {
-    LOCKS.store(0, Ordering::Relaxed);
-    UNLOCKS.store(0, Ordering::Relaxed);
+    #[cfg(any(debug_assertions, test))]
+    {
+        LOCKS.store(0, Ordering::Relaxed);
+        UNLOCKS.store(0, Ordering::Relaxed);
+    }
     if let Some(map) = KEYS.get() {
         map.lock().clear();
     }
 }
 
 /// Expose the current lock count for tests / debugging.
+///
+/// Debug/test only: reads the `LOCKS` counter, which is elided in a
+/// release build.
+#[cfg(any(debug_assertions, test))]
 #[doc(hidden)]
 pub fn locks_count() -> u64 {
     LOCKS.load(Ordering::Relaxed)
 }
 
 /// Expose the current unlock count for tests / debugging.
+///
+/// Debug/test only: reads the `UNLOCKS` counter, which is elided in a
+/// release build.
+#[cfg(any(debug_assertions, test))]
 #[doc(hidden)]
 pub fn unlocks_count() -> u64 {
     UNLOCKS.load(Ordering::Relaxed)

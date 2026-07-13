@@ -40,6 +40,7 @@ pub(super) struct HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
     update: Option<&'r HirExpr>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
     arena_per_iteration: bool,
+    bounds_prechecks: &'r [axle_hir::HirBoundsPrecheck],
 }
 
 impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
@@ -52,7 +53,16 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             update: None,
             vectorize_hint: None,
             arena_per_iteration: false,
+            bounds_prechecks: &[],
         }
+    }
+
+    pub(super) fn with_bounds_prechecks(
+        mut self,
+        prechecks: &'r [axle_hir::HirBoundsPrecheck],
+    ) -> Self {
+        self.bounds_prechecks = prechecks;
+        self
     }
 
     pub(super) fn with_init(mut self, init: &'r HirStmt) -> Self {
@@ -92,11 +102,18 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             update,
             vectorize_hint,
             arena_per_iteration,
+            bounds_prechecks,
         } = self;
 
         if let Some(i) = init {
             dispatch_stmt::lower(cg, i)?;
         }
+
+        // Hoisted bounds prechecks — emitted in the preheader (the current
+        // block) before the branch into the header, so a failing bound traps
+        // once and the body's `arr[i]` guards were flipped to `Elided`
+        // (`hir_analyses::loop_bounds_hoist`).
+        precheck::emit_bounds_prechecks(cg, bounds_prechecks)?;
 
         let function = cg.current_function()?;
         let (header_label, body_label, exit_label) = labels_for(shape);
@@ -229,6 +246,7 @@ pub(super) fn lower_while<'ctx, 'hir>(
         .with_condition(&w.condition)
         .with_vectorize_hint(hint)
         .with_arena_per_iteration(w.meta.arena_per_iteration)
+        .with_bounds_prechecks(&w.bounds_prechecks)
         .build(&w.body)
 }
 
@@ -316,6 +334,7 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
                     vectorize_hint: effective_hint,
                     body_has_outer_continue: fo.has_outer_continue,
                     arena_per_iteration: fo.meta.arena_per_iteration,
+                    bounds_prechecks: &fo.bounds_prechecks,
                 },
             )
         }
@@ -352,5 +371,6 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
 
 mod idiom;
 mod metadata;
+mod precheck;
 mod range;
 pub(super) use idiom::{lower_array_copy, lower_array_fill};

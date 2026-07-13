@@ -113,7 +113,9 @@ impl HirExprKind {
                 ExprFamily::Mutation
             }
 
-            HirExprKind::Deref(_) | HirExprKind::AddrOf(_) => ExprFamily::MemoryOp,
+            HirExprKind::Deref(_) | HirExprKind::AddrOf(_) | HirExprKind::ArrayLen(_) => {
+                ExprFamily::MemoryOp
+            }
 
             HirExprKind::RefcountInc { .. }
             | HirExprKind::RefcountDec { .. }

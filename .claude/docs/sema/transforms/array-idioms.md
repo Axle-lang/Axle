@@ -1,6 +1,14 @@
 # Array idioms — fill → memset, copy → memcpy
 
-`hir_passes/array_idioms/` (`mod.rs` + `alias.rs` + `calloc_elision.rs`) — recognises canonical fill / copy loops and rewrites them as `HirStmtKind::ArrayFill` / `ArrayCopy`. Codegen lowers them to `@llvm.memset` / `@llvm.memcpy`.
+`hir_passes/array_idioms/` (`mod.rs` + `alias.rs` + `calloc_elision.rs` + `for_loop.rs`) — recognises canonical fill / copy loops and rewrites them as `HirStmtKind::ArrayFill` / `ArrayCopy`. Codegen lowers them to `@llvm.memset` / `@llvm.memcpy`.
+
+## Both loop forms feed one matcher
+
+The `for i of lo..hi` and the C-style `for (i = lo; i < hi; i++)` are normalised to the **same** `(LocalId, HirRangeBinary)` couple before recognition, so both fill / copy the same way:
+
+- `mod.rs::recognise_fill_or_copy(induction, range, body, …)` is the shared body matcher — it never inspects a loop header, only the `arr[i] = …` body over a given induction + range.
+- `try_rewrite_for_of` extracts the couple straight from the `ForOf` range.
+- `for_loop.rs::try_rewrite_for_loop` normalises a counted C-style loop: `init` gives `(i, lo)`, `cond` (`i < hi` / `i <= hi`, induction on the left) gives `(hi, inclusive)`, and `update` must be a **unit ascending** step (`i++`, `i += 1`, `i = i + 1`). Descending / non-order compares, non-unit steps, and bounds that read the induction variable (non-hoistable) leave the `ForLoop` untouched.
 
 ## Fill pattern
 
@@ -9,20 +17,25 @@ for (i of 0..N) {
     arr[i] = value;
 }
 ```
-→ `HirStmtKind::ArrayFill { dst: arr, value: value, count: N }`
+→ `HirStmtKind::ArrayFill { dst: arr, value, range, fill_byte }`
 
 Codegen emits:
 ```llvm
 call void @llvm.memset.p0.i64(ptr arr, i8 byte, i64 N * sizeof(T), i1 false)
 ```
 
+`fill_byte : FillByte` is the settled memset byte codegen reads (CONV-001):
+
+- **`FillByte::Const(b)`** — `value`'s storage bytes are a proven tiling of one constant byte (`extract_fill_byte`), passed as a constant `i8`.
+- **`FillByte::Runtime(expr)`** — a **single-byte element** (`storage_byte_size == 1`, i.e. `i8` / `bool`) filled with a **loop-invariant, side-effect-free** value (a pure arithmetic leaf over locals / params / literals that does not read the induction variable). Codegen evaluates `expr` once and feeds it as the runtime `i8` memset operand. A multi-byte element can't be filled from one runtime byte, so it never reaches this variant.
+
 **Conditions**:
-- `value` must be **byte-replicable** for the element type (e.g. `0`, or a pattern that repeats cleanly across the bytes of `T`).
+- the byte is settled as above (`FillByte::Const` or a single-byte `FillByte::Runtime`).
 - `N` can be constant or dynamic.
 - No aliasing of `arr` in the body.
 - No nested conditional store.
 
-If `value` isn't byte-replicable (e.g. `arr : i32[N]` with `value = 42`), no memset — the loop stays a `ForOf`, which `auto_vectorize` may later splat-vectorise, and which `uninit_alloc` can still recognise as an exhaustive fill.
+If neither byte form applies (e.g. `arr : i32[N]` with a non-replicable `value = 42`, or a runtime value over a multi-byte element), no memset — the loop stays a `ForOf` / `ForLoop`, which `auto_vectorize` may later splat-vectorise, and which `uninit_alloc` can still recognise as an exhaustive fill.
 
 ### Reconciling the fill with the allocation
 
@@ -40,6 +53,11 @@ three guards: the cover must be exhaustive (`0..count`, or `0..=count-1`)
 non-zero; and the buffer must still route to a tier `drop_insertion` frees
 (`array_repeat_freed_when_uninit`), since a stack buffer registers no free
 and flipping it would malloc something nobody releases.
+
+Both reconciliations key on `FillByte::Const`: a `FillByte::Runtime` byte
+is neither provably zero (so its fill is never dropped) nor provably
+non-zero (so the calloc is never flipped away) — a runtime fill does no
+calloc reconciliation and the calloc is kept, always sound.
 
 ## Copy pattern
 

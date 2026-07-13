@@ -7,7 +7,11 @@
 //! evaluates `w * h` a single time.
 //!
 //! Conservative by construction (sound over fast):
-//! - Only `while` and `for-of` loops are targeted.
+//! - All four loop kinds are targeted. `while` and `for-of` hoist
+//!   directly; `do-while` reuses the `while` path (its body runs at least
+//!   once, so a pure hoist is even safer); the C-style `for`
+//!   (`HirStmtKind::ForLoop`) is covered only when its `init` declares a
+//!   fresh local — see below.
 //! - Only a **top-level** `let` of the loop body is moved (never a
 //!   sub-expression spliced out of a larger term, and nothing from a
 //!   nested `if` / loop — those keep their original conditional context).
@@ -39,17 +43,22 @@
 //! *before* that body's `pull_invariants` runs, and is re-hoisted by the
 //! outer loop within the same pass — no fixpoint iteration is needed.
 //!
-//! The C-style `for` (`HirStmtKind::ForLoop`) is deliberately excluded:
-//! its `init` / increment operands live outside `body.stmts` and are not
-//! seen by [`invariance::collect`], so hoisting there would be unsound
-//! without folding those slots into the dep set. `do-while` is likewise
-//! left untouched (a future extension — its body runs at least once, so a
-//! hoist would be even safer, but it is not yet covered).
+//! The C-style `for` (`HirStmtKind::ForLoop`) needs care because its
+//! `init` / `update` operands live outside `body.stmts` and are not seen
+//! by [`invariance::collect`]. It is rewritten **only** when its `init`
+//! declares a fresh local: that local is the induction counter, folded
+//! into the variant set exactly as a `for-of` pattern is, and the
+//! `update` slot is folded into both the variant set
+//! ([`invariance::add_expr_writes`]) and the memory-write test
+//! ([`invariance::expr_writes_memory`]) before the body is partitioned. A
+//! `for` with no fresh-local `init` (`for (; cond; )`) is left untouched —
+//! there is no counter to exclude, so soundness could not be guaranteed.
 
 mod invariance;
 
+use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
-use axle_hir::{HirBlock, HirForPattern, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirForLoopStmt, HirForPattern, HirProgram, HirStmt, HirStmtKind};
 
 use invariance::LoopDeps;
 
@@ -77,24 +86,48 @@ impl HirStmtRewrite for Licm {
 }
 
 impl Licm {
-    /// Pull invariant `let`s out of a `while` / `for-of` body into the
-    /// pre-header; pass any other statement through unchanged. A bare
-    /// catch-all is sound: descent is the walker's job, so a non-targeted
-    /// statement (including a future loop kind) is simply left un-hoisted,
+    /// Pull invariant `let`s out of a loop body into the pre-header. The
+    /// two **iterating** loops handled here carry an induction (`for-of`)
+    /// or header slots (C-style `for`) that constrain invariance; the two
+    /// **condition** loops (`while` / `do-while`) and every non-loop
+    /// statement route on to [`Self::hoist_condition_loop`]. Descent is
+    /// the walker's job, so any non-loop statement is left un-hoisted,
     /// never mis-descended.
     fn hoist(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         let span = stmt.span;
         match stmt.kind {
-            HirStmtKind::While(mut w) => {
-                let hoisted = pull_invariants(&mut w.body, None);
-                out.extend(hoisted);
-                out.push(HirStmt::new(HirStmtKind::While(w), span));
-            }
             HirStmtKind::ForOf(mut fo) => {
                 let pattern = fo.pattern.clone();
                 let hoisted = pull_invariants(&mut fo.body, Some(&pattern));
                 out.extend(hoisted);
                 out.push(HirStmt::new(HirStmtKind::ForOf(fo), span));
+            }
+            HirStmtKind::ForLoop(mut fl) => {
+                let hoisted = pull_for_loop_invariants(&mut fl);
+                out.extend(hoisted);
+                out.push(HirStmt::new(HirStmtKind::ForLoop(fl), span));
+            }
+            other => self.hoist_condition_loop(other, span, out),
+        }
+    }
+
+    /// Hoist out of a **condition loop** (`while` / `do-while`) — neither
+    /// has an induction or header slots, so the whole-body `pull_invariants`
+    /// with no pattern applies to both. A `do-while` body runs at least
+    /// once, so hoisting a pure invariant ahead of it is even safer than
+    /// for `while` (the moved computation is not even speculatively
+    /// wasted). Any non-loop statement passes through unchanged.
+    fn hoist_condition_loop(&mut self, kind: HirStmtKind, span: Span, out: &mut Vec<HirStmt>) {
+        match kind {
+            HirStmtKind::While(mut w) => {
+                let hoisted = pull_invariants(&mut w.body, None);
+                out.extend(hoisted);
+                out.push(HirStmt::new(HirStmtKind::While(w), span));
+            }
+            HirStmtKind::DoWhile(mut dw) => {
+                let hoisted = pull_invariants(&mut dw.body, None);
+                out.extend(hoisted);
+                out.push(HirStmt::new(HirStmtKind::DoWhile(dw), span));
             }
             other => out.push(HirStmt::new(other, span)),
         }
@@ -117,10 +150,59 @@ fn pull_invariants(body: &mut HirBlock, pattern: Option<&HirForPattern>) -> Vec<
     // Whether a load may leave the loop at all, decided once for the whole
     // body: if anything in it writes memory, no read of memory is stable.
     let loads_hoistable = !invariance::body_writes_memory(body);
+    drain_hoistable(body, &mut deps, loads_hoistable)
+}
+
+/// Pull invariant `let`s out of a C-style `for (init; cond; update)`.
+///
+/// Rewritten only when `init` **declares a fresh local** (returns nothing
+/// otherwise): that local is the induction counter `update` reassigns, so
+/// it is folded into the variant set exactly as a `for-of` pattern is, and
+/// a `for` with no such binding offers no counter to exclude. `update`
+/// lives outside `body.stmts`, so both its writes ([`invariance::add_expr_writes`])
+/// and its potential memory stores ([`invariance::expr_writes_memory`]) are
+/// folded in by hand before the body is partitioned — [`invariance::collect`]
+/// never sees the header slots.
+fn pull_for_loop_invariants(fl: &mut HirForLoopStmt) -> Vec<HirStmt> {
+    let Some(init) = fl.init.as_deref() else {
+        return Vec::new();
+    };
+    let HirStmtKind::VariableDecl(vd) = &init.kind else {
+        return Vec::new();
+    };
+    let induction = vd.local;
+    let mut deps = invariance::collect(&fl.body);
+    // The counter changes every iteration; a value built from it is not
+    // invariant, so it joins the variant set like a `for-of` induction.
+    deps.mutated_locals.insert(induction);
+    if let Some(update) = &fl.update {
+        invariance::add_expr_writes(update, &mut deps);
+    }
+    // A load leaves the loop only if neither the body nor the `update`
+    // writes memory it might read.
+    let loads_hoistable = !invariance::body_writes_memory(&fl.body)
+        && !fl
+            .update
+            .as_ref()
+            .is_some_and(invariance::expr_writes_memory);
+    drain_hoistable(&mut fl.body, &mut deps, loads_hoistable)
+}
+
+/// Partition `body`'s top-level statements into the hoistable invariants
+/// (returned, for the pre-header) and the residual (left in `body`).
+///
+/// A hoisted `let` leaves `body_decls` as it goes, so a following `let`
+/// built on it becomes invariant in the same top-down sweep — a `let`
+/// always precedes its uses, so one pass settles a whole chain.
+fn drain_hoistable(
+    body: &mut HirBlock,
+    deps: &mut LoopDeps,
+    loads_hoistable: bool,
+) -> Vec<HirStmt> {
     let mut hoisted = Vec::new();
     let mut kept = Vec::with_capacity(body.stmts.len());
     for stmt in std::mem::take(&mut body.stmts) {
-        if is_candidate(&stmt, &deps, loads_hoistable) {
+        if is_candidate(&stmt, deps, loads_hoistable) {
             if let HirStmtKind::VariableDecl(vd) = &stmt.kind {
                 deps.body_decls.remove(&vd.local);
             }
@@ -222,6 +304,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: local(99),
                 body: HirBlock::new(body, Span::new(0, 1)),
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             Span::new(0, 1),
@@ -251,6 +334,7 @@ mod tests {
                 pattern,
                 iterable: range,
                 body: HirBlock::new(body, Span::new(0, 1)),
+                bounds_prechecks: Vec::new(),
                 has_outer_continue: false,
                 meta: Default::default(),
             }),
@@ -278,6 +362,56 @@ mod tests {
         let mut block = HirBlock::new(stmts, Span::new(0, 1));
         licm.rewrite_block(&mut block);
         block.stmts
+    }
+
+    fn do_while_loop(body: Vec<HirStmt>) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::DoWhile(axle_hir::HirDoWhileStmt {
+                body: HirBlock::new(body, Span::new(0, 1)),
+                condition: local(99),
+                meta: Default::default(),
+            }),
+            Span::new(0, 1),
+        )
+    }
+
+    /// A C-style `for (init; cond; update) { body }`. `init` is a fresh
+    /// `let` (satisfying the fresh-local guard) or `None` (no counter).
+    fn for_loop(init: Option<HirStmt>, update: Option<HirExpr>, body: Vec<HirStmt>) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::ForLoop(HirForLoopStmt {
+                init: init.map(Box::new),
+                condition: Some(local(99)),
+                update,
+                body: HirBlock::new(body, Span::new(0, 1)),
+                meta: Default::default(),
+            }),
+            Span::new(0, 1),
+        )
+    }
+
+    fn assign_expr(id: u32, value: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(id)),
+                value: Box::new(value),
+            }),
+        )
+    }
+
+    fn deref_store(ptr_local: u32, value: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Deref(Box::new(local(ptr_local))),
+                value: Box::new(value),
+            }),
+        )
     }
 
     #[test]
@@ -533,5 +667,130 @@ mod tests {
         // The break (inside the if) and the use of x remain in the body.
         assert_eq!(w.body.stmts.len(), 2, "break + use(x) stay in body");
         assert!(matches!(w.body.stmts[0].kind, HirStmtKind::If(_)));
+    }
+
+    // ── do-while ────────────────────────────────────────────────────
+
+    /// do { let x = a*b; } while (..)  →  let x = a*b; do { } while (..)
+    /// The body runs ≥1×, so the hoist is even safer than for `while`.
+    #[test]
+    fn test_invariant_let_is_hoisted_before_do_while() {
+        let out = run_block(vec![do_while_loop(vec![let_stmt(
+            5,
+            mul(local(0), local(1)),
+        )])]);
+        assert_eq!(out.len(), 2, "hoisted let + do-while, got {out:#?}");
+        assert!(matches!(out[0].kind, HirStmtKind::VariableDecl(_)));
+        let HirStmtKind::DoWhile(dw) = &out[1].kind else {
+            panic!("expected do-while");
+        };
+        assert!(dw.body.stmts.is_empty(), "the invariant left the body");
+    }
+
+    /// A variant operand still blocks the hoist under `do-while` — the
+    /// analysis is the same as `while`, only the arm differs.
+    #[test]
+    fn test_do_while_variant_operand_blocks_hoist() {
+        let out = run_block(vec![do_while_loop(vec![
+            let_stmt(5, mul(local(0), local(1))),
+            assign_stmt(0, local(1)),
+        ])]);
+        assert_eq!(out.len(), 1, "nothing hoisted, got {out:#?}");
+    }
+
+    // ── C-style for ─────────────────────────────────────────────────
+
+    /// for (let i = 0; i < n; i = i+1) {          let base = a*b;  (hoisted)
+    ///     let base = a*b;                    →   for (…) { let step = i*2; }
+    ///     let step = i*2;   (reads counter i → stays)
+    /// }
+    #[test]
+    fn test_forloop_invariant_hoisted_with_fresh_init_local() {
+        let init = let_stmt(7, mul(local(0), local(0)));
+        let update = assign_expr(7, local(0));
+        let out = run_block(vec![for_loop(
+            Some(init),
+            Some(update),
+            vec![
+                let_stmt(5, mul(local(0), local(1))),
+                let_stmt(6, mul(local(7), local(2))),
+            ],
+        )]);
+        assert_eq!(out.len(), 2, "hoisted base + for, got {out:#?}");
+        assert!(matches!(out[0].kind, HirStmtKind::VariableDecl(_)));
+        let HirStmtKind::ForLoop(fl) = &out[1].kind else {
+            panic!("expected for");
+        };
+        assert_eq!(fl.body.stmts.len(), 1, "step (reads counter) stays");
+    }
+
+    /// for (; cond; ) { let base = a*b; } — no fresh-local `init`, so the
+    /// guard refuses to rewrite and the invariant stays in the body.
+    #[test]
+    fn test_forloop_without_fresh_init_local_not_hoisted() {
+        let out = run_block(vec![for_loop(
+            None,
+            None,
+            vec![let_stmt(5, mul(local(0), local(1)))],
+        )]);
+        assert_eq!(out.len(), 1, "nothing hoisted: only the for");
+        let HirStmtKind::ForLoop(fl) = &out[0].kind else {
+            panic!("expected for");
+        };
+        assert_eq!(fl.body.stmts.len(), 1, "invariant stays without a counter");
+    }
+
+    /// An `init` that is a bare expression (not a declaration) offers no
+    /// counter local, so the fresh-local guard still refuses the rewrite.
+    #[test]
+    fn test_forloop_non_decl_init_not_hoisted() {
+        let init = assign_stmt(3, local(0));
+        let out = run_block(vec![for_loop(
+            Some(init),
+            None,
+            vec![let_stmt(5, mul(local(0), local(1)))],
+        )]);
+        assert_eq!(out.len(), 1, "nothing hoisted: only the for");
+        let HirStmtKind::ForLoop(fl) = &out[0].kind else {
+            panic!("expected for");
+        };
+        assert_eq!(fl.body.stmts.len(), 1, "invariant stays: init is no decl");
+    }
+
+    /// for (let i = 0; ..; *p = i) { let s = obj.scale; }
+    /// The `update` stores through a place, so a hoisted load could go
+    /// stale — the body writing no memory is not enough. The load stays.
+    #[test]
+    fn test_forloop_load_stays_when_update_writes_memory() {
+        let init = let_stmt(7, mul(local(0), local(0)));
+        let update = deref_store(8, local(7));
+        let out = run_block(vec![for_loop(
+            Some(init),
+            Some(update),
+            vec![let_stmt(5, field_of(obj_local(0)))],
+        )]);
+        assert_eq!(out.len(), 1, "load not hoisted: update writes memory");
+        let HirStmtKind::ForLoop(fl) = &out[0].kind else {
+            panic!("expected for");
+        };
+        assert_eq!(fl.body.stmts.len(), 1, "the load stays in the body");
+    }
+
+    /// The counter reassigned by `update` is variant: `let c = i*k` reading
+    /// it must not hoist even though `k` is external.
+    #[test]
+    fn test_forloop_init_reading_counter_stays() {
+        let init = let_stmt(7, mul(local(0), local(0)));
+        let update = assign_expr(7, local(0));
+        let out = run_block(vec![for_loop(
+            Some(init),
+            Some(update),
+            vec![let_stmt(6, mul(local(7), local(2)))],
+        )]);
+        assert_eq!(out.len(), 1, "nothing hoisted: only the for");
+        let HirStmtKind::ForLoop(fl) = &out[0].kind else {
+            panic!("expected for");
+        };
+        assert_eq!(fl.body.stmts.len(), 1, "init reading the counter stays");
     }
 }

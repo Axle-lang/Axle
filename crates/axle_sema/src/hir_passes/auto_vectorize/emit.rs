@@ -17,8 +17,9 @@ use axle_hir::{
     UnaryOp, VectorOp, VectorShape,
 };
 
-/// Source name given to the synthesised vector-loop induction local.
-const AUTOVEC_IV_NAME: &str = "autovec.iv";
+/// Source name given to a synthesised vector-loop local (induction or
+/// accumulator).
+pub(super) const AUTOVEC_IV_NAME: &str = "autovec.iv";
 
 /// `true` when `rhs` is a literal divisor no lane can trap on.
 ///
@@ -223,7 +224,7 @@ impl Vectorizer<'_> {
 
         // cond: `iv < n_vec`
         let iv_ref = self.local_ref(iv, &ty, span);
-        let n_vec = self.build_n_vec(plan, width);
+        let n_vec = self.build_n_vec(&plan.lo, &plan.hi, plan.inclusive, &ty, width, span);
         let cond = self.build_expr(
             span,
             HirType::Bool,
@@ -273,7 +274,7 @@ impl Vectorizer<'_> {
     fn emit_scalar_tail(&mut self, plan: &VectorPlan) -> HirStmt {
         let span = plan.span;
         let width = plan.shape.lanes as i64;
-        let n_vec = self.build_n_vec(plan, width);
+        let n_vec = self.build_n_vec(&plan.lo, &plan.hi, plan.inclusive, &plan.iv_ty, width, span);
         let iterable = self.build_expr(
             span,
             HirType::Range(Box::new(plan.iv_ty.clone())),
@@ -289,6 +290,7 @@ impl Vectorizer<'_> {
                 pattern: HirForPattern::Identifier(plan.induction),
                 iterable,
                 body: plan.body.clone(),
+                bounds_prechecks: Vec::new(),
                 has_outer_continue: false,
                 meta: Default::default(),
             }),
@@ -297,25 +299,33 @@ impl Vectorizer<'_> {
     }
 
     /// `n_vec = lo + ((hi - lo [+1 if inclusive]) / width) * width` — the
-    /// largest multiple-of-`width` offset the vector loop covers. `lo`
-    /// and `hi` are pure (checked in `analyze`), so duplicating them
-    /// across the main-loop condition and the tail's lower bound is
-    /// side-effect-free.
-    fn build_n_vec(&mut self, plan: &VectorPlan, width: i64) -> HirExpr {
-        let span = plan.span;
-        let ty = plan.iv_ty.clone();
-        let span_expr = self.arith(ArithOp::Sub, plan.hi.clone(), plan.lo.clone(), &ty, span);
-        let count = if plan.inclusive {
-            let one = self.int_lit(1, &ty, span);
-            self.arith(ArithOp::Add, span_expr, one, &ty, span)
+    /// largest multiple-of-`width` offset the vector loop covers. `lo` and
+    /// `hi` are pure (checked in `analyze`), so duplicating them across the
+    /// main-loop condition and the tail's lower bound is side-effect-free.
+    /// The signed `/ width` truncation is load-bearing for the degenerate
+    /// `hi < lo` span (module-level `## Degenerate runtime span`); the
+    /// store form and the reduction accumulator share this one builder.
+    pub(super) fn build_n_vec(
+        &mut self,
+        lo: &HirExpr,
+        hi: &HirExpr,
+        inclusive: bool,
+        ty: &HirType,
+        width: i64,
+        span: Span,
+    ) -> HirExpr {
+        let span_expr = self.arith(ArithOp::Sub, hi.clone(), lo.clone(), ty, span);
+        let count = if inclusive {
+            let one = self.int_lit(1, ty, span);
+            self.arith(ArithOp::Add, span_expr, one, ty, span)
         } else {
             span_expr
         };
-        let w_div = self.int_lit(width, &ty, span);
-        let chunks = self.arith(ArithOp::Div, count, w_div, &ty, span);
-        let w_mul = self.int_lit(width, &ty, span);
-        let aligned = self.arith(ArithOp::Mul, chunks, w_mul, &ty, span);
-        self.arith(ArithOp::Add, plan.lo.clone(), aligned, &ty, span)
+        let w_div = self.int_lit(width, ty, span);
+        let chunks = self.arith(ArithOp::Div, count, w_div, ty, span);
+        let w_mul = self.int_lit(width, ty, span);
+        let aligned = self.arith(ArithOp::Mul, chunks, w_mul, ty, span);
+        self.arith(ArithOp::Add, lo.clone(), aligned, ty, span)
     }
 
     /// Register a fresh `Alloca`-backed local of type `ty` and return its
@@ -337,7 +347,7 @@ impl Vectorizer<'_> {
     /// counter, not `max(locals) + 1`: a `for-of` induction holds a
     /// `LocalId` but no `HirLocal`, so the table has holes and `max + 1`
     /// would alias one.
-    fn fresh_local(&mut self, ty: &HirType, span: Span) -> Option<LocalId> {
+    pub(super) fn fresh_local(&mut self, ty: &HirType, span: Span) -> Option<LocalId> {
         let id = LocalId::new(self.next_local);
         self.next_local = self.next_local.checked_add(1)?;
         self.locals.push(HirLocal {
@@ -354,7 +364,11 @@ impl Vectorizer<'_> {
         self.vector_call(shape, VectorOp::Splat, vec![scalar.clone()], scalar.span)
     }
 
-    fn vector_call(
+    /// A `HirCallTarget::VectorBuiltin` call node of the given shape / op.
+    /// The result type follows the op: `Store` yields `Unit`, the
+    /// horizontal reductions (`Sum` / `Max` / `Min`) yield the lane scalar
+    /// `elem`, everything else yields the `Vec<elem, lanes>` value.
+    pub(super) fn vector_call(
         &mut self,
         shape: VectorShape,
         op: VectorOp,
@@ -363,6 +377,7 @@ impl Vectorizer<'_> {
     ) -> HirExpr {
         let ty = match op {
             VectorOp::Store => HirType::Unit,
+            VectorOp::Sum | VectorOp::Max | VectorOp::Min => shape.elem.to_hir_type(),
             _ => shape.vec(),
         };
         self.build_expr(
@@ -377,7 +392,9 @@ impl Vectorizer<'_> {
         )
     }
 
-    fn arith(
+    /// A scalar-or-vector `ArithBinary` node of type `ty` (the codegen
+    /// arith path treats a `Vec`-typed `unified_ty` as lane-wise).
+    pub(super) fn arith(
         &mut self,
         op: ArithOp,
         lhs: HirExpr,
@@ -399,7 +416,7 @@ impl Vectorizer<'_> {
     }
 
     /// `id = value` as an assignment expression (its value type is `Unit`).
-    fn assign_local(&mut self, id: LocalId, value: HirExpr, span: Span) -> HirExpr {
+    pub(super) fn assign_local(&mut self, id: LocalId, value: HirExpr, span: Span) -> HirExpr {
         self.build_expr(
             span,
             HirType::Unit,
@@ -410,11 +427,13 @@ impl Vectorizer<'_> {
         )
     }
 
-    fn local_ref(&mut self, id: LocalId, ty: &HirType, span: Span) -> HirExpr {
+    /// A `Local(id)` read of type `ty`.
+    pub(super) fn local_ref(&mut self, id: LocalId, ty: &HirType, span: Span) -> HirExpr {
         self.build_expr(span, ty.clone(), HirExprKind::Local(id))
     }
 
-    fn int_lit(&mut self, v: i64, ty: &HirType, span: Span) -> HirExpr {
+    /// An `IntLiteral(v)` of type `ty`.
+    pub(super) fn int_lit(&mut self, v: i64, ty: &HirType, span: Span) -> HirExpr {
         self.build_expr(span, ty.clone(), HirExprKind::IntLiteral(v))
     }
 }

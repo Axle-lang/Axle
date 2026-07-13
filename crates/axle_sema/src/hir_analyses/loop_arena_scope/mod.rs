@@ -357,6 +357,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
                 body: inner_body,
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),
@@ -392,6 +393,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
                 body: inner_body,
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),
@@ -418,6 +420,7 @@ mod tests {
                     HirType::Range(Box::new(HirType::I64)),
                 ),
                 body: HirBlock::new(stmts, sp()),
+                bounds_prechecks: Vec::new(),
                 has_outer_continue: false,
                 meta: Default::default(),
             }),
@@ -512,6 +515,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
                 body: inner_body,
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),
@@ -531,6 +535,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
                 body: outer_body,
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),
@@ -584,6 +589,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
                 body: inner_body,
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),
@@ -645,6 +651,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
                 body: HirBlock::new(vec![assign], sp()),
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),
@@ -692,6 +699,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
                 body: inner_body,
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),
@@ -753,6 +761,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
                 body: HirBlock::new(vec![cur_decl, assign], sp()),
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),

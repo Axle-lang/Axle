@@ -42,6 +42,27 @@ pub(crate) fn check(
     } else {
         (None, None)
     };
+    // Guard-clause narrowing. `if (bad) { return/throw/break/continue }`
+    // with no else means the statements that FOLLOW this `if`, in the
+    // enclosing block, are reached only when `bad` is false — so narrow the
+    // current scope with the **negated** condition. An `arr[i]` after
+    // `if (i < 0 || i >= arr.length) return;` is then provably in bounds and
+    // elided, without an `unsafe`/`getUnchecked`. Restricted to the no-else
+    // shape: with an else branch the post-`if` code can also be reached
+    // through a mutating else, where the clean `!bad` fact need not hold.
+    // The narrowing lands in the current (block) frame — not a pushed one —
+    // so it lives to the block's end and is dropped with it; a later
+    // reassignment of a narrowed local invalidates it as usual.
+    if else_block.is_none()
+        && else_if.is_none()
+        && axle_hir::control_flow::arm_leaves_join(&then_hir)
+    {
+        use crate::hir_builder::bounds::propagate;
+        use crate::hir_builder::{null_propagate, type_propagate};
+        propagate::propagate_from_negated_condition(&cond, &mut ctx.fn_ctx.bounds_scope);
+        null_propagate::propagate_from_negated_condition(&cond, &mut ctx.fn_ctx.null_scope);
+        type_propagate::propagate_from_negated_condition(&cond, &mut ctx.fn_ctx.type_scope);
+    }
     // A terminal `else` block and an `else if` chain are mutually
     // exclusive in the source grammar; fold them into the single
     // `else_arm` sum (block wins if both were somehow present).

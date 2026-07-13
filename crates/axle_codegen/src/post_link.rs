@@ -5,23 +5,32 @@
 use inkwell::module::{Linkage, Module};
 use inkwell::values::BasicValue;
 
-/// Demote every defined function except `main` from
-/// `Linkage::External` to `Linkage::Internal`. With the stdlib
-/// bitcode just folded in via `link_in_module`, the pre-
-/// monomorphised stdlib bodies (HashMap × 12 instantiations, every
-/// prelude facade) would otherwise stay live at the link boundary
-/// — `globaldce` won't drop `External` defs. After this pass it
-/// can delete the ones the user never reaches.
+/// Demote every non-exported **defined** symbol — functions and
+/// module-scope globals — from `Linkage::External` to
+/// `Linkage::Internal`, so the following `globaldce` can delete the
+/// ones no reachable code references. With the stdlib bitcode just
+/// folded in via `link_in_module`, the pre-monomorphised stdlib
+/// bodies (HashMap × 12 instantiations, every prelude facade) and
+/// their data (vtables, RTTI / type-info, constant string pools) stay
+/// `External` at the link boundary — and `globaldce` won't drop an
+/// `External` def. After this pass it can delete the ones the user
+/// never reaches, functions and their backing globals alike.
 ///
-/// Skips `declare`-only functions (`count_basic_blocks == 0`) —
-/// those are externs to `axle_runtime` / libc that need their
-/// linkage preserved for the eventual lld step. Also skips
-/// anything still carrying non-`External` linkage (codegen
-/// already chose `Internal` / `Private` / `LinkOnce`
-/// deliberately — e.g. `@axle_hash_seed` or per-fn helper
-/// thunks). Safe because the final lld step links one Axle
-/// module into one executable; no other TU references these
-/// symbols at link time.
+/// Functions: `main` keeps `External` (the executable entry point);
+/// `declare`-only functions (`count_basic_blocks == 0`) are skipped —
+/// externs to `axle_runtime` / libc whose linkage lld needs at the
+/// object step; anything already non-`External` is left as codegen
+/// chose it (`Internal` / `Private` / `LinkOnce` — e.g.
+/// `@axle_hash_seed` or per-fn helper thunks).
+///
+/// Globals: a global with no initializer is a `declare`-only extern
+/// reference to data defined in another TU — internalizing it would
+/// leave an internal global with no definition (invalid IR) and break
+/// the link, so it is skipped; as with functions, an already
+/// non-`External` global is left untouched.
+///
+/// Safe because the final lld step links one Axle module into one
+/// executable; no other TU references these symbols at link time.
 pub(crate) fn internalize_post_link(module: &Module<'_>) {
     for f in module.get_functions() {
         if f.count_basic_blocks() == 0 {
@@ -34,6 +43,18 @@ pub(crate) fn internalize_post_link(module: &Module<'_>) {
             continue;
         }
         f.set_linkage(Linkage::Internal);
+    }
+    for g in module.get_globals() {
+        // No initializer means an extern declaration: keep its
+        // `External` linkage so lld resolves it against the defining
+        // TU — an internal global must carry a definition.
+        if g.get_initializer().is_none() {
+            continue;
+        }
+        if !matches!(g.get_linkage(), Linkage::External) {
+            continue;
+        }
+        g.set_linkage(Linkage::Internal);
     }
 }
 
@@ -202,5 +223,53 @@ mod tests {
         module
             .verify()
             .expect("module must verify after partitioning");
+    }
+
+    /// `internalize_post_link` demotes a *defined* `External` global to
+    /// `Internal` (so `globaldce` can drop it if dead), while leaving an
+    /// `External` **declaration** (no initializer — an extern reference
+    /// lld must still resolve) and an already-non-`External` global
+    /// untouched. Locks the global-side skip logic the module doc states.
+    #[test]
+    fn test_internalize_post_link_globals_demotes_defined_skips_extern_and_internal() {
+        use super::internalize_post_link;
+        use inkwell::module::Linkage;
+        use inkwell::values::BasicValue;
+
+        let ctx = Context::create();
+        let module = ctx.create_module("globals_probe");
+        let i32_ty = ctx.i32_type();
+        let zero = i32_ty.const_int(0, false).as_basic_value_enum();
+
+        // (a) External + initializer → a defined, exported global
+        // (a stdlib vtable / RTTI / string-pool shape) → demote to Internal.
+        let defined_ext = module.add_global(i32_ty, None, "defined_ext");
+        defined_ext.set_initializer(&zero);
+
+        // (b) External + no initializer → an extern declaration → kept.
+        let extern_decl = module.add_global(i32_ty, None, "extern_decl");
+
+        // (c) Private + initializer → codegen chose the linkage → kept.
+        let private_def = module.add_global(i32_ty, None, "private_def");
+        private_def.set_initializer(&zero);
+        private_def.set_linkage(Linkage::Private);
+
+        internalize_post_link(&module);
+
+        assert!(
+            matches!(defined_ext.get_linkage(), Linkage::Internal),
+            "a defined External global must be demoted to Internal"
+        );
+        assert!(
+            matches!(extern_decl.get_linkage(), Linkage::External),
+            "an External declaration (no initializer) must stay External"
+        );
+        assert!(
+            matches!(private_def.get_linkage(), Linkage::Private),
+            "a non-External global must be left as codegen chose it"
+        );
+        module
+            .verify()
+            .expect("module must verify after internalize");
     }
 }

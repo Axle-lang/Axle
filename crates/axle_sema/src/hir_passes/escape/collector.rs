@@ -397,6 +397,7 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::IncDec(_)
             | HirExprKind::Deref(_)
+            | HirExprKind::ArrayLen(_)
             | HirExprKind::AddrOf(_)
             | HirExprKind::RefcountInc { .. }
             | HirExprKind::RefcountDec { .. }

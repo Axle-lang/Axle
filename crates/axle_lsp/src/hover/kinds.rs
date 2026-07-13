@@ -26,6 +26,7 @@ pub(super) fn describe_kind(kind: &HirExprKind, hir: &HirProgram) -> String {
         Field(_) => "field access".into(),
         SafeField(_) => "safe field access (`?.`)".into(),
         Index(_) => "index expression".into(),
+        ArrayLen(_) => "array length".into(),
         ScopedPath { namespace, name } => {
             format!(
                 "scoped path — {}::{}",

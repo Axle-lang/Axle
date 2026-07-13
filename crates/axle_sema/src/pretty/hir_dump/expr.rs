@@ -152,6 +152,10 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             out.push('*');
             write_expr(out, program, inner);
         }
+        HirExprKind::ArrayLen(inner) => {
+            write_expr(out, program, inner);
+            out.push_str(".length");
+        }
         HirExprKind::AddrOf(inner) => {
             out.push('&');
             write_expr(out, program, inner);

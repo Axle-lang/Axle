@@ -15,7 +15,7 @@
 //! the calloc: a partial fill would leave raw heap bytes readable.
 
 use crate::hir_analyses::alloc_routing::array_repeat_freed_when_uninit;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirRangeBinary, HirStmt, HirStmtKind};
+use axle_hir::{FillByte, HirBlock, HirExpr, HirExprKind, HirRangeBinary, HirStmt, HirStmtKind};
 
 /// Drop whichever of the `calloc` / `ArrayFill` pair is the redundant
 /// write, for every adjacent pair in `block`.
@@ -61,8 +61,10 @@ fn is_dead_zero_fill_after_calloc(prev: &HirStmt, cur: &HirStmt) -> bool {
     // The fill must write zero bytes. `fill_byte` is the emitted truth
     // (the byte codegen memsets — `loops/idiom.rs` reads only this field),
     // so test it directly rather than re-decoding `fill.value`: a memset
-    // of `0x00` over a calloc-zeroed buffer is the redundant write.
-    fill.fill_byte == 0
+    // of a constant `0x00` over a calloc-zeroed buffer is the redundant
+    // write. A `FillByte::Runtime` byte is not provably zero, so it is
+    // never elided here.
+    matches!(fill.fill_byte, FillByte::Const(0))
 }
 
 /// `true` when `init` is a heap-array allocator that produces a
@@ -125,7 +127,13 @@ fn fill_covers_whole_buffer(prev: &HirStmt, cur: &HirStmt) -> bool {
     let HirStmtKind::ArrayFill(fill) = &cur.kind else {
         return false;
     };
-    if fill.fill_byte == 0 {
+    // Only a constant, non-zero byte overwrites the calloc. A
+    // `FillByte::Const(0)` is the dead-write case the peephole above
+    // already removed; a `FillByte::Runtime` byte is not provably
+    // non-zero, so it does no calloc reconciliation and the calloc is
+    // kept (always sound — the raw-malloc flip would risk exposing an
+    // unwritten byte the runtime value can't be proven to cover here).
+    if !matches!(fill.fill_byte, FillByte::Const(b) if b != 0) {
         return false;
     }
     let HirExprKind::Local(dst_id) = &fill.dst.kind else {

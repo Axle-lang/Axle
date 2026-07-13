@@ -126,6 +126,7 @@ mod tests {
             pattern: HirForPattern::Identifier(LocalId::new(0)),
             iterable: expr(HirType::I64, HirExprKind::Local(LocalId::new(1))),
             body,
+            bounds_prechecks: Vec::new(),
             has_outer_continue: false,
             meta: Default::default(),
         }))
@@ -177,6 +178,7 @@ mod tests {
         let inner = stmt(HirStmtKind::While(HirWhileStmt {
             condition: expr(HirType::Bool, HirExprKind::BoolLiteral(true)),
             body: block(vec![stmt(HirStmtKind::Continue)]),
+            bounds_prechecks: Vec::new(),
             meta: Default::default(),
         }));
         assert!(!annotated_flag(for_of(block(vec![inner]))));

@@ -19,6 +19,16 @@ use crate::binary::lib_lookup::{find_axle_runtime, find_axle_stdlib};
 use crate::error::{emit_err, CodegenError};
 use crate::target::TargetSpec;
 
+mod flags;
+use flags::{
+    elf_strip_flag, ENV_AXLE_DEBUG_INFO, LINKER_AS_NEEDED, LINKER_DEAD_STRIP_MACOS,
+    LINKER_DEBUG_PDB_WINDOWS, LINKER_ENTRY_POINT_WINDOWS, LINKER_EXCLUDE_LIBS_ALL,
+    LINKER_GC_SECTIONS, LINKER_ICF_SAFE, LINKER_LIB_ADVAPI32, LINKER_LIB_BCRYPT,
+    LINKER_LIB_KERNEL32, LINKER_LIB_MSVCRT, LINKER_LIB_NTDLL, LINKER_LIB_UCRT, LINKER_LIB_USER32,
+    LINKER_LIB_USERENV, LINKER_LIB_VCRUNTIME, LINKER_LIB_WS2_32, LINKER_LTO_O2, LINKER_NOEXECSTACK,
+    LINKER_OPT_REF_ICF, LINKER_STRIP_MACOS, LINKER_SUBSYSTEM_CONSOLE,
+};
+
 /// External libraries to link beyond the always-present runtime/system
 /// set, plus the directories to search for them. Populated from
 /// `Compiler::with_link_lib` / `with_lib_path` (which the CLI fills from
@@ -36,23 +46,6 @@ pub struct LinkConfig {
 // ── Windows linker (lld-link, MSVC link.exe shape) ───────────────────
 
 const LINKER_WINDOWS_CMD: &str = "lld-link.exe";
-
-const LINKER_ENTRY_POINT_WINDOWS: &str = "/ENTRY:main";
-const LINKER_SUBSYSTEM_CONSOLE: &str = "/SUBSYSTEM:console";
-const LINKER_LIB_KERNEL32: &str = "/DEFAULTLIB:kernel32.lib";
-const LINKER_LIB_NTDLL: &str = "/DEFAULTLIB:ntdll.lib";
-const LINKER_LIB_USER32: &str = "/DEFAULTLIB:user32.lib";
-const LINKER_LIB_WS2_32: &str = "/DEFAULTLIB:ws2_32.lib";
-const LINKER_LIB_ADVAPI32: &str = "/DEFAULTLIB:advapi32.lib";
-const LINKER_LIB_USERENV: &str = "/DEFAULTLIB:userenv.lib";
-const LINKER_LIB_UCRT: &str = "/DEFAULTLIB:ucrt.lib";
-// `/DEFAULTLIB:libcmt.lib` (static CRT) is mutually exclusive with
-// `msvcrt.lib` (dynamic CRT) which we already select — libcmt stays out.
-const LINKER_LIB_MSVCRT: &str = "/DEFAULTLIB:msvcrt.lib";
-const LINKER_LIB_VCRUNTIME: &str = "/DEFAULTLIB:vcruntime.lib";
-// `BCryptGenRandom`, pulled in by `getrandom` (the stdlib RNG / hash
-// seed source in `axle_stdlib::native::numeric::random`).
-const LINKER_LIB_BCRYPT: &str = "/DEFAULTLIB:bcrypt.lib";
 
 // ── Unix linker (cc -fuse-ld=lld) ────────────────────────────────────
 
@@ -207,14 +200,17 @@ fn configure_windows_linker(cmd: &mut Command, inputs: &LinkInputs<'_>, link: &L
     cmd.arg(format!("/out:{}", inputs.output.display()));
     cmd.arg(LINKER_ENTRY_POINT_WINDOWS);
     cmd.arg(LINKER_SUBSYSTEM_CONSOLE);
+    // Dead-section elimination + identical-COFF-section folding, the
+    // lld-link counterpart of the Unix `--gc-sections` + `--icf` pair.
+    cmd.arg(LINKER_OPT_REF_ICF);
 
-    // Sentinel honoured by `axle profile`: when set, ask lld-link to
-    // emit a sidecar `.pdb` populated from the COFF public-symbol
-    // table. blondie's PDB consumer then resolves sampled stack
-    // addresses to function names. The PDB is a side file (~hundreds
-    // of KB), so we only opt-in when the caller asked for it.
-    if std::env::var_os("AXLE_DEBUG_INFO").is_some() {
-        cmd.arg("/DEBUG");
+    // When the sentinel is set, ask lld-link to emit a sidecar `.pdb`
+    // populated from the COFF public-symbol table. blondie's PDB
+    // consumer then resolves sampled stack addresses to function names.
+    // The PDB is a side file (~hundreds of KB), so we only opt-in when
+    // the caller asked for it.
+    if std::env::var_os(ENV_AXLE_DEBUG_INFO).is_some() {
+        cmd.arg(LINKER_DEBUG_PDB_WINDOWS);
     }
 
     // Pulled in by Rust std + transitive deps (reqwest, tokio, …).
@@ -312,21 +308,30 @@ fn configure_unix_linker(
     // Dead-code stripping: ld64 (Mach-O) rejects the GNU-ld spellings,
     // so each platform gets its own flag pair.
     if target.is_macos() {
-        cmd.arg("-Wl,-dead_strip");
-        cmd.arg("-Wl,-S");
+        cmd.arg(LINKER_DEAD_STRIP_MACOS);
+        cmd.arg(LINKER_STRIP_MACOS);
     } else {
-        cmd.arg("-Wl,--gc-sections");
-        cmd.arg("-Wl,--strip-debug");
-        // Identical Code Folding + link optimisation, complementing the
-        // pass-level `mergefunc`: Axle monomorphises generics, so a
-        // generic instantiated for several concrete types leaves
-        // binary-identical bodies in the linked `.o`s (incl. the C
-        // staticlibs) that the pass pipeline never sees together. `safe`
-        // (not `all`) only folds functions lld proves are never
-        // address-compared, preserving function-pointer identity across
-        // instantiations; `-O2` enables lld's own string/section merge.
-        cmd.arg("-Wl,--icf=safe");
-        cmd.arg("-Wl,-O2");
+        // `--as-needed` before any `-l`: it only governs libraries that
+        // follow it on the link line, so placing it ahead of the object
+        // files drops `DT_NEEDED` entries for the staticlibs and system
+        // `-l` libs whose symbols the binary never references.
+        cmd.arg(LINKER_AS_NEEDED);
+        cmd.arg(LINKER_NOEXECSTACK);
+        // Keep the C staticlibs' symbols out of the dynamic symbol table.
+        cmd.arg(LINKER_EXCLUDE_LIBS_ALL);
+        cmd.arg(LINKER_GC_SECTIONS);
+        // Strip everything by default (`--strip-all`); keep `.symtab`
+        // (`--strip-debug`) only when a profile run set `AXLE_DEBUG_INFO`.
+        let keep_symbols = std::env::var_os(ENV_AXLE_DEBUG_INFO).is_some();
+        cmd.arg(elf_strip_flag(keep_symbols));
+        // RELR relative relocations (`-z pack-relative-relocs`) are
+        // deliberately not emitted: they need a glibc ≥ 2.36 loader on
+        // the target, below Axle's supported floor.
+        //
+        // Identical Code Folding + link-time merge complement the
+        // pass-level `mergefunc` (rationale on the `flags::` consts).
+        cmd.arg(LINKER_ICF_SAFE);
+        cmd.arg(LINKER_LTO_O2);
     }
     cmd.arg(inputs.obj_file);
     cmd.arg(inputs.axle_stdlib);
@@ -389,6 +394,7 @@ fn find_on_path(candidates: &[&str]) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::target::{Arch, Platform};
 
     #[test]
     fn unversioned_ld_lld_is_recognised_by_filename() {
@@ -466,6 +472,76 @@ mod tests {
         assert!(
             rendered.contains("-L/opt/lib"),
             "a search dir must become -L/opt/lib; got: {rendered}"
+        );
+    }
+
+    fn linux_x86_64() -> TargetSpec {
+        TargetSpec::new(Platform::Linux, Arch::X86_64)
+    }
+
+    /// `--as-needed` only governs libraries that follow it, so it must be
+    /// emitted before every `-l<lib>` (system + user) on the link line —
+    /// otherwise it drops nothing and the flag is inert.
+    #[test]
+    fn test_configure_unix_linker_linux_places_as_needed_before_l_libs() {
+        let target = linux_x86_64();
+        let obj = PathBuf::from("/tmp/module.o");
+        let out = PathBuf::from("/tmp/prog");
+        let inputs = LinkInputs {
+            obj_file: &obj,
+            output: &out,
+            axle_stdlib: "libaxle_stdlib.a",
+            axle_runtime: "libaxle_runtime.a",
+        };
+        let link = LinkConfig {
+            libs: vec!["SDL2".to_string()],
+            paths: vec![],
+        };
+        let mut cmd = Command::new("cc");
+        configure_unix_linker(&mut cmd, &target, &inputs, None, &link);
+        let rendered = format!("{cmd:?}");
+
+        let as_needed = rendered
+            .find("--as-needed")
+            .expect("--as-needed must be present on the ELF link line");
+        let sys_lib = rendered
+            .find("-lpthread")
+            .expect("system -l libs must be present");
+        let user_lib = rendered
+            .find("-lSDL2")
+            .expect("user -l libs must be present");
+        assert!(
+            as_needed < sys_lib && as_needed < user_lib,
+            "--as-needed must precede every -l entry; got: {rendered}"
+        );
+        assert!(
+            rendered.contains("-Wl,-z,noexecstack"),
+            "noexecstack hardening flag must be present; got: {rendered}"
+        );
+        assert!(
+            rendered.contains("--exclude-libs,ALL"),
+            "exclude-libs,ALL must be present; got: {rendered}"
+        );
+    }
+
+    /// The Windows path must emit `/OPT:REF,ICF` explicitly so dead
+    /// sections are dropped and identical COFF sections folded.
+    #[test]
+    fn test_configure_windows_linker_target_emits_opt_ref_icf() {
+        let obj = PathBuf::from("C:/tmp/module.obj");
+        let out = PathBuf::from("C:/tmp/prog.exe");
+        let inputs = LinkInputs {
+            obj_file: &obj,
+            output: &out,
+            axle_stdlib: "libaxle_stdlib.lib",
+            axle_runtime: "libaxle_runtime.lib",
+        };
+        let mut cmd = Command::new("lld-link.exe");
+        configure_windows_linker(&mut cmd, &inputs, &LinkConfig::default());
+        let rendered = format!("{cmd:?}");
+        assert!(
+            rendered.contains("/OPT:REF,ICF"),
+            "/OPT:REF,ICF must be present on the lld-link line; got: {rendered}"
         );
     }
 }

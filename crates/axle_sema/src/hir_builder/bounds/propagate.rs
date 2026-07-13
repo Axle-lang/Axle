@@ -14,7 +14,7 @@
 //! skipped because tracking disjunctive ranges would require the
 //! frame to model unions.
 
-use super::BoundsScope;
+use super::{len_key_of, BoundsScope};
 use axle_hir::{CmpOp, HirExpr, HirExprKind, LogicOp};
 
 /// Tighten `scope` based on the truth of `cond`. Idempotent: calling
@@ -29,8 +29,28 @@ pub(crate) fn propagate_from_condition(cond: &HirExpr, scope: &mut BoundsScope) 
             if let Some((id, op, n)) = local_literal_pair(&cb.lhs, &cb.rhs, cb.op) {
                 apply_cmp(id, op, n, scope);
             }
+            apply_len_bound(&cb.lhs, &cb.rhs, cb.op, scope);
         }
         _ => {}
+    }
+}
+
+/// Record a symbolic length bound from `i < arr.length` (or its mirror
+/// `arr.length > i`). Only the **strict** `<` / `>` form is sound: `i <=
+/// arr.length` would admit `i == length`, one past the last valid index.
+/// The index must be a bare `Local` and the length's receiver a place
+/// with a [`len_key_of`] identity; anything else records no bound.
+fn apply_len_bound(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp, scope: &mut BoundsScope) {
+    let (idx, len_recv) = match op {
+        CmpOp::Less => (lhs, rhs),
+        CmpOp::Greater => (rhs, lhs),
+        _ => return,
+    };
+    let (HirExprKind::Local(i), HirExprKind::ArrayLen(recv)) = (&idx.kind, &len_recv.kind) else {
+        return;
+    };
+    if let Some(key) = len_key_of(recv) {
+        scope.bind_len_bound(*i, key);
     }
 }
 
@@ -80,6 +100,11 @@ pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut Bound
             if let Some((id, op, n)) = local_literal_pair(&cb.lhs, &cb.rhs, cb.op) {
                 apply_cmp(id, negate_cmp(op), n, scope);
             }
+            // The negated form of a length compare: `!(i >= arr.length)` is
+            // `i < arr.length`, the guard-clause shape
+            // `if (i >= arr.length) return;`. Apply the length bound under
+            // the flipped predicate so the fall-through elides `arr[i]`.
+            apply_len_bound(&cb.lhs, &cb.rhs, negate_cmp(cb.op), scope);
         }
         _ => {}
     }

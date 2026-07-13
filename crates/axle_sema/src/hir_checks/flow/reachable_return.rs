@@ -163,6 +163,7 @@ mod tests {
             HirStmtKind::While(axle_hir::HirWhileStmt {
                 condition: cond,
                 body,
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),
@@ -197,6 +198,7 @@ mod tests {
             HirStmtKind::While(axle_hir::HirWhileStmt {
                 condition: cond,
                 body,
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),
@@ -226,6 +228,7 @@ mod tests {
             HirStmtKind::While(axle_hir::HirWhileStmt {
                 condition: cond,
                 body: inner,
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),
@@ -255,6 +258,7 @@ mod tests {
             HirStmtKind::While(axle_hir::HirWhileStmt {
                 condition: cond_var,
                 body,
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),

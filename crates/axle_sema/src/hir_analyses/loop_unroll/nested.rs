@@ -80,6 +80,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: bool_lit(),
                 body: empty_block(),
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             Span::dummy(),

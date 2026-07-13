@@ -28,13 +28,6 @@ pub const SPAWN: &str = "__axle_spawn";
 // Exception functions
 pub const THROW: &str = "__axle_throw";
 
-// String functions
-pub const STRING_CONCAT: &str = "axle_string_concat";
-pub const I64_TO_STRING: &str = "axle_i64_to_string";
-pub const F64_TO_STRING: &str = "axle_f64_to_string";
-pub const BOOL_TO_STRING: &str = "axle_bool_to_string";
-pub const CHAR_TO_STRING: &str = "axle_char_to_string";
-
 // Aligned heap allocator for arrays whose statically-known size
 // is at least `HUGE_PAGE_MIN_BYTES`. Codegen emits a call to
 // these instead of plain `malloc` / `calloc` so the runtime can

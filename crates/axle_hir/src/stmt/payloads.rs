@@ -159,6 +159,12 @@ impl HirLoopMeta {
 pub struct HirWhileStmt {
     pub condition: HirExpr,
     pub body: HirBlock,
+    /// Arrays whose length is prechecked once before the loop so their
+    /// `arr[i]` accesses skip the per-iteration guard — the counted
+    /// `i = L; while (i < n) { …; i = i + step }` shape recognised by
+    /// [`axle_sema::hir_analyses::loop_bounds_hoist`]. Empty otherwise.
+    #[serde(default)]
+    pub bounds_prechecks: Vec<HirBoundsPrecheck>,
     /// Shared loop-optimisation metadata. See [`HirLoopMeta`].
     pub meta: HirLoopMeta,
 }
@@ -183,12 +189,34 @@ pub struct HirForLoopStmt {
     pub meta: HirLoopMeta,
 }
 
+/// One array whose length must clear a counted loop's exclusive upper
+/// bound before the loop runs — the hoisted, once-per-loop form of the
+/// per-iteration `arr[i]` bounds guard. `receiver` is the array place (a
+/// `Local` / `Param` / field of one); `bound` is the loop's strict upper
+/// bound (`n` in `for (i of L..n)` or `while (i < n)`). Codegen loads
+/// `receiver.length`, traps when `bound` exceeds it (a signed compare, so
+/// an empty / negative bound never traps), after which every `arr[i]` in
+/// the body (with `i` the induction variable) is emitted with its guard
+/// `Elided`. Stamped by [`axle_sema::hir_analyses::loop_bounds_hoist`].
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirBoundsPrecheck {
+    pub receiver: HirExpr,
+    pub bound: HirExpr,
+}
+
 /// `for x of iterable { body }` payload.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirForOfStmt {
     pub pattern: HirForPattern,
     pub iterable: HirExpr,
     pub body: HirBlock,
+    /// Arrays whose length is prechecked once before the loop so their
+    /// `arr[i]` accesses skip the per-iteration guard. Empty unless
+    /// [`axle_sema::hir_analyses::loop_bounds_hoist`] proved the loop bound
+    /// and each array loop-invariant. Defaults to empty; meaningful only
+    /// after the analysis ran.
+    #[serde(default)]
+    pub bounds_prechecks: Vec<HirBoundsPrecheck>,
     /// `true` when `body` reaches an outer-`continue` (i.e. one
     /// targeting THIS loop, not a nested inner loop). Codegen reads
     /// the flag to pick between two emission shapes:
@@ -247,28 +275,51 @@ pub struct HirSuperCall {
     pub base_ctor: Option<crate::ids::FunctionId>,
 }
 
-/// `for i of lo..hi { dst[i] = byte_const; }` payload — a memset
-/// idiom. The pass that synthesises this stmt
-/// (`axle_sema::hir_builder::transforms::array_idioms`) guarantees:
+/// `for i of lo..hi { dst[i] = fill; }` payload — a memset idiom. The
+/// pass that synthesises this stmt (`axle_sema::hir_passes::array_idioms`)
+/// guarantees:
 ///   * `dst.ty` is pointer-like and `elem_ty == dst.ty.peel_indexable()`.
-///   * `value` is a literal whose storage bytes are all the same
-///     (`byte_replicable_value` in the codegen emitter).
+///   * the memset byte is settled in `fill_byte` — either a
+///     byte-replicable constant ([`FillByte::Const`]) or a loop-invariant
+///     runtime value over a single-byte element ([`FillByte::Runtime`]).
 ///   * `range.lo` / `range.hi` do not reference any local that was
 ///     introduced inside the original loop body — the bounds are
 ///     hoistable to the loop preheader.
+///
+/// `value` keeps the original assignment RHS so the HIR walkers descend
+/// into it (analyses, ownership); codegen reads the settled byte off
+/// `fill_byte`, never re-deriving it from `value` (CONV-001).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirArrayFillStmt {
     pub dst: HirExpr,
     pub elem_ty: HirType,
     pub range: HirRangeBinary,
     pub value: HirExpr,
-    /// Pre-extracted memset byte. The synthesiser
-    /// (`transforms::array_idioms::recognise_fill`) only emits the
-    /// stmt when `value` is byte-replicable for `elem_ty`, so this
-    /// is always `Some` in well-formed HIR. Codegen reads the field
-    /// directly instead of re-running
+    /// The memset byte source, settled by the synthesiser. Codegen
+    /// reads this field directly instead of re-running
     /// `axle_hir::array_fill::extract_fill_byte` at lowering time.
-    pub fill_byte: u8,
+    pub fill_byte: FillByte,
+}
+
+/// Source of the byte `@llvm.memset` writes for a [`HirArrayFillStmt`].
+///
+/// The synthesiser proves the fill is memset-able before choosing a
+/// variant; codegen only reads it (CONV-001):
+///   * [`Self::Const`] — the element's storage bytes are a proven tiling
+///     of one constant byte (`extract_fill_byte`), passed straight to the
+///     memset as a constant `i8` operand.
+///   * [`Self::Runtime`] — a single-byte element (`storage_byte_size ==
+///     1`) filled with a loop-invariant, side-effect-free value; codegen
+///     evaluates the carried expression once and feeds it as the runtime
+///     `i8` memset operand. A multi-byte element cannot be memset from one
+///     runtime byte, so it never reaches this variant.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum FillByte {
+    /// A statically-known replicated byte.
+    Const(u8),
+    /// A loop-invariant runtime byte for a single-byte element, carrying
+    /// the expression codegen lowers once to the memset operand.
+    Runtime(HirExpr),
 }
 
 /// `for i of lo..hi { dst[i] = src[i]; }` payload — a memcpy idiom.

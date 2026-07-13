@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 30
+// A guard clause that diverges narrows the code that follows it.
+//
+// `if (i < 0 || i >= a.length) { return … }` — the then-block always leaves
+// (`arm_leaves_join`), so the statements after the `if` are reached only
+// when the condition is false, i.e. `0 <= i < a.length`. Sema narrows the
+// enclosing scope with the negated guard, so the following `a[i]` is proven
+// in bounds and its runtime check is elided (verified: zero `axle_panic_oob`
+// in the getter) — no `unsafe` / `getUnchecked` needed. Returns a[2] = 30.
+fn at(a : i32[], k : i64) : i32 {
+    let i : i64 = k;
+    if (i < 0 || i >= a.length) {
+        return -1;
+    }
+    return a[i];
+}
+
+fn main() : i32 {
+    let a : i32[] = [10, 20, 30, 40];
+    return at(a, 2);
+}

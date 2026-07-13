@@ -19,6 +19,9 @@
 //!   codegen's biased sequence (`ops::const_div`) — or LLVM's instcombine
 //!   at -O1+ — must handle it. Soundness first: no non-negativity proof
 //!   means no rewrite.
+//! * A `Cast{Reinterpret}` whose source and target types are identical is
+//!   a no-op bitcast; it collapses to its operand so codegen emits nothing
+//!   for it (and later passes see the value, not a wrapper).
 //! * A **constant non-power-of-two** divisor (`x % C`, `x / C`) is
 //!   already lowered to an exact magic-multiply by codegen's
 //!   `ops::const_div::const_int_div_strength_reduce` at every opt level
@@ -38,8 +41,8 @@ use axle_hir::visitor::{
 };
 use axle_hir::NodeBuilder;
 use axle_hir::{
-    ArithOp, BitOp, HirBitBinary, HirExpr, HirExprKind, HirFunction, HirLambda, HirProgram,
-    HirType, HirUnaryExpr, LocalId, NodeIdAllocator, UnaryOp,
+    ArithOp, BitOp, CastKind, HirBitBinary, HirExpr, HirExprKind, HirFunction, HirLambda,
+    HirProgram, HirType, HirUnaryExpr, LocalId, NodeIdAllocator, UnaryOp,
 };
 use std::collections::HashSet;
 
@@ -96,6 +99,26 @@ impl HirVisitMut for StrengthReducer<'_> {
 
 impl StrengthReducer<'_> {
     fn try_rewrite_in_place(&mut self, expr: &mut HirExpr) {
+        // A `Cast{Reinterpret}` whose source and target types match is a
+        // no-op bitcast — collapse it to its operand. Checked ahead of the
+        // integer-width gate below because an identity reinterpret can
+        // carry any type (a pointer or float, not just the signed ints).
+        // The `matches!` guard holds no borrow, so the in-place replace is
+        // free to reborrow `expr` mutably.
+        let is_reinterpret_identity = matches!(
+            &expr.kind,
+            HirExprKind::Cast(c) if c.kind == CastKind::Reinterpret && c.expr.ty == c.to
+        );
+        if is_reinterpret_identity {
+            if let HirExprKind::Cast(c) = std::mem::replace(&mut expr.kind, HirExprKind::Error) {
+                *expr = *c.expr;
+            }
+            return;
+        }
+        if matches!(expr.kind, HirExprKind::Cast(_)) {
+            // A non-identity cast is never an arith rewrite target.
+            return;
+        }
         if !matches!(
             expr.ty,
             HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64
@@ -681,6 +704,58 @@ mod tests {
             HirExprKind::ArithBinary(ab) => assert!(matches!(ab.op, ArithOp::Div)),
             _ => panic!("must not rewrite an unproven-signed division"),
         }
+    }
+
+    fn reinterpret(inner: HirExpr, to: HirType, result_ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            result_ty,
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                expr: Box::new(inner),
+                to,
+                kind: CastKind::Reinterpret,
+                signedness: axle_hir::ScalarSignedness::default(),
+            }),
+        )
+    }
+
+    /// `x as i32` where `x : i32` — an identity reinterpret is a no-op
+    /// bitcast, so it collapses to the bare operand.
+    #[test]
+    fn reinterpret_to_same_type_is_elided() {
+        let mut e = reinterpret(var(), HirType::I32, HirType::I32);
+        reduce(&mut e);
+        assert!(matches!(e.kind, HirExprKind::Local(_)), "got {:?}", e.kind);
+    }
+
+    /// `x as f32` where `x : i32` — a genuine (same-width) reinterpret
+    /// between distinct types is not an identity; the cast must stay.
+    #[test]
+    fn reinterpret_to_different_type_stays() {
+        let mut e = reinterpret(var(), HirType::F32, HirType::F32);
+        reduce(&mut e);
+        assert!(matches!(e.kind, HirExprKind::Cast(_)), "got {:?}", e.kind);
+    }
+
+    /// Only `Reinterpret` is elided: an `IntWidening` `i32 → i32` (a shape
+    /// sema never actually stamps, but the gate must not key on types
+    /// alone) keeps its cast because the kind is not a bitcast.
+    #[test]
+    fn non_reinterpret_same_type_cast_stays() {
+        let mut e = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                expr: Box::new(var()),
+                to: HirType::I32,
+                kind: CastKind::IntWidening,
+                signedness: axle_hir::ScalarSignedness::default(),
+            }),
+        );
+        reduce(&mut e);
+        assert!(matches!(e.kind, HirExprKind::Cast(_)), "got {:?}", e.kind);
     }
 
     /// A non-power-of-two divisor is left for codegen's magic-multiply,

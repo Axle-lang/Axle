@@ -461,6 +461,7 @@ mod tests {
             HirStmtKind::While(crate::stmt::HirWhileStmt {
                 condition: wrap(HirExprKind::BoolLiteral(true)),
                 body: block_of(vec![]),
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             Span::dummy(),
@@ -476,6 +477,7 @@ mod tests {
             HirStmtKind::While(crate::stmt::HirWhileStmt {
                 condition: wrap(HirExprKind::BoolLiteral(true)),
                 body: block_of(vec![break_stmt()]),
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             Span::dummy(),
@@ -509,6 +511,7 @@ mod tests {
             HirStmtKind::While(crate::stmt::HirWhileStmt {
                 condition: wrap(HirExprKind::BoolLiteral(true)),
                 body: HirBlock::with_result(vec![], break_in_result, Span::dummy()),
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             Span::dummy(),

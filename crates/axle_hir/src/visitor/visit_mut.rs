@@ -125,6 +125,10 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
         }
         HirStmtKind::While(w) => {
             v.visit_expr(&mut w.condition);
+            for pc in &mut w.bounds_prechecks {
+                v.visit_expr(&mut pc.receiver);
+                v.visit_expr(&mut pc.bound);
+            }
             v.visit_block(&mut w.body);
         }
         HirStmtKind::DoWhile(dw) => {
@@ -146,6 +150,10 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
         HirStmtKind::ForOf(fo) => {
             v.visit_for_pattern(&mut fo.pattern);
             v.visit_expr(&mut fo.iterable);
+            for pc in &mut fo.bounds_prechecks {
+                v.visit_expr(&mut pc.receiver);
+                v.visit_expr(&mut pc.bound);
+            }
             v.visit_block(&mut fo.body);
         }
         HirStmtKind::DropEnumPayload { .. }
@@ -346,6 +354,7 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         }
         HirExprKind::IncDec(d) => v.visit_lvalue(&mut d.target),
         HirExprKind::Deref(inner)
+        | HirExprKind::ArrayLen(inner)
         | HirExprKind::AddrOf(inner)
         | HirExprKind::ShareOwned(inner)
         | HirExprKind::TryUnwrapShared(inner)

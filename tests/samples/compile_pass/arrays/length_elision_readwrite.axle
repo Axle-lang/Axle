@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 100
+// Bounds-check elision under a `.length` loop bound, read AND write.
+//
+// `for (i of 0..a.length)` proves `0 <= i < length(a)` for every access,
+// so both the `a[i] = …` write and the `a[i]` read drop their runtime
+// bounds guard. The elision must stay correct: with five elements,
+// fill `a[i] = i*10` → [0,10,20,30,40], double in place → [0,20,40,60,80],
+// sum → 200; `main` halves it → 100.
+fn fill_double_sum(a : i32[]) : i32 {
+    for (i of 0..a.length) {
+        a[i] = (i as i32) * 10;
+    }
+    for (i of 0..a.length) {
+        a[i] = a[i] * 2;
+    }
+    let total : i32 = 0;
+    for (i of 0..a.length) {
+        total = total + a[i];
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = [0, 0, 0, 0, 0];
+    return fill_double_sum(a) / 2;
+}

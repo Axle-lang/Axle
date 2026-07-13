@@ -177,6 +177,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: bool_true(),
                 body,
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),
@@ -295,6 +296,7 @@ mod tests {
                 iterable: break_block,
                 body: HirBlock::new(vec![], sp()),
                 meta: Default::default(),
+                bounds_prechecks: Vec::new(),
                 has_outer_continue: false,
             }),
             sp(),
@@ -320,6 +322,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: break_block,
                 body: HirBlock::new(vec![], sp()),
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),

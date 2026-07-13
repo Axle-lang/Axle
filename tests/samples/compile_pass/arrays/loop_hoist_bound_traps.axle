@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 1
+// The hoisted precheck traps when the loop bound exceeds the length.
+//
+// With `n = 100` and `a.length = 4`, the once-before-the-loop precheck
+// `n <= a.length` fails and calls `axle_panic_oob` (exit 1) — the same
+// abort the per-iteration guard would have raised at `a[4]`, just lifted
+// to the loop preheader. An empty/negative `n` accesses nothing and must
+// NOT trap (covered by the signed compare); this locks the failing side.
+fn sum_n(a : i32[], n : i32) : i32 {
+    let total : i32 = 0;
+    for (i of 0..n) {
+        total = total + a[i];
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = [1, 2, 3, 4];
+    return sum_n(a, 100);
+}

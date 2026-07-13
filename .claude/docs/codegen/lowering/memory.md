@@ -118,10 +118,13 @@ path. The layout helpers live under `hir_codegen/aggregates/array/`
 
 `HirStmtKind::ArrayFill` and `HirStmtKind::ArrayCopy` are synthesised
 by sema's `hir_passes::array_idioms` from `for i of lo..hi { arr[i] = … }`
-patterns. Both carry sema-stamped fields codegen reads :
+patterns and their normalised C-style `for (i = lo; i < hi; i++)` twins.
+Both carry sema-stamped fields codegen reads :
 
-- `HirArrayFillStmt.fill_byte: u8` — the memset byte, pre-extracted
-  by `axle_hir::array_fill::extract_fill_byte` at synthesis.
+- `HirArrayFillStmt.fill_byte: FillByte` — the settled memset byte.
+  `Const(b)` is a byte-replicable constant (`extract_fill_byte`);
+  `Runtime(expr)` is a loop-invariant runtime byte over a single-byte
+  element, lowered once and normalised to the `i8` memset operand.
 - `HirArrayCopyStmt.lower_mode: ArrayBulkMode` —
   `Inline { bytes }` routes through `@llvm.memcpy.inline` ;
   `RuntimeIntrinsic` falls back to `@llvm.memcpy`. Sema decides by

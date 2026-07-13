@@ -226,7 +226,9 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
                 *state = out;
             }
         }
-        HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => walk_expr(t, inner, state),
+        HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) | HirExprKind::ArrayLen(inner) => {
+            walk_expr(t, inner, state)
+        }
         HirExprKind::Spawn(inner) => walk_expr(t, inner, state),
         HirExprKind::AsyncBlock(b) => walk_block(t, b, state),
         HirExprKind::Await(a) => walk_expr(t, &a.future, state),

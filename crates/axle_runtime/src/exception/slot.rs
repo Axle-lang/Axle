@@ -14,14 +14,16 @@ use std::ptr::null_mut;
 use axle_common::abi::NO_CLASS_ID;
 
 thread_local! {
-    /// The exception object most recently passed to `__axle_throw`.
+    /// The in-flight exception for this thread as a single
+    /// `(payload_ptr, class_id)` pair, so a throw / take mutates one
+    /// thread-local instead of two. The pointer is the object most
+    /// recently passed to `__axle_throw`; the id is its compile-time class
+    /// id (mirrors `static_class_id` in the codegen throw lowering,
+    /// `NO_CLASS_ID` for non-class throws). The empty slot is
+    /// `(null, NO_CLASS_ID)`; a non-null pointer means "pending throw".
     /// Cleared by `axle_take_exception` once a handler binds it.
-    static CURRENT_EXCEPTION: Cell<*mut u8> = const { Cell::new(null_mut()) };
-
-    /// The compile-time class id of the value most recently passed to
-    /// `__axle_throw`. Mirrors `static_class_id` in the codegen throw
-    /// lowering. `NO_CLASS_ID` means "no class id" (non-class throws).
-    static CURRENT_EXCEPTION_CLASS_ID: Cell<u32> = const { Cell::new(NO_CLASS_ID) };
+    static CURRENT_EXCEPTION: Cell<(*mut u8, u32)> =
+        const { Cell::new((null_mut(), NO_CLASS_ID)) };
 }
 
 /// Cheap "is there a pending throw?" check. Called by codegen after
@@ -33,7 +35,7 @@ thread_local! {
 /// Reads a thread-local — always safe.
 #[no_mangle]
 pub unsafe extern "C" fn axle_has_exception() -> bool {
-    CURRENT_EXCEPTION.with(|c| !c.get().is_null())
+    CURRENT_EXCEPTION.with(|c| !c.get().0.is_null())
 }
 
 /// Retrieve the current exception pointer **and clear the slot**. Used
@@ -46,13 +48,11 @@ pub unsafe extern "C" fn axle_has_exception() -> bool {
 /// alive. `null` is returned when no exception is active.
 #[no_mangle]
 pub unsafe extern "C" fn axle_take_exception() -> *mut u8 {
-    let ptr = CURRENT_EXCEPTION.with(|c| {
-        let v = c.get();
-        c.set(null_mut());
-        v
-    });
-    CURRENT_EXCEPTION_CLASS_ID.with(|c| c.set(NO_CLASS_ID));
-    ptr
+    CURRENT_EXCEPTION.with(|c| {
+        let (ptr, _) = c.get();
+        c.set((null_mut(), NO_CLASS_ID));
+        ptr
+    })
 }
 
 /// Retrieve the current exception's class id **without clearing**. The
@@ -64,7 +64,7 @@ pub unsafe extern "C" fn axle_take_exception() -> *mut u8 {
 /// exception is active.
 #[no_mangle]
 pub unsafe extern "C" fn axle_current_exception_class_id() -> u32 {
-    CURRENT_EXCEPTION_CLASS_ID.with(|c| c.get())
+    CURRENT_EXCEPTION.with(|c| c.get().1)
 }
 
 /// Propagate `exception`. Stashes the pointer + its compile-time class id
@@ -78,28 +78,26 @@ pub unsafe extern "C" fn axle_current_exception_class_id() -> u32 {
 /// throw.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_throw(exception: *mut u8, class_id: u32) {
-    CURRENT_EXCEPTION.with(|c| c.set(exception));
-    CURRENT_EXCEPTION_CLASS_ID.with(|c| c.set(class_id));
+    CURRENT_EXCEPTION.with(|c| c.set((exception, class_id)));
 }
 
 /// Read the pending exception pointer without clearing — for the
 /// unhandled-exception diagnostic ([`super::panic`]) and tests.
 pub(crate) fn current_exception_ptr() -> *mut u8 {
-    CURRENT_EXCEPTION.with(|c| c.get())
+    CURRENT_EXCEPTION.with(|c| c.get().0)
 }
 
 /// Read the pending class id without clearing — for the
 /// unhandled-exception diagnostic and tests.
 pub(crate) fn current_class_id() -> u32 {
-    CURRENT_EXCEPTION_CLASS_ID.with(|c| c.get())
+    CURRENT_EXCEPTION.with(|c| c.get().1)
 }
 
-/// Clear both slots. Test-only reset between cases; production clears
+/// Clear the slot. Test-only reset between cases; production clears
 /// only through `axle_take_exception` when a handler binds the value.
 #[cfg(test)]
 pub(crate) fn reset() {
-    CURRENT_EXCEPTION.with(|c| c.set(null_mut()));
-    CURRENT_EXCEPTION_CLASS_ID.with(|c| c.set(NO_CLASS_ID));
+    CURRENT_EXCEPTION.with(|c| c.set((null_mut(), NO_CLASS_ID)));
 }
 
 #[cfg(test)]
@@ -140,6 +138,29 @@ mod tests {
             assert_eq!(taken as usize, 0xcafe);
             assert!(!axle_has_exception());
             assert_eq!(axle_current_exception_class_id(), NO_CLASS_ID);
+        }
+    }
+
+    /// The merged `(ptr, class_id)` slot round-trips as one unit: a second
+    /// throw overwrites both halves together, and `take` clears both — the
+    /// pointer and class id can never desynchronise across the pair.
+    #[test]
+    fn merged_slot_round_trips_both_halves_together() {
+        unsafe {
+            reset();
+            __axle_throw(0x1111 as *mut u8, 3);
+            assert!(axle_has_exception());
+            assert_eq!(current_exception_ptr() as usize, 0x1111);
+            assert_eq!(axle_current_exception_class_id(), 3);
+            // A second throw replaces both halves atomically w.r.t. the slot.
+            __axle_throw(0x2222 as *mut u8, NO_CLASS_ID);
+            assert_eq!(current_exception_ptr() as usize, 0x2222);
+            assert_eq!(axle_current_exception_class_id(), NO_CLASS_ID);
+            assert!(axle_has_exception());
+            let taken = axle_take_exception();
+            assert_eq!(taken as usize, 0x2222);
+            assert!(!axle_has_exception());
+            assert_eq!(current_exception_ptr(), null_mut());
         }
     }
 }

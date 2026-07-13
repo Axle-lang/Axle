@@ -242,16 +242,22 @@ unsafe fn apply_huge_hints(ptr: *mut c_void, size: usize) {
     // `transparent_hugepage/enabled=madvise`, harmless under `always`.
     let _ = libc::madvise(ptr, size, libc::MADV_HUGEPAGE);
 
-    // Step 2: force eager population. Pre-5.14 returns EINVAL —
-    // step 3 covers the gap.
-    let _ = libc::madvise(ptr, size, libc::MADV_POPULATE_WRITE);
+    // Step 2: force eager population. On success (0) the kernel has
+    // already faulted in every page honouring the hugepage hint, so the
+    // manual prefault below is redundant — skip it and save one volatile
+    // write per 2 MiB. Pre-5.14 returns EINVAL (and other configs may
+    // no-op with a non-zero result), where step 3 covers the gap.
+    let populated = libc::madvise(ptr, size, libc::MADV_POPULATE_WRITE) == 0;
+    if populated {
+        return;
+    }
 
     // Step 3: manual prefault. One volatile zero-write per 2 MiB
     // chunk forces each huge-page slot to be faulted in before
     // the program's timed hot path runs. Cheap (~20 writes for
     // a 40 MiB allocation) and works on every Linux kernel
     // including pre-5.14 / virtualised / containerised setups
-    // where `MADV_POPULATE_WRITE` returns 0 without populating.
+    // where `MADV_POPULATE_WRITE` is unavailable or no-ops.
     let mut offset = 0usize;
     while offset < size {
         // SAFETY: `[ptr, ptr + size)` is a valid writable mmap'd

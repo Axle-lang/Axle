@@ -137,6 +137,10 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
         }
         HirStmtKind::While(w) => {
             v.visit_expr(&w.condition);
+            for pc in &w.bounds_prechecks {
+                v.visit_expr(&pc.receiver);
+                v.visit_expr(&pc.bound);
+            }
             v.visit_block(&w.body);
         }
         HirStmtKind::DoWhile(dw) => {
@@ -158,6 +162,10 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
         HirStmtKind::ForOf(fo) => {
             v.visit_for_pattern(&fo.pattern);
             v.visit_expr(&fo.iterable);
+            for pc in &fo.bounds_prechecks {
+                v.visit_expr(&pc.receiver);
+                v.visit_expr(&pc.bound);
+            }
             v.visit_block(&fo.body);
         }
         // Leaf cleanup / control stmts: no sub-expression to descend into.
@@ -360,6 +368,7 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         }
         HirExprKind::IncDec(d) => v.visit_lvalue(&d.target),
         HirExprKind::Deref(inner)
+        | HirExprKind::ArrayLen(inner)
         | HirExprKind::AddrOf(inner)
         | HirExprKind::ShareOwned(inner)
         | HirExprKind::TryUnwrapShared(inner)

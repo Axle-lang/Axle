@@ -152,13 +152,8 @@ pub const PANIC_MSG: &str = "panic_msg";
 pub const PANIC_OOB: &str = "panic_oob";
 
 // String functions
-pub const STRING_CONCAT: &str = "axle_string_concat";
 /// Internal stdlib name passed to `stdlib_symbol::mangle(mod_path::IO, …)`.
 pub const STRING_CONCAT_INTERNAL: &str = "__string_concat";
-pub const I64_TO_STRING: &str = "axle_i64_to_string";
-pub const F64_TO_STRING: &str = "axle_f64_to_string";
-pub const BOOL_TO_STRING: &str = "axle_bool_to_string";
-pub const CHAR_TO_STRING: &str = "axle_char_to_string";
 /// Free the libc-allocated buffer behind an owned `AxleString`
 /// returned by a `#[axle_native]` shim. Codegen emits the call
 /// at function-exit of every binding sema flagged

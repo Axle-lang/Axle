@@ -113,6 +113,21 @@ fn invalidate_narrowing(ctx: &mut LowerCtx, lv: &HirLValue, value: Option<&HirEx
         invalidate_null_narrowing(ctx, lv, v);
     }
     invalidate_type_narrowing(ctx, lv);
+    invalidate_bounds_narrowing(ctx, lv, value);
+}
+
+/// Reassigning a `Local` drops any integer-range narrowing proven for it
+/// earlier in this scope (`if (i >= 0 && i < n)` …): the binding now holds
+/// a different value, so an index-bounds proof built on the old range is
+/// stale. Without this drop, `if (i >= 0 && i < n) { i = k; a[i] }` would
+/// elide `a[i]` against `[0, n)` even though `i` is now `k` — a silent
+/// out-of-bounds read. The drop is purely conservative: it can only turn a
+/// would-be elision back into a runtime-guarded access, never the reverse,
+/// so no valid program is rejected and no runtime trap is lost.
+fn invalidate_bounds_narrowing(ctx: &mut LowerCtx, lv: &HirLValue, _value: Option<&HirExpr>) {
+    if let HirLValue::Local(id) = lv {
+        ctx.fn_ctx.bounds_scope.invalidate_local(*id);
+    }
 }
 
 /// Reassigning a `Local` / `Param` to a possibly-null value invalidates

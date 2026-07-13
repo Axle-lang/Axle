@@ -204,6 +204,7 @@ impl<'a> HirVisit for Checker<'a> {
             | HirExprKind::IncDec(_)
             | HirExprKind::EnumCtor { .. }
             | HirExprKind::Deref(_)
+            | HirExprKind::ArrayLen(_)
             | HirExprKind::AddrOf(_)
             | HirExprKind::RefcountInc { .. }
             | HirExprKind::RefcountDec { .. }

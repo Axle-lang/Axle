@@ -12,6 +12,10 @@
 //! for ensuring pointer validity.
 
 use std::ffi::CStr;
+// `fmt::Write` (aliased `_` to avoid clashing with the `io::Write`
+// below) lets `interpolate_format` render each argument straight into
+// the output buffer via `write!`, sparing a `format!` String per slot.
+use std::fmt::Write as _;
 use std::io::Write;
 use std::os::raw::{c_char, c_int};
 
@@ -76,7 +80,10 @@ fn push_literal_char(output: &mut String, fmt: &str, i: usize) -> usize {
 
 /// Interpolate format string with arguments: replaces %s/%d/%f placeholders and handles escapes.
 fn interpolate_format(fmt: &str, args: &[&dyn std::fmt::Display]) -> String {
-    let mut output = String::new();
+    // The output is at least the literal run of the format string; sizing
+    // to `fmt.len()` up front skips the early reallocations as directives
+    // and escapes are appended.
+    let mut output = String::with_capacity(fmt.len());
     let bytes = fmt.as_bytes();
     let mut i = 0;
     let mut arg_idx = 0;
@@ -86,7 +93,8 @@ fn interpolate_format(fmt: &str, args: &[&dyn std::fmt::Display]) -> String {
             match bytes[i + 1] {
                 b's' | b'd' | b'f' => {
                     if arg_idx < args.len() {
-                        output.push_str(&format!("{}", args[arg_idx]));
+                        // Infallible: `fmt::Write for String` never errors.
+                        let _ = write!(output, "{}", args[arg_idx]);
                         arg_idx += 1;
                     }
                     i += 2;
@@ -310,122 +318,6 @@ pub unsafe extern "C" fn axle_libc_stdin() -> *mut libc::FILE {
 pub struct StringStruct {
     pub ptr: *mut c_char,
     pub len: i64,
-}
-
-/// Thin `String` wrapper over [`write_string_bytes`].
-fn write_string_struct(out: *mut StringStruct, s: String) {
-    write_string_bytes(out, &s.into_bytes());
-}
-
-/// Byte-exact writer for the `sret` output location: copies `bytes`
-/// verbatim (no UTF-8 validation / lossy re-encoding) into a fresh
-/// `[ i64 len | bytes | NUL ]` allocation, so `axle_string_concat` and the
-/// `axle_*_to_string` shims preserve non-UTF-8 content and interior NULs.
-/// Out-parameter (not a by-value return) because a by-value
-/// `-> StringStruct` uses a hidden `sret` pointer on Windows x64 while
-/// axle_codegen declares a plain `{ ptr, i64 }` value-return — the ABI
-/// mismatch would segfault the call.
-fn write_string_bytes(out: *mut StringStruct, bytes: &[u8]) {
-    if out.is_null() {
-        return;
-    }
-    let len = bytes.len() as i64;
-    // SAFETY: `out` checked above; `alloc_string` writes the shared
-    // `[ i64 len | bytes | NUL ]` layout and returns the data pointer (or
-    // null on OOM), released by the codegen-emitted `axle_string_free`.
-    unsafe {
-        let ptr = crate::marshal::alloc_string(bytes) as *mut c_char;
-        if ptr.is_null() {
-            *out = StringStruct {
-                ptr: std::ptr::null_mut(),
-                len: 0,
-            };
-            return;
-        }
-        *out = StringStruct { ptr, len };
-    }
-}
-
-/// string_concat(out, a_ptr, a_len, b_ptr, b_len)
-#[no_mangle]
-pub extern "C" fn axle_string_concat(
-    out: *mut StringStruct,
-    a: *const c_char,
-    a_len: i64,
-    b: *const c_char,
-    b_len: i64,
-) {
-    if a.is_null() || b.is_null() {
-        if !out.is_null() {
-            // SAFETY: `out` is non-null per the guard above.
-            unsafe {
-                *out = StringStruct {
-                    ptr: std::ptr::null_mut(),
-                    len: 0,
-                };
-            }
-        }
-        return;
-    }
-    // A negative length is a corrupt input: clamp to 0 rather than wrap the
-    // sign bit into a gigantic `from_raw_parts` span.
-    let a_len = a_len.max(0) as usize;
-    let b_len = b_len.max(0) as usize;
-    // Refuse a combined capacity that overflows `usize` or exceeds the
-    // `isize::MAX` ceiling a single allocation/slice may describe; either
-    // would under-allocate and let the copies overrun the heap.
-    let cap = match a_len
-        .checked_add(b_len)
-        .filter(|&n| n <= isize::MAX as usize)
-    {
-        Some(c) => c,
-        None => {
-            write_string_struct(out, String::new());
-            return;
-        }
-    };
-    let mut result = Vec::with_capacity(cap);
-    // SAFETY: `a`/`b` are non-null (guarded above); the lengths are clamped
-    // non-negative and their sum fits `isize::MAX`, so each `from_raw_parts`
-    // describes a valid span.
-    unsafe {
-        result.extend_from_slice(std::slice::from_raw_parts(a as *const u8, a_len));
-        result.extend_from_slice(std::slice::from_raw_parts(b as *const u8, b_len));
-    }
-    // Byte-exact (a `from_utf8_lossy` round-trip would mangle non-UTF-8).
-    write_string_bytes(out, &result);
-}
-
-/// i64_to_string(out, v)
-#[no_mangle]
-pub extern "C" fn axle_i64_to_string(out: *mut StringStruct, v: i64) {
-    write_string_struct(out, v.to_string());
-}
-
-/// f64_to_string(out, v)
-#[no_mangle]
-pub extern "C" fn axle_f64_to_string(out: *mut StringStruct, v: f64) {
-    write_string_struct(out, v.to_string());
-}
-
-/// bool_to_string(out, v)  (0=false, non-zero=true)
-#[no_mangle]
-pub extern "C" fn axle_bool_to_string(out: *mut StringStruct, v: i32) {
-    write_string_struct(
-        out,
-        if v != 0 {
-            "true".to_string()
-        } else {
-            "false".to_string()
-        },
-    );
-}
-
-/// char_to_string(out, v) — `v` is a Unicode codepoint.
-#[no_mangle]
-pub extern "C" fn axle_char_to_string(out: *mut StringStruct, v: i32) {
-    let ch = char::from_u32(v as u32).unwrap_or(char::REPLACEMENT_CHARACTER);
-    write_string_struct(out, ch.to_string());
 }
 
 // ============ Memory / Ownership ============

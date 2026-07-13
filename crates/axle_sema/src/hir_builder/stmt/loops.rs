@@ -63,6 +63,7 @@ pub(crate) fn while_stmt(
         HirStmtKind::While(HirWhileStmt {
             condition: cond,
             body: body_hir,
+            bounds_prechecks: Vec::new(),
             meta: axle_hir::HirLoopMeta::from_source_hint(vectorize_hint),
         }),
         span,
@@ -161,6 +162,9 @@ pub(crate) fn for_of(
                 pattern: pat,
                 iterable: iter,
                 body,
+                // Empty until `hir_analyses::loop_bounds_hoist` proves the
+                // loop bound against each array indexed by the induction var.
+                bounds_prechecks: Vec::new(),
                 // Default false; populated by
                 // `analysis::loop_shape::run` after the body is final.
                 has_outer_continue: false,
@@ -186,6 +190,28 @@ fn bind_induction_range(
     let axle_hir::HirExprKind::RangeBinary(rb) = &iter.kind else {
         return;
     };
+    // `for i in L..arr.length` — a literal, non-negative lower bound and a
+    // dynamic `.length` upper bound. Pins `i >= L` numerically and records
+    // the symbolic `i < length(arr)`, together the proof that elides the
+    // per-iteration bounds guard on `arr[i]`. Only the **exclusive** range
+    // is sound: `L..=arr.length` would let `i == length`, one past the end.
+    if let axle_hir::HirExprKind::IntLiteral(lo) = &rb.lo.kind {
+        if let axle_hir::HirExprKind::ArrayLen(recv) = &rb.hi.kind {
+            if !rb.inclusive && *lo >= 0 {
+                if let Some(key) = crate::hir_builder::bounds::len_key_of(recv) {
+                    ctx.fn_ctx.bounds_scope.bind_local(
+                        *id,
+                        IntRange {
+                            lo: Some(*lo),
+                            hi: None,
+                        },
+                    );
+                    ctx.fn_ctx.bounds_scope.bind_len_bound(*id, key);
+                }
+            }
+            return;
+        }
+    }
     let (axle_hir::HirExprKind::IntLiteral(lo), axle_hir::HirExprKind::IntLiteral(hi)) =
         (&rb.lo.kind, &rb.hi.kind)
     else {

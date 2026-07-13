@@ -16,14 +16,15 @@
 
 ## Résumé
 
-L'axe stripping/sections d'Axle est **à moitié câblé** : le linker Unix
+L'axe stripping/sections d'Axle reste **à moitié câblé** : le linker Unix
 demande `--gc-sections` (linker.rs:320) mais l'émission objet ne
 positionne **jamais** `function-sections`/`data-sections` — donc le GC
 de sections ne peut rien rogner à l'intérieur du seul objet Axle (tout
-le code dans un `.text` monolithique). Le strip se limite à
-`--strip-debug` : la table de symboles complète (`.symtab`/`.strtab`,
-tous les noms manglés) reste dans le binaire de release. Pas d'ICF, pas
-de `--as-needed`, `.eh_frame` émis inconditionnellement malgré un
+le code dans un `.text` monolithique). Le strip conditionnel
+(`--strip-all` release / `--strip-debug` sous `AXLE_DEBUG_INFO`) et
+`--as-needed` sont posés. Restent ouverts : pas de function-sections (le
+maillon qui rend `--gc-sections` opérant), pas d'ICF Unix (Windows
+`/OPT:ICF` posé), `.eh_frame` émis inconditionnellement malgré un
 `nounwind` correctement stampé. Côté positif : aucun DWARF n'est émis
 (pas de `DIBuilder`), donc « debug-info en release » est un **non-gap**
 vérifié, et macOS bénéficie déjà du dead-strip fonction-par-fonction
@@ -32,9 +33,7 @@ natif de ld64 — ce qui souligne l'asymétrie Linux.
 | Prio | Finding | Cœur |
 |---|---|---|
 | **P1-hot** | `function-sections`/`data-sections` jamais activés → `--gc-sections` inerte sur l'objet Axle | object.rs:211-220 vs linker.rs:320 |
-| **P1-hot** | Table de symboles jamais strippée (`--strip-debug` seul) | linker.rs:321 / 317-318 |
-| **P2** | Pas d'ICF (`--icf=safe`) → doublons de generics monomorphisés | linker.rs:303-343 |
-| **P2** | Pas de `--as-needed` → 5 `DT_NEEDED` toujours enregistrés | linker.rs:335-339 |
+| **P2** | Pas d'ICF Unix (`--icf=safe`) → doublons de generics monomorphisés (Windows `/OPT:ICF` déjà posé) | linker.rs:303-343 |
 | **P2** | `.eh_frame` async-unwind émis même pour binaires 100 % `nounwind` | object.rs:211-220 ; declare.rs:200-213 |
 | **P3** | `internal_linkage_default` défaut `false` → chemins non-CLI sans internalize/DCE | compiler/mod.rs:61 |
 | **P3** | Aucun pin de reproductibilité (`--build-id`/timestamps) | linker.rs:303-343 |
@@ -89,43 +88,6 @@ function-sections ni l'interaction avec `--gc-sections`.
 
 ---
 
-### [P1-hot] — **crates/axle_codegen/src/binary/linker.rs:321** (et 317-318 macOS)
-
-**Gap.** Le seul stripping de release est `-Wl,--strip-debug`
-(linker.rs:321) sur Unix non-macOS, et `-Wl,-S` sur macOS
-(linker.rs:318). `--strip-debug`/`-S` retirent les sections `.debug_*`
-mais **conservent la table de symboles** (`.symtab`/`.strtab`) : tous
-les noms manglés Axle (`__axle_stdlib_*`, fns user internalisées ou non)
-restent dans le binaire produit. Aucun `--strip-all`/`-s` (Unix) ni
-`-x` (strip des symboles locaux, macOS) n'est jamais passé — `grep
-"strip-all|strip_all"` = zéro. Le binaire de release embarque donc une
-`.symtab` complète sans valeur d'exécution.
-
-Nuance importante : codegen **n'émet aucun DWARF** (`grep DIBuilder|
-create_debug_info|llvm.dbg` = zéro sur `crates/axle_codegen/src`). Donc
-`--strip-debug` ne défend que contre les `.debug_*` provenant des
-staticlibs `libaxle_runtime.a`/stdlib, pas contre une DI émise par
-Axle. Le vrai poids résiduel évitable est la **table de symboles**, pas
-le debug.
-
-**Fix.** Pour un build de release sans demande de profilage, passer
-`-Wl,--strip-all` (Unix) / `-Wl,-x` ou `strip -x` (macOS) **gated** sur
-l'absence de `AXLE_DEBUG_INFO` (le même sentinel honoré par
-`axle profile`, linker.rs:218) — car `axle profile` (blondie) **a besoin
-des symboles** pour résoudre les stacks. Donc : strip-all par défaut,
-strip-debug seul quand `AXLE_DEBUG_INFO` est posé.
-
-**Gain attendu.** Taille binaire : suppression de `.symtab`/`.strtab`
-(de l'ordre de dizaines à centaines de Ko selon le nombre de fns et la
-longueur des noms manglés). Démarrage : table de symboles plus petite à
-mapper. Aucun impact perf d'exécution (symboles non utilisés au
-runtime), pure réduction de poids.
-
-**Ref.** object-emit.md ne couvre pas le stripping ; linker.rs:216-220
-documente déjà le sentinel `AXLE_DEBUG_INFO` (réutilisable comme gate).
-
----
-
 ### [P2] — **crates/axle_codegen/src/binary/linker.rs:303-343** (configure_unix_linker)
 
 **Gap.** Aucun `--icf` (Identical Code Folding) n'est passé à lld
@@ -149,30 +111,6 @@ Synergie avec [P1] function-sections (ICF opère mieux quand chaque fn
 est isolable).
 
 **Ref.** linker.md (chemin lld) ; aucune mention d'ICF dans les docs.
-
----
-
-### [P2] — **crates/axle_codegen/src/binary/linker.rs:335-339**
-
-**Gap.** Le chemin Unix lie **inconditionnellement**
-`-lpthread -ldl -lm -lrt -lutil` (linker.rs:335-339), sans
-`-Wl,--as-needed`. Chaque `-l` non résolu par un symbole réellement
-référencé devient malgré tout une entrée `DT_NEEDED` dans l'exécutable
-ELF → coût de chargement (résolution dynamique au démarrage) et
-dépendances runtime superflues pour un binaire qui n'utilise, p.ex., ni
-threads ni `util`.
-
-**Fix.** Insérer `-Wl,--as-needed` **avant** la liste des `-l`
-(et éventuellement `-Wl,--no-as-needed` après si une lib doit rester
-forcée). Le linker n'enregistre alors un `DT_NEEDED` que pour les libs
-satisfaisant effectivement un symbole.
-
-**Gain attendu.** Démarrage : moins d'objets partagés à mapper/relocate
-au load. Taille : marginale (entrées dynamiques). Robustesse : limite
-l'écueil musl déjà documenté en commentaire (linker.rs:328-334) où
-`-lrt`/`-lutil` n'existent pas séparément.
-
-**Ref.** linker.rs:328-334 (commentaire musl sur ces mêmes libs).
 
 ---
 
@@ -292,24 +230,17 @@ fermer la check-list « comdat/dedup » de la lentille.
    macOS (`-dead_strip`, ld64). Plus gros levier taille+link, faible
    surface de code. Dépend d'une seam `TargetOptions` `(à confirmer)`.
 
-2. **[P1-hot] Stripper la table de symboles** en release
-   (linker.rs:321), gated sur `AXLE_DEBUG_INFO` (déjà honoré
-   linker.rs:218) pour préserver `axle profile`. Retrait direct de
-   `.symtab`/`.strtab`. Aucun DWARF Axle à craindre (non-gap vérifié).
+2. **[P2] ICF `--icf=safe` côté Unix/lld** (linker.rs:303-343) pour
+   dédupliquer les generics monomorphisés — synergique avec [P1]. Vérifier
+   l'émission `.llvm_addrsig` `(à confirmer)`. Le chemin Windows pose déjà
+   `/OPT:ICF`.
 
-3. **[P2] ICF `--icf=safe`** (linker.rs:335-339) pour dédupliquer les
-   generics monomorphisés — synergique avec [P1]. Vérifier l'émission
-   `.llvm_addrsig` `(à confirmer)`.
-
-4. **[P2] `-Wl,--as-needed`** avant les 5 `-l` inconditionnels
-   (linker.rs:335-339) → moins de `DT_NEEDED`, démarrage allégé.
-
-5. **[P2] Désactiver les tables d'unwind asynchrones** pour les binaires
+3. **[P2] Désactiver les tables d'unwind asynchrones** pour les binaires
    100 % `nounwind` (object.rs:211-220 + fait `may_throw` déjà stampé,
    declare.rs:200-213) → retrait `.eh_frame`/`.eh_frame_hdr`. Donne enfin
    un effet objet au `nounwind` correctement stampé.
 
-6. **[P3]** Durcir le défaut `internal_linkage_default` (mod.rs:61) pour
+4. **[P3]** Durcir le défaut `internal_linkage_default` (mod.rs:61) pour
    les chemins non-CLI ; **[P3]** `--build-id=none` pour la
    reproductibilité ; **[P3]** comdat = non-gap (architecture
    mono-module).
