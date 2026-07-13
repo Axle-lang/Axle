@@ -69,14 +69,24 @@
 //!
 //! ## Scope
 //!
-//! Covers map (`d[i] = s[i] ⊕ c`), zip-map (`d[i] = s1[i] ⊕ s2[i]`) and
-//! AXPY (`d[i] = a*s1[i] + s2[i]`) — anything built from same-index
-//! loads, loop-invariant scalar splats, and `+ - * /`. Pure-unary maps
-//! (`d[i] = -s[i]`) need a vector unary op the HIR has no node for and
-//! are left scalar. A constant trip count too small to fill even a
-//! baseline vector is left scalar (not worth the tail); a runtime trip
-//! count is always rewritten (the main loop runs zero times for a small
-//! `n`).
+//! Two body shapes are recognised:
+//!
+//! - **Element-wise store** (this module + [`emit`]): map
+//!   (`d[i] = s[i] ⊕ c`), zip-map (`d[i] = s1[i] ⊕ s2[i]`) and AXPY
+//!   (`d[i] = a*s1[i] + s2[i]`) — anything built from same-index loads,
+//!   loop-invariant scalar splats, and `+ - * /`. Pure-unary maps
+//!   (`d[i] = -s[i]`) need a vector unary op the HIR has no node for and
+//!   are left scalar.
+//! - **Integer accumulator reduction** ([`reduce`]): `acc = acc + <expr
+//!   in s[i]>` over an **integer** accumulator local, lowered to a vector
+//!   accumulator plus a `.sum()` horizontal fold and a seeded scalar
+//!   tail. Integer `+` only — the cross-lane fold reassociates the sum,
+//!   which is exact for two's-complement integers but illegal for floats
+//!   under `FpMode::Contract`.
+//!
+//! A constant trip count too small to fill even a baseline vector is left
+//! scalar (not worth the tail); a runtime trip count is always rewritten
+//! (the main loop runs zero times for a small `n`).
 //!
 //! Pipeline placement: `run_post_check`, after `monotonic_break` and
 //! before `slot_class` — `slot_class` then observes the vector loop's
@@ -102,6 +112,7 @@
 
 mod emit;
 mod legality;
+mod reduce;
 
 use axle_common::SimdCapabilities;
 use axle_diagnostics::Span;
@@ -205,10 +216,18 @@ struct VectorPlan {
 
 impl Vectorizer<'_> {
     /// `Some(Block{ vector_main; scalar_tail })` when `stmt` is a
-    /// vectorisable element-wise `for`; `None` otherwise.
+    /// vectorisable `for` — either the element-wise store form
+    /// (`d[i] = <expr in s[i]>`) or the integer-accumulator reduction
+    /// (`acc = acc + <expr in s[i]>`); `None` otherwise. The two shapes
+    /// are mutually exclusive (store targets `HirLValue::Index`, the
+    /// reduction targets `HirLValue::Local`), so the store form is tried
+    /// first and the reduction only when it declines.
     fn try_vectorize(&mut self, stmt: &HirStmt) -> Option<HirStmt> {
-        let plan = self.analyze(stmt)?;
-        self.emit(plan)
+        if let Some(plan) = self.analyze(stmt) {
+            return self.emit(plan);
+        }
+        let plan = self.analyze_reduction(stmt)?;
+        self.emit_reduction(plan)
     }
 
     /// Legality + classification. Returns a [`VectorPlan`] only for a
