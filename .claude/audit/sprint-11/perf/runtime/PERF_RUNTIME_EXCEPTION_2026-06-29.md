@@ -27,10 +27,9 @@ d'objet exception sur le chemin non-throwing), mais le coût se déplace
 | Prio | Finding | Coût | Chemin |
 |---|---|---|---|
 | **P1-hot** | `axle_has_exception()` est un **appel de fonction out-of-line** dans la staticlib (pas un load TLS inliné), émis après chaque appel may-throw | call/ret + résolution TLS + load par poll, sur le chemin chaud de toute fonction may-throw | hot |
-| **P2** | Deux slots thread-local distincts (`CURRENT_EXCEPTION` + `CURRENT_EXCEPTION_CLASS_ID`), chacun via son propre `.with()` → 2 résolutions de clé TLS par primitive | 2× accès TLS dans `__axle_throw`, `axle_take_exception`, et le take-into-SSA de l'unwind | tiède/froid |
 | **P2** | `readonly` coarse sur le poll empêche le folding de polls consécutifs au-delà d'un appel ; pas de `memory(inaccessiblemem: read)` (inkwell 0.9) | polls redondants non éliminés ; ordonnancement bridé | hot |
 | **P3** | `axle_native_throw` (+ `marshal::raise`) : malloc d'un buffer message frais + free du précédent (+ 2 `CString`) **par throw natif** | ~3 malloc + 1 free par raise natif | froid |
-| **P3** | Unwind-edge : codegen appelle `CURRENT_EXCEPTION_CLASS_ID` **puis** `TAKE_EXCEPTION` = 2 appels out-of-line + 2 accès TLS là où un take combiné `(ptr, class)` suffirait | 2 appels par edge d'unwind | froid |
+| **P3** | Unwind-edge : codegen appelle `CURRENT_EXCEPTION_CLASS_ID` **puis** `TAKE_EXCEPTION` = 2 appels out-of-line là où un take combiné `(ptr, class)` suffirait | 2 appels par edge d'unwind | froid |
 | **OK** | Happy path confirmé zéro-coût (poll skip si `!may_throw`), branche unwind tagguée cold (`branch_weights`), `nounwind` appliqué partout, `panic=abort` (pas de tables d'unwind) | — | — |
 
 ---
@@ -106,10 +105,8 @@ may-throw en boucle, aucune exception levée » via `axle bench`.
     readonly: true, ..STUB } ),
 ```
 
-**Coût.** Le poll porte bien `readonly` (le commentaire de
-`post_call_check.rs:22-27` qui dit « the attribute is absent » est
-**imprécis** : `readonly` *est* stampé ; ce qui manque c'est le
-qualificatif fin `memory(inaccessiblemem: read)`). Avec le coarse
+**Coût.** Le poll porte `readonly` ; ce qui manque c'est le qualificatif fin
+`memory(inaccessiblemem: read)`. Avec le coarse
 `readonly`, LLVM considère que le poll **lit toute la mémoire** : il ne
 peut donc pas (a) fusionner deux polls séparés par un appel intermédiaire
 (l'appel peut écrire le slot — correct), mais surtout (b) il ne peut pas
@@ -134,44 +131,6 @@ suppression de l'appel rend le folding « gratuit ».
 appel intermédiaire ; meilleur ordonnancement sur le chemin chaud.
 Secondaire tant que P1 n'est pas fait (le coût dominant reste l'appel).
 **Ref.** `runtime_attrs.rs:70-76,85-107`, `post_call_check.rs:20-27`.
-
----
-
-### [P2] — **slot.rs:16-25,48-56,80-83** (deux slots TLS, deux résolutions de clé)
-
-```rust
-thread_local! {
-    static CURRENT_EXCEPTION: Cell<*mut u8> = const { Cell::new(null_mut()) };
-    static CURRENT_EXCEPTION_CLASS_ID: Cell<u32> = const { Cell::new(NO_CLASS_ID) };
-}
-```
-
-**Coût.** L'état d'une exception en vol est un couple `(ptr, class_id)`
-toujours écrit/lu **ensemble**, mais réparti sur **deux** thread-locals
-distincts. Chaque primitive paie donc deux accès TLS séparés (deux
-`.with()`, deux résolutions de clé, deux loads/stores) :
-`__axle_throw` écrit les deux (`slot.rs:81-82`), `axle_take_exception`
-en lit/efface deux (`slot.rs:49-54`), et le take-into-SSA de l'unwind
-appelle `CURRENT_EXCEPTION_CLASS_ID` puis `TAKE_EXCEPTION` (deux symboles
-runtime → deux accès TLS). Les deux Cells sont `const`-init donc LLVM
-peut générer un accès TLS direct (pas de `__tls_get_addr` guard), mais
-ça reste deux adressages TLS distincts au lieu d'un.
-
-**Fix.** Fusionner en un seul thread-local :
-`static CURRENT: Cell<(*mut u8, u32)>` (ou un petit `#[repr(C)]
-struct ExcSlot { ptr, class }`). `__axle_throw` fait un store unique,
-`axle_take_exception` un load+clear unique. Sémantiquement identique
-(au plus une exception en vol par thread, invariant déjà documenté
-`slot.rs:7-9`). Bonus : `axle_has_exception` peut lire le seul slot
-fusionné. Combiné avec P1, le flag de présence peut même devenir le
-champ `class_id != NO_CLASS_ID` ou un byte dédié.
-
-**Gain attendu.** Une résolution TLS au lieu de deux dans `__axle_throw`
-(chemin throw, tiède) et dans `take_exception` (unwind, froid) — gain
-modéré, surtout structurel/lisibilité. Le throw lui-même n'est pas le
-hot path. **À confirmer** que LLVM ne fusionnait pas déjà les deux accès
-const-TLS adjacents.
-**Ref.** `slot.rs:16-25,48-56,66-67,80-83`, `post_call_check.rs:140-166`.
 
 ---
 
@@ -226,9 +185,10 @@ appel de trop.
 **Fix.** Ajouter une primitive `axle_take_exception_full() -> (ptr, u32)`
 (ou via out-param) qui lit les deux champs et clear en un seul accès TLS,
 utilisée par l'edge d'unwind ; garder `CURRENT_EXCEPTION_CLASS_ID`
-non-clearing pour le seul cas dispatch-compare. Avec le slot fusionné
-(P2), c'est un load+clear unique. Froid → gain marginal en wallclock,
-mais réduit le nombre de symboles franchis sur la propagation.
+non-clearing pour le seul cas dispatch-compare. L'état d'exception vit déjà
+dans un unique `Cell<(*mut u8, u32)>` (C-ABI inchangée), donc `take_full` est
+un load+clear unique. Froid → gain marginal en wallclock, mais réduit le
+nombre de symboles franchis sur la propagation.
 
 **Gain attendu.** 1 appel + 1 accès TLS économisés par edge d'unwind
 (chemin froid). Faible impact wallclock ; surtout cohérence avec P2.
@@ -279,15 +239,9 @@ mais réduit le nombre de symboles franchis sur la propagation.
 2. **[P2] Folding/ordonnancement bridé par le `readonly` coarse**
    (`runtime_attrs.rs:85-96`) — résolu *gratuitement* par le fix P1 (un
    `load` TLS se fold nativement) ; sinon attendre le builder
-   `memory(inaccessiblemem: read)` d'inkwell. Corriger au passage le
-   commentaire imprécis de `post_call_check.rs:22-27` (« attribute absent »
-   alors que `readonly` est bien stampé).
+   `memory(inaccessiblemem: read)` d'inkwell.
 
-3. **[P2] Deux slots TLS séparés** (`slot.rs:16-25`) → fusionner en un
-   `Cell<(*mut u8, u32)>` : une résolution TLS au lieu de deux dans
-   `__axle_throw`/`take`. Structurel, gain modéré, prépare P1 et P3.
-
-4. **[P3] froids** : alloc par throw natif (`native_throw.rs:123-135`,
+3. **[P3] froids** : alloc par throw natif (`native_throw.rs:123-135`,
    `marshal/exception.rs:107-124` — recycler le buffer + éviter les 2
    `CString`) et take-into-SSA en deux appels (`post_call_check.rs:140-166`
    — primitive `take_full` combinée). Impact wallclock faible (chemin

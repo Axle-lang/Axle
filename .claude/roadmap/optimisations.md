@@ -355,17 +355,7 @@ peut émettre du SIMD partiel : 4 accumulateurs scalaires en parallèle
 
 Ce qui est **sorti des huit fiches `audit/sprint-11/perf/sema-hir/`** sans
 être implémenté. Chaque entrée dit ce qui bloque, pas seulement ce qui
-manque. Les fiches réécrites portent le détail par finding.
-
-### Encore ouverts, effort M
-
-| Item | Où | Ce qui bloque |
-|---|---|---|
-| Réductions entières auto-vectorisées | `auto_vectorize::analyze` | `analyze` exige une lvalue `HirLValue::Index` ; `acc = acc + a[i]*b[i]` a une lvalue `Local` et n'est couvert **par aucune** des deux passes (l'hypothèse « c'est `auto_vectorize` qui s'en occupe » est fausse). `VectorOp::Sum` existe et codegen sait réduire. À livrer en **entier seulement** : la réduction flottante réassocie, illégale sous `FpMode::Contract`, et rien ne peut atteindre `Fast` (`@fast` non branché). |
-| CSE atteint l'arith sous un porteur | `cse.rs` collecte | La descente s'arrête sur `Index` / `Call` / `Cast` / `Field` (`trivial_leaf_children` rend `None`). `a[i*4] = a[i*4 + 1]` recalcule `i*4`. Élargir la **collecte** (gardée par `is_read_only_expr`), pas `build_key` ni la garde `writes`. Mémoïser `Key` par `HirNodeId` dans le même passage. |
-| Invalidation CSE sensible à la position | `cse.rs` `collect_writes` | L'ensemble des écritures est whole-block : une écriture **postérieure** tue un CSE légitime. Enregistrer l'indice du premier write par binding, autoriser le CSE avant. |
-| `array_idioms` sur le `for` C-style | `array_idioms/mod.rs` | `try_rewrite_for_of` ne matche que `ForOf`. La boucle indexée classique est la forme d'init/copie la plus répandue. Normaliser `init: i=lo` / `cond: i<hi` / `update: i=i+1` vers le même `HirRangeBinary` + induction, puis réutiliser la suite telle quelle. Pas unitaire ascendant, borne hoistable. |
-| Corps en expression-finale | `inline_trivial`, `self_tail_call` | `split_trailing_expr` (`hir_builder/stmt/block.rs`) lifte un trailing expr dans `body.result` ; les trois gates exigent `body.result.is_none()`. Le volet inline est déjà couvert par la « shape 4 » (`inline_decision`, tout corps ≤ 16 stmts reçoit `Always`) ; viser la **TRE expression-bodied**, que LLVM ne capte pas. |
+manque. Les fiches portent le détail par finding.
 
 ### Ouverts, effort L — prérequis manquant
 
@@ -388,10 +378,11 @@ manque. Les fiches réécrites portent le détail par finding.
 | Item | Raison |
 |---|---|
 | `SharedAlloc` → `HeapOwned` | L'escape est function-local ; un alias hors-vue casserait le refcount (UAF / double-free). |
+| `MallocArray` → tier arène (alloc-routing F5) | Le codegen n'a **pas** de tier array-arène : `aggregates/array/repeat.rs` hard-error sur `HirAllocStrategy::ArenaBump` (verrouillé par test). Stamper `ArenaBump` = miscompile, violerait « sema décide / codegen transcrit ». |
 | `x * (2^k ± 1)` → shift+add | Exact sous wrap, mais gain target-dépendant : un `imul` pipeliné bat souvent shift+add sur cœur OoO. À gater derrière un bench. |
 | Réductions **flottantes** | Réassociation illégale sous `FpMode::Contract`, et `@fast` n'est pas branché : aucune source ne peut opter-in. |
 | `uninit_alloc` sur compte dynamique | **Finding fantôme.** Sema rejette `T[n]` à compte non-littéral (`array_repeat_non_const`, E0001), donc un `ArrayRepeat` symbolique n'existe pas dans un programme valide. Le tableau dynamique est `malloc<T>(n)` → `MallocArray`, routé `LibcMalloc` / `HugeAlloc` — jamais `calloc`. Il n'y a aucun memset à supprimer. |
-| `monotonic_break` : lambda global kill | Précision, faible fréquence. |
+| `monotonic_break` : ne tuer que le flag *libre* dans le corps de lambda | Précision résiduelle (la capture per-closure via `lambda_captured` est en place) ; faible fréquence. |
 | `uninit_alloc` : cover multi-store | La preuve de couverture d'index ne vaut pas son coût. |
 
 ### Bugs ouverts trouvés pendant le sprint

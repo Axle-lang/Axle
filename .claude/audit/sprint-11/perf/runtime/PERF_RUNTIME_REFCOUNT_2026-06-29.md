@@ -33,7 +33,6 @@ laissent le runtime choisir une variante moins chère ou qui suppriment l'opéra
 | **P1-hot** | Atomique systématique même pour un `Shared<T>` thread-local prouvable | stamp sema `thread_escapes` → variante `Rc` non-atomique |
 | **P1-hot** | inc/dec émis en `call` out-of-line, jamais inlinés (pas de `#[inline]`, pas d'émission inline codegen) | `#[inline]` runtime + émission `atomicrmw` inline en codegen |
 | **P1-hot** | Garde `is_null()` sur chaque inc/dec d'un `HeapShared` prouvé non-null (`abi_attrs.nonnull`) | variante `_nonnull` ou émission sans garde quand non-`Nullable` |
-| **P2** | Branche de drop (`dec == 1`) sans `branch_weights` — chemin froid non marqué | metadata `branch_weights` cold + `#[cold]` interne |
 | **P2** | inc/dec redondants sur arg passé en *borrow* (le callee ne retient pas) | convention d'appel `consumes`/`borrows` par param |
 | **P2** | Check overflow `prev == u32::MAX` sur chaque inc — branche présente, non froide | factoriser l'abort en helper `#[cold] #[inline(never)]` |
 | **P3** | False sharing : compteurs header dans la même cache-line que le payload | (trade-off ABI — note seulement) |
@@ -152,35 +151,6 @@ et synergique avec l'inlining (corps plus court = inline plus probable). (à con
 
 **Ref.** `abi-attributes.md` (`nonnull` ⇐ `HeapShared`, table §"Derivation rules") ;
 `shared-refcount.md` §"Drop pipeline" (locals `HeapShared`).
-
----
-
-### [P2] — **alloc/refcount.rs:98-106** + **refcount.rs:239** — branche de drop sans `branch_weights`
-
-**Coût.** Le dec retourne `i32`, et codegen émet `icmp eq i32 %rc, 1` puis
-`build_conditional_branch(is_zero, drop_bb, end_bb)` (`alloc/refcount.rs:98-106`)
-**sans metadata `!prof branch_weights`**. Côté runtime, `if prev == 1 { fence; 1 }
-else { 0 }` (`refcount.rs:239-244`) est lui aussi un `if` nu. Le dernier-drop est
-l'événement *rare* (la grande majorité des dec ne libèrent pas) : c'est un chemin
-froid. Sans poids, LLVM peut placer `drop_bb` (dtor + `axle_shared_free`, du code
-volumineux) sur la ligne d'icache chaude, et ne le marque pas pour l'exclusion
-d'inlining. Le chemin chaud (« pas le dernier ») n'est alors pas garanti
-straight-line.
-
-**Fix.** Attacher `branch_weights` (chaud = `end_bb`, froid = `drop_bb`) sur le
-`build_conditional_branch` du dec — c'est le pendant exact de la politique
-`cold`/`branch_weights` déjà appliquée aux gardes overflow/OOM/bounds (cf. le
-catalogue `cold` de `runtime_attrs.rs:117-162` pour les chemins throw/panic). Côté
-runtime, marquer la branche `prev == 1` froide (factorisation de la queue de drop
-ou hint `cold`). Le fait « le drop est froid » est statique et universel pour le
-refcount, donc stampable sans analyse de flot.
-
-**Gain attendu.** Meilleure disposition de code (drop hors icache chaud), chemin
-chaud du dec en straight-line, inlining des appelants amélioré. Pas de changement
-sémantique. (à confirmer par lecture asm `--emit=asm`.)
-
-**Ref.** `runtime_attrs.rs` §`cold` (l. 42-48 + entrées throw/panic) ;
-`alloc/refcount.rs:96-106` (branche émise sans poids).
 
 ---
 
@@ -322,26 +292,23 @@ pour le réduire sans rien casser.
    (refcount.rs:167/208). Fait `nonnull` déjà disponible (`abi_attrs`). Branche
    supprimée + pointeur `nonnull` exploitable, corps plus court (pro-inline).
 
-4. **[P2] `branch_weights` cold sur la diamond de drop** (alloc/refcount.rs:98-106 ;
-   refcount.rs:239). Le dernier-drop est froid ; le marquer sort le dtor+free de
-   l'icache chaud. Zéro changement sémantique, lecture asm pour valider.
-
-5. **[P2] Convention `borrows`/`consumes` par paramètre `HeapShared`**
+4. **[P2] Convention `borrows`/`consumes` par paramètre `HeapShared`**
    (origine `refcount_balance`). Élide les paires inc/dec sur les args empruntés
    (net-zéro actuel) — précisément les atomiques chères. Attribut sema voisin de
    `ParamAbiAttrs`, défaut conservateur `consumes`.
 
-6. **[P2] Abort overflow/underflow en helper `#[cold] #[inline(never)]`**
+5. **[P2] Abort overflow/underflow en helper `#[cold] #[inline(never)]`**
    (refcount.rs:194/236/288). Conditionne un corps inliné minimal pour (2). Garde la
    sûreté anti-UAF.
 
-7. **[P3] False sharing / relectures / debug_assert** : notes, pas d'action par
+6. **[P3] False sharing / relectures / debug_assert** : notes, pas d'action par
    défaut (trade-off ABI, sûreté, ou zéro-coût release).
 
-**Invariant transversal :** chaque proposition (1)(3)(5) est un *fait stampé en sema*
-lu par codegen (CONV-001), jamais une dérivation côté codegen ; (2)(4)(6) sont des
-politiques d'émission/runtime qui préservent l'ordering `Arc`. **Aucune ne relâche un
-ordering atomique** — relâcher `Release`→`Relaxed` sur le dec serait un UAF, et
-n'est pas proposé. Toutes nécessitent une baseline `axle bench` (churn de `Shared`)
+**Invariant transversal :** chaque proposition (1)(3)(4) est un *fait stampé en sema*
+lu par codegen (CONV-001), jamais une dérivation côté codegen ; (2)(5) sont des
+politiques d'émission/runtime qui préservent l'ordering `Arc`. La diamond de drop
+porte déjà ses `branch_weights` (`BranchProfile::RuntimeErrorGuard`), sortant le
+dtor+free de l'icache chaud. **Aucune proposition ne relâche un ordering atomique**
+— relâcher `Release`→`Relaxed` sur le dec serait un UAF, et n'est pas proposé. Toutes nécessitent une baseline `axle bench` (churn de `Shared`)
 avant/après pour confirmer le gain hors bruit ; les chiffres ci-dessus sont des
 ordres de grandeur (à confirmer), pas des mesures.

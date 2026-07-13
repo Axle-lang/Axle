@@ -21,21 +21,23 @@ Le pipeline de link est correct et défensif (sélection linker par *target*,
 gc-sections, strip-debug, lookup relocatable). Mais il **laisse sur la table
 les leviers perf de linkage runtime les plus rentables** : tout est compilé
 `RelocMode::PIC` (donc binaire PIE sur Linux → indirection PLT/GOT sur **chaque
-appel runtime chaud** + relocations au démarrage), les symboles natifs chauds
+appel runtime chaud** + relocations au démarrage) et les symboles natifs chauds
 du runtime (`axle_refcount_increment/decrement`, `axle_arena_allocate`,
 `axle_shared_alloc`) vivent dans `libaxle_runtime.a` **en code natif non
-inlinable** (seuls les deux modules `.axle` console/lang sont en bitcode), et le
-link traîne `-lrt -lutil -lpthread -ldl -lm` **sans `--as-needed`** ni
-`--exclude-libs` ni `-z now`.
+inlinable** (seuls les deux modules `.axle` console/lang sont en bitcode). Le
+link pose désormais `--as-needed` (les `-lrt`/`-lutil` redondants retombent du
+`NEEDED`) et `--exclude-libs,ALL` ; reste le binding lazy par défaut (pas de
+`-z now`, subsumé par F1).
 
 - **P1 (hot)** — F1 `RelocMode::PIC` codé en dur → PIE → indirection PLT sur les
   appels runtime chauds + relocs au démarrage ; F2 refcount/arena natifs hors
   bitcode → jamais inlinés/LTO dans les boucles chaudes user.
-- **P2** — F3 pas de `-Wl,--as-needed` (DT_NEEDED inutiles) ; F4 `-lrt`/`-lutil`
-  redondants sur glibc ≥ 2.34 ; F5 pas de `-Wl,--exclude-libs,ALL` (dynsym
-  gonflé, pas de direct-binding) ; F6 binding lazy par défaut, pas de `-z now`.
+- **P2** — F6 binding lazy par défaut, pas de `-z now` (subsumé par F1).
+  (`--as-needed` et `--exclude-libs,ALL` sont désormais posés ; les `-lrt`/`-lutil`
+  redondants retombent du `NEEDED` via `--as-needed`.)
 - **P3** — F7 `.a` runtime bâti `target-cpu=generic`, non re-tuné au `--native`
-  user ; F8 pas d'ICF (`--icf=all`) ; F9 `CodeModel::Small` validé (pas un gap).
+  user ; F8 pas d'ICF Unix (`--icf=all`) ; F9 `CodeModel::Small` validé (pas un
+  gap).
 
 ---
 
@@ -126,72 +128,6 @@ chemin le plus exécuté du modèle mémoire 4-tiers (heap shared / arène).
 
 ---
 
-### [P2] — **linker.rs:335-339** — pas de `-Wl,--as-needed` : tous les libs deviennent DT_NEEDED
-**Gap.** `configure_unix_linker` ajoute inconditionnellement
-`-lpthread -ldl -lm -lrt -lutil` (`linker.rs:335-339`). Sans `--as-needed`, lld
-insère une entrée **DT_NEEDED** pour chacune **même si aucun symbole n'en est
-référencé**. Au démarrage, le dynamic loader doit `mmap` + traiter chaque objet
-partagé listé (résolution de la table, application des relocs de la lib). Pour un
-binaire Axle qui n'utilise ni threads ni `libutil`, ce sont des bibliothèques
-chargées pour rien.
-
-**Fix.** Encadrer les `-l*` par `-Wl,--as-needed` (et éventuellement
-`-Wl,--no-as-needed` rétabli après si une lib doit rester forcée). lld ne garde
-alors un DT_NEEDED que si un symbole indéfini est effectivement satisfait par la
-lib.
-**Gain attendu.** Startup : moins d'objets partagés à charger/relocaliser avant
-`main` (gain net et reproductible sur les binaires courts, typiques des
-micro-bench `axle bench`). Aucun effet sur le hot-path après démarrage.
-**Ref.** `linker.rs:328-339` ; doc linker.md §"Unix".
-
----
-
-### [P2] — **linker.rs:338-339** — `-lrt` / `-lutil` redondants sur glibc ≥ 2.34
-**Gap.** Depuis glibc 2.34, les symboles de `librt` (`clock_*`, `shm_*`,
-timers POSIX) et de `libutil` sont **repliés dans `libc.so.6`** ; `librt.so` /
-`libutil.so` ne sont plus que des stubs vides conservés pour compat. Les pulls
-explicites `linker.rs:338` (`-lrt`) et `linker.rs:339` (`-lutil`) ajoutent donc
-deux DT_NEEDED qui ne résolvent rien sur une distro moderne. Le commentaire
-amont (`linker.rs:328-334`) reconnaît déjà le caractère « usually pulled in
-transitively » mais les garde « explicit » par prudence musl.
-
-**Fix.** Combiné à F3 (`--as-needed`), ces deux entrées disparaîtraient
-automatiquement quand aucun symbole n'est requis. Idéalement, per-target lib
-list (glibc moderne : drop `-lrt -lutil` ; musl : déjà fold dans libc) — la TODO
-est notée dans le commentaire mais non implémentée.
-**Note watchdog.** `tools/check_single_libc_binding.sh` ne voit **que** les
-`@link_name(...)` côté `.axle` (`ffi/*`) ; ces pulls driver-level
-(`-lrt`/`-lutil`/`-lm`) lui sont **invisibles**. La dédup libc est donc garantie
-côté surface Axle mais pas côté ligne de commande linker — angle mort à
-documenter.
-**Gain attendu.** Startup : −2 DT_NEEDED sur la cible glibc moderne (mineur mais
-gratuit). Aucun risque correctness (les symboles restent dans libc).
-**Ref.** `linker.rs:328-339` ; `tools/check_single_libc_binding.sh`.
-
----
-
-### [P2] — **linker.rs:303-343** — pas de `-Wl,--exclude-libs,ALL` : symboles runtime/stdlib exportés dans `.dynsym`
-**Gap.** Les staticlibs `libaxle_runtime.a` / `libaxle_stdlib.a` apportent une
-foule de symboles `axle_*` / `__axle_*`. Sans `--exclude-libs,ALL`, lld peut
-laisser certains de ces symboles dans la **table de symboles dynamiques**
-(`.dynsym`) de l'exécutable. Effets : `.dynsym`/`.dynstr` plus gros (binaire +
-lourd → plus de pages à mapper au démarrage), et surtout l'éditeur de liens
-dynamique doit considérer ces symboles comme **interposables**, ce qui empêche
-le *direct binding* et peut maintenir une indirection GOT là où un binding local
-suffirait. `internalize_post_link` (`post_link.rs:25`) ne traite **que** le
-module LLVM user, pas le code natif des `.a` — il ne peut donc pas cacher ces
-symboles.
-
-**Fix.** Sur ELF, ajouter `-Wl,--exclude-libs,ALL` (cache de la table dynamique
-tout symbole provenant d'archives statiques). Compatible avec le statut
-« exécutable autonome » du binaire Axle (rien n'a besoin de `dlopen` les
-symboles runtime).
-**Gain attendu.** Startup : `.dynsym` réduit → moins à charger ; et, conjugué à
-F1 (Static), favorise le binding local direct (moins d'indirection résiduelle).
-**Ref.** `linker.rs:303-343`, `post_link.rs:25-38`.
-
----
-
 ### [P2] — **linker.rs:313-343** — binding paresseux par défaut, pas de `-z now` / RELRO
 **Gap.** Aucun `-Wl,-z,now` ni `-Wl,-z,relro`. Le binding **lazy** par défaut
 laisse la résolution PLT des symboles runtime au **premier appel** (latence sur
@@ -259,20 +195,16 @@ Aucune action ; mentionné pour fermer la question « code model » de la lentil
 |---|------|---------------|--------|----------------------------|
 | F1 | **P1-hot** | object.rs:217 ; pipeline.rs:106,166 ; lib.rs:183 | `RelocMode::Static`/`-no-pie` pour exe ELF (garder PIC pour blobs bitcode) | hot : −PLT/GOT sur appels runtime ; startup : −relocs PIE |
 | F2 | **P1-hot** | runtime/lib.rs:46 ; runtime/Cargo.toml | refcount/arena natifs en bitcode (fold + inline + internalize) ou LTO d'archive | hot : inline inc/dec & bump-alloc dans boucles chaudes |
-| F3 | P2 | linker.rs:335-339 | `-Wl,--as-needed` autour des `-l*` | startup : −DT_NEEDED inutiles |
-| F4 | P2 | linker.rs:338-339 | drop `-lrt`/`-lutil` (glibc ≥2.34) ; invisible au watchdog libc | startup : −2 DT_NEEDED |
-| F5 | P2 | linker.rs:303-343 | `-Wl,--exclude-libs,ALL` | startup : .dynsym ↓ ; favorise direct-binding |
 | F6 | P2 | linker.rs:313-343 | `-z now`/`-z relro` (subsumé par F1 ; sinon si PIE imposé) | first-call latency ↓ ; durcissement |
 | F7 | P3 | runtime/Cargo.toml ; Cargo.toml:124 | `.a` runtime non re-tuné `--native` (recouvert par F2) | marginal (memcpy/arène) |
-| F8 | P3 | linker.rs:316-322 | `-Wl,--icf=all` | taille ↓ → I-cache/startup léger |
+| F8 | P3 | linker.rs:316-322 | `-Wl,--icf=all` Unix | taille ↓ → I-cache/startup léger |
 | F9 | — | object.rs:218 | `CodeModel::Small` validé | (rien) |
 
 **Ordre d'attaque recommandé.** F1 d'abord (le plus gros levier hot+startup, et
 préalable qui rend F6 caduc) ; mesurer `axle bench` + `--emit=asm` (disparition
 des `@plt`) avant/après. Puis F2 (structurel : exige de décider quoi fold en
-bitcode) pour faire tomber le coût d'appel runtime résiduel. Enfin le quartet
-linker bon-marché F3/F4/F5/F8 d'un seul tenant dans `configure_unix_linker`
-(`linker.rs:303-343`), bénéfice startup cumulatif et sans risque correctness.
+bitcode) pour faire tomber le coût d'appel runtime résiduel. Enfin F8 (`--icf=all`
+Unix) dans `configure_unix_linker` (`linker.rs:303-343`), sans risque correctness.
 Garde-fous : F1/F2 ne doivent jamais s'appliquer à `compile_hir_to_bitcode`
 (blobs reproductibles, doivent rester PIC/generic) ni aux cibles cross/Windows
 — router le choix comme un *fait* dérivé de `TargetSpec`+intention plutôt qu'un

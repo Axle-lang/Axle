@@ -21,8 +21,9 @@ L'infra metadata est solide et défensive (chaque attacheur garde-fou sa
 soundness : `underlying_load`, garde de largeur `!range`, `is_scalar_load` pour
 `!noundef`, power-of-two pour `!align`, garde d'opérande pour `distinct`). Les
 manques sont des **faits sema réels non propagés jusqu'au site d'attache**, pas
-des bugs. Aucune métadonnée **unsound** émise n'a été trouvée. Deux dérives
-doc↔code sont à corriger (commentaires qui sur-promettent).
+des bugs. Aucune métadonnée **unsound** émise n'a été trouvée. La doc
+`metadata.md` décrit l'état réel (les `!range` induction et `!invariant.load`
+string-globals ne sont pas câblés — la doc le dit).
 
 **Priorisation :**
 
@@ -31,8 +32,8 @@ doc↔code sont à corriger (commentaires qui sur-promettent).
     d'entiers / variable d'induction.
 - **P2** — 1 finding
   - [P2-5] `!invariant.load` limité au tag RTTI + longueur de tableau ; champs
-    user immuables et globales string non couverts (dérive doc : « String
-    globals » annoncé câblé, ne l'est pas).
+    user immuables non couverts (les globales string sont déjà émises
+    `constant`, une garantie plus forte, cf. metadata.md §`!invariant.load`).
 - **P3** — 2 findings
   - [P3-8] `!noalias` seulement via `@noalias` + `own<T>` solitaire ; les
     `borrow` prouvés non-aliasants par l'escape analysis ne l'obtiennent pas.
@@ -73,8 +74,8 @@ corps de boucle borné), (3) choisir une jump-table sur un `match` dont le
 scrutinee est borné. Sur du code boucle-lourd et match-lourd (le cœur d'un
 compilateur), c'est le gain le plus large des findings ; classé hot.
 
-**Réf.** metadata.md §`!range` (« Induction bounds: `!{i32 0, i32 max+1}` when
-computed by `bounds::infer` ») — décrit un comportement non encore câblé.
+**Réf.** metadata.md §`!range` (qui note que les ranges induction/entier général
+ne sont pas encore alimentés faute d'un champ HIR persistant).
 
 **Investigué, différé.** Une expérience `opt -O3` montre que mem2reg retire la
 métadonnée des seuls loads que l'analyse sait borner : le câblage serait donc
@@ -85,14 +86,13 @@ ouvert.
 
 ### [P2-5] — **optimization/metadata/invariant_md.rs:9-17 ; expr/rtti.rs:57 ; mem/index/gep.rs:262**
 
-**Métadonnée manquante + dérive doc.** `!invariant.load` n'est posé que sur deux
-sites : le tag RTTI (`expr/rtti.rs:57`) et le header de longueur de tableau
-(`mem/index/gep.rs:262`). Le doc du module (metadata.md §`!invariant.load`)
-annonce « String globals (constants in `.rodata`) » comme site câblé — aucun
-appel `invariant_md::` n'existe dans le lowering des strings (grep vide). Dérive
-doc↔code. Surtout, les **champs user immuables** (un champ jamais re-stocké après
-construction, p.ex. les champs d'un objet sans setter, ou un `let` non réassigné)
-ne portent pas `!invariant.load`.
+**Métadonnée manquante.** `!invariant.load` n'est posé que sur deux sites : le
+tag RTTI (`expr/rtti.rs:57`) et le header de longueur de tableau
+(`mem/index/gep.rs:262`). Les globales string n'en portent pas — et n'en ont pas
+besoin : leurs backing globals sont émis `constant`, garantie d'immutabilité plus
+forte (la doc le dit). Le manque réel est ailleurs : les **champs user immuables**
+(un champ jamais re-stocké après construction, p.ex. les champs d'un objet sans
+setter, ou un `let` non réassigné) ne portent pas `!invariant.load`.
 
 **Fait sema.** La mutabilité d'un champ / la non-réassignation d'un local sont
 des faits que l'ownership/mutability walker de sema peut établir (un champ qui
@@ -107,8 +107,7 @@ quand la globale est découverte. Gain net sur les boucles qui relisent un champ
 immuable à chaque itération. P2 (nécessite une nouvelle analyse de mutabilité de
 champ ; soundness critique — un faux invariant sur un champ muté = miscompile).
 
-**Réf.** metadata.md §`!invariant.load` (liste « String globals » comme câblé —
-à corriger).
+**Réf.** metadata.md §`!invariant.load`.
 
 **Investigué, différé.** Un champ reste inscriptible via un `Deref` aliasé ; une
 version sound exige donc une preuve d'escape/alias complète, pas une simple
@@ -172,15 +171,12 @@ comme observation. Reste ouvert.
 | # | Prio | Site | Métadonnée | Fait sema (existant ?) | Action (sema d'abord) |
 |---|---|---|---|---|---|
 | P1-1 | hot | range_md.rs:14 / read.rs:51 | `!range` entiers/induction | `bounds::infer` IntRange — **oui**, non propagé | stamper `value_range` sur les loads, lire dans `typed_load` — inerte tant que mem2reg strippe la métadonnée |
-| P2-5 | P2 | invariant_md.rs:9 | `!invariant.load` champs immuables | mutabilité de champ — **à créer** | analyse de non-réassignation → stamp load_attr (+ fix doc string-globals) ; sound seulement avec preuve d'alias complète |
+| P2-5 | P2 | invariant_md.rs:9 | `!invariant.load` champs immuables | mutabilité de champ — **à créer** | analyse de non-réassignation → stamp load_attr ; sound seulement avec preuve d'alias complète |
 | P3-8 | P3 | annotated.rs:1 | `noalias` sur borrows disjoints | escape analysis — **partiel** | élargir stamp `abi_attrs.noalias` ; requiert analyse whole-program des sites d'appel |
 | P3-9 | P3 | llvm_helpers.rs:135 | align opérande scalaire (hors-md) | alignement alloca — **oui** | propager l'align de l'alloca au load scalaire |
 
-**Dérives doc↔code à corriger en même temps que le fix** (CONV-035) :
-1. metadata.md §`!invariant.load` — « String globals » listé câblé, ne l'est
-   pas. → [P2-5].
-2. metadata.md §`!range` — « Induction bounds … when computed by `bounds::infer` »
-   décrit un câblage absent. → [P1-1].
+La doc `metadata.md` décrit déjà l'état réel des deux sites (`!range` induction
+non alimenté ; globales string en `constant`, pas de `!invariant.load`).
 
 **Soundness — aucun cas unsound émis aujourd'hui.** Les sites les plus risqués
 des futurs fixes : [P2-5] (`!invariant.load` sur un champ en réalité muté =
