@@ -57,6 +57,33 @@ impl HirVisit for Collector {
     }
 }
 
+/// Fold the writes performed by a standalone expression into `deps`.
+///
+/// A C-style `for`'s `update` slot (`i = i + 1`, `i++`) reassigns the
+/// induction counter — and may write more — but lives outside
+/// `body.stmts`, so [`collect`] never sees it. This applies the same
+/// `record_binding_write` rule the body walk uses, so the caller can fold
+/// the update's writes in before partitioning the body.
+pub(super) fn add_expr_writes(expr: &HirExpr, deps: &mut LoopDeps) {
+    let mut w = ExprWrites { deps };
+    w.visit_expr(expr);
+}
+
+struct ExprWrites<'a> {
+    deps: &'a mut LoopDeps,
+}
+
+impl HirVisit for ExprWrites<'_> {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        record_binding_write(
+            expr,
+            &mut self.deps.mutated_locals,
+            &mut self.deps.mutated_params,
+        );
+        walk_hir_expr(self, expr);
+    }
+}
+
 /// Fold a `for-of` induction pattern's bound local(s) into the loop's
 /// variant set — they change every iteration. Takes the whole
 /// [`LoopDeps`] carrier (not its `mutated_locals` field) so the
@@ -154,6 +181,17 @@ fn computes_something(e: &HirExpr) -> bool {
 pub(super) fn body_writes_memory(body: &HirBlock) -> bool {
     let mut f = MemoryWriteFinder { found: false };
     f.visit_block(body);
+    f.found
+}
+
+/// `true` when a standalone expression can write memory a hoisted load
+/// might read — the per-expression sibling of [`body_writes_memory`],
+/// sharing its [`MemoryWriteFinder`]. Used for a C-style `for`'s `update`
+/// slot, which sits outside `body.stmts` yet may store through a place or
+/// call before the next iteration.
+pub(super) fn expr_writes_memory(expr: &HirExpr) -> bool {
+    let mut f = MemoryWriteFinder { found: false };
+    f.visit_expr(expr);
     f.found
 }
 
@@ -344,6 +382,54 @@ mod tests {
         // An init built from the induction is therefore not external.
         let e = arith(ArithOp::Add, local(4), local(9));
         assert!(!operands_all_external(&e, &deps));
+    }
+
+    fn assign(id: u32, value: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::Unit,
+            HirExprKind::Assign(axle_hir::HirAssignExpr {
+                target: axle_hir::HirLValue::Local(LocalId::new(id)),
+                value: Box::new(value),
+            }),
+        )
+    }
+
+    #[test]
+    fn test_add_expr_writes_records_reassigned_local() {
+        // A `for` update `i = i + 1` reassigns `i`; folding it into the
+        // deps marks `i` variant so an init reading it can't hoist.
+        let mut deps = LoopDeps::default();
+        add_expr_writes(
+            &assign(4, arith(ArithOp::Add, local(4), local(9))),
+            &mut deps,
+        );
+        assert!(deps.mutated_locals.contains(&LocalId::new(4)));
+        let reads_i = arith(ArithOp::Mul, local(4), local(7));
+        assert!(!operands_all_external(&reads_i, &deps));
+    }
+
+    #[test]
+    fn test_expr_writes_memory_false_for_pure_update() {
+        // `i = i + 1` writes only a local binding, no memory place.
+        let update = assign(4, arith(ArithOp::Add, local(4), local(9)));
+        assert!(!expr_writes_memory(&update));
+    }
+
+    #[test]
+    fn test_expr_writes_memory_true_for_store_through_place() {
+        // `*p = v` stores through a place — a hoisted load could go stale.
+        let store = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::Unit,
+            HirExprKind::Assign(axle_hir::HirAssignExpr {
+                target: axle_hir::HirLValue::Deref(Box::new(local(3))),
+                value: Box::new(local(2)),
+            }),
+        );
+        assert!(expr_writes_memory(&store));
     }
 
     #[test]

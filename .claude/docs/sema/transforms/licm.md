@@ -37,11 +37,26 @@ A top-level `let x = e` in a loop body is hoistable iff:
 
 `invariance::collect(body)` builds a `LoopDeps` of the body's mutated
 locals / params + body-declared locals; for a `for-of` it folds the
-induction pattern into the mutated set. `pull_invariants` then partitions
-each `while` / `for-of` body's top-level statements into hoistable and
-residual, emitting the hoistable ones into the pre-header. The driver
-visits bottom-up (`walk_stmt_rewrite`), so a **nested** loop hoists into
-its own pre-header first and a chain settles over the nesting.
+induction pattern into the mutated set. `drain_hoistable` then partitions a
+loop body's top-level statements into hoistable and residual, emitting the
+hoistable ones into the pre-header. The driver visits bottom-up
+(`walk_stmt_rewrite`), so a **nested** loop hoists into its own pre-header
+first and a chain settles over the nesting.
+
+All four loop kinds are covered:
+
+- `while` / `for-of` — `pull_invariants` (the `for-of` folds its induction
+  pattern in via `add_induction`).
+- `do-while` — reuses the `while` path (`pull_invariants` with no
+  pattern). Its body runs at least once, so the hoist is even safer than
+  for `while`.
+- C-style `for` — `pull_for_loop_invariants`, gated on the `init`
+  declaring a fresh local. That local is the induction counter (folded
+  into the variant set like a `for-of` pattern); the `update` slot lives
+  outside `body.stmts`, so its writes (`add_expr_writes`) and its memory
+  stores (`expr_writes_memory`) are folded in by hand before partitioning.
+  A `for` with no fresh-local `init` (`for (; cond; )`) is left untouched —
+  no counter to exclude means soundness cannot be guaranteed.
 
 ## Soundness
 
@@ -69,9 +84,11 @@ its own pre-header first and a chain settles over the nesting.
 - Invariant loads out of a body that writes memory (no alias analysis).
 - Invariant pure calls: `HirProgram::purity` and `HirFunction::may_throw`
   carry the fact, but the pass has no access to the `HirProgram`.
-- `do-while` and the C-style `for` (its `init` / update slots sit outside
-  `body.stmts`, so `collect` never sees them).
-- The loop condition and the `for-of` iterable.
+- A C-style `for` whose `init` declares no fresh local (`for (; cond; )`):
+  with no known counter local, the header slots cannot be excluded soundly.
+- The loop condition, the `for-of` iterable, and the C-style `for`'s own
+  header slots (`init` / `update` are analysed, but nothing is hoisted
+  *out of* them).
 
 ## Pipeline placement
 
