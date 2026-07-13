@@ -224,50 +224,6 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr, ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
-    // --- String Conversions ---
-    // These all take an out-pointer to a `StringStruct` (16 bytes) as
-    // their first argument rather than returning the struct by value.
-    // Rust's `extern "C"` on Windows x64 uses a hidden `sret` pointer
-    // for returns that don't fit in two registers, whereas LLVM's
-    // direct struct-return emits a register pair — the two ABIs
-    // disagree and the call segfaults. Passing the output location
-    // explicitly sidesteps the mismatch on every platform.
-    RuntimeFnDef {
-        axle_name: fn_name::STRING_CONCAT,
-        llvm_symbol: symbol::STRING_CONCAT,
-        params: &[
-            ParamTy::Ptr,
-            ParamTy::Ptr,
-            ParamTy::I64,
-            ParamTy::Ptr,
-            ParamTy::I64,
-        ],
-        ret: ReturnTy::Void,
-    },
-    RuntimeFnDef {
-        axle_name: fn_name::I64_TO_STRING,
-        llvm_symbol: symbol::I64_TO_STRING,
-        params: &[ParamTy::Ptr, ParamTy::I64],
-        ret: ReturnTy::Void,
-    },
-    RuntimeFnDef {
-        axle_name: fn_name::F64_TO_STRING,
-        llvm_symbol: symbol::F64_TO_STRING,
-        params: &[ParamTy::Ptr, ParamTy::F64],
-        ret: ReturnTy::Void,
-    },
-    RuntimeFnDef {
-        axle_name: fn_name::BOOL_TO_STRING,
-        llvm_symbol: symbol::BOOL_TO_STRING,
-        params: &[ParamTy::Ptr, ParamTy::I32],
-        ret: ReturnTy::Void,
-    },
-    RuntimeFnDef {
-        axle_name: fn_name::CHAR_TO_STRING,
-        llvm_symbol: symbol::CHAR_TO_STRING,
-        params: &[ParamTy::Ptr, ParamTy::I32],
-        ret: ReturnTy::Void,
-    },
     // --- Memory/Ownership ---
     RuntimeFnDef {
         axle_name: fn_name::ARENA_ALLOCATE,

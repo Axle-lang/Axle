@@ -295,9 +295,8 @@ safe, bounded residuals were closed; a few remain deferred with a reason.
   redevient leaf ; invariante du module de nouveau exacte) ; packing `mark`
   saturé en release ; `mutex` `UNLOCKS++` déplacé après les gardes d'erreur ;
   `arena.rs` end-addr en `usize` ; `from_rust`/`from_bytes` renvoient le
-  sentinel null sur NUL interne (plus de clobber d'exception) ; `axle_string_concat`
-  byte-exact (fin du `from_utf8_lossy`) ; `raise` tronque les NUL internes (classe
-  jamais vidée) ; commentaire `decode_byte_len` honnête.
+  sentinel null sur NUL interne (plus de clobber d'exception) ; `raise` tronque
+  les NUL internes (classe jamais vidée) ; commentaire `decode_byte_len` honnête.
 - **Project** : garde de slice `blank_uses` (plage inversée) ; snap frontière
   char UTF-8 avant tout slice ; `canon` repli lexical déterministe (plus de
   double-merge) ; manifest malformé → `lib.axle` si `main.axle` absent ; clé de
