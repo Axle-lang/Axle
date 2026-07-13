@@ -39,6 +39,7 @@ use super::runtime_call::{emit_runtime_guard, RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::labels;
 use axle_codegen_kernel::expect_int;
 use axle_common::abi::fn_name;
@@ -305,7 +306,14 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
     let drop_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_DROP_BB);
     let end_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_END_BB);
-    cg.ir().cond_br(is_last, drop_bb, end_bb)?;
+    let drop_br = cg.ir().cond_br(is_last, drop_bb, end_bb)?;
+    // Tag `drop_bb` (the last-strong edge, `is_last == true`) as the cold
+    // arm: for aliased `shared<T>` a decrement is usually *not* the last
+    // reference, so the destructor + `axle_shared_free` sequence stays off
+    // the hot dec path. The `RuntimeErrorGuard` profile `(1, 1000)` puts
+    // the weight on the false (continue) edge — the same cold-when-true
+    // shape the inc/dec overflow guards in this file already carry.
+    branch_weights::attach(cg.context, drop_br, BranchProfile::RuntimeErrorGuard);
 
     cg.ir().position(drop_bb);
     // Acquire fence on the last-drop edge, mirroring the runtime's
