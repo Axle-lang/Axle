@@ -83,10 +83,16 @@ Common pattern:
 
 `loops/idiom.rs` lowers `HirStmtKind::ArrayFill` and `HirStmtKind::ArrayCopy`
 to `@llvm.memset` / `@llvm.memcpy`. Sema's `hir_passes::array_idioms`
-recognised the source-level pattern and pre-stamped both the
-extracted memset byte (`HirArrayFillStmt.fill_byte`) and the lowering
-shape (`HirArrayCopyStmt.lower_mode: ArrayBulkMode`). Codegen reads
-the variant and emits — no shape inspection at lowering time.
+recognised the source-level pattern (from a `for-of` or a normalised
+C-style `for`) and pre-stamped both the settled memset byte
+(`HirArrayFillStmt.fill_byte: FillByte`) and the lowering shape
+(`HirArrayCopyStmt.lower_mode: ArrayBulkMode`). Codegen reads the variant
+and emits — no shape inspection at lowering time.
+
+`FillByte::Const(b)` passes a constant `i8` to the memset;
+`FillByte::Runtime(expr)` — reserved for a single-byte element — lowers
+`expr` once and normalises it to the `i8` memset operand (a `bool`/`i1`
+zero-extends, an `i8` is used as-is).
 
 `ArrayBulkMode::Inline { bytes }` routes through `@llvm.memcpy.inline`
 for small constant byte counts ; `RuntimeIntrinsic` falls back to

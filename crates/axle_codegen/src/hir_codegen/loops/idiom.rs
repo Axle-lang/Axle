@@ -20,20 +20,32 @@ use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::expect_int;
 use axle_hir::{
-    ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirExpr, HirRangeBinary, HirType,
+    ArrayBulkMode, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirExpr, HirRangeBinary, HirType,
 };
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-/// Entry point for `HirStmtKind::ArrayFill`. Sema's
-/// `transforms::array_idioms` extracted the memset byte at synthesis
-/// time and stamped it on `af.fill_byte`; codegen reads the field
-/// directly instead of re-running `extract_fill_byte`.
+/// Entry point for `HirStmtKind::ArrayFill`. Sema's `array_idioms`
+/// settled the memset byte at synthesis time and stamped it on
+/// `af.fill_byte`; codegen reads the field directly instead of
+/// re-deriving it (CONV-001).
+///
+/// [`FillByte::Const`] passes a constant `i8` straight to the memset.
+/// [`FillByte::Runtime`] — reserved for a single-byte element — lowers
+/// the carried expression once and normalises it to the `i8` memset
+/// operand (a `bool`/`i1` value zero-extends; an `i8` is used as-is).
 pub(in crate::hir_codegen) fn lower_array_fill<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     af: &HirArrayFillStmt,
 ) -> Result<(), CodegenError> {
-    let byte = cg.context.i8_type().const_int(af.fill_byte as u64, false);
+    let byte = match &af.fill_byte {
+        FillByte::Const(b) => cg.context.i8_type().const_int(*b as u64, false),
+        FillByte::Runtime(expr) => {
+            let raw = cg.lower_int(expr)?;
+            cg.ir()
+                .int_z_extend_or_bit_cast(raw, cg.context.i8_type(), labels::LL_ZEXT)?
+        }
+    };
     emit_memset_for_range(cg, &af.dst, &af.range, &af.elem_ty, byte)
 }
 
@@ -348,8 +360,8 @@ mod tests {
     fn array_fill_dynamic_range_clamps_count_to_nonneg() {
         use crate::hir_codegen::compile_hir_to_module;
         use axle_hir::{
-            HirArrayFillStmt, HirFunction, HirParameter, HirProgram, HirRangeBinary, HirStmt,
-            HirStmtKind, ParamId,
+            FillByte, HirArrayFillStmt, HirFunction, HirParameter, HirProgram, HirRangeBinary,
+            HirStmt, HirStmtKind, ParamId,
         };
         use inkwell::context::Context;
 
@@ -378,7 +390,7 @@ mod tests {
                 signedness: axle_hir::RangeSignedness::default(),
             },
             value: mk_expr(HirExprKind::IntLiteral(0), HirType::I32),
-            fill_byte: 0,
+            fill_byte: FillByte::Const(0),
         };
         let f = HirFunction {
             name: "f".into(),
@@ -408,6 +420,71 @@ mod tests {
         assert!(
             ir.contains("memset"),
             "array fill must still emit a memset; IR:\n{ir}"
+        );
+    }
+
+    /// A `FillByte::Runtime` over an `i8` buffer lowers to a memset whose
+    /// byte operand is the (once-evaluated) runtime value, not a
+    /// constant — the single-byte fast path for a non-literal fill.
+    #[test]
+    fn array_fill_runtime_byte_lowers_to_memset() {
+        use crate::hir_codegen::compile_hir_to_module;
+        use axle_hir::{
+            FillByte, HirArrayFillStmt, HirFunction, HirParameter, HirProgram, HirRangeBinary,
+            HirStmt, HirStmtKind, ParamId,
+        };
+        use inkwell::context::Context;
+
+        let span = Span::dummy();
+        let mk_expr = |kind, ty| HirExpr::new(HirNodeId::new(0), span, ty, kind);
+
+        // `fn f(arr : own<i8>, b : i8)` — the fill byte is the runtime
+        // parameter `b`, replicated across a static `0..8` range.
+        let arr_ty = HirType::HeapOwned(Box::new(HirType::I8));
+        let param = |id, name: &str, ty| HirParameter {
+            id,
+            name: name.into(),
+            ty,
+            ownership: axle_common::OwnershipKind::Borrowed,
+            span,
+            ..Default::default()
+        };
+        let byte_val = mk_expr(HirExprKind::Param(ParamId::new(1)), HirType::I8);
+        let fill = HirArrayFillStmt {
+            dst: mk_expr(HirExprKind::Param(ParamId::new(0)), arr_ty.clone()),
+            elem_ty: HirType::I8,
+            range: HirRangeBinary {
+                inclusive: false,
+                lo: Box::new(mk_expr(HirExprKind::IntLiteral(0), HirType::I64)),
+                hi: Box::new(mk_expr(HirExprKind::IntLiteral(8), HirType::I64)),
+                signedness: axle_hir::RangeSignedness::default(),
+            },
+            value: byte_val.clone(),
+            fill_byte: FillByte::Runtime(byte_val),
+        };
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::Unit,
+            params: vec![
+                param(ParamId::new(0), "arr", arr_ty),
+                param(ParamId::new(1), "b", HirType::I8),
+            ],
+            body: axle_hir::HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::ArrayFill(fill), span)],
+                span,
+            ),
+            ..Default::default()
+        };
+
+        let ctx = Context::create();
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let m = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+        m.verify().expect("valid IR");
+        let ir = m.print_to_string().to_string();
+        assert!(
+            ir.contains("memset"),
+            "runtime-byte array fill must emit a memset; IR:\n{ir}"
         );
     }
 }
