@@ -178,6 +178,7 @@ mod tests {
         let inner = stmt(HirStmtKind::While(HirWhileStmt {
             condition: expr(HirType::Bool, HirExprKind::BoolLiteral(true)),
             body: block(vec![stmt(HirStmtKind::Continue)]),
+            bounds_prechecks: Vec::new(),
             meta: Default::default(),
         }));
         assert!(!annotated_flag(for_of(block(vec![inner]))));

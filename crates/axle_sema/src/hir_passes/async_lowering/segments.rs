@@ -66,6 +66,7 @@ pub(super) fn build_machine(
                 HirExprKind::BoolLiteral(true),
             ),
             body: HirBlock::new(vec![dispatch], span),
+            bounds_prechecks: Vec::new(),
             meta: Default::default(),
         }),
         span,

@@ -63,6 +63,7 @@ pub(crate) fn while_stmt(
         HirStmtKind::While(HirWhileStmt {
             condition: cond,
             body: body_hir,
+            bounds_prechecks: Vec::new(),
             meta: axle_hir::HirLoopMeta::from_source_hint(vectorize_hint),
         }),
         span,

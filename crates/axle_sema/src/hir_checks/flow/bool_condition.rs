@@ -100,6 +100,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition,
                 body: HirBlock::new(vec![], sp()),
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),

@@ -431,6 +431,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: node(HirType::Bool, HirExprKind::BoolLiteral(true)),
                 body: while_body,
+                bounds_prechecks: Vec::new(),
                 meta: HirLoopMeta::default(),
             }),
             Span::dummy(),
@@ -474,6 +475,7 @@ mod tests {
                     ],
                     Span::dummy(),
                 ),
+                bounds_prechecks: Vec::new(),
                 meta: HirLoopMeta::default(),
             }),
             Span::dummy(),
@@ -516,6 +518,7 @@ mod tests {
                     ],
                     Span::dummy(),
                 ),
+                bounds_prechecks: Vec::new(),
                 meta: HirLoopMeta::default(),
             }),
             Span::dummy(),

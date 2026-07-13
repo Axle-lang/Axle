@@ -70,6 +70,7 @@ fn while_with_break_compiles() {
                     vec![HirStmt::new(HirStmtKind::Break, Span::dummy())],
                     Span::dummy(),
                 ),
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             Span::dummy(),

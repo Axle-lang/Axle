@@ -1,0 +1,88 @@
+//! Loop bounds-check hoisting — replace a counted loop's per-iteration
+//! `arr[i]` guard with ONE precheck `n <= arr.length` before the loop.
+//!
+//! # Pipeline role
+//!
+//! The third bounds-elision analysis, beside [`super::range`] (interval
+//! proof for a static length) and [`super::bounds_dom`] (a dominated
+//! duplicate guard). Those target accesses provable *at compile time*;
+//! this one targets the counted loop `for (i of L..n) { arr[i] }` /
+//! `i = L; while (i < n) { arr[i]; i = i + s }` where the bound `n` is a
+//! runtime value unrelated to `arr.length`. A per-iteration `icmp uge i,
+//! length → trap` cannot be proved away — but it is loop-invariant: `i < n`
+//! for every iteration, so if `n <= length(arr)` holds once at entry, every
+//! `arr[i]` is in bounds. The pass stamps that single precheck onto the
+//! loop ([`HirForOfStmt::bounds_prechecks`] / [`HirWhileStmt`]) and flips
+//! each `arr[i]` guard to `Elided`; codegen emits the preheader trap and
+//! bare GEPs (CONV-001, no codegen shape decision).
+//!
+//! # Soundness (paramount)
+//!
+//! A wrongly-hoisted guard is an out-of-bounds access with the trap gone.
+//! Every gate below is a proof obligation; a loop is hoisted only when all
+//! hold (else it keeps every per-iteration guard):
+//!
+//!   * **`i >= 0` at every access** — the lower bound is a non-negative
+//!     literal (`for` range start / `while` init) and `i` only ever moves
+//!     up by a positive step, so `i >= L >= 0`.
+//!   * **`i < n` at every access** — `i < n` holds at body entry (the
+//!     guard) and `i` is unchanged until the trailing increment, so every
+//!     `arr[i]` sees `i < n`; `n <= length` then puts it in bounds.
+//!   * **Bound loop-invariant** — the bound is re-evaluated each iteration
+//!     but prechecked once, so it must reference no place the body
+//!     reassigns and contain no call (else it could grow past `length`).
+//!   * **Array length loop-invariant** — the body is **call-free** (a
+//!     callee / `spawn` / `await` could reallocate through an alias — the
+//!     concurrency escape too), the array is never reassigned / `&`-taken,
+//!     is not declared inside the body, and is not a **shared** object's
+//!     field ([`keys::field_base`]). An element store `arr[i] = …` is fine.
+//!
+//! A pure builtin / SIMD call (`sortKey`, `compare`) is exempt from the
+//! call gate — it computes over values and reaches no array binding.
+//!
+//! Concurrency: an unsynchronised concurrent mutation of a shared array is
+//! a data race (UB) with or without the guard, and the call / `spawn` /
+//! `await` gate plus the shared-field exclusion keep every case this pass
+//! *can* observe guarded. Like its siblings it only ever writes `Elided`.
+
+mod forof;
+mod keys;
+mod scan;
+mod whileloop;
+
+use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::{HirProgram, HirStmt, HirStmtKind};
+
+/// Stamp loop bounds prechecks across every function body.
+pub(crate) fn run(program: &mut HirProgram) {
+    for function in &mut program.functions {
+        let mut hoister = Hoister;
+        hoister.visit_block(&mut function.body);
+    }
+}
+
+/// Walks each body; at every counted loop attempts the hoist, then descends
+/// so nested loops are handled too. A `while`'s init lives in the enclosing
+/// block, so the hoister inspects the statement *sequence* (via
+/// [`whileloop::hoist_while_seq`]) rather than the `While` node alone.
+struct Hoister;
+
+impl HirVisitMut for Hoister {
+    fn visit_block(&mut self, block: &mut axle_hir::HirBlock) {
+        whileloop::hoist_while_seq(&mut block.stmts);
+        // Descend into every statement (nested loops / blocks) as usual.
+        for stmt in &mut block.stmts {
+            self.visit_stmt(stmt);
+        }
+        if let Some(result) = &mut block.result {
+            self.visit_expr(result);
+        }
+    }
+
+    fn visit_stmt(&mut self, stmt: &mut HirStmt) {
+        if let HirStmtKind::ForOf(fo) = &mut stmt.kind {
+            forof::hoist_for_of(fo);
+        }
+        walk_hir_stmt_mut(self, stmt);
+    }
+}

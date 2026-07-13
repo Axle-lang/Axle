@@ -1,0 +1,50 @@
+//! Hoisted loop bounds prechecks — the once-per-loop `bound <= arr.length`
+//! trap emitted in a loop's preheader, shared by the `for-of` range engine
+//! and the `while` / `for` builder.
+//!
+//! Sema (`hir_analyses::loop_bounds_hoist`) has already proved the bound
+//! loop-invariant and every candidate `arr[i]` covered by it, flipping
+//! those guards to `Elided`. This just transcribes the check (CONV-001).
+
+use super::ProgramCodegen;
+use crate::error::CodegenError;
+use crate::labels;
+use axle_codegen_kernel::expect_int;
+use axle_hir::HirBoundsPrecheck;
+use inkwell::IntPredicate;
+
+/// Emit `if (bound > arr.length) axle_panic_oob(bound, length)` for each
+/// stamped precheck, in the current (preheader) block. Each guard positions
+/// the builder on its `ok` block, so the last one is where the caller then
+/// branches into the loop header.
+///
+/// A **signed** compare (`bound sgt length`) is deliberate: the exclusive
+/// bound covers every index `i < bound`, an empty / negative bound accesses
+/// nothing and must not trap, and `bound <= length` (length `>= 0`) leaves
+/// it unguarded.
+pub(in crate::hir_codegen) fn emit_bounds_prechecks<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    prechecks: &[HirBoundsPrecheck],
+) -> Result<(), CodegenError> {
+    for pc in prechecks {
+        let bound = cg.lower_expr(&pc.bound)?;
+        let bound =
+            crate::hir_codegen::numeric::coerce_numeric(cg, bound, &axle_hir::HirType::I64)?;
+        let bound = expect_int(bound, "loop upper bound is an integer")?;
+        let len = crate::hir_codegen::mem::array_len(cg, &pc.receiver)?;
+        let len = expect_int(len, "array length is an integer")?;
+        let bad = cg
+            .ir()
+            .int_compare(IntPredicate::SGT, bound, len, labels::LL_IDX_BOUNDS_CMP)?;
+        crate::hir_codegen::runtime_call::emit_oob_guard(
+            cg,
+            bad,
+            bound,
+            len,
+            labels::LL_IDX_BOUNDS_PANIC,
+            labels::LL_IDX_BOUNDS_OK,
+            labels::LL_IDX_BOUNDS_CALL,
+        )?;
+    }
+    Ok(())
+}

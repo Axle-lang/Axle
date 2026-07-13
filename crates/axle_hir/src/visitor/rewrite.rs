@@ -343,6 +343,7 @@ mod tests {
                     HirExprKind::BoolLiteral(true),
                 ),
                 body: inner,
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             Span::dummy(),

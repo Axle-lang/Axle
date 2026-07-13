@@ -137,6 +137,10 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
         }
         HirStmtKind::While(w) => {
             v.visit_expr(&w.condition);
+            for pc in &w.bounds_prechecks {
+                v.visit_expr(&pc.receiver);
+                v.visit_expr(&pc.bound);
+            }
             v.visit_block(&w.body);
         }
         HirStmtKind::DoWhile(dw) => {
@@ -160,6 +164,7 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
             v.visit_expr(&fo.iterable);
             for pc in &fo.bounds_prechecks {
                 v.visit_expr(&pc.receiver);
+                v.visit_expr(&pc.bound);
             }
             v.visit_block(&fo.body);
         }

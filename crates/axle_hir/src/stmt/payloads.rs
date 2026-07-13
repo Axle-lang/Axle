@@ -159,6 +159,12 @@ impl HirLoopMeta {
 pub struct HirWhileStmt {
     pub condition: HirExpr,
     pub body: HirBlock,
+    /// Arrays whose length is prechecked once before the loop so their
+    /// `arr[i]` accesses skip the per-iteration guard — the counted
+    /// `i = L; while (i < n) { …; i = i + step }` shape recognised by
+    /// [`axle_sema::hir_analyses::loop_bounds_hoist`]. Empty otherwise.
+    #[serde(default)]
+    pub bounds_prechecks: Vec<HirBoundsPrecheck>,
     /// Shared loop-optimisation metadata. See [`HirLoopMeta`].
     pub meta: HirLoopMeta,
 }
@@ -183,16 +189,19 @@ pub struct HirForLoopStmt {
     pub meta: HirLoopMeta,
 }
 
-/// One array whose length must clear a `for-of` loop's exclusive upper
+/// One array whose length must clear a counted loop's exclusive upper
 /// bound before the loop runs — the hoisted, once-per-loop form of the
-/// per-iteration `arr[i]` bounds guard. `receiver` is the array place
-/// (a `Local` / `Param`); codegen loads its `.length` and traps when the
-/// loop bound exceeds it, after which every `arr[i]` in the body (with
-/// `i` the induction variable) is emitted with its guard `Elided`.
-/// Stamped by [`axle_sema::hir_analyses::loop_bounds_hoist`].
+/// per-iteration `arr[i]` bounds guard. `receiver` is the array place (a
+/// `Local` / `Param` / field of one); `bound` is the loop's strict upper
+/// bound (`n` in `for (i of L..n)` or `while (i < n)`). Codegen loads
+/// `receiver.length`, traps when `bound` exceeds it (a signed compare, so
+/// an empty / negative bound never traps), after which every `arr[i]` in
+/// the body (with `i` the induction variable) is emitted with its guard
+/// `Elided`. Stamped by [`axle_sema::hir_analyses::loop_bounds_hoist`].
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirBoundsPrecheck {
     pub receiver: HirExpr,
+    pub bound: HirExpr,
 }
 
 /// `for x of iterable { body }` payload.

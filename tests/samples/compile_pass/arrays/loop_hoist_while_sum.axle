@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 100
+// Loop bounds-check hoisting for a counted `while` — the dominant stdlib
+// loop shape (`i = 0; while (i < n) { …; i = i + 1 }`).
+//
+// `hir_analyses::loop_bounds_hoist` recognises the counted-loop pattern
+// (literal-zero init immediately before the loop, strict `i < n`, a single
+// trailing `i = i + 1`, `i` untouched elsewhere), proves the body call-free
+// and `a` unmutated, and lifts the `a[i]` guard to ONE preheader precheck
+// `n <= a.length` (verified: zero per-iteration `icmp uge`). 10+20+30+40 = 100.
+fn sum(a : i32[], n : i32) : i32 {
+    let total : i32 = 0;
+    let i : i32 = 0;
+    while (i < n) {
+        total = total + a[i];
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = [10, 20, 30, 40];
+    return sum(a, 4);
+}

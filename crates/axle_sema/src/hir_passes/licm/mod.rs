@@ -222,6 +222,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: local(99),
                 body: HirBlock::new(body, Span::new(0, 1)),
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             Span::new(0, 1),

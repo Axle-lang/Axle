@@ -397,6 +397,7 @@ mod tests {
                     result: None,
                     span: sp(),
                 },
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             sp(),

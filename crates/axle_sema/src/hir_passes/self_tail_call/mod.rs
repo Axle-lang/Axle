@@ -163,6 +163,7 @@ fn transform(f: &mut HirFunction, ids: &mut NodeIdAllocator, self_id: FunctionId
         HirStmtKind::While(HirWhileStmt {
             condition: cond,
             body: HirBlock::new(body_stmts, body_span),
+            bounds_prechecks: Vec::new(),
             meta: Default::default(),
         }),
         span,
@@ -521,6 +522,7 @@ mod tests {
                     HirExprKind::BoolLiteral(true),
                 ),
                 body: HirBlock::new(vec![inner_return], Span::new(0, 1)),
+                bounds_prechecks: Vec::new(),
                 meta: Default::default(),
             }),
             Span::new(0, 1),
