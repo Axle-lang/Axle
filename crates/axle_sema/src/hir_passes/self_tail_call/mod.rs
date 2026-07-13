@@ -15,7 +15,12 @@
 //!
 //! ## Eligibility (all required)
 //! - kind is `Free` or `StaticMethod` — no implicit `self` to re-bind;
-//! - the body has no tail-expression result (`block.result == None`);
+//! - the body has no tail-expression result (`block.result == None`) —
+//!   established by a normalisation step first: a body whose return value is
+//!   a *final expression* (`{ …; f(n-1) }`, no explicit `return`) has that
+//!   `body.result` self-tail call moved into a trailing `return <call>;`
+//!   (see [`single_tail_value`] / [`normalize_self_tail_result`]), so the
+//!   final-expression and explicit-`return` spellings are optimised alike;
 //! - **every parameter is shadowable** (`is_tre_shadowable`) — the shadow
 //!   locals are reassigned each iteration, so a parameter qualifies only
 //!   when that reassignment is a bare value copy with no ownership /
@@ -87,15 +92,69 @@ pub(super) fn run(program: &mut HirProgram) {
 }
 
 fn try_rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
+    let self_id = f.id;
+    let arity = f.params.len();
+    // A body whose return value is a final expression (`{ …; f(n-1) }`, no
+    // explicit `return`) carries that value in `body.result`. Move a
+    // `result`-carried self-tail call into a trailing `return` so the rewrite
+    // — which drives off `Return` statements — can loop it.
+    normalize_self_tail_result(f, self_id, arity);
     if !is_eligible(f) {
         return;
     }
-    let self_id = f.id;
-    let arity = f.params.len();
     if count_rewritable(&f.body, self_id, arity) == 0 {
         return;
     }
     transform(f, ids, self_id, arity);
+}
+
+/// The single value a block yields in tail position: its `result` tail
+/// expression when the return value is a final expression (`{ …; f(n-1) }`),
+/// otherwise the value of a lone trailing `Return(Some(_))`. `None` for an
+/// empty block or a non-tail shape.
+///
+/// This names the tail value identically whether the source spelled an
+/// explicit `return <expr>;` or left `<expr>` as the block's final
+/// expression, so the driver treats the two spellings the same.
+fn single_tail_value(block: &HirBlock) -> Option<&HirExpr> {
+    if let Some(result) = block.result.as_deref() {
+        return Some(result);
+    }
+    // No tail expression: an empty block yields nothing; otherwise the block's
+    // value is its trailing statement only when that is a `Return(Some(_))`.
+    match block.stmts.last().map(|s| &s.kind) {
+        Some(HirStmtKind::Return(Some(e))) => Some(e),
+        _ => None,
+    }
+}
+
+/// Rewrite a body whose tail *value* is a direct self-tail call carried in
+/// `body.result` into the equivalent trailing `return <call>;`. A
+/// function-body block's tail value IS its return value, so the move is
+/// semantics-preserving.
+///
+/// Soundness w.r.t. owned-local cleanup: `drop_insertion` runs before this
+/// pass and, when a scope-exit drop must run *after* the tail value, has
+/// already hoisted that value into a temp (`handle_return` /
+/// `walker_ops::hoist_result_past_decs`). So if the tail is *still* a bare
+/// self-call here, no drop sits between it and the function exit — moving it
+/// to a `Return` reorders nothing. When the tail value is not a bare
+/// self-call (an explicit `Return` already, a hoisted temp, or any non-self
+/// expression) this is a no-op.
+fn normalize_self_tail_result(f: &mut HirFunction, self_id: FunctionId, arity: usize) {
+    let is_result_self_tail = single_tail_value(&f.body)
+        .is_some_and(|tail| is_tail_self(tail, self_id, arity))
+        && f.body.result.is_some();
+    if !is_result_self_tail {
+        return;
+    }
+    if let Some(e) = f.body.result.take() {
+        let e = *e;
+        let span = synth(e.span);
+        f.body
+            .stmts
+            .push(HirStmt::new(HirStmtKind::Return(Some(e)), span));
+    }
 }
 
 /// Structural gates (see the module doc). Cheap checks first.
@@ -463,6 +522,50 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// `fn fact(n, acc) { if (n <= 1) { return acc; } fact(n-1, acc*n) }` —
+    /// the tail value is a final expression (`body.result`), NOT an explicit
+    /// `return`. The normalisation step moves it into a trailing `return`, so
+    /// the self-tail recursion is still detected and rewritten into the loop.
+    #[test]
+    fn test_tre_tail_expression_body_is_rewritten_to_while_loop() {
+        let mut f = fact();
+        // Turn the trailing `return fact(n-1, acc*n);` statement into a
+        // final-expression `body.result` (drop the explicit `return`).
+        let tail = f.body.stmts.pop().expect("fact has a trailing return");
+        let HirStmtKind::Return(Some(call)) = tail.kind else {
+            panic!("fact's trailing statement is a Return(Some(_))");
+        };
+        f.body = HirBlock::with_result(f.body.stmts.clone(), call, f.body.span);
+        assert!(
+            f.body.result.is_some(),
+            "fixture must have a final-expression tail"
+        );
+
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        run(&mut p);
+
+        let body = &p.functions[0].body;
+        assert_eq!(
+            body.stmts.len(),
+            3,
+            "seeds + while expected, got {:#?}",
+            body.stmts
+        );
+        assert!(
+            body.result.is_none(),
+            "the tail expression must have been normalised away"
+        );
+        assert!(matches!(body.stmts[2].kind, HirStmtKind::While(_)));
+        let HirStmtKind::While(w) = &body.stmts[2].kind else {
+            panic!("expected while after seeds");
+        };
+        assert!(matches!(
+            w.body.stmts.last().map(|s| &s.kind),
+            Some(HirStmtKind::Continue)
+        ));
     }
 
     #[test]
