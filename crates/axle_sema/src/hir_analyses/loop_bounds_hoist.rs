@@ -50,18 +50,51 @@ use axle_hir::{
 };
 use std::collections::{HashMap, HashSet};
 
-/// The place identity of a candidate array — a bare `Local` / `Param`,
-/// the only shapes whose length is stable and resolvable at the preheader.
+/// The place identity of a candidate array — a bare binding (`Local` /
+/// `Param`) or a field of one (`self.data`, `obj.field`): the shapes whose
+/// length is stable across a call-free loop and resolvable at the preheader.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum ArrayKey {
+    Local(u32),
+    Param(u32),
+    /// `base.field` — the field is identified by its owning place and index.
+    Field {
+        base: FieldBase,
+        index: u32,
+    },
+}
+
+/// The place a field array hangs off — the method receiver (`self.data`) or
+/// a bound object (`obj.data`). Each is stable across a call-free loop.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum FieldBase {
+    SelfExpr,
     Local(u32),
     Param(u32),
 }
 
 fn array_key(expr: &HirExpr) -> Option<ArrayKey> {
+    if !is_array(&expr.ty) {
+        return None;
+    }
     match &expr.kind {
-        HirExprKind::Local(id) if is_array(&expr.ty) => Some(ArrayKey::Local(id.0)),
-        HirExprKind::Param(id) if is_array(&expr.ty) => Some(ArrayKey::Param(id.0)),
+        HirExprKind::Local(id) => Some(ArrayKey::Local(id.0)),
+        HirExprKind::Param(id) => Some(ArrayKey::Param(id.0)),
+        HirExprKind::Field(f) => field_base(&f.receiver).map(|base| ArrayKey::Field {
+            base,
+            index: f.index,
+        }),
+        _ => None,
+    }
+}
+
+/// The [`FieldBase`] of a field-access receiver, or `None` for a receiver
+/// this pass does not model (a nested field, an index, a call result).
+fn field_base(receiver: &HirExpr) -> Option<FieldBase> {
+    match &receiver.kind {
+        HirExprKind::SelfExpr => Some(FieldBase::SelfExpr),
+        HirExprKind::Local(id) => Some(FieldBase::Local(id.0)),
+        HirExprKind::Param(id) => Some(FieldBase::Param(id.0)),
         _ => None,
     }
 }
@@ -124,7 +157,9 @@ fn try_hoist(fo: &mut HirForOfStmt) {
     };
     scan.visit_block(&fo.body);
 
-    // A call anywhere disqualifies every array (an alias could realloc).
+    // A user call anywhere disqualifies every array (an alias could
+    // realloc). Pure builtins (`sortKey`, `compare`, SIMD ops, `print`)
+    // touch no array length, so they are not counted (see `BodyScan`).
     if scan.has_call {
         return;
     }
@@ -133,7 +168,7 @@ fn try_hoist(fo: &mut HirForOfStmt) {
         .indexed
         .keys()
         .copied()
-        .filter(|k| !scan.mutated.contains(k) && !declared_in_body(k, &scan.declared_in_body))
+        .filter(|k| !is_mutated(k, &scan.mutated) && !declared_in_body(k, &scan.declared_in_body))
         .collect();
     if safe.is_empty() {
         return;
@@ -154,8 +189,16 @@ fn try_hoist(fo: &mut HirForOfStmt) {
         .filter(|(k, _)| safe.contains(k))
         .collect();
     prechecks.sort_by_key(|(k, _)| match k {
-        ArrayKey::Local(id) => (0u8, *id),
-        ArrayKey::Param(id) => (1u8, *id),
+        ArrayKey::Local(id) => (0u8, 0u32, *id),
+        ArrayKey::Param(id) => (1u8, 0u32, *id),
+        ArrayKey::Field { base, index } => {
+            let base_id = match base {
+                FieldBase::SelfExpr => 0,
+                FieldBase::Local(id) => *id,
+                FieldBase::Param(id) => *id,
+            };
+            (2u8, base_id, *index)
+        }
     });
     fo.bounds_prechecks = prechecks
         .into_iter()
@@ -163,8 +206,38 @@ fn try_hoist(fo: &mut HirForOfStmt) {
         .collect();
 }
 
+/// Whether `key`'s length may have changed in the body: the place itself
+/// was reassigned / address-taken, or — for a field array — its base
+/// binding was reassigned (which swaps the whole object, and with it the
+/// field). A `self`-based field is stable (the receiver is never reassigned).
+fn is_mutated(key: &ArrayKey, mutated: &HashSet<ArrayKey>) -> bool {
+    if mutated.contains(key) {
+        return true;
+    }
+    match key {
+        ArrayKey::Field {
+            base: FieldBase::Local(id),
+            ..
+        } => mutated.contains(&ArrayKey::Local(*id)),
+        ArrayKey::Field {
+            base: FieldBase::Param(id),
+            ..
+        } => mutated.contains(&ArrayKey::Param(*id)),
+        _ => false,
+    }
+}
+
+/// Whether the array (or a field array's base) is declared inside the loop
+/// body — a per-iteration binding that does not exist at the preheader.
 fn declared_in_body(key: &ArrayKey, declared: &HashSet<u32>) -> bool {
-    matches!(key, ArrayKey::Local(id) if declared.contains(id))
+    match key {
+        ArrayKey::Local(id)
+        | ArrayKey::Field {
+            base: FieldBase::Local(id),
+            ..
+        } => declared.contains(id),
+        _ => false,
+    }
 }
 
 /// Collects, over a loop body: arrays indexed by the induction variable
@@ -206,10 +279,13 @@ impl HirVisit for BodyScan {
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
             HirExprKind::Index(i) => self.note_index(&i.receiver, &i.idx, i.check),
-            // A call / spawn / await can reach `arr` through an alias and
-            // reallocate it, so its length is no longer loop-invariant.
-            HirExprKind::Call(_)
-            | HirExprKind::Spawn(_)
+            // A call that runs user code can reach an array through an
+            // alias and reallocate it. A pure builtin / SIMD op cannot
+            // (it computes over values), so it is not counted — this is
+            // what lets a loop body call `sortKey` / `compare` and still
+            // hoist.
+            HirExprKind::Call(c) if runs_user_code(&c.target) => self.has_call = true,
+            HirExprKind::Spawn(_)
             | HirExprKind::Await(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::AwaitTimeout(_) => self.has_call = true,
@@ -233,6 +309,17 @@ impl HirVisit for BodyScan {
             HirLValue::Param(id) => {
                 self.mutated.insert(ArrayKey::Param(id.0));
             }
+            // Reassigning a field (`self.data = other`) swaps the array.
+            HirLValue::Field {
+                receiver, index, ..
+            } => {
+                if let Some(base) = field_base(receiver) {
+                    self.mutated.insert(ArrayKey::Field {
+                        base,
+                        index: *index,
+                    });
+                }
+            }
             // An element store `arr[i] = v` leaves the length untouched but
             // is itself a candidate access to elide.
             HirLValue::Index {
@@ -245,6 +332,18 @@ impl HirVisit for BodyScan {
         }
         walk_hir_lvalue(self, lvalue);
     }
+}
+
+/// Whether a call target runs arbitrary user code (and so could reallocate
+/// an array through an alias). Pure builtins and SIMD ops compute over
+/// values and never reach the caller's array bindings, so they are safe in
+/// a hoisted loop body.
+fn runs_user_code(target: &axle_hir::HirCallTarget) -> bool {
+    use axle_hir::HirCallTarget;
+    !matches!(
+        target,
+        HirCallTarget::Builtin(_) | HirCallTarget::VectorBuiltin { .. }
+    )
 }
 
 /// Flips the guard to `Elided` on every `arr[i]` (read or element store)
@@ -361,5 +460,61 @@ mod tests {
         // `m..n` — an unproven lower bound is not accepted.
         let fo = for_of(local(1), local(0), false);
         assert_eq!(hoistable_shape(&fo), None);
+    }
+
+    #[test]
+    fn self_field_is_stable_when_only_base_locals_mutate() {
+        // `self.data` is invalidated only by a direct `self.data = …`,
+        // never by a reassignment of some unrelated local.
+        let key = ArrayKey::Field {
+            base: FieldBase::SelfExpr,
+            index: 0,
+        };
+        let mut mutated = HashSet::new();
+        mutated.insert(ArrayKey::Local(9));
+        assert!(!is_mutated(&key, &mutated));
+        mutated.insert(key);
+        assert!(is_mutated(&key, &mutated));
+    }
+
+    #[test]
+    fn local_field_invalidated_when_its_base_is_reassigned() {
+        // `obj.data` becomes stale when `obj` itself is reassigned —
+        // the field now hangs off a different object.
+        let key = ArrayKey::Field {
+            base: FieldBase::Local(3),
+            index: 1,
+        };
+        let mut mutated = HashSet::new();
+        mutated.insert(ArrayKey::Local(3));
+        assert!(is_mutated(&key, &mutated));
+    }
+
+    #[test]
+    fn local_field_disqualified_when_base_declared_in_body() {
+        // `obj.data` where `obj` is a per-iteration binding has no stable
+        // preheader identity.
+        let key = ArrayKey::Field {
+            base: FieldBase::Local(5),
+            index: 0,
+        };
+        let mut declared = HashSet::new();
+        declared.insert(5u32);
+        assert!(declared_in_body(&key, &declared));
+        // A `self`-based field never depends on a body-local.
+        let self_key = ArrayKey::Field {
+            base: FieldBase::SelfExpr,
+            index: 0,
+        };
+        assert!(!declared_in_body(&self_key, &declared));
+    }
+
+    #[test]
+    fn builtin_calls_do_not_disqualify_the_loop() {
+        use axle_hir::{BuiltinId, HirCallTarget};
+        assert!(!runs_user_code(&HirCallTarget::Builtin(BuiltinId::new(0))));
+        assert!(runs_user_code(&HirCallTarget::Function(
+            axle_hir::FunctionId::new(0)
+        )));
     }
 }
