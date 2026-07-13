@@ -128,6 +128,12 @@ pub(crate) enum Commands {
         /// LLVM as `target-features`. Overrides the host-tuned default.
         #[arg(long = "target-features", value_name = "FEATURES")]
         target_features: Option<String>,
+
+        /// Force a position-independent executable (PIE), re-enabling
+        /// ASLR on hardened distros. By default a final Linux executable
+        /// links non-PIE for smaller, faster relocations.
+        #[arg(long)]
+        pie: bool,
     },
 
     /// Compile and run an Axle source file or project
@@ -147,6 +153,12 @@ pub(crate) enum Commands {
         /// Add a library search directory (repeatable).
         #[arg(long = "lib-path", value_name = "DIR")]
         lib_path: Vec<String>,
+
+        /// Force a position-independent executable (PIE) for the AOT
+        /// binary a project run links, re-enabling ASLR on hardened
+        /// distros. No effect on the single-file JIT path.
+        #[arg(long)]
+        pie: bool,
 
         /// Arguments forwarded verbatim to the program, after `--`
         /// (e.g. `axle run app.axle -- input.txt --fast`). Read by

@@ -50,12 +50,21 @@ pub struct Compiler {
     /// `[link]` table. Empty by default. See [`binary::LinkConfig`].
     link_libs: Vec<String>,
     lib_paths: Vec<String>,
-    /// Relocation model for every `TargetMachine` this compiler builds.
-    /// `PIC` by default (position-independent — required for PIE
-    /// executables and shared objects); a fully static release build
-    /// sets `Static`. Read through [`Compiler::reloc_mode`] so one
-    /// policy governs the pass, generic, and object-emit machines.
-    reloc: RelocMode,
+    /// Explicit relocation-model override from [`Compiler::with_reloc_mode`].
+    /// `None` (the default) hands the choice to the intent-driven policy
+    /// in [`Compiler::reloc_mode`]; `Some(_)` pins the model and always
+    /// wins over that policy (the `--pie` escape hatch rides this). Read
+    /// only through [`Compiler::reloc_mode`] so one decision governs the
+    /// pass, generic, and object-emit machines.
+    reloc_override: Option<RelocMode>,
+    /// Intent bit: this compile produces a final, self-linked executable
+    /// (as opposed to a relocatable object / bitcode blob the user links
+    /// later). Routed — not a shape read off the HIR — so the linked-exe
+    /// policy (a static-reloc, non-PIE ELF) is a decision the driver
+    /// stamps once and [`Compiler::reloc_mode`] transcribes. Off by
+    /// default; the emit paths that produce a relocatable artefact leave
+    /// it off so they stay PIC.
+    final_exe: bool,
     /// Explicit `"target-cpu"` override from `--target-cpu`. When
     /// `Some`, it wins over the host-tuned default at every emit path
     /// (stamped as a per-fn attribute and handed to the pass machine).
@@ -78,7 +87,8 @@ impl Compiler {
             extra_bitcodes: Vec::new(),
             link_libs: Vec::new(),
             lib_paths: Vec::new(),
-            reloc: axle_codegen_kernel::DEFAULT_RELOC,
+            reloc_override: None,
+            final_exe: false,
             target_cpu: None,
             target_features: None,
         }
@@ -156,11 +166,26 @@ impl Compiler {
         self
     }
 
-    /// Select the relocation model. Default `PIC`; pass
-    /// [`RelocMode::Static`] for a fully static release build. Governs
-    /// every `TargetMachine` the compiler constructs.
+    /// Pin the relocation model explicitly, overriding the intent-driven
+    /// policy. Pass [`RelocMode::Static`] for a fully static build, or
+    /// [`RelocMode::PIC`] to force position-independence back on (the
+    /// `--pie` escape hatch on a hardened distro). An explicit override
+    /// always wins over [`Compiler::with_final_exe`]; governs every
+    /// `TargetMachine` the compiler constructs.
     pub fn with_reloc_mode(mut self, reloc: RelocMode) -> Self {
-        self.reloc = reloc;
+        self.reloc_override = Some(reloc);
+        self
+    }
+
+    /// Declare that this compile produces a final, self-linked
+    /// executable. When set (and no explicit [`Compiler::with_reloc_mode`]
+    /// override is present), an ELF/Linux target switches to
+    /// [`RelocMode::Static`] so the linker can emit a non-PIE binary
+    /// (`-no-pie`), trading ASLR for smaller/faster relocations. macOS,
+    /// Windows, and every relocatable-artefact path leave it off and stay
+    /// PIC. Off by default.
+    pub fn with_final_exe(mut self, on: bool) -> Self {
+        self.final_exe = on;
         self
     }
 
@@ -184,9 +209,78 @@ impl Compiler {
     }
 
     /// Relocation model for every machine this compiler builds — the
-    /// single policy point the pass / generic / object-emit machines
-    /// all read.
+    /// single decision point the pass / generic / object-emit machines
+    /// all read. Precedence: an explicit [`Compiler::with_reloc_mode`]
+    /// override always wins; otherwise a final ELF/Linux executable
+    /// ([`Compiler::with_final_exe`]) is `Static` (non-PIE), and every
+    /// other case keeps the position-independent default
+    /// ([`axle_codegen_kernel::DEFAULT_RELOC`], `PIC`).
     pub(crate) fn reloc_mode(&self) -> RelocMode {
-        self.reloc
+        if let Some(reloc) = self.reloc_override {
+            return reloc;
+        }
+        if self.final_exe && self.effective_target().is_linux() {
+            return RelocMode::Static;
+        }
+        axle_codegen_kernel::DEFAULT_RELOC
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::target::{Arch, Platform};
+
+    fn compiler_for(platform: Platform) -> Compiler {
+        Compiler::new("reloc_test").with_target(TargetSpec::new(platform, Arch::X86_64))
+    }
+
+    /// A final ELF/Linux executable drops to `Static` so the linker can
+    /// emit a non-PIE binary (`-no-pie`).
+    #[test]
+    fn test_reloc_mode_final_exe_linux_is_static() {
+        let compiler = compiler_for(Platform::Linux).with_final_exe(true);
+        assert_eq!(compiler.reloc_mode(), RelocMode::Static);
+    }
+
+    /// A relocatable artefact (no `final_exe`) keeps the PIC default even
+    /// on Linux — objects the user links later must stay position-independent.
+    #[test]
+    fn test_reloc_mode_linux_without_final_exe_is_pic() {
+        let compiler = compiler_for(Platform::Linux);
+        assert_eq!(compiler.reloc_mode(), axle_codegen_kernel::DEFAULT_RELOC);
+    }
+
+    /// macOS never takes the static path — a final exe there stays PIC
+    /// (`-no-pie` is a GNU-ld spelling ld64 rejects).
+    #[test]
+    fn test_reloc_mode_final_exe_macos_stays_pic() {
+        let compiler = compiler_for(Platform::MacOs).with_final_exe(true);
+        assert_eq!(compiler.reloc_mode(), axle_codegen_kernel::DEFAULT_RELOC);
+    }
+
+    /// Windows (COFF) is untouched by the ELF static policy.
+    #[test]
+    fn test_reloc_mode_final_exe_windows_stays_pic() {
+        let compiler = compiler_for(Platform::Windows).with_final_exe(true);
+        assert_eq!(compiler.reloc_mode(), axle_codegen_kernel::DEFAULT_RELOC);
+    }
+
+    /// The explicit `--pie` override (`with_reloc_mode(PIC)`) wins even on
+    /// a final ELF/Linux executable that would otherwise go `Static`.
+    #[test]
+    fn test_reloc_mode_pic_override_wins_over_final_exe_linux() {
+        let compiler = compiler_for(Platform::Linux)
+            .with_final_exe(true)
+            .with_reloc_mode(RelocMode::PIC);
+        assert_eq!(compiler.reloc_mode(), RelocMode::PIC);
+    }
+
+    /// An explicit `Static` override applies even without the `final_exe`
+    /// intent — the override is unconditional.
+    #[test]
+    fn test_reloc_mode_static_override_wins_without_final_exe() {
+        let compiler = compiler_for(Platform::Linux).with_reloc_mode(RelocMode::Static);
+        assert_eq!(compiler.reloc_mode(), RelocMode::Static);
     }
 }

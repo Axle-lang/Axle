@@ -11,7 +11,7 @@ use crate::error::CodegenError;
 use crate::target::TargetSpec;
 use axle_common::{timed, Profiler};
 use inkwell::context::Context;
-use inkwell::targets::FileType;
+use inkwell::targets::{FileType, RelocMode};
 use std::path::Path;
 
 impl Compiler {
@@ -66,9 +66,14 @@ impl Compiler {
         })?;
         let link = self.link_config();
         let result = timed(prof, "emit+link", 1, || match machine {
-            Some(m) => {
-                crate::binary::module_to_binary_with_machine(&module, &target, &m, output, &link)
-            }
+            Some(m) => crate::binary::module_to_binary_with_machine(
+                &module,
+                &target,
+                &m,
+                self.reloc_mode(),
+                output,
+                &link,
+            ),
             None => module_to_binary_with_cpu(
                 &module,
                 &target,
@@ -90,14 +95,30 @@ impl Compiler {
         &self,
         hir: &axle_hir::HirProgram,
     ) -> Result<Vec<u8>, Vec<CodegenError>> {
+        let blob = self.blob_compiler();
         let context = Context::create();
-        let module = self.compile_module(hir, &context)?;
+        let module = blob.compile_module(hir, &context)?;
         // `compile_hir_to_bitcode` bypasses `prepare_user_module` (it
         // builds the very blobs user compiles later link against), so it
         // verifies through the same shared helper directly.
         super::pipeline::verify_module(&module)?;
-        self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
+        blob.run_passes(&module, blob.pass_target_machine()?.as_ref())?;
         Ok(module.write_bitcode_to_memory().as_slice().to_vec())
+    }
+
+    /// A configuration clone pinned to the invariants a relocatable
+    /// bitcode blob must hold, whatever the caller set for a final
+    /// binary: `PIC` (a blob user compiles later link against can never
+    /// carry `Static`/absolute relocations) and external linkage on
+    /// every body (`internal_linkage_default` off — a future flip of the
+    /// default must not stamp `Internal` on stdlib/runtime bodies, which
+    /// would break post-link resolution against them). Belt-and-suspenders
+    /// over the fact that the build.rs blob path already uses a default
+    /// `Compiler`.
+    fn blob_compiler(&self) -> Self {
+        self.clone()
+            .with_reloc_mode(RelocMode::PIC)
+            .with_internal_linkage_default(false)
     }
 
     /// Compile HIR to bitcode and write to `output`.
@@ -183,7 +204,28 @@ fn ensure_parent_dir(output: &Path) -> Result<(), Vec<CodegenError>> {
 #[cfg(test)]
 mod tests {
     use super::ensure_parent_dir;
+    use crate::compiler::Compiler;
+    use crate::target::{Arch, Platform, TargetSpec};
+    use inkwell::targets::RelocMode;
     use std::path::Path;
+
+    /// The bitcode blob path must stay `PIC` even when the source
+    /// `Compiler` was configured for a final ELF/Linux executable
+    /// (which would otherwise resolve to `Static`) — a relocatable blob
+    /// with absolute relocations breaks the post-link user resolution.
+    #[test]
+    fn test_blob_compiler_forces_pic_over_final_exe_linux() {
+        let compiler = Compiler::new("blob_test")
+            .with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+            .with_final_exe(true)
+            .with_internal_linkage_default(true);
+        let blob = compiler.blob_compiler();
+        assert_eq!(blob.reloc_mode(), RelocMode::PIC);
+        assert!(
+            !blob.internal_linkage_default,
+            "a bitcode blob must keep every body external"
+        );
+    }
 
     /// A bare filename has an empty parent component — nothing to
     /// create, and turning that into an error would break the common

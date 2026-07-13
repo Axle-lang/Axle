@@ -50,6 +50,12 @@ segfault. Command anatomy, in order:
 2. `-fuse-ld=lld` (short name — gcc rejects absolute paths there)
 3. macOS (ld64 rejects GNU spellings) gets `-Wl,-dead_strip -Wl,-S`.
    Other Unix (ELF) gets, in order and **before** any `-l` entry:
+   - `-no-pie` — **only** for a final executable built under
+     `RelocMode::Static` (see *Relocation / PIE policy* below); omitted
+     for a PIC/PIE build
+   - `-Wl,--build-id=none` — drop the `.note.gnu.build-id` section (whose
+     image hash varies run-to-run) for byte-reproducible output, the
+     linker-stage complement of the generic target CPU
    - `-Wl,--as-needed` — drop `DT_NEEDED` for unreferenced shared libs;
      order-sensitive, only affects libraries that follow it
    - `-Wl,-z,noexecstack` — non-executable stack (hardening)
@@ -71,6 +77,32 @@ segfault. Command anatomy, in order:
 **Platform assumption**: glibc-style runtime. musl folds `rt` / `util`
 into libc and may not ship them as separate libs; no per-target crt
 selection ships, so musl users need a wrapper.
+
+### Relocation / PIE policy
+
+`configure_unix_linker` receives the effective `RelocMode` (threaded
+from `Compiler::reloc_mode()` through `link_to_executable`, since a built
+`TargetMachine` exposes no reloc getter) and emits `-no-pie` **only** in
+the ELF branch when it is `RelocMode::Static`. The decision chain:
+
+- **Final ELF/Linux executable** — the driver stamps
+  `Compiler::with_final_exe(true)` (CLI `axle build --emit=binary` /
+  project `axle run`; the MCP `binary` build / run), so `reloc_mode()`
+  resolves to `Static` and the link adds `-no-pie` (position-dependent,
+  smaller/faster relocations, no ASLR).
+- **macOS / Windows** — never `-no-pie`: ld64 rejects the GNU spelling
+  and COFF has no equivalent; both stay PIC.
+- **Relocatable artefacts** — `--emit=object|asm`, the stdlib/runtime
+  bitcode blobs, and any object the user links themselves stay PIC, so
+  they remain position-independent for whatever final link consumes
+  them.
+- **`--pie` escape hatch** — forces `Compiler::with_reloc_mode(PIC)`,
+  which wins over the final-exe intent, so a hardened-distro user gets a
+  PIE binary back (ASLR re-enabled) and no `-no-pie`.
+
+`lib::pin_reloc_flags` stamps the `PIC Level` / `PIE Level` module flags
+**only** under `RelocMode::PIC`, so a static build carries neither —
+coherent with the absolute relocations and the `-no-pie` link.
 
 ### `ld.lld` naming fallback
 

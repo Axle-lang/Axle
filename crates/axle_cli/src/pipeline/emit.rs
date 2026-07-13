@@ -89,7 +89,9 @@ pub fn compile_to_binary_with_opts(
     // Pass 5: Code generation and emit directly to binary
     let output_path = std::path::PathBuf::from(output);
     let result = prof.time(CODEGEN, 0, || {
-        make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path, Some(&prof))
+        make_compiler(path, &opts)
+            .with_final_exe(true)
+            .compile_hir_to_binary(&hir, &output_path, Some(&prof))
     });
     render(&prof);
     consume_codegen(result, &errors::SourceIndex::single(path, source), |()| {
@@ -138,7 +140,9 @@ pub(super) fn emit_hir(
         EmitKind::Binary => {
             let output_path = PathBuf::from(output);
             let result = prof.time(CODEGEN, 0, || {
-                make_compiler(path, opts).compile_hir_to_binary(hir, &output_path, Some(prof))
+                make_compiler(path, opts)
+                    .with_final_exe(true)
+                    .compile_hir_to_binary(hir, &output_path, Some(prof))
             });
             consume_codegen(result, sources, |()| {
                 deploy_link_dlls(opts, &output_path);

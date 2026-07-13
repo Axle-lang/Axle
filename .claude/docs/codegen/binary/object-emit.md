@@ -10,7 +10,7 @@ to an object file (`.o` / `.obj`), assembly, or a full binary via
 // Public surface (re-exported from axle_codegen::binary)
 pub fn module_to_binary(module, target, output) -> Result<(), CodegenError>
 pub fn module_to_binary_with_cpu(module, target, cpu: TargetCpu, opt, reloc, output, link) -> Result<(), CodegenError>
-pub fn module_to_binary_with_machine(module, target, machine, output, link) -> Result<(), CodegenError>
+pub fn module_to_binary_with_machine(module, target, machine, reloc, output, link) -> Result<(), CodegenError>
 pub fn ir_to_binary(ir: &str, target, output) -> Result<(), CodegenError>
 
 // Crate-internal worker behind --emit=asm / --emit=object
@@ -61,10 +61,15 @@ constructor `axle_codegen_kernel::build_machine(triple, cpu, features,
 opt, reloc, code_model)` (SSOT, CONV-005/007). The relocation and
 code-model choices live in one place:
 
-- relocation model — `Compiler::reloc_mode()`, default
-  `axle_codegen_kernel::DEFAULT_RELOC` (`RelocMode::PIC`, needed for ELF
-  + Mach-O and PIE executables); a static-release build sets
-  `RelocMode::Static` via `Compiler::with_reloc_mode`.
+- relocation model — `Compiler::reloc_mode()`, whose precedence is: an
+  explicit `Compiler::with_reloc_mode` override always wins; otherwise a
+  final ELF/Linux executable (`Compiler::with_final_exe`, set by the
+  driver only when the output is a linked binary) resolves to
+  `RelocMode::Static` (non-PIE), and every other case — macOS, Windows,
+  the relocatable-artefact paths (`--emit=object|asm`), and the
+  reproducible bitcode blobs — keeps `axle_codegen_kernel::DEFAULT_RELOC`
+  (`RelocMode::PIC`). See [`linker.md`](linker.md) §"Relocation / PIE
+  policy" for the linker-side `-no-pie` that pairs with the static exe.
 - code model — `axle_codegen_kernel::DEFAULT_CODE_MODEL`
   (`CodeModel::Small`, the default for user-size binaries).
 

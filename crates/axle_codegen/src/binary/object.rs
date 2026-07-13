@@ -84,7 +84,7 @@ pub fn module_to_binary_with_cpu(
     link: &LinkConfig,
 ) -> Result<(), CodegenError> {
     crate::pin_module_layout(module, target.triple());
-    emit_and_link(target, output, link, |obj_file| {
+    emit_and_link(target, output, link, reloc, |obj_file| {
         compile_module_to_object(module, obj_file, cpu, opt, reloc)
     })
 }
@@ -93,16 +93,20 @@ pub fn module_to_binary_with_cpu(
 /// machine the caller already built. Lets `Compiler::compile_hir_to_binary`
 /// share the same machine across `run_passes` AND object emit,
 /// skipping a second `create_target_machine` call (~5-15 ms with
-/// host CPU + features).
+/// host CPU + features). `reloc` is passed alongside because a built
+/// `TargetMachine` exposes no getter for its relocation model, yet the
+/// linker stage needs it to decide `-no-pie`; it must match the model
+/// the caller built `machine` with.
 pub fn module_to_binary_with_machine(
     module: &Module,
     target: &TargetSpec,
     machine: &inkwell::targets::TargetMachine,
+    reloc: RelocMode,
     output: &Path,
     link: &LinkConfig,
 ) -> Result<(), CodegenError> {
     crate::pin_module_layout(module, target.triple());
-    emit_and_link(target, output, link, |obj_file| {
+    emit_and_link(target, output, link, reloc, |obj_file| {
         machine
             .write_to_file(module, FileType::Object, obj_file)
             .map_err(|e| emit_err(crate::error::msg::emit_object_failed(e)))
@@ -118,6 +122,7 @@ fn emit_and_link(
     target: &TargetSpec,
     output: &Path,
     link: &LinkConfig,
+    reloc: RelocMode,
     write_obj: impl FnOnce(&Path) -> Result<(), CodegenError>,
 ) -> Result<(), CodegenError> {
     let scratch = TempBuildDir::new()?;
@@ -127,7 +132,7 @@ fn emit_and_link(
         OBJ_FILE_UNIX
     });
     write_obj(&obj_file)?;
-    link_to_executable(target, scratch.path(), &obj_file, output, link)?;
+    link_to_executable(target, scratch.path(), &obj_file, output, reloc, link)?;
     Ok(())
 }
 

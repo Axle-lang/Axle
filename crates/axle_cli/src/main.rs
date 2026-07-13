@@ -76,6 +76,7 @@ fn main() {
             target,
             target_cpu,
             target_features,
+            pie,
         }) => {
             let emit: EmitKind = emit.into();
             let effective_level = if opt_level > 0 {
@@ -131,6 +132,7 @@ fn main() {
                     lib_paths: Vec::new(),
                     target_cpu,
                     target_features,
+                    pie,
                 };
                 if let Err(e) = build_project_command(&dir, output, emit, opts, link_lib, lib_path)
                 {
@@ -160,6 +162,7 @@ fn main() {
                     lib_paths: lib_path,
                     target_cpu,
                     target_features,
+                    pie,
                 };
                 if let Err(e) = build_command(&input, &output_name, emit, opts) {
                     if !e.is_empty() {
@@ -174,6 +177,7 @@ fn main() {
             opt_level,
             link_lib,
             lib_path,
+            pie,
             args,
         }) => {
             let opt = OptLevel::from_u8(opt_level);
@@ -190,6 +194,7 @@ fn main() {
                     lib_paths: Vec::new(),
                     target_cpu: None,
                     target_features: None,
+                    pie,
                 };
                 match build_project_command(&dir, None, EmitKind::Binary, opts, link_lib, lib_path)
                 {
@@ -225,6 +230,7 @@ fn main() {
                     lib_paths: lib_path,
                     target_cpu: None,
                     target_features: None,
+                    pie,
                 };
                 if let Err(e) = run_command(&input, opts, &args) {
                     eprintln!("{}", format!("error: {}", e).red());

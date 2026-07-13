@@ -44,6 +44,10 @@ pub use binary::{ir_to_binary, module_to_binary};
 pub use compiler::Compiler;
 pub use config::OptLevel;
 pub use error::CodegenError;
+/// Re-exported so drivers can name the relocation model for
+/// [`Compiler::with_reloc_mode`] without a direct `inkwell` dependency
+/// (e.g. the CLI's `--pie` escape hatch forcing `RelocMode::PIC`).
+pub use inkwell::targets::RelocMode;
 pub use target::{Arch, Platform, TargetSpec};
 
 /// Snapshot the host CPU's SIMD capability flags so `axle_sema`
