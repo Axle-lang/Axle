@@ -10,6 +10,16 @@ impl Parser {
         let start = self.current_span();
         self.expect(Token::Match)?;
 
+        // `match type T { … }` in statement position — a compile-time type
+        // switch used for its effect (e.g. dispatching to one of several
+        // method calls). Delegate to the same parser the expression form
+        // uses, then wrap it as an expression statement.
+        if self.match_token(&Token::TypeAlias) {
+            let match_type = self.parse_match_type_expr(start)?;
+            let span = match_type.span;
+            return Ok(self.make_stmt(StatementKind::Expression(match_type), span));
+        }
+
         // Parentheses are optional: match (expr) or match expr
         let has_parens = self.match_token(&Token::LParen);
         let value = self.parse_expression()?;

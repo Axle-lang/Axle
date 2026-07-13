@@ -11,7 +11,7 @@ use crate::hir_builder::expr::dispatch::calls::return_ty::{fn_return_type, resol
 use crate::hir_builder::expr::dispatch::calls::signature::{
     check_builtin_signature, check_call_signature, check_indirect_signature,
 };
-use crate::hir_builder::expr::dispatch::calls::{lambda_args, vector_builtins};
+use crate::hir_builder::expr::dispatch::calls::{lambda_args, unchecked_index, vector_builtins};
 
 /// Lower `f(args)` into a `HirExprKind::Call`, routing the callee by
 /// shape (bare identifier / scoped path) and stamping the resolved
@@ -179,6 +179,12 @@ fn resolve_identifier_target(
         ));
         ctx.walk_args_for_errors(args);
         return IdentTarget::Ready(ctx.make_error(span, HirType::Unit));
+    }
+    // Trusted unchecked array access `getUnchecked(arr, i)` /
+    // `setUnchecked(arr, i, v)`: lowers to an `Elided`-guard index
+    // read / write. Reserved names, gated to `unsafe` (E0708).
+    if let Some(call) = unchecked_index::try_unchecked_access(ctx, name, args, span) {
+        return IdentTarget::Ready(call);
     }
     // SIMD literal-list constructor `f32x8(1.0, 2.0, …)`, dispatched by
     // name shape: lowers straight to a `VectorBuiltin{LiteralConstruct}`.

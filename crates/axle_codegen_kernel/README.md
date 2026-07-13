@@ -27,6 +27,15 @@ confined in `axle_codegen`.
   panicking `into_*_value()` — the caller states its operand-kind
   invariant and a mismatch surfaces as the named `Shape` error.
 
+- **`builtins`** — `BuiltinDispatcher<C, A, V, E>`, the generic id →
+  (arity, lowering) router. A back-end `register`s each builtin with an
+  `Arity` contract and a `fn(&mut C, &[A]) -> Result<V, E>` lowering, then
+  `dispatch`es a call: the kernel validates the argument count and routes
+  to the lowering, or hands the caller a shaped error (`on_arity_err` /
+  `on_unknown`). Generic over carrier / arg / value / error, so it names
+  no HIR / Axle type. Collapses a back-end's parallel arity-check and
+  dispatch string-compare chains into one declarative registration.
+
 - **`diamond`** — `Diamond::seal` joins a 2-way control-flow diamond with
   a φ, handling both-live / one-live / both-dead shapes. Decoupled from
   any HIR carrier: the caller lowers each branch (reading the HIR) and

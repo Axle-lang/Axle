@@ -131,6 +131,11 @@ pub fn walk_trait(visitor: &mut dyn AstVisitor, trait_decl: &TraitDecl) {
 pub fn walk_type_pattern(visitor: &mut dyn AstVisitor, pattern: &TypePattern) {
     match pattern {
         TypePattern::Type(ty) => walk_type(visitor, ty),
+        TypePattern::AnyOf(types) => {
+            for ty in types {
+                walk_type(visitor, ty);
+            }
+        }
         TypePattern::Wildcard => {}
         TypePattern::WildcardWhere(bounds) => {
             for bound in bounds {

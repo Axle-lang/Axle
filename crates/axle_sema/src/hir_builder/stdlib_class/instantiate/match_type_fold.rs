@@ -90,9 +90,10 @@ fn fold(
             let arm = mt
                 .arms
                 .iter()
-                .find(|arm| {
-                    matches!(&arm.pattern, HirMatchTypePattern::Exact(p)
-                        if rewrite_ty(p) == scrut)
+                .find(|arm| match &arm.pattern {
+                    HirMatchTypePattern::Exact(p) => rewrite_ty(p) == scrut,
+                    HirMatchTypePattern::AnyOf(ps) => ps.iter().any(|p| rewrite_ty(p) == scrut),
+                    HirMatchTypePattern::Wildcard => false,
                 })
                 .or_else(|| {
                     mt.arms

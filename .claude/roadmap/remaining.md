@@ -854,6 +854,23 @@ capture struct, `captures: Vec<LocalId>` on `HirLambda`, dedicated
 - `Map.computeIfAbsent`
 - `Thread.start(runnable)` + `ThreadPoolExecutor.execute(task)`
   (today UOE because the Runnable callback ABI is missing)
+- `ArrayList<T>.sort(cmp : (T, T) => i32)` — sort with a **custom comparison
+  passed inline as a non-capturing lambda** (TS-style `(a, b) => i32`), instead
+  of the default `sort()` order, driving the `compare`-shaped introsort with the
+  user comparator. The method-overload machinery it needs now works on a generic
+  stdlib class (see the `sort()` / `sort(dir : Sort)` overloads shipped), and
+  non-capturing lambdas compile (the old "gated by E0700" note was stale — E0700
+  only gates *capturing* closures). Remaining work: thread the comparator through
+  a dedicated comparator introsort (the current introsort calls the `compare`
+  builtin directly). Only capturing-closure comparators still wait on the E0700
+  enabler.
+- **`T[]` buffer as a by-value argument for any `T`.** Passing a `malloc<T>`
+  buffer (typed `HeapOwned<T>`) into a `T[]` parameter is allowed only for `i8`
+  (assignability rule `HeapOwned<i8> → i8[]`, `assignability/rules.rs:126-139`),
+  because `HeapOwned<T>` is ambiguous — a multi-element buffer vs a single owned
+  object (`new Cls()`) share the one wrapper. A distinct buffer type (or a
+  length header propagated on the value) would let a `T[]` be borrowed as an
+  argument for any `T`; the radix sort had to inline every pass for want of it.
 
 #### 3.7 Pure-Axle (regular/heap) stdlib classes
 
@@ -2294,3 +2311,4 @@ blocks are pruned. Each line is `severity · file:construct · why deferred`.
 - 🟡 S3 · sema `hir_passes/drop_insertion` (drop audit F8) — a possessing binding declared inside a value-block in a **for-init** (`for (let n = match k {…}; …; …)`) is never passed to `rewrite_value_blocks` (the `ForLoop` arm is a no-op there, and the manual init routing goes straight to `handle_stmt`), so its cleanup is not inserted → rare leak (memory-safe; symmetric with the documented `Synchronized.lock`/`ForOf.iterable` omissions). Fix = rewrite the value-blocks of `s.init` in the `ForLoop` arm of `handle_stmt`, or fold it into the documented omission strategy.
 - 🟢 S4 · sema `hir_passes/escape/collector.rs`/`arena/escape.rs` (escape audit S3-03) — `visit_block` marks the queue-expression of *every* nested block as escaping, not just a function-body tail (conservative, sound; costs perf — an alloc that could be stack/arena stays heap when it is an inner `{ … }` tail). Refine only under a measured bench (→ @perf); needs threading an `is_fn_body_tail` bit.
 - 🟢 S4 · sema `hir_builder/synth_dtor` (ctor/dtor audit S2-001) — an explicit `drop()` owns all its cleanup (the synthesiser appends no per-field free to an explicit dtor, doc realigned). A heap field a user forgets to release in an explicit `drop()` therefore leaks with no diagnostic; an optional warning/E0xxx ("owned heap field not released in explicit `drop()`") needs a code allocation + diagnostics design — @diagnostics.
+- 🟢 S3 · sema hashmap bounds — the real remaining probe tax is the `meta` mirror, NOT the masked index (explored, prototype reverted). A relational masked-index recogniser (`rel_buffer_len` proving `header_len(self.buf) == self.mask + 1`, then eliding `self.buf[x & self.mask]`) was prototyped and shown **sound** — but **reverted as redundant**: on the stdlib HashMap the keys/values probe is ALREADY elided at *lowering* by `hir_builder/bounds/infer.rs` (mask-aware `a & C` range inference + `BoundsScope`), so toggling the analysis leaves the IR byte-identical (keys 6 Elided/1 Checked, values 4/1 — with or without it). Its only net value is user-authored SwissTables (a niche), not worth duplicating the lowering-time inference. **Where the remaining 13 `hashmap_int` -O0 traps actually are**: (a) ~10× on `self.meta[slot]` / `self.meta[slot + self.cap]` — `meta` is `i8[cap+16]` (control + 16-byte mirror), a **different** length relation (`header == cap + 16`, mirror write at offset `slot + cap`), so the mask invariant does not cover it; (b) the put-insert `claimedSlot` path (`slot = claimedSlot`, not `& mask`) stays Checked (correct). The next real perf lever is therefore a **mirror-offset recogniser** — `buf[(x & mask) + cap]` in an `i8[cap + META_MIRROR]`, a distinct relation from the plain mask — plus the **capacity-guard path** for `ArrayList` get/set (`len ≤ cap`, needs guard-narrowing). One safe standalone win from the exploration, **not yet re-applied**: dropping the `carried_body` skip in `range::run` (bounds-stamping is read-only, sound on frozen stdlib generics) took hashmap_int -O0 traps 19→13 by letting the value-range interval pass reach carried bodies — a one-line change worth re-landing.

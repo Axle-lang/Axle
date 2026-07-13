@@ -47,6 +47,11 @@ pub enum TypePattern {
     /// An exact type or a constructor pattern binding type variables:
     /// `i32`, `User`, `Vec<E>`, `HashMap<K, V>`, `T?`.
     Type(AxleType),
+    /// A `|`-separated alternation: `i8 | i16 | i32 | i64`. Matches when
+    /// the scrutinee equals any listed type — sugar for repeating one arm
+    /// body across several types. Always holds two or more alternatives
+    /// (a single type parses as `Type`).
+    AnyOf(Vec<AxleType>),
     /// `_` — the catch-all, lowest specificity.
     Wildcard,
     /// `_ where Self: A + B` — a blanket guarded by trait bounds.

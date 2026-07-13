@@ -170,6 +170,23 @@ impl StdlibMetadata {
         m.hir.functions.iter().find(|f| f.name == name)
     }
 
+    /// Locate the `n`-th (0-based) export whose fully-qualified name is
+    /// `name`. A generic stdlib class exports one body per overload under
+    /// the same `Class.method` key (`ArrayList.sort` × N), in declaration
+    /// order; `register_methods` walks the class's `methods` list in the
+    /// same order and needs the k-th body for the k-th occurrence rather
+    /// than always the first. For a unique name, `n == 0` is exactly
+    /// [`Self::lookup_function`] — non-overloaded classes are unaffected.
+    pub fn lookup_function_nth(
+        &self,
+        module: &str,
+        name: &str,
+        n: usize,
+    ) -> Option<&HirFunctionExport> {
+        let m = self.modules.iter().find(|m| m.path == module)?;
+        m.hir.functions.iter().filter(|f| f.name == name).nth(n)
+    }
+
     /// Locate a user type by module + name.
     pub fn lookup_type(&self, module: &str, name: &str) -> Option<&HirTypeExport> {
         let m = self.modules.iter().find(|m| m.path == module)?;

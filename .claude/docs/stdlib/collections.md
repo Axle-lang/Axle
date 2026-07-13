@@ -72,6 +72,9 @@ See [`../memory/runtime/destructors.md`](../memory/runtime/destructors.md)
 | `set(index, value)` | `(i32, T) : T` | `IndexOutOfBoundsException` |
 | `removeAt(index)` | `(i32) : T` | `IndexOutOfBoundsException` |
 | `indexOf(value)` / `contains(value)` | `(T) : i32` / `(T) : bool` | — |
+| `sort` | `() : void` (ascending) · `(dir : Sort) : void` with `enum Sort { Up, Down }`. Algorithm chosen by element type through a `match type T` (CONV-001): **integer / `bool` / `char` / `f32` / `f64`** → an in-place **LSD radix sort** keyed by the `sortKey(x) : i64` builtin (an order-preserving bit map; `getUnchecked` / `setUnchecked` ping-pong scatter, per-byte `OR^AND` skip); **`string` / class** → the comparison **introsort** over `compare(a, b)` (median-of-3 quicksort + heapsort depth-fallback + insertion-sort base case, O(n log n) worst case). Owned-string safe: swaps source from Index reads / locals, never an element `Param` store. | — |
+| `sortDescending` | `() : void` — descending; radix on the inverted key (no reverse pass) for radix-eligible types, else ascending introsort + reverse. Equivalent to `sort(Sort::Down)`. | — |
+| `reserve(capacity)` | `(i64) : void` — pre-grow the backing buffer to `capacity` slots up front (like `Vec::with_capacity`); never shrinks. | — |
 | `size` / `isEmpty` | `() : i32` / `() : bool` | — |
 | `clear` | `() : void` | — |
 

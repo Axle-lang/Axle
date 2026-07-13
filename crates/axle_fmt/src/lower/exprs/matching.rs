@@ -45,6 +45,10 @@ pub(super) fn match_type_expr(
 fn type_pattern(p: &TypePattern) -> Doc {
     match p {
         TypePattern::Type(t) => text(type_str(t)),
+        TypePattern::AnyOf(types) => {
+            let ts: Vec<String> = types.iter().map(type_str).collect();
+            text(ts.join(" | "))
+        }
         TypePattern::Wildcard => text("_"),
         TypePattern::WildcardWhere(bounds) => {
             let bs: Vec<String> = bounds.iter().map(type_str).collect();

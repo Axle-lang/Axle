@@ -139,54 +139,44 @@ fn squared(list : ArrayList<i32>) : ArrayList<i32> {
 
 ### Sorting and searching
 
-`ArrayList` has no built-in `sort` — order it yourself. For the small
-lists most programs deal with, an in-place insertion sort is enough, and
-it reads directly against the `get` / `set` surface. `set` throws on a
-bad index, so the sort lists `IndexOutOfBoundsException` in its `!` set
-(every index it touches is in range, so the throw never actually fires):
+`ArrayList<T>` sorts in place with `sort()` (ascending natural order) or
+`sortDescending()`. Both order any element type the built-in `compare(a, b)`
+handles — numbers by value, `string` lexicographically — so you write no
+comparison of your own:
 
 ```axle
 use std::collections::ArrayList;
 
-fn sortI32(xs : ArrayList<i32>) : void ! IndexOutOfBoundsException {
-    let i : i32 = 1;
-    while (i < xs.size()) {
-        let key : i32 = xs.get(i) ?? 0;
-        let j : i32 = i - 1;
-        // Shift everything greater than `key` one slot to the right.
-        while (j >= 0 && (xs.get(j) ?? 0) > key) {
-            xs.set(j + 1, xs.get(j) ?? 0);
-            j = j - 1;
-        }
-        xs.set(j + 1, key);
-        i = i + 1;
-    }
+fn main() : i32 {
+    let xs : ArrayList<i32> = new ArrayList<i32>();
+    xs.add(5); xs.add(1); xs.add(4); xs.add(2); xs.add(3);
+    xs.sort();                              // [1, 2, 3, 4, 5]
+    Console::println(xs.get(0) ?? -1);      // 1
+
+    let names : ArrayList<string> = new ArrayList<string>();
+    names.add("cherry"); names.add("apple"); names.add("banana");
+    names.sort();                           // apple, banana, cherry
+    Console::println(names.get(0) ?? "?");  // apple
+
+    let desc : ArrayList<i32> = new ArrayList<i32>();
+    desc.add(1); desc.add(3); desc.add(2);
+    desc.sortDescending();                  // [3, 2, 1]
+    Console::println(desc.get(0) ?? -1);    // 3
+    return 0;
 }
 ```
 
-To sort `string` elements, swap the `>` comparison for `compareTo` —
-never `==` / `>` on strings, which compare pointer identity, not content
-(see [Strings and text](./strings-text.md#equality-and-ordering)):
+`sort()` is an in-place **introsort** — a median-of-3 quicksort that falls
+back to heapsort past a `2*floor(log2 n)` recursion-depth budget (so the
+worst case stays O(n log n)), with an insertion-sort base case under 16
+elements. Unlike `get` / `set` it never indexes out of range, so it carries
+no `!` error set.
 
-```axle
-fn sortStrings(xs : ArrayList<string>) : void ! IndexOutOfBoundsException {
-    let i : i32 = 1;
-    while (i < xs.size()) {
-        let key : string = xs.get(i) ?? "";
-        let j : i32 = i - 1;
-        while (j >= 0 && (xs.get(j) ?? "").compareTo(key) > 0) {
-            xs.set(j + 1, xs.get(j) ?? "");
-            j = j - 1;
-        }
-        xs.set(j + 1, key);
-        i = i + 1;
-    }
-}
-```
-
-Insertion sort is O(n²) — fine up to a few thousand elements. For larger
-inputs write a quicksort or mergesort over the same `get` / `set`
-surface; the container imposes no algorithm.
+> **Ordering, not equality.** `sort()` orders `string` elements
+> *lexicographically*, never by the pointer identity a bare `>` would use
+> (see [Strings and text](./strings-text.md#equality-and-ordering)). A class
+> element with no natural order sorts by an unspecified but stable identity
+> order — sort by a projected key when you need a meaningful one.
 
 Once a list is sorted, a binary search finds an element in O(log n).
 Halve the `[lo, hi]` window each step; the midpoint is computed as

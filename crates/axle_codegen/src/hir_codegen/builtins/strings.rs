@@ -15,7 +15,6 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr};
-use axle_common::abi::fn_name;
 use axle_hir::HirExpr;
 use inkwell::values::BasicValueEnum;
 use inkwell::IntPredicate;
@@ -29,13 +28,8 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if args.len() != 2 {
-        return Err(internal_err(msg::string_intrinsic_arity(
-            fn_name::STRING_BYTE_AT,
-            2,
-            args.len(),
-        )));
-    }
+    // Arity (string + index) is guaranteed by the builtin dispatcher's
+    // `Arity::Exact(2)` check before this lowering runs.
     let s_val = cg.lower_expr(&args[0])?;
     let i_val = cg.lower_int(&args[1])?;
     let s_ptr = expect_ptr(
@@ -81,13 +75,8 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if args.len() != 1 {
-        return Err(internal_err(msg::string_intrinsic_arity(
-            fn_name::STRING_BYTE_LEN,
-            1,
-            args.len(),
-        )));
-    }
+    // Arity (exactly one string) is guaranteed by the builtin
+    // dispatcher's `Arity::Exact(1)` check before this lowering runs.
     let s_val = cg.lower_expr(&args[0])?;
     let s_ptr = expect_ptr(
         s_val,

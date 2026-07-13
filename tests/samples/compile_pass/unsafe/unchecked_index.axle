@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 60
+// `getUnchecked` / `setUnchecked` are the trusted, bounds-guard-skipping
+// array accessors — the Axle counterpart of Rust's `get_unchecked`. Legal
+// inside `unsafe { … }` once the caller has proven the index in range.
+// Writes 10/20/30 into a 4-slot buffer and sums them back: 60.
+fn main() : i32 {
+    let a : i64[] = malloc<i64>(4);
+    unsafe {
+        setUnchecked(a, 0, 10);
+        setUnchecked(a, 1, 20);
+        setUnchecked(a, 2, 30);
+    }
+    let sum : i64 = 0;
+    let i : i64 = 0;
+    unsafe {
+        while (i < 3) {
+            sum = sum + getUnchecked(a, i);
+            i = i + 1;
+        }
+    }
+    return sum as i32;
+}

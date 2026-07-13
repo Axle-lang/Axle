@@ -277,7 +277,18 @@ impl Parser {
             }
             return Ok(TypePattern::Wildcard);
         }
-        Ok(TypePattern::Type(self.parse_type()?))
+        // A single type, or a `|`-separated alternation `i8 | i16 | i32`.
+        // `parse_type` consumes `T | null` as one nullable but leaves a
+        // `|` before any other type for us, so the loop collects the rest.
+        let first = self.parse_type()?;
+        if !self.check(&Token::Pipe) {
+            return Ok(TypePattern::Type(first));
+        }
+        let mut types = vec![first];
+        while self.match_token(&Token::Pipe) {
+            types.push(self.parse_type()?);
+        }
+        Ok(TypePattern::AnyOf(types))
     }
 
     /// Parse a `+`-separated trait-bound list: `A`, or `A + B + C`.

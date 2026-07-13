@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// Sort 2,000,000 i64 drawn from a shared MINSTD LCG, then print a checksum
+// (full sum + the min / median / max of the sorted array). The C++ and Rust
+// siblings generate the SAME data from the same seed and print the same four
+// lines, so the harness cross-checks correctness. Axle sorts with the stdlib
+// `ArrayList<T>.sort()` introsort; C++ with `std::sort`; Rust with
+// `slice::sort_unstable` — each the language's standard comparison sort.
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let n : i64 = 2000000;
+    let l : ArrayList<i64> = new ArrayList<i64>();
+    l.reserve(n); // pre-size the buffer, mirroring C++ `reserve` / Rust `with_capacity`
+    let seed : i64 = 12345;
+    let i : i64 = 0;
+    while (i < n) {
+        seed = (seed * 48271) % 2147483647;
+        l.add(seed % 1000000);
+        i = i + 1;
+    }
+    l.sort();
+    let sum : i64 = 0;
+    i = 0;
+    while (i < n) {
+        sum = sum + (l.get(i as i32) ?? 0);
+        i = i + 1;
+    }
+    Console::println(sum);
+    Console::println(l.get(0) ?? 0);
+    Console::println(l.get((n / 2) as i32) ?? 0);
+    Console::println(l.get((n - 1) as i32) ?? 0);
+    return 0;
+}

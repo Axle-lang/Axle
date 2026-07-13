@@ -176,6 +176,14 @@ pub(crate) struct ProgramCodegen<'ctx, 'hir> {
     /// [`Self::reset_per_function_state`] at the start of every
     /// `emit_body`.
     pub(crate) state: EmitState<'ctx>,
+    /// Builtin-call dispatcher (id → arity + lowering fn), built **once**
+    /// per compilation by
+    /// [`crate::hir_codegen::builtins::build_builtin_dispatcher`] instead
+    /// of being rebuilt on every builtin call. `lower_builtin_call`
+    /// consults it through [`axle_codegen_kernel::BuiltinDispatcher::lookup`],
+    /// which copies the `(Arity, fn)` entry out so the field's `&self`
+    /// borrow is released before the lowering re-borrows `self` mutably.
+    pub(crate) builtins: crate::hir_codegen::builtins::BuiltinRouter<'ctx, 'hir>,
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
@@ -228,6 +236,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             stdlib_meta,
             opts,
             state: EmitState::default(),
+            // Built once here (not per builtin call). `register` is
+            // infallible (`-> ()`), so construction cannot fail.
+            builtins: crate::hir_codegen::builtins::build_builtin_dispatcher(),
         })
     }
 

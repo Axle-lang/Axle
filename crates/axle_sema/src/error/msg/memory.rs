@@ -15,4 +15,13 @@ impl SemanticError {
                 its safety, or use a bounds-checked `Buffer` / array instead \
                 of a raw `ptr<T>`."
     );
+
+    def_error!(
+        unchecked_index_outside_unsafe(name: &str) = E0708,
+        "`{name}` skips the array bounds guard and is only allowed inside an \
+         `unsafe {{ … }}` block",
+        hint = "index with `arr[i]` for a bounds-checked read/write, or wrap \
+                the call in `unsafe {{ … }}` once you have proven `0 ≤ i < \
+                arr.length` yourself."
+    );
 }

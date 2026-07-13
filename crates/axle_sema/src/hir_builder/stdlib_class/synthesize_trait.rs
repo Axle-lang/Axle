@@ -173,6 +173,24 @@ pub(in crate::hir_builder) fn synthesize_enum(
     if let Some(id) = ctx.naming.ids.lookup_type(enum_name) {
         return Some(id);
     }
+    // Global dedup by name: a stdlib enum can be synthesised from two
+    // scopes that don't share a name table — a param typed `Enum` when a
+    // generic stdlib method is instantiated, and a user `Enum::Variant`
+    // value path. `program.types` is the single source of truth, so reuse
+    // an existing enum of this name (and bind it into the current scope)
+    // rather than minting a second `TypeId` the two sides would then fail
+    // to match on. Stdlib enum names are unique, so this never conflates
+    // two distinct enums.
+    if let Some((id, _)) = ctx
+        .program
+        .types
+        .iter()
+        .find(|(_, def)| matches!(def, HirTypeDef::Enum { name, .. } if name == enum_name))
+    {
+        let id = *id;
+        ctx.naming.ids.insert_type(enum_name.to_string(), id);
+        return Some(id);
+    }
     let (backing_ref, raw_variants) = match ctx.stdlib_meta.find_enum_any_module(enum_name) {
         Some((_, t)) => match &t.kind {
             HirTypeExportKind::Enum { backing, variants } => (backing.clone(), variants.clone()),

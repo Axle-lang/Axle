@@ -19,7 +19,7 @@ use axle_hir::{HirFunction, HirType};
 /// the same position `HirProgram.functions` uses.
 pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    f: &HirFunction,
+    f: &'hir HirFunction,
 ) -> Result<(), CodegenError> {
     let effective_return = effective_return_type(f);
     let effective_params = abi_param_slice(cg, f);

@@ -28,14 +28,31 @@ pub(super) fn register_methods(
     let mut method_ids: Vec<FunctionId> = Vec::with_capacity(export.methods.len());
     let mut table: std::collections::HashMap<String, Vec<MethodEntry>> =
         std::collections::HashMap::new();
+    // Per-qualified-name occurrence counter. A generic class may export
+    // several overloads under one `Class.method` key (`ArrayList.sort` /
+    // `sort(dir)` / …); the metadata carries one body per overload in the
+    // same declaration order we iterate `export.methods` here. Matching the
+    // k-th occurrence of the name to the k-th metadata body gives each
+    // overload its own signature/body — a unique name always resolves at
+    // k == 0, identical to the old first-match behaviour.
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
 
     for method_name in &export.methods {
         // Stdlib functions export their class methods as
         // `"ClassName.methodName"` — see `axle_stdlib/build.rs`.
         let qualified = axle_hir::naming::qualified_method_key(class_name, method_name);
+        // Advance the occurrence counter unconditionally (even on a missing
+        // body below), so overload k always keys the k-th metadata body and
+        // a drift-dropped overload never shifts the ones after it.
+        let occ = {
+            let c = seen.entry(qualified.clone()).or_insert(0);
+            let v = *c;
+            *c += 1;
+            v
+        };
         let Some(export_fn) = ctx
             .stdlib_meta
-            .lookup_function(module_path, &qualified)
+            .lookup_function_nth(module_path, &qualified, occ)
             .cloned()
         else {
             // Drift between a class's declared methods and the

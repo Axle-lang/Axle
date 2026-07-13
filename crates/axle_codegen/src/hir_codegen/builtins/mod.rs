@@ -1,7 +1,11 @@
 //! Real-call lowering for `HirCallTarget::Builtin(id)`.
 //!
-//! Each entry in `axle_hir::builtins::BUILTIN_NAMES` routes
-//! through this dispatcher to a concrete LLVM lowering:
+//! Each entry in the `axle_hir::builtins::BUILTINS` SSOT table has an
+//! arity — pulled from that table — and a per-area lowering fn.
+//! `lower_builtin_call` routes a call in O(1): it reads the arity by
+//! index (`arity_for`) and validates the argument count against it, then
+//! selects the concrete LLVM lowering from the `codegen_builtins` table
+//! (one `(name, lowering)` row each) — no per-call router rebuild:
 //!
 //! - `__print` / `__println` — reachable only through
 //!   `Console.print` / `Console.println` method dispatch (see
@@ -21,100 +25,103 @@
 //! once per compilation unit.
 
 mod bits;
+mod cmp3;
 mod hash;
 mod print;
+mod sortkey;
 mod strings;
 
 pub(in crate::hir_codegen) use hash::emit_hash_seed_init;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use axle_codegen_kernel::{Arity, BuiltinDispatcher};
 use axle_common::abi::fn_name;
 use axle_hir::{BuiltinId, HirExpr};
 use inkwell::values::BasicValueEnum;
 
-/// Which builtin a `BuiltinId` refers to. Resolved by name via
-/// `axle_hir::builtins::name_for` so reordering `BUILTIN_NAMES`
-/// never silently breaks this match.
-#[derive(Clone, Copy)]
-enum Builtin {
-    Print,
-    Println,
-    /// `abs(x)` — synthesised by sema's `transforms::peephole::run`
-    /// from the `let v = x % c; if v < 0 { v = -v; }` shape, lowered
-    /// here to `@llvm.abs.iN`.
-    Abs,
-    /// `__hash_key(k) : i64` — static dispatch from a generic
-    /// key's compile-time type to the right keyed hash backend (see
-    /// `builtins::hash`).
-    HashKey,
-    /// `cttz_i32` / `cttz_i64` — count trailing zeros, lowered to
-    /// `@llvm.cttz` (one `tzcnt` on x86 BMI1).
-    CttzI32,
-    CttzI64,
-    /// `ctlz_i32` / `ctlz_i64` — count leading zeros (`@llvm.ctlz`).
-    CtlzI32,
-    CtlzI64,
-    /// `popcnt_i32` / `popcnt_i64` — bit population count
-    /// (`@llvm.ctpop`).
-    PopcntI32,
-    PopcntI64,
-    /// `__string_byte_at(s, i) : i32` / `__string_byte_len(s) : i64`
-    /// — inline byte-level accessors over an `AxleString` ptr. No
-    /// FFI. Reserved-prefix names so user code can't reach them by
-    /// bare name; reached from stdlib hash sources only.
-    StringByteAt,
-    StringByteLen,
-    /// `bitreverse_i64` / `bswap_i64` — bit / byte permutations,
-    /// lowered to `@llvm.bitreverse.i64` / `@llvm.bswap.i64` (one
-    /// `rbit` / `bswap`). The stdlib's `bitReverse64` / `byteSwap64`
-    /// wrappers call through.
-    BitreverseI64,
-    BswapI64,
-    /// `rotl_i64` / `rotr_i64` — 64-bit rotates, lowered via the
-    /// funnel-shift intrinsics `@llvm.fshl.i64` / `@llvm.fshr.i64`
-    /// (`rotl(x, n) = fshl(x, x, n)`). The stdlib's `rotateLeft64` /
-    /// `rotateRight64` wrappers call through.
-    RotlI64,
-    RotrI64,
+/// A lowering fn pointer selected by [`lower_fn_for`].
+type LowerFn<'ctx, 'hir> =
+    fn(&mut ProgramCodegen<'ctx, 'hir>, &[HirExpr]) -> Result<BasicValueEnum<'ctx>, CodegenError>;
+
+/// The back-end's [`BuiltinDispatcher`], specialised to this codegen's
+/// carrier / arg / value / error types. Held as a field on
+/// `ProgramCodegen`, built once per compilation by
+/// [`build_builtin_dispatcher`].
+pub(in crate::hir_codegen) type BuiltinRouter<'ctx, 'hir> =
+    BuiltinDispatcher<ProgramCodegen<'ctx, 'hir>, HirExpr, BasicValueEnum<'ctx>, CodegenError>;
+
+/// The single codegen-side registry of wired builtins: one
+/// `(reserved dispatch name, lowering fn)` row each. This is the whole
+/// codegen surface for builtins — adding one = one row here + its
+/// lowering fn (+ the L1 `axle_hir::builtins::BUILTINS` spec sema reads
+/// for name/arity/ret). Keyed by name so a `BUILTINS` reorder resolves
+/// through `id_for` rather than misrouting a raw index. The `; N` length
+/// is compiler-checked: a new row that forgets to bump it reddens here.
+fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 18] {
+    [
+        (fn_name::PRINT, lower_print),
+        (fn_name::PRINTLN, lower_println),
+        (fn_name::ABS, bits::lower_abs),
+        (fn_name::HASH_KEY, hash::lower_hash_key),
+        (fn_name::COMPARE, cmp3::lower_compare),
+        (fn_name::SORT_KEY, sortkey::lower_sort_key),
+        (fn_name::CTTZ_I32, bits::lower_cttz_i32),
+        (fn_name::CTTZ_I64, bits::lower_cttz_i64),
+        (fn_name::CTLZ_I32, bits::lower_ctlz_i32),
+        (fn_name::CTLZ_I64, bits::lower_ctlz_i64),
+        (fn_name::POPCNT_I32, bits::lower_popcnt_i32),
+        (fn_name::POPCNT_I64, bits::lower_popcnt_i64),
+        (fn_name::STRING_BYTE_AT, strings::lower_string_byte_at),
+        (fn_name::STRING_BYTE_LEN, strings::lower_string_byte_len),
+        (fn_name::BITREVERSE_I64, bits::lower_bitreverse_i64),
+        (fn_name::BSWAP_I64, bits::lower_bswap_i64),
+        (fn_name::ROTL_I64, bits::lower_rotl_i64),
+        (fn_name::ROTR_I64, bits::lower_rotr_i64),
+    ]
 }
 
-fn classify(id: BuiltinId) -> Option<Builtin> {
-    let name = axle_hir::builtins::name_for(id)?;
-    if name == fn_name::PRINT {
-        Some(Builtin::Print)
-    } else if name == fn_name::PRINTLN {
-        Some(Builtin::Println)
-    } else if name == fn_name::ABS {
-        Some(Builtin::Abs)
-    } else if name == fn_name::HASH_KEY {
-        Some(Builtin::HashKey)
-    } else if name == fn_name::CTTZ_I32 {
-        Some(Builtin::CttzI32)
-    } else if name == fn_name::CTTZ_I64 {
-        Some(Builtin::CttzI64)
-    } else if name == fn_name::CTLZ_I32 {
-        Some(Builtin::CtlzI32)
-    } else if name == fn_name::CTLZ_I64 {
-        Some(Builtin::CtlzI64)
-    } else if name == fn_name::POPCNT_I32 {
-        Some(Builtin::PopcntI32)
-    } else if name == fn_name::POPCNT_I64 {
-        Some(Builtin::PopcntI64)
-    } else if name == fn_name::STRING_BYTE_AT {
-        Some(Builtin::StringByteAt)
-    } else if name == fn_name::STRING_BYTE_LEN {
-        Some(Builtin::StringByteLen)
-    } else if name == fn_name::BITREVERSE_I64 {
-        Some(Builtin::BitreverseI64)
-    } else if name == fn_name::BSWAP_I64 {
-        Some(Builtin::BswapI64)
-    } else if name == fn_name::ROTL_I64 {
-        Some(Builtin::RotlI64)
-    } else if name == fn_name::ROTR_I64 {
-        Some(Builtin::RotrI64)
-    } else {
-        None
+/// Build the codegen builtin dispatcher **once** per compilation.
+///
+/// Resolves each [`codegen_builtins`] row's reserved name to its L1
+/// `BuiltinId` and arity, bridges the arity onto the kernel enum, and
+/// hands the lot to `BuiltinDispatcher::from_entries`. A row whose name
+/// is absent from the L1 `BUILTINS` table is skipped (a construction
+/// bug — name/spec drift — never a user error).
+pub(in crate::hir_codegen) fn build_builtin_dispatcher<'ctx, 'hir>() -> BuiltinRouter<'ctx, 'hir> {
+    BuiltinDispatcher::from_entries(codegen_builtins().into_iter().filter_map(|(name, lower)| {
+        let id = axle_hir::builtins::id_for(name)?;
+        let arity = axle_hir::builtins::arity_for(id)?;
+        Some((id.0, kernel_arity(arity), lower))
+    }))
+}
+
+/// `print(a, b, …)` — variadic, no trailing newline. A thin free fn so
+/// the variadic `print::lower_print` (which also takes an `append`
+/// flag) fits the dispatcher's `fn(&mut C, &[A])` shape.
+fn lower_print<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    print::lower_print(cg, args, false)
+}
+
+/// `println(a, b, …)` — variadic, appends a trailing newline.
+fn lower_println<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    print::lower_print(cg, args, true)
+}
+
+/// Map the L1 spec-table arity onto the kernel's own `Arity`. The two
+/// enums are structurally identical but live in different layers (the
+/// kernel names no domain crate), so the crossing is explicit.
+fn kernel_arity(a: axle_hir::builtins::Arity) -> Arity {
+    match a {
+        axle_hir::builtins::Arity::Exact(n) => Arity::Exact(n),
+        axle_hir::builtins::Arity::AtLeast(n) => Arity::AtLeast(n),
+        axle_hir::builtins::Arity::Variadic => Arity::Variadic,
     }
 }
 
@@ -123,27 +130,22 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
     id: BuiltinId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let Some(which) = classify(id) else {
-        return Err(internal_err(msg::builtin_id_out_of_range(id.0)));
-    };
-    match which {
-        Builtin::Print => print::lower_print(cg, args, false),
-        Builtin::Println => print::lower_print(cg, args, true),
-        Builtin::Abs => bits::lower_abs(cg, args),
-        Builtin::HashKey => hash::lower_hash_key(cg, args),
-        Builtin::CttzI32 => bits::lower_cttz_i32(cg, args),
-        Builtin::CttzI64 => bits::lower_cttz_i64(cg, args),
-        Builtin::CtlzI32 => bits::lower_ctlz_i32(cg, args),
-        Builtin::CtlzI64 => bits::lower_ctlz_i64(cg, args),
-        Builtin::PopcntI32 => bits::lower_popcnt_i32(cg, args),
-        Builtin::PopcntI64 => bits::lower_popcnt_i64(cg, args),
-        Builtin::StringByteAt => strings::lower_string_byte_at(cg, args),
-        Builtin::StringByteLen => strings::lower_string_byte_len(cg, args),
-        Builtin::BitreverseI64 => bits::lower_bitreverse_i64(cg, args),
-        Builtin::BswapI64 => bits::lower_bswap_i64(cg, args),
-        Builtin::RotlI64 => bits::lower_rotl_i64(cg, args),
-        Builtin::RotrI64 => bits::lower_rotr_i64(cg, args),
+    // Route through the compilation-wide `BuiltinDispatcher` built once
+    // in `ProgramCodegen::new_with_opts` — no per-call rebuild.
+    //
+    // `lookup` COPIES the entry out (`Arity` + a plain `fn` pointer are
+    // both `Copy`), so the `&cg.builtins` borrow ends at this `let`
+    // before `lower(cg, args)` re-borrows `cg` mutably. Calling the
+    // kernel's `dispatch(id, cg, …)` in place is impossible here: it
+    // would hold `&cg.builtins` across the `&mut cg` it forwards.
+    let (arity, lower) = cg
+        .builtins
+        .lookup(id.0)
+        .ok_or_else(|| internal_err(msg::builtin_id_out_of_range(id.0)))?;
+    if !arity.accepts(args.len()) {
+        return Err(internal_err(msg::builtin_arity(id.0, arity, args.len())));
     }
+    lower(cg, args)
 }
 
 #[cfg(test)]
@@ -275,8 +277,8 @@ mod tests {
     }
 
     /// Resolve a builtin's `BuiltinId` by name so the tests survive a
-    /// reorder of `BUILTIN_NAMES` (the numeric ids are append-only but
-    /// not pinned here).
+    /// reorder of the `BUILTINS` table (the numeric ids are append-only
+    /// but not pinned here).
     fn builtin_id(name: &str) -> u32 {
         axle_hir::builtins::id_for(name)
             .expect("builtin name must resolve to an id")
@@ -488,6 +490,81 @@ mod tests {
     }
 
     #[test]
+    fn test_compare_i32_folds_to_signed_three_way() {
+        // Constant operands let LLVM fold the whole `zext(gt) - zext(lt)`
+        // chain at IR-build time, so the emitted `ret i32 <k>` IS the
+        // three-way result — a stronger check than matching instruction
+        // text: `compare(3, 7)` must fold to exactly `-1`.
+        let ir = compile_builtin_returning(
+            fn_name::COMPARE,
+            vec![int_lit(HirType::I32, 3), int_lit(HirType::I32, 7)],
+            HirType::I32,
+        )
+        .expect("compare(i32, i32) must compile");
+        assert!(
+            ir.contains("ret i32 -1"),
+            "compare(3, 7) must fold to -1 — IR:\n{ir}"
+        );
+    }
+
+    #[test]
+    fn test_compare_f64_nan_sorts_last() {
+        // A NaN literal exercises the NaN-last total order at fold time:
+        // `compare(NaN, 2.5)` must be +1 (NaN after every non-NaN). A
+        // plain ordered compare would fold to 0 (both OGT/OLT false), so
+        // folding to 1 uniquely proves the NaN handling is wired.
+        let f = |v: f64| {
+            HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::F64,
+                HirExprKind::FloatLiteral(v),
+            )
+        };
+        let ir =
+            compile_builtin_returning(fn_name::COMPARE, vec![f(f64::NAN), f(2.5)], HirType::I32)
+                .expect("compare(f64, f64) must compile");
+        assert!(
+            ir.contains("ret i32 1"),
+            "compare(NaN, 2.5) must fold to +1 (NaN sorts last) — IR:\n{ir}"
+        );
+    }
+
+    #[test]
+    fn test_compare_wrong_arity_errors() {
+        let errs = compile_builtin_returning(
+            fn_name::COMPARE,
+            vec![int_lit(HirType::I32, 1)],
+            HirType::I32,
+        )
+        .expect_err("compare() with one arg must error");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "compare arity mismatch must be a typed Internal error — got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_compare_unsupported_type_errors() {
+        // A tuple has no total order; compare must surface a typed
+        // Internal error (no panic, CONV-023) rather than miscompile.
+        let t = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Tuple(vec![]),
+            HirExprKind::IntLiteral(0),
+        );
+        let errs = compile_builtin_returning(fn_name::COMPARE, vec![t.clone(), t], HirType::I32)
+            .expect_err("compare on a non-orderable type must error");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "compare(tuple) must surface a typed Internal error — got {errs:?}"
+        );
+    }
+
+    #[test]
     fn test_cttz_i32_emits_intrinsic() {
         let ir = compile_builtin_returning(
             fn_name::CTTZ_I32,
@@ -574,5 +651,20 @@ mod tests {
             "expected an Internal CodegenError mentioning BuiltinId(99) — got {:?}",
             errs,
         );
+    }
+
+    /// Lock the hand-written `axle_hir::builtins::Arity` → kernel
+    /// `axle_codegen_kernel::Arity` bridge (`kernel_arity`). The two enums
+    /// are structurally identical but live in different layers; the
+    /// `match` in `kernel_arity` is already exhaustive at compile time (a
+    /// new source variant reddens it), and this pins the value mapping so
+    /// an `Exact`↔`AtLeast` transposition can't slip through silently.
+    #[test]
+    fn kernel_arity_bridges_every_variant_in_phase() {
+        use axle_codegen_kernel::Arity as K;
+        use axle_hir::builtins::Arity as H;
+        assert_eq!(super::kernel_arity(H::Exact(3)), K::Exact(3));
+        assert_eq!(super::kernel_arity(H::AtLeast(2)), K::AtLeast(2));
+        assert_eq!(super::kernel_arity(H::Variadic), K::Variadic);
     }
 }

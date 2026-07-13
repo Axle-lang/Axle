@@ -50,8 +50,8 @@ pub(super) fn run(program: &mut HirProgram) {
     let abs_id = match abs_builtin_id() {
         Some(id) => id,
         // No `abs` builtin registered → nothing to rewrite. Should
-        // never happen in production (`BUILTIN_NAMES` is append-only)
-        // but a missing entry must not panic the pipeline.
+        // never happen in production (the `BUILTINS` table is
+        // append-only) but a missing entry must not panic the pipeline.
         None => return,
     };
     let mut p = AbsIdiom { abs_id };

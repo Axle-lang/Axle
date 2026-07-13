@@ -1,0 +1,84 @@
+// EXPECTED_EXIT: 0
+// Radix `sort()` fast path (integer / float element types) end-to-end:
+// signed negatives, duplicates, an empty list, a single element, an
+// already-sorted run, a reverse-sorted run, plus i32 and f64 element
+// types. Each check ORs a distinct bit into `fails`, so a nonzero exit
+// pinpoints which case regressed. `sort()` routes these element types to
+// the LSD radix sort (the `match type T` integer/float arm); this sample
+// is the guard that the order-preserving `sortKey` and the ping-pong
+// scatter agree with the natural order across signs and widths.
+use std::collections::ArrayList;
+
+fn okI64(l : ArrayList<i64>) : i64 {
+    let i : i64 = 1;
+    let n : i64 = l.size() as i64;
+    while (i < n) {
+        if ((l.get(i as i32) ?? 0) < (l.get((i - 1) as i32) ?? 0)) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+fn main() : i32 {
+    let fails : i64 = 0;
+
+    // empty
+    let e : ArrayList<i64> = new ArrayList<i64>();
+    e.sort();
+    if (e.size() != 0) { fails = fails + 1; }
+
+    // single element
+    let s : ArrayList<i64> = new ArrayList<i64>();
+    s.add(42);
+    s.sort();
+    if ((s.get(0) ?? -1) != 42) { fails = fails + 2; }
+
+    // negatives + duplicates + zero, mixed
+    let m : ArrayList<i64> = new ArrayList<i64>();
+    m.add(5); m.add(-3); m.add(0); m.add(-3); m.add(7);
+    m.add(-100); m.add(5); m.add(2); m.add(-1);
+    m.sort();
+    if (okI64(m) == 0) { fails = fails + 4; }
+    if ((m.get(0) ?? 0) != -100) { fails = fails + 8; }   // min
+    if ((m.get(8) ?? 0) != 7) { fails = fails + 16; }     // max
+    if (m.size() != 9) { fails = fails + 32; }            // multiset size preserved
+
+    // already sorted stays sorted (reserve pre-sizes the buffer)
+    let a : ArrayList<i64> = new ArrayList<i64>();
+    a.reserve(100);
+    let i : i64 = 0;
+    while (i < 100) { a.add(i); i = i + 1; }
+    a.sort();
+    if (okI64(a) == 0) { fails = fails + 64; }
+
+    // reverse-sorted
+    let r : ArrayList<i64> = new ArrayList<i64>();
+    i = 100;
+    while (i > 0) { r.add(i); i = i - 1; }
+    r.sort();
+    if (okI64(r) == 0) { fails = fails + 128; }
+    if ((r.get(0) ?? 0) != 1) { fails = fails + 256; }
+
+    // i32 element type, with negatives and duplicates
+    let t : ArrayList<i32> = new ArrayList<i32>();
+    t.add(3); t.add(-7); t.add(3); t.add(0); t.add(-7); t.add(99);
+    t.sort();
+    if ((t.get(0) ?? 0) != -7) { fails = fails + 512; }
+    if ((t.get(5) ?? 0) != 99) { fails = fails + 1024; }
+
+    // f64 element type: negatives, zero, ascending order
+    let f : ArrayList<f64> = new ArrayList<f64>();
+    f.add(3.5); f.add(-2.5); f.add(0.0); f.add(-100.0); f.add(3.5); f.add(100000.0);
+    f.sort();
+    if ((f.get(0) ?? 0.0) != -100.0) { fails = fails + 2048; }
+    if ((f.get(5) ?? 0.0) != 100000.0) { fails = fails + 4096; }
+
+    // descending direction via the dedicated method
+    let d : ArrayList<i64> = new ArrayList<i64>();
+    d.add(3); d.add(1); d.add(2);
+    d.sortDescending();
+    if ((d.get(0) ?? 0) != 3) { fails = fails + 8192; }
+    if ((d.get(2) ?? 0) != 1) { fails = fails + 16384; }
+
+    return fails as i32;
+}

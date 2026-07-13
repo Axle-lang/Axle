@@ -68,9 +68,8 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if args.len() != 1 {
-        return Err(internal_err(msg::hash_key_arity(args.len())));
-    }
+    // Arity (exactly one key) is guaranteed by the builtin dispatcher's
+    // `Arity::Exact(1)` check before this lowering runs.
     // Peel the ownership wrappers sema attaches to user-class
     // bindings (`HeapOwned<User(_)>` / `HeapShared<User(_)>`) so
     // the dispatcher sees the underlying value type. The ABI

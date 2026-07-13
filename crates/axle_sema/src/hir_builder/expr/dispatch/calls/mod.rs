@@ -26,6 +26,7 @@ mod task_methods;
 mod trait_box;
 mod trait_dispatch;
 pub(crate) mod trait_fallback;
+pub(crate) mod unchecked_index;
 pub(crate) mod vector_builtins;
 mod weak_call;
 
