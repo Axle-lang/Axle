@@ -7,10 +7,12 @@
 //!
 //! Two flows :
 //!
-//! * [`Compiler::link_with_stdlib`] — user `HirProgram` is compiled
-//!   to a fresh LLVM module, then linked with the embedded stdlib
-//!   bitcode. The result is a single bitcode blob ready for the
-//!   final object-file emit.
+//! * [`Compiler::link_with_stdlib`] — a test-only helper: it compiles a
+//!   user `HirProgram` to a fresh LLVM module and links the embedded
+//!   stdlib bitcode into it, but deliberately skips the layout pin, the
+//!   dead-external prune, and `internalize_post_link`. The production
+//!   path is `Compiler::with_extra_bitcode` folded inside
+//!   `prepare_user_module`, not this helper.
 //! * [`Compiler::merge_bitcodes`] — N already-built bitcode blobs
 //!   are linked into one accumulator. Used by the stdlib build
 //!   pipeline to merge per-module `.bc` artefacts into
