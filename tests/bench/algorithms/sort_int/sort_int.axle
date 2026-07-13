@@ -10,6 +10,7 @@ use std::collections::ArrayList;
 fn main() : i32 {
     let n : i64 = 2000000;
     let l : ArrayList<i64> = new ArrayList<i64>();
+    l.reserve(n); // pre-size the buffer, mirroring C++ `reserve` / Rust `with_capacity`
     let seed : i64 = 12345;
     let i : i64 = 0;
     while (i < n) {

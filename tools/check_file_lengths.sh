@@ -35,6 +35,7 @@ ORGANIC_ALLOWLIST=(
     'crates/axle_bench/src/runner.rs'         # benchmark harness
     'crates/axle_sema/src/pretty/hir_dump/expr.rs'  # one render arm per HirExprKind — flat dispatcher, no natural split
     'crates/axle_codegen/src/error/msg/invariants.rs'  # internal-invariant + unsupported message table — flat, no natural split
+    'crates/axle_hir/src/expr/payloads.rs'  # the HirExpr per-variant payload struct/enum definitions — one cohesive data-shape set, no natural split
     'crates/axle_hir/src/program/function.rs'  # the HirFunction struct definition — cohesive field set, no natural split
     'crates/axle_hir/src/program/mod.rs'  # the HirProgram state struct — one documented field per analysis result, no cohesion split (sibling of program/function.rs)
     'crates/axle_sema/src/hir_builder/ctx/lower_ctx.rs'  # the LowerCtx state container — cohesive lowering state, no natural split

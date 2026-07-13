@@ -26,6 +26,12 @@
  * is kept) and the live buffer when the list itself is dropped.
  */
 
+/** Sort direction for `ArrayList<T>.sort(dir)`. */
+enum Sort {
+    Up,
+    Down,
+}
+
 class ArrayList<T> {
     data : T[];
     len  : i64;
@@ -45,6 +51,22 @@ class ArrayList<T> {
     /** Number of elements currently stored. */
     fn size(self) : i32 {
         return self.len as i32;
+    }
+
+    /**
+     * Ensure the backing buffer holds at least `capacity` slots, growing
+     * once now instead of doubling repeatedly as elements are added. A
+     * bulk load that knows its final size (`reserve(n)` then `n` adds)
+     * pays a single allocation, mirroring `Vec::with_capacity` — the adds
+     * that follow never reallocate.
+     *
+     * @param capacity  minimum slot count to guarantee; a smaller value
+     *                  than the current capacity is a no-op
+     */
+    fn reserve(mut self, capacity : i64) : void {
+        if (capacity > self.cap) {
+            self.__growTo(capacity);
+        }
     }
 
     /** True when the list holds no elements. */
@@ -191,25 +213,68 @@ class ArrayList<T> {
     }
 
     /**
-     * Sort the elements in place into ascending natural order. Ordering is
-     * decided by the `compare(a, b)` builtin: numbers by value, `string`
-     * lexicographically, and — since `compare` is total on every element
-     * type — class elements by pointer identity (an unspecified but stable
-     * order). Introsort: a median-of-3 quicksort that switches to heapsort
-     * once recursion passes a `2*floor(log2 n)` depth budget (so the worst
-     * case stays `O(n log n)`), with insertion sort below 16 elements.
+     * Sort the elements in place into ascending natural order. The
+     * algorithm is chosen at monomorphisation by the element type — a
+     * `match type T` the compiler folds to a single arm, so exactly one
+     * body is instantiated per `T` (CONV-001):
+     *
+     *   - **integer / `bool` / `char` / float** → an in-place **LSD radix
+     *     sort** keyed by the `sortKey(x)` builtin (an order-preserving
+     *     `i64` whose unsigned byte order reproduces the value order).
+     *     Counting sort per byte, skipping bytes that never vary, so a
+     *     narrow key range costs only a couple of passes. This is the fast
+     *     path that outruns a comparison sort on primitive keys.
+     *   - **`string` / class** → the comparison **introsort** over
+     *     `compare(a, b)`: a median-of-3 quicksort that switches to
+     *     heapsort past a `2*floor(log2 n)` depth budget (worst case stays
+     *     `O(n log n)`), with insertion sort on small ranges.
+     *
+     * Ordering matches `compare`'s total order: numbers by value (`NaN`
+     * last for floats), `string` lexicographically, class elements by
+     * pointer identity (unspecified but stable within a run).
      */
     fn sort(mut self) : void {
         if (self.len > 1) {
-            self.__introsort(0, self.len - 1, 2 * self.__floorLog2(self.len));
+            match type T {
+                i8 | i16 | i32 | i64 | bool | char | f32 | f64 => self.__radixSort(0),
+                _ => self.__introsort(0, self.len - 1, 2 * self.__floorLog2(self.len)),
+            }
         }
     }
 
-    /** Sort into descending order: an ascending sort, then a reverse. */
+    /**
+     * Sort into descending order. For a radix-eligible element type this
+     * runs the radix sort on the **inverted** key (`sortKey ^ -1`), which
+     * reverses the total order — a descending sort with no separate reverse
+     * pass. `string` / class fall back to the ascending introsort followed
+     * by an in-place reverse.
+     */
     fn sortDescending(mut self) : void {
-        self.sort();
         if (self.len > 1) {
-            self.__reverseRange(0, self.len - 1);
+            match type T {
+                i8 | i16 | i32 | i64 | bool | char | f32 | f64 => self.__radixSort(-1),
+                _ => self.__introsortDescending(),
+            }
+        }
+    }
+
+    /** Ascending introsort followed by an in-place reverse — the
+     *  descending path for the comparison-sorted (`string` / class) types. */
+    fn __introsortDescending(mut self) : void {
+        self.__introsort(0, self.len - 1, 2 * self.__floorLog2(self.len));
+        self.__reverseRange(0, self.len - 1);
+    }
+
+    /**
+     * Sort in the requested direction: `Sort::Up` ascending (plain
+     * `sort()`), `Sort::Down` descending (`sortDescending`).
+     *
+     * @param dir  `Sort::Up` for ascending, `Sort::Down` for descending
+     */
+    fn sort(mut self, dir : Sort) : void {
+        match dir {
+            Sort::Up => { self.sort(); },
+            Sort::Down => { self.sortDescending(); },
         }
     }
 
@@ -340,6 +405,138 @@ class ArrayList<T> {
             if (compare(self.data[lo + r], self.data[lo + child]) >= 0) { return; }
             self.__swap(lo + r, lo + child);
             r = child;
+        }
+    }
+
+    /**
+     * In-place LSD radix sort — the primitive-key fast path selected by
+     * `sort()` for integer / `bool` / `char` / float `T`. Every element is
+     * keyed once through the `sortKey(x)` builtin into an order-preserving
+     * `i64` (unsigned byte order == value order), then counting-sorted a
+     * byte at a time, ping-ponging between `self.data` and a scratch
+     * buffer. Bytes that never vary across the whole key set (their OR is
+     * zero) are skipped, so a narrow value range costs only a couple of
+     * passes rather than the full eight.
+     *
+     * `T` is a scalar on this path (the `match type` in `sort()` never
+     * routes `string` / class here), so every element move is a plain
+     * refcount-neutral copy — the `unsafe` unchecked accesses carry no
+     * ownership hazard. Indices are all in `[0, n)` by construction, which
+     * is exactly what `getUnchecked` / `setUnchecked` assert. The scratch
+     * buffers are local dynamic arrays the auto-free transform releases at
+     * method exit.
+     */
+    fn __radixSort(mut self, keyMask : i64) : void {
+        let n : i64 = self.len;
+        // One scratch buffer (runtime size `n` ⇒ heap `malloc`, auto-freed
+        // at method exit). The keys are NOT materialised: `sortKey(elem)` is
+        // ~2 cheap instructions, so recomputing it each access is far
+        // cheaper than a second cache-hostile stream of key moves — the
+        // scatter then shifts one array, not two.
+        let scratch : T[] = malloc<T>(n);
+
+        // OR / AND of all keys for the byte-skip: a byte earns a pass only
+        // where the keys actually *differ* (`OR ^ AND` has a set bit).
+        // Testing `OR != 0` alone would waste a pass on a byte that is
+        // non-zero but constant — e.g. `sortKey`'s sign flip sets bit 63 on
+        // every non-negative value, so byte 7 is a constant `0x80`. This
+        // read-only keying loop auto-vectorises to a SIMD OR/AND reduction.
+        let orAll : i64 = 0;
+        let andAll : i64 = -1;
+        let i : i64 = 0;
+        unsafe {
+            while (i < n) {
+                let k : i64 = sortKey(getUnchecked(self.data, i)) ^ keyMask;
+                orAll = orAll | k;
+                andAll = andAll & k;
+                i = i + 1;
+            }
+        }
+        let diff : i64 = orAll ^ andAll;
+
+        // `fromData` tracks the live source: the list's own buffer first,
+        // then whichever buffer the previous pass scattered into. Each pass
+        // scatters source → destination and swaps them (ping-pong), so no
+        // per-pass copy-back is needed — at most one final copy at the end.
+        let fromData : bool = true;
+        let byteIdx : i64 = 0;
+        while (byteIdx < 8) {
+            let varying : i64 = (diff >> (byteIdx * 8)) & 255;
+            if (varying != 0) {
+                let count : i64[256] = i64[256];
+                let shift : i64 = byteIdx * 8;
+
+                // Histogram this byte. `count` is a fixed-size stack array,
+                // so `count[b]` (with `b = key & 255 < 256`) is bounds-
+                // elided by mask-range inference. Source direction is
+                // hoisted out of the loop so the inner body has no branch.
+                i = 0;
+                unsafe {
+                    if (fromData) {
+                        while (i < n) {
+                            let b : i64 = ((sortKey(getUnchecked(self.data, i)) ^ keyMask) >> shift) & 255;
+                            count[b] = count[b] + 1;
+                            i = i + 1;
+                        }
+                    } else {
+                        while (i < n) {
+                            let b : i64 = ((sortKey(getUnchecked(scratch, i)) ^ keyMask) >> shift) & 255;
+                            count[b] = count[b] + 1;
+                            i = i + 1;
+                        }
+                    }
+                }
+
+                // Prefix-sum the histogram into starting offsets, in place.
+                let offset : i64 = 0;
+                let d : i64 = 0;
+                while (d < 256) {
+                    let c : i64 = count[d];
+                    count[d] = offset;
+                    offset = offset + c;
+                    d = d + 1;
+                }
+
+                // Stable scatter source → destination, moving only the
+                // elements. Both directions are spelled out so no buffer
+                // crosses a call boundary and the inner body is branchless.
+                i = 0;
+                unsafe {
+                    if (fromData) {
+                        while (i < n) {
+                            let e : T = getUnchecked(self.data, i);
+                            let b : i64 = ((sortKey(e) ^ keyMask) >> shift) & 255;
+                            let pos : i64 = count[b];
+                            count[b] = pos + 1;
+                            setUnchecked(scratch, pos, e);
+                            i = i + 1;
+                        }
+                    } else {
+                        while (i < n) {
+                            let e : T = getUnchecked(scratch, i);
+                            let b : i64 = ((sortKey(e) ^ keyMask) >> shift) & 255;
+                            let pos : i64 = count[b];
+                            count[b] = pos + 1;
+                            setUnchecked(self.data, pos, e);
+                            i = i + 1;
+                        }
+                    }
+                }
+                fromData = !fromData;
+            }
+            byteIdx = byteIdx + 1;
+        }
+
+        // An odd number of executed passes leaves the sorted result in the
+        // scratch buffer; one final copy brings it back into the list.
+        if (!fromData) {
+            i = 0;
+            unsafe {
+                while (i < n) {
+                    setUnchecked(self.data, i, getUnchecked(scratch, i));
+                    i = i + 1;
+                }
+            }
         }
     }
 }

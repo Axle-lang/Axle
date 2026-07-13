@@ -1,7 +1,7 @@
 {
   "sort_int": {
     "category": "Algorithms",
-    "blurb": "Sort 2M i64 — Axle's stdlib ArrayList.sort() introsort vs std::sort and slice::sort_unstable."
+    "blurb": "Sort 2M i64 — Axle's stdlib ArrayList.sort() LSD radix vs C++ std::sort and Rust slice::sort_unstable."
   },
   "mandelbrot": {
     "category": "Numerics",

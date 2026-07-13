@@ -854,13 +854,23 @@ capture struct, `captures: Vec<LocalId>` on `HirLambda`, dedicated
 - `Map.computeIfAbsent`
 - `Thread.start(runnable)` + `ThreadPoolExecutor.execute(task)`
   (today UOE because the Runnable callback ABI is missing)
-- `ArrayList<T>.sortBy(cmp)` — sort with a **custom comparison passed as a
-  function reference / closure** (TS-style `(a, b) => i32` returning `-1/0/1`),
-  instead of the default `sort()` order. The shipped `sort()` uses the built-in
-  `compare(a, b)`; `sortBy` wants a user predicate. A trait-`Comparator<T>` form
-  compiles today (`class X : Comparator<T>` passed to `sortBy(cmp : Comparator<T>)`)
-  but is rejected on ergonomics — the point of `sortBy` is the inline closure,
-  which is exactly the `=>` lambda gated by E0700. Blocked on this enabler.
+- `ArrayList<T>.sort(cmp : (T, T) => i32)` — sort with a **custom comparison
+  passed inline as a non-capturing lambda** (TS-style `(a, b) => i32`), instead
+  of the default `sort()` order, driving the `compare`-shaped introsort with the
+  user comparator. The method-overload machinery it needs now works on a generic
+  stdlib class (see the `sort()` / `sort(dir : Sort)` overloads shipped), and
+  non-capturing lambdas compile (the old "gated by E0700" note was stale — E0700
+  only gates *capturing* closures). Remaining work: thread the comparator through
+  a dedicated comparator introsort (the current introsort calls the `compare`
+  builtin directly). Only capturing-closure comparators still wait on the E0700
+  enabler.
+- **`T[]` buffer as a by-value argument for any `T`.** Passing a `malloc<T>`
+  buffer (typed `HeapOwned<T>`) into a `T[]` parameter is allowed only for `i8`
+  (assignability rule `HeapOwned<i8> → i8[]`, `assignability/rules.rs:126-139`),
+  because `HeapOwned<T>` is ambiguous — a multi-element buffer vs a single owned
+  object (`new Cls()`) share the one wrapper. A distinct buffer type (or a
+  length header propagated on the value) would let a `T[]` be borrowed as an
+  argument for any `T`; the radix sort had to inline every pass for want of it.
 
 #### 3.7 Pure-Axle (regular/heap) stdlib classes
 
