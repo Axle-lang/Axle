@@ -131,6 +131,12 @@ fn build_type_map(
 ) -> HashMap<TypeId, TypeId> {
     let mut map = HashMap::with_capacity(refs.types.len());
     for (stdlib_id, name) in &refs.types {
+        // Resolve the referenced type by name to its user `TypeId`,
+        // synthesising it on demand. A generic method's signature/body may
+        // name a sibling class, a trait, OR an enum (`sort(dir : Sort)`), so
+        // all three synthesisers are tried — resolving only classes left an
+        // enum param carrying its unremapped stdlib `TypeId`, which then
+        // failed to match the user-side `Enum::Variant` value's `TypeId`.
         let user_id = if name == class_name {
             Some(class_id)
         } else {
@@ -138,6 +144,8 @@ fn build_type_map(
                 .ids
                 .lookup_type(name)
                 .or_else(|| synthesize(ctx, name, span))
+                .or_else(|| super::synthesize_enum(ctx, name, span))
+                .or_else(|| super::synthesize_trait(ctx, name, span))
         };
         if let Some(uid) = user_id {
             map.insert(TypeId::new(*stdlib_id), uid);
@@ -182,9 +190,12 @@ fn build_string_map(ctx: &mut LowerCtx, refs: &GenericBodyRefs) -> HashMap<Strin
 /// `MethodId` — a slot into the class's method table. The stdlib build
 /// keeps the ctor in that table (at its source position); the user side
 /// filters the ctor out of `export.methods` and appends it, so a stdlib
-/// slot N lands at a different user slot. We match by name:
-/// `stdlib slot → name` (from `export.method_slots`) →
-/// `user slot` (the class's freshly-backfilled method table).
+/// slot N lands at a different user slot. We match each stdlib slot to a
+/// user slot by (short name, ordinal-within-that-name): the k-th stdlib
+/// slot named `sort` maps to the k-th user slot named `sort`. Both sides
+/// preserve declaration order (`class_method_names` + `register_methods`),
+/// so this stays correct for overload sets (`sort(self)` /
+/// `sort(self, dir)` / `sort(self, cmp)`) without a per-signature key.
 ///
 /// Runs once per class, **after** `synthesize` backfills the method list.
 /// Only self-class (`class == class_id`) `Method` targets are remapped —
@@ -193,40 +204,42 @@ pub(super) fn remap_template_method_slots(
     ctx: &mut LowerCtx,
     class_id: TypeId,
     method_slots: &[String],
-    span: Span,
 ) {
     let user_methods: Vec<FunctionId> = match ctx.program.types.get(class_id.0 as usize) {
         Some((_, axle_hir::HirTypeDef::Class { methods, .. })) => methods.clone(),
         _ => return,
     };
-    // user short-name → user slot, from the backfilled method table. The
-    // name is the match key, so a duplicate short name would silently
-    // overwrite a slot and mis-dispatch every internal call to it. Member
-    // uniqueness is not enforced upstream for synthesised stdlib classes, so
-    // a collision (only reachable on `stdlib_meta.bin` drift) is surfaced as
-    // an internal-invariant diagnostic rather than silently overwriting.
-    let mut name_to_slot: HashMap<String, MethodId> = HashMap::new();
-    let mut collisions: Vec<String> = Vec::new();
+    // user short-name → ordered list of user slots. A generic stdlib class
+    // may declare several overloads of one name (`sort(self)`,
+    // `sort(self, dir)`, `sort(self, cmp)`), so a name maps to a *list* of
+    // slots in declaration order — the same order the stdlib build emitted
+    // into `method_slots`.
+    let mut slots_by_name: HashMap<String, Vec<MethodId>> = HashMap::new();
     for (slot, fid) in user_methods.iter().enumerate() {
         if let Some(f) = ctx.program.functions.get(fid.0 as usize) {
             let short = axle_hir::naming::short_method_name(&f.name).to_string();
-            if name_to_slot
-                .insert(short.clone(), MethodId::new(slot as u32))
-                .is_some()
-            {
-                collisions.push(short);
-            }
+            slots_by_name
+                .entry(short)
+                .or_default()
+                .push(MethodId::new(slot as u32));
         }
     }
-    for method in &collisions {
-        ctx.err(SemanticError::stdlib_template_slot_name_collision(
-            class_id.0, method, span,
-        ));
-    }
-    // stdlib slot → user slot (None when a name has no user counterpart).
+    // stdlib slot → user slot: match the k-th stdlib occurrence of a name to
+    // the k-th user occurrence (None when an overload has no user
+    // counterpart — only reachable on `stdlib_meta.bin` drift, already
+    // diagnosed at registration via `stdlib_method_missing_metadata`).
+    let mut seen: HashMap<&str, usize> = HashMap::new();
     let slot_map: Vec<Option<MethodId>> = method_slots
         .iter()
-        .map(|name| name_to_slot.get(name.as_str()).copied())
+        .map(|name| {
+            let k = seen.entry(name.as_str()).or_insert(0);
+            let slot = slots_by_name
+                .get(name.as_str())
+                .and_then(|v| v.get(*k))
+                .copied();
+            *k += 1;
+            slot
+        })
         .collect();
 
     for fid in &user_methods {

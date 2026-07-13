@@ -278,7 +278,7 @@ pub(in crate::hir_builder) fn synthesize(
     // calls by the stdlib build's method slots; now that the user method
     // table is final, re-map those slots by name (the ctor shifts them).
     if !class_export.method_slots.is_empty() {
-        remap_template_method_slots(ctx, type_id, &class_export.method_slots, span);
+        remap_template_method_slots(ctx, type_id, &class_export.method_slots);
     }
 
     Some(type_id)
