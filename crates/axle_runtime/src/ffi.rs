@@ -12,6 +12,10 @@
 //! for ensuring pointer validity.
 
 use std::ffi::CStr;
+// `fmt::Write` (aliased `_` to avoid clashing with the `io::Write`
+// below) lets `interpolate_format` render each argument straight into
+// the output buffer via `write!`, sparing a `format!` String per slot.
+use std::fmt::Write as _;
 use std::io::Write;
 use std::os::raw::{c_char, c_int};
 
@@ -76,7 +80,10 @@ fn push_literal_char(output: &mut String, fmt: &str, i: usize) -> usize {
 
 /// Interpolate format string with arguments: replaces %s/%d/%f placeholders and handles escapes.
 fn interpolate_format(fmt: &str, args: &[&dyn std::fmt::Display]) -> String {
-    let mut output = String::new();
+    // The output is at least the literal run of the format string; sizing
+    // to `fmt.len()` up front skips the early reallocations as directives
+    // and escapes are appended.
+    let mut output = String::with_capacity(fmt.len());
     let bytes = fmt.as_bytes();
     let mut i = 0;
     let mut arg_idx = 0;
@@ -86,7 +93,8 @@ fn interpolate_format(fmt: &str, args: &[&dyn std::fmt::Display]) -> String {
             match bytes[i + 1] {
                 b's' | b'd' | b'f' => {
                     if arg_idx < args.len() {
-                        output.push_str(&format!("{}", args[arg_idx]));
+                        // Infallible: `fmt::Write for String` never errors.
+                        let _ = write!(output, "{}", args[arg_idx]);
                         arg_idx += 1;
                     }
                     i += 2;
