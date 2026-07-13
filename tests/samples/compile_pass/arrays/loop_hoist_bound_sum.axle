@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 100
+// Loop bounds-check hoisting for `for (i of 0..n)` on a dynamic array.
+//
+// `n` is a runtime bound unrelated to `a.length`, so the per-iteration
+// `a[i]` guard cannot be proved away at compile time — but it is
+// loop-invariant. `hir_analyses::loop_bounds_hoist` proves the body
+// call-free and `a` unmutated, stamps ONE precheck `n <= a.length` before
+// the loop, and elides every in-body guard (verified: zero per-iteration
+// `icmp uge`). The result must stay correct: 10+20+30+40 = 100.
+fn sum_n(a : i32[], n : i32) : i32 {
+    let total : i32 = 0;
+    for (i of 0..n) {
+        total = total + a[i];
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = [10, 20, 30, 40];
+    return sum_n(a, 4);
+}

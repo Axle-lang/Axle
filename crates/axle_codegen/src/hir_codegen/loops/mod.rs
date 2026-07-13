@@ -316,6 +316,7 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
                     vectorize_hint: effective_hint,
                     body_has_outer_continue: fo.has_outer_continue,
                     arena_per_iteration: fo.meta.arena_per_iteration,
+                    bounds_prechecks: &fo.bounds_prechecks,
                 },
             )
         }

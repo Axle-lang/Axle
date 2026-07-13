@@ -12,6 +12,15 @@ anything; codegen reads a field and either emits the guard or does not.
 - **`div_guard`** (`hir_analyses/div_guard.rs`) — a one-shot syntactic
   scan that elides the **signed `div`/`mod` UB guard** on a divisor
   proven `>= 1`.
+- **`loop_bounds_hoist`** (`hir_analyses/loop_bounds_hoist.rs`) — replaces
+  a `for (i of L..n) { arr[i] }` loop's **per-iteration** bounds guard with
+  ONE preheader precheck `n <= arr.length`, then elides the in-body guards.
+  Where `range` proves an index in bounds at compile time, this pass proves
+  it *loop-invariant*: a runtime bound `n` unrelated to `arr.length` cannot
+  be folded away, but `n <= length` checked once covers every `i < n`. It
+  is the one path that elides a **runtime-length `T[]`** under a runtime
+  bound; sound only for a call-free body whose array is never reassigned /
+  address-taken (see the module doc's soundness section).
 
 They are scheduled adjacently (`… index_signedness → scalar_signedness →
 div_guard → range → main_signature …`, see

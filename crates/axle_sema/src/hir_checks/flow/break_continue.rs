@@ -295,6 +295,7 @@ mod tests {
                 iterable: break_block,
                 body: HirBlock::new(vec![], sp()),
                 meta: Default::default(),
+                bounds_prechecks: Vec::new(),
                 has_outer_continue: false,
             }),
             sp(),

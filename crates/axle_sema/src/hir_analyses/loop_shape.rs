@@ -126,6 +126,7 @@ mod tests {
             pattern: HirForPattern::Identifier(LocalId::new(0)),
             iterable: expr(HirType::I64, HirExprKind::Local(LocalId::new(1))),
             body,
+            bounds_prechecks: Vec::new(),
             has_outer_continue: false,
             meta: Default::default(),
         }))

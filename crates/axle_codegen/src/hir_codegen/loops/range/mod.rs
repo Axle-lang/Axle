@@ -48,6 +48,10 @@ pub(in crate::hir_codegen) struct RangeLoopPlan<'h> {
     /// `axle_arena_mark` and `axle_arena_reset_to_mark`, bounding peak
     /// arena footprint by one iteration instead of the whole loop.
     pub(in crate::hir_codegen) arena_per_iteration: bool,
+    /// `HirForOfStmt::bounds_prechecks` — arrays whose `.length` is
+    /// asserted `>= hi` once in the preheader so their `arr[i]` guards are
+    /// elided in the body (`hir_analyses::loop_bounds_hoist`).
+    pub(in crate::hir_codegen) bounds_prechecks: &'h [axle_hir::HirBoundsPrecheck],
 }
 
 /// Lower `for x of (lo..hi)` when the iterable
@@ -98,6 +102,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         vectorize_hint,
         body_has_outer_continue,
         arena_per_iteration,
+        bounds_prechecks,
     } = *plan;
     let (local_id, range) = unpack_range_pattern(pattern, iterable)?;
     // The induction phi steps by 1 and is compared / incremented as an
@@ -133,6 +138,13 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // Same shape mem2reg produces at -O1+.
     let lo_val = cg.lower_expr(&range.lo)?;
     let lo_val = crate::hir_codegen::numeric::coerce_numeric(cg, lo_val, elem_ty)?;
+    // Hoisted bounds checks — one `hi <= arr.length` trap per array before
+    // the loop, so its per-iteration guards are `Elided` (stamped by
+    // `hir_analyses::loop_bounds_hoist`). Emitted here, in the preheader,
+    // before `preheader_bb` is captured: each guard lands the fall-through
+    // on a fresh `ok` block, and that final block becomes the phi's
+    // preheader predecessor below (`lo_val` dominates it).
+    emit_bounds_prechecks(cg, bounds_prechecks, &range.hi)?;
     let preheader_bb = cg
         .ir()
         .insert_block()
@@ -237,6 +249,49 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         return Err(internal_err(msg::FOR_OF_RANGE_INDUCTION_UNBOUND));
     }
     cg.ir().position(exit_bb);
+    Ok(())
+}
+
+/// Emit the hoisted preheader bounds prechecks: for each stamped array,
+/// `if (hi > arr.length) axle_panic_oob(hi, length)`. The loop's exclusive
+/// upper bound `hi` covers every index `i < hi`, so proving `hi <= length`
+/// once makes each `arr[i]` in-bounds — the per-iteration guards were
+/// already flipped to `Elided` by `hir_analyses::loop_bounds_hoist`.
+///
+/// A **signed** compare is deliberate: an empty range (`hi <= 0`) accesses
+/// nothing and must not trap, and `hi <= length` (length `>= 0`) leaves it
+/// unguarded. Each guard positions the builder on its `ok` block, so the
+/// last one is where the preheader branch to the header is emitted.
+fn emit_bounds_prechecks<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    prechecks: &[axle_hir::HirBoundsPrecheck],
+    hi_expr: &HirExpr,
+) -> Result<(), CodegenError> {
+    use axle_codegen_kernel::expect_int;
+    use inkwell::IntPredicate;
+    for pc in prechecks {
+        let hi_val = cg.lower_expr(hi_expr)?;
+        let hi_i64 =
+            crate::hir_codegen::numeric::coerce_numeric(cg, hi_val, &axle_hir::HirType::I64)?;
+        let hi_i64 = expect_int(hi_i64, "loop upper bound is an integer")?;
+        let len_val = crate::hir_codegen::mem::array_len(cg, &pc.receiver)?;
+        let len_i64 = expect_int(len_val, "array length is an integer")?;
+        let bad = cg.ir().int_compare(
+            IntPredicate::SGT,
+            hi_i64,
+            len_i64,
+            labels::LL_IDX_BOUNDS_CMP,
+        )?;
+        crate::hir_codegen::runtime_call::emit_oob_guard(
+            cg,
+            bad,
+            hi_i64,
+            len_i64,
+            labels::LL_IDX_BOUNDS_PANIC,
+            labels::LL_IDX_BOUNDS_OK,
+            labels::LL_IDX_BOUNDS_CALL,
+        )?;
+    }
     Ok(())
 }
 

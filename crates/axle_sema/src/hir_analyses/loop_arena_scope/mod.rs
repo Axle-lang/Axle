@@ -418,6 +418,7 @@ mod tests {
                     HirType::Range(Box::new(HirType::I64)),
                 ),
                 body: HirBlock::new(stmts, sp()),
+                bounds_prechecks: Vec::new(),
                 has_outer_continue: false,
                 meta: Default::default(),
             }),

@@ -183,12 +183,31 @@ pub struct HirForLoopStmt {
     pub meta: HirLoopMeta,
 }
 
+/// One array whose length must clear a `for-of` loop's exclusive upper
+/// bound before the loop runs — the hoisted, once-per-loop form of the
+/// per-iteration `arr[i]` bounds guard. `receiver` is the array place
+/// (a `Local` / `Param`); codegen loads its `.length` and traps when the
+/// loop bound exceeds it, after which every `arr[i]` in the body (with
+/// `i` the induction variable) is emitted with its guard `Elided`.
+/// Stamped by [`axle_sema::hir_analyses::loop_bounds_hoist`].
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirBoundsPrecheck {
+    pub receiver: HirExpr,
+}
+
 /// `for x of iterable { body }` payload.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirForOfStmt {
     pub pattern: HirForPattern,
     pub iterable: HirExpr,
     pub body: HirBlock,
+    /// Arrays whose length is prechecked once before the loop so their
+    /// `arr[i]` accesses skip the per-iteration guard. Empty unless
+    /// [`axle_sema::hir_analyses::loop_bounds_hoist`] proved the loop bound
+    /// and each array loop-invariant. Defaults to empty; meaningful only
+    /// after the analysis ran.
+    #[serde(default)]
+    pub bounds_prechecks: Vec<HirBoundsPrecheck>,
     /// `true` when `body` reaches an outer-`continue` (i.e. one
     /// targeting THIS loop, not a nested inner loop). Codegen reads
     /// the flag to pick between two emission shapes:

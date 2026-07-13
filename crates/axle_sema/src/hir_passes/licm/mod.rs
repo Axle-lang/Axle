@@ -251,6 +251,7 @@ mod tests {
                 pattern,
                 iterable: range,
                 body: HirBlock::new(body, Span::new(0, 1)),
+                bounds_prechecks: Vec::new(),
                 has_outer_continue: false,
                 meta: Default::default(),
             }),

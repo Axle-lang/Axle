@@ -161,6 +161,9 @@ pub(crate) fn for_of(
                 pattern: pat,
                 iterable: iter,
                 body,
+                // Empty until `hir_analyses::loop_bounds_hoist` proves the
+                // loop bound against each array indexed by the induction var.
+                bounds_prechecks: Vec::new(),
                 // Default false; populated by
                 // `analysis::loop_shape::run` after the body is final.
                 has_outer_continue: false,

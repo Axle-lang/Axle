@@ -163,6 +163,7 @@ mod tests {
                 pattern: HirForPattern::Identifier(LocalId::new(0)),
                 iterable: range,
                 body: block(vec![]),
+                bounds_prechecks: Vec::new(),
                 has_outer_continue: false,
                 meta: Default::default(),
             }),

@@ -146,6 +146,9 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
         HirStmtKind::ForOf(fo) => {
             v.visit_for_pattern(&mut fo.pattern);
             v.visit_expr(&mut fo.iterable);
+            for pc in &mut fo.bounds_prechecks {
+                v.visit_expr(&mut pc.receiver);
+            }
             v.visit_block(&mut fo.body);
         }
         HirStmtKind::DropEnumPayload { .. }

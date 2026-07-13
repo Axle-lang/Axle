@@ -128,6 +128,12 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // bit — a duplicate it cannot prove dominated keeps the conservative
         // guard, so an un-run pass can only lose optimisation (like `range`).
         analysis!("bounds_dom", bounds_dom::run),
+        // Loop bounds-check hoisting — replaces a `for (i of L..n)` loop's
+        // per-iteration `arr[i]` guard with one preheader precheck
+        // `n <= arr.length`. Runs after `range` / `bounds_dom` so it only
+        // acts on still-`Checked` accesses; only ever writes `Elided`, so an
+        // un-run pass just keeps every per-iteration guard.
+        analysis!("loop_bounds_hoist", loop_bounds_hoist::run),
         // Per-fn effective return type (`void main` → `i32 main`).
         analysis!(
             "main_signature",
@@ -245,6 +251,7 @@ mod tests {
         "div_guard",
         "range",
         "bounds_dom",
+        "loop_bounds_hoist",
         "main_signature",
         "tail_expr",
         "param_abi_attrs",

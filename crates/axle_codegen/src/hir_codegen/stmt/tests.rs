@@ -100,6 +100,7 @@ fn for_of_non_range_is_rejected_with_unsupported() {
             pattern: HirForPattern::Identifier(LocalId::new(0)),
             iterable,
             body: HirBlock::new(vec![], Span::dummy()),
+            bounds_prechecks: Vec::new(),
             meta: Default::default(),
             has_outer_continue: false,
         }),

@@ -473,6 +473,7 @@ mod tests {
                     }),
                 ),
                 body: HirBlock::new(vec![body_stmt], sp()),
+                bounds_prechecks: Vec::new(),
                 has_outer_continue: false,
                 meta: Default::default(),
             }),

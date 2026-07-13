@@ -289,6 +289,7 @@ impl Vectorizer<'_> {
                 pattern: HirForPattern::Identifier(plan.induction),
                 iterable,
                 body: plan.body.clone(),
+                bounds_prechecks: Vec::new(),
                 has_outer_continue: false,
                 meta: Default::default(),
             }),

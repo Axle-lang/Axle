@@ -377,6 +377,7 @@ mod tests {
                 pattern: HirForPattern::Identifier(LocalId::new(0)),
                 iterable: range,
                 body: HirBlock::new(vec![body_stmt], Span::dummy()),
+                bounds_prechecks: Vec::new(),
                 has_outer_continue: false,
                 meta: HirLoopMeta::default(),
             }),
