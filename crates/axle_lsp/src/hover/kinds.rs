@@ -55,6 +55,7 @@ pub(super) fn describe_kind(kind: &HirExprKind, hir: &HirProgram) -> String {
         ),
         ArrayInit(_) => "array literal".into(),
         HeapArrayInit { .. } => "dynamic array literal".into(),
+        ArrayConcat { .. } => "array concatenation".into(),
         ArrayRepeat { .. } => "repeated array literal".into(),
         TupleInit(_) => "tuple literal".into(),
         TupleAccess { index, .. } => format!("tuple element access (`.{index}`)"),

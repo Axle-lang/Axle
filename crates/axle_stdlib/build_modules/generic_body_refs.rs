@@ -173,6 +173,10 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
             K::RefcountInc { class_id, .. } | K::RefcountDec { class_id, .. } => {
                 self.note_tid_opt(*class_id)
             }
+            // The per-slot copy-inc class id is a portable class reference —
+            // note it so a generic stdlib body carrying an `ArrayConcat`
+            // remaps it on instantiation.
+            K::ArrayConcat { copy_inc, .. } => self.note_tid_opt(*copy_inc),
             K::CoroCreate(cc) => {
                 self.note_tid(cc.frame_type);
                 self.note_fid(cc.resume);
