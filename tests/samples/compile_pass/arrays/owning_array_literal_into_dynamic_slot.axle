@@ -1,0 +1,63 @@
+// EXPECTED_EXIT: 0
+// An owning-element array LITERAL (`Shared<U>`, an owned class, or an owned
+// `string`) stored into a DYNAMIC `T[]` slot must carry the
+// `[capacity|length]` header its teardown reads. Sema desugars such a literal
+// to `malloc<T>(N)` + per-slot stores (a headered buffer) instead of the
+// headerless inline `ArrayInit`, so the slot's `FreeArray` per-element walk
+// (`RefcountDec` for `Shared<U>`, the destructor for an owned class, the
+// owned-string free) runs over a real header and frees each referent exactly
+// once. The headerless form read a bogus length and double-freed / walked
+// out of bounds → SIGSEGV / abort; this sample must exit 0 with no crash.
+//
+// Covers all four shapes: a `Shared<Cell>[]` field, an owned `Cell[]` field,
+// a `string[]` field, and a `[...fresh]` spread into a dynamic slot.
+
+class Cell {
+    n : i32;
+    constructor(v : i32) { self.n = v; }
+}
+
+// `Shared<U>[]` field: each `new shared` is a MOVE into its slot; the field's
+// scope-exit `FreeArray [RefcountDec]` releases each referent once.
+class SharedBag {
+    items : Shared<Cell>[];
+    constructor() {
+        self.items = [new shared Cell(1), new shared Cell(2)];
+    }
+}
+
+// Owned `Cell[]` field: each `new Cell` is a MOVE; the field's `FreeArray`
+// runs the destructor per slot then frees the buffer.
+class OwnedBag {
+    items : Cell[];
+    constructor() {
+        self.items = [new Cell(10), new Cell(20)];
+    }
+}
+
+// `string[]` field: owned strings freed per slot off the header.
+class StringBag {
+    words : string[];
+    constructor() {
+        self.words = ["ab", "cde"];
+    }
+}
+
+fn main() : i32 {
+    let sb : SharedBag = new SharedBag();
+    if (sb.items[0].n + sb.items[1].n != 3) { return 1; }
+
+    let ob : OwnedBag = new OwnedBag();
+    if (ob.items[0].n + ob.items[1].n != 30) { return 2; }
+
+    let strb : StringBag = new StringBag();
+    if (strb.words[0].length() + strb.words[1].length() != 5) { return 3; }
+
+    // `[...fresh]` spread into a dynamic slot: the concat allocates a headered
+    // buffer and co-owns each `Shared<U>` slot — freed once per referent.
+    let seed : Shared<Cell>[] = [new shared Cell(4), new shared Cell(5)];
+    let all : Shared<Cell>[] = [...seed, new shared Cell(6)];
+    if (all[0].n + all[1].n + all[2].n != 15) { return 4; }
+
+    return 0;
+}

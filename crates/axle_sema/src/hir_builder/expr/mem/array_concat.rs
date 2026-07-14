@@ -124,22 +124,65 @@ pub(crate) fn build_array_concat(
 }
 
 /// `true` when a spread source is a fresh heap-array rvalue this scope must
-/// free: a `Call` result or a nested `ArrayConcat`, of dynamic `T[]` shape.
-/// Both allocate a fresh buffer no other binding owns — freeing them is the
-/// exact discipline `let x = makeArray()` already rides. Deliberately
-/// excludes place-reads (`Local` / `Param` / `Field` / `Index` — an existing
-/// owner) and control-flow forms (`Ternary` / `Match` — may yield an existing
-/// local), so a lifted temp can never double-free a buffer another owner frees.
+/// free: a `Call` result, a nested `ArrayConcat`, or a synthetic concat
+/// **scope-wrapper** (see [`is_wrapped_fresh_concat`]) — each of dynamic
+/// `T[]` shape. All allocate a fresh buffer no other binding owns — freeing
+/// them is the exact discipline `let x = makeArray()` already rides.
+/// Deliberately excludes place-reads (`Local` / `Param` / `Field` / `Index`
+/// — an existing owner) and control-flow forms (`Ternary` / `Match` — may
+/// yield an existing local), so a lifted temp can never double-free a buffer
+/// another owner frees.
 fn spread_source_is_fresh_rvalue(s: &HirExpr) -> bool {
+    let is_fresh_kind = matches!(s.kind, HirExprKind::Call(_) | HirExprKind::ArrayConcat { .. })
+        || is_wrapped_fresh_concat(s);
+    is_fresh_kind
+        && matches!(
+            s.ty,
+            HirType::Array {
+                size: ArraySize::Dynamic,
+                ..
+            }
+        )
+}
+
+/// `true` when `s` is the value-block [`wrap_concat_in_scope`] produces around
+/// a concat with fresh sources: a block whose tail yields a `Local` bound, as
+/// this block's **last** statement, to a fresh `ArrayConcat`. That local is
+/// moved out of the block (its result), so the concat buffer it names is a
+/// fresh rvalue no other binding frees — lifting it into a source temp and
+/// freeing it once is balanced, exactly like a bare `ArrayConcat` source.
+///
+/// This is why a chained concat with an inner fresh operand (`a + makeArray()
+/// + c`, lowered `(a + makeArray()) + c`) does not leak: `route_add` wraps the
+/// inner `a + makeArray()` in this block, and the outer concat sees the
+/// wrapper here — matching it, lifting it, and freeing it — instead of
+/// treating the block as an opaque non-fresh source (which left its buffer,
+/// and each `Shared<U>` slot's `copy_inc`, unreleased).
+///
+/// The match is deliberately narrow — the tail local must be bound to an
+/// `ArrayConcat` **within this block's own last statement** — so a *user*
+/// block yielding a pre-existing owner (`{ …; existingArray }`, whose result
+/// local is bound in an enclosing scope, not here) is **not** matched: lifting
+/// and freeing that would double-free the owner's buffer.
+fn is_wrapped_fresh_concat(s: &HirExpr) -> bool {
+    let HirExprKind::Block(block) = &s.kind else {
+        return false;
+    };
+    let Some(HirExpr {
+        kind: HirExprKind::Local(result_id),
+        ..
+    }) = block.result.as_deref()
+    else {
+        return false;
+    };
     matches!(
-        s.kind,
-        HirExprKind::Call(_) | HirExprKind::ArrayConcat { .. }
-    ) && matches!(
-        s.ty,
-        HirType::Array {
-            size: ArraySize::Dynamic,
-            ..
-        }
+        block.stmts.last().map(|st| &st.kind),
+        Some(HirStmtKind::VariableDecl(decl))
+            if decl.local == *result_id
+                && matches!(
+                    decl.init.as_ref().map(|i| &i.kind),
+                    Some(HirExprKind::ArrayConcat { .. })
+                )
     )
 }
 

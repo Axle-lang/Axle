@@ -101,13 +101,21 @@ pub(crate) fn array_init_with_target(
 
 /// Build the array-literal HIR node. The default is the headerless inline
 /// `ArrayInit` typed `Array { Static(N) }` (stack-promotable). When the literal
-/// **targets a dynamic `T[]` slot** (`dynamic`) and the element type carries no
-/// per-slot cleanup — a scalar or a trait object — it becomes a heap
-/// `HeapArrayInit` typed `Array { Dynamic }` instead: a `[capacity|length]`-
-/// headered buffer that flows into a `T[]` parameter / field and is freed once
-/// off its header at scope exit. An owning element type (a class with a
-/// destructor, `Shared<U>`, an owned `string`) needs a per-element teardown the
-/// heap-literal free does not emit, so it keeps the inline `Static` form.
+/// **targets a dynamic `T[]` slot** (`dynamic`) it must instead carry the
+/// `[capacity|length]` header the slot's teardown / bounds-check assume, in one
+/// of two shapes by element type:
+///
+/// - a scalar or a trait object (no per-slot cleanup) → a heap `HeapArrayInit`
+///   typed `Array { Dynamic }`, freed once off its header at scope exit;
+/// - an owning element (a class with a destructor, `Shared<U>`, an owned
+///   `string`) → a `malloc<T>(N)` buffer filled by per-slot stores (see
+///   [`super::owning_array::desugar_into_dynamic_slot`]), so the slot's
+///   per-element teardown (`FreeArray { RefcountDec / dtor }`) walks a real
+///   header and each referent is owned exactly once.
+///
+/// A headerless inline `Static` array would double-free / read a bogus length
+/// under either teardown, so it is used only for a **non-dynamic** slot (a
+/// fixed `T[N]`), which carries no such header.
 fn finish_array(
     ctx: &mut LowerCtx,
     hir_elems: Vec<HirExpr>,
@@ -128,6 +136,14 @@ fn finish_array(
                 strategy: axle_hir::HirAllocStrategy::LibcMalloc,
             },
         );
+    }
+    // An owning-element literal (non-heapable: not a scalar, not a trait
+    // object) into a dynamic slot desugars to `malloc<T>(N)` + per-slot
+    // stores so its header matches the slot's free. An empty `[]`
+    // (`Unit` elem) or an already-errored element keeps the inert
+    // `Static` form below — there is nothing to own.
+    if dynamic && !hir_elems.is_empty() && !matches!(elem_ty, HirType::Unit | HirType::Error) {
+        return super::owning_array::desugar_into_dynamic_slot(ctx, hir_elems, elem_ty, span);
     }
     let ty = HirType::Array {
         elem: Box::new(elem_ty),

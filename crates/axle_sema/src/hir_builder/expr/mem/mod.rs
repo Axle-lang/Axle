@@ -6,6 +6,7 @@ pub mod allocation;
 pub mod array_concat;
 pub mod collections;
 mod ctor_check;
+mod owning_array;
 
 // `allocation_tests.rs` is included by `allocation.rs` via
 // `#[cfg(test)] #[path = "allocation_tests.rs"] mod tests;` —
