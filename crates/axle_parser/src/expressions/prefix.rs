@@ -96,6 +96,17 @@ impl Parser {
                 let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
                 Ok(self.make_expr(ExpressionKind::PreDecrement(Box::new(e)), start))
             }
+            // Spread in a non-element position. Inside an array literal the
+            // `...` is consumed by `parse_array_element` before this runs, so
+            // reaching here means the spread is misplaced (`let x = ...a;`).
+            // Parse it as an `ExpressionKind::Spread` anyway and let sema
+            // reject it with a pointed E0735, rather than a bare "unexpected
+            // token" parse error.
+            Token::DotDotDot => {
+                self.advance();
+                let e = self.parse_expression()?;
+                Ok(self.make_expr(ExpressionKind::Spread(Box::new(e)), start))
+            }
             // Spawn
             Token::Spawn => {
                 self.advance();
@@ -233,16 +244,19 @@ impl Parser {
         ))
     }
 
-    /// Parse array literal: `[a, b, c]` (list of elements).
-    /// Bulk initialisers use the typed constructor `T[count]` (or
-    /// `T[count](value)`) — see `parse_typed_array_constructor`.
+    /// Parse array literal: `[a, b, c]` (list of elements). An element may
+    /// be a `...expr` spread (`[a, ...arr, b]`), which is wrapped in
+    /// [`ExpressionKind::Spread`] — sema splices its array source's
+    /// elements into the result. Bulk initialisers use the typed
+    /// constructor `T[count]` (or `T[count](value)`) — see
+    /// `parse_typed_array_constructor`.
     pub(super) fn parse_array_literal(&mut self) -> Result<Expression, ParseError> {
         let start = self.current_span();
         self.expect(Token::LBracket)?;
         let mut elements = vec![];
 
         while !self.check(&Token::RBracket) {
-            elements.push(self.parse_expression()?);
+            elements.push(self.parse_array_element()?);
             if !self.match_token(&Token::Comma) {
                 break;
             }
@@ -250,6 +264,19 @@ impl Parser {
 
         self.expect(Token::RBracket)?;
         Ok(self.make_expr(ExpressionKind::ArrayInit(elements), start))
+    }
+
+    /// Parse one array-literal element: either a `...expr` spread element
+    /// or a plain expression. A leading `...` consumes the token and wraps
+    /// the following expression in [`ExpressionKind::Spread`]; sema rejects
+    /// a spread that reaches any other position (E0735).
+    fn parse_array_element(&mut self) -> Result<Expression, ParseError> {
+        let start = self.current_span();
+        if self.match_token(&Token::DotDotDot) {
+            let inner = self.parse_expression()?;
+            return Ok(self.make_expr(ExpressionKind::Spread(Box::new(inner)), start));
+        }
+        self.parse_expression()
     }
 
     /// Parse a typed array constructor.

@@ -140,6 +140,7 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             let docs: Vec<Doc> = items.iter().map(|it| lower_expr(cx, it)).collect();
             punctuated_with_trailing(cx, docs, "[", "]")
         }
+        ExpressionKind::Spread(inner) => concat(vec![text("..."), sub(cx, inner, 27, false)]),
         ExpressionKind::ArrayRepeat { .. } => array_repeat_doc(cx, e),
         ExpressionKind::TupleInit(items) => {
             let docs: Vec<Doc> = items.iter().map(|it| lower_expr(cx, it)).collect();
