@@ -14,10 +14,9 @@
 //! through `extern "C"` triggers Windows x64's hidden `sret` /
 //! by-pointer ABI for ≥ 16-byte aggregates, which LLVM does **not**
 //! match — it emits direct register passes. The two conventions
-//! disagree silently and every call site crashes. Same trap is
-//! documented for [`crate::ffi::StringStruct`] (out-param form);
-//! [`AxleString`] is the single-ptr form codegen emits for
-//! user-visible `native fn` signatures.
+//! disagree silently and every call site crashes. [`AxleString`] is
+//! therefore the single-ptr form codegen emits for user-visible
+//! `native fn` signatures.
 //!
 //! Both types are therefore one pointer wide:
 //! - [`AxleString`] is `#[repr(transparent)]` over `*const c_char`

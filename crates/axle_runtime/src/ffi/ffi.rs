@@ -308,18 +308,6 @@ pub unsafe extern "C" fn axle_libc_stdin() -> *mut libc::FILE {
     }
 }
 
-// ============ String Conversions ============
-
-/// A heap-allocated string returned from runtime conversion functions.
-///
-/// The caller (generated Axle code) is responsible for freeing this memory.
-/// Matches the { ptr: *mut i8, len: i64 } struct layout expected by codegen.
-#[repr(C)]
-pub struct StringStruct {
-    pub ptr: *mut c_char,
-    pub len: i64,
-}
-
 // ============ Memory / Ownership ============
 // Real implementations live in axle_runtime::arena and axle_runtime::refcount.
 // Re-exported here for documentation coherence.
