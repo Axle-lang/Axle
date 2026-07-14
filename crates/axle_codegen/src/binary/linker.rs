@@ -15,18 +15,21 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use inkwell::targets::RelocMode;
+
 use crate::binary::lib_lookup::{find_axle_runtime, find_axle_stdlib};
 use crate::error::{emit_err, CodegenError};
 use crate::target::TargetSpec;
 
 mod flags;
 use flags::{
-    elf_strip_flag, ENV_AXLE_DEBUG_INFO, LINKER_AS_NEEDED, LINKER_DEAD_STRIP_MACOS,
-    LINKER_DEBUG_PDB_WINDOWS, LINKER_ENTRY_POINT_WINDOWS, LINKER_EXCLUDE_LIBS_ALL,
-    LINKER_GC_SECTIONS, LINKER_ICF_SAFE, LINKER_LIB_ADVAPI32, LINKER_LIB_BCRYPT,
-    LINKER_LIB_KERNEL32, LINKER_LIB_MSVCRT, LINKER_LIB_NTDLL, LINKER_LIB_UCRT, LINKER_LIB_USER32,
-    LINKER_LIB_USERENV, LINKER_LIB_VCRUNTIME, LINKER_LIB_WS2_32, LINKER_LTO_O2, LINKER_NOEXECSTACK,
-    LINKER_OPT_REF_ICF, LINKER_STRIP_MACOS, LINKER_SUBSYSTEM_CONSOLE,
+    elf_strip_flag, ENV_AXLE_DEBUG_INFO, LINKER_AS_NEEDED, LINKER_BUILD_ID_NONE,
+    LINKER_DEAD_STRIP_MACOS, LINKER_DEBUG_PDB_WINDOWS, LINKER_ENTRY_POINT_WINDOWS,
+    LINKER_EXCLUDE_LIBS_ALL, LINKER_GC_SECTIONS, LINKER_ICF_SAFE, LINKER_LIB_ADVAPI32,
+    LINKER_LIB_BCRYPT, LINKER_LIB_KERNEL32, LINKER_LIB_MSVCRT, LINKER_LIB_NTDLL, LINKER_LIB_UCRT,
+    LINKER_LIB_USER32, LINKER_LIB_USERENV, LINKER_LIB_VCRUNTIME, LINKER_LIB_WS2_32, LINKER_LTO_O2,
+    LINKER_NOEXECSTACK, LINKER_NO_PIE, LINKER_OPT_REF_ICF, LINKER_STRIP_MACOS,
+    LINKER_SUBSYSTEM_CONSOLE,
 };
 
 /// External libraries to link beyond the always-present runtime/system
@@ -90,6 +93,7 @@ pub(super) fn link_to_executable(
     scratch_dir: &Path,
     obj_file: &Path,
     output: &Path,
+    reloc: RelocMode,
     link: &LinkConfig,
 ) -> Result<(), CodegenError> {
     let axle_stdlib = find_axle_stdlib(target)?;
@@ -110,7 +114,7 @@ pub(super) fn link_to_executable(
         let driver = pick_cc_driver()?;
         let alias_dir = ensure_unversioned_lld_alias(scratch_dir)?;
         let mut c = Command::new(driver);
-        configure_unix_linker(&mut c, target, &inputs, alias_dir.as_deref(), link);
+        configure_unix_linker(&mut c, target, &inputs, reloc, alias_dir.as_deref(), link);
         c
     };
 
@@ -298,6 +302,7 @@ fn configure_unix_linker(
     cmd: &mut Command,
     target: &TargetSpec,
     inputs: &LinkInputs<'_>,
+    reloc: RelocMode,
     extra_search_dir: Option<&Path>,
     link: &LinkConfig,
 ) {
@@ -311,6 +316,17 @@ fn configure_unix_linker(
         cmd.arg(LINKER_DEAD_STRIP_MACOS);
         cmd.arg(LINKER_STRIP_MACOS);
     } else {
+        // A static-reloc final executable is position-*dependent*: ask the
+        // driver for a non-PIE image so the absolute relocations that
+        // machine emitted match the link. Emitted for ELF only; a PIC
+        // build (the default, and every relocatable artefact) omits it and
+        // links a PIE. `--pie` forces `reloc` back to `PIC` upstream.
+        if matches!(reloc, RelocMode::Static) {
+            cmd.arg(LINKER_NO_PIE);
+        }
+        // Drop the build-id note so the linked image is byte-reproducible,
+        // the linker-stage complement of the generic target CPU.
+        cmd.arg(LINKER_BUILD_ID_NONE);
         // `--as-needed` before any `-l`: it only governs libraries that
         // follow it on the link line, so placing it ahead of the object
         // files drops `DT_NEEDED` entries for the staticlibs and system
@@ -479,6 +495,80 @@ mod tests {
         TargetSpec::new(Platform::Linux, Arch::X86_64)
     }
 
+    /// Render the Unix link line for a target + reloc so the flag-emission
+    /// branches (`-no-pie`, `--build-id=none`) can be asserted without
+    /// spawning a linker.
+    fn render_unix_link(target: &TargetSpec, reloc: RelocMode) -> String {
+        let obj = PathBuf::from("/tmp/module.o");
+        let out = PathBuf::from("/tmp/prog");
+        let inputs = LinkInputs {
+            obj_file: &obj,
+            output: &out,
+            axle_stdlib: "libaxle_stdlib.a",
+            axle_runtime: "libaxle_runtime.a",
+        };
+        let mut cmd = Command::new("cc");
+        configure_unix_linker(
+            &mut cmd,
+            target,
+            &inputs,
+            reloc,
+            None,
+            &LinkConfig::default(),
+        );
+        format!("{cmd:?}")
+    }
+
+    /// A static-reloc final ELF executable must carry `-no-pie` so the
+    /// linker emits a position-dependent image matching the absolute
+    /// relocations.
+    #[test]
+    fn test_configure_unix_linker_static_reloc_emits_no_pie() {
+        let rendered = render_unix_link(&linux_x86_64(), RelocMode::Static);
+        assert!(
+            rendered.contains("-no-pie"),
+            "a Static ELF link must pass -no-pie; got: {rendered}"
+        );
+    }
+
+    /// The default PIC build (relocatable objects, PIE executables) must
+    /// never carry `-no-pie`.
+    #[test]
+    fn test_configure_unix_linker_pic_reloc_omits_no_pie() {
+        let rendered = render_unix_link(&linux_x86_64(), RelocMode::PIC);
+        assert!(
+            !rendered.contains("-no-pie"),
+            "a PIC ELF link must not pass -no-pie; got: {rendered}"
+        );
+    }
+
+    /// Every ELF link carries `--build-id=none` for reproducibility.
+    #[test]
+    fn test_configure_unix_linker_elf_emits_build_id_none() {
+        let rendered = render_unix_link(&linux_x86_64(), RelocMode::PIC);
+        assert!(
+            rendered.contains("--build-id=none"),
+            "an ELF link must pass --build-id=none; got: {rendered}"
+        );
+    }
+
+    /// macOS (ld64) never takes the ELF flags — even under a Static reloc
+    /// it gets neither `-no-pie` (a GNU-ld spelling ld64 rejects) nor the
+    /// GNU `--build-id=none`.
+    #[test]
+    fn test_configure_unix_linker_macos_omits_elf_flags() {
+        let target = TargetSpec::new(Platform::MacOs, Arch::X86_64);
+        let rendered = render_unix_link(&target, RelocMode::Static);
+        assert!(
+            !rendered.contains("-no-pie"),
+            "macOS must never pass -no-pie; got: {rendered}"
+        );
+        assert!(
+            !rendered.contains("--build-id=none"),
+            "macOS must never pass the GNU --build-id=none; got: {rendered}"
+        );
+    }
+
     /// `--as-needed` only governs libraries that follow it, so it must be
     /// emitted before every `-l<lib>` (system + user) on the link line —
     /// otherwise it drops nothing and the flag is inert.
@@ -498,7 +588,7 @@ mod tests {
             paths: vec![],
         };
         let mut cmd = Command::new("cc");
-        configure_unix_linker(&mut cmd, &target, &inputs, None, &link);
+        configure_unix_linker(&mut cmd, &target, &inputs, RelocMode::PIC, None, &link);
         let rendered = format!("{cmd:?}");
 
         let as_needed = rendered

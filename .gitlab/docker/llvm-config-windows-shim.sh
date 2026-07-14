@@ -3,7 +3,7 @@
 # compilation from Linux to x86_64-pc-windows-msvc.
 #
 # Why a shim instead of the real `llvm-config.exe`:
-# - the official LLVM 18.1.8 Windows archive ships only the .exe, which
+# - the official LLVM 21.1.8 Windows archive ships only the .exe, which
 #   doesn't run on a Linux CI host.
 #
 # Why target-aware:
@@ -15,12 +15,12 @@
 #   need MSVC-format names. So this shim dispatches on $TARGET.
 #
 # - For the Linux host path we delegate to the real Debian
-#   `llvm-config-18` so the env it returns matches the system LLVM
+#   `llvm-config-21` so the env it returns matches the system LLVM
 #   exactly. For the Windows path we emit the names from the prebuilt
 #   Windows archive.
 #
 # Why scan every argument instead of just `$1`:
-# - llvm-sys 180 invokes `llvm-config --link-static --libs core …`
+# - llvm-sys 210 invokes `llvm-config --link-static --libs core …`
 #   (or `--libs --link-static`) — multiple flags in a single call. A
 #   `case "$1"` shim would match `--link-static` first, return empty,
 #   and the LLVM libs would silently never be linked. lld-link then
@@ -29,16 +29,16 @@
 set -euo pipefail
 
 WIN_PREFIX="/opt/llvm-windows"
-WIN_VERSION="18.1.8"
+WIN_VERSION="21.1.8"
 WIN_LIB_DIR="${WIN_PREFIX}/lib"
-LINUX_LLVM_CONFIG="/usr/bin/llvm-config-18"
+LINUX_LLVM_CONFIG="/usr/bin/llvm-config-21"
 
 # Cargo always sets TARGET for build scripts. Default to "windows" if
 # the env is unset (manual invocation, sanity-check at image build).
 TARGET="${TARGET:-x86_64-pc-windows-msvc}"
 
 if [[ "$TARGET" != *windows* ]]; then
-    # Host (Linux) build path: delegate to the real llvm-config-18.
+    # Host (Linux) build path: delegate to the real llvm-config-21.
     exec "$LINUX_LLVM_CONFIG" "$@"
 fi
 
@@ -53,7 +53,7 @@ list_llvm_libs_gnu() {
 }
 
 list_llvm_libnames_msvc() {
-    # llvm-sys 180 actually uses `--libnames` (not `--libs`) to get
+    # llvm-sys 210 actually uses `--libnames` (not `--libs`) to get
     # the LLVM library set. Its MSVC parser strips the `.lib` suffix
     # and rejects anything else, so emit raw `Foo.lib` filenames.
     find "${WIN_LIB_DIR}" -maxdepth 1 -name 'LLVM*.lib' -printf '%f\n'
@@ -61,11 +61,16 @@ list_llvm_libnames_msvc() {
 
 # Set of system libs LLVM needs on Windows (MSVC-style names).
 # Mirrors what `llvm-config.exe --system-libs` emits on a real
-# Windows toolchain.
-WIN_SYSTEM_LIBS="psapi.lib shell32.lib ole32.lib uuid.lib advapi32.lib ws2_32.lib ntdll.lib"
+# Windows toolchain. LLVM 21 is built with libxml2, so it reports
+# `libxml2s.lib` (satisfied by the zero-member stub dropped in the
+# Dockerfile — never actually referenced, dead-stripped by the linker).
+WIN_SYSTEM_LIBS="psapi.lib shell32.lib ole32.lib uuid.lib advapi32.lib ws2_32.lib ntdll.lib libxml2s.lib"
 
-# Listed targets in the prebuilt LLVM 18.1.8 Windows archive.
-WIN_TARGETS_BUILT="AArch64 AMDGPU ARM AVR BPF Hexagon Lanai LoongArch Mips MSP430 NVPTX PowerPC RISCV Sparc SystemZ VE WebAssembly X86 XCore"
+# Listed targets in the prebuilt LLVM 21.1.8 Windows archive. The 21.x
+# Windows release builds only these 7 backends (Mips, AMDGPU, Sparc,
+# SystemZ, Hexagon, MSP430, XCore, PowerPC, Lanai, LoongArch, AVR, VE
+# are absent).
+WIN_TARGETS_BUILT="AArch64 ARM BPF NVPTX RISCV WebAssembly X86"
 
 emit_for_arg() {
     case "$1" in

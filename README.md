@@ -49,11 +49,11 @@ No `free`. No `Rc<RefCell<…>>`. No GC pauses. The compiler's escape analysis d
 ## 🚀 Quick start
 
 ```bash
-# 1. Prerequisites: Rust (stable) + LLVM 18
-sudo apt-get install llvm-18 llvm-18-dev lld-18 clang-18 build-essential   # Linux
-export LLVM_SYS_181_PREFIX=/usr/lib/llvm-18
+# 1. Prerequisites: Rust (stable) + LLVM 21
+sudo apt-get install llvm-21 llvm-21-dev lld-21 clang-21 build-essential   # Linux
+export LLVM_SYS_211_PREFIX=/usr/lib/llvm-21
 
-brew install llvm@18 && export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18) # macOS
+brew install llvm@21 && export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21) # macOS
 # Windows → see SETUP-WINDOWS.md
 
 # 2. Build the compiler
@@ -79,7 +79,7 @@ axle build prog.axle --emit={ast,hir,llvm,asm,object,binary}
 | | The usual trade-off | Axle's answer |
 |---|---|---|
 | **Memory** | GC pauses *or* fighting a borrow checker | Compiler-driven **escape analysis + 4 storage tiers** — deterministic frees, zero annotations in the common case |
-| **Performance** | Interpreter / JIT warm-up | **Native binaries via LLVM 18** with the full `-O0…-O3` pipeline, SIMD intrinsics, and aggressive metadata (`!tbaa`, `!nonnull`, branch weights) |
+| **Performance** | Interpreter / JIT warm-up | **Native binaries via LLVM 21** with the full `-O0…-O3` pipeline, SIMD intrinsics, and aggressive metadata (`!tbaa`, `!nonnull`, branch weights) |
 | **Ergonomics** | Verbose systems languages | TypeScript-shaped syntax: classes, traits, `match`, nullable types `T \| null` with flow narrowing, `??` / `?.`, string interpolation |
 | **Concurrency** | Callback soup or colored functions | `spawn fn(...)` → `Task<T>` → `.join()` over OS threads, `synchronized` blocks, atomics, channels |
 | **Errors** | Cryptic compiler output | Every diagnostic carries a span, a message **and an actionable hint**, rendered with source snippets (ariadne) |

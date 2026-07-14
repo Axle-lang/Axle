@@ -1,6 +1,6 @@
 # axle_codegen — HIR → LLVM IR → native binary
 
-Translates [`axle_hir::HirProgram`] into LLVM IR via [inkwell] (LLVM 18),
+Translates [`axle_hir::HirProgram`] into LLVM IR via [inkwell] (LLVM 21),
 runs the New Pass Manager, then emits an object file and links it
 into a native executable through `lld`.
 
@@ -97,12 +97,12 @@ The HIR walk inside `hir_codegen` runs in two passes:
 
 ```bash
 # Ubuntu/Debian
-sudo apt-get install llvm-18 llvm-18-dev lld-18 clang-18
-export LLVM_SYS_181_PREFIX=/usr/lib/llvm-18
+sudo apt-get install llvm-21 llvm-21-dev lld-21 clang-21
+export LLVM_SYS_211_PREFIX=/usr/lib/llvm-21
 
 # macOS
-brew install llvm@18
-export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)
+brew install llvm@21
+export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
 ```
 
 ## See also

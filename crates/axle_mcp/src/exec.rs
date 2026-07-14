@@ -72,7 +72,9 @@ pub fn run(unit: &Unit, opt: OptLevel, args: &Value) -> Envelope {
         std::env::consts::EXE_SUFFIX
     ));
 
-    if let Err(errors) = make_compiler("mcp_run", opt).compile_hir_to_binary(&unit.hir, &exe, None)
+    if let Err(errors) = make_compiler("mcp_run", opt)
+        .with_final_exe(true)
+        .compile_hir_to_binary(&unit.hir, &exe, None)
     {
         return codegen_fail(&errors, &unit.source);
     }

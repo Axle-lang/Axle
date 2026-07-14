@@ -68,6 +68,12 @@ pub struct PipelineOptions {
     /// Explicit `target-features` (`--target-features`), paired with
     /// [`PipelineOptions::target_cpu`].
     pub target_features: Option<String>,
+    /// Force position-independent code / a PIE executable (`--pie`),
+    /// re-enabling ASLR on hardened distros. Default `false`: a final
+    /// ELF/Linux executable links non-PIE (`-no-pie`) for smaller, faster
+    /// relocations. Ignored on macOS / Windows (already PIC) and on the
+    /// relocatable-artefact emit paths.
+    pub pie: bool,
 }
 
 /// Deserialize the embedded `stdlib_meta.bin` once per process,
@@ -284,6 +290,11 @@ pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen:
         .with_target_cpu_attrs(opts.target_cpu.clone(), opts.target_features.clone());
     if let Some(target) = opts.target.clone() {
         compiler = compiler.with_target(target);
+    }
+    // `--pie` pins PIC explicitly; the override wins over the final-exe
+    // intent set at the binary emit site, so the ELF link stays PIE.
+    if opts.pie {
+        compiler = compiler.with_reloc_mode(axle_codegen::RelocMode::PIC);
     }
     for lib in &opts.link_libs {
         compiler = compiler.with_link_lib(lib.clone());

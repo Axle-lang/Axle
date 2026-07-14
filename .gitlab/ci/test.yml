@@ -169,7 +169,7 @@ test:clippy:
       key: clippy
     - *sccache-cache-key
   variables:
-    LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
+    LLVM_SYS_211_PREFIX: /usr/lib/llvm-21
   script:
     # Lint the full target graph with `--all-targets` on every
     # pipeline — MR included. A warning in test / bench / example code
@@ -195,7 +195,7 @@ test:unit:
       key: unit
     - *sccache-cache-key
   variables:
-    LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
+    LLVM_SYS_211_PREFIX: /usr/lib/llvm-21
   script:
     # `cargo-nextest` is the fast test runner — 3-5x speedup vs
     # `cargo test` thanks to process-per-test parallelism and a
@@ -264,7 +264,7 @@ test:coverage:
       - target/
     policy: pull-push
   variables:
-    LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
+    LLVM_SYS_211_PREFIX: /usr/lib/llvm-21
     # Disable sccache for the instrumented build — see job docstring.
     RUSTC_WRAPPER: ""
   script:

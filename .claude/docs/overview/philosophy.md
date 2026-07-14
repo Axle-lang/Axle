@@ -28,7 +28,7 @@ Consequence: Axle can beat clang `-O0` because we arrive at the backend with alr
 The compiler picks; the user writes `let x = new Foo()` and that's it. Detail in [`../memory/`](../memory/).
 
 ### LLVM backend
-We compile to LLVM 18 via `inkwell`, then link via `lld`. We attach metadata massively (`!tbaa`, `!range`, `!invariant.load`, `nonnull`, fast-math, branch_weights, …) so LLVM sees at least as much information as in code produced by clang — often more, thanks to the static ownership guarantees we have and C++ doesn't.
+We compile to LLVM 21 via `inkwell`, then link via `lld`. We attach metadata massively (`!tbaa`, `!range`, `!invariant.load`, `nonnull`, fast-math, branch_weights, …) so LLVM sees at least as much information as in code produced by clang — often more, thanks to the static ownership guarantees we have and C++ doesn't.
 
 ## See also
 

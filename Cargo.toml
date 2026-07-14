@@ -30,7 +30,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.5.3"
+version = "0.6.0"
 edition = "2021"
 authors = ["Axle Contributors"]
 license = "MIT"
@@ -40,26 +40,30 @@ license = "MIT"
 # Single source of truth for path + version. Each crate references
 # them via `{ workspace = true }` so cargo-deny doesn't flag wildcard
 # dependencies and a future version bump only edits this block.
-axle_common        = { path = "crates/axle_common",        version = "0.5.0" }
-axle_diagnostics   = { path = "crates/axle_diagnostics",   version = "0.5.0" }
-axle_ast           = { path = "crates/axle_ast",           version = "0.5.0" }
-axle_hir           = { path = "crates/axle_hir",           version = "0.5.0" }
-axle_sema_kernel   = { path = "crates/axle_sema_kernel",   version = "0.5.0" }
-axle_lexer         = { path = "crates/axle_lexer",         version = "0.5.0" }
-axle_parser        = { path = "crates/axle_parser",        version = "0.5.0" }
-axle_sema          = { path = "crates/axle_sema",          version = "0.5.0" }
-axle_project       = { path = "crates/axle_project",       version = "0.5.0" }
-axle_fmt           = { path = "crates/axle_fmt",           version = "0.5.0" }
-axle_codegen_kernel = { path = "crates/axle_codegen_kernel", version = "0.5.0" }
-axle_codegen       = { path = "crates/axle_codegen",       version = "0.5.0" }
-axle_runtime       = { path = "crates/axle_runtime",       version = "0.5.0" }
-axle_stdlib        = { path = "crates/axle_stdlib",        version = "0.5.0", default-features = false }
-axle_stdlib_macros = { path = "crates/axle_stdlib_macros", version = "0.5.0" }
-axle_bench         = { path = "crates/axle_bench",         version = "0.5.0" }
-axle_doc           = { path = "crates/axle_doc",           version = "0.5.0" }
+axle_common        = { path = "crates/axle_common",        version = "0.6.0" }
+axle_diagnostics   = { path = "crates/axle_diagnostics",   version = "0.6.0" }
+axle_ast           = { path = "crates/axle_ast",           version = "0.6.0" }
+axle_hir           = { path = "crates/axle_hir",           version = "0.6.0" }
+axle_sema_kernel   = { path = "crates/axle_sema_kernel",   version = "0.6.0" }
+axle_lexer         = { path = "crates/axle_lexer",         version = "0.6.0" }
+axle_parser        = { path = "crates/axle_parser",        version = "0.6.0" }
+axle_sema          = { path = "crates/axle_sema",          version = "0.6.0" }
+axle_project       = { path = "crates/axle_project",       version = "0.6.0" }
+axle_fmt           = { path = "crates/axle_fmt",           version = "0.6.0" }
+axle_codegen_kernel = { path = "crates/axle_codegen_kernel", version = "0.6.0" }
+axle_codegen       = { path = "crates/axle_codegen",       version = "0.6.0" }
+axle_runtime       = { path = "crates/axle_runtime",       version = "0.6.0" }
+axle_stdlib        = { path = "crates/axle_stdlib",        version = "0.6.0", default-features = false }
+axle_stdlib_macros = { path = "crates/axle_stdlib_macros", version = "0.6.0" }
+axle_bench         = { path = "crates/axle_bench",         version = "0.6.0" }
+axle_doc           = { path = "crates/axle_doc",           version = "0.6.0" }
 
 # ── Core compiler dependencies ──────────────────────────────────────
-inkwell = { version = "0.9", features = ["llvm18-1"] }
+# Axle emits only x86-64 and aarch64 (the two `axle_codegen::target::Arch`
+# variants), so we drop inkwell's default `target-all` and link just those
+# two LLVM backends. This matches the reduced target set the official LLVM
+# release ships on Windows and keeps the compiler binary/link lean.
+inkwell = { version = "0.9", default-features = false, features = ["llvm21-1", "target-x86", "target-aarch64"] }
 logos = "0.16"
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }

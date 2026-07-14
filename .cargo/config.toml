@@ -1,0 +1,22 @@
+# The LLVM 21 libraries under `LLVM_SYS_211_PREFIX` are built with the
+# static release CRT (`/MT` — their objects request `DEFAULTLIB:libcmt`).
+# Rust links the dynamic CRT (`/MD`) by default. Mixing the two puts two
+# C runtimes (two heaps) in one process: a string LLVM allocates (e.g.
+# `LLVMPrintModuleToString`, the `LLVMVerifyModule` status message) is
+# then freed by `LLVMDisposeMessage` on the wrong heap — a guaranteed
+# access violation that fires on every `Module::verify()` /
+# `print_to_string()`. Linking Rust against the static CRT too aligns
+# both sides on one heap.
+#
+# `+crt-static` makes `llvm-sys`'s build script request the Windows
+# system import libs (psapi, ole32, …) and the static ucrt as *static*
+# libraries, which rustc resolves only from explicit `-L native=` dirs
+# (it does not consult `%LIB%`). The two Windows SDK lib dirs below
+# supply them. The SDK version segment (`10.0.26100.0`) is host-specific
+# — adjust it to the SDK installed on the build machine.
+[target.x86_64-pc-windows-msvc]
+rustflags = [
+    "-C", "target-feature=+crt-static",
+    "-L", "native=C:/Program Files (x86)/Windows Kits/10/Lib/10.0.26100.0/um/x64",
+    "-L", "native=C:/Program Files (x86)/Windows Kits/10/Lib/10.0.26100.0/ucrt/x64",
+]

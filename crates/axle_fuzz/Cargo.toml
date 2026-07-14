@@ -22,7 +22,7 @@ axle_hir = { path = "../axle_hir" }
 axle_codegen = { path = "../axle_codegen" }
 axle_stdlib = { path = "../axle_stdlib" }
 axle_runtime = { path = "../axle_runtime" }
-inkwell = { version = "0.9", features = ["llvm18-1"] }
+inkwell = { version = "0.9", features = ["llvm21-1"] }
 
 [[bin]]
 name = "fuzz_lexer"

@@ -33,7 +33,7 @@ Tu es un **chercheur de crashes coverage-guided**. Tu ne lis pas le code pour tr
 ### Contraintes d'infra (non négociables)
 
 - `axle_fuzz` est **hors workspace** (`exclude`) car `libfuzzer-sys` est nightly-only.
-- Setup : `rustup install nightly` + `cargo install cargo-fuzz` ; `LLVM_SYS_181_PREFIX` requis aussi.
+- Setup : `rustup install nightly` + `cargo install cargo-fuzz` ; `LLVM_SYS_211_PREFIX` requis aussi.
 - Profil **dev** (`panic = unwind`) — jamais release (`panic = abort` incompatible libFuzzer).
 - Les harnesses ne dépendent que des **entry-points publics**, jamais des modules internes (`hir_builder::*`, `hir_codegen::*`) — layering L4.
 

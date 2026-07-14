@@ -81,7 +81,7 @@ The following emission decisions are unconditional:
 
 ## The LLVM pass pipeline per opt level
 
-Driven by `compiler/pipeline.rs` (LLVM 18 New Pass Manager via
+Driven by `compiler/pipeline.rs` (LLVM 21 New Pass Manager via
 `Module::run_passes`; the per-pass legacy `PassManager` accessors are
 gone):
 

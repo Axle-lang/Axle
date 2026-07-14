@@ -74,6 +74,17 @@ pub(super) const LINKER_STRIP_DEBUG: &str = "-Wl,--strip-debug";
 /// `--gc-sections`: drop unreferenced ELF sections — the linker-level
 /// dead-code strip complementing the pass pipeline's DCE.
 pub(super) const LINKER_GC_SECTIONS: &str = "-Wl,--gc-sections";
+/// `-no-pie`: link a position-dependent (non-PIE) executable. Emitted
+/// only for a final ELF executable built under `RelocMode::Static`,
+/// matching the absolute relocations that machine produces. Trades ASLR
+/// for smaller, faster relocations; the `--pie` CLI flag forces the
+/// build back to `PIC` and suppresses this. Never on macOS (ld64 rejects
+/// the GNU spelling) or Windows (COFF).
+pub(super) const LINKER_NO_PIE: &str = "-no-pie";
+/// `--build-id=none`: suppress the `.note.gnu.build-id` section, whose
+/// hash of the linked image otherwise varies run-to-run. Dropping it
+/// serves the same reproducible-output goal as the generic target CPU.
+pub(super) const LINKER_BUILD_ID_NONE: &str = "-Wl,--build-id=none";
 /// `--icf=safe`: fold binary-identical function bodies lld proves are
 /// never address-compared. Axle monomorphises generics, so a generic
 /// instantiated for several concrete types leaves binary-identical

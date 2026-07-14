@@ -133,7 +133,7 @@ web:check:
     - echo "web build OK (gate-only, no deploy)"
 
 # Manual benchmark refresh (mirror of GitHub `bench.yml`). Builds the
-# compiler on the default CI image (Rust + LLVM 18), adds the C++ and
+# compiler on the default CI image (Rust + LLVM 21), adds the C++ and
 # node toolchains in before_script, runs `axle bench --compare cpp,rust`
 # over tests/bench, regenerates benchmarks.json (gen-bench is pure node,
 # no pnpm install), and pushes the result back. Manual + default-branch

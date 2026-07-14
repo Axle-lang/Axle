@@ -246,7 +246,11 @@ pub fn build(args: &Value) -> Envelope {
     };
     let compiler = make_compiler("mcp_build", opt_level(args));
     let result = match emit {
-        "binary" => compiler.compile_hir_to_binary(&unit.hir, &out, None),
+        // Only the linked-executable emit carries the final-exe intent
+        // (ELF/Linux → non-PIE); object / bitcode stay relocatable (PIC).
+        "binary" => compiler
+            .with_final_exe(true)
+            .compile_hir_to_binary(&unit.hir, &out, None),
         "object" => compiler.compile_hir_to_object(&unit.hir, &out),
         "bitcode" => compiler.compile_hir_to_bitcode_file(&unit.hir, &out),
         other => {
