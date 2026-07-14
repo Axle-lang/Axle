@@ -1,6 +1,6 @@
 ---
 title: "Build the compiler"
-description: "Build the Axle compiler from source: workspace layout, LLVM 18 prerequisites and the cargo commands for hacking on the toolchain itself."
+description: "Build the Axle compiler from source: workspace layout, LLVM 21 prerequisites and the cargo commands for hacking on the toolchain itself."
 tags: ["build", "from-source", "llvm", "contributing"]
 ---
 
@@ -12,7 +12,7 @@ see [Install the compiler](./install.md). This page is for
 source, running the full test suite, iterating on a patch.
 
 The Axle compiler is a Rust workspace. To build from source you
-need a recent stable Rust toolchain and LLVM 18.
+need a recent stable Rust toolchain and LLVM 21.
 
 ## Prerequisites
 
@@ -20,24 +20,28 @@ need a recent stable Rust toolchain and LLVM 18.
 
 ```bash
 sudo apt-get install -y \
-    llvm-18 llvm-18-dev \
-    lld-18 clang-18 build-essential pkg-config
-export LLVM_SYS_181_PREFIX=/usr/lib/llvm-18
+    llvm-21 llvm-21-dev \
+    lld-21 clang-21 build-essential pkg-config
+export LLVM_SYS_211_PREFIX=/usr/lib/llvm-21
 ```
 
 ### macOS
 
 ```bash
-brew install llvm@18
-export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)
+brew install llvm@21
+export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
 ```
 
 ### Windows
 
-Install [LLVM 18](https://releases.llvm.org/) (the binary
-distribution from llvm.org or `winget install LLVM.LLVM`), then
-make sure `clang.exe` and `lld.exe` are on `PATH`. The bundled
-build script picks them up automatically.
+Download the official `clang+llvm-21.1.8-x86_64-pc-windows-msvc.tar.xz`
+release and set `LLVM_SYS_211_PREFIX` to its extracted root. The LLVM 21
+Windows libraries are built against the static CRT (`/MT`) and its
+`llvm-config --system-libs` reports `libxml2s.lib` (not bundled), so the
+build needs a `+crt-static` rustflag and a zero-byte `libxml2s.lib` stub.
+The full, reproducible Windows setup — including the `.cargo/config.toml`
+and the Windows SDK `-L native=` paths — is documented in
+[`SETUP-WINDOWS.md`](https://gitlab.com/axle-lang/axle/-/blob/main/SETUP-WINDOWS.md).
 
 ### Rust
 

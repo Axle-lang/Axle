@@ -319,9 +319,9 @@ Standard cargo workspace (build / test / clippy / fmt as usual). The
 project-specific parts:
 
 ```bash
-# LLVM 18 required by inkwell
-export LLVM_SYS_181_PREFIX=/usr/lib/llvm-18          # Linux
-export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)  # macOS
+# LLVM 21 required by inkwell
+export LLVM_SYS_211_PREFIX=/usr/lib/llvm-21          # Linux
+export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)  # macOS
 
 # Compile-AND-RUN sample corpus (the anti-double-free tripwires;
 # a double-free shows as exit None/SIGSEGV)
@@ -472,7 +472,7 @@ and entry/exit invariants (CONV-030).
 
 The root `Cargo.toml` `[workspace.dependencies]` is the SSOT — read it
 there. The two that shape the architecture: `inkwell 0.9`
-(`llvm18-1` — pins LLVM 18) and `logos` (lexer generator).
+(`llvm21-1` — pins LLVM 21) and `logos` (lexer generator).
 
 ---
 

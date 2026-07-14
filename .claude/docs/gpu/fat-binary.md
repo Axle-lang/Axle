@@ -21,7 +21,7 @@ Same model as `nvcc --fatbin` and rustc for experimental GPU backends.
 
 ## Target backends
 
-- **PTX** — NVIDIA, via `llc` with NVPTX backend (LLVM 18 built-in). **Phase 1**.
+- **PTX** — NVIDIA, via `llc` with NVPTX backend (LLVM 21 built-in). **Phase 1**.
 - **SPIR-V** — Vulkan / OpenCL, via SPIR-V LLVM target.
 - **AMDGPU** — AMD ROCm, via AMDGPU LLVM target.
 

@@ -12,7 +12,7 @@ rustup install nightly
 cargo install cargo-fuzz
 ```
 
-LLVM 18 + lld are already required by the main build; nothing extra
+LLVM 21 + lld are already required by the main build; nothing extra
 beyond the nightly toolchain.
 
 ## Seed the corpus

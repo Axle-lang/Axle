@@ -93,8 +93,8 @@ output is bounded. Two knobs trade tokens for completeness explicitly:
 
 ## Build
 
-Requires LLVM 18 (as the rest of the workspace — `llvm-config` on `PATH`
-or `LLVM_SYS_181_PREFIX` set).
+Requires LLVM 21 (as the rest of the workspace — `llvm-config` on `PATH`
+or `LLVM_SYS_211_PREFIX` set).
 
 ```bash
 cargo build -p axle_mcp --release   # produces target/release/axle-mcp

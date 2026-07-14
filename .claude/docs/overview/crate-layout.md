@@ -86,14 +86,14 @@ No multi-line `format!(` at diagnostic sites. `grep` must return zero results.
 | Tool | Version |
 |---|---|
 | Rust | stable (≥ 1.75) |
-| LLVM | 18 (`llvm18-1` via `inkwell`) |
-| `lld` | 18 |
+| LLVM | 21 (`llvm21-1` via `inkwell`) |
+| `lld` | 21 |
 
 ```bash
 # Linux
-export LLVM_SYS_181_PREFIX=/usr/lib/llvm-18
+export LLVM_SYS_211_PREFIX=/usr/lib/llvm-21
 # macOS
-export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)
+export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
 ```
 
 ## See also

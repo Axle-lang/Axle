@@ -66,7 +66,7 @@ ships in two distributable formats.
   (Windows x86_64, unsigned).
 - GitLab CI pipeline (`.gitlab-ci.yml` + `.gitlab/ci/*.yml`) producing
   both formats on `v*.*.*` tags. Windows binaries are cross-compiled
-  from a Linux runner via `cargo-xwin` and a prebuilt LLVM 18
+  from a Linux runner via `cargo-xwin` and a prebuilt LLVM 21
   Windows static archive baked into the CI image.
 - FHS-aware runtime library lookup: `axle` installed at `/usr/bin/axle`
   finds `libaxle_stdlib.a` / `libaxle_runtime.a` under `/usr/lib/axle/`

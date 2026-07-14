@@ -25,7 +25,7 @@ axle --help
 ```
 
 Pulls the latest `axle` package (the compiler driver) plus its
-runtime dependencies — LLVM 18 and `lld-18` are dragged in
+runtime dependencies — LLVM 21 and `lld-21` are dragged in
 automatically by apt.
 
 Updates land via plain `sudo apt upgrade` once the repository is
@@ -77,7 +77,7 @@ platforms:
 - **Docker** — same Dockerfile as above; the `--rm -v "$PWD":/work`
   invocation works identically on Docker Desktop / Colima.
 - **Build from source** — follow [Build the compiler](./build.md);
-  ~5 min on a warm Rust + LLVM 18 toolchain.
+  ~5 min on a warm Rust + LLVM 21 toolchain.
 
 ## CLI subcommands
 
