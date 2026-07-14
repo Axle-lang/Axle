@@ -269,7 +269,7 @@ transform rewrites the body. See
 | E0725 | Arena allocation in an `async fn` body — the arena resets at every exit and a suspension is an exit |
 | E0726 | `async fn` without a suspension point (`await` / `.join()` / `.timeout`) — a one-state machine is a plain function paying coroutine overhead |
 
-## Join — `Async::all` / `await all` (E0738)
+## Join — `Async::all` / `await all` (E0738-E0739)
 
 `hir_builder::expr::dispatch::calls::async_call` — the storable-join mint
 (`HirExprKind::JoinCreate`). See
@@ -277,7 +277,8 @@ transform rewrites the body. See
 
 | Code | Trigger |
 |---|---|
-| E0738 | `Async::all(x)` / `await all x` where `x` is not a `Future<T>[]` — not an array at all, or an array whose element type isn't `Future<T>`. Also doubles as the arity gate (`Async::all` takes exactly one argument). |
+| E0738 | `Async::all(x)` / `await all x` where `x` is not a `Future<T>[]` — not an array at all, or an array whose element type isn't `Future<T>`. |
+| E0739 | `Async::all` called with the wrong number of arguments — it takes exactly one (the futures array). |
 
 Reused: **E0729** (the joined element type `T` must be handle-portable — the
 same predicate `spawn` / `await` gate on), **E0721/E0722** (an `await all`

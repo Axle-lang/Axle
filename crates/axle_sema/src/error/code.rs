@@ -334,6 +334,9 @@ pub enum ErrorCode {
     /// an array, or an array of a non-`Future` element type). Hint: the
     /// operand must be an array of futures.
     E0738,
+    /// `Async::all` called with the wrong number of arguments — it takes
+    /// exactly one (the futures array). Hint: call it as `Async::all(futures)`.
+    E0739,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -372,6 +375,7 @@ error_code_wire!(
     E0605, E0606, E0608, E0609, E0700, E0701, E0703, E0705, E0707, E0708, E0710, E0711, E0712,
     E0713, E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725,
     E0726, E0727, E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0735, E0736, E0737, E0738,
+    E0739,
 );
 
 impl fmt::Display for ErrorCode {

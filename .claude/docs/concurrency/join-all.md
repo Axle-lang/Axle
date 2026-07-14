@@ -227,16 +227,17 @@ spread always copies, never aliases — and is freed by its own owner.
 
 | Code | Factory | Trigger |
 |---|---|---|
-| E0738 | `async_all_operand_not_future_array(found, span)` / `async_all_arity(count, span)` | `Async::all(x)` / `await all x` where `x` is not `Future<T>[]` (not an array, or wrong element type); also the arity gate (`Async::all` takes exactly one argument) |
+| E0738 | `async_all_operand_not_future_array(found, span)` | `Async::all(x)` / `await all x` where `x` is not `Future<T>[]` (not an array, or wrong element type) |
+| E0739 | `async_all_arity(count, span)` | `Async::all` called with the wrong number of arguments — it takes exactly one (the futures array) |
 
 Reused: **E0729** (`T` must be handle-portable — `handle_type_not_portable("Async::all", …)`), **E0721/E0722** (an `await all` suspension in a loop / protected scope, exactly like a bare `await`), **E0510** (double-await on a stored `Future<T[]>` — the existing linear-use walker tracks any `Future<_>`-typed local/param uniformly; a joined handle needs no dedicated code).
 
-**No E0739; no "must be awaited directly" restriction.** An earlier draft
-of this spec reserved E0738 for exactly that restriction and non-goaled
+**No "must be awaited directly" restriction.** An earlier draft of this
+spec reserved a code for exactly that restriction and non-goaled
 storability. The owner overrode both: `Async::all` is fully storable, and
-E0738 was reassigned to the operand-shape check instead (no code was ever
-shipped for the old meaning, so nothing was "retired" — the number was
-simply repointed before its first release).
+the operand-shape check took E0738 instead (no code was ever shipped for
+the old meaning, so nothing was "retired"). The arity gate carries its own
+distinct E0739.
 
 ---
 

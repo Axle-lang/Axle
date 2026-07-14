@@ -108,7 +108,7 @@ impl SemanticError {
         hint = "pass an array literal or variable whose element type is `Future<T>`."
     );
     def_error!(
-        async_all_arity(count: usize) = E0738,
+        async_all_arity(count: usize) = E0739,
         "`Async::all` takes exactly one argument (the futures array), found {count}",
         hint = "call it as `Async::all(futures)`."
     );
