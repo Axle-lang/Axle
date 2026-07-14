@@ -34,7 +34,7 @@ build:linux-x64:
         - .sccache/
       policy: pull-push
   variables:
-    LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
+    LLVM_SYS_211_PREFIX: /usr/lib/llvm-21
     # axle_cli's build.rs reads this to print a clean `axle X.Y.Z`
     # instead of `axle X.Y.Z-dev (<sha>)` for the shipped binary.
     AXLE_RELEASE_BUILD: "1"
@@ -71,9 +71,17 @@ build:windows-x64-cross:
   # llvm-sys's build script gets reused with stale output. Building
   # from scratch every time is ~5-10 min slower but reliable.
   variables:
-    LLVM_SYS_181_PREFIX: /opt/llvm-windows
+    LLVM_SYS_211_PREFIX: /opt/llvm-windows
     XWIN_CACHE_DIR: /opt/xwin-cache
     CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: lld-link
+    # The LLVM 21 Windows static libs are built against the static CRT
+    # (`/MT`). Linking them into an exe that uses the dynamic CRT
+    # mismatches the allocator and crashes on the first cross-heap free
+    # (e.g. `LLVMDisposeMessage`). Force the static CRT so the whole exe
+    # is `/MT`. cargo-xwin sets its own encoded rustflags and ignores
+    # `.cargo/config.toml`, so this must be passed explicitly here;
+    # cargo-xwin merges an existing `RUSTFLAGS` env into its set.
+    RUSTFLAGS: "-C target-feature=+crt-static"
     AXLE_RELEASE_BUILD: "1"
   before_script:
     # Sanity-check the shim is the version we expect, so a stale

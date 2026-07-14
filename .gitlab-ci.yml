@@ -8,7 +8,7 @@
 #
 # All jobs run on Linux runners (Docker executor). The Windows binaries
 # are produced in the `build:windows-x64-cross` job via cargo-xwin and
-# pre-built LLVM 18 Windows static libs baked into the CI image.
+# pre-built LLVM 21 Windows static libs baked into the CI image.
 #
 # CI image is built and pushed manually via:
 #     ./.gitlab/docker/build-and-push.sh

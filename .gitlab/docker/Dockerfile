@@ -15,10 +15,10 @@ ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
     PATH=/root/.cargo/bin:/usr/local/bin:/usr/bin:/bin
 
-# ── Layer 1: base build tooling + Linux LLVM 18 ─────────────────────
-# `llvm-18-dev` provides the headers and static archives `llvm-sys`
+# ── Layer 1: base build tooling + Linux LLVM 21 ─────────────────────
+# `llvm-21-dev` provides the headers and static archives `llvm-sys`
 # binds to for native Linux builds.
-# `lld-18` is shipped to disk so the cross job can use `lld-link` as
+# `lld-21` is shipped to disk so the cross job can use `lld-link` as
 # the MSVC-compatible linker without yet another download.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential pkg-config ca-certificates curl wget xz-utils \
@@ -29,29 +29,29 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libzstd-dev libffi-dev libz3-dev libtinfo-dev libedit-dev \
     && curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
        | gpg --dearmor > /usr/share/keyrings/llvm.gpg \
-    && echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-18 main" \
-       > /etc/apt/sources.list.d/llvm-18.list \
+    && echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-21 main" \
+       > /etc/apt/sources.list.d/llvm-21.list \
     && apt-get update && apt-get install -y --no-install-recommends \
-      llvm-18-dev clang-18 lld-18 libclang-18-dev libpolly-18-dev \
+      llvm-21-dev clang-21 lld-21 libclang-21-dev libpolly-21-dev \
       libstdc++-12-dev \
-    && update-alternatives --install /usr/bin/lld-link lld-link /usr/bin/lld-link-18 100 \
-    && update-alternatives --install /usr/bin/lld lld /usr/bin/lld-18 100 \
-    && update-alternatives --install /usr/bin/clang clang /usr/bin/clang-18 100 \
+    && update-alternatives --install /usr/bin/lld-link lld-link /usr/bin/lld-link-21 100 \
+    && update-alternatives --install /usr/bin/lld lld /usr/bin/lld-21 100 \
+    && update-alternatives --install /usr/bin/clang clang /usr/bin/clang-21 100 \
     # `clang-cl` is the MSVC-compatible front-end. apt.llvm.org packages
-    # don't ship `clang-cl-18` as a separate binary; it's the same
-    # multicall as clang-18, with argv[0]'s basename selecting the
-    # cl.exe-flag-syntax driver. Pointing the alternative at clang-18
+    # don't ship `clang-cl-21` as a separate binary; it's the same
+    # multicall as clang-21, with argv[0]'s basename selecting the
+    # cl.exe-flag-syntax driver. Pointing the alternative at clang-21
     # works because the resulting symlink is invoked as `clang-cl`.
-    && update-alternatives --install /usr/bin/clang-cl clang-cl /usr/bin/clang-18 100 \
-    # `llvm-lib` and `llvm-ar` ship under `/usr/lib/llvm-18/bin/` only;
+    && update-alternatives --install /usr/bin/clang-cl clang-cl /usr/bin/clang-21 100 \
+    # `llvm-lib` and `llvm-ar` ship under `/usr/lib/llvm-21/bin/` only;
     # cargo-xwin calls them by their unversioned name, so expose them on
-    # PATH. They're the same multicall binary as `llvm-ar-18`; argv[0]
+    # PATH. They're the same multicall binary as `llvm-ar-21`; argv[0]
     # selects the MSVC-lib vs GNU-ar mode at runtime.
-    && update-alternatives --install /usr/bin/llvm-lib llvm-lib /usr/lib/llvm-18/bin/llvm-lib 100 \
-    && update-alternatives --install /usr/bin/llvm-ar  llvm-ar  /usr/lib/llvm-18/bin/llvm-ar  100 \
+    && update-alternatives --install /usr/bin/llvm-lib llvm-lib /usr/lib/llvm-21/bin/llvm-lib 100 \
+    && update-alternatives --install /usr/bin/llvm-ar  llvm-ar  /usr/lib/llvm-21/bin/llvm-ar  100 \
     && rm -rf /var/lib/apt/lists/*
 
-ENV LLVM_SYS_181_PREFIX=/usr/lib/llvm-18
+ENV LLVM_SYS_211_PREFIX=/usr/lib/llvm-21
 
 # ── Layer 2: Rust stable + nightly (fuzz) + Windows MSVC target ─────
 # Stable is the workspace default — bump alongside `rust-toolchain.toml`
@@ -70,6 +70,10 @@ ENV LLVM_SYS_181_PREFIX=/usr/lib/llvm-18
 # `--profile minimal` on the nightly side keeps the layer small;
 # `--component rust-src` would only be needed for `-Zbuild-std`, which
 # we don't use.
+# NOTE: llvm-sys 211 / inkwell `llvm21-1` may raise the minimum rustc
+# above 1.89.0. Left pinned at 1.89.0 pending confirmation of their MSRV;
+# bump this (and `rust-toolchain.toml`) if the LLVM 21 crates fail to
+# build with "requires rustc <newer> or newer".
 ARG RUST_VERSION=1.89.0
 ARG NIGHTLY_TOOLCHAIN=nightly-2026-01-15
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
@@ -120,14 +124,14 @@ RUN cargo install --locked cargo-deb@2.7.0 \
     # without each rebuilding the workspace from scratch.
     && cargo install --locked --version 0.8.2 sccache
 
-# ── Layer 4: Windows LLVM 18 static libs (cross-compile target) ─────
-# llvm-sys 181 needs the LLVM static archives built for the *target*
+# ── Layer 4: Windows LLVM 21 static libs (cross-compile target) ─────
+# llvm-sys 211 needs the LLVM static archives built for the *target*
 # (x86_64-pc-windows-msvc). The official LLVM project releases ship a
 # Windows tarball with bin/include/lib; we extract its `lib/` and
 # `include/` for cross-compile use, plus a shim `llvm-config` that
 # llvm-sys can run on Linux to discover paths (the bundled
 # `llvm-config.exe` won't execute on Linux).
-ARG LLVM_WIN_VERSION=18.1.8
+ARG LLVM_WIN_VERSION=21.1.8
 RUN mkdir -p /opt/llvm-windows && cd /tmp \
     && curl -fsSL -o llvm-win.tar.xz \
        "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_WIN_VERSION}/clang+llvm-${LLVM_WIN_VERSION}-x86_64-pc-windows-msvc.tar.xz" \
@@ -141,10 +145,17 @@ RUN mkdir -p /opt/llvm-windows && cd /tmp \
     # the search path before it can prove nothing's reachable. Drop in
     # a zero-member ar archive: 8 magic bytes, no symbols, lld accepts
     # it and emits no warning.
-    && printf '!<arch>\n' > /opt/llvm-windows/lib/ffi.lib
+    && printf '!<arch>\n' > /opt/llvm-windows/lib/ffi.lib \
+    # LLVM 21 (unlike 18) is built with libxml2, so its
+    # `llvm-config --system-libs` reports `libxml2s.lib` — which the
+    # official Windows release tarball does not bundle. Same treatment as
+    # `ffi.lib`: a zero-member ar archive satisfies the linker's
+    # search-path existence check, and /OPT:REF,ICF dead-strips the
+    # never-actually-referenced symbols so nothing links against it.
+    && printf '!<arch>\n' > /opt/llvm-windows/lib/libxml2s.lib
 
 COPY llvm-config-windows-shim.sh /opt/llvm-windows/bin/llvm-config
-# llvm-sys probes `$LLVM_SYS_181_PREFIX/bin/llvm-config<EXE_SUFFIX>`,
+# llvm-sys probes `$LLVM_SYS_211_PREFIX/bin/llvm-config<EXE_SUFFIX>`,
 # and when the *target* is x86_64-pc-windows-msvc EXE_SUFFIX resolves
 # to `.exe` — so it tries to run the bundled Windows `llvm-config.exe`,
 # which a Linux runner can't execute. Overwrite that with a symlink to
@@ -168,13 +179,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # ── Sanity: print the toolchain versions at image build time ────────
-# Debian's `llvm-18-dev` ships the versioned `llvm-config-18` on PATH;
-# the unversioned `llvm-config` lives under `$LLVM_SYS_181_PREFIX/bin/`
+# Debian's `llvm-21-dev` ships the versioned `llvm-config-21` on PATH;
+# the unversioned `llvm-config` lives under `$LLVM_SYS_211_PREFIX/bin/`
 # (the path llvm-sys resolves at build time). Test both so a regression
 # in either symlink layout fails fast at image build time.
 RUN rustc --version && cargo --version \
-    && llvm-config-18 --version \
-    && "$LLVM_SYS_181_PREFIX/bin/llvm-config" --version \
+    && llvm-config-21 --version \
+    && "$LLVM_SYS_211_PREFIX/bin/llvm-config" --version \
     && /opt/llvm-windows/bin/llvm-config --version \
     && cargo deb --version \
     && cargo xwin --version \

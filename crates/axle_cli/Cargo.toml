@@ -45,11 +45,11 @@ priority = "optional"
 #     Debian/Ubuntu install — clang is an acceptable substitute).
 #   * any LLD ≥ 14 providing `ld.lld[-N]`. LLD is forward-compatible
 #     at the ELF link level, so Debian 12's stock `lld` (v14) links
-#     LLVM 18 object files fine — no need to force users onto the
-#     apt.llvm.org / Trixie repos to get `lld-18` specifically.
+#     LLVM 21 object files fine — no need to force users onto the
+#     apt.llvm.org / Trixie repos to get `lld-21` specifically.
 # The driver injects the right CRT objects + system library paths,
 # avoiding a per-distro lookup table inside the compiler.
-depends = "libc6 (>= 2.34), lld | lld-18 | lld-17 | lld-16 | lld-15 | lld-14, gcc | clang"
+depends = "libc6 (>= 2.34), lld | lld-21 | lld-17 | lld-16 | lld-15 | lld-14, gcc | clang"
 suggests = "build-essential"
 assets = [
     ["../../target/x86_64-unknown-linux-gnu/release/axle", "usr/bin/", "755"],
