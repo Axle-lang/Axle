@@ -28,7 +28,7 @@
 
 use super::consume::{try_consume_raw, ConsumeRaw};
 use crate::coro_round::run_one_round;
-use crate::coro_scheduler::park_idle;
+use crate::coro_scheduler::{capture_pending, park_idle};
 use axle_common::lang::exception_name as exception_class_name;
 
 /// Drive every handle in `children[0..count)` to completion and collect
@@ -54,9 +54,14 @@ pub unsafe extern "C" fn axle_join_drive_and_collect(children: *const i64, count
     let mut results: Vec<i64> = Vec::with_capacity(n);
     // `Some(exc)` once the first-by-order failure is known; further
     // failures at a higher index are discarded (the exception is only
-    // ever set when both are `None`/no prior direct raise).
+    // ever set while it is still `None`, preserving array order). Every
+    // failure branch — completed-exceptionally, missing, wrong-verb —
+    // lands its exception here as an owned `StashedException`, so the
+    // thread's exception slot stays *empty* for the remaining driving
+    // rounds. A synthesised `raise` (missing / wrong-verb) is snapshotted
+    // out of the slot with `capture_pending` the instant it is armed; the
+    // sole restash happens once, at the end, after every child settled.
     let mut first_exc: Option<crate::coro::StashedException> = None;
-    let mut raised_directly = false;
 
     for i in 0..n {
         // SAFETY: `children` is a valid `i64[count]` per the caller contract.
@@ -65,28 +70,35 @@ pub unsafe extern "C" fn axle_join_drive_and_collect(children: *const i64, count
             match try_consume_raw(handle) {
                 ConsumeRaw::Value(v) => break v,
                 ConsumeRaw::Exception(exc) => {
-                    if first_exc.is_none() && !raised_directly {
+                    if first_exc.is_none() {
                         first_exc = Some(exc);
                     }
                     break 0;
                 }
                 ConsumeRaw::Missing => {
-                    if first_exc.is_none() && !raised_directly {
-                        crate::marshal::raise(
-                            exception_class_name::ILLEGAL_STATE,
-                            "Async::all: unknown or already-consumed future in the joined set",
-                        );
-                        raised_directly = true;
+                    crate::marshal::raise(
+                        exception_class_name::ILLEGAL_STATE,
+                        "Async::all: unknown or already-consumed future in the joined set",
+                    );
+                    // Drain the just-armed slot into `first_exc` (only if it
+                    // is the first failure) so no driving round below runs
+                    // with an armed slot — the corruption CONV-001's
+                    // "sema decides" cousin here is: the slot is a per-thread
+                    // singleton, it must be clean while we drive others.
+                    let captured = capture_pending();
+                    if first_exc.is_none() {
+                        first_exc = captured;
                     }
                     break 0;
                 }
                 ConsumeRaw::WrongVerb => {
-                    if first_exc.is_none() && !raised_directly {
-                        crate::marshal::raise(
-                            exception_class_name::ILLEGAL_STATE,
-                            "Async::all: a Task<T> thread handle cannot be joined (use spawn/.join() instead)",
-                        );
-                        raised_directly = true;
+                    crate::marshal::raise(
+                        exception_class_name::ILLEGAL_STATE,
+                        "Async::all: a Task<T> thread handle cannot be joined (use spawn/.join() instead)",
+                    );
+                    let captured = capture_pending();
+                    if first_exc.is_none() {
+                        first_exc = captured;
                     }
                     break 0;
                 }
@@ -100,9 +112,6 @@ pub unsafe extern "C" fn axle_join_drive_and_collect(children: *const i64, count
         results.push(value);
     }
 
-    if raised_directly {
-        return std::ptr::null_mut();
-    }
     if let Some(exc) = first_exc {
         // SAFETY: restashing on this thread, immediately before the
         // synthesised resume function's post-call-equivalent check polls it
