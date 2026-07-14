@@ -262,13 +262,16 @@ simply repointed before its first release).
 
 - **Losing exceptions leak their payload** (§2.3) — a documented, accepted
   V1 simplification, not new to this design.
-- **A pre-existing, unrelated bug** was found while writing the
-  `await_all_throws_first` sample: catching an exception *inside* an
-  `async fn` body and reading a field off the caught value (e.g.
-  `e.message`) can crash — reproduces with a single plain `await` and zero
-  `Async::all` involvement. The samples in this phase all catch at a
-  **synchronous** call site (`main`, not `async fn`) to sidestep it. Not
-  fixed here (out of scope for this phase); tracked as a follow-up.
+- **Catching inside an `async fn` and reading a field off the caught
+  value** (e.g. `e.message`) is fully supported. The catch binding is a
+  body local, so `async_lowering::rewrite` promotes it to a coroutine-frame
+  field and redirects every read of it to that slot; because the
+  caught-exception store is synthesised by codegen *outside* the HIR body,
+  the rewrite stamps the field index on `HirCatchClause.frame_field` and
+  codegen's `emit_catch_handlers` stores the unwound pointer into that frame
+  slot (not a per-resume entry alloca a suspension would drop). The binding
+  therefore survives an `await` inside the handler. Covered by
+  `compile_pass/concurrency/async_catch_reads_exception_field.axle`.
 - **Handle-buffer double-consume** — if a user *also* awaits an individual
   element of the source array after passing it to `Async::all`, that
   double-consumes the element future at run time. Not statically caught

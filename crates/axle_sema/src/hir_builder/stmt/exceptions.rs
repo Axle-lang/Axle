@@ -190,6 +190,7 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
         variable_name: c.variable_name.clone(),
         body,
         span: c.span,
+        frame_field: None,
     }
 }
 

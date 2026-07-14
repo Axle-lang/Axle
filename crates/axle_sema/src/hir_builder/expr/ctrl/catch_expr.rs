@@ -113,6 +113,7 @@ pub(crate) fn catch_expr(
         variable_name: exc_name,
         body: handler_block,
         span,
+        frame_field: None,
     };
 
     // 5. The try/catch statement (no finally).

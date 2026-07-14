@@ -78,6 +78,7 @@ fn catch_clause(exception_ty: HirType, body: HirBlock) -> HirCatchClause {
         variable_name: "e".into(),
         body,
         span: sp(),
+        frame_field: None,
     }
 }
 

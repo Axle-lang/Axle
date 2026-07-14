@@ -10,10 +10,13 @@
 use axle_common::abi::ASYNC_STATE_DONE;
 use axle_diagnostics::Span;
 use axle_hir::naming::ASYNC_STATE_FIELD_INDEX;
-use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::visitor::{
+    walk_hir_catch_clause_mut, walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt_mut,
+    HirVisitMut,
+};
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirStmt, HirStmtKind,
-    HirType, NodeIdAllocator,
+    HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirFieldExpr, HirLValue,
+    HirStmt, HirStmtKind, HirType, NodeIdAllocator,
 };
 
 use crate::hir_passes::async_lowering::frame::FrameLayout;
@@ -174,6 +177,17 @@ impl HirVisitMut for RefRewriter<'_> {
             return;
         }
         walk_hir_expr_mut(self, expr);
+    }
+
+    fn visit_catch_clause(&mut self, clause: &mut HirCatchClause) {
+        // The catch binding is a body local, so `build_for` promoted it to a
+        // frame field and the body walk below redirects every read of it to
+        // that field. Codegen synthesises the binding *store* (the unwound
+        // exception pointer) itself, outside the HIR, so this rewrite can't
+        // reach it — stamp the field index instead, and codegen stores there
+        // rather than into a per-resume entry alloca a suspension would drop.
+        clause.frame_field = self.layout.locals.get(&clause.variable).copied();
+        walk_hir_catch_clause_mut(self, clause);
     }
 
     fn visit_lvalue(&mut self, lv: &mut HirLValue) {

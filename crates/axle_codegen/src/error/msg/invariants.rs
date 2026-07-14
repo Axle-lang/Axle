@@ -128,6 +128,14 @@ pub const CORO_CREATE_NOT_LOWERED: &str =
 pub const CORO_OWNED_STR_FIELD_OUT_OF_RANGE: &str =
     "coro_create: owned-string field index out of range for the frame struct — \
      sema and codegen frame layouts have drifted";
+
+/// A catch clause carried a `frame_field` stamp (its binding was promoted
+/// to the coroutine frame by async lowering) but the enclosing function
+/// exposes no `async_frame` — the two must agree, since only an async
+/// resume machine has a frame to store the caught exception into.
+pub const CATCH_FRAME_FIELD_OUTSIDE_ASYNC: &str =
+    "catch binding stamped with a frame field, but the enclosing function has no \
+     async frame — sema's async lowering and codegen have drifted";
 pub const HIR_STMT_ERROR_REACHED_CODEGEN: &str =
     "HirStmtKind::Error reached codegen — sema should have stopped compilation";
 pub const HIR_TYPE_ERROR_REACHED_CODEGEN: &str =

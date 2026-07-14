@@ -174,22 +174,55 @@ pub(super) fn emit_catch_handlers<'ctx, 'hir>(
     let ptr_ty = cg.opaque_ptr_type();
     for (i, catch) in catches.iter().enumerate() {
         cg.ir().position(layout.handler_bbs[i]);
-        // Every exception type lowers to the same opaque pointer, so the
-        // binding alloca uses the first union member as the representative.
-        let catch_ty = cg.mcg.type_mapper.map(&catch.exception_types[0])?;
-        let var_alloca = cg.build_entry_alloca(catch_ty, &catch.variable_name)?;
         let bound = cg
             .ir()
             .load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
-        cg.ir().store(var_alloca, bound)?;
-        cg.state
-            .bindings
-            .locals
-            .insert(catch.variable.0, LocalSlot::Alloca(var_alloca));
+        bind_caught_exception(cg, catch, bound)?;
         crate::hir_codegen::dispatch_stmt::lower_block(cg, &catch.body)?;
         // A catch that completes normally routes through `finally_bb`
         // (run the finally, then branch to `exit_bb`) when present.
         cg.branch_if_live(layout.finally_bb.unwrap_or(layout.exit_bb))?;
+    }
+    Ok(())
+}
+
+/// Store the caught exception pointer into the catch binding's storage.
+///
+/// Sync function: an entry-block alloca registered in `bindings.locals`,
+/// which every `Local(catch.variable)` read resolves through. Async fn:
+/// `async_lowering` promoted the binding to a coroutine-frame field and
+/// rewrote its reads to `frame.field#idx`, stamping that index on
+/// `catch.frame_field`; store there so a resume across a suspension inside
+/// the handler still observes the exception (a per-invocation alloca would
+/// not survive the re-entry, and its reads would address an unwritten
+/// frame slot — a segfault on the first field access).
+fn bind_caught_exception<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    catch: &HirCatchClause,
+    bound: inkwell::values::BasicValueEnum<'ctx>,
+) -> Result<(), CodegenError> {
+    match catch.frame_field {
+        Some(field_idx) => {
+            let (frame_ty, frame_ptr) = cg.current_async_frame()?;
+            let slot = cg.ir().struct_gep(
+                frame_ty,
+                frame_ptr,
+                field_idx,
+                &labels::ll_field_gep(field_idx),
+            )?;
+            cg.ir().store(slot, bound)?;
+        }
+        None => {
+            // Every exception type lowers to the same opaque pointer, so the
+            // binding alloca uses the first union member as the representative.
+            let catch_ty = cg.mcg.type_mapper.map(&catch.exception_types[0])?;
+            let var_alloca = cg.build_entry_alloca(catch_ty, &catch.variable_name)?;
+            cg.ir().store(var_alloca, bound)?;
+            cg.state
+                .bindings
+                .locals
+                .insert(catch.variable.0, LocalSlot::Alloca(var_alloca));
+        }
     }
     Ok(())
 }

@@ -340,6 +340,7 @@ mod tests {
             variable_name: "e".into(),
             body,
             span: Span::dummy(),
+            frame_field: None,
         }
     }
 

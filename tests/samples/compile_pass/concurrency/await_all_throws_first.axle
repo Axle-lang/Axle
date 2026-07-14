@@ -4,9 +4,10 @@
 // (settles later) than worker 1, yet its exception is the one re-raised,
 // proving the join drives every child to completion before deciding.
 //
-// The catch sits in `main` (not inside an async fn) — a `try`/`catch`
-// reading a caught exception's fields from inside an async fn body has an
-// unrelated, pre-existing miscompile; see the concurrency roadmap note.
+// The catch sits in `main`, reading the caught exception's `message` at a
+// synchronous call site. The same read from inside an async fn body is also
+// supported (see `async_catch_reads_exception_field.axle`); here `main`
+// keeps the join's array-order semantics the sole thing under test.
 
 use std::lang::lang::IllegalStateException;
 

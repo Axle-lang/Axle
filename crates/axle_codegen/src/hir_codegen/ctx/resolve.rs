@@ -9,7 +9,15 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::slot::{LocalSlot, ParamSlot};
+use crate::labels;
+use axle_codegen_kernel::expect_ptr;
 use axle_hir::{LocalId, ParamId};
+use inkwell::types::StructType;
+use inkwell::values::PointerValue;
+
+/// The coroutine frame is `async_lowering`'s sole parameter, minted as
+/// `ParamId(0)` (`FRAME_PARAM`); the resume signature is `i64 resume(frame*)`.
+const ASYNC_FRAME_PARAM: ParamId = ParamId::new(0);
 
 /// Contextual-hint strings for [`ProgramCodegen::resolve_local`] /
 /// [`ProgramCodegen::resolve_param`]. These flow into
@@ -80,6 +88,30 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .type_mapper
             .user_type(id.0)
             .ok_or_else(|| internal_err(msg::struct_layout_missing(id)))
+    }
+
+    /// Resolve the current async resume machine's frame — its LLVM struct
+    /// layout and the live frame pointer (`ParamId(0)`) — for a lowerer
+    /// that must address a frame field synthesised outside the HIR body
+    /// (the catch-binding store). Fails when the enclosing function carries
+    /// no `async_frame`, which is a sema/codegen drift, not a user error.
+    pub(in crate::hir_codegen) fn current_async_frame(
+        &mut self,
+    ) -> Result<(StructType<'ctx>, PointerValue<'ctx>), CodegenError> {
+        let frame_tid = self
+            .state
+            .bindings
+            .current_fn_id
+            .and_then(|fid| self.hir.functions.get(fid.0 as usize))
+            .and_then(|f| f.async_frame)
+            .ok_or_else(|| internal_err(msg::CATCH_FRAME_FIELD_OUTSIDE_ASYNC))?;
+        let frame_ty = self.resolve_struct_type(frame_tid)?;
+        let ptr_ty = self.opaque_ptr_type();
+        let raw = self
+            .resolve_param(ASYNC_FRAME_PARAM, ctx_hint::LOAD)?
+            .read(self.ir(), ptr_ty.into(), labels::LL_CORO_FRAME_PTR)?;
+        let frame_ptr = expect_ptr(raw, "async frame parameter is a pointer")?;
+        Ok((frame_ty, frame_ptr))
     }
 
     /// Resolve a top-level `FunctionId` to its LLVM `FunctionValue`.
