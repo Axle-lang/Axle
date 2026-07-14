@@ -84,17 +84,17 @@ impl Compiler {
         // the caller may still want externally visible.
         if stdlib_merged {
             internalize_post_link(&module);
-            // At `-O ≥ 1` the `default<O…>` pipeline runs its own
-            // `globaldce`, dropping the now-`Internal` stdlib bodies the
-            // user never reaches. At `-O0` that pipeline is skipped, so
-            // without this every compile would codegen + link the entire
-            // folded stdlib bitcode (~400 KB) into the object — a fixed
-            // per-compile tax that grows with each migrated stdlib module.
-            // `globaldce` is target-independent, so a generic machine
-            // suffices.
-            if !self.opt_level.enables_passes() {
-                self.strip_dead_globals(&module)?;
-            }
+            // Drop the pre-monomorphised stdlib / runtime bodies the user
+            // never reaches now — before the (later) `default<O…>` pipeline —
+            // at every level. At `-O ≥ 1` this is a compile-time win: the
+            // expensive inlining / vectorisation / LICM passes never process
+            // the ~400 KB of dead stdlib (the pipeline's own end-of-run
+            // `globaldce` would drop it only *after* paying to optimise it).
+            // At `-O0` the pipeline is skipped, so this is the sole
+            // `globaldce` keeping that stdlib out of object emit. Output is
+            // unchanged either way — only the wasted pass work is removed.
+            // `globaldce` is target-independent, so a generic machine suffices.
+            self.strip_dead_globals(&module)?;
         }
         // ELF only: put each defined symbol in its own section so the
         // linker's `--gc-sections` (passed only for ELF) can drop an
