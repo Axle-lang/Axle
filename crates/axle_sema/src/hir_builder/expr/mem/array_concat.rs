@@ -11,10 +11,22 @@
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{ArraySize, HirArraySegment, HirExpr, HirExprKind, HirType, TypeId};
+use axle_hir::{
+    ArraySize, HirArraySegment, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType,
+    HirVariableDecl, TypeId,
+};
 
 use super::collections::{is_scalar_elem, is_trait_object};
+
+/// Debug name for a synthesised spread-source temp (see
+/// [`materialise_fresh_spread_sources`]). Names are cosmetic — the
+/// `LocalId` is the table key — so one shared name is fine.
+const SPREAD_SRC_TMP_NAME: &str = "__spread_src";
+/// Debug name for the temp that binds a wrapped concat's own result so the
+/// enclosing block's tail reads a plain local rather than the concat node.
+const CONCAT_RESULT_TMP_NAME: &str = "__concat_result";
 
 /// Build an `ArrayConcat` from already-lowered segments. Runs the three
 /// concat checks and stamps `copy_inc`:
@@ -35,7 +47,7 @@ use super::collections::{is_scalar_elem, is_trait_object};
 /// default for `alloc_routing::decide_array_concat` to finalise.
 pub(crate) fn build_array_concat(
     ctx: &mut LowerCtx,
-    segments: Vec<HirArraySegment>,
+    mut segments: Vec<HirArraySegment>,
     span: Span,
 ) -> HirExpr {
     // Resolve each segment's element type, emitting E0736 for a spread
@@ -83,15 +95,118 @@ pub(crate) fn build_array_concat(
         elem: Box::new(elem),
         size: ArraySize::Dynamic,
     };
-    ctx.make_expr(
+
+    // A spread source that is a fresh heap-array rvalue (`makeArray()`, a
+    // nested concat) has no binding, so `drop_insertion` never frees it: the
+    // concat COPIES each slot (`+1` per `Shared<U>` via `copy_inc`) but the
+    // source buffer — and its own `+1`/slot — would leak. Materialise each
+    // such source into a `let` temp so the ordinary `FreeArray` teardown
+    // releases it at scope exit (source `+1`, copy `+1`, source free `-1` ⇒
+    // the result owns `+1`, balanced by its own teardown). Only provably
+    // fresh rvalues are lifted — an existing `let`-local / param / field
+    // source keeps its own single owner and must NOT be re-freed.
+    let temp_decls = materialise_fresh_spread_sources(ctx, &mut segments, span);
+
+    let concat = ctx.make_expr(
         span,
-        ty,
+        ty.clone(),
         HirExprKind::ArrayConcat {
             segments,
             strategy: axle_hir::HirAllocStrategy::default(),
             copy_inc,
             atomicity: axle_hir::RefcountAtomicity::default(),
         },
+    );
+    if temp_decls.is_empty() {
+        return concat;
+    }
+    wrap_concat_in_scope(ctx, temp_decls, concat, ty, span)
+}
+
+/// `true` when a spread source is a fresh heap-array rvalue this scope must
+/// free: a `Call` result or a nested `ArrayConcat`, of dynamic `T[]` shape.
+/// Both allocate a fresh buffer no other binding owns — freeing them is the
+/// exact discipline `let x = makeArray()` already rides. Deliberately
+/// excludes place-reads (`Local` / `Param` / `Field` / `Index` — an existing
+/// owner) and control-flow forms (`Ternary` / `Match` — may yield an existing
+/// local), so a lifted temp can never double-free a buffer another owner frees.
+fn spread_source_is_fresh_rvalue(s: &HirExpr) -> bool {
+    matches!(
+        s.kind,
+        HirExprKind::Call(_) | HirExprKind::ArrayConcat { .. }
+    ) && matches!(
+        s.ty,
+        HirType::Array {
+            size: ArraySize::Dynamic,
+            ..
+        }
+    )
+}
+
+/// Replace each fresh-rvalue [`HirArraySegment::Spread`] source with a read of
+/// a synthesised `let` temp bound to it, returning the temp declarations (in
+/// segment order). An empty result means no source needed lifting.
+fn materialise_fresh_spread_sources(
+    ctx: &mut LowerCtx,
+    segments: &mut [HirArraySegment],
+    span: Span,
+) -> Vec<HirStmt> {
+    let mut decls = Vec::new();
+    for seg in segments.iter_mut() {
+        let HirArraySegment::Spread(src) = seg else {
+            continue;
+        };
+        if !spread_source_is_fresh_rvalue(src) {
+            continue;
+        }
+        let ty = src.ty.clone();
+        let id = ctx.alloc_local_id();
+        ctx.push_local(id, SPREAD_SRC_TMP_NAME, ty.clone(), span);
+        let local_read = ctx.make_expr(span, ty.clone(), HirExprKind::Local(id));
+        let source = std::mem::replace(src, local_read);
+        decls.push(HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: id,
+                name: SPREAD_SRC_TMP_NAME.to_string(),
+                ty,
+                init: Some(source),
+                mutability: Mutability::Mutable,
+            }),
+            span,
+        ));
+    }
+    decls
+}
+
+/// Wrap `concat` in a value-block that first materialises the source temps,
+/// then binds the concat result to its own temp and yields *that* local. The
+/// plain-local tail is what lets `drop_insertion` free the source temps (a
+/// concat COPIES its sources, so they do not escape through its result) while
+/// the result itself is moved out of the block as its value.
+fn wrap_concat_in_scope(
+    ctx: &mut LowerCtx,
+    mut decls: Vec<HirStmt>,
+    concat: HirExpr,
+    ty: HirType,
+    span: Span,
+) -> HirExpr {
+    let result_id = ctx.alloc_local_id();
+    ctx.push_local(result_id, CONCAT_RESULT_TMP_NAME, ty.clone(), span);
+    decls.push(HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: result_id,
+            name: CONCAT_RESULT_TMP_NAME.to_string(),
+            ty: ty.clone(),
+            init: Some(concat),
+            mutability: Mutability::Mutable,
+        }),
+        span,
+    ));
+    let tail = ctx.make_expr(span, ty.clone(), HirExprKind::Local(result_id));
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::Block(Box::new(HirBlock::with_result(decls, tail, span))),
     )
 }
 
@@ -126,6 +241,17 @@ fn segment_elem_ty(ctx: &mut LowerCtx, seg: &HirArraySegment, span: Span) -> Opt
 /// header), as are scalars / strings / non-array values.
 pub(crate) fn array_source_elem(ty: &HirType) -> Option<&HirType> {
     if matches!(ty, HirType::Ptr(_)) {
+        return None;
+    }
+    // A scalar `string` value — bare or behind a pointer wrapper
+    // (`Borrow<String>` / `HeapOwned<String>` / …) — is not a `String[]`
+    // array: its addressable root is `String`, never `Array`. Without this
+    // guard `peel_indexable` hands `Some(String)` back for a `Borrow<String>`
+    // (its pointer-indexing model), mis-routing `+` / `.concat` on a string
+    // into array-concat — which would read the string's bytes as a headered
+    // `String[]` (`ptr - ARRAY_HEADER_SIZE` on a bufferless value = heap
+    // corruption). A genuine `String[]` peels to `Array`, so it is unaffected.
+    if matches!(ty.peel_to_addressable_root(), HirType::String) {
         return None;
     }
     ty.peel_indexable()
