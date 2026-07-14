@@ -409,6 +409,15 @@ pub struct HirCatchClause {
     pub variable_name: String,
     pub body: HirBlock,
     pub span: Span,
+    /// Frame-field index the catch binding was promoted to when its
+    /// enclosing function is an `async fn`, `None` otherwise. Stamped
+    /// by `async_lowering::rewrite` (which also redirects every read of
+    /// the binding to that same frame field); codegen reads it to store
+    /// the caught exception pointer into the frame slot the rewritten
+    /// reads GEP from, instead of a per-invocation entry alloca that a
+    /// resume across a suspension would not preserve.
+    #[serde(default)]
+    pub frame_field: Option<u32>,
 }
 
 /// One resource binding inside a `try(…) { … }`.

@@ -845,6 +845,7 @@ pub const LL_SPAWN_CALL: &str = "spawn_call";
 pub const LL_AWAIT_CALL: &str = "await_call";
 pub const LL_TASK_IS_ALIVE: &str = "task.is_alive";
 pub const LL_CORO_FRAME_ALLOC: &str = "coro.frame.alloc";
+pub const LL_CORO_FRAME_PTR: &str = "coro.frame.ptr";
 pub const LL_CORO_STATE_GEP: &str = "coro.state.gep";
 pub const LL_CORO_CREATE_CALL: &str = "coro.create";
 pub const LL_CORO_AWAIT_CALL: &str = "coro.await";

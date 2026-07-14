@@ -439,6 +439,7 @@ mod tests {
                 span: sp(),
             },
             span: sp(),
+            frame_field: None,
         };
         let body = vec![HirStmt::new(
             HirStmtKind::TryCatch(HirTryCatchStmt {
