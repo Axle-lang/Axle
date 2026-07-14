@@ -84,6 +84,25 @@ impl SemanticError {
         "Array elements must be homogeneous: first is {first}, found {found}"
     );
     def_error!(
+        spread_outside_array_literal() = E0735,
+        "a `...` spread is only allowed inside an array literal `[ … ]`",
+        hint = "wrap the spread in an array literal, e.g. `[ ...arr ]`, or \
+                drop the `...` to use the value directly."
+    );
+    def_error!(
+        spread_operand_not_array(found: &str) = E0736,
+        "a spread / `+` / `.concat` needs an array; `{found}` is not `T[]`",
+        hint = "spread and array concatenation apply only to arrays. \
+                Check the operand's type."
+    );
+    def_error!(
+        array_copy_owned_element(elem: &str) = E0737,
+        "cannot copy `{elem}[]`: its elements own a resource, so a copy \
+         would create two owners and double-free at scope exit",
+        hint = "wrap the elements in `Shared<…>` so a copy co-owns the \
+                referent (refcounted) instead of duplicating ownership."
+    );
+    def_error!(
         builtin_arg_type_mismatch(name: &str, expected: &str, found: &str) = E0001,
         "Builtin '{name}' argument type mismatch: expected {expected}, found {found}"
     );

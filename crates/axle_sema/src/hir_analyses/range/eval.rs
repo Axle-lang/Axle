@@ -289,6 +289,16 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             }
             Interval::top()
         }
+        HirExprKind::ArrayConcat { segments, .. } => {
+            for seg in segments {
+                match seg {
+                    axle_hir::HirArraySegment::One(e) | axle_hir::HirArraySegment::Spread(e) => {
+                        eval(ctx, env, e, stamp);
+                    }
+                }
+            }
+            Interval::top()
+        }
         HirExprKind::StructInit(s) => {
             for f in &mut s.fields {
                 eval(ctx, env, &mut f.value, stamp);

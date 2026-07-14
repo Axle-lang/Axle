@@ -435,6 +435,14 @@ impl<'a> HirVisit for FrameWalker<'a> {
                     self.place_child(x);
                 }
             }
+            HirExprKind::ArrayConcat { segments, .. } => {
+                for seg in segments {
+                    match seg {
+                        axle_hir::HirArraySegment::One(e)
+                        | axle_hir::HirArraySegment::Spread(e) => self.place_child(e),
+                    }
+                }
+            }
             HirExprKind::ArrayRepeat { value, .. } => self.place_child(value),
             HirExprKind::Assign(a) => self.handle_assign(&a.target, &a.value),
             HirExprKind::Compound(c) => self.handle_assign(&c.target, &c.value),

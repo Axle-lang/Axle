@@ -338,6 +338,7 @@ impl HirVisit for RefWalk {
             | K::StructInit(_)
             | K::ArrayInit(_)
             | K::HeapArrayInit { .. }
+            | K::ArrayConcat { .. }
             | K::ArrayRepeat { .. }
             | K::TupleInit(_)
             | K::StringConcat { .. }

@@ -272,6 +272,7 @@ impl HirVisit for MovedOutCollector<'_> {
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayConcat { .. }
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::TupleAccess { .. }

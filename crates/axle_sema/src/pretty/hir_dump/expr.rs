@@ -131,6 +131,22 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             }
             out.push(']');
         }
+        HirExprKind::ArrayConcat { segments, .. } => {
+            out.push_str("concat[");
+            for (i, seg) in segments.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                match seg {
+                    axle_hir::HirArraySegment::One(e) => write_expr(out, program, e),
+                    axle_hir::HirArraySegment::Spread(e) => {
+                        out.push_str("...");
+                        write_expr(out, program, e);
+                    }
+                }
+            }
+            out.push(']');
+        }
         HirExprKind::TupleInit(elems) => {
             out.push('(');
             for (i, el) in elems.iter().enumerate() {

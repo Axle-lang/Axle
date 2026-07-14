@@ -171,6 +171,7 @@ impl HirVisit for SpawnScanner<'_> {
             | K::StructInit(_)
             | K::ArrayInit(_)
             | K::HeapArrayInit { .. }
+            | K::ArrayConcat { .. }
             | K::ArrayRepeat { .. }
             | K::TupleInit(_)
             | K::StringConcat { .. }

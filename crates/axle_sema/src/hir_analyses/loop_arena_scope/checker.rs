@@ -129,6 +129,19 @@ impl<'a> HirVisit for Checker<'a> {
                 self.escapes = true;
                 return;
             }
+            // A spread/concat copies each segment's value into a heap buffer
+            // that outlives the arena scope — an arena-typed segment escapes,
+            // exactly as a `HeapArrayInit` element does.
+            HirExprKind::ArrayConcat { segments, .. }
+                if segments.iter().any(|seg| match seg {
+                    axle_hir::HirArraySegment::One(e) | axle_hir::HirArraySegment::Spread(e) => {
+                        self.is_arena_value(e)
+                    }
+                }) =>
+            {
+                self.escapes = true;
+                return;
+            }
             HirExprKind::EnumCtor { payload, .. }
                 if payload.iter().any(|e| self.is_arena_value(e)) =>
             {
@@ -191,6 +204,7 @@ impl<'a> HirVisit for Checker<'a> {
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayConcat { .. }
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::TupleAccess { .. }

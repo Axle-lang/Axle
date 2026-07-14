@@ -185,6 +185,15 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
                 walk_expr(t, x, state);
             }
         }
+        HirExprKind::ArrayConcat { segments, .. } => {
+            for seg in segments {
+                match seg {
+                    axle_hir::HirArraySegment::One(e) | axle_hir::HirArraySegment::Spread(e) => {
+                        walk_expr(t, e, state)
+                    }
+                }
+            }
+        }
         HirExprKind::ArrayRepeat { value, .. } => walk_expr(t, value, state),
         HirExprKind::Block(b) => walk_block(t, b, state),
         HirExprKind::Match(m) => {

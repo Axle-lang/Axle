@@ -19,7 +19,9 @@ use crate::hir_builder::expr::dispatch::calls::try_box_coercion;
 use crate::hir_builder::expr::leaves::literals;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{ArraySize, HirExpr, HirExprKind, HirIndexExpr, HirType, HirTypeDef};
+use axle_hir::{
+    ArraySize, HirArraySegment, HirExpr, HirExprKind, HirIndexExpr, HirType, HirTypeDef,
+};
 
 pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
     array_init_with_target(ctx, elements, None, false, span)
@@ -46,6 +48,26 @@ pub(crate) fn array_init_with_target(
     dynamic: bool,
     span: Span,
 ) -> HirExpr {
+    // A literal containing ≥1 `...spread` element is not a fixed-arity
+    // array: its length is only known at run time, so it lowers to an
+    // `ArrayConcat` (always dynamic, heap) rather than `ArrayInit` /
+    // `HeapArrayInit`. Each element becomes a segment (spread or plain).
+    if elements
+        .iter()
+        .any(|e| matches!(e.kind, axle_ast::ExpressionKind::Spread(_)))
+    {
+        let segments = elements
+            .iter()
+            .map(|e| match &e.kind {
+                axle_ast::ExpressionKind::Spread(inner) => {
+                    HirArraySegment::Spread(convert_expression(ctx, inner))
+                }
+                _ => HirArraySegment::One(convert_expression(ctx, e)),
+            })
+            .collect();
+        return super::array_concat::build_array_concat(ctx, segments, span);
+    }
+
     let mut hir_elems: Vec<HirExpr> = elements
         .iter()
         .map(|e| convert_expression(ctx, e))
@@ -124,7 +146,7 @@ fn is_heapable_elem(ctx: &LowerCtx, elem: &HirType) -> bool {
 }
 
 /// The scalar (POD) element types — no drop glue, no per-slot cleanup.
-fn is_scalar_elem(elem: &HirType) -> bool {
+pub(super) fn is_scalar_elem(elem: &HirType) -> bool {
     matches!(
         elem,
         HirType::I8
@@ -143,7 +165,7 @@ fn is_scalar_elem(elem: &HirType) -> bool {
 /// definition is [`HirTypeDef::Trait`]; every other shape (a class, a
 /// value type, a primitive) resolves the array through the homogeneous
 /// path.
-fn is_trait_object(ctx: &LowerCtx, ty: &HirType) -> bool {
+pub(super) fn is_trait_object(ctx: &LowerCtx, ty: &HirType) -> bool {
     matches!(ty, HirType::User(id) if matches!(ctx.program.type_def(*id), HirTypeDef::Trait { .. }))
 }
 

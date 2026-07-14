@@ -191,6 +191,17 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                     self.mark_if_heap(x);
                 }
             }
+            // A spread/concat copies each segment's value into a heap buffer
+            // that outlives the frame — the elements escape into it exactly
+            // as a `HeapArrayInit`'s do.
+            HirExprKind::ArrayConcat { segments, .. } => {
+                for seg in segments {
+                    match seg {
+                        axle_hir::HirArraySegment::One(e)
+                        | axle_hir::HirArraySegment::Spread(e) => self.mark_if_heap(e),
+                    }
+                }
+            }
             HirExprKind::ArrayRepeat { value, .. } => {
                 self.mark_if_heap(value);
             }
