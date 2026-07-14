@@ -183,6 +183,10 @@ pub const UNSUPPORTED_FOR_OVER_NON_RANGE: &str =
 
 pub const FILL_HEAP_BUFFER_NO_INSERT_BLOCK: &str = "fill_heap_buffer: no insert block";
 pub const FILL_HEAP_BUFFER_DETACHED_BLOCK: &str = "fill_heap_buffer: detached block";
+/// `aggregates::array::concat` — the spread copy loop needs the enclosing
+/// function to append its loop blocks; a detached builder is an invariant
+/// break upstream.
+pub const CONCAT_NO_INSERT_BLOCK: &str = "array_concat: no insert block";
 pub const FILL_HEAP_BUFFER_UNSIZED_ELEMENT: &str =
     "fill_heap_buffer: unsized element type for memset";
 

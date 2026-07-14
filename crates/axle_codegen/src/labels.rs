@@ -461,6 +461,26 @@ pub const LL_ARR_FREE_STRING_CALL: &str = "arr.free.string";
 pub const LL_ARR_FREE_GUARD_NULL: &str = "arr.free.guard.null";
 pub const LL_ARR_FREE_WORK_BB: &str = "arr.free.work";
 pub const LL_ARR_FREE_DONE_BB: &str = "arr.free.done";
+// ── `[a, ...b, c]` / `a + b` / `a.concat(b)` spread-copy (ArrayConcat) ───────
+// `aggregates::array::concat` — the fresh runtime-sized buffer, the
+// per-spread element-copy loop, and the running write cursor.
+pub const LL_CONCAT_TOTAL: &str = "concat.total";
+pub const LL_CONCAT_SPREAD_LEN: &str = "concat.spread.len";
+pub const LL_CONCAT_LEN_GEP: &str = "concat.len.gep";
+pub const LL_CONCAT_ONE_GEP: &str = "concat.one.gep";
+pub const LL_CONCAT_CURSOR_ADD: &str = "concat.cursor.add";
+pub const LL_CONCAT_SRC_SPILL: &str = "concat.src.spill";
+pub const LL_CONCAT_J_SLOT: &str = "concat.j.slot";
+pub const LL_CONCAT_JV: &str = "concat.jv";
+pub const LL_CONCAT_IN_RANGE: &str = "concat.in_range";
+pub const LL_CONCAT_DST_IDX: &str = "concat.dst.idx";
+pub const LL_CONCAT_SRC_GEP: &str = "concat.src.gep";
+pub const LL_CONCAT_DST_GEP: &str = "concat.dst.gep";
+pub const LL_CONCAT_ELEM: &str = "concat.elem";
+pub const LL_CONCAT_J_NEXT: &str = "concat.j.next";
+pub const LL_CONCAT_COND_BB: &str = "concat.cond";
+pub const LL_CONCAT_BODY_BB: &str = "concat.body";
+pub const LL_CONCAT_EXIT_BB: &str = "concat.exit";
 // Single-slot reclaim (`mem/reclaim_slot.rs`): drop the displaced element
 // of an owned collection slot before a mutator overwrites it. One
 // iteration of the `arr.free` walk (null-skip + per-slot cleanup), so the

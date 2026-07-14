@@ -1,0 +1,289 @@
+//! `[a, ...b, c]` / `a + b` / `a.concat(b)` (HIR `ArrayConcat`) — build a
+//! fresh runtime-sized heap `T[]` by concatenating segments.
+//!
+//! Entry invariant: `array_ty` is `Array { size: Dynamic, elem }`; sema has
+//! already run the homogeneity / operand-kind / copy-ownership checks and
+//! stamped `copy_inc` (`Some(class)` **iff** the element type is `Shared<U>`
+//! — one `RefcountInc` per copied slot, co-owning the referent, balanced by
+//! the scope-exit `FreeArray` `RefcountDec`). Codegen reads the stamped
+//! fields (CONV-001) and never peels the element type to re-derive them.
+//!
+//! Emission (all reads are of stamped fields — CONV-001 clean):
+//! 1. Pre-evaluate every operand **once, left to right** — each plain
+//!    element to a value, each spread source to its user pointer and its
+//!    runtime length (read once each).
+//! 2. `total = Σ(1 per plain) + Σ(len per spread)`.
+//! 3. Allocate a header-bearing heap buffer through the same
+//!    `malloc_array_core` runtime-count path `malloc<T>(n)` uses (the tier
+//!    is chosen at run time — a spread total is never a compile-time
+//!    constant, §7).
+//! 4. Copy each segment in order, threading a write cursor; a `Shared<U>`
+//!    slot is `RefcountInc`-ed as it is copied.
+
+use axle_codegen_kernel::{expect_int, expect_ptr};
+use axle_common::limits::ARRAY_LEN_OFFSET;
+use axle_hir::{HirAllocStrategy, HirArraySegment, HirExpr, HirType, TypeId};
+use inkwell::types::BasicTypeEnum;
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+use inkwell::IntPredicate;
+
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::ProgramCodegen;
+use crate::labels;
+
+/// A pre-evaluated segment: operands are lowered once, in source order,
+/// before the buffer is allocated (single-eval + evaluation-order
+/// correctness — §3.2).
+enum Prepared<'ctx> {
+    /// A plain element value, already widened to the element storage type.
+    One(BasicValueEnum<'ctx>),
+    /// A spread source's element-0 user pointer and its runtime length.
+    Spread {
+        src_ptr: PointerValue<'ctx>,
+        len: IntValue<'ctx>,
+    },
+}
+
+/// Lower an `ArrayConcat`. Returns the user pointer (past the
+/// `[ capacity | length ]` header) of the freshly concatenated buffer,
+/// freed once at scope exit by `drop_insertion`'s `FreeArray` / `DropArray`.
+pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    segments: &[HirArraySegment],
+    strategy: HirAllocStrategy,
+    copy_inc: Option<TypeId>,
+    array_ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let elem_hir = array_ty
+        .array_element()
+        .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(array_ty)))?
+        .clone();
+    let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&elem_hir)?;
+    let i64_ty = cg.context.i64_type();
+
+    // 1. Pre-evaluate every operand once, in source order.
+    let mut prepared: Vec<Prepared> = Vec::with_capacity(segments.len());
+    for seg in segments {
+        match seg {
+            HirArraySegment::One(e) => {
+                let v_raw = cg.lower_expr(e)?;
+                let v = crate::hir_codegen::array_storage::widen_to_storage(cg, v_raw, &elem_hir)?;
+                prepared.push(Prepared::One(v));
+            }
+            HirArraySegment::Spread(s) => {
+                let src = cg.lower_expr(s)?;
+                let src_ptr = source_base_ptr(cg, src)?;
+                let len = spread_len(cg, s, src_ptr)?;
+                prepared.push(Prepared::Spread { src_ptr, len });
+            }
+        }
+    }
+
+    // 2. total = Σ(1 per plain element) + Σ(len per spread).
+    let mut total = i64_ty.const_int(0, false);
+    for p in &prepared {
+        let add = match p {
+            Prepared::One(_) => i64_ty.const_int(1, false),
+            Prepared::Spread { len, .. } => *len,
+        };
+        total = cg.ir().int_add(total, add, labels::LL_CONCAT_TOTAL)?;
+    }
+
+    // 3. Header-bearing heap buffer (runtime count; tier chosen at run time).
+    let buffer = crate::hir_codegen::mem::malloc_array_core(cg, &elem_hir, total, strategy, false)?;
+    let buffer_ptr = buffer.expect_pointer("array concat buffer")?;
+
+    // A single reused entry-block counter slot serves every spread copy
+    // loop (an entry alloca is promoted by mem2reg; a body-positioned one
+    // would re-allocate per surrounding-loop iteration).
+    let j_slot = if prepared
+        .iter()
+        .any(|p| matches!(p, Prepared::Spread { .. }))
+    {
+        Some(cg.build_entry_alloca(i64_ty.into(), labels::LL_CONCAT_J_SLOT)?)
+    } else {
+        None
+    };
+
+    // 4. Copy each segment in order, threading the write cursor (pure SSA:
+    // a spread loop keys its store off `cursor + j`, so the cursor is never
+    // mutated inside the loop).
+    let mut cursor = i64_ty.const_int(0, false);
+    for p in prepared {
+        match p {
+            Prepared::One(v) => {
+                if copy_inc.is_some() {
+                    let ptr = expect_ptr(v, "a Shared concat element is a pointer")?;
+                    crate::hir_codegen::alloc::refcount::emit_refcount_inc_ptr(cg, ptr)?;
+                }
+                store_slot(
+                    cg,
+                    buffer_ptr,
+                    elem_storage_ty,
+                    cursor,
+                    v,
+                    labels::LL_CONCAT_ONE_GEP,
+                )?;
+                cursor = cg.ir().int_add(
+                    cursor,
+                    i64_ty.const_int(1, false),
+                    labels::LL_CONCAT_CURSOR_ADD,
+                )?;
+            }
+            Prepared::Spread { src_ptr, len } => {
+                let slot = j_slot.ok_or_else(|| internal_err(msg::CONCAT_NO_INSERT_BLOCK))?;
+                copy_spread(
+                    cg,
+                    buffer_ptr,
+                    src_ptr,
+                    elem_storage_ty,
+                    cursor,
+                    len,
+                    copy_inc,
+                    slot,
+                )?;
+                cursor = cg.ir().int_add(cursor, len, labels::LL_CONCAT_CURSOR_ADD)?;
+            }
+        }
+    }
+    Ok(buffer)
+}
+
+/// The element-0 pointer of a spread source. A dynamic `T[]` / heap buffer
+/// lowers directly to its user pointer; a static `T[N]` lowers to an inline
+/// aggregate value, which is spilled to an entry-block alloca so its
+/// elements become addressable by a flat GEP (the alloca base is the
+/// element-0 address; its constant length is read via `static_array_len`, so
+/// no header is ever consulted).
+fn source_base_ptr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    src: BasicValueEnum<'ctx>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    if let BasicValueEnum::PointerValue(p) = src {
+        return Ok(p);
+    }
+    let slot = cg.build_entry_alloca(src.get_type(), labels::LL_CONCAT_SRC_SPILL)?;
+    cg.ir().store(slot, src)?;
+    Ok(slot)
+}
+
+/// The runtime element count of a spread source. A static `T[N]` source
+/// folds to the constant `N`; a dynamic `T[]` reads the `[ cap | length ]`
+/// header once off the already-lowered user pointer (single-eval — the
+/// pointer is not re-lowered).
+fn spread_len<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    source: &HirExpr,
+    src_ptr: PointerValue<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    if let Some(n) = source.ty.static_array_len() {
+        return Ok(cg.context.i64_type().const_int(n, false));
+    }
+    let len_gep = crate::hir_codegen::mem::header_slot(
+        cg,
+        src_ptr,
+        ARRAY_LEN_OFFSET,
+        labels::LL_CONCAT_LEN_GEP,
+    )?;
+    let len = cg
+        .ir()
+        .load(cg.context.i64_type(), len_gep, labels::LL_CONCAT_SPREAD_LEN)?;
+    Ok(expect_int(len, "dynamic array length loads as an i64")?)
+}
+
+/// Store `v` at `buffer[idx]` through a flat single-index GEP off the user
+/// pointer.
+fn store_slot<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    buffer_ptr: PointerValue<'ctx>,
+    elem_storage_ty: BasicTypeEnum<'ctx>,
+    idx: IntValue<'ctx>,
+    v: BasicValueEnum<'ctx>,
+    label: &str,
+) -> Result<(), CodegenError> {
+    // SAFETY: `idx` is the write cursor, kept in `0..total` by construction
+    // (`total` is the summed segment length the buffer was allocated for),
+    // and `buffer_ptr` is the element-0 user pointer of that buffer — so a
+    // single-index GEP addresses an in-bounds slot; `build_gep` emits a
+    // non-dereferencing address computation.
+    let gep = unsafe {
+        cg.mcg
+            .builder
+            .build_gep(elem_storage_ty, buffer_ptr, &[idx], label)?
+    };
+    cg.ir().store(gep, v)?;
+    Ok(())
+}
+
+/// Emit a `for j in 0..len` loop copying `src[j]` into `buffer[cursor + j]`.
+/// A `Shared<U>` slot (`copy_inc = Some(_)`) is `RefcountInc`-ed on the way
+/// in — co-ownership balanced by the scope-exit `FreeArray` `RefcountDec`.
+#[allow(clippy::too_many_arguments)]
+fn copy_spread<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    buffer_ptr: PointerValue<'ctx>,
+    src_ptr: PointerValue<'ctx>,
+    elem_storage_ty: BasicTypeEnum<'ctx>,
+    cursor: IntValue<'ctx>,
+    len: IntValue<'ctx>,
+    copy_inc: Option<TypeId>,
+    j_slot: PointerValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let i64_ty = cg.context.i64_type();
+    let parent_fn = cg
+        .ir()
+        .insert_block()
+        .and_then(|bb| bb.get_parent())
+        .ok_or_else(|| internal_err(msg::CONCAT_NO_INSERT_BLOCK))?;
+    let cond_bb = cg.ir().append_in(parent_fn, labels::LL_CONCAT_COND_BB);
+    let body_bb = cg.ir().append_in(parent_fn, labels::LL_CONCAT_BODY_BB);
+    let exit_bb = cg.ir().append_in(parent_fn, labels::LL_CONCAT_EXIT_BB);
+
+    cg.ir().store(j_slot, i64_ty.const_zero())?;
+    cg.ir().br(cond_bb)?;
+
+    cg.ir().position(cond_bb);
+    let jv = expect_int(
+        cg.ir().load(i64_ty, j_slot, labels::LL_CONCAT_JV)?,
+        "concat copy counter is i64",
+    )?;
+    let in_range = cg
+        .ir()
+        .int_compare(IntPredicate::ULT, jv, len, labels::LL_CONCAT_IN_RANGE)?;
+    cg.ir().cond_br(in_range, body_bb, exit_bb)?;
+
+    cg.ir().position(body_bb);
+    // SAFETY: `jv` is bounded by the `ULT jv, len` guard above and `src_ptr`
+    // is the element-0 pointer of the spread source, so the load is
+    // in-bounds.
+    let src_gep = unsafe {
+        cg.mcg
+            .builder
+            .build_gep(elem_storage_ty, src_ptr, &[jv], labels::LL_CONCAT_SRC_GEP)?
+    };
+    let elem = cg
+        .ir()
+        .load(elem_storage_ty, src_gep, labels::LL_CONCAT_ELEM)?;
+    if copy_inc.is_some() {
+        let ptr = expect_ptr(elem, "a Shared concat element is a pointer")?;
+        crate::hir_codegen::alloc::refcount::emit_refcount_inc_ptr(cg, ptr)?;
+    }
+    let dst_idx = cg.ir().int_add(cursor, jv, labels::LL_CONCAT_DST_IDX)?;
+    store_slot(
+        cg,
+        buffer_ptr,
+        elem_storage_ty,
+        dst_idx,
+        elem,
+        labels::LL_CONCAT_DST_GEP,
+    )?;
+    let next = cg
+        .ir()
+        .int_add(jv, i64_ty.const_int(1, false), labels::LL_CONCAT_J_NEXT)?;
+    cg.ir().store(j_slot, next)?;
+    cg.ir().br(cond_bb)?;
+
+    cg.ir().position(exit_bb);
+    Ok(())
+}
