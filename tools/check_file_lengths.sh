@@ -45,7 +45,7 @@ ORGANIC_ALLOWLIST=(
     'crates/axle_codegen_kernel/src/builder/ops.rs'  # kernel FnBuilder op-wrapper collection — cohesive one-statement wrappers over inkwell, split only arbitrarily
     'crates/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs.rs'  # one LLVM attribute set per runtime symbol — flat catalogue, no natural split
     'crates/axle_hir/src/visitor/visit.rs'  # the HIR visitor descent skeleton — one arm per HirExprKind/HirStmtKind, the exhaustiveness contract lives in one match, no cohesion split
-    'crates/axle_hir/src/visitor/visit_mut.rs'  # the mutable twin of visit.rs — same one-arm-per-variant descent skeleton, no cohesion split
+    'crates/axle_hir/src/visitor/visit_mut.rs'  # the mutable twin of visit.rs — same one-arm-per-kind exhaustive descent skeleton, the CONV-028 contract lives in one match, no cohesion split
     'crates/axle_sema/src/hir_analyses/param_ref_attrs.rs'  # per-variant reference-attribute walker — flat HirExprKind enumeration, no natural split (sibling of escape/arena/escape.rs)
 )
 

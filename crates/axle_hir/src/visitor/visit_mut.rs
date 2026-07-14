@@ -321,12 +321,23 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
                 v.visit_expr(e);
             }
         }
-        HirExprKind::ArrayConcat { segments, .. } => {
+        HirExprKind::ArrayConcat {
+            segments,
+            strategy: _,
+            copy_inc: _,
+        } => {
             segments
                 .iter_mut()
                 .for_each(|s| v.visit_expr(s.inner_mut()));
         }
-        HirExprKind::ArrayRepeat { value, count, .. } => {
+        HirExprKind::ArrayRepeat {
+            value,
+            count,
+            uninit_ok: _,
+            strategy: _,
+            fill_byte: _,
+            headered: _,
+        } => {
             v.visit_expr(value);
             v.visit_expr(count);
         }
