@@ -27,7 +27,7 @@ while IFS= read -r line; do
         */tests/*|*tests.rs|*/test_*.rs|crates/axle_bench/*) continue ;;
         # Runtime is the bottom of the stack and keeps no axle_common
         # runtime dependency; its allocator threshold ships standalone.
-        crates/axle_runtime/src/memory.rs) continue ;;
+        crates/axle_runtime/src/mem/memory.rs) continue ;;
         # Vendored / third-party.
         vendor/*) continue ;;
     esac

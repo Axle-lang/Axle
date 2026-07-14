@@ -44,6 +44,15 @@ pub struct Compiler {
     /// time. Empty by default — keeps the stdlib self-compile
     /// pipeline unaffected.
     extra_bitcodes: Vec<&'static [u8]>,
+    /// Textual LLVM IR of **native** (Rust) hot leaves whose symbols are
+    /// **also** defined in the linked staticlibs (e.g.
+    /// `axle_runtime::RUNTIME_NATIVE_ALLOC_IR`). Unlike `extra_bitcodes`
+    /// (Axle-defined bodies merged verbatim), each of these is imported as
+    /// `available_externally` (target-features stripped) so LLVM inlines it at
+    /// the call site while the real definition stays in the `.a` — no competing
+    /// symbol is emitted. Folded in only at `-O ≥ 1` on a host target (the IR
+    /// carries the host datalayout). Empty keeps every such call out-of-line.
+    native_ir: Vec<&'static [u8]>,
     /// External libraries (and their search directories) to link
     /// beyond the runtime/system set — filled from the CLI
     /// `--link-lib` / `--lib-path` flags and the project manifest's
@@ -85,6 +94,7 @@ impl Compiler {
             opt_level: OptLevel::O0,
             internal_linkage_default: false,
             extra_bitcodes: Vec::new(),
+            native_ir: Vec::new(),
             link_libs: Vec::new(),
             lib_paths: Vec::new(),
             reloc_override: None,
@@ -127,6 +137,20 @@ impl Compiler {
     pub fn with_extra_bitcode(mut self, bc: &'static [u8]) -> Self {
         if !bc.is_empty() {
             self.extra_bitcodes.push(bc);
+        }
+        self
+    }
+
+    /// Provide textual LLVM IR of native hot leaves (e.g.
+    /// `axle_runtime::RUNTIME_NATIVE_ALLOC_IR`) for `available_externally`
+    /// import, so LLVM inlines them into the caller instead of crossing the
+    /// staticlib boundary. Their real definitions stay in the `.a`. An empty
+    /// blob (rustc unavailable at the runtime build) is ignored — the calls
+    /// stay out-of-line, a perf difference only. The merge is gated to
+    /// `-O ≥ 1` on a host target in `prepare_user_module`.
+    pub fn with_native_ir(mut self, ir: &'static [u8]) -> Self {
+        if !ir.is_empty() {
+            self.native_ir.push(ir);
         }
         self
     }

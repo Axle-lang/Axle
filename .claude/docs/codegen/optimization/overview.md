@@ -114,6 +114,41 @@ so the entire folded stdlib (~400 KB of bodies) isn't codegen'd and
 linked into every unoptimised compile. At `-O ≥ 1` the `default<O…>`
 pipeline's own globaldce covers it.
 
+## Inlining native runtime hot leaves (`available_externally`)
+
+A few native (Rust) runtime functions are genuinely called out-of-line by
+user code and live behind the opaque `libaxle_runtime.a` boundary, so LLVM
+cannot inline them: `axle_shared_free` (every `Shared<T>` drop) and
+`axle_string_free` (every owned-`string` drop). (The *hottest* primitives
+don't need this — `RefcountInc`/`Dec` and `ArenaAlloc` are already lowered
+inline as IR by `hir_codegen/alloc/{refcount,arena_inline}.rs` — and the
+stdlib collections inline through the merged `STDLIB_BITCODE`; measurement
+picks the targets, not principle.)
+
+For each such leaf, `axle_runtime`'s `build.rs` compiles a **self-contained**
+module (`src/mem/shared_obj.rs`, `src/ffi/marshal/string_free.rs`) to
+**textual** LLVM IR (`RUNTIME_NATIVE_ALLOC_IR` / `RUNTIME_NATIVE_STRING_IR`;
+textual because inkwell's `parseIR` rejects rustc's *bitcode* encoding even
+at a matching LLVM version). At `-O ≥ 1` on a host target,
+`Compiler::import_native_ir` folds each blob (`with_native_ir` is a growable
+list) into the user module through the kernel's
+`import_ir_as_available_externally`, which re-links every definition as
+**`available_externally`** with its `target-cpu` / `target-features`
+attributes stripped — so the `default<O…>` inliner pulls the body into the
+call site while emitting no competing symbol (the real definition stays in
+the `.a`, resolving any non-inlined call). It is only inlining metadata: a
+non-host or `-O0` build keeps the plain cross-boundary call — a perf
+difference, never a correctness one. Single-sourcing (`refcount.rs` /
+`marshal` import the moved bodies + constants from the self-contained module,
+tied to `axle_common::limits` by `const` assertions) means the inlined fast
+path and the linked fallback are the same code — no drift.
+
+Not (yet) inlined by measurement: `axle_shared_alloc` / `__string_concat`
+are `malloc`-bound (inlining the wrapper only elides a call around the
+dominant allocation) and pull `marshal::raise` on their error paths, so they
+are not clean self-contained leaves — deferred until the ratio justifies the
+`raise` seam.
+
 ## Why attach so much
 
 LLVM can only do what we prove. Without `!tbaa`, every pointer is assumed to alias every other → no vectorisation, no load hoisting, no inter-load CSE.

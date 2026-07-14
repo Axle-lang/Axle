@@ -29,6 +29,10 @@
 //! - [`globals`] — module-global definition ([`globals::define_tls_global`]),
 //!   the linkage / storage-class plumbing a back-end would otherwise
 //!   open-code against inkwell.
+//! - [`link`] — module folding ([`link::import_ir_as_available_externally`],
+//!   [`link::link_bitcode_module`]): parse a buffer into a fresh module and
+//!   `link_in_module` it, with the import path re-tagging definitions
+//!   `available_externally` so the optimiser inlines them.
 //! - [`strength_reduce`] — pure integer-division magic-multiply constants
 //!   ([`strength_reduce::signed_magic_64`]); the number theory a back-end
 //!   substitutes for a hardware `idiv`, IR-free.
@@ -44,6 +48,7 @@ pub mod dense_map;
 pub mod diamond;
 pub mod globals;
 pub mod layout;
+pub mod link;
 pub mod strength_reduce;
 pub mod target;
 
@@ -59,5 +64,9 @@ pub use dense_map::DenseMap;
 pub use diamond::Diamond;
 pub use globals::define_tls_global;
 pub use layout::AbiLayout;
+pub use link::{
+    import_ir_as_available_externally, link_bitcode_module, ModuleLinkError, LL_ATTR_TARGET_CPU,
+    LL_ATTR_TARGET_FEATURES,
+};
 pub use strength_reduce::signed_magic_64;
 pub use target::{build_machine, TargetMachineError, DEFAULT_CODE_MODEL, DEFAULT_RELOC};
