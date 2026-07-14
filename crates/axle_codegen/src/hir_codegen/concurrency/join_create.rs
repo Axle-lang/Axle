@@ -207,6 +207,15 @@ fn build_join_resume<'ctx, 'hir>(
         "axle_join_drive_and_collect returns a pointer",
     )?;
 
+    // The children (futures) buffer is a codegen-owned fresh copy that
+    // `axle_join_drive_and_collect` has now fully consumed (it drove every
+    // child). Free it here, before the exception branch, so it is released
+    // exactly once on BOTH outcomes: the exception path returns early without
+    // reaching the success-path frees below, so freeing it there alone leaked
+    // the handle buffer on every join whose child threw.
+    let children_base = dynamic_array_alloc_base(cg, children_ptr)?;
+    emit_buffer_free(cg, children_base, None)?;
+
     let has_exc_fn_ty = cg.context.bool_type().fn_type(&[], false);
     let has_exc_fn = cg.declare_runtime_fn(symbol::HAS_EXCEPTION, has_exc_fn_ty)?;
     let has_exc_site = cg
@@ -310,8 +319,6 @@ fn build_join_resume<'ctx, 'hir>(
     cg.ir().position(exit_bb);
     let raw_base = dynamic_array_alloc_base(cg, raw_ptr)?;
     emit_buffer_free(cg, raw_base, None)?;
-    let children_base = dynamic_array_alloc_base(cg, children_ptr)?;
-    emit_buffer_free(cg, children_base, None)?;
 
     let array_ty = HirType::Array {
         elem: Box::new(elem_result.clone()),
