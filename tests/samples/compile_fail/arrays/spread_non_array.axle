@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0736
+// A spread source must be an array. `...5` spreads a scalar `i32`, which has
+// no elements to splice — rejected.
+fn main() : i32 {
+    let x : i32[] = [ ...5 ];
+    return 0;
+}
