@@ -94,6 +94,7 @@ impl HirExpr {
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayConcat { .. }
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::Block(_)

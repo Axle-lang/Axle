@@ -146,6 +146,10 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             }
             HirExprKind::RefcountInc { class_id, .. }
             | HirExprKind::RefcountDec { class_id, .. } => self.tid_opt(class_id),
+            // The per-slot copy-inc class id must retarget on
+            // monomorphisation — a stale template id would inc the wrong
+            // class's refcount header (a silent double-free / leak).
+            HirExprKind::ArrayConcat { copy_inc, .. } => self.tid_opt(copy_inc),
             HirExprKind::CoroCreate(cc) => {
                 cc.frame_type = self.tid(cc.frame_type);
                 cc.resume = (self.map_fid)(cc.resume);
