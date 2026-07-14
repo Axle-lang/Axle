@@ -70,6 +70,11 @@ impl Compiler {
         crate::pin_reloc_flags(&module, self.reloc_mode());
         let stdlib_merged = !self.extra_bitcodes.is_empty();
         self.link_extra_bitcodes(&module, context)?;
+        // Import native hot leaves as `available_externally` (gated to `-O ≥ 1`
+        // on a host target inside the method) so `run_passes` inlines them.
+        // Kept out of `extra_bitcodes` because those blobs are merged verbatim,
+        // whereas these are also defined in the linked staticlib.
+        self.import_native_ir(&module, context)?;
         prune_dead_externals(&module);
         // `internalize_post_link` exists to let `globaldce` drop
         // pre-monomorphised stdlib bodies the user never references.
@@ -79,17 +84,17 @@ impl Compiler {
         // the caller may still want externally visible.
         if stdlib_merged {
             internalize_post_link(&module);
-            // At `-O ≥ 1` the `default<O…>` pipeline runs its own
-            // `globaldce`, dropping the now-`Internal` stdlib bodies the
-            // user never reaches. At `-O0` that pipeline is skipped, so
-            // without this every compile would codegen + link the entire
-            // folded stdlib bitcode (~400 KB) into the object — a fixed
-            // per-compile tax that grows with each migrated stdlib module.
-            // `globaldce` is target-independent, so a generic machine
-            // suffices.
-            if !self.opt_level.enables_passes() {
-                self.strip_dead_globals(&module)?;
-            }
+            // Drop the pre-monomorphised stdlib / runtime bodies the user
+            // never reaches now — before the (later) `default<O…>` pipeline —
+            // at every level. At `-O ≥ 1` this is a compile-time win: the
+            // expensive inlining / vectorisation / LICM passes never process
+            // the ~400 KB of dead stdlib (the pipeline's own end-of-run
+            // `globaldce` would drop it only *after* paying to optimise it).
+            // At `-O0` the pipeline is skipped, so this is the sole
+            // `globaldce` keeping that stdlib out of object emit. Output is
+            // unchanged either way — only the wasted pass work is removed.
+            // `globaldce` is target-independent, so a generic machine suffices.
+            self.strip_dead_globals(&module)?;
         }
         // ELF only: put each defined symbol in its own section so the
         // linker's `--gc-sections` (passed only for ELF) can drop an
@@ -144,6 +149,48 @@ impl Compiler {
             .map_err(|e| codegen_err_vec(crate::error::msg::pass_manager_pipeline_failed(e)))
     }
 
+    /// Fold every `native_ir` blob into `module` as `available_externally`,
+    /// so LLVM **inlines** these native hot leaves (`axle_shared_free`, …) at
+    /// the call site instead of calling across the opaque `libaxle_runtime.a`
+    /// boundary. The real definitions stay in the staticlib, so
+    /// `available_externally` emits no competing symbol and any non-inlined
+    /// call still resolves.
+    ///
+    /// Gated to `-O ≥ 1` on a **host** target: only `-O ≥ 1` runs the inliner
+    /// (`run_passes` later), and the IR carries the host datalayout/triple
+    /// (`build.rs` builds it for the host `TARGET`), so a cross-target user
+    /// module would mismatch. A cross or `-O0` build keeps the calls
+    /// out-of-line — a perf difference, never a correctness one.
+    ///
+    /// Each imported definition is set to `available_externally` and has its
+    /// rustc-baked `target-cpu` / `target-features` string attributes
+    /// stripped: an empty feature set is a subset of every caller's, so the
+    /// leaf inlines regardless of the user function's host-CPU tuning (LLVM
+    /// refuses to inline a callee whose target-features the caller lacks).
+    fn import_native_ir<'ctx>(
+        &self,
+        module: &Module<'ctx>,
+        context: &'ctx Context,
+    ) -> Result<(), Vec<CodegenError>> {
+        // The mechanism — parse → re-tag `available_externally` (target
+        // attrs stripped) → `link_in_module` — is Axle-agnostic LLVM
+        // plumbing owned by the kernel. The gate above is the Axle
+        // decision (only `-O ≥ 1` runs the inliner; the IR carries the
+        // host layout/triple) and stays here.
+        if self.native_ir.is_empty()
+            || !self.opt_level.enables_passes()
+            || self.effective_target() != crate::TargetSpec::host()
+        {
+            return Ok(());
+        }
+        for (idx, ir) in self.native_ir.iter().enumerate() {
+            let name = format!("native-ir-{}", idx);
+            axle_codegen_kernel::import_ir_as_available_externally(module, context, ir, &name)
+                .map_err(|e| codegen_err_vec(module_link_error(&name, e)))?;
+        }
+        Ok(())
+    }
+
     /// Fold every `extra_bitcodes` blob into `module` so passes see
     /// stdlib / runtime bodies (cross-module inlining, IPO) and lld
     /// finds every Axle-defined non-native fn at link time.
@@ -154,13 +201,8 @@ impl Compiler {
     ) -> Result<(), Vec<CodegenError>> {
         for (idx, bc) in self.extra_bitcodes.iter().enumerate() {
             let name = format!("extra-bitcode-{}", idx);
-            let buf = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range(bc, &name);
-            let extra = Module::parse_bitcode_from_buffer(&buf, context).map_err(|e| {
-                codegen_err_vec(crate::error::msg::failed_to_parse_bitcode(&name, e))
-            })?;
-            module
-                .link_in_module(extra)
-                .map_err(|e| codegen_err_vec(crate::error::msg::llvm_link_of_failed(&name, e)))?;
+            axle_codegen_kernel::link_bitcode_module(module, context, bc, &name)
+                .map_err(|e| codegen_err_vec(module_link_error(&name, e)))?;
         }
         Ok(())
     }
@@ -269,6 +311,21 @@ impl Compiler {
             return self.host_tuned_cpu_attrs();
         }
         (self.target_cpu.clone(), self.target_features.clone())
+    }
+}
+
+/// Map a kernel [`ModuleLinkError`](axle_codegen_kernel::ModuleLinkError)
+/// onto the linker diagnostic factories, preserving both the
+/// parse-vs-link distinction and the blob's `name` (the kernel carries
+/// the LLVM detail but not the back-end's message wording — CONV-008).
+fn module_link_error(name: &str, e: axle_codegen_kernel::ModuleLinkError) -> String {
+    match e {
+        axle_codegen_kernel::ModuleLinkError::Parse(detail) => {
+            crate::error::msg::failed_to_parse_bitcode(name, detail)
+        }
+        axle_codegen_kernel::ModuleLinkError::Link(detail) => {
+            crate::error::msg::llvm_link_of_failed(name, detail)
+        }
     }
 }
 

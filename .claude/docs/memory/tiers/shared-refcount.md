@@ -117,7 +117,7 @@ flat buffers means teaching the memcpy/`refcount_dec` diamond the
 
 ## Cross-thread sharing
 
-`Shared<T>` is safe to send across `spawn` because refcount ops are atomic. Arenas are not — a spawned task gets its own thread-local arena. A value produced in thread A's arena and referenced from thread B must be re-allocated as `Shared<T>`; sema detects the flow.
+`Shared<T>`'s *handle* is safe to send across `spawn`: the atomic strong/weak counts guarantee the block is never double-freed or freed-while-referenced no matter which thread drops last. This says nothing about the *payload* — concurrent mutation of a shared object's fields from two threads is a data race the compiler does not detect or prevent (see [`../philosophy.md`](../philosophy.md) §"What the surface does not guarantee"). Arenas, by contrast, cannot cross threads at all — a spawned task gets its own thread-local arena, and a value produced in thread A's arena and referenced from thread B must be re-allocated as `Shared<T>`; sema detects that flow (but not the payload-race case above).
 
 ## Cycles
 

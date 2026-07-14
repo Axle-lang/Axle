@@ -1209,6 +1209,21 @@ state machines (`hir_passes/async_lowering`, runtime pump in
   awaits-in-loops (needs CFG-level state conversion), E0722
   await-in-try/defer/synchronized (needs suspension-aware cleanup
   scopes), E0724 spawn-of-async (thread + coroutine composition).
+- **Unbounded awaited-recursion accept loop leaks frames.** The
+  documented E0721 workaround (`async fn serve() { await accept();
+  ...; await serve(); }`, no base case) never releases a parent's
+  frame until its recursive callee resolves — for a real "forever"
+  server this is an unbounded frame chain, one per historical
+  connection, for the process's lifetime. Needs either a tail-call-style
+  frame reuse for self-recursive async fns (mirror of `self_tail_call`
+  TRE for the sync world) or an explicit doc caveat against using this
+  pattern for a long-running service until measured.
+- **No in-process multi-core async scheduler.** The whole async world
+  (`TaskTable`, handle counter, scheduler) is one global `Mutex`-guarded
+  structure; there is no work-stealing / per-core sharding design in
+  progress. `spawn` (true OS thread) is the only path to using more
+  than one core, and it cannot target an `async fn` (E0724) — the two
+  worlds do not compose today.
 - **Awaits inside lazy operands** (`&&` / `||` / `??` rhs, ternary /
   match-expression arms): `normalize` deliberately does not hoist
   through short-circuit positions; gate or implement.

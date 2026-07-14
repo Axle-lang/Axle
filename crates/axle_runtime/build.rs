@@ -11,13 +11,123 @@
 use std::fs;
 use std::path::PathBuf;
 
+/// Self-contained native hot leaves compiled to inlinable LLVM IR, as
+/// `(source relative to the crate, output file in $OUT_DIR)`. `axle_codegen`
+/// folds each into the user module as `available_externally` and inlines it at
+/// its call site. Each output is surfaced by a matching `include_bytes!` in
+/// `src/lib.rs` (whose path literal must mirror the file name here — a
+/// mismatch fails the `include_bytes!` at compile time, mirroring the
+/// `runtime.bc` / `runtime_meta.bin` pattern). One list so the
+/// `rerun-if-changed` triggers, the empty-blob writes, and the compiles can
+/// never drift apart.
+const NATIVE_IR_LEAVES: &[(&str, &str)] = &[
+    ("src/mem/shared_obj.rs", "runtime_native_alloc.ll"),
+    ("src/ffi/marshal/string_free.rs", "runtime_native_string.ll"),
+];
+
+/// Fixed `rustc` flags for the native-IR build: emit textual LLVM IR for a
+/// `lib` crate, optimised, `panic=abort` (no landing pads leak in) and
+/// assertions off (a clean release-shaped leaf). The `--target` / `-o` pairs
+/// carry runtime values and are appended at the call site.
+const NATIVE_IR_RUSTC_FLAGS: &[&str] = &[
+    "--emit=llvm-ir",
+    "--crate-type=lib",
+    "--edition=2021",
+    "-O",
+    "-C",
+    "panic=abort",
+    "-C",
+    "debug-assertions=no",
+];
+
+/// `rustc`'s `--target` flag (paired with the host triple at the call site).
+const RUSTC_TARGET_FLAG: &str = "--target";
+
+/// `rustc`'s `-o` output flag (paired with the output path at the call site).
+const RUSTC_OUTPUT_FLAG: &str = "-o";
+
 fn main() {
     println!("cargo:rerun-if-changed=axle/");
     println!("cargo:rerun-if-changed=native/");
     println!("cargo:rerun-if-changed=build.rs");
+    for (src, _) in NATIVE_IR_LEAVES {
+        println!("cargo:rerun-if-changed={}", src);
+    }
 
     if let Err(e) = run_pipeline() {
         panic!("axle_runtime build pipeline failed:\n{}", e);
+    }
+
+    emit_native_ir_leaves();
+}
+
+/// Compile each self-contained native hot leaf in [`NATIVE_IR_LEAVES`] to
+/// textual LLVM IR for the **host** target, so `axle_codegen` can fold them in
+/// as `available_externally` and inline the free-path fast paths
+/// (`axle_shared_free`, `axle_string_free`).
+///
+/// Each module is self-contained (its only external reference is a libc / Rust
+/// allocator symbol already resolved from the staticlib), so its IR is a tiny
+/// leaf. Built `-C panic=abort` so no personality / landing pads leak in.
+///
+/// Best-effort: the empty output written by [`run_pipeline`] is left in place
+/// if `rustc` is unavailable or a compile fails, so the build still succeeds —
+/// the compiler then keeps that leaf's calls out-of-line (a perf difference,
+/// never a correctness one).
+fn emit_native_ir_leaves() {
+    let (Ok(manifest_dir), Ok(out_dir), Ok(target)) = (
+        std::env::var("CARGO_MANIFEST_DIR"),
+        std::env::var("OUT_DIR"),
+        std::env::var("TARGET"),
+    ) else {
+        return;
+    };
+    let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
+    for (src_rel, out_file) in NATIVE_IR_LEAVES {
+        let src = PathBuf::from(&manifest_dir).join(src_rel);
+        let out = PathBuf::from(&out_dir).join(out_file);
+        emit_one_native_ir(&rustc, &target, &src, &out);
+    }
+}
+
+/// Compile one leaf `src` to textual IR at `out`, then NUL-terminate it.
+///
+/// Textual LLVM IR (not bitcode): rustc's bitcode encoding — even at the same
+/// LLVM version — is rejected by the `parseIR` path inkwell links, whereas
+/// textual IR round-trips through `Context::create_module_from_ir` (which
+/// asserts a NUL-terminated buffer; rustc's `.ll` ends in a newline, so the
+/// terminator is appended once here).
+fn emit_one_native_ir(rustc: &str, target: &str, src: &PathBuf, out: &PathBuf) {
+    let status = std::process::Command::new(rustc)
+        .args(NATIVE_IR_RUSTC_FLAGS)
+        .arg(RUSTC_TARGET_FLAG)
+        .arg(target)
+        .arg(RUSTC_OUTPUT_FLAG)
+        .arg(out)
+        .arg(src)
+        .status();
+
+    match status {
+        Ok(s) if s.success() => {
+            if let Ok(mut ir) = std::fs::read(out) {
+                if ir.last() != Some(&0) {
+                    ir.push(0);
+                    let _ = std::fs::write(out, ir);
+                }
+            }
+        }
+        Ok(s) => println!(
+            "cargo:warning=native-IR build of {} exited {} — that leaf's \
+             inlining is disabled (correctness unaffected)",
+            src.display(),
+            s
+        ),
+        Err(e) => println!(
+            "cargo:warning=could not run rustc for {} ({}) — that leaf's \
+             inlining is disabled (correctness unaffected)",
+            src.display(),
+            e
+        ),
     }
 }
 
@@ -36,6 +146,13 @@ fn run_pipeline() -> Result<(), String> {
     let meta_path = out_dir.join("runtime_meta.bin");
     fs::write(&bc_path, b"").map_err(|e| format!("write {}: {}", bc_path.display(), e))?;
     fs::write(&meta_path, b"").map_err(|e| format!("write {}: {}", meta_path.display(), e))?;
+    // Stable paths for the `RUNTIME_NATIVE_*_IR` `include_bytes!`; overwritten
+    // with real LLVM IR by `emit_native_ir_leaves` after this pipeline.
+    for (_, out_file) in NATIVE_IR_LEAVES {
+        let native_ir_path = out_dir.join(out_file);
+        fs::write(&native_ir_path, b"")
+            .map_err(|e| format!("write {}: {}", native_ir_path.display(), e))?;
+    }
 
     let mut modules: Vec<String> = Vec::new();
     // Each entry carries the module path, its sema'd HIR, and an

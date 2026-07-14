@@ -33,8 +33,7 @@ pub enum ReturnTy {
     Ptr,
     I32,
     I64,
-    Bool,         // i1 — used by polling primitives like axle_has_exception
-    StringStruct, // { ptr<i8>, i64 } — used by string conversion functions
+    Bool, // i1 — used by polling primitives like axle_has_exception
 }
 
 /// Static descriptor of one runtime function.

@@ -14,10 +14,9 @@
 //! through `extern "C"` triggers Windows x64's hidden `sret` /
 //! by-pointer ABI for ≥ 16-byte aggregates, which LLVM does **not**
 //! match — it emits direct register passes. The two conventions
-//! disagree silently and every call site crashes. Same trap is
-//! documented for [`crate::ffi::StringStruct`] (out-param form);
-//! [`AxleString`] is the single-ptr form codegen emits for
-//! user-visible `native fn` signatures.
+//! disagree silently and every call site crashes. [`AxleString`] is
+//! therefore the single-ptr form codegen emits for user-visible
+//! `native fn` signatures.
 //!
 //! Both types are therefore one pointer wide:
 //! - [`AxleString`] is `#[repr(transparent)]` over `*const c_char`
@@ -57,6 +56,16 @@ use std::os::raw::c_char;
 
 mod exception;
 pub use exception::raise;
+
+// `axle_string_free` lives in `string_free` so one body serves both the
+// staticlib symbol and the inlinable bitcode `axle_codegen` folds into user
+// code (the owned-string drop fast path). `string_free` re-states its header
+// constants as literals (it must build standalone); the asserts tie them back
+// to the canonical limits so a divergence fails the build.
+mod string_free;
+pub use string_free::axle_string_free;
+const _: () = assert!(string_free::HEADER == axle_common::limits::STRING_HEADER_SIZE as usize);
+const _: () = assert!(string_free::STATIC_LEN_TAG == axle_common::limits::STRING_STATIC_LEN_TAG);
 
 /// Byte size of the length header that precedes every string payload.
 const HEADER: usize = axle_common::limits::STRING_HEADER_SIZE as usize;
@@ -378,39 +387,6 @@ fn decode_byte_len(raw: i64) -> i64 {
 // [`axle_string_free`] FFI symbol; codegen emits the call at
 // scope-exit of every binding that received a `from_rust`-shaped
 // value.
-
-/// Free a libc-allocated string buffer that crossed the FFI boundary
-/// as an owned `AxleString`. Codegen emits a call to this symbol at
-/// the scope-exit of every binding that holds an `AxleString` return
-/// from a `#[axle_native]` shim.
-///
-/// `ptr` must be either null (no-op) or a data pointer produced by
-/// [`alloc_string`] (the sole string allocator). Calling this on a
-/// borrowed `AxleString` (a parameter the codegen still owns) is a
-/// double-free — the contract belongs to the codegen-emitted call site.
-/// The libc allocation begins at the length header, `8` bytes before the
-/// data pointer.
-///
-/// # Safety
-///
-/// `ptr` is null OR was produced by [`alloc_string`]. No other site may
-/// have freed the buffer between then and now.
-#[no_mangle]
-pub unsafe extern "C" fn axle_string_free(ptr: *const c_char) {
-    if ptr.is_null() {
-        return;
-    }
-    // SAFETY: header invariant — the length sits `HEADER` bytes before `ptr`.
-    let raw = unsafe { *(ptr.sub(HEADER) as *const i64) };
-    // A static-literal buffer lives in read-only data, not the libc heap
-    // (`STRING_STATIC_LEN_TAG` set): `libc::free` on it is UB — skip it.
-    if (raw as u64) & axle_common::limits::STRING_STATIC_LEN_TAG != 0 {
-        return;
-    }
-    // SAFETY: contract — `ptr` is an `alloc_string` data pointer; the libc
-    // allocation begins `HEADER` bytes before it.
-    libc::free(ptr.sub(HEADER) as *mut libc::c_void);
-}
 
 /// Zero-sized exception payload stub. See module-level doc for the
 /// ABI rationale.

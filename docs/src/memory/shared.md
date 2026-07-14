@@ -1,6 +1,6 @@
 ---
 title: "Shared<T> reference counting"
-description: "Axle's refcounted pointer Shared<T>: when to reach for multiple owners, how cloning and dropping work, and the thread-safe sharing rules."
+description: "Axle's refcounted pointer Shared<T>: when to reach for multiple owners, how cloning and dropping work, and where the thread-safety line actually falls (the handle, not the payload)."
 tags: ["memory", "shared", "refcount", "ownership"]
 ---
 
@@ -173,7 +173,9 @@ class Cache {
 
 // operate on a Shared<Cache> through a free function that takes it
 fn record_hit(c : Shared<Cache>) : void {
-    c.hits = c.hits + 1;          // field access on the handle — fine
+    c.hits = c.hits + 1;          // field access on the handle — fine from
+                                  // a single thread; see the warning below
+                                  // if `c` is shared across `spawn`
 }
 
 fn main() : i32 {
@@ -237,12 +239,46 @@ releases its reference, and the last drop frees the `Cache`.
 
 ## Passing `Shared<T>` across threads
 
-Refcount operations are atomic, so a `Shared<T>` is safe to send
-through `spawn`:
+The refcount itself is safe across threads: incrementing and
+decrementing the strong/weak counts are atomic operations, so a
+`Shared<T>` handle can be sent through `spawn` without corrupting the
+counter or causing a double-free — no matter which thread ends up
+dropping last, the destructor still runs exactly once.
+
+**This does not make the payload thread-safe.** The atomicity covers
+only the 16-byte header (`strong`/`weak`/`size`) — reading or writing
+the object's own fields (`cache.hits`, and any other field) is an
+ordinary, unsynchronized memory access. If two threads hold the same
+`Shared<T>` and at least one of them mutates a field, that is a data
+race: the compiler does not detect it, and nothing on the `spawn` path
+inserts a lock. The `record_hit` function above is only safe to call
+from one thread at a time; calling it concurrently from two spawned
+tasks on the same `cache` loses updates.
+
+Read-only sharing — every participant only *reads* a field, as in the
+`lookup` example below — is fine as-is. The moment any participant
+*writes* a field, guard the access explicitly with `synchronized` over
+a lock object of your choosing; `synchronized` is a plain user-supplied
+lock, never injected automatically:
 
 ```axle
-// A Shared<T> is operated on through free functions typed `Shared<T>`
-// (see the limitation note below) — not through instance methods.
+class Guard {
+    tag : i32,
+    constructor() { self.tag = 0; }
+}
+
+fn record_hit_locked(c : Shared<Cache>, lock : Shared<Guard>) : void {
+    synchronized (lock) {
+        c.hits = c.hits + 1;
+    }
+}
+```
+
+```axle
+// Read-only sharing: every participant only reads `cache.hits`, so no
+// synchronization is needed beyond the atomic refcount.
+// (A Shared<T> is operated on through free functions typed `Shared<T>`
+// — see the limitation note below — not through instance methods.)
 fn lookup(cache : Shared<Cache>, key : i32) : i32 {
     return cache.hits + key;
 }

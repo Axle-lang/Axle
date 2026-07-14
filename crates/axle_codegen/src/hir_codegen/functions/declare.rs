@@ -150,10 +150,20 @@ fn apply_target_attrs<'ctx, 'hir>(
     llvm_fn: inkwell::values::FunctionValue<'ctx>,
 ) {
     if let Some(cpu) = &cg.opts.target_cpu {
-        attr::api::add_fn_string(cg.context, llvm_fn, "target-cpu", cpu);
+        attr::api::add_fn_string(
+            cg.context,
+            llvm_fn,
+            axle_codegen_kernel::LL_ATTR_TARGET_CPU,
+            cpu,
+        );
     }
     if let Some(feats) = &cg.opts.target_features {
-        attr::api::add_fn_string(cg.context, llvm_fn, "target-features", feats);
+        attr::api::add_fn_string(
+            cg.context,
+            llvm_fn,
+            axle_codegen_kernel::LL_ATTR_TARGET_FEATURES,
+            feats,
+        );
     }
 }
 

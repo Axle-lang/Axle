@@ -26,7 +26,7 @@ THRESHOLD=450
 ORGANIC_ALLOWLIST=(
     'crates/axle_common/src/abi.rs'           # ABI constants table
     'crates/axle_codegen/src/labels.rs'       # LL_* string constants
-    'crates/axle_runtime/src/arena.rs'        # allocator impl
+    'crates/axle_runtime/src/mem/arena.rs'    # allocator impl
     'crates/axle_stdlib/build.rs'             # build pipeline
     'crates/axle_runtime/build.rs'            # runtime HIR→metadata extraction build script — flat per-variant export arms, no natural split
     'crates/axle_stdlib/native/system/process.rs'  # process-spawn shim — platform branches, split tracked in ledger
