@@ -154,6 +154,10 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
                 cc.frame_type = self.tid(cc.frame_type);
                 cc.resume = (self.map_fid)(cc.resume);
             }
+            // The join's element result type can carry a `User` / `TypeParam`
+            // type — a stale template type surviving monomorphisation would
+            // narrow a joined child result against the wrong class.
+            HirExprKind::JoinCreate(jc) => jc.elem_result = self.ty(&jc.elem_result),
             // A function value references a top-level function by id — retarget
             // it when function ids are remapped (a stale id would call the
             // wrong function).

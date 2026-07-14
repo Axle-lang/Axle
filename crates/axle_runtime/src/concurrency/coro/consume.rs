@@ -15,7 +15,7 @@ use axle_common::lang::exception_name as exception_class_name;
 use std::time::{Duration, Instant};
 
 use crate::coro_round::run_one_round;
-use crate::coro_scheduler::{park_idle, park_idle_until};
+use crate::coro_scheduler::{capture_pending, park_idle, park_idle_until};
 use crate::task_table::TaskEntry;
 use crate::thread::tasks;
 
@@ -28,12 +28,24 @@ pub(super) enum Consume {
     WrongVerb,
 }
 
-/// Non-blocking consumption attempt. Returns:
-/// - `Value(v)` when the handle has a ready result to hand off.
-/// - `Pending` when the handle exists but isn't ready.
-/// - `Missing` when the handle is absent (unknown or already consumed).
-/// - `WrongVerb` when the handle belongs to an OS thread (must use `.join()`).
-pub(super) fn try_consume(handle: i64) -> Consume {
+/// Outcome of one *non-restashing* consumption attempt — the join
+/// collector's variant of [`Consume`]. A completed-with-exception handle
+/// hands the captured [`crate::coro::StashedException`] back to the caller
+/// instead of immediately restashing it onto the live thread slot, so a
+/// caller driving several handles (`Async::all`) can defer the restash
+/// until it knows which exception is first **by array order**, not by
+/// settle order.
+pub(super) enum ConsumeRaw {
+    Value(i64),
+    Exception(crate::coro::StashedException),
+    Pending,
+    Missing,
+    WrongVerb,
+}
+
+/// Non-blocking, non-restashing consumption attempt — the shared core
+/// [`try_consume`] and the join collector (`join.rs`) both drive.
+pub(super) fn try_consume_raw(handle: i64) -> ConsumeRaw {
     let mut map = tasks().lock();
     match map.get(&handle) {
         Some(TaskEntry::Done { .. }) => {
@@ -44,38 +56,28 @@ pub(super) fn try_consume(handle: i64) -> Consume {
                 result, exception, ..
             }) = map.remove(&handle)
             else {
-                return Consume::Missing;
+                return ConsumeRaw::Missing;
             };
             drop(map);
-            if let Some(exc) = exception {
-                // SAFETY: re-stash on the consuming thread. A native throw is
-                // rebuilt from its owned message snapshot (the placeholder it
-                // aliased may have been overwritten since capture); a heap
-                // exception object is independently owned and re-thrown as-is.
-                unsafe {
-                    match &exc.native_message {
-                        Some(bytes) => crate::exception::restash_native(bytes, exc.class_id),
-                        None => crate::exception::__axle_throw(exc.ptr, exc.class_id),
-                    }
-                }
-                return Consume::Value(0);
+            match exception {
+                Some(exc) => ConsumeRaw::Exception(exc),
+                None => ConsumeRaw::Value(result),
             }
-            Consume::Value(result)
         }
         Some(TaskEntry::Timer { deadline }) => {
             if Instant::now() >= *deadline {
                 map.remove(&handle);
-                Consume::Value(0)
+                ConsumeRaw::Value(0)
             } else {
-                Consume::Pending
+                ConsumeRaw::Pending
             }
         }
         Some(TaskEntry::Offload(slot)) => {
             if !slot.is_finished() {
-                return Consume::Pending;
+                return ConsumeRaw::Pending;
             }
             let Some(TaskEntry::Offload(slot)) = map.remove(&handle) else {
-                return Consume::Missing;
+                return ConsumeRaw::Missing;
             };
             drop(map);
             let Some(outcome) = slot.take() else {
@@ -83,17 +85,68 @@ pub(super) fn try_consume(handle: i64) -> Consume {
                 // just above, and a slot is published at most once (see
                 // `crate::coro::OffloadSlot`) — unreachable in practice.
                 // Answer like a vanished handle rather than panicking.
-                return Consume::Missing;
+                return ConsumeRaw::Missing;
             };
             if let Some((class, message)) = outcome.error {
+                // `marshal::raise` arms this thread's exception slot;
+                // `capture_pending` immediately snapshots it into an owned
+                // `StashedException` — the same capture the scheduler uses for
+                // a coroutine's own throw, so the deferred-restash contract
+                // stays uniform across entry kinds.
                 crate::marshal::raise(&class, &message);
-                return Consume::Value(0);
+                return ConsumeRaw::Exception(
+                    capture_pending()
+                        .expect("marshal::raise just armed this thread's exception slot"),
+                );
             }
-            Consume::Value(outcome.result)
+            ConsumeRaw::Value(outcome.result)
         }
-        Some(TaskEntry::Io(_)) | Some(TaskEntry::Coro(_)) => Consume::Pending,
-        Some(TaskEntry::Thread(_)) => Consume::WrongVerb,
-        None => Consume::Missing,
+        Some(TaskEntry::Io(_)) | Some(TaskEntry::Coro(_)) => ConsumeRaw::Pending,
+        Some(TaskEntry::Thread(_)) => ConsumeRaw::WrongVerb,
+        None => ConsumeRaw::Missing,
+    }
+}
+
+/// Restash a captured exception onto the calling thread's live slot — the
+/// single-await path's immediate-restash step, factored out so the join
+/// collector can defer the same operation until it has picked the
+/// first-by-order exception.
+///
+/// # Safety
+///
+/// Must run on the thread that will next poll `axle_has_exception` (the
+/// consuming/awaiting thread) — mirrors the contract `try_consume` already
+/// relied on inline.
+pub(super) unsafe fn restash_exception(exc: crate::coro::StashedException) {
+    // SAFETY: re-stash on the consuming thread. A native throw is rebuilt
+    // from its owned message snapshot (the placeholder it aliased may have
+    // been overwritten since capture); a heap exception object is
+    // independently owned and re-thrown as-is.
+    unsafe {
+        match &exc.native_message {
+            Some(bytes) => crate::exception::restash_native(bytes, exc.class_id),
+            None => crate::exception::__axle_throw(exc.ptr, exc.class_id),
+        }
+    }
+}
+
+/// Non-blocking consumption attempt. Returns:
+/// - `Value(v)` when the handle has a ready result to hand off.
+/// - `Pending` when the handle exists but isn't ready.
+/// - `Missing` when the handle is absent (unknown or already consumed).
+/// - `WrongVerb` when the handle belongs to an OS thread (must use `.join()`).
+pub(super) fn try_consume(handle: i64) -> Consume {
+    match try_consume_raw(handle) {
+        ConsumeRaw::Value(v) => Consume::Value(v),
+        // SAFETY: the single-await path restashes immediately — this
+        // thread is about to poll `axle_has_exception` right after.
+        ConsumeRaw::Exception(exc) => {
+            unsafe { restash_exception(exc) };
+            Consume::Value(0)
+        }
+        ConsumeRaw::Pending => Consume::Pending,
+        ConsumeRaw::Missing => Consume::Missing,
+        ConsumeRaw::WrongVerb => Consume::WrongVerb,
     }
 }
 

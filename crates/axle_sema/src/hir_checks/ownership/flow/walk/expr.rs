@@ -247,6 +247,9 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             walk_expr(t, &at.future, state);
             walk_expr(t, &at.millis, state);
         }
+        HirExprKind::JoinCreate(jc) => {
+            walk_expr(t, &jc.futures, state);
+        }
         HirExprKind::CoroCreate(cc) => {
             for a in &cc.args {
                 walk_expr(t, a, state);

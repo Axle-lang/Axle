@@ -315,6 +315,7 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirExprKind::FutureIsDone(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             // The `Closure` node was already escape-classified by

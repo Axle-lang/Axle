@@ -168,6 +168,7 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
             access::tuple_access(ctx, object, *index, expr.span)
         }
         ExpressionKind::Await(future) => concurrency::await_expr(ctx, future, expr.span),
+        ExpressionKind::AwaitAll(futures) => concurrency::await_all_expr(ctx, futures, expr.span),
 
         ExpressionKind::FunctionCall {
             callee,
@@ -242,6 +243,7 @@ fn kind_may_run_arbitrary_code(kind: &ExpressionKind) -> bool {
             | ExpressionKind::ArenaAllocate { .. }
             | ExpressionKind::Spawn(_)
             | ExpressionKind::Await(_)
+            | ExpressionKind::AwaitAll(_)
     )
 }
 

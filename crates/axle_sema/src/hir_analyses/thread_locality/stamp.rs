@@ -16,8 +16,9 @@ use axle_hir::{
 use crate::hir_analyses::thread_locality::{contains_shared_or_weak, type_field_types};
 
 /// The universe of classes a codegen refcount site could ever look up:
-/// every `RefcountInc` / `RefcountDec` / `SharedAlloc` node's class, every
-/// `ArrayElementCleanup::RefcountDec` slot cleanup's class (`FreeArray` /
+/// every `RefcountInc` / `RefcountDec` / `SharedAlloc` / `ArrayConcat`
+/// (`copy_inc`) node's class, every `ArrayElementCleanup::RefcountDec` slot
+/// cleanup's class (`FreeArray` /
 /// `ReclaimSlot`), plus every class named by a `Shared<D>` / `Weak<D>`
 /// field anywhere in the program (regardless of reachability from a
 /// `spawn` seed — a class the field-graph closure never reached is, by
@@ -72,6 +73,11 @@ impl HirVisit for UniverseCollector<'_> {
             HirExprKind::SharedAlloc(alloc) => {
                 self.universe.insert(alloc.ty);
             }
+            HirExprKind::ArrayConcat {
+                copy_inc: Some(id), ..
+            } => {
+                self.universe.insert(*id);
+            }
             _ => {}
         }
         walk_hir_expr(self, expr);
@@ -106,9 +112,10 @@ fn atomicity_for(class_id: Option<TypeId>, thread_local: &HashSet<TypeId>) -> Re
 }
 
 /// Stamp `atomicity` in place on every `RefcountInc` / `RefcountDec`
-/// expression node and every `ArrayElementCleanup::RefcountDec` slot
-/// cleanup (`FreeArray` / `ReclaimSlot`) — the mutating counterpart of
-/// [`collect_universe`], which reads the same two node shapes read-only.
+/// expression node, every `ArrayConcat`'s per-slot `copy_inc` increment, and
+/// every `ArrayElementCleanup::RefcountDec` slot cleanup (`FreeArray` /
+/// `ReclaimSlot`) — the mutating counterpart of [`collect_universe`], which
+/// reads the same node shapes read-only.
 ///
 /// Also covers [`HirProgram::call_site_unwind_cleanups`] — codegen emits
 /// these cloned statements verbatim on the synthesized post-call unwind
@@ -148,6 +155,15 @@ impl HirVisitMut for AtomicityStamper<'_> {
                 ..
             } => {
                 *atomicity = atomicity_for(*class_id, self.thread_local);
+            }
+            // The per-slot co-owning inc of a `Shared<U>` concat element —
+            // `copy_inc` is the same resolved class `atomicity_for` reads.
+            HirExprKind::ArrayConcat {
+                copy_inc,
+                atomicity,
+                ..
+            } => {
+                *atomicity = atomicity_for(*copy_inc, self.thread_local);
             }
             _ => {}
         }

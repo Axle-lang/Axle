@@ -274,7 +274,11 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
         | HirExprKind::AsyncBlock(_)
         | HirExprKind::Await(_)
         | HirExprKind::FutureIsDone(_)
-        | HirExprKind::CoroCreate(_) => Vec::new(),
+        | HirExprKind::CoroCreate(_)
+        // The futures buffer is a fresh `ArrayConcat`/array-literal built from
+        // plain `Future<T>`-returning calls — no await can occur inside it —
+        // so, like `CoroCreate`, it is opaque to the hoist descent.
+        | HirExprKind::JoinCreate(_) => Vec::new(),
     }
 }
 

@@ -50,9 +50,9 @@ pub use payloads::{
     AwaitRuntime, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirArraySegment,
     HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary,
     HirCompoundExpr, HirConditional, HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr,
-    HirIndexExpr, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirMatchType,
-    HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary, HirStructInit,
-    HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs,
+    HirIndexExpr, HirJoinCreate, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm,
+    HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary,
+    HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs,
 };
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
 pub use signedness::{
@@ -275,6 +275,14 @@ pub enum HirExprKind {
         /// / trait-object elements (plain copy). Stamped by `hir_builder` —
         /// codegen never peels the element type to re-derive it (CONV-001).
         copy_inc: Option<TypeId>,
+        /// Atomic vs. plain shape of the per-slot `copy_inc` increment.
+        /// Carries the same class-wide fact as [`Self::RefcountInc`]'s field
+        /// and is stamped by the same `hir_analyses::thread_locality` pass,
+        /// so a slot's co-owning inc and the balancing per-element
+        /// `ArrayElementCleanup::RefcountDec` at teardown always emit the
+        /// same shape.
+        #[serde(default)]
+        atomicity: RefcountAtomicity,
     },
     /// `(a, b)` tuple literal.
     TupleInit(Vec<HirExpr>),
@@ -407,6 +415,16 @@ pub enum HirExprKind {
     /// `Future<T>`. Minted exclusively by `async_lowering`; the
     /// pre-transform HIR carries a plain `Call`.
     CoroCreate(HirCoroCreate),
+    /// `Async::all(futures)` / `await all futures`'s mint half — register a
+    /// joined-future entry and return its `Future<T[]>` handle without
+    /// suspending. Storable, passable, awaitable later exactly like any
+    /// other `Future` handle (no dedicated consume node: the ordinary
+    /// `Await` / `FutureIsDone` / `AwaitTimeout` nodes consume it, since it
+    /// is a real handle in the shared handle space — see
+    /// `.claude/docs/concurrency/join-all.md`). Minted by sema recognising
+    /// the `Async::all` static method or the `await all` sugar; never
+    /// re-derived by codegen (CONV-001).
+    JoinCreate(HirJoinCreate),
 
     // === Lambdas ===
     /// Lambda body lives on `HirProgram.lambdas[id]`. A non-capturing

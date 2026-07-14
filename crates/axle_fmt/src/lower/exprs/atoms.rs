@@ -31,7 +31,8 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
         | ExpressionKind::PreIncrement(_)
         | ExpressionKind::PreDecrement(_)
         | ExpressionKind::Spawn(_)
-        | ExpressionKind::Await(_) => 27,
+        | ExpressionKind::Await(_)
+        | ExpressionKind::AwaitAll(_) => 27,
         ExpressionKind::PostIncrement(_)
         | ExpressionKind::PostDecrement(_)
         | ExpressionKind::TryPropagate(_) => 28,

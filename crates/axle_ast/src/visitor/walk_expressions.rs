@@ -103,6 +103,9 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         ExpressionKind::Await(future) => {
             walk_expression(visitor, future);
         }
+        ExpressionKind::AwaitAll(futures) => {
+            walk_expression(visitor, futures);
+        }
         ExpressionKind::TryPropagate(inner) => {
             walk_expression(visitor, inner);
         }

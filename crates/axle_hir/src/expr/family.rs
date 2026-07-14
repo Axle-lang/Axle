@@ -47,7 +47,7 @@ pub enum ExprFamily {
     /// `Cast`, `TypeCheck`.
     Cast,
     /// `Spawn`, `AsyncBlock`, `Await`, `TaskIsAlive`, `FutureIsDone`,
-    /// `AwaitTimeout`, `CoroCreate`.
+    /// `AwaitTimeout`, `CoroCreate`, `JoinCreate`.
     Concurrency,
     /// `Lambda`, `FnValue` — function-value expressions.
     Lambda,
@@ -134,7 +134,8 @@ impl HirExprKind {
             | HirExprKind::TaskIsAlive(_)
             | HirExprKind::FutureIsDone(_)
             | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::CoroCreate(_) => ExprFamily::Concurrency,
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_) => ExprFamily::Concurrency,
 
             HirExprKind::Lambda(_) | HirExprKind::FnValue(_) | HirExprKind::Closure(_) => {
                 ExprFamily::Lambda

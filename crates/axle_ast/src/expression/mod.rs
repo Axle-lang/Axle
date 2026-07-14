@@ -333,6 +333,12 @@ pub enum ExpressionKind {
     // === Task operations ===
     /// `await future` — block until the future resolves.
     Await(Box<Expression>),
+    /// `await all futures` — join every future in `futures : Future<T>[]`,
+    /// resolving to `T[]` once all have settled. Sugar for
+    /// `await Async::all(futures)`; `all` is a contextual keyword
+    /// recognised only right after `await` (see
+    /// `.claude/docs/concurrency/join-all.md`).
+    AwaitAll(Box<Expression>),
 
     // === Match expression ===
     /// match value { arm1, arm2, ... }

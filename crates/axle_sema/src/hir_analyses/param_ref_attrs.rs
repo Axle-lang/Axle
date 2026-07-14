@@ -361,7 +361,8 @@ impl HirVisit for RefWalk {
             | K::TaskIsAlive(_)
             | K::FutureIsDone(_)
             | K::AwaitTimeout(_)
-            | K::CoroCreate(_) => walk_hir_expr(self, expr),
+            | K::CoroCreate(_)
+            | K::JoinCreate(_) => walk_hir_expr(self, expr),
         }
     }
 

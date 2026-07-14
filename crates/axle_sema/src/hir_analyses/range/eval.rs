@@ -383,6 +383,10 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             }
             Interval::top()
         }
+        HirExprKind::JoinCreate(jc) => {
+            eval(ctx, env, &mut jc.futures, stamp);
+            Interval::top()
+        }
 
         // True leaves with no sub-expression and no integer bound to
         // contribute: everything unknown ⇒ ⊤.

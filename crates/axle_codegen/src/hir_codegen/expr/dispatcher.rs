@@ -72,7 +72,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             segments,
             strategy,
             copy_inc,
-        } => aggregates::array_concat(cg, segments, *strategy, *copy_inc, &expr.ty),
+            atomicity,
+        } => aggregates::array_concat(cg, segments, *strategy, *copy_inc, *atomicity, &expr.ty),
         HirExprKind::ArrayRepeat {
             value,
             count,
@@ -152,6 +153,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             concurrency::await_timeout(cg, &at.future, &at.millis, &expr.ty, expr.id)
         }
         HirExprKind::CoroCreate(cc) => concurrency::coro_create(cg, cc),
+        HirExprKind::JoinCreate(jc) => concurrency::join_create(cg, jc),
 
         HirExprKind::TypeCheck(t) => rtti::type_check(cg, &t.expr, t.against),
 

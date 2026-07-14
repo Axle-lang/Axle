@@ -80,11 +80,12 @@ pub use expr::{
     HirArenaAllocation, HirArithBinary, HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout,
     HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure, HirCmpBinary,
     HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirExprKind, HirFieldExpr,
-    HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLValue, HirLogicBinary, HirMallocArray, HirMatch,
-    HirMatchArm, HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce,
-    HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, IndexSignedness,
-    LiteralRef, LoadAbiAttrs, MutationRef, OperatorRef, OwnedEnvField, PlaceRef, RangeSignedness,
-    RefcountAtomicity, ScalarSignedness, TailPosition, VectorElem, VectorOp, VectorShape,
+    HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate, HirLValue, HirLogicBinary,
+    HirMallocArray, HirMatch, HirMatchArm, HirMatchType, HirMatchTypeArm, HirMatchTypePattern,
+    HirNullCoalesce, HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp,
+    IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef, OperatorRef, OwnedEnvField, PlaceRef,
+    RangeSignedness, RefcountAtomicity, ScalarSignedness, TailPosition, VectorElem, VectorOp,
+    VectorShape,
 };
 pub use ids::{
     ArenaId, BuiltinId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId,

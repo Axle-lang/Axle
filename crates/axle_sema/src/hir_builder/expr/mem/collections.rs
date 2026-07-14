@@ -146,6 +146,11 @@ fn is_heapable_elem(ctx: &LowerCtx, elem: &HirType) -> bool {
 }
 
 /// The scalar (POD) element types — no drop glue, no per-slot cleanup.
+/// `Task<T>` / `Future<T>` ride here too: a handle is a plain `i64` in the
+/// shared handle space, consumed by its own `join`/`await`, not a memory
+/// resource the array buffer owns — bulk-copying handles (spread / concat,
+/// `Async::all`'s materialised `Future<T>[]`) is a bare value copy, exactly
+/// like a scalar.
 pub(super) fn is_scalar_elem(elem: &HirType) -> bool {
     matches!(
         elem,
@@ -157,6 +162,8 @@ pub(super) fn is_scalar_elem(elem: &HirType) -> bool {
             | HirType::F64
             | HirType::Bool
             | HirType::Char
+            | HirType::Task(_)
+            | HirType::Future(_)
     )
 }
 

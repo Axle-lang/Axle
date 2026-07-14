@@ -395,6 +395,9 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
                 v.visit_expr(a);
             }
         }
+        HirExprKind::JoinCreate(jc) => {
+            v.visit_expr(&jc.futures);
+        }
     }
 }
 

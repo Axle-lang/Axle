@@ -90,6 +90,7 @@ pub(crate) fn build_array_concat(
             segments,
             strategy: axle_hir::HirAllocStrategy::default(),
             copy_inc,
+            atomicity: axle_hir::RefcountAtomicity::default(),
         },
     )
 }

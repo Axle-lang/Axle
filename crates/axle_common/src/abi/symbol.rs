@@ -232,6 +232,15 @@ pub const TIMER_CREATE: &str = "axle_timer_create";
 /// expiry path of `Future.timeout(ms)`; the post-call poll then routes
 /// it to an enclosing `catch` or propagates it.
 pub const RAISE_TIMEOUT: &str = "axle_raise_timeout";
+/// `axle_join_drive_and_collect(handles_ptr, count) -> ptr` — drive the
+/// event loop until every handle in `[handles_ptr, handles_ptr+count)` is
+/// done, collecting each raw `i64` result into a fresh header-bearing
+/// `i64[count]` buffer. If any child completed exceptionally, the FIRST
+/// (lowest-index) exception is re-stashed into this thread's slot and the
+/// call returns null — later exceptions are discarded (wait-for-all,
+/// raise-first semantics). Backs `Async::all` / `await all`'s join-resume
+/// function (see `.claude/docs/concurrency/join-all.md`).
+pub const JOIN_DRIVE_AND_COLLECT: &str = "axle_join_drive_and_collect";
 /// `axle_spawn_args_alloc(size) -> ptr` — untyped heap alloc for the
 /// spawn args struct. Pairs with [`SPAWN_ARGS_FREE`].
 pub const SPAWN_ARGS_ALLOC: &str = "axle_spawn_args_alloc";
@@ -248,6 +257,19 @@ pub const SPAWN_THUNK_PREFIX: &str = "__axle_spawn_thunk_";
 /// Build the spawn thunk symbol for a given spawn-site index.
 pub fn spawn_thunk_name(idx: u32) -> String {
     format!("{}{}", SPAWN_THUNK_PREFIX, idx)
+}
+
+/// Prefix used for the internal-linkage "join-resume" functions generated
+/// by `Async::all(futures)` / `await all futures`. Each call site emits one
+/// unique resume function (named `{JOIN_RESUME_PREFIX}{idx}`) that drives
+/// the joined set to completion and narrows the collected raw results to
+/// the stamped element type — the same per-call-site-synthesis precedent
+/// as [`SPAWN_THUNK_PREFIX`].
+pub const JOIN_RESUME_PREFIX: &str = "__axle_join_resume_";
+
+/// Build the join-resume symbol for a given call-site index.
+pub fn join_resume_name(idx: u32) -> String {
+    format!("{}{}", JOIN_RESUME_PREFIX, idx)
 }
 
 /// Prefix for the env-leading adapters synthesised when a bare named

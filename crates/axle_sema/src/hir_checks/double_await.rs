@@ -332,6 +332,7 @@ impl<'a> HirVisit for DoubleAwait<'a> {
             | HirExprKind::TaskIsAlive(_)
             | HirExprKind::FutureIsDone(_)
             | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             | HirExprKind::Closure(_)

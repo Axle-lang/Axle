@@ -275,6 +275,11 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             }
             out.push(')');
         }
+        HirExprKind::JoinCreate(jc) => {
+            out.push_str("join_create(");
+            write_expr(out, program, &jc.futures);
+            out.push(')');
+        }
         HirExprKind::Lambda(id) => {
             // `HirExprKind::Lambda` carries a `LambdaId` — render it with
             // the same `lambda#` spelling as the `LambdaId(...)` header in

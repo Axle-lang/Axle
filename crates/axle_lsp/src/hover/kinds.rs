@@ -84,6 +84,7 @@ pub(super) fn describe_kind(kind: &HirExprKind, hir: &HirProgram) -> String {
         FutureIsDone(_) => "future readiness peek".into(),
         AwaitTimeout(_) => "await with deadline".into(),
         CoroCreate(_) => "async call (coroutine creation)".into(),
+        JoinCreate(_) => "join of futures (Async::all)".into(),
         Lambda(_) => "lambda expression".into(),
         FnValue(_) => "function value".into(),
         Closure(_) => "closure (captures by value)".into(),

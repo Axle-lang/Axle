@@ -1,6 +1,6 @@
 # Array spread & concatenation — enriched array literals + `ArrayConcat`
 
-> **Status**: SPEC (feature `feat/async-all`, Phase A). Not yet implemented.
+> **Status**: SHIPPED (feature `feat/async-all`, Phase A).
 > **Owner contract honoured**: "sema decides, codegen transcribes" — every
 > shape decision (dynamic vs fixed, element copy-ownership, alloc tier) is a
 > field stamped on the HIR by an `axle_sema` pass; `axle_codegen` only reads it.
@@ -106,6 +106,7 @@ type; the disposition is decided by sema and stamped as `copy_inc` (§5):
 | Element type `T` | Copy semantics | `copy_inc` | Result-array teardown (by `drop_insertion`) |
 |---|---|---|---|
 | scalar (`i8..i64`, `f32/f64`, `bool`, `char`) | byte copy | `None` | bare `libc::free(buf)` |
+| `Task<T>` / `Future<T>` handle | byte copy (a handle is a plain `i64` in the shared handle space) | `None` | bare `libc::free(buf)` |
 | `string` (plain / borrowed) | pointer copy, **borrowed** | `None` | bare `free(buf)`, strings untouched (no double-free — matches the borrowed-`string[]` rule) |
 | `Shared<U>` (`HeapShared<User>`) | pointer copy + **`RefcountInc` per copied slot** (co-own) | `Some(class_of U)` | `FreeArray { RefcountDec(class) }` — one dec per slot, balancing the incs |
 | trait object (`dyn Trait`) | pointer copy; box conservatively leaked (as in `HeapArrayInit`) | `None` | bare `free(buf)` |

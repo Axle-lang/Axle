@@ -34,9 +34,11 @@
 //! | [`io`] | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io*` |
 //! | [`offload`] | `OffloadOutcome`, `register_offload`, the bounded worker pool |
 //! | [`consume`] | `axle_coro_await`, `axle_future_wait_for`, `axle_future_cancel` |
+//! | [`join`] | `axle_join_drive_and_collect` — the `Async::all` / `await all` join driver |
 
 pub(crate) mod consume;
 pub(crate) mod io;
+pub(crate) mod join;
 pub(crate) mod offload;
 pub(crate) mod types;
 
@@ -56,6 +58,7 @@ pub use crate::coro_scheduler::register_ready;
 
 // ── Consumption verbs (extern "C" — linked by codegen) ──
 pub use consume::{axle_coro_await, axle_future_cancel, axle_future_wait_for};
+pub use join::axle_join_drive_and_collect;
 
 use crate::task_table::TaskEntry;
 use crate::thread::{next_handle, tasks};

@@ -181,6 +181,10 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
                 self.note_tid(cc.frame_type);
                 self.note_fid(cc.resume);
             }
+            // The join's element result type is a portable type reference —
+            // note it so a generic stdlib body carrying a `JoinCreate`
+            // remaps it on instantiation.
+            K::JoinCreate(jc) => self.note_type(&jc.elem_result),
             // A function value references a top-level function by id — a
             // portable reference, remapped like `CoroCreate.resume`.
             K::FnValue(fid) => self.note_fid(*fid),

@@ -531,6 +531,7 @@ impl<'a> HirVisit for FrameWalker<'a> {
             | HirExprKind::FutureIsDone(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             // A closure's captured scalars carry no arena pointer, and its

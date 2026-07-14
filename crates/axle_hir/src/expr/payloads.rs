@@ -430,6 +430,21 @@ pub struct HirCoroCreate {
     pub args: Vec<HirExpr>,
 }
 
+/// `Async::all(futures)` / the mint half of `await all futures` payload —
+/// registers a joined-future entry (a real `Future<T[]>` handle, fully
+/// storable, passable, awaitable later like any other `Future`) without
+/// suspending. `futures` is a materialised heap `Future<T>[]` buffer
+/// (Phase A's `ArrayConcat` single-spread, §3.3 of `join-all.md`); codegen
+/// snapshots its handles into the join and frees the buffer. `elem_result`
+/// is `T` — stamped by sema so the eventual consume-side codegen (the
+/// ordinary `Await` on this handle) narrows each collected child result
+/// without re-deriving it from `HirExpr.ty` (CONV-001).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirJoinCreate {
+    pub futures: Box<HirExpr>,
+    pub elem_result: HirType,
+}
+
 /// `future.timeout(ms)` payload — drive the event loop until the future
 /// resolves (consume + yield its value) or the deadline hits, in which
 /// case the future is cancelled and `TimeoutException` is thrown.

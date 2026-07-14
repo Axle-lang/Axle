@@ -22,15 +22,51 @@
 
 use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::limits::ARRAY_LEN_OFFSET;
-use axle_hir::{HirAllocStrategy, HirArraySegment, HirExpr, HirType, TypeId};
+use axle_hir::{HirAllocStrategy, HirArraySegment, HirExpr, HirType, RefcountAtomicity, TypeId};
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::IntPredicate;
 
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::alloc::refcount::PointerNullability;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+
+/// The per-slot co-owning increment a copied element takes: the stamped
+/// class (`class = None` — scalar / borrowed `string` / trait-object
+/// element — means no inc at all), the stamped atomic-vs-plain shape, and
+/// the null-guard shape classified off the element type. The three travel
+/// together from [`array_concat`] into every copied slot, plain and spread
+/// alike.
+#[derive(Clone, Copy)]
+struct CopyInc {
+    class: Option<TypeId>,
+    atomicity: RefcountAtomicity,
+    nullability: PointerNullability,
+}
+
+/// Co-own one copied slot's referent. A no-op for a `class = None` element
+/// (nothing refcounted was copied).
+///
+/// # Errors
+/// Propagates the guard / atomicrmw IR-assembly failures.
+fn emit_copy_inc<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    inc: CopyInc,
+    v: BasicValueEnum<'ctx>,
+) -> Result<(), CodegenError> {
+    if inc.class.is_none() {
+        return Ok(());
+    }
+    let ptr = expect_ptr(v, "a Shared concat element is a pointer")?;
+    crate::hir_codegen::alloc::refcount::emit_refcount_inc_ptr(
+        cg,
+        inc.atomicity,
+        ptr,
+        inc.nullability,
+    )
+}
 
 /// A pre-evaluated segment: operands are lowered once, in source order,
 /// before the buffer is allocated (single-eval + evaluation-order
@@ -53,6 +89,7 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
     segments: &[HirArraySegment],
     strategy: HirAllocStrategy,
     copy_inc: Option<TypeId>,
+    atomicity: RefcountAtomicity,
     array_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let elem_hir = array_ty
@@ -61,6 +98,11 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
         .clone();
     let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&elem_hir)?;
     let i64_ty = cg.context.i64_type();
+    let inc = CopyInc {
+        class: copy_inc,
+        atomicity,
+        nullability: PointerNullability::of(&elem_hir),
+    };
 
     // 1. Pre-evaluate every operand once, in source order.
     let mut prepared: Vec<Prepared> = Vec::with_capacity(segments.len());
@@ -113,10 +155,7 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
     for p in prepared {
         match p {
             Prepared::One(v) => {
-                if copy_inc.is_some() {
-                    let ptr = expect_ptr(v, "a Shared concat element is a pointer")?;
-                    crate::hir_codegen::alloc::refcount::emit_refcount_inc_ptr(cg, ptr)?;
-                }
+                emit_copy_inc(cg, inc, v)?;
                 store_slot(
                     cg,
                     buffer_ptr,
@@ -140,7 +179,7 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
                     elem_storage_ty,
                     cursor,
                     len,
-                    copy_inc,
+                    inc,
                     slot,
                 )?;
                 cursor = cg.ir().int_add(cursor, len, labels::LL_CONCAT_CURSOR_ADD)?;
@@ -217,7 +256,7 @@ fn store_slot<'ctx, 'hir>(
 }
 
 /// Emit a `for j in 0..len` loop copying `src[j]` into `buffer[cursor + j]`.
-/// A `Shared<U>` slot (`copy_inc = Some(_)`) is `RefcountInc`-ed on the way
+/// A `Shared<U>` slot (`inc.class = Some(_)`) is `RefcountInc`-ed on the way
 /// in — co-ownership balanced by the scope-exit `FreeArray` `RefcountDec`.
 #[allow(clippy::too_many_arguments)]
 fn copy_spread<'ctx, 'hir>(
@@ -227,7 +266,7 @@ fn copy_spread<'ctx, 'hir>(
     elem_storage_ty: BasicTypeEnum<'ctx>,
     cursor: IntValue<'ctx>,
     len: IntValue<'ctx>,
-    copy_inc: Option<TypeId>,
+    inc: CopyInc,
     j_slot: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
     let i64_ty = cg.context.i64_type();
@@ -265,10 +304,7 @@ fn copy_spread<'ctx, 'hir>(
     let elem = cg
         .ir()
         .load(elem_storage_ty, src_gep, labels::LL_CONCAT_ELEM)?;
-    if copy_inc.is_some() {
-        let ptr = expect_ptr(elem, "a Shared concat element is a pointer")?;
-        crate::hir_codegen::alloc::refcount::emit_refcount_inc_ptr(cg, ptr)?;
-    }
+    emit_copy_inc(cg, inc, elem)?;
     let dst_idx = cg.ir().int_add(cursor, jv, labels::LL_CONCAT_DST_IDX)?;
     store_slot(
         cg,

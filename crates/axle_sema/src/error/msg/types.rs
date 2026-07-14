@@ -103,6 +103,16 @@ impl SemanticError {
                 referent (refcounted) instead of duplicating ownership."
     );
     def_error!(
+        async_all_operand_not_future_array(found: &str) = E0738,
+        "`Async::all` / `await all` needs a `Future<T>[]`; `{found}` is not an array of futures",
+        hint = "pass an array literal or variable whose element type is `Future<T>`."
+    );
+    def_error!(
+        async_all_arity(count: usize) = E0738,
+        "`Async::all` takes exactly one argument (the futures array), found {count}",
+        hint = "call it as `Async::all(futures)`."
+    );
+    def_error!(
         builtin_arg_type_mismatch(name: &str, expected: &str, found: &str) = E0001,
         "Builtin '{name}' argument type mismatch: expected {expected}, found {found}"
     );

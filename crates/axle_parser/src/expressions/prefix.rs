@@ -143,12 +143,43 @@ impl Parser {
         }
     }
 
-    /// Parse `await expr` — block until the future resolves.
+    /// Parse `await expr` — block until the future resolves. Also
+    /// recognises the `await all <expr>` sugar (join every future in
+    /// `<expr>`, see `.claude/docs/concurrency/join-all.md`): `all` is a
+    /// **contextual** keyword, never reserved, recognised only right after
+    /// `await` when it is itself followed by a token that can start an
+    /// expression. The one theoretical collision — a bare `Future`
+    /// variable literally named `all`, written as `await all` with
+    /// nothing after — falls through to the plain-await arm below, since
+    /// `all` is then not followed by an expression.
     pub(super) fn parse_await_expr(&mut self, start: Span) -> Result<Expression, ParseError> {
         self.advance(); // consume 'await'
+        if self.is_contextual_all() {
+            self.advance(); // consume 'all'
+            let futures = Box::new(self.parse_expression_bp(PREFIX_BINDING_POWER)?);
+            let span = start.merge(self.previous_span());
+            return Ok(self.make_expr(ExpressionKind::AwaitAll(futures), span));
+        }
         let future = Box::new(self.parse_expression_bp(PREFIX_BINDING_POWER)?);
         let span = start.merge(self.previous_span());
         Ok(self.make_expr(ExpressionKind::Await(future), span))
+    }
+
+    /// `true` when the parser sits at the contextual `all` keyword: an
+    /// `Identifier("all")` immediately followed by a token that can start
+    /// an expression. A terminator right after (`;`, `)`, `}`, `]`, `,`,
+    /// EOF) means `all` is standing alone as a plain identifier operand.
+    fn is_contextual_all(&self) -> bool {
+        matches!(self.peek(), Token::Identifier(name) if name == "all")
+            && !matches!(
+                self.peek_ahead(1),
+                Token::Semicolon
+                    | Token::RParen
+                    | Token::RBrace
+                    | Token::RBracket
+                    | Token::Comma
+                    | Token::Eof
+            )
     }
 
     /// Parse `async { block }` — an asynchronous block expression.

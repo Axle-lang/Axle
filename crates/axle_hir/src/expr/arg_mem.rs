@@ -121,6 +121,7 @@ impl HirExpr {
             | HirExprKind::FutureIsDone(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
             | HirExprKind::Lambda(_)
             // A function value / capturing closure / env-capture read
             // materialises the closure environment — memory outside the

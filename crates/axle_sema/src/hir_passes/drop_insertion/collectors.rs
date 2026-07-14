@@ -302,6 +302,7 @@ impl HirVisit for MovedOutCollector<'_> {
             | HirExprKind::FutureIsDone(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             // A `Closure` literal copies its scalar captures into a fresh
