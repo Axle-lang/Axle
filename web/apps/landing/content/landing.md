@@ -5,7 +5,7 @@ hero:
   lead: >-
     Write classes and generics the way you would in Kotlin or Swift. The compiler quietly
     decides whether each value lives on the stack, in an arena, on the heap, or behind a
-    refcount — and frees it for you. No garbage collector. No borrow checker. No ceremony.
+    refcount — and frees it for you. No garbage collector. No lifetime annotations. No ceremony.
   install: 'curl -fsSL https://axle-lang.dev/install.sh | sh'
   ctaPrimary: Get started
   ctaSecondary: Browse the stdlib
@@ -52,5 +52,5 @@ seo:
   description: >-
     Axle is a statically-typed language that compiles to native machine code: high-level
     class-based ergonomics, C-class performance, and memory safety without a garbage
-    collector or a borrow checker.
+    collector — ownership checked by the compiler, with no lifetime annotations.
 ---

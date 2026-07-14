@@ -2,14 +2,14 @@
 
 # ⚙️ Axle
 
-**A statically-typed language that compiles to native code — TypeScript ergonomics, C-class performance, and memory safety without a garbage collector *or* a borrow checker.**
+**A statically-typed language that compiles to native code — TypeScript ergonomics, C-class performance, and memory safety without a garbage collector — ownership checked by the compiler, with no lifetime annotations to write.**
 
 [![Language](https://img.shields.io/badge/language-Rust-orange.svg)](https://www.rust-lang.org/)
 [![Backend](https://img.shields.io/badge/backend-LLVM%2018-blue.svg)](https://llvm.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Tests](https://img.shields.io/badge/tests-400%2B%20sample%20programs-brightgreen.svg)](tests/samples/)
 
-[Quick start](#-quick-start) · [Why Axle?](#-why-axle) · [Language tour](#-a-taste-of-axle) · [Memory model](#-memory-without-a-gc-or-a-borrow-checker) · [Tooling](#-tooling) · [Docs](#-documentation)
+[Quick start](#-quick-start) · [Why Axle?](#-why-axle) · [Language tour](#-a-taste-of-axle) · [Memory model](#-memory-without-a-gc--and-without-lifetime-annotations) · [Tooling](#-tooling) · [Docs](#-documentation)
 
 </div>
 
@@ -78,7 +78,7 @@ axle build prog.axle --emit={ast,hir,llvm,asm,object,binary}
 
 | | The usual trade-off | Axle's answer |
 |---|---|---|
-| **Memory** | GC pauses *or* fighting a borrow checker | Compiler-driven **escape analysis + 4 storage tiers** — deterministic frees, zero annotations in the common case |
+| **Memory** | GC pauses *or* annotating lifetimes | Compiler-checked **ownership** (move / borrow-escape) + **escape analysis + 4 storage tiers** — deterministic frees, no lifetime annotations |
 | **Performance** | Interpreter / JIT warm-up | **Native binaries via LLVM 21** with the full `-O0…-O3` pipeline, SIMD intrinsics, and aggressive metadata (`!tbaa`, `!nonnull`, branch weights) |
 | **Ergonomics** | Verbose systems languages | TypeScript-shaped syntax: classes, traits, `match`, nullable types `T \| null` with flow narrowing, `??` / `?.`, string interpolation |
 | **Concurrency** | Callback soup or colored functions | `spawn fn(...)` → `Task<T>` → `.join()` over OS threads, `synchronized` blocks, atomics, channels |
@@ -140,7 +140,7 @@ The complete spec lives in [`.claude/docs/language.md`](.claude/docs/language.md
 
 ---
 
-## 🧠 Memory without a GC (or a borrow checker)
+## 🧠 Memory without a GC — and without lifetime annotations
 
 The flagship. Sema decides where every allocation lives; codegen transcribes:
 

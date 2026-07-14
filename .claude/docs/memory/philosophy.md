@@ -7,6 +7,15 @@
 - **Arenas match HTTP semantics.** Allocate, run, release. The compiler infers this shape without annotations — request-scoped is the default, cross-request needs `Shared<T>`.
 - **Escape analysis cleans up the residue.** Provably-local objects fall to `alloca`; the rest stays on heap or shared.
 
+> **"No borrow checker" is shorthand, not a literal claim.** Axle *does*
+> check ownership at compile time — use-after-move, use-after-free,
+> double-free, leaked borrows and unbalanced refcounts are compile errors
+> (E0501–E0513), enforced by a branch-aware flow lattice. What it does
+> **not** have is Rust-style region inference: there are no lifetime
+> annotations to write. It is a borrow checker *without lifetimes* (the
+> Hylo / Mojo / Val family), not the absence of one — the honest slogan is
+> "ownership checking without lifetime annotations".
+
 ## The tradeoff
 
 Two ownership prefixes on params (`mut`, `own`) + the `Shared<T>` type wrapper cover the common patterns:
@@ -14,7 +23,7 @@ Two ownership prefixes on params (`mut`, `own`) + the `Shared<T>` type wrapper c
 - **borrowed (default, no prefix)** — read-only, caller keeps ownership
 - **`mut name: T`** — borrow with mutation, caller keeps ownership
 - **`own name: T`** — move / consume, callee takes ownership
-- **`Shared<T>`** — refcounted reference, cross-thread safe. Spelled as a *type*, not as a prefix, because the runtime representation is distinct (16-byte header: two `AtomicU32` counts — strong + weak — plus a `u64` payload size).
+- **`Shared<T>`** — refcounted reference, safe to *send* across threads (the atomic counts guarantee the block is never double-freed no matter which thread drops last). The **payload is not synchronised** — concurrent field mutation from two threads is a data race the compiler does not prevent; guard it with `synchronized` (see the refcount bullet under [The tradeoff](#the-tradeoff) below). Spelled as a *type*, not as a prefix, because the runtime representation is distinct (16-byte header: two `AtomicU32` counts — strong + weak — plus a `u64` payload size).
 
 Four storage tiers picked by the compiler:
 
@@ -28,7 +37,7 @@ Four storage tiers picked by the compiler:
 - **Cross-function use-after-free** — an `own` param consumed twice is caught by the ownership-flow walker (E0501-E0508; see [`ownership/flow-lattice.md`](ownership/flow-lattice.md)).
 - **Double-free** — impossible. At most one `axle_shared_free` per `Shared<T>` path. Arenas don't free individually. `free` on a borrowed pointer is a type error.
 - **Null dereference** — primitives non-nullable. `Nullable<T>` is opt-in with flow-sensitive narrowing.
-- **Data race on `Shared<T>`** — refcount ops are atomic. `synchronized` + keyword rules prevent sending a `mut` borrow across `spawn`.
+- **Corruption of the refcount itself** — the strong/weak counts are atomic, so concurrent `inc`/`dec` from different threads never lose an update or double-free the block. This does **not** extend to the payload: two threads mutating the same `Shared<T>`'s fields race exactly as they would on a raw pointer. Keyword rules (E0509/E0513) only stop a `mut`/`borrowed` *stack reference* from escaping into `spawn` — a different hazard (dangling borrow), not a payload race.
 
 ## What the surface does *not* guarantee (be explicit)
 

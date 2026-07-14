@@ -8,6 +8,30 @@ coroutines interleave on ONE thread.
 
 ---
 
+## Accept-loop idiom: awaited recursion (and its frame cost)
+
+`async_check`'s E0721 rejects `await` inside any structured loop, so the
+literal canonical server shape —
+`while (true) { let c = await listener.acceptAsync(); }` — does not
+compile. The idiom the shipped samples use instead is **awaited
+recursion**: an `async fn` that awaits one accept, handles it, then
+awaits a recursive call to itself for the next connection (`preregister_signatures`
+types the recursive/forward call as `Future<T>` up front — see
+[`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)
+§"IO as futures" — so this is the documented "await-server-by-recursion"
+pattern, not an incidental workaround).
+
+This is the only accept-loop idiom available today. Each recursion level's
+frame stays live until its own recursive call resolves, so an unbounded
+server (no base case, ever-running, the real "forever" case) accumulates
+one live frame per historical connection for the process lifetime — a real
+resource-growth concern for a long-running service, not just a style
+preference. It is unverified at scale: no long-running `compile_pass`
+sample exists, only a bounded `n = 50` load test
+(`tests/samples/compile_pass/concurrency/async_many_clients_one_thread.axle`).
+
+---
+
 ## State-machine lowering (sema)
 
 `hir_passes::async_lowering` rewrites an `async fn` body into a flat
