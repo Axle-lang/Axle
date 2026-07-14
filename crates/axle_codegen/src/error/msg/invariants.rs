@@ -195,16 +195,15 @@ pub const FILL_HEAP_BUFFER_DETACHED_BLOCK: &str = "fill_heap_buffer: detached bl
 /// function to append its loop blocks; a detached builder is an invariant
 /// break upstream.
 pub const CONCAT_NO_INSERT_BLOCK: &str = "array_concat: no insert block";
-/// `join_create`'s synthesised join-resume function needs the enclosing
-/// insertion point to append its narrow-loop blocks; a detached builder
-/// (called outside an active function body) is an invariant break upstream.
-pub const JOIN_RESUME_NO_INSERT_BLOCK: &str = "join_create: no insert block";
-/// `JoinCreate.futures` must lower to a pointer (the materialised
-/// `Future<T>[]` buffer sema's `Async::all` / `await all` lowering always
-/// produces) — a non-pointer here is a sema↔codegen drift, never a user error.
-pub const JOIN_CREATE_FUTURES_NOT_PTR: &str =
-    "internal: JoinCreate.futures did not lower to a pointer — sema's Async::all \
-     lowering always materialises a Future<T>[] buffer";
+/// `join_create`'s `{ state, children, count }` frame struct must have a
+/// compile-time size (all three fields are fixed-width scalars) — an
+/// unsized `size_of` here is a struct-layout invariant break upstream.
+pub const JOIN_FRAME_NO_SIZE: &str = "internal: join frame struct has no computable size";
+/// The synthesised join-resume function is minted with exactly one
+/// parameter (its frame pointer); a missing param 0 is a codegen
+/// signature-synthesis invariant break, never a user error.
+pub const JOIN_RESUME_FRAME_PARAM_MISSING: &str =
+    "internal: join-resume function missing its frame pointer parameter";
 pub const FILL_HEAP_BUFFER_UNSIZED_ELEMENT: &str =
     "fill_heap_buffer: unsized element type for memset";
 

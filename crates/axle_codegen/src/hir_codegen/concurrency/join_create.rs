@@ -91,7 +91,7 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
     let frame_ty = join_frame_type(cg);
     let frame_size = frame_ty
         .size_of()
-        .ok_or_else(|| internal_err(msg::SPAWN_ARGS_NO_SIZE))?;
+        .ok_or_else(|| internal_err(msg::JOIN_FRAME_NO_SIZE))?;
     let frame_ptr = alloc_raw_struct(cg, frame_size, labels::LL_JOIN_FRAME_ALLOC)?;
     let state_gep = cg
         .ir()
@@ -174,7 +174,7 @@ fn build_join_resume<'ctx, 'hir>(
     let frame_ptr = expect_ptr(
         resume
             .get_nth_param(0)
-            .ok_or_else(|| internal_err(msg::ARGV_PARAM_MISSING))?,
+            .ok_or_else(|| internal_err(msg::JOIN_RESUME_FRAME_PARAM_MISSING))?,
         "join-resume frame param is a pointer",
     )?;
 
