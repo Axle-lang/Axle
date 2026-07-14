@@ -96,24 +96,29 @@ pub fn ensure_llvm_targets_initialized() {
 }
 
 /// Initialise whichever set of LLVM backends `triple` needs:
-/// `initialize_native` when it matches the host (cheap), otherwise
-/// `initialize_all` (heavier but paid once per process). Every codegen
-/// entry that resolves a triple at runtime routes through this so a
+/// `initialize_native` when it matches the host (cheap), otherwise the
+/// two backends Axle can emit for a cross triple. Every codegen entry
+/// that resolves a triple at runtime routes through this so a
 /// `with_target(cross)` call doesn't need to remember to pre-init.
 pub fn ensure_targets_for_triple(triple: &str) {
     if triple == host_triple_str() {
         ensure_llvm_targets_initialized();
     } else {
-        ensure_all_targets_initialized();
+        ensure_cross_targets_initialized();
     }
 }
 
-fn ensure_all_targets_initialized() {
+/// Axle's `target::Arch` is exactly `{ X86_64, Aarch64 }`, so a cross
+/// triple only ever needs one of those two backends. We initialise both
+/// (paid once per process) rather than `initialize_all`: the linked
+/// inkwell carries only the `target-x86` / `target-aarch64` backends, so
+/// the wider all-targets init isn't available and isn't needed.
+fn ensure_cross_targets_initialized() {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| {
-        inkwell::targets::Target::initialize_all(
-            &inkwell::targets::InitializationConfig::default(),
-        );
+        let config = inkwell::targets::InitializationConfig::default();
+        inkwell::targets::Target::initialize_x86(&config);
+        inkwell::targets::Target::initialize_aarch64(&config);
     });
 }
 

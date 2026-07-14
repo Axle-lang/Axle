@@ -98,11 +98,16 @@ mod tests {
         )
     }
 
-    /// `i8x16.movemask(splat(-1))` — pack each lane's MSB into the low
+    /// `i8x16.movemask(splat(p))` — pack each lane's MSB into the low
     /// 16 bits of an `i32`. The lowering is `icmp slt 0` → `bitcast
     /// <16 x i1> to i16` → `zext to i32`; the test verifies the IR
     /// (a float lane or a wrong bitcast width would fail
     /// `module.verify()`).
+    ///
+    /// The splat scalar is a runtime `i8` parameter, not a constant:
+    /// LLVM 21 folds a constant-splat sign test all the way to the
+    /// resulting `i32` constant, eliding the very `bitcast`/`zext` pack
+    /// this test observes. A non-constant source keeps the sequence.
     #[test]
     fn test_lower_movemask_i8x16_packs_msbs_verifies() {
         let i8x16 = VectorShape::new(VectorElem::I8, 16);
@@ -110,7 +115,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::I8,
-            HirExprKind::IntLiteral(-1),
+            HirExprKind::Param(axle_hir::ParamId::new(0)),
         );
         let movemask = HirExpr::new(
             HirNodeId::new(0),
@@ -128,6 +133,12 @@ mod tests {
         );
         let f = HirFunction {
             name: "f".into(),
+            params: vec![axle_hir::HirParameter {
+                id: axle_hir::ParamId::new(0),
+                name: "p".into(),
+                ty: HirType::I8,
+                ..Default::default()
+            }],
             return_type: HirType::I32,
             body: HirBlock::new(
                 vec![HirStmt::new(HirStmtKind::Return(Some(movemask)), sp())],
@@ -142,10 +153,9 @@ mod tests {
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("movemask must compile");
         module.verify().expect("movemask IR must verify");
         let ir = module.print_to_string().to_string();
-        // The sign test of a constant splat folds to a constant `<N x i1>`
-        // mask, so the `icmp slt` may be elided; the load-bearing pack —
-        // `bitcast <N x i1>` to an integer then `zext` to i32 — always
-        // survives and is what this checks.
+        // The sign test of the runtime splat keeps the `icmp slt`; the
+        // load-bearing pack — `bitcast <N x i1>` to an integer then
+        // `zext` to i32 — is what this checks.
         assert!(
             ir.contains("bitcast") && ir.contains("zext"),
             "movemask packs the sign-bit mask via bitcast + zext — IR:\n{ir}"

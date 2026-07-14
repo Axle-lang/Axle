@@ -35,10 +35,18 @@ pub const PARAM_NOALIAS: &str = "noalias";
 /// contains no write rooted at the parameter and the pointer never
 /// escapes (`ParamAbiAttrs.readonly`).
 pub const PARAM_READONLY: &str = "readonly";
-/// `nocapture` — no copy of this pointer argument outlives the call.
-/// Stamped only where sema's `param_ref_attrs` proved the parameter's
-/// escapable-ref pointer never escapes (`ParamAbiAttrs.nocapture`).
-pub const PARAM_NOCAPTURE: &str = "nocapture";
+/// `captures(none)` — no copy of this pointer argument (neither its
+/// address nor its provenance) outlives the call. Stamped only where
+/// sema's `param_ref_attrs` proved the parameter's escapable-ref
+/// pointer never escapes (`ParamAbiAttrs.nocapture`).
+///
+/// The name is the enum-attribute kind `captures`; the empty capture
+/// set (`none`) is its integer payload `0` — the value
+/// [`super::api::add_param_enum`] passes. This is the LLVM 21 spelling
+/// of what earlier LLVM releases expressed with the standalone
+/// `nocapture` enum attribute (dropped in LLVM 21, its kind id no
+/// longer resolves).
+pub const PARAM_NOCAPTURE: &str = "captures";
 /// `writeonly` — the function writes through this pointer argument but
 /// never reads its pointee. Stamped only where sema's `param_ref_attrs`
 /// proved the body writes through the parameter, reads none of its

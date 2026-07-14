@@ -91,7 +91,10 @@ mod tests {
 
         let ir = module.print_to_string().to_string();
         assert!(ir.contains("readonly"), "expected readonly; got:\n{ir}");
-        assert!(ir.contains("nocapture"), "expected nocapture; got:\n{ir}");
+        assert!(
+            ir.contains("captures(none)"),
+            "expected captures(none) (LLVM 21 spelling of nocapture); got:\n{ir}"
+        );
         module.verify().expect("module must verify");
     }
 
@@ -137,7 +140,7 @@ mod tests {
 
         let ir = module.print_to_string().to_string();
         assert!(
-            !ir.contains("readonly") && !ir.contains("nocapture"),
+            !ir.contains("readonly") && !ir.contains("captures(none)"),
             "neither attribute may attach to a non-pointer slot; got:\n{ir}"
         );
         module.verify().expect("module must verify");
@@ -187,11 +190,12 @@ mod tests {
         let ir = module.print_to_string().to_string();
         // The stamped slot carries both attributes; the written-through
         // sibling slot stays bare. Assert the exact signature so the
-        // `nocapture` on the `llvm.lifetime.*` intrinsic declarations does
-        // not inflate a bare substring count.
+        // `captures(none)` on the `llvm.lifetime.*` intrinsic declarations
+        // does not inflate a bare substring count. `captures(none)` is the
+        // LLVM 21 spelling of the dropped `nocapture` enum attribute.
         assert!(
-            ir.contains("@touch(ptr nocapture readonly %0, ptr %1)"),
-            "readonly / nocapture must land on the stamped slot 0 only; IR:\n{ir}"
+            ir.contains("@touch(ptr readonly captures(none) %0, ptr %1)"),
+            "readonly / captures(none) must land on the stamped slot 0 only; IR:\n{ir}"
         );
         // The written-through sibling must not carry `readonly`.
         assert_eq!(
@@ -214,7 +218,7 @@ mod tests {
 
         let ir = module.print_to_string().to_string();
         assert!(
-            !ir.contains("readonly") && !ir.contains("nocapture"),
+            !ir.contains("readonly") && !ir.contains("captures(none)"),
             "no stamps means no attributes; got:\n{ir}"
         );
     }
