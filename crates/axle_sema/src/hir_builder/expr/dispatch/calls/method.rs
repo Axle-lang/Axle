@@ -65,8 +65,8 @@ pub(crate) fn method_call(
     if let Some(shape) = vector_builtins::vec_shape(&receiver.ty) {
         return vector_builtins::dispatch_vec_instance(ctx, receiver, shape, method, args, span);
     }
-    // Primitive-receiver method dispatch — `"abc".length()` routes
-    // to the `stringLength` free fn, `42.toString()` routes to
+    // Primitive-receiver method dispatch — `"abc".equals(x)` routes
+    // to the `stringEquals` free fn, `42.toString()` routes to
     // `i32ToString`, etc. Sits before User-class resolution so
     // primitive-typed receivers don't fall through to
     // `method_not_found`.

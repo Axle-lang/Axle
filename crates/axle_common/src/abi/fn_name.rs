@@ -110,7 +110,7 @@ pub const NEXT_I64: &str = "nextI64";
 /// pure-Axle FNV-1a in `text/hashing.axle` is the sole caller.
 ///
 /// `__string_byte_len` returns the BYTE count (raw strlen) and is
-/// distinct from `String.length()`'s UTF-8 char count. `__string
+/// distinct from the `String.length` property's UTF-8 char count. `__string
 /// _byte_at` is unchecked (no `-1` on OOB — that's `.byteAt(i)`'s
 /// FFI variant, kept for the public method). Both are byte-level
 /// because hashing operates on bytes regardless of UTF-8 boundary.

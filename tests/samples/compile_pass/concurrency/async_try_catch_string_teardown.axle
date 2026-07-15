@@ -20,7 +20,7 @@ async fn forge(unit : string, n : i32) : string ! Boom {
 async fn safe(unit : string, n : i32) : i32 {
     try {
         let r : string = await forge(unit, n);
-        return r.length();
+        return r.length;
     } catch e : Boom {
         return 0;
     }

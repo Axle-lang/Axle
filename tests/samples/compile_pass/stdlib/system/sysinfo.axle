@@ -10,7 +10,7 @@ fn main() : i32 {
     if (pageSize() <= 0) { return 2; }
     // Hostname / username are non-empty on every supported host
     // we test on (Windows, Linux, macOS via container runs).
-    if (hostname().length() == 0) { return 3; }
-    if (username().length() == 0) { return 4; }
+    if (hostname().length == 0) { return 3; }
+    if (username().length == 0) { return 4; }
     return 0;
 }

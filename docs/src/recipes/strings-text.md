@@ -31,7 +31,7 @@ pointer identity, not content. Always use `equals` /
 ```axle
 let s : string = "héllo";
 
-let n : i32 = s.length();                       // 6 bytes (UTF-8 — `é` = 2)
+let n : i32 = s.length;                         // 6 bytes (UTF-8 — `é` = 2)
 if (s.isEmpty()) { /* false */ }
 if ("   ".isBlank())   { /* true — only whitespace */ }
 ```
@@ -537,7 +537,7 @@ Use `a.equals(b)`.
 
 ```axle
 let s : string = "café";
-let n : i32 = s.length();                        // 5 — `é` is 2 bytes !
+let n : i32 = s.length;                          // 5 — `é` is 2 bytes !
 ```
 
 `length()` is byte count. If you need codepoint count, walk via

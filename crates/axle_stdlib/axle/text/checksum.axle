@@ -29,7 +29,7 @@ fn crc32Update(seed : i64, data : string) : i64 {
     const CRC32_MASK : i64 = 0xFFFFFFFF;       // emulate u32 wrapping on i64
 
     let crc : i64 = (seed ^ CRC32_MASK) & CRC32_MASK; // !seed in u32
-    let length : i32 = data.length();
+    let length : i32 = data.length;
 
     for (i of 0..length) {
         let byte : i64 = data.byteAt(i as i64) as i64;
@@ -78,7 +78,7 @@ fn adler32Update(seed : i64, data : string) : i64 {
         b = (seed >> 16) & ADLER_HALF_MASK;
     }
 
-    let length : i32 = data.length();
+    let length : i32 = data.length;
     for (i of 0..length) {
         let byte : i64 = data.byteAt(i as i64) as i64;
         a = (a + byte) % ADLER_MODULO;

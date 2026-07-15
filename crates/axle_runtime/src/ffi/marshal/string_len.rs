@@ -1,7 +1,7 @@
 //! The string byte-length leaf, single-sourced for inlining.
 //!
-//! `axle_string_byte_len` is the O(1) length-header read behind `String.length()`
-//! / `byteAt`, every `HashMap<string, V>` probe, and the `std/io` / `std/text`
+//! `axle_string_byte_len` is the O(1) length-header read behind the
+//! `String.length` property / `byteAt`, every `HashMap<string, V>` probe, and the `std/io` / `std/text`
 //! hot paths — one of the densest runtime call sites in string-heavy code. So
 //! like `axle_string_free` (`string_free.rs`) it lives in a self-contained
 //! module compiled two ways from one body: as an ordinary submodule of `marshal`
@@ -29,7 +29,7 @@ pub(crate) const STATIC_LEN_TAG: u64 = 1 << 63;
 
 /// Byte length of a string: the O(1) `i64` header load at `ptr - HEADER` with
 /// the static-literal tag masked off. Null → 0. Codegen emits a call at
-/// `String.length()` / `byteAt` and every `HashMap<string>` probe; folded as
+/// the `String.length` property / `byteAt` and every `HashMap<string>` probe; folded as
 /// `available_externally`, it inlines to a `load` + `and` at each site.
 ///
 /// The result is clamped to `isize::MAX` (the intrinsic bound of

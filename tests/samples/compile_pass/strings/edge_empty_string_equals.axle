@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// Empty-string boundary via `.equals(...)` (a raw-string `.length()` is
+// Empty-string boundary via `.equals(...)` (a raw-string `.length` is
 // not exercised by any existing sample, so this stays on the confirmed
 // `.equals` surface): an empty literal equals another empty literal,
 // differs from a non-empty one, and concatenating an empty string is the

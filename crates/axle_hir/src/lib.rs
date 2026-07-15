@@ -70,7 +70,7 @@ pub mod visitor;
 // Module re-exports keep the `axle_hir::<module>::…` paths stable after
 // the `query/` + `tables/` grouping, so external consumers are untouched.
 pub use query::{array_fill, control_flow, span_index};
-pub use tables::{builtins, primitive_methods};
+pub use tables::{builtin_properties, builtins, primitive_methods};
 
 // === Re-exports: new HIR ===
 pub use build::{refresh_stmt_ids, refresh_subtree_ids, HirTypeIdRewrite, NodeBuilder};

@@ -1,7 +1,7 @@
 //! `__string_byte_at(s, i)` / `__string_byte_len(s)` — pure-LLVM
 //! byte and BYTE-length primitives over `AxleString`'s null-
-//! terminated buffer. Distinct from `String.length()` (codepoint
-//! count, UTF-8 aware) and `String.byteAt(i)` (bounds-checked,
+//! terminated buffer. Distinct from the `String.length` property
+//! (codepoint count, UTF-8 aware) and `String.byteAt(i)` (bounds-checked,
 //! returns -1 on OOB) — those keep their FFI shims because the
 //! inline lowering doesn't reproduce those semantics.
 //!

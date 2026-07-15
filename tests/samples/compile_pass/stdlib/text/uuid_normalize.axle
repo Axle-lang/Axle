@@ -5,7 +5,7 @@ use std::text::uuid::uuidIsValid;
 
 fn main() : i32 ! ParseException {
     let n : string = uuidNormalize("550E8400-E29B-41D4-A716-446655440000");
-    if (n.length() != 32) { return 1; }
+    if (n.length != 32) { return 1; }
     if (n.contains("-")) { return 2; }
     if (!n.equals("550e8400e29b41d4a716446655440000")) {
         return 3;

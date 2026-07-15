@@ -16,7 +16,7 @@ fn main() : i32 {
     }
 
     // Missing option yields "" per the contract.
-    if (argParseOption("definitely-not-an-option").length() != 0) {
+    if (argParseOption("definitely-not-an-option").length != 0) {
         return 3;
     }
 

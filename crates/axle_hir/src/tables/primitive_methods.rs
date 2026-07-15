@@ -24,7 +24,6 @@ pub struct PrimitiveMethod {
 
 /// The `string` primitive method surface.
 pub const STRING_METHODS: &[PrimitiveMethod] = &[
-    m("length", sym::STRING_LENGTH, HirType::I32),
     m("isEmpty", sym::STRING_IS_EMPTY, HirType::Bool),
     m("isBlank", sym::STRING_IS_BLANK, HirType::Bool),
     m("substring", sym::STRING_SUBSTRING, HirType::String),

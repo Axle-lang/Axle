@@ -695,7 +695,7 @@ fn capturing_owning_value_rejected_with_e0731() {
     let src = r#"
         fn main() : i32 {
             let s : string = "hi";
-            let f : () => i32 = () => s.length();
+            let f : () => i32 = () => s.length;
             return f();
         }
     "#;

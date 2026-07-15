@@ -1,5 +1,6 @@
-//! FFI symbol names for the primitive-receiver method dispatch
-//! (`"abc".length()` / `42.toString()` etc.).
+//! FFI symbol names for the primitive-receiver member dispatch
+//! (`"abc".equals(x)` / the `"abc".length` property / `42.toString()`
+//! etc.).
 //!
 //! `axle/text/text.axle` declares each as `native fn __stringX` /
 //! `native fn __<ty>ToString` ; sema's
