@@ -69,11 +69,12 @@ Emit the IR for a string-heavy program at `-O2` and look for the length
 leaf — it isn't there as a call, because it inlined:
 
 ```console
-$ axle build hot_strings.axle --emit=llvm -O 2 | grep -c 'call.*@axle_string_byte_len'
+$ axle build hot_strings.axle --emit=llvm -O 2 -o hot.ll
+$ grep -c 'call.*@axle_string_byte_len' hot.ll
 0
 ```
 
-Build the same file at `-O0` and the call reappears — the fold is gated
+Emit the same file at `-O0` and the call reappears — the fold is gated
 on optimization, exactly as described above.
 
 ## Refcount and arena: inline from the start
