@@ -6,10 +6,10 @@
 //! like `axle_string_free` (`string_free.rs`) it lives in a self-contained
 //! module compiled two ways from one body: as an ordinary submodule of `marshal`
 //! (the staticlib symbol lld resolves against) and standalone by `build.rs` to
-//! inlinable LLVM IR (`RUNTIME_NATIVE_STRING_LEN_IR`). `axle_codegen` folds that
-//! IR into the user module as `available_externally`, so the length read inlines
-//! to a `load` + mask at the call site instead of crossing the
-//! `libaxle_runtime.a` boundary. One body ⇒ no drift.
+//! inlinable LLVM IR (one entry of `crate::RUNTIME_NATIVE_IR`).
+//! `axle_codegen` folds that IR into the user module as `available_externally`,
+//! so the length read inlines to a `load` + mask at the call site instead of
+//! crossing the `libaxle_runtime.a` boundary. One body ⇒ no drift.
 //!
 //! Depends on **no** external symbol (pure header arithmetic) — the cleanest
 //! possible leaf. `HEADER` / `STATIC_LEN_TAG` are re-stated as literals (the

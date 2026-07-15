@@ -33,6 +33,12 @@
 //!   [`link::link_bitcode_module`]): parse a buffer into a fresh module and
 //!   `link_in_module` it, with the import path re-tagging definitions
 //!   `available_externally` so the optimiser inlines them.
+//! - [`native_ir`] — [`native_ir::NativeIrRegistry`], the named-leaf
+//!   bookkeeping wrapped around `link`'s import path: a back-end registers
+//!   [`native_ir::NativeIrLeaf`]s (a name + a textual-IR blob, possibly
+//!   empty) and folds every registered leaf into a module with one
+//!   [`native_ir::NativeIrRegistry::fold_into`] call instead of hand-rolling
+//!   the loop + naming scheme itself.
 //! - [`strength_reduce`] — pure integer-division magic-multiply constants
 //!   ([`strength_reduce::signed_magic_64`]); the number theory a back-end
 //!   substitutes for a hardware `idiv`, IR-free.
@@ -49,6 +55,7 @@ pub mod diamond;
 pub mod globals;
 pub mod layout;
 pub mod link;
+pub mod native_ir;
 pub mod strength_reduce;
 pub mod target;
 
@@ -68,5 +75,6 @@ pub use link::{
     import_ir_as_available_externally, link_bitcode_module, ModuleLinkError, LL_ATTR_TARGET_CPU,
     LL_ATTR_TARGET_FEATURES,
 };
+pub use native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};
 pub use strength_reduce::signed_magic_64;
 pub use target::{build_machine, TargetMachineError, DEFAULT_CODE_MODEL, DEFAULT_RELOC};

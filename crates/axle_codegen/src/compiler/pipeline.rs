@@ -173,22 +173,20 @@ impl Compiler {
         context: &'ctx Context,
     ) -> Result<(), Vec<CodegenError>> {
         // The mechanism — parse → re-tag `available_externally` (target
-        // attrs stripped) → `link_in_module` — is Axle-agnostic LLVM
-        // plumbing owned by the kernel. The gate above is the Axle
-        // decision (only `-O ≥ 1` runs the inliner; the IR carries the
-        // host layout/triple) and stays here.
+        // attrs stripped) → `link_in_module`, one leaf at a time — is
+        // Axle-agnostic LLVM plumbing owned by the kernel's
+        // `NativeIrRegistry`. The gate below is the Axle decision (only
+        // `-O ≥ 1` runs the inliner; the IR carries the host layout/triple)
+        // and stays here.
         if self.native_ir.is_empty()
             || !self.opt_level.enables_passes()
             || self.effective_target() != crate::TargetSpec::host()
         {
             return Ok(());
         }
-        for (idx, ir) in self.native_ir.iter().enumerate() {
-            let name = format!("native-ir-{}", idx);
-            axle_codegen_kernel::import_ir_as_available_externally(module, context, ir, &name)
-                .map_err(|e| codegen_err_vec(module_link_error(&name, e)))?;
-        }
-        Ok(())
+        self.native_ir
+            .fold_into(module, context)
+            .map_err(|e| codegen_err_vec(module_link_error(e.leaf_name, e.source)))
     }
 
     /// Fold every `extra_bitcodes` blob into `module` so passes see

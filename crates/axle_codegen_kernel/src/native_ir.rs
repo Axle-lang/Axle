@@ -1,0 +1,197 @@
+//! Named inlinable-IR-leaf registry — the L0 mechanism behind "fold this
+//! self-contained blob of textual LLVM IR into the module as
+//! `available_externally` so the optimiser can inline it at its call
+//! sites instead of resolving them across a static-library boundary".
+//!
+//! A back-end (e.g. `axle_codegen`) collects [`NativeIrLeaf`]s from
+//! wherever it sources native hot-path bodies (a runtime crate's
+//! `build.rs` output, in Axle's case) into one [`NativeIrRegistry`] and
+//! folds them all into a destination module with a single
+//! [`NativeIrRegistry::fold_into`] call. The registry is pure bookkeeping
+//! over [`crate::link::import_ir_as_available_externally`] — it decides
+//! nothing about *when* to fold (gating on optimisation level / target is
+//! the back-end's policy) and knows nothing about what a leaf's body does;
+//! it only carries named blobs and folds them in registration order.
+
+use inkwell::context::Context;
+use inkwell::module::Module;
+
+use crate::link::{import_ir_as_available_externally, ModuleLinkError};
+
+/// One named blob of self-contained textual LLVM IR to fold into a
+/// module as `available_externally`. `ir` may be empty — e.g. the
+/// producing build script could not run its native compiler — in which
+/// case the leaf is a documented no-op rather than a special case the
+/// caller must handle.
+#[derive(Debug, Clone, Copy)]
+pub struct NativeIrLeaf {
+    /// Label surfaced in LLVM's own parse/link diagnostics and in
+    /// [`NativeIrFoldError`] — not otherwise interpreted.
+    pub name: &'static str,
+    /// Textual, NUL-terminated LLVM IR, or empty for a no-op leaf.
+    pub ir: &'static [u8],
+}
+
+impl NativeIrLeaf {
+    /// Construct a leaf. `ir` empty is valid — it folds to nothing.
+    pub const fn new(name: &'static str, ir: &'static [u8]) -> Self {
+        Self { name, ir }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.ir.is_empty()
+    }
+}
+
+/// A [`NativeIrLeaf`] that failed to fold, carrying its name alongside
+/// the kernel's [`ModuleLinkError`] so the caller's diagnostic can name
+/// the offending leaf without the kernel formatting a message itself
+/// (CONV-008 stays the back-end's responsibility).
+#[derive(Debug)]
+pub struct NativeIrFoldError {
+    /// The [`NativeIrLeaf::name`] that failed to fold.
+    pub leaf_name: &'static str,
+    /// Why it failed — parse or link.
+    pub source: ModuleLinkError,
+}
+
+/// Ordered collection of [`NativeIrLeaf`]s folded into a destination
+/// module in one pass. Registering an empty leaf is a transparent no-op,
+/// so a caller sourcing a leaf whose backing build step failed need not
+/// special-case it — the call site stays out-of-line, a perf difference
+/// only.
+#[derive(Debug, Clone, Default)]
+pub struct NativeIrRegistry {
+    leaves: Vec<NativeIrLeaf>,
+}
+
+impl NativeIrRegistry {
+    /// An empty registry — folding it is a no-op.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Register one leaf. A no-op if [`NativeIrLeaf::ir`] is empty.
+    pub fn register(&mut self, leaf: NativeIrLeaf) {
+        if !leaf.is_empty() {
+            self.leaves.push(leaf);
+        }
+    }
+
+    /// True when no non-empty leaf has been registered.
+    pub fn is_empty(&self) -> bool {
+        self.leaves.is_empty()
+    }
+
+    /// Count of non-empty leaves registered so far — lets a caller derive
+    /// a stable per-leaf label (e.g. `native-ir-{len}`) without keeping
+    /// its own counter in sync with [`NativeIrRegistry::register`]'s
+    /// empty-skip behaviour.
+    pub fn len(&self) -> usize {
+        self.leaves.len()
+    }
+
+    /// Fold every registered leaf into `dest` as `available_externally`
+    /// (see [`import_ir_as_available_externally`]), in registration
+    /// order.
+    ///
+    /// # Errors
+    /// The first leaf that fails to parse or link, as a
+    /// [`NativeIrFoldError`] naming it.
+    pub fn fold_into<'ctx>(
+        &self,
+        dest: &Module<'ctx>,
+        ctx: &'ctx Context,
+    ) -> Result<(), NativeIrFoldError> {
+        for leaf in &self.leaves {
+            import_ir_as_available_externally(dest, ctx, leaf.ir, leaf.name).map_err(|source| {
+                NativeIrFoldError {
+                    leaf_name: leaf.name,
+                    source,
+                }
+            })?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inkwell::module::Linkage;
+
+    /// A tiny self-contained `i32 @leaf_fn(i32)` module, textual IR,
+    /// NUL-terminated (the parser's invariant) — same shape as a real
+    /// `build.rs`-produced leaf.
+    const LEAF_IR: &str = "define i32 @leaf_fn(i32 %x) {\n  ret i32 %x\n}\n\0";
+
+    /// Registering and folding one leaf must re-tag its definition
+    /// `available_externally` in the destination module — the state
+    /// LLVM's inliner requires to fold the call instead of leaving it
+    /// pointing at an external declaration.
+    ///
+    /// `dest` first carries a bare *declaration* of `leaf_fn` (mirroring a
+    /// real compile: the user module already emits `call @axle_shared_free`
+    /// before the native-IR fold runs) — LLVM's linker only imports an
+    /// `available_externally` definition when the destination actually
+    /// references the symbol; an entirely unreferenced leaf has nothing to
+    /// attach to and is dropped, which would make this test vacuous.
+    #[test]
+    fn test_fold_into_registered_leaf_becomes_available_externally() {
+        let ctx = Context::create();
+        let dest = ctx.create_module("dest");
+        let i32t = ctx.i32_type();
+        dest.add_function("leaf_fn", i32t.fn_type(&[i32t.into()], false), None);
+
+        let mut registry = NativeIrRegistry::new();
+        registry.register(NativeIrLeaf::new("leaf", LEAF_IR.as_bytes()));
+
+        registry
+            .fold_into(&dest, &ctx)
+            .expect("a well-formed leaf must fold");
+
+        let f = dest
+            .get_function("leaf_fn")
+            .expect("folded leaf must define leaf_fn in dest");
+        assert_eq!(
+            f.get_linkage(),
+            Linkage::AvailableExternally,
+            "a folded leaf's definition must be available_externally so the \
+             inliner treats it as inlinable rather than a competing symbol"
+        );
+        assert!(
+            f.count_basic_blocks() > 0,
+            "the folded leaf must carry a body (not stay a bare declaration)"
+        );
+    }
+
+    /// An empty leaf registers as a no-op — the registry stays empty and
+    /// folding it does nothing (the documented behaviour for a leaf whose
+    /// producing build step didn't run).
+    #[test]
+    fn test_register_empty_leaf_is_noop() {
+        let mut registry = NativeIrRegistry::new();
+        registry.register(NativeIrLeaf::new("empty", &[]));
+        assert!(
+            registry.is_empty(),
+            "registering an empty-IR leaf must not add an entry"
+        );
+    }
+
+    /// Unparsable IR surfaces as a [`NativeIrFoldError`] naming the
+    /// offending leaf, not a panic.
+    #[test]
+    fn test_fold_into_bad_ir_returns_named_error() {
+        let ctx = Context::create();
+        let dest = ctx.create_module("dest");
+
+        let mut registry = NativeIrRegistry::new();
+        registry.register(NativeIrLeaf::new("broken", b"not valid llvm ir\0"));
+
+        let err = registry
+            .fold_into(&dest, &ctx)
+            .expect_err("malformed IR must not fold silently");
+        assert_eq!(err.leaf_name, "broken");
+        assert!(matches!(err.source, ModuleLinkError::Parse(_)));
+    }
+}

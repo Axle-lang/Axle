@@ -55,17 +55,25 @@ use crate::shared_obj::{layout_for, release_weak, Header, ALIGN, HEADER_SIZE};
 use std::alloc::alloc;
 use std::sync::atomic::{fence, Ordering};
 
-// `Header` / `layout_for` / `release_weak` / `axle_shared_free` live in
-// `shared_obj` so one body serves both the staticlib symbol and the inlinable
-// bitcode `axle_codegen` folds into user code. `shared_obj` re-states
-// `HEADER_SIZE` / `ALIGN` as literals (it must build standalone); the asserts
-// here tie them back to the canonical limits so a divergence fails the build.
+// `Header` / `layout_for` / `release_weak` / `axle_shared_free` and two of
+// the three `Weak<T>` lifecycle fns live in `shared_obj` so one body serves
+// both the staticlib symbol and the inlinable bitcode `axle_codegen` folds
+// into user code. `shared_obj` re-states `HEADER_SIZE` / `ALIGN` as literals
+// (it must build standalone); the asserts here tie them back to the
+// canonical limits so a divergence fails the build.
 const _: () = assert!(HEADER_SIZE == axle_common::limits::SHARED_HEADER_SIZE);
 const _: () = assert!(ALIGN == axle_common::limits::SHARED_ALLOC_ALIGN);
 
-// Re-exported so `axle_runtime::refcount::axle_shared_free` keeps resolving:
-// every caller still names it here, but the body is single-sourced next door.
-pub use crate::shared_obj::axle_shared_free;
+// Re-exported so `axle_runtime::refcount::axle_shared_free` /
+// `axle_shared_downgrade` / `axle_weak_upgrade` keep resolving: every caller
+// still names them here, but each body is single-sourced next door in
+// `shared_obj` so it rides the same self-contained IR leaf `build.rs`
+// compiles to `runtime_native_alloc.ll` for `axle_codegen`'s
+// `available_externally` fold. `axle_weak_decrement` is defined in this
+// file instead — see `shared_obj`'s module doc for why it deliberately
+// stays out of that leaf (a `mergefunc`/`available_externally` alias
+// collision with `axle_shared_free` at `-O ≥ 2`).
+pub use crate::shared_obj::{axle_shared_downgrade, axle_shared_free, axle_weak_upgrade};
 
 /// Allocate `size` bytes for a shared object.
 ///
@@ -204,35 +212,17 @@ pub extern "C" fn axle_refcount_decrement(user_ptr: *mut u8) -> i32 {
     }
 }
 
-/// `Shared<T>::downgrade()` — create a `Weak<T>` from a live shared
-/// handle. Bumps the weak count and returns the same pointer (a `Weak`
-/// aliases the block). Caller guarantees the strong count is non-zero
-/// (a `Weak` is only taken from a live `Shared`). No-op returns null if
-/// `user_ptr` is null.
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
-#[no_mangle]
-pub extern "C" fn axle_shared_downgrade(user_ptr: *mut u8) -> *mut u8 {
-    if user_ptr.is_null() {
-        return std::ptr::null_mut();
-    }
-    // SAFETY: live `Shared` invariant; header is valid.
-    unsafe {
-        let header = user_ptr.sub(HEADER_SIZE) as *const Header;
-        // `Relaxed` suffices (mirrors `std`'s `Weak` clone): a live
-        // strong ref already pins the block, and the weak counter guards
-        // no payload — the block's teardown is ordered by the `Release`
-        // on the final weak `fetch_sub` + the `Acquire` fence in
-        // `release_weak`, not by this increment.
-        let prev = (*header).weak.fetch_add(1, Ordering::Relaxed);
-        if prev == u32::MAX {
-            std::process::abort();
-        }
-    }
-    user_ptr
-}
-
 /// `Weak<T>` drop — release one weak reference, freeing the block when it
 /// was the last. No-op if `user_ptr` is null.
+///
+/// Kept here rather than folded into the `shared_obj` native-IR leaf: with
+/// debug assertions stripped (the leaf's standalone build flags) this body
+/// is byte-identical to [`axle_shared_free`]'s, and folding both in as
+/// `available_externally` lets `-O ≥ 2`'s `mergefunc` pass try to replace
+/// one with a `GlobalAlias` pointing at the other — invalid IR
+/// (`available_externally` is not an alias-able definition). Staying a
+/// plain staticlib symbol keeps the call correct, just not inlined; see
+/// `shared_obj`'s module doc for the full account.
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[no_mangle]
 pub extern "C" fn axle_weak_decrement(user_ptr: *mut u8) {
@@ -247,42 +237,6 @@ pub extern "C" fn axle_weak_decrement(user_ptr: *mut u8) {
     );
     // SAFETY: `user_ptr` originated from `axle_shared_alloc`.
     unsafe { release_weak(user_ptr) }
-}
-
-/// `Weak<T>::upgrade()` — recover a `Shared<T>` if the payload is still
-/// alive. CAS-bumps the strong count only while it is non-zero; returns
-/// the same pointer on success, null when the payload has been dropped.
-/// No-op returns null if `user_ptr` is null.
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
-#[no_mangle]
-pub extern "C" fn axle_weak_upgrade(user_ptr: *mut u8) -> *mut u8 {
-    if user_ptr.is_null() {
-        return std::ptr::null_mut();
-    }
-    // SAFETY: the block is kept alive by this weak ref, so the header is
-    // valid even after the payload was dropped (strong == 0).
-    unsafe {
-        let header = user_ptr.sub(HEADER_SIZE) as *const Header;
-        let strong = &(*header).strong;
-        let mut cur = strong.load(Ordering::Relaxed);
-        loop {
-            if cur == 0 {
-                // Payload already dropped — cannot resurrect.
-                return std::ptr::null_mut();
-            }
-            // Abort-on-overflow, mirroring `axle_refcount_increment` /
-            // `axle_shared_downgrade`: a wrap to zero would let the next
-            // decrement free still-live data. `u32::MAX` live strong refs is
-            // unreachable in practice; the branch is never taken.
-            let Some(next) = cur.checked_add(1) else {
-                std::process::abort()
-            };
-            match strong.compare_exchange_weak(cur, next, Ordering::Acquire, Ordering::Relaxed) {
-                Ok(_) => return user_ptr,
-                Err(actual) => cur = actual,
-            }
-        }
-    }
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────

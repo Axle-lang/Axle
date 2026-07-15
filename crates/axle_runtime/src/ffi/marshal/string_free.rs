@@ -4,10 +4,11 @@
 //! like `axle_shared_free` (`mem/shared_obj.rs`) it lives in a self-contained
 //! module compiled two ways from one body: as an ordinary submodule of
 //! `marshal` (the staticlib symbol lld resolves against) and standalone by
-//! `build.rs` to inlinable LLVM IR (`RUNTIME_NATIVE_STRING_IR`). `axle_codegen`
-//! folds that IR into the user module as `available_externally`, so the free
-//! path inlines at the call site instead of crossing the `libaxle_runtime.a`
-//! boundary. Both artefacts come from this one body, so there is no drift.
+//! `build.rs` to inlinable LLVM IR (one entry of `crate::RUNTIME_NATIVE_IR`).
+//! `axle_codegen` folds that IR into the user module as `available_externally`,
+//! so the free path inlines at the call site instead of crossing the
+//! `libaxle_runtime.a` boundary. Both artefacts come from this one body, so
+//! there is no drift.
 //!
 //! Depends only on the C `free` symbol (declared directly, not via the `libc`
 //! crate, so the file compiles standalone — the buffer was `libc::malloc`'d, so
