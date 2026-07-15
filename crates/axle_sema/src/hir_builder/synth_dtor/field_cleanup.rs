@@ -139,6 +139,7 @@ pub(crate) fn field_cleanup_stmt_with_receiver(
                 HirExprKind::RefcountDec {
                     class_id: field.ty.peel_class_id(),
                     inner: Box::new(field_expr),
+                    atomicity: Default::default(),
                 },
             );
             HirStmt::new(HirStmtKind::Expression(dec), span)

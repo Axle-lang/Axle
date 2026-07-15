@@ -2,8 +2,8 @@
  * std/text — string operations and parsing.
  *
  * Free functions over the primitive `string` type, backing the
- * `string` methods (`.length()`, `.equals()`, `.byteAt()`, …) the
- * compiler lowers onto them.
+ * `string` members (the `.length` property, `.equals()`, `.byteAt()`, …)
+ * the compiler lowers onto them.
  *
  * The byte-level operations (search, comparison, slicing by character
  * index, formatting, the polynomial hash) are pure Axle, built on the

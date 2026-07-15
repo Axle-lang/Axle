@@ -73,6 +73,42 @@ than a CAS loop : it's cheaper on every architecture we target
 (one atomic op vs a retry loop), and the rarely-taken last-drop
 branch is colder than the common `count > 1` path.
 
+## Atomic only when the object can cross a thread
+
+The ordering table above describes the **atomic** variant. You do not
+always pay for it. Atomicity is elected **per class**, at compile time,
+by a thread-locality analysis in sema:
+
+- A `Shared<T>` class is **thread-local** unless one of its instances can
+  reach a second thread. Sema seeds "reaches another thread" from every
+  `spawn` (its arguments and the resolved target's parameters / return /
+  receiver) plus — conservatively — every `native` FFI boundary, then
+  closes the set over class field graphs by fixpoint: if a thread-reachable
+  class owns a `Shared`/`Weak` field, that field's class escapes too.
+- For a class in the thread-local set, `inc`/`dec` lower to a plain
+  `load` / `add` / `store` with **no** `lock` prefix and **no** `Acquire`
+  fence on the last drop. For every other class, you get the atomic
+  sequence above.
+
+The decision is keyed on the class (its `TypeId`), never on a pointer or a
+binding — so it is automatically sound under aliasing and reassignment: two
+handles to the same object always share the class, hence the same
+atomicity. The header layout is identical either way (still 16 B), as is the
+overflow guard and the drop diamond; only the three instructions change.
+
+You can watch it happen. A `Shared<T>` graph churned in a single thread
+compiles to zero atomic operations:
+
+```console
+$ axle build shared_local.axle --emit=llvm | grep -c atomicrmw
+0
+```
+
+Send the same graph through a `spawn` and the counter goes atomic again —
+the `lock`-prefixed `atomicrmw` and the last-drop `fence` reappear, exactly
+where correctness needs them and nowhere else. In other words: you pay for
+atomic reference counting only when the object actually crosses a thread.
+
 ## Overflow
 
 The `inc` path checks the pre-increment value and calls

@@ -262,20 +262,14 @@ fn read_only_carrier_children(e: &HirExpr) -> Vec<&HirExpr> {
 fn read_only_carrier_children_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
     let mut out = Vec::new();
     match &mut e.kind {
-        HirExprKind::Index(ix) => {
-            if ix.idx.is_read_only_expr() {
-                out.push(ix.idx.as_mut());
-            }
+        HirExprKind::Index(ix) if ix.idx.is_read_only_expr() => {
+            out.push(ix.idx.as_mut());
         }
-        HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
-            if f.receiver.is_read_only_expr() {
-                out.push(f.receiver.as_mut());
-            }
+        HirExprKind::Field(f) | HirExprKind::SafeField(f) if f.receiver.is_read_only_expr() => {
+            out.push(f.receiver.as_mut());
         }
-        HirExprKind::Cast(c) => {
-            if c.expr.is_read_only_expr() {
-                out.push(c.expr.as_mut());
-            }
+        HirExprKind::Cast(c) if c.expr.is_read_only_expr() => {
+            out.push(c.expr.as_mut());
         }
         HirExprKind::Call(c) => {
             for a in &mut c.args {

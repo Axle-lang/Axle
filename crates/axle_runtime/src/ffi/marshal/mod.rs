@@ -67,6 +67,14 @@ pub use string_free::axle_string_free;
 const _: () = assert!(string_free::HEADER == axle_common::limits::STRING_HEADER_SIZE as usize);
 const _: () = assert!(string_free::STATIC_LEN_TAG == axle_common::limits::STRING_STATIC_LEN_TAG);
 
+// `axle_string_byte_len` — the O(1) header read — is likewise single-sourced in
+// `string_len` so the one body serves both the staticlib symbol and the
+// inlinable IR leaf folded into user code.
+mod string_len;
+pub use string_len::axle_string_byte_len;
+const _: () = assert!(string_len::HEADER == axle_common::limits::STRING_HEADER_SIZE as usize);
+const _: () = assert!(string_len::STATIC_LEN_TAG == axle_common::limits::STRING_STATIC_LEN_TAG);
+
 /// Byte size of the length header that precedes every string payload.
 const HEADER: usize = axle_common::limits::STRING_HEADER_SIZE as usize;
 
@@ -316,63 +324,16 @@ impl AxleString {
     }
 
     /// Byte length (not codepoint count) — an O(1) `i64` load of the
-    /// length header at `ptr - 8`, not a `strlen` scan.
+    /// length header at `ptr - 8`, not a `strlen` scan. Single-sourced
+    /// through [`string_len::axle_string_byte_len`] (also the inlinable
+    /// native-IR leaf), so the null-guard + header-mask + clamp live once.
     pub fn len(&self) -> usize {
-        if self.ptr.is_null() {
-            return 0;
-        }
-        // SAFETY: header invariant — `alloc_string` wrote the `i64` length
-        // 8 bytes before the data pointer (malloc is ≥ 8-aligned).
-        let raw = unsafe { *(self.ptr.sub(HEADER) as *const i64) };
-        decode_byte_len(raw) as usize
+        string_len::axle_string_byte_len(self.ptr) as usize
     }
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
-}
-
-/// O(1) byte length of an Axle `string` — a load of the `i64` length
-/// header at `ptr - 8`, not a `strlen` scan. The runtime ABI entry point
-/// stdlib `.axle` text code binds to (`@link_name("axle_string_byte_len")`)
-/// so `length` / `byteAt` / `StringBuilder` / the hand-rolled parsers read
-/// a byte count in constant time. Returns 0 on null; the static-literal
-/// tag is masked off via [`decode_byte_len`] (mirrors [`AxleString::len`]).
-///
-/// The byte length lives in the runtime because the runtime owns the
-/// string layout (`alloc_string`) — same home as [`axle_string_free`],
-/// which also addresses the header.
-///
-/// # Safety
-/// `ptr` is null OR a data pointer from [`alloc_string`] (the only string
-/// allocator), so the `i64` header 8 bytes before it is valid and aligned.
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
-#[no_mangle]
-pub extern "C" fn axle_string_byte_len(ptr: *const c_char) -> i64 {
-    if ptr.is_null() {
-        return 0;
-    }
-    // SAFETY: header invariant — the `i64` length sits 8 bytes before the
-    // data pointer (`alloc_string`; malloc is ≥ 8-aligned).
-    let raw = unsafe { *(ptr.sub(HEADER) as *const i64) };
-    decode_byte_len(raw)
-}
-
-/// Recover a string's byte length from its raw `i64` header word.
-///
-/// The high bit (`STRING_STATIC_LEN_TAG`) marks a static-literal buffer
-/// and is masked off; the low 63 bits are the length for both owned and
-/// literal strings. The result is clamped to `isize::MAX`, which bounds
-/// only the *intrinsic* UB of `slice::from_raw_parts` (it requires
-/// `len <= isize::MAX`). It does **not** guarantee the length is
-/// in-bounds for the real allocation: a corrupt header carrying, say,
-/// `1_000_000_000` (< `isize::MAX`) on a 10-byte buffer still yields an
-/// out-of-bounds read downstream. The genuine safety rests on the header
-/// being intact, which holds for every well-formed string.
-#[inline]
-fn decode_byte_len(raw: i64) -> i64 {
-    let len = (raw as u64) & !axle_common::limits::STRING_STATIC_LEN_TAG;
-    len.min(isize::MAX as u64) as i64
 }
 
 // NOTE: `AxleString` deliberately does *not* implement `Drop`.

@@ -81,6 +81,10 @@ Per-function bindings + class/method context.
   into the HIR's own locals table, so `current_local(id)` is an O(1)
   index instead of a per-expression linear scan.
 - `current_fn_uses_arena: bool` — mirror of `HirFunction.uses_arena`.
+- `current_fn_arena_mark: Option<IntValue<'ctx>>` — the `axle_arena_mark`
+  snapshot taken in this function's entry block, rewound to on every exit
+  edge (`emit_arena_rewind_if_used`). Distinct from `LoopContext::arena_mark`,
+  which is the per-loop-iteration mark.
 - `current_fn_is_program_entry: bool` — set from the HIR
   (`name == fn_name::MAIN`) so the unwind terminator doesn't depend on
   LLVM-side mangling.
@@ -161,6 +165,10 @@ values.
 - `gep_cache: HashMap<GepCacheKey, PointerValue<'ctx>>` — GEP CSE.
 - `gep_value_cache: HashMap<u64, BasicValueEnum<'ctx>>` — GEP
   store-forwarding.
+- `field_load_cache: HashMap<u64, BasicValueEnum<'ctx>>` — per-block
+  `obj.field` read-forwarding (`cg.cached_field_load` / `seed_field_load`
+  in `mem/field.rs`). Distinct from `gep_value_cache`: it stores the
+  HIR-typed loaded value, not the storage-typed one.
 - `arith_cache: HashMap<ArithCacheKey, BasicValueEnum<'ctx>>` —
   arithmetic CSE.
 - `cast_cache: HashMap<CastCacheKey, BasicValueEnum<'ctx>>` — CSE

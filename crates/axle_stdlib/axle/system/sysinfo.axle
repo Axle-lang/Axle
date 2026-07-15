@@ -36,9 +36,9 @@ native fn exePath() : string;
  */
 fn username() : string {
     let user : string = getEnv("USER");
-    if (user.length() > 0) { return user; }
+    if (user.length > 0) { return user; }
     let logname : string = getEnv("LOGNAME");
-    if (logname.length() > 0) { return logname; }
+    if (logname.length > 0) { return logname; }
     return getEnv("USERNAME");
 }
 

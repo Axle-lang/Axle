@@ -51,7 +51,12 @@ pub enum ArrayElementCleanup {
     /// only releases storage; the user destructor is the compiler's
     /// responsibility, so the class id rides here for codegen to look up.
     /// `None` for a `Shared<U>` whose `U` has no destructor (POD payload).
-    RefcountDec(Option<TypeId>),
+    ///
+    /// The second field is the atomic-vs-plain decrement shape — see
+    /// [`crate::HirExprKind::RefcountInc`]'s `atomicity` contract. Defaults
+    /// to [`crate::RefcountAtomicity::Atomic`]; `hir_analyses::thread_locality`
+    /// stamps [`crate::RefcountAtomicity::Plain`] in place.
+    RefcountDec(Option<TypeId>, crate::RefcountAtomicity),
     /// User class with a `drop()` destructor — the destructor is called
     /// on every non-null slot, followed by `libc::free(slot)`, before
     /// the buffer is freed.
@@ -122,7 +127,7 @@ impl ArrayElementCleanup {
             // Carry the inner class id only when it owns a destructor, so
             // codegen runs it before `axle_shared_free` on the last drop.
             let class = elem.peel_class_id().filter(|&c| has_dtor(c));
-            return Self::RefcountDec(class);
+            return Self::RefcountDec(class, crate::RefcountAtomicity::default());
         }
         if let Some(class) = elem.peel_class_id() {
             if has_dtor(class) {
@@ -466,7 +471,10 @@ mod tests {
         // refcount path so codegen fires the dtor before shared_free.
         let got =
             ArrayElementCleanup::classify(&elem, |c| c == class, StringElemOwnership::Borrowed);
-        assert_eq!(got, ArrayElementCleanup::RefcountDec(Some(class)));
+        assert_eq!(
+            got,
+            ArrayElementCleanup::RefcountDec(Some(class), crate::RefcountAtomicity::default())
+        );
     }
 
     #[test]
@@ -475,7 +483,10 @@ mod tests {
         let elem = HirType::HeapShared(Box::new(HirType::User(class)));
         // No destructor on the inner class → refcount path with no id.
         let got = ArrayElementCleanup::classify(&elem, |_| false, StringElemOwnership::Borrowed);
-        assert_eq!(got, ArrayElementCleanup::RefcountDec(None));
+        assert_eq!(
+            got,
+            ArrayElementCleanup::RefcountDec(None, crate::RefcountAtomicity::default())
+        );
     }
 
     #[test]

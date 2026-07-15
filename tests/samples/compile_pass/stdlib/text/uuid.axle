@@ -8,7 +8,7 @@ fn main() : i32 {
     let u : string = uuidV4();
     if (!uuidIsValid(u)) { return 1; }
     if (uuidIsValid("not-a-uuid")) { return 2; }
-    if (uuidV4Hex().length() != 32) { return 3; }
-    if (u.length() != 36) { return 4; }
+    if (uuidV4Hex().length != 32) { return 3; }
+    if (u.length != 36) { return 4; }
     return 0;
 }

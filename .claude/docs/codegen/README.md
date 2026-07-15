@@ -18,9 +18,13 @@ Compiler::new(module_name: impl Into<String>) -> Self
     .with_stdlib(meta: StdlibMetadata)     -> Self   // override default metadata
     .with_opt_level(level: OptLevel)       -> Self
     .with_internal_linkage_default(on)     -> Self   // stamp `Linkage::Internal` on user fns
-    .with_extra_bitcode(bc: &'static [u8]) -> Self   // fold stdlib/runtime bitcode before emit
+    .with_extra_bitcode(bc: &'static [u8]) -> Self   // fold Axle-defined stdlib/runtime bitcode verbatim
+    .with_native_ir_leaves(leaves: &[(&str, &[u8])]) -> Self  // fold native hot leaves as `available_externally` (inlinable)
     .with_link_lib(lib)                    -> Self   // external lib (`-l` / `/DEFAULTLIB:`)
     .with_lib_path(dir)                    -> Self   // search dir (`-L` / `/LIBPATH:`)
+    .with_reloc_mode(reloc: RelocMode)      -> Self   // pin the reloc model, wins over with_final_exe
+    .with_final_exe(on: bool)               -> Self   // final linked ELF/Linux exe → RelocMode::Static (`-no-pie`)
+    .with_target_cpu_attrs(cpu, features)  -> Self   // explicit `--target-cpu`/`--target-features` override
     .opt_level(&self)                      -> OptLevel  // accessor
 
 // Terminal emitters (compiler/emit.rs)
@@ -41,7 +45,14 @@ folds `STDLIB_BITCODE` + `RUNTIME_BITCODE` in, and
 `compiler/pipeline.rs::prepare_user_module` links every blob into the
 user module (then prunes dead externals) before the pass pipeline runs.
 `bitcode_link.rs` exposes the public `link_with_stdlib` /
-`merge_bitcodes` helpers for the single-blob (test) path.
+`merge_bitcodes` helpers for the single-blob (test) path. Separately,
+`with_native_ir_leaves` (fed `axle_runtime::RUNTIME_NATIVE_IR`) registers
+native (Rust) hot leaves that are *also* defined in the linked staticlib —
+`prepare_user_module` folds them as `available_externally` (gated to
+`-O ≥ 1` on a host target) so the optimizer inlines them instead of
+calling across the `libaxle_runtime.a` boundary; see
+[`optimization/overview.md`](optimization/overview.md) §"Inlining native
+runtime hot leaves".
 
 ## Layer
 

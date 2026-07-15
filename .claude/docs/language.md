@@ -846,6 +846,41 @@ handles are one-shot (E0510 covers `join` and `await`); `.isAlive()`
 does not consume. See
 [`codegen/lowering/concurrency.md`](codegen/lowering/concurrency.md).
 
+## Closures
+
+`(params) => expr` (or `(params) => { stmts }`) is a first-class function
+value:
+
+```axle
+let add = (x : i32, y : i32) => x + y;   // non-capturing
+let r : i32 = add(2, 3);                 // 5
+```
+
+A **non-capturing** lambda (reads nothing from its enclosing scope) hoists
+to a plain top-level function — `add` above is exactly a named `fn` in
+disguise, with no closure environment at all.
+
+A lambda that reads an outer binding **captures** it, by value:
+
+```axle
+fn make_adder(n : i32) : (i32) => i32 {
+    return (x : i32) => x + n;   // captures `n` by value
+}
+```
+
+Captures are restricted to **by-value scalars** (Stage 1) and `Shared<T>`
+handles (Stage 2 — co-owned into the closure's environment, its refcount
+balanced like any other alias). Each restriction below has its own
+diagnostic:
+
+| Rejected shape | Error |
+|---|---|
+| Capturing an owning / non-scalar value by value | E0731 |
+| Writing to a captured binding (captures are by value; the write would not be visible outside the lambda) | E0733 |
+| A capturing closure flowing into `spawn`, or held live across `await` (its environment could outlive the creating frame) | E0734 |
+| An untyped parameter with no inferable type (no expected function-type context) | E0730 |
+| `async (params) => body`, a lambda referencing `self`, or a nested capturing closure | E0700 |
+
 ## Parsed but not implemented
 
 Several constructs parse and type-check, then sema rejects them with a
@@ -853,7 +888,7 @@ spanned error because codegen has no lowering for them yet:
 
 | Construct | Example | Error |
 |---|---|---|
-| Lambda / closure | `let add = (x : i32, y : i32) => x + y;` | E0700 |
+| `async (params) => body` lambda, `self`-referencing or nested-capturing lambda | — | E0700 |
 | `async { … }` expression block | `let f = async { compute() };` | E0701 |
 | Try-with-resources | `try (let f = open(p)) { … }` | E0703 |
 | Nested type declaration (`class` / `struct` in a fn body) | — | E0705 |
@@ -930,8 +965,9 @@ fn main() : i32 {
 }
 ```
 
-Lambdas are gated on closure conversion + dispatch ABI; async *blocks*
-(unlike `async fn`, which is shipped) need the same closure capture. See
+Non-async lambdas ship (see §Closures); an `async { … }` expression
+*block* (unlike `async fn`, which is shipped) needs the same closure
+capture as an `async` lambda, so both stay E0700/E0701-gated. See
 [`.claude/roadmap/remaining.md`](../roadmap/remaining.md).
 
 ## C interop

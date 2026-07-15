@@ -204,6 +204,18 @@ pub struct HirProgram {
     /// correct, just unoptimised. Rebuilt every compile; not serialised.
     pub div_guard_safe: std::collections::HashSet<HirNodeId>,
 
+    /// `HirNodeId`s of integer expressions the `range` analysis proved
+    /// `>= 0` — loop-carried LCG values and non-negative-dividend remainders
+    /// (`seed % size64`). Recorded only at the two positions codegen reads:
+    /// a `Call` argument (codegen emits `llvm.assume(arg >= 0)` so the
+    /// inlined accessor's `index < 0` guard and its `T | null` collapse) and
+    /// a `Div` / `Mod` operand (codegen picks `urem` / `udiv` when *both*
+    /// operands are listed). Sema's `hir_analyses::range` is the sole writer;
+    /// an empty set (the default, and what an un-run pass leaves) keeps every
+    /// guard and the signed form — correct, just unoptimised. Rebuilt every
+    /// compile; not serialised (mirrors [`Self::div_guard_safe`]).
+    pub nonneg_values: std::collections::HashSet<HirNodeId>,
+
     /// Per `Call` expression (`HirNodeId`), the owned-local scope-exit
     /// cleanups that were active at that call point, in LIFO drop order.
     /// When a callee throws and the exception propagates out of the
@@ -363,6 +375,32 @@ pub struct HirProgram {
     /// same compilation; `HirProgram` is never serialised, so no persisted
     /// form carries it.
     pub owned_string_array_fields: std::collections::HashSet<(TypeId, u32)>,
+
+    /// Class `TypeId`s whose `Shared<T>` handle is **proven** to never
+    /// cross a `spawn` boundary — the handle is never captured into a
+    /// `spawn` argument or a `spawn` callee's retained parameter/return,
+    /// never handed to a `native`-bodied function (the FFI thread
+    /// channel), and unreachable from any class a `spawn` DOES touch
+    /// through the field graph. Per-**class**, not per-allocation: two
+    /// aliases of the same class resolve the same fact, so aliasing /
+    /// reassignment can never inc atomically at one site and
+    /// non-atomically at another.
+    ///
+    /// This is the raw per-class fact; the primary consumer is
+    /// [`crate::RefcountAtomicity`], **stamped directly onto** every
+    /// `RefcountInc` / `RefcountDec` node and `ArrayElementCleanup::RefcountDec`
+    /// slot cleanup from this same set (CONV-001: codegen's hot refcount
+    /// emitters read that stamped field, no table lookup). This set stays
+    /// on the program only for the handful of codegen sites with **no**
+    /// HIR refcount node to stamp — a bare-pointer inc/dec on a value
+    /// already in hand (a closure capture, an env-drop,
+    /// `Shared::try_unwrap`) — via `ProgramCodegen::refcount_atomicity`.
+    /// Empty (the default) keeps every class on the atomic path, so an
+    /// un-run pass — or a class this analysis cannot prove confined — is
+    /// always correct, merely unoptimised. Populated by
+    /// `axle_sema::hir_analyses::thread_locality`. Rebuilt every compile;
+    /// not serialised.
+    pub thread_local_shared_classes: std::collections::HashSet<TypeId>,
 }
 
 impl HirProgram {

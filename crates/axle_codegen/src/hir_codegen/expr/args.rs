@@ -8,10 +8,12 @@
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::resolve::ctx_hint;
+use crate::hir_codegen::optimization::intrinsics::assume;
 use crate::hir_codegen::slot;
 use crate::labels;
 use axle_hir::{HirExpr, HirExprKind};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
+use inkwell::IntPredicate;
 
 /// Lower a slice of HIR expression args into the
 /// `BasicMetadataValueEnum` shape `Builder::build_call` expects.
@@ -71,6 +73,7 @@ fn lower_arg<'ctx>(
         return array_arg_pointer(cg, arg);
     }
     let v = cg.lower_expr(arg)?;
+    assume_nonneg_if_stamped(cg, arg, v)?;
     // An enum-typed argument must reach the callee in the wrapper-struct
     // shape the parameter declares. A nullary variant literal lowers to
     // the bare tag, so lift it to `%T.<Enum>` (a no-op when the value is
@@ -84,6 +87,30 @@ fn lower_arg<'ctx>(
     // `calls::signature`), and an already-nullable argument arrives in
     // the target shape. So no nullable boundary coercion is needed here.
     crate::hir_codegen::aggregates::coerce_enum_boundary(cg, &arg.ty, v)
+}
+
+/// When sema's `range` analysis proved this integer argument `>= 0`
+/// (`nonneg_values`), emit `assume(arg >= 0)` right before the call. After
+/// LLVM inlines an accessor like `ArrayList.get`, that fact dominates its
+/// `index < 0` guard, so the guard — and the `T | null` it feeds — fold away.
+/// A no-op for an unproven arg or a non-integer value: codegen reads the
+/// stamped set and re-derives nothing (CONV-001).
+fn assume_nonneg_if_stamped<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    arg: &HirExpr,
+    v: BasicValueEnum<'ctx>,
+) -> Result<(), CodegenError> {
+    if !cg.hir.nonneg_values.contains(&arg.id) {
+        return Ok(());
+    }
+    let BasicValueEnum::IntValue(iv) = v else {
+        return Ok(());
+    };
+    let zero = iv.get_type().const_zero();
+    let nonneg = cg
+        .ir()
+        .int_compare(IntPredicate::SGE, iv, zero, labels::LL_IDX_NONNEG)?;
+    assume::emit_assume(cg, nonneg)
 }
 
 /// Resolve the backing-storage pointer of a statically-sized array

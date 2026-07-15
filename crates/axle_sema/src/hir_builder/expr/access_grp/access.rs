@@ -11,9 +11,11 @@
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::dispatch::calls::{lower_property_call, safe_nav};
 use crate::hir_builder::null_scope::NullKey;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
+use axle_hir::builtin_properties::{builtin_property, PropertyLowering};
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
 
 /// Placeholder "type name" passed to [`SemanticError::field_not_found`]
@@ -49,19 +51,12 @@ pub(crate) fn field_access(
         ));
         return ctx.make_error(span, HirType::Unit);
     }
-    // `arr.length` — the element count of an array / heap buffer. Read as
-    // an `i64`; codegen returns the static size for a `T[N]` and loads the
-    // `[cap | length]` header for a `T[]`. A raw `ptr<T>` carries no header,
-    // so it is excluded and falls through to the field lookup (an error).
-    if field == "length"
-        && receiver.ty.peel_indexable().is_some()
-        && !matches!(receiver.ty, HirType::Ptr(_))
-    {
-        return ctx.make_expr(
-            span,
-            HirType::I64,
-            HirExprKind::ArrayLen(Box::new(receiver)),
-        );
+    // Built-in property (`arr.length`, `string.length`) — resolved from the
+    // declarative `builtin_properties` table (the SSOT shared with LSP member
+    // completion), never an inline field-name check. `None` falls through to
+    // user-field / method resolution below.
+    if let Some(lowering) = builtin_property(field, &receiver.ty) {
+        return lower_builtin_property(ctx, receiver, lowering, span);
     }
     let Some((index, ty, class_id)) = resolve_field_or_error(ctx, &receiver, field, span) else {
         return ctx.make_error(span, HirType::Unit);
@@ -72,6 +67,30 @@ pub(crate) fn field_access(
         ty,
         HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), index, class_id)),
     )
+}
+
+/// Lower a resolved built-in property to its HIR form: the `ArrayLen`
+/// intrinsic (`i64`) for an indexable's element count, or a stdlib call on the
+/// receiver for a `StdlibCall` property (`string.length` → the codepoint-count
+/// helper). A `StdlibCall` whose helper isn't in scope (bootstrap harness)
+/// yields an error node of the property's return type.
+fn lower_builtin_property(
+    ctx: &mut LowerCtx,
+    receiver: HirExpr,
+    lowering: PropertyLowering,
+    span: Span,
+) -> HirExpr {
+    match lowering {
+        PropertyLowering::ArrayLen => ctx.make_expr(
+            span,
+            HirType::I64,
+            HirExprKind::ArrayLen(Box::new(receiver)),
+        ),
+        PropertyLowering::StdlibCall { symbol, ret } => {
+            lower_property_call(ctx, receiver, symbol, ret.clone(), span)
+                .unwrap_or_else(|| ctx.make_error(span, ret))
+        }
+    }
 }
 
 /// `tuple.N` — read the `index`-th element of a tuple value.
@@ -139,6 +158,26 @@ pub(crate) fn safe_field_access(
     span: Span,
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
+    // A prior error already produced `HirType::Error` — stay quiet to avoid a
+    // second cascade diagnostic (the `field_access` anti-cascade guard).
+    if matches!(receiver.ty, HirType::Error) {
+        return ctx.make_error(span, HirType::Unit);
+    }
+    // Built-in property under `?.` (`s?.length`) — null-guarded exactly like
+    // `?.method()`: `null` when the receiver is null, otherwise the property.
+    // Resolved against the *peeled* (non-null) type, since the else-branch of
+    // the guard has proven the receiver non-null. Reuses the shared
+    // safe-navigation ternary so the two paths cannot drift.
+    if let Some(lowering) = builtin_property(field, receiver.ty.peel_nullable()) {
+        return safe_nav::guard_null(ctx, receiver, span, |ctx, binding| {
+            let recv_read = ctx.make_expr(
+                span,
+                binding.ty.peel_nullable().clone(),
+                HirExprKind::Local(binding.tmp),
+            );
+            lower_builtin_property(ctx, recv_read, lowering, span)
+        });
+    }
     let Some((index, base_ty, class_id)) = resolve_field_or_error(ctx, &receiver, field, span)
     else {
         return ctx.make_error(span, HirType::Unit);

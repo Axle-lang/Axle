@@ -1,19 +1,34 @@
 //! Shared-object memory foundation: the 16-byte header preceding every
-//! `Shared<T>` payload, its allocation-layout computation, and the
-//! weak-release / free leaves.
+//! `Shared<T>` payload, its allocation-layout computation, the strong-side
+//! free leaf, and two of the three `Weak<T>` lifecycle leaves (downgrade /
+//! upgrade).
 //!
 //! Single-sourced here so one body serves both the staticlib symbol lld
 //! resolves against AND the standalone LLVM-IR blob `build.rs` emits
 //! (`rustc --emit=llvm-ir`). `axle_codegen` folds that blob into the user
-//! module as `available_externally`, so `axle_shared_free` — called at every
-//! `Shared<T>` drop — **inlines** at the call site instead of crossing the
-//! opaque `libaxle_runtime.a` boundary. Because both artefacts come from this
-//! one body there is no drift: the inlined fast path and the linked fallback
-//! are the same code.
+//! module as `available_externally`, so `axle_shared_free`,
+//! `axle_shared_downgrade`, and `axle_weak_upgrade` **inline** at their call
+//! sites instead of crossing the opaque `libaxle_runtime.a` boundary.
+//! Because both artefacts come from this one body there is no drift: the
+//! inlined fast path and the linked fallback are the same code.
+//!
+//! `axle_weak_decrement` (`refcount.rs`) deliberately stays **out** of this
+//! leaf: with `debug-assertions=no` (the flag this leaf's standalone build
+//! uses) its body reduces to the exact same "null check, tailcall
+//! `release_weak`" shape as [`axle_shared_free`]. Folding both in as
+//! `available_externally` makes them byte-identical post-optimisation, and
+//! at `-O ≥ 2` LLVM's `mergefunc` pass then replaces one with a
+//! `GlobalAlias` pointing at the other — which the verifier rejects
+//! (`available_externally` is not a definition an alias may target: "Alias
+//! must point to a definition"). `axle_weak_decrement` keeps calling the
+//! linked staticlib body instead — correct, just not inlined.
 //!
 //! The module depends only on `std::alloc` + `std::sync::atomic` (no
-//! `axle_common`, no `marshal::raise` — the free path never raises), so its
-//! IR is a clean leaf whose only external reference is the Rust allocator.
+//! `axle_common`, no `marshal::raise` — none of these paths ever raises), so
+//! its IR is a clean leaf whose only external reference is the Rust
+//! allocator. `refcount.rs` re-exports `axle_shared_downgrade` /
+//! `axle_weak_upgrade` from here so external callers (codegen's ABI
+//! resolver, tests) see no path change.
 //!
 //! `HEADER_SIZE` / `ALIGN` are re-stated as literals (the module must build
 //! standalone); `refcount.rs` ties them back to `axle_common::limits` with a
@@ -107,4 +122,67 @@ pub extern "C" fn axle_shared_free(user_ptr: *mut u8) {
     );
     // SAFETY: `user_ptr` originated from `axle_shared_alloc`.
     unsafe { release_weak(user_ptr) }
+}
+
+/// `Shared<T>::downgrade()` — create a `Weak<T>` from a live shared handle.
+/// Bumps the weak count and returns the same pointer (a `Weak` aliases the
+/// block). Caller guarantees the strong count is non-zero (a `Weak` is only
+/// taken from a live `Shared`). No-op returns null if `user_ptr` is null.
+///
+/// Co-located here (rather than `refcount.rs`, which re-exports it) so its
+/// body compiles standalone into the same self-contained IR leaf as
+/// [`axle_shared_free`] / [`release_weak`]: it operates on the identical
+/// `Header` with no additional external dependency, so it rides the existing
+/// `runtime_native_alloc.ll` leaf and inlines the same way — no new
+/// `build.rs` entry needed.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+#[no_mangle]
+pub extern "C" fn axle_shared_downgrade(user_ptr: *mut u8) -> *mut u8 {
+    if user_ptr.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: `user_ptr` originated from `axle_shared_alloc` (caller
+    // guarantees a live `Shared<T>` handle).
+    unsafe {
+        let header = user_ptr.sub(HEADER_SIZE) as *const Header;
+        let prev = (*header).weak.fetch_add(1, Ordering::Relaxed);
+        if prev == u32::MAX {
+            std::process::abort();
+        }
+    }
+    user_ptr
+}
+
+/// `Weak<T>::upgrade()` — recover a `Shared<T>` if the payload is still
+/// alive. CAS-bumps the strong count only while it is non-zero; returns the
+/// same pointer on success, null when the payload has been dropped. No-op
+/// returns null if `user_ptr` is null.
+///
+/// Co-located here (see [`axle_shared_downgrade`]) — depends on nothing but
+/// the `Header` layout already local to this module, so it compiles
+/// standalone into the same leaf.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+#[no_mangle]
+pub extern "C" fn axle_weak_upgrade(user_ptr: *mut u8) -> *mut u8 {
+    if user_ptr.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: `user_ptr` originated from `axle_shared_alloc`.
+    unsafe {
+        let header = user_ptr.sub(HEADER_SIZE) as *const Header;
+        let strong = &(*header).strong;
+        let mut cur = strong.load(Ordering::Relaxed);
+        loop {
+            if cur == 0 {
+                return std::ptr::null_mut();
+            }
+            let Some(next) = cur.checked_add(1) else {
+                std::process::abort()
+            };
+            match strong.compare_exchange_weak(cur, next, Ordering::Acquire, Ordering::Relaxed) {
+                Ok(_) => return user_ptr,
+                Err(actual) => cur = actual,
+            }
+        }
+    }
 }

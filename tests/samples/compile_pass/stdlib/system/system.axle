@@ -7,12 +7,12 @@ use std::system::osName;
 fn main() : i32 {
     if (now() <= 0) { return 1; }
     if (nanoTime() <= 0) { return 2; }
-    if (osName().length() == 0) { return 3; }
+    if (osName().length == 0) { return 3; }
 
     // System facade routes through the same FFI.
     if (System::now() <= 0) { return 4; }
-    if (System::osArch().length() == 0) { return 5; }
-    if (System::lineSeparator().length() == 0) {
+    if (System::osArch().length == 0) { return 5; }
+    if (System::lineSeparator().length == 0) {
         return 6;
     }
 

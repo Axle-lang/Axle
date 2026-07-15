@@ -8,79 +8,119 @@
 Audit ciblé sur la fusion bitcode (`extra_bitcodes` → `link_in_module`) et
 le chaînage `compiler::{pipeline,emit}` / `bitcode_link.rs`, vue sous l'angle
 *LTO / inlining cross-module*. La mécanique IR-merge est correcte et bien
-pensée (internalize-after-link + globaldce avant le pipeline `default<O…>`),
-mais **un demi du runtime n'entre jamais dans l'ensemble LTO** : seules les
-classes `.axle` du runtime/stdlib sont expédiées en bitcode ; les noyaux
-Rust `#[axle_native]` (refcount, arena, string, kernels collections) restent
-des `.a` opaques liés par lld sans plugin LTO. Pour un langage no-GC bas
-niveau, c'est la plus grosse fuite de perf : `__axle_refcount_inc/dec`,
-`__axle_arena_allocate`, `len`, concat de string ne s'inlinent jamais dans
-les boucles chaudes utilisateur.
+pensée (internalize-after-link + globaldce avant le pipeline `default<O…>`).
 
-Compte : **2 P1-hot · 3 P2 · 3 P3** (dont 1 point fort à préserver).
+Le noyau chaud du runtime Rust `#[axle_native]` **entre désormais dans
+l'ensemble inliné**, par un canal différent (et plus léger) que le
+bitcode-merge complet envisagé ci-dessous : `axle_refcount_increment`/`_decrement`
+sont un `atomicrmw` inline émis directement par codegen (aucun appel runtime
+sur le chemin chaud), le bump-alloc arène a un chemin rapide inline
+(`hir_codegen/alloc/arena_inline.rs`), et `axle_shared_free`/
+`axle_shared_downgrade`/`axle_weak_upgrade`/`axle_string_free`/
+`axle_string_byte_len` sont chacun single-sourcés en Rust autonome, compilés
+deux fois par `axle_runtime/build.rs` (symbole staticlib + IR textuel
+autonome), nommés + collectés dans `axle_runtime::RUNTIME_NATIVE_IR`, et
+foldés par `axle_codegen` dans le module utilisateur en `available_externally`
+via **un seul** appel `Compiler::with_native_ir_leaves(...)` →
+`axle_codegen_kernel::NativeIrRegistry::fold_into` — donc inlinés à `-O ≥ 1`
+exactement comme le proposait le finding P1 ci-dessous, sans le coût d'un
+plugin LTO au lien. `axle_weak_decrement` reste volontairement hors de ce
+canal (voir le doc de module `axle_runtime::mem::shared_obj` : co-localisé
+avec `axle_shared_free`, son corps devient identique bit-à-bit une fois les
+assertions de debug retirées, et le pass `mergefunc` de `-O ≥ 2` essaierait
+alors un `GlobalAlias` invalide entre deux définitions `available_externally`).
+`axle_mutex_lock`/`_unlock` restent de vrais appels runtime hors-ligne (appels
+OS bloquants réels, pas des candidats à l'inlining). Seul le **vrai LTO au
+lien** (plugin lld `-flto`, P1 ci-dessous) reste non tenté — et à faible
+valeur ajoutée : le canal IR-merge/native-IR-leaf couvre déjà l'essentiel du
+gain runtime identifié par cet audit, sans la dépendance plugin ni le
+surcoût de lien.
 
-- **P1** — Les noyaux runtime Rust (refcount/arena/string) sont opaques au LTO : jamais expédiés en bitcode → zéro inlining dans le hot path utilisateur.
-- **P1** — Aucun LTO au lien lld (pas de plugin/`-flto`) : le merge IR est le seul canal d'inlining, et il exclut tout le natif Rust (`libaxle_runtime.a` + `libaxle_stdlib.a`).
+Compte : **1 P1-hot (landed) · 1 P1-hot (non tenté, faible valeur) · 3 P2 · 3 P3** (dont 1 point fort à préserver).
+
+- **P1, landed (canal IR-merge/native-IR-leaf, pas de plugin LTO)** — Les noyaux runtime Rust chauds (refcount/arena/shared-weak/string) inlinent désormais dans le hot path utilisateur : refcount/arena en IR inline direct, le reste via `NativeIrRegistry`/`available_externally`.
+- **P1, non tenté, faible valeur** — Aucun vrai LTO au lien lld (pas de plugin/`-flto`) : resterait à capturer la devirtualisation cross-`.a` / l'ICP, un gain marginal maintenant que le canal IR-merge couvre les hot leaves identifiées.
 - **P2** — Pas de `alwaysinline` stampé sur les feuilles stdlib chaudes franchissant la frontière de module.
 
 ---
 
 ## Findings
 
-### [P1] — **crates/axle_cli/src/pipeline/mod.rs:253-254** (+ `crates/axle_runtime/build.rs:109-125`, `crates/axle_runtime/src/lib.rs:46`)
+### [P1, landed — canal native-IR-leaf, pas le bitcode-merge envisagé] — **crates/axle_runtime/src/mem/{shared_obj,refcount}.rs**, **`ffi/marshal/{string_free,string_len}.rs`**, **`axle_runtime/build.rs`**, **`axle_codegen_kernel::native_ir`**, **`axle_codegen::compiler::{mod,pipeline}`**, **`axle_cli/src/pipeline/mod.rs`**
 
-**Gap.** Le pipeline utilisateur ne fold dans le module LLVM que deux blobs :
-`axle_stdlib::STDLIB_BITCODE` et `axle_runtime::RUNTIME_BITCODE`. Or
-`RUNTIME_BITCODE` ne contient **que** le bitcode Axle-IR des classes
-`axle_runtime/axle/*.axle` (Exception & co. — `emit_bitcode` ne compile que
-les HIR issus des `.axle`, build.rs:109-125). Les implémentations réellement
-chaudes du runtime — `__axle_refcount_inc/dec`, `__axle_arena_allocate`,
-`__axle_string_*`, mutex, etc. — sont écrites en Rust (`#[axle_native]`),
-compilées par rustc dans `libaxle_runtime.a` et liées **comme code objet
-opaque** par lld (linker.rs:325). Idem pour les shims natifs de la stdlib
-(`libaxle_stdlib.a`). Conséquence : quand `default<O3>` tourne sur le module
-fusionné (pipeline.rs:62-83 → emit.rs:64-66), chaque
-`call @__axle_refcount_inc(...)` vise un `declare` externe. L'inliner ne peut
-ni l'inliner dans une boucle, ni **éliminer une paire inc/dec redondante**,
-ni replier un `len()` en charge constante, ni propager `!nonnull` à travers.
-C'est la fuite LTO #1 pour un langage à comptage de références.
+**État.** Le pipeline utilisateur fold bien deux blobs bitcode verbatim
+(`axle_stdlib::STDLIB_BITCODE`, `axle_runtime::RUNTIME_BITCODE` — uniquement
+les classes `.axle`, comme décrit ci-dessous), mais le noyau Rust natif chaud
+n'est plus opaque pour autant : `axle_refcount_increment`/`_decrement` sont
+un `atomicrmw` inline émis directement par `hir_codegen/alloc/refcount.rs`
+(aucun appel runtime sur le chemin chaud, ni bitcode ni native-IR nécessaire —
+la décision est prise au niveau HIR), et `axle_arena_allocate`'s bump-pointer
+fast path est inline via `hir_codegen/alloc/arena_inline.rs::emit_fast_path`
+(seul le chemin froid de refill/OOM appelle le runtime).
 
-**Fix.** Expédier aussi le natif Rust en bitcode et le folder via
-`extra_bitcodes` (le mécanisme existe déjà, mod.rs:98-103) :
-- compiler `axle_runtime` / `axle_stdlib` natifs avec `RUSTFLAGS` portant
-  `-Cembed-bitcode=yes` (ou `--emit=llvm-bc` dans leur build) et exposer un
-  `RUNTIME_NATIVE_BITCODE` / `STDLIB_NATIVE_BITCODE` `include_bytes!`'d, puis
-  `.with_extra_bitcode(...)` dans `make_compiler`.
-- Côté Axle, marquer les feuilles (refcount inc/dec, arena bump-alloc, `len`)
-  `#[inline(always)]` Rust pour qu'elles arrivent `alwaysinline` dans le
-  bitcode et soient inlinées post-merge.
-Le contrat « sema décide » reste respecté : on ne change pas le codegen, on
-élargit l'ensemble de modules que le New Pass Manager voit.
+Pour les feuilles qui restent de vrais appels runtime — `axle_shared_free`,
+`axle_shared_downgrade`, `axle_weak_upgrade`, `axle_string_free`,
+`axle_string_byte_len` — un canal *différent* du bitcode-merge proposé plus
+bas atteint le même objectif sans plugin/`RUSTFLAGS` : chacune est
+single-sourcée dans `axle_runtime` comme un corps Rust autonome (aucune
+dépendance hors libc/l'allocateur Rust), compilée **deux fois** par
+`axle_runtime/build.rs` — une fois dans le symbole staticlib ordinaire, une
+fois de façon autonome en IR LLVM textuel (`rustc --emit=llvm-ir -O -C
+panic=abort` pour la cible hôte). `build.rs` génère l'array
+`axle_runtime::RUNTIME_NATIVE_IR: &[(&str, &[u8])]` (un `(nom,
+include_bytes!(...))` par entrée de sa liste `NATIVE_IR_LEAVES` — déclarer
+une feuille est une modification d'une ligne, sans second `include_bytes!` à
+écrire à la main). `Compiler::with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)`
+enregistre le lot en un seul appel sur `axle_codegen_kernel::NativeIrRegistry`,
+et `import_native_ir` (`compiler/pipeline.rs`) fold le tout dans le module
+utilisateur en **`available_externally`** (attrs `target-cpu`/`target-features`
+retirées) à `-O ≥ 1` sur une cible hôte — donc `default<O…>` inline chaque
+feuille à son site d'appel, éliminant exactement le `call @__axle_shared_free(...)`
+vers un `declare` externe que ce finding décrivait.
 
-**Gain attendu.** Élevé sur tout code refcount/alloc-intensif :
-suppression des paires inc/dec dans les boucles (LICM + DCE une fois le corps
-visible), inlining du bump-allocator (`arena_allocate` devient un add+cmp),
-repli des bornes/len. Ordre de grandeur attendu : −15 à −40 % sur des boucles
-serrées manipulant des objets `HeapShared`/arène. C'est l'avantage structurel
-« plus d'info que C++ » de overview.md:96-98 qui ne se concrétise pas
-aujourd'hui faute de corps visible.
+`axle_weak_decrement` est l'unique exception, volontaire : co-localisé avec
+`axle_shared_free` dans la même feuille, son corps (assertions de debug
+retirées) devient identique bit-à-bit, et le pass `mergefunc` de `-O ≥ 2`
+essaierait alors un `GlobalAlias` invalide entre deux définitions
+`available_externally` — rejeté par le vérificateur LLVM (« Alias must point
+to a definition »). Il reste un appel staticlib ordinaire, correct mais non
+inliné ; voir le doc de module `axle_runtime::mem::shared_obj`.
+`axle_mutex_lock`/`_unlock` restent aussi hors-ligne (vrais appels OS
+bloquants, pas des candidats à l'inlining).
 
-**Ref.** `.claude/docs/codegen/optimization/overview.md` §"Why attach so much" ; `CLAUDE.md` (axle_runtime = arena/refcount/mutex/FFI staticlib).
+**Vérifié.** `crates/axle_cli/tests/integration/native_ir_inline.rs` compte
+les `call @<leaf>(` dans l'IR émise à `-O0` (présents) vs `-O3` (absents pour
+`axle_string_byte_len`/`axle_shared_free`/`axle_shared_downgrade`/
+`axle_weak_upgrade`, strictement réduits pour `axle_string_free`, inchangés
+pour `axle_weak_decrement` — l'exception documentée, gardée sous test pour
+qu'un retrait futur de la garde casse ici plutôt que par un crash du
+vérificateur LLVM chez un utilisateur).
+
+**Ref.** `.claude/docs/codegen/optimization/overview.md` §"Inlining native
+runtime hot leaves" ; `axle_runtime::mem::shared_obj` (module doc) ;
+`axle_codegen_kernel::native_ir` ; `crates/axle_cli/tests/integration/native_ir_inline.rs`.
 
 ---
 
-### [P1] — **crates/axle_codegen/src/binary/linker.rs:313-343**
+### [P1, non tenté, faible valeur] — **crates/axle_codegen/src/binary/linker.rs:313-343** — vrai LTO au lien lld
 
 **Gap.** L'invocation lld ne demande **aucun LTO** : `configure_unix_linker`
 passe `-fuse-ld=lld`, `--gc-sections`, `--strip-debug` et les libs ; pas de
 `-flto`, pas de `-Wl,--lto-O3`, pas de plugin gold/LLVM. Le côté Windows
-(`configure_windows_linker`, linker.rs:205-236) idem. Donc même si
-`libaxle_runtime.a` / `libaxle_stdlib.a` embarquaient du bitcode (cf. P1
-précédent), lld ne l'optimiserait pas avec l'objet utilisateur, car ce dernier
-est émis **entièrement codegen'd** (`FileType::Object`, object-emit.md:62-63)
-avant le lien. Le seul canal d'inlining cross-module est donc le merge IR
-`link_in_module` — qui, on l'a vu, exclut tout le natif Rust. Il n'existe
-aucune optimisation entre le code utilisateur et les staticlibs Rust.
+(`configure_windows_linker`, linker.rs:205-236) idem. Ceci reste vrai : aucun
+LTO au sens strict (plugin LLVM au lien, devirtualisation cross-`.a`, ICP)
+n'est en place.
+
+**Cadrage à jour.** Ce n'est plus la fuite de perf principale qu'un LTO complet
+résoudrait : le finding précédent (native-IR-leaf) a déjà fermé l'essentiel du
+gap identifié par cette fiche — refcount/arena/`Shared`/`Weak`/string hot
+leaves inlinent au call site sans plugin. Un vrai LTO lld capturerait un
+résidu marginal (devirtualisation cross-`.a` pour un éventuel futur code
+polymorphe côté runtime, ICP) au prix d'une dépendance plugin sur tous les
+triples et d'un lien plus lourd. Non tenté, et à faible valeur ajoutée tant
+que ce résidu reste hypothétique.
+
+**Ref.** `.claude/docs/codegen/binary/object-emit.md` ; `binary/linker.md`.
 
 **Fix.** Deux voies, par ordre de coût croissant :
 1. **(recommandé, chirurgical)** rester au niveau IR-merge et y intégrer le
@@ -245,8 +285,8 @@ lentille.
 
 | # | Prio | Fichier:ligne | Gap | Gain |
 |---|------|---------------|-----|------|
-| 1 | **P1-hot** | `axle_cli/.../pipeline/mod.rs:253-254` + `axle_runtime/build.rs:109` | Noyaux runtime Rust (refcount/arena/string) jamais en bitcode → opaques au LTO | Élevé (−15..40 % boucles refcount/alloc) |
-| 2 | **P1-hot** | `axle_codegen/.../binary/linker.rs:313-343` | Aucun LTO au lien lld ; IR-merge seul canal, exclut le natif Rust | Élevé (débloque le fix #1) |
+| 1 | **P1-hot, landed** | `axle_runtime::mem::{shared_obj,refcount}` + `axle_codegen_kernel::native_ir` + `axle_codegen::compiler::{mod,pipeline}` | Refcount inc/dec inline `atomicrmw`, arena bump-alloc inline, `Shared`/`Weak` free/downgrade/upgrade + string free/length fold `available_externally` via `NativeIrRegistry` (`axle_weak_decrement` the one documented exception) | Élevé — landed, verified by `native_ir_inline.rs` |
+| 2 | P1, non tenté, faible valeur | `axle_codegen/.../binary/linker.rs:313-343` | Aucun vrai LTO au lien lld (plugin/`-flto`) ; le canal native-IR-leaf (#1) couvre déjà les hot leaves identifiées par cette fiche | Résiduel marginal (devirt cross-`.a`, ICP) |
 | 3 | P2 | `axle_codegen/.../post_link.rs:25` + `attrs/inline_hint.rs` | Feuilles stdlib chaudes non forcées `alwaysinline` post-merge | Moyen ciblé |
 | 4 | P2 | `axle_codegen/.../bitcode_link.rs:70,98` | stdlib/runtime.bc émis O0, ré-opt fat à chaque compile ; `run_passes` au build = mort | Compile-time |
 | 5 | P2 | `axle_codegen/.../compiler/pipeline.rs:36,206` | Bitcode folé sans attrs `target-features` host (à confirmer fallback machine) | Faible/conditionnel |
@@ -254,11 +294,14 @@ lentille.
 | 7 | P3 | `axle_codegen/.../compiler/pipeline.rs:175` | Fat-LTO (pas ThinLTO) — optimal runtime, coût compile-time | N/A runtime |
 | 8 | P3 | `axle_codegen/.../compiler/emit.rs:42-83` | TU mono, pas de CGU — neutre/positif runtime | N/A runtime |
 
-**Recommandation centrale.** Faire entrer le natif Rust (refcount/arena/
-string/kernels collections) dans l'ensemble de bitcode folé (#1) est le levier
-décisif et le plus chirurgical : il réutilise le canal `extra_bitcodes`
-existant, ne touche pas au codegen, et débloque l'inlining + l'élimination des
-paires refcount inc/dec dans les hot paths — l'avantage « plus d'info que C++ »
-promis par la doc d'optimisation mais aujourd'hui non concrétisé parce que les
-corps runtime sont invisibles à l'optimiseur. Les fix #2/#3 amplifient #1 ;
-#4/#5 sont du compile-time ou du conditionnel. Préserver impérativement #6.
+**Recommandation centrale.** Faire entrer le noyau Rust chaud
+(refcount/arena/`Shared`/`Weak`/string) dans l'ensemble inliné (#1) était le
+levier décisif de cette fiche — **c'est fait**, par le canal native-IR-leaf
+(`available_externally`, gated `-O ≥ 1`) plutôt que par le bitcode-merge
+complet envisagé initialement : plus chirurgical (aucun `RUSTFLAGS`/plugin),
+il débloque exactement le même gain — l'avantage « plus d'info que C++ » de
+la doc d'optimisation se concrétise désormais pour ces cinq feuilles, plus
+l'inline direct refcount/arena qui n'a jamais eu besoin de ce canal. #2 (vrai
+LTO au lien) reste non tenté mais à faible valeur maintenant que #1 a fermé
+l'essentiel ; #3/#5 restent du ciblé/conditionnel, #4 du compile-time.
+Préserver impérativement #6.

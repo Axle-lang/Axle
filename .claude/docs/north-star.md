@@ -19,11 +19,12 @@ shipped one. `language.md` documents the **shipped** surface in detail.
 | Trait home impls | `impl Self { Type => … }` table | **Shipped** for single-method traits; dispatch on a concrete/primitive receiver works. |
 | Third-party bridge | `extension X : Tr wraps C` | **Design-only** — a transparent newtype that adds a trait impl to a type you don't own (blocked on an ownership gap; tracked in [`.claude/roadmap/remaining.md`](../roadmap/remaining.md)). |
 | Externally-extensible contract | `open trait` | **Design-only.** |
-| Closures | `(x) => expr` lambdas | **Design-only** (E0700); the `=>` lambda surface parses, codegen is pending. |
+| Closures | `(x) => expr` lambdas | **Shipped** for the non-async surface. A non-capturing lambda hoists to a plain top-level function (a first-class `HirExprKind::FnValue`); a lambda capturing by-value scalars (Stage 1) or a `Shared<T>` handle (Stage 2, co-owned into the environment) hoists to a real closure (`HirExprKind::Closure`, a fat `{ code, env }` value codegen lowers in `hir_codegen::closures`). An `async (params) => body` lambda, one referencing `self`, or a nested capturing closure still reject with E0700; a capture that writes back (E0733) or escapes a `spawn` / outlives an `await` (E0734) is also rejected. A few residual capture sites (built-in comparator callbacks) are tracked in [`.claude/roadmap/remaining.md`](../roadmap/remaining.md). |
 | Collections of owned/`Shared` elements | `ArrayList<Shared<T>>` / `own` elements | **In progress** — `Shared<class>` passes the ABI gate; the borrow/refcount discipline and the element teardown remain open. See [`.claude/plans/owned-collections.md`](../plans/owned-collections.md). |
 
 ## Shipped, and documented in detail
 
+- **Non-async closures** (non-capturing function values, Stage 1 by-value-scalar capture, Stage 2 `Shared<T>` capture) — `crates/axle_sema/src/hir_builder/expr/ctrl/lambda.rs` + `crates/axle_codegen/src/hir_codegen/closures/`.
 - **Types / nullable / generics / SIMD** — [`language.md`](language.md) §Types.
 - **Traits, `<T: Trait>` bounds, `when`, `dyn`, `match type`, `@derive`** —
   [`language.md`](language.md) §Traits onward and
@@ -36,7 +37,7 @@ shipped one. `language.md` documents the **shipped** surface in detail.
 
 ## Design-only (won't compile on the current branch)
 
-`extension`, `open trait`, real `dyn` fat-pointer dispatch, lambdas (codegen),
-the `where` clause, and owned/`Shared`-element collections. Each is tracked in
+`extension`, `open trait`, real `dyn` fat-pointer dispatch, an `async`
+lambda, the `where` clause, and owned/`Shared`-element collections. Each is tracked in
 [`.claude/roadmap/remaining.md`](../roadmap/remaining.md) with its blockers;
 the larger ones have a turnkey plan under [`.claude/plans/`](../plans/).

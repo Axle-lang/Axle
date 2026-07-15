@@ -30,7 +30,7 @@
 //!
 //! Sema dispatch from source-level `Shared.wrap(...)` /
 //! `Shared.try_unwrap(...)` call sites to these HIR variants lives in
-//! `axle_sema::hir_builder::expr::dispatch::calls::method::shared_transition_call`.
+//! `axle_sema::hir_builder::expr::dispatch::calls::shared_call::shared_transition_call`.
 
 use super::exceptions;
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
@@ -138,10 +138,16 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
         .lower_expr(inner)?
         .expect_pointer("Shared::try_unwrap source")?;
 
+    // No HIR `RefcountDec` node carries this decrement (the source
+    // expression is `Shared::try_unwrap(s)`, not a compiler-inserted
+    // refcount node) — resolve the atomic-vs-plain shape from the class at
+    // this call site instead of threading a stamped field through.
+    let atomicity = cg.refcount_atomicity(Some(elem_id));
+
     // The decrement IS the drop of this handle's reference. The shared
     // dec-then-compare prologue yields `is_unique` — true when the strong
     // count just reached zero (this was the last live strong reference).
-    let is_unique = super::refcount::emit_dec_is_last(cg, shared)?;
+    let is_unique = super::refcount::emit_dec_is_last(cg, shared, atomicity)?;
 
     let function = cg.current_function()?;
     let unique_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_UNIQUE_BB);
@@ -158,7 +164,11 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // last-drop `fence(Acquire)`: the decrement above used `Release`, so this
     // fence synchronises with every prior release-decrement and the memcpy
     // below sees the latest payload bytes (the `Arc::drop` discipline).
-    cg.ir().fence(inkwell::AtomicOrdering::Acquire, false, "")?;
+    // `RefcountAtomicity::Plain` never had a cross-thread writer to
+    // synchronise with, so the fence is skipped.
+    if atomicity == axle_hir::RefcountAtomicity::Atomic {
+        cg.ir().fence(inkwell::AtomicOrdering::Acquire, false, "")?;
+    }
     let own = cg.emit_struct_malloc(st)?;
     let align = cg.abi_layout().abi_alignment(&st);
     cg.ir().memcpy(own, align, shared, align, size)?;

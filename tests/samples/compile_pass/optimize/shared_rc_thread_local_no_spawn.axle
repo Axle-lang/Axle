@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// A `Shared<Node>` singly-linked list, built and torn down through
+// reassignment / aliasing, with NO `spawn` anywhere in the program.
+// `Node`'s strong refcount handle is therefore proven thread-local
+// (`axle_sema::hir_analyses::thread_locality`): every `RefcountInc` /
+// `RefcountDec` on it lowers to a plain load/add-or-sub/store instead of
+// an `atomicrmw`, and the last-drop `fence(Acquire)` is dropped too —
+// asserted on the emitted IR by the `thread_local_shared_rc` integration
+// test (mirrors `shared_rc_thread_local_spawn_escapes.axle`, the sibling
+// sample where an identical shape stays on the atomic path because a
+// `spawn` hands the handle to another thread).
+class Node {
+    v : i32;
+    next : Shared<Node> | null;
+
+    constructor(val : i32) {
+        self.v = val;
+        self.next = null;
+    }
+}
+
+fn build(n : i32) : Shared<Node> {
+    let head = new shared Node(0);
+    let cur = head;
+    let i = 1;
+    while (i < n) {
+        let node = new shared Node(i);
+        node.next = cur;
+        cur = node;
+        i = i + 1;
+    }
+    return cur;
+}
+
+fn sum_chain(head : Shared<Node> | null) : i32 {
+    let sum = 0;
+    let cur = head;
+    while (cur != null) {
+        sum = sum + cur.v;
+        cur = cur.next;
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    let total = sum_chain(build(50));
+    if (total != 1225) { return 1; }
+    return 0;
+}

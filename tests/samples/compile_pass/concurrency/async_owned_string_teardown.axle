@@ -24,7 +24,7 @@ async fn done(i : i32) : i32 {
 async fn boom() : i32 ! ArithmeticException {
     let s : string = "boomboom".repeat(5000); // owned in frame
     await Async::sleep(1);
-    if (s.length() > 0) {
+    if (s.length > 0) {
         throw ArithmeticException("x");
     }
     return 0;

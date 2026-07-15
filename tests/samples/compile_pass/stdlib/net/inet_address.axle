@@ -5,16 +5,16 @@ use std::net::InetAddress;
 
 fn main() : i32 {
     let lo : InetAddress = InetAddress::getByName("localhost");
-    if (lo.getHostName().length() == 0) { return 1; }
-    if (lo.getHostAddress().length() == 0) {
+    if (lo.getHostName().length == 0) { return 1; }
+    if (lo.getHostAddress().length == 0) {
         return 2;
     }
 
     let local : InetAddress = InetAddress::getLocalHost();
-    if (local.getHostName().length() == 0) {
+    if (local.getHostName().length == 0) {
         return 3;
     }
-    if (local.getHostAddress().length() == 0) {
+    if (local.getHostAddress().length == 0) {
         return 4;
     }
     return 0;

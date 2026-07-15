@@ -76,8 +76,8 @@ Refcount HIR variants:
 | HIR variant | LLVM emission |
 |---|---|
 | `HirExprKind::SharedAlloc(...)` | `axle_shared_alloc(sizeof T)` + ctor + RTTI stamp |
-| `HirExprKind::RefcountInc(inner)` | inline `atomicrmw add ptr, i32 1 monotonic` on the `strong` field (`user_ptr - SHARED_HEADER_SIZE`), null-guarded, `u32::MAX` overflow-abort |
-| `HirExprKind::RefcountDec(inner)` | inline `atomicrmw sub ptr, i32 1 release` on the `strong` field (null-guarded, `== 0` underflow-abort), then branch on pre-dec `i32 == 1` → `drop_bb { fence acquire + dtor? + axle_shared_free } / end_bb` |
+| `HirExprKind::RefcountInc(inner)` | inline increment on the `strong` field (`user_ptr - SHARED_HEADER_SIZE`), null-guarded, `u32::MAX` overflow-abort — `atomicrmw add ptr, i32 1 monotonic`, or a plain `load`+`add`+`store` when the node's `atomicity` is `Plain` (see [below](#thread-local-promotion)) |
+| `HirExprKind::RefcountDec(inner)` | inline decrement on the `strong` field (null-guarded, `== 0` underflow-abort) — `atomicrmw sub ptr, i32 1 release`, or a plain `load`+`sub`+`store` when `Plain` — then branch on pre-dec `i32 == 1` → `drop_bb { fence acquire (skipped when `Plain`) + dtor? + axle_shared_free } / end_bb` |
 | `HirExprKind::Downgrade(inner)` | `axle_shared_downgrade(ptr)` — weak++, returns the same pointer typed `Weak<T>` |
 | `HirExprKind::UpgradeWeak(inner)` | `axle_weak_upgrade(ptr)` — CAS-bump strong iff non-zero; returns `Nullable<Shared<T>>` (ptr or null) |
 | `HirExprKind::WeakDec(inner)` | `axle_weak_decrement(ptr)` — `Weak<T>` drop: weak--, dealloc the block when 0 |
@@ -118,6 +118,18 @@ flat buffers means teaching the memcpy/`refcount_dec` diamond the
 ## Cross-thread sharing
 
 `Shared<T>`'s *handle* is safe to send across `spawn`: the atomic strong/weak counts guarantee the block is never double-freed or freed-while-referenced no matter which thread drops last. This says nothing about the *payload* — concurrent mutation of a shared object's fields from two threads is a data race the compiler does not detect or prevent (see [`../philosophy.md`](../philosophy.md) §"What the surface does not guarantee"). Arenas, by contrast, cannot cross threads at all — a spawned task gets its own thread-local arena, and a value produced in thread A's arena and referenced from thread B must be re-allocated as `Shared<T>`; sema detects that flow (but not the payload-race case above).
+
+### Thread-local promotion
+
+The atomic strong-count traffic (`atomicrmw` inc/dec + the last-drop `fence(Acquire)`) is a tax every `Shared<T>` allocation pays regardless of whether it ever actually crosses a thread — most `Shared<T>` usage in practice never does (a node in a long-lived graph, a value handed through a collection, all read and mutated from one thread). `axle_sema::hir_analyses::thread_locality` proves, per **class**, whether any instance's handle can ever reach a second thread, and promotes the ones it can rule out.
+
+**Algorithm** (`crates/axle_sema/src/hir_analyses/thread_locality/`): seed an `escaping` set from (1) every `spawn` site — the spawned argument's own class plus every param/return/receiver class of the spawn's resolved target(s) (direct call, every concrete override of a trait dispatch, or a `new Class(args)` allocation's constructor) — and (2) every `native`-bodied function's signature (the FFI boundary is a thread channel the analysis can't see through). Close `escaping` over the class-field graph (a field that is, or contains, a `Shared<D>`/`Weak<D>` marks `D` escaping too, transitively through inherited fields and enum payloads). Bound the result to the `universe` of classes actually named by a refcount site anywhere in the program. `thread_local = universe \ escaping`.
+
+**Stamping, not a lookup**: the per-class fact is baked directly onto every `HirExprKind::RefcountInc` / `RefcountDec` node and every `ArrayElementCleanup::RefcountDec` slot cleanup as a `RefcountAtomicity` field (`Atomic` default, `Plain` when the node's class is in `thread_local`) — the same "sema decides, codegen reads" idiom as `idx_signedness`. Codegen's `alloc::refcount` emitters read the stamped field with no table lookup in the hot path; `HirProgram::thread_local_shared_classes` keeps the raw set only for the handful of **node-less** bare-pointer sites (a closure capture's inc, an env-drop's dec, `Shared::try_unwrap`'s dec), which resolve atomicity from the value's class via `ProgramCodegen::refcount_atomicity` at that (non-hot-path) call site instead.
+
+The stamping walk must also cover `HirProgram::call_site_unwind_cleanups` — cloned cleanup statements `drop_insertion` stores off to the side for the synthesized post-call unwind edge, reachable from no function's `body`; a refcount node living only there needs the same stamp as its normal-exit twin, or the two edges would decrement the same class with different (and inconsistent) atomicity.
+
+Conservative by construction: an empty `thread_local` set (an un-run pass, or a program with no promotable class) leaves every site on `Atomic` — today's behaviour, byte-identical. The runtime's own **weak**-count traffic (`axle_shared_free`'s "release the implicit weak") is unconditionally atomic regardless of this analysis — only the **strong** count's shape changes.
 
 ## Cycles
 

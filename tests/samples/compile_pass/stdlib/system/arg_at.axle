@@ -11,7 +11,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     // argv[0] (the binary path) is always present in the harness, so
     // argAt(0) must be a non-empty string.
     let prog : string = argAt(0);
-    if (prog.length() == 0) {
+    if (prog.length == 0) {
         return 1;
     }
 
@@ -20,7 +20,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let threw : i32 = 0;
     try {
         let bad : string = argAt(argc() + 100);
-        if (bad.length() == 0) { return 2; }
+        if (bad.length == 0) { return 2; }
     } catch e : IndexOutOfBoundsException {
         threw = 1;
     }

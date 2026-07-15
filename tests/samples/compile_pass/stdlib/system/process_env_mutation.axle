@@ -16,7 +16,7 @@ fn main() : i32 {
     unsetEnv("AXLE_TEST_ENV_VAR");
     if (hasEnv("AXLE_TEST_ENV_VAR")) { return 3; }
     // getEnv on an unset var yields "" per the contract.
-    if (getEnv("AXLE_TEST_ENV_VAR").length() != 0) {
+    if (getEnv("AXLE_TEST_ENV_VAR").length != 0) {
         return 4;
     }
     return 0;

@@ -19,6 +19,7 @@ mod doc_tags;
 mod import;
 mod members;
 mod scope;
+mod scoped;
 mod snippets;
 mod type_ref;
 
@@ -43,7 +44,7 @@ pub(crate) use members::resolve_receiver_type_by_name;
 /// shared with signature help so a stdlib static's popup is rendered from
 /// the same export surface completion proposes — one resolution, one
 /// spelling, no drift.
-pub(crate) use members::stdlib_static_export;
+pub(crate) use scoped::stdlib_static_export;
 pub(crate) use type_ref::format_type_ref;
 
 /// Compute the completion items for the cursor at `pos` in `doc`.
@@ -60,7 +61,7 @@ pub fn items(doc: &Document, pos: Position, snippets: bool) -> Vec<CompletionIte
             members::member_items(doc, receiver_end, snippets)
         }
         CompletionContext::AfterScope { namespace_text } => {
-            members::scoped_items(doc, &namespace_text, snippets)
+            scoped::scoped_items(doc, &namespace_text, snippets)
         }
         CompletionContext::InImport { segments } => import::import_items(doc, &segments),
         CompletionContext::AfterColon => scope::type_position_items(doc),

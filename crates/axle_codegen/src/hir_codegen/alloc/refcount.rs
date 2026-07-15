@@ -6,25 +6,31 @@
 //! `axle_shared_alloc` places immediately **before** the user pointer:
 //! `[ strong: AtomicU32 | weak: AtomicU32 | size: u64 ]`. The `strong`
 //! field is at offset 0, so `user_ptr - SHARED_HEADER_SIZE` is the address
-//! of the `i32` strong count. Codegen bumps it **inline** with a guarded
-//! kernel `atomicrmw`, reproducing the exact memory orderings of the
-//! runtime bodies (`crates/axle_runtime/src/refcount.rs`):
+//! of the `i32` strong count. Every node stamps a
+//! [`RefcountAtomicity`](axle_hir::RefcountAtomicity) — sema's
+//! `hir_analyses::thread_locality` decides, this module only transcribes
+//! (CONV-001):
 //!
-//! * increment — `atomicrmw add … monotonic` (the runtime's `Relaxed`),
-//!   with the same null no-op and `u32::MAX` overflow-abort guards.
-//! * decrement — `atomicrmw sub … release` (the runtime's `Release`), the
-//!   same null no-op and `== 0` underflow-abort guards, yielding the
-//!   pre-decrement value. On the `== 1` last-drop edge the caller emits a
-//!   `fence(Acquire)` **before** touching the payload — mirroring the
-//!   runtime's `fence(Acquire)` — then runs the destructor and frees the
-//!   storage via `axle_shared_free`:
+//! * [`RefcountAtomicity::Atomic`] — inline guarded `atomicrmw`,
+//!   reproducing the exact memory orderings of the runtime bodies
+//!   (`crates/axle_runtime/src/refcount.rs`): increment —
+//!   `atomicrmw add … monotonic` (the runtime's `Relaxed`); decrement —
+//!   `atomicrmw sub … release` (the runtime's `Release`), with a
+//!   last-drop `fence(Acquire)` before the destructor runs.
+//! * [`RefcountAtomicity::Plain`] — a class proven to never cross a
+//!   `spawn` boundary: plain `load` + `add`/`sub` + `store`, no fence on
+//!   the last-drop edge (no other thread can ever observe or race the
+//!   count).
+//!
+//! Both shapes keep the same null no-op / overflow-underflow-abort guards
+//! and the same last-drop diamond:
 //!
 //! ```text
-//!     %prev = atomicrmw sub ptr %strong, i32 1 release
+//!     %prev = <atomicrmw sub … release | load+sub+store> ptr %strong, i32 1
 //!     %is_zero = icmp eq i32 %prev, 1
 //!     br i1 %is_zero, label %rc.drop, label %rc.end
 //! rc.drop:
-//!     fence acquire
+//!     fence acquire                        ; Atomic only
 //!     call void @T::__dtor(ptr %p)        ; if T has a dtor
 //!     call void @axle_shared_free(ptr %p)
 //!     br label %rc.end
@@ -45,17 +51,16 @@ use axle_codegen_kernel::expect_int;
 use axle_common::abi::fn_name;
 use axle_common::abi::{REFCOUNT_DEC_UNDERFLOW_MSG, REFCOUNT_INC_OVERFLOW_MSG};
 use axle_common::limits::SHARED_HEADER_SIZE;
-use axle_hir::{HirExpr, TypeId};
+use axle_hir::{HirExpr, RefcountAtomicity, TypeId};
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::{AtomicOrdering, AtomicRMWBinOp, IntPredicate};
 
 /// Strong count the last-drop compares against — i.e. the **pre-decrement**
 /// value when the caller held the **last** strong reference and now owns the
-/// drop (`atomicrmw sub` returns the value before the subtraction, so `1`
-/// means the count just reached zero). The `shared-refcount.md` contract
-/// lives here as one named sentinel rather than a bare `1` compared at
-/// several drop sites.
+/// drop (the subtraction returns the value before it ran, so `1` means the
+/// count just reached zero). The `shared-refcount.md` contract lives here as
+/// one named sentinel rather than a bare `1` compared at several drop sites.
 pub(in crate::hir_codegen) const REFCOUNT_LAST_DROP: u64 = 1;
 
 /// GEP to the `i32` strong-count field of a `shared<T>` header. The `strong`
@@ -84,51 +89,104 @@ fn shared_strong_field<'ctx, 'hir>(
     })
 }
 
-/// `RefcountInc { class_id, inner }` — bump the strong count inline, then
-/// return the pointer unchanged. `class_id` is unused at the inc site (only
-/// the dec site fires the destructor) but kept on the variant for uniformity
-/// with `RefcountDec`.
+/// `atomicrmw add … monotonic` — the cross-thread-safe increment, a
+/// faithful transcription of the runtime `axle_refcount_increment`.
+/// `monotonic` is LLVM's spelling of the runtime's `Relaxed`: a
+/// strong-count bump needs no ordering of its own — the caller already
+/// holds a live strong reference, and the cross-thread happens-before is
+/// carried by the decrement's `Release` + the last-drop `Acquire` fence.
+fn emit_inc_atomic<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    strong: PointerValue<'ctx>,
+    one: IntValue<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    Ok(cg.ir().atomicrmw(
+        AtomicRMWBinOp::Add,
+        strong,
+        one,
+        AtomicOrdering::Monotonic,
+        labels::LL_REFCOUNT_INC,
+    )?)
+}
+
+/// Plain `load` + `add` + `store` — sound only for
+/// [`RefcountAtomicity::Plain`] (a class proven to never cross a `spawn`).
+fn emit_inc_plain<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    strong: PointerValue<'ctx>,
+    one: IntValue<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let i32_ty = cg.context.i32_type();
+    let cur = expect_int(
+        cg.ir().load(i32_ty, strong, labels::LL_REFCOUNT_INC)?,
+        "shared strong count is i32",
+    )?;
+    let next = cg.ir().int_add(cur, one, labels::LL_REFCOUNT_INC)?;
+    cg.ir().store(strong, next)?;
+    Ok(cur)
+}
+
+/// `atomicrmw sub … release` — the cross-thread-safe decrement, a
+/// faithful transcription of the runtime `axle_refcount_decrement`.
+/// `Release` publishes any writes prior to the drop; the matching
+/// `Acquire` fence is emitted by the caller on the last-drop edge.
+fn emit_dec_atomic<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    strong: PointerValue<'ctx>,
+    one: IntValue<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    Ok(cg.ir().atomicrmw(
+        AtomicRMWBinOp::Sub,
+        strong,
+        one,
+        AtomicOrdering::Release,
+        labels::LL_REFCOUNT_DEC,
+    )?)
+}
+
+/// Plain `load` + `sub` + `store` — sound only for
+/// [`RefcountAtomicity::Plain`].
+fn emit_dec_plain<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    strong: PointerValue<'ctx>,
+    one: IntValue<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let i32_ty = cg.context.i32_type();
+    let cur = expect_int(
+        cg.ir().load(i32_ty, strong, labels::LL_REFCOUNT_DEC)?,
+        "shared strong count is i32",
+    )?;
+    let next = cg.ir().int_sub(cur, one, labels::LL_REFCOUNT_DEC)?;
+    cg.ir().store(strong, next)?;
+    Ok(cur)
+}
+
+/// `RefcountInc { inner, atomicity, .. }` — bump the strong count inline,
+/// then return the pointer unchanged.
 pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    _class_id: Option<TypeId>,
+    atomicity: RefcountAtomicity,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
     let ptr = val.expect_pointer("refcount_inc")?;
-    emit_refcount_inc_ptr(cg, ptr)?;
+    emit_refcount_inc_ptr(cg, atomicity, ptr)?;
     Ok(val)
 }
 
-/// Increment the strong count of an already-materialised refcounted pointer
-/// with an inline `atomicrmw add … monotonic`, a faithful transcription of
-/// the runtime `axle_refcount_increment`. The raw-pointer sibling of
-/// [`refcount_inc`] (which lowers an `HirExpr` first): used where the pointer
-/// is already in hand — including a `Shared<T>` capture co-owned into a
-/// closure environment at capture time.
-///
-/// ```text
-///     %n = icmp eq ptr %p, null
-///     br i1 %n, label %rc.inc.cont, label %rc.inc.do
-/// rc.inc.do:
-///     %strong = getelementptr i8, ptr %p, i64 -SHARED_HEADER_SIZE
-///     %prev = atomicrmw add ptr %strong, i32 1 monotonic
-///     %ovf = icmp eq i32 %prev, 4294967295        ; u32::MAX
-///     ; cold abort on overflow, else fall through
-///     br label %rc.inc.cont
-/// rc.inc.cont:
-/// ```
-///
-/// The null-skip mirrors the runtime no-op on a null `Nullable<Shared<T>>`
-/// (LLVM folds it away where the pointer is provably non-null). `monotonic`
-/// is LLVM's spelling of the runtime's `Relaxed`: a strong-count bump needs
-/// no ordering of its own — the caller already holds a live strong
-/// reference, and the cross-thread happens-before is carried by the
-/// decrement's `Release` + the last-drop `Acquire` fence.
+/// Increment the strong count of an already-materialised refcounted
+/// pointer. The raw-pointer sibling of [`refcount_inc`] (which lowers an
+/// `HirExpr` first): used where the pointer is already in hand — a
+/// `Shared<T>` capture co-owned into a closure environment at capture
+/// time. The null-skip mirrors the runtime no-op on a null
+/// `Nullable<Shared<T>>` (LLVM folds it away where the pointer is provably
+/// non-null).
 ///
 /// # Errors
 /// Propagates the GEP / atomicrmw / guard IR-assembly failures.
 pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
+    atomicity: RefcountAtomicity,
     ptr: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
     let i32_ty = cg.context.i32_type();
@@ -143,13 +201,10 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     cg.ir().position(do_bb);
     let strong = shared_strong_field(cg, ptr, labels::LL_REFCOUNT_STRONG_GEP)?;
     let one = i32_ty.const_int(1, false);
-    let prev = cg.ir().atomicrmw(
-        AtomicRMWBinOp::Add,
-        strong,
-        one,
-        AtomicOrdering::Monotonic,
-        labels::LL_REFCOUNT_INC,
-    )?;
+    let prev = match atomicity {
+        RefcountAtomicity::Atomic => emit_inc_atomic(cg, strong, one)?,
+        RefcountAtomicity::Plain => emit_inc_plain(cg, strong, one)?,
+    };
     // Overflow-abort, mirroring the runtime and `Arc::clone`: a wrap of the
     // strong count from `u32::MAX` to 0 would let the next decrement free
     // still-live data. Unreachable in practice (the live handles would
@@ -172,29 +227,25 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     Ok(())
 }
 
-/// `RefcountDec { class_id, inner }` — emit the conditional drop
-/// pattern documented in the module header. `class_id` is read
-/// directly from the HIR variant (stamped by sema), not re-derived
-/// from `inner.ty`.
+/// `RefcountDec { class_id, inner, atomicity }` — emit the conditional drop
+/// pattern documented in the module header. Both fields are read directly
+/// from the HIR variant (stamped by sema), never re-derived from `inner.ty`.
 pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     class_id: Option<TypeId>,
+    atomicity: RefcountAtomicity,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
     let ptr = val.expect_pointer("refcount_dec")?;
-    emit_refcount_dec_with_drop(cg, ptr, class_id)?;
+    emit_refcount_dec_with_drop(cg, ptr, class_id, atomicity)?;
     Ok(val)
 }
 
-/// Inline `atomicrmw sub … release` on the strong count, returning the `i1`
-/// "this was the last strong reference" predicate (`prev == 1`). A faithful
-/// transcription of the runtime `axle_refcount_decrement`, null-guarded so a
-/// null `Nullable<Shared<T>>` yields `false` (the runtime returns `0` on
-/// null), with the same `prev == 0` underflow-abort. `Release` publishes any
-/// writes prior to the drop; the matching `Acquire` fence is emitted by the
-/// caller on the last-drop edge, **before** the payload is read (so the
-/// non-last decrements pay no barrier — the `Arc::drop` discipline).
+/// Decrement the strong count, returning the `i1` "this was the last strong
+/// reference" predicate (`prev == 1`), null-guarded so a null
+/// `Nullable<Shared<T>>` yields `false` (the runtime returns `0` on null),
+/// with the same `prev == 0` underflow-abort.
 ///
 /// The shared prologue of every dec-then-drop site — the single-object drop
 /// and the `FreeArray` per-slot walk (through
@@ -206,6 +257,7 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr: PointerValue<'ctx>,
+    atomicity: RefcountAtomicity,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let i32_ty = cg.context.i32_type();
     let bool_ty = cg.context.bool_type();
@@ -223,13 +275,10 @@ pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
     cg.ir().position(do_bb);
     let strong = shared_strong_field(cg, ptr, labels::LL_REFCOUNT_STRONG_GEP)?;
     let one = i32_ty.const_int(1, false);
-    let prev = cg.ir().atomicrmw(
-        AtomicRMWBinOp::Sub,
-        strong,
-        one,
-        AtomicOrdering::Release,
-        labels::LL_REFCOUNT_DEC,
-    )?;
+    let prev = match atomicity {
+        RefcountAtomicity::Atomic => emit_dec_atomic(cg, strong, one)?,
+        RefcountAtomicity::Plain => emit_dec_plain(cg, strong, one)?,
+    };
     // Underflow-abort, mirroring the runtime: a decrement past zero would
     // wrap the count to `u32::MAX`, revive freed data and report "not last"
     // so the destructor never runs. In correct codegen the count is always
@@ -295,8 +344,9 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr: PointerValue<'ctx>,
     class_id: Option<TypeId>,
+    atomicity: RefcountAtomicity,
 ) -> Result<(), CodegenError> {
-    let is_last = emit_dec_is_last(cg, ptr)?;
+    let is_last = emit_dec_is_last(cg, ptr, atomicity)?;
     let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
 
     let parent_fn = cg
@@ -321,9 +371,12 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     // (this dec used `Release`) so the destructor below reads the latest
     // payload bytes written by sibling threads that dropped their refs —
     // the `Arc::drop` discipline. It sits on this edge alone, so a non-last
-    // decrement pays no barrier.
-    // A fence is void-typed, so it carries no SSA name.
-    cg.ir().fence(AtomicOrdering::Acquire, false, "")?;
+    // decrement pays no barrier. `RefcountAtomicity::Plain` never had a
+    // cross-thread writer to synchronise with, so the fence is skipped
+    // entirely on that path. A fence is void-typed, so it carries no SSA name.
+    if atomicity == RefcountAtomicity::Atomic {
+        cg.ir().fence(AtomicOrdering::Acquire, false, "")?;
+    }
     // Run the class destructor before releasing the storage —
     // `axle_shared_free` frees the block but never invokes the user dtor,
     // so without this an owning element's RAII resources leak on the last

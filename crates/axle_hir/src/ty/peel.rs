@@ -44,6 +44,82 @@ impl HirType {
         }
     }
 
+    /// The non-null projection of a `Nullable<T>` — `T` for `T | null`, the
+    /// type itself for every other shape. A safe-navigation (`?.`) else-branch
+    /// has proven the receiver non-null, so its member lowers against `T`, not
+    /// `T | null`. Strips exactly one `Nullable` layer (`Nullable` never wraps
+    /// a `Nullable`, so no deeper peeling can arise).
+    pub fn peel_nullable(&self) -> &HirType {
+        match self {
+            HirType::Nullable(inner) => inner,
+            HirType::User(_)
+            | HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::ArenaRef(_, _)
+            | HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::Error
+            | HirType::String
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Task(_)
+            | HirType::Future(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::Ptr(_)
+            | HirType::TypeParam(_) => self,
+        }
+    }
+
+    /// Like [`Self::peel_class_id`] but additionally transparent through
+    /// `Array` layers, interleaved with the pointer/nullable/arena
+    /// wrappers: `Shared<Node[]>`, `Node[]`, and `Node` all peel to
+    /// `Node`. Read by the thread-locality analysis, which classifies a
+    /// class's owned fields (a field may be an array of classes). Ordinary
+    /// class-id resolution wants [`Self::peel_class_id`] — an array is not
+    /// itself a class shape.
+    pub fn peel_class_id_through_array(&self) -> Option<TypeId> {
+        match self {
+            HirType::User(id) => Some(*id),
+            HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::HeapWeak(inner)
+            | HirType::Borrow(inner)
+            | HirType::Nullable(inner) => inner.peel_class_id_through_array(),
+            HirType::ArenaRef(inner, _) => inner.peel_class_id_through_array(),
+            HirType::Array { elem, .. } => elem.peel_class_id_through_array(),
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::Error
+            | HirType::String
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Task(_)
+            | HirType::Future(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::Ptr(_)
+            | HirType::TypeParam(_) => None,
+        }
+    }
+
     /// The result type carried by a concurrency handle: `Some(&T)` for
     /// `Task<T>` (thread world) and `Future<T>` (async world), `None`
     /// for any other type. Single accessor for the "unwrap a handle's

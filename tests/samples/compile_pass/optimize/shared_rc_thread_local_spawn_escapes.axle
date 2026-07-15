@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// Same `Node` / `Shared<Node>` chain-churn shape as
+// `shared_rc_thread_local_no_spawn.axle`, except a `spawn` hands a
+// `Shared<Node>` handle to another thread. `Node` must NOT be promoted
+// by `axle_sema::hir_analyses::thread_locality` — its strong refcount
+// traffic must stay on the atomic `atomicrmw` path (asserted by the
+// `thread_local_shared_rc` integration test), since a second OS thread
+// can now genuinely race the count against `main`'s.
+class Node {
+    v : i32;
+    next : Shared<Node> | null;
+
+    constructor(val : i32) {
+        self.v = val;
+        self.next = null;
+    }
+}
+
+fn build(n : i32) : Shared<Node> {
+    let head = new shared Node(0);
+    let cur = head;
+    let i = 1;
+    while (i < n) {
+        let node = new shared Node(i);
+        node.next = cur;
+        cur = node;
+        i = i + 1;
+    }
+    return cur;
+}
+
+fn touch(n : Shared<Node>) : void {
+    let x = n.v;
+}
+
+fn main() : i32 {
+    let head = build(50);
+    let t : Task<void> = spawn touch(head);
+    t.join();
+    return 0;
+}

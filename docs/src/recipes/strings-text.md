@@ -31,13 +31,15 @@ pointer identity, not content. Always use `equals` /
 ```axle
 let s : string = "héllo";
 
-let n : i32 = s.length();                       // 6 bytes (UTF-8 — `é` = 2)
+let n : i32 = s.length;                         // 5 — one slot per character
 if (s.isEmpty()) { /* false */ }
 if ("   ".isBlank())   { /* true — only whitespace */ }
 ```
 
-`length()` returns the **byte** count, not the codepoint count.
-For codepoint iteration, see "Character access" below.
+`.length` returns the **codepoint** (character) count, not the byte
+count — `é` counts as one character even though it takes two bytes in
+UTF-8. Reach an individual byte with `.byteAt(i)`; for codepoint
+iteration, see "Character access" below.
 
 ## Slicing
 
@@ -219,7 +221,7 @@ API surface :
 | `appendI32(v)` / `appendI64(v)` | append an int |
 | `appendF64(v)` | append a float |
 | `appendBool(v)` | append `"true"` / `"false"` |
-| `length()` / `isEmpty()` | size queries |
+| `length()` / `byteLength()` / `isEmpty()` | character count / byte count / empty test |
 | `toString()` | freeze into an immutable `string` |
 | `clear()` | reset the buffer for reuse |
 | `reverse()` | in-place reverse |
@@ -533,16 +535,17 @@ if (a == b) { /* may be false depending on interning */ }
 
 Use `a.equals(b)`.
 
-### Mixing `length()` and codepoints
+### `.length` counts characters, not bytes
 
 ```axle
 let s : string = "café";
-let n : i32 = s.length();                        // 5 — `é` is 2 bytes !
+let n : i32 = s.length;                          // 4 — `é` is one character
 ```
 
-`length()` is byte count. If you need codepoint count, walk via
-`charAt` until you hit `-1` — there's no direct codepoint-length
-method yet.
+`.length` is the codepoint (character) count: `café` is 4 characters
+even though `é` occupies two bytes in UTF-8. Walk the characters with
+`charAt` (it returns `-1` once you pass the end) when you need
+per-character access; reach a raw byte with `.byteAt(i)`.
 
 ### Iterative `+` in a loop
 

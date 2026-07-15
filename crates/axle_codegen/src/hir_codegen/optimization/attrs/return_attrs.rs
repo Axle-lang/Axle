@@ -21,6 +21,21 @@
 //! `noundef` holds for the same reason every parameter carries it: Axle
 //! exposes no uninitialised / `poison` value.
 //!
+//! ## Exception-unwind exclusion (`may_throw`)
+//!
+//! A `may_throw` function returns `undef` on its exception-unwind path:
+//! the checked-polling model has no landingpad, so
+//! [`super::super::super::exceptions::unwind::emit_unwind_terminator`]
+//! terminates that edge with `ret undef` and the caller re-checks
+//! `axle_has_exception()` instead of consulting the value. `noundef` on
+//! such a function's return slot is therefore a contract its **own** body
+//! breaks, and LLVM (at `-O1`+) is entitled to treat reaching that
+//! `ret undef` as UB and delete everything control-dependent on it —
+//! including the caller's catch dispatch. So `nonnull` / `noundef` are
+//! gated on `!may_throw` (a fact sema already stamps). `noalias` is
+//! unaffected: an `undef` return value aliases nothing, so the malloc-style
+//! contract is not broken on the unwind edge.
+//!
 //! ## Why `noalias` is sound
 //!
 //! `noalias` on the return slot is the malloc-style contract: the
@@ -69,8 +84,15 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
     llvm_fn: FunctionValue<'ctx>,
     effective_return: &HirType,
     returns_fresh_alloc: bool,
+    may_throw: bool,
 ) {
-    if effective_return.is_nonnull_pointer() {
+    // A `may_throw` function terminates its unwind edge with `ret undef`
+    // (the checked-polling exception model — see module doc), so `noundef`
+    // on its return slot is a promise its own body breaks and would let
+    // LLVM prune the caller's catch dispatch. Stamp nullness only when the
+    // function cannot throw. `noalias` (below) is left untouched: an
+    // `undef` return aliases nothing.
+    if effective_return.is_nonnull_pointer() && !may_throw {
         attr::api::add_return_enum(context, llvm_fn, attr::names::RET_NONNULL);
         attr::api::add_return_enum(context, llvm_fn, attr::names::RET_NOUNDEF);
     }
@@ -104,6 +126,7 @@ mod tests {
             f,
             &HirType::HeapOwned(Box::new(HirType::I64)),
             false,
+            false,
         );
 
         let ir = module.print_to_string().to_string();
@@ -121,7 +144,7 @@ mod tests {
         let fn_ty = i64_ty.fn_type(&[], false);
         let f = module.add_function("count", fn_ty, None);
 
-        apply(&context, f, &HirType::I64, false);
+        apply(&context, f, &HirType::I64, false, false);
 
         let ir = module.print_to_string().to_string();
         assert!(
@@ -146,6 +169,7 @@ mod tests {
             f,
             &HirType::HeapOwned(Box::new(HirType::I64)),
             true,
+            false,
         );
 
         let ir = module.print_to_string().to_string();
@@ -172,6 +196,7 @@ mod tests {
             f,
             &HirType::HeapOwned(Box::new(HirType::I64)),
             false,
+            false,
         );
 
         let ir = module.print_to_string().to_string();
@@ -180,6 +205,40 @@ mod tests {
             "a move-through pointer return must not carry noalias; got:\n{ir}"
         );
         assert!(ir.contains("nonnull"), "expected nonnull; got:\n{ir}");
+        module.verify().expect("module must verify");
+    }
+
+    /// A `may_throw` function returning a non-null pointer wrapper returns
+    /// `undef` on its unwind edge, so `nonnull` / `noundef` must NOT be
+    /// stamped (they would be a self-broken contract that lets LLVM prune
+    /// the caller's catch dispatch). `noalias` from a proven fresh alloc is
+    /// still sound — an `undef` return aliases nothing — so it stays.
+    #[test]
+    fn may_throw_pointer_return_omits_nonnull_and_noundef() {
+        let context = Context::create();
+        let module = context.create_module("ret_may_throw_test");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let fn_ty = ptr_ty.fn_type(&[], false);
+        let f = module.add_function("make_throwing", fn_ty, None);
+
+        apply(
+            &context,
+            f,
+            &HirType::HeapOwned(Box::new(HirType::I64)),
+            true,
+            true,
+        );
+
+        let ir = module.print_to_string().to_string();
+        assert!(
+            !ir.contains("nonnull") && !ir.contains("noundef"),
+            "a may_throw pointer return must omit nonnull/noundef (its \
+             unwind edge returns undef); got:\n{ir}"
+        );
+        assert!(
+            ir.contains("noalias"),
+            "noalias from a fresh alloc is unaffected by may_throw; got:\n{ir}"
+        );
         module.verify().expect("module must verify");
     }
 }

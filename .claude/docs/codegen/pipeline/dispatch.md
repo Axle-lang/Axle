@@ -62,6 +62,7 @@ points:
 | `DropArray { … }` | `free_stmt::lower_drop_array` |
 | `DropEnumPayload { … }` | `drop_enum::lower_drop_enum_payload` |
 | `ReclaimSlot { place, cleanup }` | `mem::reclaim_slot::lower` |
+| `DropClosureEnv { env_local, tier, field_tys, owned_fields }` | `closures::lower_drop_closure_env` |
 | `TryCatch(…)` | `exceptions::lower_try_catch` |
 | `Synchronized(…)` | `synchronized::lower_synchronized` |
 | `Defer(inner)` | pushes onto `state.scopes.defer_stack` (emits no IR) |
@@ -107,6 +108,9 @@ dispatcher stays a strict one-statement-in / one-shape-out transcriber.
 | Cast | `Cast(c)` | `casts::lower` (reads `c.kind`) |
 | Tuples | `TupleInit` `TupleAccess` | `aggregates::tuple_init` / `tuple_access` |
 | Arrays | `ArrayInit` `ArrayRepeat` | `aggregates::array_init` / `array_repeat` (reads `strategy`) |
+| Array length | `ArrayLen(inner)` | `mem::array_len` (dynamic-array length-header load) |
+| Heap array init | `HeapArrayInit { elements, strategy }` | `aggregates::heap_array_init` (reads `strategy`) |
+| First-class fns / closures | `FnValue(fid)` `Closure(c)` `EnvCapture(i)` | `fn_value::lower` / `closures::lower_closure` / `closures::lower_env_capture` |
 | Class self | `SelfExpr` | `aggregates::self_expr` |
 | Enum | `ScopedPath` `EnumCtor` | `aggregates::scoped_path` / `enum_ctor` (reads stamped `variant_index` for O(1) union-layout select) |
 | Field | `Field` `SafeField` | `mem::field` / `mem::safe_field` (read `load_attrs`) |

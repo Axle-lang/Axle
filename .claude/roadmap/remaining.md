@@ -425,6 +425,26 @@ fix sketch (🟡).
   `mustprogress` decoupling touches it). `a()→b()→a()` side-effect-free is
   stamped `mustprogress` → deletable. Fix: a call-graph SCC check, or deny the
   local proof on any call to a non-proven-`will_return` callee.
+- **Sound mono-thread mutex elision** (`concurrency/mutex.rs`). A first cut
+  keyed `axle_mutex_lock`/`_unlock` elision on a global `threads_spawned()`
+  snapshot; it was reverted as an S1 — the snapshot is falsifiable by a
+  `spawn` *inside* the held `synchronized` block, which flips the flag
+  mid-critical-section, so a peer thread joining on the same key finds no
+  registered entry and "acquires" a fresh uncontended mutex (lost updates,
+  broken mutual exclusion). The lock now always registers a real per-key
+  entry. A sound elision must key on genuine *per-lock* contention (was this
+  specific key ever contended?), not a process-wide has-any-thread-spawned
+  snapshot — deferred until that contention signal exists. The registry
+  sharding that landed alongside it (`[Mutex<HashMap>; MUTEX_SHARD_COUNT]`)
+  is sound and kept.
+- **Reactor unit-test isolation** (`concurrency/coro/mod.rs`). The IO-reactor
+  unit tests (`test_io_pollable_completes_through_the_loop`, …) share the
+  process-global task table and run in parallel under `cargo test`, so a
+  concurrent test's `advance_io_round` can poll another's registered pollable —
+  a low-probability flake surfaced once under full-workspace load (product path
+  sound: the reactor sample runs stably, no starvation). Fix: serialize the
+  reactor unit tests (a shared test mutex / `#[serial]`) or reset the global
+  table per test. Test-only; not a runtime hazard.
 
 ### 0.1. Sprint-08 drop/refcount — end-to-end sample proof (deferred)
 
@@ -2278,6 +2298,22 @@ remediation pass — each needs a sema/runtime decision, an @architect call, or 
 repro test before it can land. Recorded here so nothing is lost when the audit
 blocks are pruned. Each line is `severity · file:construct · why deferred`.
 
+- 🟡 S3 · perf codegen/linker — the genuinely-open items surviving the
+  `audit/sprint-11/perf/{codegen,linker}/` fiches (`libaxle_stdlib.a`'s
+  optional `net` feature inflating the on-disk archive / build time — measured
+  to NOT reach the final linked binary, `--gc-sections` already prunes it;
+  `stdlib.bc`/`runtime.bc` built at `-O0`; RELR deferred on the glibc floor;
+  `.a` runtime `target-cpu=generic` for the residual non-inlined native-IR
+  calls; `.eh_frame` on 100%-`nounwind` binaries; `internal_linkage_default`
+  default; three under-fed LLVM metadata findings) are tracked with their
+  blocking reason in [`optimisations.md`](optimisations.md) §"Sprint-11 perf
+  codegen/linker — reste à faire". Everything else in those fiches (function-grain
+  sections via `post_link`, ICF `--icf=safe`, `-Wl,-O2`, `--build-id=none`,
+  `RelocMode::Static`/`-no-pie` for the final ELF executable, and — landed
+  this pass — refcount inc/dec as inline `atomicrmw`, the arena bump-alloc
+  fast path, and the `Shared`/`Weak` free/downgrade/upgrade + string
+  free/length leaves folding in as `available_externally` via
+  `axle_codegen_kernel::NativeIrRegistry`) is landed.
 - 🟠 S2 · `codegen/hir_codegen/control.rs:39-60` (`null_coalesce`) + `.../loops/match_expr.rs:104` — mixed-width `match`-arm / branch phi coercion; blocked on the sema policy for arm/branch width unification (question for @architect/sema).
 - ✅ LANDED · `codegen/hir_codegen/alloc/{array_free,free}.rs` — the S1 array-teardown blockers are fixed: buffer-free is the single tier-aware `tier_resolver::emit_buffer_free(base, free_size)` (libc vs huge on the stamped `free_size`), the `FreeArray` loop counter is an entry-block alloca, and the huge base/size are reconciled. Residual: the huge×element-bearing *composition* on `FreeArray` (below).
 - 🟠 S2 (architectural) · `codegen/alloc` S2-001 residual — letting `FreeArray` carry a *huge* `free_size` so element cleanup **and** huge-tier release compose on one path (today sema keeps huge owning-arrays on `DropArray`, so the matrix hole is closed by routing, not a composing emitter); needs sema-routing + `FreeArray`-variant + runtime coordination. No active bug.

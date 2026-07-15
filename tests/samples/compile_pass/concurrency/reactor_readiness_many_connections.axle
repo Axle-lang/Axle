@@ -1,0 +1,69 @@
+// EXPECTED_EXIT: 0
+// Regression repro for the reactor readiness correlation
+// (crates/axle_runtime/src/concurrency/coro_scheduler.rs `advance_io_round`
+// / `poll_fds`): 80 concurrent echo clients against one server, all
+// event-loop futures, zero spawned threads — a wider fan-out than
+// async_many_clients_one_thread.axle (50) and a longer per-connection
+// message, so more rounds land after a `poll(2)` wait with most sockets
+// genuinely not ready. `poll(2)`'s `revents` now gate which fds actually
+// get a `try_complete` attempt each round; a bug in that correlation would
+// either skip a socket that WAS signalled ready (a hang / wrong echo) or
+// misattribute readiness across handles (a corrupted echo) — this fans out
+// enough concurrent sockets to make either failure mode likely to surface.
+//
+// exit codes:
+//  1 — a client got the wrong echo
+//  2 — the server served the wrong count
+//  3 — an IOException escaped
+
+use std::net::ServerSocket;
+use std::net::Socket;
+
+async fn serveMany(srv : ServerSocket, n : i32) : i32 ! IOException {
+    if (n == 0) { return 0; }
+    let peer : Socket = await srv.acceptAsync();
+    let msg : string = await peer.readAsync(256);
+    await peer.writeAsync(msg);
+    peer.close();
+    let rest : i32 = await serveMany(srv, n - 1);
+    return rest + 1;
+}
+
+async fn oneClient(port : i32) : i32 ! IOException {
+    let s : Socket = new Socket("127.0.0.1", port);
+    await s.connectAsync();
+    await s.writeAsync("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ");
+    let reply : string = await s.readAsync(256);
+    s.close();
+    if (reply.equals("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")) { return 1; }
+    return 0;
+}
+
+fn main() : i32 {
+    try {
+        let n : i32 = 80;
+        let srv : ServerSocket = new ServerSocket(0);
+        srv.bind();
+        let port : i32 = srv.getLocalPort();
+
+        let server : Future<i32> = serveMany(srv, n);
+        let clients : Future<i32>[80];
+        for (i of 0..n) {
+            clients[i] = oneClient(port);
+        }
+
+        let ok : i32 = 0;
+        for (j of 0..n) {
+            ok = ok + (await clients[j]);
+        }
+        let served : i32 = await server;
+        srv.close();
+
+        if (ok != n) { return 1; }
+        if (served != n) { return 2; }
+        return 0;
+    } catch e : IOException {
+        Console::println(e.message);
+        return 3;
+    }
+}

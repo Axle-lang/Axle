@@ -85,6 +85,33 @@ impl ScalarSignedness {
     }
 }
 
+/// Emission shape for a `Shared<T>` strong-count increment/decrement.
+/// Stamped by sema's `hir_analyses::thread_locality` on
+/// [`super::HirExprKind::RefcountInc`] / `RefcountDec` and on an
+/// [`crate::ArrayElementCleanup::RefcountDec`] slot cleanup; codegen's
+/// `alloc::refcount` emitters read the field instead of re-deriving the
+/// class's thread-locality (CONV-001).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum RefcountAtomicity {
+    /// Default — codegen emits `atomicrmw` (increment) / `atomicrmw` +
+    /// last-drop `fence(Acquire)` (decrement). Correct for every class
+    /// until `thread_locality` proves otherwise.
+    #[default]
+    Atomic,
+    /// Sema proved this class's `Shared<T>` handle never crosses a
+    /// `spawn` boundary — codegen emits a plain `load` + `add`/`sub` +
+    /// `store`, and the decrement's last-drop edge skips the fence (no
+    /// other thread can ever observe or race the count).
+    Plain,
+}
+
+impl RefcountAtomicity {
+    /// `true` for the [`Self::Plain`] (non-atomic) witness.
+    pub fn is_plain(self) -> bool {
+        matches!(self, RefcountAtomicity::Plain)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,5 +157,22 @@ mod tests {
     fn test_scalar_signedness_unsigned_is_not_signed() {
         assert!(!ScalarSignedness::Unsigned.is_signed());
         assert_ne!(ScalarSignedness::Signed, ScalarSignedness::Unsigned);
+    }
+
+    // The refcount-atomicity stamp defaults to `Atomic`: an unstamped
+    // `RefcountInc`/`RefcountDec` node must fall to the conservative,
+    // always-correct witness so codegen keeps emitting `atomicrmw` + the
+    // last-drop fence. A flipped default would silently drop the ordering
+    // guarantee for every class until `thread_locality` proves it safe.
+    #[test]
+    fn test_refcount_atomicity_defaults_to_atomic() {
+        assert_eq!(RefcountAtomicity::default(), RefcountAtomicity::Atomic);
+        assert!(!RefcountAtomicity::default().is_plain());
+    }
+
+    #[test]
+    fn test_refcount_atomicity_plain_is_plain() {
+        assert!(RefcountAtomicity::Plain.is_plain());
+        assert_ne!(RefcountAtomicity::Atomic, RefcountAtomicity::Plain);
     }
 }

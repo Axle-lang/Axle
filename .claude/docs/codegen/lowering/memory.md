@@ -47,21 +47,29 @@ For `obj.field`:
 
 ### Safe field `obj?.field`
 
-```llvm
-%cmp = icmp ne ptr %obj, null
-br i1 %cmp, label %safe.load, label %safe.null
+Uses an **entry-block alloca slot** (zero-initialised so the null branch
+is a no-op), not a phi — the null and load branches both write the slot,
+and the merge reloads it as the `Nullable` result (`mem/field.rs::safe_field`):
 
-safe.load:
-  %val = load ...
-  br label %safe.merge
+```llvm
+%slot = alloca <Nullable T>          ; in the entry block
+store <null>, ptr %slot              ; null branch is a no-op
+%is_null = icmp eq ptr %obj, null
+br i1 %is_null, label %safe.null, label %safe.load
 
 safe.null:
-  %val.null = <default>
+  br label %safe.merge               ; slot keeps its null init
+
+safe.load:
+  %val = load <inner> ...            ; GEP the field, store it into the slot
+  store <inner> %val, ptr %slot
   br label %safe.merge
 
 safe.merge:
-  %result = phi [ %val, %safe.load ], [ %val.null, %safe.null ]
+  %result = load <Nullable T>, ptr %slot
 ```
+
+The `is_null` branch carries a flipped `NullCheck` weight (null = cold).
 
 ## Index GEP — `mem/index/`
 
@@ -161,7 +169,7 @@ Three HIR shapes reach it :
   scope-exit release. `base` is `ptr - ARRAY_HEADER_SIZE` when
   `has_header`, else `ptr` (`T[N](v)` carries no header); then
   `emit_buffer_free(base, free_size)`.
-- `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` — refcounted or destructor-bearing element type. Lowered as a per-slot loop : load the slot, null-check, run `element_cleanup` (a `RefcountDec` for `Shared<U>` elements ; a `<class>::__dtor + libc::free` pair for user classes with a `drop()`), then a tier-dispatching buffer free once the walk completes: it reads the `[capacity|length]` header, recomputes the exact allocation byte size, and routes through `__axle_runtime_huge_free(base, n)` (munmap when `n ≥ HUGE_PAGE_MIN_BYTES`, `libc::free` otherwise) — so a field/local `T[]` holding either a libc or an mmap'd huge buffer is released through the correct allocator.
+- `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` — refcounted or destructor-bearing element type. Lowered as a per-slot loop : load the slot, null-check, run `element_cleanup` (a `RefcountDec` for `Shared<U>` elements — carrying a `RefcountAtomicity` that selects the atomic-vs-plain strong-count decrement and the conditional last-drop `Acquire` fence, exactly like the single-object path, see [`../../memory/tiers/shared-refcount.md`](../../memory/tiers/shared-refcount.md) ; a `<class>::__dtor + libc::free` pair for user classes with a `drop()`), then a tier-dispatching buffer free once the walk completes: it reads the `[capacity|length]` header, recomputes the exact allocation byte size, and routes through `__axle_runtime_huge_free(base, n)` (munmap when `n ≥ HUGE_PAGE_MIN_BYTES`, `libc::free` otherwise) — so a field/local `T[]` holding either a libc or an mmap'd huge buffer is released through the correct allocator.
 
 `resolve_tier` refuses the storage-only strategies (`StackAlloca` /
 `ArenaBump` / `StdlibFfiHandle`) with a typed `internal_err` — they own
@@ -195,7 +203,7 @@ bounds policy). Codegen loads the current value, skips a null slot (the
 same null-skip the `FreeArray` walk applies over sparse capacity), and
 dispatches on the sema-stamped `ArrayElementCleanup` disposition —
 reusing the per-slot cleanup emitters verbatim (`emit_free_string_slot`,
-`emit_refcount_dec_slot`, `emit_dtor_then_free`) : exactly one iteration
+`emit_refcount_dec_with_drop`, `emit_dtor_then_free`) : exactly one iteration
 of the `array_free` element walk without the loop. The current block
 continues at `reclaim.cont` (`LL_RECLAIM_*` labels), so the following
 store lowers into a live block.
@@ -205,7 +213,7 @@ store lowers into a live block.
 `HirExprKind::ShareOwned(inner)` and `HirExprKind::TryUnwrapShared(inner)` lower the `own ↔ Shared<T>` boundary :
 
 - `emit_share_owned` : `axle_shared_alloc(sizeof T)` + a post-allocation `axle_has_exception()` poll (the runtime turns OOM into a catchable exception returning null, so the poll routes it before the memcpy dereferences the slot) + memcpy of the whole struct (the `__type_id` RTTI slot — leading for a normal class, trailing for a throwable one — is copied, so no separate `stamp_type_id` is needed) + `libc::free(src)`. The source operand is `Consumed` at sema and excluded from drop-insertion, so the `free` here is the sole release. The copy size is `sizeof(T_static)`; sema guarantees the operand's static type equals its dynamic type at a `wrap` site, so no derived payload is truncated.
-- `emit_try_unwrap` : the speculative `axle_refcount_decrement` IS the drop of this handle's reference → branch on `== 1`. Unique branch : `libc::malloc` + memcpy + `axle_shared_free` → `Nullable::Some(own_ptr)`. Contended branch : **no** restore-increment — the reference is genuinely released (surviving holders free at their own scope exit, so it's leak-free) → `Nullable::None`. `Nullable<own T>` is an opaque pointer, so the merge is a single `phi` of `own_ptr` against `null`.
+- `emit_try_unwrap` : the speculative strong-count decrement IS the drop of this handle's reference → branch on `== 1`. The decrement resolves its `RefcountAtomicity` from the payload class via `cg.refcount_atomicity(Some(elem_id))` (this is a node-less site), so a thread-local class takes the plain `load`/`sub`/`store` and **skips** the last-drop `Acquire` fence, while an escaping class keeps the atomic shape — the same promotion the stamped nodes get. Unique branch : `libc::malloc` + memcpy + `axle_shared_free` → `Nullable::Some(own_ptr)`. Contended branch : **no** restore-increment — the reference is genuinely released (surviving holders free at their own scope exit, so it's leak-free) → `Nullable::None`. `Nullable<own T>` is an opaque pointer, so the merge is a single `phi` of `own_ptr` against `null`.
 
 `HirStmtKind::StackDtor { class, ptr }` is the frame-pop destructor for stack-promoted user classes : a direct `<class>::__dtor(ptr)` call without `free` (the alloca is reclaimed by the LLVM frame). A field-bearing stdlib collection (`HashMap`) is stack-promoted and torn down through exactly this path — its synthesised `__dtor` `FreeArray`s the internal buffers.
 

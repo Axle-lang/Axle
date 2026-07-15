@@ -80,8 +80,40 @@ flag is set.
 
 ---
 
+## Runtime mutex — `synchronized (lock) { ... }`
+
+`axle_runtime::mutex` backs `synchronized (lock) { … }`
+(`crates/axle_codegen/src/hir_codegen/runtime/synchronized.rs`) with a
+per-key **re-entrant** blocking mutex: `axle_mutex_lock(lock_ptr)` /
+`axle_mutex_unlock(lock_ptr)`, keyed by treating `lock_ptr` as an opaque
+`usize`.
+
+Every `axle_mutex_lock` registers (and every `axle_mutex_unlock`
+resolves) a real per-key entry — the mutex always provides genuine
+mutual exclusion, single-threaded programs included. A mono-thread
+elision keyed on a global `threads_spawned()` snapshot is **not** sound
+(a `spawn` inside the held block flips the flag mid-critical-section, so
+a peer thread joining on the same key sees no registered entry and
+"acquires" a fresh uncontended mutex → lost updates); a correctly
+contention-keyed elision is a deferred follow-up (see
+[`remaining.md`](../../roadmap/remaining.md)).
+
+### Sharded registry
+
+The `HashMap<usize, Entry>` registry is split into `MUTEX_SHARD_COUNT`
+(16) independent `Mutex<HashMap<_, _>>` shards, indexed by a
+multiplicative (Fibonacci) hash of the key so two threads
+registering/evicting *distinct* lock objects never serialise behind one
+global registry lock. Per-key semantics (re-entrance, `refs` liveness
+eviction) are unchanged — each key lives in exactly one shard for its
+entire lifetime.
+
+---
+
 ## See also
 
 - [`handle-space.md`](handle-space.md) — `TaskEntry::Thread` in the shared table
 - [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) — thunk IR
 - [`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md) — E0510
+- [`../codegen/runtime-interface/synchronized.md`](../codegen/runtime-interface/synchronized.md) — `synchronized` block lowering
+- `crates/axle_runtime/src/concurrency/mutex.rs` — `axle_mutex_lock`/`_unlock`, the sharded registry

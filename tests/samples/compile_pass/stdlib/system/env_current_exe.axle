@@ -4,6 +4,6 @@ use std::system::env::currentExe;
 
 fn main() : i32 ! IOException {
     let exe : string = currentExe();
-    if (exe.length() == 0) { return 1; }
+    if (exe.length == 0) { return 1; }
     return 0;
 }

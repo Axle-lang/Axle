@@ -210,6 +210,7 @@ impl IncWalker<'_> {
             HirExprKind::RefcountInc {
                 class_id,
                 inner: Box::new(inner),
+                atomicity: Default::default(),
             },
         );
         HirStmt::new(HirStmtKind::Expression(inc), span)
@@ -309,7 +310,7 @@ impl ReclaimWalker<'_> {
         }
         match &value.ty {
             HirType::HeapShared(_) => Some((
-                ArrayElementCleanup::RefcountDec(value.ty.peel_class_id()),
+                ArrayElementCleanup::RefcountDec(value.ty.peel_class_id(), Default::default()),
                 false,
             )),
             HirType::String if self.receiver_is_owned_string_field(receiver) => {

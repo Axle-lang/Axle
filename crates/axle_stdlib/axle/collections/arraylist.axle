@@ -114,6 +114,13 @@ class ArrayList<T> {
         if (self.len >= self.cap) {
             self.__growTo(self.cap * 2);
         }
+        // A direct container store — NOT `setUnchecked` — even though the grow
+        // proves the slot in bounds: the reclaim rewrite keys the element
+        // move-in (`ContainerMove::Consumes` on `value`, so `add(s)` takes
+        // ownership of an owning `s`) on this `self.data[i] = value` shape. A
+        // `setUnchecked` call would drop that stamp and leak / double-free an
+        // `ArrayList<string>` element (guarded by
+        // compile_fail/ownership/use_after_add_into_arraylist.axle).
         self.data[self.len] = value;
         self.len = self.len + 1;
         return true;

@@ -12,7 +12,8 @@ axle_arena_reset(…)                → return all chunks to freelist (memory l
 axle_arena_free_all()              → free every chunk (thread shutdown)
 ```
 
-Source: `axle_runtime/src/arena.rs`.
+Source: `axle_runtime/src/mem/arena.rs` (the `axle_runtime::arena`
+module path stays flat via a `#[path]` alias in `lib.rs`).
 
 `axle_arena_mark` takes the caller's live bump cursor — the value of the
 codegen-emitted `@axle_arena_cursor` thread-local, loaded at the mark
@@ -177,7 +178,7 @@ This is **not** a roadmap item to fix — running per-object dtors would defeat 
   codegen wraps the body between `axle_arena_mark(cursor)` and
   `axle_arena_reset_to_mark(mark)`. Peak arena RSS stays bounded by one
   iteration's footprint rather than growing across the loop. The two
-  primitives are exposed by the runtime (`axle_runtime/src/arena.rs`).
+  primitives are exposed by the runtime (`axle_runtime/src/mem/arena.rs`).
 
   The escape verdict keys on allocation **origin**, not on the `ArenaRef`
   type. Auto-promotion (`escape::arena::promote`) rewrites a

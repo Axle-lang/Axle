@@ -95,7 +95,7 @@ use std::net::ServerSocket;
 async fn echoClient(peer : Socket) : void ! IOException {
     try {
         let msg : string = await peer.readAsync(1024);
-        if (msg.length() == 0) {
+        if (msg.length == 0) {
             peer.close();          // peer hung up
             return;
         }
@@ -231,7 +231,7 @@ fn main() : i32 ! IOException {
     for (j of 0..3) {                                 // plain fn: await-in-loop ok
         try {
             let body : string = await futures[j];
-            if (body.length() > 0) { ok = ok + 1; }
+            if (body.length > 0) { ok = ok + 1; }
         } catch e : IOException {
             // skip the failed endpoint
         }

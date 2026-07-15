@@ -118,20 +118,28 @@ pipeline's own globaldce covers it.
 
 A few native (Rust) runtime functions are genuinely called out-of-line by
 user code and live behind the opaque `libaxle_runtime.a` boundary, so LLVM
-cannot inline them: `axle_shared_free` (every `Shared<T>` drop) and
-`axle_string_free` (every owned-`string` drop). (The *hottest* primitives
-don't need this — `RefcountInc`/`Dec` and `ArenaAlloc` are already lowered
-inline as IR by `hir_codegen/alloc/{refcount,arena_inline}.rs` — and the
-stdlib collections inline through the merged `STDLIB_BITCODE`; measurement
-picks the targets, not principle.)
+cannot inline them by default: `axle_shared_free`, `axle_shared_downgrade`,
+`axle_weak_upgrade` (the `Shared<T>`/`Weak<T>` lifecycle, minus one
+deliberate exception below), `axle_string_free` (every owned-`string` drop),
+and `axle_string_byte_len` (the O(1) length-header read behind the
+`String.length` property/`byteAt`/every `HashMap<string>` probe). (The *hottest*
+primitives don't need this — `RefcountInc`/`Dec` and `ArenaAlloc` are already
+lowered inline as IR by `hir_codegen/alloc/{refcount,arena_inline}.rs` — and
+the stdlib collections inline through the merged `STDLIB_BITCODE`;
+measurement picks the targets, not principle.)
 
 For each such leaf, `axle_runtime`'s `build.rs` compiles a **self-contained**
-module (`src/mem/shared_obj.rs`, `src/ffi/marshal/string_free.rs`) to
-**textual** LLVM IR (`RUNTIME_NATIVE_ALLOC_IR` / `RUNTIME_NATIVE_STRING_IR`;
-textual because inkwell's `parseIR` rejects rustc's *bitcode* encoding even
-at a matching LLVM version). At `-O ≥ 1` on a host target,
-`Compiler::import_native_ir` folds each blob (`with_native_ir` is a growable
-list) into the user module through the kernel's
+module (`src/mem/shared_obj.rs`, `src/ffi/marshal/{string_free,string_len}.rs`)
+to **textual** LLVM IR (textual because inkwell's `parseIR` rejects rustc's
+*bitcode* encoding even at a matching LLVM version), and generates the
+`RUNTIME_NATIVE_IR: &[(&str, &[u8])]` array (`src/lib.rs` `include!`s it)
+pairing each leaf's name with its blob — declaring a leaf is a one-line edit
+to `build.rs`'s `NATIVE_IR_LEAVES` list; no second list, no hand-written
+`include_bytes!`. At `-O ≥ 1` on a host target,
+`Compiler::with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)` registers
+the whole batch on `axle_codegen_kernel::NativeIrRegistry`, and
+`Compiler::import_native_ir` folds it into the user module in one
+`NativeIrRegistry::fold_into` call through the kernel's
 `import_ir_as_available_externally`, which re-links every definition as
 **`available_externally`** with its `target-cpu` / `target-features`
 attributes stripped — so the `default<O…>` inliner pulls the body into the
@@ -142,6 +150,14 @@ difference, never a correctness one. Single-sourcing (`refcount.rs` /
 `marshal` import the moved bodies + constants from the self-contained module,
 tied to `axle_common::limits` by `const` assertions) means the inlined fast
 path and the linked fallback are the same code — no drift.
+
+`axle_weak_decrement` is the one lifecycle call that stays out-of-line by
+design: co-located in the same leaf as `axle_shared_free`, its body (stripped
+of debug assertions) becomes byte-identical, and `-O ≥ 2`'s `mergefunc` pass
+would then try to alias one `available_externally` definition to the
+other — invalid IR, since `available_externally` is not an alias-able
+definition. It keeps calling the linked staticlib body instead, correct but
+not inlined; see `axle_runtime::mem::shared_obj`'s module doc.
 
 Not (yet) inlined by measurement: `axle_shared_alloc` / `__string_concat`
 are `malloc`-bound (inlining the wrapper only elides a call around the

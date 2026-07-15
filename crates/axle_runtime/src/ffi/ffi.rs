@@ -107,7 +107,8 @@ fn interpolate_format(fmt: &str, args: &[&dyn std::fmt::Display]) -> String {
                     let spec = bytes[i + 2];
                     if matches!(spec, b'd' | b'u' | b'x' | b'f') {
                         if arg_idx < args.len() {
-                            output.push_str(&format!("{}", args[arg_idx]));
+                            // Infallible: `fmt::Write for String` never errors.
+                            let _ = write!(output, "{}", args[arg_idx]);
                             arg_idx += 1;
                         }
                         i += 3;
@@ -353,5 +354,15 @@ mod tests {
         // `\t` unescapes; a bare `%l` with no spec is copied as literal text.
         let out = interpolate_format("a\\tb %lz", &[] as &[&dyn std::fmt::Display]);
         assert_eq!(out, "a\tb %lz");
+    }
+
+    #[test]
+    fn test_printf_length_modifier_directives_interpolate() {
+        // `%ld`/`%lf`/`%lu`/`%lx` share the `%d`/`%f` argument slot — each
+        // just renders the next argument's `Display` (no radix conversion),
+        // exercising the `write!`-based fill on the length-modifier branch
+        // (`b'l'` arm) rather than the plain `%d`/`%f` one.
+        let out = interpolate_format("%ld %lf %lu %lx", &[&1i64, &2.5f64, &3u32, &255u32]);
+        assert_eq!(out, "1 2.5 3 255");
     }
 }

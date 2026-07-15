@@ -1,20 +1,25 @@
-//! Primitive-receiver method dispatch — `"abc".length()` /
-//! `"abc".equals(x)` / … as if `string` were an object.
+//! Primitive-receiver member dispatch — `"abc".equals(x)` /
+//! `"abc".isEmpty()` / the `"abc".length` property / … as if `string`
+//! were an object.
 //!
 //! `string` is a primitive type (HirType::String) — it has no
-//! method table on `HirTypeDef::Class`. To make `s.method(args)`
-//! work without changing the type system, the dispatcher routes
-//! the call to an already-existing stdlib free function and
-//! passes the receiver as the first argument :
+//! method table on `HirTypeDef::Class`. To make `s.member` work
+//! without changing the type system, the dispatcher routes it to an
+//! already-existing stdlib free function and passes the receiver as
+//! the first argument:
 //!
 //! ```text
-//!     "abc".length()        ⇒  stringLength("abc")
-//!     "abc".equals(other)   ⇒  stringEquals("abc", other)
+//!     "abc".equals(other)   ⇒  stringEquals("abc", other)   // method
+//!     "abc".length          ⇒  stringLength("abc")          // property
 //! ```
 //!
-//! The stdlib `axle/text/text.axle` already declares those `stringX`
-//! free functions; we just need to pull them into scope through the
-//! same `stdlib_class::synthesize` path that `string_concat` uses.
+//! Methods come in through [`try_string_method`]; the `.length`
+//! property comes in through [`lower_property_call`] (the member-access
+//! lowering resolves it against the `builtin_properties` table). Both
+//! share [`lower_to_free_fn`]. The stdlib `axle/text/text.axle` already
+//! declares those `stringX` free functions; we just pull them into
+//! scope through the same `stdlib_class::synthesize` path that
+//! `string_concat` uses.
 
 use super::signature;
 use crate::hir_builder::ctx::LowerCtx;
@@ -69,6 +74,23 @@ pub(super) fn try_numeric_method(
         span,
         method_span,
     )
+}
+
+/// Lower a built-in property that resolves to a stdlib free-function call on
+/// the receiver alone (no extra args) — `string.length` →
+/// `__stringLength(receiver)`. The property counterpart of
+/// [`try_string_method`], shared with the member-access lowering
+/// (`hir_builder::expr::access_grp::access`). `None` when the stdlib helper
+/// isn't in scope (bootstrap / prelude-less harness), letting the caller
+/// surface the field-lookup error.
+pub(crate) fn lower_property_call(
+    ctx: &mut LowerCtx,
+    receiver: HirExpr,
+    fn_name: &'static str,
+    ret_ty: HirType,
+    span: Span,
+) -> Option<HirExpr> {
+    lower_to_free_fn(ctx, receiver, fn_name, ret_ty, Vec::new(), span, span)
 }
 
 fn lower_to_free_fn(

@@ -17,9 +17,12 @@
 //!
 //! The `lock_ptr` is treated purely as an opaque key — the runtime
 //! never dereferences it. A `HashMap<usize, Entry>` holds one mutex
-//! per live lock pointer; the outer `Mutex<HashMap<_, _>>` serialises
-//! registry access, which is off the hot path once a lock is already
-//! in the map.
+//! per live lock pointer. The map is split into
+//! [`MUTEX_SHARD_COUNT`] independent `Mutex<HashMap<_, _>>` shards
+//! (see [`shard_index`]) so two threads registering/evicting
+//! *distinct* keys don't serialise behind one global registry lock;
+//! contention on the registry lock itself is off the hot path once a
+//! lock is already in its shard's map regardless.
 //!
 //! Debug-only counters (`LOCKS` / `UNLOCKS`, compiled in only under
 //! `debug_assertions` or `test`) record that every `synchronized`
@@ -97,10 +100,51 @@ struct Entry {
     refs: u64,
 }
 
-static KEYS: OnceLock<Mutex<HashMap<usize, Entry>>> = OnceLock::new();
+/// Number of independent registry shards. A power of two so
+/// [`shard_index`] is a shift, not a modulo. 16 spreads concurrently
+/// live *distinct* keys across separate `HashMap`s (and separate
+/// `parking_lot::Mutex`es) without meaningfully growing per-shard
+/// bookkeeping — each shard is still a plain map with the same
+/// eviction rule as the unsharded registry.
+const MUTEX_SHARD_COUNT: usize = 16;
 
-fn keys() -> &'static Mutex<HashMap<usize, Entry>> {
-    KEYS.get_or_init(|| Mutex::new(HashMap::new()))
+/// Odd 64-bit approximation of the golden ratio (2^64 / φ), the multiplier
+/// for Fibonacci hashing in [`shard_index`]: it scrambles the non-uniform
+/// low bits of a heap address across the full word before the top-bits
+/// shift picks the shard.
+const FIBONACCI_HASH_MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
+
+/// Sharded lock registry: [`MUTEX_SHARD_COUNT`] independent
+/// `Mutex<HashMap<_, _>>`s, one contended only by the keys that hash
+/// into it.
+struct Registry {
+    shards: [Mutex<HashMap<usize, Entry>>; MUTEX_SHARD_COUNT],
+}
+
+impl Registry {
+    fn new() -> Self {
+        Self {
+            shards: std::array::from_fn(|_| Mutex::new(HashMap::new())),
+        }
+    }
+}
+
+/// Map `key` to its shard. Heap addresses used as lock keys are not
+/// uniformly distributed in their low bits (allocator alignment packs
+/// same-size-class allocations at a constant stride), so a bare
+/// `key & mask` would cluster them into one shard; multiplying by the
+/// odd 64-bit golden-ratio constant and keeping the top bits (Fibonacci
+/// hashing) spreads them instead.
+fn shard_index(key: usize) -> usize {
+    const SHARD_BITS: u32 = MUTEX_SHARD_COUNT.trailing_zeros();
+    let h = (key as u64).wrapping_mul(FIBONACCI_HASH_MULTIPLIER);
+    (h >> (u64::BITS - SHARD_BITS)) as usize
+}
+
+static KEYS: OnceLock<Registry> = OnceLock::new();
+
+fn keys(key: usize) -> &'static Mutex<HashMap<usize, Entry>> {
+    &KEYS.get_or_init(Registry::new).shards[shard_index(key)]
 }
 
 /// Mint a stable non-zero id for the current thread.
@@ -140,13 +184,17 @@ pub unsafe extern "C" fn axle_mutex_lock(lock_ptr: *const c_void) {
     LOCKS.fetch_add(1, Ordering::Relaxed);
 
     let state = {
-        let mut map = keys().lock();
+        let mut map = keys(key).lock();
         // Dev-only cap: trips only on an unrealistically high number of
-        // locks held *concurrently* — the registry self-evicts on the
-        // final unlock, so a fresh-address-minting loop never grows it.
+        // locks held *concurrently* in this one shard — the registry
+        // self-evicts on the final unlock, so a fresh-address-minting
+        // loop never grows it. Per-shard (not global): with
+        // `MUTEX_SHARD_COUNT` shards the process-wide cap is
+        // proportionally higher, which is fine — this is a fan-out
+        // tripwire, not a hard resource limit.
         debug_assert!(
             map.len() < 65_536,
-            "mutex registry exceeded 64Ki live entries — runaway concurrent lock fan-out?"
+            "mutex registry shard exceeded 64Ki live entries — runaway concurrent lock fan-out?"
         );
         // Count this acquisition toward the key's liveness *before*
         // releasing the map lock: a waiter that bumps `refs` here keeps
@@ -183,7 +231,7 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
     let key = lock_ptr as usize;
 
     let state = {
-        let map = keys().lock();
+        let map = keys(key).lock();
         match map.get(&key) {
             Some(e) => e.state.clone(),
             None => {
@@ -239,7 +287,7 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
     // deadlock. `state` (a cloned `Arc<PerKey>`) keeps the per-key
     // block alive past the `remove`, so no in-flight op can see a UAF.
     {
-        let mut map = keys().lock();
+        let mut map = keys(key).lock();
         let evict = match map.get_mut(&key) {
             Some(entry) => {
                 entry.refs -= 1;
@@ -267,7 +315,7 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
 #[no_mangle]
 pub unsafe extern "C" fn axle_mutex_destroy(lock_ptr: *const c_void) {
     let key = lock_ptr as usize;
-    let mut map = keys().lock();
+    let mut map = keys(key).lock();
     if let Some(entry) = map.get(&key) {
         // Dev-only: catch destroy-while-held, which would leak the
         // re-entrance state and silently break the next acquire if
@@ -282,10 +330,13 @@ pub unsafe extern "C" fn axle_mutex_destroy(lock_ptr: *const c_void) {
     map.remove(&key);
 }
 
-/// Expose the current registry size for tests / debugging.
+/// Expose the current registry size (summed across all shards) for
+/// tests / debugging.
 #[doc(hidden)]
 pub fn registry_len() -> usize {
-    KEYS.get().map(|m| m.lock().len()).unwrap_or(0)
+    KEYS.get()
+        .map(|r| r.shards.iter().map(|s| s.lock().len()).sum())
+        .unwrap_or(0)
 }
 
 /// Reset the debug counters and drop the registry. Exposed for
@@ -297,8 +348,10 @@ pub fn __reset_counters_for_tests() {
         LOCKS.store(0, Ordering::Relaxed);
         UNLOCKS.store(0, Ordering::Relaxed);
     }
-    if let Some(map) = KEYS.get() {
-        map.lock().clear();
+    if let Some(registry) = KEYS.get() {
+        for shard in &registry.shards {
+            shard.lock().clear();
+        }
     }
 }
 

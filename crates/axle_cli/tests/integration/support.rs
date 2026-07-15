@@ -4,9 +4,10 @@
 //! and the real-time `live_log` console stream. The sample harnesses in
 //! [`crate::samples`] drive these; nothing here runs a test itself.
 
-use axle_cli::pipeline::AnalysisOutcome;
+use axle_cli::pipeline::{compile_emit_with_opts, AnalysisOutcome, EmitKind, PipelineOptions};
+use axle_codegen::OptLevel;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub(crate) fn workspace_root() -> PathBuf {
     // CARGO_MANIFEST_DIR is crates/axle_cli, go up two levels to workspace root
@@ -125,6 +126,39 @@ pub(crate) fn compile_sample_to_exe(name: &str, source: &str, source_path: &str)
     compile_to_binary(source, source_path, &out_str)
         .unwrap_or_else(|_| panic!("compile_to_binary failed for {}", name));
     exe
+}
+
+/// Compile `sample` at `opt` to LLVM IR text and return it — the shared
+/// engine behind the O0-vs-O3 IR-text guards (`native_ir_inline`,
+/// `thread_local_shared_rc`). Writes to a per-`(stem, opt, pid, nonce)`
+/// temp file so concurrent callers never collide, reads it back, and
+/// removes it.
+pub(crate) fn emit_ir(sample: &Path, opt: OptLevel) -> Result<String, String> {
+    let source =
+        fs::read_to_string(sample).map_err(|e| format!("read {}: {e}", sample.display()))?;
+    let out_dir = std::env::temp_dir().join("axle_emit_ir");
+    let _ = fs::create_dir_all(&out_dir);
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let stem = sample.file_stem().and_then(|s| s.to_str()).unwrap_or("s");
+    let out = out_dir.join(format!("{stem}_{opt:?}_{}_{nonce}.ll", std::process::id()));
+    let opts = PipelineOptions {
+        opt_level: opt,
+        ..Default::default()
+    };
+    compile_emit_with_opts(
+        &source,
+        &sample.to_string_lossy(),
+        &out.to_string_lossy(),
+        EmitKind::Llvm,
+        opts,
+    )
+    .map_err(|()| format!("{opt:?} emit failed for {}", sample.display()))?;
+    let ir = fs::read_to_string(&out).map_err(|e| format!("read IR: {e}"))?;
+    let _ = fs::remove_file(&out);
+    Ok(ir)
 }
 
 /// Match an [`AnalysisOutcome`] against an `EXPECT_ERROR:` code.

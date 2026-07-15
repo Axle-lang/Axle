@@ -200,7 +200,7 @@ fn readLines(path : string, out : BoundedChannel) : i32
     defer reader.close();
     let line : string = reader.readLine();
     while (!line.isEmpty()) {
-        out.send(line.length());          // a cheap per-line value to forward
+        out.send(line.length);            // a cheap per-line value to forward
         line = reader.readLine();
     }
     out.send(-1);       // shutdown sentinel
@@ -332,7 +332,7 @@ use std::net::HttpClient;
 async fn check(url : string) : bool {
     try {
         let body : string = await HttpClient::getAsync(url);
-        return body.length() > 0;
+        return body.length > 0;
     } catch e : IOException {
         return false;
     }

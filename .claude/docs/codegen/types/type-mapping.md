@@ -11,20 +11,26 @@
 | `Bool` | `IntType(i1)` |
 | `Char` | `IntType(i32)` (codepoint) |
 | `String` | opaque `PointerType` (ptr to a length-prefixed UTF-8 payload — see §"String representation") |
-| `Unit` | (return only — no representation) |
-| `HeapOwned<T>` / `HeapShared<T>` / `Borrow<T>` / `ArenaRef<T>` | opaque `PointerType` |
-| `Nullable<T>` | shares `T`'s representation |
+| `Unit` | `i8` in a value position (local / field / element); LLVM `void` only in the **return** slot (`function_type` special-case) |
+| `HeapOwned<T>` / `HeapShared<T>` / `HeapWeak<T>` / `Borrow<T>` / `ArenaRef<T>` | opaque `PointerType` — **but** `i64` when `T` is an stdlib **handle** class (the `i64`-handle exception, `types.rs`) |
+| `Nullable<T>` | shares `T`'s pointer representation when `T` is pointer-shaped; a **tagged `{ i1 present, T value }` struct** when `T` is a non-pointer scalar primitive (`inner.is_tagged_nullable_inner()`) |
+| `Ptr(_)` (raw `ptr` / `ptr<T>` — libc/libm) | opaque `PointerType` |
 | `Array { elem, size: Static(N) }` | `[N x T]` |
 | `Array { elem, size: Dynamic }` | opaque `PointerType` (ptr to header + data) |
 | `Tuple([T1, T2, ...])` | anonymous `StructType` |
-| `User(TypeId)` | registered `StructType` (Pass 1) — class / struct / enum (see §"Enum representation") |
+| `User(TypeId)` | registered `StructType` (Pass 1) — class / struct / enum (see §"Enum representation"); a bare stdlib **handle** class maps to `i64` |
 | `Range<T>` | anonymous `{ T start, T end, i1 inclusive }` `StructType` |
 | `Task<T>` | `IntType(i64)` (OS-thread handle ID — `t.join()` consumes it) |
 | `Future<T>` | `IntType(i64)` (coroutine handle ID — `await f` consumes it) |
-| `Function(sig)` | opaque `PointerType` (fn-pointer carrier) |
+| `Function(sig)` | **fat pointer** `{ ptr code, ptr env }` (`axle_codegen_kernel::fat_pointer_type` via `closure_fat_type`) — a closure carrier, not a bare fn pointer |
 | `Error` | raises `CodegenError::Internal` — sema must replace `Error` placeholders before codegen runs |
 | `Vec { elem, lanes }` | `<lanes x elem>` (SIMD) |
 | `TypeParam(_)` | placeholder `i8` (template body) |
+
+The `i64`-handle exception: a stdlib class registered as a *handle* type
+(a class whose runtime value is an opaque `i64` handle, not a struct
+pointer) maps to `i64` both as a bare `User(id)` and when wrapped in
+`HeapOwned` / `HeapShared` / `Borrow` / `Nullable` / `ArenaRef` (`types.rs`).
 
 ## String representation
 

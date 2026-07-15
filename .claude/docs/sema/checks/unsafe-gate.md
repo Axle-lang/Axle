@@ -1,10 +1,12 @@
-# `unsafe` gate — E0707 raw-pointer confinement
+# `unsafe` gate — E0707/E0708 confinement
 
-Confines every **raw-pointer** operation to an `unsafe { … }` block, so
-the unchecked memory surface stays grep-exhaustive: all dangerous code
-is marked, and `unsafe` outside a block is a compile error (**E0707**).
-This is the only line of defence a language without a borrow checker has
-left — the *traceability* of the dangerous code — so it must hold.
+Confines every **raw-pointer** operation, and the bounds-guard-skipping
+array intrinsics, to an `unsafe { … }` block, so the unchecked memory
+surface stays grep-exhaustive: all dangerous code is marked, and
+`unsafe` outside a block is a compile error (raw pointers: **E0707**;
+`getUnchecked` / `setUnchecked`: **E0708**). This is the only line of
+defence a language without a borrow checker has left — the
+*traceability* of the dangerous code — so it must hold.
 
 Unlike the other pages in `checks/`, this is **not** a post-lowering
 `hir_checks` pass riding `HirVisit`. It is an **inline lowering-time
@@ -27,6 +29,28 @@ Each site checks `matches!(ty, HirType::Ptr(_)) && !ctx.in_unsafe()` and,
 on failure, pushes `SemanticError::raw_ptr_op_outside_unsafe(op, span)`
 (`error::msg::memory`). The cast gate fires when **either** side is a raw
 `HirType::Ptr`.
+
+## The sibling gate: `getUnchecked` / `setUnchecked` (E0708)
+
+`hir_builder::expr::dispatch::calls::unchecked_index` recognises two
+reserved call names — `getUnchecked(arr, i)` / `setUnchecked(arr, i, v)`
+— the Axle counterpart of Rust's `slice::get_unchecked`: the caller
+asserts `0 ≤ i < arr.length` and the access is stamped
+`BoundsCheckPolicy::Elided`, so codegen emits a bare `inbounds` GEP with
+no `axle_panic_oob` trap. A wrong index is an out-of-bounds read/write
+with no diagnostic — the same hazard class as a raw `ptr<T>` deref — so
+the same `ctx.in_unsafe()` check gates it, pushing
+`SemanticError::unchecked_index_outside_unsafe(name, span)` on failure.
+
+Both intrinsics lower to an *ordinary* HIR node — a read to
+`HirExprKind::Index`, a write to `HirExprKind::Assign` through a
+`HirLValue::Index` — differing from a checked `arr[i]` only in the
+stamped `check` field; codegen needs no new path (CONV-001), it reads
+the field it already reads. Skipping the bounds guard does **not** skip
+the element-ownership bookkeeping: `setUnchecked`'s `Assign` →
+`HirLValue::Index` shape still drives `refcount_balance` /
+`drop_insertion` exactly like a checked store, since those rewrites key
+on node shape and are blind to `BoundsCheckPolicy`.
 
 ```axle
 fn poke(addr : i64, v : i8) : void {
@@ -131,14 +155,16 @@ leaks — see [`../../memory/philosophy.md`](../../memory/philosophy.md)
   module before the sema test does.
 - **Samples** — `compile_fail/unsafe/*` (deref read / write, both cast
   directions, ptr reinterpret, array decay, scope restore, per-function
-  isolation) prove the gate rejects; `compile_pass/unsafe/raw_ptr_roundtrip.axle`
-  + `ptr_arith_roundtrip.axle` + `nested_unsafe_blocks.axle` prove the
-  gated operations compile and run when properly marked.
+  isolation, `unchecked_index_outside_unsafe.axle` for E0708) prove the
+  gate rejects; `compile_pass/unsafe/raw_ptr_roundtrip.axle` +
+  `ptr_arith_roundtrip.axle` + `nested_unsafe_blocks.axle` +
+  `unchecked_index.axle` prove the gated operations compile and run when
+  properly marked.
 
 ## See also
 
-- [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0707 (and the
-  reserved E0702 / E0706 codegen-leak slots nearby)
+- [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0707/E0708 (and
+  the reserved E0702 / E0706 codegen-leak slots nearby)
 - [`../typing/assignability.md`](../typing/assignability.md) — the
   `HeapOwned<i8> → i8[]` bridge and dynamic-array decay rules
 - [`../lowering/lower-ctx.md`](../lowering/lower-ctx.md) — `unsafe_depth`,

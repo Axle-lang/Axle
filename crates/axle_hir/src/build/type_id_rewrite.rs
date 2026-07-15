@@ -68,11 +68,11 @@ impl HirTypeIdRewrite<'_> {
     /// embed the same cleanup, so both must remap it in lock-step.
     fn remap_array_cleanup(&self, cleanup: &mut ArrayElementCleanup) {
         match cleanup {
-            ArrayElementCleanup::RefcountDec(Some(t)) | ArrayElementCleanup::DtorThenFree(t) => {
+            ArrayElementCleanup::RefcountDec(Some(t), _) | ArrayElementCleanup::DtorThenFree(t) => {
                 *t = self.tid(*t)
             }
             // `FreeString` carries no class id (a bare `string`).
-            ArrayElementCleanup::RefcountDec(None)
+            ArrayElementCleanup::RefcountDec(None, _)
             | ArrayElementCleanup::None
             | ArrayElementCleanup::FreeString => {}
         }

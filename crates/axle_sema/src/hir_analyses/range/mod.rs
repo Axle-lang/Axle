@@ -36,10 +36,12 @@ mod env;
 mod eval;
 mod eval_pure;
 mod interp;
+mod tyrange;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, LocalId};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirProgram, LocalId};
 use axle_sema_kernel::interval::Interval;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 /// Read-only per-function context: the alias-poisoned locals (always ⊤), the
@@ -51,6 +53,12 @@ pub(crate) struct RangeCtx {
     buf_counts: HashMap<LocalId, u64>,
     local_ranges: HashMap<LocalId, Interval>,
     widen_thresholds: Vec<i128>,
+    /// Node-ids proven `>= 0` on the converged stamping pass — drained into
+    /// [`HirProgram::nonneg_values`]. Interior-mutable because `eval` records
+    /// through a shared `&RangeCtx`; only the `stamp == true` pass writes, so
+    /// the set reflects the fixpoint's converged invariant, never a
+    /// mid-widening round.
+    nonneg: RefCell<HashSet<HirNodeId>>,
 }
 
 impl RangeCtx {
@@ -83,6 +91,13 @@ impl RangeCtx {
         &self.widen_thresholds
     }
 
+    /// Record that the expression `id` is provably `>= 0`. Called from `eval`
+    /// only on the converged stamping pass, at the two positions codegen
+    /// reads (a `Call` argument, a `Div`/`Mod` operand).
+    pub(super) fn mark_nonneg(&self, id: HirNodeId) {
+        self.nonneg.borrow_mut().insert(id);
+    }
+
     /// Test-only constructor from a raw poison set and buffer-count map, with
     /// no local-type ranges (stores are left unclamped — the interval-domain
     /// unit tests exercise the transfer functions directly; the store-clamp and
@@ -95,6 +110,7 @@ impl RangeCtx {
             buf_counts,
             local_ranges: HashMap::new(),
             widen_thresholds: Vec::new(),
+            nonneg: RefCell::new(HashSet::new()),
         }
     }
 }
@@ -105,6 +121,10 @@ impl RangeCtx {
 /// rewritten before this phase, and native / carried bodies carry no
 /// user-authored index loops to optimise.
 pub(crate) fn run(program: &mut HirProgram) {
+    // Node-ids proven `>= 0`, accumulated across functions then assigned to
+    // `program.nonneg_values` after the mutable-borrow loop closes. Node-ids
+    // are program-globally unique, so a flat union is correct.
+    let mut nonneg_all: HashSet<HirNodeId> = HashSet::new();
     for f in program.iter_user_functions_mut() {
         if f.is_async || f.carried_body {
             continue;
@@ -117,7 +137,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         let local_ranges: HashMap<LocalId, Interval> = f
             .locals
             .iter()
-            .filter_map(|l| eval::int_type_range(&l.ty).map(|iv| (l.id, iv)))
+            .filter_map(|l| tyrange::int_type_range(&l.ty).map(|iv| (l.id, iv)))
             .collect();
         let poisoned = collect_poisoned(&f.body);
         let widen_thresholds = collect_widen_thresholds(&f.body);
@@ -126,9 +146,12 @@ pub(crate) fn run(program: &mut HirProgram) {
             buf_counts,
             local_ranges,
             widen_thresholds,
+            nonneg: RefCell::new(HashSet::new()),
         };
         let _ = interp::exec_block(&ctx, &mut f.body, env::Env::new(), true);
+        nonneg_all.extend(ctx.nonneg.into_inner());
     }
+    program.nonneg_values = nonneg_all;
 }
 
 /// The set of locals whose address is taken anywhere in `body`. A `&local`

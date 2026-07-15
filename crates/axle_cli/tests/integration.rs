@@ -32,3 +32,12 @@ mod emit;
 
 #[path = "integration/tbaa_o3.rs"]
 mod tbaa_o3;
+
+#[path = "integration/native_ir_inline.rs"]
+mod native_ir_inline;
+
+#[path = "integration/lcg_nonneg.rs"]
+mod lcg_nonneg;
+
+#[path = "integration/thread_local_shared_rc.rs"]
+mod thread_local_shared_rc;

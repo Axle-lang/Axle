@@ -14,25 +14,40 @@ method's HIR lookup key is `"Counter::inc"`, its LLVM symbol is
 | Helper | Input | Output | Use |
 |---|---|---|---|
 | `qualify(class, member)` | `("Counter", "inc")` | `"Counter::inc"` | HIR key for a class member |
+| `crate_qualify(krate, item)` | `("std", "print")` | `"std::print"` | Crate-qualified HIR resolution key (cross-crate registration) |
+| `short_method_name(full)` | `"Counter::inc"` / `"Counter.inc"` | `"inc"` | Strips the class qualifier (either separator) — SSOT both the stdlib build and generic-method-slot remap key on |
 | `ctor_of(class)` | `"Box"` | `"Box::__ctor"` | Synthetic constructor key |
 | `dtor_of(class)` | `"Box"` | `"Box::__dtor"` | Synthetic destructor key |
 | `llvm_name(class, member)` | `("Counter", "inc")` | `"Counter.inc"` | LLVM symbol for a class method |
+| `qualified_method_key(class, method)` | `("Counter", "inc")` | `"Counter.inc"` | The `Class.method` stdlib **export-key** convention (`.` separator — distinct from `qualify`'s `::` HIR key) |
+| `is_qualified_method_key(name)` | `"Counter.inc"` | `true` | Detects the export-key form above |
+| `impl_self_fn(trait_name, idx)` | `("Show", 0)` | HIR key for a trait's `impl Self` branch | consumed by `hir_builder::…::trait_fallback::impl_self_fn_for` |
+| `trait_box_class(trait, prim)` / `trait_box_shim(box, method)` | — | primitive→trait coercion box naming (field `TRAIT_BOX_FIELD` = `"value"`) | primitive boxing into a trait object |
 | `is_internal(name)` | `"__ctor"` | `true` | Synthetic `__`-prefixed name |
 | `is_synthetic_function(name)` | `"Box::__ctor"` | `true` | Ctor/dtor (LSP hides these) |
 
 Constants: `CTOR_SUFFIX` (`"::__ctor"`), `CTOR_NAME` (`"__ctor"`),
 `DTOR_SUFFIX` (`"::__dtor"`), `DTOR_NAME` (`"__dtor"`), `QUALIFIED_SEP`
 (`"::"`), `LLVM_SEP` (`"."`), `INTERNAL_PREFIX` (`"__"`),
+`TRAIT_BOX_FIELD` (`"value"`),
 `SELF_PARAM_NAME` (`"self"` — the implicit receiver param, matched
 verbatim by `hir_codegen::functions` to locate `current_self`),
 `TASK_TYPE_NAME` / `FUTURE_TYPE_NAME` / `SHARED_TYPE_NAME` /
 `WEAK_TYPE_NAME` (the built-in generic wrappers).
 
+**Exception-hierarchy / checked-exception constants** (drive the sema
+exception checks, not codegen mangling): `EXCEPTION_CLASS_ROOTS`
+(`["Object", "Throwable", "Exception", "Error"]`), `CLOSEABLE_TRAIT_NAME`
+(`"Closeable"`), `CHECKED_EXCEPTION_NAMES`, and `STDLIB_EXCEPTION_NAMES`.
+
 Async-frame naming (the `async fn` → coroutine-frame lowering) lives
 here too: `async_frame_name(fn_name)` (`"__AsyncFrame$<fn>"`),
-`ASYNC_STATE_FIELD` (`"__state"`), `ASYNC_FRAME_PARAM_NAME`
-(`"__frame"`), `async_pend_field_name(i)`, `async_await_temp_name(id)`.
-Temp/label helpers: `string_temp_name(id)`, `fallback_local_label(id)`.
+`ASYNC_STATE_FIELD` (`"__state"`), `ASYNC_STATE_FIELD_INDEX` (`0` — the
+frame field index of `__state`, read by frame synthesis),
+`ASYNC_FRAME_PARAM_NAME` (`"__frame"`), `async_pend_field_name(i)`,
+`async_await_temp_name(id)`. Temp/label helpers: `string_temp_name(id)`,
+`fallback_local_label(id)`, `fallback_param_label(id)`,
+`synthetic_arg_name(i)`.
 
 ## Why centralise
 

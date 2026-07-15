@@ -3,6 +3,8 @@
 //! `extern "C"` surface and the consume protocol) purely along the
 //! "API vs scheduling internals" seam.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use axle_common::abi::ASYNC_STATE_DONE;
@@ -10,17 +12,35 @@ use axle_common::abi::ASYNC_STATE_DONE;
 use crate::coro::{PollInterest, StashedException, THREAD_POLL_TICK};
 use crate::thread::{next_handle, tasks, TaskEntry};
 
+thread_local! {
+    /// Per-fd readiness from this thread's most recent `poll(2)`/`WSAPoll`,
+    /// consumed (taken) by its very next [`advance_io_round`] then gone.
+    /// Thread-local, not global: each OS thread polls and advances in its
+    /// own sequential order, so one thread's poll cannot clobber another's.
+    /// `None` (never polled, or the no-fd sleep path) = "no fresh data" →
+    /// attempt every pending IO, the always-correct fallback. See
+    /// [`is_known_not_ready`] for the exact skip rule.
+    static LAST_POLL_READY: RefCell<Option<HashMap<i64, bool>>> = const { RefCell::new(None) };
+}
+
 /// One attempt pass over every pending IO future. Each entry is
 /// taken out of the table for its (non-blocking) attempt — the loop
 /// is the only driver, so nothing else can observe the gap — and
 /// reinserted when still pending. Completion (or a raise through
 /// the exception slot) becomes a `Done` entry.
+///
+/// A handle the last poll on this thread positively excluded (see
+/// [`is_known_not_ready`]) skips its `try_complete` this round — the fd
+/// wasn't ready, so the syscall would only return `WouldBlock` again.
 fn advance_io_round() -> bool {
     // Acquire #1: drain pending IO futures in one shot.
     let pending = tasks().lock().drain_io();
     if pending.is_empty() {
         return false;
     }
+    // Single-use: consumed here and gone, so a later round with no fresh
+    // poll behind it falls back to attempting everything again.
+    let ready = LAST_POLL_READY.with(|c| c.borrow_mut().take());
     // Attempt each IO lock-free (the syscalls must not be serialised
     // behind the task-table lock), then reinsert all outcomes under a
     // single second acquisition — 2 lock round-trips total.
@@ -30,10 +50,15 @@ fn advance_io_round() -> bool {
     let outcomes: Vec<(i64, TaskEntry)> = pending
         .into_iter()
         .map(|(id, io)| {
-            let entry = settle_io(io);
-            if matches!(entry, TaskEntry::Done { .. }) {
-                progressed = true;
-            }
+            let entry = if is_known_not_ready(&ready, id) {
+                TaskEntry::Io(io)
+            } else {
+                let e = settle_io(io);
+                if matches!(e, TaskEntry::Done { .. }) {
+                    progressed = true;
+                }
+                e
+            };
             (id, entry)
         })
         .collect();
@@ -43,6 +68,15 @@ fn advance_io_round() -> bool {
         table.insert_settled(id, entry);
     }
     progressed
+}
+
+/// The skip decision `advance_io_round` applies to each pending IO: `true`
+/// only when `ready` came from an actual poll (`Some`) *and* that poll's map
+/// explicitly recorded `id` as not ready. No fresh poll (`None`) or `id`
+/// absent from the map (registered after the poll started) both mean
+/// "unknown status" → attempt. A pure predicate, testable without the table.
+fn is_known_not_ready(ready: &Option<HashMap<i64, bool>>, id: i64) -> bool {
+    matches!(ready, Some(map) if map.get(&id) == Some(&false))
 }
 
 /// Run one non-blocking attempt on `io` and turn the outcome into a task
@@ -160,27 +194,33 @@ fn park_with_cap(cap: Option<Instant>) {
         std::thread::sleep(timeout);
         return;
     }
-    poll_fds(&interests, timeout);
+    let ready = poll_fds(&interests, timeout);
+    LAST_POLL_READY.with(|c| *c.borrow_mut() = Some(ready));
 }
 
-fn pending_io_interests() -> Vec<PollInterest> {
+/// The pending IO futures paired with their poll interest, so a readiness
+/// result can be correlated back to the handle it belongs to (see
+/// [`poll_fds`]).
+fn pending_io_interests() -> Vec<(i64, PollInterest)> {
     let mut interests = Vec::new();
-    tasks().lock().for_each_io(|e| {
+    tasks().lock().for_each_io(|id, e| {
         if let TaskEntry::Io(io) = e {
-            interests.push(io.interest());
+            interests.push((id, io.interest()));
         }
     });
     interests
 }
 
-/// Block on `poll(2)` over the pending IO fds (unix). The result is
-/// deliberately ignored — the next round's non-blocking attempts are
-/// the source of truth; the poll only exists to sleep efficiently.
+/// Block on `poll(2)` over the pending IO fds (unix), then correlate each
+/// fd's `revents` back to its handle. `true` = ready in its requested
+/// direction *or* in an error/hangup state — an exceptional fd is still
+/// handed to `try_complete`, whose syscall is the authoritative error
+/// source, not parked another round.
 #[cfg(unix)]
-fn poll_fds(interests: &[PollInterest], timeout: Duration) {
+fn poll_fds(interests: &[(i64, PollInterest)], timeout: Duration) -> HashMap<i64, bool> {
     let mut fds: Vec<libc::pollfd> = interests
         .iter()
-        .map(|i| libc::pollfd {
+        .map(|(_, i)| libc::pollfd {
             fd: i.socket,
             events: if i.write { libc::POLLOUT } else { libc::POLLIN },
             revents: 0,
@@ -192,19 +232,33 @@ fn poll_fds(interests: &[PollInterest], timeout: Duration) {
     unsafe {
         libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, ms.max(1));
     }
+    interests
+        .iter()
+        .zip(fds.iter())
+        .map(|((id, interest), pfd)| {
+            let want = if interest.write {
+                libc::POLLOUT
+            } else {
+                libc::POLLIN
+            };
+            let exceptional = libc::POLLERR | libc::POLLHUP | libc::POLLNVAL;
+            (*id, pfd.revents & (want | exceptional) != 0)
+        })
+        .collect()
 }
 
 /// Windows: `WSAPoll` — identical semantics to POSIX `poll(2)`,
 /// available since Vista. Replaces the previous `sleep(timeout)`
 /// fallback which cost ~200 µs per pending IO on loopback connections
-/// (one sleep per accept/read/write that returns WouldBlock).
+/// (one sleep per accept/read/write that returns WouldBlock). Correlates
+/// each socket's `revents` back to its handle exactly like the unix path.
 ///
 /// `WSAPoll` in `Ws2_32.dll` (already linked by the stdlib net layer).
 #[cfg(windows)]
-fn poll_fds(interests: &[PollInterest], timeout: Duration) {
+fn poll_fds(interests: &[(i64, PollInterest)], timeout: Duration) -> HashMap<i64, bool> {
     if interests.is_empty() {
         std::thread::sleep(timeout);
-        return;
+        return HashMap::new();
     }
     // WSAPOLLFD layout (WinSDK Winsock2.h):
     //   SOCKET fd  — UINT_PTR (pointer-sized: 8 bytes on x64)
@@ -223,9 +277,13 @@ fn poll_fds(interests: &[PollInterest], timeout: Duration) {
     }
     const _: () = assert!(std::mem::size_of::<WsaPollFd>() == 16);
     const _: () = assert!(std::mem::align_of::<WsaPollFd>() == 8);
-    // WinSDK: POLLRDNORM = 0x0100, POLLWRNORM = 0x0010.
+    // WinSDK: POLLRDNORM = 0x0100, POLLWRNORM = 0x0010, POLLERR = 0x0001,
+    // POLLHUP = 0x0002, POLLNVAL = 0x0004 (same bit values as POSIX poll).
     const POLLRDNORM: i16 = 0x0100_u16 as i16;
     const POLLWRNORM: i16 = 0x0010_u16 as i16;
+    const POLLERR: i16 = 0x0001;
+    const POLLHUP: i16 = 0x0002;
+    const POLLNVAL: i16 = 0x0004;
     // Lower-case `ws2_32` to match the import library's on-disk name. The
     // Windows SDK ships `ws2_32.lib`; native MSVC link resolves it
     // case-insensitively, but the cross-compile (`cargo-xwin`, lld-link on a
@@ -237,7 +295,7 @@ fn poll_fds(interests: &[PollInterest], timeout: Duration) {
     }
     let mut fds: Vec<WsaPollFd> = interests
         .iter()
-        .map(|i| WsaPollFd {
+        .map(|(_, i)| WsaPollFd {
             fd: i.socket as usize,
             events: if i.write { POLLWRNORM } else { POLLRDNORM },
             revents: 0,
@@ -245,16 +303,30 @@ fn poll_fds(interests: &[PollInterest], timeout: Duration) {
         .collect();
     let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
     // SAFETY: `fds` is a live, correctly-sized array; WSAPoll only
-    // writes `revents` within it. The result is intentionally ignored —
-    // readiness detection happens in the next round's try_complete calls.
+    // writes `revents` within it.
     unsafe { WSAPoll(fds.as_mut_ptr(), fds.len() as u32, ms.max(1)) };
+    interests
+        .iter()
+        .zip(fds.iter())
+        .map(|((id, interest), pfd)| {
+            let want = if interest.write {
+                POLLWRNORM
+            } else {
+                POLLRDNORM
+            };
+            let exceptional = POLLERR | POLLHUP | POLLNVAL;
+            (*id, pfd.revents & (want | exceptional) != 0)
+        })
+        .collect()
 }
 
 /// Non-unix, non-windows fallback: sleep and let the next round's
-/// non-blocking attempts pick up readiness.
+/// non-blocking attempts pick up readiness. No per-fd correlation here, so
+/// the empty map reads as "no fresh data" → attempt every pending IO.
 #[cfg(all(not(unix), not(windows)))]
-fn poll_fds(_interests: &[PollInterest], timeout: Duration) {
+fn poll_fds(_interests: &[(i64, PollInterest)], timeout: Duration) -> HashMap<i64, bool> {
     std::thread::sleep(timeout.min(Duration::from_millis(5)));
+    HashMap::new()
 }
 
 fn nearest_timer_deadline() -> Option<Instant> {
@@ -374,4 +446,32 @@ pub(crate) fn run_one_round() -> bool {
         }
     } // end drain-until-stable loop
     progressed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The readiness-correlation skip/attempt decision, tested as a pure
+    /// predicate (not by driving `advance_io_round` against the shared,
+    /// cross-test task table, which other concurrently-running tests also
+    /// drive and would make a call-count assertion flaky).
+    #[test]
+    fn is_known_not_ready_skips_only_an_explicit_exclusion() {
+        // No fresh poll data at all — always attempt.
+        assert!(!is_known_not_ready(&None, 42));
+
+        // A poll ran but never covered this handle (e.g. registered after
+        // the poll started) — always attempt.
+        assert!(!is_known_not_ready(&Some(HashMap::new()), 42));
+
+        // The poll covered it and found it ready — attempt.
+        let mut ready = HashMap::new();
+        ready.insert(42, true);
+        assert!(!is_known_not_ready(&Some(ready.clone()), 42));
+
+        // The poll covered it and positively excluded it — skip.
+        ready.insert(42, false);
+        assert!(is_known_not_ready(&Some(ready), 42));
+    }
 }

@@ -14,123 +14,141 @@
 
 La chaîne possède déjà une élimination de stdlib mort **au niveau IR** :
 `prepare_user_module` fait `prune_dead_externals` + `internalize_post_link`
-puis `globaldce` (manuel à `-O0`, via `default<O…>` à `-O≥1`)
-(`compiler/pipeline.rs:54-85`). `internalize_post_link` démote maintenant les
+puis `globaldce` (à chaque niveau `-O`, pas seulement `-O0`)
+(`compiler/pipeline.rs`). `internalize_post_link` démote les
 **globales** non exportées (skip `External` réel + skip sans initializer) en plus
 des fonctions, donc `globaldce` supprime vtables / RTTI / pools de chaînes morts.
-Côté linker, `-Wl,--gc-sections` (ELF) / `-Wl,-dead_strip` (Mach-O) sont passés
-(`binary/linker.rs:316-322`). **Le contrat anti-bloat fuit encore sur deux
-axes** : (a) l'objet émis par inkwell n'est **pas**
-`function-sections`/`data-sections`, donc `--gc-sections` est quasi inopérant sur
-le code Axle (un seul `.text`) ; (b) la **staticlib runtime Rust** traîne `std` +
-`tokio` + `reqwest` dans chaque binaire, même un hello-world.
+Côté linker, `-Wl,--gc-sections` (ELF) / `-Wl,-dead_strip` (Mach-O) sont passés,
+et l'objet ELF est désormais sectionné par fonction en post-traitement
+(`post_link::apply_section_partitioning`), donnant à `--gc-sections` des
+frontières réelles. **Les trois axes de fuite sont désormais fermés** — le
+troisième (F1) était mal cadré : `libaxle_runtime.a` (le runtime) ne dépend ni
+de `tokio` ni de `reqwest` (`crates/axle_runtime/Cargo.toml` : `libc`,
+`parking_lot`, `axle_stdlib_macros`, `axle_common` — rien d'autre) ; c'est
+`libaxle_stdlib.a` qui porte `reqwest`+`hyper`+`rustls` derrière la feature
+Cargo optionnelle `net` (`default = ["net"]`). Mesuré (cette passe) :
+`hello.axle` lié contre la variante `axle_stdlib` avec `net` et contre la
+variante `--no-default-features` (sans `net`) produit un binaire **identique
+octet pour octet** (`sha256sum` égal, `size` égal) — `--gc-sections` élimine
+déjà tout le code reqwest/hyper/rustls mort avant même l'émission finale. Le
+plancher de taille redouté par F1 n'existe pas pour le binaire final ;
+`libaxle_stdlib.a` (l'archive elle-même, ~41.5 Mo avec `net` contre ~30.4 Mo
+sans) et le temps de build d'`axle_stdlib` sont le seul coût réel — un
+tradeoff de distribution du toolchain, pas un bug de link :
 
-- **P1 (hot)**
-  - **F1** — la staticlib runtime Rust (`libaxle_runtime.a`) embarque std +
-    tokio + reqwest → plancher de taille de plusieurs centaines de Ko/Mo dans
-    *tout* binaire.
-- **P2**
-  - **F3** — pas de `function_sections`/`data_sections` sur la `TargetMachine`
-    inkwell → `--gc-sections`/`-dead_strip` quasi no-op sur le code Axle.
-  - **F4** — pas d'ICF Unix (`--icf=all`) → instanciations monomorphisées
-    identiques (HashMap ×12) + thunks vtable identiques non fusionnés (Windows
-    `/OPT:ICF` déjà posé).
-  - **F6** — `stdlib.bc` compilé à `-O0` dans `build.rs` → blob non optimisé
-    embarqué (taille du *compilateur*) et IR plus lourd folded à chaque build
-    user `-O0`.
+- **P1 (hot) — mesuré, non-gap pour le binaire final**
+  - **F1** — corrigé de cadrage : `libaxle_stdlib.a` (pas `libaxle_runtime.a`)
+    porte `reqwest`/`hyper`/`rustls` derrière `net` (défaut activé) ; mesure
+    directe (`hello.axle` avec/sans `net`) montre un binaire final
+    **identique**, `--gc-sections` prunant déjà tout le code mort. Le seul
+    coût réel est l'archive `.a` sur disque / le temps de build stdlib
+    (~27 % plus gros avec `net`) — `axle_lsp` opte déjà pour
+    `--no-default-features`. Pas d'action requise côté taille du binaire
+    livré ; envisager un split lazy uniquement si l'archive/le temps de build
+    devient lui-même le point de douleur.
+- **P2 — mostly landed**
+  - **F3** — `function_sections` landed pour les **fonctions** via
+    `post_link::apply_section_partitioning` (pas via la `TargetMachine`
+    inkwell, qui n'expose toujours pas ce réglage) ; `data_sections` reste
+    un non-gap voulu (une globale thread-local sectionnée casserait son
+    flag TLS).
+  - **F4** — ICF Unix landed (`-Wl,--icf=safe`, pas `--icf=all` — préserve
+    l'identité de pointeur de fonction sous monomorphisation).
+  - **F6** — genuinely open : `stdlib.bc`/`runtime.bc` restent compilés à
+    `-O0` dans `build.rs` (aucun commit ne les bascule à `Os`).
 - **P3**
-  - **F7** — `link_with_stdlib` (bitcode_link.rs) saute internalize/prune/dce ;
-    doc affirme « ready for the final object-file emit » → piège de bloat latent.
-  - **F8** — `CodeModel::Small` + `RelocMode::PIC` figés (pas de `-no-pie` /
-    static) → surcoût GOT/PLT pour des binaires entièrement statiques.
+  - **F7** — résolu : le doc-comment de `bitcode_link.rs` décrit
+    correctement `link_with_stdlib` comme un helper test-only qui diverge
+    délibérément de `prepare_user_module` (plus de « ready for the final
+    object-file emit » trompeur).
+  - **F8** — landed pour l'exécutable final ELF/Linux : `RelocMode::Static`
+    + `-no-pie` via `Compiler::with_final_exe`/`reloc_mode()` ; les blobs
+    bitcode restent `PIC` par construction (`Compiler::blob_compiler`).
 
 ---
 
 ## Findings
 
-### [P1] — **crates/axle_codegen/src/binary/linker.rs:222,207-208,323-324**
+### [P1, mesuré — non-gap pour le binaire final] — **crates/axle_stdlib/Cargo.toml** (`net` feature), **crates/axle_codegen/src/binary/linker.rs:320-324**
 
-**Source de bloat.** La staticlib runtime est une staticlib **Rust** : le
-commentaire `// Pulled in by Rust std + transitive deps (reqwest, tokio, …).`
-(`linker.rs:222`) confirme que le runtime tire `std` + l'écosystème async/HTTP.
-Elle est liée inconditionnellement dans chaque binaire
-(`configure_unix_linker` `linker.rs:323-324`, `configure_windows_linker`
-`linker.rs:207-208`), runtime + stdlib natifs compris. Même un `hello world`
-sans réseau paie ce plancher : tokio (reactor, scheduler), reqwest (TLS,
-HTTP), et tout le runtime Rust (panic/unwind, fmt, alloc) traversent l'archive.
-L'`--gc-sections` (`linker.rs:320`) limite les dégâts car rustc compile par
-défaut en `function-sections` (chaque fn = sa section, donc l'éditeur de liens
-peut élaguer les fns non atteintes), mais ce qui est *atteint* depuis l'init
-du runtime (et tokio/reqwest si une seule API stdlib les référence) reste
-collé. C'est de loin le premier contributeur de taille (à confirmer : mesurer
-`size hello` vs un binaire sans appel net/async ; ordre attendu : centaines de
-Ko à plusieurs Mo).
+**Cadrage corrigé.** Ce finding visait à l'origine `libaxle_runtime.a`, mais
+`crates/axle_runtime/Cargo.toml` ne liste ni `reqwest` ni `tokio` — ses seules
+dépendances sont `libc`, `parking_lot`, `axle_stdlib_macros`, `axle_common`.
+Le commentaire `linker.rs:220` (« Pulled in by Rust std + transitive deps
+(reqwest, tokio, …) ») documente en réalité pourquoi le chemin **Windows**
+lie toujours certains import libs système (`WS2_32`, `BCRYPT`, …) — une
+défense pour le cas où le binaire référence effectivement des symboles réseau,
+pas une preuve que le runtime les tire. C'est `libaxle_stdlib.a` qui porte
+`reqwest`+`hyper`+`rustls`+`h2`, derrière la feature Cargo optionnelle `net`
+(`crates/axle_stdlib/Cargo.toml`, `default = ["net"]`).
 
-**Fix.** Découper le runtime en `core` (arène/refcount/exception/FFI minimal,
-toujours lié) et modules optionnels `net`/`async`/`http` derrière des features
-Cargo, tirés uniquement quand le binaire référence ces symboles (cf. mémoire
-*stdlib native→Axle migration* : ce qui doit rester natif). Le strip complet
-(`--strip-all` en release) est déjà posé ; l'ICF Unix (F4) réduirait encore le
-résidu Rust. Vérifier aussi que la staticlib runtime est buildée en `release` +
-`-C strip` (sinon symboles + debug Rust embarqués).
+**Mesure (cette passe).** Deux variantes buildées : `libaxle_stdlib.a` avec
+`net` (défaut) et avec `--no-default-features` (sans `net`). L'archive
+elle-même diffère notablement (~41.5 Mo vs ~30.4 Mo, soit ~27 % de moins sans
+`net`). Mais `tests/samples/compile_pass/hello.axle` lié contre chacune des
+deux variantes (même `axle` CLI, même flags, seul `AXLE_LIB_DIR` change)
+produit un binaire **identique bit à bit** (`sha256sum` égal, tailles `size`
+identiques). `--gc-sections` (déjà posé, `linker.rs`) élimine la totalité du
+code reqwest/hyper/rustls quand rien ne le référence, exactement comme prévu
+par le mécanisme de sections décrit dans cette même fiche (F3) — il n'y a
+donc pas de plancher de taille imposé par `net` sur le binaire final d'un
+programme qui ne l'utilise pas.
 
-**Réduction attendue.** Élevée — la suppression du chemin tokio/reqwest pour
-les binaires qui ne l'utilisent pas peut diviser par 2-10× la taille d'un
-petit binaire (à confirmer par mesure).
+**Ce qui reste réel.** L'archive `.a` sur disque et le temps de build
+d'`axle_stdlib` (~70 s de compile release rien que pour
+reqwest+hyper+rustls+h2, selon le commentaire de `Cargo.toml`) — un coût de
+distribution du toolchain / CI, pas un coût par-binaire-utilisateur.
+`axle_lsp` s'en dégage déjà (`default-features = false`, `axle_lsp/Cargo.toml`)
+puisqu'il ne compile jamais d'exécutable utilisateur, seulement
+`STDLIB_METADATA`.
+
+**Fix.** Aucun requis côté taille du binaire livré — c'est un non-gap une
+fois mesuré. Un split lazy (deux `.a` prébuildés, sélection à la volée selon
+que le projet référence des symboles réseau) resterait envisageable
+uniquement si l'archive `.a` / le temps de build `axle_stdlib` devenait
+lui-même le point de douleur (image d'installation du toolchain, latence CI) —
+un chantier @architect distinct de la perf du binaire compilé, à ne rouvrir
+que sur cette base.
+
+**Réduction attendue.** Aucune sur le binaire final (déjà optimal via
+`--gc-sections`) ; potentiellement ~27 % sur l'archive `.a` / le temps de
+build stdlib si le split lazy est un jour justifié.
 
 **ref.** `linker.rs:222,207-208,323-324` ; mémoire `stdlib-native-to-axle-migration`.
 
 ---
 
-### [P2] — **crates/axle_codegen/src/binary/object.rs:211-220** (et `compiler/pipeline.rs:160-169`, `lib.rs:177-185`)
+### [P2, landed pour les fonctions] — **crates/axle_codegen/src/post_link.rs `apply_section_partitioning`** (et `object.rs`, `linker.rs` `LINKER_GC_SECTIONS`)
 
-**Source de bloat.** Aucun des trois sites `create_target_machine`
-(`object.rs:211-220`, `pipeline.rs:98-106`, `pipeline.rs:160-169`) n'active
-`function-sections`/`data-sections` (l'API inkwell `create_target_machine`
-n'expose pas ces `TargetOptions` — à confirmer pour inkwell 0.9). L'objet émis
-pour le module utilisateur (qui contient *aussi* le bitcode stdlib/runtime
-folded ayant survécu à `globaldce`) place donc **tout le code dans un seul
-`.text`** et toutes les const dans un seul `.rodata`. Pour un exécutable, le
-GC-root est `main` ∈ `.text` : `-Wl,--gc-sections` (`linker.rs:320`) /
-`-Wl,-dead_strip` (`linker.rs:317`) **ne peuvent rien élaguer** sur le code
-Axle — la granularité est la section entière, pas la fonction. L'élimination du
-code Axle repose donc *intégralement* sur `globaldce` au niveau IR (qui, lui,
-rate les globales, cf. F2). Asymétrie nette avec la staticlib Rust (F1) qui,
-elle, est `function-sectioned` et profite pleinement de `--gc-sections`.
+**État.** Les trois sites `create_target_machine` n'activent toujours pas
+`function-sections`/`data-sections` (l'API inkwell 0.9 n'expose pas ces
+`TargetOptions`) — mais le gap est fermé par un mécanisme différent :
+`post_link::apply_section_partitioning` tague chaque fonction **définie**
+`.text.<name>` en post-traitement du module IR (ELF, gated par
+`TargetSpec::is_linux`, après `internalize_post_link` + `globaldce` donc
+seuls les survivants sont sectionnés). `-Wl,--gc-sections`
+a désormais des frontières au grain fonction sur l'objet Axle, y compris le
+résidu stdlib/runtime folded non couvert par `globaldce` seul.
 
-**Fix.** Émettre l'objet Axle en sections par fonction/donnée pour aligner la
-granularité GC sur celle de la staticlib Rust. À défaut d'API inkwell : soit
-poser l'attribut de section par fonction au lowering, soit router l'objet final
-via un `llc`/passe positionnant `function-sections` (à confirmer faisabilité
-sans casser le contrat « codegen lit »). Couplé à F2, rend `--gc-sections`
-réellement effectif sur tout le code émis.
+Les **data** restent en un seul bloc par choix délibéré : une globale
+thread-local (`axle_arena_cursor`, `SHF_TLS`) sectionnée en `.data.<name>`
+casserait son flag TLS au merge linker. Ce n'est pas un résidu à fermer.
 
-**Réduction attendue.** Moyenne — débloque l'élagage linker sur le résidu
-stdlib/runtime folded non couvert par `globaldce`, surtout à `-O0`.
-
-**ref.** `object.rs:211-220` ; `pipeline.rs:160-169` ; `linker.rs:316-322` ;
-croise F2.
+**ref.** `post_link.rs::apply_section_partitioning` ; `object.rs` ;
+`linker.rs` (`LINKER_GC_SECTIONS`).
 
 ---
 
-### [P2] — **crates/axle_codegen/src/binary/linker.rs:316-322** (Unix ICF)
+### [P2, landed] — **crates/axle_codegen/src/binary/linker.rs `LINKER_ICF_SAFE`** (Unix ICF)
 
-**Source de bloat.** Aucun *Identical Code Folding* côté Unix/lld. Le commentaire
-de `internalize_post_link` mentionne « HashMap × 12 instantiations »
-(`post_link.rs:10-11`) : la monomorphisation produit des corps **identiques**
-(ou des thunks vtable identiques) pour des instanciations distinctes. Sans ICF,
-chaque copie occupe sa place. L'invocation Unix ne passe que `--gc-sections`,
-jamais `--icf=all`/`--icf=safe`. Le chemin Windows pose déjà `/OPT:REF,ICF`.
+**État.** `-Wl,--icf=safe` est posé sur le chemin Unix
+(`flags::LINKER_ICF_SAFE`), fusionnant les instanciations monomorphisées
+identiques (le commentaire de `internalize_post_link` cite « HashMap × 12
+instantiations ») et les thunks vtable identiques. `safe` (et non `all`)
+est le choix retenu : il préserve l'identité de pointeur de fonction que
+`all` risquerait de casser. Le chemin Windows pose déjà `/OPT:REF,ICF`.
 
-**Fix.** Ajouter `-Wl,--icf=all` (ELF, lld) — ou `--icf=safe` si du code compare
-des adresses de fonctions ; `-dead_strip` fait déjà du merge de littéraux côté
-Mach-O. ICF fusionne les instanciations monomorphisées identiques et les thunks
-de vtables.
-
-**Réduction attendue.** Moyenne sur les programmes génériques-lourds (multiples
-instanciations de `HashMap`/collections) ; faible sur le code scalaire.
-
-**ref.** `linker.rs:316-322` ; `post_link.rs:10-11`.
+**ref.** `linker.rs` (`LINKER_ICF_SAFE`) ; `post_link.rs`.
 
 ---
 
@@ -159,65 +177,61 @@ mais réelle sur la taille du *compilateur* et sur les builds user `-O0`.
 
 ---
 
-### [P3] — **crates/axle_codegen/src/bitcode_link.rs:10-13,23-32,45-72**
+### [P3, résolu] — **crates/axle_codegen/src/bitcode_link.rs**
 
-**Source de bloat (latent).** `link_with_stdlib` linke le bitcode stdlib dans
-le module user **sans** `prune_dead_externals`, `internalize_post_link`, ni
-`globaldce` (assumé `bitcode_link.rs:23-32`). La doc de tête le présente
-pourtant comme « The result is a single bitcode blob ready for the final
-object-file emit » (`bitcode_link.rs:10-13`), contredisant le bloc 23-32 qui le
-classe « stdlib-build helpers, not a final user binary ». La voie de production
-réelle passe par `with_extra_bitcode` + `prepare_user_module`
-(`axle_cli/.../pipeline/mod.rs:250-254`), donc `link_with_stdlib` est
-test-only ; mais tout futur appelant qui suivrait la doc embarquerait **le
-stdlib entier** (toutes globales + fonctions, External, non DCE'd).
+**État.** Le doc-comment de tête décrit désormais correctement l'état
+réel : `link_with_stdlib` et `merge_bitcodes` sont explicitement présentés
+comme des helpers de build stdlib / test-only, qui divergent
+**délibérément** de `prepare_user_module` (pas de layout pin, pas de
+prune/internalize — parce que le blob stdlib doit garder tout corps
+`External` pour la résolution post-link côté utilisateur). Plus de
+formulation trompeuse (« ready for the final object-file emit »). La voie
+de production reste `with_extra_bitcode` + `prepare_user_module`.
 
-**Fix.** Corriger la doc (CONV-031/035 : décrire l'état réel — voie de test, non
-destinée au binaire final) ou router `link_with_stdlib` à travers les mêmes
-passes de nettoyage que `prepare_user_module`.
-
-**Réduction attendue.** Nulle aujourd'hui (chemin non productif) ; prévention
-d'une régression de bloat ×N.
-
-**ref.** `bitcode_link.rs:10-13,23-32,45-72` ; `pipeline/mod.rs:250-254`.
+**ref.** `bitcode_link.rs` (module doc).
 
 ---
 
-### [P3] — **crates/axle_codegen/src/binary/object.rs:217** (+ `pipeline.rs:166`, `lib.rs:183`)
+### [P3, landed] — **`Compiler::reloc_mode()` / `with_final_exe`**
 
-**Source de bloat.** `RelocMode::PIC` est figé partout (`object.rs:217`,
-`pipeline.rs:104,167`, `lib.rs:184`). Pour un exécutable entièrement statique
-non-PIE, le PIC impose GOT/PLT et des relocations supplémentaires, gonflant
-légèrement `.text`/`.got`/`.plt`. `CodeModel::Small` est en revanche le bon
-choix (le plus compact). Le choix PIC est correct par défaut (ASLR, exigé Mach-O
-`object.rs` doc-comment du module-emit), mais il n'est pas configurable.
+**État.** `RelocMode::Static` + `-no-pie` sont posés pour une exécutable
+finale ELF/Linux (`Compiler::with_final_exe(true)`, le chemin CLI
+`axle build`/`axle run`) — supprimant le surcoût GOT/PLT pour ce cas.
+`RelocMode::PIC` reste le défaut pour tout le reste : macOS, Windows, les
+artefacts relogeables (`--emit=object|asm`), et les blobs bitcode
+stdlib/runtime (`Compiler::blob_compiler` le pin inconditionnellement,
+même si le `Compiler` source était `with_final_exe(true)`).
+`CodeModel::Small` reste inchangé (déjà le bon choix).
 
-**Fix (optionnel).** Permettre `RelocMode::Static` + `-no-pie` pour une cible
-explicitement statique/embarquée (gate CLI), tout en gardant PIC par défaut. À
-confirmer : gain réel modeste, à mesurer ; ne pas casser Mach-O (qui exige PIC).
-
-**Réduction attendue.** Faible.
-
-**ref.** `object.rs:217` ; `pipeline.rs:166` ; `lib.rs:183`.
+**ref.** `compiler/mod.rs::reloc_mode`, `compiler/emit.rs::blob_compiler`,
+`binary/linker.rs` (`LINKER_NO_PIE`).
 
 ---
 
 ## Synthèse priorisée
 
-| # | P | Fichier:ligne | Source de bloat | Fix | Réduction |
-|---|---|---|---|---|---|
-| F1 | P1 | `linker.rs:222,207-208,323-324` | staticlib runtime Rust tire std+tokio+reqwest dans tout binaire | scinder runtime core/net/async derrière features ; release+strip | Élevée |
-| F3 | P2 | `object.rs:211-220`, `pipeline.rs:160-169` | pas de function/data-sections → `--gc-sections` no-op sur code Axle | émettre par-fn/données sections | Moyenne |
-| F4 | P2 | `linker.rs:316-322` | pas d'ICF Unix → instanciations/thunks identiques dupliqués (Windows `/OPT:ICF` posé) | `--icf=all` | Moyenne |
-| F6 | P2 | `build.rs:224-231`, `emit.rs:89-101` | `stdlib.bc`/`runtime.bc` compilés à `-O0` | builder les blobs à `Os` | Faible |
-| F7 | P3 | `bitcode_link.rs:10-13,23-32` | `link_with_stdlib` sans DCE + doc trompeuse | corriger doc / router via nettoyage | Préventif |
-| F8 | P3 | `object.rs:217`, `pipeline.rs:166` | PIC figé → surcoût GOT/PLT pour statique | option `Static`/`-no-pie` (gardé PIC défaut) | Faible |
+| # | État | Source de bloat | Action restante |
+|---|---|---|---|
+| F1 | **Mesuré — non-gap pour le binaire final** | `axle_stdlib`'s optional `net` feature (reqwest+hyper+rustls), not `axle_runtime` (no tokio/reqwest dependency at all) | Aucune côté binaire livré (`hello.axle` identique bit à bit avec/sans `net`, `--gc-sections` fait le travail) ; l'archive `.a`/temps de build stdlib restent ~27 % plus gros avec `net` — un split lazy resterait envisageable si *ce* coût devient le point de douleur |
+| F3 | **Landed** (fonctions, via `post_link`) | — | data-sections reste un non-gap voulu (TLS) |
+| F4 | **Landed** (`-Wl,--icf=safe`) | — | none |
+| F6 | **Genuinely open** | `stdlib.bc`/`runtime.bc` toujours compilés à `-O0` dans `build.rs` | builder les blobs à `Os` — aucun commit ne l'a touché |
+| F7 | **Résolu** | doc corrigée | none |
+| F8 | **Landed** pour l'exe finale ELF/Linux | — | blobs bitcode restent `PIC` par construction |
 
-**Croisement sections/LTO.** Les globales non exportées sont désormais
-internalisées puis DCE'd par `globaldce` ; le résidu se joue sur F3 (objet non
-sectionné → `--gc-sections` no-op sur le code Axle). Pas de LTO inter-archive :
-la staticlib Rust (F1) est opaque au pipeline IR — seul `--gc-sections` la
-dégraisse (efficace car rustc émet du function-sections), d'où l'asymétrie avec
-le code Axle non sectionné (F3). Le pipeline `default<Os>`/`default<Oz>`
-(`config.rs:85-86`) couvre l'optimisation de taille intra-module mais ne touche
-pas le code de l'archive runtime (F1).
+**Ce qui reste réellement ouvert.** F6 (`stdlib.bc`/`runtime.bc` à `-O0`) est
+désormais le seul item non traité par cette passe — un changement d'une
+ligne dans `axle_stdlib/build.rs`
+(`Compiler::new(..).with_opt_level(OptLevel::Os)`) qui reste à faire. F1 est
+clos par la mesure : ni un chantier de restructuration runtime, ni une action
+requise sur le binaire livré.
+
+**Croisement sections/LTO.** Les globales non exportées sont internalisées
+puis DCE'd par `globaldce` ; l'objet Axle est désormais sectionné par fonction
+(F3 landed), donc `--gc-sections` opère au même grain que sur la staticlib
+Rust (rustc émet du function-sections par défaut) — l'asymétrie précédente
+est résorbée. Cette symétrie de grain est précisément ce qui ferme F1 à la
+mesure : le résidu reqwest/hyper/rustls non référencé par un `hello.axle` est
+élagué comme tout autre code mort, staticlib Rust ou objet Axle. Le résidu de
+taille réel restant est désormais concentré sur F6 (`stdlib.bc` non
+optimisé), pas sur une fuite runtime ni sur le sectionnement de l'objet Axle.

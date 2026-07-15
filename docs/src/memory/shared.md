@@ -239,11 +239,14 @@ releases its reference, and the last drop frees the `Cache`.
 
 ## Passing `Shared<T>` across threads
 
-The refcount itself is safe across threads: incrementing and
-decrementing the strong/weak counts are atomic operations, so a
-`Shared<T>` handle can be sent through `spawn` without corrupting the
-counter or causing a double-free — no matter which thread ends up
-dropping last, the destructor still runs exactly once.
+The refcount itself is safe across threads: sending a `Shared<T>`
+through `spawn` is exactly what makes its class thread-crossing, so the
+compiler counts it with atomic operations here — incrementing and
+decrementing the strong/weak counts cannot corrupt the counter or cause
+a double-free, no matter which thread ends up dropping last; the
+destructor still runs exactly once. (A `Shared<T>` whose class never
+leaves its thread uses non-atomic counts instead — see [Refcount and
+transitions](./refcount-and-transitions.md).)
 
 **This does not make the payload thread-safe.** The atomicity covers
 only the 16-byte header (`strong`/`weak`/`size`) — reading or writing
@@ -600,12 +603,16 @@ counts can still reach zero and free the graph.
 
 ## Performance notes
 
-- **One atomic op per inc, one per dec.** On x86 that's a
-  `lock`-prefixed instruction (~5–20 ns + a cache-line
-  invalidation). On a hot single-threaded loop where every
-  iteration touches a `Shared<T>`, that's measurable. Prefer
-  the default tiers when you don't need cross-thread sharing
-  or multiple owners.
+- **The count goes atomic only when the object can cross a
+  thread.** When the compiler proves a `Shared<T>` class is
+  thread-local, inc/dec are a plain `load`/`add`/`store`. When an
+  instance can reach another thread — through `spawn` or an FFI
+  boundary — every inc/dec becomes a `lock`-prefixed atomic
+  (~5–20 ns + a cache-line invalidation on x86). This is decided
+  per class, automatically; see [Refcount and
+  transitions](./refcount-and-transitions.md). Even the plain form
+  is a read-modify-write per touch, so for a single-owner value
+  that never needs sharing the default tiers are still leaner.
 - **Header overhead is 16 B per object.** For very small
   payloads (a few bytes) that's a real overhead ratio. Bundle
   small objects into a single shared container instead of

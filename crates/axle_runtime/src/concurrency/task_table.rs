@@ -312,11 +312,14 @@ impl TaskTable {
         }
     }
 
-    /// Run `f` on every live pending-IO entry (for the park interest set).
-    pub(crate) fn for_each_io<F: FnMut(&TaskEntry)>(&self, mut f: F) {
-        for id in &self.io_ids {
-            if let Some(e @ TaskEntry::Io(_)) = self.map.get(id) {
-                f(e);
+    /// Run `f` on every live pending-IO entry (for the park interest set),
+    /// passing each one's handle alongside it so a caller can correlate a
+    /// readiness result back to the right handle (see
+    /// `coro_scheduler::pending_io_interests`).
+    pub(crate) fn for_each_io<F: FnMut(i64, &TaskEntry)>(&self, mut f: F) {
+        for &id in &self.io_ids {
+            if let Some(e @ TaskEntry::Io(_)) = self.map.get(&id) {
+                f(id, e);
             }
         }
     }

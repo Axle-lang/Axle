@@ -18,9 +18,19 @@ Both markers are declared through the one shared helper
 `labels::LL_INTR_LIFETIME_START` / `LL_INTR_LIFETIME_END` — the
 intrinsic name lives once in `labels.rs`, not as a per-module literal.
 
+The `<size>` operand is the **exact ABI byte-size** of the allocation, not
+a `-1` whole-object sentinel — a regression-locked invariant
+(`lifetime.rs`'s `emit_start_end_uses_exact_abi_size` test asserts the IR
+carries no `i64 -1`).
+
 ## Granularity
 
-**Function-scope** today: `start` is emitted right after the alloca in the entry block, `end` is emitted right before each `ret` / `unreachable`.
+**Function-scope** today: `start` is emitted right after the alloca in the
+entry block; `end` is emitted only on the **clean-exit** chain
+(`emit_function_exit` → `Return` / `TailExpr`, `exit.rs`). Throw and
+`unreachable` paths **skip** the `end` marker: they are terminators LLVM
+already treats as an escape, so an extra `lifetime.end` would be redundant
+(`lifetime.rs` module doc).
 
 **Lexical-scope** (roadmap): emit `start` on block entry where the binding appears, `end` on block exit. Lets LLVM **stack-color** (reuse the slot for vars that don't overlap in time).
 

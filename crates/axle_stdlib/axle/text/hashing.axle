@@ -6,7 +6,7 @@
  * builtins (`crates/axle_codegen/.../builtins/strings.rs`), which
  * lower to inline `gep i8 + load i8` and an open-coded strlen
  * loop with no FFI hop. Reserved-prefix names so user code can't
- * reach them by bare name — `s.byteAt(i)` / `s.length()` stay on
+ * reach them by bare name — `s.byteAt(i)` / the `s.length` property stay on
  * their FFI shims because those carry codepoint-aware semantics
  * (UTF-8 counting, bounds-checked -1 on OOB) the inline lowering
  * doesn't reproduce; the byte-level form here is specifically for

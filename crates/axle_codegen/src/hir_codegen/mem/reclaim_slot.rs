@@ -62,7 +62,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // Handled above; enumerated so a new disposition variant breaks here.
         ArrayElementCleanup::None => {}
         ArrayElementCleanup::FreeString => emit_free_string_slot(cg, elem)?,
-        ArrayElementCleanup::RefcountDec(class) => emit_refcount_dec_with_drop(cg, elem, *class)?,
+        ArrayElementCleanup::RefcountDec(class, atomicity) => {
+            emit_refcount_dec_with_drop(cg, elem, *class, *atomicity)?
+        }
         ArrayElementCleanup::DtorThenFree(class) => emit_dtor_then_free(cg, Some(*class), elem)?,
     }
     if !cg.current_block_is_terminated() {

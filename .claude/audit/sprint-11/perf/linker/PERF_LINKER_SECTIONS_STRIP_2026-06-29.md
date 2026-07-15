@@ -16,101 +16,78 @@
 
 ## Résumé
 
-L'axe stripping/sections d'Axle reste **à moitié câblé** : le linker Unix
-demande `--gc-sections` (linker.rs:320) mais l'émission objet ne
-positionne **jamais** `function-sections`/`data-sections` — donc le GC
-de sections ne peut rien rogner à l'intérieur du seul objet Axle (tout
-le code dans un `.text` monolithique). Le strip conditionnel
-(`--strip-all` release / `--strip-debug` sous `AXLE_DEBUG_INFO`) et
-`--as-needed` sont posés. Restent ouverts : pas de function-sections (le
-maillon qui rend `--gc-sections` opérant), pas d'ICF Unix (Windows
-`/OPT:ICF` posé), `.eh_frame` émis inconditionnellement malgré un
-`nounwind` correctement stampé. Côté positif : aucun DWARF n'est émis
+L'axe stripping/sections d'Axle est désormais bien câblé, par un mécanisme
+différent de celui envisagé : l'émission objet (`create_target_machine`)
+ne positionne toujours pas `function-sections`/`data-sections` (inkwell 0.9
+n'expose pas ce réglage), mais `post_link::apply_section_partitioning`
+tague chaque fonction définie `.text.<name>` en post-traitement du module
+(ELF seulement, après `internalize_post_link` + `globaldce`), donnant à
+`--gc-sections` (linker.rs) des frontières réelles à trancher — pour les
+**fonctions**. Les **data** restent en un seul bloc par choix délibéré (une
+globale thread-local sectionnée casserait son flag TLS au merge linker). Le
+strip conditionnel, `--as-needed` et désormais `--icf=safe` (ELF) sont posés.
+Restent ouverts : `.eh_frame` émis inconditionnellement malgré un
+`nounwind` correctement stampé (bloqué par la même absence d'API
+`TargetOptions` côté inkwell 0.9), et `internal_linkage_default` à `false`
+par défaut pour les chemins non-CLI. Côté positif : aucun DWARF n'est émis
 (pas de `DIBuilder`), donc « debug-info en release » est un **non-gap**
 vérifié, et macOS bénéficie déjà du dead-strip fonction-par-fonction
-natif de ld64 — ce qui souligne l'asymétrie Linux.
+natif de ld64 — désormais aligné avec Linux via le post-link.
 
-| Prio | Finding | Cœur |
+| Prio | Finding | État |
 |---|---|---|
-| **P1-hot** | `function-sections`/`data-sections` jamais activés → `--gc-sections` inerte sur l'objet Axle | object.rs:211-220 vs linker.rs:320 |
-| **P2** | Pas d'ICF Unix (`--icf=safe`) → doublons de generics monomorphisés (Windows `/OPT:ICF` déjà posé) | linker.rs:303-343 |
-| **P2** | `.eh_frame` async-unwind émis même pour binaires 100 % `nounwind` | object.rs:211-220 ; declare.rs:200-213 |
-| **P3** | `internal_linkage_default` défaut `false` → chemins non-CLI sans internalize/DCE | compiler/mod.rs:61 |
-| **P3** | Aucun pin de reproductibilité (`--build-id`/timestamps) | linker.rs:303-343 |
-| **P3** | Pas de comdat/`linkonce_odr` (atténué : module unique) | object.rs (émission) |
+| **P1-hot** | `function-sections` (fonctions) → `--gc-sections` opérant sur l'objet Axle | **Landed** via `post_link::apply_section_partitioning`; data-sections reste un non-gap voulu (TLS) |
+| **P2** | ICF Unix (`--icf=safe`) → doublons de generics monomorphisés | **Landed** (`flags::LINKER_ICF_SAFE`) |
+| **P2** | `.eh_frame` async-unwind émis même pour binaires 100 % `nounwind` | Genuinely open — bloqué par l'absence d'API `TargetOptions` en inkwell 0.9 |
+| **P3** | `internal_linkage_default` défaut `false` → chemins non-CLI sans internalize/DCE | Genuinely open |
+| **P3** | Pin de reproductibilité (`--build-id`) | **Landed** (`--build-id=none` unconditionnel) |
+| **P3** | Pas de comdat/`linkonce_odr` (atténué : module unique) | Non-gap (déjà noté) |
 
 ---
 
 ## Findings
 
-### [P1-hot] — **crates/axle_codegen/src/binary/object.rs:211-220** (vs binary/linker.rs:320)
+### [P1-hot, landed for functions] — **crates/axle_codegen/src/post_link.rs `apply_section_partitioning`** (vs binary/linker.rs `LINKER_GC_SECTIONS`)
 
-**Gap.** Le `TargetMachine` est construit via
-`create_target_machine(triple, cpu, features, opt, RelocMode::PIC,
-CodeModel::Small)` (object.rs:211-220, et idem
-pipeline.rs:98-109 / 160-168). **Aucun appel ne positionne
-`FunctionSections`/`DataSections`** — `grep -rni "function.sections|
-data.sections|FunctionSections"` sur `crates/axle_codegen/src` renvoie
-zéro. Pendant ce temps, le linker Unix passe `-Wl,--gc-sections`
-(linker.rs:320). Or `--gc-sections` opère à la granularité **section** :
-sans `-ffunction-sections`/`-fdata-sections`, LLVM émet **tout** le code
-du module dans un unique `.text` (et les données dans `.data`/`.rodata`
-partagés). Le linker ne peut alors GC que des **membres d'archive
-entiers** (les `.a` stdlib/runtime, qui en bénéficient déjà), jamais une
-fonction morte **à l'intérieur** de l'objet Axle fusionné (user +
-bitcode stdlib mergé par `link_extra_bitcodes`, pipeline.rs:122-138).
-L'internalize + `globaldce` IR (pipeline.rs:70-82) compensent
-**partiellement**, mais uniquement quand du bitcode stdlib a été
-fusionné **et** que `internal_linkage_default` est vrai (cf. P3) ; le
-code user atteint quand même l'émission en un seul `.text`.
+**État.** Le `TargetMachine` (object.rs, pipeline.rs) ne positionne
+toujours pas `FunctionSections`/`DataSections` — inkwell 0.9 n'expose pas
+ce réglage. Le gap est fermé par un mécanisme différent :
+`post_link::apply_section_partitioning` tague chaque fonction **définie**
+`.text.<name>` en post-traitement du module IR (ELF seulement, gated par
+`TargetSpec::is_linux`), exécuté après `internalize_post_link` + `globaldce`
+donc seuls les survivants sont sectionnés. `-Wl,--gc-sections`
+(`linker.rs`) a désormais des frontières au grain fonction pour retirer une
+fonction Axle individuelle non atteinte à l'intérieur de l'objet
+user+stdlib fusionné, plus seulement des membres d'archive entiers.
 
-Asymétrie aggravante : le chemin macOS (linker.rs:316-318) utilise
-`-Wl,-dead_strip`, et **ld64 fait du dead-strip à la granularité
-fonction sans `function-sections`**. Donc macOS récolte déjà le gain que
-Linux/ELF rate — la lentille « sections » est platform-skewed.
+Les **data** restent délibérément en un seul bloc : sectionner une globale
+thread-local (`axle_arena_cursor`, `SHF_TLS`) en `.data.<name>` casserait
+son flag TLS au merge linker (drapeaux incompatibles `0x403` vs `0x3`) — ce
+n'est donc pas un résidu à fermer mais un choix de sûreté documenté.
 
-**Fix.** Activer `function-sections` + `data-sections` à la construction
-du `TargetMachine` (idéalement via `TargetOptions`/`TargetMachineOptions`
-si exposé par inkwell `(à confirmer)` — inkwell 0.9 n'expose pas
-clairement `TargetOptions.FunctionSections`, sinon seam à ajouter). Le
-fait reste codegen-side (option d'émission, pas une décision de forme
-HIR), donc hors contrat CONV-001. Combiné au `--gc-sections` déjà
-présent, le GC redevient fonction-par-fonction sur ELF.
+L'asymétrie macOS (`ld64` fait déjà du dead-strip par fonction sans
+function-sections) est résorbée : Linux et macOS obtiennent désormais
+tous deux un DCE au grain fonction, par des chemins différents.
 
-**Gain attendu.** Taille binaire : retrait des fonctions/données mortes
-non atteignables dans l'objet user+stdlib mergé — gain significatif pour
-les programmes touchant une fraction d'un gros module (typique). Vitesse
-de link : `--gc-sections` actif réduit la table de relocations finale.
-Aligne Linux sur le comportement macOS actuel.
-
-**Ref.** object-emit.md §"Reloc / code model" ne mentionne ni
-function-sections ni l'interaction avec `--gc-sections`.
+**Ref.** `post_link.rs::apply_section_partitioning`, `linker.rs`
+(`LINKER_GC_SECTIONS`), `compiler/pipeline.rs` (site d'appel, gated ELF,
+après internalize/globaldce, jamais sur les blobs `stdlib.bc`/`runtime.bc`).
 
 ---
 
-### [P2] — **crates/axle_codegen/src/binary/linker.rs:303-343** (configure_unix_linker)
+### [P2, landed] — **crates/axle_codegen/src/binary/linker.rs `LINKER_ICF_SAFE`** (configure_unix_linker)
 
-**Gap.** Aucun `--icf` (Identical Code Folding) n'est passé à lld
-(`grep "icf"` = zéro). lld sait replier les fonctions au code identique
-(`--icf=all`/`--icf=safe`). Axle monomorphise les generics (un module
-unique, IR fusionné) : deux instanciations qui lowerent vers le même
-code machine produisent aujourd'hui **deux copies** dans le binaire.
-ICF les dédupliquerait.
+**État.** `-Wl,--icf=safe` est posé sur le chemin Unix
+(`flags::LINKER_ICF_SAFE`). `safe` (et non `all`) est le choix retenu :
+Axle monomorphise les generics, donc deux instanciations peuvent produire
+un corps bit-à-bit identique dont le programme compare les pointeurs de
+fonction — `safe` ne fusionne que les corps dont lld prouve qu'ils ne sont
+jamais comparés par adresse, `all` aurait risqué de casser cette identité.
+Synergique avec P1 : le grain fonction posé par `apply_section_partitioning`
+rend l'ICF pleinement effectif.
 
-**Fix.** Passer `-Wl,--icf=safe` sur le chemin Unix (lld). `safe`
-respecte la « significativité d'adresse » (ne replie pas deux fns dont
-l'identité de pointeur est observable) — ce qui suppose que LLVM émette
-la section `.llvm_addrsig` `(à confirmer : non vérifié dans l'arbre,
-dépend de `TargetOptions`/émission addrsig)`. À défaut d'addrsig,
-`--icf=all` est plus agressif mais peut casser l'égalité de pointeurs de
-fonctions — à n'envisager que si Axle ne dépend pas de cette identité.
-
-**Gain attendu.** Taille binaire : réduction proportionnelle au taux de
-duplication des generics monomorphisés (notable sur code generic-lourd).
-Synergie avec [P1] function-sections (ICF opère mieux quand chaque fn
-est isolable).
-
-**Ref.** linker.md (chemin lld) ; aucune mention d'ICF dans les docs.
+**Ref.** `linker.rs` (`LINKER_ICF_SAFE` dans `configure_unix_linker`),
+`binary/linker/flags.rs`.
 
 ---
 
@@ -178,22 +155,14 @@ le retrait des fns user mortes et la réduction de symtab. Sur le CLI
 
 ---
 
-### [P3] — **crates/axle_codegen/src/binary/linker.rs:303-343**
+### [P3, landed] — **crates/axle_codegen/src/binary/linker.rs `LINKER_BUILD_ID_NONE`**
 
-**Gap.** Aucune option de reproductibilité/déterminisme côté link :
-ni `-Wl,--build-id=none` (évite une section `.note.gnu.build-id`
-horodatée/aléatoire), ni neutralisation d'éventuels timestamps. Mineur
-en taille, mais une `.note.gnu.build-id` non maîtrisée brouille la
-reproductibilité bit-à-bit visée par `TargetCpu::Generic` (object.rs:
-28-40, doc « same bytes on any x86-64 host »).
+**État.** `-Wl,--build-id=none` est posé inconditionnellement sur le
+chemin ELF (`flags::LINKER_BUILD_ID_NONE`), supprimant la section
+`.note.gnu.build-id` horodatée/aléatoire — cohérent avec l'objectif de
+reproductibilité bit-à-bit `TargetCpu::Generic` (object.rs:28-40).
 
-**Fix.** Passer `-Wl,--build-id=none` (ou une valeur fixe) sur le chemin
-Unix quand la reproductibilité prime (build CI, bitcode stdlib).
-
-**Gain attendu.** Taille : négligeable (note section). Reproductibilité :
-cohérence avec l'objectif `Generic` déjà affiché. Priorité basse.
-
-**Ref.** object.rs:28-40 (contrat de reproductibilité `Generic`).
+**Ref.** `linker.rs` (`LINKER_BUILD_ID_NONE`), object.rs:28-40.
 
 ---
 
@@ -223,36 +192,37 @@ fermer la check-list « comdat/dedup » de la lentille.
 
 ## Synthèse priorisée
 
-1. **[P1-hot] Activer `function-sections`/`data-sections`**
-   (object.rs:211-220). C'est le **maillon manquant** qui rend le
-   `--gc-sections` déjà présent (linker.rs:320) réellement opérant sur
-   ELF — sinon le dead-strip fonction-par-fonction n'existe que sur
-   macOS (`-dead_strip`, ld64). Plus gros levier taille+link, faible
-   surface de code. Dépend d'une seam `TargetOptions` `(à confirmer)`.
+1. **[P1-hot, landed]** Function-grain sections via
+   `post_link::apply_section_partitioning`, not a `TargetMachine` option —
+   `--gc-sections` (linker.rs) is now operant on ELF for functions.
+   Data-sections stays a deliberate non-gap (TLS hazard).
 
-2. **[P2] ICF `--icf=safe` côté Unix/lld** (linker.rs:303-343) pour
-   dédupliquer les generics monomorphisés — synergique avec [P1]. Vérifier
-   l'émission `.llvm_addrsig` `(à confirmer)`. Le chemin Windows pose déjà
-   `/OPT:ICF`.
+2. **[P2, landed]** ICF `--icf=safe` côté Unix/lld
+   (`flags::LINKER_ICF_SAFE`), synergique avec P1. Le chemin Windows pose
+   déjà `/OPT:ICF`.
 
-3. **[P2] Désactiver les tables d'unwind asynchrones** pour les binaires
-   100 % `nounwind` (object.rs:211-220 + fait `may_throw` déjà stampé,
-   declare.rs:200-213) → retrait `.eh_frame`/`.eh_frame_hdr`. Donne enfin
-   un effet objet au `nounwind` correctement stampé.
+3. **[P2, genuinely open] Désactiver les tables d'unwind asynchrones** pour
+   les binaires 100 % `nounwind` (object.rs + fait `may_throw` déjà stampé,
+   declare.rs `apply_nounwind_if_pure`) → retrait `.eh_frame`/`.eh_frame_hdr`.
+   Toujours bloqué : inkwell 0.9 n'expose pas de seam `TargetOptions`
+   équivalente à `-fno-asynchronous-unwind-tables`. Le fait sema
+   (`may_throw` vide) existe déjà ; seul le canal d'émission manque.
 
-4. **[P3]** Durcir le défaut `internal_linkage_default` (mod.rs:61) pour
-   les chemins non-CLI ; **[P3]** `--build-id=none` pour la
-   reproductibilité ; **[P3]** comdat = non-gap (architecture
-   mono-module).
+4. **[P3, landed]** `--build-id=none` posé inconditionnellement
+   (`flags::LINKER_BUILD_ID_NONE`). **[P3, genuinely open]** durcir le
+   défaut `internal_linkage_default` (`compiler/mod.rs`, toujours `false`)
+   pour les chemins non-CLI. **[P3]** comdat = non-gap (architecture
+   mono-module), inchangé.
 
 **Non-gaps vérifiés (à ne pas re-signaler).** Aucun DWARF émis par
 codegen (pas de `DIBuilder`) → « debug-info en release » faux positif.
 `nounwind` correctement dérivé du fait sema `may_throw` (CONV-001
-respecté). macOS fait déjà du dead-strip fonction-niveau natif. CPU
-`Generic` par défaut = reproductibilité voulue (non lié à la lentille
-sections/strip).
+respecté). macOS et désormais Linux (via le post-link) font tous deux du
+dead-strip fonction-niveau. CPU `Generic` par défaut = reproductibilité
+voulue (non lié à la lentille sections/strip).
 
-**Méthode.** Aucune mesure `axle bench` exécutée (consolidation lecture
-seule, autre session active) : les gains sont qualifiés en
-taille-binaire/vitesse-de-link attendues, à confirmer par un
-`size`/`bloaty` avant/après une fois les seams posées.
+**Ce qui reste réellement ouvert.** Deux items : (a) les tables d'unwind
+asynchrones (`.eh_frame`), bloquées par l'absence d'une seam d'options
+`TargetMachine` en inkwell 0.9 ; (b) le défaut `internal_linkage_default`
+pour les chemins d'émission non-CLI, une décision de policy simple mais
+non encore tranchée. Tout le reste de cette fiche est landed ou non-gap.

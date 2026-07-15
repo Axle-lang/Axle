@@ -11,7 +11,7 @@ pour raison de soundness.
 | `PERF_HIR_AUTOVEC` | gather / convert élargissant (L) — nouveaux `VectorOp` |
 | `PERF_HIR_CSE_GVN` | F3 (fait d'alias absent) ; F6 PRE (dominateurs absents) |
 | `PERF_HIR_INLINE_TRE` | P2-c / P3-c (gain sema-amont seul) ; P3-b / P3-e (roadmap) |
-| `PERF_HIR_MONOTONIC_SLOT` | M2 (précision) ; S1 coalescing (champ HIR absent) ; S3 lambda (table absente) |
+| `PERF_HIR_MONOTONIC_SLOT` | S1 coalescing (champ HIR absent) ; S3 lambda (table absente) |
 | `PERF_HIR_ARRAY_IDIOMS` | P2-b/c/d (2D, fission, memmove) ; P1-c (fait `noalias` absent) |
 | `PERF_HIR_ALLOC_ROUTING` | F2 fusion des walkers (L) ; F5/F9 REFUSÉS ; F6/F7/F8 bloqués/différés |
 

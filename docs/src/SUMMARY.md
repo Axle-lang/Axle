@@ -61,6 +61,7 @@
 - [Overview](./internals/README.md)
 - [Loop and idiom rewrites](./internals/loop-and-idiom-rewrites.md)
 - [Inlining and tail calls](./internals/inlining-and-tail-calls.md)
+- [Runtime and stdlib inlining](./internals/runtime-inlining.md)
 
 # Standard library
 

@@ -60,6 +60,14 @@ assembly itself (all four live/dead-branch shapes) is the pure
 `axle_codegen_kernel::Diamond::seal`; the wrapper keeps only the
 HIR-informed then/else type-agreement diagnostic.
 
+**Branchless `??`.** `null_coalesce` (`expr/control.rs`) dispatches on
+the sema-stamped `HirNullCoalesce.branchless` bit (set by
+`hir_passes::peephole` when both arms are side-effect-free): when true it
+lowers to a single `select` on `is_null(lhs)` — **no basic blocks, no
+phi at all** (`null_coalesce_select`) — and only falls back to the
+diamond above when the peephole could not prove the arms safe to
+speculate.
+
 ## `match`
 
 `expr/match_expr.rs` (+ `expr/match_enum.rs` for variant patterns).
@@ -84,19 +92,29 @@ patterns are unsupported (open work tracked in
 
 - `break`: jump to `LL_LOOP_EXIT` of the top of `EmitState::loop_stack`
 - `continue`: jump to the loop header
-- `return`: flush defers + arena reset + `ret value`
+- `return`: the full function-exit chain below
 
 Both `break` and `continue` first emit everything registered *inside*
 the loop body — cleanups, deferred statements, owned-`AxleString` frees
 and `finally` bodies — above the depth snapshots the `LoopContext` took
 at loop entry (`cleanup_depth` / `defer_depth` / `ffi_string_depth` /
-`finally_depth`), so nothing leaks past the branch out.
+`finally_depth`), so nothing leaks past the branch out. When sema stamped
+`HirLoopMeta::arena_per_iteration`, each break / continue / body
+fall-through edge also runs `arena_inline::emit_arena_reset_to_mark`
+against the `LoopContext.arena_mark` snapshot, rewinding the arena to its
+per-iteration mark (see [`loops.md`](loops.md)).
 
-`return` orchestrates via [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md):
-1. Flush `defer_stack` LIFO
-2. Emit `axle_arena_reset()` if `function_uses_arena`
-3. Cleanup chain (refcount-dec, etc.)
-4. `ret value`
+`return` runs the single `ProgramCodegen::emit_function_exit` chain
+(`exit.rs`; see [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md)),
+in this order — every step guarded by the `current_block_is_terminated`
+probe so a `finally`/`defer` that itself returns or throws supersedes the
+rest:
+1. Run every active `finally` body (`emit_finallies_above_depth(0)`)
+2. Flush `defer_stack` LIFO
+3. Cleanup chain — `synchronized` unlocks (`emit_pending_cleanups`)
+4. Free owned FFI-string locals (`emit_owned_ffi_string_frees`)
+5. Per-function arena rewind (`emit_arena_rewind_if_used`)
+6. Close alloca lifetimes, then the terminator (`ret value` / `ret void` / `unreachable`)
 
 ## `termination` / `exit`
 

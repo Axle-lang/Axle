@@ -44,15 +44,17 @@ pub struct Compiler {
     /// time. Empty by default — keeps the stdlib self-compile
     /// pipeline unaffected.
     extra_bitcodes: Vec<&'static [u8]>,
-    /// Textual LLVM IR of **native** (Rust) hot leaves whose symbols are
-    /// **also** defined in the linked staticlibs (e.g.
-    /// `axle_runtime::RUNTIME_NATIVE_ALLOC_IR`). Unlike `extra_bitcodes`
-    /// (Axle-defined bodies merged verbatim), each of these is imported as
-    /// `available_externally` (target-features stripped) so LLVM inlines it at
-    /// the call site while the real definition stays in the `.a` — no competing
-    /// symbol is emitted. Folded in only at `-O ≥ 1` on a host target (the IR
-    /// carries the host datalayout). Empty keeps every such call out-of-line.
-    native_ir: Vec<&'static [u8]>,
+    /// Named textual-LLVM-IR leaves of **native** (Rust) hot bodies whose
+    /// symbols are **also** defined in the linked staticlibs (e.g.
+    /// `axle_runtime::RUNTIME_NATIVE_IR`). Unlike `extra_bitcodes` (Axle-defined
+    /// bodies merged verbatim), each leaf is imported as `available_externally`
+    /// (target-features stripped) so LLVM inlines it at the call site while
+    /// the real definition stays in the `.a` — no competing symbol is
+    /// emitted. Folded in only at `-O ≥ 1` on a host target (the IR carries
+    /// the host datalayout). An empty leaf (registered by
+    /// `with_native_ir_leaves`) keeps its call out-of-line. Bookkeeping — the
+    /// fold mechanism itself — lives in `axle_codegen_kernel::NativeIrRegistry`.
+    native_ir: axle_codegen_kernel::NativeIrRegistry,
     /// External libraries (and their search directories) to link
     /// beyond the runtime/system set — filled from the CLI
     /// `--link-lib` / `--lib-path` flags and the project manifest's
@@ -94,7 +96,7 @@ impl Compiler {
             opt_level: OptLevel::O0,
             internal_linkage_default: false,
             extra_bitcodes: Vec::new(),
-            native_ir: Vec::new(),
+            native_ir: axle_codegen_kernel::NativeIrRegistry::new(),
             link_libs: Vec::new(),
             lib_paths: Vec::new(),
             reloc_override: None,
@@ -141,16 +143,21 @@ impl Compiler {
         self
     }
 
-    /// Provide textual LLVM IR of native hot leaves (e.g.
-    /// `axle_runtime::RUNTIME_NATIVE_ALLOC_IR`) for `available_externally`
-    /// import, so LLVM inlines them into the caller instead of crossing the
-    /// staticlib boundary. Their real definitions stay in the `.a`. An empty
-    /// blob (rustc unavailable at the runtime build) is ignored — the calls
-    /// stay out-of-line, a perf difference only. The merge is gated to
-    /// `-O ≥ 1` on a host target in `prepare_user_module`.
-    pub fn with_native_ir(mut self, ir: &'static [u8]) -> Self {
-        if !ir.is_empty() {
-            self.native_ir.push(ir);
+    /// Register a batch of named native hot leaves (e.g.
+    /// `axle_runtime::RUNTIME_NATIVE_IR`, a `&[(&str, &[u8])]` pairing each
+    /// leaf's name with its textual LLVM IR) for `available_externally`
+    /// import, so LLVM inlines each one into the caller instead of crossing
+    /// the staticlib boundary. Their real definitions stay in the `.a`. An
+    /// empty blob (rustc unavailable at the source crate's build) is a
+    /// documented no-op per entry — that leaf's calls stay out-of-line, a
+    /// perf difference only. Each `name` surfaces only in LLVM's own
+    /// diagnostics and a fold-failure message (CONV-008 stays here, not in
+    /// the kernel). The merge is gated to `-O ≥ 1` on a host target in
+    /// `prepare_user_module`.
+    pub fn with_native_ir_leaves(mut self, leaves: &[(&'static str, &'static [u8])]) -> Self {
+        for (name, ir) in leaves {
+            self.native_ir
+                .register(axle_codegen_kernel::NativeIrLeaf::new(name, ir));
         }
         self
     }

@@ -120,16 +120,16 @@ fn bare_context_proposes_keywords_and_snippets() {
 
 #[test]
 fn dot_context_suppresses_keywords() {
-    // `let s = "hi"; let n = s.length();` — cursor right after the
-    // `.` (column 28 on line 0 of the body). The receiver `s` has
-    // type `string`, so member completion should not propose
-    // statement keywords like `fn` / `let`.
+    // `let s = "hi"; let n = s.length;` — cursor right after the
+    // `.`. The receiver `s` has type `string`, so member completion
+    // should propose the string member surface (the `length` property
+    // among them) and not statement keywords like `fn` / `let`.
     //
-    // We use a fully-valid file (terminated by `length()`) so the
-    // sema pipeline can build a HIR with a typed `s` ; the partial
-    // file `s.` doesn't parse and falls into the BareIdent fallback
-    // until the LSP grows a last-good-analysis bridge.
-    let src = "fn main() : void { let s = \"hi\"; let n = s.length(); }";
+    // We use a fully-valid file so the sema pipeline can build a HIR
+    // with a typed `s`; the partial file `s.` doesn't parse and falls
+    // into the BareIdent fallback until the LSP grows a last-good-
+    // analysis bridge.
+    let src = "fn main() : void { let s = \"hi\"; let n = s.length; }";
     let doc = doc_with(src);
     //                                                     0   ↑ column 43 is right after `.`
     let pos = Position::new(0, 43);
@@ -147,7 +147,7 @@ fn dot_context_suppresses_keywords() {
     );
     assert!(
         ls.contains(&"length"),
-        "expected `length` string method in {:?}",
+        "expected `length` string property in {:?}",
         ls
     );
 }

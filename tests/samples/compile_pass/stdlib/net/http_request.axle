@@ -14,7 +14,7 @@ fn main() : i32 ! IllegalArgumentException {
     if (!req.getMethod().equals("POST")) { return 2; }
 
     req.setBody("{\"k\":\"v\"}");
-    if (req.getBody().length() == 0) { return 3; }
+    if (req.getBody().length == 0) { return 3; }
 
     req.addHeader("Content-Type", "application/json");
     req.setTimeoutMillis(5000);

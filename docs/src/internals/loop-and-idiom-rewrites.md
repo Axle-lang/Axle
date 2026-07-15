@@ -171,6 +171,38 @@ variable. Nested loops hoist inside-out, so an invariant chain
 settles across the nesting. Only a whole top-level `let` moves —
 an invariant subexpression buried inside a larger term stays put.
 
+## Bounds-check and nullable elision
+
+Every array or collection index is bounds-checked — an out-of-range
+access aborts the process rather than reading wild memory. The compiler
+carries an **integer-interval analysis** (a forward abstract interpreter
+with a loop fixpoint) that proves, where it can, that an index already
+sits in `[0, N)` — and drops the check when it does. Two things it can
+prove:
+
+- **A loop guard bounds the index.** `for (i of 0..n)` and the counted
+  `while (i < arr.length)` establish `0 <= i < n`; a checked `arr[i]` in
+  the body then compiles to a bare `getelementptr` with no trap.
+- **A computed index is provably non-negative.** The analysis widens a
+  loop-carried value to a fixed interval, so it can see that
+  `seed = (seed * A) % M` stays in `[0, M)`, and hence that a scattered
+  `seed % length` used as an index is `>= 0`. It hands that fact to the
+  backend so the `index < 0` half of the guard folds too.
+
+The second one has a nice knock-on effect on a **nullable accessor** like
+`ArrayList.get`, which returns `T | null` (`null` for an out-of-range
+index). When the analysis proves the index in range, the `null` branch is
+dead, so `list.get(i) ?? fallback` collapses: the `T | null` box, the
+`?? fallback` select, and the conditional load all disappear, leaving a
+plain indexed load — the shape a hand-written `arr[i]` would emit. On a
+scattered-read benchmark this put Axle level with, and slightly ahead of,
+the same loop in C++ and Rust.
+
+The whole analysis is **one-directional**: it only ever *removes* a check
+it has proven redundant, never adds or weakens one. An index it cannot
+bound keeps its guard and its `?? fallback` exactly as written — you lose
+the cost, never the safety.
+
 ## `abs` idiom — absolute-value after modulo
 
 ```axle

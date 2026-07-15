@@ -17,8 +17,8 @@ fn main() : i32 {
     if (parentPid() < 0) { return 2; }
     if (argc() < 1) { return 3; }
 
-    if (cwd().length() == 0) { return 4; }
-    if (programName().length() == 0) { return 5; }
+    if (cwd().length == 0) { return 4; }
+    if (programName().length == 0) { return 5; }
 
     // A variable that cannot exist → hasEnv false, envOrDefault falls back.
     if (hasEnv("AXLE_DEFINITELY_UNSET_VAR")) {
