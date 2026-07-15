@@ -92,6 +92,19 @@ fn sum(list : ArrayList<i64>) : i64 {
 `for (x of list) { … }` syntax does not work over user collection
 types today — explicit index loops are the idiom.
 
+`list.get(i)` returns `T | null` and `?? 0` unwraps it, so read as
+written each access is a bounds check plus a nullable. You rarely pay
+for either: when the compiler's value-range analysis can **prove the
+index is in range**, it drops the bounds check *and* the whole
+`T | null`, so `list.get(i) ?? 0` compiles to a plain indexed load — no
+branch, no tag. It fires for the two shapes you actually write: an
+`i < list.size()` loop guard (as above), and an index it can bound on
+its own, like a scattered `(seed % list.size())`. On a read-heavy
+benchmark that elision brought Axle level with — and slightly ahead of —
+the same program in C++ and Rust. When the index *can't* be proven safe,
+the check and the `?? fallback` stay exactly as written: you never lose
+the safety, only the cost when it's provably redundant.
+
 ### Building from a range
 
 ```axle
