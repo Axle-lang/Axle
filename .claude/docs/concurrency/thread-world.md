@@ -88,26 +88,15 @@ per-key **re-entrant** blocking mutex: `axle_mutex_lock(lock_ptr)` /
 `axle_mutex_unlock(lock_ptr)`, keyed by treating `lock_ptr` as an opaque
 `usize`.
 
-### Mono-thread short-circuit
-
-`axle_mutex_lock` reads [`threads_spawned`](thread-world.md) exactly like
-the stdlib collection handles: while it is still `false`, no second
-thread can possibly exist to contend `lock_ptr`, so the call returns
-immediately without touching the registry — a full no-op, not just a
-cheaper path.
-
-The pairing (not the single call) is the subtlety: a `synchronized`
-block's own body may `spawn`, flipping the flag *between* that block's
-`lock` and its `unlock`. Re-reading the flag independently at `unlock`
-would then take the registry path for a key that was never registered
-(the `lock` elided) and misreport an "unknown mutex key" double-unlock
-on a well-formed program. To stay correct regardless of what happens in
-between, the elision **decision** is made once at `lock` time and
-threaded to the matching `unlock` through a thread-local stack
-(`ELIDED_STACK`): `synchronized` blocks nest lexically, so lock/unlock
-calls on one thread are always LIFO, and popping the stack at `unlock`
-recovers exactly the decision its matching `lock` made — never the
-(possibly different) current flag value.
+Every `axle_mutex_lock` registers (and every `axle_mutex_unlock`
+resolves) a real per-key entry — the mutex always provides genuine
+mutual exclusion, single-threaded programs included. A mono-thread
+elision keyed on a global `threads_spawned()` snapshot is **not** sound
+(a `spawn` inside the held block flips the flag mid-critical-section, so
+a peer thread joining on the same key sees no registered entry and
+"acquires" a fresh uncontended mutex → lost updates); a correctly
+contention-keyed elision is a deferred follow-up (see
+[`remaining.md`](../../roadmap/remaining.md)).
 
 ### Sharded registry
 
@@ -127,4 +116,4 @@ entire lifetime.
 - [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) — thunk IR
 - [`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md) — E0510
 - [`../codegen/runtime-interface/synchronized.md`](../codegen/runtime-interface/synchronized.md) — `synchronized` block lowering
-- `crates/axle_runtime/src/concurrency/mutex.rs` — `axle_mutex_lock`/`_unlock`, the mono-thread short-circuit, the sharded registry
+- `crates/axle_runtime/src/concurrency/mutex.rs` — `axle_mutex_lock`/`_unlock`, the sharded registry

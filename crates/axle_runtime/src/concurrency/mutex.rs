@@ -29,41 +29,7 @@
 //! entry issues exactly one lock and exactly one unlock; the
 //! `LOCKS == UNLOCKS` balance is the invariant the module's tests
 //! assert. A release build compiles them out entirely, so they add no
-//! atomic traffic to the hot path. They only count the registry-backed
-//! path — an elided pair (see below) touches neither the registry nor
-//! the counters, which keeps the balance invariant meaningful (it
-//! tracks "real" acquisitions, not elided no-ops that never contended
-//! anything).
-//!
-//! ## Mono-thread short-circuit
-//!
-//! [`axle_thread_spawn`](crate::thread::axle_thread_spawn) flips the
-//! process-wide [`threads_spawned`](crate::thread::threads_spawned)
-//! flag to `true` (with `Release` ordering) **before** launching the
-//! OS thread — the same flag the stdlib's collection handles read to
-//! skip their own locking while single-threaded. `axle_mutex_lock`
-//! reads it too: while it is still `false`, no second thread can
-//! possibly exist to contend `lock_ptr` — a lock taken and released
-//! before any thread was ever spawned is uncontended by construction —
-//! so the call returns immediately without touching the registry.
-//!
-//! The subtlety is the **pairing**, not the single call: a
-//! `synchronized (g) { … }` block may itself `spawn` in its body, so
-//! the flag can flip *between* the block's `lock` and its own
-//! `unlock` — the unlock's independent read of `threads_spawned()`
-//! would then see `true` and take the registry path, where no entry
-//! exists (the lock never created one) and misreport an "unknown
-//! mutex key" double-unlock. To keep the pair symmetric regardless of
-//! what happens in between, the elision **decision** is made once, at
-//! `lock` time, and threaded to the matching `unlock` through a
-//! thread-local stack (`ELIDED_STACK`): `synchronized` blocks are
-//! lexically nested, so lock/unlock calls on one thread are always
-//! LIFO, and popping the stack at `unlock` recovers exactly the
-//! decision its matching `lock` made — never the (possibly different)
-//! current flag value. An empty pop (only reachable via a codegen bug
-//! that unlocks without a matching lock) falls through to the
-//! registry path, so the existing "unknown key" diagnostic still
-//! catches a genuine mismatch.
+//! atomic traffic to the hot path.
 //!
 //! ## Lifetime of registry entries
 //!
@@ -78,20 +44,10 @@
 
 use parking_lot::lock_api::RawMutex as _;
 use parking_lot::{Mutex, RawMutex};
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-
-thread_local! {
-    /// Per-activation elision decisions, pushed by `axle_mutex_lock` and
-    /// popped by its matching `axle_mutex_unlock` — see the module doc
-    /// "Mono-thread short-circuit". `synchronized` blocks nest lexically,
-    /// so lock/unlock calls on a single thread are always LIFO and this
-    /// stack never needs to be keyed by `lock_ptr`.
-    static ELIDED_STACK: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
-}
 
 /// Debug counter: total `axle_mutex_lock` calls. One per
 /// `synchronized` entry, regardless of whether the call blocks.
@@ -152,6 +108,12 @@ struct Entry {
 /// eviction rule as the unsharded registry.
 const MUTEX_SHARD_COUNT: usize = 16;
 
+/// Odd 64-bit approximation of the golden ratio (2^64 / φ), the multiplier
+/// for Fibonacci hashing in [`shard_index`]: it scrambles the non-uniform
+/// low bits of a heap address across the full word before the top-bits
+/// shift picks the shard.
+const FIBONACCI_HASH_MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
+
 /// Sharded lock registry: [`MUTEX_SHARD_COUNT`] independent
 /// `Mutex<HashMap<_, _>>`s, one contended only by the keys that hash
 /// into it.
@@ -175,7 +137,7 @@ impl Registry {
 /// hashing) spreads them instead.
 fn shard_index(key: usize) -> usize {
     const SHARD_BITS: u32 = MUTEX_SHARD_COUNT.trailing_zeros();
-    let h = (key as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let h = (key as u64).wrapping_mul(FIBONACCI_HASH_MULTIPLIER);
     (h >> (u64::BITS - SHARD_BITS)) as usize
 }
 
@@ -217,17 +179,6 @@ fn axle_thread_id() -> u64 {
 /// `lock_ptr` is used as an opaque key. It need not dereference.
 #[no_mangle]
 pub unsafe extern "C" fn axle_mutex_lock(lock_ptr: *const c_void) {
-    // Mono-thread fast path: while no OS thread has ever been spawned
-    // in this process, no other thread can contend `lock_ptr`. The
-    // decision is pushed here (not re-derived at unlock) so the pair
-    // stays symmetric even if a `spawn` inside the block itself flips
-    // the flag before the matching unlock runs — see the module doc.
-    let elide = !crate::thread::threads_spawned();
-    ELIDED_STACK.with(|s| s.borrow_mut().push(elide));
-    if elide {
-        return;
-    }
-
     let key = lock_ptr as usize;
     #[cfg(any(debug_assertions, test))]
     LOCKS.fetch_add(1, Ordering::Relaxed);
@@ -277,17 +228,6 @@ pub unsafe extern "C" fn axle_mutex_lock(lock_ptr: *const c_void) {
 /// from the current thread.
 #[no_mangle]
 pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
-    // Recover the matching `axle_mutex_lock`'s elision decision — never
-    // re-read `threads_spawned()` here, it may have flipped mid-block
-    // (see the module doc). A pop with nothing on the stack only
-    // happens via a codegen bug (unlock with no matching lock on this
-    // thread); falling through to the registry path preserves the
-    // existing "unknown key" diagnostic for that case.
-    let elided = ELIDED_STACK.with(|s| s.borrow_mut().pop()).unwrap_or(false);
-    if elided {
-        return;
-    }
-
     let key = lock_ptr as usize;
 
     let state = {
@@ -454,38 +394,10 @@ mod tests {
     /// safe.
     static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 
-    /// Guarantee the process-wide `threads_spawned()` flag is really
-    /// `true` (the real atomic in `crate::thread`, not a per-thread
-    /// override) by spawning and joining one trivial OS thread through
-    /// the genuine `axle_thread_spawn` entry point. The flag never
-    /// clears once set, so this fires at most once per test binary.
-    ///
-    /// Every existing test in this module asserts genuine
-    /// registry-backed behaviour (contention, eviction, counters), some
-    /// via raw `std::thread::spawn` — which has no thread-local
-    /// override — so the *real* flag, not just a `test_override` on the
-    /// calling thread, must read `true` for the mono-thread elision
-    /// fast path (see the module doc) to stay out of their way. The
-    /// elision path itself is covered separately by the `elided_*`
-    /// tests below, which layer a `test_override::force(false)` on top.
-    fn ensure_real_multithreaded() {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| {
-            extern "C" fn noop(_: *mut u8) -> i64 {
-                0
-            }
-            unsafe {
-                let h = crate::thread::axle_thread_spawn(noop, std::ptr::null_mut());
-                crate::thread::axle_thread_await(h);
-            }
-        });
-    }
-
     fn with_fresh_state(f: impl FnOnce()) {
         // Hold the guard for the entire test body so concurrent
         // tests can't observe partial state.
         let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        ensure_real_multithreaded();
         __reset_counters_for_tests();
         f();
     }
@@ -698,95 +610,6 @@ mod tests {
                 "thread B should have blocked while A held the mutex, waited {:?}",
                 waited
             );
-        });
-    }
-
-    /// While `threads_spawned()` reads `false` (forced here — see
-    /// `ensure_real_multithreaded`, the *real* flag is permanently `true`
-    /// in this test binary), lock/unlock must be a full no-op: the
-    /// registry is never touched and the debug counters never move.
-    #[test]
-    fn elided_lock_unlock_is_full_noop_when_single_threaded() {
-        with_fresh_state(|| {
-            let _g = crate::thread::test_override::force(false);
-            let ptr = 0x7000 as *const c_void;
-            unsafe {
-                axle_mutex_lock(ptr);
-                assert_eq!(registry_len(), 0, "elided lock must not register");
-                assert_eq!(locks_count(), 0, "elided lock must not count");
-                axle_mutex_unlock(ptr);
-                assert_eq!(registry_len(), 0);
-                assert_eq!(unlocks_count(), 0, "elided unlock must not count");
-            }
-        });
-    }
-
-    /// Nested `synchronized` blocks, all elided, unwind in the same
-    /// LIFO order they were entered — the per-activation stack must
-    /// never cross-pair an inner unlock with an outer lock's slot.
-    #[test]
-    fn elided_nested_blocks_unwind_in_lifo_order() {
-        with_fresh_state(|| {
-            let _g = crate::thread::test_override::force(false);
-            let a = 0x7200 as *const c_void;
-            let b = 0x7208 as *const c_void;
-            unsafe {
-                axle_mutex_lock(a);
-                axle_mutex_lock(b);
-                axle_mutex_unlock(b);
-                axle_mutex_unlock(a);
-            }
-            assert_eq!(registry_len(), 0);
-        });
-    }
-
-    /// The race this module's mono-thread short-circuit must not lose
-    /// to: a `synchronized` block entered before any thread exists
-    /// (elided) whose body itself spawns a thread — flipping
-    /// `threads_spawned()` to `true` before the block's own `unlock`
-    /// runs. The unlock must still be recognised as elided (popped from
-    /// the per-activation stack, not re-derived from the now-`true`
-    /// flag), or it would misreport an "unknown mutex key" double-unlock
-    /// on a perfectly well-formed program.
-    #[test]
-    fn elided_lock_survives_a_spawn_before_its_matching_unlock() {
-        with_fresh_state(|| {
-            let outer = 0x7100 as *const c_void;
-            let inner = 0x7108 as *const c_void;
-
-            let _pre_spawn = crate::thread::test_override::force(false);
-            unsafe {
-                axle_mutex_lock(outer);
-            }
-            assert_eq!(registry_len(), 0, "elided lock must not register outer");
-
-            // Simulate the flag flipping mid-block, exactly as a real
-            // `spawn` call would on this same thread. Kept alive
-            // through the outer unlock below — a real flip never
-            // reverts.
-            let _post_spawn = crate::thread::test_override::force(true);
-
-            // A fresh activation entered after the flip takes the real,
-            // registry-backed path — proving the flip is genuinely
-            // visible to new lock/unlock pairs.
-            unsafe {
-                axle_mutex_lock(inner);
-                assert_eq!(registry_len(), 1);
-                axle_mutex_unlock(inner);
-                assert_eq!(registry_len(), 0);
-            }
-
-            // The OUTER block's unlock must still be treated as elided.
-            crate::marshal::AxleException::reset_last_raised();
-            unsafe {
-                axle_mutex_unlock(outer);
-            }
-            assert!(
-                crate::marshal::AxleException::last_raised().is_none(),
-                "an elided lock's matching unlock must not raise, even after \
-                 threads_spawned() flips in between"
-            );
-            assert_eq!(registry_len(), 0);
         });
     }
 }

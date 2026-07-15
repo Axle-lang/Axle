@@ -425,6 +425,26 @@ fix sketch (🟡).
   `mustprogress` decoupling touches it). `a()→b()→a()` side-effect-free is
   stamped `mustprogress` → deletable. Fix: a call-graph SCC check, or deny the
   local proof on any call to a non-proven-`will_return` callee.
+- **Sound mono-thread mutex elision** (`concurrency/mutex.rs`). A first cut
+  keyed `axle_mutex_lock`/`_unlock` elision on a global `threads_spawned()`
+  snapshot; it was reverted as an S1 — the snapshot is falsifiable by a
+  `spawn` *inside* the held `synchronized` block, which flips the flag
+  mid-critical-section, so a peer thread joining on the same key finds no
+  registered entry and "acquires" a fresh uncontended mutex (lost updates,
+  broken mutual exclusion). The lock now always registers a real per-key
+  entry. A sound elision must key on genuine *per-lock* contention (was this
+  specific key ever contended?), not a process-wide has-any-thread-spawned
+  snapshot — deferred until that contention signal exists. The registry
+  sharding that landed alongside it (`[Mutex<HashMap>; MUTEX_SHARD_COUNT]`)
+  is sound and kept.
+- **Reactor unit-test isolation** (`concurrency/coro/mod.rs`). The IO-reactor
+  unit tests (`test_io_pollable_completes_through_the_loop`, …) share the
+  process-global task table and run in parallel under `cargo test`, so a
+  concurrent test's `advance_io_round` can poll another's registered pollable —
+  a low-probability flake surfaced once under full-workspace load (product path
+  sound: the reactor sample runs stably, no starvation). Fix: serialize the
+  reactor unit tests (a shared test mutex / `#[serial]`) or reset the global
+  table per test. Test-only; not a runtime hazard.
 
 ### 0.1. Sprint-08 drop/refcount — end-to-end sample proof (deferred)
 
