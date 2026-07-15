@@ -48,13 +48,18 @@ args }`; codegen transcribes it:
 store i64 0, ptr %frame                          ; __state = START (word 0)
 store i32 %arg0, ptr (gep %frame, 1)             ; params → fields 1..=N
 %fut = call i64 @axle_coro_create(ptr @f, ptr %frame, i64 sizeof,
-                                  ptr %str_offsets, i64 %str_count)
+                                  ptr %str_offsets, i64 %str_count,
+                                  i64 %result_owns_string)
 ```
 
 `axle_coro_create(resume, frame, frame_size, owned_str_offsets,
-owned_str_count)` takes the resume fn, the owned frame, its byte size,
-and a `(i64* offsets, i64 count)` table of the frame field offsets that
-hold owned `string` values — the runtime frees those at `Done`-cleanup.
+owned_str_count, result_owns_string)` takes the resume fn, the owned
+frame, its byte size, and a `(i64* offsets, i64 count)` table of the
+frame field offsets that hold owned `string` values — the runtime frees
+those at `Done`-cleanup. The trailing `result_owns_string: i64` (set when
+the `async fn`'s return type is `String`) tells the runtime whether a
+resolved-but-cancelled `Future<string>`'s payload must itself be freed on
+teardown.
 The offset table is emitted as a constant global named via
 `labels::ll_frame_owned_str_offsets(resume_fid)`. The frame layout
 (word-0 `__state`, then params, locals, pend slots) is sema's contract

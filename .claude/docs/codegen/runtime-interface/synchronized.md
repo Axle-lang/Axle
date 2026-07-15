@@ -38,9 +38,23 @@ If an exception is raised inside the body, `unlock` must still run. Codegen emit
 
 Handled via `cleanup_stack` of `EmitState` (push `unlock` on entry, pop + emit at normal exit **and** at dispatch.exc).
 
+## Lock-less `synchronized { body }`
+
+The lock expression is **optional** (`HirSynchronizedStmt.lock:
+Option<HirExpr>` — the parser accepts `synchronized { … }` with no
+parenthesised lock). When absent, `lower_synchronized` uses a **null
+pointer** as the lock key. Because the runtime registry keys entries by
+the raw pointer address, **every** lock-less `synchronized` block in the
+whole program shares one implicit global mutex (key = address 0) — a
+real, if coarse, mutual exclusion, not a no-op. Use the explicit
+`synchronized (m) { … }` form for finer-grained locking.
+
 ## Granularity
 
-Block-level mutex, not per-fn or per-class. The mutex passed as argument is just a user `Mutex` object — `synchronized` doesn't inject an implicit lock, it wraps calls.
+Block-level mutex, not per-fn or per-class. When a lock expression is
+given, it is just a user `Mutex` object — the explicit form wraps its
+body between `lock`/`unlock` on that object's key; the lock-less form
+(above) folds every such block onto the shared address-0 key.
 
 ## See also
 

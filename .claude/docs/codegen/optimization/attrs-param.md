@@ -98,13 +98,13 @@ wholly in this sema proof.
 ## Return-position attributes (`nonnull` / `noundef` / `noalias`)
 
 `hir_codegen/optimization/attrs/return_attrs.rs::apply` stamps the result
-slot, the mirror of the parameter attributes above. It reads two sema
+slot, the mirror of the parameter attributes above. It reads three sema
 facts and never inspects HIR shape:
 
 | Attribute | When | Source |
 |---|---|---|
-| `nonnull` | `is_nonnull_pointer(effective_return_type)` — the return is one of the five non-null pointer wrappers | `HirType::is_nonnull_pointer` (same SSOT as the param `nonnull`) |
-| `noundef` | same predicate — Axle returns no `undef` / `poison` value | as above |
+| `nonnull` | `is_nonnull_pointer(effective_return_type)` **and** `!may_throw` — the return is one of the five non-null pointer wrappers, on a function that cannot throw | `HirType::is_nonnull_pointer` (same SSOT as the param `nonnull`) + `hir_analyses::may_throw` |
+| `noundef` | same predicate, same `!may_throw` gate | as above |
 | `noalias` | `HirFunction.returns_fresh_alloc` — every return path (and the body tail) provably yields a freshly-minted `new T()` owned object | sema `hir_passes::drop_insertion` (from the `returns_fresh` proof) |
 
 `noalias` on the return is the malloc-style contract: the returned
@@ -116,7 +116,21 @@ move-through return (`return p;`), an interior projection
 own storage never earns `noalias` — a wrong stamp there would let LLVM
 assume no aliasing and reorder illegally (a miscompile). The stamp rides
 the same freshness proof `drop_insertion` uses to decide `Call`-init
-ownership teardown: one proof, two readers.
+ownership teardown: one proof, two readers. `noalias` is unaffected by
+`may_throw`: an `undef` return value aliases nothing, so the malloc-style
+contract still holds on the unwind edge.
+
+**The `may_throw` exclusion on `nonnull`/`noundef`.** The checked-polling
+exception model has no landingpad: a `may_throw` function's unwind edge
+terminates with `ret undef` (`hir_codegen::…::exceptions::unwind::emit_unwind_terminator`)
+and the caller re-checks `axle_has_exception()` instead of consulting the
+returned value. Stamping `noundef` on such a function's return slot would
+be a contract its own body breaks — reaching that `ret undef` is then UB
+by LLVM's rules, and at `-O1`+ the optimizer is entitled to delete
+everything control-dependent on it, including the caller's catch dispatch
+(observed as a `SIGSEGV` on a throwing constructor before this gate was
+added). So both `nonnull` and `noundef` are withheld whenever
+`may_throw` is true, regardless of the return type.
 
 Native (`@link_name`) declarations are excluded by the call site
 (`functions/declare.rs`, gated `!is_native`): a foreign body's

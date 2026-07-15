@@ -343,6 +343,76 @@ transcendentals (`sin` / `exp` / `pow` / …) are excluded — their
 / precision contracts, so there is no speed win and a real risk of
 semantic drift.
 
+## `thread_locality`
+
+Per-**class** proof that a `Shared<T>` handle never crosses a `spawn`
+boundary, so its strong-count traffic can drop from an atomic
+increment/decrement to a plain load/add/sub/store. Runs **after**
+`trait_vtables` (it resolves a `spawn` through a trait-typed receiver to
+every concrete override via the finalised dispatch table).
+
+| Stamps onto | Field |
+|---|---|
+| `HirExprKind::RefcountInc` / `RefcountDec` | `atomicity: RefcountAtomicity` (`Atomic` default / `Plain`) |
+| `ArrayElementCleanup::RefcountDec` (a `FreeArray` / `ReclaimSlot` slot cleanup) | the same `atomicity` field |
+| `HirProgram` | `thread_local_shared_classes: HashSet<TypeId>` — the raw per-class set, for the handful of codegen sites with no HIR refcount node to stamp (a bare-pointer inc/dec on a value already in hand: a closure capture, an env-drop, `Shared::try_unwrap`) |
+
+The stamp is per-**class**, not per-allocation: two aliases of the same
+class read the same fact, so aliasing / reassignment can never inc
+atomically at one site and non-atomically at another — the same
+CONV-001 discipline as `idx_signedness`.
+
+**Algorithm** (`hir_analyses/thread_locality/`): compute an `escaping`
+class set, then `thread_local = universe \ escaping`.
+
+1. **Seed from every `Spawn` site** (`seed::seed_spawn_sites`) — the
+   spawned argument's own static class, plus every param / return /
+   receiver class of the spawn's resolved target(s): a direct call
+   (resolved through the shared `OwnershipFacts`), a virtual/trait
+   dispatch (every concrete override in `trait_vtables`), an explicit
+   constructor target, or a `spawn new Class(args)` allocation (recovered
+   via `HirExpr::allocation_ctor_type`, since it lowers directly to a
+   `HeapAlloc`, never a `Call`).
+2. **Seed from every `native`-bodied function's signature**
+   (`seed::seed_native_functions`) — the FFI boundary is a thread channel
+   this analysis cannot see through (the runtime side may hand the value
+   to an OS thread the HIR has no view of), so every `native fn`'s
+   params/return are conservatively escaped.
+3. **Close over the class-field graph** (`seed::close_over_field_graph`)
+   — a bounded worklist walk from every seeded class over its fields
+   (including inherited ones, via `HirProgram::base_chain`) and enum
+   variant payloads. A field that is (or is an array of) a class pushes
+   that class onto the worklist; a field that is specifically
+   `Shared<D>` / `Weak<D>` additionally marks `D` itself as escaping (the
+   shared block is reachable from an already-escaping object graph).
+4. **Bound to the `universe`** (`stamp::collect_universe`) — every class
+   named by a `RefcountInc` / `RefcountDec` / `SharedAlloc` node, an
+   `ArrayElementCleanup::RefcountDec` slot cleanup (including the cloned
+   statements in `HirProgram::call_site_unwind_cleanups`, the synthesized
+   post-call unwind edge), or a `Shared<D>` / `Weak<D>` field type
+   anywhere in the program. A class outside this set is never looked up
+   by codegen, so including or excluding it is a no-op — bounding to it
+   just keeps the stamped set small.
+
+`thread_local = universe \ escaping` is then stamped in place
+(`stamp::stamp_atomicity`) onto every refcount node and slot cleanup —
+including the `call_site_unwind_cleanups` copies, so a class's normal-exit
+and unwind-edge decrements never disagree — and the raw set is stored on
+`HirProgram::thread_local_shared_classes`.
+
+**Conservative by construction**: the seeds and the field-graph closure
+only ever *add* to `escaping`, never remove from it, so a class this pass
+cannot fully account for stays on the safe (atomic) path. No
+`analyses_run` bit — an empty output (an un-run pass, or a program with
+no `Shared<T>` at all) keeps every class on the atomic path, which is
+always correct, merely unoptimised, like `range` / `div_guard` /
+`trait_box_synth`.
+
+**Soundness precondition**: `spawn` and `native fn` are the only thread
+channels this analysis models. A covert channel — any other mechanism
+that could hand a `Shared<T>` handle to a second thread outside those two
+surfaces — would make a `Plain`-stamped class unsound.
+
 ## `address_taken`
 
 Program-level stamp: `HirProgram::address_taken: HashSet<FunctionId>` —
@@ -379,3 +449,4 @@ keeps every function `ccc` — correct, merely unoptimised.
 - [`tail-call-inline.md`](tail-call-inline.md) — `tail_call` + `inline_decision`
 - [`../../codegen/lowering/memory.md`](../../codegen/lowering/memory.md) — codegen consumer for most stamps above
 - [`../../memory/runtime/allocator-routing.md`](../../memory/runtime/allocator-routing.md) — `HirAllocStrategy` lowering matrix
+- [`../../memory/tiers/shared-refcount.md`](../../memory/tiers/shared-refcount.md) — `Shared<T>` / `Weak<T>` lifecycle codegen reads `thread_locality`'s stamp against

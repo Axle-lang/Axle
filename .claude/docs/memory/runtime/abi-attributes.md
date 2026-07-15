@@ -56,16 +56,18 @@ On the HTTP-handler microbench, stamping `noalias` on an `own req: Request` para
 
 ## Codegen consumption
 
-Three codegen appliers under `axle_codegen::hir_codegen::optimization::attrs::param_attrs` read each `HirParameter.abi_attrs` and call `Function::add_attribute(idx, …)` for each true field: `nullness` (`nonnull` / `noundef`), `annotated` (`noalias`), and `ref_attrs` (`readonly` / `writeonly` / `nocapture`, on pointer slots only, `readonly`/`writeonly` mutually exclusive). Each contains **no derivation logic** — a pure projection of sema's decision.
+Three codegen appliers under `axle_codegen::hir_codegen::optimization::attrs::param_attrs` read each `HirParameter.abi_attrs` and stamp each true field through the shared `attr::api::add_param_enum(context, llvm_fn, i, attr::names::PARAM_*)` helper (never `Function::add_attribute` directly): `nullness` (`nonnull` / `noundef`), `annotated` (`noalias`), and `ref_attrs` (`readonly` / `writeonly` / `nocapture`, on pointer slots only, `readonly`/`writeonly` mutually exclusive). Each contains **no derivation logic** — a pure projection of sema's decision.
 
 ```rust
-if is_ptr && param.abi_attrs.nonnull { fn_value.add_attribute(idx, nonnull_attr); }
-if param.abi_attrs.noundef           { fn_value.add_attribute(idx, noundef_attr); }
-if param.abi_attrs.noalias           { fn_value.add_attribute(idx, noalias_attr); }
-// pointer-slot only:
-if param.abi_attrs.readonly          { fn_value.add_attribute(idx, readonly_attr); }
-if param.abi_attrs.writeonly         { fn_value.add_attribute(idx, writeonly_attr); }
-if param.abi_attrs.nocapture         { fn_value.add_attribute(idx, nocapture_attr); }
+// nullness.rs — each attr is a named enum from attr::names, applied by index
+if param.abi_attrs.nonnull  { add_param_enum(context, llvm_fn, i, PARAM_NONNULL); }
+if param.abi_attrs.noundef  { add_param_enum(context, llvm_fn, i, PARAM_NOUNDEF); }
+// annotated.rs:
+if param.abi_attrs.noalias  { add_param_enum(context, llvm_fn, i, PARAM_NOALIAS); }
+// ref_attrs.rs — pointer-slot only:
+if param.abi_attrs.readonly  { add_param_enum(context, llvm_fn, i, PARAM_READONLY); }
+if param.abi_attrs.writeonly { add_param_enum(context, llvm_fn, i, PARAM_WRITEONLY); }
+if param.abi_attrs.nocapture { add_param_enum(context, llvm_fn, i, PARAM_NOCAPTURE); }
 ```
 
 ## Invariant — single source of truth

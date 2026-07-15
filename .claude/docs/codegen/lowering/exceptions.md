@@ -64,9 +64,23 @@ covered must be captured by the matching catch here, and vice versa.
 `throw Foo(args)` builds the exception object, writes
 `(value_ptr, class_id)` into the active try-scope's slots (when one
 is on the stack) and branches to its dispatch BB. When no try-scope
-is on the stack, the runtime path `__axle_throw(value, class_id)`
+is on the stack, `lower_throw` first runs every active `finally`
+(`emit_finallies_above_depth(0)`) then the `unwind_chain::run` cleanup
+chain, then takes the runtime path `__axle_throw(value, class_id)` — it
 stashes the exception and the function returns; an unhandled exception
 that reaches `main` aborts via `axle_unhandled_exception`.
+
+**Cross-module stdlib-exception throws.** A throw whose class is a
+**stdlib** exception (`stdlib_exception_classes`) does *not* use the
+raw-`class_id` path: `lower_throw` routes it through
+`axle_native_throw(class_name, message)` instead
+(`emit_native_throw_and_unwind`). A stdlib exception's `TypeId` differs
+between the stdlib bitcode module (where the throw may be emitted) and
+the user program (where the `catch` clause matches), so raw ids would
+miss; canonicalising through the runtime's name→id registry (populated
+by `main`'s class prologue) makes the catch match by **name** regardless
+of the emitting module. User-defined exception classes keep the
+raw-`class_id` path (same id on both sides).
 
 ### Post-call check
 

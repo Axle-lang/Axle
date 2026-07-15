@@ -1,6 +1,6 @@
 # Runtime attrs — catalog for runtime fns
 
-`hir_codegen/optimization/attrs/runtime_attrs.rs` — keyed table of pre-defined LLVM attributes for each runtime fn declaration. The table is internal; callers reach it through `apply(ctx, symbol, fn_val)`, invoked by `ProgramCodegen::declare_runtime_fn` at declaration time.
+`hir_codegen/optimization/attrs/runtime_attrs.rs` — keyed table of pre-defined LLVM attributes for each runtime fn declaration. The table is internal; callers reach it through two entry points: `apply(ctx, symbol, fn_val)` (invoked by `ProgramCodegen::declare_runtime_fn` at declaration time, stamps the full catalog set) and `apply_if_readonly_query(ctx, symbol, fn_val)` (stamps the catalog set onto a native `@link_name` FFI declaration **only** when its row is `readonly` — a pure reader like `axle_string_byte_len` carries none of the allocation-shaping columns, so this lifts the read-purity summary onto the binding without touching the allocator/mutating rows whose `allocsize`/`alloc_family`/return-`noalias` are meaningful only where codegen controls the exact ABI).
 
 ## Why a separate catalog
 
@@ -42,8 +42,9 @@ Symbol literals come from `axle_common::abi::symbol::*` — never hand-typed at 
 
 | Symbol | nounwind | noreturn | returns_noalias | nofree | nosync | willreturn | cold | allocsize | allockind | alloc-family | readonly |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| `axle_has_exception` / `axle_current_exception` / `..._class_id` | ✓ | — | — | ✓ | ✓ | ✓ | — | — | — | — | ✓ |
+| `axle_has_exception` / `axle_current_exception_class_id` | ✓ | — | — | ✓ | ✓ | ✓ | — | — | — | — | ✓ |
 | `axle_take_exception` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
+| `axle_string_byte_len` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | ✓ |
 | `axle_unhandled_exception` | ✓ | ✓ | — | — | — | — | ✓ | — | — | — | — |
 | `__axle_throw` | ✓ | — | — | — | — | — | ✓ | — | — | — | — |
 | `axle_native_throw` | ✓ | — | — | — | — | — | ✓ | — | — | — | — |
@@ -60,6 +61,8 @@ Symbol literals come from `axle_common::abi::symbol::*` — never hand-typed at 
 | `axle_refcount_decrement` | ✓ | — | — | — | — | ✓ | — | — | — | — | — |
 | `axle_arena_allocate` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
 | `axle_arena_reset` | ✓ | — | — | — | — | ✓ | — | — | — | — | — |
+| `axle_arena_mark` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
+| `axle_arena_reset_to_mark` | ✓ | — | — | — | — | ✓ | — | — | — | — | — |
 | `axle_mutex_lock` | ✓ | — | — | — | — | — | — | — | — | — | — |
 | `axle_mutex_unlock` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
 | `__axle_now` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
@@ -68,9 +71,11 @@ Symbol literals come from `axle_common::abi::symbol::*` — never hand-typed at 
 These eight rows are conservative on purpose:
 
 - **`nofree` is OFF** on the helpers that free or sit on the free chain —
-  `axle_refcount_decrement` (last strong drop → dtor + `axle_shared_free`)
-  and `axle_arena_reset` (recycles chunks) — so LLVM keeps them on the
-  alias/free graph. It stays ON for the non-freeing helpers.
+  `axle_refcount_decrement` (last strong drop → dtor + `axle_shared_free`),
+  `axle_arena_reset` (recycles chunks), and `axle_arena_reset_to_mark`
+  (releases every chunk / big allocation taken since the mark) — so LLVM
+  keeps them on the alias/free graph. It stays ON for the non-freeing
+  helpers (`axle_arena_mark` snapshots counts and frees nothing).
 - **`nosync` is OFF everywhere here.** Refcount inc/dec and the mutex ops
   *are* synchronisation, so they can't claim `nosync` even though they
   observe nothing the caller can name.

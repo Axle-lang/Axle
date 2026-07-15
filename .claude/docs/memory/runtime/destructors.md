@@ -122,7 +122,12 @@ fn process(path : string) {
 
 ## `try-resources`
 
-Sema accepts and lowers ; codegen returns `CodegenError::Unsupported` until the resource-cleanup machinery lands. Bodies that do not need it compile fine via plain `try`.
+Sema **rejects** `try (resource) { … }` with **E0703**
+(`hir_checks::unsupported_features`); it is not accepted or lowered. A
+`TryResources` node reaching codegen is a sema↔codegen drift, surfaced as
+a typed `internal_err(msg::TRY_RESOURCES_LEAKED_PAST_SEMA)` at
+`stmt/dispatcher.rs`, never `CodegenError::Unsupported`. Deterministic
+cleanup is written with plain `try` + `defer` today.
 
 ## Cleanup ordering at function exit
 

@@ -1,6 +1,6 @@
 # `__axle_runtime_huge_alloc` — Linux Transparent Huge Pages
 
-For heap allocations whose static size is ≥ 2 MiB, codegen swaps `malloc` for `__axle_runtime_huge_alloc` (defined in `axle_runtime/src/memory.rs`).
+For heap allocations whose static size is ≥ 2 MiB, codegen swaps `malloc` for `__axle_runtime_huge_alloc` (defined in `axle_runtime/src/mem/memory.rs`).
 
 ## Why a custom allocator
 

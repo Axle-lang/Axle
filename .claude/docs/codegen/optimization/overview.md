@@ -121,8 +121,8 @@ user code and live behind the opaque `libaxle_runtime.a` boundary, so LLVM
 cannot inline them by default: `axle_shared_free`, `axle_shared_downgrade`,
 `axle_weak_upgrade` (the `Shared<T>`/`Weak<T>` lifecycle, minus one
 deliberate exception below), `axle_string_free` (every owned-`string` drop),
-and `axle_string_byte_len` (the O(1) length-header read behind
-`String.length()`/`byteAt`/every `HashMap<string>` probe). (The *hottest*
+and `axle_string_byte_len` (the O(1) length-header read behind the
+`String.length` property/`byteAt`/every `HashMap<string>` probe). (The *hottest*
 primitives don't need this — `RefcountInc`/`Dec` and `ArenaAlloc` are already
 lowered inline as IR by `hir_codegen/alloc/{refcount,arena_inline}.rs` — and
 the stdlib collections inline through the merged `STDLIB_BITCODE`;

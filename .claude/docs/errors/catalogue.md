@@ -162,27 +162,48 @@ exhaustiveness (`expr::ctrl::match_expr`).
 
 **Reserved — not minted.** The `ErrorCode` enum has no E0526 variant and no factory allocates it. The dynamic-array alias case is handled conservatively by the cleanup pass (`hir_passes::drop_insertion`), which deduplicates aliases and emits a single cleanup per underlying buffer rather than rejecting the program. The slot is reserved for a dedicated diagnostic if an unresolvable alias origin ever needs to be surfaced as an error.
 
-## Unimplemented language features (E0700-E0707)
+## Unimplemented language features (E0700-E0708)
 
 These are sema-side rejections with a precise span for shapes the parser accepts but codegen does not lower yet.
 
 | Code | Trigger | Status |
 |---|---|---|
-| E0700 | Lambda / closure expression | SPEC ONLY |
+| E0700 | A lambda that is `async`, references `self`, or is itself a nested capturing closure — the one shape still rejected outright. A non-async lambda otherwise lowers fully: non-capturing hoists to a plain `HirFunction` (`HirExprKind::FnValue`), and one capturing only by-value scalars / `Shared<T>` hoists to a closure (`HirExprKind::Closure` + `EnvCapture`) — see E0731/E0733/E0734 for the capture-shape rejections on that accepted path. | PARTIAL (async lambda unlowered) |
 | E0701 | `async { … }` block at expression position (`spawn fn(...)` + `future.await()` are supported) | SPEC ONLY |
 | E0703 | `try (resource) { … }` (try-with-resources) | SPEC ONLY |
 | E0704 | Retired — was the `unset(x)` placeholder; `unset` is not a keyword. The slot is not reused | RETIRED |
 | E0705 | Nested type declaration (nested `class` / `struct` / `trait` — only nested `fn` is lifted today) | SPEC ONLY |
 | E0707 | Raw-pointer operation outside `unsafe` — dereference of a `ptr<T>` or an `i64 ↔ ptr<T>` cast performed outside an `unsafe { … }` block | ENFORCED |
+| E0708 | `getUnchecked(arr, i)` / `setUnchecked(arr, i, v)` used outside an `unsafe { … }` block | ENFORCED |
 
-E0707 is not an unimplemented-feature placeholder: it is the active
-memory-safety gate that confines the unchecked raw-pointer surface to
-`unsafe` blocks (so the danger stays grep-exhaustive). It is raised by
-`axle_sema`'s raw-op gates in `hir_builder::expr::coerce::type_ops`
-(casts) and `hir_builder::expr::access_grp` (deref read / write). The
-full mechanism — gated operations, the per-function `unsafe` scope, and
-the adjacent array-cast rules — is consolidated in
+E0707 and E0708 are not unimplemented-feature placeholders: they are the
+active memory-safety gates that confine the unchecked-access surface to
+`unsafe` blocks (so the danger stays grep-exhaustive). E0707 is raised
+by `axle_sema`'s raw-op gates in `hir_builder::expr::coerce::type_ops`
+(casts) and `hir_builder::expr::access_grp` (deref read / write). E0708
+is raised by `hir_builder::expr::dispatch::calls::unchecked_index` — the
+two reserved intrinsic names `getUnchecked` / `setUnchecked` are the
+bounds-guard-skipping counterpart of Rust's `slice::get_unchecked`: each
+lowers to an ordinary `HirExprKind::Index` read / `HirLValue::Index`
+write stamped `BoundsCheckPolicy::Elided`, so codegen needs no new path
+— it reads the field it already reads for a checked `arr[i]` (CONV-001).
+The full mechanism — gated operations, the per-function `unsafe` scope,
+and the adjacent array-cast rules — is consolidated in
 [`../sema/checks/unsafe-gate.md`](../sema/checks/unsafe-gate.md).
+
+## Lambda / closures (E0730-E0734)
+
+Sema-time rejections on the Stage-1 capturing-closure surface — a
+lambda whose captures are restricted to by-value scalars, and whose
+environment must not outlive the frame that created it.
+
+| Code | Trigger |
+|---|---|
+| E0730 | A lambda parameter's type cannot be inferred: it is untyped and the lambda is not in a position that supplies an expected function type (a call argument against a `(T, T) => …` slot, or a typed `let`). Distinct from E0700 / E0731. |
+| E0731 | A lambda captures an owning / non-scalar value by value — Stage 1 captures only by-value scalars. Hint: pass it as a parameter. |
+| E0732 | *(retired, never minted)* formerly rejected a lambda capturing a `Shared<T>` value; such a capture is now co-owned into the closure environment (its refcount balanced by escape / drop-insertion), so no diagnostic fires. The wire slot is kept stable. |
+| E0733 | An assignment writes to a captured variable — captures are by value, so the write would not be visible outside the lambda. |
+| E0734 | A capturing closure flows into `spawn` or is held live across `await` — its environment could outlive the creating frame. Raised by `hir_checks::closure_capture`, run after the double-await check (`checks_schedule.rs`). |
 
 **Reserved / referenced but never minted** :
 - **E0702** — slot kept open for the `HirCallTarget::Import` codegen-leak case; sema intentionally accepts unresolved imports as deferred. Codegen's `IMPORT_CALL_LEAKED_PAST_SEMA` marker mentions the code but no sema factory mints it.
