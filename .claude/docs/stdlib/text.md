@@ -35,7 +35,7 @@ plus `len` / `cap`; no native shim). Mutators return `self`.
 |---|---|
 | `append(s)` / `appendI32` / `appendI64` / `appendF64` / `appendBool` | `(T) : StringBuilder` |
 | `appendChar(c)` (`c` is a Unicode codepoint) | `(i32) : StringBuilder` |
-| `length` (UTF-8 byte count, fits `i32`) / `byteLength` | `() : i32` / `() : i64` |
+| `length` (UTF-8 character count, fits `i32`) / `byteLength` (byte count) | `() : i32` / `() : i64` |
 | `isEmpty` | `() : bool` |
 | `toString` | `() : string` |
 | `clear` / `reverse` | `() : StringBuilder` |
