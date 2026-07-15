@@ -109,3 +109,12 @@ pub static RUNTIME_NATIVE_ALLOC_IR: &[u8] =
 /// `build.rs` could not run `rustc`.
 pub static RUNTIME_NATIVE_STRING_IR: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/runtime_native_string.ll"));
+
+/// Textual LLVM IR of the native string byte-length leaf
+/// (`axle_string_byte_len`, from `ffi/marshal/string_len.rs`) — folded in the
+/// same `available_externally` way as [`RUNTIME_NATIVE_ALLOC_IR`] so the O(1)
+/// `length`/`byteAt`/`HashMap<string>` header read inlines to a `load` + mask at
+/// `-O ≥ 1` instead of an opaque `libaxle_runtime.a` call. Empty when `build.rs`
+/// could not run `rustc`.
+pub static RUNTIME_NATIVE_STRING_LEN_IR: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/runtime_native_string_len.ll"));

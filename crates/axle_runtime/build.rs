@@ -23,6 +23,10 @@ use std::path::PathBuf;
 const NATIVE_IR_LEAVES: &[(&str, &str)] = &[
     ("src/mem/shared_obj.rs", "runtime_native_alloc.ll"),
     ("src/ffi/marshal/string_free.rs", "runtime_native_string.ll"),
+    (
+        "src/ffi/marshal/string_len.rs",
+        "runtime_native_string_len.ll",
+    ),
 ];
 
 /// Fixed `rustc` flags for the native-IR build: emit textual LLVM IR for a

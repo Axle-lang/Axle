@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// The native runtime hot leaves — `axle_string_byte_len` (the O(1) length
+// header read), `axle_shared_free` (Shared<T> drop) and `axle_string_free`
+// (owned-string drop) — are folded into the user module as
+// `available_externally` and must inline away at -O>=1 (asserted by the
+// integration test `native_ir_inline.rs`). Runs to prove the inlined bodies
+// are behaviourally identical to the linked staticlib ones (exit 0).
+use std::system::process;
+
+class Cell {
+    n : i32;
+    constructor(v : i32) { self.n = v; }
+}
+
+fn main() : i32 {
+    let name : string = process::programName(); // runtime string, not foldable
+    let acc : i64 = 0;
+    for (i of 0..100) {
+        acc = acc + name.length();              // axle_string_byte_len
+        let c = new shared Cell(i as i32);       // dropped -> axle_shared_free
+        acc = acc + c.n as i64;
+        let m : string = process::programName(); // owned -> axle_string_free
+        acc = acc + m.length();
+    }
+    if (acc < 0) { return 1; }
+    return 0;
+}

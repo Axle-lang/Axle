@@ -32,3 +32,6 @@ mod emit;
 
 #[path = "integration/tbaa_o3.rs"]
 mod tbaa_o3;
+
+#[path = "integration/native_ir_inline.rs"]
+mod native_ir_inline;

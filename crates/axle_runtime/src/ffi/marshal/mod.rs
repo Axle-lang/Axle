@@ -67,6 +67,14 @@ pub use string_free::axle_string_free;
 const _: () = assert!(string_free::HEADER == axle_common::limits::STRING_HEADER_SIZE as usize);
 const _: () = assert!(string_free::STATIC_LEN_TAG == axle_common::limits::STRING_STATIC_LEN_TAG);
 
+// `axle_string_byte_len` — the O(1) header read — is likewise single-sourced in
+// `string_len` so the one body serves both the staticlib symbol and the
+// inlinable IR leaf folded into user code.
+mod string_len;
+pub use string_len::axle_string_byte_len;
+const _: () = assert!(string_len::HEADER == axle_common::limits::STRING_HEADER_SIZE as usize);
+const _: () = assert!(string_len::STATIC_LEN_TAG == axle_common::limits::STRING_STATIC_LEN_TAG);
+
 /// Byte size of the length header that precedes every string payload.
 const HEADER: usize = axle_common::limits::STRING_HEADER_SIZE as usize;
 
@@ -332,31 +340,11 @@ impl AxleString {
     }
 }
 
-/// O(1) byte length of an Axle `string` — a load of the `i64` length
-/// header at `ptr - 8`, not a `strlen` scan. The runtime ABI entry point
-/// stdlib `.axle` text code binds to (`@link_name("axle_string_byte_len")`)
-/// so `length` / `byteAt` / `StringBuilder` / the hand-rolled parsers read
-/// a byte count in constant time. Returns 0 on null; the static-literal
-/// tag is masked off via [`decode_byte_len`] (mirrors [`AxleString::len`]).
-///
-/// The byte length lives in the runtime because the runtime owns the
-/// string layout (`alloc_string`) — same home as [`axle_string_free`],
-/// which also addresses the header.
-///
-/// # Safety
-/// `ptr` is null OR a data pointer from [`alloc_string`] (the only string
-/// allocator), so the `i64` header 8 bytes before it is valid and aligned.
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
-#[no_mangle]
-pub extern "C" fn axle_string_byte_len(ptr: *const c_char) -> i64 {
-    if ptr.is_null() {
-        return 0;
-    }
-    // SAFETY: header invariant — the `i64` length sits 8 bytes before the
-    // data pointer (`alloc_string`; malloc is ≥ 8-aligned).
-    let raw = unsafe { *(ptr.sub(HEADER) as *const i64) };
-    decode_byte_len(raw)
-}
+// `axle_string_byte_len` lives in `string_len` so one body serves both the
+// staticlib symbol and the inlinable IR `axle_codegen` folds into user code
+// (the O(1) `length`/`byteAt`/`HashMap<string>` header read). Like
+// `string_free`, it re-states its header constants as literals (it must build
+// standalone); the asserts below tie them back to the canonical limits.
 
 /// Recover a string's byte length from its raw `i64` header word.
 ///

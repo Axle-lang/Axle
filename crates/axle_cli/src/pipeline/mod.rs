@@ -289,6 +289,7 @@ pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen:
         .with_extra_bitcode(axle_runtime::RUNTIME_BITCODE)
         .with_native_ir(axle_runtime::RUNTIME_NATIVE_ALLOC_IR)
         .with_native_ir(axle_runtime::RUNTIME_NATIVE_STRING_IR)
+        .with_native_ir(axle_runtime::RUNTIME_NATIVE_STRING_LEN_IR)
         .with_target_cpu_attrs(opts.target_cpu.clone(), opts.target_features.clone());
     if let Some(target) = opts.target.clone() {
         compiler = compiler.with_target(target);
