@@ -88,17 +88,20 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // Return-position `nonnull` / `noundef` (mirror of `nullness` on the
     // result slot) plus `noalias` when sema proved the body returns a
     // fresh allocation (`returns_fresh_alloc`). Both are pure projections
-    // of sema stamps. Native (`@link_name`) declarations are excluded: a
-    // foreign body's return-nullness / freshness is the FFI author's
-    // contract, not a fact codegen should assert (a fallible allocator
-    // wrapper would be typed `Nullable<T>`, and `returns_fresh` leaves a
-    // bodyless native decl `false` anyway).
+    // of sema stamps. `f.may_throw` gates the nullness half off: a throwing
+    // function returns `undef` on its unwind edge, so `noundef` there would
+    // be a self-broken contract (see `return_attrs`). Native (`@link_name`)
+    // declarations are excluded: a foreign body's return-nullness /
+    // freshness is the FFI author's contract, not a fact codegen should
+    // assert (a fallible allocator wrapper would be typed `Nullable<T>`,
+    // and `returns_fresh` leaves a bodyless native decl `false` anyway).
     if !f.is_native {
         return_attrs::apply(
             cg.context,
             llvm_fn,
             &effective_return,
             f.returns_fresh_alloc,
+            f.may_throw,
         );
     }
     apply_nounwind_if_pure(cg, llvm_fn, f);
