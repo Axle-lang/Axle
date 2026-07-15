@@ -30,7 +30,7 @@
 //!
 //! Sema dispatch from source-level `Shared.wrap(...)` /
 //! `Shared.try_unwrap(...)` call sites to these HIR variants lives in
-//! `axle_sema::hir_builder::expr::dispatch::calls::method::shared_transition_call`.
+//! `axle_sema::hir_builder::expr::dispatch::calls::shared_call::shared_transition_call`.
 
 use super::exceptions;
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
