@@ -204,6 +204,18 @@ pub struct HirProgram {
     /// correct, just unoptimised. Rebuilt every compile; not serialised.
     pub div_guard_safe: std::collections::HashSet<HirNodeId>,
 
+    /// `HirNodeId`s of integer expressions the `range` analysis proved
+    /// `>= 0` — loop-carried LCG values and non-negative-dividend remainders
+    /// (`seed % size64`). Recorded only at the two positions codegen reads:
+    /// a `Call` argument (codegen emits `llvm.assume(arg >= 0)` so the
+    /// inlined accessor's `index < 0` guard and its `T | null` collapse) and
+    /// a `Div` / `Mod` operand (codegen picks `urem` / `udiv` when *both*
+    /// operands are listed). Sema's `hir_analyses::range` is the sole writer;
+    /// an empty set (the default, and what an un-run pass leaves) keeps every
+    /// guard and the signed form — correct, just unoptimised. Rebuilt every
+    /// compile; not serialised (mirrors [`Self::div_guard_safe`]).
+    pub nonneg_values: std::collections::HashSet<HirNodeId>,
+
     /// Per `Call` expression (`HirNodeId`), the owned-local scope-exit
     /// cleanups that were active at that call point, in LIFO drop order.
     /// When a callee throws and the exception propagates out of the

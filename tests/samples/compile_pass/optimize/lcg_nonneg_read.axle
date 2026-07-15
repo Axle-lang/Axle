@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// LCG-driven ArrayList reads. `idx = (seed % size64) as i32` is provably
+// non-negative — `seed` stays in `[0, 2147483647)` and a non-negative
+// dividend's remainder is non-negative — so `hir_analyses::range` records the
+// `get(idx)` argument in `nonneg_values`. Codegen then emits
+// `assume(idx >= 0)` at the call, so the inlined `ArrayList.get`'s
+// `index < 0` guard and the `T | null` it produces fold away, and the LCG's
+// `% M` / the read's `% size64` lower unsigned. The optimised build must stay
+// byte-identical to the naive one: a `get` that returned `null` would mean the
+// index went out of bounds (return 1), which cannot happen here.
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let l : ArrayList<i64> = new ArrayList<i64>();
+    let i : i64 = 0;
+    while (i < 100) {
+        l.add(i * 7);
+        i = i + 1;
+    }
+    let size64 : i64 = l.size();
+
+    let seed : i64 = 12345;
+    let sum : i64 = 0;
+    let j : i64 = 0;
+    while (j < 5000) {
+        seed = (seed * 48271) % 2147483647;
+        let idx : i32 = ((seed % size64) as i32);
+        let v : i64 = l.get(idx) ?? -1;
+        if (v < 0) { return 1; }   // a null would mean the index went OOB
+        sum = sum + v;
+        j = j + 1;
+    }
+    if (sum <= 0) { return 2; }
+    return 0;
+}

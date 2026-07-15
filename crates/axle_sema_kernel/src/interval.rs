@@ -280,6 +280,29 @@ impl Interval {
         }
     }
 
+    /// `self % divisor` for an **arbitrary** divisor interval. A constant
+    /// non-zero divisor defers to the tighter [`Self::rem_const`]. Otherwise
+    /// the two's-complement signed remainder follows the dividend's sign and
+    /// never exceeds it in magnitude (`a >= 0 ⇒ a % b ∈ [0, a]`), so a
+    /// non-negative dividend yields `[0, hi]` regardless of the divisor's sign
+    /// or width; a possibly-negative dividend is ⊤ (the caller keeps the
+    /// guard). A zero divisor is UB the `div_guard` analysis handles
+    /// separately — the value bound here stays sound either way.
+    pub fn rem_by(self, divisor: Interval) -> Interval {
+        if self.is_empty() || divisor.is_empty() {
+            return Interval::Empty;
+        }
+        if let Interval::Range { lo, hi } = divisor {
+            if lo == hi && lo != 0 {
+                return self.rem_const(lo);
+            }
+        }
+        match self {
+            Interval::Range { lo, hi } if lo >= 0 => Interval::nonneg_upto(hi),
+            _ => Interval::top(),
+        }
+    }
+
     /// `self << shift` for a **constant** `shift` in `[0, 127]`, saturating.
     /// Equivalent to `self * 2^shift`.
     pub fn shl_const(self, shift: u32) -> Interval {
@@ -383,6 +406,31 @@ mod tests {
     #[test]
     fn test_rem_const_unsigned_unknown_dividend_is_symmetric() {
         assert_eq!(Interval::top().rem_const(1000), Interval::range(-999, 999));
+    }
+
+    #[test]
+    fn test_rem_variable_divisor_nonneg_dividend_stays_nonneg() {
+        // seed % size64 with seed in [0, M) and size64 a runtime value ([0,+inf))
+        // → [0, M): the fact that unlocks the LCG read loop.
+        assert_eq!(
+            Interval::range(0, 2147483646).rem_by(Interval::range(0, POS_INF)),
+            Interval::range(0, 2147483646)
+        );
+    }
+
+    #[test]
+    fn test_rem_variable_divisor_signed_dividend_is_top() {
+        // A possibly-negative dividend by an unknown divisor keeps the guard.
+        assert_eq!(Interval::top().rem_by(Interval::top()), Interval::top());
+    }
+
+    #[test]
+    fn test_rem_constant_divisor_defers_to_rem_const() {
+        // A singleton divisor recovers the tighter [0, |c|-1] bound.
+        assert_eq!(
+            Interval::range(0, POS_INF).rem_by(Interval::constant(20000)),
+            Interval::range(0, 19999)
+        );
     }
 
     #[test]

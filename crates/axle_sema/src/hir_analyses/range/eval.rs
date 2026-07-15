@@ -14,10 +14,11 @@
 
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, receiver_static_len, Env};
 use crate::hir_analyses::range::interp::exec_block;
+use crate::hir_analyses::range::tyrange::{fit_or_top, int_type_range};
 use crate::hir_analyses::range::RangeCtx;
 use axle_hir::{
     ArithOp, BitOp, BoundsCheckPolicy, CastKind, CompoundOp, HirExpr, HirExprKind, HirLValue,
-    HirType, IncDecOp, UnaryOp,
+    IncDecOp, UnaryOp,
 };
 use axle_sema_kernel::interval::Interval;
 
@@ -46,19 +47,30 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         HirExprKind::ArithBinary(b) => {
             let l = eval(ctx, env, &mut b.lhs, stamp);
             let r = eval(ctx, env, &mut b.rhs, stamp);
+            // Both operands of a `Div`/`Mod` proven `>= 0` ⇒ codegen may pick
+            // `udiv`/`urem` (shorter than the signed magic sequence). Needs
+            // *both* non-negative for value-equivalence: `seed % 100000` fires
+            // (literal divisor), `seed % size64` does not (divisor unproven).
+            if stamp
+                && matches!(b.op, ArithOp::Div | ArithOp::Mod)
+                && l.is_nonneg()
+                && r.is_nonneg()
+            {
+                ctx.mark_nonneg(b.lhs.id);
+                ctx.mark_nonneg(b.rhs.id);
+            }
             match b.op {
                 // `+ - *` wrap in two's complement, so the math interval is a
                 // sound value bound only when it wholly fits the result type.
                 ArithOp::Add => fit_or_top(l.add(r), self_ty_range),
                 ArithOp::Sub => fit_or_top(l.sub(r), self_ty_range),
                 ArithOp::Mul => fit_or_top(l.mul(r), self_ty_range),
-                // `x % C` with a literal modulus: the remainder magnitude is
-                // `< |C|`, which fits the operand type (C is a typed literal),
-                // so it never wraps — non-negative when `x` is.
-                ArithOp::Mod => match b.rhs.as_int_literal() {
-                    Some(c) => l.rem_const(c as i128),
-                    None => Interval::top(),
-                },
+                // `x % d`: the remainder magnitude is `< |d|` and follows the
+                // dividend's sign, so it fits the operand type (never wraps) and
+                // is non-negative when `x` is — regardless of whether `d` is a
+                // literal (tighter `[0, |d|-1]`) or a variable like `size64`
+                // (`[0, hi_x]`, the fact that unlocks the LCG read loop).
+                ArithOp::Mod => l.rem_by(r),
                 ArithOp::Div => Interval::top(),
             }
         }
@@ -236,7 +248,14 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         // Containers: descend to reach nested index sites; value is ⊤.
         HirExprKind::Call(c) => {
             for a in &mut c.args {
-                eval(ctx, env, a, stamp);
+                let iv = eval(ctx, env, a, stamp);
+                // An integer argument proven `>= 0` lets codegen emit
+                // `assume(arg >= 0)` at the call site, so an inlined accessor's
+                // `index < 0` guard — and the `T | null` it feeds — fold away.
+                // `self` / pointer args aren't integers and are skipped.
+                if stamp && iv.is_nonneg() && a.ty.is_integer() {
+                    ctx.mark_nonneg(a.id);
+                }
             }
             Interval::top()
         }
@@ -369,36 +388,6 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         | HirExprKind::EnvCapture(_)
         | HirExprKind::Error => Interval::top(),
     }
-}
-
-/// Confine an arithmetic transfer result to the operand's declared integer
-/// width. Axle integer `+ - * << unary-` **wrap** in two's complement (codegen
-/// emits the `add` / `mul` with no `nsw`), so a math-interval that overflows
-/// the result type is not a sound value bound: the wrapped value can land
-/// anywhere, negatives included. The interval is exact only when it wholly fits
-/// the type (no wrap is then possible); otherwise the value is unknown ⇒ ⊤.
-/// `ty_range == None` (non-integer / unknown width) is likewise ⊤. This is the
-/// same discipline the narrowing cast applies — the one place it already lived.
-fn fit_or_top(v: Interval, ty_range: Option<Interval>) -> Interval {
-    match ty_range {
-        Some(t) if v.le(t) => v,
-        _ => Interval::top(),
-    }
-}
-
-/// The value range of an integer scalar type — used to decide whether a
-/// narrowing cast preserves its operand's range (no bits lost iff the
-/// operand already fits the target). `None` for non-integer / unknown-width
-/// types, which keeps the caller at ⊤.
-pub(crate) fn int_type_range(ty: &HirType) -> Option<Interval> {
-    let (lo, hi) = match ty {
-        HirType::I8 => (i8::MIN as i128, i8::MAX as i128),
-        HirType::I16 => (i16::MIN as i128, i16::MAX as i128),
-        HirType::I32 => (i32::MIN as i128, i32::MAX as i128),
-        HirType::I64 => (i64::MIN as i128, i64::MAX as i128),
-        _ => return None,
-    };
-    Some(Interval::range(lo, hi))
 }
 
 /// Descend an assignment target: stamp nested index write sites and apply

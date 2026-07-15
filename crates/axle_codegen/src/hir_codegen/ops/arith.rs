@@ -80,6 +80,19 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
         } else {
             SignedDivGuard::Emit
         };
+        // Both `Div`/`Mod` operands proven `>= 0` by `hir_analyses::range` ⇒
+        // the signed and unsigned results coincide, so pick the shorter
+        // unsigned magic sequence. Read off the sema-stamped `nonneg_values`
+        // set — codegen re-derives nothing (CONV-001). `udiv`/`urem` also drop
+        // the `INT_MIN / -1` overflow guard for free (see `arith_int`).
+        let signedness = if matches!(op, ArithOp::Div | ArithOp::Mod)
+            && cg.hir.nonneg_values.contains(&lhs.id)
+            && cg.hir.nonneg_values.contains(&rhs.id)
+        {
+            ScalarSignedness::Unsigned
+        } else {
+            signedness
+        };
         let out = arith_int(cg, op, li, ri, signedness, guard)?;
         record_int_arith_cache(cg, op, li, ri, out.into());
         Ok(out.into())
