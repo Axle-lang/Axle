@@ -35,17 +35,44 @@ pub trait IoPollable: Send {
 
 Each round, `coro_scheduler::advance_io_round`:
 1. Drains `io_ids` from the table (one lock, then lock-free attempts).
-2. Calls `try_complete` on each IO future outside the lock.
+2. Calls `try_complete` on each IO future outside the lock — **except** an fd
+   the previous park's `poll(2)`/`WSAPoll` on this thread positively marked
+   not-ready (see *Readiness correlation* below), which is skipped and left
+   pending: the syscall would only return `WouldBlock` again.
 3. Re-inserts the result via `table.insert_settled`:
    - `Some(result)` → `Done { result }` (wakes waiters).
    - `None` → re-registered as `Io` (back in `io_ids`).
+
+### Readiness correlation
+
+`poll_fds` no longer discards `poll(2)`'s `revents`: it correlates each fd's
+readiness back to its handle (via `for_each_io`, which now yields the handle
+alongside the entry) into a `HashMap<i64, bool>` and stashes it in a
+thread-local `LAST_POLL_READY`. The next `advance_io_round` on the same
+thread consumes that map (single-use) and skips the `try_complete` of any
+handle the poll explicitly excluded. This is a strict skip of
+*known-not-ready* work only — the fallback is always correct:
+
+- **no fresh poll data** (`None`, e.g. the no-fd sleep path) → attempt every
+  pending IO, exactly the pre-correlation behaviour;
+- **handle absent from the map** (registered after the poll started) →
+  always attempted;
+- **exceptional fd** (`POLLERR`/`POLLHUP`/`POLLNVAL`) → marked ready and
+  handed to `try_complete`, whose syscall is the authoritative error source.
+
+Level-triggered semantics are preserved: a still-ready fd is re-signalled on
+the next poll, and a partial recv re-signals until drained. The eager inline
+attempt path (`register_io_eager`) is unchanged — it never consults the map.
 
 ### Park (idle)
 
 When a full round makes no progress, `park_idle` / `park_idle_until` calls
 `poll(2)` (Unix) or `WSAPoll` (Windows) on the union of all pending IO fds,
-blocking until the nearest timer deadline or any fd becomes ready. The
-platform seam lives in `crates/axle_runtime/src/coro_scheduler.rs::poll_fds`.
+blocking until the nearest timer deadline or any fd becomes ready, and
+records the resulting per-fd readiness into `LAST_POLL_READY` for the next
+round. When no fd is pending (only offload / thread joins), it falls back to
+`thread::sleep(timeout)`. The platform seam lives in
+`crates/axle_runtime/src/coro_scheduler.rs::poll_fds`.
 
 ### Platform seam
 

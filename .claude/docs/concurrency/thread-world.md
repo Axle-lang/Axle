@@ -80,8 +80,51 @@ flag is set.
 
 ---
 
+## Runtime mutex — `synchronized (lock) { ... }`
+
+`axle_runtime::mutex` backs `synchronized (lock) { … }`
+(`crates/axle_codegen/src/hir_codegen/runtime/synchronized.rs`) with a
+per-key **re-entrant** blocking mutex: `axle_mutex_lock(lock_ptr)` /
+`axle_mutex_unlock(lock_ptr)`, keyed by treating `lock_ptr` as an opaque
+`usize`.
+
+### Mono-thread short-circuit
+
+`axle_mutex_lock` reads [`threads_spawned`](thread-world.md) exactly like
+the stdlib collection handles: while it is still `false`, no second
+thread can possibly exist to contend `lock_ptr`, so the call returns
+immediately without touching the registry — a full no-op, not just a
+cheaper path.
+
+The pairing (not the single call) is the subtlety: a `synchronized`
+block's own body may `spawn`, flipping the flag *between* that block's
+`lock` and its `unlock`. Re-reading the flag independently at `unlock`
+would then take the registry path for a key that was never registered
+(the `lock` elided) and misreport an "unknown mutex key" double-unlock
+on a well-formed program. To stay correct regardless of what happens in
+between, the elision **decision** is made once at `lock` time and
+threaded to the matching `unlock` through a thread-local stack
+(`ELIDED_STACK`): `synchronized` blocks nest lexically, so lock/unlock
+calls on one thread are always LIFO, and popping the stack at `unlock`
+recovers exactly the decision its matching `lock` made — never the
+(possibly different) current flag value.
+
+### Sharded registry
+
+The `HashMap<usize, Entry>` registry is split into `MUTEX_SHARD_COUNT`
+(16) independent `Mutex<HashMap<_, _>>` shards, indexed by a
+multiplicative (Fibonacci) hash of the key so two threads
+registering/evicting *distinct* lock objects never serialise behind one
+global registry lock. Per-key semantics (re-entrance, `refs` liveness
+eviction) are unchanged — each key lives in exactly one shard for its
+entire lifetime.
+
+---
+
 ## See also
 
 - [`handle-space.md`](handle-space.md) — `TaskEntry::Thread` in the shared table
 - [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) — thunk IR
 - [`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md) — E0510
+- [`../codegen/runtime-interface/synchronized.md`](../codegen/runtime-interface/synchronized.md) — `synchronized` block lowering
+- `crates/axle_runtime/src/concurrency/mutex.rs` — `axle_mutex_lock`/`_unlock`, the mono-thread short-circuit, the sharded registry
