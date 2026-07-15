@@ -21,15 +21,31 @@ des fonctions, donc `globaldce` supprime vtables / RTTI / pools de chaînes mort
 Côté linker, `-Wl,--gc-sections` (ELF) / `-Wl,-dead_strip` (Mach-O) sont passés,
 et l'objet ELF est désormais sectionné par fonction en post-traitement
 (`post_link::apply_section_partitioning`), donnant à `--gc-sections` des
-frontières réelles. **Deux des trois axes de fuite sont fermés** ; le troisième
-(la staticlib runtime Rust) reste ouvert par nature — c'est une dépendance
-d'écosystème, pas un flag :
+frontières réelles. **Les trois axes de fuite sont désormais fermés** — le
+troisième (F1) était mal cadré : `libaxle_runtime.a` (le runtime) ne dépend ni
+de `tokio` ni de `reqwest` (`crates/axle_runtime/Cargo.toml` : `libc`,
+`parking_lot`, `axle_stdlib_macros`, `axle_common` — rien d'autre) ; c'est
+`libaxle_stdlib.a` qui porte `reqwest`+`hyper`+`rustls` derrière la feature
+Cargo optionnelle `net` (`default = ["net"]`). Mesuré (cette passe) :
+`hello.axle` lié contre la variante `axle_stdlib` avec `net` et contre la
+variante `--no-default-features` (sans `net`) produit un binaire **identique
+octet pour octet** (`sha256sum` égal, `size` égal) — `--gc-sections` élimine
+déjà tout le code reqwest/hyper/rustls mort avant même l'émission finale. Le
+plancher de taille redouté par F1 n'existe pas pour le binaire final ;
+`libaxle_stdlib.a` (l'archive elle-même, ~41.5 Mo avec `net` contre ~30.4 Mo
+sans) et le temps de build d'`axle_stdlib` sont le seul coût réel — un
+tradeoff de distribution du toolchain, pas un bug de link :
 
-- **P1 (hot) — genuinely open**
-  - **F1** — la staticlib runtime Rust (`libaxle_runtime.a`) embarque std +
-    tokio + reqwest → plancher de taille de plusieurs centaines de Ko/Mo dans
-    *tout* binaire. Aucun commit ne l'a touché ; nécessite de scinder le
-    runtime en `core`/`net`/`async` derrière des features Cargo.
+- **P1 (hot) — mesuré, non-gap pour le binaire final**
+  - **F1** — corrigé de cadrage : `libaxle_stdlib.a` (pas `libaxle_runtime.a`)
+    porte `reqwest`/`hyper`/`rustls` derrière `net` (défaut activé) ; mesure
+    directe (`hello.axle` avec/sans `net`) montre un binaire final
+    **identique**, `--gc-sections` prunant déjà tout le code mort. Le seul
+    coût réel est l'archive `.a` sur disque / le temps de build stdlib
+    (~27 % plus gros avec `net`) — `axle_lsp` opte déjà pour
+    `--no-default-features`. Pas d'action requise côté taille du binaire
+    livré ; envisager un split lazy uniquement si l'archive/le temps de build
+    devient lui-même le point de douleur.
 - **P2 — mostly landed**
   - **F3** — `function_sections` landed pour les **fonctions** via
     `post_link::apply_section_partitioning` (pas via la `TargetMachine`
@@ -53,35 +69,50 @@ d'écosystème, pas un flag :
 
 ## Findings
 
-### [P1] — **crates/axle_codegen/src/binary/linker.rs:222,207-208,323-324**
+### [P1, mesuré — non-gap pour le binaire final] — **crates/axle_stdlib/Cargo.toml** (`net` feature), **crates/axle_codegen/src/binary/linker.rs:320-324**
 
-**Source de bloat.** La staticlib runtime est une staticlib **Rust** : le
-commentaire `// Pulled in by Rust std + transitive deps (reqwest, tokio, …).`
-(`linker.rs:222`) confirme que le runtime tire `std` + l'écosystème async/HTTP.
-Elle est liée inconditionnellement dans chaque binaire
-(`configure_unix_linker` `linker.rs:323-324`, `configure_windows_linker`
-`linker.rs:207-208`), runtime + stdlib natifs compris. Même un `hello world`
-sans réseau paie ce plancher : tokio (reactor, scheduler), reqwest (TLS,
-HTTP), et tout le runtime Rust (panic/unwind, fmt, alloc) traversent l'archive.
-L'`--gc-sections` (`linker.rs:320`) limite les dégâts car rustc compile par
-défaut en `function-sections` (chaque fn = sa section, donc l'éditeur de liens
-peut élaguer les fns non atteintes), mais ce qui est *atteint* depuis l'init
-du runtime (et tokio/reqwest si une seule API stdlib les référence) reste
-collé. C'est de loin le premier contributeur de taille (à confirmer : mesurer
-`size hello` vs un binaire sans appel net/async ; ordre attendu : centaines de
-Ko à plusieurs Mo).
+**Cadrage corrigé.** Ce finding visait à l'origine `libaxle_runtime.a`, mais
+`crates/axle_runtime/Cargo.toml` ne liste ni `reqwest` ni `tokio` — ses seules
+dépendances sont `libc`, `parking_lot`, `axle_stdlib_macros`, `axle_common`.
+Le commentaire `linker.rs:220` (« Pulled in by Rust std + transitive deps
+(reqwest, tokio, …) ») documente en réalité pourquoi le chemin **Windows**
+lie toujours certains import libs système (`WS2_32`, `BCRYPT`, …) — une
+défense pour le cas où le binaire référence effectivement des symboles réseau,
+pas une preuve que le runtime les tire. C'est `libaxle_stdlib.a` qui porte
+`reqwest`+`hyper`+`rustls`+`h2`, derrière la feature Cargo optionnelle `net`
+(`crates/axle_stdlib/Cargo.toml`, `default = ["net"]`).
 
-**Fix.** Découper le runtime en `core` (arène/refcount/exception/FFI minimal,
-toujours lié) et modules optionnels `net`/`async`/`http` derrière des features
-Cargo, tirés uniquement quand le binaire référence ces symboles (cf. mémoire
-*stdlib native→Axle migration* : ce qui doit rester natif). Le strip complet
-(`--strip-all` en release) est déjà posé ; l'ICF Unix (F4) réduirait encore le
-résidu Rust. Vérifier aussi que la staticlib runtime est buildée en `release` +
-`-C strip` (sinon symboles + debug Rust embarqués).
+**Mesure (cette passe).** Deux variantes buildées : `libaxle_stdlib.a` avec
+`net` (défaut) et avec `--no-default-features` (sans `net`). L'archive
+elle-même diffère notablement (~41.5 Mo vs ~30.4 Mo, soit ~27 % de moins sans
+`net`). Mais `tests/samples/compile_pass/hello.axle` lié contre chacune des
+deux variantes (même `axle` CLI, même flags, seul `AXLE_LIB_DIR` change)
+produit un binaire **identique bit à bit** (`sha256sum` égal, tailles `size`
+identiques). `--gc-sections` (déjà posé, `linker.rs`) élimine la totalité du
+code reqwest/hyper/rustls quand rien ne le référence, exactement comme prévu
+par le mécanisme de sections décrit dans cette même fiche (F3) — il n'y a
+donc pas de plancher de taille imposé par `net` sur le binaire final d'un
+programme qui ne l'utilise pas.
 
-**Réduction attendue.** Élevée — la suppression du chemin tokio/reqwest pour
-les binaires qui ne l'utilisent pas peut diviser par 2-10× la taille d'un
-petit binaire (à confirmer par mesure).
+**Ce qui reste réel.** L'archive `.a` sur disque et le temps de build
+d'`axle_stdlib` (~70 s de compile release rien que pour
+reqwest+hyper+rustls+h2, selon le commentaire de `Cargo.toml`) — un coût de
+distribution du toolchain / CI, pas un coût par-binaire-utilisateur.
+`axle_lsp` s'en dégage déjà (`default-features = false`, `axle_lsp/Cargo.toml`)
+puisqu'il ne compile jamais d'exécutable utilisateur, seulement
+`STDLIB_METADATA`.
+
+**Fix.** Aucun requis côté taille du binaire livré — c'est un non-gap une
+fois mesuré. Un split lazy (deux `.a` prébuildés, sélection à la volée selon
+que le projet référence des symboles réseau) resterait envisageable
+uniquement si l'archive `.a` / le temps de build `axle_stdlib` devenait
+lui-même le point de douleur (image d'installation du toolchain, latence CI) —
+un chantier @architect distinct de la perf du binaire compilé, à ne rouvrir
+que sur cette base.
+
+**Réduction attendue.** Aucune sur le binaire final (déjà optimal via
+`--gc-sections`) ; potentiellement ~27 % sur l'archive `.a` / le temps de
+build stdlib si le split lazy est un jour justifié.
 
 **ref.** `linker.rs:222,207-208,323-324` ; mémoire `stdlib-native-to-axle-migration`.
 
@@ -181,27 +212,26 @@ même si le `Compiler` source était `with_final_exe(true)`).
 
 | # | État | Source de bloat | Action restante |
 |---|---|---|---|
-| F1 | **Genuinely open** | staticlib runtime Rust tire std+tokio+reqwest dans tout binaire | scinder runtime core/net/async derrière features Cargo ; aucun commit ne l'a touché |
+| F1 | **Mesuré — non-gap pour le binaire final** | `axle_stdlib`'s optional `net` feature (reqwest+hyper+rustls), not `axle_runtime` (no tokio/reqwest dependency at all) | Aucune côté binaire livré (`hello.axle` identique bit à bit avec/sans `net`, `--gc-sections` fait le travail) ; l'archive `.a`/temps de build stdlib restent ~27 % plus gros avec `net` — un split lazy resterait envisageable si *ce* coût devient le point de douleur |
 | F3 | **Landed** (fonctions, via `post_link`) | — | data-sections reste un non-gap voulu (TLS) |
 | F4 | **Landed** (`-Wl,--icf=safe`) | — | none |
 | F6 | **Genuinely open** | `stdlib.bc`/`runtime.bc` toujours compilés à `-O0` dans `build.rs` | builder les blobs à `Os` — aucun commit ne l'a touché |
 | F7 | **Résolu** | doc corrigée | none |
 | F8 | **Landed** pour l'exe finale ELF/Linux | — | blobs bitcode restent `PIC` par construction |
 
-**Ce qui reste réellement ouvert.** F1 (staticlib runtime Rust) et F6
-(`stdlib.bc`/`runtime.bc` à `-O0`) sont les deux seuls items non traités par
-cette passe — le premier est un chantier de restructuration du runtime
-(features Cargo, hors du scope purement linker/codegen), le second un
-changement d'une ligne dans `axle_stdlib/build.rs`
-(`Compiler::new(..).with_opt_level(OptLevel::Os)`) qui reste à faire.
+**Ce qui reste réellement ouvert.** F6 (`stdlib.bc`/`runtime.bc` à `-O0`) est
+désormais le seul item non traité par cette passe — un changement d'une
+ligne dans `axle_stdlib/build.rs`
+(`Compiler::new(..).with_opt_level(OptLevel::Os)`) qui reste à faire. F1 est
+clos par la mesure : ni un chantier de restructuration runtime, ni une action
+requise sur le binaire livré.
 
 **Croisement sections/LTO.** Les globales non exportées sont internalisées
 puis DCE'd par `globaldce` ; l'objet Axle est désormais sectionné par fonction
 (F3 landed), donc `--gc-sections` opère au même grain que sur la staticlib
 Rust (rustc émet du function-sections par défaut) — l'asymétrie précédente
-est résorbée. Pas de LTO inter-archive : la staticlib Rust (F1) reste opaque
-au pipeline IR, seul `--gc-sections` la dégraisse. Le pipeline
-`default<Os>`/`default<Oz>` (`config.rs:85-86`) couvre l'optimisation de
-taille intra-module mais ne touche pas le code de l'archive runtime (F1) —
-le résidu de taille réel est désormais concentré sur F1 (runtime Rust) et F6
-(`stdlib.bc` non optimisé), pas sur le sectionnement de l'objet Axle.
+est résorbée. Cette symétrie de grain est précisément ce qui ferme F1 à la
+mesure : le résidu reqwest/hyper/rustls non référencé par un `hello.axle` est
+élagué comme tout autre code mort, staticlib Rust ou objet Axle. Le résidu de
+taille réel restant est désormais concentré sur F6 (`stdlib.bc` non
+optimisé), pas sur une fuite runtime ni sur le sectionnement de l'objet Axle.

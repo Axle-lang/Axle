@@ -439,16 +439,31 @@ ouverts, avec ce qui bloque.
 
 | Item | Fiche | Ce qui bloque |
 |---|---|---|
-| Staticlib runtime Rust (`libaxle_runtime.a`) tire `std`+`tokio`+`reqwest` dans tout binaire | `PERF_LINKER_BINARY_SIZE` F1, `PERF_LINKER_RUNTIME_LINKAGE` F2 | Restructuration du runtime en `core`/`net`/`async` derrière des features Cargo — un chantier @architect, hors du scope purement linker/codegen. |
+| `libaxle_stdlib.a`'s optional `net` feature (reqwest+hyper+rustls) inflates the on-disk archive (~41.5 MB with `net` vs ~30.4 MB with `--no-default-features`, measured) and `axle_stdlib`'s own build time | `PERF_LINKER_BINARY_SIZE` F1 | Measured, not a gap for the shipped binary: a `hello.axle` linked against either variant is **byte-identical** (`--gc-sections` already prunes every unreferenced reqwest/hyper/rustls symbol before the final binary). The remaining cost is on-disk archive size / `axle_stdlib` compile time, a toolchain-distribution tradeoff — `axle_lsp` already opts out via `default-features = false`. No action needed unless the archive size itself (not the shipped binary) becomes the pain point. `libaxle_runtime.a` (the previous framing of this finding) carries no tokio/reqwest at all — that dependency belongs to `axle_stdlib`. |
 | `stdlib.bc`/`runtime.bc` compilés à `-O0` dans `build.rs` | `PERF_LINKER_BINARY_SIZE` F6 | Changement d'une ligne (`Compiler::new(..).with_opt_level(OptLevel::Os)`), pas encore fait — touche `axle_stdlib/build.rs`, hors du périmètre `axle_codegen`. |
 | RELR (`-z pack-relative-relocs`) | `PERF_LINKER_LLD_FLAGS` P2-5 | Deliberately deferred: needs a glibc ≥ 2.36 loader on the target, below Axle's supported floor. Revisit only if that floor rises. |
-| Native runtime hot symbols (refcount inc/dec, arena bump) never folded into bitcode → never inlined into a user hot loop | `PERF_LINKER_RUNTIME_LINKAGE` F2 | Needs an @architect decision on which symbols move to a `runtime_hot.bc` (and how that interacts with the `.a` fallback for cold paths) — a design task, not a flag. |
-| `.a` runtime built `target-cpu=generic`, not re-tuned to `--native` | `PERF_LINKER_RUNTIME_LINKAGE` F7 | Minor; largely subsumed once the item above lands. |
+| `.a` runtime built `target-cpu=generic`, not re-tuned to `--native` | `PERF_LINKER_RUNTIME_LINKAGE` F7 | Genuinely open, but only for calls that stay out-of-line (inlining declined, `-O0`, cross-compile, or the documented `axle_weak_decrement`/`axle_mutex_lock`/`_unlock` exceptions) — a fully-inlined native-IR leaf is codegen'd as part of the caller's host-tuned function body regardless of the leaf's own (generic) attrs. Minor. |
 | `.eh_frame`/`.eh_frame_hdr` emitted even for 100%-`nounwind` binaries | `PERF_LINKER_SECTIONS_STRIP` P2 | inkwell 0.9 exposes no `TargetOptions` seam equivalent to `-fno-asynchronous-unwind-tables`; the sema fact (`may_throw` empty) already exists, only the emission channel is missing. |
 | `internal_linkage_default` defaults to `false` for non-CLI emission paths | `PERF_LINKER_SECTIONS_STRIP` P3 | Simple policy call (harden the default vs. document that every self-contained-executable path must opt in), not yet decided. |
 | `!range` on general-integer/induction loads (`bounds::infer` data not fed to load sites) | `PERF_CODEGEN_METADATA` P1-1 | Needs a persistent HIR field a load site can read; investigated and found inert against mem2reg until it survives to loads that promotion doesn't strip — reste ouvert. |
 | `!invariant.load` on immutable user fields | `PERF_CODEGEN_METADATA` P2-5 | Needs a field-mutability + no-aliased-write analysis (a `Deref`-aliased field stays writable) — soundness-critical, not yet built. |
 | `noalias` on disjoint-proved `borrow<T>` params | `PERF_CODEGEN_METADATA` P3-8 | Needs a whole-program call-site aliasing proof, undecidable in the presence of indirect calls. |
+
+**Landed this pass.** Native runtime hot symbols folding into bitcode
+(`PERF_LINKER_RUNTIME_LINKAGE` F2, ex-"refcount inc/dec, arena bump never
+folded"): refcount inc/dec are an inline guarded `atomicrmw`
+(`hir_codegen/alloc/refcount.rs`), the arena bump-alloc fast path is emitted
+inline (`hir_codegen/alloc/arena_inline.rs`), and `axle_shared_free` /
+`axle_shared_downgrade` / `axle_weak_upgrade` / `axle_string_free` /
+`axle_string_byte_len` fold in as `available_externally` and inline at
+`-O ≥ 1` via `axle_codegen_kernel::NativeIrRegistry`
+(`axle_runtime::RUNTIME_NATIVE_IR`, one
+`Compiler::with_native_ir_leaves(...)` call). `axle_weak_decrement` is the
+one documented exception (a `mergefunc`/`available_externally` alias
+collision, see `axle_runtime::mem::shared_obj`'s module doc); `axle_mutex_lock`/
+`_unlock` remain genuine out-of-line runtime calls. Verified by
+`crates/axle_cli/tests/integration/native_ir_inline.rs` on the emitted IR
+(call counts at `-O0` vs `-O3`), not just exit code.
 
 Items **explicitement non-gaps** (ne pas re-signaler) : `data-sections`
 (TLS-flag hazard sur les globales thread-local, documenté dans

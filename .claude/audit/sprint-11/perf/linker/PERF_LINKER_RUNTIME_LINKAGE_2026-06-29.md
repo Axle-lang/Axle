@@ -26,25 +26,56 @@ gc-sections, strip-debug, lookup relocatable). Il pose `--as-needed`
 (the final binary). The relocatable-artefact paths (`--emit=object|asm`,
 the bitcode blobs) deliberately stay `PIC` (`Compiler::blob_compiler`
 pins it even if the caller's `Compiler` was configured `with_final_exe`).
-Remaining: the native runtime hot symbols (`axle_refcount_increment/decrement`,
-`axle_arena_allocate`, `axle_shared_alloc`) still live in `libaxle_runtime.a`
-as native code, never folded into bitcode, so they cannot be inlined into a
-user hot loop even though the PLT indirection to reach them is now gone for
-a final static exe.
+F2 is landed too, via a different (and cheaper) channel than a runtime
+bitcode split: `axle_refcount_increment`/`_decrement` are emitted as an
+inline, guarded `atomicrmw` directly by codegen (`hir_codegen/alloc/refcount.rs`,
+no runtime call on the fast path at all); `axle_arena_allocate`'s bump-pointer
+fast path is emitted inline by `hir_codegen/alloc/arena_inline.rs::emit_fast_path`
+(only the slow/refill path calls into the runtime); and `axle_shared_free`,
+`axle_shared_downgrade`, `axle_weak_upgrade`, `axle_string_free`,
+`axle_string_byte_len` are each single-sourced in `axle_runtime` as a
+self-contained Rust body compiled two ways (the staticlib symbol AND a
+standalone `--emit=llvm-ir` blob), named + collected in
+`axle_runtime::RUNTIME_NATIVE_IR`, and folded by `axle_codegen` into the user
+module in one call — `Compiler::with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)`
+→ `axle_codegen_kernel::NativeIrRegistry::fold_into` — so LLVM inlines them at
+`-O ≥ 1` instead of crossing the `.a` boundary. `axle_weak_decrement` stays a
+plain out-of-line staticlib call by design: folded in alongside
+`axle_shared_free` it becomes byte-identical post-optimisation, and `-O ≥ 2`'s
+`mergefunc` pass then tries an invalid `GlobalAlias` between two
+`available_externally` definitions (see `axle_runtime::mem::shared_obj`'s
+module doc). `axle_mutex_lock`/`_unlock` remain genuinely out-of-line (real
+OS-level blocking calls, not leaf candidates).
 
 - **P1 (hot)** — F1 `RelocMode::Static`/`-no-pie` for a final ELF/Linux
   executable is **landed** (`Compiler::with_final_exe` → `reloc_mode()` →
-  `linker.rs` `LINKER_NO_PIE`); F2 refcount/arena native code still lives
-  outside bitcode → never inlined/LTO'd into user hot loops — genuinely open,
-  needs an @architect-level runtime-bitcode-split decision.
+  `linker.rs` `LINKER_NO_PIE`); F2 is **landed**: refcount inc/dec inline
+  as `atomicrmw`, the arena bump-alloc fast path is emitted inline, and the
+  `Shared<T>`/`Weak<T>` free/downgrade/upgrade + string free/length leaves
+  fold in as `available_externally` and inline at `-O ≥ 1` (native-IR leaf
+  mechanism, `axle_codegen_kernel::NativeIrRegistry`). Only
+  `axle_weak_decrement` (a deliberate, documented exception) and
+  `axle_mutex_lock`/`_unlock` (genuine OS calls) still cross the `.a`
+  boundary on every call.
 - **P2** — F6 lazy binding / no `-z now`: **moot for the case that mattered**
   — F1 landed for the final-exe path, so the runtime PLT indirection this
   finding was trying to avoid is already gone there; `-z now`/`-z relro`
   remain a pure security-hardening tradeoff for any surviving PIE path
   (`--pie` escape hatch), not a perf gap.
 - **P3** — F7 `.a` runtime bâti `target-cpu=generic`, non re-tuné au `--native`
-  user (genuinely open); F8 ICF Unix **landed** (`-Wl,--icf=safe`); F9
-  `CodeModel::Small` validé (pas un gap).
+  user: **partially narrowed by F2, still genuinely open on the residual**.
+  A native-IR leaf that fully inlines (the common case at `-O ≥ 1`) is
+  codegen'd as part of the caller's function body, so it picks up the
+  caller's host-tuned `target-cpu`/`target-features` attributes for free —
+  `import_native_ir` strips whatever attrs the leaf's own IR carries
+  precisely so this subset check never blocks the fold (see
+  `axle_codegen_kernel::link::relabel_defs_as_available_externally`). The
+  gap survives only for calls that stay out-of-line (inlining declined,
+  `-O0`, cross-compile, or `axle_weak_decrement`/`axle_mutex_lock`/`_unlock`
+  by design): those resolve to the `.a` body, which `axle_runtime`'s Cargo
+  profile builds generic-CPU (no `-C target-cpu=native`/`RUSTFLAGS`). F8 ICF
+  Unix **landed** (`-Wl,--icf=safe`); F9 `CodeModel::Small` validé (pas un
+  gap).
 
 ---
 
@@ -75,41 +106,57 @@ the reproducible blob path or macOS/Windows.
 
 ---
 
-### [P1-hot] — **crates/axle_runtime/src/lib.rs:46** + **Cargo.toml (`crate-type=["staticlib","rlib"]`)** — les symboles runtime chauds ne sont PAS en bitcode → jamais inlinés
-**Gap.** `RUNTIME_BITCODE` (`runtime/src/lib.rs:46`,
-`include_bytes!(".../runtime.bc")`) ne contient que les **deux modules `.axle`**
-`runtime/console` + `runtime/lang` (cf. `build.rs` §"Build artefacts" et
-`README.md`). Les symboles natifs réellement chauds — `axle_refcount_increment`,
-`axle_refcount_decrement`, `axle_arena_allocate`, `axle_shared_alloc`,
-`axle_mutex_lock/unlock` — sont du **code Rust natif compilé dans
-`libaxle_runtime.a`** (crate-type `staticlib`). Ils arrivent au linker comme du
-code-objet figé : le `default<O…>` LLVM (`pipeline.rs:175`) ne les voit jamais
-sous forme d'IR, donc **aucun inlining ni IPO** ne peut les fondre dans une
-boucle chaude user. Contraste : le **stdlib** (et les 2 modules `.axle` runtime)
-sont foldés en bitcode *avant* les passes (`pipeline.rs:62`,
-`link_extra_bitcodes`) → inlinables, internalisés (`internalize_post_link`,
-`post_link.rs:25`), DCE par `globaldce`. Le runtime natif rate toute cette
-chaîne.
+### [P1-hot, landed] — refcount inc/dec inline as `atomicrmw`; arena bump-alloc, `Shared`/`Weak` free/downgrade/upgrade, and string free/length fold in as `available_externally`
+**État.** `axle_refcount_increment`/`_decrement` are not runtime calls at all
+on the hot path: codegen emits a guarded `atomicrmw add`/`sub` directly on the
+header word (`hir_codegen/alloc/refcount.rs`) — the runtime symbols of the
+same name exist only as the cold FFI-boundary fallback (`axle_runtime::mem::refcount`).
+`axle_arena_allocate`'s bump-pointer fast path is emitted inline by
+`hir_codegen/alloc/arena_inline.rs::emit_fast_path` (cursor load, bump, bounds
+check, store — a runtime call only on the cold refill/OOM path). The
+remaining hot leaves — `axle_shared_free`, `axle_shared_downgrade`,
+`axle_weak_upgrade`, `axle_string_free`, `axle_string_byte_len` — are each
+single-sourced in `axle_runtime` (`mem/shared_obj.rs`,
+`ffi/marshal/string_free.rs`, `ffi/marshal/string_len.rs`) as a
+self-contained Rust body with no dependency beyond libc/the Rust allocator,
+compiled two ways by `axle_runtime/build.rs`: once into the ordinary
+`libaxle_runtime.a` staticlib symbol, once standalone to textual LLVM IR.
+`build.rs` generates the `axle_runtime::RUNTIME_NATIVE_IR: &[(&str, &[u8])]`
+array (one `(name, include_bytes!(...))` pair per entry in its
+`NATIVE_IR_LEAVES` list) that `src/lib.rs` `include!`s — declaring a leaf is
+a one-line edit to that list, no hand-written `include_bytes!` anywhere.
+`Compiler::with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)` registers
+the whole batch on `axle_codegen_kernel::NativeIrRegistry` in one call;
+`prepare_user_module`'s `import_native_ir` folds the registry into the user
+module as `available_externally` (target-features stripped) at `-O ≥ 1` on a
+host target, so LLVM inlines the leaf at its call site while the `.a` still
+carries the real definition for any non-inlined call. `axle_mutex_lock`/
+`_unlock` stay genuine out-of-line runtime calls (real OS mutex operations,
+not leaf candidates). `axle_weak_decrement` is the sole exception among the
+`Shared`/`Weak` lifecycle calls: co-locating it in the same leaf as
+`axle_shared_free` makes the two bodies byte-identical once debug assertions
+are stripped, and `-O ≥ 2`'s `mergefunc` pass then tries to replace one
+`available_externally` definition with a `GlobalAlias` pointing at the
+other — invalid IR (`available_externally` is not an alias-able definition).
+It stays a plain staticlib call by design; see `axle_runtime::mem::shared_obj`'s
+module doc for the full account.
 
-Un `axle_refcount_increment` est ~3 instructions (`lock incl` + branche) :
-le **coût d'appel** (setup args, `call`, return) domine le corps, et sous PIE
-(F1) s'y ajoute le saut PLT. C'est le profil-type d'un candidat à l'inlining
-qui n'arrive jamais à l'optimiseur.
+**Verified.** `crates/axle_cli/tests/integration/native_ir_inline.rs` asserts
+on the emitted LLVM IR (not just exit code — a broken fold is otherwise
+silent, only slower): `axle_string_byte_len` / `axle_shared_free` /
+`axle_shared_downgrade` / `axle_weak_upgrade` calls are present at `-O0`
+(fold gated off) and fully gone at `-O3`; `axle_string_free` calls strictly
+drop; `axle_weak_decrement`'s call count is pinned **unchanged** O0→O3 (the
+documented exception, guarded so a future removal of that guard is caught
+here rather than by an LLVM verifier crash in a user compile).
 
-**Fix.** Deux pistes (design, hors scope édition) :
-1. Émettre les shims natifs chauds (refcount inc/dec, bump-alloc arène fast
-   path) **aussi en bitcode embarqué** (comme un `runtime_hot.bc` ajouté à
-   `with_extra_bitcode`, `axle_cli/src/pipeline/mod.rs:254`) afin que LLVM les
-   inline et les internalise après fold ; garder l'`.a` natif comme fallback
-   pour les chemins froids.
-2. À défaut, fournir une **archive bitcode LTO** du runtime (LTO « plein » au
-   link via lld `-flto`) pour autoriser l'inlining cross-archive.
-**Gain attendu.** Inlining de l'inc/dec refcount et du fast-path arène dans les
-boucles chaudes → suppression du prologue/épilogue d'appel + du saut PLT sur le
-chemin le plus exécuté du modèle mémoire 4-tiers (heap shared / arène).
-**Ref.** `runtime/src/lib.rs:46`, `runtime/Cargo.toml` (`crate-type`),
-`runtime/README.md` §"Build artefacts", `pipeline.rs:54-85 & 119-138`,
-`post_link.rs:25-38`, `cli/pipeline/mod.rs:253-254`.
+**Ref.** `axle_codegen_kernel::native_ir` (`NativeIrLeaf`/`NativeIrRegistry`),
+`axle_codegen::compiler::mod::Compiler::with_native_ir_leaves`,
+`axle_codegen::compiler::pipeline::import_native_ir`,
+`axle_runtime::mem::{shared_obj,refcount}`, `axle_runtime/build.rs`
+(`NATIVE_IR_LEAVES`, `generate_native_ir_registry`),
+`hir_codegen/alloc/{refcount,arena_inline}.rs`,
+`crates/axle_cli/tests/integration/native_ir_inline.rs`.
 
 ---
 
