@@ -8,9 +8,7 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, TypeId};
 
-use crate::hir_analyses::thread_locality::{
-    contains_shared_or_weak, peel_deep_class_id, type_field_types,
-};
+use crate::hir_analyses::thread_locality::{contains_shared_or_weak, type_field_types};
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 
 /// Record `id` as escaping and, if newly discovered, push it onto the
@@ -36,7 +34,7 @@ fn seed_ty(
     reachable: &mut HashSet<TypeId>,
     worklist: &mut Vec<TypeId>,
 ) {
-    if let Some(id) = peel_deep_class_id(ty) {
+    if let Some(id) = ty.peel_class_id_through_array() {
         seed_class(id, escaping, reachable, worklist);
     }
 }
@@ -214,7 +212,7 @@ pub(super) fn close_over_field_graph(
     while let Some(class_id) = worklist.pop() {
         for base in program.base_chain(class_id) {
             for ty in type_field_types(program.type_def(base)) {
-                let Some(child) = peel_deep_class_id(ty) else {
+                let Some(child) = ty.peel_class_id_through_array() else {
                     continue;
                 };
                 if contains_shared_or_weak(ty) {

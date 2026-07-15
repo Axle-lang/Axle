@@ -83,14 +83,6 @@ impl NativeIrRegistry {
         self.leaves.is_empty()
     }
 
-    /// Count of non-empty leaves registered so far — lets a caller derive
-    /// a stable per-leaf label (e.g. `native-ir-{len}`) without keeping
-    /// its own counter in sync with [`NativeIrRegistry::register`]'s
-    /// empty-skip behaviour.
-    pub fn len(&self) -> usize {
-        self.leaves.len()
-    }
-
     /// Fold every registered leaf into `dest` as `available_externally`
     /// (see [`import_ir_as_available_externally`]), in registration
     /// order.

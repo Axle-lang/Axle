@@ -13,8 +13,7 @@
 //! the staticlib body, only slower. So the guard asserts on the **emitted IR**,
 //! not just the exit code.
 
-use super::support::workspace_root;
-use axle_cli::pipeline::{compile_emit_with_opts, EmitKind, PipelineOptions};
+use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
 
 /// The curated sample calls all three leaves in a loop over a runtime
@@ -35,30 +34,6 @@ fn count_calls(ir: &str, sym: &str) -> usize {
     ir.lines()
         .filter(|l| l.contains("call") && l.contains(&needle))
         .count()
-}
-
-/// Emit `sample`'s LLVM IR at `opt` and return it as text.
-fn emit_ir(sample: &std::path::Path, opt: OptLevel) -> Result<String, String> {
-    let source =
-        std::fs::read_to_string(sample).map_err(|e| format!("read {}: {e}", sample.display()))?;
-    let out_dir = std::env::temp_dir().join("axle_native_ir_inline");
-    let _ = std::fs::create_dir_all(&out_dir);
-    let out = out_dir.join(format!("leaves_{}_{opt:?}.ll", std::process::id()));
-    let opts = PipelineOptions {
-        opt_level: opt,
-        ..Default::default()
-    };
-    compile_emit_with_opts(
-        &source,
-        &sample.to_string_lossy(),
-        &out.to_string_lossy(),
-        EmitKind::Llvm,
-        opts,
-    )
-    .map_err(|()| format!("{opt:?} emit failed for {}", sample.display()))?;
-    let ir = std::fs::read_to_string(&out).map_err(|e| format!("read IR: {e}"))?;
-    let _ = std::fs::remove_file(&out);
-    Ok(ir)
 }
 
 /// The native leaves must fold in and inline at `-O3`: the trivial header-read

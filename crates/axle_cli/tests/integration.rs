@@ -35,3 +35,6 @@ mod tbaa_o3;
 
 #[path = "integration/native_ir_inline.rs"]
 mod native_ir_inline;
+
+#[path = "integration/thread_local_shared_rc.rs"]
+mod thread_local_shared_rc;

@@ -13,9 +13,7 @@ use axle_hir::{
     TypeId,
 };
 
-use crate::hir_analyses::thread_locality::{
-    contains_shared_or_weak, peel_deep_class_id, type_field_types,
-};
+use crate::hir_analyses::thread_locality::{contains_shared_or_weak, type_field_types};
 
 /// The universe of classes a codegen refcount site could ever look up:
 /// every `RefcountInc` / `RefcountDec` / `SharedAlloc` node's class, every
@@ -46,7 +44,7 @@ pub(super) fn collect_universe(program: &HirProgram) -> HashSet<TypeId> {
     for (_, def) in &program.types {
         for ty in type_field_types(def) {
             if contains_shared_or_weak(ty) {
-                if let Some(id) = peel_deep_class_id(ty) {
+                if let Some(id) = ty.peel_class_id_through_array() {
                     universe.insert(id);
                 }
             }

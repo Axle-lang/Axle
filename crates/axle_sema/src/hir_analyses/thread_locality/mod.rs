@@ -114,43 +114,6 @@ pub(super) fn type_field_types(def: &HirTypeDef) -> Vec<&HirType> {
     }
 }
 
-/// Peel through every memory / value wrapper (`HeapOwned` / `HeapShared` /
-/// `HeapWeak` / `Borrow` / `ArenaRef` / `Nullable` / array-of-class) down to
-/// the class `TypeId` underneath, if any. Extends
-/// [`HirType::peel_class_id`] with the array case — a field declared `T[]`
-/// (or a wrapped buffer of it) still names a class through its element.
-pub(super) fn peel_deep_class_id(ty: &HirType) -> Option<TypeId> {
-    match ty {
-        HirType::User(id) => Some(*id),
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::HeapWeak(inner)
-        | HirType::Borrow(inner)
-        | HirType::Nullable(inner) => peel_deep_class_id(inner),
-        HirType::ArenaRef(inner, _) => peel_deep_class_id(inner),
-        HirType::Array { elem, .. } => peel_deep_class_id(elem),
-        HirType::I8
-        | HirType::I16
-        | HirType::I32
-        | HirType::I64
-        | HirType::F32
-        | HirType::F64
-        | HirType::Bool
-        | HirType::Char
-        | HirType::Unit
-        | HirType::Error
-        | HirType::String
-        | HirType::Tuple(_)
-        | HirType::Function(_)
-        | HirType::Task(_)
-        | HirType::Future(_)
-        | HirType::Range(_)
-        | HirType::Vec { .. }
-        | HirType::Ptr(_)
-        | HirType::TypeParam(_) => None,
-    }
-}
-
 /// `true` when peeling `ty`'s wrapper chain (`HeapOwned` / `Borrow` /
 /// `ArenaRef` / `Nullable` / array-of-class) reaches a `HeapShared` or
 /// `HeapWeak` layer before the terminal class — i.e. `ty` is (or holds,

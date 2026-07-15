@@ -324,43 +324,16 @@ impl AxleString {
     }
 
     /// Byte length (not codepoint count) — an O(1) `i64` load of the
-    /// length header at `ptr - 8`, not a `strlen` scan.
+    /// length header at `ptr - 8`, not a `strlen` scan. Single-sourced
+    /// through [`string_len::axle_string_byte_len`] (also the inlinable
+    /// native-IR leaf), so the null-guard + header-mask + clamp live once.
     pub fn len(&self) -> usize {
-        if self.ptr.is_null() {
-            return 0;
-        }
-        // SAFETY: header invariant — `alloc_string` wrote the `i64` length
-        // 8 bytes before the data pointer (malloc is ≥ 8-aligned).
-        let raw = unsafe { *(self.ptr.sub(HEADER) as *const i64) };
-        decode_byte_len(raw) as usize
+        string_len::axle_string_byte_len(self.ptr) as usize
     }
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
-}
-
-// `axle_string_byte_len` lives in `string_len` so one body serves both the
-// staticlib symbol and the inlinable IR `axle_codegen` folds into user code
-// (the O(1) `length`/`byteAt`/`HashMap<string>` header read). Like
-// `string_free`, it re-states its header constants as literals (it must build
-// standalone); the asserts below tie them back to the canonical limits.
-
-/// Recover a string's byte length from its raw `i64` header word.
-///
-/// The high bit (`STRING_STATIC_LEN_TAG`) marks a static-literal buffer
-/// and is masked off; the low 63 bits are the length for both owned and
-/// literal strings. The result is clamped to `isize::MAX`, which bounds
-/// only the *intrinsic* UB of `slice::from_raw_parts` (it requires
-/// `len <= isize::MAX`). It does **not** guarantee the length is
-/// in-bounds for the real allocation: a corrupt header carrying, say,
-/// `1_000_000_000` (< `isize::MAX`) on a 10-byte buffer still yields an
-/// out-of-bounds read downstream. The genuine safety rests on the header
-/// being intact, which holds for every well-formed string.
-#[inline]
-fn decode_byte_len(raw: i64) -> i64 {
-    let len = (raw as u64) & !axle_common::limits::STRING_STATIC_LEN_TAG;
-    len.min(isize::MAX as u64) as i64
 }
 
 // NOTE: `AxleString` deliberately does *not* implement `Drop`.
