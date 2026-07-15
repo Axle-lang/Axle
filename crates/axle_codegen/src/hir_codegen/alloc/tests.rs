@@ -42,6 +42,7 @@ fn compile_refcount_roundtrip_ir() -> String {
         HirExprKind::RefcountInc {
             class_id: Some(cell),
             inner: Box::new(param_ref(HirNodeId::new(2))),
+            atomicity: Default::default(),
         },
     );
     let dec = HirExpr::new(
@@ -51,6 +52,7 @@ fn compile_refcount_roundtrip_ir() -> String {
         HirExprKind::RefcountDec {
             class_id: Some(cell),
             inner: Box::new(param_ref(HirNodeId::new(4))),
+            atomicity: Default::default(),
         },
     );
     let f = HirFunction {

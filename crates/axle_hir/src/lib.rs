@@ -83,8 +83,8 @@ pub use expr::{
     HirIndexExpr, HirLValue, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirMatchType,
     HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary, HirStructInit,
     HirTypeCheck, HirUnaryExpr, IncDecOp, IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef,
-    OperatorRef, OwnedEnvField, PlaceRef, RangeSignedness, ScalarSignedness, TailPosition,
-    VectorElem, VectorOp, VectorShape,
+    OperatorRef, OwnedEnvField, PlaceRef, RangeSignedness, RefcountAtomicity, ScalarSignedness,
+    TailPosition, VectorElem, VectorOp, VectorShape,
 };
 pub use ids::{
     ArenaId, BuiltinId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId,

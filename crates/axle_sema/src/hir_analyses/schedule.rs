@@ -179,6 +179,19 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         ),
         // Per-`(trait, class)` dispatch row.
         analysis!("trait_vtables", trait_vtables::run, flips = trait_vtables),
+        // Per-class "does this `Shared<T>` handle ever cross a `spawn`?"
+        // fact — drives codegen's atomic vs. plain load/add/sub/store
+        // choice on the strong refcount. Reads the filled `trait_vtables`
+        // table to resolve a `spawn` through a trait-typed receiver to
+        // every concrete override, so it must run after it. No
+        // `AnalysesRun` bit — an empty set (an un-run pass, or a program
+        // with no `Shared<T>`) keeps every class on the atomic path,
+        // correct, just unoptimised, like `range` / `div_guard`.
+        analysis!(
+            "thread_locality",
+            thread_locality::run,
+            requires = &["trait_vtables"]
+        ),
         // Primitive→trait coercion boxes. Reads/extends `trait_vtables`,
         // which clears and rebuilds the table, so this must run after.
         // No `AnalysesRun` bit — verified through the dispatch it emits.
@@ -261,6 +274,7 @@ mod tests {
         "inline_decision",
         "subclass_closure",
         "trait_vtables",
+        "thread_locality",
         "trait_box_synth",
         "trait_impl_closure",
         "template_body",

@@ -79,6 +79,7 @@ pub(crate) fn refcount_inc(ctx: &mut LowerCtx, operand: &AstExpression, span: Sp
         HirExprKind::RefcountInc {
             class_id,
             inner: Box::new(inner),
+            atomicity: Default::default(),
         },
     )
 }
@@ -94,6 +95,7 @@ pub(crate) fn refcount_dec(ctx: &mut LowerCtx, operand: &AstExpression, span: Sp
         HirExprKind::RefcountDec {
             class_id,
             inner: Box::new(inner),
+            atomicity: Default::default(),
         },
     )
 }

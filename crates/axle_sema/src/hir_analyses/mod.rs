@@ -52,6 +52,7 @@ pub mod tail_call;
 pub mod tail_expr;
 pub mod template_body;
 pub mod termination;
+pub mod thread_locality;
 pub mod trait_box_synth;
 pub mod trait_impl_closure;
 pub mod trait_vtables;

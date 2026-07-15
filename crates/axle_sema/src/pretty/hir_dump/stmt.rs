@@ -93,7 +93,7 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
                 axle_hir::ArrayElementCleanup::None => {
                     let _ = writeln!(out, "free_array({});", expr_to_str(program, ptr));
                 }
-                axle_hir::ArrayElementCleanup::RefcountDec(_) => {
+                axle_hir::ArrayElementCleanup::RefcountDec(_, _) => {
                     let _ = writeln!(
                         out,
                         "free_array({}) [refcount_dec];",
@@ -121,7 +121,7 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
             write_indent(out, indent);
             let tag = match cleanup {
                 axle_hir::ArrayElementCleanup::None => "none",
-                axle_hir::ArrayElementCleanup::RefcountDec(_) => "refcount_dec",
+                axle_hir::ArrayElementCleanup::RefcountDec(_, _) => "refcount_dec",
                 axle_hir::ArrayElementCleanup::DtorThenFree(_) => "dtor_then_free",
                 axle_hir::ArrayElementCleanup::FreeString => "free_string",
             };

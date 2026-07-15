@@ -55,7 +55,9 @@ pub use payloads::{
     HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs,
 };
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
-pub use signedness::{BoundsCheckPolicy, IndexSignedness, RangeSignedness, ScalarSignedness};
+pub use signedness::{
+    BoundsCheckPolicy, IndexSignedness, RangeSignedness, RefcountAtomicity, ScalarSignedness,
+};
 pub use vector_op::{VectorElem, VectorOp, VectorShape};
 
 use crate::ids::{FunctionId, GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
@@ -305,13 +307,22 @@ pub enum HirExprKind {
     RefcountInc {
         class_id: Option<TypeId>,
         inner: Box<HirExpr>,
+        /// Atomic vs. plain increment shape. Defaults to
+        /// [`RefcountAtomicity::Atomic`] (correct for every class);
+        /// stamped [`RefcountAtomicity::Plain`] by
+        /// `axle_sema::hir_analyses::thread_locality` for a class whose
+        /// `Shared<T>` handle is proven to never cross a `spawn`.
+        #[serde(default)]
+        atomicity: RefcountAtomicity,
     },
     /// Compiler-inserted: decrement refcount when a `shared<T>` value
     /// leaves a collection. See [`Self::RefcountInc`] for the
-    /// `class_id` contract.
+    /// `class_id` / `atomicity` contract.
     RefcountDec {
         class_id: Option<TypeId>,
         inner: Box<HirExpr>,
+        #[serde(default)]
+        atomicity: RefcountAtomicity,
     },
     /// `Shared::wrap(own x)` — consume an `own T` allocation and
     /// move its payload into a freshly-allocated refcounted slot

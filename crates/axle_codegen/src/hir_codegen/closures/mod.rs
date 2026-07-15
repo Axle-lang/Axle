@@ -73,7 +73,11 @@ pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
         // borrowing (stack-tier) capture leave the flag unset.
         if capture.refcount_on_capture {
             let shared_ptr = expect_ptr(value, "a co-owned Shared capture is a pointer")?;
-            crate::hir_codegen::alloc::refcount::emit_refcount_inc_ptr(cg, shared_ptr)?;
+            // No HIR `RefcountInc` node carries this capture-time inc (it
+            // rides the closure environment's field-store instead) —
+            // resolve atomicity from the captured class at this call site.
+            let atomicity = cg.refcount_atomicity(capture.ty.peel_class_id());
+            crate::hir_codegen::alloc::refcount::emit_refcount_inc_ptr(cg, atomicity, shared_ptr)?;
         }
     }
 
@@ -184,10 +188,15 @@ pub(in crate::hir_codegen) fn lower_drop_closure_env<'ctx, 'hir>(
                         )?,
                         "a co-owned Shared env field holds a pointer",
                     )?;
+                    // No HIR `RefcountDec` node carries this env-teardown
+                    // dec either — resolve atomicity from the field's
+                    // class at this call site, same as the capture-time inc.
+                    let atomicity = cg.refcount_atomicity(field.class_id);
                     crate::hir_codegen::alloc::refcount::emit_refcount_dec_with_drop(
                         cg,
                         shared,
                         field.class_id,
+                        atomicity,
                     )?;
                 }
             }

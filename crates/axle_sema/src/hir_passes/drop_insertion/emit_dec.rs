@@ -172,6 +172,7 @@ impl Walker<'_> {
             HirExprKind::RefcountDec {
                 class_id,
                 inner: Box::new(inner),
+                atomicity: Default::default(),
             },
         );
         HirStmt::new(HirStmtKind::Expression(dec), span)

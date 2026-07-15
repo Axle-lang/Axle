@@ -115,12 +115,14 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             m.zero_data,
         ),
 
-        HirExprKind::RefcountInc { class_id, inner } => {
-            refcount::refcount_inc(cg, *class_id, inner)
-        }
-        HirExprKind::RefcountDec { class_id, inner } => {
-            refcount::refcount_dec(cg, *class_id, inner)
-        }
+        HirExprKind::RefcountInc {
+            atomicity, inner, ..
+        } => refcount::refcount_inc(cg, *atomicity, inner),
+        HirExprKind::RefcountDec {
+            class_id,
+            atomicity,
+            inner,
+        } => refcount::refcount_dec(cg, *class_id, *atomicity, inner),
         HirExprKind::ShareOwned(inner) => {
             transitions::emit_share_owned(cg, inner, &expr.ty, expr.id)
         }

@@ -246,21 +246,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.mcg.module
     }
 
-    /// Single answer to *"is this `TypeId` a stdlib handle class?"*.
-    /// Funnels every consumer through this helper so the heuristic
-    /// has one place to patch when it gains nuance (additional
-    /// handle kinds, per-module gating, …).
-    pub(in crate::hir_codegen) fn is_stdlib_handle(&self, class_id: axle_hir::TypeId) -> bool {
-        self.hir.stdlib_handle_classes.contains(&class_id)
-    }
-
-    /// Single answer to *"can this callee throw?"*. Wraps
-    /// `hir.may_throw_for(fid)` with a pessimistic fallback —
-    /// sema marks every native / unresolved fn as may-throw, so a
-    /// missing entry conservatively reports `true`.
-    pub(in crate::hir_codegen) fn callee_may_throw(&self, fid: axle_hir::FunctionId) -> bool {
-        self.hir.may_throw_for(fid)
-    }
+    // `is_stdlib_handle` / `is_thread_local_shared` / `callee_may_throw` —
+    // small read-only predicates over a stamped HIR fact — live in
+    // `predicates.rs` (a second `impl ProgramCodegen` block), split out to
+    // keep this file under the line-length cap (CONV-017).
 
     /// Reset all per-function ("EmitState"-shape) fields to their
     /// fresh-function defaults.

@@ -117,7 +117,7 @@ impl<'a> BodyRefCollector<'a> {
     fn note_array_cleanup(&mut self, cleanup: &axle_hir::stmt::ArrayElementCleanup) {
         use axle_hir::stmt::ArrayElementCleanup as A;
         match cleanup {
-            A::RefcountDec(t) => self.note_tid_opt(*t),
+            A::RefcountDec(t, _) => self.note_tid_opt(*t),
             A::DtorThenFree(t) => self.note_tid(*t),
             // `FreeString` references no class id (a bare `string`).
             A::None | A::FreeString => {}
