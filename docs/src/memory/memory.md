@@ -126,8 +126,9 @@ walks up only when it has to:
 The first three tiers are pure compiler decisions — you write
 `new T()` and the right one is picked, invisibly. The **Shared**
 tier is the one place you opt in explicitly, because a refcounted
-handle costs an atomic operation per copy and you should know when
-you're paying for it. See [`Shared<T>` reference
+handle costs a reference-count update per copy — atomic when the
+value crosses a thread — and you should know when you're paying for
+it. See [`Shared<T>` reference
 counting](./shared.md) for the full treatment.
 
 ### What is an arena?
@@ -414,9 +415,11 @@ you have three of them, the last-registered fires first.
 
 ## Common surprises
 
-- **`Shared<T>` is not free.** Each refcount inc/dec is an atomic
-  op. If you can prove single ownership, drop the `Shared` wrapper
-  and let the compiler stack- or arena-promote the allocation.
+- **`Shared<T>` is not free.** Each refcount inc/dec is a
+  reference-count update — an atomic one when the value can cross a
+  thread, a plain read-modify-write otherwise. If you can prove
+  single ownership, drop the `Shared` wrapper and let the compiler
+  stack- or arena-promote the allocation.
 - **Arena objects do not run destructors.** The arena release is a
   bulk reset, so per-object cleanup never runs there. The compiler
   keeps destructor-bearing classes — including classes whose

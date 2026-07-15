@@ -26,6 +26,7 @@ live here :
 |---|---|
 | [Loop and idiom rewrites](./loop-and-idiom-rewrites.md) | `memset` / `memcpy` recognition, monotonic-break collapse, loop-invariant hoisting, common-subexpression elimination, `abs` idiom, arithmetic peepholes, dead-code elimination, auto-vectorisation pointer |
 | [Inlining and tail calls](./inlining-and-tail-calls.md) | When the compiler inlines a body, when self-tail-recursion becomes a loop, when it stamps the LLVM `tail` qualifier |
+| [Runtime and stdlib inlining](./runtime-inlining.md) | Why the stdlib and the hot runtime leaves inline into your module — the IR merge (one optimizer pass, not ThinLTO) and the `available_externally` leaf folding at `-O≥1` |
 
 ## The theme-specific internals
 
