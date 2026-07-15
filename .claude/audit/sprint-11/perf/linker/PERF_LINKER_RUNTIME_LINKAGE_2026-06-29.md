@@ -18,75 +18,60 @@ libc redondants. Aucune édition, aucune feature ; observations + fix + gain.
 ## Résumé
 
 Le pipeline de link est correct et défensif (sélection linker par *target*,
-gc-sections, strip-debug, lookup relocatable). Mais il **laisse sur la table
-les leviers perf de linkage runtime les plus rentables** : tout est compilé
-`RelocMode::PIC` (donc binaire PIE sur Linux → indirection PLT/GOT sur **chaque
-appel runtime chaud** + relocations au démarrage) et les symboles natifs chauds
-du runtime (`axle_refcount_increment/decrement`, `axle_arena_allocate`,
-`axle_shared_alloc`) vivent dans `libaxle_runtime.a` **en code natif non
-inlinable** (seuls les deux modules `.axle` console/lang sont en bitcode). Le
-link pose désormais `--as-needed` (les `-lrt`/`-lutil` redondants retombent du
-`NEEDED`) et `--exclude-libs,ALL` ; reste le binding lazy par défaut (pas de
-`-z now`, subsumé par F1).
+gc-sections, strip-debug, lookup relocatable). Il pose `--as-needed`
+(les `-lrt`/`-lutil` redondants retombent du `NEEDED`), `--exclude-libs,ALL`,
+`--icf=safe`, et — pour une **exécutable finale ELF/Linux**
+(`Compiler::with_final_exe(true)`, the CLI's `axle build`/`axle run` path) —
+`RelocMode::Static` + `-no-pie`: F1 is landed for the path that matters
+(the final binary). The relocatable-artefact paths (`--emit=object|asm`,
+the bitcode blobs) deliberately stay `PIC` (`Compiler::blob_compiler`
+pins it even if the caller's `Compiler` was configured `with_final_exe`).
+Remaining: the native runtime hot symbols (`axle_refcount_increment/decrement`,
+`axle_arena_allocate`, `axle_shared_alloc`) still live in `libaxle_runtime.a`
+as native code, never folded into bitcode, so they cannot be inlined into a
+user hot loop even though the PLT indirection to reach them is now gone for
+a final static exe.
 
-- **P1 (hot)** — F1 `RelocMode::PIC` codé en dur → PIE → indirection PLT sur les
-  appels runtime chauds + relocs au démarrage ; F2 refcount/arena natifs hors
-  bitcode → jamais inlinés/LTO dans les boucles chaudes user.
-- **P2** — F6 binding lazy par défaut, pas de `-z now` (subsumé par F1).
-  (`--as-needed` et `--exclude-libs,ALL` sont désormais posés ; les `-lrt`/`-lutil`
-  redondants retombent du `NEEDED` via `--as-needed`.)
+- **P1 (hot)** — F1 `RelocMode::Static`/`-no-pie` for a final ELF/Linux
+  executable is **landed** (`Compiler::with_final_exe` → `reloc_mode()` →
+  `linker.rs` `LINKER_NO_PIE`); F2 refcount/arena native code still lives
+  outside bitcode → never inlined/LTO'd into user hot loops — genuinely open,
+  needs an @architect-level runtime-bitcode-split decision.
+- **P2** — F6 lazy binding / no `-z now`: **moot for the case that mattered**
+  — F1 landed for the final-exe path, so the runtime PLT indirection this
+  finding was trying to avoid is already gone there; `-z now`/`-z relro`
+  remain a pure security-hardening tradeoff for any surviving PIE path
+  (`--pie` escape hatch), not a perf gap.
 - **P3** — F7 `.a` runtime bâti `target-cpu=generic`, non re-tuné au `--native`
-  user ; F8 pas d'ICF Unix (`--icf=all`) ; F9 `CodeModel::Small` validé (pas un
-  gap).
+  user (genuinely open); F8 ICF Unix **landed** (`-Wl,--icf=safe`); F9
+  `CodeModel::Small` validé (pas un gap).
 
 ---
 
 ## Findings
 
-### [P1-hot] — **object.rs:217**, **compiler/pipeline.rs:106 & 166**, **lib.rs:183** — `RelocMode::PIC` codé en dur partout
-**Gap.** Les quatre points de création de `TargetMachine` passent tous
-`RelocMode::PIC` en littéral :
-- `binary/object.rs:217` (`write_module_to_file`, chemin object-emit final),
-- `compiler/pipeline.rs:106` (`strip_dead_globals`),
-- `compiler/pipeline.rs:166` (`pass_target_machine`, le pipeline d'opt),
-- `lib.rs:183` (target machine générique).
+### [P1-hot, landed] — **compiler/mod.rs `reloc_mode()`**, **compiler/emit.rs `blob_compiler`**, **binary/linker.rs `LINKER_NO_PIE`**
 
-Sur Linux/ELF, PIC produit un exécutable **PIE**. Conséquences perf pour un
-binaire Axle qui est une *application* finale (pas une bibliothèque partagée) :
-1. **Chaque appel vers le runtime** (`axle_refcount_increment`,
-   `axle_refcount_decrement`, `axle_arena_allocate`, `axle_shared_alloc`,
-   `axle_mutex_lock`…) passe par une entrée **PLT** + résolution **GOT** au lieu
-   d'un `call` direct PC-relatif. Sur une boucle qui inc/dec un refcount à
-   chaque itération, c'est une indirection ajoutée sur le chemin le plus chaud.
-2. Les accès aux **données globales** (table de seed de hash, vtables, globals
-   stdlib) passent par le GOT (un load de plus) au lieu d'un adressage
-   PC-relatif direct.
-3. Au **démarrage**, le loader applique les relocations `R_X86_64_RELATIVE` du
-   PIE (coût O(#relocations)) avant d'entrer dans `main`.
+**État.** `Compiler::reloc_mode()` is the single decision point every
+`TargetMachine` reads: an explicit `with_reloc_mode` override always wins,
+otherwise a **final ELF/Linux executable** (`Compiler::with_final_exe(true)`,
+set by the CLI's `axle build`/`axle run` binary-emit path) resolves to
+`RelocMode::Static`, and every other case (relocatable artefacts, macOS,
+Windows, the stdlib/runtime bitcode blobs) keeps the `PIC` default.
+`configure_unix_linker` (`binary/linker.rs`) emits `-no-pie`
+(`flags::LINKER_NO_PIE`) exactly when the effective reloc is `Static`, on
+the ELF branch only. `Compiler::blob_compiler()` pins `PIC` unconditionally
+for `compile_hir_to_bitcode`, so a bitcode blob stays relocatable even if
+the source `Compiler` was configured `with_final_exe(true)` (belt-and-suspenders,
+tested in `compiler/emit.rs`'s
+`test_blob_compiler_forces_pic_over_final_exe_linux`). This closes the hot-call
+PLT/GOT indirection on refcount/arena calls and the startup relocation cost
+for the path that matters — the final user binary — while never touching
+the reproducible blob path or macOS/Windows.
 
-Le commentaire de `object.rs:28-34` justifie `Generic` vs `Native` pour la
-repro, mais **personne ne justifie PIC** : c'est un défaut hérité non remis en
-cause pour la cible « exécutable autonome ».
-
-**Fix.** Pour les cibles *exécutable* non-Windows, choisir
-`RelocMode::Static` (ou `DynamicNoPic`) et passer `-no-pie` au driver cc dans
-`configure_unix_linker` (`linker.rs:303`). Garder `PIC` pour : (a) la cible
-Windows (déjà gérée à part), (b) la génération des **blobs bitcode stdlib/runtime
-reproductibles** (`compile_hir_to_bitcode`, qui bypass `prepare_user_module`),
-(c) une cible cross où l'environnement l'exige. Le `RelocMode` doit devenir un
-champ dérivé de `TargetSpec` + intention (exe vs blob), pas un littéral — à
-router comme un *fait* (cohérent avec l'esprit CONV-001 : la décision de forme
-est prise en amont, pas redécidée à 4 endroits).
-
-**Gain attendu.** Hot-call : suppression de l'indirection PLT/GOT sur tous les
-appels runtime chauds (refcount/arena) — mesurable sur une boucle allocatrice
-ou ref-comptée serrée. Startup : moins de relocations à traiter avant `main`
-(gain net sur les binaires courts / micro-bench). À mesurer via
-`axle bench` avant/après sur `tests/debug/intensive.axle` + lecture `--emit=asm`
-(disparition des `@plt`).
-**Ref.** `object.rs:211-220`, `pipeline.rs:98-109`, `pipeline.rs:160-171`,
-`lib.rs:178-185` ; doc `.claude/docs/codegen/binary/linker.md` (à compléter avec
-la politique reloc).
+**Ref.** `compiler/mod.rs::reloc_mode`, `compiler/emit.rs::blob_compiler`,
+`binary/linker.rs` (`LINKER_NO_PIE` in `configure_unix_linker`),
+`.claude/docs/codegen/binary/linker.md` §"Relocation / PIE policy".
 
 ---
 
@@ -128,22 +113,17 @@ chemin le plus exécuté du modèle mémoire 4-tiers (heap shared / arène).
 
 ---
 
-### [P2] — **linker.rs:313-343** — binding paresseux par défaut, pas de `-z now` / RELRO
-**Gap.** Aucun `-Wl,-z,now` ni `-Wl,-z,relro`. Le binding **lazy** par défaut
-laisse la résolution PLT des symboles runtime au **premier appel** (latence sur
-le premier inc/dec refcount, premier `arena_allocate`…) et garde le GOT
-inscriptible. Sous PIE (F1 non corrigé), la première invocation de chaque
-symbole runtime paie le resolver `_dl_runtime_resolve`.
+### [P2, moot for the landed path] — **linker.rs:313-343** — binding paresseux par défaut, pas de `-z now` / RELRO
+**État.** Toujours aucun `-Wl,-z,now` ni `-Wl,-z,relro`. Mais F1 est
+désormais landed pour l'exécutable final ELF/Linux — `RelocMode::Static`
+retire carrément la PLT pour le runtime statiquement lié sur ce chemin,
+rendant `-z now` sans objet pour ces symboles. Le finding ne redevient
+pertinent que pour un binaire qui reste PIE via l'échappatoire
+`--pie` (`with_reloc_mode(PIC)`) — auquel cas c'est un arbitrage
+sécurité/démarrage (eager binding vs latence startup), pas un pur gain perf.
 
-**Fix.** Pour un exécutable de courte durée typique des bench, `-z now`
-front-charge la résolution (supprime la latence first-call dispersée) et `-z
-relro` (full RELRO) marque le GOT en lecture seule. **Subsumé par F1** : passer
-en `RelocMode::Static`/`-no-pie` supprime carrément la PLT pour le runtime
-statiquement lié, rendant `-z now` sans objet pour ces symboles.
-**Gain attendu.** Mineur isolément ; pertinent surtout comme durcissement +
-suppression de la latence first-call si F1 n'est pas retenu. À ne retenir que
-**si** PIE reste imposé pour une raison de sécurité.
-**Ref.** `linker.rs:313-343`.
+**Ref.** `linker.rs:313-343`, `compiler/mod.rs::reloc_mode` (le `--pie`
+escape hatch qui garde ce finding vivant dans ce seul cas).
 
 ---
 
@@ -166,18 +146,14 @@ dans `.cargo/config.toml` (fichier absent du grep) — *(à confirmer)*.
 
 ---
 
-### [P3] — **linker.rs:316-322** — gc-sections présent, mais pas d'ICF (`--icf=all`)
-**Gap.** Le dead-strip est en place (`-Wl,--gc-sections` + `-Wl,--strip-debug`
-ELF, `-dead_strip -S` Mach-O, `linker.rs:316-322`) — bon. Mais lld supporte
-`--icf=all` (Identical Code Folding) qui fusionne les fonctions au corps
-identique (fréquent avec les monomorphisations stdlib — HashMap×N, façades). Non
-activé.
-**Fix.** Ajouter `-Wl,--icf=all` sur ELF (lld le gère ; ld.bfd non, mais on est
-toujours sur lld via `-fuse-ld=lld`, `linker.rs:313`).
-**Gain attendu.** Taille binaire ↓ (moins de pages → léger gain startup +
-meilleure densité I-cache sur les façades dupliquées). Pas d'effet hot-path
-direct.
-**Ref.** `linker.rs:313-322`.
+### [P3, landed] — **linker.rs `LINKER_ICF_SAFE`** — gc-sections + ICF désormais tous deux posés
+**État.** Le dead-strip est en place (`-Wl,--gc-sections` +
+strip conditionnel ELF, `-dead_strip -S` Mach-O) et lld reçoit désormais
+`-Wl,--icf=safe` sur le chemin ELF (`flags::LINKER_ICF_SAFE`), fusionnant les
+corps de fonction identiques (monomorphisations stdlib, thunks) sans risquer
+l'identité de pointeur qu'un `--icf=all` menacerait.
+**Ref.** `linker.rs` (`LINKER_ICF_SAFE` in `configure_unix_linker`),
+`binary/linker/flags.rs`.
 
 ---
 
@@ -191,22 +167,18 @@ Aucune action ; mentionné pour fermer la question « code model » de la lentil
 
 ## Synthèse priorisée
 
-| # | Prio | Fichier:ligne | Levier | Gain (startup / hot-call) |
-|---|------|---------------|--------|----------------------------|
-| F1 | **P1-hot** | object.rs:217 ; pipeline.rs:106,166 ; lib.rs:183 | `RelocMode::Static`/`-no-pie` pour exe ELF (garder PIC pour blobs bitcode) | hot : −PLT/GOT sur appels runtime ; startup : −relocs PIE |
-| F2 | **P1-hot** | runtime/lib.rs:46 ; runtime/Cargo.toml | refcount/arena natifs en bitcode (fold + inline + internalize) ou LTO d'archive | hot : inline inc/dec & bump-alloc dans boucles chaudes |
-| F6 | P2 | linker.rs:313-343 | `-z now`/`-z relro` (subsumé par F1 ; sinon si PIE imposé) | first-call latency ↓ ; durcissement |
-| F7 | P3 | runtime/Cargo.toml ; Cargo.toml:124 | `.a` runtime non re-tuné `--native` (recouvert par F2) | marginal (memcpy/arène) |
-| F8 | P3 | linker.rs:316-322 | `-Wl,--icf=all` Unix | taille ↓ → I-cache/startup léger |
-| F9 | — | object.rs:218 | `CodeModel::Small` validé | (rien) |
+| # | Prio | État | Levier restant |
+|---|------|------|-----------------|
+| F1 | P1-hot | **Landed** (`Compiler::reloc_mode`/`with_final_exe` → `LINKER_NO_PIE`; blobs pinned `PIC` via `blob_compiler`) | none |
+| F2 | **P1-hot** | Genuinely open | refcount/arena native code still outside bitcode → never inlined; needs an @architect decision on what to fold into a `runtime_hot.bc` (or archive LTO) |
+| F6 | P2 | **Moot** for the landed final-exe path (no PLT left to front-load); genuinely open only under the `--pie` escape hatch | tradeoff, security-policy call |
+| F7 | P3 | Genuinely open | `.a` runtime built `target-cpu=generic`, not re-tuned to `--native`; largely subsumed once F2 lands |
+| F8 | P3 | **Landed** (`-Wl,--icf=safe`) | none |
+| F9 | — | Validé, non-gap | `CodeModel::Small` |
 
-**Ordre d'attaque recommandé.** F1 d'abord (le plus gros levier hot+startup, et
-préalable qui rend F6 caduc) ; mesurer `axle bench` + `--emit=asm` (disparition
-des `@plt`) avant/après. Puis F2 (structurel : exige de décider quoi fold en
-bitcode) pour faire tomber le coût d'appel runtime résiduel. Enfin F8 (`--icf=all`
-Unix) dans `configure_unix_linker` (`linker.rs:303-343`), sans risque correctness.
-Garde-fous : F1/F2 ne doivent jamais s'appliquer à `compile_hir_to_bitcode`
-(blobs reproductibles, doivent rester PIC/generic) ni aux cibles cross/Windows
-— router le choix comme un *fait* dérivé de `TargetSpec`+intention plutôt qu'un
-littéral dupliqué (esprit CONV-001/CONV-007). Toujours re-mesurer : un delta
-dans la std-dev n'est pas un gain.
+**Ce qui reste réellement ouvert.** F2 (native runtime hot symbols folded
+into bitcode so they can inline into a user loop) is the sole structural
+item — it needs a design decision on which symbols move to a
+`runtime_hot.bc` and how that interacts with the `.a` fallback for cold
+paths, not a flag change. F7 (host-CPU-tuned runtime `.a`) is minor and
+mostly subsumed by F2. Every other finding in this fiche is landed or moot.

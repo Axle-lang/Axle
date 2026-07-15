@@ -10,7 +10,7 @@
 
 | # | Finding | État |
 |---|---|---|
-| M2 | Un lambda tue tous les flags | **OUVERT, M** — précision, faible fréquence |
+| M2 | Un lambda tue tous les flags | **LIVRÉ** — résidu opaque-lambda accepté (voir ci-dessous) |
 | S1 | Pas de coalescing d'allocas | **OUVERT, L** — prérequis structurel |
 | S2 | Scalaires mutés forcés `Alloca` | **NON RECOMMANDÉ** |
 | S3 | Locals de lambda jamais `Direct` | **BLOQUÉ** — prérequis structurel |
@@ -30,9 +30,20 @@ ne vaut pas son coût).
 
 Un flag capturé libre dans un corps de lambda invalide sa preuve de monotonie.
 La table `lambda_captured: HashSet` + un fallback opaque remplacent le bit global
-`has_lambda` : seuls les flags réellement capturés par une lambda perdent le
-stamp. Reste ouvert : ne tuer que le flag apparaissant *libre* dans le corps de
-lambda concerné (hint-only, sans risque, faible fréquence).
+`has_lambda` : seuls les flags réellement capturés par une lambda (`HirExprKind::Closure`,
+capture matérialisée via `CaptureSource::Local`) perdent le stamp — un flag non
+capturé reste optimisable même quand le corps construit une closure sans rapport.
+Livré et verrouillé par les tests `hir_passes::monotonic_break::tests::test_forbidden_locals_*`.
+
+Résidu accepté, pas une action restante : un `HirExprKind::Lambda` **opaque**
+(une valeur-fonction sans ensemble de capture matérialisé — son corps vit
+hors-ligne dans `HirProgram.lambdas`) tombe sur le fallback conservateur qui
+disqualifie tout le local set de la fonction, faute de pouvoir en lire les
+variables libres sans re-analyser ce corps. Resserrer ce cas exigerait de
+résoudre le `LambdaId` et de scanner son corps pour ses propres variables
+libres — un gain marginal (l'opaque `Lambda` est rare face au `Closure`
+matérialisé) pour un vrai risque de régression si l'analyse de capture diverge
+de celle du corps réel. Laissé en l'état, iso-sémantique.
 
 ## U1 — un finding fantôme
 
@@ -65,6 +76,5 @@ Disproportionné pour des kernels dominés par le trafic tableau. Non recommand�
 
 ## Ordre d'attaque restant
 
-1. **M2** (M) — hint-only, sans risque.
-2. **S1** (L) — le seul vrai gain restant ; à planifier avec son analyse de
+1. **S1** (L) — le seul vrai gain restant ; à planifier avec son analyse de
    liveness.

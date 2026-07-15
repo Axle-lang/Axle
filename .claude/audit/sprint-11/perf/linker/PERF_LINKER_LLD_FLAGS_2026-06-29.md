@@ -26,139 +26,99 @@
 ## Résumé
 
 Le chemin Unix construit l'invocation lld dans
-`configure_unix_linker` (`linker.rs:303-343`). Il pose déjà
+`configure_unix_linker` (`linker.rs:303-343`). Il pose
 `--gc-sections`, le strip conditionnel (`--strip-all` release /
-`--strip-debug` sous `AXLE_DEBUG_INFO`), `--as-needed`, `-z noexecstack` et
-`--exclude-libs,ALL` (const SSOT dans `binary/linker/flags.rs`). Il manque les
-leviers de **réduction de taille** restants (ICF Unix, `-O2` linker, RELR).
-Surtout, le `--gc-sections` présent est **largement inopérant** parce que la
-`TargetMachine` (`object.rs:211-220`) n'émet pas l'objet en function-sections /
-data-sections : le DCE au link n'a rien à trancher au grain fonction.
+`--strip-debug` sous `AXLE_DEBUG_INFO`), `--as-needed`, `-z noexecstack`,
+`--exclude-libs,ALL`, `--build-id=none`, `--icf=safe` et `-Wl,-O2` (const SSOT
+dans `binary/linker/flags.rs`). `--gc-sections` now has function-grain
+boundaries to cut on: `post_link::apply_section_partitioning` tags every
+defined function `.text.<name>` (ELF only, functions only — a thread-local
+global would break under a `.data.<name>` section, see its doc-comment), run
+after `internalize_post_link` + `globaldce` so only the survivors are tagged.
 
-- **P1 — hot (le gain de taille/DCE est réel et bloqué aujourd'hui)**
-  - [P1-1] `--gc-sections` sans `-ffunction-sections`/`-fdata-sections` à
-    l'émission → DCE au link quasi no-op sur l'objet Axle.
-  - [P1-2] `--icf=all` absent (chemins ELF + macOS) → aucun folding des
-    fonctions identiques (thunks, monomorphisations génériques, dtors).
+- **P1 — landed**
+  - [P1-1] Function-grain sectioning for `--gc-sections` to cut on is landed
+    via `post_link::apply_section_partitioning` (manual per-function
+    `set_section`, not a `TargetMachine`-level `FunctionSections` option —
+    inkwell 0.9 exposes none). Data-sections is deliberately **not** done
+    (TLS flag hazard, see the module doc) — the residual is data-grain DCE
+    only, not a live gap.
+  - [P1-2] `--icf=safe` is landed on the ELF path (`flags::LINKER_ICF_SAFE`).
+    `safe` (not `all`) was the deliberate choice: Axle monomorphises
+    generics, so `all` would risk folding two instantiations whose function
+    pointers the program compares — `safe` preserves that identity.
 
-- **P2 — gains nets, à coût d'implémentation faible**
-  - [P2-4] `-O2` linker absent → pas de tail-merge des chaînes `.rodata`,
-    pas de dédup agressive.
-  - [P2-5] RELR (`-z pack-relative-relocs`) absent pour le PIE → section
-    de relocations grasse + relocation runtime plus lente au démarrage.
+- **P2 — landed / genuinely open**
+  - [P2-4] `-Wl,-O2` is landed (`flags::LINKER_LTO_O2`).
+  - [P2-5] RELR (`-z pack-relative-relocs`) remains **deliberately not
+    emitted** — the code comment and `linker.md` both record the reason:
+    it needs a glibc ≥ 2.36 loader, below Axle's supported floor. Genuinely
+    open; revisit only if the supported-glibc floor rises.
 
-- **P3 — durcissement / nettoyage, gain perf marginal**
-  - [P3-8] coût d'un `--build-id` injecté par le driver gcc (à confirmer).
-  - [P3-9] `-lrt -lutil` redondants sur glibc ≥ 2.34 / musl — désormais
-    filtrés du `NEEDED` par `--as-needed` (présent).
+- **P3 — landed / open**
+  - [P3-8] `--build-id=none` is landed unconditionally on the ELF path
+    (`flags::LINKER_BUILD_ID_NONE`) — the driver's own `--build-id` cost is
+    avoided.
+  - [P3-9] `-lrt -lutil` redundant on glibc ≥ 2.34 / musl — already filtered
+    from `NEEDED` by `--as-needed` (present); a per-target lib list would
+    close the residual at the source, not yet done.
   - [P3-10] `--hash-style=gnu` / RELRO (`-z relro -z now`) — démarrage vs
-    durcissement (tradeoff, pas un pur gain perf).
+    durcissement (tradeoff, pas un pur gain perf). Genuinely open, policy
+    call.
 
 ---
 
 ## Findings
 
-### [P1-1] — **crates/axle_codegen/src/binary/linker.rs:320** (croisé `object.rs:211-220`)
+### [P1-1, landed] — **crates/axle_codegen/src/post_link.rs:95-129** (croisé `linker.rs` `LINKER_GC_SECTIONS`)
 
-**Gap.** Le chemin Linux/BSD passe `-Wl,--gc-sections`
-(`linker.rs:319-322`) :
+**État.** Le chemin Linux/BSD passe `-Wl,--gc-sections`
+(`linker.rs:338`), et l'objet a désormais des frontières au grain
+fonction pour ce DCE à trancher : `post_link::apply_section_partitioning`
+tague chaque fonction définie `.text.<name>` (ELF seulement, gated par
+`TargetSpec::is_linux`), après `internalize_post_link` + `globaldce` — donc
+seuls les survivants (jamais les corps stdlib morts, déjà éliminés en amont)
+sont sectionnés. `--gc-sections` peut donc retirer une fonction Axle
+individuelle non atteinte, pas seulement un membre d'archive entier.
 
-```
-} else {
-    cmd.arg("-Wl,--gc-sections");
-    // strip conditionnel + as-needed + noexecstack ajoutés ensuite
-}
-```
-
-Mais `--gc-sections` ne peut éliminer du code mort qu'au **grain
-section**. Or l'objet `module.o` est produit par
-`create_target_machine` (`object.rs:211-220`) **sans** activer
-`FunctionSections` / `DataSections` : LLVM agglomère alors tout le code
-dans un `.text` unique (et les data dans `.data`/`.rodata` uniques). Le
-linker n'a donc **aucune frontière** pour retirer une fonction inutilisée
-de l'objet Axle ; `--gc-sections` ne récupère que des sections déjà
-entières et non référencées (rare pour le module principal). Le gain
-attendu de DCE au link est en pratique proche de zéro sur l'objet émis.
+Ceci n'est **pas** passé par la `TargetMachine` (`object.rs:211-220`,
+toujours sans `FunctionSections`/`DataSections` — inkwell 0.9 n'expose pas ce
+réglage), mais par un post-traitement manuel du module avant émission
+objet : un mécanisme différent de celui envisagé par ce finding, au même
+effet pour les fonctions. Les **data** restent en un seul bloc : une
+globale thread-local (`axle_arena_cursor`, `SHF_TLS`) sectionnée en
+`.data.<name>` casserait le flag TLS au merge linker — data-sections est
+donc un non-gap voulu, pas un résidu à fermer.
 (Les `.a` Axle restent élagués au grain *membre d'archive*, ce qui est
 indépendant de ce flag.)
 
-**Fix.** Émettre l'objet en function-/data-sections pour que
-`--gc-sections` ait des frontières à trancher. C'est un **prérequis
-codegen** (voir ci-dessous), pas un flag linker à ajouter ici. Une fois
-les sections par fonction en place, `--gc-sections` retire réellement
-les fonctions stdlib/runtime non atteintes par le programme.
-
-**Gain attendu.** Binaire plus petit (souvent 5–20 % de `.text` sur un
-programme qui ne touche qu'une fraction de la stdlib) ; aucun impact
-runtime (DCE = pur retrait).
-
-**Prérequis codegen.** `TargetMachine` doit être créée avec
-`FunctionSections = true` / `DataSections = true`. L'appel
-`object.rs:211` (`target.create_target_machine(...)`) n'expose **pas** ce
-réglage dans la signature inkwell 0.9 utilisée ici (à confirmer : inkwell
-0.9 n'offre pas `TargetMachineOptions`/`set_function_sections` ; il
-faudrait soit une option LLVM passée autrement, soit un bump inkwell).
-À cadrer avec le pipeline de passes codegen
-(`.claude/docs/codegen/optimization/`).
-
-**Ref.** `linker.rs:319-322`, `object.rs:211-220`,
+**Ref.** `linker.rs:338`, `object.rs:211-220`, `post_link.rs:95-129`,
 `.claude/docs/codegen/binary/linker.md:49-51`.
 
 ---
 
-### [P1-2] — **crates/axle_codegen/src/binary/linker.rs:316-322**
+### [P1-2, landed] — **crates/axle_codegen/src/binary/linker.rs** `LINKER_ICF_SAFE`
 
-**Gap.** Aucun **Identical Code Folding**. Le chemin ELF ne passe pas
-`--icf=all`, le chemin macOS ne passe pas son équivalent. lld (ELF)
-supporte `--icf=all` (fold de sections au contenu identique) ; c'est un
-levier de taille majeur pour un langage qui **monomorphise les
-génériques** et émet des thunks/dtors répétitifs (beaucoup de fonctions
-au corps bit-à-bit identique). Nuance plateforme : `lld-link` (Windows,
-`configure_windows_linker`, `linker.rs:205-236`) active **`/OPT:ICF`
-par défaut** en l'absence de `/DEBUG`, donc Windows folde déjà
-gratuitement ; le trou est **Unix/ELF + macOS**.
+**État.** `-Wl,--icf=safe` is emitted on the ELF path
+(`configure_unix_linker`, via `flags::LINKER_ICF_SAFE`). `safe` was chosen
+over `all`: Axle monomorphises generics, so distinct instantiations can
+produce byte-identical bodies, and a program may compare their function
+pointers — `safe` only folds bodies lld proves are never address-compared,
+preserving that identity; `all` would risk collapsing it. Windows already
+defaults to `/OPT:ICF` (`configure_windows_linker`).
 
-**Fix.** Ajouter `-Wl,--icf=all` sur le chemin ELF (et l'équivalent
-`-Wl,--icf=all` est aussi compris par lld-link, mais inutile car déjà
-défaut). ICF est plus efficace au grain fonction → bénéficie du même
-prérequis function-sections que P1-1.
-
-**Gain attendu.** Binaire plus petit (folding des fonctions identiques) ;
-neutre à légèrement positif au runtime (meilleure densité I-cache). Sur
-du code génériquement monomorphisé, le gain peut être substantiel.
-
-**Prérequis codegen.** Idem P1-1 : function-sections rend l'ICF efficace
-au grain fonction ; sans lui l'ICF n'opère qu'au grain section agglomérée
-(quasi nul). (à confirmer : `--icf=all` peut nécessiter
-`--icf=all --print-icf-sections` pour audit, non requis en prod.)
-
-**Ref.** `linker.rs:316-322` (chemin Unix), `linker.rs:205-236` (Windows,
-défaut ICF), `.claude/docs/codegen/binary/linker.md:49-51`.
+**Ref.** `linker.rs` (`LINKER_ICF_SAFE` in `configure_unix_linker`),
+`binary/linker/flags.rs`, `.claude/docs/codegen/binary/linker.md:49-51`.
 
 ---
 
-### [P2-4] — **crates/axle_codegen/src/binary/linker.rs:313**
+### [P2-4, landed] — **crates/axle_codegen/src/binary/linker.rs** `LINKER_LTO_O2`
 
-**Gap.** Le linker tourne au niveau d'optimisation par défaut
-(`-O0` côté lld) : seul `-fuse-ld=lld` est passé, jamais `-Wl,-O2`. lld à
-`-O2` active le **tail-merging des chaînes** (`.rodata` / sections
-mergeables `SHF_MERGE|SHF_STRINGS`) et une dédup plus agressive — utile
-pour un compilateur qui émet beaucoup de littéraux string et de noms de
-type (RTTI / messages).
+**État.** `-Wl,-O2` is emitted on the ELF path
+(`flags::LINKER_LTO_O2`), enabling lld's own string/section merging at
+link time. Windows already gets `/OPT:REF` by default outside `/DEBUG`.
 
-**Fix.** Ajouter `-Wl,-O2`. (Windows : `lld-link` fait `/OPT:REF` par
-défaut hors `/DEBUG` ; pas d'action requise côté MSVC.)
-
-**Gain attendu.** Binaire plus petit (fusion des suffixes de chaînes
-communs) ; coût de link négligeable (lld reste multithreadé).
-
-**Prérequis codegen.** Pour que le tail-merge morde, les littéraux
-doivent être émis dans des sections mergeables (`.rodata.str1.*`) — c'est
-en général ce que fait LLVM par défaut, donc **probablement déjà
-satisfait** (à confirmer en lisant l'asm émis :
-`build --emit=asm`).
-
-**Ref.** `linker.rs:313`.
+**Ref.** `linker.rs` (`LINKER_LTO_O2`), `binary/linker/flags.rs`.
 
 ---
 
@@ -187,22 +147,15 @@ couture multiplateforme que le reste).
 
 ---
 
-### [P3-8] — **crates/axle_codegen/src/binary/linker.rs:313**
+### [P3-8, landed] — **crates/axle_codegen/src/binary/linker.rs** `LINKER_BUILD_ID_NONE`
 
-**Gap.** Le driver gcc des distros injecte fréquemment `--build-id` via
-ses specs ; calculer le build-id impose un hash de tout l'output en fin
-de link (coût mesurable sur gros binaires, et nuit à la reproductibilité
-bit-à-bit visée par `TargetCpu::Generic`, `object.rs:26-40`).
+**État.** `-Wl,--build-id=none` is emitted unconditionally on the ELF path
+(`flags::LINKER_BUILD_ID_NONE`), overriding whatever the distro's gcc specs
+would otherwise inject — the driver never computes the build-id hash, and
+the linked image stays byte-reproducible (pairs with `TargetCpu::Generic`,
+`object.rs:26-40`).
 
-**Fix.** Si profilé comme non négligeable, passer
-`-Wl,--build-id=none` (ou `=sha1` explicite si l'identité est requise).
-
-**Gain attendu.** Link légèrement plus rapide + sortie reproductible.
-
-**Prérequis codegen.** Aucun. (à confirmer : dépend du driver/distro —
-non observable en lecture statique, à mesurer avec `--build --timings`.)
-
-**Ref.** `linker.rs:313`, `object.rs:26-40` (objectif reproductibilité).
+**Ref.** `linker.rs` (`LINKER_BUILD_ID_NONE`), `object.rs:26-40`.
 
 ---
 
@@ -248,25 +201,21 @@ démarrage). À ne pas adopter sous prétexte « perf ».
 
 ## Synthèse priorisée
 
-| Prio | Finding | Fichier:ligne | Action | Gain | Prérequis codegen |
-|---|---|---|---|---|---|
-| **P1-1** | `--gc-sections` inopérant (pas de function-sections) | `linker.rs:320` + `object.rs:211` | activer function/data-sections à l'émission objet | binaire ↓ (DCE réel) | **oui** : `TargetMachine` function/data-sections (API inkwell à confirmer) |
-| **P1-2** | `--icf=all` absent (ELF/macOS) | `linker.rs:316-322` | `-Wl,--icf=all` (ELF) | binaire ↓ (fold monomorphisations) | dépend de P1-1 pour grain fonction |
-| **P2-4** | `-O2` linker absent | `linker.rs:313` | `-Wl,-O2` | binaire ↓ (tail-merge strings) | sections mergeables (proba. déjà) |
-| **P2-5** | RELR absent (PIE) | `linker.rs:313-343` + `object.rs:217` | `-Wl,-z,pack-relative-relocs` | binaire ↓ + démarrage ↑ | runtime glibc ≥ 2.36 (à confirmer) |
-| **P3-8** | coût `--build-id` driver | `linker.rs:313` | `-Wl,--build-id=none` si profilé | link ↑ + reproductible | non (à mesurer) |
-| **P3-9** | `-lrt -lutil` redondants | `linker.rs:338-339` | couvert par `--as-needed` ; liste par-cible pour fermer | NEEDED ↓ | non |
-| **P3-10** | hash-style / RELRO | `linker.rs:313-343` | tradeoff, décision sécurité | ambigu | non |
+| Prio | Finding | État | Action restante |
+|---|---|---|---|
+| **P1-1** | function-grain sections for `--gc-sections` | **Landed** (functions, via `post_link::apply_section_partitioning`) | none — data-sections is a deliberate non-gap (TLS hazard) |
+| **P1-2** | ICF absent (ELF) | **Landed** (`-Wl,--icf=safe`) | none |
+| **P2-4** | `-O2` linker absent | **Landed** (`-Wl,-O2`) | none |
+| **P2-5** | RELR absent (PIE) | Genuinely open | deferred by design: needs glibc ≥ 2.36 loader, below Axle's supported floor |
+| **P3-8** | coût `--build-id` driver | **Landed** (`--build-id=none` unconditional) | none |
+| **P3-9** | `-lrt -lutil` redondants | Mostly covered | already dropped from `NEEDED` by `--as-needed`; a per-target lib list would close the residual at the source |
+| **P3-10** | hash-style / RELRO | Genuinely open | tradeoff (eager binding vs startup), a security-policy call, not a pure perf win |
 
-**Lecture d'ensemble.** Les deux P1 partagent **un seul prérequis
-codegen** — émettre l'objet en function-/data-sections via la
-`TargetMachine` (`object.rs:211-220`). C'est le déblocage à plus fort
-levier : sans lui, `--gc-sections` (déjà présent) et `--icf=all` (à
-ajouter) restent largement décoratifs sur l'objet Axle. Les P2 restants
-(`-O2`, RELR) sont des ajouts de flags purs sur `configure_unix_linker`
-(`linker.rs:303-343`), sans dépendance codegen. À confirmer par mesure :
-`build --emit=asm` (grain des sections / sections mergeables) et
-`build --timings` (coût link, P3-8). Aucun de ces changements ne doit
-introduire de littéral linker hors d'une source unique (esprit SSOT
-CONV-005/007 : les flags sont des `const` nommées dans
-`binary/linker/flags.rs`).
+**Lecture d'ensemble.** Chaque flag de cette fiche vit en SSOT nommée dans
+`binary/linker/flags.rs` (CONV-005/007) ; le seul finding non purement additif
+(P1-1, function-sections) est résolu par un mécanisme différent de celui
+envisagé — un post-traitement manuel du module (`post_link.rs`) plutôt
+qu'une option de `TargetMachine`, qui n'existe pas dans l'API inkwell 0.9
+utilisée ici. Les deux items réellement ouverts (RELR, hash-style/RELRO)
+sont l'un bloqué par le plancher glibc supporté, l'autre un arbitrage
+sécurité/démarrage — aucun des deux n'est un simple oubli.

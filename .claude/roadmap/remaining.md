@@ -2278,6 +2278,16 @@ remediation pass — each needs a sema/runtime decision, an @architect call, or 
 repro test before it can land. Recorded here so nothing is lost when the audit
 blocks are pruned. Each line is `severity · file:construct · why deferred`.
 
+- 🟡 S3 · perf codegen/linker — the genuinely-open items surviving the
+  `audit/sprint-11/perf/{codegen,linker}/` fiches (runtime staticlib
+  Rust/tokio/reqwest bloat, `stdlib.bc`/`runtime.bc` built at `-O0`, RELR
+  deferred on the glibc floor, native runtime hot symbols never folded
+  into bitcode, `.eh_frame` on 100%-`nounwind` binaries, `internal_linkage_default`
+  default, three under-fed LLVM metadata findings) are tracked with their
+  blocking reason in [`optimisations.md`](optimisations.md) §"Sprint-11 perf
+  codegen/linker — reste à faire". Everything else in those fiches (function-grain
+  sections via `post_link`, ICF `--icf=safe`, `-Wl,-O2`, `--build-id=none`,
+  `RelocMode::Static`/`-no-pie` for the final ELF executable) is landed.
 - 🟠 S2 · `codegen/hir_codegen/control.rs:39-60` (`null_coalesce`) + `.../loops/match_expr.rs:104` — mixed-width `match`-arm / branch phi coercion; blocked on the sema policy for arm/branch width unification (question for @architect/sema).
 - ✅ LANDED · `codegen/hir_codegen/alloc/{array_free,free}.rs` — the S1 array-teardown blockers are fixed: buffer-free is the single tier-aware `tier_resolver::emit_buffer_free(base, free_size)` (libc vs huge on the stamped `free_size`), the `FreeArray` loop counter is an entry-block alloca, and the huge base/size are reconciled. Residual: the huge×element-bearing *composition* on `FreeArray` (below).
 - 🟠 S2 (architectural) · `codegen/alloc` S2-001 residual — letting `FreeArray` carry a *huge* `free_size` so element cleanup **and** huge-tier release compose on one path (today sema keeps huge owning-arrays on `DropArray`, so the matrix hole is closed by routing, not a composing emitter); needs sema-routing + `FreeArray`-variant + runtime coordination. No active bug.

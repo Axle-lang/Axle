@@ -40,14 +40,18 @@ et émission objet (`emit.rs:63`). Le gating cross-compile du tuning host
 ## Findings
 
 
-### [P3] — **crates/axle_codegen/src/compiler/pipeline.rs:91-117 (strip_dead_globals)**
+### [P3] — **crates/axle_codegen/src/compiler/pipeline.rs (strip_dead_globals)**
 
-**Gap.** À `O0` avec stdlib mergé, `strip_dead_globals` reconstruit un
-target-machine générique **à chaque compile** (`pipeline.rs:95-109`) pour
-ne lancer que `globaldce`. Le layout est caché (`lib.rs:155`) mais pas la
-machine elle-même ; chaque `axle build -O0` paie un
-`create_target_machine` (~ms) supplémentaire. Mineur mais récurrent dans
-les harnais qui compilent en boucle (LSP, tests).
+**Gap.** Avec stdlib mergé, `strip_dead_globals` reconstruit un
+target-machine générique **à chaque compile**, à **tout niveau `-O`** (pas
+seulement `-O0` : `prepare_user_module` appelle désormais
+`strip_dead_globals` inconditionnellement dès que `stdlib_merged`, pour
+que `globaldce` élague le résidu stdlib mort *avant* le pipeline
+`default<O…>` plutôt qu'après). Le layout est caché (`lib.rs:155`) mais pas
+la machine elle-même ; chaque compile paie un `create_target_machine`
+(~ms) supplémentaire. Mineur mais récurrent dans les harnais qui
+compilent en boucle (LSP, tests), et désormais plus fréquent qu'à l'origine
+de ce finding (tout niveau `-O`, pas seulement `-O0`).
 
 **Fix.** Cacher une machine générique par triple (le ctor est déjà
 centralisé dans `generic_target_machine`) pour amortir le coût entre

@@ -36,14 +36,19 @@ d'objet exception sur le chemin non-throwing), mais le coût se déplace
 
 ## Findings
 
-### [P1-hot] — **crates/axle_runtime/src/exception/slot.rs:34-37** (poll out-of-line)
+### [P1-hot] — **crates/axle_runtime/src/exception/slot.rs:37-39** (poll out-of-line)
 
 ```rust
 #[no_mangle]
 pub unsafe extern "C" fn axle_has_exception() -> bool {
-    CURRENT_EXCEPTION.with(|c| !c.get().is_null())
+    CURRENT_EXCEPTION.with(|c| !c.get().0.is_null())
 }
 ```
+
+(The slot is now the merged `Cell<(*mut u8, u32)>` — the pointer half is
+`.0` — but the call is still an out-of-line `libaxle_runtime.a` symbol;
+the fusion did not change the mode of reading it, only which TLS cell
+holds the pair.)
 
 **Coût.** Le poll est émis par codegen comme `call i1 @axle_has_exception()`
 après **chaque** appel à un callee `may_throw=true`

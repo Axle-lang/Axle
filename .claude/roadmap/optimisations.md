@@ -425,3 +425,32 @@ diviseur calculé par `hir_analyses::range` (déjà width-safe) — stamper
 `div_guard_safe` quand `range` prouve le diviseur `is_positive()`. Prérequis :
 exposer la map `HirNodeId → Interval` du range analysis (aujourd'hui jetée
 après le stamp des bounds).
+
+---
+
+## Sprint-11 perf codegen/linker — reste à faire
+
+Ce qui est **sorti des quatre fiches `audit/sprint-11/perf/linker/`** + la
+fiche `audit/sprint-11/perf/codegen/PERF_CODEGEN_METADATA` sans être
+implémenté. La majorité des flags/leviers linker de ces fiches sont
+**landed** (les fiches elles-mêmes portent l'état à jour finding par
+finding) ; ce qui suit est la liste des items qui restent réellement
+ouverts, avec ce qui bloque.
+
+| Item | Fiche | Ce qui bloque |
+|---|---|---|
+| Staticlib runtime Rust (`libaxle_runtime.a`) tire `std`+`tokio`+`reqwest` dans tout binaire | `PERF_LINKER_BINARY_SIZE` F1, `PERF_LINKER_RUNTIME_LINKAGE` F2 | Restructuration du runtime en `core`/`net`/`async` derrière des features Cargo — un chantier @architect, hors du scope purement linker/codegen. |
+| `stdlib.bc`/`runtime.bc` compilés à `-O0` dans `build.rs` | `PERF_LINKER_BINARY_SIZE` F6 | Changement d'une ligne (`Compiler::new(..).with_opt_level(OptLevel::Os)`), pas encore fait — touche `axle_stdlib/build.rs`, hors du périmètre `axle_codegen`. |
+| RELR (`-z pack-relative-relocs`) | `PERF_LINKER_LLD_FLAGS` P2-5 | Deliberately deferred: needs a glibc ≥ 2.36 loader on the target, below Axle's supported floor. Revisit only if that floor rises. |
+| Native runtime hot symbols (refcount inc/dec, arena bump) never folded into bitcode → never inlined into a user hot loop | `PERF_LINKER_RUNTIME_LINKAGE` F2 | Needs an @architect decision on which symbols move to a `runtime_hot.bc` (and how that interacts with the `.a` fallback for cold paths) — a design task, not a flag. |
+| `.a` runtime built `target-cpu=generic`, not re-tuned to `--native` | `PERF_LINKER_RUNTIME_LINKAGE` F7 | Minor; largely subsumed once the item above lands. |
+| `.eh_frame`/`.eh_frame_hdr` emitted even for 100%-`nounwind` binaries | `PERF_LINKER_SECTIONS_STRIP` P2 | inkwell 0.9 exposes no `TargetOptions` seam equivalent to `-fno-asynchronous-unwind-tables`; the sema fact (`may_throw` empty) already exists, only the emission channel is missing. |
+| `internal_linkage_default` defaults to `false` for non-CLI emission paths | `PERF_LINKER_SECTIONS_STRIP` P3 | Simple policy call (harden the default vs. document that every self-contained-executable path must opt in), not yet decided. |
+| `!range` on general-integer/induction loads (`bounds::infer` data not fed to load sites) | `PERF_CODEGEN_METADATA` P1-1 | Needs a persistent HIR field a load site can read; investigated and found inert against mem2reg until it survives to loads that promotion doesn't strip — reste ouvert. |
+| `!invariant.load` on immutable user fields | `PERF_CODEGEN_METADATA` P2-5 | Needs a field-mutability + no-aliased-write analysis (a `Deref`-aliased field stays writable) — soundness-critical, not yet built. |
+| `noalias` on disjoint-proved `borrow<T>` params | `PERF_CODEGEN_METADATA` P3-8 | Needs a whole-program call-site aliasing proof, undecidable in the presence of indirect calls. |
+
+Items **explicitement non-gaps** (ne pas re-signaler) : `data-sections`
+(TLS-flag hazard sur les globales thread-local, documenté dans
+`post_link::apply_section_partitioning`), le comdat/`linkonce_odr`
+(architecture mono-module), `CodeModel::Small` (déjà le bon choix).
