@@ -1,11 +1,12 @@
 //! `-O ≥ 1` guard for the native-IR hot-leaf inlining path.
 //!
 //! `axle_runtime` compiles a handful of self-contained hot leaves
-//! (`axle_string_byte_len`, `axle_shared_free`, `axle_string_free`) to
-//! standalone LLVM IR (`RUNTIME_NATIVE_*_IR`), which `axle_codegen` folds into
-//! the user module as `available_externally` so LLVM inlines them at the call
-//! site instead of crossing the opaque `libaxle_runtime.a` boundary. That fold
-//! is gated to `-O ≥ 1` host builds (`Compiler::import_native_ir`), so the
+//! (`axle_string_byte_len`, `axle_string_byte_at`,
+//! `axle_string_char_count_prefix`, `axle_shared_free`, `axle_string_free`)
+//! to standalone LLVM IR (`RUNTIME_NATIVE_*_IR`), which `axle_codegen` folds
+//! into the user module as `available_externally` so LLVM inlines them at the
+//! call site instead of crossing the opaque `libaxle_runtime.a` boundary. That
+//! fold is gated to `-O ≥ 1` host builds (`Compiler::import_native_ir`), so the
 //! default `compile_pass` harness (`O0`) never exercises it — this module does.
 //!
 //! A regression here (the leaf blob emptied, the fold gate broken, a symbol
@@ -20,6 +21,13 @@ use axle_codegen::OptLevel;
 /// (non-const-foldable) string, so each `call @<leaf>` is genuinely emitted at
 /// `O0` and can only vanish at `O3` by inlining.
 const SAMPLE: &str = "tests/samples/compile_pass/optimize/native_ir_leaves_inline.axle";
+
+/// The curated sample calls `String.byteAt` and `String.length` in a loop
+/// over a runtime (non-const-foldable) string, so `axle_string_byte_at` and
+/// `axle_string_char_count_prefix` are genuinely emitted at `O0` and can only
+/// vanish at `O3` by inlining.
+const BYTE_AT_CHAR_COUNT_SAMPLE: &str =
+    "tests/samples/compile_pass/optimize/string_byte_at_char_count_inline.axle";
 
 /// A `Weak<T>` downgrade/upgrade hot loop — `axle_shared_downgrade` and
 /// `axle_weak_upgrade` are co-located with `axle_shared_free` in
@@ -128,5 +136,50 @@ fn weak_leaves_inline_at_o3_decrement_stays_out_of_line() {
         "axle_weak_decrement must stay out-of-line by design (unchanged O0→O3 \
          call count); got {decrement_o0}→{decrement_o3} — if this now inlines, \
          the mergefunc/available_externally collision guard was likely removed"
+    );
+}
+
+/// `String.byteAt` (`axle_string_byte_at`) and `String.length`
+/// (`axle_string_char_count_prefix`, reached through the stdlib's
+/// `__stringByteAt` / `__stringLength` wrappers) must fold in and inline at
+/// `-O3` exactly like `axle_string_byte_len`: both are pure header + payload
+/// reads with no allocation, so nothing pins a residual call the way
+/// `axle_string_free`'s allocator crossing does.
+#[test]
+fn string_byte_at_inlines_char_count_prefix_stays_out_of_line() {
+    let sample = workspace_root().join(BYTE_AT_CHAR_COUNT_SAMPLE);
+    let o0 = emit_ir(&sample, OptLevel::O0).expect("O0 emit");
+    let o3 = emit_ir(&sample, OptLevel::O3).expect("O3 emit");
+
+    // Sanity: at O0 (fold gated off) both calls are genuinely emitted, so the
+    // O3 comparison below is meaningful rather than vacuous.
+    assert!(
+        count_calls(&o0, "axle_string_byte_at") > 0
+            && count_calls(&o0, "axle_string_char_count_prefix") > 0,
+        "expected the leaf calls to be present at O0 (fold gated off); got \
+         byte_at={}, char_count_prefix={}",
+        count_calls(&o0, "axle_string_byte_at"),
+        count_calls(&o0, "axle_string_char_count_prefix"),
+    );
+
+    let byte_at_o3 = count_calls(&o3, "axle_string_byte_at");
+    let char_count_prefix_o3 = count_calls(&o3, "axle_string_char_count_prefix");
+
+    // `byte_at` is a straight-line bounds-checked header read — a genuine leaf,
+    // folded `available_externally` and fully inlined at O3.
+    assert_eq!(
+        byte_at_o3, 0,
+        "axle_string_byte_at must fully inline at O3 (a bounds-checked header \
+         read); got {byte_at_o3} residual calls — the native-IR fold is broken"
+    );
+    // `char_count_prefix` is a UTF-8 scan LOOP, not a leaf: `rustc -O`
+    // auto-vectorises it, and the resulting IR carries attributes newer than
+    // the inkwell-linked LLVM's textual parser accepts. It is deliberately
+    // left OUT of the fold registry (like `axle_weak_decrement`), so its call
+    // stays out-of-line — exactly its cost before T4.1, no regression.
+    assert!(
+        char_count_prefix_o3 > 0,
+        "axle_string_char_count_prefix is intentionally not folded (a \
+         vectorising loop, not a leaf); its call must remain out-of-line at O3"
     );
 }

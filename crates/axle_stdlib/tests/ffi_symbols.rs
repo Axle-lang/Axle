@@ -149,6 +149,14 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // called by the pure-Axle `std/io` / `std/text` classes. Defined
         // in `axle_runtime`.
         "axle_string_byte_len",
+        // Bounds-checked single-byte read (`strByteAt`) and UTF-8
+        // codepoint-count-over-a-byte-prefix (`strCharCountPrefix`), both
+        // bound in `axle/ffi/libc/cstr.axle` and called by the pure-Axle
+        // `std/text` string maths. `byte_at` also folds inline via the
+        // native-IR-leaf path; `char_count_prefix` stays out-of-line (a
+        // scan loop, not a leaf). Defined in `axle_runtime::marshal`.
+        "axle_string_byte_at",
+        "axle_string_char_count_prefix",
         // Free-side counterpart of `axle_string_byte_len`: releases an
         // owned `string` buffer (header + bytes + NUL) built by the
         // runtime. Codegen emits a call wherever a stdlib `.axle` body

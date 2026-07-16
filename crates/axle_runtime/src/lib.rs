@@ -89,7 +89,8 @@ pub static RUNTIME_METADATA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/r
 // textual-LLVM-IR blob: `axle_shared_free` / `axle_shared_downgrade` /
 // `axle_weak_upgrade` (`mem/shared_obj.rs`), `axle_string_free`
 // (`ffi/marshal/string_free.rs`), `axle_string_byte_len`
-// (`ffi/marshal/string_len.rs`) — each compiled standalone by `build.rs`
+// (`ffi/marshal/string_len.rs`) and `axle_string_byte_at`
+// (`ffi/marshal/byte_at.rs`) — each compiled standalone by `build.rs`
 // (`rustc --emit=llvm-ir -O -C panic=abort` for the host target).
 // `axle_weak_decrement` (`mem/refcount.rs`) deliberately stays out: stripped
 // of debug assertions its body is byte-identical to `axle_shared_free`'s, and

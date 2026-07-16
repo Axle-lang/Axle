@@ -42,6 +42,11 @@ const NATIVE_IR_LEAVES: &[(&str, &str, &str)] = &[
         "runtime_native_string_len.ll",
         "runtime-native-string-len",
     ),
+    (
+        "src/ffi/marshal/byte_at.rs",
+        "runtime_native_string_byte_at.ll",
+        "runtime-native-string-byte-at",
+    ),
 ];
 
 /// File name (relative to `$OUT_DIR`) of the generated

@@ -128,6 +128,35 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // `axle_string_byte_at(ptr, i) -> i32` — bounds-checked byte read
+    // (header length compare + conditional load). Same purity shape as
+    // `STRING_BYTE_LEN`: writes nothing, frees nothing, never throws
+    // (OOB → -1), always returns.
+    (
+        sym::STRING_BYTE_AT,
+        RuntimeAttrSet {
+            nounwind: true,
+            nofree: true,
+            willreturn: true,
+            readonly: true,
+            ..STUB
+        },
+    ),
+    // `axle_string_char_count_prefix(ptr, byte_end) -> i32` — O(1) header
+    // read plus a bounded scan over the (clamped) byte prefix. Same purity
+    // shape as `STRING_BYTE_LEN`: writes nothing, frees nothing, never
+    // throws, always returns (the scan is bounded by the string's own
+    // length, so it terminates).
+    (
+        sym::STRING_CHAR_COUNT_PREFIX,
+        RuntimeAttrSet {
+            nounwind: true,
+            nofree: true,
+            willreturn: true,
+            readonly: true,
+            ..STUB
+        },
+    ),
     // `axle_unhandled_exception` aborts the process — never
     // returns and never unwinds (a strict subset of "doesn't
     // unwind").
@@ -653,6 +682,26 @@ mod tests {
         assert!(!e.returns_noalias, "byte_len returns an i64, not a pointer");
         assert!(e.allocsize_args.is_none(), "byte_len is not an allocator");
         assert!(e.alloc_family.is_none(), "byte_len is not an allocator");
+    }
+
+    /// `axle_string_byte_at` / `axle_string_char_count_prefix` are pure
+    /// reads over a string's header + payload — `readonly`, `willreturn`,
+    /// `nofree`, `nounwind`, and no allocation-shaping column, exactly
+    /// like `axle_string_byte_len`. Locks the rows so the CSE lever the
+    /// stdlib's `.byteAt` / `.length` hot paths rely on can't silently
+    /// regress.
+    #[test]
+    fn string_byte_at_and_char_count_prefix_are_readonly_queries() {
+        for s in &[sym::STRING_BYTE_AT, sym::STRING_CHAR_COUNT_PREFIX] {
+            let e = entry(s);
+            assert!(e.readonly, "{s} is a pure read");
+            assert!(e.willreturn, "{s} is straight-line, always returns");
+            assert!(e.nofree, "{s} frees nothing");
+            assert!(e.nounwind, "{s} never unwinds");
+            assert!(!e.returns_noalias, "{s} returns an i32, not a pointer");
+            assert!(e.allocsize_args.is_none(), "{s} is not an allocator");
+            assert!(e.alloc_family.is_none(), "{s} is not an allocator");
+        }
     }
 
     /// The native-binding gate only fires for `readonly` rows, so the

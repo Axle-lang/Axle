@@ -131,6 +131,25 @@ pub const STRING_FREE: &str = "axle_string_free";
 /// probe issues and hoist the loop-invariant one.
 pub const STRING_BYTE_LEN: &str = "axle_string_byte_len";
 
+/// Bounds-checked byte read of an owned / literal `AxleString` at index
+/// `i` (`-1` for a negative `i` or one at or beyond the string's length).
+/// Like [`STRING_BYTE_LEN`], the accessor lives in the runtime because it
+/// owns the string layout; stdlib text code binds it via
+/// `@link_name("axle_string_byte_at")`. Backs `String.byteAt` — the
+/// primitive every hand-rolled parser (CSV / JSON / base64) scans through.
+/// A pure read — writes nothing, frees nothing, never throws, always
+/// returns — so its catalogue entry carries `readonly`.
+pub const STRING_BYTE_AT: &str = "axle_string_byte_at";
+
+/// UTF-8 codepoint count of the byte prefix `[0, byte_end)` of an owned /
+/// literal `AxleString` (continuation bytes `0b10xxxxxx` excluded,
+/// saturated to `i32::MAX`). Like [`STRING_BYTE_LEN`], the accessor lives
+/// in the runtime; stdlib text code binds it via
+/// `@link_name("axle_string_char_count_prefix")`. Backs `String.length` /
+/// `indexOf` / `substring`'s character-offset maths. A pure read, so its
+/// catalogue entry carries `readonly`.
+pub const STRING_CHAR_COUNT_PREFIX: &str = "axle_string_char_count_prefix";
+
 // Synchronization.
 pub const MUTEX_LOCK: &str = "axle_mutex_lock";
 pub const MUTEX_UNLOCK: &str = "axle_mutex_unlock";
