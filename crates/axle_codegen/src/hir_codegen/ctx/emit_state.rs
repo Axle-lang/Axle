@@ -362,6 +362,22 @@ pub(crate) struct BlockCaches<'ctx> {
     /// invalidated the entry — the prior store was consumed only by
     /// the `local_load_cache` store-forward, not by any LLVM load.
     pub(crate) pending_local_stores: HashMap<u32, inkwell::values::InstructionValue<'ctx>>,
+    /// Per-basic-block cache for `expr::args::array_arg_pointer`'s
+    /// non-lvalue spill: the entry alloca backing a computed (not
+    /// `Local` / `Param`) static-array argument, keyed by the
+    /// argument's `HirNodeId`. If the exact same expression node is
+    /// ever lowered a second time in the same block — a transform pass
+    /// can clone a subtree without minting fresh `HirNodeId`s
+    /// (`auto_vectorize`'s documented duplication contract is the one
+    /// place this already happens elsewhere in the pipeline) — this
+    /// reuses the first spill instead of allocating + storing again.
+    /// Sound regardless of why the repeat happened: the alloca lives
+    /// in the entry block (it dominates every block) and nothing else
+    /// ever writes through it, so the cached pointer stays valid for
+    /// as long as the cache entry itself does; block rotation and an
+    /// alias-leaking call still flush it defensively, same as
+    /// `gep_value_cache`.
+    pub(crate) array_arg_spill_cache: HashMap<axle_hir::HirNodeId, PointerValue<'ctx>>,
 }
 
 impl<'ctx> Default for BlockCaches<'ctx> {
@@ -387,6 +403,7 @@ impl<'ctx> Default for BlockCaches<'ctx> {
             arith_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
             cast_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
             pending_local_stores: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
+            array_arg_spill_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
         }
     }
 }

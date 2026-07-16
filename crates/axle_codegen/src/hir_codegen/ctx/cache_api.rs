@@ -1,7 +1,7 @@
 //! Block-scoped value caches kept on `ProgramCodegen.state` —
 //! short-circuit redundant local loads, heap-pointer reads, GEP
 //! addresses, GEP-stored values, and integer-arith results within a
-//! single basic block.
+//! single basic block. Sibling API: [`super::cache_api_array_spill`].
 //!
 //! Each cache is keyed on SSA-value identity (where applicable) and
 //! invalidated by:

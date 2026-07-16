@@ -5,9 +5,9 @@
 //! - [`BlockCacheRegistry::rotate_for_new_block`] flushes every
 //!   **per-block** cache (`local_load_cache`, `heap_ptr_cache`,
 //!   `gep_cache`, `gep_value_cache`, `field_load_cache`, `arith_cache`,
-//!   `cast_cache`, `pending_local_stores`) on a basic-block change,
-//!   leaving the function-scoped caches intact — their entries are
-//!   dominator-stable across blocks.
+//!   `cast_cache`, `pending_local_stores`, `array_arg_spill_cache`) on a
+//!   basic-block change, leaving the function-scoped caches intact —
+//!   their entries are dominator-stable across blocks.
 //! - [`BlockCacheRegistry::clear_all_fn_scope_caches`] flushes every
 //!   **function-scoped** cache (`heap_ptr_cache_fn`) on an alias-leaking
 //!   call, where even a dominator-stable pointer is suspect (the callee
@@ -58,6 +58,7 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
         self.state.caches.arith_cache.clear();
         self.state.caches.cast_cache.clear();
         self.state.caches.pending_local_stores.clear();
+        self.state.caches.array_arg_spill_cache.clear();
         // `heap_ptr_cache_fn` deliberately untouched — see field doc.
     }
 
@@ -97,7 +98,7 @@ mod tests {
     use crate::hir_codegen::ctx::emit_state::HeapPtrSlot;
 
     /// Smoke check the rotate path empties the per-block caches.
-    /// A regression that adds a sixth per-block cache and forgets
+    /// A regression that adds one more per-block cache and forgets
     /// to wire it through `rotate_for_new_block` would still leave
     /// stale entries reachable from the next block — the assertion
     /// below would catch that as soon as the new field is poked.
@@ -121,6 +122,7 @@ mod tests {
         assert!(state.caches.arith_cache.is_empty());
         assert!(state.caches.cast_cache.is_empty());
         assert!(state.caches.pending_local_stores.is_empty());
+        assert!(state.caches.array_arg_spill_cache.is_empty());
         // Function-scoped cache must NOT be flushed.
         let _ = HeapPtrSlot::Local(0);
     }

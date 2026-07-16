@@ -176,9 +176,25 @@ fn array_arg_pointer<'ctx>(
             }
         }
         _ => {
+            // A computed (non-lvalue) array temp. If this exact
+            // argument node is lowered again in the same block — a
+            // transform pass can clone a subtree without minting fresh
+            // `HirNodeId`s (`auto_vectorize`'s documented duplication
+            // contract is the one place this already happens) — the
+            // cached alloca is reused instead of spilling a second time.
+            // Sound regardless of why the repeat happened: the alloca
+            // lives in the entry block (dominates every block in the
+            // function) and nothing else ever writes through it, so the
+            // cached pointer's content stays exactly what this node
+            // evaluates to for as long as the entry survives.
+            if let Some(ptr) = cg.cached_array_arg_spill(arg.id) {
+                return Ok(ptr.into());
+            }
             let v = cg.lower_expr(arg)?;
             let ty = v.get_type();
-            Ok(cg.entry_alloca_init(ty, v, labels::LL_ADDROF_TMP)?.into())
+            let ptr = cg.entry_alloca_init(ty, v, labels::LL_ADDROF_TMP)?;
+            cg.record_array_arg_spill(arg.id, ptr);
+            Ok(ptr.into())
         }
     }
 }
