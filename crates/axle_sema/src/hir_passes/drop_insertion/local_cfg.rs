@@ -15,6 +15,12 @@
 //! value-position block / short-circuit — where a shallow leaf scan could
 //! not be exact), returns `None`, and the caller falls back to the
 //! flow-insensitive floor.
+//!
+//! Sibling structured-HIR → [`CfgGraph`] builder:
+//! [`hir_analyses::bounds_redundancy::scan`](crate::hir_analyses::bounds_redundancy::scan).
+//! The two model the same `if` / `while` / nested-block control flow onto the
+//! kernel graph for different payloads (slot-lattice effects here, index-access
+//! records there); keep their control-flow modelling in step.
 
 use std::collections::HashMap;
 

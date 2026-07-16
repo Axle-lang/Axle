@@ -7,9 +7,11 @@
  *
  * The byte-level operations (search, comparison, slicing by character
  * index, formatting, the polynomial hash) are pure Axle, built on the
- * `byteAt` primitive and a `strByteLen` O(1) header read. What stays native is
- * what cannot be reproduced byte-for-byte without the runtime:
- * `byteAt` / `stringFromBytes` / `__string_concat` (the raw bridges),
+ * `byteAt` primitive (`strByteAt`) and a `strByteLen` O(1) header read —
+ * both `@link_name` bindings straight to the runtime, which owns the
+ * string layout. What stays native (a Rust `#[axle_native]` shim) is
+ * what cannot be reproduced byte-for-byte without it:
+ * `stringFromBytes` / `__string_concat` (the raw bridges),
  * Unicode whitespace (`isBlank` / `trim*`) and case folding
  * (`toLowerCase` / `toUpperCase`), and IEEE-754 float parse / format
  * (`parseF64` / `__f64ToString`); the integer / bool parsers trim
@@ -17,7 +19,7 @@
  */
 
 // Cross-module `use` resolves at stdlib-build time.
-use std::ffi::libc::cstr::strByteLen;                  // O(1) byte length of a `string`
+use std::ffi::libc::cstr::{strByteLen, strByteAt, strCharCountPrefix}; // O(1) byte length / bounds-checked byte / char-count reads
 use std::ffi::libc::mem::{libc_memcpy};                // buffer-to-buffer copy
 use std::core::bytes::{putByte, putStr, bytesMatchAt}; // shared byte primitives
 use std::core::ascii::toLowerAscii;                    // ASCII case fold
@@ -71,17 +73,20 @@ fn bufferAddr(buf : i8[]) : i64 {
     }
 }
 
-// ─── Raw byte / character primitives (native) ───────────────
+// ─── Raw byte / character primitives ────────────────────────
 
 /**
  * Raw byte 0..255 at byte-index `i`, or -1 if out of range. The
- * primitive every hand-rolled scanner builds on — necessarily native,
- * as it is the only way to read a `string`'s underlying bytes.
+ * primitive every hand-rolled scanner builds on; backed directly by the
+ * runtime's bounds-checked accessor (`strByteAt`) since the runtime owns
+ * the string layout.
  *
  * @param s    string to read
  * @param i    byte offset into `s`, `0`-based
  */
-native fn __stringByteAt(s : string, i : i64) : i32;
+fn __stringByteAt(s : string, i : i64) : i32 {
+    return strByteAt(s, i);
+}
 
 /**
  * Runtime helper backing `a + b` when either operand is a string. The
@@ -233,14 +238,17 @@ fn __txtSubstr(s : string, start : i64, end : i64) : string {
 
 /**
  * Count of UTF-8 characters in `[0, byteEnd)` — every byte that is not
- * a continuation byte (`0b10xxxxxx`) starts a new character. Native: one
- * pass over the byte slice, not a per-byte `byteAt` FFI loop (which made
+ * a continuation byte (`0b10xxxxxx`) starts a new character. Backed by
+ * the runtime's O(1) header read + one pass over the byte slice
+ * (`strCharCountPrefix`), not a per-byte `byteAt` FFI loop (which made
  * `length` / `indexOf` / `substring` O(n) function calls on the length).
  *
  * @param s         source string
  * @param byteEnd   exclusive end byte offset of the prefix to count
  */
-native fn __charCountPrefix(s : string, byteEnd : i64) : i32;
+fn __charCountPrefix(s : string, byteEnd : i64) : i32 {
+    return strCharCountPrefix(s, byteEnd);
+}
 
 /**
  * Byte offset of the `charIdx`-th character in `s` (whose byte length

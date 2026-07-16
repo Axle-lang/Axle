@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// Blocking-offload fan-in: a dozen concurrent DNS lookups — each one a
+// worker-pool offload, see axle_runtime::coro::offload — are all started
+// before any is awaited, then drained in order. The pool's default worker
+// count is smaller than the fan-out below, so some lookups must queue behind
+// others; a lost completion notification (see coro_scheduler's idle park)
+// would leave a later await parked forever instead of returning promptly.
+
+use std::dns::dnsResolveAsync;
+
+fn main() : i32 {
+    let futures : Future<string>[12];
+    try {
+        for (i of 0..12) {
+            futures[i] = dnsResolveAsync("localhost");
+        }
+    } catch e : IOException {
+        return 1;
+    }
+
+    let resolved : i32 = 0;
+    for (i of 0..12) {
+        try {
+            let ip : string = await futures[i];
+            if (ip.equals("127.0.0.1") || ip.equals("::1")) {
+                resolved = resolved + 1;
+            }
+        } catch e : IOException {
+            return 1;
+        }
+    }
+
+    if (resolved != 12) { return 2; }
+    return 0;
+}

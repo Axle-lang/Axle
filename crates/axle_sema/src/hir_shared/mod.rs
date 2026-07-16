@@ -14,12 +14,17 @@
 //! - [`ownership_facts`] — [`ownership_facts::OwnershipFacts`]: the one
 //!   call-target → `FunctionId` resolver + per-parameter `own` ownership
 //!   table, built once from the program.
+//! - [`param_capture`] — [`param_capture::captured_params`]: the one
+//!   escape / capture walk, read by the `Consumes`/`Borrows` refcount
+//!   convention (check phase) and the `readonly`/`writeonly`/`nocapture`
+//!   ABI-attribute stamp (analyses phase).
 //! - [`string_facts`] — the shared owned-`String` producer predicate.
 //! - [`schedule_report`] — the one sink turning a scheduler
 //!   [`OrderError`](axle_sema_kernel::pass::OrderError) into an internal
 //!   diagnostic.
 
 pub(crate) mod ownership_facts;
+pub(crate) mod param_capture;
 pub(crate) mod reclaim_facts;
 pub(crate) mod schedule_report;
 pub(crate) mod string_facts;

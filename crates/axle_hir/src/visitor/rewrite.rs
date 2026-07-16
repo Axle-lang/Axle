@@ -167,6 +167,7 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::ArrayMove(_)
         | HirStmtKind::NestedItem(_)
         | HirStmtKind::Error => {}
     }
@@ -265,6 +266,7 @@ pub fn rewrite_value_blocks_in_stmt<V: HirStmtRewrite + ?Sized>(v: &mut V, stmt:
         | HirStmtKind::Block(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::ArrayMove(_)
         | HirStmtKind::NestedItem(_)
         | HirStmtKind::Error => {}
     }

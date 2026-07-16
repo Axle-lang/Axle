@@ -1,5 +1,8 @@
 // StringBuilder benchmark #1 — C++ reference (std::string::append).
 // Shared logic with append.axle / append.rs — see the .axle file.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o append_cpp_o3 append.cpp
 
 #include <cstdint>
 #include <iostream>

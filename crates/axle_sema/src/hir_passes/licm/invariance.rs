@@ -1,16 +1,24 @@
 //! Loop-invariance analysis for LICM.
 //!
-//! Two questions, answered over a loop body: which locals / params does
+//! Three questions, answered over a loop body: which locals / params does
 //! the body *change or own* (so a value built from them is not invariant)
-//! — [`collect`] — and is a given initialiser a pure, non-trapping
-//! arithmetic tree whose operands all come from **outside** the loop —
-//! [`is_hoistable_init`] + [`operands_all_external`].
+//! — [`collect`] — is a given initialiser a pure, non-trapping arithmetic
+//! tree whose operands all come from **outside** the loop —
+//! [`is_hoistable_init`] + [`operands_all_external`] — and is a `Call`
+//! target proven pure and non-throwing, so the whole call may join it —
+//! [`is_hoistable_call`]. [`extract_subexprs`] is the wider-tree sibling
+//! of the whole-`let` hoist: it pulls a hoistable arithmetic sub-term out
+//! of a larger, still-variant expression instead of requiring the whole
+//! statement to qualify.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use axle_ast::Mutability;
+use axle_hir::analysis::{MemoryEffect, PurityInfo};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ArithOp, HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId, ParamId,
+    ArithOp, FunctionId, HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind,
+    HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
 };
 
 use axle_hir::record_binding_write;
@@ -164,22 +172,27 @@ fn computes_something(e: &HirExpr) -> bool {
     }
 }
 
-/// `true` when the loop body can write memory that a hoisted load might
-/// read, or hand its address to something that can.
+/// `true` when the loop body can write memory that a hoisted load — or a
+/// hoisted pure call — might read or be reordered around.
 ///
 /// `record_binding_write` — the analysis behind `LoopDeps` — deliberately
 /// ignores writes *through* a binding: `obj.f = …`, `arr[i] = …`, `*p = …`
 /// never enter `mutated_locals`. So a load hoist cannot lean on it. This
 /// is the sub-approximation that replaces the alias analysis Axle does not
 /// have: refuse the hoist whenever the body holds a store to a place, a
-/// call (which may write through any pointer it was handed), an `&x` whose
-/// address may be written through, or an allocation (whose constructor
-/// runs arbitrary code).
+/// call that is not itself [`is_hoistable_call`] (an opaque call may write
+/// through any pointer it was handed), an `&x` whose address may be
+/// written through, or an allocation (whose constructor runs arbitrary
+/// code). A call already proven pure is not itself a write — otherwise no
+/// body containing the very call under consideration could ever hoist it.
 ///
 /// Coarse on purpose. The cost of a false `true` is a missed hoist; the
 /// cost of a false `false` is reading a stale value.
-pub(super) fn body_writes_memory(body: &HirBlock) -> bool {
-    let mut f = MemoryWriteFinder { found: false };
+pub(super) fn body_writes_memory(body: &HirBlock, facts: HoistFacts) -> bool {
+    let mut f = MemoryWriteFinder {
+        facts,
+        found: false,
+    };
     f.visit_block(body);
     f.found
 }
@@ -189,17 +202,21 @@ pub(super) fn body_writes_memory(body: &HirBlock) -> bool {
 /// sharing its [`MemoryWriteFinder`]. Used for a C-style `for`'s `update`
 /// slot, which sits outside `body.stmts` yet may store through a place or
 /// call before the next iteration.
-pub(super) fn expr_writes_memory(expr: &HirExpr) -> bool {
-    let mut f = MemoryWriteFinder { found: false };
+pub(super) fn expr_writes_memory(expr: &HirExpr, facts: HoistFacts) -> bool {
+    let mut f = MemoryWriteFinder {
+        facts,
+        found: false,
+    };
     f.visit_expr(expr);
     f.found
 }
 
-struct MemoryWriteFinder {
+struct MemoryWriteFinder<'a> {
+    facts: HoistFacts<'a>,
     found: bool,
 }
 
-impl MemoryWriteFinder {
+impl MemoryWriteFinder<'_> {
     fn is_place(lvalue: &axle_hir::HirLValue) -> bool {
         matches!(
             lvalue,
@@ -210,7 +227,7 @@ impl MemoryWriteFinder {
     }
 }
 
-impl HirVisit for MemoryWriteFinder {
+impl HirVisit for MemoryWriteFinder<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if self.found {
             return;
@@ -219,11 +236,12 @@ impl HirVisit for MemoryWriteFinder {
             HirExprKind::Assign(a) => Self::is_place(&a.target),
             HirExprKind::Compound(c) => Self::is_place(&c.target),
             HirExprKind::IncDec(d) => Self::is_place(&d.target),
-            // A call may write through any pointer reachable from its
-            // arguments, or through a global. An `&x` lets someone else do
-            // the same. An allocation runs a constructor.
-            HirExprKind::Call(_)
-            | HirExprKind::AddrOf(_)
+            // An opaque call may write through any pointer reachable from
+            // its arguments, or through a global; one already proven pure
+            // (`is_hoistable_call`) cannot. An `&x` lets someone else write
+            // through it. An allocation runs a constructor.
+            HirExprKind::Call(_) => !is_hoistable_call(expr, self.facts),
+            HirExprKind::AddrOf(_)
             | HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)
             | HirExprKind::ArenaAlloc(_)
@@ -269,11 +287,175 @@ impl HirVisit for ExternalCheck<'_> {
     }
 }
 
+/// The whole-program purity / may-throw facts a `Call` hoist needs,
+/// bundled since both travel together from [`super::run`] into every
+/// loop-kind hoist helper (CONV-014). `Copy` — two shared references,
+/// cheap to pass by value down the hoist call chain.
+#[derive(Clone, Copy)]
+pub(super) struct HoistFacts<'a> {
+    pub purity: &'a HashMap<FunctionId, PurityInfo>,
+    pub may_throw: &'a HashSet<FunctionId>,
+}
+
+/// `true` when `e` is a `Call` to a top-level function proven pure — no
+/// observable memory effect at all (`MemoryEffect::None`, the same
+/// verdict that earns codegen's `memory(none)` attribute) — and proven
+/// never to propagate an exception. Both facts come from the snapshot
+/// [`super::run`] takes of the canonical `hir_analyses::purity` /
+/// `may_throw` passes; a callee missing from `facts.purity` (not yet
+/// classified pure) fails conservatively, exactly like one present in
+/// `facts.may_throw` — the worst case is a missed hoist, never a moved
+/// side effect or a swallowed exception. The call's arguments are
+/// checked for loop invariance by the caller via
+/// [`operands_all_external`], which already descends into a `Call`'s
+/// `args`; this predicate judges only the callee itself.
+pub(super) fn is_hoistable_call(e: &HirExpr, facts: HoistFacts) -> bool {
+    let HirExprKind::Call(call) = &e.kind else {
+        return false;
+    };
+    let Some(fid) = call.target.referenceable_function_id() else {
+        return false;
+    };
+    facts
+        .purity
+        .get(&fid)
+        .is_some_and(|p| p.memory_effect == MemoryEffect::None)
+        && !facts.may_throw.contains(&fid)
+}
+
+/// Extract a loop-invariant pure-arithmetic sub-expression buried inside
+/// a larger, still-variant term of a *kept* top-level statement — the
+/// wider-tree sibling of the whole-`let` hoist [`is_hoistable_init`]
+/// already performs. `let y = w*h + i;`, with `i` the induction, leaves
+/// behind a fresh preheader `let _licm = w*h;` and rewrites the kept
+/// statement to `let y = _licm + i;` — `w*h` is computed once, `i`'s
+/// contribution is still added every iteration.
+///
+/// The search never leaves the trivial-leaf family
+/// ([`HirExpr::trivial_leaf_children_mut`]) [`is_hoistable_init`] is
+/// itself built on: a `Call` / `Field` / `Index` / `Match` boundary is
+/// never crossed, so a pattern-bound or nested-loop-scoped local hidden
+/// past that boundary can never be mistaken for an outside-the-loop
+/// operand. Only `VariableDecl` / `Expression` top-level statements are
+/// scanned — the same top-level-only scope the whole-`let` hoist keeps —
+/// and each statement's own top-level value is never itself a
+/// candidate (that is the whole-`let` hoist's job); only a genuine
+/// proper sub-term qualifies.
+pub(super) fn extract_subexprs(
+    body: &mut HirBlock,
+    deps: &LoopDeps,
+    minter: &mut crate::hir_passes::LocalMinter,
+    ids: &mut NodeIdAllocator,
+) -> Vec<HirStmt> {
+    let mut hoisted = Vec::new();
+    for stmt in &mut body.stmts {
+        extract_from_stmt(stmt, deps, minter, ids, &mut hoisted);
+    }
+    hoisted
+}
+
+fn extract_from_stmt(
+    stmt: &mut HirStmt,
+    deps: &LoopDeps,
+    minter: &mut crate::hir_passes::LocalMinter,
+    ids: &mut NodeIdAllocator,
+    hoisted: &mut Vec<HirStmt>,
+) {
+    match &mut stmt.kind {
+        HirStmtKind::VariableDecl(vd) => {
+            if let Some(init) = &mut vd.init {
+                extract_children(init, deps, minter, ids, hoisted);
+            }
+        }
+        HirStmtKind::Expression(e) => extract_children(e, deps, minter, ids, hoisted),
+        _ => {}
+    }
+}
+
+/// Search strictly *below* `expr` — `expr` is the statement's own
+/// top-level value, already judged (accepted or rejected) by the
+/// whole-`let` hoist, so it is never re-considered here; only a proper
+/// descendant can be extracted.
+fn extract_children(
+    expr: &mut HirExpr,
+    deps: &LoopDeps,
+    minter: &mut crate::hir_passes::LocalMinter,
+    ids: &mut NodeIdAllocator,
+    hoisted: &mut Vec<HirStmt>,
+) {
+    if let Some(children) = expr.trivial_leaf_children_mut() {
+        for child in children {
+            extract_from_expr(child, deps, minter, ids, hoisted);
+        }
+    }
+}
+
+/// Depth-first search for the maximal hoistable sub-tree: a node
+/// qualifying under [`is_hoistable_init`] + [`operands_all_external`] is
+/// extracted whole (its own children are never separately reconsidered);
+/// otherwise the search continues into its `trivial_leaf_children_mut` —
+/// the same family boundary `is_hoistable_init` is built on.
+fn extract_from_expr(
+    expr: &mut HirExpr,
+    deps: &LoopDeps,
+    minter: &mut crate::hir_passes::LocalMinter,
+    ids: &mut NodeIdAllocator,
+    hoisted: &mut Vec<HirStmt>,
+) {
+    if is_hoistable_init(expr) && operands_all_external(expr, deps) {
+        hoist_in_place(expr, minter, ids, hoisted);
+        return;
+    }
+    if let Some(children) = expr.trivial_leaf_children_mut() {
+        for child in children {
+            extract_from_expr(child, deps, minter, ids, hoisted);
+        }
+    }
+}
+
+/// Replace `expr` in place with a read of a freshly minted temporary,
+/// pushing `let _licm = <original expr>;` onto `hoisted`. The moved
+/// subtree keeps its own `HirNodeId`s (no clone, no duplication); only
+/// the replacement `Local` read is a genuinely new node, minted from
+/// `ids` exactly as every other post-lowering rewrite mints one.
+fn hoist_in_place(
+    expr: &mut HirExpr,
+    minter: &mut crate::hir_passes::LocalMinter,
+    ids: &mut NodeIdAllocator,
+    hoisted: &mut Vec<HirStmt>,
+) {
+    let span = expr.span;
+    let ty = expr.ty.clone();
+    let local = minter.fresh(|_| "_licm".to_string(), ty.clone(), span);
+    let init = std::mem::replace(
+        expr,
+        HirExpr::new(ids.fresh(), span, ty.clone(), HirExprKind::Local(local)),
+    );
+    hoisted.push(HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local,
+            name: "_licm".to_string(),
+            ty,
+            init: Some(init),
+            mutability: Mutability::Mutable,
+        }),
+        span,
+    ));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirNodeId, HirType};
+
+    /// An empty purity / may-throw snapshot — every `Call` in these
+    /// fixtures is therefore judged opaque (not proven pure), matching
+    /// the pre-`hir_analyses::purity` default a real compile would see
+    /// for an unclassified callee.
+    fn no_facts() -> (HashMap<FunctionId, PurityInfo>, HashSet<FunctionId>) {
+        (HashMap::new(), HashSet::new())
+    }
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(
@@ -413,13 +595,23 @@ mod tests {
     #[test]
     fn test_expr_writes_memory_false_for_pure_update() {
         // `i = i + 1` writes only a local binding, no memory place.
+        let (purity, may_throw) = no_facts();
+        let facts = HoistFacts {
+            purity: &purity,
+            may_throw: &may_throw,
+        };
         let update = assign(4, arith(ArithOp::Add, local(4), local(9)));
-        assert!(!expr_writes_memory(&update));
+        assert!(!expr_writes_memory(&update, facts));
     }
 
     #[test]
     fn test_expr_writes_memory_true_for_store_through_place() {
         // `*p = v` stores through a place — a hoisted load could go stale.
+        let (purity, may_throw) = no_facts();
+        let facts = HoistFacts {
+            purity: &purity,
+            may_throw: &may_throw,
+        };
         let store = HirExpr::new(
             HirNodeId::new(0),
             Span::new(0, 1),
@@ -429,7 +621,7 @@ mod tests {
                 value: Box::new(local(2)),
             }),
         );
-        assert!(expr_writes_memory(&store));
+        assert!(expr_writes_memory(&store, facts));
     }
 
     #[test]

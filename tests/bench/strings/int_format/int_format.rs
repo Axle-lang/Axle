@@ -1,5 +1,5 @@
 // StringBuilder benchmark #2 — Rust reference (String + i64::to_string).
-// Shared logic with int.axle / int.cpp — see the .axle file.
+// Shared logic with int_format.axle / int_format.cpp — see the .axle file.
 
 fn main() {
     let n: i64 = 500_000;

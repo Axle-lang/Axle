@@ -42,6 +42,11 @@ const NATIVE_IR_LEAVES: &[(&str, &str, &str)] = &[
         "runtime_native_string_len.ll",
         "runtime-native-string-len",
     ),
+    (
+        "src/ffi/marshal/byte_at.rs",
+        "runtime_native_string_byte_at.ll",
+        "runtime-native-string-byte-at",
+    ),
 ];
 
 /// File name (relative to `$OUT_DIR`) of the generated
@@ -344,6 +349,15 @@ fn emit_bitcode(
 ) -> Result<Vec<u8>, String> {
     use axle_codegen::Compiler;
 
+    // Per-module compiles stay at the default `O0` — see the matching
+    // comment in `axle_stdlib/build.rs::emit_stdlib_artifacts`: a level
+    // above `O0` on the (default) host target stamps `target-cpu` /
+    // `target-features` function attributes sourced from the *build*
+    // machine (`Compiler::host_tuned_cpu_attrs`), which would bake the
+    // CI/build machine's CPU model into the shipped `runtime.bc`. Only the
+    // merge below is raised to `-Os`: `merge_bitcodes` never stamps a
+    // per-fn target attribute, so its `default<Os>` pass pipeline shrinks
+    // the merged blob without that portability hazard.
     let mut per_module: Vec<Vec<u8>> = Vec::with_capacity(compiled.len());
     for (module_path, hir, _trait_throws) in compiled {
         let mut mangled = hir.clone();
@@ -355,6 +369,7 @@ fn emit_bitcode(
     }
     let refs: Vec<&[u8]> = per_module.iter().map(|v| v.as_slice()).collect();
     Compiler::new("axle_runtime")
+        .with_opt_level(axle_codegen::OptLevel::Os)
         .merge_bitcodes(&refs)
         .map_err(|errs| format!("merge_bitcodes: {:?}", errs))
 }

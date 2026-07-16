@@ -3,14 +3,20 @@
 //! Only the operations that cannot be reproduced byte-for-byte in
 //! pure Axle stay here:
 //!
-//! - `stringFromBytes` / `__string_concat` / `__stringByteAt` — the
-//!   raw bridges between libc buffers and owned `string`s (and the
-//!   byte primitive every pure-Axle scanner reads through).
+//! - `stringFromBytes` / `__string_concat` — the raw bridges between
+//!   libc buffers and owned `string`s.
 //! - Unicode-sensitive ops: `__stringIsBlank`, `__stringTrim*`,
 //!   `__stringToLowerCase` / `__stringToUpperCase`.
 //! - Parsing that trims Unicode whitespace (`parseI32` / `parseI64` /
 //!   `parseBool`) and IEEE-754 parse / format (`parseF64` /
 //!   `__f64ToString`).
+//!
+//! The `byteAt` primitive and the UTF-8 character-count scan it backs
+//! (`length` / `indexOf` / `substring`) are runtime leaves
+//! (`axle_string_byte_at` / `axle_string_char_count_prefix` in
+//! `axle_runtime::marshal`), reached from `axle/text/text.axle` via
+//! `@link_name`, not a Rust shim here — the runtime already owns the
+//! string layout (header + payload) those reads decode.
 //!
 //! Everything else — search, comparison, character-index slicing,
 //! formatting, the polynomial hash, and the `StringBuilder` class —
@@ -44,20 +50,6 @@ fn __axle_stdlib_text___string_concat(a: AxleString, b: AxleString) -> AxleStrin
         head.copy_from_slice(ab);
         tail.copy_from_slice(bb);
     })
-}
-
-/// `std/text::__charCountPrefix(s, byteEnd) : i32` — UTF-8 character count
-/// of `s[0, byteEnd)`: the bytes that are not continuation bytes
-/// (`0b10xxxxxx`). One pass over the borrowed slice; backs `length`,
-/// `indexOf`/`lastIndexOf`, and the `substring` character-offset maths.
-#[axle_native]
-fn __axle_stdlib_text___charCountPrefix(s: AxleString, byte_end: i64) -> i32 {
-    let bytes = s.as_bytes();
-    let end = (byte_end.max(0) as usize).min(bytes.len());
-    let count = bytes[..end].iter().filter(|&&b| b & 0xC0 != 0x80).count();
-    // The Axle surface types the character count as `i32`; saturate rather
-    // than wrap to a negative for a (pathological, > 2 GB) string.
-    count.min(i32::MAX as usize) as i32
 }
 
 /// `std/text::__txtFormatDecimal(v : i64) : string` — base-10 text of a
@@ -152,26 +144,6 @@ fn __axle_stdlib_text_stringFromBytes(buf: *const u8, len: i64) -> AxleString {
         Ok(_) => AxleString::from_bytes(slice),
         Err(_) => AxleString::from_rust(String::from_utf8_lossy(slice).into_owned()),
     }
-}
-
-/// Raw-byte indexer: returns the byte at byte-index `i` in `s` as
-/// `0..255`, or `-1` if out of range. Distinct from `charAt` which
-/// walks UTF-8 codepoints — `byteAt` is the primitive every
-/// hand-rolled parser (CSV, JSON, base64, …) uses to scan the
-/// underlying buffer, and the foundation the pure-Axle string
-/// operations read through.
-#[axle_native]
-fn __axle_stdlib_text___stringByteAt(s: AxleString, i: i64) -> i32 {
-    if i < 0 {
-        return -1;
-    }
-    // `as_bytes` is an O(1) header-length view; `as_str` would re-validate
-    // the WHOLE string as UTF-8 on every call, making every per-byte scan
-    // (`length`, `reverse`, `hashCode`, `indexOf`, …) O(n²) on the length.
-    s.as_bytes()
-        .get(i as usize)
-        .map(|b| *b as i32)
-        .unwrap_or(-1)
 }
 
 // ─── Unicode-sensitive classification / case ────────────────
@@ -457,27 +429,6 @@ mod tests {
         // subnormal needs ~324 leading zero digits after the decimal point.
         let v = 5e-324f64;
         assert_eq!(__axle_stdlib_text___f64ToString(v).as_str(), v.to_string());
-    }
-
-    #[test]
-    fn byte_at_reads_raw_bytes() {
-        assert_eq!(__axle_stdlib_text___stringByteAt(s("AB"), 0), 65);
-        assert_eq!(__axle_stdlib_text___stringByteAt(s("AB"), 2), -1);
-        // Multibyte: byteAt is raw bytes, not codepoints (é = C3 A9).
-        assert_eq!(__axle_stdlib_text___stringByteAt(s("é"), 0), 0xC3);
-        assert_eq!(__axle_stdlib_text___stringByteAt(s("é"), 1), 0xA9);
-    }
-
-    #[test]
-    fn char_count_prefix_counts_codepoints() {
-        // ASCII: char count == byte count.
-        assert_eq!(__axle_stdlib_text___charCountPrefix(s("hello"), 5), 5);
-        // Multibyte: "héllo" = h é(2) l l o = 6 bytes, 5 chars.
-        assert_eq!(__axle_stdlib_text___charCountPrefix(s("héllo"), 6), 5);
-        // Prefix stops mid-string; byteEnd clamps to len and floors at 0.
-        assert_eq!(__axle_stdlib_text___charCountPrefix(s("hello"), 3), 3);
-        assert_eq!(__axle_stdlib_text___charCountPrefix(s("hello"), 99), 5);
-        assert_eq!(__axle_stdlib_text___charCountPrefix(s("hello"), -1), 0);
     }
 
     #[test]

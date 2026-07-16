@@ -34,19 +34,24 @@ pub enum SlotClass {
 /// the callee owns move-in (a collection mutator storing an owned
 /// `string` / owned class element), consuming the source binding.
 ///
-/// Orthogonal to [`OwnershipKind::Owned`] on purpose: `Owned` is read by
-/// escape analysis, `drop_insertion::collect_moved_out`, and
-/// `ffi_string_ownership`, so promoting a collection parameter to `own`
-/// would perturb those passes. This bare signal is stamped by the
-/// per-instantiation reclaim rewrite and read **only** by the E0501
-/// consume site (`hir_checks::ownership::flow::diagnostics`), which
-/// transitions the argument to `Consumed` so a later read fires
-/// `use_after_consume`. A two-variant enum, not a `bool` (CONV-015).
+/// Orthogonal to [`OwnershipKind::Owned`] on purpose: promoting a collection
+/// parameter to `own` would perturb `drop_insertion::collect_moved_out` and
+/// `ffi_string_ownership`, which key off `Owned` for their own dispositions.
+/// This bare signal is stamped by the per-instantiation reclaim rewrite and
+/// read by two consumers: the E0501 consume site
+/// (`hir_checks::ownership::flow::diagnostics`), which transitions the
+/// argument to `Consumed` so a later read fires `use_after_consume`; and the
+/// escape / stack-promotion pass
+/// (`hir_shared::ownership_facts::OwnershipFacts::moves_into_container`),
+/// which keeps a `HeapAlloc` moved into the slot heap-resident so each stored
+/// element is a distinct allocation. A two-variant enum, not a `bool`
+/// (CONV-015).
 ///
-/// Stamped for move-in dispositions (`FreeString`; `DtorThenFree` once
-/// owned-class collections land) — **never** a co-owned `Shared<U>`
-/// element, whose store inc's the source (the caller keeps its
-/// reference), so consuming it would break co-ownership.
+/// Stamped for move-in dispositions — an owned `string` (freed per-slot at
+/// teardown) and an owned-class element (consumed so the moved-in instance is
+/// not stack-promoted) — **never** a co-owned `Shared<U>` element, whose
+/// store inc's the source (the caller keeps its reference), so consuming it
+/// would break co-ownership.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ContainerMove {
     /// The argument is not moved into an owned container slot.
@@ -55,6 +60,43 @@ pub enum ContainerMove {
     /// The argument is moved into a move-in owned container slot — the
     /// source binding is consumed at the call site.
     Consumes,
+}
+
+/// The per-parameter refcount calling convention for a strong-refcounted
+/// `Shared<T>` (`HeapShared` / `Nullable<HeapShared>`) argument — whether the
+/// callee **retains** its argument (co-owns it past return) or merely
+/// **borrows** it for the duration of the call.
+///
+/// The default is [`Consumes`](ParamRcConvention::Consumes): a callee is
+/// assumed to take co-ownership (store the reference into a field / element,
+/// return it, spawn it, …), so the caller passes an owned reference and every
+/// balancing `RefcountInc` the store side needs is emitted. This is the sound
+/// floor — a HIR built without the stamping pass, or a param whose retention
+/// cannot be ruled out, keeps `Consumes` and every refcount node stays in
+/// place.
+///
+/// [`Borrows`](ParamRcConvention::Borrows) is a *downgrade* stamped by
+/// `hir_passes::param_rc_convention` **only** when the callee provably never
+/// retains the argument (it escapes through no channel — no field / element
+/// store, return, throw, `spawn`, closure capture, `own ↔ Shared` transition,
+/// address-of, or pass to a retaining callee) **and** every call site passes a
+/// reference that dominates the call (a stable caller binding that outlives
+/// it). Under those two proofs the callee's would-be inc-on-retain /
+/// dec-on-owning-path is net-zero, so `refcount_balance` and the codegen
+/// refcount emitter skip it on both sides. A wrong `Borrows` is a
+/// use-after-free — the skipped dec frees a still-referenced block — so the
+/// stamp is only ever applied on the proof, never on the absence of evidence.
+/// A two-variant enum, not a `bool` (CONV-015).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ParamRcConvention {
+    /// The callee may co-own the argument past return — the sound default.
+    /// Every refcount node the retain / release accounting needs is emitted.
+    #[default]
+    Consumes,
+    /// The callee provably borrows the argument for the call only, and both
+    /// the non-retention and caller-dominance proofs held — the net-zero
+    /// inc/dec pair is elided on both sides.
+    Borrows,
 }
 
 /// One parameter of a function — resolved name, type, ownership, id.
@@ -70,6 +112,14 @@ pub struct HirParameter {
     /// rewrite, read only by the E0501 consume site. See [`ContainerMove`].
     #[serde(default)]
     pub container_move: ContainerMove,
+    /// The refcount calling convention for a strong-refcounted `Shared<T>`
+    /// argument — `Consumes` (the sound default: the callee may co-own it) or
+    /// `Borrows` (proven non-retaining + caller-dominated, so the net-zero
+    /// refcount pair is elided). Stamped by `hir_passes::param_rc_convention`,
+    /// read by `refcount_balance` and the codegen refcount emitter. See
+    /// [`ParamRcConvention`].
+    #[serde(default)]
+    pub rc_convention: ParamRcConvention,
     /// Storage class decided by sema's `slot_class_annotate` pass.
     /// See [`SlotClass`].
     pub slot_class: SlotClass,
@@ -208,8 +258,9 @@ pub struct ParamAbiAttrs {
     /// `analysis::param_ref_attrs::run` only when the body writes through
     /// the parameter (a write lvalue rooted at it), performs **no** read
     /// of its pointee (no read `Field`/`Index`/`Deref`/`TupleAccess`
-    /// receiver, no read-modify-write, no `ArrayCopy` source, no
-    /// deep-projection write that could load an intermediate pointer),
+    /// receiver, no read-modify-write, no `ArrayCopy` / `ArrayMove`
+    /// source, no deep-projection write that could load an
+    /// intermediate pointer),
     /// **and** the pointer never escapes. A dynamic array `T[]` is
     /// excluded outright: codegen's bounds guard loads the length header
     /// through the pointer, a read the HIR never carries. Mutually

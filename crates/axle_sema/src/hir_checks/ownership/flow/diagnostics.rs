@@ -63,8 +63,8 @@ pub(super) fn apply_call_consume(
         // A param consumes its argument when it is declared `own<T>`, or when
         // sema's reclaim rewrite stamped it as a move into a move-in owned
         // container slot (`container_move == Consumes`). The latter is stamped
-        // only for mono-owner dispositions (`FreeString` today, owned-class
-        // later) — never a co-owned `Shared<U>` element, which the caller
+        // for mono-owner dispositions — an owned `string` or an owned-class
+        // element — never a co-owned `Shared<U>` element, which the caller
         // keeps a reference to.
         let consumes_arg = matches!(callee_param.ownership, OwnershipKind::Owned)
             || matches!(callee_param.container_move, ContainerMove::Consumes);

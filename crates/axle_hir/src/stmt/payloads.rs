@@ -357,6 +357,38 @@ pub enum ArrayBulkMode {
     RuntimeIntrinsic,
 }
 
+/// `for i of lo..hi { a[i + dst_offset] = a[i + src_offset]; }` — a
+/// same-array affine index shift recognised by sema's
+/// `hir_passes::array_idioms` pass and codegen-lowered to a single
+/// `@llvm.memmove` call.
+///
+/// `dst` and `src` are guaranteed by the synthesiser to denote the
+/// **identical** buffer (a bare local, `Cast` peeled, shared by both
+/// receivers) — there is no `ArrayBulkMode` lowering choice the way
+/// `ArrayCopy` has, because LLVM has no `@llvm.memmove.inline`
+/// intrinsic; every move routes through the runtime `@llvm.memmove`.
+///
+/// The synthesiser only settles this variant for `dst_offset <
+/// src_offset` — the one direction under which the loop's original
+/// sequential iteration (ascending, unit step) is provably equivalent
+/// to `memmove`'s "read everything, then write everything" contract.
+/// The opposite direction is a self-cascading write (each iteration
+/// can re-read a cell an earlier iteration already overwrote) with no
+/// bulk-op equivalent, so it is never rewritten.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirArrayMoveStmt {
+    pub dst: HirExpr,
+    pub src: HirExpr,
+    pub elem_ty: HirType,
+    pub range: HirRangeBinary,
+    /// Compile-time offset added to the induction value for the
+    /// destination index (`dst[i + dst_offset]`).
+    pub dst_offset: i64,
+    /// Compile-time offset added to the induction value for the
+    /// source index (`src[i + src_offset]`). Always `> dst_offset`.
+    pub src_offset: i64,
+}
+
 /// Pattern binding the iteration variable in a `for-of` / `for-in`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum HirForPattern {

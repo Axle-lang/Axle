@@ -14,7 +14,8 @@
 use axle_common::lang::exception_name as exception_class_name;
 use std::time::{Duration, Instant};
 
-use crate::coro_scheduler::{park_idle, park_idle_until, run_one_round};
+use crate::coro_round::run_one_round;
+use crate::coro_scheduler::{park_idle, park_idle_until};
 use crate::task_table::TaskEntry;
 use crate::thread::tasks;
 
@@ -68,30 +69,26 @@ pub(super) fn try_consume(handle: i64) -> Consume {
                 Consume::Pending
             }
         }
-        Some(TaskEntry::Offload(jh)) => {
-            if !jh.is_finished() {
+        Some(TaskEntry::Offload(slot)) => {
+            if !slot.is_finished() {
                 return Consume::Pending;
             }
-            let Some(TaskEntry::Offload(jh)) = map.remove(&handle) else {
+            let Some(TaskEntry::Offload(slot)) = map.remove(&handle) else {
                 return Consume::Missing;
             };
             drop(map);
-            match jh.join() {
-                Ok(outcome) => {
-                    if let Some((class, message)) = outcome.error {
-                        crate::marshal::raise(&class, &message);
-                        return Consume::Value(0);
-                    }
-                    Consume::Value(outcome.result)
-                }
-                Err(_) => {
-                    crate::marshal::raise(
-                        exception_class_name::ILLEGAL_STATE,
-                        "async offload worker panicked",
-                    );
-                    Consume::Value(0)
-                }
+            let Some(outcome) = slot.take() else {
+                // `is_finished()` was observed true under the same map lock
+                // just above, and a slot is published at most once (see
+                // `crate::coro::OffloadSlot`) — unreachable in practice.
+                // Answer like a vanished handle rather than panicking.
+                return Consume::Missing;
+            };
+            if let Some((class, message)) = outcome.error {
+                crate::marshal::raise(&class, &message);
+                return Consume::Value(0);
             }
+            Consume::Value(outcome.result)
         }
         Some(TaskEntry::Io(_)) | Some(TaskEntry::Coro(_)) => Consume::Pending,
         Some(TaskEntry::Thread(_)) => Consume::WrongVerb,

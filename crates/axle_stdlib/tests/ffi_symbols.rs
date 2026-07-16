@@ -149,6 +149,14 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // called by the pure-Axle `std/io` / `std/text` classes. Defined
         // in `axle_runtime`.
         "axle_string_byte_len",
+        // Bounds-checked single-byte read (`strByteAt`) and UTF-8
+        // codepoint-count-over-a-byte-prefix (`strCharCountPrefix`), both
+        // bound in `axle/ffi/libc/cstr.axle` and called by the pure-Axle
+        // `std/text` string maths. `byte_at` also folds inline via the
+        // native-IR-leaf path; `char_count_prefix` stays out-of-line (a
+        // scan loop, not a leaf). Defined in `axle_runtime::marshal`.
+        "axle_string_byte_at",
+        "axle_string_char_count_prefix",
         // Free-side counterpart of `axle_string_byte_len`: releases an
         // owned `string` buffer (header + bytes + NUL) built by the
         // runtime. Codegen emits a call wherever a stdlib `.axle` body
@@ -201,7 +209,16 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
     // argument's byte length). `malloc` / `free` already sit in
     // `RUNTIME_EXTERNS`. Resolved against libc at user-program link
     // time — same model as `LIBM_EXTERNS`.
-    const LIBC_EXTERNS: &[&str] = &["realloc", "memcpy", "memmove", "strlen"];
+    //
+    // `calloc` is not a hand-written binding: `merge_bitcodes`'s `-Os`
+    // pass pipeline (`instcombine`) recognises a `malloc(n)` immediately
+    // followed by a full-object zero-init (a constructor whose
+    // `ctor_inits_all` is `false`, so codegen emits a pre-ctor
+    // `memset(self, 0)`) and folds the pair into one `calloc(1, n)` —
+    // libc guarantees `calloc` is exactly malloc-then-zero, so the fold
+    // is semantics-preserving. `malloc`/`free` already resolve against
+    // libc at link time, so no new library dependency is introduced.
+    const LIBC_EXTERNS: &[&str] = &["realloc", "memcpy", "memmove", "strlen", "calloc"];
     // ISO C `<stdio.h>` symbols introduced by the pure-Axle `std/io`
     // classes (`axle/io/io.axle`): universal file I/O over `fopen` &
     // friends (binary mode → byte-exact, libc maps the mode string to
@@ -273,7 +290,8 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
 
     // Bump this in lock-step with `CURRENT_SCHEMA_VERSION` whenever the
     // sizes below change — a mismatch here means the on-disk layout moved.
-    const PINNED_SCHEMA_VERSION: u32 = 18;
+    // v19: `ParamRcConvention` added to `HirParameter` (borrows/consumes).
+    const PINNED_SCHEMA_VERSION: u32 = 19;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",

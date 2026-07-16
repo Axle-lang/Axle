@@ -6,6 +6,9 @@
 // Index variables are int32 (every value stays below 2^31); only the
 // prime sum is int64. Same shape across all four languages. Uses C headers
 // + calloc rather than the STL so the build works with any clang/gcc.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o euler10_cpp_o3 euler10_sum_primes_sieve.cpp
 
 #include <cstdint>
 #include <cstdio>

@@ -204,6 +204,7 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
             | HirStmtKind::Break
             | HirStmtKind::Continue
             | HirStmtKind::TryCatch(_)
@@ -249,7 +250,17 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                 // the worst case is a heap alloc that could have been
                 // arena — never a use-after-free.)
                 for (i, arg) in c.args.iter().enumerate() {
-                    if self.facts.retains_arg_async(&c.target, i) {
+                    // A retained (`own` / async-framed) argument, OR one moved
+                    // into an owned container slot (`container_move ==
+                    // Consumes`, stamped for a `string` / owned-class element
+                    // move-in), lives on past this frame — inside the callee's
+                    // frame or the container. A stack-promoted `new T()` there
+                    // would alias one frame slot across every store (the whole
+                    // container ends up pointing at a single reused stack
+                    // object), so it must stay heap-resident.
+                    if self.facts.retains_arg_async(&c.target, i)
+                        || self.facts.moves_into_container(&c.target, i)
+                    {
                         self.mark_if_heap(arg);
                     }
                     // A closure passed into any call may be stored by the

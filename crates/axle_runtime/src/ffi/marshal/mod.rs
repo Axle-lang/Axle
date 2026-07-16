@@ -75,6 +75,21 @@ pub use string_len::axle_string_byte_len;
 const _: () = assert!(string_len::HEADER == axle_common::limits::STRING_HEADER_SIZE as usize);
 const _: () = assert!(string_len::STATIC_LEN_TAG == axle_common::limits::STRING_STATIC_LEN_TAG);
 
+// `axle_string_byte_at` — the bounds-checked byte read `String.byteAt`
+// needs — is likewise single-sourced in `byte_at` so the one body serves
+// both the staticlib symbol and the inlinable IR leaf folded into user code.
+mod byte_at;
+pub use byte_at::axle_string_byte_at;
+const _: () = assert!(byte_at::HEADER == axle_common::limits::STRING_HEADER_SIZE as usize);
+const _: () = assert!(byte_at::STATIC_LEN_TAG == axle_common::limits::STRING_STATIC_LEN_TAG);
+
+// `axle_string_char_count_prefix` — the UTF-8 codepoint count backing
+// `String.length` / `indexOf` / `substring` — reuses `string_len`'s
+// `HEADER` / `STATIC_LEN_TAG` directly (see `char_count`'s module doc), so
+// the assertions above already cover it — no separate pair needed here.
+mod char_count;
+pub use char_count::axle_string_char_count_prefix;
+
 /// Byte size of the length header that precedes every string payload.
 const HEADER: usize = axle_common::limits::STRING_HEADER_SIZE as usize;
 
@@ -490,6 +505,41 @@ mod tests {
         assert_eq!(axle_string_byte_len(s.ptr), 6);
         assert_eq!(s.len(), 6);
         assert_eq!(axle_string_byte_len(std::ptr::null()), 0);
+        // SAFETY: `s.ptr` came from `alloc_string` via `from_rust`.
+        unsafe { axle_string_free(s.ptr) };
+    }
+
+    #[test]
+    fn axle_string_byte_at_bounds_checks_and_handles_null() {
+        let s = AxleString::from_rust("é".to_string()); // 2 bytes: 0xC3 0xA9
+        assert_eq!(axle_string_byte_at(s.ptr, 0), 0xC3);
+        assert_eq!(axle_string_byte_at(s.ptr, 1), 0xA9);
+        assert_eq!(axle_string_byte_at(s.ptr, 2), -1, "at length is OOB");
+        assert_eq!(axle_string_byte_at(s.ptr, -1), -1, "negative index");
+        assert_eq!(axle_string_byte_at(std::ptr::null(), 0), -1);
+        // SAFETY: `s.ptr` came from `alloc_string` via `from_rust`.
+        unsafe { axle_string_free(s.ptr) };
+    }
+
+    #[test]
+    fn axle_string_char_count_prefix_counts_codepoints_and_handles_null() {
+        // "héllo" = h é(2 bytes) l l o = 6 bytes, 5 characters.
+        let s = AxleString::from_rust("héllo".to_string());
+        assert_eq!(axle_string_char_count_prefix(s.ptr, 6), 5);
+        // First 3 bytes are h + é (é is 2 bytes: 0xC3 0xA9), so only two
+        // codepoints *begin* within the prefix — byte 2 is é's continuation.
+        assert_eq!(
+            axle_string_char_count_prefix(s.ptr, 3),
+            2,
+            "counts codepoints beginning within the byte prefix"
+        );
+        assert_eq!(
+            axle_string_char_count_prefix(s.ptr, 99),
+            5,
+            "clamps to length"
+        );
+        assert_eq!(axle_string_char_count_prefix(s.ptr, -1), 0, "floors at 0");
+        assert_eq!(axle_string_char_count_prefix(std::ptr::null(), 6), 0);
         // SAFETY: `s.ptr` came from `alloc_string` via `from_rust`.
         unsafe { axle_string_free(s.ptr) };
     }

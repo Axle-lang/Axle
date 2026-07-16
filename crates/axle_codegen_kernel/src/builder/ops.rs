@@ -317,6 +317,25 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
             .build_memcpy(dest, dest_align, src, src_align, size)?)
     }
 
+    /// `memmove(dest, src, size)` with the given source/destination byte
+    /// alignments. Unlike [`Self::memcpy`], `dest` and `src` may overlap
+    /// — `@llvm.memmove` has no no-overlap precondition.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn memmove(
+        &self,
+        dest: PointerValue<'ctx>,
+        dest_align: u32,
+        src: PointerValue<'ctx>,
+        src_align: u32,
+        size: IntValue<'ctx>,
+    ) -> IrResult<PointerValue<'ctx>> {
+        Ok(self
+            .builder
+            .build_memmove(dest, dest_align, src, src_align, size)?)
+    }
+
     /// Position the builder immediately before `instruction`.
     pub fn position_before(&self, instruction: &InstructionValue<'ctx>) {
         self.builder.position_before(instruction);

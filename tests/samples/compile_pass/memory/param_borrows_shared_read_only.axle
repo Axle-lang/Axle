@@ -1,0 +1,62 @@
+// EXPECTED_EXIT: 1
+// A free function that only READS its `Shared<Point>` parameter (a field
+// read, no store / return / spawn / capture) is proven non-retaining, and
+// its sole call site passes a stable local `p` that dominates the call, so
+// `hir_passes::param_rc_convention` stamps the parameter `Borrows`. The
+// would-be co-ownership inc/dec pair is then net-zero and elided on both
+// sides (`refcount_balance` skips the inc, codegen skips the dec).
+//
+// The object must still be freed exactly ONCE. `Point::drop()` bumps a heap
+// cell; after `p` leaves scope the strong count reaches 0 once, so the cell
+// reads exactly 1:
+//   * a wrong Borrows that dropped a needed inc → premature free (cell 2 / SIGSEGV)
+//   * a wrong Borrows that dropped a needed dec → leak (cell 0)
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Point {
+    cell : i64;
+    n : i32;
+    constructor(c : i64, v : i32) {
+        self.cell = c;
+        self.n = v;
+    }
+    drop() {
+        unsafe {
+            let q : ptr<i32> = self.cell as ptr<i32>;
+            *q = *q + 1;
+        }
+    }
+}
+
+// Read-only, non-retaining: the parameter's reference escapes through no
+// channel. Stamped `Borrows` once the call below is proven dominating.
+fn read_n(c : Shared<Point>) : i32 {
+    return c.n;
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+
+    {
+        let p : Shared<Point> = new shared Point(cell, 7); // strong count 1
+        let got : i32 = read_n(p);                         // borrow — no inc/dec
+        if (got != 7) { return 99; }
+    } // p drops → dec → 0 → Point::drop once
+
+    let seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+    return seen;
+}

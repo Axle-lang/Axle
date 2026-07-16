@@ -121,15 +121,18 @@ user code and live behind the opaque `libaxle_runtime.a` boundary, so LLVM
 cannot inline them by default: `axle_shared_free`, `axle_shared_downgrade`,
 `axle_weak_upgrade` (the `Shared<T>`/`Weak<T>` lifecycle, minus one
 deliberate exception below), `axle_string_free` (every owned-`string` drop),
-and `axle_string_byte_len` (the O(1) length-header read behind the
-`String.length` property/`byteAt`/every `HashMap<string>` probe). (The *hottest*
+`axle_string_byte_len` (the O(1) length-header read every `HashMap<string>`
+probe issues), `axle_string_byte_at` (the bounds-checked byte read behind
+`String.byteAt`), and `axle_string_char_count_prefix` (the UTF-8 codepoint
+scan behind the `String.length` property). (The *hottest*
 primitives don't need this — `RefcountInc`/`Dec` and `ArenaAlloc` are already
 lowered inline as IR by `hir_codegen/alloc/{refcount,arena_inline}.rs` — and
 the stdlib collections inline through the merged `STDLIB_BITCODE`;
 measurement picks the targets, not principle.)
 
 For each such leaf, `axle_runtime`'s `build.rs` compiles a **self-contained**
-module (`src/mem/shared_obj.rs`, `src/ffi/marshal/{string_free,string_len}.rs`)
+module (`src/mem/shared_obj.rs`,
+`src/ffi/marshal/{string_free,string_len,byte_at,char_count}.rs`)
 to **textual** LLVM IR (textual because inkwell's `parseIR` rejects rustc's
 *bitcode* encoding even at a matching LLVM version), and generates the
 `RUNTIME_NATIVE_IR: &[(&str, &[u8])]` array (`src/lib.rs` `include!`s it)

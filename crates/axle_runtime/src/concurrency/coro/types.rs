@@ -5,13 +5,21 @@
 //!   throwing machine's completion to its awaiter's consumption.
 //! - [`RESUMING`] / [`PARK_DEP`] — per-thread scheduler context cells the
 //!   re-entry guard and the scheduler exchange without a lock.
-//! - [`THREAD_POLL_TICK`] — the idle-park tick when only OS-thread joins
-//!   are pending (no readiness event to subscribe to).
+//! - [`THREAD_POLL_TICK`] — the idle-park tick when only an OS-thread join
+//!   (`Task<T>` from `spawn`) is pending (no readiness event to subscribe
+//!   to). A pending blocking offload (`Future<T>`) does not use this tick —
+//!   its worker pool wakes the park directly on completion, see
+//!   `crate::coro::offload`.
 
 use std::time::Duration;
 
-/// Idle-park tick when the only pending dependencies are OS threads (joins
-/// have no readiness event the loop can subscribe to yet).
+/// Idle-park tick when the only pending dependency is an OS-thread join
+/// (`Task<T>` from `spawn` — a join has no readiness event the loop can
+/// subscribe to yet). A pending blocking offload (`Future<T>`) does not fall
+/// back to this tick: its worker pool notifies the park directly on
+/// completion, so the idle-park tick stretches to
+/// `crate::coro_scheduler::MAX_PARK` instead while one is outstanding — see
+/// `crate::coro::offload`.
 pub const THREAD_POLL_TICK: Duration = Duration::from_micros(200);
 
 /// One live coroutine: the state-machine resume function and the heap frame

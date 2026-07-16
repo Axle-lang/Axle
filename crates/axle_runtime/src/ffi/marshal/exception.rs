@@ -5,11 +5,10 @@
 //! the free [`raise`]) to surface it as a catchable Axle exception. The
 //! `AxleException` value itself is a ZST (see its definition in the parent
 //! module) — the side effect *is* the throw, routed through
-//! `axle_native_throw` so the codegen post-call check fires the catch
+//! `crate::exception::throw_native_str` (the same-crate sibling of
+//! `axle_native_throw`) so the codegen post-call check fires the catch
 //! dispatch. Split from the string-marshalling side of `marshal` purely
 //! along the "data in / errors out" seam.
-
-use std::ffi::CString;
 
 use super::AxleException;
 
@@ -63,7 +62,8 @@ impl AxleException {
     /// Most recent `(class, message)` pair raised on this thread, or
     /// `None` if no exception has been raised since the last
     /// [`AxleException::reset_last_raised`]. Test-only readback — the
-    /// production path is `axle_native_throw`.
+    /// production path is `crate::exception::throw_native_str`
+    /// (`axle_native_throw` for codegen-emitted throws).
     pub fn last_raised() -> Option<(String, String)> {
         last_raised::with(|s| s.clone())
     }
@@ -98,45 +98,42 @@ mod last_raised {
 /// Surface a native-side error through the runtime throw path
 /// **and** stash the payload in the test-only thread-local.
 ///
-/// Routes through `axle_native_throw` (declared in
-/// [`crate::exception`]), which (a) looks the class id up in the
-/// registry codegen populates at `main`-startup, (b) eprintln's the
-/// diagnostic so end users see it, and (c) stashes a placeholder in
-/// the thread-local exception slot so the next `axle_has_exception`
-/// poll fires the catch dispatch.
+/// Routes through [`crate::exception::throw_native_str`] (the internal
+/// throw bridge — see [`crate::exception`]), which (a) looks the class id
+/// up in the registry codegen populates at `main`-startup, (b) eprintln's
+/// the diagnostic so end users see it, and (c) stashes a placeholder in
+/// the thread-local exception slot so the next `axle_has_exception` poll
+/// fires the catch dispatch. `class` and `message` are handed over as
+/// borrowed `&str`s — no `CString` allocation, no NUL-terminator scan —
+/// since `throw_native_str` is a same-crate call, not the `extern "C"`
+/// boundary `axle_native_throw` serves.
 pub fn raise(class: &str, message: &str) {
     // Test-only mirror — production callers only observe the throw via
-    // `axle_native_throw`. Allocating two `String`s for every release-mode
-    // raise is gratuitous, gate it on `cfg(test)` (this crate's own tests)
-    // or the `test-mirror` feature (downstream crates' tests, e.g. axle_stdlib).
+    // `throw_native_str` / `axle_native_throw`. Allocating two `String`s
+    // for every release-mode raise is gratuitous, gate it on `cfg(test)`
+    // (this crate's own tests) or the `test-mirror` feature (downstream
+    // crates' tests, e.g. axle_stdlib).
     #[cfg(any(test, feature = "test-mirror"))]
     last_raised::set(Some((class.to_string(), message.to_string())));
-    // Truncate at the first interior NUL instead of collapsing to an
-    // empty `CString`: an empty class name misses the registry lookup and
-    // the exception escapes every `catch` (becomes unhandled), and an
-    // empty message loses the diagnostic. Never `expect` — a panic would
-    // unwind across the `extern "C"` boundary (UB).
-    let class_c = cstring_truncating(class, false);
-    let msg_c = cstring_truncating(message, true);
-    // SAFETY: `class_c` and `msg_c` are freshly-built `CString`s
-    // that outlive the call; `axle_native_throw` reads NUL-terminated
-    // bytes and does not retain the buffers.
+    // `throw_native_str` stores `message` verbatim (no NUL-terminator
+    // scan) into the recycled `MESSAGE_BUF`, but `snapshot_if_native`
+    // later reads that same buffer back through a `CStr` scan (see
+    // `exception::native_throw`) — an embedded NUL would silently
+    // truncate the message on that path. Truncate here, with a trailing
+    // ellipsis so a clipped message reads as clipped, matching what a
+    // NUL-terminated C string would have done anyway. The common
+    // (NUL-free) case — the overwhelming majority of raises — pays no
+    // allocation for this check.
+    // SAFETY: touches only this thread's exception slot, placeholder and
+    // message buffer — the same contract `axle_native_throw` upholds for
+    // its C-ABI callers.
     unsafe {
-        crate::exception::axle_native_throw(class_c.as_ptr(), msg_c.as_ptr());
-    }
-}
-
-/// Build a NUL-terminated `CString` from `s`, truncating at the first
-/// interior NUL rather than letting `CString::new` fail into an empty
-/// string. `ellipsis_on_truncate` appends `…` so a clipped message reads
-/// as clipped. Class-name constants carry no NUL, so they pass through
-/// unchanged; only a message derived from raw bytes is ever truncated.
-fn cstring_truncating(s: &str, ellipsis_on_truncate: bool) -> CString {
-    match s.find('\0') {
-        None => CString::new(s).unwrap_or_default(),
-        Some(pos) if ellipsis_on_truncate => {
-            CString::new(format!("{}…", &s[..pos])).unwrap_or_default()
+        match message.find('\0') {
+            None => crate::exception::throw_native_str(class, message),
+            Some(pos) => {
+                let truncated = format!("{}…", &message[..pos]);
+                crate::exception::throw_native_str(class, &truncated);
+            }
         }
-        Some(pos) => CString::new(&s[..pos]).unwrap_or_default(),
     }
 }

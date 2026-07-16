@@ -14,6 +14,15 @@
 //! - [`stdlib_uses`] — `use std::…` resolution checks + the multi-crate
 //!   workspace build+run smoke test.
 //! - [`emit`] — the `--emit={llvm,bitcode,hir}` artefact checks.
+//! - [`nonneg_upper_bound`] — the IR-text guard for the full-interval
+//!   `nonneg_values` upper bound (masked/induction index, not just sign).
+//! - [`fast_float_reduction`] — the `@fast`-gated float accumulator
+//!   reduction's IR-shape guard (vectorized main loop + horizontal fold
+//!   vs. the un-annotated scalar control).
+//! - [`refcount_nullability`] — the refcount inc/dec null-check elision
+//!   IR guard (`Shared<T>` vs. `Nullable<Shared<T>>`).
+//! - [`nonneg_div_pow2`] — the nonneg-driven `/`/`%` power-of-two IR guard
+//!   (bare `lshr`/`and` vs. the signed `ashr` sign-correction bias).
 
 #[path = "integration/support.rs"]
 mod support;
@@ -39,5 +48,20 @@ mod native_ir_inline;
 #[path = "integration/lcg_nonneg.rs"]
 mod lcg_nonneg;
 
+#[path = "integration/nonneg_upper_bound.rs"]
+mod nonneg_upper_bound;
+
 #[path = "integration/thread_local_shared_rc.rs"]
 mod thread_local_shared_rc;
+
+#[path = "integration/fast_float_reduction.rs"]
+mod fast_float_reduction;
+
+#[path = "integration/bounds_redundancy_ir.rs"]
+mod bounds_redundancy_ir;
+
+#[path = "integration/refcount_nullability.rs"]
+mod refcount_nullability;
+
+#[path = "integration/nonneg_div_pow2.rs"]
+mod nonneg_div_pow2;

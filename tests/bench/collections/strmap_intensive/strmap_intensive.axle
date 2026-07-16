@@ -1,11 +1,21 @@
-// Pure-Axle HashMap<string, i32> stress workload.
-// Mirrors strmap_intensive.cpp / strmap_intensive.rs so the
-// pure-Axle implementation can be benched against the language-
-// stdlib hash maps without any stdlib backing.
+// String-hasher throughput benchmark.
 //
-// Workload : 50_000 inserts + 500_000 mixed-hit/miss lookups over
-// a 20_000-key namespace; checksum the values to keep optimisers
-// honest.
+// A hand-rolled open-addressing hash map (`StrMap`) — linear probing,
+// cached hashes, a 0.75 load factor and ×2 growth. The point of the bench
+// is the hasher and the probe loop, not a container library.
+//
+// The C++ and Rust siblings implement the SAME map structure, each using
+// its own native string hasher (Axle's `hashString`, C++ `std::hash`,
+// Rust `DefaultHasher`). So the three measure the hasher + probe over an
+// identical layout — never one language's bespoke table against another's
+// general-purpose stdlib map.
+//
+// Workload: 50,000 inserts, then 500,000 lookups, over a 20,000-key
+// namespace ("key_0" .. "key_19999"), driven by a Park-Miller LCG. The
+// three printed lines (final size, hit count, value checksum) are
+// byte-identical across the three languages — the harness cross-checks
+// them — because they depend only on which keys and values were stored,
+// not on any hasher's probe order.
 use std::text::hashing::hashString;
 use std::text::text::StringBuilder;
 

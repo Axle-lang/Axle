@@ -279,11 +279,14 @@ impl Drop for ArenaBorrowGuard {
 
 #[inline]
 fn align_up(offset: usize, align: usize) -> usize {
-    // Saturating so an `offset` restored from a corrupt mark near
-    // `usize::MAX` can't wrap to a small aligned value (which would hand
-    // out an overlapping region); a saturated result overshoots capacity
-    // and routes to the big-alloc fallback instead.
-    offset.saturating_add(align - 1) & !(align - 1)
+    // Plain `+`, not `saturating_add`: every call site keeps `offset`
+    // bounded by `CHUNK_SIZE` (65536) before it reaches here —
+    // `legacy_try_alloc` only stores a post-check `end <= CHUNK_SIZE`
+    // into `legacy_cursor`, and `axle_arena_reset_to_mark` rejects any
+    // mark whose cursor field exceeds `CHUNK_SIZE` before writing it
+    // back into `legacy_cursor`. `offset + (align - 1)` therefore stays
+    // orders of magnitude below `usize::MAX` on every target width.
+    (offset + (align - 1)) & !(align - 1)
 }
 
 /// Outcome of a chunk-backed allocation attempt run inside `with_state`.

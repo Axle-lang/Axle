@@ -23,13 +23,11 @@
 // input (N = K, ~1 element per bucket) a vectorised fill never reaches
 // its 8-lane threshold — so both stay scalar by design.
 //
-// Why this beats Rust's `sort_unstable_by(total_cmp)` (introsort):
-//   * counting sort is O(N) on this input; introsort is O(N log N).
-//     For N = 2^20 that's ~20× fewer effective compares;
-//   * the histogram increment is a single `add [counts + key], 1`,
-//     branch-free, with the bucket array L2-resident;
-//   * Rust pays for `total_cmp`'s NaN-canonicalisation on every compare
-//     — counting sort skips that path entirely.
+// The C++ and Rust siblings (`simd_sort.cpp` / `simd_sort.rs`) run the
+// identical O(N) counting sort — same max-scan, same `fma`-based bucket
+// prescale, same histogram + emit passes — so this bench reads as a
+// language-speed comparison on one algorithm, not counting sort vs.
+// introsort. All three print byte-identical output.
 
 use std::numeric::math;
 

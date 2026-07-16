@@ -1,7 +1,13 @@
-// Mirror of arena_micro.axle — per-call nested-ctor allocation.
+// Mirror of arena_micro.axle — per-call nested allocation.
 //
-// `one_step` allocates a Pair holding two Wraps then frees them.
-// C++ has no arena promotion — paired `new` / `delete` per call.
+// `one_step` allocates two `Wrap`s, combines their values into a `Pair`,
+// then frees both `Wrap`s. C++ has no arena tier, so this is the
+// baseline paired `new` / `delete` per call that the Axle sibling's
+// `axle_arena_allocate` / `axle_arena_reset_to_mark` bump-allocator pair
+// is measured against — same two allocations, same per-call lifetime.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o arena_micro_cpp_o3 arena_micro.cpp
 
 #include <stdio.h>
 #include <stdint.h>

@@ -77,12 +77,14 @@
 //!   loop-invariant scalar splats, and `+ - * /`. Pure-unary maps
 //!   (`d[i] = -s[i]`) need a vector unary op the HIR has no node for and
 //!   are left scalar.
-//! - **Integer accumulator reduction** ([`reduce`]): `acc = acc + <expr
-//!   in s[i]>` over an **integer** accumulator local, lowered to a vector
+//! - **Accumulator reduction** ([`reduce`]): `acc = acc + <expr in
+//!   s[i]>` over a scalar accumulator local, lowered to a vector
 //!   accumulator plus a `.sum()` horizontal fold and a seeded scalar
-//!   tail. Integer `+` only — the cross-lane fold reassociates the sum,
-//!   which is exact for two's-complement integers but illegal for floats
-//!   under `FpMode::Contract`.
+//!   tail. `+` only — the cross-lane fold reassociates the sum, exact
+//!   for a two's-complement integer accumulator unconditionally; a
+//!   float accumulator vectorises only under the enclosing function's
+//!   own `FpMode::Fast` (the reassociation opt-in), staying scalar
+//!   under the default `FpMode::Contract` and under `FpMode::Strict`.
 //!
 //! A constant trip count too small to fill even a baseline vector is left
 //! scalar (not worth the tail); a runtime trip count is always rewritten

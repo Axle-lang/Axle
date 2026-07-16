@@ -128,6 +128,17 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // bit — a duplicate it cannot prove dominated keeps the conservative
         // guard, so an un-run pass can only lose optimisation (like `range`).
         analysis!("bounds_dom", bounds_dom::run),
+        // Dominance + affine-coverage bounds-check elision — stamps
+        // `BoundsCheckPolicy::Elided` on an `arr[v + kA]` guard already
+        // covered by an earlier, dominating `arr[v + kD]` (`kD >= kA`) on the
+        // same never-rebound base with a proven-non-negative `v` (the
+        // monotonic stencil / sweep shape `dst[b+2] = …; a[b]; a[b+1]`). Runs
+        // after `range` / `bounds_dom` so it only upgrades a still-`Checked`
+        // access, and after `index_signedness` whose `nonneg` proof it reuses.
+        // No `AnalysesRun` bit — an access it cannot prove covered keeps the
+        // conservative guard, so an un-run pass can only lose optimisation
+        // (like `range` / `bounds_dom`).
+        analysis!("bounds_redundancy", bounds_redundancy::run),
         // Per-fn effective return type (`void main` → `i32 main`).
         analysis!(
             "main_signature",
@@ -266,6 +277,7 @@ mod tests {
         "div_guard",
         "range",
         "bounds_dom",
+        "bounds_redundancy",
         "main_signature",
         "tail_expr",
         "param_abi_attrs",

@@ -17,7 +17,7 @@
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, emit_free_string_slot};
-use crate::hir_codegen::alloc::refcount::emit_refcount_dec_with_drop;
+use crate::hir_codegen::alloc::refcount::{emit_refcount_dec_with_drop, PointerNullability};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -63,7 +63,15 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         ArrayElementCleanup::None => {}
         ArrayElementCleanup::FreeString => emit_free_string_slot(cg, elem)?,
         ArrayElementCleanup::RefcountDec(class, atomicity) => {
-            emit_refcount_dec_with_drop(cg, elem, *class, *atomicity)?
+            // A displaced slot may be unwritten capacity (zero-initialised),
+            // so it is null-checked regardless of the element's static type.
+            emit_refcount_dec_with_drop(
+                cg,
+                elem,
+                *class,
+                *atomicity,
+                PointerNullability::MaybeNull,
+            )?
         }
         ArrayElementCleanup::DtorThenFree(class) => emit_dtor_then_free(cg, Some(*class), elem)?,
     }

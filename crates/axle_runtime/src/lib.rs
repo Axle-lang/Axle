@@ -36,6 +36,8 @@ pub mod shared_obj;
 #[allow(unsafe_code)]
 #[path = "concurrency/coro/mod.rs"]
 pub mod coro;
+#[path = "concurrency/coro_round.rs"]
+pub(crate) mod coro_round;
 #[path = "concurrency/coro_scheduler.rs"]
 pub(crate) mod coro_scheduler;
 #[allow(unsafe_code)]
@@ -57,6 +59,10 @@ pub mod fs_shims;
 #[allow(unsafe_code)]
 #[path = "ffi/marshal/mod.rs"]
 pub mod marshal;
+
+/// Shared "stderr-then-abort" diagnostic primitives for `extern "C"` entry
+/// points — see [`diag::diag_eprint`] / [`diag::abort_with_diag`].
+pub(crate) mod diag;
 
 pub mod exception;
 #[allow(unsafe_code)]
@@ -87,7 +93,8 @@ pub static RUNTIME_METADATA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/r
 // textual-LLVM-IR blob: `axle_shared_free` / `axle_shared_downgrade` /
 // `axle_weak_upgrade` (`mem/shared_obj.rs`), `axle_string_free`
 // (`ffi/marshal/string_free.rs`), `axle_string_byte_len`
-// (`ffi/marshal/string_len.rs`) — each compiled standalone by `build.rs`
+// (`ffi/marshal/string_len.rs`) and `axle_string_byte_at`
+// (`ffi/marshal/byte_at.rs`) — each compiled standalone by `build.rs`
 // (`rustc --emit=llvm-ir -O -C panic=abort` for the host target).
 // `axle_weak_decrement` (`mem/refcount.rs`) deliberately stays out: stripped
 // of debug assertions its body is byte-identical to `axle_shared_free`'s, and

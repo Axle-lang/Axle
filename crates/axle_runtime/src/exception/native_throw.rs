@@ -1,22 +1,27 @@
 //! Native-FFI throw bridge + the `ExceptionPayload` placeholder.
 //!
-//! Entry: `#[axle_native]` Rust code calls `axle_native_throw(class, msg)`.
-//! Exit: the class id is resolved by name through [`super::registry`], a
-//! thread-local placeholder is populated so the `catch e : X` binding
-//! lands on a non-null pointer with a real `message`, and the pair is
-//! stashed via [`super::slot::__axle_throw`]. Codegen's post-call poll
-//! then dispatches normally.
+//! Entry: `#[axle_native]` Rust code calls `axle_native_throw(class, msg)`
+//! (its C-ABI callers, including codegen-emitted `throw` sites, hand over
+//! NUL-terminated pointers) or [`throw_native_str`] (same-crate callers
+//! that already own `(class, message)` as `&str`, e.g.
+//! [`crate::marshal::raise`] — no CString round trip). Exit: both funnel
+//! through [`resolve_class_id`] (name → id via [`super::registry`]) and
+//! [`stash_native_throw`], which materialises the message into the
+//! recycled [`MESSAGE_BUF`], populates the thread-local placeholder so the
+//! `catch e : X` binding lands on a non-null pointer with a real
+//! `message`, and stashes the pair via [`super::slot::__axle_throw`].
+//! Codegen's post-call poll then dispatches normally.
 
 use std::cell::{RefCell, UnsafeCell};
 use std::ffi::CStr;
-use std::fmt;
-use std::io::Write;
 use std::os::raw::c_char;
 use std::ptr;
 
 use std::sync::OnceLock;
 
 use axle_common::abi::{EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
+
+use crate::diag::diag_eprint;
 
 use super::registry;
 use super::slot::__axle_throw;
@@ -29,16 +34,78 @@ fn verbose_enabled() -> bool {
     *VERBOSE.get_or_init(|| std::env::var_os("AXLE_VERBOSE").is_some())
 }
 
-/// Best-effort stderr diagnostic that never unwinds.
+/// Resolve `class_name` to a registered class id, emitting the
+/// "unregistered exception class" stderr diagnostic on a miss so the
+/// developer sees the registration gap (dispatch then skips every user
+/// `catch` and unwinds into `axle_unhandled_exception`). Shared by
+/// [`axle_native_throw`] (name arrives as a NUL-terminated C string) and
+/// [`throw_native_str`] (name arrives as an already-owned `&str`).
+fn resolve_class_id(class_name: &str) -> u32 {
+    registry::id_for_name(class_name).unwrap_or_else(|| {
+        let short = class_name.rsplit_once("::").map_or(class_name, |(_, s)| s);
+        diag_eprint(format_args!(
+            "axle: native throw of unregistered exception class `{}` — \
+             ensure axle_register_exception_class was called for it",
+            short
+        ));
+        NO_CLASS_ID
+    })
+}
+
+/// Stash `message` as this thread's pending native exception under
+/// `class_id` — the single point [`axle_native_throw`],
+/// [`throw_native_str`] and [`restash_native`] all route through.
 ///
-/// `eprintln!` panics (`"failed printing to stderr"`) when the write to
-/// stderr fails. On the runtime's `extern "C"` entries — a native throw, a
-/// terminal abort, an OOM frame allocation — that unwind would cross the
-/// C-ABI boundary, which is UB (CONV-023). Routing every runtime diagnostic
-/// on those paths through here degrades a broken stderr to silence instead
-/// of a crash: the write result is discarded, so no error can propagate.
-pub(crate) fn diag_eprint(args: fmt::Arguments<'_>) {
-    let _ = writeln!(std::io::stderr(), "{}", args);
+/// Thread-local Exception placeholder.
+///
+/// Layout matches `lang.axle`'s `Exception` class:
+///   { ptr message, i32 __type_id }
+/// exactly as codegen lays it out (see `decl_types.rs`). Field reads
+/// from `e.message` / `e.__type_id` GEP into the same offsets they'd
+/// use on a heap-allocated instance, so user `catch e : X` blocks see
+/// real data instead of a zeroed sentinel.
+///
+/// *Per-thread static* rather than `libc::malloc` per throw: the
+/// polling model keeps at most one exception in flight per thread
+/// between throw and catch, so one cell suffices — and it can never
+/// produce a null `e`. The `message` pointer lives in a parallel
+/// thread-local length-prefixed buffer, recycled in place (when it
+/// already has room) or reallocated on the next throw, so its bytes
+/// stay valid for the whole throw→catch window in well-formed code.
+///
+/// TRIPWIRE: any future Exception subclass that carries an
+/// `ArenaRef<T>` field will dangle past this point. The arena reset of
+/// the throwing function fires before any catch block reads the
+/// exception, so an arena pointer in the payload would point at freed
+/// bump space. Either heap-promote arena fields at throw time, or
+/// reject the layout in sema before this placeholder carries one.
+///
+/// `message` is materialised as a real length-prefixed Axle string (same
+/// `[ i64 len | bytes | NUL ]` layout every string carries), so a
+/// `catch e : X { … e.message … }` reads a valid `string` with an O(1)
+/// length. [`MsgBuf::fill`] reuses the thread-local buffer in place when
+/// its capacity already covers `message`, so a throw/catch loop that
+/// keeps re-throwing a similarly-sized message allocates once instead of
+/// once per throw. On OOM during a growth allocation the placeholder
+/// message becomes null, and the catch-side `e.message` reads back as
+/// the empty string — no crash.
+///
+/// # Safety
+/// Touches this thread's placeholder and message buffer; no outstanding
+/// `&`/`&mut` reference to either may exist across the call (the only
+/// readers are the LLVM-emitted field GEPs after the throw returns).
+unsafe fn stash_native_throw(class_id: u32, message: &[u8]) {
+    let msg_ptr = MESSAGE_BUF.with(|cell| cell.borrow_mut().fill(message));
+    let placeholder = PLACEHOLDER.with(|cell| {
+        // SAFETY: thread-local, single-threaded mutation; no outstanding
+        // `&` reference because the only readers are the LLVM-emitted
+        // field GEPs after the throw returns.
+        let p = &mut *cell.get();
+        p.message = msg_ptr;
+        p.type_id = class_id as i32;
+        cell.get() as *mut u8
+    });
+    __axle_throw(placeholder, class_id);
 }
 
 /// Throw an exception of class `class_name` from native FFI code.
@@ -61,18 +128,7 @@ pub unsafe extern "C" fn axle_native_throw(
         NO_CLASS_ID
     } else {
         match CStr::from_ptr(class_name_ptr).to_str() {
-            Ok(name) => registry::id_for_name(name).unwrap_or_else(|| {
-                // Registry miss: dispatch will skip every user `catch` and
-                // unwind into `axle_unhandled_exception`. Name the
-                // mismatch so the developer sees the registration gap.
-                let short = name.rsplit_once("::").map_or(name, |(_, s)| s);
-                diag_eprint(format_args!(
-                    "axle: native throw of unregistered exception class `{}` — \
-                     ensure axle_register_exception_class was called for it",
-                    short
-                ));
-                NO_CLASS_ID
-            }),
+            Ok(name) => resolve_class_id(name),
             Err(_) => NO_CLASS_ID,
         }
     };
@@ -93,60 +149,32 @@ pub unsafe extern "C" fn axle_native_throw(
         };
         diag_eprint(format_args!("axle: [{}] {}", class, msg));
     }
-    // Thread-local Exception placeholder.
-    //
-    // Layout matches `lang.axle`'s `Exception` class:
-    //   { ptr message, i32 __type_id }
-    // exactly as codegen lays it out (see `decl_types.rs`). Field reads
-    // from `e.message` / `e.__type_id` GEP into the same offsets they'd
-    // use on a heap-allocated instance, so user `catch e : X` blocks see
-    // real data instead of a zeroed sentinel.
-    //
-    // *Per-thread static* rather than `libc::malloc` per throw: the
-    // polling model keeps at most one exception in flight per thread
-    // between throw and catch, so one cell suffices — and it can never
-    // produce a null `e`. The `message` pointer lives in a parallel
-    // thread-local length-prefixed buffer, freed and replaced on the next
-    // throw, so its bytes stay valid for the whole throw→catch window in
-    // well-formed code.
-    //
-    // TRIPWIRE: any future Exception subclass that carries an
-    // `ArenaRef<T>` field will dangle past this point. The arena reset of
-    // the throwing function fires before any catch block reads the
-    // exception, so an arena pointer in the payload would point at freed
-    // bump space. Either heap-promote arena fields at throw time, or
-    // reject the layout in sema before this placeholder carries one.
     let msg_bytes: &[u8] = if message_ptr.is_null() {
         &[]
     } else {
         CStr::from_ptr(message_ptr).to_bytes()
     };
-    // Materialise the message as a real length-prefixed Axle string (same
-    // `[ i64 len | bytes | NUL ]` layout every string carries), so a
-    // `catch e : X { … e.message … }` reads a valid `string` with an O(1)
-    // length. Held in a thread-local that frees the previous message on
-    // the next throw: the polling model keeps at most one exception per
-    // thread in flight, so the buffer stays valid for the whole
-    // throw→catch window. `alloc_string_raw` (not the raising variant)
-    // avoids recursing back into the throw path on the unreachable OOM of
-    // a tiny message.
-    // Allocate first, then swap in: the assignment drops (frees) the
-    // previous `MsgBuf`. On OOM (unreachable for a tiny message) `fresh`
-    // is null, the placeholder message becomes null, and the catch-side
-    // `e.message` reads back as the empty string — no crash.
-    let fresh = crate::marshal::alloc_string_raw(msg_bytes);
-    MESSAGE_BUF.with(|cell| *cell.borrow_mut() = MsgBuf(fresh));
-    let msg_ptr = fresh;
-    let placeholder = PLACEHOLDER.with(|cell| {
-        // SAFETY: thread-local, single-threaded mutation; no outstanding
-        // `&` reference because the only readers are the LLVM-emitted
-        // field GEPs after the throw returns.
-        let p = &mut *cell.get();
-        p.message = msg_ptr;
-        p.type_id = class_id as i32;
-        cell.get() as *mut u8
-    });
-    __axle_throw(placeholder, class_id);
+    stash_native_throw(class_id, msg_bytes);
+}
+
+/// Throw path for callers that already own `(class, message)` as Rust
+/// `&str`s — used by [`crate::marshal::raise`], the `#[axle_native]` shim
+/// bridge. Skips the CString round trip [`axle_native_throw`] needs for
+/// its C-ABI callers (codegen-emitted throws, whose class/message
+/// pointers already are NUL-terminated C strings): the class id resolves
+/// straight off the borrowed `&str`, and the message bytes go directly
+/// into [`stash_native_throw`] with no intermediate allocation or
+/// NUL-terminator scan.
+///
+/// # Safety
+/// Same contract as [`axle_native_throw`]: touches only this thread's
+/// exception slot, placeholder and message buffer.
+pub(crate) unsafe fn throw_native_str(class_name: &str, message: &str) {
+    let class_id = resolve_class_id(class_name);
+    if verbose_enabled() {
+        diag_eprint(format_args!("axle: [{}] {}", class_name, message));
+    }
+    stash_native_throw(class_id, message.as_bytes());
 }
 
 /// LLVM-compatible layout of the runtime's `Exception` class
@@ -207,30 +235,89 @@ thread_local! {
         })
     };
 
-    /// Owned message buffer paired with the placeholder. Replaced on each
-    /// native throw — assigning a new [`MsgBuf`] drops (and frees) the
-    /// previous one, and the thread-local's own drop frees the last buffer
-    /// at thread exit, so at most one heap-allocated message lives per
-    /// thread and none leaks.
-    static MESSAGE_BUF: RefCell<MsgBuf> = const { RefCell::new(MsgBuf(ptr::null())) };
+    /// Owned message buffer paired with the placeholder. [`MsgBuf::fill`]
+    /// recycles the allocation in place across throws whose message fits
+    /// the existing capacity; the thread-local's own drop frees the last
+    /// buffer at thread exit, so at most one heap-allocated message lives
+    /// per thread and none leaks.
+    static MESSAGE_BUF: RefCell<MsgBuf> = const { RefCell::new(MsgBuf::EMPTY) };
 }
 
 /// Owns one length-prefixed exception-message buffer (`[ i64 len | bytes |
-/// NUL ]`, pointer at the bytes). Frees it at the libc base — `STRING_HEADER`
-/// bytes before the data pointer — on replacement and on thread exit.
+/// NUL ]`, pointer at the bytes), recycled in place across throws whose
+/// message fits the buffer's existing payload capacity — a tight
+/// throw/catch loop that keeps re-throwing a similarly-sized message
+/// allocates once instead of once per throw. Frees the buffer at the
+/// libc base — `STRING_HEADER` bytes before the data pointer — on growth
+/// and on thread exit.
 ///
 /// The raw pointer makes `MsgBuf` `!Send` / `!Sync`, which is intentional:
 /// it lives only inside the `MESSAGE_BUF` thread-local and must never cross
 /// a thread boundary (each thread owns its own buffer).
-struct MsgBuf(*const c_char);
+struct MsgBuf {
+    /// Data pointer (first payload byte), or null when unallocated.
+    ptr: *mut u8,
+    /// Payload capacity in bytes — the length the buffer was originally
+    /// allocated for. The physical allocation reserves `cap + 1` bytes
+    /// after the header (payload + trailing NUL), so any message with
+    /// `len <= cap` is written in place without a fresh `malloc`.
+    cap: usize,
+}
+
+impl MsgBuf {
+    /// The empty, unallocated buffer — the `MESSAGE_BUF` initial state.
+    const EMPTY: Self = Self {
+        ptr: ptr::null_mut(),
+        cap: 0,
+    };
+
+    /// Write `message` into this buffer (length header, payload, trailing
+    /// NUL), reusing the existing allocation in place when
+    /// `message.len() <= self.cap`; otherwise frees it and allocates a
+    /// fresh buffer sized exactly to `message.len()`. Returns the data
+    /// pointer to hand to the exception placeholder, or null on OOM
+    /// during a growth allocation (the placeholder message then reads
+    /// back as the empty string — see [`stash_native_throw`]).
+    fn fill(&mut self, message: &[u8]) -> *const c_char {
+        if self.ptr.is_null() || message.len() > self.cap {
+            self.release();
+            // SAFETY: `alloc_string_raw` mallocs header + len + NUL and
+            // hands ownership to the caller; `self` becomes that owner.
+            let fresh = unsafe { crate::marshal::alloc_string_raw(message) };
+            if fresh.is_null() {
+                return ptr::null();
+            }
+            self.ptr = fresh as *mut u8;
+            self.cap = message.len();
+            return fresh;
+        }
+        // SAFETY: `self.ptr` is a live `alloc_string_raw`-shaped buffer
+        // whose physical payload room is `self.cap + 1` bytes; the guard
+        // above established `message.len() <= self.cap`, so the header
+        // write, the copy, and the trailing NUL all stay inside it.
+        unsafe {
+            *(self.ptr.sub(STRING_HEADER) as *mut i64) = message.len() as i64;
+            std::ptr::copy_nonoverlapping(message.as_ptr(), self.ptr, message.len());
+            *self.ptr.add(message.len()) = 0;
+        }
+        self.ptr as *const c_char
+    }
+
+    /// Free the current allocation, if any, and reset to the empty state.
+    fn release(&mut self) {
+        if !self.ptr.is_null() {
+            // SAFETY: `self.ptr` is a data pointer from `alloc_string_raw`;
+            // the libc allocation starts `STRING_HEADER` bytes before it.
+            unsafe { libc::free(self.ptr.sub(STRING_HEADER) as *mut libc::c_void) };
+            self.ptr = ptr::null_mut();
+            self.cap = 0;
+        }
+    }
+}
 
 impl Drop for MsgBuf {
     fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: `self.0` is a data pointer from `alloc_string_raw`;
-            // the libc allocation starts `STRING_HEADER` bytes before it.
-            unsafe { libc::free(self.0.sub(STRING_HEADER) as *mut libc::c_void) };
-        }
+        self.release();
     }
 }
 
@@ -291,8 +378,9 @@ pub(crate) unsafe fn snapshot_if_native() -> Option<Vec<u8>> {
     }
 }
 
-/// Re-stash a previously-snapshotted native exception: rebuild a fresh
-/// message buffer + placeholder from the owned bytes, then stash with the
+/// Re-stash a previously-snapshotted native exception: rebuild the
+/// message buffer + placeholder from the owned bytes (recycling the
+/// existing buffer in place when it has room), then stash with the
 /// already-known class id (no name→id lookup). Used by the awaiter when it
 /// consumes a coroutine that threw a native exception, so the catch reads
 /// the message that machine threw — not whatever later overwrote the cell.
@@ -300,17 +388,7 @@ pub(crate) unsafe fn snapshot_if_native() -> Option<Vec<u8>> {
 /// # Safety
 /// Touches this thread's exception slot, placeholder and message buffer.
 pub(crate) unsafe fn restash_native(bytes: &[u8], class_id: u32) {
-    let fresh = crate::marshal::alloc_string_raw(bytes);
-    MESSAGE_BUF.with(|cell| *cell.borrow_mut() = MsgBuf(fresh));
-    let placeholder = PLACEHOLDER.with(|cell| {
-        // SAFETY: thread-local, single-threaded mutation; the only readers
-        // are the LLVM-emitted field GEPs after this stash returns.
-        let p = &mut *cell.get();
-        p.message = fresh;
-        p.type_id = class_id as i32;
-        cell.get() as *mut u8
-    });
-    __axle_throw(placeholder, class_id);
+    stash_native_throw(class_id, bytes);
 }
 
 #[cfg(test)]
@@ -337,9 +415,9 @@ mod tests {
     }
 
     /// A second native throw replaces the first message in the
-    /// thread-local buffer (and drops the first `CString` — no per-throw
-    /// leak). Reading the placeholder after the second throw yields the
-    /// second message.
+    /// thread-local buffer (recycled in place — no per-throw leak).
+    /// Reading the placeholder after the second throw yields the second
+    /// message.
     #[test]
     fn native_throw_second_time_overwrites_message() {
         unsafe {
@@ -351,6 +429,73 @@ mod tests {
             let p = slot::current_exception_ptr() as *const ExceptionPayload;
             let msg = CStr::from_ptr((*p).message).to_str().unwrap();
             assert_eq!(msg, "second");
+            slot::axle_take_exception();
+        }
+    }
+
+    /// A second throw whose message fits the first message's allocated
+    /// capacity reuses the same `MESSAGE_BUF` allocation in place (same
+    /// data pointer) instead of freeing and re-`malloc`ing — the
+    /// recycling `MsgBuf::fill` exists for. The delivered message is
+    /// still byte-exact after the swap.
+    #[test]
+    fn native_throw_recycles_message_buffer_in_place_when_it_fits() {
+        unsafe {
+            slot::reset();
+            super::registry::axle_register_exception_class(c"NativeThrowProbe3".as_ptr(), 555);
+
+            axle_native_throw(c"NativeThrowProbe3".as_ptr(), c"first message".as_ptr());
+            let p = slot::current_exception_ptr() as *const ExceptionPayload;
+            let first_ptr = (*p).message;
+            assert_eq!(CStr::from_ptr(first_ptr).to_str().unwrap(), "first message");
+            slot::axle_take_exception();
+
+            // Shorter message: fits within the capacity the first throw
+            // allocated, so the buffer is recycled — same data pointer.
+            axle_native_throw(c"NativeThrowProbe3".as_ptr(), c"short".as_ptr());
+            let p2 = slot::current_exception_ptr() as *const ExceptionPayload;
+            let second_ptr = (*p2).message;
+            assert_eq!(
+                second_ptr, first_ptr,
+                "message fits the existing capacity — buffer must be reused in place"
+            );
+            assert_eq!(CStr::from_ptr(second_ptr).to_str().unwrap(), "short");
+            slot::axle_take_exception();
+        }
+    }
+
+    /// `crate::marshal::raise` (the `#[axle_native]` shim bridge) delivers
+    /// a NUL-free message byte-exact — it hands the message straight from
+    /// the caller's `&str` into the recycled `MESSAGE_BUF` via
+    /// `throw_native_str`, no `CString` round trip.
+    #[test]
+    fn raise_delivers_exact_message_with_no_interior_nul() {
+        unsafe {
+            slot::reset();
+            super::registry::axle_register_exception_class(c"RaisePlainProbe".as_ptr(), 778);
+            crate::marshal::raise("RaisePlainProbe", "plain message");
+            let p = slot::current_exception_ptr() as *const ExceptionPayload;
+            assert_eq!(
+                CStr::from_ptr((*p).message).to_str().unwrap(),
+                "plain message"
+            );
+            slot::axle_take_exception();
+        }
+    }
+
+    /// `crate::marshal::raise` truncates a message containing an interior
+    /// NUL at the first NUL byte and appends an ellipsis — the same
+    /// fallback a NUL-terminated C string boundary applies —
+    /// preserving `snapshot_if_native`'s "no interior NUL" invariant even
+    /// though `raise` no longer routes the message through a `CString`.
+    #[test]
+    fn raise_truncates_message_with_interior_nul() {
+        unsafe {
+            slot::reset();
+            super::registry::axle_register_exception_class(c"RaiseNulProbe".as_ptr(), 779);
+            crate::marshal::raise("RaiseNulProbe", "abc\0def");
+            let p = slot::current_exception_ptr() as *const ExceptionPayload;
+            assert_eq!(CStr::from_ptr((*p).message).to_str().unwrap(), "abc…");
             slot::axle_take_exception();
         }
     }

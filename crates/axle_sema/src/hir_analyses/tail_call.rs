@@ -108,6 +108,7 @@ fn scan_block(block: &HirBlock, out: &mut std::collections::HashSet<HirNodeId>) 
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::Error => {}
         }

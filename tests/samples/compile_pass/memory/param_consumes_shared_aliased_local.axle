@@ -1,0 +1,63 @@
+// EXPECTED_EXIT: 1
+// A `Shared<Point>` parameter aliased into another binding (`let keep = c`)
+// is a fresh strong reference that gets its own scope-exit `RefcountDec`, so
+// the parameter is RETAINING and must stay `Consumes`:
+// `param_rc_convention` marks it retained (the alias reads the parameter as a
+// value), and `refcount_balance` emits the matching alias inc.
+//
+// Eliding that inc (a wrong `Borrows`) would let `keep`'s scope-exit dec drop
+// the strong count to zero while the caller's `p` still references the
+// object — a use-after-free on the next access / free. The object must be
+// freed exactly ONCE: `Point::drop()` bumps a heap cell that must read 1.
+//   * a wrong Borrows (skipped inc) → premature free (cell 2 / SIGSEGV)
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Point {
+    cell : i64;
+    n : i32;
+    constructor(c : i64, v : i32) {
+        self.cell = c;
+        self.n = v;
+    }
+    drop() {
+        unsafe {
+            let q : ptr<i32> = self.cell as ptr<i32>;
+            *q = *q + 1;
+        }
+    }
+}
+
+// Aliases the parameter into a second live binding — a co-owning reference
+// that outlives nothing here but is a distinct strong slot. Retaining, so
+// the parameter must stay `Consumes` and keep its alias inc.
+fn alias_then_read(c : Shared<Point>) : i32 {
+    let keep = c;      // fresh strong alias — refcount_balance must inc here
+    return keep.n;
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+
+    {
+        let p : Shared<Point> = new shared Point(cell, 5); // strong count 1
+        let got : i32 = alias_then_read(p);                // aliased inside → +1/-1
+        if (got != 5) { return 99; }
+    } // p drops → dec → 0 → Point::drop once
+
+    let seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+    return seen;
+}

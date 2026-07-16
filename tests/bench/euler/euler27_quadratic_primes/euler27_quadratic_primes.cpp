@@ -2,6 +2,9 @@
 // Equivalent to euler27_quadratic_primes.{axle,c,rs} — same A, same B,
 // same iteration order, same primality test, same two printed lines
 // (best product, max chain length).
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o euler27_cpp_o3 euler27_quadratic_primes.cpp
 
 #include <cstdint>
 #include <cstdio>

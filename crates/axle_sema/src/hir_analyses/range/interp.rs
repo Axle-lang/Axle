@@ -174,6 +174,7 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
         | HirStmtKind::DropClosureEnv { .. }
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::ArrayMove(_)
         | HirStmtKind::NestedItem(_)
         | HirStmtKind::Error => env,
     }

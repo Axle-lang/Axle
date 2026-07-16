@@ -106,6 +106,7 @@ fn collect_stmt(s: &HirStmt, indexed: &mut HashSet<u32>) {
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::ArrayMove(_)
         | HirStmtKind::NestedItem(_)
         | HirStmtKind::Error => {}
     }

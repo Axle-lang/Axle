@@ -30,7 +30,7 @@ byte-size == 1 **et** valeur loop-invariante.
 | P2-a | Fill non octet-réplicable | **LARGEMENT MITIGÉ** |
 | P2-b | Copie affine + memmove | **OUVERT, M** — nouveau variant HIR |
 | P2-c | Fill/copie 2D non coalescée | **OUVERT, M** |
-| P2-d | Corps multi-statements rejeté | **OUVERT, M** |
+| P2-d | Corps multi-statements rejeté | **RÉSOLU** — `fission.rs::try_peel` |
 | P3-a | Réduction absente du catalogue | **HORS PÉRIMÈTRE** |
 | P3-b | `ArrayFill` sans `lower_mode` | **OUVERT, S** — exige un chemin codegen |
 
@@ -51,6 +51,22 @@ Quand `extract_fill_byte` rend `None` (`i32[N]` rempli de `42`), la boucle reste
 un `ForOf` et `auto_vectorize` la splat-vectorise (`build_vec` accepte
 `IntLiteral` en `Splat`). Gap résiduel : bornes non prouvables statiquement,
 type d'élément non-SIMD, ou trip count sous le seuil.
+
+## P2-d — résolu par fission
+
+Un corps de plusieurs statements — `for i of 0..n { a[i] = 0; count = count + 1;
+}` — atteint désormais le memset : `fission.rs::try_peel` isole le statement
+qui matche l'idiome, vérifie que chaque AUTRE statement est bâti sur
+`HirExpr::is_pure_arith_leaf` (aucune lecture mémoire, aucun appel, aucune
+allocation, aucun `if` / boucle imbriquée / `break` / `continue` / `return` /
+`throw`) et ne réécrit ni la variable d'induction ni le(s) local(aux)-racine du
+buffer, puis extrait l'idiome en `ArrayFill` / `ArrayCopy` + une boucle
+résiduelle sur le même intervalle portant les autres statements. La liste
+blanche élimine la question de soundness par construction : aucun autre
+statement ne peut sortir de la boucle plus tôt (ni `call`, ni branche), donc la
+boucle résiduelle exécute toujours les mêmes `N` itérations que l'idiome bulk
+— l'ordre relatif des deux devient sans effet observable. Deux candidats ou
+plus dans le même corps restent ambigus et ne fissionnent pas.
 
 ## P3-a — hors périmètre
 
@@ -74,7 +90,6 @@ ratés de copie en ont toutes.
 
 ## Ordre d'attaque restant
 
-1. **P2-b** (M, `ArrayMove` → memmove), **P2-d** (M, fission), **P2-c** (M, 2D
-   contigu prouvé).
+1. **P2-b** (M, `ArrayMove` → memmove), **P2-c** (M, 2D contigu prouvé).
 2. **P1-c** — après avoir stampé le fait `noalias`.
 3. **P3-b** — exige d'abord un chemin `memset.inline` côté codegen.

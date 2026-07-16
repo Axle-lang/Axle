@@ -1,7 +1,7 @@
 //! Block-scoped value caches kept on `ProgramCodegen.state` —
 //! short-circuit redundant local loads, heap-pointer reads, GEP
 //! addresses, GEP-stored values, and integer-arith results within a
-//! single basic block.
+//! single basic block. Sibling API: [`super::cache_api_array_spill`].
 //!
 //! Each cache is keyed on SSA-value identity (where applicable) and
 //! invalidated by:
@@ -32,7 +32,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Returns `true` if the block changed and a flush actually
     /// happened — useful as a one-shot gate for "miss ⇒ return
     /// `None`" lookup helpers below.
-    fn rotate_caches_for_current_block(&mut self) -> bool {
+    pub(in crate::hir_codegen) fn rotate_caches_for_current_block(&mut self) -> bool {
         let current = self.ir().insert_block();
         if self.state.caches.load_cache_block != current {
             // Route the per-block cache flush through the typed

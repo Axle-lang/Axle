@@ -1,5 +1,8 @@
 // Mandelbrot set on a 3600 × 3600 grid, max 50 iterations.
 // Equivalent to mandelbrot.axle / mandelbrot.rs.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o mandelbrot_cpp_o3 mandelbrot.cpp
 
 #include <stdint.h>
 #include <stdio.h>

@@ -7,7 +7,8 @@
 //! division by zero, out-of-bounds index). All three diverge via
 //! `std::process::exit(1)`.
 
-use super::native_throw::diag_eprint;
+use crate::diag::diag_eprint;
+
 use super::{registry, slot};
 
 /// Terminal abort path. Called by the codegen epilogue when an exception

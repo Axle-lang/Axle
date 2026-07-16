@@ -7,8 +7,8 @@
 //! - **`readonly`** — the function never writes to memory *through this
 //!   pointer argument*. Proved when a writes-through walk finds no write
 //!   lvalue rooted at the parameter (`p.f = …`, `p[i] = …`, `*p = …`,
-//!   `p.f++`, an `ArrayFill`/`ArrayCopy` into `p`) **and** the pointer
-//!   never escapes: a captured copy could be written through an alias
+//!   `p.f++`, an `ArrayFill`/`ArrayCopy`/`ArrayMove` into `p`) **and** the
+//!   pointer never escapes: a captured copy could be written through an alias
 //!   later in the body (`other.f = p; other.f.x = …`), which *would*
 //!   write through `p`, so a captured parameter is never `readonly`.
 //! - **`writeonly`** — the mirror: the function writes through the
@@ -37,17 +37,22 @@
 //! conservative over-approximation of "escapes", "written-through", and
 //! "read-through": a read of the parameter's pointee (a read `Field` /
 //! `Index` / `Deref` / `TupleAccess` receiver, a read-modify-write
-//! target, an `ArrayCopy` source, or a deep-projection write) marks it
+//! target, an `ArrayCopy`/`ArrayMove` source, or a deep-projection write) marks it
 //! `read` and kills `writeonly`; the **only** parameter use that leaves
 //! a pointer provably clean is a load *through* it or a comparison. *Every other* syntactic occurrence
 //! of the bare parameter — a call argument, a store, a return, an
 //! aggregate element, a copy into a local, `&p`, a `spawn`, a closure
 //! capture — marks it captured (and, for a direct write lvalue rooted at
-//! it, written). A parameter reaching the generic descent as a bare
-//! reference is captured by the backstop arm, so an unmodelled leak
-//! defaults to "captured", never to a false attribute. The bits are
-//! **never** derived from `OwnershipKind::Borrowed` (not enforced
-//! read-only — `self` is `Borrowed` yet a method writes `this.field`).
+//! it, written). The "captured" half is the shared
+//! [`captured_params`](crate::hir_shared::param_capture::captured_params)
+//! walk — the same escape enumeration `hir_passes::param_rc_convention`
+//! reads in the check phase, so the two passes cannot drift; only the
+//! `read` / `written` facts are computed by the local [`RefWalk`]. A
+//! parameter reaching either walk's generic descent as a bare reference is
+//! captured by the backstop arm, so an unmodelled leak defaults to
+//! "captured", never to a false attribute. The bits are **never** derived
+//! from `OwnershipKind::Borrowed` (not enforced read-only — `self` is
+//! `Borrowed` yet a method writes `this.field`).
 //!
 //! Native (`@link_name`) and `async`-lowered functions are skipped: a
 //! foreign body's behaviour is unknown, and an async body is a coroutine
@@ -59,6 +64,7 @@
 
 use super::param_abi_attrs::{param_lowers_to_pointer, pointer_class_ids};
 use crate::hir_checks::ownership::borrow_escape::is_escapable_ref;
+use crate::hir_shared::param_capture::captured_params;
 use axle_hir::naming::SELF_PARAM_NAME;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind};
@@ -81,16 +87,19 @@ pub(crate) fn run(program: &mut HirProgram) {
             .first()
             .filter(|p| p.name == SELF_PARAM_NAME)
             .map(|p| p.id.0);
+        // The capture / escape verdict is the shared source read by both this
+        // pass and the check-phase refcount convention, so the two cannot
+        // drift. `RefWalk` computes only the local `read` / `written` facts.
+        let captured_set = captured_params(&f.body, self_id);
         let mut walk = RefWalk {
             written: HashSet::new(),
             read: HashSet::new(),
-            captured: HashSet::new(),
             self_id,
         };
         walk.visit_block(&f.body);
         for p in f.params.iter_mut() {
             let is_ptr = param_lowers_to_pointer(&p.ty, &class_ptr_ids, &handle_ids);
-            let captured = walk.captured.contains(&p.id.0);
+            let captured = captured_set.contains(&p.id.0);
             let written = walk.written.contains(&p.id.0);
             let read = walk.read.contains(&p.id.0);
             p.abi_attrs.readonly = is_ptr && !captured && !written;
@@ -105,10 +114,11 @@ pub(crate) fn run(program: &mut HirProgram) {
     }
 }
 
-/// One body walk collecting, per parameter id, the three disqualifying
-/// facts: `written` (a write lvalue rooted at the parameter), `read`
-/// (the pointee is loaded), and `captured` (the pointer value reaches
-/// any position that is not a pure load-through / comparison).
+/// One body walk collecting, per parameter id, the two write-facing facts:
+/// `written` (a write lvalue rooted at the parameter) and `read` (the
+/// pointee is loaded). The third disqualifier — `captured` — is the shared
+/// [`captured_params`] verdict, computed once in [`run`] and read alongside
+/// these, so the escape enumeration lives in exactly one place.
 struct RefWalk {
     /// Parameter ids (`ParamId.0`) whose pointee is written through a
     /// direct write lvalue in the body — disqualifies `readonly`.
@@ -119,9 +129,6 @@ struct RefWalk {
     /// deep-projection write that may load an intermediate pointer.
     /// Disqualifies `writeonly`.
     read: HashSet<u32>,
-    /// Parameter ids whose pointer value reaches an escaping / opaque
-    /// position — disqualifies `nocapture`, `readonly` and `writeonly`.
-    captured: HashSet<u32>,
     /// The receiver parameter id (`self`), when this function is a
     /// method / constructor — so a bare `SelfExpr` roots like `Param`.
     self_id: Option<u32>,
@@ -129,9 +136,9 @@ struct RefWalk {
 
 impl RefWalk {
     /// `e` is used in a load-through / comparison position: dereferencing
-    /// or comparing the pointer does not leak it. A bare (or cast)
-    /// parameter receiver is absorbed; any other shape descends so a
-    /// nested leak is still seen.
+    /// or comparing the pointer reads / writes through no pointee here. A
+    /// bare (or cast) parameter receiver is absorbed; any other shape
+    /// descends so a nested read / write is still seen.
     fn read_use(&mut self, e: &HirExpr) {
         match &e.kind {
             HirExprKind::Param(_) | HirExprKind::SelfExpr => {}
@@ -140,21 +147,18 @@ impl RefWalk {
         }
     }
 
-    /// A cast reached in a leaking position: if it roots to a parameter
-    /// the pointer's identity leaves through the cast (captured); else
-    /// descend to find a nested leak.
+    /// A cast reached in a value position. A cast preserves the pointer's
+    /// identity, so when it roots to a parameter the pointee is neither read
+    /// nor written here; otherwise descend to find a nested read / write.
     fn cast_use(&mut self, inner: &HirExpr) {
-        match self.value_root(inner) {
-            Some(p) => {
-                self.captured.insert(p);
-            }
-            None => self.visit_expr(inner),
+        if self.value_root(inner).is_none() {
+            self.visit_expr(inner);
         }
     }
 
     /// `e` is the base an lvalue writes through. Root it to a parameter
     /// (marking `written`), then treat it as a read receiver so a bare
-    /// base is absorbed and a computed base's nested reads/leaks descend.
+    /// base is absorbed and a computed base's nested reads / writes descend.
     fn write_base(&mut self, e: &HirExpr) {
         if let Some(p) = self.write_base_root(e) {
             self.written.insert(p);
@@ -229,20 +233,13 @@ impl HirVisit for RefWalk {
     fn visit_expr(&mut self, expr: &HirExpr) {
         use HirExprKind as K;
         match &expr.kind {
-            // A bare reference read reaching the generic path leaks the
-            // pointer through a non-read position → captured (the backstop
-            // that keeps the over-approximation sound).
-            K::Param(id) => {
-                self.captured.insert(id.0);
-            }
-            K::SelfExpr => {
-                if let Some(s) = self.self_id {
-                    self.captured.insert(s);
-                }
-            }
+            // A bare parameter / receiver value neither reads nor writes
+            // through its own pointee — it is a pointer value, its escape
+            // tracked by the shared `captured_params` walk, not here.
+            K::Param(_) | K::SelfExpr => {}
             // Load-through positions: the receiver's pointee is read, so
-            // mark it `read` (kills `writeonly`); `read_use` still absorbs
-            // a bare receiver / descends a computed one for capture.
+            // mark it `read` (kills `writeonly`); `read_use` absorbs a bare
+            // receiver / descends a computed one for a nested read / write.
             K::Field(f) | K::SafeField(f) => {
                 self.mark_read(&f.receiver);
                 self.read_use(&f.receiver);
@@ -288,7 +285,7 @@ impl HirVisit for RefWalk {
             K::TypeCheck(t) => self.read_use(&t.expr),
             K::Cast(c) => self.cast_use(&c.expr),
             // Direct writes: root the target base to a parameter
-            // (`written`); the RHS descends and leaks like any value.
+            // (`written`); the RHS descends for any nested read / write.
             K::Assign(a) => {
                 self.visit_lvalue(&a.target);
                 self.visit_expr(&a.value);
@@ -304,25 +301,11 @@ impl HirVisit for RefWalk {
                 self.mark_read_lvalue(&d.target);
                 self.visit_lvalue(&d.target);
             }
-            // A capturing closure moves its captured bindings into a heap /
-            // stack environment; a captured PARAMETER's pointer escapes the
-            // frame, so mark it captured (never readonly / nocapture). A
-            // captured local is irrelevant to parameter attributes.
-            K::Closure(c) => {
-                for cap in &c.captures {
-                    match cap.source {
-                        axle_hir::CaptureSource::Param(pid) => {
-                            self.captured.insert(pid.0);
-                        }
-                        axle_hir::CaptureSource::SelfRecv => {
-                            if let Some(s) = self.self_id {
-                                self.captured.insert(s);
-                            }
-                        }
-                        axle_hir::CaptureSource::Local(_) => {}
-                    }
-                }
-            }
+            // A capturing closure moves a captured parameter's pointer into
+            // its environment — an *escape*, tracked by the shared
+            // `captured_params` walk. It reads / writes through no pointee in
+            // this body, so it records nothing here.
+            K::Closure(_) => {}
             // Leaves carrying no parameter reference: a `Lambda` / `FnValue`
             // is a hoisted-body reference with no enclosing parameter, and an
             // `EnvCapture` reads the closure environment inside the hoisted
@@ -340,11 +323,11 @@ impl HirVisit for RefWalk {
             | K::FnValue(_)
             | K::EnvCapture(_)
             | K::Error => {}
-            // Every other form is a leaking value position: descend
-            // generically so a bare / cast parameter in any child is
-            // captured by the arms above. Enumerated (no wildcard) so a
-            // NEW variant — especially a new write / leak shape — breaks
-            // the build and forces a conscious read-vs-leak decision.
+            // Every other form descends generically so a nested read /
+            // write through a parameter in any child is still marked.
+            // Enumerated (no wildcard) so a NEW variant — especially a new
+            // write shape — breaks the build and forces a conscious
+            // read-vs-write decision.
             K::EnumCtor { .. }
             | K::Call(_)
             | K::StackAlloc(_)
@@ -412,10 +395,20 @@ impl HirVisit for RefWalk {
                 self.read_use(&ac.range.lo);
                 self.read_use(&ac.range.hi);
             }
+            S::ArrayMove(am) => {
+                self.write_base(&am.dst);
+                // The source buffer's pointee is read (copied out from
+                // the shifted offset before the destination offset is
+                // overwritten).
+                self.mark_read(&am.src);
+                self.read_use(&am.src);
+                self.read_use(&am.range.lo);
+                self.read_use(&am.range.hi);
+            }
             // Every other statement descends generically; a parameter
-            // reaching a leaking position inside it is captured via
-            // `visit_expr`. Enumerated (no wildcard) so a NEW
-            // write-bearing statement breaks the build.
+            // read / written inside it is marked via `visit_expr`.
+            // Enumerated (no wildcard) so a NEW write-bearing statement
+            // breaks the build.
             S::VariableDecl(_)
             | S::Expression(_)
             | S::Return(_)
@@ -550,17 +543,30 @@ mod tests {
         HirStmt::new(HirStmtKind::Expression(e), sp())
     }
 
-    /// Run the writes-through / capture walk over `stmts`; parameter 0 is
-    /// treated as the `self` receiver.
-    fn walk(stmts: Vec<HirStmt>, self_id: Option<u32>) -> RefWalk {
+    /// The three per-parameter facts `run` reads together: the local
+    /// `written` / `read` from [`RefWalk`] plus the shared `captured` set,
+    /// bundled so a test asserts the full picture the pass sees.
+    struct WalkResult {
+        written: HashSet<u32>,
+        read: HashSet<u32>,
+        captured: HashSet<u32>,
+    }
+
+    /// Run the writes-through walk and the shared capture walk over `stmts`;
+    /// `self_id` names the `self` receiver when present.
+    fn walk(stmts: Vec<HirStmt>, self_id: Option<u32>) -> WalkResult {
+        let block = HirBlock::new(stmts, sp());
         let mut w = RefWalk {
             written: HashSet::new(),
             read: HashSet::new(),
-            captured: HashSet::new(),
             self_id,
         };
-        w.visit_block(&HirBlock::new(stmts, sp()));
-        w
+        w.visit_block(&block);
+        WalkResult {
+            written: w.written,
+            read: w.read,
+            captured: captured_params(&block, self_id),
+        }
     }
 
     // ── writes-through (readonly) negatives, one per write shape ──────────

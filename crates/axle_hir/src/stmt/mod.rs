@@ -21,11 +21,11 @@ mod payloads;
 pub use loop_unroll::LoopUnrollDirective;
 
 pub use payloads::{
-    ArrayBulkMode, ColdArm, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirBoundsPrecheck,
-    HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt,
-    HirForPattern, HirIfStmt, HirLoopMeta, HirResourceDecl, HirSuperCall, HirSynchronizedStmt,
-    HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl, HirWhileStmt,
-    NestedItemRef,
+    ArrayBulkMode, ColdArm, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt,
+    HirBoundsPrecheck, HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt,
+    HirForOfStmt, HirForPattern, HirIfStmt, HirLoopMeta, HirResourceDecl, HirSuperCall,
+    HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
+    HirWhileStmt, NestedItemRef,
 };
 
 use crate::expr::HirExpr;
@@ -411,6 +411,13 @@ pub enum HirStmtKind {
     /// single `@llvm.memcpy` call. `dst` and `src` are pointer-like
     /// receivers of the same `elem_ty`.
     ArrayCopy(HirArrayCopyStmt),
+
+    /// `for i of lo..hi { a[i + dst_offset] = a[i + src_offset]; }` —
+    /// a same-array affine index shift recognised by sema's
+    /// `transforms::array_idioms` pass and codegen-lowered to a
+    /// single `@llvm.memmove` call. See [`HirArrayMoveStmt`] for the
+    /// direction invariant that makes this rewrite sound.
+    ArrayMove(HirArrayMoveStmt),
 
     /// A nested declaration (`fn`, `class`, `struct`, …) appearing
     /// inside a function body. Stored by its HirProgram index so the

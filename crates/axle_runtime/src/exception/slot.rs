@@ -67,6 +67,34 @@ pub unsafe extern "C" fn axle_current_exception_class_id() -> u32 {
     CURRENT_EXCEPTION.with(|c| c.get().1)
 }
 
+/// A pending exception's `(class_id, pointer)`, read and cleared as one
+/// unit by [`take_exception_full`].
+pub(crate) struct ExceptionSlot {
+    pub class_id: u32,
+    pub ptr: *mut u8,
+}
+
+/// Read the pending exception's class id and pointer and clear the slot,
+/// in a single thread-local access — the merged form of
+/// [`axle_current_exception_class_id`] followed by [`axle_take_exception`],
+/// for a same-crate caller (the coroutine scheduler's settle path,
+/// `axle_thread_spawn`'s capture) that always wants both halves and
+/// commits to taking the exception in the same step, so a single
+/// `CURRENT_EXCEPTION.with` round-trip replaces two. Merely reading and
+/// clearing the `Cell` is safe on its own — as with
+/// [`current_exception_ptr`], the caller takes ownership of the returned
+/// pointer and must not treat it as still tracked by the runtime.
+/// Returns `{ class_id: NO_CLASS_ID, ptr: null }` when no exception is
+/// pending.
+pub(crate) fn take_exception_full() -> ExceptionSlot {
+    let (ptr, class_id) = CURRENT_EXCEPTION.with(|c| {
+        let v = c.get();
+        c.set((null_mut(), NO_CLASS_ID));
+        v
+    });
+    ExceptionSlot { class_id, ptr }
+}
+
 /// Propagate `exception`. Stashes the pointer + its compile-time class id
 /// into the thread-local slots and **returns normally** — the
 /// codegen-emitted post-call `axle_has_exception` check is what surfaces
@@ -162,5 +190,31 @@ mod tests {
             assert!(!axle_has_exception());
             assert_eq!(current_exception_ptr(), null_mut());
         }
+    }
+
+    /// `take_exception_full` reads both halves and clears the slot in one
+    /// call — equivalent to `axle_current_exception_class_id` followed by
+    /// `axle_take_exception`, but a single thread-local round-trip.
+    #[test]
+    fn take_exception_full_reads_both_halves_and_clears() {
+        unsafe {
+            reset();
+            __axle_throw(0xbeef as *mut u8, 99);
+            let full = take_exception_full();
+            assert_eq!(full.ptr as usize, 0xbeef);
+            assert_eq!(full.class_id, 99);
+            assert!(!axle_has_exception());
+            assert_eq!(axle_current_exception_class_id(), NO_CLASS_ID);
+        }
+    }
+
+    /// An empty slot yields the documented sentinel pair rather than a
+    /// stale or partially-read value.
+    #[test]
+    fn take_exception_full_on_empty_slot_returns_sentinel() {
+        reset();
+        let full = take_exception_full();
+        assert_eq!(full.ptr, null_mut());
+        assert_eq!(full.class_id, NO_CLASS_ID);
     }
 }

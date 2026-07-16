@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// Negative control for `nonneg_div_pow2.axle`: the dividend is read from a
+// heap `i32[]` (an opaque runtime load, and one codegen cannot prove `>= 0`),
+// so `/16` and `%16` keep the SIGNED, sign-correcting lowering — the `ashr`
+// bias sequence, asserted absent in the proven-non-negative sample. The values
+// are genuinely negative at runtime, so the reduction must still be exact:
+// -100 / 16 == -6 (truncating toward zero) and -100 % 16 == -4. Reading the
+// dividend from the array (not a literal / provable induction) is what keeps it
+// opaque — a bare literal would fold away before any div instruction is emitted.
+fn main() : i32 {
+    let xs : i32[] = [0 - 100, 100];
+    let neg : i32 = xs[0];   // -100, an opaque load: not const, not proven >= 0
+    let pos : i32 = xs[1];   // 100
+    if (neg / 16 != 0 - 6) {
+        return 1;
+    }
+    if (neg % 16 != 0 - 4) {
+        return 2;
+    }
+    if (pos / 16 != 6) {
+        return 3;
+    }
+    if (pos % 16 != 4) {
+        return 4;
+    }
+    return 0;
+}

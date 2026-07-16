@@ -4,6 +4,9 @@
 // c*c == a*a + b*b.
 // Equivalent to euler9_pythagorean_triplets.{axle,c,rs} — same N, same
 // nested-loop structure, same i64 accumulation, same printed line.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o euler9_cpp_o3 euler9_pythagorean_triplets.cpp
 
 #include <cstdint>
 #include <cstdio>

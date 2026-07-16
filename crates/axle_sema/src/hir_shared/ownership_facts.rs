@@ -10,20 +10,21 @@
 //! mis-frees or leaks with no diagnostic.
 //!
 //! It carries the raw tables (`param_ownership`, `method_fids`,
-//! `ctor_ownership`, `is_async`) plus the named predicate *variants* each
-//! consumer needs — the predicates genuinely differ (escape reads `own`
-//! only; the FFI-string owner adds a conservative "any method may retain"
-//! rule at its own site), so the shared part is the tables + resolution,
-//! not one merged verdict.
+//! `ctor_ownership`, `is_async`, `container_move`) plus the named predicate
+//! *variants* each consumer needs — the predicates genuinely differ (escape
+//! reads `own` **and** the `container_move` move-in edge, so a `HeapAlloc`
+//! stored into an owned container stays heap-resident; the FFI-string owner
+//! adds a conservative "any method may retain" rule at its own site), so the
+//! shared part is the tables + resolution, not one merged verdict.
 //!
-//! NOT covered here: the E0501 move-into-slot check
-//! (`hir_checks::ownership::flow`) reads a parameter's `container_move`
-//! stamp directly off `HirParameter` — this type carries no `container_move`
-//! table. It resolves its callee separately (its `Constructor` handling and
-//! `container_move` predicate are E0501-specific).
+//! The E0501 move-into-slot check (`hir_checks::ownership::flow`) reads the
+//! same `container_move` stamp directly off `HirParameter` for its own
+//! Constructor-aware resolution; the [`Self::moves_into_container`] predicate
+//! here is the escape reader of that stamp (resolved through this type's
+//! shared call-target resolution).
 
 use axle_common::OwnershipKind;
-use axle_hir::{HirCallTarget, HirProgram};
+use axle_hir::{ContainerMove, HirCallTarget, HirProgram};
 
 /// Per-callee argument-ownership facts, indexed by the small integer ids
 /// so a per-function inner loop answers in O(1) without re-borrowing
@@ -40,6 +41,13 @@ pub(crate) struct OwnershipFacts {
     /// `is_async` by `FunctionId.0` — an async callee heap-frames every
     /// argument regardless of the declared convention.
     is_async: Vec<bool>,
+    /// `container_move` disposition by `FunctionId.0` → param index. A
+    /// `ContainerMove::Consumes` param moves its argument into an owned
+    /// container slot (`string` / owned-class element), so the argument
+    /// outlives the call inside the container — the escape reader keeps a
+    /// `HeapAlloc` passed there heap-resident. Stamped by the reclaim
+    /// rewrite (`hir_builder::stdlib_class::instantiate::element_ownership`).
+    container_move: Vec<Vec<ContainerMove>>,
 }
 
 impl OwnershipFacts {
@@ -57,6 +65,7 @@ impl OwnershipFacts {
             method_fids,
             ctor_ownership: Vec::new(),
             is_async: Vec::new(),
+            container_move: Vec::new(),
         }
     }
 
@@ -89,11 +98,17 @@ impl OwnershipFacts {
             }
         }
         let is_async = program.functions.iter().map(|f| f.is_async).collect();
+        let container_move = program
+            .functions
+            .iter()
+            .map(|f| f.params.iter().map(|p| p.container_move).collect())
+            .collect();
         Self {
             param_ownership,
             method_fids,
             ctor_ownership,
             is_async,
+            container_move,
         }
     }
 
@@ -145,6 +160,25 @@ impl OwnershipFacts {
             }
         }
         self.retains_arg(target, i)
+    }
+
+    /// `true` when argument `i` of the resolved callee is **moved into an
+    /// owned container slot** (`container_move == Consumes`) — the reclaim
+    /// rewrite stamped a `string` / owned-class element move-in. The
+    /// argument is consumed and lives on inside the container past the call,
+    /// so a `HeapAlloc` passed there must stay heap-resident: the escape
+    /// pass reads this exactly as it reads [`Self::retains_arg_async`], to
+    /// widen the heap-resident set. An unresolved callee is `false` — its
+    /// conservative escape is already covered by `retains_arg`'s unknown
+    /// default; only a resolved store-into-container adds an edge here.
+    pub(crate) fn moves_into_container(&self, target: &HirCallTarget, i: usize) -> bool {
+        let Some(fid) = self.resolve(target) else {
+            return false;
+        };
+        matches!(
+            self.container_move.get(fid as usize).and_then(|p| p.get(i)),
+            Some(ContainerMove::Consumes)
+        )
     }
 
     /// `true` when the constructor of `class` keeps ownership of value

@@ -157,6 +157,7 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
             slot_class: Default::default(),
             abi_attrs: Default::default(),
             container_move: Default::default(),
+            rc_convention: Default::default(),
         }
     }
 
@@ -170,6 +171,7 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
             slot_class: Default::default(),
             abi_attrs: Default::default(),
             container_move: Default::default(),
+            rc_convention: Default::default(),
         }
     }
 
@@ -276,6 +278,7 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
             slot_class: Default::default(),
             abi_attrs: Default::default(),
             container_move: Default::default(),
+            rc_convention: Default::default(),
         }
     }
 
@@ -412,6 +415,7 @@ fn method_call_static_method_injects_no_receiver() {
             slot_class: Default::default(),
             abi_attrs: Default::default(),
             container_move: Default::default(),
+            rc_convention: Default::default(),
         }],
         return_type: HirType::I32,
         body: axle_hir::HirBlock::empty(sp()),

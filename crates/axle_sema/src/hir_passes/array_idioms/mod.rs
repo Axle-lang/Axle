@@ -1,8 +1,10 @@
 //! Statement-level idiom recognition: rewrite `for i of lo..hi`
-//! loops whose body is a single `arr[i] = byte_const` or
-//! `dst[i] = src[i]` into `HirStmtKind::ArrayFill` /
-//! `HirStmtKind::ArrayCopy`. Codegen lowers the new variants to
-//! `@llvm.memset` / `@llvm.memcpy` directly.
+//! loops whose body is a single `arr[i] = byte_const`,
+//! `dst[i] = src[i]`, or `a[i + d] = a[i + s]` into
+//! `HirStmtKind::ArrayFill` / `HirStmtKind::ArrayCopy` /
+//! `HirStmtKind::ArrayMove` ([`array_move`]). Codegen lowers the new
+//! variants to `@llvm.memset` / `@llvm.memcpy` / `@llvm.memmove`
+//! directly.
 //!
 //! The matcher is a pure HIR walk and lives in sema rather than in
 //! codegen so codegen stays a strict transcriber — it never inspects
@@ -31,8 +33,11 @@
 //!
 //! Soundness gates (mirrored from the retired codegen-side matcher):
 //!
-//!   * The body is exactly one `Expression(Assign(...))` statement
-//!     (no tail expression, no other statements).
+//!   * The body has no tail expression, and exactly one statement is an
+//!     `Expression(Assign(...))` matching the idiom shape below. A body
+//!     of exactly that one statement matches directly; a body carrying
+//!     other statements alongside it is handled by fission (see below),
+//!     under a narrower, additional set of gates.
 //!   * The lvalue is `arr[i]` where `i` is the induction local.
 //!   * The receiver type is pointer-like (`peel_indexable` succeeds),
 //!     so it lowers to a single SSA buffer pointer at codegen time.
@@ -51,20 +56,51 @@
 //!     is left as a plain element copy (always correct). The
 //!     same-SSA-buffer `arr[i] = arr[i]` case is additionally caught
 //!     at codegen.
+//!   * For a **same-array affine shift** — `a[i + d] = a[i + s]` over
+//!     the SAME bare local, `d`/`s` compile-time integers — the loop
+//!     rewrites to `HirStmtKind::ArrayMove` (`@llvm.memmove`) instead,
+//!     but ONLY when `d < s`; see [`array_move`] for the direction
+//!     proof (the opposite direction is a self-cascading write with no
+//!     bulk-op equivalent, and is never rewritten).
+//!
+//! ## Multi-statement loop-body fission
+//!
+//! A body of exactly one statement reaches [`recognise::recognise_fill_or_copy`]
+//! directly; a body carrying other, independent statements alongside the
+//! idiom statement — `for i of 0..n { a[i] = 0; count = count + 1; }` —
+//! goes through [`fission::try_peel`] instead, once the direct match
+//! fails. `try_peel` locates the single statement matching the idiom
+//! shape and checks every OTHER statement against a narrow whitelist: a
+//! fresh `let` or a plain local assignment / compound-assignment /
+//! increment, all built from `HirExpr::is_pure_arith_leaf` — no memory
+//! read, no call, no allocation, no `if` / nested loop / `break` /
+//! `continue` / `return` / `throw`. Two consequences fall out of that
+//! whitelist by construction: an "other" statement can never observe or
+//! corrupt the peeled buffer(s) (no memory read at all), and the
+//! residual loop can never exit early (nothing in the whitelist can
+//! call, branch, or propagate an exception) — so it always completes the
+//! same `N` iterations the original loop would have, and the bulk op's
+//! position relative to the residual loop is behaviourally irrelevant.
+//! On success two statements replace the original loop: the peeled
+//! `ArrayFill` / `ArrayCopy`, then a residual loop of the same kind and
+//! range, body shrunk to the other statements. Ambiguous shapes (zero or
+//! more than one candidate statement) are conservatively left as a plain
+//! loop.
 
 mod alias;
+mod array_move;
 mod calloc_elision;
+mod fission;
 mod for_loop;
+mod recognise;
 
-use alias::{peel_local, AliasMap};
+use alias::AliasMap;
 
-use axle_common::limits::MEMCPY_INLINE_MAX_BYTES;
-use axle_diagnostics::Span;
-use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr, HirVisit, HirVisitMut};
+use axle_hir::visitor::{
+    walk_block_rewrite, walk_hir_expr, walk_stmt_rewrite, HirStmtRewrite, HirVisit,
+};
 use axle_hir::{
-    ArrayBulkMode, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirAssignExpr, HirBlock, HirExpr,
-    HirExprKind, HirForOfStmt, HirForPattern, HirLValue, HirProgram, HirRangeBinary, HirStmt,
-    HirStmtKind, HirType, LiteralRef, LocalId, PlaceRef,
+    HirBlock, HirExpr, HirExprKind, HirForPattern, HirProgram, HirStmt, HirStmtKind, LocalId,
 };
 
 pub(super) fn run(program: &mut HirProgram) {
@@ -75,13 +111,13 @@ pub(super) fn run(program: &mut HirProgram) {
         let mut p = ArrayIdioms {
             aliases: AliasMap::build(&f.body),
         };
-        p.visit_block(&mut f.body);
+        p.rewrite_block(&mut f.body);
     }
     for lambda in &mut program.lambdas {
         let mut p = ArrayIdioms {
             aliases: AliasMap::build(&lambda.body),
         };
-        p.visit_block(&mut lambda.body);
+        p.rewrite_block(&mut lambda.body);
     }
 }
 
@@ -89,196 +125,80 @@ struct ArrayIdioms {
     aliases: AliasMap,
 }
 
-impl HirVisitMut for ArrayIdioms {
-    fn visit_block(&mut self, block: &mut HirBlock) {
-        // Bottom-up: rewrite inner blocks first. The outer loop's
-        // body is rewritten *before* we examine its parent — so a
-        // nested matchable idiom collapses to ArrayFill / ArrayCopy
-        // and the outer for-of (if any) sees the rewritten form.
-        walk_hir_block_mut(self, block);
-        for i in 0..block.stmts.len() {
-            // Both loop forms normalise to the same `(LocalId,
-            // HirRangeBinary)` couple before the shared body matcher runs,
-            // so a C-style `for (i = lo; i < hi; i++)` fills / copies the
-            // same way its `for i of lo..hi` twin does.
-            let rewritten = try_rewrite_for_of(&block.stmts[i], &self.aliases)
-                .or_else(|| for_loop::try_rewrite_for_loop(&block.stmts[i], &self.aliases));
-            if let Some(rewritten) = rewritten {
-                block.stmts[i] = rewritten;
-            }
-        }
+impl HirStmtRewrite for ArrayIdioms {
+    fn rewrite_block(&mut self, block: &mut HirBlock) {
+        // Bottom-up: rewrite inner blocks first (via `rewrite_stmt`'s
+        // descent below), then reconcile this block — a nested matchable
+        // idiom collapses to ArrayFill / ArrayCopy before the outer
+        // for-of (if any) is itself examined.
+        walk_block_rewrite(self, block);
         // Reconcile each freshly-emitted `ArrayFill` with the allocation
         // right before it: one of the two writes is always redundant.
         calloc_elision::reconcile(block);
     }
+
+    fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
+        // Descend into nested blocks first (the default walk), then try
+        // the idiom match on the (possibly already-rewritten) statement.
+        // A match can replace one statement with two — the peeled bulk
+        // op plus a residual loop, see the fission section above — which
+        // is exactly what `HirStmtRewrite` exists to let a pass do.
+        let mut rebuilt = Vec::new();
+        walk_stmt_rewrite(self, stmt, &mut rebuilt);
+        for s in rebuilt {
+            // Both loop forms normalise to the same `(LocalId,
+            // HirRangeBinary)` couple before the shared body matcher runs,
+            // so a C-style `for (i = lo; i < hi; i++)` fills / copies the
+            // same way its `for i of lo..hi` twin does.
+            match try_rewrite_for_of(&s, &self.aliases)
+                .or_else(|| for_loop::try_rewrite_for_loop(&s, &self.aliases))
+            {
+                Some(replacement) => out.extend(replacement),
+                None => out.push(s),
+            }
+        }
+    }
 }
 
-/// Returns `Some(stmt)` when `stmt` is a `for i of lo..hi { … }`
-/// whose body matches the fill or copy shape; the returned stmt is
-/// the corresponding `ArrayFill` / `ArrayCopy`. The copy shape is
-/// additionally gated on a no-overlap proof via `aliases` —
+/// Returns `Some(replacement)` when `stmt` is a `for i of lo..hi { … }`
+/// whose body matches the fill or copy shape (a single-statement
+/// replacement) or a fissionable multi-statement body (a two-statement
+/// replacement: the peeled bulk op, then a residual `for-of` over the
+/// same range — see the module-level fission section). The copy shape
+/// is additionally gated on a no-overlap proof via `aliases` —
 /// `@llvm.memcpy` is UB when `dst` and `src` overlap.
-fn try_rewrite_for_of(stmt: &HirStmt, aliases: &AliasMap) -> Option<HirStmt> {
-    let HirStmtKind::ForOf(HirForOfStmt {
-        pattern,
-        iterable,
-        body,
-        ..
-    }) = &stmt.kind
-    else {
+fn try_rewrite_for_of(stmt: &HirStmt, aliases: &AliasMap) -> Option<Vec<HirStmt>> {
+    let HirStmtKind::ForOf(for_of) = &stmt.kind else {
         return None;
     };
-    let induction = match pattern {
+    let induction = match &for_of.pattern {
         HirForPattern::Identifier(id) => *id,
         // Destructuring patterns over a range are rejected by codegen;
         // they certainly don't match a single `arr[i] = …` body either.
         HirForPattern::Destructure(_) => return None,
     };
-    let range = match &iterable.kind {
+    let range = match &for_of.iterable.kind {
         HirExprKind::RangeBinary(r) => r,
         _ => return None,
     };
-    recognise_fill_or_copy(induction, range, body, stmt.span, aliases)
-}
-
-/// The shared body matcher both loop forms feed once they have
-/// normalised to the same `(induction, range)` couple. Recognises a
-/// single `arr[i] = <fill>` or `dst[i] = src[i]` body and returns the
-/// corresponding `ArrayFill` / `ArrayCopy`, or `None` when the body is
-/// any other shape.
-///
-/// `range` is the (hoistable, unit-ascending) loop range — the for-of
-/// iterable's `RangeBinary`, or the C-style header lowered to one by
-/// [`for_loop`]. `span` is the loop statement's span, carried onto the
-/// synthesised stmt.
-pub(in crate::hir_passes::array_idioms) fn recognise_fill_or_copy(
-    induction: LocalId,
-    range: &HirRangeBinary,
-    body: &HirBlock,
-    span: Span,
-    aliases: &AliasMap,
-) -> Option<HirStmt> {
-    let assign = single_index_assign(body)?;
-    let (receiver, idx) = match &assign.target {
-        HirLValue::Index { receiver, idx, .. } => (receiver.as_ref(), idx.as_ref()),
-        _ => return None,
-    };
-    if !is_local_with_id(idx, induction) {
-        return None;
-    }
-    if !receiver.ty.is_pointer_like() {
-        return None;
-    }
-    let elem_ty = receiver.ty.peel_indexable()?.clone();
-
-    // Constant-byte memset fast path.
-    if let Some(byte) = axle_hir::array_fill::extract_fill_byte(&assign.value, &elem_ty) {
-        return Some(make_array_fill(
-            receiver,
-            elem_ty,
-            range,
-            &assign.value,
-            FillByte::Const(byte),
-            span,
-        ));
-    }
-
-    // Runtime single-byte memset path: a non-constant but loop-invariant
-    // value over a one-byte element (`i8` / `bool`). Codegen feeds the
-    // value (evaluated once) as the runtime `i8` memset operand.
-    if runtime_fill_admissible(&assign.value, &elem_ty, induction) {
-        return Some(make_array_fill(
-            receiver,
-            elem_ty,
-            range,
-            &assign.value,
-            FillByte::Runtime((*assign.value).clone()),
-            span,
-        ));
-    }
-
-    if let Some(src_recv) = assign
-        .value
-        .as_place()
-        .and_then(|p| matching_index_load(p, induction))
+    if let Some(one) =
+        recognise::recognise_fill_or_copy(induction, range, &for_of.body, stmt.span, aliases)
     {
-        if !src_recv.ty.is_pointer_like() {
-            return None;
-        }
-        if !same_element_type(&receiver.ty, &src_recv.ty) {
-            return None;
-        }
-        // `@llvm.memcpy` is UB on overlapping operands. An array value
-        // is a pointer, so `dst` and `src` aliasing the same buffer
-        // (`let b = a; for i { b[i] = a[i] }`) would memcpy a buffer
-        // onto itself. Only rewrite when both receivers are bare
-        // locals proven to root at distinct fresh allocations; any
-        // other shape (a field, a parameter, an unproven local) keeps
-        // the safe element-wise loop.
-        if !receivers_provably_distinct(receiver, src_recv, aliases) {
-            return None;
-        }
-        let lower_mode = pick_bulk_mode(range, &elem_ty);
-        return Some(HirStmt::new(
-            HirStmtKind::ArrayCopy(HirArrayCopyStmt {
-                dst: receiver.clone(),
-                src: src_recv.clone(),
-                elem_ty,
-                range: clone_range(range),
-                lower_mode,
-            }),
-            span,
-        ));
+        return Some(vec![one]);
     }
-
-    None
-}
-
-/// Assemble an `ArrayFill` stmt from the matched pieces. `value` keeps
-/// the original assignment RHS (so the HIR walkers descend into it);
-/// `fill_byte` is the settled memset-byte source codegen reads.
-fn make_array_fill(
-    receiver: &HirExpr,
-    elem_ty: HirType,
-    range: &HirRangeBinary,
-    value: &HirExpr,
-    fill_byte: FillByte,
-    span: Span,
-) -> HirStmt {
-    HirStmt::new(
-        HirStmtKind::ArrayFill(HirArrayFillStmt {
-            dst: receiver.clone(),
-            elem_ty,
-            range: clone_range(range),
-            value: value.clone(),
-            fill_byte,
-        }),
-        span,
-    )
-}
-
-/// A runtime (non-constant) fill byte is admissible only when
-/// `@llvm.memset` can carry it in a single call: the element must be
-/// one byte wide (`storage_byte_size == 1`, i.e. `i8` / `bool`) and the
-/// value must be loop-invariant, so evaluating it once before the memset
-/// preserves the loop's semantics.
-///
-/// The value is required to be a *pure arithmetic leaf* — a tree of
-/// locals / params / literals / arithmetic (no memory load, call, or
-/// allocation). That rules out per-iteration variation and side effects
-/// in one predicate, and keeps the byte a self-contained scalar codegen
-/// lowers directly (no field / index load whose analysis stamps would
-/// have to travel onto the codegen-only `FillByte::Runtime` copy).
-/// Reading the induction variable is the one remaining way a pure leaf
-/// could vary, so it is excluded explicitly.
-fn runtime_fill_admissible(value: &HirExpr, elem_ty: &HirType, induction: LocalId) -> bool {
-    axle_hir::array_fill::storage_byte_size(elem_ty) == Some(1)
-        && value.is_pure_arith_leaf()
-        && !references_local(value, induction)
+    let (bulk, residual) = fission::try_peel(induction, range, &for_of.body, aliases)?;
+    let mut residual_for_of = for_of.clone();
+    residual_for_of.body = residual;
+    Some(vec![
+        bulk,
+        HirStmt::new(HirStmtKind::ForOf(residual_for_of), stmt.span),
+    ])
 }
 
 /// `true` when `expr` reads `target` anywhere in its subtree. Rides
 /// `HirVisit` so every variant is covered without re-rolling the descent.
+/// Shared by [`for_loop`]'s bound-hoistability check and
+/// [`recognise`]'s runtime-fill-byte admissibility check.
 pub(super) fn references_local(expr: &HirExpr, target: LocalId) -> bool {
     struct Finder {
         target: LocalId,
@@ -304,129 +224,14 @@ pub(super) fn references_local(expr: &HirExpr, target: LocalId) -> bool {
     f.found
 }
 
-/// `true` when the `dst` and `src` array receivers are provably
-/// distinct buffers. Conservative: both must be bare local reads
-/// (`Cast`/rebind peeled) whose `AliasMap` roots are different fresh
-/// allocations. A non-local receiver, an unknown origin, or a shared
-/// root all return `false` (assume overlap, keep the loop).
-fn receivers_provably_distinct(dst: &HirExpr, src: &HirExpr, aliases: &AliasMap) -> bool {
-    let (Some(d), Some(s)) = (peel_local(dst), peel_local(src)) else {
-        return false;
-    };
-    aliases.provably_distinct(d.0, s.0)
-}
-
-fn single_index_assign(body: &HirBlock) -> Option<&HirAssignExpr> {
-    if body.stmts.len() != 1 || body.result.is_some() {
-        return None;
-    }
-    let stmt = &body.stmts[0];
-    let expr = match &stmt.kind {
-        HirStmtKind::Expression(e) => e,
-        _ => return None,
-    };
-    match &expr.kind {
-        HirExprKind::Assign(a) => Some(a),
-        _ => None,
-    }
-}
-
-fn is_local_with_id(expr: &HirExpr, target: LocalId) -> bool {
-    matches!(&expr.kind, HirExprKind::Local(id) if *id == target)
-}
-
-fn matching_index_load<'a>(place: PlaceRef<'a>, induction: LocalId) -> Option<&'a HirExpr> {
-    match place {
-        PlaceRef::Index(i) if is_local_with_id(&i.idx, induction) => Some(i.receiver.as_ref()),
-        PlaceRef::Local(_)
-        | PlaceRef::Param(_)
-        | PlaceRef::Global(_)
-        | PlaceRef::Field(_)
-        | PlaceRef::SafeField(_)
-        | PlaceRef::Index(_)
-        | PlaceRef::ScopedPath { .. }
-        | PlaceRef::SelfExpr
-        | PlaceRef::TupleAccess { .. } => None,
-    }
-}
-
-fn same_element_type(a: &HirType, b: &HirType) -> bool {
-    let Some(ea) = a.peel_indexable() else {
-        return false;
-    };
-    let Some(eb) = b.peel_indexable() else {
-        return false;
-    };
-    ea == eb
-}
-
-fn clone_range(r: &HirRangeBinary) -> HirRangeBinary {
-    HirRangeBinary {
-        inclusive: r.inclusive,
-        lo: r.lo.clone(),
-        hi: r.hi.clone(),
-        signedness: r.signedness,
-    }
-}
-
-/// Pick the `ArrayBulkMode` codegen will emit for an `ArrayCopy`.
-/// Returns `Inline { bytes }` when sema can prove a static byte
-/// count of `1..=MEMCPY_INLINE_MAX_BYTES` ; the codegen path then
-/// routes through `@llvm.memcpy.inline`. Falls back to
-/// `RuntimeIntrinsic` for dynamic bounds, zero-byte ranges, oversized
-/// counts, and non-primitive elements whose storage size sema can't
-/// fold here.
-fn pick_bulk_mode(range: &HirRangeBinary, elem_ty: &HirType) -> ArrayBulkMode {
-    let lo = range.lo.as_literal().and_then(const_int);
-    let hi = range.hi.as_literal().and_then(const_int);
-    let (Some(lo), Some(hi)) = (lo, hi) else {
-        return ArrayBulkMode::RuntimeIntrinsic;
-    };
-    // `checked_sub` guards against an `(lo=-1, hi=i64::MAX)` pairing
-    // that overflows i64 in debug builds. Idiomatic Axle ranges are
-    // non-negative and small, but `HirRangeBinary` is permissive
-    // enough at construction that the i64 subtraction could trip
-    // without this guard.
-    let Some(raw_diff) = hi.checked_sub(lo) else {
-        return ArrayBulkMode::RuntimeIntrinsic;
-    };
-    if raw_diff < 0 {
-        return ArrayBulkMode::RuntimeIntrinsic;
-    }
-    let raw_count = raw_diff as u64;
-    let count = if range.inclusive {
-        raw_count.saturating_add(1)
-    } else {
-        raw_count
-    };
-    let Some(elem_bytes) = axle_hir::array_fill::storage_byte_size(elem_ty) else {
-        return ArrayBulkMode::RuntimeIntrinsic;
-    };
-    let Some(total) = (elem_bytes as u64).checked_mul(count) else {
-        return ArrayBulkMode::RuntimeIntrinsic;
-    };
-    if total == 0 || total > MEMCPY_INLINE_MAX_BYTES {
-        return ArrayBulkMode::RuntimeIntrinsic;
-    }
-    ArrayBulkMode::Inline {
-        bytes: total as u32,
-    }
-}
-
-fn const_int(lit: LiteralRef) -> Option<i64> {
-    match lit {
-        LiteralRef::Int(n) => Some(n),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirAllocStrategy, HirNodeId, HirVariableDecl, IndexSignedness, RangeSignedness,
+        FillByte, HirAllocStrategy, HirArrayFillStmt, HirAssignExpr, HirForOfStmt, HirLValue,
+        HirNodeId, HirRangeBinary, HirType, HirVariableDecl, IndexSignedness, RangeSignedness,
     };
 
     fn sp() -> Span {
@@ -512,7 +317,7 @@ mod tests {
         let mut p = ArrayIdioms {
             aliases: AliasMap::build(&block),
         };
-        p.visit_block(&mut block);
+        p.rewrite_block(&mut block);
         assert_eq!(
             block.stmts.len(),
             1,
@@ -537,7 +342,7 @@ mod tests {
         let mut p = ArrayIdioms {
             aliases: AliasMap::build(&block),
         };
-        p.visit_block(&mut block);
+        p.rewrite_block(&mut block);
         assert_eq!(
             block.stmts.len(),
             2,
@@ -569,6 +374,13 @@ mod tests {
     }
 
     fn fill_loop(idx_id: u32, count: i64, body_stmt: HirStmt) -> HirStmt {
+        fill_loop_block(idx_id, count, HirBlock::new(vec![body_stmt], sp()))
+    }
+
+    /// Like [`fill_loop`] but wraps a full multi-statement body block,
+    /// so the fission tests can exercise a loop body carrying the idiom
+    /// statement alongside other independent statements.
+    fn fill_loop_block(idx_id: u32, count: i64, body: HirBlock) -> HirStmt {
         HirStmt::new(
             HirStmtKind::ForOf(HirForOfStmt {
                 pattern: HirForPattern::Identifier(LocalId::new(idx_id)),
@@ -583,7 +395,7 @@ mod tests {
                         signedness: RangeSignedness::default(),
                     }),
                 ),
-                body: HirBlock::new(vec![body_stmt], sp()),
+                body,
                 bounds_prechecks: Vec::new(),
                 has_outer_continue: false,
                 meta: Default::default(),
@@ -601,8 +413,12 @@ mod tests {
         let body = store_index(0, 1, int_lit(0x0101_0101));
         let stmt = fill_loop(1, 8, body);
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        let rewritten = try_rewrite_for_of(&stmt, &aliases).expect("literal fill must rewrite");
-        assert!(matches!(rewritten.kind, HirStmtKind::ArrayFill(_)));
+        let mut rewritten = try_rewrite_for_of(&stmt, &aliases).expect("literal fill must rewrite");
+        assert_eq!(rewritten.len(), 1, "single-statement body: one replacement");
+        assert!(matches!(
+            rewritten.remove(0).kind,
+            HirStmtKind::ArrayFill(_)
+        ));
     }
 
     /// `for i { a[i] = b[i] }` where `b` is the array `a` itself (same
@@ -660,8 +476,10 @@ mod tests {
         let body = store_index_elem(0, 1, local(2, HirType::I8), HirType::I8);
         let stmt = fill_loop(1, 8, body);
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        let rewritten = try_rewrite_for_of(&stmt, &aliases).expect("runtime i8 fill must rewrite");
-        let HirStmtKind::ArrayFill(fill) = rewritten.kind else {
+        let mut rewritten =
+            try_rewrite_for_of(&stmt, &aliases).expect("runtime i8 fill must rewrite");
+        assert_eq!(rewritten.len(), 1, "single-statement body: one replacement");
+        let HirStmtKind::ArrayFill(fill) = rewritten.remove(0).kind else {
             panic!("expected ArrayFill");
         };
         assert!(matches!(fill.fill_byte, FillByte::Runtime(_)));
@@ -742,7 +560,7 @@ mod tests {
         let mut p = ArrayIdioms {
             aliases: AliasMap::build(&block),
         };
-        p.visit_block(&mut block);
+        p.rewrite_block(&mut block);
         assert_eq!(
             block.stmts.len(),
             2,
@@ -759,6 +577,101 @@ mod tests {
         assert!(
             !uninit_ok,
             "a not-provably-non-zero runtime fill must not flip the calloc to raw malloc"
+        );
+    }
+
+    /// `count = count + 1` — a plain local update built from a pure
+    /// arithmetic leaf — is fission-safe alongside an unrelated fill.
+    fn counter_stmt(count_id: u32) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::I32,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(count_id)),
+                    value: Box::new(HirExpr::new(
+                        HirNodeId::new(0),
+                        sp(),
+                        HirType::I32,
+                        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+                            signedness: axle_hir::ScalarSignedness::default(),
+                            op: axle_hir::ArithOp::Add,
+                            lhs: Box::new(local(count_id, HirType::I32)),
+                            rhs: Box::new(int_lit(1)),
+                            unified_ty: HirType::I32,
+                        }),
+                    )),
+                }),
+            )),
+            sp(),
+        )
+    }
+
+    /// `for i { a[i] = 0; count = count + 1; }` — a fill idiom sharing
+    /// its loop body with an independent counter update — fissions into
+    /// the `ArrayFill` plus a residual `for-of` carrying only the
+    /// counter update.
+    #[test]
+    fn test_multi_stmt_fill_with_independent_counter_fissions() {
+        let body = HirBlock::new(vec![store_index(0, 1, int_lit(0)), counter_stmt(2)], sp());
+        let stmt = fill_loop_block(1, 8, body);
+        let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
+        let rewritten =
+            try_rewrite_for_of(&stmt, &aliases).expect("independent counter must fission");
+        assert_eq!(rewritten.len(), 2, "peeled bulk op + residual loop");
+        assert!(matches!(rewritten[0].kind, HirStmtKind::ArrayFill(_)));
+        let HirStmtKind::ForOf(residual) = &rewritten[1].kind else {
+            panic!("expected the residual loop to stay a for-of");
+        };
+        assert_eq!(
+            residual.body.stmts.len(),
+            1,
+            "the fill statement is peeled out of the residual body"
+        );
+    }
+
+    /// The counter statement is not fission-safe once it reassigns the
+    /// buffer local itself (`arr = arr`, contrived but decidable): the
+    /// idiom must stay a plain loop rather than peel a bulk op whose
+    /// buffer the residual loop can still re-point.
+    #[test]
+    fn test_multi_stmt_fill_reassigning_buffer_is_not_fissioned() {
+        let reassign_buffer = HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::Unit,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(0)),
+                    value: Box::new(local(3, HirType::HeapOwned(Box::new(HirType::I32)))),
+                }),
+            )),
+            sp(),
+        );
+        let body = HirBlock::new(vec![store_index(0, 1, int_lit(0)), reassign_buffer], sp());
+        let stmt = fill_loop_block(1, 8, body);
+        let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
+        assert!(
+            try_rewrite_for_of(&stmt, &aliases).is_none(),
+            "an other-statement reassigning the buffer local must block fission"
+        );
+    }
+
+    /// Two statements both matching the fill/copy assignment shape is
+    /// ambiguous: fission conservatively declines rather than guess
+    /// which one to peel.
+    #[test]
+    fn test_multi_stmt_two_fill_candidates_is_ambiguous_and_not_fissioned() {
+        let body = HirBlock::new(
+            vec![store_index(0, 1, int_lit(0)), store_index(3, 1, int_lit(0))],
+            sp(),
+        );
+        let stmt = fill_loop_block(1, 8, body);
+        let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
+        assert!(
+            try_rewrite_for_of(&stmt, &aliases).is_none(),
+            "two idiom-shaped statements in one body must not be fissioned"
         );
     }
 }

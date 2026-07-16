@@ -1,6 +1,9 @@
 // Project-Euler #3 generalised — largest prime factor by trial division.
 // Equivalent to euler3_largest_prime_factor.{axle,c,rs} — same N, same
 // i64 accumulation, same printed line.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o euler3_cpp_o3 euler3_largest_prime_factor.cpp
 
 #include <cstdint>
 #include <cstdio>

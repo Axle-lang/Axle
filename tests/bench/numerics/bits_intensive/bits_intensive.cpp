@@ -4,9 +4,13 @@
 // Uses GCC / Clang / MSVC intrinsics (`__builtin_popcountll`,
 // `__builtin_clzll`, `__builtin_ctzll`, `__builtin_bswap64`,
 // `_rotl64`) which lower to single-instruction popcnt / lzcnt /
-// tzcnt / bswap / rol on x86-64. Axle's Phase 1 migration ships
-// portable loop-based implementations; the gap measured here is the
-// cost of that fallback.
+// tzcnt / bswap / rol on x86-64. Axle's `std::core::bits` counterparts
+// route through the matching compiler intrinsic too (see
+// `crates/axle_stdlib/axle/core/bits.axle`), so this bench measures
+// three languages hitting the same native instructions.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o bits_intensive_cpp_o3 bits_intensive.cpp
 
 #include <stdint.h>
 #include <stdio.h>

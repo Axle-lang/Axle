@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 21
+// Same-array monotonic-index sweep across a loop body. The write target
+// `a[i + 2]` (the widest index) is bounds-guarded first each iteration —
+// codegen resolves the target place and its guard before the value — and that
+// guard dominates, and so covers, the two narrower reads `a[i]` and
+// `a[i + 1]`. `i` is a `for`-of range induction (`0..6`), so `i >= 0` and both
+// reads' lower bounds hold; `hir_analyses::bounds_redundancy` elides the two
+// read guards while the write keeps its own. The array is a dynamic `i32[]`
+// (its length is a runtime header value, so `range` cannot fold these guards
+// statically). The final result does not depend on the elision, so a correct
+// exit proves it sound — a wrong elision on an out-of-bounds index would
+// fault.
+fn main() : i32 {
+    let a : i32[] = [1, 1, 0, 0, 0, 0, 0, 0];
+    for (i of 0..6) {
+        a[i + 2] = a[i] + a[i + 1];
+    }
+    // a = [1, 1, 2, 3, 5, 8, 13, 21]; a[7] = 21.
+    return a[7];
+}

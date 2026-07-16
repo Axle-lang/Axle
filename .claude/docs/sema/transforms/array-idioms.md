@@ -1,14 +1,24 @@
 # Array idioms — fill → memset, copy → memcpy
 
-`hir_passes/array_idioms/` (`mod.rs` + `alias.rs` + `calloc_elision.rs` + `for_loop.rs`) — recognises canonical fill / copy loops and rewrites them as `HirStmtKind::ArrayFill` / `ArrayCopy`. Codegen lowers them to `@llvm.memset` / `@llvm.memcpy`.
+`hir_passes/array_idioms/` (`mod.rs` + `alias.rs` + `calloc_elision.rs` + `for_loop.rs` + `recognise.rs` + `fission.rs`) — recognises canonical fill / copy loops and rewrites them as `HirStmtKind::ArrayFill` / `ArrayCopy`. Codegen lowers them to `@llvm.memset` / `@llvm.memcpy`.
 
 ## Both loop forms feed one matcher
 
 The `for i of lo..hi` and the C-style `for (i = lo; i < hi; i++)` are normalised to the **same** `(LocalId, HirRangeBinary)` couple before recognition, so both fill / copy the same way:
 
-- `mod.rs::recognise_fill_or_copy(induction, range, body, …)` is the shared body matcher — it never inspects a loop header, only the `arr[i] = …` body over a given induction + range.
-- `try_rewrite_for_of` extracts the couple straight from the `ForOf` range.
+- `recognise.rs::recognise_fill_or_copy(induction, range, body, …)` is the shared body matcher for a single-statement body — it never inspects a loop header, only the `arr[i] = …` body over a given induction + range. It delegates to `recognise.rs::recognise_assign`, the lower-level matcher over one already-extracted `Assign` expression.
+- `mod.rs::try_rewrite_for_of` extracts the couple straight from the `ForOf` range.
 - `for_loop.rs::try_rewrite_for_loop` normalises a counted C-style loop: `init` gives `(i, lo)`, `cond` (`i < hi` / `i <= hi`, induction on the left) gives `(hi, inclusive)`, and `update` must be a **unit ascending** step (`i++`, `i += 1`, `i = i + 1`). Descending / non-order compares, non-unit steps, and bounds that read the induction variable (non-hoistable) leave the `ForLoop` untouched.
+
+## Multi-statement loop-body fission
+
+A body of exactly one statement reaches `recognise_fill_or_copy` directly. A body carrying other, independent statements alongside the idiom statement — `for i of 0..n { a[i] = 0; count = count + 1; }` — goes through `fission.rs::try_peel` instead, once the direct match fails, for both loop forms.
+
+`try_peel` locates the single statement matching the idiom shape (via `recognise_assign`) and checks every OTHER statement against a narrow whitelist: a fresh `let` (or an uninitialised `let x;`) or a plain local assignment / compound-assignment / increment, all built from `HirExpr::is_pure_arith_leaf` — no memory read, no call, no allocation, no `if` / nested loop / `break` / `continue` / `return` / `throw`. The write target is additionally checked against the induction variable and the peeled bulk op's buffer-root local(s), so an "other" statement can never re-point the array variable (or the loop counter) out from under it.
+
+Two consequences fall out of that whitelist by construction, not by extra bookkeeping: an "other" statement can never observe or corrupt the peeled buffer(s) (no memory read at all is in the whitelist), and the residual loop can never exit early (nothing in the whitelist can call, branch, or propagate an exception) — so it always completes the same `N` iterations the original loop would have. That means the peeled bulk op's position relative to the residual loop is behaviourally irrelevant, which is what makes emitting it unconditionally, ahead of a loop that might otherwise have stopped short, sound.
+
+On success two statements replace the original loop: the peeled `ArrayFill` / `ArrayCopy`, then a residual loop of the same kind and range, body shrunk to the other statements. Ambiguous shapes — zero or more than one statement matching the idiom shape — are conservatively left as a plain loop, as is any body where an other-statement fails the whitelist.
 
 ## Fill pattern
 

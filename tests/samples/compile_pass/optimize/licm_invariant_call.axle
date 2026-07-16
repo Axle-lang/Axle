@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// A loop calling a pure arithmetic helper (`memory(none)`, proven
+// non-throwing by `hir_analyses::purity` / `may_throw`) with
+// loop-invariant arguments: `scale(w, h)` is hoisted into the
+// pre-header and computed once instead of once per iteration.
+// sum = sum over i in 0..10 of (w*h + i) = 10*42 + (0+...+9) = 420+45 = 465.
+
+// Two statements (not the single `return <leaf>` shape) so
+// `inline_trivial` does not substitute the call away before LICM runs —
+// this sample exercises the call-hoisting path itself, not the
+// whole-`let` arithmetic hoist a post-inline shape would fall back to.
+fn scale(a : i32, b : i32) : i32 {
+    let p : i32 = a * b;
+    return p;
+}
+
+fn main() : i32 {
+    let w : i32 = 7;
+    let h : i32 = 6;
+    let sum : i32 = 0;
+    let i : i32 = 0;
+    while (i < 10) {
+        let area : i32 = scale(w, h);
+        sum = sum + area + i;
+        i = i + 1;
+    }
+    if (sum != 465) { return 1; }
+    return 0;
+}

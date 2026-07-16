@@ -1,0 +1,31 @@
+// LICM micro-benchmark — a tight loop whose per-iteration work includes
+// a loop-invariant pure-function call and an invariant sub-expression
+// buried in a larger term. Without hoisting, `scale(w, h)` and `w * h`
+// would both be recomputed on every one of the N iterations; LICM lifts
+// both into the pre-header so the loop body's only per-iteration work is
+// the variant additions. Equivalent to licm_hoist.rs (same N, same
+// accumulator, same printed checksum).
+
+// Two statements (not the single `return <leaf>` shape `inline_trivial`
+// substitutes away) so the call survives to LICM as a genuine `Call`
+// node instead of being inlined into `w * h` first.
+fn scale(a : i32, b : i32) : i32 {
+    let p : i32 = a * b;
+    return p;
+}
+
+fn main() : i32 {
+    let n : i64 = 100000000;
+    let w : i32 = 7;
+    let h : i32 = 6;
+    let sum : i64 = 0;
+    let i : i64 = 0;
+    while (i < n) {
+        let area : i32 = scale(w, h);
+        let term : i32 = w * h + (i as i32);
+        sum = sum + (area as i64) + (term as i64);
+        i = i + 1;
+    }
+    Console::println(sum);
+    return 0;
+}

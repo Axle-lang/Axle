@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// Control: `i * i` looks like an arithmetic hoist candidate but reads
+// only the mutating loop counter `i` on both sides — neither the
+// whole-`let` hoist nor the sub-expression extraction may move it, so
+// it must be recomputed every iteration. A regression that widened
+// either invariance check would hoist it once and silently return the
+// wrong sum.
+// sum = sum over i in 0..5 of i*i = 0+1+4+9+16 = 30.
+
+fn main() : i32 {
+    let sum : i32 = 0;
+    let i : i32 = 0;
+    while (i < 5) {
+        let sq : i32 = i * i;
+        sum = sum + sq;
+        i = i + 1;
+    }
+    if (sum != 30) { return 1; }
+    return 0;
+}

@@ -45,6 +45,8 @@ Symbol literals come from `axle_common::abi::symbol::*` — never hand-typed at 
 | `axle_has_exception` / `axle_current_exception_class_id` | ✓ | — | — | ✓ | ✓ | ✓ | — | — | — | — | ✓ |
 | `axle_take_exception` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
 | `axle_string_byte_len` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | ✓ |
+| `axle_string_byte_at` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | ✓ |
+| `axle_string_char_count_prefix` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | ✓ |
 | `axle_unhandled_exception` | ✓ | ✓ | — | — | — | — | ✓ | — | — | — | — |
 | `__axle_throw` | ✓ | — | — | — | — | — | ✓ | — | — | — | — |
 | `axle_native_throw` | ✓ | — | — | — | — | — | ✓ | — | — | — | — |

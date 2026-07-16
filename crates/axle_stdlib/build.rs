@@ -230,6 +230,19 @@ fn emit_stdlib_artifacts(
     // - non-native stdlib fns (factories, glue) must live in the
     //   same namespace so two modules can reuse short names
     //   (`fileNew`, `socketNew`) without colliding at merge time.
+    // Per-module compiles stay at the default `O0`: `compile_module` stamps
+    // `target-cpu` / `target-features` function attributes sourced from the
+    // *build* machine whenever a level above `O0` runs on the (default) host
+    // target (see `Compiler::host_tuned_cpu_attrs`) — exactly the behavior
+    // `crates/axle_codegen/src/tests.rs::target_attrs_track_opt_level` locks.
+    // Baking those into the shipped `stdlib.bc` would tie every user compile
+    // (on whatever machine links this blob) to the CI/build machine's CPU
+    // model, a portability regression (`SIGILL` on a different deployment
+    // CPU) `O0` avoids by construction. Only `merge_bitcodes` below is
+    // raised to `-Os`: it never calls `compile_module` / stamps a per-fn
+    // target attribute, so its `-Os` pass pipeline (`default<Os>` — DCE,
+    // cross-module inlining, `mergefunc`) shrinks the merged ~400KB blob
+    // every downstream user compile re-optimizes, without the hazard above.
     let mut per_module: Vec<(String, Vec<u8>)> = Vec::with_capacity(compiled.len());
     for (module_path, hir, _throws) in compiled {
         let mut mangled = hir.clone();
@@ -250,6 +263,7 @@ fn emit_stdlib_artifacts(
     }
     let refs: Vec<&[u8]> = per_module.iter().map(|(_, v)| v.as_slice()).collect();
     let merged = Compiler::new("axle_stdlib")
+        .with_opt_level(axle_codegen::OptLevel::Os)
         .merge_bitcodes(&refs)
         .map_err(|errs| BuildError(format!("merge_bitcodes failed: {:?}", errs)))?;
     println!(

@@ -1473,10 +1473,14 @@ was folded from is retired) :
   table, and cross-block / dominator-based CSE (→ GVN, needs liveness
   across block boundaries).
 - **LICM — beyond top-level invariants** (§B.1). Scalar top-level
-  `let x = <invariant>` hoisting ships (`hir_passes/licm`); open: hoisting
-  invariant **sub-expressions** spliced out of larger terms (CSE-style
-  surgery), `DoWhile`/`ForIn`, and a fixpoint so an invariant-`let` chain
-  settles in one run.
+  `let x = <invariant>` hoisting, an invariant **sub-expression** spliced
+  out of a larger still-variant term (a synthesised preheader temp via
+  `LocalMinter`, staying inside the `trivial_leaf_children` family so no
+  `Call` / `Field` / `Index` / `Match` boundary is ever crossed), and a
+  `Call` to a function proven pure (`memory(none)`) + non-throwing all
+  ship (`hir_passes/licm`); open: `ForIn`, and invariance through pointer
+  stores (still gated behind the coarse `body_writes_memory` veto — no
+  alias analysis).
 - **Reduction recognition** (§B.15). Detect `sum`/`max`/`min`
   shaped accumulators so they can vectorise. Gain : +3–8% +
   vectorisation unlock.
@@ -1549,11 +1553,12 @@ edge worth a future increment. Docs:
   params. Open: mutual tail-recursion (needs an SCC over the call graph);
   non-tail self-calls left as recursion; non-scalar params (would need the
   per-iteration drop/refcount machinery to be re-runnable).
-- **LICM** — hoists only whole top-level `let x = <invariant>` bindings.
-  Open: hoisting an invariant *subexpression* out of a larger term (needs
-  a synthesised temp + in-block rewrite); non-scalar invariants (gated on
-  drop-order reasoning); invariance through pointer stores (needs alias
-  analysis).
+- **LICM** — hoists a whole top-level `let x = <invariant>` binding, an
+  invariant subexpression buried inside a larger still-variant term
+  (synthesised temp + in-place rewrite, via `LocalMinter`), and a call to
+  a function proven pure (`memory(none)`) + non-throwing. Open: non-scalar
+  invariants (gated on drop-order reasoning); invariance through pointer
+  stores (needs alias analysis).
 - **CSE** — intra-block only, pure non-trapping arithmetic. Open:
   inter-block CSE across a control-flow merge (needs liveness across block
   boundaries); div/mod candidates (gated on a trap-position analysis).

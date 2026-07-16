@@ -14,17 +14,21 @@
 //! }
 //! ```
 //!
-//! ## Why integer `Add` only
+//! ## Why integer `Add` is unconditional and float `Add` needs `@fast`
 //!
 //! Splitting `acc = acc + a[0] + a[1] + …` into per-lane partial sums and
 //! folding them at the end **reassociates** the additions. For
 //! two's-complement integers `+` is associative and commutative (it wraps
-//! identically regardless of grouping), so the result is bit-exact. For
-//! floats it is not — the rounding differs — and Axle's default
-//! [`axle_hir::FpMode::Contract`] does not permit that reassociation. The
-//! accumulator element type is therefore required to be integer; a float
-//! accumulator, or any op other than `+` (`Product`, `Sub`, …), leaves the
-//! loop scalar.
+//! identically regardless of grouping), so the result is bit-exact
+//! regardless of the enclosing function's [`axle_hir::FpMode`] — an integer
+//! accumulator always vectorises. For floats the reassociation is not
+//! exact — the rounding differs — so it is legal only under the enclosing
+//! function's own [`axle_hir::FpMode::Fast`] (the explicit opt-in that also
+//! permits reassociation on the scalar path); the default
+//! [`axle_hir::FpMode::Contract`] and [`axle_hir::FpMode::Strict`] both
+//! leave a float accumulator reduction scalar. Any op other than `+`
+//! (`Product`, `Sub`, …) leaves the loop scalar regardless of element type
+//! or `FpMode`.
 //!
 //! ## Seeding and ordering
 //!
@@ -49,9 +53,9 @@ use super::{is_local, single_index_assign, VecCtx, Vectorizer};
 use axle_ast::Mutability;
 use axle_hir::NodeBuilder;
 use axle_hir::{
-    ArithOp, CmpOp, HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt,
-    HirForPattern, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl,
-    LocalId, RangeSignedness, ScalarSignedness, VectorElem, VectorOp, VectorShape,
+    ArithOp, CmpOp, FpMode, HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt,
+    HirForOfStmt, HirForPattern, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirType,
+    HirVariableDecl, LocalId, RangeSignedness, ScalarSignedness, VectorElem, VectorOp, VectorShape,
 };
 
 /// One vectorisable integer reduction, fully classified: the induction and
@@ -111,12 +115,16 @@ impl Vectorizer<'_> {
             return None;
         };
         let acc = *acc;
-        // Integer `Add` only — the cross-lane fold reassociates the sum,
-        // exact for integers, illegal for floats under `FpMode::Contract`.
+        // `Add` only — the cross-lane fold reassociates the sum, exact for
+        // integers unconditionally, legal for floats only under the
+        // enclosing function's own `FpMode::Fast` opt-in.
         let HirExprKind::ArithBinary(add) = &assign.value.kind else {
             return None;
         };
-        if !matches!(add.op, ArithOp::Add) || add.unified_ty.is_float() {
+        if !matches!(add.op, ArithOp::Add) {
+            return None;
+        }
+        if add.unified_ty.is_float() && self.fp_mode != FpMode::Fast {
             return None;
         }
         // Exactly one operand is a bare read of the accumulator; the other
@@ -134,7 +142,7 @@ impl Vectorizer<'_> {
         }
         let elem_ty = add.unified_ty.clone();
         let elem = VectorElem::from_hir_type(&elem_ty)?;
-        if elem.is_float() {
+        if elem.is_float() && self.fp_mode != FpMode::Fast {
             return None;
         }
         let lanes = select_lanes(self.caps, elem, &range.lo, &range.hi, range.inclusive)?;
@@ -224,6 +232,10 @@ impl Vectorizer<'_> {
 
     /// `let vacc = splat(0)` — the vector accumulator at the additive
     /// identity, so folding it into `acc` contributes nothing spurious.
+    /// The literal kind follows the lane element: an integer identity for
+    /// an integer shape, a float identity (`0.0`) for the `FpMode::Fast`
+    /// float-reduction shape — codegen's `IntLiteral` lowering rejects a
+    /// float-typed node, so the kinds must not be mixed.
     fn reduce_vacc_init(
         &mut self,
         vacc: LocalId,
@@ -231,7 +243,12 @@ impl Vectorizer<'_> {
         vec_ty: &HirType,
         span: axle_diagnostics::Span,
     ) -> HirStmt {
-        let zero = self.int_lit(0, &shape.elem.to_hir_type(), span);
+        let elem_ty = shape.elem.to_hir_type();
+        let zero = if shape.elem.is_float() {
+            self.float_lit(0.0, &elem_ty, span)
+        } else {
+            self.int_lit(0, &elem_ty, span)
+        };
         let splat = self.vector_call(shape, VectorOp::Splat, vec![zero], span);
         decl(vacc, vec_ty.clone(), splat, span)
     }
@@ -382,12 +399,20 @@ mod tests {
         ids: &'a mut NodeIdAllocator,
         locals: &'a mut Vec<axle_hir::HirLocal>,
     ) -> Vectorizer<'a> {
+        seeded_with_fp_mode(ids, locals, axle_hir::FpMode::default())
+    }
+
+    fn seeded_with_fp_mode<'a>(
+        ids: &'a mut NodeIdAllocator,
+        locals: &'a mut Vec<axle_hir::HirLocal>,
+        fp_mode: FpMode,
+    ) -> Vectorizer<'a> {
         Vectorizer {
             ids,
             locals,
             next_local: 100,
             caps: axle_common::SimdCapabilities::baseline(),
-            fp_mode: axle_hir::FpMode::default(),
+            fp_mode,
         }
     }
 
@@ -511,7 +536,7 @@ mod tests {
     }
 
     #[test]
-    fn test_analyze_reduction_rejects_float_accumulator() {
+    fn test_analyze_reduction_rejects_float_accumulator_under_default_contract() {
         let mut ids = NodeIdAllocator::new(0);
         let mut locals = vec![];
         let mut v = seeded(&mut ids, &mut locals);
@@ -520,6 +545,45 @@ mod tests {
             v.analyze_reduction(&stmt).is_none(),
             "float reassociation is illegal under FpMode::Contract → must stay scalar"
         );
+    }
+
+    #[test]
+    fn test_analyze_reduction_rejects_float_accumulator_under_strict() {
+        let mut ids = NodeIdAllocator::new(0);
+        let mut locals = vec![];
+        let mut v = seeded_with_fp_mode(&mut ids, &mut locals, FpMode::Strict);
+        let stmt = reduction_loop(ArithOp::Add, HirType::F32);
+        assert!(
+            v.analyze_reduction(&stmt).is_none(),
+            "FpMode::Strict forbids reassociation just like the Contract default"
+        );
+    }
+
+    #[test]
+    fn test_analyze_reduction_accepts_float_accumulator_under_fast() {
+        let mut ids = NodeIdAllocator::new(0);
+        let mut locals = vec![];
+        let mut v = seeded_with_fp_mode(&mut ids, &mut locals, FpMode::Fast);
+        let stmt = reduction_loop(ArithOp::Add, HirType::F32);
+        assert!(
+            v.analyze_reduction(&stmt).is_some(),
+            "FpMode::Fast is the explicit reassociation opt-in → float `acc = acc + arr[i]` \
+             must classify as a reduction"
+        );
+    }
+
+    #[test]
+    fn test_analyze_reduction_accepts_integer_accumulator_regardless_of_fp_mode() {
+        for fp_mode in [FpMode::Strict, FpMode::Contract, FpMode::Fast] {
+            let mut ids = NodeIdAllocator::new(0);
+            let mut locals = vec![];
+            let mut v = seeded_with_fp_mode(&mut ids, &mut locals, fp_mode);
+            let stmt = reduction_loop(ArithOp::Add, HirType::I32);
+            assert!(
+                v.analyze_reduction(&stmt).is_some(),
+                "two's-complement `+` reassociation is exact under every FpMode ({fp_mode:?})"
+            );
+        }
     }
 
     #[test]
@@ -560,6 +624,39 @@ mod tests {
         assert!(
             matches!(block.stmts[3].kind, HirStmtKind::ForOf(_)),
             "fourth stmt is the seeded scalar tail"
+        );
+    }
+
+    #[test]
+    fn test_emit_reduction_seeds_float_vacc_with_a_float_literal_under_fast() {
+        let mut ids = NodeIdAllocator::new(0);
+        let mut locals = vec![];
+        let mut v = seeded_with_fp_mode(&mut ids, &mut locals, FpMode::Fast);
+        let stmt = reduction_loop(ArithOp::Add, HirType::F32);
+        let plan = v
+            .analyze_reduction(&stmt)
+            .expect("fast-mode float reduction");
+        let out = v.emit_reduction(plan).expect("reduction emits");
+        let HirStmtKind::Block(block) = &out.kind else {
+            panic!("expected a Block, got {:?}", out.kind);
+        };
+        let HirStmtKind::VariableDecl(decl) = &block.stmts[0].kind else {
+            panic!("expected the vacc init to be a VariableDecl");
+        };
+        let init = decl.init.as_ref().expect("vacc init has a value");
+        let HirExprKind::Call(call) = &init.kind else {
+            panic!(
+                "expected the vacc init to be a Splat call, got {:?}",
+                init.kind
+            );
+        };
+        let zero = &call.args[0];
+        assert!(
+            matches!(zero.kind, HirExprKind::FloatLiteral(v) if v == 0.0),
+            "a float lane shape must seed the identity as a FloatLiteral, not an \
+             IntLiteral typed as float — codegen's IntLiteral lowering rejects a \
+             float `.ty` outright, got {:?}",
+            zero.kind
         );
     }
 

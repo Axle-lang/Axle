@@ -80,11 +80,11 @@ pub(in crate::hir_codegen) struct RangeLoopPlan<'h> {
 ///    * [`emit_range_increment_in_body_tail`] otherwise — folds
 ///      `i = i + 1` into the body's tail BB.
 ///
-/// Memset / memcpy idiom recognition happens in sema, not here:
-/// `transforms::array_idioms` rewrites the matching `for-of` shapes
-/// into [`HirStmtKind::ArrayFill`] / [`HirStmtKind::ArrayCopy`] before
-/// codegen runs, and the dispatcher routes those directly to
-/// [`super::array_fill`] / [`super::array_copy`].
+/// Memset / memcpy / memmove idiom recognition happens in sema, not
+/// here: `transforms::array_idioms` rewrites the matching `for-of`
+/// shapes into [`HirStmtKind::ArrayFill`] / [`HirStmtKind::ArrayCopy`] /
+/// [`HirStmtKind::ArrayMove`] before codegen runs, and the dispatcher
+/// routes those directly to [`super::array_fill`] / [`super::array_copy`].
 ///
 /// # Errors
 /// Propagates any IR-emission failure, and surfaces an `internal_err`

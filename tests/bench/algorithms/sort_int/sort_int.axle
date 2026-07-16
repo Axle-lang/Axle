@@ -2,9 +2,15 @@
 // Sort 2,000,000 i64 drawn from a shared MINSTD LCG, then print a checksum
 // (full sum + the min / median / max of the sorted array). The C++ and Rust
 // siblings generate the SAME data from the same seed and print the same four
-// lines, so the harness cross-checks correctness. Axle sorts with the stdlib
-// `ArrayList<T>.sort()` introsort; C++ with `std::sort`; Rust with
-// `slice::sort_unstable` — each the language's standard comparison sort.
+// lines, so the harness cross-checks correctness.
+//
+// `ArrayList<i64>.sort()` dispatches on the element type at compile time
+// (see `crates/axle_stdlib/axle/collections/arraylist.axle`, "Sort the
+// elements..."): for `i64` that is an O(n) LSD radix sort, 8-bit digits,
+// skipping any byte that never varies across the key set. The C++ and Rust
+// siblings hand-roll the same LSD radix sort — same digit width, same
+// byte-skip via the data's max value — so all three measure the identical
+// algorithm.
 use std::collections::ArrayList;
 
 fn main() : i32 {

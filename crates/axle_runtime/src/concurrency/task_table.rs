@@ -70,11 +70,14 @@ pub(crate) enum TaskEntry {
     /// attempts it every round and `poll(2)`s its fd while parked. Built by
     /// the stdlib's async natives through [`crate::coro::register_io`].
     Io(Box<dyn crate::coro::IoPollable>),
-    /// Blocking work offloaded to a dedicated thread (file reads, DNS, HTTP —
-    /// the libuv-style pool side). Unlike a user [`TaskEntry::Thread`], it is
-    /// consumed with `await`, and an error outcome is raised on the consuming
-    /// thread.
-    Offload(JoinHandle<crate::coro::OffloadOutcome>),
+    /// Blocking work offloaded onto the runtime's bounded worker pool (file
+    /// reads, DNS, HTTP — the libuv-style pool side). Unlike a user
+    /// [`TaskEntry::Thread`], it is consumed with `await`, and an error
+    /// outcome is raised on the consuming thread. The slot is shared with the
+    /// pool worker that eventually publishes the job's `OffloadOutcome` into
+    /// it — see [`crate::coro::OffloadSlot`] and
+    /// [`crate::coro::register_offload`].
+    Offload(std::sync::Arc<crate::coro::OffloadSlot>),
 }
 
 /// FxHash-style hasher for the `i64` future handles. The handles are a

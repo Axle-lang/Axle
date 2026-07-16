@@ -90,6 +90,12 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             walk_expr(t, &ac.range.lo, state);
             walk_expr(t, &ac.range.hi, state);
         }
+        HirStmtKind::ArrayMove(am) => {
+            walk_expr(t, &am.dst, state);
+            walk_expr(t, &am.src, state);
+            walk_expr(t, &am.range.lo, state);
+            walk_expr(t, &am.range.hi, state);
+        }
 
         // ── Exception / concurrency / cleanup flow ────────────────
         // Each arm below descends into its operand / body so consume

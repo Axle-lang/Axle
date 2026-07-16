@@ -53,26 +53,78 @@
 //! ([`invariance::expr_writes_memory`]) before the body is partitioned. A
 //! `for` with no fresh-local `init` (`for (; cond; )`) is left untouched —
 //! there is no counter to exclude, so soundness could not be guaranteed.
+//!
+//! Two more surfaces ride the same invariance machinery:
+//! - A `Call` to a top-level function proven pure (`memory(none)`) and
+//!   non-throwing joins the whole-`let` hoist exactly like a pure
+//!   arithmetic tree ([`invariance::is_hoistable_call`]), still gated by
+//!   `body_writes_memory` (a pure call cannot move if the body writes
+//!   memory the call's *caller* — not the call itself — could observe
+//!   through an alias `record_binding_write` cannot see). The purity /
+//!   may-throw verdicts are read from a snapshot [`run`] takes via the
+//!   canonical `hir_analyses::purity` / `may_throw` passes: those are
+//!   official phase-3 stamps computed in `run_analyses`, which runs
+//!   strictly after this transform, so LICM takes its own snapshot now
+//!   and `run_analyses` recomputes the authoritative one afterward on the
+//!   final post-transform HIR — the snapshot never reaches codegen.
+//! - A hoistable pure-arithmetic sub-expression **buried inside** a
+//!   larger, still-variant top-level statement is extracted into its own
+//!   preheader temporary ([`invariance::extract_subexprs`]), minted via
+//!   [`LocalMinter::for_function`] — never `max(locals) + 1`, which
+//!   aliases a live `for` / `for-of` induction bound to a phi with no
+//!   backing `HirLocal`.
 
 mod invariance;
 
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
-use axle_hir::{HirBlock, HirForLoopStmt, HirForPattern, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{
+    HirBlock, HirForLoopStmt, HirForPattern, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator,
+};
 
-use invariance::LoopDeps;
+use crate::hir_passes::LocalMinter;
+use invariance::{HoistFacts, LoopDeps};
 
-/// Hoist loop-invariant scalar `let`s out of every function's loops.
+/// Hoist loop-invariant scalar `let`s, pure non-throwing calls, and
+/// buried invariant sub-expressions out of every function's loops.
 pub(super) fn run(program: &mut HirProgram) {
+    // `purity` / `may_throw` are official phase-3 stamps (`run_analyses`,
+    // which runs after this transform — see the module docs); LICM needs
+    // a call's verdict now, so it takes its own snapshot via the same
+    // canonical analyses. `run_analyses` recomputes both afterward on the
+    // final post-transform HIR, superseding this snapshot for every
+    // downstream (codegen) reader.
+    crate::hir_analyses::purity::run(program);
+    crate::hir_analyses::may_throw::compute(program);
+    let purity = program.purity.clone();
+    let may_throw = program.may_throw.clone();
+    let mut ids = program.take_node_id_allocator();
     for f in program.iter_user_functions_mut() {
-        let mut licm = Licm;
+        let mut licm = Licm {
+            facts: HoistFacts {
+                purity: &purity,
+                may_throw: &may_throw,
+            },
+            minter: LocalMinter::for_function(f),
+            ids: &mut ids,
+        };
         licm.rewrite_block(&mut f.body);
+        licm.minter.commit_to(f);
     }
+    program.restore_node_id_allocator(ids);
 }
 
-struct Licm;
+/// Per-function LICM carrier: the whole-program call facts (read-only,
+/// `Copy`), the pass-temporary local minter for extracted sub-expression
+/// temporaries, and the shared node-id allocator those temporaries'
+/// replacement reads are minted from.
+struct Licm<'a> {
+    facts: HoistFacts<'a>,
+    minter: LocalMinter,
+    ids: &'a mut NodeIdAllocator,
+}
 
-impl HirStmtRewrite for Licm {
+impl HirStmtRewrite for Licm<'_> {
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         // Rewrite nested structure first (inner loops hoist into their own
         // pre-header) via the central exhaustive walker, then examine the
@@ -85,7 +137,7 @@ impl HirStmtRewrite for Licm {
     }
 }
 
-impl Licm {
+impl Licm<'_> {
     /// Pull invariant `let`s out of a loop body into the pre-header. The
     /// two **iterating** loops handled here carry an induction (`for-of`)
     /// or header slots (C-style `for`) that constrain invariance; the two
@@ -98,12 +150,12 @@ impl Licm {
         match stmt.kind {
             HirStmtKind::ForOf(mut fo) => {
                 let pattern = fo.pattern.clone();
-                let hoisted = pull_invariants(&mut fo.body, Some(&pattern));
+                let hoisted = self.pull_invariants(&mut fo.body, Some(&pattern));
                 out.extend(hoisted);
                 out.push(HirStmt::new(HirStmtKind::ForOf(fo), span));
             }
             HirStmtKind::ForLoop(mut fl) => {
-                let hoisted = pull_for_loop_invariants(&mut fl);
+                let hoisted = self.pull_for_loop_invariants(&mut fl);
                 out.extend(hoisted);
                 out.push(HirStmt::new(HirStmtKind::ForLoop(fl), span));
             }
@@ -120,72 +172,97 @@ impl Licm {
     fn hoist_condition_loop(&mut self, kind: HirStmtKind, span: Span, out: &mut Vec<HirStmt>) {
         match kind {
             HirStmtKind::While(mut w) => {
-                let hoisted = pull_invariants(&mut w.body, None);
+                let hoisted = self.pull_invariants(&mut w.body, None);
                 out.extend(hoisted);
                 out.push(HirStmt::new(HirStmtKind::While(w), span));
             }
             HirStmtKind::DoWhile(mut dw) => {
-                let hoisted = pull_invariants(&mut dw.body, None);
+                let hoisted = self.pull_invariants(&mut dw.body, None);
                 out.extend(hoisted);
                 out.push(HirStmt::new(HirStmtKind::DoWhile(dw), span));
             }
             other => out.push(HirStmt::new(other, span)),
         }
     }
-}
 
-/// Remove and return the loop body's hoistable top-level `let`s, leaving
-/// the rest of the body intact.
-///
-/// Statements are examined in program order, and a hoisted local leaves
-/// `body_decls` as it goes: once `let a = w*h` sits in the pre-header, `a`
-/// is defined outside the loop, so the following `let b = a*scale` is
-/// itself invariant. A `let` always precedes its uses, so one top-down
-/// sweep settles a whole chain — no fixpoint needed.
-fn pull_invariants(body: &mut HirBlock, pattern: Option<&HirForPattern>) -> Vec<HirStmt> {
-    let mut deps = invariance::collect(body);
-    if let Some(p) = pattern {
-        invariance::add_induction(p, &mut deps);
+    /// Remove and return the loop body's hoistable top-level `let`s /
+    /// pure calls, leaving the rest of the body intact, then extract any
+    /// hoistable sub-expression still buried in what's left.
+    ///
+    /// Statements are examined in program order, and a hoisted local
+    /// leaves `body_decls` as it goes: once `let a = w*h` sits in the
+    /// pre-header, `a` is defined outside the loop, so the following
+    /// `let b = a*scale` is itself invariant. A `let` always precedes its
+    /// uses, so one top-down sweep settles a whole chain — no fixpoint
+    /// needed. `self.minter` / `self.ids` are only touched by the
+    /// sub-expression extraction; the whole-statement hoist mints
+    /// nothing (it moves an existing statement verbatim).
+    fn pull_invariants(
+        &mut self,
+        body: &mut HirBlock,
+        pattern: Option<&HirForPattern>,
+    ) -> Vec<HirStmt> {
+        let mut deps = invariance::collect(body);
+        if let Some(p) = pattern {
+            invariance::add_induction(p, &mut deps);
+        }
+        // Whether a load may leave the loop at all, decided once for the
+        // whole body: if anything in it writes memory, no read of memory
+        // is stable.
+        let loads_hoistable = !invariance::body_writes_memory(body, self.facts);
+        let mut hoisted = drain_hoistable(body, &mut deps, loads_hoistable, self.facts);
+        hoisted.extend(invariance::extract_subexprs(
+            body,
+            &deps,
+            &mut self.minter,
+            self.ids,
+        ));
+        hoisted
     }
-    // Whether a load may leave the loop at all, decided once for the whole
-    // body: if anything in it writes memory, no read of memory is stable.
-    let loads_hoistable = !invariance::body_writes_memory(body);
-    drain_hoistable(body, &mut deps, loads_hoistable)
-}
 
-/// Pull invariant `let`s out of a C-style `for (init; cond; update)`.
-///
-/// Rewritten only when `init` **declares a fresh local** (returns nothing
-/// otherwise): that local is the induction counter `update` reassigns, so
-/// it is folded into the variant set exactly as a `for-of` pattern is, and
-/// a `for` with no such binding offers no counter to exclude. `update`
-/// lives outside `body.stmts`, so both its writes ([`invariance::add_expr_writes`])
-/// and its potential memory stores ([`invariance::expr_writes_memory`]) are
-/// folded in by hand before the body is partitioned — [`invariance::collect`]
-/// never sees the header slots.
-fn pull_for_loop_invariants(fl: &mut HirForLoopStmt) -> Vec<HirStmt> {
-    let Some(init) = fl.init.as_deref() else {
-        return Vec::new();
-    };
-    let HirStmtKind::VariableDecl(vd) = &init.kind else {
-        return Vec::new();
-    };
-    let induction = vd.local;
-    let mut deps = invariance::collect(&fl.body);
-    // The counter changes every iteration; a value built from it is not
-    // invariant, so it joins the variant set like a `for-of` induction.
-    deps.mutated_locals.insert(induction);
-    if let Some(update) = &fl.update {
-        invariance::add_expr_writes(update, &mut deps);
+    /// Pull invariant `let`s / pure calls out of a C-style
+    /// `for (init; cond; update)`.
+    ///
+    /// Rewritten only when `init` **declares a fresh local** (returns
+    /// nothing otherwise): that local is the induction counter `update`
+    /// reassigns, so it is folded into the variant set exactly as a
+    /// `for-of` pattern is, and a `for` with no such binding offers no
+    /// counter to exclude. `update` lives outside `body.stmts`, so both
+    /// its writes ([`invariance::add_expr_writes`]) and its potential
+    /// memory stores ([`invariance::expr_writes_memory`]) are folded in
+    /// by hand before the body is partitioned — [`invariance::collect`]
+    /// never sees the header slots.
+    fn pull_for_loop_invariants(&mut self, fl: &mut HirForLoopStmt) -> Vec<HirStmt> {
+        let Some(init) = fl.init.as_deref() else {
+            return Vec::new();
+        };
+        let HirStmtKind::VariableDecl(vd) = &init.kind else {
+            return Vec::new();
+        };
+        let induction = vd.local;
+        let mut deps = invariance::collect(&fl.body);
+        // The counter changes every iteration; a value built from it is not
+        // invariant, so it joins the variant set like a `for-of` induction.
+        deps.mutated_locals.insert(induction);
+        if let Some(update) = &fl.update {
+            invariance::add_expr_writes(update, &mut deps);
+        }
+        // A load leaves the loop only if neither the body nor the `update`
+        // writes memory it might read.
+        let loads_hoistable = !invariance::body_writes_memory(&fl.body, self.facts)
+            && !fl
+                .update
+                .as_ref()
+                .is_some_and(|u| invariance::expr_writes_memory(u, self.facts));
+        let mut hoisted = drain_hoistable(&mut fl.body, &mut deps, loads_hoistable, self.facts);
+        hoisted.extend(invariance::extract_subexprs(
+            &mut fl.body,
+            &deps,
+            &mut self.minter,
+            self.ids,
+        ));
+        hoisted
     }
-    // A load leaves the loop only if neither the body nor the `update`
-    // writes memory it might read.
-    let loads_hoistable = !invariance::body_writes_memory(&fl.body)
-        && !fl
-            .update
-            .as_ref()
-            .is_some_and(invariance::expr_writes_memory);
-    drain_hoistable(&mut fl.body, &mut deps, loads_hoistable)
 }
 
 /// Partition `body`'s top-level statements into the hoistable invariants
@@ -198,11 +275,12 @@ fn drain_hoistable(
     body: &mut HirBlock,
     deps: &mut LoopDeps,
     loads_hoistable: bool,
+    facts: HoistFacts,
 ) -> Vec<HirStmt> {
     let mut hoisted = Vec::new();
     let mut kept = Vec::with_capacity(body.stmts.len());
     for stmt in std::mem::take(&mut body.stmts) {
-        if is_candidate(&stmt, deps, loads_hoistable) {
+        if is_candidate(&stmt, deps, loads_hoistable, facts) {
             if let HirStmtKind::VariableDecl(vd) = &stmt.kind {
                 deps.body_decls.remove(&vd.local);
             }
@@ -218,13 +296,17 @@ fn drain_hoistable(
 /// A top-level `let x = e` whose local is a never-reassigned scalar and
 /// whose `e` is a loop-invariant non-trapping computation.
 ///
-/// `e` is either a pure-arithmetic tree ([`invariance::is_hoistable_init`])
-/// or — when the body writes no memory — a read of it
-/// ([`invariance::is_hoistable_load`]): `obj.scale`, `arr[k]`, `*p`, and
-/// arithmetic over them. The `loads_hoistable` gate is the whole of the
-/// anti-aliasing proof, so it is decided over the entire body, not per
-/// statement.
-fn is_candidate(stmt: &HirStmt, deps: &LoopDeps, loads_hoistable: bool) -> bool {
+/// `e` is a pure-arithmetic tree ([`invariance::is_hoistable_init`]),
+/// always; or — when the body writes no memory — a read of it
+/// ([`invariance::is_hoistable_load`]: `obj.scale`, `arr[k]`, `*p`, and
+/// arithmetic over them) or a call to a function proven pure and
+/// non-throwing ([`invariance::is_hoistable_call`]). The `loads_hoistable`
+/// gate is the whole of the anti-aliasing proof for both surfaces, so it
+/// is decided over the entire body, not per statement, and doubles as the
+/// veto for a pure call: the call itself touches no memory, but the
+/// *caller*'s body might still write something the call's result would
+/// need to have observed had it stayed in place.
+fn is_candidate(stmt: &HirStmt, deps: &LoopDeps, loads_hoistable: bool, facts: HoistFacts) -> bool {
     let HirStmtKind::VariableDecl(vd) = &stmt.kind else {
         return false;
     };
@@ -232,7 +314,8 @@ fn is_candidate(stmt: &HirStmt, deps: &LoopDeps, loads_hoistable: bool) -> bool 
         return false;
     };
     let computable = invariance::is_hoistable_init(init)
-        || (loads_hoistable && invariance::is_hoistable_load(init));
+        || (loads_hoistable && invariance::is_hoistable_load(init))
+        || (loads_hoistable && invariance::is_hoistable_call(init, facts));
     vd.ty.is_by_value_scalar()
         && !deps.mutated_locals.contains(&vd.local)
         && computable
@@ -242,11 +325,14 @@ fn is_candidate(stmt: &HirStmt, deps: &LoopDeps, loads_hoistable: bool) -> bool 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::{HashMap, HashSet};
+
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
+    use axle_hir::analysis::{MemoryEffect, PurityInfo};
     use axle_hir::{
-        ArithOp, HirArithBinary, HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirNodeId,
-        HirType, HirVariableDecl, HirWhileStmt, LocalId,
+        ArithOp, FunctionId, HirArithBinary, HirAssignExpr, HirExpr, HirExprKind, HirLValue,
+        HirNodeId, HirType, HirVariableDecl, HirWhileStmt, LocalId,
     };
 
     fn local(id: u32) -> HirExpr {
@@ -358,7 +444,25 @@ mod tests {
     }
 
     fn run_block(stmts: Vec<HirStmt>) -> Vec<HirStmt> {
-        let mut licm = Licm;
+        let purity = HashMap::new();
+        let may_throw = HashSet::new();
+        run_block_with_facts(stmts, &purity, &may_throw)
+    }
+
+    /// [`run_block`] with a caller-supplied purity / may-throw snapshot —
+    /// the T1.2 call-hoisting tests need a `FunctionId` stamped pure /
+    /// non-throwing (or deliberately not).
+    fn run_block_with_facts(
+        stmts: Vec<HirStmt>,
+        purity: &HashMap<FunctionId, PurityInfo>,
+        may_throw: &HashSet<FunctionId>,
+    ) -> Vec<HirStmt> {
+        let mut ids = NodeIdAllocator::new(1000);
+        let mut licm = Licm {
+            facts: HoistFacts { purity, may_throw },
+            minter: LocalMinter::from_seed(1000),
+            ids: &mut ids,
+        };
         let mut block = HirBlock::new(stmts, Span::new(0, 1));
         licm.rewrite_block(&mut block);
         block.stmts
@@ -792,5 +896,211 @@ mod tests {
             panic!("expected for");
         };
         assert_eq!(fl.body.stmts.len(), 1, "init reading the counter stays");
+    }
+
+    // ── T1.2: pure, non-throwing call hoisting ───────────────────────
+
+    fn call_fn(id: u32, args: Vec<HirExpr>) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: axle_hir::HirCallTarget::Function(FunctionId::new(id)),
+                args,
+                callee_span: Span::new(0, 1),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    fn pure_facts(id: u32) -> (HashMap<FunctionId, PurityInfo>, HashSet<FunctionId>) {
+        let mut purity = HashMap::new();
+        purity.insert(
+            FunctionId::new(id),
+            PurityInfo {
+                memory_effect: MemoryEffect::None,
+                no_free: true,
+                no_sync: true,
+            },
+        );
+        (purity, HashSet::new())
+    }
+
+    /// `while (..) { let x = pure(a, b); }` — `pure` is stamped
+    /// `memory(none)` and absent from `may_throw`; its args are external,
+    /// the body writes no memory, so the call hoists whole.
+    #[test]
+    fn test_invariant_pure_call_is_hoisted_when_body_writes_no_memory() {
+        let (purity, may_throw) = pure_facts(9);
+        let out = run_block_with_facts(
+            vec![while_loop(vec![let_stmt(
+                5,
+                call_fn(9, vec![local(0), local(1)]),
+            )])],
+            &purity,
+            &may_throw,
+        );
+        assert_eq!(out.len(), 2, "hoisted call + while, got {out:#?}");
+        assert!(matches!(out[0].kind, HirStmtKind::VariableDecl(_)));
+        let HirStmtKind::While(w) = &out[1].kind else {
+            panic!("expected while");
+        };
+        assert!(w.body.stmts.is_empty(), "the call left the body");
+    }
+
+    /// The same call, but the body also stores through a place — the
+    /// `body_writes_memory` veto still applies to a pure call, so it stays.
+    #[test]
+    fn test_pure_call_stays_when_the_body_stores_through_a_place() {
+        let (purity, may_throw) = pure_facts(9);
+        let store = HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::new(0, 1),
+                HirType::Unit,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Deref(Box::new(local(3))),
+                    value: Box::new(local(2)),
+                }),
+            )),
+            Span::new(0, 1),
+        );
+        let out = run_block_with_facts(
+            vec![while_loop(vec![
+                let_stmt(5, call_fn(9, vec![local(0), local(1)])),
+                store,
+            ])],
+            &purity,
+            &may_throw,
+        );
+        assert_eq!(out.len(), 1, "nothing hoisted, got {out:#?}");
+    }
+
+    /// A callee missing from `facts.purity` (not proven pure) must not
+    /// hoist — the conservative default is "keep in place".
+    #[test]
+    fn test_call_to_unclassified_function_not_hoisted() {
+        let purity = HashMap::new();
+        let may_throw = HashSet::new();
+        let out = run_block_with_facts(
+            vec![while_loop(vec![let_stmt(
+                5,
+                call_fn(9, vec![local(0), local(1)]),
+            )])],
+            &purity,
+            &may_throw,
+        );
+        assert_eq!(out.len(), 1, "nothing hoisted: callee not proven pure");
+    }
+
+    /// A callee proven pure but present in `may_throw` must not hoist —
+    /// moving it ahead of the loop could surface its exception at the
+    /// wrong point (before a guard the loop body would have run first).
+    #[test]
+    fn test_pure_but_throwing_call_not_hoisted() {
+        let (purity, mut may_throw) = pure_facts(9);
+        may_throw.insert(FunctionId::new(9));
+        let out = run_block_with_facts(
+            vec![while_loop(vec![let_stmt(
+                5,
+                call_fn(9, vec![local(0), local(1)]),
+            )])],
+            &purity,
+            &may_throw,
+        );
+        assert_eq!(out.len(), 1, "nothing hoisted: callee may throw");
+    }
+
+    /// A pure call whose argument is itself loop-variant must not hoist —
+    /// `operands_all_external` still gates the call's operands.
+    #[test]
+    fn test_pure_call_with_variant_arg_not_hoisted() {
+        let (purity, may_throw) = pure_facts(9);
+        let out = run_block_with_facts(
+            vec![while_loop(vec![
+                let_stmt(5, call_fn(9, vec![local(0), local(1)])),
+                assign_stmt(0, local(1)),
+            ])],
+            &purity,
+            &may_throw,
+        );
+        assert_eq!(out.len(), 1, "nothing hoisted: arg 0 is reassigned");
+    }
+
+    // ── T1.3: hoisting a buried invariant sub-expression ─────────────
+
+    fn add(a: HirExpr, b: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
+                op: ArithOp::Add,
+                lhs: Box::new(a),
+                rhs: Box::new(b),
+                unified_ty: HirType::I32,
+            }),
+        )
+    }
+
+    /// `while (..) { let y = w*h + i; i = i+1; }` — `w*h` is invariant but
+    /// buried inside `+ i`, so the whole `let` fails `operands_all_external`
+    /// and stays; LICM instead extracts `w*h` into a fresh preheader temp
+    /// and leaves `let y = _licm + i;` behind.
+    #[test]
+    fn test_invariant_subexpr_extracted_from_a_larger_variant_term() {
+        let out = run_block(vec![while_loop(vec![
+            let_stmt(5, add(mul(local(0), local(1)), local(2))),
+            assign_stmt(2, local(2)),
+        ])]);
+        assert_eq!(out.len(), 2, "hoisted temp + while, got {out:#?}");
+        assert!(matches!(out[0].kind, HirStmtKind::VariableDecl(_)));
+        let HirStmtKind::While(w) = &out[1].kind else {
+            panic!("expected while");
+        };
+        assert_eq!(w.body.stmts.len(), 2, "the let + reassignment stay");
+        let HirStmtKind::VariableDecl(vd) = &w.body.stmts[0].kind else {
+            panic!("expected let");
+        };
+        let HirExprKind::ArithBinary(ab) = &vd.init.as_ref().expect("has init").kind else {
+            panic!("expected add");
+        };
+        assert!(
+            matches!(ab.lhs.kind, HirExprKind::Local(_)),
+            "w*h replaced by the hoisted temp read, got {:#?}",
+            ab.lhs
+        );
+        assert!(
+            matches!(ab.rhs.kind, HirExprKind::Local(id) if id == LocalId::new(2)),
+            "the variant operand is untouched"
+        );
+    }
+
+    /// Control: `let sq = i*i;` looks like a candidate, but reads only
+    /// the loop-mutated counter `i` on both sides — nothing is invariant,
+    /// nothing hoists or extracts, whole or buried.
+    #[test]
+    fn test_wholly_variant_product_is_never_extracted() {
+        let out = run_block(vec![while_loop(vec![
+            let_stmt(5, mul(local(2), local(2))),
+            assign_stmt(2, local(2)),
+        ])]);
+        assert_eq!(out.len(), 1, "nothing hoisted, got {out:#?}");
+        let HirStmtKind::While(w) = &out[0].kind else {
+            panic!("expected while");
+        };
+        assert_eq!(w.body.stmts.len(), 2, "both statements stay untouched");
+        let HirStmtKind::VariableDecl(vd) = &w.body.stmts[0].kind else {
+            panic!("expected let");
+        };
+        assert!(
+            matches!(
+                &vd.init.as_ref().expect("has init").kind,
+                HirExprKind::ArithBinary(_)
+            ),
+            "the product is never rewritten into a hoisted temp read"
+        );
     }
 }

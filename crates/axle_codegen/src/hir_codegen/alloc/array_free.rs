@@ -73,7 +73,17 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
             let class = *class;
             let atomicity = *atomicity;
             emit_element_walk(cg, arr_ptr, move |cg, slot_ptr| {
-                super::refcount::emit_refcount_dec_with_drop(cg, slot_ptr, class, atomicity)
+                // An unwritten capacity slot is zero-initialised (see the
+                // sema `zero_data` contract), so a per-slot element — even
+                // one typed as a non-nullable `Shared<U>` — can be null
+                // here; the guarded branch always stays on.
+                super::refcount::emit_refcount_dec_with_drop(
+                    cg,
+                    slot_ptr,
+                    class,
+                    atomicity,
+                    super::refcount::PointerNullability::MaybeNull,
+                )
             })?;
         }
         ArrayElementCleanup::DtorThenFree(class) => {

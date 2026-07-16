@@ -114,7 +114,7 @@ fn lower_to_free_fn(
     // Reuse the regular call-site signature pass so each argument is
     // wrapped in an implicit-widening `Cast` against the resolved
     // helper's declared param types. Without it a method like
-    // `s.byteAt(0)` would pass an `i32` literal into the native
+    // `s.byteAt(0)` would pass an `i32` literal into the
     // `__stringByteAt(string, i64)` slot — codegen then emits an
     // `i32` argument against an `i64` declaration (invalid IR caught
     // by `module.verify()`).

@@ -1,5 +1,8 @@
 // Math kernel — equivalent to math_intensive.axle / math_intensive.rs.
 // Same N, same accumulators, same output lines.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o math_intensive_cpp_o3 math_intensive.cpp
 
 #include <cmath>
 #include <cstdint>

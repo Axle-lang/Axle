@@ -11,16 +11,13 @@
 //! `hir_analyses::thread_locality` decides, this module only transcribes
 //! (CONV-001):
 //!
-//! * [`RefcountAtomicity::Atomic`] — inline guarded `atomicrmw`,
-//!   reproducing the exact memory orderings of the runtime bodies
-//!   (`crates/axle_runtime/src/refcount.rs`): increment —
-//!   `atomicrmw add … monotonic` (the runtime's `Relaxed`); decrement —
-//!   `atomicrmw sub … release` (the runtime's `Release`), with a
-//!   last-drop `fence(Acquire)` before the destructor runs.
-//! * [`RefcountAtomicity::Plain`] — a class proven to never cross a
-//!   `spawn` boundary: plain `load` + `add`/`sub` + `store`, no fence on
-//!   the last-drop edge (no other thread can ever observe or race the
-//!   count).
+//! * [`RefcountAtomicity::Atomic`] — inline guarded `atomicrmw`, reproducing
+//!   the runtime orderings (`axle_runtime/src/refcount.rs`): increment
+//!   `atomicrmw add … monotonic` (Relaxed); decrement `atomicrmw sub … release`
+//!   (Release), with a last-drop `fence(Acquire)` before the destructor.
+//! * [`RefcountAtomicity::Plain`] — a class proven never to cross a `spawn`:
+//!   plain `load` + `add`/`sub` + `store`, no last-drop fence (no other thread
+//!   can observe or race the count).
 //!
 //! Both shapes keep the same null no-op / overflow-underflow-abort guards
 //! and the same last-drop diamond:
@@ -38,8 +35,10 @@
 //!     ; control resumes here
 //! ```
 //!
-//! The `axle_refcount_*` runtime symbols stay declared as the cold /
-//! cross-FFI fallback; the inline path is the only one codegen emits.
+//! The `axle_refcount_*` runtime symbols remain the cold cross-FFI fallback;
+//! the inline path is the only one codegen emits.
+
+mod nullability;
 
 use super::runtime_call::{emit_runtime_guard, RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
@@ -51,10 +50,12 @@ use axle_codegen_kernel::expect_int;
 use axle_common::abi::fn_name;
 use axle_common::abi::{REFCOUNT_DEC_UNDERFLOW_MSG, REFCOUNT_INC_OVERFLOW_MSG};
 use axle_common::limits::SHARED_HEADER_SIZE;
-use axle_hir::{HirExpr, RefcountAtomicity, TypeId};
+use axle_hir::{HirExpr, HirExprKind, RefcountAtomicity, TypeId};
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::{AtomicOrdering, AtomicRMWBinOp, IntPredicate};
+
+pub(in crate::hir_codegen) use nullability::PointerNullability;
 
 /// Strong count the last-drop compares against — i.e. the **pre-decrement**
 /// value when the caller held the **last** strong reference and now owns the
@@ -169,8 +170,17 @@ pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
+    // A `Borrows` param (proven non-retaining + caller-dominated by
+    // `param_rc_convention`) has a net-zero co-ownership inc — read the stamped
+    // convention and skip the count bump (sema decides, codegen reads).
+    if let HirExprKind::Param(pid) = &inner.kind {
+        if cg.param_is_borrows(*pid) {
+            return Ok(val);
+        }
+    }
     let ptr = val.expect_pointer("refcount_inc")?;
-    emit_refcount_inc_ptr(cg, atomicity, ptr)?;
+    let nullability = PointerNullability::of(&inner.ty);
+    emit_refcount_inc_ptr(cg, atomicity, ptr, nullability)?;
     Ok(val)
 }
 
@@ -178,9 +188,10 @@ pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
 /// pointer. The raw-pointer sibling of [`refcount_inc`] (which lowers an
 /// `HirExpr` first): used where the pointer is already in hand — a
 /// `Shared<T>` capture co-owned into a closure environment at capture
-/// time. The null-skip mirrors the runtime no-op on a null
-/// `Nullable<Shared<T>>` (LLVM folds it away where the pointer is provably
-/// non-null).
+/// time. `nullability` gates the guarded `is_null` branch: `MaybeNull`
+/// mirrors the runtime no-op on a null `Nullable<Shared<T>>`; `ProvenNonNull`
+/// (an operand typed `HeapShared(T)`, never `Nullable`) skips the branch
+/// entirely instead of relying on LLVM to fold it away.
 ///
 /// # Errors
 /// Propagates the GEP / atomicrmw / guard IR-assembly failures.
@@ -188,17 +199,24 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     atomicity: RefcountAtomicity,
     ptr: PointerValue<'ctx>,
+    nullability: PointerNullability,
 ) -> Result<(), CodegenError> {
     let i32_ty = cg.context.i32_type();
-    let parent_fn = cg.current_function()?;
-    let do_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_INC_DO_BB);
-    let cont_bb = cg
-        .ir()
-        .append_in(parent_fn, labels::LL_REFCOUNT_INC_CONT_BB);
-    let is_null = cg.ir().is_null(ptr, labels::LL_REFCOUNT_INC_NULL_CMP)?;
-    cg.ir().cond_br(is_null, cont_bb, do_bb)?;
+    let cont_bb = match nullability {
+        PointerNullability::MaybeNull => {
+            let parent_fn = cg.current_function()?;
+            let do_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_INC_DO_BB);
+            let cont_bb = cg
+                .ir()
+                .append_in(parent_fn, labels::LL_REFCOUNT_INC_CONT_BB);
+            let is_null = cg.ir().is_null(ptr, labels::LL_REFCOUNT_INC_NULL_CMP)?;
+            cg.ir().cond_br(is_null, cont_bb, do_bb)?;
+            cg.ir().position(do_bb);
+            Some(cont_bb)
+        }
+        PointerNullability::ProvenNonNull => None,
+    };
 
-    cg.ir().position(do_bb);
     let strong = shared_strong_field(cg, ptr, labels::LL_REFCOUNT_STRONG_GEP)?;
     let one = i32_ty.const_int(1, false);
     let prev = match atomicity {
@@ -221,9 +239,10 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
         labels::LL_REFCOUNT_INC_OVF_ABORT,
         REFCOUNT_INC_OVERFLOW_MSG,
     )?;
-    cg.ir().br(cont_bb)?;
-
-    cg.ir().position(cont_bb);
+    if let Some(cont_bb) = cont_bb {
+        cg.ir().br(cont_bb)?;
+        cg.ir().position(cont_bb);
+    }
     Ok(())
 }
 
@@ -237,15 +256,26 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
+    // A `Borrows` param never received a co-ownership inc, so its matching dec
+    // is net-zero too — skip the count / drop diamond (pairs with the sema
+    // `refcount_balance` skip; sema decides, codegen reads).
+    if let HirExprKind::Param(pid) = &inner.kind {
+        if cg.param_is_borrows(*pid) {
+            return Ok(val);
+        }
+    }
     let ptr = val.expect_pointer("refcount_dec")?;
-    emit_refcount_dec_with_drop(cg, ptr, class_id, atomicity)?;
+    let nullability = PointerNullability::of(&inner.ty);
+    emit_refcount_dec_with_drop(cg, ptr, class_id, atomicity, nullability)?;
     Ok(val)
 }
 
 /// Decrement the strong count, returning the `i1` "this was the last strong
-/// reference" predicate (`prev == 1`), null-guarded so a null
-/// `Nullable<Shared<T>>` yields `false` (the runtime returns `0` on null),
-/// with the same `prev == 0` underflow-abort.
+/// reference" predicate (`prev == 1`), with the same `prev == 0`
+/// underflow-abort. `MaybeNull` null-guards so a null `Nullable<Shared<T>>`
+/// yields `false` (the runtime returns `0` on null); `ProvenNonNull` (an
+/// operand typed `HeapShared(T)`, never `Nullable`) skips the null branch —
+/// and its merging φ — entirely.
 ///
 /// The shared prologue of every dec-then-drop site — the single-object drop
 /// and the `FreeArray` per-slot walk (through
@@ -258,21 +288,29 @@ pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr: PointerValue<'ctx>,
     atomicity: RefcountAtomicity,
+    nullability: PointerNullability,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let i32_ty = cg.context.i32_type();
     let bool_ty = cg.context.bool_type();
-    let parent_fn = cg.current_function()?;
-    let do_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_DEC_DO_BB);
-    let null_bb = cg
-        .ir()
-        .append_in(parent_fn, labels::LL_REFCOUNT_DEC_NULL_BB);
-    let cont_bb = cg
-        .ir()
-        .append_in(parent_fn, labels::LL_REFCOUNT_DEC_CONT_BB);
-    let is_null = cg.ir().is_null(ptr, labels::LL_REFCOUNT_DEC_NULL_CMP)?;
-    cg.ir().cond_br(is_null, null_bb, do_bb)?;
 
-    cg.ir().position(do_bb);
+    let null_edge = match nullability {
+        PointerNullability::MaybeNull => {
+            let parent_fn = cg.current_function()?;
+            let do_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_DEC_DO_BB);
+            let null_bb = cg
+                .ir()
+                .append_in(parent_fn, labels::LL_REFCOUNT_DEC_NULL_BB);
+            let cont_bb = cg
+                .ir()
+                .append_in(parent_fn, labels::LL_REFCOUNT_DEC_CONT_BB);
+            let is_null = cg.ir().is_null(ptr, labels::LL_REFCOUNT_DEC_NULL_CMP)?;
+            cg.ir().cond_br(is_null, null_bb, do_bb)?;
+            cg.ir().position(do_bb);
+            Some((null_bb, cont_bb))
+        }
+        PointerNullability::ProvenNonNull => None,
+    };
+
     let strong = shared_strong_field(cg, ptr, labels::LL_REFCOUNT_STRONG_GEP)?;
     let one = i32_ty.const_int(1, false);
     let prev = match atomicity {
@@ -303,6 +341,13 @@ pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
         sentinel,
         labels::LL_REFCOUNT_IS_ZERO,
     )?;
+
+    let Some((null_bb, cont_bb)) = null_edge else {
+        // Proven non-null: there is no null edge to merge into a φ — the
+        // do-path comparison is the whole answer.
+        return Ok(is_last_do);
+    };
+
     // The underflow guard split the do-path, so the φ predecessor is the
     // block the builder now sits in (the guard's ok continuation), not `do_bb`.
     let do_exit = cg
@@ -345,8 +390,9 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     ptr: PointerValue<'ctx>,
     class_id: Option<TypeId>,
     atomicity: RefcountAtomicity,
+    nullability: PointerNullability,
 ) -> Result<(), CodegenError> {
-    let is_last = emit_dec_is_last(cg, ptr, atomicity)?;
+    let is_last = emit_dec_is_last(cg, ptr, atomicity, nullability)?;
     let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
 
     let parent_fn = cg

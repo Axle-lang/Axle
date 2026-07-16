@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// A `Shared<T>` local is never `Nullable` — Axle's ownership rules make it
+// non-null by construction, so codegen elides the runtime `is_null` guard on
+// every inc/dec of it (see `PointerNullability` in
+// `axle_codegen::hir_codegen::alloc::refcount`). This program drives both the
+// increment side (aliasing, repeatedly, inside a loop) and the decrement side
+// (each alias's scope-exit drop) at -O0 and must still run clean: eliding the
+// guard must not change observable behavior.
+class Counter {
+    n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
+fn main() : i32 {
+    let a = new shared Counter(10);
+
+    let i : i32 = 0;
+    while (i < 8) {
+        // Alias `a` (RefcountInc, provably non-null) into a nested scope,
+        // read through it, then drop it at scope exit (RefcountDec,
+        // provably non-null) — repeated to exercise the hot inc/dec path.
+        {
+            let b = a;
+            if (b.n != 10) { return 1; }
+        }
+        i = i + 1;
+    }
+
+    let c = a; // one alias that outlives the loop
+    if (a.n != 10) { return 2; }
+    if (c.n != 10) { return 3; }
+    return 0;
+}

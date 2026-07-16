@@ -32,7 +32,7 @@
 //! |---|---|
 //! | [`types`] | `CoroTask`, `StashedException`, `RESUMING`/`PARK_DEP`, `THREAD_POLL_TICK` |
 //! | [`io`] | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io*` |
-//! | [`offload`] | `OffloadOutcome`, `register_offload` |
+//! | [`offload`] | `OffloadOutcome`, `register_offload`, the bounded worker pool |
 //! | [`consume`] | `axle_coro_await`, `axle_future_wait_for`, `axle_future_cancel` |
 
 pub(crate) mod consume;
@@ -45,6 +45,11 @@ pub(crate) mod types;
 pub use io::{register_io, register_io_eager, IoPollable, PollInterest, RawSocketHandle};
 pub use offload::{register_offload, OffloadOutcome};
 pub use types::{CoroTask, StashedException, PARK_DEP, RESUMING, THREAD_POLL_TICK};
+
+/// Internal to the runtime (unlike the rest of this re-export block, which is
+/// part of the stdlib-facing surface): `crate::task_table::TaskEntry::Offload`
+/// needs to name this type from outside the `coro` module.
+pub(crate) use offload::OffloadSlot;
 
 /// Re-export from the scheduler so the stdlib reaches it on `coro::register_ready`.
 pub use crate::coro_scheduler::register_ready;
@@ -124,9 +129,9 @@ pub unsafe extern "C" fn axle_timer_create(ms: i64) -> i64 {
 
 /// Non-driving readiness peek — the re-entry guard codegen plants at every
 /// machine suspension point. `true` when consuming the handle would not
-/// block: a completed coroutine, an expired timer, or a finished OS thread.
-/// A live coroutine answers `false`; the scheduler (not this peek) advances
-/// it.
+/// block: a completed coroutine, an expired timer, a finished OS thread, or
+/// a published offload outcome. A live coroutine answers `false`; the
+/// scheduler (not this peek) advances it.
 ///
 /// # Safety
 ///
@@ -137,7 +142,7 @@ pub unsafe extern "C" fn axle_future_is_done(handle: i64) -> bool {
         Some(TaskEntry::Done { .. }) => true,
         Some(TaskEntry::Timer { deadline }) => Instant::now() >= *deadline,
         Some(TaskEntry::Thread(jh)) => jh.is_finished(),
-        Some(TaskEntry::Offload(jh)) => jh.is_finished(),
+        Some(TaskEntry::Offload(slot)) => slot.is_finished(),
         // Io advances in the loop's rounds, Coro in its resumes — a peek
         // never drives either.
         Some(TaskEntry::Io(_)) | Some(TaskEntry::Coro(_)) | None => false,
@@ -150,11 +155,6 @@ pub unsafe extern "C" fn axle_future_is_done(handle: i64) -> bool {
         PARK_DEP.with(|d| d.set(handle));
     }
     done
-}
-
-// ── Raise helper (used by consume.rs + offload error paths) ──
-fn _raise_illegal_state(msg: &str) {
-    crate::marshal::raise(exception_class_name::ILLEGAL_STATE, msg);
 }
 
 #[cfg(test)]

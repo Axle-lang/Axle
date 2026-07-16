@@ -176,6 +176,16 @@ values.
 - `pending_local_stores: HashMap<u32, InstructionValue<'ctx>>` —
   recent store-to-local instruction, eraseable when no real load /
   alias-leaking call / block transition intervened.
+- `array_arg_spill_cache: HashMap<HirNodeId, PointerValue<'ctx>>` —
+  per-block cache of `expr::args::array_arg_pointer`'s non-lvalue
+  spill (a computed static-array argument's entry alloca), keyed by
+  the argument expression's `HirNodeId` (`cg.cached_array_arg_spill` /
+  `record_array_arg_spill`). If the same argument node is ever lowered
+  a second time in the same block — a transform pass can clone a
+  subtree without minting fresh `HirNodeId`s, as `auto_vectorize`'s
+  documented duplication contract already does elsewhere in the
+  pipeline — this reuses the first spill instead of re-emitting an
+  alloca + store.
 
 ## Block-scoped cache invalidation
 

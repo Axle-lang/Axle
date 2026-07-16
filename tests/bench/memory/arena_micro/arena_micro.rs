@@ -1,7 +1,11 @@
-// Mirror of arena_micro.axle — per-call nested-ctor allocation.
+// Mirror of arena_micro.axle — per-call nested allocation.
 //
-// `one_step` allocates a Pair holding two boxed Wraps. Rust frees
-// each Box at the end of the call via the global allocator's Drop.
+// `one_step` allocates two boxed `Wrap`s, combines their values into a
+// `Pair`, then drops both `Box`es via the global allocator at the end of
+// the call. Rust has no arena tier, so this is the baseline paired
+// alloc / free per call that the Axle sibling's `axle_arena_allocate` /
+// `axle_arena_reset_to_mark` bump-allocator pair is measured against —
+// same two allocations, same per-call lifetime.
 
 use std::env;
 

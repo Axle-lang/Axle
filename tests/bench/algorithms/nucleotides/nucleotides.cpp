@@ -5,6 +5,9 @@
 // Uses C headers + extern "C" rather than the C++ STL so the build
 // works with any clang/gcc version (MSVC STL pins minimum compiler
 // versions that older clangs trip).
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o nucleotides_cpp_o3 nucleotides.cpp
 
 #include <stdint.h>
 #include <stdio.h>

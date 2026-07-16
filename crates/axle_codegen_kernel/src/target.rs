@@ -15,6 +15,7 @@
 
 use inkwell::targets::{CodeModel, RelocMode, Target, TargetMachine, TargetTriple};
 use inkwell::OptimizationLevel;
+use std::rc::Rc;
 
 /// Default relocation model: position-independent code. Required for
 /// PIE executables and shared objects, and the portable default on
@@ -68,4 +69,60 @@ pub fn build_machine(
     target
         .create_target_machine(triple, cpu, features, opt, reloc, code_model)
         .ok_or(TargetMachineError::MachineUnavailable)
+}
+
+/// The inputs that select a distinct `TargetMachine`: the target triple,
+/// the optimisation level, the relocation model, and the code model.
+/// Every component is an inkwell type (R-09: the kernel names no Axle
+/// domain type), so the memo below stays reusable, testable mechanism.
+pub type MachineKey = (String, OptimizationLevel, RelocMode, CodeModel);
+
+/// A per-owner memo of the `TargetMachine`s already built, keyed by
+/// [`MachineKey`]. Constructing a machine re-scrapes LLVM's subtarget
+/// info (not free), so an owner driving many same-config compiles (a
+/// test harness, a long-running LSP) amortises the scrape here.
+///
+/// A linear-scan `Vec`, not a `HashMap`: none of `OptimizationLevel` /
+/// `RelocMode` / `CodeModel` derives `Hash`, and the u32-keyed
+/// [`DenseMap`](crate::dense_map::DenseMap) needs a `Copy` u32 id — which
+/// a `(String, …)` key is not — while an owner's distinct-config count
+/// stays tiny (a handful of `(triple, opt, reloc, model)` combinations
+/// ever flow through one cache). Holds `Rc`, not the bare machine: the
+/// LLVM handle is `!Clone`, so sharing one construction hands out
+/// reference-counted clones, never the machine itself — and `Rc` keeps
+/// the cache `!Send`, matching `TargetMachine`'s own thread-affinity.
+#[derive(Default)]
+pub struct MachineCache {
+    entries: Vec<(MachineKey, Rc<TargetMachine>)>,
+}
+
+impl MachineCache {
+    /// An empty cache. `const` so an owner can hold it directly in a
+    /// `thread_local! { … const { … } }` with no lazy initialiser.
+    pub const fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+        }
+    }
+
+    /// Return the cached machine for `key`, or build it with `build`,
+    /// store the `Rc`, and hand back a clone. A later call with an equal
+    /// `key` returns the very allocation the first built, so `build` runs
+    /// at most once per distinct key.
+    ///
+    /// # Errors
+    /// Propagates whatever `build` returns on a first miss; a cache hit
+    /// never re-invokes `build`, so it never errors.
+    pub fn get_or_try_build(
+        &mut self,
+        key: MachineKey,
+        build: impl FnOnce(&MachineKey) -> Result<TargetMachine, TargetMachineError>,
+    ) -> Result<Rc<TargetMachine>, TargetMachineError> {
+        if let Some((_, machine)) = self.entries.iter().find(|(k, _)| k == &key) {
+            return Ok(Rc::clone(machine));
+        }
+        let machine = Rc::new(build(&key)?);
+        self.entries.push((key, Rc::clone(&machine)));
+        Ok(machine)
+    }
 }
