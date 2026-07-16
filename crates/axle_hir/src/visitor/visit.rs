@@ -338,6 +338,7 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
             segments,
             strategy: _,
             copy_inc: _,
+            atomicity: _,
         } => {
             segments.iter().for_each(|s| v.visit_expr(s.inner()));
         }

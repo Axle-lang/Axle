@@ -133,8 +133,10 @@ pub(crate) fn build_array_concat(
 /// yield an existing local), so a lifted temp can never double-free a buffer
 /// another owner frees.
 fn spread_source_is_fresh_rvalue(s: &HirExpr) -> bool {
-    let is_fresh_kind = matches!(s.kind, HirExprKind::Call(_) | HirExprKind::ArrayConcat { .. })
-        || is_wrapped_fresh_concat(s);
+    let is_fresh_kind = matches!(
+        s.kind,
+        HirExprKind::Call(_) | HirExprKind::ArrayConcat { .. }
+    ) || is_wrapped_fresh_concat(s);
     is_fresh_kind
         && matches!(
             s.ty,

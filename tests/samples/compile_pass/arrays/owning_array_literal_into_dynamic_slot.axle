@@ -51,7 +51,7 @@ fn main() : i32 {
     if (ob.items[0].n + ob.items[1].n != 30) { return 2; }
 
     let strb : StringBag = new StringBag();
-    if (strb.words[0].length() + strb.words[1].length() != 5) { return 3; }
+    if (strb.words[0].length + strb.words[1].length != 5) { return 3; }
 
     // `[...fresh]` spread into a dynamic slot: the concat allocates a headered
     // buffer and co-owns each `Shared<U>` slot — freed once per referent.

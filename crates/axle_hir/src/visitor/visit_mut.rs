@@ -325,6 +325,7 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
             segments,
             strategy: _,
             copy_inc: _,
+            atomicity: _,
         } => {
             segments
                 .iter_mut()

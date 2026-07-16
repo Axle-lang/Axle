@@ -197,6 +197,75 @@ mod tests {
     fn sp() -> Span {
         Span::new(0, 1)
     }
+
+    /// `[ ...x ]` over a `Shared<Node>` element: one `ArrayConcat` whose
+    /// `copy_inc` names `node`. `seed` is the (possibly wrong) atomicity the
+    /// node is built with, so a test can prove the stamper *writes* rather
+    /// than passively leaving the `Atomic` default in place.
+    fn concat_expr(id: u32, node: TypeId, seed: RefcountAtomicity) -> HirExpr {
+        let elem = HirType::HeapShared(Box::new(HirType::User(node)));
+        HirExpr::new(
+            HirNodeId::new(id),
+            sp(),
+            HirType::Array {
+                elem: Box::new(elem.clone()),
+                size: axle_hir::ArraySize::Dynamic,
+            },
+            HirExprKind::ArrayConcat {
+                segments: vec![axle_hir::HirArraySegment::One(HirExpr::new(
+                    HirNodeId::new(id + 1),
+                    sp(),
+                    elem,
+                    HirExprKind::NullLiteral,
+                ))],
+                strategy: axle_hir::HirAllocStrategy::default(),
+                copy_inc: Some(node),
+                atomicity: seed,
+            },
+        )
+    }
+
+    /// A one-class program whose `main` body is a single `ArrayConcat`.
+    fn program_with_concat(seed: RefcountAtomicity) -> (HirProgram, TypeId) {
+        let mut p = HirProgram::new();
+        let node = p.push_type(axle_hir::HirTypeDef::Class {
+            name: "Node".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        });
+        p.push_function(axle_hir::HirFunction {
+            id: axle_hir::FunctionId::new(0),
+            name: "main".into(),
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Expression(concat_expr(0, node, seed)),
+                    sp(),
+                )],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+        (p, node)
+    }
+
+    /// Read back the stamped atomicity of `main`'s single `ArrayConcat`.
+    fn concat_atomicity(p: &HirProgram) -> RefcountAtomicity {
+        let HirStmtKind::Expression(e) = &p.functions[0].body.stmts[0].kind else {
+            panic!("expected an Expression statement");
+        };
+        let HirExprKind::ArrayConcat { atomicity, .. } = &e.kind else {
+            panic!("expected an ArrayConcat expression");
+        };
+        *atomicity
+    }
+
     fn dec_expr(id: u32, node: TypeId) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(id),
@@ -264,6 +333,7 @@ mod tests {
         };
         assert_eq!(*atomicity, RefcountAtomicity::Plain);
     }
+
     /// A proven thread-local class drops the atomic traffic.
     #[test]
     fn test_atomicity_for_thread_local_class_is_plain() {
@@ -543,6 +613,45 @@ mod tests {
             template_id: None,
             span: sp(),
         });
+
+        assert!(collect_universe(&p).contains(&node));
+    }
+
+    /// An `ArrayConcat`'s per-slot `copy_inc` increment carries the same
+    /// class-wide fact as the `RefcountDec` that balances it at teardown: a
+    /// proven thread-local element class must emit the plain increment, or
+    /// the co-owning inc and the `FreeArray` dec disagree on shape for one
+    /// class.
+    #[test]
+    fn test_stamp_atomicity_array_concat_thread_local_class_is_plain() {
+        let (mut p, node) = program_with_concat(RefcountAtomicity::default());
+
+        let thread_local = HashSet::from([node]);
+        stamp_atomicity(&mut p, &thread_local);
+
+        assert_eq!(concat_atomicity(&p), RefcountAtomicity::Plain);
+    }
+
+    /// The conservative direction: a class that escapes to a `spawn` is not
+    /// in `thread_local`, so the concat's increment must be `Atomic`. Seeded
+    /// with the *wrong* `Plain` so the assertion proves the stamper reached
+    /// the node and overwrote it, rather than passing on the `Atomic` default.
+    #[test]
+    fn test_stamp_atomicity_array_concat_escaping_class_is_atomic() {
+        let (mut p, _node) = program_with_concat(RefcountAtomicity::Plain);
+
+        stamp_atomicity(&mut p, &HashSet::new());
+
+        assert_eq!(concat_atomicity(&p), RefcountAtomicity::Atomic);
+    }
+
+    /// A `Shared<Node>` element class named *only* by a concat's `copy_inc`
+    /// is still a class a codegen refcount site looks up, so it must enter
+    /// the universe — otherwise it could never be seeded thread-local and the
+    /// concat would be pinned to the conservative atomic shape.
+    #[test]
+    fn test_collect_universe_includes_array_concat_copy_inc_class() {
+        let (p, node) = program_with_concat(RefcountAtomicity::default());
 
         assert!(collect_universe(&p).contains(&node));
     }

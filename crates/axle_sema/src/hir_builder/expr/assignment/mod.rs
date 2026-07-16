@@ -99,7 +99,11 @@ fn lower_rhs_for_slot(ctx: &mut LowerCtx, value: &AstExpression, lv_ty: &HirType
             super::mem::collections::array_repeat_headered(ctx, v, count, target_elem, value.span)
         }
         AstExprKind::ArrayInit(elems) => super::mem::collections::array_init_with_target(
-            ctx, elems, target_elem, true, value.span,
+            ctx,
+            elems,
+            target_elem,
+            true,
+            value.span,
         ),
         _ => convert_expression(ctx, value),
     }
