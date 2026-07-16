@@ -1,14 +1,20 @@
-//! Codegen for `HirStmtKind::ArrayFill` / `HirStmtKind::ArrayCopy`.
+//! Codegen for `HirStmtKind::ArrayFill` / `HirStmtKind::ArrayCopy` /
+//! `HirStmtKind::ArrayMove`.
 //!
 //! These stmts are synthesised by sema's
 //! `axle_sema::hir_builder::transforms::array_idioms` pass when the
-//! body of a `for i of lo..hi` loop matches one of two shapes:
+//! body of a `for i of lo..hi` loop matches one of three shapes:
 //!
 //!   1. **Constant fill** — `arr[i] = byte_const`. Lowered here to
 //!      `@llvm.memset(arr + lo, byte, (hi - lo) * sizeof(elem))`.
 //!   2. **Element copy** — `dst[i] = src[i]` (distinct buffers).
 //!      Lowered here to
 //!      `@llvm.memcpy(dst + lo, src + lo, (hi - lo) * sizeof(elem))`.
+//!   3. **Same-array affine shift** — `a[i + d] = a[i + s]` with
+//!      `d < s`. Lowered here to `@llvm.memmove`, since the two
+//!      offsets address the same buffer at potentially overlapping
+//!      ranges (LLVM has no `.inline` variant for `memmove`, so this
+//!      always routes through the runtime intrinsic).
 //!
 //! The match / soundness gates live in sema (see the rewriter for
 //! the full list); codegen only emits the intrinsic and never inspects
@@ -20,7 +26,8 @@ use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::expect_int;
 use axle_hir::{
-    ArrayBulkMode, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirExpr, HirRangeBinary, HirType,
+    ArrayBulkMode, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirExpr,
+    HirRangeBinary, HirType,
 };
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
@@ -61,6 +68,126 @@ pub(in crate::hir_codegen) fn lower_array_copy<'ctx, 'hir>(
         return Err(internal_err(msg::ARRAY_COPY_NON_POINTER_RECEIVER));
     }
     emit_memcpy_for_range(cg, &ac.dst, &ac.src, &ac.range, &ac.elem_ty, ac.lower_mode)
+}
+
+/// Entry point for `HirStmtKind::ArrayMove`. Sema's `array_idioms`
+/// recognises this shape only for a same-array affine index shift
+/// (`a[i + dst_offset] = a[i + src_offset]`, `dst_offset < src_offset`)
+/// — the direction under which the loop's sequential semantics is
+/// provably equivalent to `@llvm.memmove`. `dst` and `src` are
+/// guaranteed to denote the identical buffer, so the backing pointer
+/// is resolved from each receiver independently and offset twice; both
+/// resolutions read the same underlying local, so they always yield
+/// the same runtime address even when their SSA values differ.
+pub(in crate::hir_codegen) fn lower_array_move<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    am: &HirArrayMoveStmt,
+) -> Result<(), CodegenError> {
+    if !am.dst.ty.is_pointer_like() || !am.src.ty.is_pointer_like() {
+        return Err(internal_err(msg::ARRAY_MOVE_NON_POINTER_RECEIVER));
+    }
+    let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&am.elem_ty)?;
+    let elem_size = storage_ty
+        .size_of()
+        .ok_or_else(|| internal_err(msg::MEMMOVE_IDIOM_UNSIZED))?;
+    // Same natural-alignment logic as `emit_memset_for_range` — both
+    // sides carry the same element type so a single align value
+    // applies to both the destination and source pointers.
+    let align = array::scalar_align_bytes(storage_ty);
+
+    let dst_buffer = resolve_array_buffer_ptr(cg, &am.dst)?;
+    let src_buffer = resolve_array_buffer_ptr(cg, &am.src)?;
+
+    // `range.lo` / `range.hi` are lowered exactly once and shared by
+    // both offset computations below — an ArrayMove's `dst`/`src` are
+    // the same buffer, so evaluating the bounds twice would double
+    // any (hoisted, but not necessarily side-effect-free) expression
+    // the original loop header only ran once.
+    let (lo_i64, count) = lower_range_bounds(cg, &am.range)?;
+    let total_bytes = cg
+        .mcg
+        .builder
+        .build_int_mul(count, elem_size, labels::LL_ARR_FILL_BYTES)?;
+    let dst_start_bytes = offset_bytes_from_lo(cg, lo_i64, elem_size, storage_ty, am.dst_offset)?;
+    let src_start_bytes = offset_bytes_from_lo(cg, lo_i64, elem_size, storage_ty, am.src_offset)?;
+
+    let dst_ptr = offset_buffer(cg, dst_buffer, dst_start_bytes)?;
+    let src_ptr = offset_buffer(cg, src_buffer, src_start_bytes)?;
+    cg.ir()
+        .memmove(dst_ptr, align, src_ptr, align, total_bytes)?;
+    cg.invalidate_loads_through_buffer();
+    Ok(())
+}
+
+/// Lower `range.lo` / `range.hi` to the `i64` induction start and
+/// (non-negative-clamped) element count, evaluated exactly once. The
+/// `ArrayMove` lowerer shares this between its destination and source
+/// offset computations instead of re-lowering the bounds per side —
+/// see [`compute_byte_extent`] for the sibling used by the single-side
+/// `memset`/`memcpy` lowerers, kept separate so this addition never
+/// touches their already-established single-evaluation contract.
+fn lower_range_bounds<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    range: &HirRangeBinary,
+) -> Result<(IntValue<'ctx>, IntValue<'ctx>), CodegenError> {
+    let i64_ty = cg.context.i64_type();
+    let lo_v = cg.lower_int(&range.lo)?;
+    let hi_v = cg.lower_int(&range.hi)?;
+    let lo_i64 = cg
+        .ir()
+        .int_s_extend_or_bit_cast(lo_v, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
+    let hi_i64 = cg
+        .ir()
+        .int_s_extend_or_bit_cast(hi_v, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
+    let count = cg
+        .mcg
+        .builder
+        .build_int_sub(hi_i64, lo_i64, labels::LL_ARR_FILL_COUNT_I64)?;
+    let count = if range.inclusive {
+        let one = i64_ty.const_int(1, false);
+        cg.mcg
+            .builder
+            .build_int_add(count, one, labels::LL_ARR_FILL_COUNT_I64)?
+    } else {
+        count
+    };
+    let count = clamp_count_nonneg(cg, count)?;
+    Ok((lo_i64, count))
+}
+
+/// `(lo_i64 + index_offset) * elem_size`, constant-folded when both
+/// the shifted start and the element size are statically known.
+/// Mirrors the start-offset half of [`compute_byte_extent`], extended
+/// with the compile-time `index_offset` an `ArrayMove` settles on
+/// `dst_offset` / `src_offset`.
+fn offset_bytes_from_lo<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    lo_i64: IntValue<'ctx>,
+    elem_size: IntValue<'ctx>,
+    elem_storage_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    index_offset: i64,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let i64_ty = cg.context.i64_type();
+    let offset_const = i64_ty.const_int(index_offset as u64, true);
+    let shifted_lo =
+        cg.mcg
+            .builder
+            .build_int_add(lo_i64, offset_const, labels::LL_ARR_FILL_COUNT_I64)?;
+    if let Some(s) = array::static_size_bytes(elem_storage_ty) {
+        // Only fold a non-negative shifted start — a shift that pushes
+        // the range below zero (an out-of-bounds source loop to begin
+        // with) falls through to the dynamic multiply instead of
+        // const-folding a huge unsigned offset.
+        if let Some(lo_const) = shifted_lo.get_sign_extended_constant() {
+            if lo_const >= 0 {
+                return Ok(i64_ty.const_int((lo_const as u64).saturating_mul(s), false));
+            }
+        }
+    }
+    Ok(cg
+        .mcg
+        .builder
+        .build_int_mul(shifted_lo, elem_size, labels::LL_ARR_FILL_BYTES)?)
 }
 
 fn emit_memset_for_range<'ctx, 'hir>(
@@ -485,6 +612,75 @@ mod tests {
         assert!(
             ir.contains("memset"),
             "runtime-byte array fill must emit a memset; IR:\n{ir}"
+        );
+    }
+
+    /// A same-array affine shift (`dst_offset=0 < src_offset=1`, the
+    /// sound shift-left direction) lowers to a single `@llvm.memmove`
+    /// call with no surviving scalar loop — the whole point of the
+    /// idiom is that codegen never emits a conditional branch for it.
+    #[test]
+    fn array_move_shift_left_lowers_to_memmove_no_loop() {
+        use crate::hir_codegen::compile_hir_to_module;
+        use axle_hir::{
+            HirArrayMoveStmt, HirFunction, HirParameter, HirProgram, HirRangeBinary, HirStmt,
+            HirStmtKind, ParamId,
+        };
+        use inkwell::context::Context;
+
+        let span = Span::dummy();
+        let mk_expr = |kind, ty| HirExpr::new(HirNodeId::new(0), span, ty, kind);
+
+        // `fn f(arr : own<i32>)` — a single `ArrayMove` statement, no
+        // surrounding loop, so any `br` in the emitted IR would signal
+        // a regression (a scalar loop surviving the idiom rewrite).
+        let arr_ty = HirType::HeapOwned(Box::new(HirType::I32));
+        let param = |id, name: &str, ty| HirParameter {
+            id,
+            name: name.into(),
+            ty,
+            ownership: axle_common::OwnershipKind::Borrowed,
+            span,
+            ..Default::default()
+        };
+        let arr_param = mk_expr(HirExprKind::Param(ParamId::new(0)), arr_ty.clone());
+        let mv = HirArrayMoveStmt {
+            dst: arr_param.clone(),
+            src: arr_param,
+            elem_ty: HirType::I32,
+            range: HirRangeBinary {
+                inclusive: false,
+                lo: Box::new(mk_expr(HirExprKind::IntLiteral(0), HirType::I64)),
+                hi: Box::new(mk_expr(HirExprKind::IntLiteral(7), HirType::I64)),
+                signedness: axle_hir::RangeSignedness::default(),
+            },
+            dst_offset: 0,
+            src_offset: 1,
+        };
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::Unit,
+            params: vec![param(ParamId::new(0), "arr", arr_ty)],
+            body: axle_hir::HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::ArrayMove(mv), span)],
+                span,
+            ),
+            ..Default::default()
+        };
+
+        let ctx = Context::create();
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let m = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+        m.verify().expect("valid IR");
+        let ir = m.print_to_string().to_string();
+        assert!(
+            ir.contains("memmove"),
+            "a same-array affine shift must emit an @llvm.memmove call; IR:\n{ir}"
+        );
+        assert!(
+            !ir.contains("br i1"),
+            "the memmove idiom must not leave a conditional-branch loop behind; IR:\n{ir}"
         );
     }
 }

@@ -1,4 +1,5 @@
-//! C-style `for (init; cond; update) { body }` → memset / memcpy idiom.
+//! C-style `for (init; cond; update) { body }` → memset / memcpy /
+//! memmove idiom.
 //!
 //! A counted C-style loop is normalised to the **same** `(LocalId,
 //! HirRangeBinary)` couple its `for i of lo..hi` twin produces, then fed

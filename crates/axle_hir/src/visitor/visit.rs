@@ -221,6 +221,12 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
             v.visit_expr(&ac.range.lo);
             v.visit_expr(&ac.range.hi);
         }
+        HirStmtKind::ArrayMove(am) => {
+            v.visit_expr(&am.dst);
+            v.visit_expr(&am.src);
+            v.visit_expr(&am.range.lo);
+            v.visit_expr(&am.range.hi);
+        }
         HirStmtKind::NestedItem(item) => v.visit_nested_item(item),
         HirStmtKind::Error => {}
     }

@@ -213,8 +213,9 @@ pub struct ParamAbiAttrs {
     /// `analysis::param_ref_attrs::run` only when the body writes through
     /// the parameter (a write lvalue rooted at it), performs **no** read
     /// of its pointee (no read `Field`/`Index`/`Deref`/`TupleAccess`
-    /// receiver, no read-modify-write, no `ArrayCopy` source, no
-    /// deep-projection write that could load an intermediate pointer),
+    /// receiver, no read-modify-write, no `ArrayCopy` / `ArrayMove`
+    /// source, no deep-projection write that could load an
+    /// intermediate pointer),
     /// **and** the pointer never escapes. A dynamic array `T[]` is
     /// excluded outright: codegen's bounds guard loads the length header
     /// through the pointer, a read the HIR never carries. Mutually

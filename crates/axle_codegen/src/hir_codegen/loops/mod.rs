@@ -373,4 +373,4 @@ mod idiom;
 mod metadata;
 mod precheck;
 mod range;
-pub(super) use idiom::{lower_array_copy, lower_array_fill};
+pub(super) use idiom::{lower_array_copy, lower_array_fill, lower_array_move};

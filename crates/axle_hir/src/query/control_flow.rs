@@ -113,6 +113,7 @@ pub fn stmt_terminates(stmt: &HirStmt, tail_is_exit: bool) -> bool {
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::ArrayMove(_)
         | HirStmtKind::NestedItem(_)
         | HirStmtKind::Error => false,
     }
@@ -190,6 +191,7 @@ fn stmt_leaves_via_jump(stmt: &HirStmt) -> bool {
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::ArrayMove(_)
         | HirStmtKind::NestedItem(_)
         | HirStmtKind::Error => false,
     }
@@ -253,6 +255,7 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::ArrayMove(_)
         | HirStmtKind::NestedItem(_)
         | HirStmtKind::Error => false,
     }

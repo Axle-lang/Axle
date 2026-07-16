@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// `a[i] = a[i+1]` over the SAME buffer — a same-array affine shift with
+// dst_offset(0) < src_offset(1), the direction sema's array_idioms proves
+// equivalent to the original sequential loop (@llvm.memmove is safe on
+// overlapping operands, unlike @llvm.memcpy). Verify the shift-left
+// actually happened: every slot but the last takes its right neighbour's
+// original value, and the last slot is untouched.
+fn main() : i32 {
+    let a : i32[8] = i32[8];
+    for (i of 0..8) {
+        a[i] = i * 10;
+    }
+    for (i of 0..7) {
+        a[i] = a[i + 1]; // memmove: shift-left by one
+    }
+    for (i of 0..7) {
+        if (a[i] != (i + 1) * 10) { return 1; }
+    }
+    if (a[7] != 70) { return 2; }
+    return 0;
+}

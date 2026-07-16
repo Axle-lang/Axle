@@ -204,6 +204,7 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
             | HirStmtKind::Break
             | HirStmtKind::Continue
             | HirStmtKind::TryCatch(_)

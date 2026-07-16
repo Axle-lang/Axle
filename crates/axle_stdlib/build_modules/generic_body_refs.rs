@@ -275,6 +275,7 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
             } => self.note_array_cleanup(element_cleanup),
             S::ArrayFill(af) => self.note_type(&af.elem_ty),
             S::ArrayCopy(ac) => self.note_type(&ac.elem_ty),
+            S::ArrayMove(am) => self.note_type(&am.elem_ty),
             S::Throw(t) => self.note_tid_opt(t.thrown_class),
             S::SuperCall(sc) => {
                 if let Some(fid) = sc.base_ctor {

@@ -225,6 +225,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             HirStmtKind::ReclaimSlot { cleanup, .. } => self.remap_array_cleanup(cleanup),
             HirStmtKind::ArrayFill(af) => af.elem_ty = self.ty(&af.elem_ty),
             HirStmtKind::ArrayCopy(ac) => ac.elem_ty = self.ty(&ac.elem_ty),
+            HirStmtKind::ArrayMove(am) => am.elem_ty = self.ty(&am.elem_ty),
             HirStmtKind::Throw(t) => self.tid_opt(&mut t.thrown_class),
             HirStmtKind::SuperCall(sc) => {
                 if let Some(fid) = &mut sc.base_ctor {

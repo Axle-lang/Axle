@@ -163,10 +163,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             Ok(())
         }
         HirStmtKind::SuperCall(sc) => super_call::lower_super_call(cg, sc),
-        // Memset / memcpy idioms recognised by sema's
+        // Memset / memcpy / memmove idioms recognised by sema's
         // `transforms::array_idioms`.
         HirStmtKind::ArrayFill(af) => loops::lower_array_fill(cg, af),
         HirStmtKind::ArrayCopy(ac) => loops::lower_array_copy(cg, ac),
+        HirStmtKind::ArrayMove(am) => loops::lower_array_move(cg, am),
         HirStmtKind::NestedItem(item) => match item {
             // Nested functions are lifted to the top of
             // `HirProgram.functions` during HIR construction — the

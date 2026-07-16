@@ -95,6 +95,7 @@ fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::ArrayMove(_)
         | HirStmtKind::NestedItem(_)
         | HirStmtKind::Error => false,
     }

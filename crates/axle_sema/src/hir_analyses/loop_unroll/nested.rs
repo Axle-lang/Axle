@@ -49,6 +49,7 @@ pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::Error => false,
         }

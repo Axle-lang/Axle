@@ -131,6 +131,7 @@ impl Tre<'_> {
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::Error) => out.push(HirStmt::new(k, span)),
         }
@@ -194,6 +195,7 @@ impl Tre<'_> {
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::Error) => HirStmt::new(k, span),
         }

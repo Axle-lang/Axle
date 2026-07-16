@@ -167,6 +167,7 @@ impl HirVisit for AsyncRules<'_> {
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
             | HirStmtKind::Break
             | HirStmtKind::Continue
             | HirStmtKind::Throw(_)

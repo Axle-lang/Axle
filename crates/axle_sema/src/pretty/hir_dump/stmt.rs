@@ -227,6 +227,19 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
                 hi = expr_to_str(program, &s.range.hi),
             );
         }
+        HirStmtKind::ArrayMove(s) => {
+            write_indent(out, indent);
+            let _ = writeln!(
+                out,
+                "{}[{lo}+{d}..{hi}+{d}] = {}[{lo}+{srcoff}..{hi}+{srcoff}]; // memmove",
+                expr_to_str(program, &s.dst),
+                expr_to_str(program, &s.src),
+                lo = expr_to_str(program, &s.range.lo),
+                hi = expr_to_str(program, &s.range.hi),
+                d = s.dst_offset,
+                srcoff = s.src_offset,
+            );
+        }
         HirStmtKind::NestedItem(_) => {
             write_indent(out, indent);
             out.push_str("<nested-item>\n");

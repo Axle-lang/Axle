@@ -1,8 +1,10 @@
 //! Statement-level idiom recognition: rewrite `for i of lo..hi`
-//! loops whose body is a single `arr[i] = byte_const` or
-//! `dst[i] = src[i]` into `HirStmtKind::ArrayFill` /
-//! `HirStmtKind::ArrayCopy`. Codegen lowers the new variants to
-//! `@llvm.memset` / `@llvm.memcpy` directly.
+//! loops whose body is a single `arr[i] = byte_const`,
+//! `dst[i] = src[i]`, or `a[i + d] = a[i + s]` into
+//! `HirStmtKind::ArrayFill` / `HirStmtKind::ArrayCopy` /
+//! `HirStmtKind::ArrayMove` ([`array_move`]). Codegen lowers the new
+//! variants to `@llvm.memset` / `@llvm.memcpy` / `@llvm.memmove`
+//! directly.
 //!
 //! The matcher is a pure HIR walk and lives in sema rather than in
 //! codegen so codegen stays a strict transcriber — it never inspects
@@ -54,6 +56,12 @@
 //!     is left as a plain element copy (always correct). The
 //!     same-SSA-buffer `arr[i] = arr[i]` case is additionally caught
 //!     at codegen.
+//!   * For a **same-array affine shift** — `a[i + d] = a[i + s]` over
+//!     the SAME bare local, `d`/`s` compile-time integers — the loop
+//!     rewrites to `HirStmtKind::ArrayMove` (`@llvm.memmove`) instead,
+//!     but ONLY when `d < s`; see [`array_move`] for the direction
+//!     proof (the opposite direction is a self-cascading write with no
+//!     bulk-op equivalent, and is never rewritten).
 //!
 //! ## Multi-statement loop-body fission
 //!
@@ -80,6 +88,7 @@
 //! loop.
 
 mod alias;
+mod array_move;
 mod calloc_elision;
 mod fission;
 mod for_loop;

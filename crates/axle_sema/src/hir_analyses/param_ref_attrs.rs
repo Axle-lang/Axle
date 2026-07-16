@@ -7,8 +7,8 @@
 //! - **`readonly`** — the function never writes to memory *through this
 //!   pointer argument*. Proved when a writes-through walk finds no write
 //!   lvalue rooted at the parameter (`p.f = …`, `p[i] = …`, `*p = …`,
-//!   `p.f++`, an `ArrayFill`/`ArrayCopy` into `p`) **and** the pointer
-//!   never escapes: a captured copy could be written through an alias
+//!   `p.f++`, an `ArrayFill`/`ArrayCopy`/`ArrayMove` into `p`) **and** the
+//!   pointer never escapes: a captured copy could be written through an alias
 //!   later in the body (`other.f = p; other.f.x = …`), which *would*
 //!   write through `p`, so a captured parameter is never `readonly`.
 //! - **`writeonly`** — the mirror: the function writes through the
@@ -37,7 +37,7 @@
 //! conservative over-approximation of "escapes", "written-through", and
 //! "read-through": a read of the parameter's pointee (a read `Field` /
 //! `Index` / `Deref` / `TupleAccess` receiver, a read-modify-write
-//! target, an `ArrayCopy` source, or a deep-projection write) marks it
+//! target, an `ArrayCopy`/`ArrayMove` source, or a deep-projection write) marks it
 //! `read` and kills `writeonly`; the **only** parameter use that leaves
 //! a pointer provably clean is a load *through* it or a comparison. *Every other* syntactic occurrence
 //! of the bare parameter — a call argument, a store, a return, an
@@ -411,6 +411,16 @@ impl HirVisit for RefWalk {
                 self.read_use(&ac.src);
                 self.read_use(&ac.range.lo);
                 self.read_use(&ac.range.hi);
+            }
+            S::ArrayMove(am) => {
+                self.write_base(&am.dst);
+                // The source buffer's pointee is read (copied out from
+                // the shifted offset before the destination offset is
+                // overwritten).
+                self.mark_read(&am.src);
+                self.read_use(&am.src);
+                self.read_use(&am.range.lo);
+                self.read_use(&am.range.hi);
             }
             // Every other statement descends generically; a parameter
             // reaching a leaking position inside it is captured via

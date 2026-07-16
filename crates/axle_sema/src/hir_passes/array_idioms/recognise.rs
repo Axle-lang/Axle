@@ -58,6 +58,22 @@ pub(super) fn recognise_assign(
         HirLValue::Index { receiver, idx, .. } => (receiver.as_ref(), idx.as_ref()),
         _ => return None,
     };
+
+    // A same-array affine shift (`a[i + d] = a[i + s]`, `d < s`) does not
+    // require `idx` to sit exactly on the induction variable the way the
+    // fill/copy fast paths below do, so it is tried first; a `d >= s` (or
+    // non-affine) shape simply falls through to them.
+    if let Some(mv) = super::array_move::try_rewrite_array_move(
+        induction,
+        range,
+        receiver,
+        idx,
+        &assign.value,
+        span,
+    ) {
+        return Some(mv);
+    }
+
     if !is_local_with_id(idx, induction) {
         return None;
     }
@@ -199,7 +215,7 @@ fn single_index_assign(body: &HirBlock) -> Option<&HirAssignExpr> {
     }
 }
 
-fn is_local_with_id(expr: &HirExpr, target: LocalId) -> bool {
+pub(super) fn is_local_with_id(expr: &HirExpr, target: LocalId) -> bool {
     matches!(&expr.kind, HirExprKind::Local(id) if *id == target)
 }
 
@@ -218,7 +234,7 @@ fn matching_index_load<'a>(place: PlaceRef<'a>, induction: LocalId) -> Option<&'
     }
 }
 
-fn same_element_type(a: &HirType, b: &HirType) -> bool {
+pub(super) fn same_element_type(a: &HirType, b: &HirType) -> bool {
     let Some(ea) = a.peel_indexable() else {
         return false;
     };
@@ -228,7 +244,7 @@ fn same_element_type(a: &HirType, b: &HirType) -> bool {
     ea == eb
 }
 
-fn clone_range(r: &HirRangeBinary) -> HirRangeBinary {
+pub(super) fn clone_range(r: &HirRangeBinary) -> HirRangeBinary {
     HirRangeBinary {
         inclusive: r.inclusive,
         lo: r.lo.clone(),

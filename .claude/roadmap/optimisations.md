@@ -369,7 +369,7 @@ manque. Les fiches portent le détail par finding.
 | `slot_class` : coalescing d'allocas | `HirLocal` n'a pas de `slot_group` ; exige une analyse de liveness + lecture codegen. |
 | `slot_class` : locals de lambda | `HirLambda` n'a **structurellement aucun** `locals: Vec` — les locals d'un corps de lambda n'ont aucune entrée `HirLocal` à annoter. |
 | memcpy param→param | Deux `T[]` params peuvent aliaser à l'appel : memcpy serait UB. Exige un fait `own` / `noalias` stampé dans l'`AliasMap`. |
-| `ArrayMove` → `memmove` | Nouveau variant HIR. |
+| 2D fill/copy coalescé (nested loop → un seul bulk op) | Suite directe d'`array_move` : exige de détecter une paire de `ForOf` parfaitement imbriqués (`row`/`col`), de prouver que l'indexation intérieure est affine `row * stride + col` avec `stride` égal à la borne du `ForOf` intérieur (contiguïté prouvée — pas de trou entre lignes), et de généraliser `recognise_fill_or_copy` (aujourd'hui un seul niveau de boucle) à deux niveaux. Axle n'a pas de type tableau 2D natif (`edge_2d_as_1d_row_major.axle` : c'est un `T[]` 1D indexé à la main `row*w+col`), donc la contiguïté n'est pas structurelle — elle doit être prouvée sur l'expression d'indexation, pas supposée. Effort L, dans une passe dédiée (pas une extension mécanique d'`array_move.rs`), une fois qu'un sample `compile_pass` isolant la forme exacte existe. |
 | Gather / convert vectoriels | Nouveaux `VectorOp` (aucun `Gather`, aucun convert lane-wise dans l'enum). |
 | Récursion mutuelle tail | Analyse de cycle d'appels tail + fusion multi-corps. |
 

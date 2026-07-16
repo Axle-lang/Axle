@@ -326,6 +326,7 @@ impl Walker<'_> {
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
             | HirStmtKind::TryCatch(_)
             | HirStmtKind::TryResources(_)
             | HirStmtKind::Synchronized(_)
