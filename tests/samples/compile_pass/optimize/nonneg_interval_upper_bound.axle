@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// `hir_analyses::range` now records the FULL proven interval on a
+// non-negative call argument, not just the sign: `for (i of 0..1024)` seeds
+// `i` to the exact `[0, 1023]`, so codegen emits `assume(i >= 0)` **and**
+// `assume(i <= 1023)` before `bounded(i)`. After LLVM inlines `bounded` at
+// -O3, the upper-bound assume dominates its `idx >= 1024` guard, so the
+// `-1` sentinel it would return becomes unreachable and the guard folds
+// away — verified by the IR-text guard in
+// `crates/axle_cli/tests/integration/nonneg_upper_bound.rs`.
+fn bounded(idx : i32) : i32 {
+    if (idx < 0 || idx >= 1024) {
+        return -1;
+    }
+    return idx;
+}
+
+fn main() : i32 {
+    let sum : i64 = 0;
+    for (i of 0..1024) {
+        let b : i32 = bounded((i as i32));
+        if (b < 0) {
+            return 1;
+        }
+        sum = sum + (b as i64);
+    }
+    // sum_{i=0}^{1023} i = 1023 * 1024 / 2 = 523776.
+    if (sum != 523776) {
+        return 2;
+    }
+    return 0;
+}

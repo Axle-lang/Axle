@@ -14,6 +14,8 @@
 //! - [`stdlib_uses`] — `use std::…` resolution checks + the multi-crate
 //!   workspace build+run smoke test.
 //! - [`emit`] — the `--emit={llvm,bitcode,hir}` artefact checks.
+//! - [`nonneg_upper_bound`] — the IR-text guard for the full-interval
+//!   `nonneg_values` upper bound (masked/induction index, not just sign).
 //! - [`refcount_nullability`] — the refcount inc/dec null-check elision
 //!   IR guard (`Shared<T>` vs. `Nullable<Shared<T>>`).
 
@@ -40,6 +42,9 @@ mod native_ir_inline;
 
 #[path = "integration/lcg_nonneg.rs"]
 mod lcg_nonneg;
+
+#[path = "integration/nonneg_upper_bound.rs"]
+mod nonneg_upper_bound;
 
 #[path = "integration/thread_local_shared_rc.rs"]
 mod thread_local_shared_rc;

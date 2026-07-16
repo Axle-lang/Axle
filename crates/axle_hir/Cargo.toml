@@ -9,6 +9,7 @@ license.workspace = true
 axle_common.workspace = true
 axle_diagnostics.workspace = true
 axle_ast.workspace = true
+axle_sema_kernel.workspace = true
 serde.workspace = true
 bincode.workspace = true
 

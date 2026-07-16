@@ -11,7 +11,7 @@ use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::optimization::intrinsics::assume;
 use crate::hir_codegen::slot;
 use crate::labels;
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::{HirExpr, HirExprKind, Interval, POS_INF};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
 use inkwell::IntPredicate;
 
@@ -90,27 +90,46 @@ fn lower_arg<'ctx>(
 }
 
 /// When sema's `range` analysis proved this integer argument `>= 0`
-/// (`nonneg_values`), emit `assume(arg >= 0)` right before the call. After
-/// LLVM inlines an accessor like `ArrayList.get`, that fact dominates its
-/// `index < 0` guard, so the guard — and the `T | null` it feeds — fold away.
-/// A no-op for an unproven arg or a non-integer value: codegen reads the
-/// stamped set and re-derives nothing (CONV-001).
+/// (`nonneg_values`), emit `assume(arg >= lo)` right before the call — and,
+/// when the proven interval also carries a finite upper bound `hi` (rather
+/// than [`POS_INF`]), a second `assume(arg <= hi)`. After LLVM inlines an
+/// accessor like `ArrayList.get`, these facts dominate its `index < 0` guard
+/// and (when `hi` is tight enough) its upper-bounds guard, so the guard(s) —
+/// and the `T | null` they feed — fold away. A no-op for an unproven arg or a
+/// non-integer value: codegen reads the stamped interval and re-derives
+/// nothing (CONV-001).
 fn assume_nonneg_if_stamped<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     arg: &HirExpr,
     v: BasicValueEnum<'ctx>,
 ) -> Result<(), CodegenError> {
-    if !cg.hir.nonneg_values.contains(&arg.id) {
+    let Some(interval) = cg.hir.nonneg_values.get(&arg.id).copied() else {
         return Ok(());
-    }
+    };
+    // ⊥ (unreachable code) proves nothing concrete about a runtime value —
+    // there is nothing sound to assume, and the site is dead anyway.
+    let Interval::Range { lo, hi } = interval else {
+        return Ok(());
+    };
     let BasicValueEnum::IntValue(iv) = v else {
         return Ok(());
     };
-    let zero = iv.get_type().const_zero();
-    let nonneg = cg
+    let int_ty = iv.get_type();
+    // `lo` is always finite here: every writer of `nonneg_values` only
+    // records an interval that passed `Interval::is_nonneg` (`lo >= 0`).
+    let lo_const = int_ty.const_int(lo as u64, false);
+    let ge = cg
         .ir()
-        .int_compare(IntPredicate::SGE, iv, zero, labels::LL_IDX_NONNEG)?;
-    assume::emit_assume(cg, nonneg)
+        .int_compare(IntPredicate::SGE, iv, lo_const, labels::LL_IDX_NONNEG)?;
+    assume::emit_assume(cg, ge)?;
+    if hi != POS_INF {
+        let hi_const = int_ty.const_int(hi as u64, false);
+        let le =
+            cg.ir()
+                .int_compare(IntPredicate::SLE, iv, hi_const, labels::LL_IDX_UPPER_BOUND)?;
+        assume::emit_assume(cg, le)?;
+    }
+    Ok(())
 }
 
 /// Resolve the backing-storage pointer of a statically-sized array
@@ -155,5 +174,128 @@ fn array_arg_pointer<'ctx>(
             let ty = v.get_type();
             Ok(cg.entry_alloca_init(ty, v, labels::LL_ADDROF_TMP)?.into())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
+    use axle_diagnostics::Span;
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir::{HirNodeId, HirProgram, HirType, ParamId};
+    use inkwell::context::Context;
+
+    /// Build a bare `ProgramCodegen` with the builder positioned in a fresh
+    /// `void()` function entry block, ready to emit an assume — mirrors
+    /// `optimization::intrinsics::assume`'s own test harness.
+    fn cg_with_entry<'ctx, 'hir>(
+        context: &'ctx Context,
+        hir: &'hir HirProgram,
+    ) -> ProgramCodegen<'ctx, 'hir> {
+        let cg = ProgramCodegen::new_with_opts(
+            context,
+            "args_test",
+            StdlibMetadata::empty(),
+            hir,
+            CodegenOptions::default(),
+        )
+        .expect("ProgramCodegen::new_with_opts must succeed");
+        let void_ty = context.void_type();
+        let f = cg
+            .mcg
+            .module
+            .add_function("probe", void_ty.fn_type(&[], false), None);
+        let entry = context.append_basic_block(f, "entry");
+        cg.ir().position(entry);
+        cg
+    }
+
+    /// A non-constant `i32` SSA value (an alloca + load), so
+    /// `emit_assume`'s literal-true fast path never masks the assertions
+    /// below.
+    fn dynamic_i32<'ctx>(cg: &mut ProgramCodegen<'ctx, '_>) -> BasicValueEnum<'ctx> {
+        let i32_ty = cg.context.i32_type();
+        let slot = cg.ir().alloca_in_entry(i32_ty, "x").expect("alloca");
+        cg.ir().load(i32_ty, slot, "v").expect("load")
+    }
+
+    fn arg_expr(id: HirNodeId) -> HirExpr {
+        HirExpr::new(
+            id,
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Param(ParamId::new(0)),
+        )
+    }
+
+    #[test]
+    fn test_assume_nonneg_if_stamped_finite_bound_emits_sign_and_upper_bound_assumes() {
+        // A masked-index proof ([0, 1023]) must reach codegen as BOTH
+        // bounds, not just the sign.
+        let id = HirNodeId::new(0);
+        let mut hir = HirProgram::default();
+        hir.nonneg_values.insert(id, Interval::range(0, 1023));
+        let context = Context::create();
+        let mut cg = cg_with_entry(&context, &hir);
+        let v = dynamic_i32(&mut cg);
+        let arg = arg_expr(id);
+        assume_nonneg_if_stamped(&mut cg, &arg, v).expect("assume_nonneg_if_stamped must succeed");
+        let ir = cg.mcg.module.print_to_string().to_string();
+        assert_eq!(
+            ir.matches("call void @llvm.assume").count(),
+            2,
+            "a finite [lo, hi] must emit both the sign and upper-bound assumes:\n{ir}"
+        );
+        assert!(
+            ir.contains("idx.upper_bound"),
+            "the upper-bound compare must use the dedicated label:\n{ir}"
+        );
+        assert!(
+            ir.contains("1023"),
+            "the upper bound constant must appear in the IR:\n{ir}"
+        );
+    }
+
+    #[test]
+    fn test_assume_nonneg_if_stamped_unbounded_hi_emits_only_sign_assume() {
+        // A widened, never-masked value stays `[0, +inf)`: proven
+        // non-negative, but with no finite upper bound to assume.
+        let id = HirNodeId::new(0);
+        let mut hir = HirProgram::default();
+        hir.nonneg_values.insert(id, Interval::range(0, POS_INF));
+        let context = Context::create();
+        let mut cg = cg_with_entry(&context, &hir);
+        let v = dynamic_i32(&mut cg);
+        let arg = arg_expr(id);
+        assume_nonneg_if_stamped(&mut cg, &arg, v).expect("assume_nonneg_if_stamped must succeed");
+        let ir = cg.mcg.module.print_to_string().to_string();
+        assert_eq!(
+            ir.matches("call void @llvm.assume").count(),
+            1,
+            "an unbounded hi must emit only the sign assume:\n{ir}"
+        );
+        assert!(
+            !ir.contains("idx.upper_bound"),
+            "no upper-bound compare when hi is unbounded ([`POS_INF`]):\n{ir}"
+        );
+    }
+
+    #[test]
+    fn test_assume_nonneg_if_stamped_unproven_arg_emits_nothing() {
+        // No entry in `nonneg_values` at all — the argument was never
+        // proven non-negative, so nothing sound can be assumed.
+        let id = HirNodeId::new(0);
+        let hir = HirProgram::default();
+        let context = Context::create();
+        let mut cg = cg_with_entry(&context, &hir);
+        let v = dynamic_i32(&mut cg);
+        let arg = arg_expr(id);
+        assume_nonneg_if_stamped(&mut cg, &arg, v).expect("assume_nonneg_if_stamped must succeed");
+        let ir = cg.mcg.module.print_to_string().to_string();
+        assert!(
+            !ir.contains("@llvm.assume"),
+            "an unproven argument must emit no assume:\n{ir}"
+        );
     }
 }

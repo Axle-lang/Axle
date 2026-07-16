@@ -56,8 +56,8 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
                 && l.is_nonneg()
                 && r.is_nonneg()
             {
-                ctx.mark_nonneg(b.lhs.id);
-                ctx.mark_nonneg(b.rhs.id);
+                ctx.mark_nonneg(b.lhs.id, l);
+                ctx.mark_nonneg(b.rhs.id, r);
             }
             match b.op {
                 // `+ - *` wrap in two's complement, so the math interval is a
@@ -250,11 +250,14 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             for a in &mut c.args {
                 let iv = eval(ctx, env, a, stamp);
                 // An integer argument proven `>= 0` lets codegen emit
-                // `assume(arg >= 0)` at the call site, so an inlined accessor's
-                // `index < 0` guard — and the `T | null` it feeds — fold away.
-                // `self` / pointer args aren't integers and are skipped.
+                // `assume(arg >= lo)` at the call site — plus `assume(arg <=
+                // hi)` when `iv`'s upper bound is finite — so an inlined
+                // accessor's `index < 0` guard (and its upper bounds guard,
+                // when the recorded `hi` is tight enough to discharge it) —
+                // and the `T | null` it feeds — fold away. `self` / pointer
+                // args aren't integers and are skipped.
                 if stamp && iv.is_nonneg() && a.ty.is_integer() {
-                    ctx.mark_nonneg(a.id);
+                    ctx.mark_nonneg(a.id, iv);
                 }
             }
             Interval::top()
@@ -477,5 +480,77 @@ mod tests {
         let mut e = node(HirExprKind::Local(LocalId::new(9)));
         let iv = eval(&ctx, &mut env, &mut e, false);
         assert!(!iv.fits_index(10));
+    }
+
+    /// Build a one-argument `Call` expression wrapping `arg`, so `eval`'s
+    /// `Call` arm exercises the `nonneg_values` recording path under test.
+    fn call_with_arg(arg: HirExpr) -> HirExpr {
+        node(HirExprKind::Call(axle_hir::HirCallExpr {
+            target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+            args: vec![arg],
+            callee_span: Span::dummy(),
+            effect: Default::default(),
+        }))
+    }
+
+    #[test]
+    fn test_eval_call_arg_finite_upper_bound_records_full_interval() {
+        // A masked index (`i & 1023`) proves the tight `[0, 1023]`, not just
+        // the sign — the fact codegen's `expr::args` needs to also emit
+        // `assume(arg <= 1023)`.
+        let ctx = ctx();
+        let mut env = Env::new();
+        env.insert(LocalId::new(0), Interval::range(0, i128::from(u32::MAX)));
+        let arg = node(HirExprKind::BitBinary(axle_hir::HirBitBinary {
+            op: BitOp::And,
+            lhs: Box::new(node(HirExprKind::Local(LocalId::new(0)))),
+            rhs: Box::new(int_lit(1023)),
+        }));
+        let arg_id = arg.id;
+        let mut call = call_with_arg(arg);
+        eval(&ctx, &mut env, &mut call, true);
+        assert_eq!(
+            ctx.nonneg.borrow().get(&arg_id).copied(),
+            Some(Interval::range(0, 1023)),
+            "the recorded interval must carry the mask's tight upper bound"
+        );
+    }
+
+    #[test]
+    fn test_eval_call_arg_unbounded_nonneg_records_infinite_hi() {
+        // A widened, never-masked loop-carried value stays `[0, +inf)`:
+        // proven non-negative but with no finite upper bound to assume.
+        let ctx = ctx();
+        let mut env = Env::new();
+        env.insert(
+            LocalId::new(0),
+            Interval::range(0, axle_sema_kernel::interval::POS_INF),
+        );
+        let arg = node(HirExprKind::Local(LocalId::new(0)));
+        let arg_id = arg.id;
+        let mut call = call_with_arg(arg);
+        eval(&ctx, &mut env, &mut call, true);
+        assert_eq!(
+            ctx.nonneg.borrow().get(&arg_id).copied(),
+            Some(Interval::range(0, axle_sema_kernel::interval::POS_INF)),
+            "an unmasked non-negative value keeps an unbounded hi"
+        );
+    }
+
+    #[test]
+    fn test_eval_call_arg_unproven_sign_records_nothing() {
+        // A local with no proven bound (⊤) is not even proven non-negative,
+        // so the call argument must not appear in `nonneg_values` at all —
+        // the unsound case a false assume would corrupt.
+        let ctx = ctx();
+        let mut env = Env::new();
+        let arg = node(HirExprKind::Local(LocalId::new(9)));
+        let arg_id = arg.id;
+        let mut call = call_with_arg(arg);
+        eval(&ctx, &mut env, &mut call, true);
+        assert!(
+            !ctx.nonneg.borrow().contains_key(&arg_id),
+            "an unproven argument must not be recorded"
+        );
     }
 }

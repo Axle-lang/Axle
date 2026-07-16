@@ -71,32 +71,38 @@ to converge) simply keeps every trap.
 ### Second output: `nonneg_values` → `assume` + unsigned div/rem
 
 The same converged interval also feeds a program-level side table,
-`HirProgram::nonneg_values: HashSet<HirNodeId>` (a twin of
-`div_guard_safe`, rebuilt each compile, not serialised). On the stamping
-pass, `eval` inserts a node-id at exactly the two positions codegen
-reads:
+`HirProgram::nonneg_values: HashMap<HirNodeId, Interval>` (a twin of
+`div_guard_safe`, rebuilt each compile, not serialised). Unlike a plain
+sign flag, the map carries the **full proven interval** — a masked index
+(`i & 1023`) or a `for`-of induction variable proves a tight finite `hi`,
+not just `lo >= 0`. On the stamping pass, `eval` inserts a node-id at
+exactly the two positions codegen reads:
 
 | Recorded at | When | Codegen reads it in | Effect |
 |---|---|---|---|
-| a `Call` **argument** | its interval is `>= 0` and its type is integer | `expr/args.rs` | emits `assume(arg >= 0)` before the call |
-| a `Div`/`Mod` **operand** | *both* operands' intervals are `>= 0` | `ops/arith.rs` | picks `udiv`/`urem` over `sdiv`/`srem` |
+| a `Call` **argument** | its interval is `>= 0` and its type is integer | `expr/args.rs` | emits `assume(arg >= lo)`, plus `assume(arg <= hi)` when `hi` is finite (not `POS_INF`) |
+| a `Div`/`Mod` **operand** | *both* operands' intervals are `>= 0` | `ops/arith.rs` | picks `udiv`/`urem` over `sdiv`/`srem` (only presence matters — the recorded bounds are the argument-assume path's concern) |
 
 The `assume` is the load-bearing one for a dynamic accessor. Once LLVM
 inlines a body like `ArrayList.get` (which returns `T | null` and guards
-`if (index < 0 || index >= len)`), the `assume(index >= 0)` dominating
-the call lets it fold the `index < 0` half — LLVM already discharges
-`index >= len` from the interval — so the guard, the `T | null` box, and
-the coalescing `select` of a `get(i) ?? d` all collapse to a bare load.
-This is the one fact LLVM cannot recover on its own: it does not widen a
-loop-carried LCG, so the non-negativity of `seed = (seed*k) % M` (and
-hence of `seed % size` used as an index) has to be handed to it. The
+`if (index < 0 || index >= len)`), the `assume(index >= lo)` dominating
+the call lets it fold the `index < 0` half, and — when the recorded `hi`
+is tight enough — the second `assume(index <= hi)` can additionally
+discharge the `index >= len` half; either way the guard, the `T | null`
+box, and the coalescing `select` of a `get(i) ?? d` collapse to a bare
+load. This is the one fact LLVM cannot recover on its own: it does not
+widen a loop-carried LCG, so the non-negativity of `seed = (seed*k) % M`
+(and hence of `seed % size` used as an index) has to be handed to it. The
 unsigned div/rem is the value-equivalent shorter form when both operands
 are proven `>= 0` (`seed % 100000` converts; `seed % size64` does not, its
 divisor being an unproven runtime `size`).
 
 Both are *default-safe by omission* like the `Elided` stamp: an empty
 `nonneg_values` (un-run or non-converged pass) emits no `assume` and keeps
-the signed form — correct, just unoptimised.
+the signed form — correct, just unoptimised. The map only ever stores
+what was actually proven — a missed proof, or a proof that only reaches
+the sign, means no entry or an entry with `hi == POS_INF`; codegen never
+widens a recorded bound past what sema handed it.
 
 ### Sibling stamp source: lowering-time length-bound elision
 

@@ -114,6 +114,12 @@ pub use stmt::{
 pub use ty::{ArraySize, FunctionSig, HirType};
 
 pub use axle_common::VectorizeHint;
+// Re-exported so `axle_codegen` (which reads `HirProgram::nonneg_values`)
+// never takes a direct `axle_sema_kernel` dependency — the field type and
+// its consumer share the identical `Interval` through this one path
+// (CONV-005-style SSOT, applied to a shared L0 domain type instead of a
+// string constant).
+pub use axle_sema_kernel::interval::{Interval, POS_INF};
 pub use visitor::{
     walk_block_rewrite, walk_hir_block, walk_hir_block_mut, walk_hir_catch_clause,
     walk_hir_catch_clause_mut, walk_hir_expr, walk_hir_expr_mut, walk_hir_field_init,

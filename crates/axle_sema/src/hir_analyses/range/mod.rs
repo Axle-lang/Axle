@@ -53,12 +53,13 @@ pub(crate) struct RangeCtx {
     buf_counts: HashMap<LocalId, u64>,
     local_ranges: HashMap<LocalId, Interval>,
     widen_thresholds: Vec<i128>,
-    /// Node-ids proven `>= 0` on the converged stamping pass — drained into
+    /// Node-ids proven `>= 0` on the converged stamping pass, each keyed to
+    /// its full proven [`Interval`] — drained into
     /// [`HirProgram::nonneg_values`]. Interior-mutable because `eval` records
     /// through a shared `&RangeCtx`; only the `stamp == true` pass writes, so
-    /// the set reflects the fixpoint's converged invariant, never a
+    /// the map reflects the fixpoint's converged invariant, never a
     /// mid-widening round.
-    nonneg: RefCell<HashSet<HirNodeId>>,
+    nonneg: RefCell<HashMap<HirNodeId, Interval>>,
 }
 
 impl RangeCtx {
@@ -91,11 +92,13 @@ impl RangeCtx {
         &self.widen_thresholds
     }
 
-    /// Record that the expression `id` is provably `>= 0`. Called from `eval`
-    /// only on the converged stamping pass, at the two positions codegen
-    /// reads (a `Call` argument, a `Div`/`Mod` operand).
-    pub(super) fn mark_nonneg(&self, id: HirNodeId) {
-        self.nonneg.borrow_mut().insert(id);
+    /// Record that the expression `id` is provably `>= 0`, with its full
+    /// proven `interval` (the tightest bound reaches `codegen`, not just the
+    /// sign). Called from `eval` only on the converged stamping pass, at the
+    /// two positions codegen reads (a `Call` argument, a `Div`/`Mod`
+    /// operand).
+    pub(super) fn mark_nonneg(&self, id: HirNodeId, interval: Interval) {
+        self.nonneg.borrow_mut().insert(id, interval);
     }
 
     /// Test-only constructor from a raw poison set and buffer-count map, with
@@ -110,7 +113,7 @@ impl RangeCtx {
             buf_counts,
             local_ranges: HashMap::new(),
             widen_thresholds: Vec::new(),
-            nonneg: RefCell::new(HashSet::new()),
+            nonneg: RefCell::new(HashMap::new()),
         }
     }
 }
@@ -121,10 +124,12 @@ impl RangeCtx {
 /// rewritten before this phase, and native / carried bodies carry no
 /// user-authored index loops to optimise.
 pub(crate) fn run(program: &mut HirProgram) {
-    // Node-ids proven `>= 0`, accumulated across functions then assigned to
-    // `program.nonneg_values` after the mutable-borrow loop closes. Node-ids
-    // are program-globally unique, so a flat union is correct.
-    let mut nonneg_all: HashSet<HirNodeId> = HashSet::new();
+    // Node-ids proven `>= 0`, each with its full interval, accumulated across
+    // functions then assigned to `program.nonneg_values` after the
+    // mutable-borrow loop closes. Node-ids are program-globally unique, so a
+    // flat union (later insert wins, but no id repeats across functions) is
+    // correct.
+    let mut nonneg_all: HashMap<HirNodeId, Interval> = HashMap::new();
     for f in program.iter_user_functions_mut() {
         if f.is_async || f.carried_body {
             continue;
@@ -146,7 +151,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             buf_counts,
             local_ranges,
             widen_thresholds,
-            nonneg: RefCell::new(HashSet::new()),
+            nonneg: RefCell::new(HashMap::new()),
         };
         let _ = interp::exec_block(&ctx, &mut f.body, env::Env::new(), true);
         nonneg_all.extend(ctx.nonneg.into_inner());
