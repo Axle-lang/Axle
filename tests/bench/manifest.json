@@ -43,7 +43,7 @@
     "category": "Collections",
     "blurb": "HashMap with string keys — hashing + probing over text."
   },
-  "hashmap_frankenstein": {
+  "hashmap_mixed": {
     "category": "Collections",
     "blurb": "Mixed HashMap workload — interleaved insert / erase / rehash stress."
   },
@@ -67,7 +67,7 @@
     "category": "Strings",
     "blurb": "StringBuilder grow / reset churn across many small builders."
   },
-  "int": {
+  "int_format": {
     "category": "Strings",
     "blurb": "Integer-to-string formatting via StringBuilder."
   },

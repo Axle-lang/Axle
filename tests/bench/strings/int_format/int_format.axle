@@ -1,6 +1,7 @@
 // EXPECTED_EXIT: 0
 // StringBuilder benchmark #2 — integer formatting throughput.
-// Shared logic with int.cpp / int.rs (run via `axle bench --compare cpp,rust`).
+// Shared logic with int_format.cpp / int_format.rs
+// (run via `axle bench --compare cpp,rust`).
 //
 // Workload: append 500,000 LCG-driven integers (each formatted to
 // decimal) separated by commas — a CSV-style builder. Stresses
@@ -9,10 +10,10 @@
 //
 // Caveat: `appendI64` formats digits directly into the builder's
 // buffer, so it pays no separate string allocation for the formatted
-// number. `int.cpp`'s `std::to_string` and `int.rs`'s `to_string()`
-// each materialise a temporary `std::string` / `String` per integer
-// before appending it — real work this bench does not ask Axle to do,
-// not a language-speed result.
+// number. `int_format.cpp`'s `std::to_string` and `int_format.rs`'s
+// `to_string()` each materialise a temporary `std::string` / `String`
+// per integer before appending it — real work this bench does not ask
+// Axle to do, not a language-speed result.
 use std::text::StringBuilder;
 
 fn main() : i32 {

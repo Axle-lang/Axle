@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// HashMap<i64,i64> "Frankenstein" alloc/dealloc stress test.
+// HashMap<i64,i64> mixed alloc/dealloc stress test.
 //
 // A deliberately convoluted call graph — orchestrator → brew → {stir,
 // probe} → lcg, plus orchestrator → forge → stir — drives many HashMap
@@ -19,7 +19,7 @@
 //
 // Everything is driven by a deterministic LCG threaded by value through
 // the call chain, so the two printed lines (accumulated checksum, total
-// distinct-key volume) are byte-identical to `hashmap_frankenstein.rs`.
+// distinct-key volume) are byte-identical to `hashmap_mixed.rs`.
 // The reference is STRICTLY algorithmically equal — same LCG, same loop
 // bounds, same put / get / size order — so `axle bench --compare
 // rust` cross-validates the output.
