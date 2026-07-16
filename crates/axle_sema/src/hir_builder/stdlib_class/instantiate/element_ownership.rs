@@ -45,7 +45,14 @@
 //! parameter `ContainerMove::Consumes` so a use-after-move fires E0501. A
 //! null (fresh / cleared) slot is a no-op drop, so a plain insert is
 //! unaffected; the internal-helper gate keeps the reclaim out of the rehash
-//! moves exactly as the store-inc gate does.
+//! moves exactly as the store-inc gate does. An owned-class element
+//! (`HeapOwned<User(_)>`) is `ContainerMove::Consumes`-stamped too, but
+//! carries **no** reclaim: a plain class has no destructor, so nothing frees
+//! the element (the container's teardown does not either), and an unmatched
+//! per-slot free would corrupt. The consume stamp alone is what the escape
+//! pass reads (`OwnershipFacts::moves_into_container`) to keep the moved-in
+//! `new Class()` heap-resident — otherwise a loop-local instance is
+//! stack-promoted and every stored element aliases one reused frame slot.
 
 use crate::hir_builder::ctx::LowerCtx;
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite, HirVisit};
@@ -243,11 +250,13 @@ impl HirStmtRewrite for IncWalker<'_> {
     }
 }
 
-/// Insert a [`HirStmtKind::ReclaimSlot`] before every move-in / co-own element
-/// store in a carried public mutator, and stamp `container_move = Consumes` on
-/// the source parameter of each **move-in** store (an owned `string`; owned
-/// classes once they land — **never** a co-owned `Shared<U>`, per the audit's
-/// §11.0 correction). The caller applies this under the same gate as
+/// Insert a [`HirStmtKind::ReclaimSlot`] before every co-own / move-in element
+/// store that needs a per-slot drop, and stamp `container_move = Consumes` on
+/// the source parameter of each **move-in** store (an owned `string` or an
+/// owned-class element — **never** a co-owned `Shared<U>`, per the audit's
+/// §11.0 correction). An owned-class move-in is consume-only: it is stamped but
+/// gets no reclaim (a plain class has no destructor to run on the displaced
+/// slot). The caller applies this under the same gate as
 /// [`insert_element_incs`] (public mutator only), so the reclaim never fires in
 /// a rehash/grow helper where the displaced element is a *move*, not a drop.
 ///
@@ -287,21 +296,31 @@ struct ReclaimWalker<'a> {
 }
 
 impl ReclaimWalker<'_> {
-    /// The reclaim disposition for a `self.<arr>[slot] = <param>` store, plus
-    /// whether the store *consumes* its source parameter. `None` when the
+    /// The reclaim disposition for a `self.<arr>[slot] = <param>` store: the
+    /// per-slot cleanup to drop the displaced element on overwrite (`Some`),
+    /// and whether the store *consumes* its source parameter. `None` when the
     /// store is not a move-in / co-own of an owned element (a POD copy, a
     /// buffer-to-buffer move, a non-parameter value).
     ///
-    /// - `Shared<U>` element → `RefcountDec` (dec the displaced co-owner on
-    ///   overwrite), **not** consumed: `insert_element_incs` inc'd the source,
-    ///   which keeps its reference.
-    /// - owned `string` element (in a stamped generic backing) → `FreeString`,
-    ///   consumed: the source moved its sole ownership into the slot.
+    /// - `Shared<U>` element → `Some(RefcountDec)` (dec the displaced co-owner
+    ///   on overwrite), **not** consumed: `insert_element_incs` inc'd the
+    ///   source, which keeps its reference.
+    /// - owned `string` element (in a stamped generic backing) →
+    ///   `Some(FreeString)`, consumed: the source moved its sole ownership
+    ///   into the slot.
+    /// - owned-class element (`HeapOwned<User(_)>`) → **no** reclaim, consumed:
+    ///   the source pointer moves into the slot. No per-slot free is emitted —
+    ///   a plain class has no destructor, so the container's synthesised
+    ///   teardown does not free the element either; a reclaim `free` here would
+    ///   be an unmatched free. The consume stamp is what the escape pass reads
+    ///   (via `OwnershipFacts::moves_into_container`) to keep the moved-in
+    ///   `new Class()` heap-resident, so every element is a distinct allocation
+    ///   instead of one reused stack slot.
     fn store_disposition(
         &self,
         target: &HirLValue,
         value: &HirExpr,
-    ) -> Option<(ArrayElementCleanup, bool)> {
+    ) -> Option<(Option<ArrayElementCleanup>, bool)> {
         let HirLValue::Index { receiver, .. } = target else {
             return None;
         };
@@ -310,11 +329,17 @@ impl ReclaimWalker<'_> {
         }
         match &value.ty {
             HirType::HeapShared(_) => Some((
-                ArrayElementCleanup::RefcountDec(value.ty.peel_class_id(), Default::default()),
+                Some(ArrayElementCleanup::RefcountDec(
+                    value.ty.peel_class_id(),
+                    Default::default(),
+                )),
                 false,
             )),
             HirType::String if self.receiver_is_owned_string_field(receiver) => {
-                Some((ArrayElementCleanup::FreeString, true))
+                Some((Some(ArrayElementCleanup::FreeString), true))
+            }
+            HirType::HeapOwned(inner) if matches!(inner.as_ref(), HirType::User(_)) => {
+                Some((None, true))
             }
             _ => None,
         }
@@ -385,14 +410,19 @@ impl HirStmtRewrite for ReclaimWalker<'_> {
         if let HirStmtKind::Expression(e) = &stmt.kind {
             if let HirExprKind::Assign(a) = &e.kind {
                 if let Some((cleanup, consumes)) = self.store_disposition(&a.target, &a.value) {
-                    if let Some(reclaim) =
-                        self.mk_reclaim_stmt(&a.target, &a.value.ty, cleanup, stmt.span)
-                    {
-                        out.push(reclaim);
-                        if consumes {
-                            if let HirExprKind::Param(pid) = a.value.kind {
-                                self.marks.push(pid.0);
-                            }
+                    // A cleanup drops the displaced element before the store; a
+                    // consume-only disposition (owned-class move-in) carries
+                    // none. The consume stamp is independent of the reclaim.
+                    if let Some(cleanup) = cleanup {
+                        if let Some(reclaim) =
+                            self.mk_reclaim_stmt(&a.target, &a.value.ty, cleanup, stmt.span)
+                        {
+                            out.push(reclaim);
+                        }
+                    }
+                    if consumes {
+                        if let HirExprKind::Param(pid) = a.value.kind {
+                            self.marks.push(pid.0);
                         }
                     }
                 }

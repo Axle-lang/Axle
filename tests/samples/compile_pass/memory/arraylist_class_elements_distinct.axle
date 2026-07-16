@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// Regression lock: each owned-class element stored into an `ArrayList` must be
+// a DISTINCT allocation the container holds — never one reused frame slot.
+//
+// A loop-local `new Box(i * 10)` is moved into the list by `l.add(b)`. `add`'s
+// `value` parameter is stamped `ContainerMove::Consumes` by the reclaim
+// rewrite (an owned-class move-in), which the escape / stack-promotion pass
+// reads (`OwnershipFacts::moves_into_container`): the instance escapes into the
+// container, so it must NOT be stack-promoted. If it were, every iteration
+// would write the same reused stack slot and all five elements would alias the
+// last one (`40 40 40 40 40`) — silent memory corruption. Here each element is
+// its own allocation, so `l.get(j).v == j * 10` for every `j`.
+//
+// The exit code is the checksum: 0 only when every element reads back its own
+// value; a nonzero return means an element aliased another (the bug).
+use std::collections::ArrayList;
+
+class Box {
+    v : i64;
+    constructor(x : i64) { self.v = x; }
+}
+
+fn main() : i32 {
+    let l : ArrayList<Box> = new ArrayList<Box>();
+    let i : i64 = 0;
+    while (i < 5) {
+        let b : Box = new Box(i * 10);
+        l.add(b);
+        i = i + 1;
+    }
+
+    // Every stored element must read back its own distinct value.
+    let j : i32 = 0;
+    while (j < 5) {
+        let got : Box | null = l.get(j);
+        if (got != null) {
+            let expected : i64 = (j as i64) * 10;
+            if (got.v != expected) {
+                return 1;
+            }
+        } else {
+            return 2;
+        }
+        j = j + 1;
+    }
+    return 0;
+}

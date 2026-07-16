@@ -168,6 +168,85 @@ fn escape_runs_before_slot_class() {
     );
 }
 
+/// **Invariant**: the escape pass reads the `container_move` move-in edge —
+/// a loop-local `new Box(..)` moved into an `ArrayList<Box>` by `l.add(b)`
+/// must NOT be stack-promoted. `add`'s element parameter is stamped
+/// `ContainerMove::Consumes` (the owned-class move-in), which
+/// `OwnershipFacts::moves_into_container` reports as an escape: the instance
+/// lives on inside the container past the call. A StackAlloc there would make
+/// every iteration write one reused frame slot, so all stored elements alias
+/// the last one — silent memory corruption. This locks the container-move
+/// escape edge at the sema boundary, complementing `escape_runs_before_slot_class`
+/// (the non-escaping case that *does* promote).
+#[test]
+fn container_move_arg_not_stack_promoted() {
+    let src = r#"
+        use std::collections::ArrayList;
+
+        class Box {
+            v : i64;
+            constructor(x : i64) { self.v = x; }
+        }
+        fn main() : i32 {
+            let l : ArrayList<Box> = new ArrayList<Box>();
+            let i : i64 = 0;
+            while (i < 3) {
+                let b : Box = new Box(i * 10);
+                l.add(b);
+                i = i + 1;
+            }
+            return 0;
+        }
+    "#;
+    let tokens = tokenize(src).expect("lex");
+    let program = Parser::new(tokens).parse_program().expect("parse");
+    let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+        .expect("must analyze cleanly");
+    let main = hir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("main must exist");
+
+    // Inspect the loop-local `b`'s allocation kind (it lives inside the
+    // `while` body, so descend the whole block via the visitor).
+    use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+    use axle_hir::{HirExprKind, HirStmt, HirStmtKind};
+    #[derive(Default)]
+    struct BAllocKind {
+        kind: Option<&'static str>,
+    }
+    impl HirVisit for BAllocKind {
+        fn visit_stmt(&mut self, s: &HirStmt) {
+            if let HirStmtKind::VariableDecl(d) = &s.kind {
+                if d.name == "b" {
+                    self.kind = Some(match d.init.as_ref().map(|e| &e.kind) {
+                        Some(HirExprKind::StackAlloc(_)) => "stack",
+                        Some(HirExprKind::HeapAlloc(_)) => "heap",
+                        Some(HirExprKind::ArenaAlloc(_)) => "arena",
+                        _ => "other",
+                    });
+                }
+            }
+            walk_hir_stmt(self, s);
+        }
+    }
+    let mut v = BAllocKind::default();
+    v.visit_block(&main.body);
+    assert_ne!(
+        v.kind,
+        Some("stack"),
+        "a `new Box` moved into ArrayList via add() was stack-promoted — the \
+         container-move escape edge (OwnershipFacts::moves_into_container) is \
+         broken; every stored element would alias one reused frame slot"
+    );
+    assert!(
+        matches!(v.kind, Some("heap") | Some("arena")),
+        "expected the moved-in `new Box` to survive as a heap/arena allocation, got {:?}",
+        v.kind
+    );
+}
+
 /// **Invariant**: a non-throwing pure helper is detected by
 /// `may_throw::compute` and added to `program.may_throw` so
 /// codegen's polling-skip optimisation kicks in.
