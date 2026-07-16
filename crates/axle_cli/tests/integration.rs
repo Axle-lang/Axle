@@ -14,6 +14,8 @@
 //! - [`stdlib_uses`] — `use std::…` resolution checks + the multi-crate
 //!   workspace build+run smoke test.
 //! - [`emit`] — the `--emit={llvm,bitcode,hir}` artefact checks.
+//! - [`refcount_nullability`] — the refcount inc/dec null-check elision
+//!   IR guard (`Shared<T>` vs. `Nullable<Shared<T>>`).
 
 #[path = "integration/support.rs"]
 mod support;
@@ -41,3 +43,6 @@ mod lcg_nonneg;
 
 #[path = "integration/thread_local_shared_rc.rs"]
 mod thread_local_shared_rc;
+
+#[path = "integration/refcount_nullability.rs"]
+mod refcount_nullability;

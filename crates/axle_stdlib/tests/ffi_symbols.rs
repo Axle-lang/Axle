@@ -201,7 +201,16 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
     // argument's byte length). `malloc` / `free` already sit in
     // `RUNTIME_EXTERNS`. Resolved against libc at user-program link
     // time — same model as `LIBM_EXTERNS`.
-    const LIBC_EXTERNS: &[&str] = &["realloc", "memcpy", "memmove", "strlen"];
+    //
+    // `calloc` is not a hand-written binding: `merge_bitcodes`'s `-Os`
+    // pass pipeline (`instcombine`) recognises a `malloc(n)` immediately
+    // followed by a full-object zero-init (a constructor whose
+    // `ctor_inits_all` is `false`, so codegen emits a pre-ctor
+    // `memset(self, 0)`) and folds the pair into one `calloc(1, n)` —
+    // libc guarantees `calloc` is exactly malloc-then-zero, so the fold
+    // is semantics-preserving. `malloc`/`free` already resolve against
+    // libc at link time, so no new library dependency is introduced.
+    const LIBC_EXTERNS: &[&str] = &["realloc", "memcpy", "memmove", "strlen", "calloc"];
     // ISO C `<stdio.h>` symbols introduced by the pure-Axle `std/io`
     // classes (`axle/io/io.axle`): universal file I/O over `fopen` &
     // friends (binary mode → byte-exact, libc maps the mode string to

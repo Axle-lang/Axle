@@ -77,7 +77,18 @@ pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
             // rides the closure environment's field-store instead) —
             // resolve atomicity from the captured class at this call site.
             let atomicity = cg.refcount_atomicity(capture.ty.peel_class_id());
-            crate::hir_codegen::alloc::refcount::emit_refcount_inc_ptr(cg, atomicity, shared_ptr)?;
+            // `refcount_on_capture` is stamped only for a capture typed
+            // exactly `HeapShared(_)` (never `Nullable`, see
+            // `escape::promoter::StackPromoter`), so its static type always
+            // proves non-null here too.
+            let nullability =
+                crate::hir_codegen::alloc::refcount::PointerNullability::of(&capture.ty);
+            crate::hir_codegen::alloc::refcount::emit_refcount_inc_ptr(
+                cg,
+                atomicity,
+                shared_ptr,
+                nullability,
+            )?;
         }
     }
 
@@ -192,11 +203,18 @@ pub(in crate::hir_codegen) fn lower_drop_closure_env<'ctx, 'hir>(
                     // dec either — resolve atomicity from the field's
                     // class at this call site, same as the capture-time inc.
                     let atomicity = cg.refcount_atomicity(field.class_id);
+                    // Only a capture stamped `refcount_on_capture` — always
+                    // typed exactly `HeapShared(_)`, never `Nullable` — ends
+                    // up in `owned_fields` (see `drop_insertion::closure_env_drop`),
+                    // so this field's static type always proves non-null.
+                    let nullability =
+                        crate::hir_codegen::alloc::refcount::PointerNullability::of(field_ty);
                     crate::hir_codegen::alloc::refcount::emit_refcount_dec_with_drop(
                         cg,
                         shared,
                         field.class_id,
                         atomicity,
+                        nullability,
                     )?;
                 }
             }
