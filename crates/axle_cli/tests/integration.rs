@@ -21,6 +21,8 @@
 //!   vs. the un-annotated scalar control).
 //! - [`refcount_nullability`] — the refcount inc/dec null-check elision
 //!   IR guard (`Shared<T>` vs. `Nullable<Shared<T>>`).
+//! - [`nonneg_div_pow2`] — the nonneg-driven `/`/`%` power-of-two IR guard
+//!   (bare `lshr`/`and` vs. the signed `ashr` sign-correction bias).
 
 #[path = "integration/support.rs"]
 mod support;
@@ -60,3 +62,6 @@ mod bounds_redundancy_ir;
 
 #[path = "integration/refcount_nullability.rs"]
 mod refcount_nullability;
+
+#[path = "integration/nonneg_div_pow2.rs"]
+mod nonneg_div_pow2;

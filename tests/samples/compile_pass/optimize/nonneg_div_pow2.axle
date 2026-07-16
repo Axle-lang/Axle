@@ -1,0 +1,12 @@
+fn main() : i32 {
+    let sum : i64 = 0;
+    for (i of 0..1024) {
+        let q : i64 = i / 16;
+        let r : i64 = i % 16;
+        sum = sum + q * 16 + r;
+    }
+    if (sum != 523776) {
+        return 1;
+    }
+    return 0;
+}

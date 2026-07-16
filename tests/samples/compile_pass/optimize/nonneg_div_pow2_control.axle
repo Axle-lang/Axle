@@ -1,0 +1,23 @@
+fn maybeNegDiv(n : i32) : i32 {
+    return n / 16;
+}
+
+fn maybeNegMod(n : i32) : i32 {
+    return n % 16;
+}
+
+fn main() : i32 {
+    if (maybeNegDiv(-100) != -6) {
+        return 1;
+    }
+    if (maybeNegMod(-100) != -4) {
+        return 2;
+    }
+    if (maybeNegDiv(100) != 6) {
+        return 3;
+    }
+    if (maybeNegMod(100) != 4) {
+        return 4;
+    }
+    return 0;
+}
