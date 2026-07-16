@@ -7,6 +7,9 @@
 // the count lives on the pointee itself, and every increment/decrement
 // is a plain `++` / `--` with no atomics — the same non-atomic shape
 // Axle's thread_locality proof gives Shared<Node> here.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o shared_rc_micro_cpp_o3 shared_rc_micro.cpp
 
 #include <stdint.h>
 #include <stdio.h>

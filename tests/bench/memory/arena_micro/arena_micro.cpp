@@ -5,6 +5,9 @@
 // baseline paired `new` / `delete` per call that the Axle sibling's
 // `axle_arena_allocate` / `axle_arena_reset_to_mark` bump-allocator pair
 // is measured against — same two allocations, same per-call lifetime.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o arena_micro_cpp_o3 arena_micro.cpp
 
 #include <stdio.h>
 #include <stdint.h>
