@@ -1,6 +1,9 @@
 // Project-Euler #21 generalised — sum of amicable numbers below N.
 // Equivalent to euler21_amicable_sum.{axle,c,rs} — same N, same
 // trial-division method (NO sieve), same i64 sum, same printed line.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o euler21_cpp_o3 euler21_amicable_sum.cpp
 
 #include <cstdint>
 #include <cstdio>

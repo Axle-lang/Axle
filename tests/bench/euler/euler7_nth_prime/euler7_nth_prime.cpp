@@ -1,6 +1,9 @@
 // Project-Euler #7 generalised — the K-th prime by trial division.
 // Equivalent to euler7_nth_prime.{axle,c,rs} — same K, same algorithm,
 // same printed prime.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o euler7_cpp_o3 euler7_nth_prime.cpp
 
 #include <cstdint>
 #include <cstdio>

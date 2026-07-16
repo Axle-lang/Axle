@@ -1,5 +1,8 @@
 // StringBuilder benchmark #3 — C++ reference (append + materialise + clear).
 // Shared logic with churn.axle / churn.rs — see the .axle file.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o churn_cpp_o3 churn.cpp
 
 #include <cstdint>
 #include <iostream>

@@ -1,15 +1,16 @@
-// Bit-twiddling stress test — hammers every fn that Phase 1 of the
-// stdlib Rust → Axle migration moved out of `#[axle_native]` and
-// into pure Axle: popcount64 / leadingZeros64 / trailingZeros64 /
-// byteSwap64 / rotateLeft64 / bitReverse64.
+// Bit-twiddling stress test — hammers six `std::core::bits` fns:
+// popcount64 / leadingZeros64 / trailingZeros64 / byteSwap64 /
+// rotateLeft64 / bitReverse64.
 //
-// Axle's loop-based implementations are correctness-first; the
-// matching `.cpp` / `.rs` versions use the host's
-// `__builtin_popcountll` / `u64::count_ones` family which lower to a
-// single instruction. The gap measured here is the cost we pay for
-// the migration today — replacing the loop bodies with intrinsic
-// bindings (`@link_name("llvm.ctpop.i64")`) closes it without
-// changing the public surface.
+// All six route through a compiler intrinsic (`popcnt_i64` /
+// `ctlz_i64` / `cttz_i64` / `bswap_i64` / `rotl_i64` /
+// `bitreverse_i64` — see `crates/axle_stdlib/axle/core/bits.axle`),
+// each lowering to the single-instruction `@llvm.ctpop` /
+// `@llvm.ctlz` / `@llvm.cttz` / `@llvm.bswap` / `@llvm.fshl` /
+// `@llvm.bitreverse` form, matching the host intrinsics the `.cpp` /
+// `.rs` siblings call directly (`__builtin_popcountll` /
+// `u64::count_ones` and friends). This bench measures three languages
+// hitting the same native instructions, not a portable-fallback gap.
 //
 // 5 M iterations × 6 bit ops. Deterministic LCG drives the input so
 // the final accumulator matches byte-for-byte between languages.

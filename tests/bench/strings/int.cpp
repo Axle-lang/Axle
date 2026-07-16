@@ -1,5 +1,8 @@
 // StringBuilder benchmark #2 — C++ reference (std::string + std::to_string).
 // Shared logic with int.axle / int.rs — see the .axle file.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o int_cpp_o3 int.cpp
 
 #include <cstdint>
 #include <iostream>

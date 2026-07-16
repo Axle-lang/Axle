@@ -1,6 +1,9 @@
 // Intensive ArrayList benchmark — C++ reference variant.
 // Shared logic with arraylist_intensive.axle / arraylist_intensive.rs.
 // See the .axle file for the workload description.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o arraylist_intensive_cpp_o3 arraylist_intensive.cpp
 
 #include <cstdint>
 #include <iostream>

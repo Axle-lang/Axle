@@ -1,11 +1,14 @@
-// Mirror of shared_rc_micro.axle — per-call Arc alloc + clone + drop.
+// Mirror of shared_rc_micro.axle — per-call alloc + alias + drop, but
+// through `Rc<T>` instead of `Arc<T>`.
 //
-// `Arc<T>` is always atomic (Rust has no thread-local-proven fast path),
-// so this is the unconditional-atomic-tax baseline the Axle sample's
-// thread_locality promotion is measured against.
+// `Arc<T>` is always atomic, which would make this bench measure
+// "atomic vs. non-atomic" rather than language speed. `Rc<T>` is Rust's
+// own non-atomic shared pointer — plain increment/decrement, no
+// `Ordering` — the same non-atomic shape Axle's thread_locality proof
+// gives `Shared<Node>` here.
 
 use std::env;
-use std::sync::Arc;
+use std::rc::Rc;
 
 struct Node {
     value: i64,
@@ -15,8 +18,8 @@ struct Node {
 // `main`'s loop and trivially eliding the allocation.
 #[inline(never)]
 fn one_step(seed: i64, acc: i64) -> i64 {
-    let n = Arc::new(Node { value: seed });
-    let alias = Arc::clone(&n);
+    let n = Rc::new(Node { value: seed });
+    let alias = Rc::clone(&n);
     let v = alias.value;
     acc.wrapping_add(v)
 }

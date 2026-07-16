@@ -1,6 +1,9 @@
 // Intensive HashSet benchmark — C++ reference variant.
 // Shared logic with hashset_intensive.axle / hashset_intensive.rs.
 // See the .axle file for the workload description.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o hashset_intensive_cpp_o3 hashset_intensive.cpp
 
 #include <cstdint>
 #include <iostream>

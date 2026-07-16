@@ -6,10 +6,13 @@
 // thread-local: every `RefcountInc` / `RefcountDec` on it lowers to a plain
 // load/add-or-sub/store instead of an `atomicrmw`, and the last-strong-drop
 // skips the `fence(Acquire)` (see `.claude/docs/memory/tiers/shared-refcount.md`).
-// Baselines: Rust's `Arc<T>` (`shared_rc_micro.rs`) and C++'s
-// `std::shared_ptr<T>` (`shared_rc_micro.cpp`) are always atomic by design —
-// this bench measures the throughput this program's promotion buys over
-// that unconditional atomic tax.
+//
+// The C++ and Rust siblings match that shape: C++ hand-rolls a small
+// intrusive, non-atomic smart pointer (a plain `int` count, `++` / `--`,
+// no atomics), and Rust uses `Rc<T>`, its own non-atomic shared pointer.
+// All three therefore measure the identical thing — non-atomic refcount
+// churn under alloc + alias + drop — rather than a non-atomic-vs-atomic
+// mismatch.
 use std::system::process::argc;
 
 class Node {

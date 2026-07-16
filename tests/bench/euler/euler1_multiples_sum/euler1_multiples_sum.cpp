@@ -2,6 +2,9 @@
 // Explicit scan over [1, N) (no arithmetic-series shortcut).
 // Equivalent to euler1_multiples_sum.{axle,c,rs} — same N, same explicit
 // loop, same i64 accumulation, same printed line.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o euler1_cpp_o3 euler1_multiples_sum.cpp
 
 #include <cstdint>
 #include <cstdio>

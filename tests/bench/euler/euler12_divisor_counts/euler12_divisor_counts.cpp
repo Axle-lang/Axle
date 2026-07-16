@@ -1,6 +1,9 @@
 // Project-Euler #12 generalised — divisor counts of triangular numbers.
 // Equivalent to euler12_divisor_counts.{axle,c,rs} — same M, same i64
 // accumulation, same two printed lines (max divisor count, checksum).
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o euler12_cpp_o3 euler12_divisor_counts.cpp
 
 #include <cstdint>
 #include <cstdio>

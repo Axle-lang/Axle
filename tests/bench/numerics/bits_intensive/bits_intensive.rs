@@ -4,9 +4,11 @@
 // Rust's `u64` bit methods (`count_ones` / `leading_zeros` /
 // `trailing_zeros` / `swap_bytes` / `rotate_left` / `reverse_bits`)
 // lower to a single instruction on x86-64 (popcnt / lzcnt / tzcnt /
-// bswap / rol). Axle's Phase 1 migration ships loop-based pure
-// implementations; the gap measured here is the cost of that
-// portable fallback.
+// bswap / rol). Axle's `std::core::bits` counterparts route through
+// the matching compiler intrinsic too (see
+// `crates/axle_stdlib/axle/core/bits.axle`), so this bench measures
+// three languages hitting the same native instructions, not a
+// portable-fallback gap.
 
 fn main() {
     const N: i32 = 5_000_000;

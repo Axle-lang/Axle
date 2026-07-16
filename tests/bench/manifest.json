@@ -1,7 +1,7 @@
 {
   "sort_int": {
-    "category": "Algorithms",
-    "blurb": "Sort 2M i64 — Axle's stdlib ArrayList.sort() LSD radix vs C++ std::sort and Rust slice::sort_unstable."
+    "category": "Sorting",
+    "blurb": "Sort 2M i64 with an LSD radix sort in all three languages — Axle's stdlib ArrayList.sort() against a hand-rolled matching radix in C++ and Rust (8-bit digits, byte-skipping on the data's range). Same algorithm, so the number is a language-speed reading."
   },
   "mandelbrot": {
     "category": "Numerics",
@@ -11,17 +11,25 @@
     "category": "Numerics",
     "blurb": "Transcendental math (sin / cos / sqrt / pow) hammered in a hot loop."
   },
+  "licm_hoist": {
+    "category": "Numerics",
+    "blurb": "A pure-function call plus an invariant sub-expression buried in a variant term, hoisted out of a 100M-iteration loop by scalar LICM."
+  },
   "bits_intensive": {
     "category": "Numerics",
-    "blurb": "Bit-twiddling throughput — popcount, rotates, masks over a large array."
+    "blurb": "Bit-twiddling throughput — popcount / clz / ctz / bswap / rotate / bitreverse, all three languages routed through the matching native intrinsic."
   },
   "simd_sort": {
     "category": "SIMD",
-    "blurb": "Vectorised sort kernel exercising the explicit SIMD lane types."
+    "blurb": "Counting sort over a quantized f64 domain, identical algorithm in all three languages — only Axle's max-scan / key pre-scale uses explicit f64x8 SIMD lanes."
   },
   "arena_micro": {
     "category": "Memory",
-    "blurb": "Arena-allocation micro-benchmark — millions of short-lived objects."
+    "blurb": "Arena-allocation micro-benchmark — millions of short-lived objects, all three languages performing a real per-iteration allocation (C++/Rust forced past inlining, Axle routed onto its real arena allocator)."
+  },
+  "shared_rc_micro": {
+    "category": "Memory",
+    "blurb": "Thread-locality feature bench — Axle's Shared<T> proven never to cross a spawn drops to a non-atomic refcount, compared against Rust's non-atomic Rc<T> (the fair baseline) and the always-atomic Arc<T> / std::shared_ptr<T>."
   },
   "arraylist_intensive": {
     "category": "Collections",
@@ -45,7 +53,7 @@
   },
   "strmap_intensive": {
     "category": "Collections",
-    "blurb": "String-keyed map under a heavy insert / lookup mix."
+    "blurb": "String-hasher throughput — a hand-rolled open-addressing map (linear probing, cached hashes, 0.75 load factor) implemented identically in all three languages, each using its own native string hasher. Isolates the hasher + probe loop, not a stdlib container."
   },
   "nucleotides": {
     "category": "Algorithms",

@@ -3,6 +3,9 @@
 // i32). Strict `>` keeps the smallest starter on a tie.
 // Equivalent to euler14_longest_collatz.{axle,c,rs} — same N, same kernel,
 // same tie-break, same two printed lines.
+//
+// Compile with:
+//   clang++ -O3 -std=c++17 -o euler14_cpp_o3 euler14_longest_collatz.cpp
 
 #include <cstdint>
 #include <cstdio>

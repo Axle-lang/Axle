@@ -6,6 +6,13 @@
 // decimal) separated by commas — a CSV-style builder. Stresses
 // `appendI64` (int→string conversion + bulk append) plus the
 // comma separator append. Output: total length + first / last byte.
+//
+// Caveat: `appendI64` formats digits directly into the builder's
+// buffer, so it pays no separate string allocation for the formatted
+// number. `int.cpp`'s `std::to_string` and `int.rs`'s `to_string()`
+// each materialise a temporary `std::string` / `String` per integer
+// before appending it — real work this bench does not ask Axle to do,
+// not a language-speed result.
 use std::text::StringBuilder;
 
 fn main() : i32 {
