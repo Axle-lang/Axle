@@ -2,7 +2,7 @@
 //!
 //! A counted C-style loop is normalised to the **same** `(LocalId,
 //! HirRangeBinary)` couple its `for i of lo..hi` twin produces, then fed
-//! to the shared [`super::recognise_fill_or_copy`] body matcher. Only the
+//! to the shared [`super::recognise::recognise_fill_or_copy`] body matcher. Only the
 //! canonical ascending, unit-step shape qualifies:
 //!
 //!   * `init` — `let i = lo` (or `i = lo`) binds the induction to `lo`;
@@ -15,31 +15,33 @@
 //! induction variable, so the derived range is loop-invariant exactly
 //! like a `for-of` range. Any descending compare, non-unit step, missing
 //! clause, or induction-dependent bound leaves the `ForLoop` untouched.
+//!
+//! A body of exactly one matching statement rewrites directly; a body
+//! carrying other, independent statements alongside it goes through
+//! [`super::fission::try_peel`] instead, exactly as the `for-of` path
+//! does — see the module-level fission section in `super`.
 
 use super::alias::AliasMap;
+use super::fission;
 use axle_hir::{
-    ArithOp, CmpOp, CompoundOp, HirExpr, HirExprKind, HirForLoopStmt, HirLValue, HirRangeBinary,
-    HirStmt, HirStmtKind, HirVariableDecl, IncDecOp, LocalId, RangeSignedness,
+    ArithOp, CmpOp, CompoundOp, HirExpr, HirExprKind, HirLValue, HirRangeBinary, HirStmt,
+    HirStmtKind, HirVariableDecl, IncDecOp, LocalId, RangeSignedness,
 };
 
-/// Rewrite a counted C-style `for` whose body is a single `arr[i] = …`
-/// fill / copy into an `ArrayFill` / `ArrayCopy`, or `None` when the
-/// header is not the ascending unit-step shape or the body does not
-/// match. Delegates the body recognition to [`super::recognise_fill_or_copy`].
-pub(super) fn try_rewrite_for_loop(stmt: &HirStmt, aliases: &AliasMap) -> Option<HirStmt> {
-    let HirStmtKind::ForLoop(HirForLoopStmt {
-        init,
-        condition,
-        update,
-        body,
-        ..
-    }) = &stmt.kind
-    else {
+/// Rewrite a counted C-style `for` whose body matches the fill / copy
+/// idiom into an `ArrayFill` / `ArrayCopy` (a single-statement body) or
+/// a peeled bulk op plus a residual `for` (a fissionable multi-statement
+/// body). `None` when the header is not the ascending unit-step shape,
+/// or the body matches neither directly nor via fission. Delegates the
+/// body recognition to [`super::recognise::recognise_fill_or_copy`] /
+/// [`super::fission::try_peel`].
+pub(super) fn try_rewrite_for_loop(stmt: &HirStmt, aliases: &AliasMap) -> Option<Vec<HirStmt>> {
+    let HirStmtKind::ForLoop(for_loop) = &stmt.kind else {
         return None;
     };
-    let (induction, lo) = init_induction_lo(init.as_deref()?)?;
-    let (hi, inclusive) = condition_hi(condition.as_ref()?, induction)?;
-    if !update_is_unit_ascending(update.as_ref()?, induction) {
+    let (induction, lo) = init_induction_lo(for_loop.init.as_deref()?)?;
+    let (hi, inclusive) = condition_hi(for_loop.condition.as_ref()?, induction)?;
+    if !update_is_unit_ascending(for_loop.update.as_ref()?, induction) {
         return None;
     }
     // The bounds must be hoistable to the preheader — a bound that reads
@@ -54,7 +56,22 @@ pub(super) fn try_rewrite_for_loop(stmt: &HirStmt, aliases: &AliasMap) -> Option
         hi: Box::new(hi.clone()),
         signedness: RangeSignedness::default(),
     };
-    super::recognise_fill_or_copy(induction, &range, body, stmt.span, aliases)
+    if let Some(one) = super::recognise::recognise_fill_or_copy(
+        induction,
+        &range,
+        &for_loop.body,
+        stmt.span,
+        aliases,
+    ) {
+        return Some(vec![one]);
+    }
+    let (bulk, residual) = fission::try_peel(induction, &range, &for_loop.body, aliases)?;
+    let mut residual_for_loop = for_loop.clone();
+    residual_for_loop.body = residual;
+    Some(vec![
+        bulk,
+        HirStmt::new(HirStmtKind::ForLoop(residual_for_loop), stmt.span),
+    ])
 }
 
 /// Extract `(induction, lo)` from the loop's `init` clause: either
@@ -141,8 +158,8 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FillByte, HirArithBinary, HirAssignExpr, HirBlock, HirCmpBinary, HirIncDecExpr,
-        HirIndexExpr, HirNodeId, HirType, IndexSignedness,
+        FillByte, HirArithBinary, HirAssignExpr, HirBlock, HirCmpBinary, HirForLoopStmt,
+        HirIncDecExpr, HirIndexExpr, HirNodeId, HirType, IndexSignedness,
     };
 
     fn sp() -> Span {
@@ -220,12 +237,21 @@ mod tests {
     }
 
     fn for_loop(init: HirStmt, cond: HirExpr, update: HirExpr, body: HirStmt) -> HirStmt {
+        for_loop_multi_stmt(init, cond, update, vec![body])
+    }
+
+    fn for_loop_multi_stmt(
+        init: HirStmt,
+        cond: HirExpr,
+        update: HirExpr,
+        body: Vec<HirStmt>,
+    ) -> HirStmt {
         HirStmt::new(
             HirStmtKind::ForLoop(HirForLoopStmt {
                 init: Some(Box::new(init)),
                 condition: Some(cond),
                 update: Some(update),
-                body: HirBlock::new(vec![body], sp()),
+                body: HirBlock::new(body, sp()),
                 meta: Default::default(),
             }),
             sp(),
@@ -243,9 +269,10 @@ mod tests {
     fn test_c_style_zero_fill_rewrites_to_array_fill() {
         let body = store_i8(1, e(HirExprKind::IntLiteral(0), HirType::I8));
         let stmt = for_loop(init_let(1), cond_lt(1, 8), update_inc(1), body);
-        let rewritten =
+        let mut rewritten =
             try_rewrite_for_loop(&stmt, &no_aliases()).expect("C-style fill must rewrite");
-        let HirStmtKind::ArrayFill(fill) = rewritten.kind else {
+        assert_eq!(rewritten.len(), 1, "single-statement body: one replacement");
+        let HirStmtKind::ArrayFill(fill) = rewritten.remove(0).kind else {
             panic!("expected ArrayFill");
         };
         assert!(matches!(fill.fill_byte, FillByte::Const(0)));
@@ -257,9 +284,10 @@ mod tests {
     fn test_c_style_runtime_byte_fill_rewrites_to_runtime_fill() {
         let body = store_i8(1, local(2, HirType::I8));
         let stmt = for_loop(init_let(1), cond_lt(1, 8), update_inc(1), body);
-        let rewritten =
+        let mut rewritten =
             try_rewrite_for_loop(&stmt, &no_aliases()).expect("C-style runtime fill must rewrite");
-        let HirStmtKind::ArrayFill(fill) = rewritten.kind else {
+        assert_eq!(rewritten.len(), 1, "single-statement body: one replacement");
+        let HirStmtKind::ArrayFill(fill) = rewritten.remove(0).kind else {
             panic!("expected ArrayFill");
         };
         assert!(matches!(fill.fill_byte, FillByte::Runtime(_)));
@@ -389,8 +417,56 @@ mod tests {
         let loop_stmt = for_loop(init_let(1), cond_lt(1, 8), update_inc(1), body);
         let block = HirBlock::new(vec![fresh(0), fresh(3), loop_stmt.clone()], sp());
         let aliases = AliasMap::build(&block);
-        let rewritten =
+        let mut rewritten =
             try_rewrite_for_loop(&loop_stmt, &aliases).expect("distinct-buffer copy must rewrite");
-        assert!(matches!(rewritten.kind, HirStmtKind::ArrayCopy(_)));
+        assert_eq!(rewritten.len(), 1, "single-statement body: one replacement");
+        assert!(matches!(
+            rewritten.remove(0).kind,
+            HirStmtKind::ArrayCopy(_)
+        ));
+    }
+
+    /// `for (i = 0; i < 8; i++) { a[i] = 0; count = count + 1; }` — a
+    /// fill idiom sharing its C-style loop body with an independent
+    /// counter update — fissions into the `ArrayFill` plus a residual
+    /// `for` carrying only the counter update.
+    #[test]
+    fn test_c_style_multi_stmt_fill_with_independent_counter_fissions() {
+        let counter = e(
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(2)),
+                value: Box::new(e(
+                    HirExprKind::ArithBinary(HirArithBinary {
+                        op: ArithOp::Add,
+                        lhs: Box::new(local(2, HirType::I32)),
+                        rhs: Box::new(int_lit(1)),
+                        unified_ty: HirType::I32,
+                        signedness: Default::default(),
+                    }),
+                    HirType::I32,
+                )),
+            }),
+            HirType::Unit,
+        );
+        let counter_stmt = HirStmt::new(HirStmtKind::Expression(counter), sp());
+        let body = store_i8(1, e(HirExprKind::IntLiteral(0), HirType::I8));
+        let stmt = for_loop_multi_stmt(
+            init_let(1),
+            cond_lt(1, 8),
+            update_inc(1),
+            vec![body, counter_stmt],
+        );
+        let rewritten =
+            try_rewrite_for_loop(&stmt, &no_aliases()).expect("independent counter must fission");
+        assert_eq!(rewritten.len(), 2, "peeled bulk op + residual loop");
+        assert!(matches!(rewritten[0].kind, HirStmtKind::ArrayFill(_)));
+        let HirStmtKind::ForLoop(residual) = &rewritten[1].kind else {
+            panic!("expected the residual loop to stay a C-style for");
+        };
+        assert_eq!(
+            residual.body.stmts.len(),
+            1,
+            "the fill statement is peeled out of the residual body"
+        );
     }
 }

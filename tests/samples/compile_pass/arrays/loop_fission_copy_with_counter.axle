@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// `dst[i] = src[i]` over distinct heap buffers, sharing its loop body
+// with an independent counter update. array_idioms fissions the copy
+// idiom out into its own `ArrayCopy` (llvm.memcpy), leaving a residual
+// for-of that only runs the counter — both the copy and the 128 counter
+// increments must still be observed.
+fn main() : i32 {
+    let src : i32[128] = i32[128];
+    let dst : i32[128] = i32[128];
+    let touched : i32 = 0;
+    for (i of 0..128) {
+        src[i] = i * 7 + 3;
+    }
+    for (i of 0..128) {
+        dst[i] = src[i]; // memcpy, fissioned from the counter below
+        touched = touched + 1;
+    }
+    if (touched != 128) { return 1; }
+    for (i of 0..128) {
+        if (dst[i] != i * 7 + 3) { return 2; }
+        if (src[i] != i * 7 + 3) { return 3; }
+    }
+    return 0;
+}

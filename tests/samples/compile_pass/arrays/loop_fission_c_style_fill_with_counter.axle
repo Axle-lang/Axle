@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// C-style twin of `loop_fill_multistmt_body.axle`: the header normalises
+// to the same `(induction, range)` couple a `for-of` would, so the fill
+// fissions out of the counter here too. Both effects (the memset and
+// the 8 counter increments) must be observed.
+fn main() : i32 {
+    let arr : i32[8] = i32[8];
+    let touched : i32 = 0;
+    for (let i : i32 = 0; i < 8; i = i + 1) {
+        arr[i] = 0;
+        touched = touched + 1; // proves the residual loop ran 8 times
+    }
+    if (touched != 8) { return 1; }
+    for (i of 0..8) {
+        if (arr[i] != 0) { return 2; }
+    }
+    return 0;
+}
