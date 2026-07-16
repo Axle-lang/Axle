@@ -87,7 +87,7 @@ pub(super) fn try_peel(
         found = Some((idx, bulk));
     }
     let (peeled_idx, bulk) = found?;
-    let touched = touched_locals(induction, &bulk);
+    let touched = touched_locals(induction, &bulk)?;
     let all_others_safe = body
         .stmts
         .iter()
@@ -108,19 +108,24 @@ pub(super) fn try_peel(
 }
 
 /// The induction variable plus the buffer-root local(s) the peeled bulk
-/// op touches — an "other" statement must write none of these.
-fn touched_locals(induction: LocalId, bulk: &HirStmt) -> HashSet<LocalId> {
+/// op touches — an "other" statement must write none of these. `None`
+/// when the bulk is not one of the three array-bulk statements
+/// `recognise_assign` produces: fission then declines (fail-safe), rather
+/// than under-populate `touched` and let a buffer-reassigning statement
+/// slip through as "independent".
+fn touched_locals(induction: LocalId, bulk: &HirStmt) -> Option<HashSet<LocalId>> {
     let mut touched = HashSet::new();
     touched.insert(induction);
     let roots: [Option<LocalId>; 2] = match &bulk.kind {
         HirStmtKind::ArrayFill(f) => [peel_local(&f.dst), None],
         HirStmtKind::ArrayCopy(c) => [peel_local(&c.dst), peel_local(&c.src)],
-        // The candidate is always one of these two — `recognise_assign`
-        // only ever builds an `ArrayFill` or `ArrayCopy` stmt.
-        _ => [None, None],
+        // `dst` and `src` share one buffer root by construction
+        // (`array_move.rs` requires it), so the single `dst` root covers both.
+        HirStmtKind::ArrayMove(m) => [peel_local(&m.dst), None],
+        _ => return None,
     };
     touched.extend(roots.into_iter().flatten());
-    touched
+    Some(touched)
 }
 
 /// `true` when `stmt` cannot possibly read or write the peeled bulk op's
@@ -345,6 +350,60 @@ mod tests {
         let body = HirBlock::new(vec![fill_stmt(0, 1, int_lit(0)), reassign_buffer], sp());
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
         assert!(try_peel(LocalId::new(1), &range8(), &body, &aliases).is_none());
+    }
+
+    /// `a[i] = a[i + 1]` is recognised as an `ArrayMove` (shift-left, the
+    /// sound direction). When the residual statement reassigns the shifted
+    /// buffer (`a = c`), fission must decline just as it does for a fill —
+    /// the peeled `memmove` runs over the whole range while the residual
+    /// loop re-points `a`, so peeling would be a miscompile. Guards that the
+    /// `ArrayMove` bulk's buffer root reaches `touched_locals` (an earlier
+    /// wildcard silently dropped it).
+    #[test]
+    fn test_try_peel_array_move_bulk_reassigning_buffer_is_rejected() {
+        // `a[i] = a[i + 1]` over `a = local 0`, induction `i = local 1`.
+        let idx_plus_one = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I64,
+            HirExprKind::ArithBinary(HirArithBinary {
+                signedness: ScalarSignedness::default(),
+                op: ArithOp::Add,
+                lhs: Box::new(local(1, HirType::I64)),
+                rhs: Box::new(int_lit(1)),
+                unified_ty: HirType::I64,
+            }),
+        );
+        let src_load = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(local(0, HirType::HeapOwned(Box::new(HirType::I32)))),
+                idx: Box::new(idx_plus_one),
+                idx_signedness: IndexSignedness::default(),
+                check: axle_hir::BoundsCheckPolicy::default(),
+            }),
+        );
+        let shift = fill_stmt(0, 1, src_load);
+        let reassign_buffer = HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::Unit,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(0)),
+                    value: Box::new(local(5, HirType::HeapOwned(Box::new(HirType::I32)))),
+                }),
+            )),
+            sp(),
+        );
+        let body = HirBlock::new(vec![shift, reassign_buffer], sp());
+        let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
+        assert!(
+            try_peel(LocalId::new(1), &range8(), &body, &aliases).is_none(),
+            "an ArrayMove peel whose buffer the residual reassigns must be declined"
+        );
     }
 
     /// An `if` in the body — a possible early-exit shape — is outside

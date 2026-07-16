@@ -115,8 +115,14 @@ fn assume_nonneg_if_stamped<'ctx>(
         return Ok(());
     };
     let int_ty = iv.get_type();
-    // `lo` is always finite here: every writer of `nonneg_values` only
-    // records an interval that passed `Interval::is_nonneg` (`lo >= 0`).
+    // `lo` is finite and non-negative here: every writer of `nonneg_values`
+    // only records an interval that passed `Interval::is_nonneg` (`lo >= 0`).
+    // Since the emitted `assume(iv >= lo)` is UB when violated, defend against
+    // a future writer drifting: a negative `lo` would cast to a huge unsigned
+    // const → `assume(false)` → silent path deletion. Drop the assume instead.
+    if lo < 0 {
+        return Ok(());
+    }
     let lo_const = int_ty.const_int(lo as u64, false);
     let ge = cg
         .ir()
