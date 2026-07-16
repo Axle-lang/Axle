@@ -27,6 +27,12 @@
 //! allocation) is a barrier: its inner accesses are left untouched — never
 //! elided (safe) and never a cover for another access. A statement whose
 //! control flow this pass does not model bails the whole function.
+//!
+//! Sibling structured-HIR → [`CfgGraph`] builder:
+//! [`hir_passes::drop_insertion::local_cfg`](crate::hir_passes::drop_insertion::local_cfg).
+//! The two model the same `if` / `while` / nested-block control flow onto the
+//! kernel graph for different payloads (access records here, slot-lattice
+//! effects there); keep their control-flow modelling in step.
 
 use axle_hir::{
     ArithOp, BoundsCheckPolicy, HirBlock, HirElse, HirExpr, HirExprKind, HirLValue, HirStmtKind,

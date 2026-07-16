@@ -10,18 +10,21 @@
 //! dec-on-owning-path is net-zero and can be skipped on both sides:
 //!
 //! 1. **Non-retention** — the parameter's reference escapes through *no*
-//!    channel. A [`RetentionWalk`] over the body marks the parameter
-//!    *retained* the instant its bare value reaches any position that is not
-//!    a pure read-through (a field / element / deref *read*, a comparison):
-//!    a field / element / deref *store*, a `return`, a `throw`, a call
-//!    argument (the callee may retain it), a `spawn`, a closure capture, an
-//!    `own ↔ Shared` transition, an address-of, an aggregate element, a copy
-//!    into a local. Any bare parameter reaching the generic descent is
-//!    retained by the backstop arm, so an unmodelled leak defaults to
-//!    *retained* — the sound over-approximation, exactly the escape half of
-//!    `hir_analyses::param_ref_attrs`'s `nocapture` walk, computed here
-//!    because this pass runs in the check phase (before `refcount_balance`),
-//!    ahead of the analyses phase where `nocapture` is stamped.
+//!    channel. The shared
+//!    [`captured_params`](crate::hir_shared::param_capture::captured_params)
+//!    walk over the body marks the parameter *captured* the instant its bare
+//!    value reaches any position that is not a pure read-through (a field /
+//!    element / deref *read*, a comparison): a field / element / deref
+//!    *store*, a `return`, a `throw`, a call argument (the callee may retain
+//!    it), a `spawn`, a closure capture, an `own ↔ Shared` transition, an
+//!    address-of, an aggregate element, a copy into a local. Any bare
+//!    parameter reaching the generic descent is captured by the backstop arm,
+//!    so an unmodelled leak defaults to *captured* — the sound
+//!    over-approximation. This pass and `hir_analyses::param_ref_attrs` read
+//!    the *same* walk (its escape half is that pass's `nocapture` fact); the
+//!    unit is shared because this pass runs in the check phase (before
+//!    `refcount_balance`), ahead of the analyses phase where `nocapture` is
+//!    stamped, so the two cannot share a stamped HIR field.
 //! 2. **Caller-dominance** — every observed call site passes, for that
 //!    parameter slot, a reference that *dominates* the call: a place
 //!    expression rooted at a stable caller binding (a `Local` / `Param` /
@@ -44,11 +47,12 @@
 //! the param-rooted co-ownership inc for a `Borrows` slot) and the codegen
 //! refcount emitter (skips the inc/dec of a bare `Borrows`-param operand).
 
+use crate::hir_shared::param_capture::captured_params;
 use axle_common::OwnershipKind;
 use axle_hir::naming::SELF_PARAM_NAME;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, ParamRcConvention};
-use std::collections::{HashMap, HashSet};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, ParamRcConvention};
+use std::collections::HashMap;
 
 /// Stamp `rc_convention` on every strong-refcounted parameter of every
 /// user function that provably borrows it and is dominated at every call
@@ -71,11 +75,7 @@ pub fn run(program: &mut HirProgram) {
             .first()
             .filter(|p| p.name == SELF_PARAM_NAME)
             .map(|p| p.id.0);
-        let mut walk = RetentionWalk {
-            retained: HashSet::new(),
-            self_id,
-        };
-        walk.visit_block(&f.body);
+        let captured = captured_params(&f.body, self_id);
         let fid = f.id.0;
         for (i, p) in f.params.iter_mut().enumerate() {
             // Only a strong-refcounted `Shared<T>` slot carries inc/dec
@@ -86,7 +86,7 @@ pub fn run(program: &mut HirProgram) {
             // release it), never a borrow — excluded outright.
             let borrows = p.ty.is_strong_refcounted()
                 && p.ownership != OwnershipKind::Owned
-                && !walk.retained.contains(&p.id.0)
+                && !captured.contains(&p.id.0)
                 && dominance.is_dominated(fid, i);
             if borrows {
                 p.rc_convention = ParamRcConvention::Borrows;
@@ -186,189 +186,13 @@ fn arg_dominates(arg: &HirExpr) -> bool {
     }
 }
 
-/// One body walk collecting the parameter ids whose `Shared<T>` reference
-/// *escapes* — reaches any position that is not a pure read-through. The
-/// sound over-approximation: the only parameter use that leaves the
-/// reference provably borrowed is a load *through* it or a comparison;
-/// every other syntactic occurrence of the bare parameter marks it
-/// retained (the backstop arm).
-struct RetentionWalk {
-    /// `ParamId.0` of every parameter whose reference escapes the frame.
-    retained: HashSet<u32>,
-    /// The receiver parameter id (`self`) when this is a method /
-    /// constructor, so a bare `SelfExpr` roots like `Param`.
-    self_id: Option<u32>,
-}
-
-impl RetentionWalk {
-    /// `e` is used in a load-through / comparison position: dereferencing or
-    /// comparing the pointer does not leak it. A bare (or cast) parameter
-    /// receiver is absorbed; any other shape descends so a nested leak in a
-    /// computed receiver is still seen.
-    fn read_use(&mut self, e: &HirExpr) {
-        match &e.kind {
-            HirExprKind::Param(_) | HirExprKind::SelfExpr => {}
-            HirExprKind::Cast(c) => self.read_use(&c.expr),
-            _ => self.visit_expr(e),
-        }
-    }
-}
-
-impl HirVisit for RetentionWalk {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        use HirExprKind as K;
-        match &expr.kind {
-            // A bare reference reaching the generic path leaks the pointer
-            // through a non-read position → retained (the backstop that
-            // keeps the over-approximation sound).
-            K::Param(id) => {
-                self.retained.insert(id.0);
-            }
-            K::SelfExpr => {
-                if let Some(s) = self.self_id {
-                    self.retained.insert(s);
-                }
-            }
-            // Load-through positions: the receiver's pointee is read, not
-            // captured. `read_use` absorbs a bare receiver / descends a
-            // computed one.
-            K::Field(f) | K::SafeField(f) => self.read_use(&f.receiver),
-            K::Index(i) => {
-                self.read_use(&i.receiver);
-                self.read_use(&i.idx);
-            }
-            K::Deref(inner) => self.read_use(inner),
-            K::ArrayLen(inner) => self.read_use(inner),
-            K::TupleAccess { base, .. } => self.read_use(base),
-            K::ArithBinary(b) => {
-                self.read_use(&b.lhs);
-                self.read_use(&b.rhs);
-            }
-            K::CmpBinary(b) => {
-                self.read_use(&b.lhs);
-                self.read_use(&b.rhs);
-            }
-            K::LogicBinary(b) => {
-                self.read_use(&b.lhs);
-                self.read_use(&b.rhs);
-            }
-            K::BitBinary(b) => {
-                self.read_use(&b.lhs);
-                self.read_use(&b.rhs);
-            }
-            K::RangeBinary(r) => {
-                self.read_use(&r.lo);
-                self.read_use(&r.hi);
-            }
-            K::Unary(u) => self.read_use(&u.operand),
-            K::TypeCheck(t) => self.read_use(&t.expr),
-            // A capturing closure moves its captured bindings into an
-            // environment; a captured PARAMETER's reference escapes the
-            // frame. A captured local is irrelevant to parameter facts.
-            K::Closure(c) => {
-                for cap in &c.captures {
-                    match cap.source {
-                        axle_hir::CaptureSource::Param(pid) => {
-                            self.retained.insert(pid.0);
-                        }
-                        axle_hir::CaptureSource::SelfRecv => {
-                            if let Some(s) = self.self_id {
-                                self.retained.insert(s);
-                            }
-                        }
-                        axle_hir::CaptureSource::Local(_) => {}
-                    }
-                }
-            }
-            // Leaves carrying no parameter reference: a `Lambda` / `FnValue`
-            // is a hoisted-body reference with no enclosing parameter, and
-            // an `EnvCapture` reads the closure environment inside the
-            // hoisted body — never a parameter of the analysed function.
-            K::IntLiteral(_)
-            | K::FloatLiteral(_)
-            | K::BoolLiteral(_)
-            | K::CharLiteral(_)
-            | K::StringLiteral(_)
-            | K::NullLiteral
-            | K::Local(_)
-            | K::Global(_)
-            | K::ScopedPath { .. }
-            | K::Lambda(_)
-            | K::FnValue(_)
-            | K::EnvCapture(_)
-            | K::Error => {}
-            // Every other form is a leaking value position (a store target
-            // roots through `visit_lvalue`, and every value operand descends
-            // here): a bare / cast parameter in any child is retained by the
-            // arms above. Enumerated (no wildcard) so a NEW variant — a new
-            // leak shape especially — breaks the build and forces a
-            // conscious read-vs-leak decision (CONV-003).
-            K::EnumCtor { .. }
-            | K::Call(_)
-            | K::StackAlloc(_)
-            | K::ArenaAlloc(_)
-            | K::HeapAlloc(_)
-            | K::SharedAlloc(_)
-            | K::MallocArray(_)
-            | K::StructInit(_)
-            | K::ArrayInit(_)
-            | K::HeapArrayInit { .. }
-            | K::ArrayRepeat { .. }
-            | K::TupleInit(_)
-            | K::StringConcat { .. }
-            | K::Block(_)
-            | K::AsyncBlock(_)
-            | K::Ternary(_)
-            | K::Match(_)
-            | K::MatchType(_)
-            | K::NullCoalesce(_)
-            | K::Assign(_)
-            | K::Compound(_)
-            | K::IncDec(_)
-            | K::Cast(_)
-            | K::AddrOf(_)
-            | K::RefcountInc { .. }
-            | K::RefcountDec { .. }
-            | K::ShareOwned(_)
-            | K::TryUnwrapShared(_)
-            | K::Downgrade(_)
-            | K::UpgradeWeak(_)
-            | K::WeakDec(_)
-            | K::Spawn(_)
-            | K::Await(_)
-            | K::TaskIsAlive(_)
-            | K::FutureIsDone(_)
-            | K::AwaitTimeout(_)
-            | K::CoroCreate(_) => walk_hir_expr(self, expr),
-        }
-    }
-
-    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
-        // A store *through* a parameter (`p.f = …`, `p[i] = …`, `*p = …`)
-        // reads the pointer to compute the address but does not capture it —
-        // treat the write base as a read receiver. A bare local / param slot
-        // rebind writes through no pointee. The stored VALUE descends
-        // separately (via the `Assign` value in `walk_hir_expr`), so a
-        // parameter *stored into* a place is still retained by `visit_expr`.
-        match lvalue {
-            HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
-            HirLValue::Field { receiver, .. } => self.read_use(receiver),
-            HirLValue::Index { receiver, idx, .. } => {
-                self.read_use(receiver);
-                self.read_use(idx);
-            }
-            HirLValue::Deref(inner) => self.read_use(inner),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirFieldExpr, HirFunction, HirNodeId,
-        HirParameter, HirStmt, HirStmtKind, HirType, ParamId, TypeId,
+        FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirFieldExpr, HirFunction, HirLValue,
+        HirNodeId, HirParameter, HirStmt, HirStmtKind, HirType, ParamId, TypeId,
     };
 
     fn sp() -> Span {
