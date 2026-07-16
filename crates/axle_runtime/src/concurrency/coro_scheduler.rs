@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use crate::coro::offload;
 use crate::coro::{PollInterest, StashedException, THREAD_POLL_TICK};
 use crate::thread::{next_handle, tasks, TaskEntry};
 
@@ -159,8 +160,10 @@ pub fn register_ready(result: i64) -> i64 {
 
 /// Park when a full round made no progress: `poll(2)` every pending
 /// IO fd with a timeout at the nearest timer deadline — the reactor
-/// proper. Falls back to a short tick when only OS-thread joins /
-/// offloads are pending (they have no fd to subscribe to).
+/// proper. Falls back to a short polling tick when only OS-thread joins are
+/// pending (they have no fd to subscribe to); a pending blocking offload
+/// instead blocks on its worker pool's completion notify (see
+/// [`park_with_cap`], `crate::coro::offload`).
 pub(crate) fn park_idle() {
     park_with_cap(None);
 }
@@ -178,9 +181,18 @@ const MAX_PARK: Duration = Duration::from_millis(50);
 
 fn park_with_cap(cap: Option<Instant>) {
     let now = Instant::now();
+    // A pending offload's worker publishes into its slot and then notifies
+    // `offload::wait_for_completion`'s condvar (see `crate::coro::offload`),
+    // so when one is outstanding the no-timer fallback can stretch to
+    // `MAX_PARK` instead of the short `THREAD_POLL_TICK`: the wait wakes on
+    // the real completion well before the cap in the common case. An OS-
+    // thread join (`Task<T>`) has no such notify, so it keeps the short
+    // polling tick unchanged.
+    let has_offload = offload::has_pending();
+    let idle_tick = if has_offload { MAX_PARK } else { THREAD_POLL_TICK };
     let mut until = match nearest_timer_deadline() {
         Some(d) => d,
-        None => now + THREAD_POLL_TICK,
+        None => now + idle_tick,
     };
     if let Some(cap) = cap {
         until = until.min(cap);
@@ -191,7 +203,11 @@ fn park_with_cap(cap: Option<Instant>) {
     let timeout = (until - now).min(MAX_PARK);
     let interests = pending_io_interests();
     if interests.is_empty() {
-        std::thread::sleep(timeout);
+        if has_offload {
+            offload::wait_for_completion(timeout);
+        } else {
+            std::thread::sleep(timeout);
+        }
         return;
     }
     let ready = poll_fds(&interests, timeout);
