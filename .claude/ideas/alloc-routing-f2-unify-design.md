@@ -1,0 +1,309 @@
+# Phase-3 F2 — Architecture: unify the stack + arena escape passes into one held-by-container fixpoint
+
+> **Status**: @architect design (design-only, no code). Follow-up to the
+> optimisations ledger item *"Escape : fusionner les deux walkers … risque de
+> soundness élevé"*.
+> **Goal (as posed)**: broaden **stack** promotion to allocations nested inside
+> a stack-promotable aggregate, by merging the currently-separate stack and
+> arena escape fixpoints into one *held-by-container* fixpoint.
+> **Risk class**: a wrong merge is a **use-after-free**, not a missed
+> optimisation.
+> **Verdict (short)**: **NO-GO** on the literal "one unified fixpoint" — it
+> conflates two tiers with different codegen + destructor semantics, inverts the
+> stack pass's deliberately-conservative aggregate handling, and reintroduces the
+> loop-aliasing / double-free hazards `owned_stack`'s atomic gate exists to
+> prevent. A **bounded GO alternative** (generalise `owned_stack`, keep the two
+> fixpoints separate) captures most of the gain safely. See §7.
+
+---
+
+## 1. What exists today — three promotion stages, not two
+
+The escape subsystem (`hir_passes/escape/`) runs **three** stages in
+`promote_stack_allocations`, in order:
+
+1. **Stack** — `collector::collect_escaped_block` (read) + `promoter::StackPromoter`
+   (rewrite). A coarse *escape set*: a `HeapAlloc` is escaped if it appears in a
+   frame-escape position (§2, S1–S11). Everything **not** escaped → `StackAlloc`.
+   Reassignment-laundering closed by a small `seal` fixpoint over local slots.
+   **No container-edge fixpoint** — an aggregate child (`StructInit` field,
+   `EnumCtor` payload, array element) is treated as escaping *unconditionally*
+   (S5).
+
+2. **`owned_stack::promote_owned_children_to_stack`** — a **narrow** child
+   promoter that runs between stack and arena. Only the **single-write owned-heap
+   LEAF children** of an **inlined-ctor** container the stack pass already made
+   `StackAlloc` are promoted to `StackAlloc`, with an **atomic all-or-nothing
+   gate** (every owned field written exactly once with a `HeapAlloc` of a
+   dtor-less leaf class) and a dtor-elision record
+   (`HirProgram::dtor_elided_containers`). **No fixpoint** — the container being
+   `StackAlloc` is itself the escape proof.
+
+3. **Arena** — `arena::escape::FrameWalker` / `collect_frame_escape` (read) +
+   `arena::promote::ArenaPromoter` (rewrite). Over the allocs the stack pass left
+   as `HeapAlloc`, a **container-edge fixpoint**
+   (`held_by_alloc` + `held_by_local`, propagated by
+   `axle_sema_kernel::dataflow::propagate`) classifies frame-escape vs
+   scope-only-escape. Scope-only → `ArenaAlloc`. Refuses dtor classes and stdlib
+   handle classes; force-heaps `is_heap_owned_object` field stores, `EnumCtor`
+   payloads inside a value position, `ShareOwned`, `Spawn`.
+
+The `held-by-container` machinery the goal names **already exists — in the arena
+pass only** (stage 3). "Unify" means: give the **stack** pass those container
+edges so a child reachable *only through a stack-promoted container* is itself
+promoted to `StackAlloc`, generalising stage 2 beyond the single-write-leaf
+slice.
+
+---
+
+## 2. Every escape-fact source today (the byte-for-byte preservation checklist)
+
+A unified fixpoint must reproduce **each** of these exactly. Dropping any one is
+a UAF. `S* = collector.rs` (stack), `A* = arena/escape.rs` (arena).
+
+### Stack pass (`collector::EscapeCollector`)
+- **S1** block tail of the *function body* → `mark_if_heap`
+- **S2** `Return(Some)`, `Throw`, `SuperCall` args, `TryResources` init → `mark_if_heap`
+- **S3** every branch of a conditional value form (`as_control_flow` /
+  `for_each_branch`: ternary / if / match arm / `??`) → `mark_if_heap`
+- **S4** `Call` args where `retains_arg_async(target,i)` **or**
+  `moves_into_container(target,i)`; any `Function`-typed arg always → `mark_if_heap`
+- **S5** `StructInit` fields, `EnumCtor` payload, `ArrayInit` / `TupleInit` /
+  `HeapArrayInit` elements, `ArrayRepeat` value → `mark_if_heap`
+  **unconditionally** (no container edge — the stack pass is strictly more
+  conservative than the arena pass here)
+- **S6** `Assign` / `Compound` to a **non-`Local`/`Param`** target
+  (`Field`/`Index`/`Deref`) → `mark_if_heap`
+- **S7** `Assign` / `Compound` to a `Local` → `record_local_reassign` →
+  `seal` fixpoint (with alias chains)
+- **S8** `ShareOwned` inner; `Spawn` inner **and** each direct-call arg → `mark_if_heap`
+- **S9** `peel_escape_receiver`: a non-scalar field/index **read** peels to the
+  container and escapes it (the `job.dayState` UAF guard)
+- **S10** `local_origins` (`VariableDecl` init origin) + `escaped_locals` +
+  `seal` reassign fixpoint
+- **S11** `Closure` node escape (heap env) + per-capture `refcount_on_capture`
+
+### Arena pass (`FrameWalker`) — the parts with container edges
+- **A1–A2** mirror S1–S2 via `mark_frame`, but S1 refined by `is_fn_body_tail`
+  (only the *function-body* tail auto-escapes; a nested block tail is peeled
+  through `collect_alloc_ids`'s `Block` arm)
+- **A3** conditional branches → `mark_frame` (parity with S3 — **always**, no edge)
+- **A4** `Call` args where `retains_arg_async` → `mark_frame` (note: arena does
+  **not** read `moves_into_container` here — it relies on `retains_arg`'s unknown
+  default; the difference is intentional and must be understood before merging)
+- **A5** aggregate children (`StructInit` / `EnumCtor` / `ArrayInit` /
+  `TupleInit` / `HeapArrayInit` / `ArrayRepeat`) → `place_child`: **tie to
+  `alloc_stack.last()` container (an EDGE)** if one is being built, else
+  `mark_frame`. **This is THE divergence from S5.**
+- **A6** `place_ctor_arg`: `ctor_retains_arg(class,i)` (an `own` ctor param) →
+  `mark_frame`; a `borrow`/inline arg → edge to the container
+- **A7** `handle_assign` field/index store: local-receiver-with-known-origin **and
+  not** `is_heap_owned_object(value.ty)` → `add_local_dep` (EDGE);
+  `is_heap_owned_object` → `mark_frame` (force heap); unknown-origin receiver →
+  `mark_frame`
+- **A8** `ShareOwned`, `Spawn`, `RefcountInc`/`Dec` → `mark_frame` (always)
+- **A9** the `propagate` fixpoint over `held_by_alloc` + `held_by_local` (via a
+  reverse `origin → locals` index)
+
+**The single structural difference** between the two passes is **S5 vs A5 /
+A6 / A7**: the arena pass has container edges for aggregate children and
+constructor `borrow` args; the stack pass escapes them all. Everything else is
+already parity (same `for_each_branch`, same `retains_arg_async`, same
+`peel_escape_receiver`, same reassign seal). So "unify" = "port A5/A6/A7's edges
+into the stack pass".
+
+---
+
+## 3. The three named must-preserve behaviours — and where a naive merge breaks each
+
+### 3.1 `is_heap_owned_object` (A7 force-heap)
+A `HeapOwned<class>` value stored into a container field is **force-escaped**
+(`mark_frame`), never tied to the container: the container's synthesised
+destructor reclaims that field with `libc::free`, and neither a stack alloca nor
+an arena bump can be individually freed. Today the *sound* subset (single-write
+owned leaf of an inlined stack container, no child dtor) is captured **upstream**
+by `owned_stack`, which also **elides the container dtor** so the leaf is never
+double-freed. The arena pass's `is_heap_owned_object → mark_frame` is the
+fallback for **everything else**.
+
+**Break**: a unified stack fixpoint that tied a `HeapOwned<class>` field-child to
+its stack container via the general A7 edge — *without* `owned_stack`'s atomic
+gate + dtor-elision — would leave the container dtor in place. Result:
+`libc::free` on a stack pointer (frame corruption) **or** a double-free (stack
+child freed at frame pop *and* by the dtor). The merge must keep
+`is_heap_owned_object → force-escape` for every child **not** covered by the
+`owned_stack` atomic gate.
+
+### 3.2 Unknown-origin container args (A7 `_ => mark_frame`)
+A field/index store whose receiver is **not** a local with a known alloc origin
+(a `Param` alias, an untracked rebind, a `Deref`) → `mark_frame`. The pass cannot
+prove the receiver is frame-local, so the child must stay heap.
+
+**Break**: a unified fixpoint that tied such a child to an *unprovable* container
+would promote an allocation still reachable through the caller — a
+use-after-return. The merge must keep the conservative `mark_frame` on every
+non-`Local`-with-origin receiver.
+
+### 3.3 `EnumCtor` / `ShareOwned` / `Spawn` always-escape
+- `EnumCtor` payload: stored by pointer, freed by the enum's `DropEnumPayload`
+  teardown (`libc::free`), never by a frame/arena reset. The **stack** pass
+  (S5) escapes it **unconditionally** — the correct choice for the stack tier.
+- `ShareOwned`: `Shared::wrap(own x)` frees the operand buffer in
+  `alloc::transitions::emit_share_owned`; a stack/arena operand there is a
+  frame-corrupting `free`.
+- `Spawn`: crosses the thread boundary; the thunk reads the value after the
+  spawning frame returns.
+
+**Break**: any of these tied to a container edge (as the *arena* pass does for
+`EnumCtor` via `place_child`) would let a stack promotion put a pointer where
+`DropEnumPayload` / the worker thread / the `wrap` free later touches freed
+storage. The merge — being *toward the stack tier* — must keep S5/S8's
+**unconditional** `mark_frame` for these three, i.e. adopt the **stack** pass's
+stricter rule, never the arena pass's `place_child` edge.
+
+### 3.4 The fourth hazard the goal does not name: **loop-iteration aliasing**
+This is the reason the merge is fundamentally harder than "add edges". A
+`StackAlloc` is an `alloca` hoisted to the function entry block and **reused
+every loop iteration**; an `ArenaAlloc` gets a **fresh bump per iteration**. So a
+child tied to a stack container inside a loop, promoted to stack, makes **every
+iteration's container point at one reused slot** — the exact aliasing the escape
+collector already guards against for `moves_into_container` (S4) and
+`owned_stack` guards with its single-write gate. A general held-by-container
+*stack* fixpoint would have to add **loop-freshness reasoning neither pass has
+today**. Without it, the merge miscompiles any `for … { c.field = new T() }`.
+
+---
+
+## 4. Cross-check against the DO-NOT-TOUCH refusals (F4 / F5 / F9)
+
+The unified fixpoint must not accidentally re-propose a refused shape
+(`perf-sprint-master-plan.md` §DO NOT TOUCH; `optimisations.md` §Explicitement
+refusés).
+
+| Refusal | Why it must not recur | Guard in this design |
+|---|---|---|
+| **F4** branch-partial arena = use-after-return | The `as_control_flow`/`for_each_branch` rule marks **all** branches all-or-nothing (test `conditional_branches_both_stay_heap_all_or_nothing`). | The merge keeps S3/A3 unchanged (always `mark_frame` every branch); it adds edges **only** for the unconditional-aggregate arms (A5/A6/A7), never for conditional branches. T4 below catches a regression. |
+| **F5** `MallocArray` arena tier (codegen hard-errors on `ArenaBump`) | `MallocArray` is a dynamic array; codegen has no array-arena tier. | `MallocArray` is **not** an alloc origin in `collect_alloc_ids` / `OriginMap::resolve` — it stays in the enumerated no-decision arm. The merge must **not** add it as a promotable node. |
+| **F9** `SharedAlloc` → owned = UAF | An out-of-view alias breaks the refcount. | `StackPromoter` rewrites **only `HeapAlloc`**; `SharedAlloc` is force-escaped by A8/S8 and never rewritten. The merge keeps "promote `HeapAlloc` only" — a `SharedAlloc` never becomes `StackAlloc`. |
+
+None of F4/F5/F9 is re-opened by the *bounded* alternative (§7) either, because
+it touches only the `owned_stack` child slice (dtor-less leaf DAGs), never
+conditionals, dynamic arrays, or shared allocations.
+
+---
+
+## 5. Why the literal "one fixpoint" is architecturally wrong (not just risky)
+
+1. **Two tiers, two codegens, two destructor models.** `StackAlloc` →
+   `alloca` + `StackDtor` (direct `__dtor(ptr)`, no free) + SROA-able;
+   `ArenaAlloc` → `axle_arena_allocate` + bulk `axle_arena_reset` + **refuses
+   dtor classes**. A single "held-by-container" verdict cannot pick the tier —
+   the tier depends on *whether the child has a destructor*, *whether the
+   container's dtor was elided*, and *whether it sits in a loop*. Merging the
+   escape verdict discards exactly the information the tier split needs.
+
+2. **The stack pass is conservative *by design* on aggregates (S5).** The arena
+   pass's edges (A5) are sound for the arena tier because an arena bump is
+   per-iteration-fresh and freed en masse. Porting those edges to the stack tier
+   is **not** a refactor — it changes the answer for the harder tier and
+   reintroduces §3.4.
+
+3. **`owned_stack` already is the sound intersection.** It captures precisely the
+   provably-safe slice of "nested alloc inside a stack aggregate → stack":
+   single-write, owned, leaf (no dtor), inlined container, with dtor-elision
+   bookkeeping. A general fixpoint would have to re-derive that gate and then
+   *extend* it with liveness/loop reasoning — a much larger, higher-risk pass for
+   a structural-elegance gain the ledger already rates *"risque de soundness
+   élevé"*.
+
+4. **Loss of the exhaustive-match tripwires.** Each pass carries an enumerated
+   (non-`_`) `HirExprKind` match so a new variant breaks the build and forces a
+   safe/unsafe decision (the documented guard against "recurrence of the
+   use-after-return blind spot"). One merged walker means one place to get the
+   fusion wrong for *both* tiers at once, and the two enumerations can no longer
+   cross-check each other.
+
+---
+
+## 6. Adversarial test matrix (what a wrong merge must fail)
+
+Every row is a sample that **passes today** and must keep passing byte-for-byte;
+a wrong merge flips exactly the named alloc kind and is caught by the IR/runtime
+check.
+
+| # | Shape | Today | A wrong merge does | Guard |
+|---|---|---|---|---|
+| **T1** nested owned graph | `let g = new Graph(new Node(new Leaf()))`, all `borrow` ctor args, **no dtors anywhere**, `g` non-escaping | `Graph`/`Node`/`Leaf` → the arena/stack tier per the current stages; `owned_stack` promotes single-write owned leaves | promotes the whole DAG to stack — **acceptable only if** every child is dtor-less + single-write | IR: alloc kinds of all three; a sibling where `Leaf` has a `drop()` must stay heap (dtor class never stack-via-edge). Runtime exit 0, no double-free |
+| **T2** container-move | `let l = new ArrayList<string>(); for … { l.add(new Box()) }` | `new Box()` arg → `HeapAlloc` (`moves_into_container` → `mark_frame`, S4) | ties the element to the list → every element **aliases one slot** (loop) / double-free | IR: the `add`-arg alloc stays `HeapAlloc`. Runtime: elements are distinct, no double-free |
+| **T3** spawn-escape | `spawn(worker(new Job(new State())))` | `Job` **and** nested `State` → `HeapAlloc` (Spawn `mark_frame` + fixpoint edge) | stack-promotes `State` → worker reads freed stack after spawning frame returns → UAF | IR: both stay `HeapAlloc` |
+| **T4** branch-partial | `let x = cond ? new A(new Inner()) : new B()`, `x` non-escaping | both branches → heap all-or-nothing (F4 rule) | promotes one branch child but not the other, or promotes into a conditionally-dead branch → use-after-return | IR: both branch allocs same kind, never split (mirrors `conditional_branches_both_stay_heap_all_or_nothing`) |
+| **T5** is_heap_owned_object store | `obj.field = new Owned()` where `obj` is a stack container whose dtor frees `field` | `new Owned()` → force-escaped `HeapAlloc` (A7), unless the `owned_stack` gate + dtor-elision covers it | ties to container without eliding the dtor → double-free (stack child + dtor free) | IR: the child stays `HeapAlloc` unless the container is in `dtor_elided_containers`. Runtime no double-free |
+| **T6** unknown-origin receiver | `param.field = new T()` / `arr[i] = new T()` (receiver origin unknown) | `new T()` → `mark_frame` (A7 `_`) | promotes a caller-reachable alloc → UAF | IR: stays `HeapAlloc` |
+
+These six correspond one-to-one to the existing arena unit tests
+(`arena/mod.rs`: `returned_alloc_stays_heap`, `own_ctor_arg_child_stays_heap`,
+`spawned_alloc_stays_heap`, `conditional_branches_both_stay_heap_all_or_nothing`,
+`arg_to_async_borrowed_param_stays_heap`) plus the `owned_stack` gate tests
+(`test_multi_write_owned_field_blocks_promotion`,
+`test_non_leaf_child_blocks_promotion`,
+`test_heap_container_children_stay_heap`). A merge PR that reddens any of these,
+or the compile-and-run corpus (double-free shows as exit `None`/SIGSEGV), is a
+regression — the full corpus + `cargo test -p axle_cli --test integration` are
+the acceptance gate.
+
+---
+
+## 7. Recommendation
+
+### 7.1 NO-GO — the literal "one unified held-by-container fixpoint"
+The stack and arena passes answer different tier questions, and the stack pass's
+conservative aggregate handling (S5) is correct *for its tier*. Merging inverts
+that, discards the tier-selection information, reopens the loop-aliasing +
+double-free hazards, and loses the paired exhaustive-match tripwires — all for a
+structural-elegance gain the ledger already flags as high soundness risk. Do
+**not** port A5/A6/A7's edges into the stack escape set as a blanket merge.
+
+### 7.2 Bounded GO — generalise `owned_stack`, keep the two fixpoints separate
+If any broadening is wanted, take the *safe slice* incrementally, reusing (not
+merging) the arena machinery:
+
+- Keep the stack (stage 1) and arena (stage 3) fixpoints **exactly as they are**.
+- Extend `owned_stack` (stage 2) from "single-write owned **LEAF** children" to
+  "single-write owned children forming a **DAG of dtor-less leaves** (depth > 1)"
+  of an inlined `StackAlloc` container. Enumerate the child closure by *reading*
+  the arena `FrameWalker`'s `held_by_alloc` graph **read-only** — do not merge
+  its escape verdict.
+- Keep the **atomic all-or-nothing gate** (every owned field on every level
+  written exactly once with a `HeapAlloc` of a dtor-less class) and the
+  **dtor-elision** record, extended to the whole promoted sub-graph.
+- Add the **loop-freshness guard** the general case needs: refuse promotion when
+  any store in the child closure sits inside a loop (`while`/`for*`), so no
+  reused alloca aliases across iterations. (`owned_stack`'s current single-write
+  gate already implies this for the leaf case; make it explicit for the DAG.)
+- Preserve §3.1–3.3 verbatim: `is_heap_owned_object` outside the gate →
+  force-escape; unknown-origin receiver → force-escape; `EnumCtor` / `ShareOwned`
+  / `Spawn` → unconditional escape (the stack rule).
+
+This captures the bulk of the "arena → stack generalised" gain (nested owned
+graphs become SROA-able stack values instead of opaque arena bumps) with a
+change bounded to one file, one gate, and one new loop guard — each independently
+testable against T1/T5, and provably unable to touch F4/F5/F9.
+
+### Delta d'arborescence (bounded GO only)
+```
+~ crates/axle_sema/src/hir_passes/escape/owned_stack.rs      (DAG child closure + loop guard + gate)
+~ crates/axle_sema/src/hir_passes/escape/owned_util.rs        (dtor-less-leaf DAG helper, if split)
+  crates/axle_sema/src/hir_passes/escape/arena/escape.rs      (READ-ONLY reuse of held_by_alloc; no verdict change)
+  crates/axle_codegen/…/alloc/*                               (UNCHANGED — dispatches on kind)
++ tests/samples/compile_pass/memory/nested_owned_graph_stack.axle   (T1)
++ tests/samples/compile_pass/memory/nested_owned_graph_dtor_heap.axle (T1 sibling — dtor child stays heap)
+~ crates/axle_sema/src/hir_passes/escape/{owned_stack,arena/mod}.rs  (unit tests for the DAG gate)
+~ .claude/docs/memory/ownership/escape-analysis.md            (document the widened owned_stack slice, CONV-035)
+```
+
+## 8. See also
+- `.claude/docs/memory/ownership/escape-analysis.md` — the three-stage pipeline
+- `crates/axle_sema/src/hir_passes/escape/owned_stack.rs` — the sound intersection today
+- `crates/axle_sema/src/hir_passes/escape/arena/escape.rs` — the container-edge fixpoint (`held_by_alloc`/`held_by_local`/`propagate`)
+- `crates/axle_sema/src/hir_shared/ownership_facts.rs` — `retains_arg_async` / `moves_into_container` / `ctor_retains_arg`
+- `.claude/roadmap/optimisations.md` §"Ouverts, effort L" — the original ledger entry
