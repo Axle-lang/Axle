@@ -32,8 +32,10 @@
 
 use crate::task_table::TaskEntry;
 use crate::thread::{next_handle, tasks};
+use axle_common::lang::exception_name as exception_class_name;
 use parking_lot::{Condvar, Mutex};
 use std::collections::VecDeque;
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
@@ -241,7 +243,24 @@ fn worker_loop(pool: Arc<Pool>) {
         // starting a new one — belt-and-braces alongside the post-job drain
         // below, so no job ever starts under another job's exception state.
         let _ = crate::coro_scheduler::capture_pending();
-        let outcome = (envelope.job)();
+        // A job closure resolves its own errors into `OffloadOutcome::err`, so
+        // a panic escaping one is already a bug — but letting it unwind out of
+        // `worker_loop` turns that bug into two unrecoverable ones: this worker
+        // leaves the pool for good (nothing respawns it, so enough panics
+        // starve the pool to zero and every later offload waits forever), and
+        // this job's slot is never published, so `is_finished()` stays false
+        // and its awaiter drives the loop forever instead of failing. Funnel
+        // the panic into the ordinary error outcome the consume path already
+        // raises from: the worker survives and the awaiter gets a diagnosable
+        // exception, exactly as it did when each offload owned a joinable
+        // thread and `join()` surfaced the panic as `Err`.
+        let outcome = match std::panic::catch_unwind(AssertUnwindSafe(|| (envelope.job)())) {
+            Ok(outcome) => outcome,
+            Err(_) => OffloadOutcome::err(
+                exception_class_name::ILLEGAL_STATE,
+                "async offload worker panicked".to_string(),
+            ),
+        };
         // A well-formed `work` closure always resolves its own errors into
         // `OffloadOutcome::err` (every call site under `net/` does), so this
         // capture is a defensive reset, not the primary error channel: it
@@ -322,6 +341,31 @@ mod tests {
             panic!("handle must still be an Offload entry");
         };
         slot.take().expect("slot observed finished above")
+    }
+
+    /// A panic escaping a job must not unwind its worker out of the pool.
+    /// Both halves matter: the slot is still published (so `await_slot`'s
+    /// timeout is not hit — an unpublished slot never reports finished and
+    /// its awaiter drives forever), and the worker survives to run the next
+    /// job (nothing respawns one, so a lost worker is lost for the process).
+    #[test]
+    fn panicking_job_publishes_an_error_outcome_and_keeps_its_worker() {
+        let h = register_offload(|| panic!("job blew up"));
+        let outcome = await_slot(h);
+
+        assert_eq!(outcome.result, 0);
+        let (class, message) = outcome
+            .error
+            .expect("a panicking job must surface an error outcome to its awaiter");
+        assert_eq!(class, exception_class_name::ILLEGAL_STATE);
+        assert!(
+            message.contains("panicked"),
+            "unexpected message: {message}"
+        );
+
+        // The pool still has a worker for the next job.
+        let next = register_offload(|| OffloadOutcome::ok(9));
+        assert_eq!(await_slot(next).result, 9);
     }
 
     #[test]
