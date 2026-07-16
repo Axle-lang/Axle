@@ -6,13 +6,16 @@
 //! `Internal` stdlib bodies.
 
 use super::Compiler;
+use crate::config::OptLevel;
 use crate::error::llvm_err_vec as codegen_err_vec;
 use crate::error::CodegenError;
 use crate::post_link::{internalize_post_link, prune_dead_externals};
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use inkwell::context::Context;
 use inkwell::module::Module;
-use inkwell::targets::{TargetMachine, TargetTriple};
+use inkwell::targets::{RelocMode, TargetMachine, TargetTriple};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 impl Compiler {
     /// Lower HIR to a fresh module with stdlib metadata routed and
@@ -119,19 +122,45 @@ impl Compiler {
     /// `pass_target_machine` applies: `strip_dead_globals` and the `-O0`
     /// canonicalization. Generic = reproducible + safe for any effective
     /// target (no host-only feature stamped, so no cross-target `SIGILL`).
-    fn generic_target_machine(&self) -> Result<TargetMachine, Vec<CodegenError>> {
-        let triple_str = self.effective_target().triple().to_string();
-        crate::ensure_targets_for_triple(&triple_str);
-        let triple = TargetTriple::create(&triple_str);
-        axle_codegen_kernel::build_machine(
-            &triple,
-            "",
-            "",
-            self.opt_level.to_inkwell(),
-            self.reloc_mode(),
-            axle_codegen_kernel::DEFAULT_CODE_MODEL,
-        )
-        .map_err(|e| codegen_err_vec(pass_manager_machine_error(e)))
+    ///
+    /// Cached per thread in [`GENERIC_MACHINE_CACHE`]: constructing a
+    /// `TargetMachine` re-scrapes LLVM's subtarget info (not free), and
+    /// this path runs on every `-O0` compile plus every stdlib-merged
+    /// build — the parallel `axle_cli` integration-test harness alone
+    /// drives many such calls per process. `TargetMachine` is
+    /// `!Send + !Sync + !Clone`, so the cache cannot be a process-wide
+    /// `static` (and `unsafe impl Send` would be UB the moment two
+    /// threads touch the same machine); a `thread_local!` of `Rc`s keeps
+    /// the reuse within one thread, where sharing is always sound.
+    fn generic_target_machine(&self) -> Result<Rc<TargetMachine>, Vec<CodegenError>> {
+        let key = GenericMachineKey {
+            triple: self.effective_target().triple().to_string(),
+            opt: self.opt_level,
+            reloc: self.reloc_mode(),
+        };
+        GENERIC_MACHINE_CACHE.with(|cache| {
+            {
+                let guard = cache.borrow();
+                if let Some((_, machine)) = guard.iter().find(|(k, _)| k == &key) {
+                    return Ok(Rc::clone(machine));
+                }
+            }
+            crate::ensure_targets_for_triple(&key.triple);
+            let triple = TargetTriple::create(&key.triple);
+            let machine = Rc::new(
+                axle_codegen_kernel::build_machine(
+                    &triple,
+                    "",
+                    "",
+                    key.opt.to_inkwell(),
+                    key.reloc,
+                    axle_codegen_kernel::DEFAULT_CODE_MODEL,
+                )
+                .map_err(|e| codegen_err_vec(pass_manager_machine_error(e)))?,
+            );
+            cache.borrow_mut().push((key, Rc::clone(&machine)));
+            Ok(machine)
+        })
     }
 
     /// Run `globaldce` alone against a generic target machine, to drop
@@ -352,6 +381,33 @@ pub(super) fn verify_module(module: &Module<'_>) -> Result<(), Vec<CodegenError>
     })
 }
 
+/// The inputs that select a distinct [`Compiler::generic_target_machine`]
+/// build. `cpu` / `features` / the code model are fixed literals on that
+/// path (see its own doc comment), so only the triple, the opt level, and
+/// the relocation mode can make one call need a different machine than
+/// another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct GenericMachineKey {
+    triple: String,
+    opt: OptLevel,
+    reloc: RelocMode,
+}
+
+thread_local! {
+    /// Per-thread cache of the generic target machines
+    /// [`Compiler::generic_target_machine`] has already built, keyed by
+    /// [`GenericMachineKey`]. A linear scan (not a `HashMap`) because
+    /// neither `OptLevel`'s inkwell counterpart nor `RelocMode` derives
+    /// `Hash`, and a thread's distinct-config count stays tiny (at most
+    /// a handful of `(triple, opt, reloc)` combinations ever flow
+    /// through one thread). Holds `Rc`, not the bare `TargetMachine`:
+    /// the LLVM handle is `!Clone`, so sharing one construction across
+    /// calls on this thread means handing out reference-counted clones
+    /// of it, never the machine itself.
+    static GENERIC_MACHINE_CACHE: RefCell<Vec<(GenericMachineKey, Rc<TargetMachine>)>> =
+        const { RefCell::new(Vec::new()) };
+}
+
 /// Host CPU + feature attribute pair, cached for the process lifetime.
 /// Consulted by `host_tuned_cpu_attrs` for both the per-fn attrs
 /// (`compile_module`) and the machine ctor (`pass_target_machine`); the
@@ -376,7 +432,30 @@ fn host_cpu_attrs() -> (Option<String>, Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::verify_module;
+    use super::Compiler;
     use inkwell::context::Context;
+    use std::rc::Rc;
+
+    /// A second call with the same `(triple, opt, reloc)` key must hit
+    /// the thread-local cache — the very allocation the first call
+    /// built, not a freshly-scraped `TargetMachine` — proving the cache
+    /// actually short-circuits the expensive LLVM subtarget lookup
+    /// rather than merely compiling.
+    #[test]
+    fn test_generic_target_machine_reuses_the_cached_allocation() {
+        let compiler =
+            Compiler::new("generic_machine_cache_test").with_target(crate::TargetSpec::host());
+        let first = compiler
+            .generic_target_machine()
+            .expect("the host triple must resolve to a generic target machine");
+        let second = compiler
+            .generic_target_machine()
+            .expect("the host triple must resolve to a generic target machine");
+        assert!(
+            Rc::ptr_eq(&first, &second),
+            "second call must hit the thread-local cache instead of rebuilding"
+        );
+    }
 
     /// A structurally valid module (one function, one terminated
     /// block) must pass `verify_module` — the gate every user-facing
