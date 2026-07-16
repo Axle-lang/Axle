@@ -14,14 +14,14 @@
 
 use std::cell::{RefCell, UnsafeCell};
 use std::ffi::CStr;
-use std::fmt;
-use std::io::Write;
 use std::os::raw::c_char;
 use std::ptr;
 
 use std::sync::OnceLock;
 
 use axle_common::abi::{EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
+
+use crate::diag::diag_eprint;
 
 use super::registry;
 use super::slot::__axle_throw;
@@ -32,18 +32,6 @@ use super::slot::__axle_throw;
 fn verbose_enabled() -> bool {
     static VERBOSE: OnceLock<bool> = OnceLock::new();
     *VERBOSE.get_or_init(|| std::env::var_os("AXLE_VERBOSE").is_some())
-}
-
-/// Best-effort stderr diagnostic that never unwinds.
-///
-/// `eprintln!` panics (`"failed printing to stderr"`) when the write to
-/// stderr fails. On the runtime's `extern "C"` entries — a native throw, a
-/// terminal abort, an OOM frame allocation — that unwind would cross the
-/// C-ABI boundary, which is UB (CONV-023). Routing every runtime diagnostic
-/// on those paths through here degrades a broken stderr to silence instead
-/// of a crash: the write result is discarded, so no error can propagate.
-pub(crate) fn diag_eprint(args: fmt::Arguments<'_>) {
-    let _ = writeln!(std::io::stderr(), "{}", args);
 }
 
 /// Resolve `class_name` to a registered class id, emitting the

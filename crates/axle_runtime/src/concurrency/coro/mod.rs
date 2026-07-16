@@ -157,11 +157,6 @@ pub unsafe extern "C" fn axle_future_is_done(handle: i64) -> bool {
     done
 }
 
-// ── Raise helper (used by consume.rs + offload error paths) ──
-fn _raise_illegal_state(msg: &str) {
-    crate::marshal::raise(exception_class_name::ILLEGAL_STATE, msg);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

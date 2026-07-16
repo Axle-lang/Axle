@@ -15,22 +15,15 @@
 //! out-of-line call — the native-IR fold is sound only for small,
 //! straight-line leaves.
 //!
-//! Depends on **no** external symbol (pure header + payload arithmetic).
-//! `HEADER` / `STATIC_LEN_TAG` are re-stated as literals (the module must
-//! build standalone); `marshal/mod.rs` ties them back to
-//! `axle_common::limits` with `const` assertions so a divergence fails the
-//! build.
+//! Depends on **no** external symbol beyond its sibling `string_len` leaf
+//! (pure header + payload arithmetic). This module is only ever linked as an
+//! ordinary `marshal` submodule — never compiled standalone by `build.rs` —
+//! so it reuses [`super::string_len`]'s `HEADER` / `STATIC_LEN_TAG` directly
+//! instead of restating them.
 
 use std::os::raw::c_char;
 
-/// Length-header size preceding a string payload, in bytes. Tied to
-/// `axle_common::limits::STRING_HEADER_SIZE` by an assertion in `marshal`.
-pub(crate) const HEADER: usize = 8;
-
-/// High-bit tag marking a static-literal buffer (read-only data, not the libc
-/// heap). Tied to `axle_common::limits::STRING_STATIC_LEN_TAG` by an assertion
-/// in `marshal`.
-pub(crate) const STATIC_LEN_TAG: u64 = 1 << 63;
+use super::string_len::{HEADER, STATIC_LEN_TAG};
 
 /// UTF-8 character count of the byte prefix `[0, byte_end)`: every byte
 /// that is not a continuation byte (`0b10xxxxxx`) starts a new character.

@@ -84,12 +84,11 @@ const _: () = assert!(byte_at::HEADER == axle_common::limits::STRING_HEADER_SIZE
 const _: () = assert!(byte_at::STATIC_LEN_TAG == axle_common::limits::STRING_STATIC_LEN_TAG);
 
 // `axle_string_char_count_prefix` — the UTF-8 codepoint count backing
-// `String.length` / `indexOf` / `substring` — is likewise single-sourced in
-// `char_count`.
+// `String.length` / `indexOf` / `substring` — reuses `string_len`'s
+// `HEADER` / `STATIC_LEN_TAG` directly (see `char_count`'s module doc), so
+// the assertions above already cover it — no separate pair needed here.
 mod char_count;
 pub use char_count::axle_string_char_count_prefix;
-const _: () = assert!(char_count::HEADER == axle_common::limits::STRING_HEADER_SIZE as usize);
-const _: () = assert!(char_count::STATIC_LEN_TAG == axle_common::limits::STRING_STATIC_LEN_TAG);
 
 /// Byte size of the length header that precedes every string payload.
 const HEADER: usize = axle_common::limits::STRING_HEADER_SIZE as usize;

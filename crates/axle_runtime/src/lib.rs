@@ -60,6 +60,10 @@ pub mod fs_shims;
 #[path = "ffi/marshal/mod.rs"]
 pub mod marshal;
 
+/// Shared "stderr-then-abort" diagnostic primitives for `extern "C"` entry
+/// points — see [`diag::diag_eprint`] / [`diag::abort_with_diag`].
+pub(crate) mod diag;
+
 pub mod exception;
 #[allow(unsafe_code)]
 pub mod simd_dispatch;

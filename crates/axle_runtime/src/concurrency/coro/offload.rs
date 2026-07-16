@@ -34,7 +34,6 @@ use crate::task_table::TaskEntry;
 use crate::thread::{next_handle, tasks};
 use parking_lot::{Condvar, Mutex};
 use std::collections::VecDeque;
-use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
@@ -152,16 +151,10 @@ impl Pool {
                     .unwrap_or_else(|e| {
                         // A worker that fails to spawn would silently shrink
                         // the pool below the size its own constant promises
-                        // callers. Best-effort stderr write, never
-                        // `eprintln!`: this can run off the back of an
-                        // `extern "C"` entry point, and `eprintln!` panics on
-                        // a failed stderr write — an unwind across the C-ABI
-                        // boundary is UB (CONV-023).
-                        let _ = writeln!(
-                            std::io::stderr(),
+                        // callers.
+                        crate::diag::abort_with_diag(format_args!(
                             "Axle runtime: failed to spawn offload pool worker {i}: {e}"
-                        );
-                        std::process::abort();
+                        ))
                     })
             })
             .collect();
