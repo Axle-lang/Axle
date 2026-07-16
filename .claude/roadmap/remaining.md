@@ -487,6 +487,98 @@ ctor-throw cases are landed — see
 
 ### 2. Open runtime bugs
 
+- 🔴 **The nonneg→unsigned div/rem switch drops the divide-by-zero guard —
+  a silent miscompile.** `ops::arith` picks `udiv`/`urem` when
+  `hir_analyses::range` proves *both* operands `>= 0`
+  (`nonneg_values.contains_key(lhs.id) && …(rhs.id)`), on the stated
+  ground that the unsigned form has no `INT_MIN / -1` overflow shape. It
+  does not — but the guard `emit_int_div` skips carries **two** clauses,
+  and only the overflow one is signed-specific:
+  `bad = (r == 0) || (r == -1 && l == INT_MIN)`. The whole emission sits
+  behind `if signed && …`, so switching to unsigned drops the `r == 0`
+  clause too. **`>= 0` does not imply `!= 0`**, and `udiv x, 0` is exactly
+  as much poison as `sdiv x, 0`.
+  Reproducer: `tests/samples/compile_pass/operators/int_fold_div_zero_traps.axle`
+  (red on `main`) — `main` lowers to `call void @__axle_exit(i32 poison)`
+  at `-O0`, no guard, no `udiv` left after folding; the binary exits with
+  whatever garbage the register held (a *different* value per run) instead
+  of the trap's exit 1. Not limited to the constant case: any divisor the
+  range analysis proves non-negative but that is `0` at run time — an empty
+  `arr.length`, a loop counter, a value clamped `>= 0` — takes the same
+  unguarded `udiv`.
+  Fix: keep the zero clause on the unsigned path. In `emit_int_div`, gate
+  the *signed-only* overflow clause on `signed` and emit `if (r == 0) panic`
+  for `Div`/`Mod` regardless of signedness, skipping it only for a divisor
+  that is a known non-zero constant (the unsigned twin of
+  `const_div::is_const_signed_div_safe`) or one carrying the
+  `div_guard::div_guard_safe` stamp (proven `>= 1`, so non-zero). The
+  unsigned magic-sequence win is preserved — only the one necessary compare
+  comes back.
+
+- 🔴 **The async http server leaks one reply body per request — RSS grows
+  linearly with load.** Measured with the runner's new `peak_rss_mb` column
+  (Windows, `-O3`): at 3000 requests Axle peaks at 18.2 MB against C's 4.2 and
+  Rust's 4.3; at 30000 requests it reaches **135.2 MB** while both references
+  stay flat. Isolated on two independent axes, and the two agree on the same
+  culprit:
+  - *by request count* — 3000 → 18.2 MB, 30000 → 135.2 MB ⇒ ~4.33 KB leaked
+    per request, and the reply body is 4200 bytes;
+  - *by reply size* (3000 requests, `COPIES` 200/400/800 ⇒ bodies of
+    4.2/8.4/16.8 KB) — 17.0 / 29.0 / 52.0 MB peak, i.e. growth above baseline
+    of ~12 / ~24 / ~47 MB against a predicted `body × 3000` of
+    12.6 / 25.2 / 50.4 MB.
+  Exactly one reply body per request is never freed. CPU is *not* implicated:
+  `cpu_ms_per_req` is 1.1615 vs C 1.1510 / Rust 1.1458 — parity. The leak is
+  invisible to throughput/latency, which is why it went unnoticed.
+  The server's handler (`tests/http_server/server.axle:53-60`) is an
+  `async fn` with two owned `string` locals (`req`, and `body` =
+  `(i64ToString(result) + "\n").repeat(copies)`); the measured leak matches
+  `body` alone. The runtime side looks correct — `coro_round.rs` calls
+  `teardown_coro_frame(frame, frame_size, owned_str_offsets, owned_str_count)`
+  on both the `ASYNC_STATE_DONE` and the exception path, and
+  `axle_future_cancel` does the same — so the suspicion falls on what
+  `owned_str_offsets` *contains*: codegen builds it from
+  `hir_fn.async_owned_string_fields` (`concurrency/coro_create.rs:53`), which
+  `async_lowering` fills from the frame locals sema flagged `owns_ffi_string`
+  (`async_lowering/frame.rs:26-29`). And `ffi_string_ownership` only collects
+  the shape `let x : String = <native_call>()` (its own doc, line 198) — a
+  *direct* native call. `body`'s initialiser is a nested
+  `.repeat(...)` over a `+` concat, not a direct call, so it plausibly never
+  becomes a candidate and never enters the teardown list. **Not verified** —
+  the next step is to dump `--emit=hir` for the handler and check whether
+  `body`'s local carries `owns_ffi_string`, then read the
+  `axle.frame.owned_str_offsets.*` global in the emitted IR to see if its
+  offset is listed. Fix once confirmed: make the candidate rule follow the
+  owned-string *value* rather than one syntactic shape.
+
+- 🟡 **`tests/http_server/README.md` §"What the numbers show" is stale — it
+  describes a gap that measurement no longer finds.** It claims Axle is
+  "~2–3× slower at `ITERS=200k`" (the regime where the fixed per-request async
+  cost dominates) and "within ~1.3×" at `ITERS=1.5M`, then builds a perf
+  agenda on that gap: coroutine frame allocation, event-loop round-trips, and
+  a fresh reply-body `AxleString` per request, concluding "beating C here
+  means a reusable / stack reply buffer". A run on this box (Windows,
+  `windows.sh`, `-O3`, all three servers byte-identical, 0 errors) puts Axle
+  at parity in **both** regimes: `ITERS=1.5M` → 819.6 rps vs C 814.9 / Rust
+  825.1; `ITERS=200k COUNT=10000` → 4196.0 rps vs C 4269.0 / Rust 4254.8
+  (1.7% off C, not 2–3×). Presumably the eager-fast-path / `repeat`-in-place /
+  `writeAsync`-from-string-bytes work already landed the win the section is
+  still asking for. Needs a Linux re-measure before rewriting — the README's
+  figures may predate that work or come from another platform — after which
+  the section should state the measured position and drop the agenda it no
+  longer justifies.
+
+- 🟡 **`fast_float_reduction_vectorizes_with_fast_math` asserts a pre-LLVM-21
+  IR shape.** The test greps the `@fast` sample's main loop for a vector
+  `fadd`; LLVM 21 now contracts the whole reduction into
+  `tail call fast double @llvm.vector.reduce.fadd.v8f64(...)` — still
+  fast-math, still vectorised, strictly better codegen than the shape the
+  test was written against. Red on `main`, unrelated to any behaviour
+  change. Fix: accept the reduction intrinsic (a `vector.reduce.fadd` with
+  the `fast` flag) as satisfying the assertion alongside a plain vector
+  `fadd`, so the guard tracks "the reduction vectorised with fast-math"
+  rather than one LLVM version's spelling of it.
+
 Surface bugs surfaced by the stdlib compile_pass coverage sweep
 that still need investigation or are dependent on bigger fixes:
 
@@ -694,6 +786,21 @@ reproduced with a minimal program through `axle build` + run):
   every native fn through a `Result`-returning shim.
 - **Cross-platform codegen (Windows MSVC vs Linux ELF vs macOS
   Mach-O)** — tests thin ; gated on CI matrix expansion.
+- **A thrown exception object is never freed** — `throw Boom(7)` lowers to a
+  bare `malloc` (`%T.Boom`) handed to `__axle_throw`, and no path frees it:
+  not the `catch` that binds it, not the unwind chain, not
+  `axle_future_cancel` (which removes a `Done` entry, frees a
+  `result_owns_string` payload, and drops the `exception` field's
+  `StashedException` — whose `ptr` is an independently-owned heap object with
+  no `Drop`). Verified on the plain synchronous path: a `try { throw }
+  catch { }` program's `-O0` IR contains one `@malloc` and zero `@free`. So
+  every `throw` leaks its object, caught or not — the exception model has no
+  owner for the thrown value. Consequence to keep in mind when auditing
+  multi-exception paths (`Async::all` discards every non-first child
+  exception): those discards leak nothing the normal catch path does not
+  already leak, so they are not a separate bug — the single fix is to give
+  the thrown object an owner (catch-binding drop glue + a discard path for
+  the un-caught/abandoned cases).
 
 ---
 
@@ -722,6 +829,46 @@ reproduced with a minimal program through `axle build` + run):
 ## B. Features ✨
 
 *Capacités langage / stdlib nouvelles. §3 (native→Axle) et §15 (chantiers audit) sont les gros chantiers stratégiques.*
+
+### 3b. Array spread/concat + `await all` (branche `feat/async-all`)
+
+- **Phase A — LANDED.** Literals `[...]` enrichis (éléments spread `...arr`),
+  concaténation `T[] + T[]` / `.concat()`, arrays dynamiques (heap
+  runtime-sized). `HirExprKind::ArrayConcat` + `HirArraySegment`, `copy_inc`
+  stampé (refcount co-own par élément `Shared<U>` copié), E0735/E0736/E0737,
+  lowerer codegen `aggregates::array::concat` (tier runtime via
+  `malloc_array_core`, jamais un seuil statique qu'un spread contournerait).
+  Samples `tests/samples/{compile_pass,compile_fail}/arrays/spread_*` +
+  `concat_plus`. Spec :
+  [`.claude/docs/sema/transforms/array-spread-concat.md`](../docs/sema/transforms/array-spread-concat.md).
+- **Phase B — LANDED**, avec un design différent de celui esquissé ici : le
+  mint est séparé de la consommation plutôt que d'ajouter un variant de
+  consommation dédié. `await all <arr>` (mot-clé contextuel `all`) et la
+  facade `Async::all(futures)` convergent sur `HirExprKind::JoinCreate`
+  (mint-only, comme `CoroCreate`) : codegen synthétise une fonction
+  join-resume par site d'appel et l'enregistre via `axle_coro_create`, donc
+  le handle de join EST un `Future<T[]>` `TaskEntry::Coro` ordinaire —
+  `await` / `.timeout` / `FutureIsDone` marchent dessus sans changement et le
+  handle est pleinement stockable (pas de restriction await-only). La
+  fonction join-resume appelle l'unique primitive runtime
+  `axle_join_drive_and_collect` (pilote chaque enfant dans l'ordre du
+  tableau en réutilisant `run_one_round` / `park_idle`, narrow chaque
+  résultat brut vers `T`, reconstruit un vrai `T[]`). Elle settle en un seul
+  resume, donc `TaskTable::park` reste intact et le modèle mono-thread
+  coopératif est inchangé. Attend TOUTES les futures puis relance la
+  PREMIÈRE exception (ordre tableau) : chaque échec est capturé en
+  `StashedException` possédée et le restash est différé jusqu'à ce que tous
+  les enfants aient settle, pour que le slot d'exception du thread reste
+  propre pendant les tours de pilotage. E0738 réassigné (« l'opérande n'est
+  pas un `Future<T>[]` »). Bâti sur Phase A. Spec :
+  [`.claude/docs/concurrency/join-all.md`](../docs/concurrency/join-all.md).
+  Samples `tests/samples/compile_pass/concurrency/await_all_*`.
+
+Les deux points de vigilance Phase B initiaux sont sans objet dans ce
+design : il n'y a pas de généralisation d'`emit_suspension` à faire (le join
+ride le chemin `CoroCreate` existant, un seul pend slot par construction), et
+le re-stash de la première exception vit dans `coro::join`, pas dans un
+`axle_future_all_collect`.
 
 ### 3. Native → Axle migration (strategic)
 
