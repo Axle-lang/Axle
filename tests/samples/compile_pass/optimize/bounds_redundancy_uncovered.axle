@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// The negative control for `bounds_redundancy_covered.axle`: a
+// narrow-index-first read order. `a[0]` runs first and CANNOT cover the
+// later, WIDER `a[1]` / `a[2]` — a narrow guard says nothing about a wider
+// index — so every guard must stay `Checked`. Eliding any of them would be an
+// out-of-bounds read on a short array. Same dynamic `i32[]`, same result;
+// only the access order differs from the covered sample, and that difference
+// alone changes how many `axle_panic_oob` guards survive (asserted in
+// `crates/axle_cli/tests/integration/bounds_redundancy_ir.rs`).
+fn spread(a : i32[]) : i32 {
+    return a[0] + a[1] + a[2];
+}
+
+fn main() : i32 {
+    if (spread([10, 20, 30]) != 60) {
+        return 1;
+    }
+    return 0;
+}
