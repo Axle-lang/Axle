@@ -50,7 +50,7 @@ use axle_codegen_kernel::expect_int;
 use axle_common::abi::fn_name;
 use axle_common::abi::{REFCOUNT_DEC_UNDERFLOW_MSG, REFCOUNT_INC_OVERFLOW_MSG};
 use axle_common::limits::SHARED_HEADER_SIZE;
-use axle_hir::{HirExpr, HirExprKind, ParamRcConvention, RefcountAtomicity, TypeId};
+use axle_hir::{HirExpr, HirExprKind, RefcountAtomicity, TypeId};
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::{AtomicOrdering, AtomicRMWBinOp, IntPredicate};
@@ -174,10 +174,7 @@ pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
     // `param_rc_convention`) has a net-zero co-ownership inc — read the stamped
     // convention and skip the count bump (sema decides, codegen reads).
     if let HirExprKind::Param(pid) = &inner.kind {
-        if cg
-            .current_param(*pid)
-            .is_some_and(|p| p.rc_convention == ParamRcConvention::Borrows)
-        {
+        if cg.param_is_borrows(*pid) {
             return Ok(val);
         }
     }
@@ -263,10 +260,7 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
     // is net-zero too — skip the count / drop diamond (pairs with the sema
     // `refcount_balance` skip; sema decides, codegen reads).
     if let HirExprKind::Param(pid) = &inner.kind {
-        if cg
-            .current_param(*pid)
-            .is_some_and(|p| p.rc_convention == ParamRcConvention::Borrows)
-        {
+        if cg.param_is_borrows(*pid) {
             return Ok(val);
         }
     }

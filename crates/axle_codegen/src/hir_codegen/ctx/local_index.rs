@@ -63,6 +63,15 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         f.params.iter().find(|p| p.id == id)
     }
 
+    /// `true` when parameter `id` carries the `Borrows` refcount convention
+    /// (`param_rc_convention` proved it non-retaining + caller-dominated), so its
+    /// co-ownership inc/dec is net-zero and the refcount lowering skips the count
+    /// bump. Reads the sema stamp — sema decides, codegen reads.
+    pub(in crate::hir_codegen) fn param_is_borrows(&self, id: axle_hir::ParamId) -> bool {
+        self.current_param(id)
+            .is_some_and(|p| p.rc_convention == axle_hir::ParamRcConvention::Borrows)
+    }
+
     /// Rebuild the per-function `LocalId.0 → f.locals position` index
     /// for the function `f` about to be emitted. Called once from
     /// `emit_body`, after `current_fn_id` is set. The index is sized to

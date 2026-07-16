@@ -44,7 +44,9 @@
 //!   substitutes for a hardware `idiv`, IR-free.
 //! - [`target`] — [`target::build_machine`], the single `TargetMachine`
 //!   constructor (relocation / code-model defaults live here), so the
-//!   back-end never hand-rolls `create_target_machine` per emit site.
+//!   back-end never hand-rolls `create_target_machine` per emit site,
+//!   plus [`target::MachineCache`], the per-owner memo that amortises the
+//!   (non-free) LLVM subtarget scrape across same-config builds.
 
 #![forbid(unsafe_code)]
 
@@ -77,4 +79,6 @@ pub use link::{
 };
 pub use native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};
 pub use strength_reduce::signed_magic_64;
-pub use target::{build_machine, TargetMachineError, DEFAULT_CODE_MODEL, DEFAULT_RELOC};
+pub use target::{
+    build_machine, MachineCache, MachineKey, TargetMachineError, DEFAULT_CODE_MODEL, DEFAULT_RELOC,
+};

@@ -6,14 +6,13 @@
 //! `Internal` stdlib bodies.
 
 use super::Compiler;
-use crate::config::OptLevel;
 use crate::error::llvm_err_vec as codegen_err_vec;
 use crate::error::CodegenError;
 use crate::post_link::{internalize_post_link, prune_dead_externals};
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use inkwell::context::Context;
 use inkwell::module::Module;
-use inkwell::targets::{RelocMode, TargetMachine, TargetTriple};
+use inkwell::targets::{TargetMachine, TargetTriple};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -133,34 +132,21 @@ impl Compiler {
     /// threads touch the same machine); a `thread_local!` of `Rc`s keeps
     /// the reuse within one thread, where sharing is always sound.
     fn generic_target_machine(&self) -> Result<Rc<TargetMachine>, Vec<CodegenError>> {
-        let key = GenericMachineKey {
-            triple: self.effective_target().triple().to_string(),
-            opt: self.opt_level,
-            reloc: self.reloc_mode(),
-        };
-        GENERIC_MACHINE_CACHE.with(|cache| {
-            {
-                let guard = cache.borrow();
-                if let Some((_, machine)) = guard.iter().find(|(k, _)| k == &key) {
-                    return Ok(Rc::clone(machine));
-                }
-            }
-            crate::ensure_targets_for_triple(&key.triple);
-            let triple = TargetTriple::create(&key.triple);
-            let machine = Rc::new(
-                axle_codegen_kernel::build_machine(
-                    &triple,
-                    "",
-                    "",
-                    key.opt.to_inkwell(),
-                    key.reloc,
-                    axle_codegen_kernel::DEFAULT_CODE_MODEL,
-                )
-                .map_err(|e| codegen_err_vec(pass_manager_machine_error(e)))?,
-            );
-            cache.borrow_mut().push((key, Rc::clone(&machine)));
-            Ok(machine)
-        })
+        let key: axle_codegen_kernel::MachineKey = (
+            self.effective_target().triple().to_string(),
+            self.opt_level.to_inkwell(),
+            self.reloc_mode(),
+            axle_codegen_kernel::DEFAULT_CODE_MODEL,
+        );
+        GENERIC_MACHINE_CACHE
+            .with(|cache| {
+                cache.borrow_mut().get_or_try_build(key, |k| {
+                    crate::ensure_targets_for_triple(&k.0);
+                    let triple = TargetTriple::create(&k.0);
+                    axle_codegen_kernel::build_machine(&triple, "", "", k.1, k.2, k.3)
+                })
+            })
+            .map_err(|e| codegen_err_vec(pass_manager_machine_error(e)))
     }
 
     /// Run `globaldce` alone against a generic target machine, to drop
@@ -381,31 +367,15 @@ pub(super) fn verify_module(module: &Module<'_>) -> Result<(), Vec<CodegenError>
     })
 }
 
-/// The inputs that select a distinct [`Compiler::generic_target_machine`]
-/// build. `cpu` / `features` / the code model are fixed literals on that
-/// path (see its own doc comment), so only the triple, the opt level, and
-/// the relocation mode can make one call need a different machine than
-/// another.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct GenericMachineKey {
-    triple: String,
-    opt: OptLevel,
-    reloc: RelocMode,
-}
-
 thread_local! {
-    /// Per-thread cache of the generic target machines
-    /// [`Compiler::generic_target_machine`] has already built, keyed by
-    /// [`GenericMachineKey`]. A linear scan (not a `HashMap`) because
-    /// neither `OptLevel`'s inkwell counterpart nor `RelocMode` derives
-    /// `Hash`, and a thread's distinct-config count stays tiny (at most
-    /// a handful of `(triple, opt, reloc)` combinations ever flow
-    /// through one thread). Holds `Rc`, not the bare `TargetMachine`:
-    /// the LLVM handle is `!Clone`, so sharing one construction across
-    /// calls on this thread means handing out reference-counted clones
-    /// of it, never the machine itself.
-    static GENERIC_MACHINE_CACHE: RefCell<Vec<(GenericMachineKey, Rc<TargetMachine>)>> =
-        const { RefCell::new(Vec::new()) };
+    /// Per-thread memo of the generic target machines
+    /// [`Compiler::generic_target_machine`] has already built. The reuse
+    /// mechanism (linear-scan `Vec`, `Rc` sharing, cache-or-build) lives
+    /// in the kernel's [`MachineCache`](axle_codegen_kernel::MachineCache);
+    /// a `thread_local!` keeps it per thread because `TargetMachine` is
+    /// `!Send + !Sync`, so a process-wide `static` would be unsound.
+    static GENERIC_MACHINE_CACHE: RefCell<axle_codegen_kernel::MachineCache> =
+        const { RefCell::new(axle_codegen_kernel::MachineCache::new()) };
 }
 
 /// Host CPU + feature attribute pair, cached for the process lifetime.
