@@ -436,6 +436,12 @@ impl Vectorizer<'_> {
     pub(super) fn int_lit(&mut self, v: i64, ty: &HirType, span: Span) -> HirExpr {
         self.build_expr(span, ty.clone(), HirExprKind::IntLiteral(v))
     }
+
+    /// A `FloatLiteral(v)` of type `ty` (`ty` must be `F32`/`F64` — codegen
+    /// picks the LLVM float width off it, not off the payload).
+    pub(super) fn float_lit(&mut self, v: f64, ty: &HirType, span: Span) -> HirExpr {
+        self.build_expr(span, ty.clone(), HirExprKind::FloatLiteral(v))
+    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// The control twin of fast_float_reduction.axle: the identical float
+// accumulator reduction, without `@fast`. Reassociating a float sum is
+// unsound under the default `FpMode::Contract`, so
+// hir_passes::auto_vectorize::reduce leaves this loop scalar — it must
+// still compile, run, and produce the exact same total as the
+// vectorized sibling.
+fn main() : i32 {
+    let arr : f64[] = malloc<f64>(17);
+    for (i of 0..17) {
+        arr[i] = i as f64;
+    }
+    let acc : f64 = 0.0;
+    for (i of 0..17) {
+        acc = acc + arr[i];
+    }
+    if (acc != 136.0) {
+        return 1;
+    }
+    return 0;
+}
