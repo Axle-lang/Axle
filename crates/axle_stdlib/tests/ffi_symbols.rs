@@ -290,7 +290,8 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
 
     // Bump this in lock-step with `CURRENT_SCHEMA_VERSION` whenever the
     // sizes below change — a mismatch here means the on-disk layout moved.
-    const PINNED_SCHEMA_VERSION: u32 = 18;
+    // v19: `ParamRcConvention` added to `HirParameter` (borrows/consumes).
+    const PINNED_SCHEMA_VERSION: u32 = 19;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",

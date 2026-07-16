@@ -11,7 +11,8 @@ fn sweep(a : i32[]) : i32 {
 }
 
 fn main() : i32 {
-    if (sweep([10, 20, 30]) != 60) {
+    let xs : i32[] = [10, 20, 30];
+    if (sweep(xs) != 60) {
         return 1;
     }
     return 0;

@@ -11,16 +11,13 @@
 //! `hir_analyses::thread_locality` decides, this module only transcribes
 //! (CONV-001):
 //!
-//! * [`RefcountAtomicity::Atomic`] — inline guarded `atomicrmw`,
-//!   reproducing the exact memory orderings of the runtime bodies
-//!   (`crates/axle_runtime/src/refcount.rs`): increment —
-//!   `atomicrmw add … monotonic` (the runtime's `Relaxed`); decrement —
-//!   `atomicrmw sub … release` (the runtime's `Release`), with a
-//!   last-drop `fence(Acquire)` before the destructor runs.
-//! * [`RefcountAtomicity::Plain`] — a class proven to never cross a
-//!   `spawn` boundary: plain `load` + `add`/`sub` + `store`, no fence on
-//!   the last-drop edge (no other thread can ever observe or race the
-//!   count).
+//! * [`RefcountAtomicity::Atomic`] — inline guarded `atomicrmw`, reproducing
+//!   the runtime orderings (`axle_runtime/src/refcount.rs`): increment
+//!   `atomicrmw add … monotonic` (Relaxed); decrement `atomicrmw sub … release`
+//!   (Release), with a last-drop `fence(Acquire)` before the destructor.
+//! * [`RefcountAtomicity::Plain`] — a class proven never to cross a `spawn`:
+//!   plain `load` + `add`/`sub` + `store`, no last-drop fence (no other thread
+//!   can observe or race the count).
 //!
 //! Both shapes keep the same null no-op / overflow-underflow-abort guards
 //! and the same last-drop diamond:
@@ -38,8 +35,8 @@
 //!     ; control resumes here
 //! ```
 //!
-//! The `axle_refcount_*` runtime symbols stay declared as the cold /
-//! cross-FFI fallback; the inline path is the only one codegen emits.
+//! The `axle_refcount_*` runtime symbols remain the cold cross-FFI fallback;
+//! the inline path is the only one codegen emits.
 
 mod nullability;
 
@@ -173,12 +170,9 @@ pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
-    // A `Borrows` parameter is proven non-retaining + caller-dominated by
-    // `hir_passes::param_rc_convention`, so its co-ownership inc is net-zero.
-    // Read the stamped convention off the parameter and skip the count bump,
-    // returning the pointer unchanged — the codegen half of the elision
-    // `refcount_balance` already applies to a `Borrows`-param store source
-    // (sema decides, codegen reads).
+    // A `Borrows` param (proven non-retaining + caller-dominated by
+    // `param_rc_convention`) has a net-zero co-ownership inc — read the stamped
+    // convention and skip the count bump (sema decides, codegen reads).
     if let HirExprKind::Param(pid) = &inner.kind {
         if cg
             .current_param(*pid)
@@ -265,10 +259,9 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
-    // A `Borrows` parameter is proven non-retaining, so it never received a
-    // co-ownership inc — its matching dec is net-zero and elided, pairing
-    // with the `refcount_balance` skip. Read the stamped convention and
-    // return the pointer without touching the count / drop diamond.
+    // A `Borrows` param never received a co-ownership inc, so its matching dec
+    // is net-zero too — skip the count / drop diamond (pairs with the sema
+    // `refcount_balance` skip; sema decides, codegen reads).
     if let HirExprKind::Param(pid) = &inner.kind {
         if cg
             .current_param(*pid)

@@ -226,7 +226,10 @@ mod tests {
         assert!(dom.dominates(b(0), b(2)));
         assert!(dom.dominates(b(1), b(2)));
         assert!(dom.dominates(b(2), b(2)), "dominance is reflexive");
-        assert!(!dom.dominates(b(2), b(0)), "a later block never dominates an earlier one");
+        assert!(
+            !dom.dominates(b(2), b(0)),
+            "a later block never dominates an earlier one"
+        );
     }
 
     #[test]
@@ -239,7 +242,10 @@ mod tests {
         assert_eq!(dom.idom(b(2)), Some(b(0)));
         assert_eq!(dom.idom(b(3)), Some(b(0)), "the merge's idom is the head");
         assert!(dom.dominates(b(0), b(3)));
-        assert!(!dom.dominates(b(1), b(3)), "an arm does not dominate the merge");
+        assert!(
+            !dom.dominates(b(1), b(3)),
+            "an arm does not dominate the merge"
+        );
         assert!(!dom.dominates(b(2), b(3)));
     }
 
@@ -255,8 +261,14 @@ mod tests {
         assert_eq!(dom.idom(b(3)), Some(b(1)));
         assert!(dom.dominates(b(1), b(2)), "the header dominates the body");
         assert!(dom.dominates(b(1), b(3)), "the header dominates the exit");
-        assert!(!dom.dominates(b(2), b(3)), "the body does not dominate the exit");
-        assert!(!dom.dominates(b(2), b(1)), "the body does not dominate the header");
+        assert!(
+            !dom.dominates(b(2), b(3)),
+            "the body does not dominate the exit"
+        );
+        assert!(
+            !dom.dominates(b(2), b(1)),
+            "the body does not dominate the header"
+        );
     }
 
     #[test]
@@ -267,9 +279,15 @@ mod tests {
         let dom = DomTree::from_preds(&preds, b(0));
         assert!(dom.reachable(b(0)));
         assert!(dom.reachable(b(1)));
-        assert!(!dom.reachable(b(2)), "a no-predecessor non-entry block is unreachable");
+        assert!(
+            !dom.reachable(b(2)),
+            "a no-predecessor non-entry block is unreachable"
+        );
         assert_eq!(dom.idom(b(2)), None);
-        assert!(!dom.dominates(b(0), b(2)), "the entry does not reach an unreachable block");
+        assert!(
+            !dom.dominates(b(0), b(2)),
+            "the entry does not reach an unreachable block"
+        );
     }
 
     #[test]

@@ -792,7 +792,10 @@ mod tests {
             name: "f".into(),
             params: vec![shared_param(1, conv)],
             return_type: HirType::Unit,
-            body: HirBlock::new(vec![HirStmt::new(HirStmtKind::Expression(store), sp())], sp()),
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Expression(store), sp())],
+                sp(),
+            ),
             locals: vec![local(0, HirType::HeapOwned(Box::new(HirType::Unit)))],
             span: sp(),
             ..Default::default()

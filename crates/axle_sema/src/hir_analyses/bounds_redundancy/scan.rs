@@ -77,7 +77,6 @@ enum Mode {
 /// The structured walker carrying the per-function analysis state.
 pub(super) struct Scan<'a> {
     mode: Mode,
-    nonneg: &'a HashSet<LocalId>,
     written_locals: &'a HashSet<LocalId>,
     written_params: &'a HashSet<ParamId>,
     cfg: CfgGraph<()>,
@@ -92,13 +91,11 @@ impl<'a> Scan<'a> {
     /// facts: the proven-non-negative locals and the reassigned / address-of
     /// binding sets.
     pub(super) fn new_build(
-        nonneg: &'a HashSet<LocalId>,
         written_locals: &'a HashSet<LocalId>,
         written_params: &'a HashSet<ParamId>,
     ) -> Self {
         Scan {
             mode: Mode::Build,
-            nonneg,
             written_locals,
             written_params,
             cfg: CfgGraph::new(),

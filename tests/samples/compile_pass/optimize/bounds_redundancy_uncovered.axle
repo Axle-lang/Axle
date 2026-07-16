@@ -12,7 +12,8 @@ fn spread(a : i32[]) : i32 {
 }
 
 fn main() : i32 {
-    if (spread([10, 20, 30]) != 60) {
+    let xs : i32[] = [10, 20, 30];
+    if (spread(xs) != 60) {
         return 1;
     }
     return 0;

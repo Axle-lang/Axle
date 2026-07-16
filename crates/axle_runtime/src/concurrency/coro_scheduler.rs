@@ -106,17 +106,18 @@ pub(crate) fn settle_io(mut io: Box<dyn crate::coro::IoPollable>) -> TaskEntry {
 /// its pending raise the same way the event loop does for a finished coroutine.
 pub(crate) fn capture_pending() -> Option<StashedException> {
     // SAFETY: inspects then takes this thread's exception slot; the snapshot
-    // reads the placeholder before `axle_take_exception` clears the slot.
+    // reads the placeholder before the slot is cleared. `take_exception_full`
+    // reads the class id and pointer and clears in one TLS round-trip (vs. the
+    // former class-id-read + take pair), so the snapshot must precede it.
     unsafe {
         if !crate::exception::axle_has_exception() {
             return None;
         }
-        let class_id = crate::exception::axle_current_exception_class_id();
         let native_message = crate::exception::snapshot_if_native();
-        let ptr = crate::exception::axle_take_exception();
+        let slot = crate::exception::take_exception_full();
         Some(StashedException {
-            ptr,
-            class_id,
+            ptr: slot.ptr,
+            class_id: slot.class_id,
             native_message,
         })
     }
@@ -189,7 +190,11 @@ fn park_with_cap(cap: Option<Instant>) {
     // thread join (`Task<T>`) has no such notify, so it keeps the short
     // polling tick unchanged.
     let has_offload = offload::has_pending();
-    let idle_tick = if has_offload { MAX_PARK } else { THREAD_POLL_TICK };
+    let idle_tick = if has_offload {
+        MAX_PARK
+    } else {
+        THREAD_POLL_TICK
+    };
     let mut until = match nearest_timer_deadline() {
         Some(d) => d,
         None => now + idle_tick,

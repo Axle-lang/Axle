@@ -195,6 +195,12 @@ impl Pool {
     /// currently parked on the empty-queue wait so none is left blocked.
     /// Does not join — the caller (a test; see the module doc) decides when
     /// to wait on the handles [`Pool::start`] returned.
+    ///
+    /// Only the isolated-pool tests drive this: the process-wide `pool()`
+    /// singleton is never torn down — its workers idle-block on `has_work`
+    /// and are reaped by the OS at process exit — so the graceful-shutdown
+    /// path exists for deterministic test teardown, not production.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn request_shutdown(&self) {
         self.shutdown.store(true, Ordering::Release);
         let guard = self.queue.lock();
@@ -408,7 +414,8 @@ mod tests {
         pool.submit(Box::new(|| OffloadOutcome::ok(99)), slot.clone());
         pool.request_shutdown();
         for h in handles {
-            h.join().expect("worker must drain the queued job before exiting");
+            h.join()
+                .expect("worker must drain the queued job before exiting");
         }
         assert_eq!(
             slot.take().map(|o| o.result),

@@ -69,7 +69,6 @@ pub unsafe extern "C" fn axle_current_exception_class_id() -> u32 {
 
 /// A pending exception's `(class_id, pointer)`, read and cleared as one
 /// unit by [`take_exception_full`].
-#[allow(dead_code)] // Reserved for the coroutine scheduler's settle path.
 pub(crate) struct ExceptionSlot {
     pub class_id: u32,
     pub ptr: *mut u8,
@@ -87,7 +86,6 @@ pub(crate) struct ExceptionSlot {
 /// pointer and must not treat it as still tracked by the runtime.
 /// Returns `{ class_id: NO_CLASS_ID, ptr: null }` when no exception is
 /// pending.
-#[allow(dead_code)] // Reserved for the coroutine scheduler's settle path.
 pub(crate) fn take_exception_full() -> ExceptionSlot {
     let (ptr, class_id) = CURRENT_EXCEPTION.with(|c| {
         let v = c.get();

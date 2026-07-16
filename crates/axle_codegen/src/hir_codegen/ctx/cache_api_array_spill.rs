@@ -37,7 +37,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{HirNodeId, HirProgram};
@@ -115,10 +114,7 @@ mod tests {
         assert_eq!(cg.cached_array_arg_spill(node), Some(alloca));
 
         let f = cg.ir().insert_block().and_then(|bb| bb.get_parent());
-        let next = context.append_basic_block(
-            f.expect("probe function must exist"),
-            "next",
-        );
+        let next = context.append_basic_block(f.expect("probe function must exist"), "next");
         cg.ir().position(next);
 
         assert!(

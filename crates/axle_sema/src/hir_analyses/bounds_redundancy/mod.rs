@@ -60,7 +60,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         let nonneg = compute_nonneg_locals(&f.body);
         let (written_locals, written_params) = collect_binding_writes(&f.body);
 
-        let mut scan = Scan::new_build(&nonneg, &written_locals, &written_params);
+        let mut scan = Scan::new_build(&written_locals, &written_params);
         scan.walk(&mut f.body);
         if scan.bailed() {
             continue;
@@ -179,7 +179,10 @@ mod tests {
         let nonneg = nonneg_v7();
         let wide = acc(Some(7), 2, 0);
         let below = acc(Some(7), -1, 0);
-        assert!(!covers(&wide, &below, &nonneg), "a negative offset breaks the lower bound");
+        assert!(
+            !covers(&wide, &below, &nonneg),
+            "a negative offset breaks the lower bound"
+        );
     }
 
     #[test]
@@ -189,7 +192,10 @@ mod tests {
         let empty = HashSet::new();
         let wide = acc(Some(7), 2, 0);
         let narrow = acc(Some(7), 0, 0);
-        assert!(!covers(&wide, &narrow, &empty), "an unproven index has no lower bound");
+        assert!(
+            !covers(&wide, &narrow, &empty),
+            "an unproven index has no lower bound"
+        );
     }
 
     #[test]
@@ -220,7 +226,10 @@ mod tests {
         let accesses = vec![Some(acc(Some(7), 2, 0)), Some(acc(Some(7), 0, 0))];
         let elide = compute_elide(&accesses, &one_block(), &nonneg);
         assert!(elide.contains(&1), "the dominated narrow access is elided");
-        assert!(!elide.contains(&0), "the covering wide access keeps its guard");
+        assert!(
+            !elide.contains(&0),
+            "the covering wide access keeps its guard"
+        );
     }
 
     #[test]
