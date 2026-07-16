@@ -62,8 +62,16 @@ fn gate_main_present(flags: &CheckFlags) -> bool {
 fn blocking_checks() -> Result<Schedule<HirProgram, Vec<SemanticError>, CheckFlags>, OrderError> {
     Schedule::try_new(vec![
         step("ownership", &[], |p, e| checks::ownership::check(p, e)),
+        // Mutating transform: stamp the per-parameter `Shared<T>` refcount
+        // calling convention (`Consumes` default / proven `Borrows`). After
+        // ownership settled the moves it reads (own vs borrow, escape shapes)
+        // and BEFORE refcount_balance, which reads the stamp to skip the
+        // co-ownership inc of a `Borrows` slot.
+        step("param_rc_convention", &["ownership"], |p, _e| {
+            transforms::param_rc_convention::run(p)
+        }),
         // Mutating transform: refcount balancing — after ownership settled the moves.
-        step("refcount_balance", &["ownership"], |p, _e| {
+        step("refcount_balance", &["param_rc_convention"], |p, _e| {
             transforms::refcount_balance::run(p)
         }),
         // Mutating transform: reclaim the old value of an owned single-owner
@@ -150,6 +158,7 @@ mod tests {
     /// step reddens here rather than as a downstream miscompile.
     const EXPECTED_ORDER: &[&str] = &[
         "ownership",
+        "param_rc_convention",
         "refcount_balance",
         "field_reclaim",
         "drop_insertion",

@@ -61,9 +61,10 @@ use axle_hir::visitor::{
 use axle_hir::NodeBuilder;
 use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
-    HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator,
+    HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, ParamId,
+    ParamRcConvention,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The single classifier of "a binding whose strong refcount this pass
 /// balances with a `RefcountInc`". It must stay exactly equal to the
@@ -99,9 +100,23 @@ pub fn run(program: &mut HirProgram) {
 fn rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
     let local_tys: HashMap<LocalId, HirType> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
+    // Parameters stamped `Borrows` by `param_rc_convention`: proven
+    // non-retaining (they escape through no channel — no field/element store
+    // among them) and caller-dominated, so their would-be co-ownership inc is
+    // net-zero and elided here. The non-retention proof guarantees such a
+    // parameter never reaches a store / alias source below, so this set only
+    // ever *confirms* the elision — it pairs one-for-one with the identical
+    // skip the codegen refcount emitter applies to a `Borrows`-param operand.
+    let borrows_params: HashSet<ParamId> = f
+        .params
+        .iter()
+        .filter(|p| p.rc_convention == ParamRcConvention::Borrows)
+        .map(|p| p.id)
+        .collect();
     let mut walker = Walker {
         ids,
         local_tys: &local_tys,
+        borrows_params: &borrows_params,
     };
     walker.rewrite_block(&mut f.body);
 }
@@ -111,6 +126,9 @@ struct Walker<'a> {
     /// `LocalId → type` lookup for the alias/reassign balancing. A map so
     /// the per-`VariableDecl`/`Assign` lookup is O(1), not a linear scan.
     local_tys: &'a HashMap<LocalId, HirType>,
+    /// Parameters stamped `Borrows` (proven non-retaining + caller-dominated),
+    /// whose co-ownership inc is elided. See [`rewrite_function`].
+    borrows_params: &'a HashSet<ParamId>,
 }
 
 impl axle_hir::NodeBuilder for Walker<'_> {
@@ -181,6 +199,17 @@ impl<'a> Walker<'a> {
         // effectful-alias case, a leak rather than a double-free.
         if !src.is_read_only_expr() {
             return None;
+        }
+        // A `Borrows` parameter is proven non-retaining: the callee never
+        // co-owns it, so its would-be store inc is net-zero and elided. The
+        // non-retention proof guarantees a `Borrows` parameter never reaches
+        // a store / alias source, so this only *confirms* the elision; the
+        // codegen refcount emitter applies the identical skip to a bare
+        // `Borrows`-param operand, keeping the two sides in lockstep.
+        if let HirExprKind::Param(id) = &src.kind {
+            if self.borrows_params.contains(id) {
+                return None;
+            }
         }
         // The leaf local must itself be a strong-refcount binding this
         // pass balances (`HeapShared` or `Nullable<HeapShared>`); a
@@ -731,5 +760,70 @@ mod tests {
             prog.functions[0].body.result.as_ref().map(|r| &r.kind),
             Some(HirExprKind::Assign(_))
         ));
+    }
+
+    fn shared_param(id: u32, conv: ParamRcConvention) -> axle_hir::HirParameter {
+        let mut p = axle_hir::HirParameter::new(
+            ParamId::new(id),
+            format!("p{id}"),
+            shared_ty(),
+            axle_common::OwnershipKind::Borrowed,
+            sp(),
+        );
+        p.rc_convention = conv;
+        p
+    }
+
+    fn param_expr(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared_ty(),
+            HirExprKind::Param(ParamId::new(id)),
+        )
+    }
+
+    /// Run the pass on a one-function program with a single `Shared`
+    /// parameter and a `local#0.field = param` co-ownership store.
+    fn run_on_param_store(conv: ParamRcConvention) -> HirProgram {
+        let store = field_store_assign(param_expr(1));
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            params: vec![shared_param(1, conv)],
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![HirStmt::new(HirStmtKind::Expression(store), sp())], sp()),
+            locals: vec![local(0, HirType::HeapOwned(Box::new(HirType::Unit)))],
+            span: sp(),
+            ..Default::default()
+        });
+        run(&mut prog);
+        prog
+    }
+
+    /// A `Consumes` `Shared` parameter co-owned into a field is
+    /// ref-incremented — the field's `synth_dtor` decrements it, so the
+    /// store inc balances the teardown dec (the default, unchanged path).
+    #[test]
+    fn test_balance_consumes_param_field_store_emits_inc() {
+        let prog = run_on_param_store(ParamRcConvention::Consumes);
+        assert_eq!(
+            count_incs(&prog.functions[0].body),
+            1,
+            "a Consumes Shared param co-owned into a field must be ref-incremented"
+        );
+    }
+
+    /// A `Borrows` `Shared` parameter's co-ownership inc is elided: the
+    /// stamp proves it non-retaining, so `refcount_balance` reads the
+    /// convention and skips the inc it would otherwise emit at the store.
+    #[test]
+    fn test_balance_borrows_param_field_store_skips_inc() {
+        let prog = run_on_param_store(ParamRcConvention::Borrows);
+        assert_eq!(
+            count_incs(&prog.functions[0].body),
+            0,
+            "a Borrows Shared param must not be ref-incremented — the pair is net-zero"
+        );
     }
 }

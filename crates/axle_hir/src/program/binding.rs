@@ -62,6 +62,43 @@ pub enum ContainerMove {
     Consumes,
 }
 
+/// The per-parameter refcount calling convention for a strong-refcounted
+/// `Shared<T>` (`HeapShared` / `Nullable<HeapShared>`) argument — whether the
+/// callee **retains** its argument (co-owns it past return) or merely
+/// **borrows** it for the duration of the call.
+///
+/// The default is [`Consumes`](ParamRcConvention::Consumes): a callee is
+/// assumed to take co-ownership (store the reference into a field / element,
+/// return it, spawn it, …), so the caller passes an owned reference and every
+/// balancing `RefcountInc` the store side needs is emitted. This is the sound
+/// floor — a HIR built without the stamping pass, or a param whose retention
+/// cannot be ruled out, keeps `Consumes` and every refcount node stays in
+/// place.
+///
+/// [`Borrows`](ParamRcConvention::Borrows) is a *downgrade* stamped by
+/// `hir_passes::param_rc_convention` **only** when the callee provably never
+/// retains the argument (it escapes through no channel — no field / element
+/// store, return, throw, `spawn`, closure capture, `own ↔ Shared` transition,
+/// address-of, or pass to a retaining callee) **and** every call site passes a
+/// reference that dominates the call (a stable caller binding that outlives
+/// it). Under those two proofs the callee's would-be inc-on-retain /
+/// dec-on-owning-path is net-zero, so `refcount_balance` and the codegen
+/// refcount emitter skip it on both sides. A wrong `Borrows` is a
+/// use-after-free — the skipped dec frees a still-referenced block — so the
+/// stamp is only ever applied on the proof, never on the absence of evidence.
+/// A two-variant enum, not a `bool` (CONV-015).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ParamRcConvention {
+    /// The callee may co-own the argument past return — the sound default.
+    /// Every refcount node the retain / release accounting needs is emitted.
+    #[default]
+    Consumes,
+    /// The callee provably borrows the argument for the call only, and both
+    /// the non-retention and caller-dominance proofs held — the net-zero
+    /// inc/dec pair is elided on both sides.
+    Borrows,
+}
+
 /// One parameter of a function — resolved name, type, ownership, id.
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirParameter {
@@ -75,6 +112,14 @@ pub struct HirParameter {
     /// rewrite, read only by the E0501 consume site. See [`ContainerMove`].
     #[serde(default)]
     pub container_move: ContainerMove,
+    /// The refcount calling convention for a strong-refcounted `Shared<T>`
+    /// argument — `Consumes` (the sound default: the callee may co-own it) or
+    /// `Borrows` (proven non-retaining + caller-dominated, so the net-zero
+    /// refcount pair is elided). Stamped by `hir_passes::param_rc_convention`,
+    /// read by `refcount_balance` and the codegen refcount emitter. See
+    /// [`ParamRcConvention`].
+    #[serde(default)]
+    pub rc_convention: ParamRcConvention,
     /// Storage class decided by sema's `slot_class_annotate` pass.
     /// See [`SlotClass`].
     pub slot_class: SlotClass,

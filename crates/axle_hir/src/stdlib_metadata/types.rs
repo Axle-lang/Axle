@@ -36,7 +36,13 @@ use std::sync::OnceLock;
 /// wire format, so a stale v17 blob must be rejected — never read short (which
 /// would mis-decode a loop body and, via a dropped precheck, un-guard an
 /// index).
-pub const CURRENT_SCHEMA_VERSION: u32 = 18;
+///
+/// v19: the `Shared<T>` borrows/consumes calling convention added
+/// `HirParameter::rc_convention` (`ParamRcConvention`). One more positional
+/// field on the serialized parameter shape (reached through a class's
+/// `default_body` / `generic_body` `HirFunction`) shifts the bincode wire
+/// format, so a stale v18 blob must be rejected — never read short.
+pub const CURRENT_SCHEMA_VERSION: u32 = 19;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.

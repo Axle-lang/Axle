@@ -19,6 +19,7 @@ pub mod inline_trivial;
 pub mod licm;
 pub mod materialize_temps;
 pub mod monotonic_break;
+pub mod param_rc_convention;
 pub mod peephole;
 pub mod pipeline;
 pub mod prim_bound_dispatch;

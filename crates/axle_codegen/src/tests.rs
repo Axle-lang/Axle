@@ -292,6 +292,7 @@ fn with_opt_level_o2_strips_redundant_alloca() {
             slot_class: axle_hir::SlotClass::Direct,
             abi_attrs: axle_hir::ParamAbiAttrs::default(),
             container_move: Default::default(),
+            rc_convention: Default::default(),
         }],
         return_type: HirType::I32,
         body: HirBlock::new(

@@ -25,7 +25,9 @@ mod type_def;
 
 pub use alloc_strategy::{HirAllocStrategy, MallocRuntimeCheck};
 pub use analyses_run::AnalysesRun;
-pub use binding::{ContainerMove, HirLocal, HirParameter, ParamAbiAttrs, SlotClass};
+pub use binding::{
+    ContainerMove, HirLocal, HirParameter, ParamAbiAttrs, ParamRcConvention, SlotClass,
+};
 pub use dispatch_tables::{ImplSelfMethod, TraitBoxRow, TraitDefaultImpl, WhenMethod};
 pub use function::{
     FpMode, HirFunction, HirFunctionKind, HirLambda, InlineHint, IntrinsicLowering,

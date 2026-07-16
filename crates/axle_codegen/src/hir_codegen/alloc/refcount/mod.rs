@@ -53,7 +53,7 @@ use axle_codegen_kernel::expect_int;
 use axle_common::abi::fn_name;
 use axle_common::abi::{REFCOUNT_DEC_UNDERFLOW_MSG, REFCOUNT_INC_OVERFLOW_MSG};
 use axle_common::limits::SHARED_HEADER_SIZE;
-use axle_hir::{HirExpr, RefcountAtomicity, TypeId};
+use axle_hir::{HirExpr, HirExprKind, ParamRcConvention, RefcountAtomicity, TypeId};
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::{AtomicOrdering, AtomicRMWBinOp, IntPredicate};
@@ -173,6 +173,20 @@ pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
+    // A `Borrows` parameter is proven non-retaining + caller-dominated by
+    // `hir_passes::param_rc_convention`, so its co-ownership inc is net-zero.
+    // Read the stamped convention off the parameter and skip the count bump,
+    // returning the pointer unchanged — the codegen half of the elision
+    // `refcount_balance` already applies to a `Borrows`-param store source
+    // (sema decides, codegen reads).
+    if let HirExprKind::Param(pid) = &inner.kind {
+        if cg
+            .current_param(*pid)
+            .is_some_and(|p| p.rc_convention == ParamRcConvention::Borrows)
+        {
+            return Ok(val);
+        }
+    }
     let ptr = val.expect_pointer("refcount_inc")?;
     let nullability = PointerNullability::of(&inner.ty);
     emit_refcount_inc_ptr(cg, atomicity, ptr, nullability)?;
@@ -251,6 +265,18 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
+    // A `Borrows` parameter is proven non-retaining, so it never received a
+    // co-ownership inc — its matching dec is net-zero and elided, pairing
+    // with the `refcount_balance` skip. Read the stamped convention and
+    // return the pointer without touching the count / drop diamond.
+    if let HirExprKind::Param(pid) = &inner.kind {
+        if cg
+            .current_param(*pid)
+            .is_some_and(|p| p.rc_convention == ParamRcConvention::Borrows)
+        {
+            return Ok(val);
+        }
+    }
     let ptr = val.expect_pointer("refcount_dec")?;
     let nullability = PointerNullability::of(&inner.ty);
     emit_refcount_dec_with_drop(cg, ptr, class_id, atomicity, nullability)?;
