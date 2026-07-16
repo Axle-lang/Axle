@@ -36,6 +36,8 @@ pub mod shared_obj;
 #[allow(unsafe_code)]
 #[path = "concurrency/coro/mod.rs"]
 pub mod coro;
+#[path = "concurrency/coro_round.rs"]
+pub(crate) mod coro_round;
 #[path = "concurrency/coro_scheduler.rs"]
 pub(crate) mod coro_scheduler;
 #[allow(unsafe_code)]

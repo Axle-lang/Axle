@@ -14,7 +14,8 @@
 use axle_common::lang::exception_name as exception_class_name;
 use std::time::{Duration, Instant};
 
-use crate::coro_scheduler::{park_idle, park_idle_until, run_one_round};
+use crate::coro_round::run_one_round;
+use crate::coro_scheduler::{park_idle, park_idle_until};
 use crate::task_table::TaskEntry;
 use crate::thread::tasks;
 
