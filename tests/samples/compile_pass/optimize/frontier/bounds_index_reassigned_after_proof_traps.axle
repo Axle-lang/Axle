@@ -14,7 +14,9 @@
 // the wrong way; any other exit means the elision outlived its proof.
 fn main() : i32 {
     let a : i32[] = [10, 20, 30, 40];
-    let src : i64[] = [2, 40];
+    let src : i64[] = malloc<i64>(2);
+    src[0] = 2;
+    src[1] = 40;
     let i : i64 = src[0];
     if (i >= 0 && i < a.length) {
         // The proof holds for `i` at this point …

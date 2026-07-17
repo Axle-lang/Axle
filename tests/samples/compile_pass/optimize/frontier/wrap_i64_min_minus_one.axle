@@ -12,7 +12,8 @@
 // `one` is an opaque heap load, so `lo` is `i64::MIN` at runtime without being a
 // compile-time constant the subtraction can fold against.
 fn main() : i32 {
-    let xs : i64[] = [1];
+    let xs : i64[] = malloc<i64>(1);
+    xs[0] = 1;
     let one : i64 = xs[0];
     let lo : i64 = (0 - 9223372036854775807 - 1) * one;
     let w : i64 = lo - one;
