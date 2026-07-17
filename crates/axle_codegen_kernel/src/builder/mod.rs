@@ -50,12 +50,15 @@ pub struct FnBuilder<'ctx, 'a> {
 mod arith;
 mod downcast;
 mod fat_ptr;
+mod gep;
 mod ops;
+mod overflow;
 mod phi_seal;
 mod vector;
 
 pub use downcast::{
-    expect_aggregate_struct, expect_float, expect_int, expect_ptr, expect_struct, expect_vector,
+    call_site_basic, expect_aggregate_struct, expect_float, expect_int, expect_ptr, expect_struct,
+    expect_vector,
 };
 pub use fat_ptr::fat_pointer_type;
 pub use phi_seal::PhiSeal;

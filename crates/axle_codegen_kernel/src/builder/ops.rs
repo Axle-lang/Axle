@@ -510,10 +510,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         }
     }
 
-    // General GEPs (`build_gep` / `build_in_bounds_gep`) intentionally stay
-    // in `axle_codegen`: inkwell exposes them as `unsafe`, which this crate
-    // forbids (`#![forbid(unsafe_code)]`). Only the safe `struct_gep` lives
-    // here; arbitrary pointer arithmetic keeps its `// SAFETY:` note there.
+    // The safe field GEP lives here; general pointer arithmetic is the
+    // `unsafe` family in `gep.rs` (inkwell exposes those builders as `unsafe`,
+    // and the in-bounds proof stays the caller's).
 
     /// `true` when `ptr` is null (`ptr == null`).
     ///

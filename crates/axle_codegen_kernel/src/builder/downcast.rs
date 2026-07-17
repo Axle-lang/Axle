@@ -8,11 +8,24 @@
 //! state, only the value.
 
 use inkwell::values::{
-    AggregateValueEnum, BasicValueEnum, FloatValue, IntValue, PointerValue, StructValue,
-    VectorValue,
+    AggregateValueEnum, BasicValueEnum, CallSiteValue, FloatValue, IntValue, PointerValue,
+    StructValue, ValueKind, VectorValue,
 };
 
 use super::{IrError, IrResult};
+
+/// Reduce a call site to the value it produced, or `None` for a void call.
+///
+/// inkwell returns a [`ValueKind`], so every caller that just wants to ask
+/// "did this call produce a value?" would otherwise re-spell the same two-arm
+/// match. Pair it with an [`expect_int`]-family downcast when the callee's
+/// return type is known.
+pub fn call_site_basic(site: CallSiteValue<'_>) -> Option<BasicValueEnum<'_>> {
+    match site.try_as_basic_value() {
+        ValueKind::Basic(v) => Some(v),
+        ValueKind::Instruction(_) => None,
+    }
+}
 
 /// `value` as an integer; `invariant` names the violated expectation on
 /// mismatch.
