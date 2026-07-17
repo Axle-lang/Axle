@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 1
+// A wrapped counter used as an INDEX: the bounds guard must survive the
+// monotonicity argument.
+//
+// `k` starts at `0` and is only ever incremented by a positive step, so it looks
+// like the textbook non-negative induction a bounds proof narrows on. After the
+// second step it is `INT_MIN`. Eliding the guard on "`k` only grows from zero"
+// turns `a[k]` into a GEP two gigabytes below the buffer — a wild access, not a
+// crash the guard would have reported.
+//
+// The step is an opaque heap load, so the wrap happens at runtime and no fold
+// exposes the final value. The access must trap (exit 1).
+fn main() : i32 {
+    let a : i32[4] = i32[4];
+    let xs : i32[] = [1073741824];
+    let step : i32 = xs[0];
+    let k : i32 = 0;
+    let i : i32 = 0;
+    while (i < 2) {
+        k = k + step;
+        i = i + 1;
+    }
+    // `k` is INT_MIN — negative, despite only ever being incremented.
+    return a[k];
+}

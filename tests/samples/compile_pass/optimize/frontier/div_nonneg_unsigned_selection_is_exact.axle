@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// The nonneg→unsigned selection FIRING, and staying value-exact.
+//
+// `i` is a `for`-of induction over `0..10`, so both `i / 3` and `i % 3` have a
+// dividend proven `>= 0` against a positive literal divisor: the pair lowers
+// unsigned. Signed and unsigned division coincide exactly when both operands
+// are non-negative, which is the whole justification for the swap — so the
+// identity `(i / 3) * 3 + (i % 3) == i` must hold for every `i`.
+//
+// This is the positive control for the two zero-divisor trap samples: the
+// selection itself is sound, and only the guard clause it may NOT carry with
+// it is at issue.
+fn main() : i32 {
+    let sum : i64 = 0;
+    for (i of 0..10) {
+        sum = sum + (i / 3) * 3 + (i % 3);
+    }
+    // The summand reconstructs `i` exactly, so the sum is 0+1+…+9 = 45.
+    if (sum != 45) { return 1; }
+    return 0;
+}

@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 1
+// The exact reason `hir_analyses::div_guard` refuses a variable divisor, made
+// executable.
+//
+// `d` starts at `0`, is only ever incremented by a strictly positive step, and
+// is therefore "monotone increasing" by any syntactic reading — the shape a
+// tempting extension of the divisor proof would accept as `>= 1` after the
+// first step. Two's complement walks it through 2^30, INT_MIN, -2^30 and then
+// exactly `0`, at which point the elided guard would have been the only thing
+// between the program and a division by zero.
+//
+// The first three iterations divide fine (100 / a large-magnitude divisor is 0);
+// the fourth must trap (exit 1). Reaching `return 7` means the guard was
+// dropped on a proof that a wrap invalidates.
+fn main() : i32 {
+    let xs : i32[] = [1073741824, 100];
+    let step : i32 = xs[0];
+    let n : i32 = xs[1];
+    let d : i32 = 0;
+    let acc : i32 = 0;
+    let i : i32 = 0;
+    while (i < 4) {
+        // d walks 2^30, INT_MIN, -2^30, 0.
+        d = d + step;
+        acc = acc + n / d;
+        i = i + 1;
+    }
+    return 7;
+}

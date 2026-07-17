@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// Axle integers wrap in two's complement — `INT_MAX + 1` is `INT_MIN`, not
+// poison and not a widened `2147483648`.
+//
+// This is the fact every interval analysis in the compiler has to respect: an
+// `i32` local's range is never "grows without bound", it is "wraps within the
+// type". An `add nsw` (or a range lattice with no wrap edge) would conclude the
+// sum is `>= 0` here, and the assertion below is exactly that conclusion being
+// false.
+//
+// The operands are opaque heap loads, so the add is emitted rather than folded
+// — a literal `2147483647 + 1` would be widened to `i64` at sema and never
+// reach a 32-bit instruction.
+fn main() : i32 {
+    let xs : i32[] = [2147483647, 1];
+    let m : i32 = xs[0];
+    let one : i32 = xs[1];
+    let w : i32 = m + one;
+    if (w != 0 - 2147483647 - 1) { return 1; }
+    // The sum of two positive i32s is negative. Any analysis that assumes
+    // otherwise is unsound on this line.
+    if (w >= 0) { return 2; }
+    return 0;
+}

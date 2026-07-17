@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// The frontier: an in-loop `new` published to a FIELD of an outer object must
+// keep one address per iteration.
+//
+// `h.cur = new Cell(i)` hands the iteration's object to a slot that outlives the
+// loop body, and the NEXT iteration reads it back through `h.cur.v`. Stack
+// promotion cannot honour that: it gives the whole loop one reused entry-block
+// alloca, so iteration i+1's `new Cell(i+1)` re-initialises the very storage
+// `h.cur` points at, before the read. The loop would then always observe the
+// CURRENT object and `acc` would come out 15 (1+2+3+4+5) instead of 10 — a
+// silently wrong value, not a crash.
+//
+// The escape collector must peel the write target to its receiver and mark the
+// allocation escaping, exactly as it does for a read through a field. The
+// object stays heap-resident, `field_reclaim` frees each superseded `Cell` after
+// the read that consumes it, and every `new` gets a distinct address.
+//
+// Exit 0 proves the cross-iteration read sees the PREVIOUS object.
+class Cell {
+    v : i64;
+    constructor(v : i64) { self.v = v; }
+}
+
+class Holder {
+    cur : Cell;
+    constructor(own c : Cell) { self.cur = c; }
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder(new Cell(0));
+    let acc : i64 = 0;
+    let i : i64 = 1;
+    while (i <= 5) {
+        // Reads the object the PREVIOUS iteration published: the seed Cell(0)
+        // on the first pass, then Cell(1)…Cell(4).
+        acc = acc + h.cur.v;
+        h.cur = new Cell(i);
+        i = i + 1;
+    }
+    // 0 + 1 + 2 + 3 + 4 = 10.
+    if (acc != 10) {
+        return 1;
+    }
+    return 0;
+}

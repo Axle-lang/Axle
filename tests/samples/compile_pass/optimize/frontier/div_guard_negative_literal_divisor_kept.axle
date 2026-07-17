@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// A NEGATIVE literal divisor is a literal, but not a positive one — the
+// frontier of the `divisor >= 1` proof.
+//
+// `-3` is fixed at compile time and can never be `0`, yet the proof rejects it
+// because it does not rule out the `INT_MIN / -1` shape family the guard also
+// covers. The constant-divisor strength reduction still applies (`|d| >= 2`
+// reduces to a magic multiply, negative `d` included), and that sequence must
+// be exact for EVERY input — `INT_MIN` most of all, since it is the value a
+// sloppy magic-multiply derivation gets wrong.
+//
+// The dividends are opaque heap `i32[]` loads so the divisions survive to the
+// binary; every expected value below is traced by hand.
+fn main() : i32 {
+    let xs : i32[] = [1, 7];
+    let one : i32 = xs[0];
+    let seven : i32 = xs[1];
+    let lo : i32 = (0 - 2147483647 - 1) * one;
+    let n : i32 = 0 - seven;
+
+    // 2147483648 / 3 = 715827882.66… → 715827882; neg/neg is positive.
+    if (lo / -3 != 715827882) { return 1; }
+    // INT_MIN - (-3 * 715827882) = -2147483648 + 2147483646 = -2.
+    if (lo % -3 != 0 - 2) { return 2; }
+    // -7 = -3*2 + (-1): quotient truncates toward zero, remainder follows the
+    // dividend.
+    if (n / -3 != 2) { return 3; }
+    if (n % -3 != 0 - 1) { return 4; }
+    return 0;
+}

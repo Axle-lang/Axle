@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 40
+// The other side of the off-by-one frontier: `a.length - 1` is the LAST valid
+// index, and must not be treated as out of range.
+//
+// The companion of `bounds_index_equals_length_traps.axle`: an elision keyed
+// one notch too tight — or a guard that compares against `length - 1` with the
+// wrong predicate — rejects the final element of every array. That failure mode
+// is a trap (exit 1), not a wrong value, so it is invisible to any sample that
+// only ever indexes the middle of a buffer.
+//
+// Returns `a[3] == 40`.
+fn main() : i32 {
+    let a : i32[] = [10, 20, 30, 40];
+    let i : i64 = a.length - 1;
+    return a[i];
+}

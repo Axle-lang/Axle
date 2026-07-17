@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// The case where the div/mod guard elision legitimately FIRES.
+//
+// `hir_analyses::div_guard` accepts exactly one shape: a divisor that is a
+// positive integer literal (`>= 1`). Its value is fixed at compile time and
+// cannot wrap, so BOTH failing shapes of the signed guard are impossible at
+// once — `divisor == 0` and `divisor == -1 && dividend == INT_MIN`. The whole
+// guard is dead and codegen drops it.
+//
+// The dividends are read out of a heap `i32[]`, so they are opaque: not a
+// literal, not a provable induction. The quotients therefore reach a real
+// instruction rather than folding away, and this sample asserts the elided
+// guard did not change the answer — including for a negative dividend, where
+// truncation runs toward zero.
+fn main() : i32 {
+    let xs : i32[] = [100, 0 - 100];
+    let pos : i32 = xs[0];
+    let neg : i32 = xs[1];
+
+    // 100 = 3*33 + 1
+    if (pos / 3 != 33) { return 1; }
+    if (pos % 3 != 1) { return 2; }
+    // -100 = 3*(-33) + (-1) — truncation toward zero, remainder follows the
+    // dividend's sign.
+    if (neg / 3 != 0 - 33) { return 3; }
+    if (neg % 3 != 0 - 1) { return 4; }
+    // Divisor 1 is the smallest literal the proof accepts.
+    if (pos / 1 != 100) { return 5; }
+    if (pos % 1 != 0) { return 6; }
+    return 0;
+}
