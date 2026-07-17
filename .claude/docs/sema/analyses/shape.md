@@ -34,6 +34,14 @@ conditional or partial write leaves `ctor_inits_all = false`, so the
 memset is kept (conservative, never a correctness risk). `zero_init`
 must therefore run after `ctor_init`.
 
+Only a write that *dominates* the constructor's exit counts. The tally
+stops at the first `return` / `throw` — whether it sits at the top level
+or hidden inside a branch (`if (early) { return; }`) — because a field
+written after an early exit is skipped on that path, and counting it
+would drop the memset the early-exit path still needs. So a constructor
+whose last `self.f = v` follows a conditional early return stays
+`false`.
+
 ## `loop_shape.rs`
 
 Walks every `for-of` body and stamps a single bool:

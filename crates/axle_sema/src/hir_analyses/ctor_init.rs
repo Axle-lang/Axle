@@ -12,12 +12,16 @@
 //! statements plus its trailing expression ([`axle_hir::HirBlock::result`],
 //! where lowering parks a constructor's final `self.x = v` because a
 //! block's last expression is its value). An `if cond { self.x = 1; }`
-//! does NOT mark the ctor as total. Class hierarchies (`base` set) and
-//! zero-field types always stay `false` — initialising a base requires
+//! does NOT mark the ctor as total. A `return` / `throw` — top-level or
+//! hidden inside a branch — ends the tally: writes after an early exit do
+//! not dominate the constructor's exit, so counting them would skip a
+//! memset the early-exit path still needs. Class hierarchies (`base` set)
+//! and zero-field types always stay `false` — initialising a base requires
 //! recursing into the base ctor, which the simple pattern doesn't model.
 
+use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirLValue, HirProgram,
+    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirLValue, HirProgram, HirStmt,
     HirStmtKind, HirTypeDef,
 };
 
@@ -85,6 +89,16 @@ fn body_writes_every_field(body: &HirBlock, class: axle_hir::TypeId, field_count
             tail_runs = false;
             break;
         }
+        // A control-flow statement (an `if`, a loop, a `try`) that hides a
+        // nested `return` / `throw` opens an early-exit path. Every field
+        // write that lexically follows it — and the trailing expression —
+        // no longer dominates the ctor's exit: the early-exit path skips
+        // them, so their memset must survive. Stop the tally here exactly
+        // as a top-level terminator does.
+        if contains_early_exit(stmt) {
+            tail_runs = false;
+            break;
+        }
         let HirStmtKind::Expression(expr) = &stmt.kind else {
             continue;
         };
@@ -99,6 +113,37 @@ fn body_writes_every_field(body: &HirBlock, class: axle_hir::TypeId, field_count
         }
     }
     written.iter().all(|w| *w)
+}
+
+/// `true` when `stmt`'s subtree contains a `return` / `throw`.
+///
+/// Used to detect an early exit hidden inside a control-flow statement so
+/// the ctor-init tally can stop counting writes that no longer dominate the
+/// constructor's exit. A `return` inside a nested lambda body is not the
+/// constructor's exit, so a false positive there only keeps a memset the
+/// optimisation could have skipped — the conservative direction.
+fn contains_early_exit(stmt: &HirStmt) -> bool {
+    let mut probe = EarlyExitProbe { found: false };
+    probe.visit_stmt(stmt);
+    probe.found
+}
+
+/// Flags the first `return` / `throw` statement in the walked subtree.
+struct EarlyExitProbe {
+    found: bool,
+}
+
+impl HirVisit for EarlyExitProbe {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if self.found {
+            return;
+        }
+        if matches!(stmt.kind, HirStmtKind::Return(_) | HirStmtKind::Throw(_)) {
+            self.found = true;
+            return;
+        }
+        walk_hir_stmt(self, stmt);
+    }
 }
 
 /// Tally `expr` into `written` when it is a direct `self.<field> = …`
@@ -138,11 +183,34 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirFunctionKind,
-        HirLValue, HirNodeId, HirParameter, HirStmt, HirStmtKind, HirType, ParamId, TypeId,
+        HirIfStmt, HirLValue, HirNodeId, HirParameter, HirStmt, HirStmtKind, HirType, ParamId,
+        TypeId,
     };
 
     fn sp() -> Span {
         Span::new(0, 1)
+    }
+
+    /// `if (true) { return; }` — a `return` hidden one level down, the
+    /// shape a straight-line terminator scan misses.
+    fn if_true_returns() -> HirStmt {
+        let cond = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: cond,
+                then_block: HirBlock::new(
+                    vec![HirStmt::new(HirStmtKind::Return(None), sp())],
+                    sp(),
+                ),
+                else_arm: None,
+            }),
+            sp(),
+        )
     }
 
     fn ctor_with_body(class: TypeId, body: HirBlock) -> HirFunction {
@@ -338,6 +406,78 @@ mod tests {
         prog.push_function(ctor_with_body(class, body));
         run(&mut prog);
         assert!(!prog.functions[0].ctor_inits_all);
+    }
+
+    /// A `return` hidden inside an `if` opens an early-exit path: the
+    /// later top-level `self.f1 = …` does not run on that path, so it must
+    /// not count. A scan that only recognises a *top-level* terminator
+    /// misses the nested one, stamps the ctor total, and skips the memset
+    /// that field 1 still needs — an uninitialised read at runtime.
+    #[test]
+    fn ctor_field_write_after_nested_return_stays_false() {
+        let mut prog = HirProgram::new();
+        let class = make_class(&mut prog, 2);
+        let body = HirBlock::new(
+            vec![
+                assign_self_field(class, 0, lit(1)),
+                if_true_returns(),
+                assign_self_field(class, 1, lit(2)),
+            ],
+            sp(),
+        );
+        prog.push_function(ctor_with_body(class, body));
+        run(&mut prog);
+        assert!(!prog.functions[0].ctor_inits_all);
+    }
+
+    /// The same early exit, but the surviving write lands in the tail
+    /// expression (`body.result`) — the position a ctor's final
+    /// `self.f = v` parks in. Counting the tail past a nested `return`
+    /// is the exact shape that reads uninitialised on the early path.
+    #[test]
+    fn ctor_tail_expr_after_nested_return_stays_false() {
+        let mut prog = HirProgram::new();
+        let class = make_class(&mut prog, 2);
+        let body = block_with_tail(
+            vec![assign_self_field(class, 0, lit(1)), if_true_returns()],
+            assign_self_field_expr(class, 1, lit(2)),
+        );
+        prog.push_function(ctor_with_body(class, body));
+        run(&mut prog);
+        assert!(!prog.functions[0].ctor_inits_all);
+    }
+
+    /// The optimisation must survive an `if` that hides no early exit: a
+    /// constructor whose branches write no field (a pure side-effect guard)
+    /// still counts its top-level writes and stays total.
+    #[test]
+    fn ctor_if_without_return_still_counts_top_level_writes() {
+        let mut prog = HirProgram::new();
+        let class = make_class(&mut prog, 2);
+        let empty_if = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    HirType::Bool,
+                    HirExprKind::BoolLiteral(true),
+                ),
+                then_block: HirBlock::empty(sp()),
+                else_arm: None,
+            }),
+            sp(),
+        );
+        let body = HirBlock::new(
+            vec![
+                assign_self_field(class, 0, lit(1)),
+                empty_if,
+                assign_self_field(class, 1, lit(2)),
+            ],
+            sp(),
+        );
+        prog.push_function(ctor_with_body(class, body));
+        run(&mut prog);
+        assert!(prog.functions[0].ctor_inits_all);
     }
 
     #[test]

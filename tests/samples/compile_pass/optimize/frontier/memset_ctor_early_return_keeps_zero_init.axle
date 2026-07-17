@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// The case a straight-line "writes every field" scan gets wrong: a field
+// written only *after* an early `return`.
+//
+// `self.b = 2` is a top-level write, so a scan that walks statements in order
+// counts it — but the `return` hidden inside `if (early)` skips it on the
+// early path. Marking `Box` total on that evidence drops the `memset(self, 0)`
+// and leaves `b` uninitialised whenever the ctor returns early. `early` comes
+// from an opaque heap load so the branch is really taken at runtime and the
+// object cannot be folded to a constant; the only thing that makes `bx.b` read
+// `0` rather than allocator garbage is the memset the analysis must keep.
+//
+// The value assertion is the whole test: for an `i32` field a stale read is
+// silent, and for a pointer field it is a `free(garbage)`.
+class Box {
+    a : i32;
+    b : i32;
+
+    constructor(early : bool) {
+        self.a = 1;
+        if (early) { return; }
+        self.b = 2;
+    }
+}
+
+fn main() : i32 {
+    let flag : i32[] = malloc<i32>(1);
+    flag[0] = 1;
+    let bx : Box = new Box(flag[0] != 0);
+    if (bx.a != 1) { return 1; }
+    if (bx.b != 0) { return 2; }
+    return 0;
+}
