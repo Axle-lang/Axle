@@ -4,14 +4,18 @@
  * All hash functions below are pure Axle. Byte iteration goes
  * through the `__string_byte_at` / `__string_byte_len` compiler
  * builtins (`crates/axle_codegen/.../builtins/strings.rs`), which
- * lower to inline `gep i8 + load i8` and an open-coded strlen
- * loop with no FFI hop. Reserved-prefix names so user code can't
- * reach them by bare name — `s.byteAt(i)` / the `s.length` property stay on
- * their FFI shims because those carry codepoint-aware semantics
- * (UTF-8 counting, bounds-checked -1 on OOB) the inline lowering
- * doesn't reproduce; the byte-level form here is specifically for
- * hash hot loops where every byte counts and the iteration bound
- * already enforces validity.
+ * lower to an inline `gep i8 + load i8` and an O(1) read of the
+ * string's `i64` length header. Reserved-prefix names so user code
+ * can't reach them by bare name — `s.byteAt(i)` / the `s.length`
+ * property stay on their FFI shims because those carry
+ * codepoint-aware semantics (UTF-8 counting, bounds-checked -1 on
+ * OOB) the inline lowering doesn't reproduce; the byte-level form
+ * here is specifically for hash hot loops where every byte counts
+ * and the iteration bound already enforces validity.
+ *
+ * The length header spans the whole buffer, so these hashes cover
+ * every byte a string holds — an interior NUL is hashed like any
+ * other byte rather than ending the digest.
  */
 
 // ─── Content hashes — fast, deterministic mixers ──────────────
