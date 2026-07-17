@@ -33,7 +33,7 @@ What sema guarantees when it hands a `HirProgram` to codegen.
 - No need to re-typecheck. All types are correct.
 - No need to re-resolve ids. All `TypeId`/`FunctionId` are valid.
 - Expr/stmt dispatchers have **no** wildcard — adding a HIR variant breaks compilation until handled.
-- Shapes codegen can't lower are rejected upstream by sema's `unsupported_features` check with a span (E0700-family); any residual `CodegenError::Unsupported` site is an explicit loud-fail (never silent) and is capped by `tools/check_unsupported_in_codegen.sh`.
+- Shapes codegen can't lower are rejected upstream by sema's `unsupported_features` check with a span (E0700-family); any residual `CodegenError::Unsupported` site is an explicit loud-fail (never silent) and is capped by `tools/watchdogs/check_unsupported_in_codegen.sh`.
 
 ## What can still reach codegen malformed
 

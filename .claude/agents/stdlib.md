@@ -103,10 +103,10 @@ Toute binding foreign passe par `ffi/` ; les `as ptr` sont confinés à `unsafe`
 
 ```bash
 cargo run -p axle_cli -- build tests/samples/compile_pass/stdlib/<…>.axle -o /tmp/s && /tmp/s
-bash tools/check_single_libc_binding.sh
-bash tools/check_facade_delegates.sh
-bash tools/check_no_raw_ptr_outside_unsafe.sh
-bash tools/check_no_vestigial_handle.sh
+bash tools/watchdogs/check_single_libc_binding.sh
+bash tools/watchdogs/check_facade_delegates.sh
+bash tools/watchdogs/check_no_raw_ptr_outside_unsafe.sh
+bash tools/watchdogs/check_no_vestigial_handle.sh
 cargo test --workspace
 ```
 

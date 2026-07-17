@@ -18,7 +18,7 @@
 
 ### `class System` (static facade)
 
-Same names as the free fns; each method is a same-file pure-Axle delegation to the free fn of the same name (no `native fn` inside the façade — enforced by `tools/check_facade_delegates.sh`).
+Same names as the free fns; each method is a same-file pure-Axle delegation to the free fn of the same name (no `native fn` inside the façade — enforced by `tools/watchdogs/check_facade_delegates.sh`).
 
 ## `std/system/process`
 

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Report every Rust source file in `crates/` that exceeds the
 # review-friendliness threshold. Distinct from
-# `tools/check_file_lengths.sh` which enforces a hard cap — this
+# `tools/watchdogs/check_file_lengths.sh` which enforces a hard cap — this
 # script is informational: it surfaces candidates for splitting so
 # a maintainer can decide which ones warrant a real refactor.
 #
 # Usage:
-#   bash tools/report_large_files.sh                # default 450
-#   bash tools/report_large_files.sh 600            # custom threshold
-#   bash tools/report_large_files.sh 450 src/      # custom root
+#   bash tools/watchdogs/report_large_files.sh                # default 450
+#   bash tools/watchdogs/report_large_files.sh 600            # custom threshold
+#   bash tools/watchdogs/report_large_files.sh 450 src/      # custom root
 #
 # Output columns:
 #   total_lines  prod_lines  test_lines  path

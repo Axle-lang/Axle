@@ -8,8 +8,8 @@ lattice means, what IR to emit) stays in the L2/L3 consumer. This is
 rule **R-09** (see [`crate-layout.md`](crate-layout.md)): the kernels
 depend only on `axle_common` (`axle_sema_kernel`) or `inkwell`
 (`axle_codegen_kernel`), and reference no Axle domain type
-(`HirProgram`, `HirExpr`, `AxleType`, …). `tools/check_l0_purity.sh`
-greps their sources and manifests; `tools/check_layers.sh` pins the
+(`HirProgram`, `HirExpr`, `AxleType`, …). `tools/watchdogs/check_l0_purity.sh`
+greps their sources and manifests; `tools/watchdogs/check_layers.sh` pins the
 forbidden edges.
 
 Why a kernel at all: the loop, the timing, the convergence, the φ-seal

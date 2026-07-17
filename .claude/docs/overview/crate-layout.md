@@ -41,7 +41,7 @@
 ## Architectural rules (R-01 … R-09)
 
 ### R-01 — Zero circular dependencies
-`tools/check_layers.sh` validates in CI. `Cargo.toml` files only mention crates of layer ≤ their own. The script also pins `axle_project`'s edges: it must not depend on `axle_sema`, `axle_codegen`, `axle_runtime`, `axle_cli`, or `axle_lsp` — project resolution stops at the parser.
+`tools/watchdogs/check_layers.sh` validates in CI. `Cargo.toml` files only mention crates of layer ≤ their own. The script also pins `axle_project`'s edges: it must not depend on `axle_sema`, `axle_codegen`, `axle_runtime`, `axle_cli`, or `axle_lsp` — project resolution stops at the parser.
 
 ### R-02 — L2 = pure functions
 No disk/network I/O, no mutable global state, no `process::exit`. Diagnostics are returned.
@@ -68,7 +68,7 @@ Never `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` in its `Cargo.toml
 `crate-type = ["staticlib", "rlib"]`. The `staticlib` produces `libaxle_runtime.a`, linked by `axle_codegen::binary` (via `lld`) into every user binary. The `rlib` is also depended on by `axle_cli`, `axle_lsp`, `axle_stdlib` (and, dev-only, the sema / codegen test suites) for shared type definitions (`AxleException`, `marshal::*`, class-name constants consumed by `axle_hir::stdlib_metadata`). What R-08 actually forbids is _string-literaling runtime symbol names on the compiler side_ — those go through `axle_common::abi::*`.
 
 ### R-09 — L0 kernel crates stay Axle-agnostic
-The L0 kernel crates (`axle_sema_kernel`, `axle_codegen_kernel`) hold *mechanism*, not *policy*: a generic pass scheduler, a monotone fixpoint engine, an LLVM IR builder. They depend only on `axle_common` (`axle_sema_kernel`) or `inkwell` (`axle_codegen_kernel`) and reference no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …). `axle_sema` / `axle_codegen` build their policy on top. `tools/check_l0_purity.sh` greps their sources and manifests; `tools/check_layers.sh` pins the forbidden edges. This is what makes the mechanic reusable and testable in isolation from Axle's semantics.
+The L0 kernel crates (`axle_sema_kernel`, `axle_codegen_kernel`) hold *mechanism*, not *policy*: a generic pass scheduler, a monotone fixpoint engine, an LLVM IR builder. They depend only on `axle_common` (`axle_sema_kernel`) or `inkwell` (`axle_codegen_kernel`) and reference no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …). `axle_sema` / `axle_codegen` build their policy on top. `tools/watchdogs/check_l0_purity.sh` greps their sources and manifests; `tools/watchdogs/check_layers.sh` pins the forbidden edges. This is what makes the mechanic reusable and testable in isolation from Axle's semantics.
 
 ## Centralised strings
 

@@ -5,8 +5,8 @@ builds. It owns the machinery a semantic phase repeats; the policy
 (which passes, which order, what a lattice means) stays in `axle_sema`.
 
 Depends only on `axle_common`. References no Axle domain type
-(`HirProgram`, `HirExpr`, …) — enforced by `tools/check_l0_purity.sh`
-(rule R-09) and `tools/check_layers.sh`.
+(`HirProgram`, `HirExpr`, …) — enforced by `tools/watchdogs/check_l0_purity.sh`
+(rule R-09) and `tools/watchdogs/check_layers.sh`.
 
 ## Modules
 

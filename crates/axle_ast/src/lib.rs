@@ -16,7 +16,7 @@ pub use axle_common::{NodeId, VectorizeHint};
 pub use axle_diagnostics::Span;
 // Tokens are NOT re-exported here: making `axle_ast` (L1) depend on
 // `axle_lexer` (L2) would be a layer violation flagged by
-// `tools/check_layers.sh`. Downstream callers must import tokens
+// `tools/watchdogs/check_layers.sh`. Downstream callers must import tokens
 // directly from `axle_lexer`.
 pub use declaration::{
     Annotation, AnnotationArg, ClassDecl, ClassMember, ConstructorDecl, Declaration,

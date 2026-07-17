@@ -23,9 +23,9 @@
 # contains a `"..."` literal.
 #
 # Usage:
-#   bash tools/track_hardcoded_strings.sh           # repo root summary
-#   bash tools/track_hardcoded_strings.sh -v        # + full per-line listing of top file
-#   bash tools/track_hardcoded_strings.sh <root>    # explicit repo root
+#   bash tools/watchdogs/track_hardcoded_strings.sh           # repo root summary
+#   bash tools/watchdogs/track_hardcoded_strings.sh -v        # + full per-line listing of top file
+#   bash tools/watchdogs/track_hardcoded_strings.sh <root>    # explicit repo root
 #
 # This is a TRACKING script, not a CI gate. Exits 0 always.
 

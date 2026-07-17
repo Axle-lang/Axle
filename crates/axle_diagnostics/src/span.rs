@@ -7,7 +7,7 @@
 //!   rooted at a function (`RuntimeSynth`). For backwards
 //!   compatibility, `Span::dummy()` still exists as a deprecated
 //!   shim that produces an anonymous `Source` variant; the grep CI
-//!   gate (`tools/check_no_dummy_span.sh`) blocks any new use of
+//!   gate (`tools/watchdogs/check_no_dummy_span.sh`) blocks any new use of
 //!   it in production code.
 //!
 //! ★ KEY INVARIANT: Existing call sites that rely on field access
@@ -154,7 +154,7 @@ impl Span {
 
     /// Legacy "dummy" span — kept as a deprecated shim. Production
     /// codegen / sema must not introduce new uses; the grep CI gate
-    /// `tools/check_no_dummy_span.sh` enforces it.
+    /// `tools/watchdogs/check_no_dummy_span.sh` enforces it.
     #[doc(hidden)]
     pub fn dummy() -> Self {
         Span::Source(SourceSpan::new(SourceId::ANONYMOUS, SYNTHETIC, SYNTHETIC))

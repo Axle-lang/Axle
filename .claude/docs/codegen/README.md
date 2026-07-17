@@ -81,9 +81,9 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
 6. **All runtime calls through `RuntimeCall`.**
 7. **All allocations dispatch on the sema-stamped `HirAllocStrategy`** — codegen emits the matching sequence, never re-derives the tier from size/threshold.
 8. **Per-loop metadata attached at the latch branch**, never elsewhere.
-9. **All IR plumbing through `cg.ir()`** — the guarded `axle_codegen_kernel::FnBuilder`; the raw `cg.mcg.builder` is forbidden except the one `unsafe` general GEP (`tools/check_no_burst_builder.sh`).
-10. **All value downcasts through `expect_*`** — inkwell's panicking `into_*_value()` is banned in production (`tools/check_no_into_value_panic.sh`).
-11. **All allocas in the entry block** — via `ProgramCodegen::build_entry_alloca` over the kernel's `alloca_in_entry` (`tools/check_alloca_in_entry.sh`).
+9. **All IR plumbing through `cg.ir()`** — the guarded `axle_codegen_kernel::FnBuilder`; the raw `cg.mcg.builder` is forbidden except the one `unsafe` general GEP (`tools/watchdogs/check_no_burst_builder.sh`).
+10. **All value downcasts through `expect_*`** — inkwell's panicking `into_*_value()` is banned in production (`tools/watchdogs/check_no_into_value_panic.sh`).
+11. **All allocas in the entry block** — via `ProgramCodegen::build_entry_alloca` over the kernel's `alloca_in_entry` (`tools/watchdogs/check_alloca_in_entry.sh`).
 
 ## IR-shape policies
 

@@ -41,7 +41,7 @@ pub use vectorize::VectorizeHint;
 
 - **The SSOT for ABI symbols, labels-adjacent constants, and thresholds.** A
   literal duplicating one of these anywhere else is a drift channel
-  (enforced by `tools/check_no_inline_abi_symbol.sh` /
+  (enforced by `tools/watchdogs/check_no_inline_abi_symbol.sh` /
   `check_no_inline_threshold.sh`).
 - IDs are newtypes, never bare `u32` / `String` (CONV-016).
 - Pure: no I/O, no `inkwell`, no `serde`-driven side effects.
