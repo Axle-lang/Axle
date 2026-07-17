@@ -104,4 +104,83 @@ mod tests {
             check_divisor(d);
         }
     }
+
+    /// `check_divisor` derives its probes from `d` (`-d`, `d * 3 + 1`), which
+    /// overflows at the extremes and so cannot reach them at all. This takes
+    /// the probe set as data instead, leaving the divisor free.
+    fn check_divisor_with(d: i64, probes: &[i64]) {
+        let (magic, s) = signed_magic_64(d);
+        for &l in probes {
+            let hi = ((l as i128 * magic as i128) >> 64) as i64;
+            let mut q = hi;
+            if d > 0 && magic < 0 {
+                q = q.wrapping_add(l);
+            } else if d < 0 && magic > 0 {
+                q = q.wrapping_sub(l);
+            }
+            if s > 0 {
+                q >>= s;
+            }
+            let q = q.wrapping_add(((q as u64) >> 63) as i64);
+            assert_eq!(q, l.wrapping_div(d), "d={d} l={l} magic={magic} s={s}");
+        }
+    }
+
+    /// Dividends chosen for the boundaries the recurrence can trip on: the
+    /// signed extremes, the sign-bit neighbours, and both signs of a
+    /// half-range value.
+    const PROBES: &[i64] = &[
+        0,
+        1,
+        -1,
+        2,
+        -2,
+        7,
+        -7,
+        i64::MAX,
+        i64::MIN,
+        i64::MAX - 1,
+        i64::MIN + 1,
+        1 << 62,
+        -(1 << 62),
+        123_456_789,
+        -987_654_321,
+    ];
+
+    #[test]
+    fn test_signed_magic_64_power_of_two_divisors_match_hardware() {
+        // A power of two is where a `sdiv` → shift lowering is most tempting
+        // and most wrong: `l >> k` floors, `l / d` truncates toward zero, so
+        // the sign-bit add is the whole correctness of the negative half.
+        for d in [2i64, 4, 8, 1024, 1 << 40, -2, -4, -1024] {
+            check_divisor_with(d, PROBES);
+        }
+    }
+
+    #[test]
+    fn test_signed_magic_64_extreme_divisors_match_hardware() {
+        for d in [i64::MIN, i64::MAX, i64::MIN + 1, i64::MAX - 1] {
+            check_divisor_with(d, PROBES);
+        }
+    }
+
+    #[test]
+    fn test_signed_magic_64_min_divisor_yields_the_known_pair() {
+        // i64::MIN is the algorithm's hardest input: |d| = 2^63 does not fit a
+        // positive i64, so every step runs on the `wrapping_*` modular path.
+        // Pinning the exact pair means a regression there cannot hide behind a
+        // probe set that happens to agree anyway.
+        assert_eq!(signed_magic_64(i64::MIN), (i64::MAX, 62));
+    }
+
+    #[test]
+    fn test_signed_magic_64_shift_stays_below_the_word_width() {
+        // `p` starts at 63 and the loop must settle before it runs past 127:
+        // the back-end feeds `s` to a 64-bit `>>`, where a shift of ≥ 64 is
+        // undefined — poison, silently, with no verifier to say so.
+        for d in [2i64, 3, 7, -7, 1 << 40, i64::MIN, i64::MAX, -(1 << 62)] {
+            let (_, s) = signed_magic_64(d);
+            assert!(s < 64, "d={d} produced an out-of-range shift {s}");
+        }
+    }
 }

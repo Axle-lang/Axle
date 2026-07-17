@@ -163,6 +163,84 @@ fn zero_of_covers_every_basic_type_variant() {
 }
 
 #[test]
+fn test_alloca_in_entry_from_a_later_block_still_lands_in_entry() {
+    let ctx = Context::create();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let body = fb.append("body").unwrap();
+    fb.br(body).unwrap();
+    fb.position(body);
+
+    let slot = fb.alloca_in_entry(i64t, "slot").unwrap();
+
+    // The whole reason the raw `alloca` is crate-private: a slot emitted where
+    // the caller stands would re-allocate once per loop iteration and overflow
+    // the stack, and only an entry alloca is promoted by mem2reg. Nothing about
+    // that shows up as invalid IR, so the placement needs its own assertion.
+    let entry = f.get_first_basic_block().unwrap();
+    assert_eq!(
+        slot.as_instruction().and_then(|i| i.get_parent()),
+        Some(entry),
+        "the alloca must land in the entry block, not where the caller stood"
+    );
+    assert_eq!(
+        fb.insert_block(),
+        Some(body),
+        "the caller's insertion point must be restored afterwards"
+    );
+
+    fb.store(slot, i64t.const_zero()).unwrap();
+    fb.ret(Some(&i64t.const_zero())).unwrap();
+    assert_valid!(module);
+}
+
+#[test]
+fn test_alloca_in_entry_inserts_before_the_existing_entry_code() {
+    let ctx = Context::create();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    // Entry already carries an instruction, so this takes the
+    // `position_before(first)` arm rather than the empty-entry arm.
+    let p = f.get_nth_param(0).unwrap().into_int_value();
+    let sum = fb.int_add(p, p, "sum").unwrap();
+    let slot = fb.alloca_in_entry(i64t, "slot").unwrap();
+
+    let first = f
+        .get_first_basic_block()
+        .unwrap()
+        .get_first_instruction()
+        .unwrap();
+    assert_eq!(
+        Some(first),
+        slot.as_instruction(),
+        "the alloca must be hoisted above the entry's existing code: an alloca \
+         sitting after a branch would not be in the entry block at all"
+    );
+
+    fb.store(slot, sum).unwrap();
+    fb.ret(Some(&i64t.const_zero())).unwrap();
+    assert_valid!(module);
+}
+
+#[test]
+fn test_alloca_in_entry_without_a_positioned_block_is_a_shape_error() {
+    let ctx = Context::create();
+    let builder = ctx.create_builder();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    // No insert block means no function to find an entry in: a typed error,
+    // not the panic an `.unwrap()` on `insert_block()` would give.
+    assert!(matches!(
+        fb.alloca_in_entry(ctx.i64_type(), "s"),
+        Err(IrError::Shape("alloca_in_entry: no block is positioned"))
+    ));
+}
+
+#[test]
 fn downcasts_return_the_typed_value_on_a_kind_match() {
     let ctx = Context::create();
     let i64t = ctx.i64_type();
