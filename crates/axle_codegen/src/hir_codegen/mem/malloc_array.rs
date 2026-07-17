@@ -368,15 +368,15 @@ pub(in crate::hir_codegen) fn header_slot<'ctx, 'hir>(
     offset: i64,
     label: &str,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let off = cg.context.i64_type().const_int(offset as u64, true);
+    let off = cg.ir().const_i64(offset);
     // SAFETY: `user_ptr` is the user-visible payload pointer of a buffer
     // that always carries its header immediately before that pointer
     // (`ARRAY_HEADER_SIZE` for arrays, `STRING_HEADER_SIZE` for strings),
     // so the in-range negative header offsets and forward element offsets
-    // stay within the allocation. `build_gep` is `unsafe` only as an
-    // inkwell API boundary — it emits a non-dereferencing address
-    // computation.
-    Ok(unsafe { cg.ir().gep(cg.context.i8_type(), user_ptr, &[off], label)? })
+    // stay within the allocation — the `inbounds` obligation `byte_gep`
+    // carries. `byte_gep` is `unsafe` only as an inkwell API boundary; it
+    // emits a non-dereferencing byte-granular address computation.
+    Ok(unsafe { cg.ir().byte_gep(user_ptr, off, label)? })
 }
 
 /// Recover the libc allocation base of a dynamic-array buffer from its
