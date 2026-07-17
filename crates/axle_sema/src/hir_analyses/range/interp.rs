@@ -24,6 +24,7 @@ use axle_hir::{
     CmpOp, HirBlock, HirElse, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId,
     LogicOp,
 };
+use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
 use std::collections::HashSet;
 
@@ -189,6 +190,12 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
 /// called dry (`stamp = false`) during the fixpoint and once with the
 /// caller's `stamp` for the final pass. On cap exhaustion the stamping
 /// head is ⊤ (empty env) — sound, no elision.
+///
+/// The round-to-round step folds through
+/// [`axle_sema_kernel::dataflow::iterate_to_fixpoint`]: the kernel owns the
+/// `next == prev` convergence test and the [`WIDEN_ROUND_LIMIT`] hard cap,
+/// while this function supplies the step (a dry `transfer` + `join` + the
+/// range-specific [`widen_env`]) as its lattice policy.
 fn run_loop<F>(
     ctx: &RangeCtx,
     entry: Env,
@@ -203,21 +210,16 @@ where
     if let Some((v, iv)) = induction {
         env_set(&mut head, ctx, v, iv);
     }
-    let mut converged = false;
-    for _ in 0..WIDEN_ROUND_LIMIT {
+    let thresholds = ctx.widen_thresholds();
+    let fx = iterate_to_fixpoint(head, WIDEN_ROUND_LIMIT, |head| {
         let body_exit = transfer(ctx, head.clone(), false);
-        let mut cand = join_env(&head, &body_exit);
+        let mut cand = join_env(head, &body_exit);
         if let Some((v, iv)) = induction {
             env_set(&mut cand, ctx, v, iv);
         }
-        let widened = widen_env(&head, &cand, ctx.widen_thresholds());
-        if widened == head {
-            converged = true;
-            break;
-        }
-        head = widened;
-    }
-    let mut stamp_head = if converged { head } else { Env::new() };
+        widen_env(head, &cand, thresholds)
+    });
+    let mut stamp_head = if fx.converged { fx.state } else { Env::new() };
     if let Some((v, iv)) = induction {
         env_set(&mut stamp_head, ctx, v, iv);
     }
@@ -348,9 +350,26 @@ mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirNodeId, HirRangeBinary, HirType, RangeSignedness};
+    use std::cell::RefCell;
+    use std::collections::HashMap;
 
     fn ctx() -> RangeCtx {
         RangeCtx::for_test(Default::default(), Default::default())
+    }
+
+    /// A `RangeCtx` carrying an explicit widening threshold ladder — the
+    /// input `run_loop`'s kernel-fixpoint step reads via
+    /// `ctx.widen_thresholds()`. Neither `RangeCtx::for_test` constructor
+    /// exposes this, and the field is private to the `range` module, which
+    /// `interp` is a descendant of.
+    fn ctx_with_thresholds(widen_thresholds: Vec<i128>) -> RangeCtx {
+        RangeCtx {
+            poisoned: HashSet::new(),
+            buf_counts: HashMap::new(),
+            local_ranges: HashMap::new(),
+            widen_thresholds,
+            nonneg: RefCell::new(HashMap::new()),
+        }
     }
 
     fn int_lit(n: i64) -> HirExpr {
@@ -409,5 +428,58 @@ mod tests {
             &written,
         );
         assert_eq!(seed, None);
+    }
+
+    #[test]
+    fn test_run_loop_lcg_style_transfer_converges_and_proves_nonneg() {
+        // `seed = (seed * 1103515245) % 2147483647`, entered at 12345 — the
+        // same LCG shape `mod.rs`'s end-to-end
+        // `test_run_lcg_modulo_index_proves_nonneg_and_elides` exercises
+        // through the full `HirStmtKind::While` path, pinned here directly
+        // at the `run_loop` kernel fixpoint: the modulus threshold in the
+        // ladder is what keeps the widened bound at `M-1` instead of losing
+        // it to `+inf` (mirrors `collect_widen_thresholds`).
+        let ctx = ctx_with_thresholds(vec![2147483646]);
+        let mut entry = Env::new();
+        env_set(&mut entry, &ctx, LocalId::new(0), Interval::constant(12345));
+        let result = run_loop(&ctx, entry, None, true, |c, e, _stamp| {
+            let mut e = e;
+            let seed = env_get(&e, c, LocalId::new(0));
+            let next = seed
+                .mul(Interval::constant(1103515245))
+                .rem_const(2147483647);
+            env_set(&mut e, c, LocalId::new(0), next);
+            e
+        });
+        let proven = env_get(&result, &ctx, LocalId::new(0));
+        assert!(proven.is_nonneg(), "the LCG seed must stay provably >= 0");
+        assert_eq!(proven, Interval::range(0, 2147483646));
+    }
+
+    #[test]
+    fn test_run_loop_ungrounded_growth_exhausts_cap_and_falls_back_to_top() {
+        // A transfer that grows the tracked bound by exactly 1 each round,
+        // fed a threshold ladder dense enough to snap to that exact value
+        // every round (never jumping to +inf early) — the shape that
+        // exhausts `WIDEN_ROUND_LIMIT` without two consecutive rounds ever
+        // agreeing. On cap exhaustion the stamping head collapses to the
+        // all-⊤ environment (`Env::new()`) before the final transfer runs,
+        // so the local's bound is lost rather than stamped stale.
+        let ctx = ctx_with_thresholds((1..=64).collect());
+        let mut entry = Env::new();
+        env_set(&mut entry, &ctx, LocalId::new(0), Interval::constant(0));
+        let result = run_loop(&ctx, entry, None, true, |c, e, _stamp| {
+            let mut e = e;
+            let cur = env_get(&e, c, LocalId::new(0));
+            let next = match cur {
+                Interval::Range { hi, .. } if hi != NEG_INF && hi != POS_INF => {
+                    Interval::range(0, hi + 1)
+                }
+                _ => Interval::top(),
+            };
+            env_set(&mut e, c, LocalId::new(0), next);
+            e
+        });
+        assert_eq!(env_get(&result, &ctx, LocalId::new(0)), Interval::top());
     }
 }

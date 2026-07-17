@@ -56,7 +56,8 @@ use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     ArithOp, BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, HirProgram, LocalId, UnaryOp,
 };
-use std::collections::{HashMap, HashSet};
+use axle_sema_kernel::scope::ScopeStack;
+use std::collections::HashMap;
 
 /// Entry point — stamp `BoundsCheckPolicy::Elided` on every dominated
 /// duplicate index guard across the program's user functions. Skips
@@ -85,8 +86,22 @@ struct DomElision {
     buf_counts: HashMap<LocalId, u64>,
 }
 
-/// The dominator set active on the current straight-line evaluation path.
-type Domset = HashSet<Sig>;
+/// The dominator set active on the current straight-line evaluation path —
+/// a set of `(base, index)` signatures each proven safe by an earlier
+/// guard. Wraps the kernel's [`ScopeStack`] as a plain set (`V = ()`, its
+/// set-shaped-consumer convention, shared with
+/// [`crate::hir_builder::null_scope::NullScope`]). This pass has no
+/// lexically-nested scope to shadow: a barrier discards every proof
+/// outright rather than restoring an enclosing one, so only the root frame
+/// is ever populated and `push`/`pop` play no role here. A fresh
+/// [`ScopeStack::new`] opens an empty region (a new statement, or a
+/// barrier's subtree re-entering through `visit_expr`); a full
+/// clear-on-barrier is `retain(|_, _| false)` — the same
+/// drop-every-binding idiom
+/// [`crate::hir_builder::bounds::scope::BoundsScope::clear_len_bounds`]
+/// uses, and the one that reaches every frame rather than a single key
+/// ([`ScopeStack::remove_all`]) or the top frame alone.
+type Domset = ScopeStack<Sig, ()>;
 
 impl HirVisitMut for DomElision {
     /// Every top-level expression starts a fresh region: the default
@@ -174,7 +189,7 @@ impl DomElision {
                 self.process_lvalue(seen, &mut a.target);
                 self.process_expr(seen, &mut a.value);
                 if target_invalidates(&a.target) {
-                    seen.clear();
+                    seen.retain(|_, _| false);
                 }
                 return;
             }
@@ -182,21 +197,21 @@ impl DomElision {
                 self.process_lvalue(seen, &mut c.target);
                 self.process_expr(seen, &mut c.value);
                 if target_invalidates(&c.target) {
-                    seen.clear();
+                    seen.retain(|_, _| false);
                 }
                 return;
             }
             HirExprKind::IncDec(d) => {
                 self.process_lvalue(seen, &mut d.target);
                 if target_invalidates(&d.target) {
-                    seen.clear();
+                    seen.retain(|_, _| false);
                 }
                 return;
             }
             // Taking an address opens an invisible write channel.
             HirExprKind::AddrOf(inner) => {
                 self.process_expr(seen, inner);
-                seen.clear();
+                seen.retain(|_, _| false);
                 return;
             }
             _ => {}
@@ -206,7 +221,7 @@ impl DomElision {
         // region — drop the dominators and re-enter each child fresh (the
         // default `visit_expr`). `walk_hir_expr_mut` keeps the descent
         // exhaustive, so a new `HirExprKind` still gets visited.
-        seen.clear();
+        seen.retain(|_, _| false);
         walk_hir_expr_mut(self, expr);
     }
 
@@ -258,7 +273,7 @@ fn note_index(
             *check = BoundsCheckPolicy::Elided;
         }
     } else {
-        seen.insert(sig);
+        seen.insert(sig, ());
     }
 }
 
@@ -444,6 +459,60 @@ mod tests {
             HirExprKind::Index(i) => i.check,
             _ => panic!("expected Index, got {:?}", e.kind),
         }
+    }
+
+    /// Direct adapter-level lock on the `Domset` = `ScopeStack<Sig, ()>`
+    /// mapping, independent of the full HIR walk: a proof inserted, then
+    /// the barrier's full clear (`retain(|_, _| false)`), must be gone. A
+    /// missed clear here is the out-of-bounds hazard the whole pass exists
+    /// to avoid.
+    #[test]
+    fn test_domset_barrier_clear_drops_established_proof() {
+        let sig = Sig {
+            base: Base::Local(0),
+            index: Idx::Local(1),
+        };
+        let mut seen = Domset::new();
+        seen.insert(sig.clone(), ());
+        assert!(
+            seen.contains(&sig),
+            "the proof is visible before the barrier"
+        );
+        seen.retain(|_, _| false);
+        assert!(
+            !seen.contains(&sig),
+            "the barrier clear must drop the proof entirely"
+        );
+    }
+
+    /// This pass never pushes a nested scope (no lexical nesting to
+    /// shadow — see [`Domset`]), but the clear-on-barrier must stay sound
+    /// even if a frame were ever pushed: `retain` sweeps every frame,
+    /// unlike a top-frame-only clear that would leave a stale outer proof
+    /// live — the exact shape of a missed-invalidation out-of-bounds read.
+    #[test]
+    fn test_domset_barrier_clear_reaches_an_outer_frame_too() {
+        let outer = Sig {
+            base: Base::Local(0),
+            index: Idx::Local(1),
+        };
+        let inner = Sig {
+            base: Base::Local(2),
+            index: Idx::Local(3),
+        };
+        let mut seen = Domset::new();
+        seen.insert(outer.clone(), ());
+        seen.push();
+        seen.insert(inner.clone(), ());
+        seen.retain(|_, _| false);
+        assert!(
+            !seen.contains(&outer),
+            "an outer-frame proof must not survive the clear"
+        );
+        assert!(
+            !seen.contains(&inner),
+            "the inner-frame proof must not survive the clear either"
+        );
     }
 
     #[test]
