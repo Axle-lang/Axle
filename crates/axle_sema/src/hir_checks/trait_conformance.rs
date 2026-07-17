@@ -613,4 +613,121 @@ mod tests {
             .count();
         assert_eq!(missing, count - 1, "{:?}", errors);
     }
+
+    /// A parameter-type mismatch (not just a return-type one) is caught:
+    /// `signature_matches` zips every user param against the contract, so
+    /// a single wrong slot anywhere in the list must fail the match.
+    #[test]
+    fn test_class_with_wrong_param_type_emits_e0029() {
+        let mut p = HirProgram::new();
+        let reader = p.push_type(iface(
+            "Reader",
+            vec![contract("read", vec![HirType::I32], HirType::I32)],
+        ));
+        // Same name, same arity, wrong param type (string vs i32).
+        let read = p.push_function(method_fn(
+            "Mem",
+            "read",
+            vec![HirType::String],
+            HirType::I32,
+        ));
+        p.push_type(class("Mem", vec![reader], vec![read]));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert_eq!(codes(&errors), vec![ErrorCode::E0029], "{:?}", errors);
+    }
+
+    /// A contract method the class omits, but for which the trait supplies
+    /// a default body (`has_default: true`), is satisfied without a
+    /// diagnostic — lowering grafts the default (`trait_default_impls`),
+    /// so conformance must not double-report a method it will inherit.
+    #[test]
+    fn test_class_omits_defaulted_method_is_clean() {
+        let mut p = HirProgram::new();
+        let mut describe = contract("describe", vec![], HirType::I32);
+        describe.has_default = true;
+        let area = p.push_type(iface("Area", vec![describe]));
+        // The class provides no `describe` at all.
+        p.push_type(class("Shape", vec![area], vec![]));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            errors.is_empty(),
+            "a defaulted-but-omitted method must not fire E0026: {:?}",
+            errors
+        );
+    }
+
+    /// The `Self` relaxation: a contract slot naming the trait itself
+    /// (`Self`, i.e. `User(iface_id)`) is honoured by the implementing
+    /// class's own `HeapOwned<User(class_id)>` reference type — not a
+    /// literal type match. Without this, every trait method that returns
+    /// or accepts `Self` would spuriously fail conformance on every
+    /// implementer.
+    #[test]
+    fn test_self_typed_contract_slot_matches_implementing_class_reference() {
+        let mut p = HirProgram::new();
+        // `push_type` assigns ids in push order (0-based, no gaps), so the
+        // *next* id is predictable from the current length — used to build
+        // the `class_id`-referencing method body before the class itself
+        // is pushed, with no post-hoc patching.
+        let iface_id = TypeId::new(p.types.len() as u32);
+        let class_id = TypeId::new(iface_id.0 + 1);
+        // `clone(self) : Self` — `Self` resolves to `User(iface_id)` on
+        // the trait contract.
+        let self_contract = contract("clone", vec![], HirType::User(iface_id));
+        p.push_type(iface("Cloneable", vec![self_contract]));
+        // The implementer's own `clone` really returns `HeapOwned<Widget>`.
+        let clone_fn = p.push_function(method_fn(
+            "Widget",
+            "clone",
+            vec![],
+            HirType::HeapOwned(Box::new(HirType::User(class_id))),
+        ));
+        let pushed_class_id = p.push_type(class("Widget", vec![iface_id], vec![clone_fn]));
+        assert_eq!(pushed_class_id, class_id, "fixture sanity: id prediction must hold");
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            errors.is_empty(),
+            "a `Self`-returning contract must match the implementer's own \
+             reference type: {:?}",
+            errors
+        );
+    }
+
+    /// A class method that throws a checked exception the trait contract
+    /// does not declare is rejected (E0029) — an implementer may not throw
+    /// more than the contract promises.
+    #[test]
+    fn test_impl_throws_beyond_contract_emits_e0029() {
+        use crate::hir_checks::exception_check::thrown_name_chain;
+        let mut p = HirProgram::new();
+        let reader = p.push_type(iface(
+            "Reader",
+            vec![contract("read", vec![], HirType::I32)],
+        ));
+        // Register a throwable type named `IOException` — a canonical
+        // checked-exception name (`CHECKED_EXCEPTION_NAMES`) so the
+        // throws-check actually engages.
+        let io_exc_id = p.push_type(HirTypeDef::Exception {
+            name: "IOException".into(),
+            base: None,
+            traits: vec![],
+            fields: vec![],
+            methods: vec![],
+            span: sp(),
+        });
+        assert!(
+            !thrown_name_chain(&p, &HirType::User(io_exc_id)).is_empty(),
+            "fixture sanity: the thrown type must resolve to a non-empty name chain"
+        );
+        let mut read_fn = method_fn("Mem", "read", vec![], HirType::I32);
+        read_fn.throws = vec![HirType::User(io_exc_id)];
+        let read = p.push_function(read_fn);
+        p.push_type(class("Mem", vec![reader], vec![read]));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert_eq!(codes(&errors), vec![ErrorCode::E0029], "{:?}", errors);
+    }
 }

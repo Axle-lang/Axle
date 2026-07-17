@@ -334,20 +334,92 @@ mod tests {
         );
     }
 
+    /// Build `fn f(n : <from>) : <to> { return <cast>(n); }` with an
+    /// opaque parameter operand (not a literal) so the cast instruction
+    /// survives IR-build-time constant folding, and return the emitted
+    /// IR text.
+    fn compile_cast_of_param(from: HirType, to: HirType, kind: CastKind) -> String {
+        use axle_hir::{HirParameter, ParamId};
+        let src = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            from.clone(),
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        let cast = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            to.clone(),
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                signedness: axle_hir::ScalarSignedness::default(),
+                expr: Box::new(src),
+                to: to.clone(),
+                kind,
+            }),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "n".into(),
+                ty: from,
+                ..Default::default()
+            }],
+            return_type: to,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
+                Span::dummy(),
+            ),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("cast must compile");
+        module.verify().expect("emitted IR must verify");
+        module.print_to_string().to_string()
+    }
+
+    /// `i32 → i64` widening must emit `sext` — every scalar Axle integer
+    /// is signed today, so `IntWidening` with the default (signed) stamp
+    /// routes through the sign-extending arm. A `zext` here would corrupt
+    /// every negative `i32` widened to `i64` (e.g. `-1_i32` would widen to
+    /// `4294967295_i64` instead of `-1_i64`).
     #[test]
     fn i32_to_i64_emits_sext() {
+        let ir = compile_cast_of_param(HirType::I32, HirType::I64, CastKind::IntWidening);
+        assert!(
+            ir.contains("sext i32 %load.param.0 to i64"),
+            "signed IntWidening i32→i64 must emit sext — IR:\n{ir}"
+        );
+        assert!(
+            !ir.contains("zext i32"),
+            "signed IntWidening must NOT emit zext — IR:\n{ir}"
+        );
+    }
+
+    /// `IntWidening` stamped [`axle_hir::ScalarSignedness::Unsigned`]
+    /// must emit `zext`, not `sext` — the codegen-side half of the
+    /// signed/unsigned split `int_widen` implements. Unreachable from
+    /// today's Axle source (every scalar int is signed), but the HIR
+    /// contract allows it and codegen must honour the stamp it is given
+    /// rather than always assuming `Signed` (CONV-001: the fact is
+    /// sema's to stamp, codegen's only to read).
+    #[test]
+    fn unsigned_int_widening_emits_zext_not_sext() {
+        use axle_hir::{HirParameter, ParamId};
         let src = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::IntLiteral(42),
+            HirExprKind::Param(ParamId::new(0)),
         );
         let cast = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I64,
             HirExprKind::Cast(axle_hir::HirCastExpr {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: axle_hir::ScalarSignedness::Unsigned,
                 expr: Box::new(src),
                 to: HirType::I64,
                 kind: CastKind::IntWidening,
@@ -355,6 +427,12 @@ mod tests {
         );
         let f = HirFunction {
             name: "f".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "n".into(),
+                ty: HirType::I32,
+                ..Default::default()
+            }],
             return_type: HirType::I64,
             body: HirBlock::new(
                 vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
@@ -365,10 +443,17 @@ mod tests {
         let mut hir = HirProgram::new();
         hir.push_function(f);
         let ctx = Context::create();
-        compile_hir_to_module(&hir, &ctx, "t")
-            .unwrap()
-            .verify()
-            .unwrap();
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("cast must compile");
+        module.verify().expect("emitted IR must verify");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("zext i32 %load.param.0 to i64"),
+            "Unsigned-stamped IntWidening must emit zext — IR:\n{ir}"
+        );
+        assert!(
+            !ir.contains("sext i32"),
+            "Unsigned-stamped IntWidening must NOT emit sext — IR:\n{ir}"
+        );
     }
 
     /// `CastKind::NullableWrap` lifts a value-primitive into the tagged
@@ -415,26 +500,128 @@ mod tests {
 
     #[test]
     fn f64_to_f32_emits_fptrunc() {
+        let ir = compile_cast_of_param(HirType::F64, HirType::F32, CastKind::FloatTruncation);
+        assert!(
+            ir.contains("fptrunc double %load.param.0 to float"),
+            "FloatTruncation f64→f32 must emit fptrunc — IR:\n{ir}"
+        );
+    }
+
+    /// `f32 → f64` widening must emit `fpext`, the mirror of
+    /// [`f64_to_f32_emits_fptrunc`] — a swapped `fptrunc`/`fpext` pair
+    /// would silently lose precision going the wrong direction.
+    #[test]
+    fn f32_to_f64_emits_fpext() {
+        let ir = compile_cast_of_param(HirType::F32, HirType::F64, CastKind::FloatWidening);
+        assert!(
+            ir.contains("fpext float %load.param.0 to double"),
+            "FloatWidening f32→f64 must emit fpext — IR:\n{ir}"
+        );
+    }
+
+    /// `IntTruncation` routes through `width_match` → `match_int_width`,
+    /// which on a wider→narrower pair emits `trunc`. Exercises the
+    /// defensive shared path (the previous `build_int_truncate`-raw
+    /// lowering had no identity / mis-classification guard).
+    #[test]
+    fn i64_to_i32_emits_trunc() {
+        let ir = compile_cast_of_param(HirType::I64, HirType::I32, CastKind::IntTruncation);
+        assert!(
+            ir.contains("trunc i64 %load.param.0 to i32"),
+            "IntTruncation i64→i32 must emit trunc — IR:\n{ir}"
+        );
+    }
+
+    /// `Reinterpret` on same-width int types (here `i64 ↔ i64` via a
+    /// pointer round-trip is out of scope; same-width `i32` reinterpret
+    /// is a same-type no-op path exercised through `ptr`/`i64` below) —
+    /// this test locks the `ptr → i64` half: `Reinterpret` from a pointer
+    /// to an integer must emit `ptrtoint`, the sanctioned lowering for
+    /// `unsafe` pointer arithmetic (`p as i64`).
+    #[test]
+    fn reinterpret_ptr_to_int_emits_ptrtoint() {
+        let ir = compile_cast_of_param(
+            HirType::Ptr(Some(Box::new(HirType::I32))),
+            HirType::I64,
+            CastKind::Reinterpret,
+        );
+        assert!(
+            ir.contains("ptrtoint ptr %load.param.0 to i64"),
+            "Reinterpret ptr→i64 must emit ptrtoint — IR:\n{ir}"
+        );
+    }
+
+    /// `Reinterpret` from an integer to a pointer must emit `inttoptr` —
+    /// the other half of the `unsafe` pointer-arithmetic round-trip
+    /// (`(p as i64 + n) as ptr<T>`). A `ptrtoint`/`inttoptr` mix-up here
+    /// would silently reinterpret the wrong operand kind.
+    #[test]
+    fn reinterpret_int_to_ptr_emits_inttoptr() {
+        let ir = compile_cast_of_param(
+            HirType::I64,
+            HirType::Ptr(Some(Box::new(HirType::I32))),
+            CastKind::Reinterpret,
+        );
+        assert!(
+            ir.contains("inttoptr i64 %load.param.0 to ptr"),
+            "Reinterpret i64→ptr must emit inttoptr — IR:\n{ir}"
+        );
+    }
+
+    /// `Reinterpret` between two pointer types is a typeless no-op under
+    /// opaque pointers — the operand must flow straight to `ret ptr`
+    /// with NO `bitcast` / `ptrtoint` / `inttoptr` in between.
+    #[test]
+    fn reinterpret_ptr_to_ptr_is_a_no_op() {
+        let ir = compile_cast_of_param(
+            HirType::Ptr(Some(Box::new(HirType::I32))),
+            HirType::Ptr(Some(Box::new(HirType::I64))),
+            CastKind::Reinterpret,
+        );
+        assert!(
+            !ir.contains("bitcast") && !ir.contains("ptrtoint") && !ir.contains("inttoptr"),
+            "Reinterpret ptr→ptr must be a pure pass-through — IR:\n{ir}"
+        );
+        assert!(
+            ir.contains("ret ptr %load.param.0"),
+            "Reinterpret ptr→ptr must return the operand unchanged — IR:\n{ir}"
+        );
+    }
+
+    /// `Reinterpret` on a cross-category pair (here `ptr → f64`, which
+    /// hits none of `reinterpret`'s matched arms) must surface a typed
+    /// internal error, not a mis-cast or a panic inside inkwell. Sema's
+    /// classifier is only supposed to stamp `Reinterpret` on a
+    /// same-category pair; this exercises the defensive catch-all.
+    #[test]
+    fn reinterpret_cross_category_is_internal_error() {
+        use axle_hir::{HirParameter, ParamId};
         let src = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
-            HirType::F64,
-            HirExprKind::FloatLiteral(1.5),
+            HirType::Ptr(Some(Box::new(HirType::I32))),
+            HirExprKind::Param(ParamId::new(0)),
         );
         let cast = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
-            HirType::F32,
+            HirType::F64,
             HirExprKind::Cast(axle_hir::HirCastExpr {
                 signedness: axle_hir::ScalarSignedness::default(),
                 expr: Box::new(src),
-                to: HirType::F32,
-                kind: CastKind::FloatTruncation,
+                to: HirType::F64,
+                kind: CastKind::Reinterpret,
             }),
         );
         let f = HirFunction {
             name: "f".into(),
-            return_type: HirType::F32,
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "n".into(),
+                ty: HirType::Ptr(Some(Box::new(HirType::I32))),
+                ..Default::default()
+            }],
+            return_type: HirType::F64,
             body: HirBlock::new(
                 vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
                 Span::dummy(),
@@ -444,23 +631,47 @@ mod tests {
         let mut hir = HirProgram::new();
         hir.push_function(f);
         let ctx = Context::create();
-        compile_hir_to_module(&hir, &ctx, "t")
-            .unwrap()
-            .verify()
-            .unwrap();
+        let errs = compile_hir_to_module(&hir, &ctx, "t")
+            .expect_err("ptr→f64 Reinterpret must be rejected");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "cross-category Reinterpret must be a typed Internal error — got {errs:?}"
+        );
     }
 
-    /// `IntTruncation` routes through `width_match` → `match_int_width`,
-    /// which on a wider→narrower pair emits `trunc`. Exercises the
-    /// defensive shared path (the previous `build_int_truncate`-raw
-    /// lowering had no identity / mis-classification guard).
+    /// `EnumToInt` on a nullary variant unwraps the loaded `{ tag }`
+    /// wrapper struct (`EnumCtor` here materialises exactly that shape)
+    /// via `extractvalue`, then reconciles the tag width with the target
+    /// int (same width here ⇒ identity). Locks the `extractvalue`
+    /// unwrap step distinctly from the `ScopedPath` bare-tag path
+    /// (which never produces a struct to extract from).
     #[test]
-    fn i64_to_i32_emits_trunc() {
-        let src = HirExpr::new(
+    fn enum_to_int_unwraps_wrapper_struct_via_extractvalue() {
+        let mut hir = HirProgram::new();
+        let e_id = hir.add_type(axle_hir::HirTypeDef::Enum {
+            name: "E".into(),
+            backing: HirType::I32,
+            implements: Vec::new(),
+            methods: Vec::new(),
+            variants: vec![axle_hir::HirEnumVariant {
+                name: "A".into(),
+                fields: vec![],
+                discriminant: 5,
+                span: Span::dummy(),
+            }],
+            span: Span::dummy(),
+        });
+        let ctor = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
-            HirType::I64,
-            HirExprKind::IntLiteral(42),
+            HirType::User(e_id),
+            HirExprKind::EnumCtor {
+                enum_ty: e_id,
+                variant_index: 0,
+                discriminant: 5,
+                payload: vec![],
+            },
         );
         let cast = HirExpr::new(
             HirNodeId::new(0),
@@ -468,9 +679,9 @@ mod tests {
             HirType::I32,
             HirExprKind::Cast(axle_hir::HirCastExpr {
                 signedness: axle_hir::ScalarSignedness::default(),
-                expr: Box::new(src),
+                expr: Box::new(ctor),
                 to: HirType::I32,
-                kind: CastKind::IntTruncation,
+                kind: CastKind::EnumToInt,
             }),
         );
         let f = HirFunction {
@@ -482,12 +693,18 @@ mod tests {
             ),
             ..Default::default()
         };
-        let mut hir = HirProgram::new();
         hir.push_function(f);
         let ctx = Context::create();
-        compile_hir_to_module(&hir, &ctx, "t")
-            .unwrap()
-            .verify()
-            .unwrap();
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("EnumToInt must compile");
+        module.verify().expect("emitted IR must verify");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("extractvalue %T.E %enum.val, 0"),
+            "EnumToInt must unwrap the wrapper struct via extractvalue — IR:\n{ir}"
+        );
+        assert!(
+            ir.contains("store i32 5, ptr %enum.tag.ptr") && ir.contains("ret i32 %enum.tag"),
+            "EnumToInt on E::A must store discriminant 5 and return the unwrapped tag — IR:\n{ir}"
+        );
     }
 }

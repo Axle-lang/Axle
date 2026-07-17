@@ -333,4 +333,127 @@ mod tests {
             __axle_runtime_huge_free(p as *mut c_void, 64);
         }
     }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_round_up_to_huge_exact_multiple_is_unchanged() {
+        // A size that is already an exact multiple of the 2 MiB threshold
+        // must round to itself — rounding it up regardless would over-map
+        // by a full huge page on every aligned-size request.
+        assert_eq!(round_up_to_huge(HUGE_THRESHOLD), HUGE_THRESHOLD);
+        assert_eq!(round_up_to_huge(HUGE_THRESHOLD * 3), HUGE_THRESHOLD * 3);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_round_up_to_huge_rounds_up_to_next_multiple() {
+        // One byte past a multiple must round up to the *next* multiple,
+        // not stay put — `__axle_runtime_huge_free` trusts this rounding
+        // to `munmap` the same length `mmap_aligned` actually reserved.
+        assert_eq!(round_up_to_huge(HUGE_THRESHOLD + 1), HUGE_THRESHOLD * 2);
+        assert_eq!(round_up_to_huge(1), HUGE_THRESHOLD);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_round_up_to_huge_saturates_instead_of_wrapping_near_usize_max() {
+        // A size near `usize::MAX` must saturate-then-mask, never wrap
+        // around `usize` back down to a *small* value — a genuine wrap
+        // (`+` overflowing to near-zero) would silently `mmap` a tiny
+        // region while the caller believes it received near-`usize::MAX`
+        // bytes, an under-allocation invisible until the first
+        // out-of-bounds write. `saturating_add` bounds the pre-mask value
+        // at `usize::MAX`, so the masked result stays within one
+        // `HUGE_THRESHOLD` of the input — nowhere near zero.
+        let huge = usize::MAX - 10;
+        let rounded = round_up_to_huge(huge);
+        assert!(
+            rounded > usize::MAX - HUGE_THRESHOLD,
+            "must stay within one threshold of usize::MAX, not wrap to a small value: {rounded}"
+        );
+    }
+
+    #[test]
+    fn test_huge_alloc_large_request_crosses_threshold_and_is_freeable() {
+        // A request at/above the 2 MiB threshold takes the huge-page path
+        // on Linux (mmap) and the plain libc path elsewhere; either way the
+        // returned block must be fully writable across its whole span and
+        // free cleanly through the paired deallocator — the property that
+        // matters for every caller regardless of platform.
+        let size = axle_common::limits::HUGE_PAGE_MIN_BYTES as usize;
+        // SAFETY: `size` is non-zero; the block is written within its own
+        // bounds (first and last byte) then freed exactly once with the
+        // same size that was requested.
+        unsafe {
+            let p = __axle_runtime_huge_alloc(size) as *mut u8;
+            assert!(!p.is_null());
+            std::ptr::write_volatile(p, 0x11);
+            std::ptr::write_volatile(p.add(size - 1), 0x22);
+            assert_eq!(std::ptr::read_volatile(p), 0x11);
+            assert_eq!(std::ptr::read_volatile(p.add(size - 1)), 0x22);
+            #[cfg(target_os = "linux")]
+            {
+                // The huge-page path always returns a page-aligned (4 KiB)
+                // base at minimum — mmap's fundamental guarantee — even on
+                // the rare misaligned-then-retry slow path.
+                assert!(
+                    (p as usize).is_multiple_of(4096),
+                    "huge allocation must be at least page-aligned: {p:p}"
+                );
+            }
+            __axle_runtime_huge_free(p as *mut c_void, size);
+        }
+    }
+
+    #[test]
+    fn test_huge_calloc_large_request_is_zero_filled() {
+        // `calloc` semantics must hold on the huge-page path too: every
+        // byte of a large zero-init request reads back as zero, not
+        // whatever the kernel/allocator happened to leave mapped.
+        let nmemb = 4usize;
+        let size = axle_common::limits::HUGE_PAGE_MIN_BYTES as usize;
+        // SAFETY: `nmemb * size` does not overflow (both are small,
+        // well-known constants); the block is scanned within its own
+        // bounds then freed exactly once with the matching total size.
+        unsafe {
+            let p = __axle_runtime_huge_calloc(nmemb, size) as *mut u8;
+            assert!(!p.is_null());
+            let total = nmemb * size;
+            // Sampling the whole 8 MiB byte-by-byte is unnecessarily slow
+            // for a unit test; a stride still catches a non-zeroed region
+            // anywhere in the mapping without the full O(n) scan cost.
+            let mut offset = 0usize;
+            while offset < total {
+                assert_eq!(
+                    std::ptr::read_volatile(p.add(offset)),
+                    0,
+                    "byte at offset {offset} was not zeroed"
+                );
+                offset += 4096;
+            }
+            __axle_runtime_huge_free(p as *mut c_void, total);
+        }
+    }
+
+    #[test]
+    fn test_huge_alloc_repeated_calls_return_distinct_non_overlapping_blocks() {
+        // Two live large allocations must never alias — writing a marker
+        // through one and reading it back through the other would mean the
+        // allocator handed out overlapping memory.
+        let size = axle_common::limits::HUGE_PAGE_MIN_BYTES as usize;
+        // SAFETY: two independent blocks of `size` bytes, each written and
+        // read within its own bounds, each freed exactly once.
+        unsafe {
+            let a = __axle_runtime_huge_alloc(size) as *mut u8;
+            let b = __axle_runtime_huge_alloc(size) as *mut u8;
+            assert!(!a.is_null() && !b.is_null());
+            assert_ne!(a, b, "two live huge allocations must not alias");
+            std::ptr::write_volatile(a, 0xAA);
+            std::ptr::write_volatile(b, 0xBB);
+            assert_eq!(std::ptr::read_volatile(a), 0xAA);
+            assert_eq!(std::ptr::read_volatile(b), 0xBB);
+            __axle_runtime_huge_free(a as *mut c_void, size);
+            __axle_runtime_huge_free(b as *mut c_void, size);
+        }
+    }
 }

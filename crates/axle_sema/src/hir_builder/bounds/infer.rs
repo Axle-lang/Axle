@@ -397,6 +397,108 @@ mod tests {
         assert_eq!(apply_bit(BitOp::Shl, &l, &r), IntRange::from_range(0, 33));
     }
 
+    fn arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
+            }),
+        )
+    }
+
+    #[test]
+    fn test_apply_arith_sub_propagates_bounds() {
+        // `[10, 10] - [1, 1]` = exact 9.
+        let s = BoundsScope::new();
+        let e = arith(ArithOp::Sub, lit(10), lit(1));
+        assert_eq!(infer_range(&e, &s), IntRange::exact(9));
+    }
+
+    #[test]
+    fn test_apply_arith_mul_propagates_bounds_on_nonneg_operands() {
+        // `[3, 3] * [4, 4]` = exact 12.
+        let s = BoundsScope::new();
+        let e = arith(ArithOp::Mul, lit(3), lit(4));
+        assert_eq!(infer_range(&e, &s), IntRange::exact(12));
+    }
+
+    #[test]
+    fn test_apply_arith_mul_mixed_signs_yields_unknown() {
+        // `Mul` is only sound when both ranges are non-negative; a
+        // negative operand must punt to `unknown` rather than guess.
+        let s = BoundsScope::new();
+        let e = arith(ArithOp::Mul, lit(-3), lit(4));
+        assert_eq!(infer_range(&e, &s), IntRange::unknown());
+    }
+
+    #[test]
+    fn test_apply_arith_div_propagates_bounds_on_nonneg_operands() {
+        // `[10, 10] / [2, 2]` = exact 5.
+        let s = BoundsScope::new();
+        let e = arith(ArithOp::Div, lit(10), lit(2));
+        assert_eq!(infer_range(&e, &s), IntRange::exact(5));
+    }
+
+    #[test]
+    fn test_apply_arith_div_by_range_including_zero_yields_unknown() {
+        // Divisor range `[0, 3)` includes zero (`rlo` is not `> 0`), so the
+        // `Div` arm's guard must reject it rather than divide by zero.
+        let mut s = BoundsScope::new();
+        s.bind_local(LocalId::new(1), IntRange::from_range(0, 3));
+        let divisor = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(1)),
+        );
+        let e = arith(ArithOp::Div, lit(10), divisor);
+        assert_eq!(infer_range(&e, &s), IntRange::unknown());
+    }
+
+    #[test]
+    fn test_apply_arith_mod_bounds_result_by_modulus() {
+        // `n % 5` on a non-negative `n`: the `Mod` arm bounds the result
+        // by the modulus RANGE's exclusive upper (`rhi`), which for an
+        // exact `5` divisor (range `[5, 6)`) is `6` — i.e. `[0, 6)`.
+        let s = BoundsScope::new();
+        let e = arith(ArithOp::Mod, lit(17), lit(5));
+        assert_eq!(infer_range(&e, &s), IntRange::from_range(0, 6));
+    }
+
+    #[test]
+    fn test_apply_bit_or_bounds_nonneg_operands() {
+        use axle_hir::BitOp;
+        // `[0, 4) | [0, 8)` bounds to `[0, 2*max(4,8)) = [0, 16)`.
+        let l = IntRange::from_range(0, 4);
+        let r = IntRange::from_range(0, 8);
+        assert_eq!(apply_bit(BitOp::Or, &l, &r), IntRange::from_range(0, 16));
+    }
+
+    #[test]
+    fn test_apply_bit_xor_bounds_nonneg_operands() {
+        use axle_hir::BitOp;
+        let l = IntRange::from_range(0, 4);
+        let r = IntRange::from_range(0, 8);
+        assert_eq!(apply_bit(BitOp::Xor, &l, &r), IntRange::from_range(0, 16));
+    }
+
+    #[test]
+    fn test_apply_bit_and_negative_operand_yields_unknown() {
+        use axle_hir::BitOp;
+        // `And` on a negative-including operand (and no constant mask on
+        // either side) falls through to `unknown` — the sign-extension
+        // caveat documented on the `And` arm.
+        let l = IntRange::from_range(-4, 4);
+        let r = IntRange::from_range(0, 8);
+        assert_eq!(apply_bit(BitOp::And, &l, &r), IntRange::unknown());
+    }
+
     #[test]
     fn unknown_lhs_taints_result() {
         let mut s = BoundsScope::new();

@@ -186,3 +186,84 @@ pub extern "C" fn axle_weak_upgrade(user_ptr: *mut u8) -> *mut u8 {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_layout_for_includes_header_and_matches_alignment() {
+        // The backing allocation must be exactly `HEADER_SIZE + user_size`
+        // bytes at `ALIGN`-byte alignment — a smaller layout would corrupt
+        // the header on write, a mismatched alignment would misalign every
+        // returned user pointer.
+        let layout = layout_for(48).expect("48 bytes must not overflow");
+        assert_eq!(layout.size(), HEADER_SIZE + 48);
+        assert_eq!(layout.align(), ALIGN);
+    }
+
+    #[test]
+    fn test_layout_for_zero_payload_is_header_only() {
+        let layout = layout_for(0).expect("zero payload must not overflow");
+        assert_eq!(layout.size(), HEADER_SIZE);
+    }
+
+    #[test]
+    fn test_layout_for_overflow_returns_none() {
+        // `HEADER_SIZE + user_size` overflowing `usize` must surface as
+        // `None`, not a silently wrapped (tiny) `Layout` — a wrapped
+        // layout would under-allocate relative to what the caller
+        // believes it received, corrupting the heap on the first write
+        // past the tiny real allocation.
+        assert!(layout_for(usize::MAX).is_none());
+        assert!(layout_for(usize::MAX - HEADER_SIZE + 1).is_none());
+    }
+
+    #[test]
+    fn test_layout_for_large_valid_size_below_the_isize_bound() {
+        // `Layout::from_size_align` itself rejects a size that would round
+        // up past `isize::MAX` (its own documented contract, independent
+        // of the `usize` overflow `layout_for` checks) — a request well
+        // under that bound must still succeed, proving `layout_for`
+        // doesn't reject anything short of a genuine overflow.
+        let large = isize::MAX as usize - HEADER_SIZE - ALIGN;
+        assert!(layout_for(large).is_some());
+    }
+
+    /// A weak-count overflow on `axle_shared_downgrade` (count already at
+    /// `u32::MAX`) must abort in *every* build rather than wrap to zero —
+    /// a wrap would let the very next weak drop free a block a live
+    /// `Weak<T>` still names. Driven in a re-exec of the test binary
+    /// because the abort kills the process; a normal child exit would mean
+    /// the guard silently passed. Mirrors the strong-side overflow guards
+    /// in `refcount.rs`.
+    #[test]
+    fn test_downgrade_weak_overflow_aborts_in_every_build() {
+        const TRIGGER: &str = "AXLE_RT_TEST_DOWNGRADE_OVERFLOW";
+        if std::env::var(TRIGGER).is_ok() {
+            let p = crate::refcount::axle_shared_alloc(16);
+            // SAFETY: `p` is live; overwrite the header's weak counter to
+            // simulate the saturated state without 2^32 real downgrades.
+            unsafe {
+                let header = p.sub(HEADER_SIZE) as *const Header;
+                (*header).weak.store(u32::MAX, Ordering::Release);
+            }
+            axle_shared_downgrade(p); // weak u32::MAX → overflow → abort
+                                      // Unreachable in a correct build.
+            std::process::exit(0);
+        }
+        let exe = std::env::current_exe().expect("test binary path");
+        let status = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "shared_obj::tests::test_downgrade_weak_overflow_aborts_in_every_build",
+            ])
+            .env(TRIGGER, "1")
+            .output()
+            .expect("re-exec test binary");
+        assert!(
+            !status.status.success(),
+            "weak-count overflow on downgrade must abort the process, not wrap to zero"
+        );
+    }
+}

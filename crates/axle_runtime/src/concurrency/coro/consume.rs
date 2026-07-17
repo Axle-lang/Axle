@@ -20,6 +20,7 @@ use crate::task_table::TaskEntry;
 use crate::thread::tasks;
 
 /// Outcome of one consumption attempt on a handle.
+#[derive(Debug)]
 pub(super) enum Consume {
     Value(i64),
     Pending,
@@ -206,5 +207,94 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::coro::{register_offload, OffloadOutcome};
+    use crate::thread::{axle_thread_spawn, next_handle};
+
+    #[test]
+    fn test_try_consume_missing_handle_returns_missing() {
+        // A handle nothing ever registered (well outside every other
+        // test's range) must be reported as Missing, not Pending — the
+        // caller's error path (double-consume / unknown handle) depends
+        // on telling the two apart.
+        assert!(matches!(try_consume(i64::MAX - 5), Consume::Missing));
+    }
+
+    #[test]
+    fn test_try_consume_thread_entry_reports_wrong_verb_and_leaves_it_registered() {
+        extern "C" fn worker(_: *mut u8) -> i64 {
+            7
+        }
+        // SAFETY: `worker` is valid for the spawned thread's lifetime; no
+        // argument pointer is passed.
+        let h = unsafe { axle_thread_spawn(worker, std::ptr::null_mut()) };
+        assert!(matches!(try_consume(h), Consume::WrongVerb));
+        // A failed consumption attempt must not remove the entry — a real
+        // `.join()` via `axle_thread_await` must still succeed afterwards.
+        assert_eq!(unsafe { crate::thread::axle_thread_await(h) }, 7);
+    }
+
+    #[test]
+    fn test_try_consume_offload_error_raises_and_returns_zero() {
+        // An offload job that fails must surface as a raised exception on
+        // the *consuming* thread (the worker's own exception slot dies
+        // with it) and hand back 0, not the error swallowed silently.
+        let h = register_offload(|| {
+            OffloadOutcome::err("std/io::IOException", "disk read failed".to_string())
+        });
+        // Drive the offload to completion the same way `axle_coro_await`
+        // would (poll until the pool worker publishes).
+        loop {
+            match try_consume(h) {
+                Consume::Value(v) => {
+                    assert_eq!(v, 0);
+                    break;
+                }
+                Consume::Pending => std::thread::yield_now(),
+                other => panic!("unexpected outcome before completion: {other:?}"),
+            }
+        }
+        // SAFETY: a read-only poll immediately followed by the clearing
+        // take — the same pattern every other exception-path test uses.
+        unsafe {
+            assert!(
+                crate::exception::axle_has_exception(),
+                "an offload error must raise on the consuming thread"
+            );
+            crate::exception::axle_take_exception();
+        }
+    }
+
+    #[test]
+    fn test_try_consume_offload_success_returns_value_without_raising() {
+        let h = register_offload(|| OffloadOutcome::ok(77));
+        loop {
+            match try_consume(h) {
+                Consume::Value(v) => {
+                    assert_eq!(v, 77);
+                    break;
+                }
+                Consume::Pending => std::thread::yield_now(),
+                other => panic!("unexpected outcome before completion: {other:?}"),
+            }
+        }
+        // SAFETY: read-only poll of this thread's exception slot.
+        assert!(!unsafe { crate::exception::axle_has_exception() });
+    }
+
+    #[test]
+    fn test_try_consume_done_entry_is_removed_after_one_consumption() {
+        // A `Done` entry is consumed exactly once: the first `try_consume`
+        // removes it, so a second attempt on the same handle sees Missing
+        // — the double-consume detection the awaiter's `catch` depends on.
+        let id = next_handle();
+        tasks().lock().insert_done(id, 5, None, false);
+        assert!(matches!(try_consume(id), Consume::Value(5)));
+        assert!(matches!(try_consume(id), Consume::Missing));
     }
 }

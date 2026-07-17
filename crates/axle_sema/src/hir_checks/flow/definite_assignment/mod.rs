@@ -697,4 +697,178 @@ mod tests {
         );
         assert_eq!(errs.len(), 1, "one diag per local, got {:?}", errs);
     }
+
+    // ── end-to-end through the real front-end (source → E0010) ───────────
+    //
+    // The hand-built-HIR tests above prove the dataflow's join logic in
+    // isolation; these go through the real lexer/parser/sema pipeline so a
+    // surface-syntax construct (`&&`, `??`, `try/catch`, `match`, `defer`)
+    // is proven to lower into the HIR shape the dataflow actually expects
+    // (CLAUDE.md's warning that a hand-built-HIR test only proves agreement
+    // with one's own model of sema, not sema itself).
+
+    fn codes_of(errs: &[SemanticError]) -> Vec<ErrorCode> {
+        errs.iter().map(|e| e.code).collect()
+    }
+
+    /// `c && (x = 1)` — the RHS of a short-circuit `&&` runs only when the
+    /// LHS is true, so a read past the expression sees `x` unassigned on
+    /// the LHS-false path. Must fire E0010, not be masked by a
+    /// straight-line walk of the RHS.
+    #[test]
+    fn test_definite_assignment_shortcircuit_and_rhs_only_assign_reports_e0010() {
+        let src = "\
+fn choose(c : bool) : i32 {\n\
+    let x : i32;\n\
+    let ok : bool = c && ((x = 1) > 0);\n\
+    if (ok) { return 1; }\n\
+    return x;\n\
+}\n\
+";
+        let errs = crate::tests::analyze_code(src).expect_err("must reject the uninit read");
+        assert_eq!(codes_of(&errs), vec![ErrorCode::E0010], "{errs:?}");
+    }
+
+    /// `c ?? (x = 1)` — the RHS of `??` runs only when the LHS is `null`,
+    /// exactly like the `&&`/`||` RHS: a read past it is not definitely
+    /// assigned.
+    #[test]
+    fn test_definite_assignment_nullcoalesce_rhs_only_assign_reports_e0010() {
+        let src = "\
+fn choose(c : i32 | null) : i32 {\n\
+    let x : i32;\n\
+    let ok : i32 = c ?? (x = 1);\n\
+    return x;\n\
+}\n\
+";
+        let errs = crate::tests::analyze_code(src).expect_err("must reject the uninit read");
+        assert_eq!(codes_of(&errs), vec![ErrorCode::E0010], "{errs:?}");
+    }
+
+    /// `try { x = 1; } catch { }` — a throw can occur at any point inside
+    /// the try body, so the assignment is only guaranteed on the
+    /// normal-completion path; the catch handler runs from the pre-try
+    /// state. The join must not let the try-only assignment survive.
+    #[test]
+    fn test_definite_assignment_try_only_assign_reports_e0010() {
+        let src = "\
+exception Boom : IOException {}\n\
+fn attempt() : i32 {\n\
+    let x : i32;\n\
+    try {\n\
+        x = 1;\n\
+    } catch e : Boom {\n\
+    }\n\
+    return x;\n\
+}\n\
+";
+        let errs = crate::tests::analyze_code(src).expect_err("must reject the uninit read");
+        assert_eq!(codes_of(&errs), vec![ErrorCode::E0010], "{errs:?}");
+    }
+
+    /// `try { x = 1; } catch { x = 2; }` — every path through the
+    /// try/catch assigns `x`, so the join keeps it: no diagnostic. Pairs
+    /// with the try-only-assign case above as the valid counter-example.
+    #[test]
+    fn test_definite_assignment_try_and_catch_both_assign_is_silent() {
+        let src = "\
+exception Boom : IOException {}\n\
+fn attempt() : i32 {\n\
+    let x : i32;\n\
+    try {\n\
+        x = 1;\n\
+    } catch e : Boom {\n\
+        x = 2;\n\
+    }\n\
+    return x;\n\
+}\n\
+";
+        let hir = crate::tests::analyze_code(src);
+        assert!(
+            hir.is_ok(),
+            "assigned on every try/catch path must pass, got {:?}",
+            hir.err()
+        );
+    }
+
+    /// `match n { v if v > 0 => (x = 1), _ => (x = 2) }` — every arm
+    /// assigns `x`, but sema keeps the pre-match state as an extra
+    /// non-assigning survivor (a `match` need not be proven exhaustive at
+    /// this stage), so the post-match read is still flagged. Locks the
+    /// documented over-approximation rather than letting it silently
+    /// tighten into a false negative.
+    #[test]
+    fn test_definite_assignment_match_every_arm_assigns_still_reports_e0010() {
+        let src = "\
+fn choose(n : i32) : i32 {\n\
+    let x : i32;\n\
+    let dummy : i32 = match n {\n\
+        v if v > 0 => (x = 1),\n\
+        _ => (x = 2),\n\
+    };\n\
+    return x;\n\
+}\n\
+";
+        let errs = crate::tests::analyze_code(src).expect_err("must reject the uninit read");
+        assert_eq!(codes_of(&errs), vec![ErrorCode::E0010], "{errs:?}");
+    }
+
+    /// `defer sink = x;` reads `x` before the scope's own `x = 5;`
+    /// textually runs — but a `defer` body executes at scope exit, so it
+    /// observes the whole-function `assigned_anywhere` baseline, not the
+    /// in-order state at its own position. Must NOT fire E0010.
+    #[test]
+    fn test_definite_assignment_defer_read_of_later_assigned_is_silent() {
+        let src = "\
+fn f() : i32 {\n\
+    let x : i32;\n\
+    let sink : i32 = 0;\n\
+    defer sink = x;\n\
+    x = 5;\n\
+    return sink;\n\
+}\n\
+";
+        let hir = crate::tests::analyze_code(src);
+        assert!(
+            hir.is_ok(),
+            "a defer read of a locally-later-assigned local must pass, got {:?}",
+            hir.err()
+        );
+    }
+
+    /// `defer sink = x;` where `x` is never assigned anywhere in the
+    /// function — the `assigned_anywhere` baseline is empty for `x`, so
+    /// the defer read is a genuine E0010. The true-positive twin of the
+    /// previous test.
+    #[test]
+    fn test_definite_assignment_defer_read_of_never_assigned_reports_e0010() {
+        let src = "\
+fn f() : i32 {\n\
+    let x : i32;\n\
+    let sink : i32 = 0;\n\
+    defer sink = x;\n\
+    return sink;\n\
+}\n\
+";
+        let errs = crate::tests::analyze_code(src).expect_err("must reject the uninit read");
+        assert_eq!(codes_of(&errs), vec![ErrorCode::E0010], "{errs:?}");
+    }
+
+    /// `while (c) { x = 1; }` — the body may run zero times, so its
+    /// assignment never survives to the post-loop state even though the
+    /// loop, textually, always contains the assignment.
+    #[test]
+    fn test_definite_assignment_while_body_assign_does_not_survive_loop() {
+        let src = "\
+fn f(c : bool) : i32 {\n\
+    let x : i32;\n\
+    while (c) {\n\
+        x = 1;\n\
+    }\n\
+    return x;\n\
+}\n\
+";
+        let errs = crate::tests::analyze_code(src).expect_err("must reject the uninit read");
+        assert_eq!(codes_of(&errs), vec![ErrorCode::E0010], "{errs:?}");
+    }
 }

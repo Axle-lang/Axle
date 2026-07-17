@@ -110,3 +110,154 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
     let len = cg.ir().and(raw, mask, labels::LL_STRLEN_LEN)?;
     Ok(len.into())
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::hir_codegen::compile_hir_to_module;
+    use axle_common::abi::fn_name;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        BuiltinId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
+        HirProgram, HirStmt, HirStmtKind, HirType, StringId,
+    };
+    use inkwell::context::Context;
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn call_builtin(name: &str, args: Vec<HirExpr>, ret: HirType) -> HirExpr {
+        let id = axle_hir::builtins::id_for(name)
+            .expect("builtin name must resolve to an id")
+            .0;
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            ret,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: HirCallTarget::Builtin(BuiltinId::new(id)),
+                args,
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// Compile `fn f() : <ret> { return <builtin>(s, ..); }` over a
+    /// program whose interned string table holds `"AB"`, and return the
+    /// emitted IR text.
+    fn compile_over_ab(name: &str, extra_args: Vec<HirExpr>, ret: HirType) -> String {
+        let s = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::String,
+            HirExprKind::StringLiteral(StringId::new(0)),
+        );
+        let mut args = vec![s];
+        args.extend(extra_args);
+        let call = call_builtin(name, args, ret.clone());
+        let stmts = vec![HirStmt::new(HirStmtKind::Return(Some(call)), sp())];
+        let mut hir = HirProgram::new();
+        hir.strings.push("AB".into());
+        hir.push_function(HirFunction {
+            name: "f".into(),
+            return_type: ret,
+            body: HirBlock::new(stmts, sp()),
+            ..Default::default()
+        });
+        let ctx = Context::create();
+        let module =
+            compile_hir_to_module(&hir, &ctx, "t").expect("string builtin call must compile");
+        module.verify().expect("emitted IR must verify");
+        module.print_to_string().to_string()
+    }
+
+    fn int_lit(ty: HirType, v: i64) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), ty, HirExprKind::IntLiteral(v))
+    }
+
+    /// `string_byte_at(s, i)` must GEP an `i8` off the string pointer,
+    /// `load i8` at that address, and zero-extend the byte to `i32` — a
+    /// `sext` here would turn a byte ≥ 0x80 negative, corrupting every
+    /// caller that masks or compares the result.
+    #[test]
+    fn test_string_byte_at_emits_gep_load_zext_shape() {
+        let ir = compile_over_ab(
+            fn_name::STRING_BYTE_AT,
+            vec![int_lit(HirType::I32, 1)],
+            HirType::I32,
+        );
+        // The receiver and index are both compile-time constants here, so
+        // the GEP address folds into a constant expression operand of the
+        // `load` rather than a standalone instruction — still exactly the
+        // "flat i8 GEP + load + zext" shape the doc comment promises.
+        assert!(
+            ir.contains("getelementptr inbounds (i8,"),
+            "string_byte_at must GEP a flat i8 off the string pointer — IR:\n{ir}"
+        );
+        assert!(
+            ir.contains("load i8, ptr getelementptr"),
+            "string_byte_at must load a single i8 through the GEP'd address — IR:\n{ir}"
+        );
+        assert!(
+            ir.contains("zext i8"),
+            "string_byte_at must zero-extend the loaded byte to i32 — IR:\n{ir}"
+        );
+        assert!(
+            !ir.contains("sext i8"),
+            "string_byte_at must NOT sign-extend the loaded byte — IR:\n{ir}"
+        );
+    }
+
+    /// `string_byte_len(s)` reads the `i64` length header at
+    /// `ptr - STRING_HEADER_SIZE` and masks off the static-literal tag bit
+    /// with `!STRING_STATIC_LEN_TAG` (`i64::MAX`, since the tag is only
+    /// the sign bit) — an unmasked read on a literal string would report
+    /// ~2^63 bytes instead of the real length.
+    #[test]
+    fn test_string_byte_len_emits_header_load_and_static_tag_mask() {
+        let ir = compile_over_ab(fn_name::STRING_BYTE_LEN, vec![], HirType::I64);
+        // The receiver is a constant global here, so the header address
+        // (`payload_ptr - STRING_HEADER_SIZE`) folds into a constant GEP
+        // expression rather than a standalone instruction — the `i64 -8`
+        // offset is exactly `-(STRING_HEADER_SIZE)`.
+        assert!(
+            ir.contains("%strlen.header.raw = load i64, ptr getelementptr")
+                && ir.contains("i64 -8)"),
+            "string_byte_len must load the i64 header at ptr - STRING_HEADER_SIZE — IR:\n{ir}"
+        );
+        // `!STRING_STATIC_LEN_TAG` == `!(1u64 << 63)` == `i64::MAX` ==
+        // 9223372036854775807 — the exact mask constant the static-tag
+        // bit must be cleared with.
+        assert!(
+            ir.contains("and i64 %strlen.header.raw, 9223372036854775807"),
+            "string_byte_len must mask off the static-literal tag bit — IR:\n{ir}"
+        );
+    }
+
+    /// Error case (CONV-033): `string_byte_at` called with a non-pointer
+    /// (a bare int) receiver must surface a typed error rather than
+    /// crash inside `expect_ptr`.
+    #[test]
+    fn test_string_byte_at_non_pointer_receiver_errors() {
+        let bad_recv = int_lit(HirType::I32, 7);
+        let call = call_builtin(
+            fn_name::STRING_BYTE_AT,
+            vec![bad_recv, int_lit(HirType::I32, 0)],
+            HirType::I32,
+        );
+        let stmts = vec![HirStmt::new(HirStmtKind::Return(Some(call)), sp())];
+        let mut hir = HirProgram::new();
+        hir.push_function(HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(stmts, sp()),
+            ..Default::default()
+        });
+        let ctx = Context::create();
+        assert!(
+            compile_hir_to_module(&hir, &ctx, "t").is_err(),
+            "string_byte_at with a non-pointer receiver must error, not panic",
+        );
+    }
+}

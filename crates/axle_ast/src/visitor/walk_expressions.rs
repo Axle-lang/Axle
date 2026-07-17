@@ -240,7 +240,8 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
 mod tests {
     use super::*;
     use crate::declaration::{Declaration, FunctionDecl};
-    use crate::statement::Block;
+    use crate::pattern::Pattern;
+    use crate::statement::{Block, Statement, StatementKind};
     use axle_common::NodeId;
     use axle_diagnostics::Span;
 
@@ -336,5 +337,871 @@ mod tests {
         };
         walk_type(&mut visitor, &AxleType::I64);
         assert_eq!(visitor.type_count, 1);
+    }
+
+    // ── Content-recording visitor: proves not just "how many" but "which,
+    // in what order". Each event embeds the visited node's own payload
+    // (an int literal value, an identifier, a `Display`-rendered type, or
+    // a child count), so a walk that skips a child, visits the wrong one,
+    // or visits out of order changes the recorded sequence rather than
+    // just its length.
+
+    #[derive(Default)]
+    struct TaggingVisitor {
+        events: Vec<String>,
+    }
+
+    fn tag(expr: &Expression) -> String {
+        match &expr.kind {
+            ExpressionKind::IntLiteral(n) => n.to_string(),
+            ExpressionKind::Identifier(s) => s.clone(),
+            ExpressionKind::BoolLiteral(b) => b.to_string(),
+            _ => "?".to_string(),
+        }
+    }
+
+    impl AstVisitor for TaggingVisitor {
+        fn visit_program(&mut self, _: &crate::program::Program) {}
+        fn visit_declaration(&mut self, _: &Declaration) {}
+        fn visit_function(&mut self, _: &FunctionDecl) {}
+        fn visit_class(&mut self, _: &crate::declaration::ClassDecl) {}
+        fn visit_struct(&mut self, _: &crate::declaration::StructDecl) {}
+        fn visit_statement(&mut self, _: &crate::statement::Statement) {
+            self.events.push("stmt".to_string());
+        }
+        fn visit_expression(&mut self, expr: &Expression) {
+            self.events.push(format!("e:{}", tag(expr)));
+        }
+        fn visit_type(&mut self, ty: &AxleType) {
+            self.events.push(format!("t:{}", ty));
+        }
+        fn visit_block(&mut self, block: &Block) {
+            self.events
+                .push(format!("block:{}", block.statements.len()));
+        }
+    }
+
+    fn int(n: i64) -> Expression {
+        Expression::new(
+            ExpressionKind::IntLiteral(n),
+            Span::new(0, 1),
+            NodeId::new(0),
+        )
+    }
+
+    fn ident(name: &str) -> Expression {
+        Expression::new(
+            ExpressionKind::Identifier(name.to_string()),
+            Span::new(0, 1),
+            NodeId::new(0),
+        )
+    }
+
+    #[test]
+    fn test_walk_expression_binary_visits_left_then_right() {
+        let expr = Expression::new(
+            ExpressionKind::Binary {
+                left: Box::new(int(1)),
+                op: crate::expression::BinaryOp::Add,
+                right: Box::new(int(2)),
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec!["e:?".to_string(), "e:1".to_string(), "e:2".to_string()]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_unary_visits_operand() {
+        let expr = Expression::new(
+            ExpressionKind::Unary {
+                op: crate::expression::UnaryOp::Negate,
+                operand: Box::new(int(5)),
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(v.events, vec!["e:?".to_string(), "e:5".to_string()]);
+    }
+
+    #[test]
+    fn test_walk_expression_field_access_variants_all_visit_object() {
+        for kind in [
+            ExpressionKind::FieldAccess {
+                object: Box::new(int(1)),
+                field: "f".to_string(),
+            },
+            ExpressionKind::SafeFieldAccess {
+                object: Box::new(int(2)),
+                field: "f".to_string(),
+            },
+            ExpressionKind::TupleAccess {
+                object: Box::new(int(3)),
+                index: 0,
+            },
+        ] {
+            let expr = Expression::new(kind, Span::new(0, 1), NodeId::new(0));
+            let mut v = TaggingVisitor::default();
+            walk_expression(&mut v, &expr);
+            assert_eq!(v.events.len(), 2, "expected outer + object to be visited");
+        }
+    }
+
+    #[test]
+    fn test_walk_expression_index_access_visits_object_then_index() {
+        let expr = Expression::new(
+            ExpressionKind::IndexAccess {
+                object: Box::new(ident("arr")),
+                index: Box::new(int(3)),
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec!["e:?".to_string(), "e:arr".to_string(), "e:3".to_string()]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_function_call_visits_callee_then_each_arg_in_order() {
+        let expr = Expression::new(
+            ExpressionKind::FunctionCall {
+                callee: Box::new(ident("f")),
+                args: vec![int(1), int(2)],
+                generic_args: vec![],
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec![
+                "e:?".to_string(),
+                "e:f".to_string(),
+                "e:1".to_string(),
+                "e:2".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_function_call_with_no_args_visits_callee_only() {
+        let expr = Expression::new(
+            ExpressionKind::FunctionCall {
+                callee: Box::new(ident("f")),
+                args: vec![],
+                generic_args: vec![],
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(v.events, vec!["e:?".to_string(), "e:f".to_string()]);
+    }
+
+    #[test]
+    fn test_walk_expression_method_call_variants_visit_object_then_args() {
+        let expr = Expression::new(
+            ExpressionKind::MethodCall {
+                object: Box::new(ident("obj")),
+                method: "m".to_string(),
+                method_span: Span::new(0, 1),
+                args: vec![int(1)],
+                generic_args: vec![],
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec!["e:?".to_string(), "e:obj".to_string(), "e:1".to_string()]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_malloc_visits_target_type_then_count() {
+        let expr = Expression::new(
+            ExpressionKind::Malloc {
+                target_type: AxleType::I32,
+                count: Box::new(int(4)),
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec!["e:?".to_string(), "t:i32".to_string(), "e:4".to_string()]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_new_visits_each_arg_in_order() {
+        let expr = Expression::new(
+            ExpressionKind::New {
+                class_name: "Point".to_string(),
+                args: vec![int(1), int(2)],
+                generic_args: vec![],
+                shared: false,
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec!["e:?".to_string(), "e:1".to_string(), "e:2".to_string()]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_spawn_visits_inner() {
+        let expr = Expression::new(
+            ExpressionKind::Spawn(Box::new(int(1))),
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(v.events, vec!["e:?".to_string(), "e:1".to_string()]);
+    }
+
+    #[test]
+    fn test_walk_expression_struct_init_visits_each_field_value_in_order() {
+        let expr = Expression::new(
+            ExpressionKind::StructInit {
+                name: "Point".to_string(),
+                name_span: Span::new(0, 1),
+                fields: vec![
+                    crate::expression::FieldInit {
+                        name: "x".to_string(),
+                        value: int(1),
+                        span: Span::new(0, 1),
+                    },
+                    crate::expression::FieldInit {
+                        name: "y".to_string(),
+                        value: int(2),
+                        span: Span::new(0, 1),
+                    },
+                ],
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec!["e:?".to_string(), "e:1".to_string(), "e:2".to_string()]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_array_init_visits_each_element_in_order() {
+        let expr = Expression::new(
+            ExpressionKind::ArrayInit(vec![int(1), int(2), int(3)]),
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec![
+                "e:?".to_string(),
+                "e:1".to_string(),
+                "e:2".to_string(),
+                "e:3".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_array_repeat_visits_value_then_count() {
+        let expr = Expression::new(
+            ExpressionKind::ArrayRepeat {
+                value: Box::new(int(0)),
+                count: Box::new(int(10)),
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec!["e:?".to_string(), "e:0".to_string(), "e:10".to_string()]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_tuple_init_visits_each_element_in_order() {
+        let expr = Expression::new(
+            ExpressionKind::TupleInit(vec![int(1), int(2)]),
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec!["e:?".to_string(), "e:1".to_string(), "e:2".to_string()]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_dereference_visits_inner() {
+        let expr = Expression::new(
+            ExpressionKind::Dereference(Box::new(int(9))),
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(v.events, vec!["e:?".to_string(), "e:9".to_string()]);
+    }
+
+    #[test]
+    fn test_walk_expression_cast_visits_expr_then_target_type() {
+        let expr = Expression::new(
+            ExpressionKind::Cast {
+                expr: Box::new(int(1)),
+                target_type: AxleType::F64,
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec!["e:?".to_string(), "e:1".to_string(), "t:f64".to_string()]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_type_check_visits_expr_then_check_type() {
+        let expr = Expression::new(
+            ExpressionKind::TypeCheck {
+                expr: Box::new(int(1)),
+                check_type: AxleType::Boolean,
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec!["e:?".to_string(), "e:1".to_string(), "t:bool".to_string()]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_ternary_visits_condition_then_and_else_in_order() {
+        let expr = Expression::new(
+            ExpressionKind::Ternary {
+                condition: Box::new(int(0)),
+                then_expr: Box::new(int(1)),
+                else_expr: Box::new(int(2)),
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec![
+                "e:?".to_string(),
+                "e:0".to_string(),
+                "e:1".to_string(),
+                "e:2".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_assignment_and_compound_assignment_visit_target_then_value() {
+        let assign = Expression::new(
+            ExpressionKind::Assignment {
+                target: Box::new(ident("x")),
+                value: Box::new(int(1)),
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let compound = Expression::new(
+            ExpressionKind::CompoundAssignment {
+                target: Box::new(ident("y")),
+                op: crate::expression::BinaryOp::Add,
+                value: Box::new(int(2)),
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &assign);
+        walk_expression(&mut v, &compound);
+        assert_eq!(
+            v.events,
+            vec![
+                "e:?".to_string(),
+                "e:x".to_string(),
+                "e:1".to_string(),
+                "e:?".to_string(),
+                "e:y".to_string(),
+                "e:2".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_inc_dec_variants_all_visit_their_operand() {
+        for kind in [
+            ExpressionKind::PostIncrement(Box::new(int(1))),
+            ExpressionKind::PostDecrement(Box::new(int(2))),
+            ExpressionKind::PreIncrement(Box::new(int(3))),
+            ExpressionKind::PreDecrement(Box::new(int(4))),
+        ] {
+            let expr = Expression::new(kind, Span::new(0, 1), NodeId::new(0));
+            let mut v = TaggingVisitor::default();
+            walk_expression(&mut v, &expr);
+            assert_eq!(v.events.len(), 2, "expected outer + operand to be visited");
+        }
+    }
+
+    #[test]
+    fn test_walk_expression_await_and_try_propagate_visit_inner() {
+        let await_expr = Expression::new(
+            ExpressionKind::Await(Box::new(int(1))),
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let try_expr = Expression::new(
+            ExpressionKind::TryPropagate(Box::new(int(2))),
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &await_expr);
+        walk_expression(&mut v, &try_expr);
+        assert_eq!(
+            v.events,
+            vec![
+                "e:?".to_string(),
+                "e:1".to_string(),
+                "e:?".to_string(),
+                "e:2".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_catch_expr_visits_body_then_handler_block() {
+        let expr = Expression::new(
+            ExpressionKind::CatchExpr {
+                body: Box::new(int(1)),
+                binding: Some("e".to_string()),
+                handler: Block::new(
+                    vec![Statement::new(
+                        StatementKind::Expression(int(2)),
+                        Span::new(0, 1),
+                        NodeId::new(0),
+                    )],
+                    Span::new(0, 1),
+                ),
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec![
+                "e:?".to_string(),
+                "e:1".to_string(),
+                "block:1".to_string(),
+                "stmt".to_string(),
+                "e:2".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_string_interpolation_visits_only_expression_parts() {
+        let expr = Expression::new(
+            ExpressionKind::StringInterpolation(vec![
+                StringPart::Literal("hello ".to_string()),
+                StringPart::Expression(Box::new(ident("name"))),
+                StringPart::Literal("!".to_string()),
+            ]),
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        // Literal parts carry no expression node; only the interpolated
+        // `name` identifier is walked.
+        assert_eq!(v.events, vec!["e:?".to_string(), "e:name".to_string()]);
+    }
+
+    #[test]
+    fn test_walk_expression_scoped_path_visits_namespace_not_name() {
+        let expr = Expression::new(
+            ExpressionKind::ScopedPath {
+                namespace: Box::new(ident("Color")),
+                name: "Red".to_string(),
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(v.events, vec!["e:?".to_string(), "e:Color".to_string()]);
+    }
+
+    #[test]
+    fn test_walk_expression_async_block_and_block_visit_the_inner_block() {
+        let inner = Block::new(
+            vec![Statement::new(
+                StatementKind::Expression(int(1)),
+                Span::new(0, 1),
+                NodeId::new(0),
+            )],
+            Span::new(0, 1),
+        );
+        let async_expr = Expression::new(
+            ExpressionKind::AsyncBlock(inner.clone()),
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let block_expr = Expression::new(
+            ExpressionKind::Block(inner),
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &async_expr);
+        walk_expression(&mut v, &block_expr);
+        assert_eq!(
+            v.events,
+            vec![
+                "e:?".to_string(),
+                "block:1".to_string(),
+                "stmt".to_string(),
+                "e:1".to_string(),
+                "e:?".to_string(),
+                "block:1".to_string(),
+                "stmt".to_string(),
+                "e:1".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_lambda_expression_body_visits_the_expression() {
+        let expr = Expression::new(
+            ExpressionKind::Lambda {
+                params: vec![],
+                body: LambdaBody::Expression(Box::new(int(1))),
+                is_async: false,
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(v.events, vec!["e:?".to_string(), "e:1".to_string()]);
+    }
+
+    #[test]
+    fn test_walk_expression_lambda_block_body_visits_the_block() {
+        let expr = Expression::new(
+            ExpressionKind::Lambda {
+                params: vec![],
+                body: LambdaBody::Block(Block::new(
+                    vec![Statement::new(
+                        StatementKind::Expression(int(1)),
+                        Span::new(0, 1),
+                        NodeId::new(0),
+                    )],
+                    Span::new(0, 1),
+                )),
+                is_async: false,
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec![
+                "e:?".to_string(),
+                "block:1".to_string(),
+                "stmt".to_string(),
+                "e:1".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_match_visits_value_then_each_arm_pattern_and_body() {
+        let expr = Expression::new(
+            ExpressionKind::Match {
+                value: Box::new(ident("x")),
+                arms: vec![crate::statement::MatchArm {
+                    pattern: Pattern::Literal(int(1)),
+                    guard: None,
+                    body: int(2),
+                    span: Span::new(0, 1),
+                }],
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec![
+                "e:?".to_string(),
+                "e:x".to_string(),
+                "e:1".to_string(), // arm pattern's literal expression
+                "e:2".to_string(), // arm body
+            ]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_match_type_visits_scrutinee_then_each_arm_expr_body() {
+        let expr = Expression::new(
+            ExpressionKind::MatchType {
+                scrutinee: Box::new(AxleType::I32),
+                arms: vec![
+                    crate::expression::MatchTypeArm {
+                        pattern: crate::declaration::TypePattern::Type(AxleType::I32),
+                        body: crate::expression::MatchTypeBody::Expr(Box::new(int(1))),
+                        span: Span::new(0, 1),
+                    },
+                    crate::expression::MatchTypeArm {
+                        pattern: crate::declaration::TypePattern::Wildcard,
+                        body: crate::expression::MatchTypeBody::Unsupported("nope".to_string()),
+                        span: Span::new(0, 1),
+                    },
+                ],
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec![
+                "e:?".to_string(),
+                "t:i32".to_string(), // scrutinee
+                "t:i32".to_string(), // arm 1 pattern type
+                "e:1".to_string(),   // arm 1 Expr body
+                                     // arm 2 is Wildcard (no type) and Unsupported (no expression) — no events.
+            ]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_arena_allocate_visits_each_arg_in_order() {
+        let expr = Expression::new(
+            ExpressionKind::ArenaAllocate {
+                class_name: "Point".to_string(),
+                args: vec![int(1), int(2)],
+                generic_args: vec![],
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec!["e:?".to_string(), "e:1".to_string(), "e:2".to_string()]
+        );
+    }
+
+    #[test]
+    fn test_walk_expression_refcount_increment_and_decrement_visit_object() {
+        let inc = Expression::new(
+            ExpressionKind::RefcountIncrement {
+                object: Box::new(int(1)),
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let dec = Expression::new(
+            ExpressionKind::RefcountDecrement {
+                object: Box::new(int(2)),
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &inc);
+        walk_expression(&mut v, &dec);
+        assert_eq!(
+            v.events,
+            vec![
+                "e:?".to_string(),
+                "e:1".to_string(),
+                "e:?".to_string(),
+                "e:2".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_walk_type_pointer_some_visits_inner_pointer_none_visits_nothing_extra() {
+        let mut v = TaggingVisitor::default();
+        walk_type(&mut v, &AxleType::Pointer(Some(Box::new(AxleType::I32))));
+        walk_type(&mut v, &AxleType::Pointer(None));
+        assert_eq!(
+            v.events,
+            vec![
+                "t:ptr<i32>".to_string(),
+                "t:i32".to_string(),
+                "t:ptr".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn test_walk_type_array_visits_element_type() {
+        let mut v = TaggingVisitor::default();
+        walk_type(
+            &mut v,
+            &AxleType::Array {
+                element_type: Box::new(AxleType::String),
+                size: Some(3),
+            },
+        );
+        assert_eq!(
+            v.events,
+            vec!["t:String[3]".to_string(), "t:String".to_string()]
+        );
+    }
+
+    #[test]
+    fn test_walk_type_nullable_visits_inner() {
+        let mut v = TaggingVisitor::default();
+        walk_type(&mut v, &AxleType::Nullable(Box::new(AxleType::I32)));
+        assert_eq!(v.events, vec!["t:i32?".to_string(), "t:i32".to_string()]);
+    }
+
+    #[test]
+    fn test_walk_type_tuple_visits_each_element_in_order() {
+        let mut v = TaggingVisitor::default();
+        walk_type(
+            &mut v,
+            &AxleType::Tuple(vec![AxleType::I32, AxleType::Boolean]),
+        );
+        assert_eq!(
+            v.events,
+            vec![
+                "t:(i32, bool)".to_string(),
+                "t:i32".to_string(),
+                "t:bool".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn test_walk_type_named_visits_each_generic_arg_in_order() {
+        let mut v = TaggingVisitor::default();
+        walk_type(
+            &mut v,
+            &AxleType::Named {
+                name: "Map".to_string(),
+                generic_args: vec![AxleType::String, AxleType::I32],
+                is_dyn: false,
+            },
+        );
+        assert_eq!(
+            v.events,
+            vec![
+                "t:Map<String, i32>".to_string(),
+                "t:String".to_string(),
+                "t:i32".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_walk_type_named_with_no_generic_args_visits_marker_only() {
+        let mut v = TaggingVisitor::default();
+        walk_type(
+            &mut v,
+            &AxleType::Named {
+                name: "Point".to_string(),
+                generic_args: vec![],
+                is_dyn: false,
+            },
+        );
+        assert_eq!(v.events, vec!["t:Point".to_string()]);
+    }
+
+    #[test]
+    fn test_walk_type_task_and_future_visit_their_inner_type() {
+        let mut v = TaggingVisitor::default();
+        walk_type(&mut v, &AxleType::Task(Box::new(AxleType::I32)));
+        walk_type(&mut v, &AxleType::Future(Box::new(AxleType::Boolean)));
+        assert_eq!(
+            v.events,
+            vec![
+                "t:Task<i32>".to_string(),
+                "t:i32".to_string(),
+                "t:Future<bool>".to_string(),
+                "t:bool".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_walk_type_function_visits_each_param_then_return_type_in_order() {
+        let mut v = TaggingVisitor::default();
+        walk_type(
+            &mut v,
+            &AxleType::Function {
+                params: vec![AxleType::I32, AxleType::Boolean],
+                return_type: Box::new(AxleType::String),
+                is_async: false,
+                is_variadic: false,
+            },
+        );
+        assert_eq!(
+            v.events,
+            vec![
+                "t:fn(i32, bool): String".to_string(),
+                "t:i32".to_string(),
+                "t:bool".to_string(),
+                "t:String".to_string(),
+            ]
+        );
     }
 }

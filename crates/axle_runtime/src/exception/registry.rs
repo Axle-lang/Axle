@@ -66,3 +66,83 @@ pub(crate) fn name_for_id(id: u32) -> Option<String> {
             .map(|(n, _)| n.clone())
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Register a name under a fresh, test-scoped id so parallel tests
+    /// sharing the one process-wide registry never collide on the same
+    /// key. Each test picks its own name AND id from a private range.
+    fn register(name: &str, id: u32) {
+        let c = std::ffi::CString::new(name).expect("no interior NUL");
+        // SAFETY: `c` is a live NUL-terminated C string for the duration
+        // of this call.
+        unsafe { axle_register_exception_class(c.as_ptr(), id) };
+    }
+
+    #[test]
+    fn test_register_and_lookup_by_short_name_round_trips() {
+        register("RegistryProbeShort", 9001);
+        assert_eq!(id_for_name("RegistryProbeShort"), Some(9001));
+    }
+
+    #[test]
+    fn test_lookup_strips_module_qualifier_before_matching() {
+        // Codegen registers classes under their short name, but the
+        // stdlib looks them up fully-qualified (`"std/lang::X"`) — the
+        // qualifier must be stripped before the registry compare, or
+        // every stdlib-raised exception would silently fail to resolve
+        // its class id and dispatch to `NO_CLASS_ID` instead.
+        register("RegistryProbeQualified", 9002);
+        assert_eq!(
+            id_for_name("std/io::RegistryProbeQualified"),
+            Some(9002),
+            "a fully-qualified lookup must match the short-name registration"
+        );
+    }
+
+    #[test]
+    fn test_lookup_unknown_name_returns_none() {
+        assert_eq!(id_for_name("RegistryProbeNeverRegistered"), None);
+    }
+
+    #[test]
+    fn test_reverse_lookup_recovers_the_registered_name() {
+        register("RegistryProbeReverse", 9003);
+        assert_eq!(name_for_id(9003), Some("RegistryProbeReverse".to_string()));
+    }
+
+    #[test]
+    fn test_reverse_lookup_unknown_id_returns_none() {
+        // An id nothing ever registered (well outside every test's private
+        // range) must answer `None`, not alias an unrelated class.
+        assert_eq!(name_for_id(u32::MAX - 1), None);
+    }
+
+    #[test]
+    fn test_null_name_pointer_is_a_noop() {
+        let before = id_for_name("RegistryProbeNullGuard");
+        assert_eq!(before, None);
+        // SAFETY: a null pointer is the documented no-op case; the
+        // function returns before any dereference.
+        unsafe { axle_register_exception_class(std::ptr::null(), 9004) };
+        // Still unregistered — the null call must not have inserted
+        // anything (e.g. under an empty-string key) that a later
+        // real registration could collide with.
+        assert_eq!(id_for_name("RegistryProbeNullGuard"), None);
+        assert_eq!(name_for_id(9004), None);
+    }
+
+    #[test]
+    fn test_reregistration_of_the_same_name_overwrites_the_id() {
+        // Write-once "for the lifetime of a binary" is the intended
+        // production usage, but a re-registration (e.g. a second `main`
+        // in an embedding scenario) must overwrite harmlessly rather than
+        // leaving a stale id the new class_id can never reach.
+        register("RegistryProbeOverwrite", 9005);
+        assert_eq!(id_for_name("RegistryProbeOverwrite"), Some(9005));
+        register("RegistryProbeOverwrite", 9006);
+        assert_eq!(id_for_name("RegistryProbeOverwrite"), Some(9006));
+    }
+}

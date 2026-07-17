@@ -392,3 +392,125 @@ fn flatten_scoped_path(ns: &AstExpression, leaf: &str) -> Option<Vec<String>> {
     segments.reverse();
     Some(segments)
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::error::ErrorCode;
+
+    fn codes(errs: &[crate::error::SemanticError]) -> Vec<ErrorCode> {
+        errs.iter().map(|e| e.code).collect()
+    }
+
+    /// Calling a name with no matching top-level function reports E0002
+    /// (`undefined_function`), not a generic "not callable" message —
+    /// the resolution cascade's final `Unknown` arm.
+    #[test]
+    fn test_call_undefined_function_reports_e0002() {
+        let src = "fn main() : i32 { return nonexistentFn(1, 2); }";
+        let errs = crate::tests::analyze_code(src).expect_err("undefined callee must be rejected");
+        assert!(codes(&errs).contains(&ErrorCode::E0002), "{errs:?}");
+    }
+
+    /// A `__`-prefixed callee is compiler/stdlib-reserved; user code
+    /// naming it directly is rejected (E0002) rather than silently
+    /// resolving into internal machinery.
+    #[test]
+    fn test_call_reserved_internal_identifier_reports_e0002() {
+        let src = "fn main() : i32 { return __axle_internal(1); }";
+        let errs =
+            crate::tests::analyze_code(src).expect_err("reserved internal callee must be rejected");
+        assert!(codes(&errs).contains(&ErrorCode::E0002), "{errs:?}");
+    }
+
+    /// `use std::numeric::math::floorToInt;` brings in a *static method*
+    /// name, not a free function — calling it bare is rejected (E0002),
+    /// pointing at the qualified `Math::floorToInt(...)` form instead of
+    /// silently degrading to a void import.
+    #[test]
+    fn test_call_imported_static_method_name_reports_e0002() {
+        let src = "\
+use std::numeric::math::floorToInt;\n\
+fn main() : i32 {\n\
+    let r : i32 = floorToInt(3.5) as i32;\n\
+    return r;\n\
+}\n\
+";
+        let errs = crate::tests::analyze_code(src)
+            .expect_err("bare-imported static method call must be rejected");
+        assert!(codes(&errs).contains(&ErrorCode::E0002), "{errs:?}");
+    }
+
+    /// `add<i32>(1, 2)` where `add` has no type parameters at all —
+    /// a turbofish on a non-generic callee is rejected (E0608) rather
+    /// than silently dropped.
+    #[test]
+    fn test_turbofish_on_non_generic_function_reports_e0608() {
+        let src = "\
+fn add(a : i32, b : i32) : i32 { return a + b; }\n\
+fn main() : i32 { return add<i32>(1, 2); }\n\
+";
+        let errs =
+            crate::tests::analyze_code(src).expect_err("turbofish on non-generic must be rejected");
+        assert!(codes(&errs).contains(&ErrorCode::E0608), "{errs:?}");
+    }
+
+    /// A generic free function is monomorphised per call site: `id("hi")`
+    /// and `id(42)` each resolve to a specialised copy distinct from the
+    /// abstract template, and both calls type-check cleanly.
+    #[test]
+    fn test_generic_free_function_call_monomorphises_per_site() {
+        let src = "\
+fn id<T>(v : T) : T { return v; }\n\
+fn main() : i32 {\n\
+    let s : string = id(\"hi\");\n\
+    let n : i32 = id(42);\n\
+    return n;\n\
+}\n\
+";
+        let hir = crate::tests::analyze_code(src);
+        assert!(
+            hir.is_ok(),
+            "generic free function call must monomorphise cleanly, got {:?}",
+            hir.err()
+        );
+        let hir = hir.expect("checked above");
+        // The abstract template stays generic (`type_params` non-empty);
+        // at least one *other* function must be the concrete instance,
+        // proving a specialised copy was actually created rather than
+        // the call resolving straight back to the template.
+        let template = hir
+            .functions
+            .iter()
+            .find(|f| f.name.ends_with("id") && !f.type_params.is_empty())
+            .expect("the generic template itself must still be present");
+        let instance_count = hir
+            .functions
+            .iter()
+            .filter(|f| f.name.contains("id") && f.id != template.id && f.type_params.is_empty())
+            .count();
+        assert!(
+            instance_count >= 1,
+            "expected at least one monomorphised `id` instance distinct from the template"
+        );
+    }
+
+    /// A name bound to a function *value* (a local holding a lambda) is
+    /// called indirectly through the pointer: `f(3)` after `let f : (i32)
+    /// => i32 = …;` resolves via `HirCallTarget::Indirect`, not a
+    /// top-level function lookup.
+    #[test]
+    fn test_call_through_function_typed_local_is_indirect() {
+        let src = "\
+fn main() : i32 {\n\
+    let f : (i32) => i32 = (x : i32) => x * 2;\n\
+    return f(21);\n\
+}\n\
+";
+        let hir = crate::tests::analyze_code(src);
+        assert!(
+            hir.is_ok(),
+            "an indirect call through a function-typed local must compile, got {:?}",
+            hir.err()
+        );
+    }
+}

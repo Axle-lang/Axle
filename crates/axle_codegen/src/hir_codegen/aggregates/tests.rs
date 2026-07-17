@@ -657,3 +657,133 @@ fn test_tuple_init_allocas_and_stores_fields() {
         ir,
     );
 }
+
+/// `fn mk(n : i32) : owned<i32> { return i32[n](0x01020304); }` — a
+/// **dynamic** (non-constant) count with a non-byte-replicable fill on
+/// `LibcMalloc`. Neither `try_stack_alloc_buffer` nor `try_calloc_buffer`
+/// can fire (both require a constant count), so this must fall all the
+/// way through `malloc_array_buffer`'s dynamic-count path: the byte size
+/// is computed with the checked-overflow intrinsics rather than a raw
+/// `mul`, so a huge runtime `n` traps instead of wrapping into an
+/// undersized allocation that the fill loop then writes past.
+#[test]
+fn test_array_repeat_dynamic_count_uses_checked_size_and_fill_loop() {
+    use axle_hir::{HirParameter, ParamId};
+    let count_e = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let value_e = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        // Not byte-replicable → open-coded fill loop, matching a runtime
+        // `n` (a const-fold of the count is unavailable either way).
+        HirExprKind::IntLiteral(0x0102_0304),
+    );
+    let repeat = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::HeapOwned(Box::new(HirType::I32)),
+        HirExprKind::ArrayRepeat {
+            value: Box::new(value_e),
+            count: Box::new(count_e),
+            uninit_ok: false,
+            strategy: axle_hir::HirAllocStrategy::LibcMalloc,
+            fill_byte: None,
+            headered: false,
+        },
+    );
+    let f = HirFunction {
+        name: "mk".into(),
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "n".into(),
+            ty: HirType::I32,
+            ..Default::default()
+        }],
+        return_type: HirType::HeapOwned(Box::new(HirType::I32)),
+        body: HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(repeat)),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    module.verify().unwrap();
+    let ir = module.print_to_string().to_string();
+    assert!(
+        ir.contains("llvm.umul.with.overflow.i64"),
+        "a dynamic-count array_repeat must size the buffer with the checked-multiply intrinsic — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        ir.contains("@malloc("),
+        "the dynamic-count path must still route through libc malloc — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        ir.contains("arr.fill.body"),
+        "a non-byte-replicable fill must use the open-coded loop — IR was:\n{}",
+        ir,
+    );
+}
+
+/// A constant-size zero-fill at `MEMCPY_INLINE_MAX_BYTES` (64 bytes) on
+/// the **heap** malloc fill path (`fill_heap_buffer_with` →
+/// `emit_memset_fill`, distinct from the stack-alloca path which always
+/// emits a plain `memset`) must lower through the always-inlined
+/// `@llvm.memset.inline` intrinsic rather than a libc call — so a small
+/// fill never pays a call/PLT hop. `bool[64]` zero-fills exactly 64
+/// bytes (the threshold is inclusive: `total <= MEMCPY_INLINE_MAX_BYTES`).
+#[test]
+fn test_array_repeat_memset_fill_at_threshold_uses_inline_memset() {
+    let ir = compile_repeat_ir(
+        HirType::Bool,
+        HirExprKind::BoolLiteral(false),
+        64,
+        axle_hir::HirAllocStrategy::LibcMalloc,
+        Some(0),
+    );
+    assert!(
+        ir.contains("llvm.memset.inline"),
+        "a 64-byte constant zero-fill must use the inline memset intrinsic — IR was:\n{}",
+        ir,
+    );
+}
+
+/// A constant-size zero-fill **above** `MEMCPY_INLINE_MAX_BYTES` on the
+/// same heap fill path must fall back to the regular (call-form)
+/// `@llvm.memset.p0.i64` intrinsic rather than inlining — inlining a
+/// huge fill would bloat the function body with thousands of individual
+/// stores. `bool[20000]` zero-fills 20,000 bytes, far past the 64-byte
+/// inline cap.
+#[test]
+fn test_array_repeat_memset_fill_above_threshold_uses_regular_memset_not_inline() {
+    let ir = compile_repeat_ir(
+        HirType::Bool,
+        HirExprKind::BoolLiteral(false),
+        20_000,
+        axle_hir::HirAllocStrategy::LibcMalloc,
+        Some(0),
+    );
+    assert!(
+        !ir.contains("llvm.memset.inline"),
+        "a 20000-byte constant zero-fill must NOT use the inline memset intrinsic — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        ir.contains("llvm.memset.p0.i64") || ir.contains("llvm.memset.p0i8.i64"),
+        "a 20000-byte constant zero-fill must use the regular (non-inline) memset intrinsic — IR was:\n{}",
+        ir,
+    );
+}

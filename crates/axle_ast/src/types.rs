@@ -320,4 +320,250 @@ mod tests {
         let future = AxleType::Task(Box::new(i32_type));
         assert!(!future.is_primitive());
     }
+
+    #[test]
+    fn test_is_builtin_true_for_every_primitive_and_sentinel() {
+        for ty in [
+            AxleType::I8,
+            AxleType::I16,
+            AxleType::I32,
+            AxleType::I64,
+            AxleType::F32,
+            AxleType::F64,
+            AxleType::Boolean,
+            AxleType::Char,
+            AxleType::String,
+            AxleType::Void,
+            AxleType::Inferred,
+            AxleType::Error,
+        ] {
+            assert!(ty.is_builtin(), "{:?} should be builtin", ty);
+        }
+    }
+
+    #[test]
+    fn test_is_builtin_false_for_composite_and_named_types() {
+        let named = AxleType::Named {
+            name: "Point".to_string(),
+            generic_args: vec![],
+            is_dyn: false,
+        };
+        assert!(!named.is_builtin());
+        assert!(!AxleType::Pointer(None).is_builtin());
+        assert!(!AxleType::Tuple(vec![]).is_builtin());
+        assert!(!AxleType::Array {
+            element_type: Box::new(AxleType::I32),
+            size: None
+        }
+        .is_builtin());
+    }
+
+    /// `is_future` / `as_future` key on `Task`, not the separate `Future`
+    /// variant — despite the name, `AxleType::Future(_)` is not recognised
+    /// as "a future" by either method. A caller who wants to test for
+    /// `async fn`'s return type (`Future<T>`) rather than `spawn`'s
+    /// (`Task<T>`) must match `AxleType::Future` directly; `is_future()`
+    /// will silently answer `false`. Locking in the current behavior here
+    /// so a change to either method shows up as an intentional diff.
+    #[test]
+    fn test_is_future_and_as_future_recognise_task_not_future_variant() {
+        let task = AxleType::Task(Box::new(AxleType::I32));
+        assert!(task.is_future());
+        assert_eq!(task.as_future(), Some(&AxleType::I32));
+
+        let future = AxleType::Future(Box::new(AxleType::I32));
+        assert!(!future.is_future());
+        assert_eq!(future.as_future(), None);
+    }
+
+    #[test]
+    fn test_is_future_false_for_unrelated_types() {
+        assert!(!AxleType::I32.is_future());
+        assert!(!AxleType::Void.is_future());
+    }
+
+    #[test]
+    fn test_partial_eq_named_type_dyn_marker_distinguishes_otherwise_equal_types() {
+        let concrete = AxleType::Named {
+            name: "Shape".to_string(),
+            generic_args: vec![],
+            is_dyn: false,
+        };
+        let dyn_marked = AxleType::Named {
+            name: "Shape".to_string(),
+            generic_args: vec![],
+            is_dyn: true,
+        };
+        assert_ne!(concrete, dyn_marked);
+        assert_eq!(concrete, concrete.clone());
+    }
+
+    #[test]
+    fn test_partial_eq_named_type_generic_args_distinguish() {
+        let a = AxleType::Named {
+            name: "Box".to_string(),
+            generic_args: vec![AxleType::I32],
+            is_dyn: false,
+        };
+        let b = AxleType::Named {
+            name: "Box".to_string(),
+            generic_args: vec![AxleType::F64],
+            is_dyn: false,
+        };
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn test_partial_eq_pointer_distinguishes_opaque_from_typed_and_by_inner_type() {
+        let opaque = AxleType::Pointer(None);
+        let typed_i32 = AxleType::Pointer(Some(Box::new(AxleType::I32)));
+        let typed_f64 = AxleType::Pointer(Some(Box::new(AxleType::F64)));
+        assert_ne!(opaque, typed_i32);
+        assert_ne!(typed_i32, typed_f64);
+        assert_eq!(typed_i32, AxleType::Pointer(Some(Box::new(AxleType::I32))));
+    }
+
+    #[test]
+    fn test_partial_eq_array_distinguishes_by_size() {
+        let sized = AxleType::Array {
+            element_type: Box::new(AxleType::I32),
+            size: Some(4),
+        };
+        let dynamic = AxleType::Array {
+            element_type: Box::new(AxleType::I32),
+            size: None,
+        };
+        assert_ne!(sized, dynamic);
+    }
+
+    #[test]
+    fn test_display_primitives_use_their_source_spelling() {
+        assert_eq!(AxleType::I8.to_string(), "i8");
+        assert_eq!(AxleType::I64.to_string(), "i64");
+        assert_eq!(AxleType::F32.to_string(), "f32");
+        assert_eq!(AxleType::Boolean.to_string(), "bool");
+        assert_eq!(AxleType::Char.to_string(), "char");
+        assert_eq!(AxleType::String.to_string(), "String");
+        assert_eq!(AxleType::Void.to_string(), "void");
+        assert_eq!(AxleType::Inferred.to_string(), "inferred");
+        assert_eq!(AxleType::Error.to_string(), "error");
+    }
+
+    #[test]
+    fn test_display_named_with_generic_args_renders_angle_bracket_list() {
+        let ty = AxleType::Named {
+            name: "HashMap".to_string(),
+            generic_args: vec![AxleType::String, AxleType::I32],
+            is_dyn: false,
+        };
+        assert_eq!(ty.to_string(), "HashMap<String, i32>");
+    }
+
+    #[test]
+    fn test_display_named_without_generic_args_renders_bare_name() {
+        let ty = AxleType::Named {
+            name: "Point".to_string(),
+            generic_args: vec![],
+            is_dyn: false,
+        };
+        assert_eq!(ty.to_string(), "Point");
+    }
+
+    #[test]
+    fn test_display_pointer_opaque_vs_typed() {
+        assert_eq!(AxleType::Pointer(None).to_string(), "ptr");
+        assert_eq!(
+            AxleType::Pointer(Some(Box::new(AxleType::I32))).to_string(),
+            "ptr<i32>"
+        );
+    }
+
+    #[test]
+    fn test_display_array_sized_vs_dynamic() {
+        let sized = AxleType::Array {
+            element_type: Box::new(AxleType::I32),
+            size: Some(10),
+        };
+        let dynamic = AxleType::Array {
+            element_type: Box::new(AxleType::I32),
+            size: None,
+        };
+        assert_eq!(sized.to_string(), "i32[10]");
+        assert_eq!(dynamic.to_string(), "i32[]");
+    }
+
+    #[test]
+    fn test_display_nullable_appends_question_mark() {
+        let ty = AxleType::Nullable(Box::new(AxleType::String));
+        assert_eq!(ty.to_string(), "String?");
+    }
+
+    #[test]
+    fn test_display_tuple_comma_separates_elements() {
+        let ty = AxleType::Tuple(vec![AxleType::I32, AxleType::Boolean, AxleType::F64]);
+        assert_eq!(ty.to_string(), "(i32, bool, f64)");
+    }
+
+    #[test]
+    fn test_display_tuple_empty_renders_empty_parens() {
+        assert_eq!(AxleType::Tuple(vec![]).to_string(), "()");
+    }
+
+    #[test]
+    fn test_display_task_future_range_wrap_their_inner_type() {
+        assert_eq!(
+            AxleType::Task(Box::new(AxleType::I32)).to_string(),
+            "Task<i32>"
+        );
+        assert_eq!(
+            AxleType::Future(Box::new(AxleType::Boolean)).to_string(),
+            "Future<bool>"
+        );
+        assert_eq!(
+            AxleType::Range(Box::new(AxleType::I64)).to_string(),
+            "Range<i64>"
+        );
+    }
+
+    #[test]
+    fn test_display_function_plain_no_async_no_variadic() {
+        let ty = AxleType::Function {
+            params: vec![AxleType::I32, AxleType::Boolean],
+            return_type: Box::new(AxleType::String),
+            is_async: false,
+            is_variadic: false,
+        };
+        assert_eq!(ty.to_string(), "fn(i32, bool): String");
+    }
+
+    #[test]
+    fn test_display_function_async_prefixes_and_variadic_appends_ellipsis() {
+        let ty = AxleType::Function {
+            params: vec![AxleType::I32],
+            return_type: Box::new(AxleType::Void),
+            is_async: true,
+            is_variadic: true,
+        };
+        assert_eq!(ty.to_string(), "async fn(i32, ...): void");
+    }
+
+    #[test]
+    fn test_display_function_variadic_with_no_params_omits_leading_comma() {
+        let ty = AxleType::Function {
+            params: vec![],
+            return_type: Box::new(AxleType::Void),
+            is_async: false,
+            is_variadic: true,
+        };
+        assert_eq!(ty.to_string(), "fn(...): void");
+    }
+
+    #[test]
+    fn test_display_simd_renders_lane_and_width() {
+        let ty = AxleType::Simd {
+            lane: Box::new(AxleType::F32),
+            lanes: 4,
+        };
+        assert_eq!(ty.to_string(), "f32x4");
+    }
 }
