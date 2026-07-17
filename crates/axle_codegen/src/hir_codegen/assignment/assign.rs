@@ -39,7 +39,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
         v
     };
     let store_inst = cg.typed_store(ptr, stored, target_ty)?;
-    attach_field_tbaa_store(cg, target, store_inst);
+    attach_field_tbaa_store(cg, target, store_inst)?;
     refresh_local_cache_after_store(cg, target, v);
     track_pending_store_for_dse(cg, target, store_inst);
     record_gep_store_forwarding(cg, target, ptr, stored);
@@ -72,7 +72,7 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
         cg.mcg.type_mapper.map(result_ty)?
     };
     let loaded = cg.typed_load(storage_ty, ptr, result_ty, labels::LL_CPD_LOAD)?;
-    attach_field_tbaa_load(cg, target, loaded);
+    attach_field_tbaa_load(cg, target, loaded)?;
     let current = crate::hir_codegen::array_storage::narrow_to_hir(cg, loaded, result_ty)?;
     // The load consumed the slot's most recent store, so it can no
     // longer be treated as a dead pending store. Without this the
@@ -98,7 +98,7 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
         combined
     };
     let store_inst = cg.typed_store(ptr, stored, result_ty)?;
-    attach_field_tbaa_store(cg, target, store_inst);
+    attach_field_tbaa_store(cg, target, store_inst)?;
     refresh_local_cache_after_store(cg, target, combined);
     track_pending_store_for_dse(cg, target, store_inst);
     record_gep_store_forwarding(cg, target, ptr, stored);
@@ -161,14 +161,15 @@ pub(super) fn attach_field_tbaa_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
     store_inst: InstructionValue<'ctx>,
-) {
+) -> Result<(), CodegenError> {
     if let HirLValue::Field { index, origin, .. } = target {
         if let Some(plan) = tbaa::field_tbaa_plan(cg, *origin, *index) {
             cg.mcg
                 .tbaa
-                .attach_field_store(cg.context, store_inst, &plan);
+                .attach_field_store(cg.context, store_inst, &plan)?;
         }
     }
+    Ok(())
 }
 
 /// Read-side counterpart of [`attach_field_tbaa_store`]: refine the flat
@@ -179,12 +180,13 @@ pub(super) fn attach_field_tbaa_load<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
     loaded: BasicValueEnum<'ctx>,
-) {
+) -> Result<(), CodegenError> {
     if let HirLValue::Field { index, origin, .. } = target {
         if let Some(plan) = tbaa::field_tbaa_plan(cg, *origin, *index) {
-            cg.mcg.tbaa.attach_field_load(cg.context, loaded, &plan);
+            cg.mcg.tbaa.attach_field_load(cg.context, loaded, &plan)?;
         }
     }
+    Ok(())
 }
 
 /// Feed the GEP store-forwarding cache after a write through

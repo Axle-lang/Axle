@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `HashMap<i64, Shared<T>>` × 128 entries × several rehashes ×
+// probing EVERY key back.
+//
+// A hundred and twenty-eight refcounted values take the table through several
+// resizes, and then every single key is probed back. The assertion is the
+// COMPLETE key set, not a sample of it: 128 hits, no misses, and no phantom key
+// just past the end.
+//
+// Why the interaction is trapping: a rehash rebuilds the probe sequence from
+// scratch. A key that lands in the wrong group, or a tombstone/empty control byte
+// written where a live slot should be, makes a specific key unreachable while
+// `size()` still reports 128 — the table lies about itself and every
+// size-based assertion passes. Probing all 128 is the only check that catches
+// it. Doing it with `Shared` values means an unreachable slot is also a leaked
+// block, and a slot reachable TWICE is a double release at teardown.
+//
+// Deliberately uses no `clear` / `remove`: this sample pins the growth path
+// alone, so a regression here is unambiguous.
+//
+// exit codes:
+//  1 — the map lost entries
+//  2 — some key became unreachable across a rehash
+//  3 — a key that was never inserted is present
+
+use std::collections::HashMap;
+
+class Node {
+    v : i32;
+
+    constructor(val : i32) {
+        self.v = val;
+    }
+}
+
+fn main() : i32 {
+    let m : HashMap<i64, Shared<Node>> = new HashMap<i64, Shared<Node>>();
+
+    for (i of 0..128) {
+        let n : Shared<Node> = new shared Node(i);
+        m.put(i as i64, n);
+    }
+    if (m.size() != 128) { return 1; }
+
+    // Every key must survive every rehash — not just the first and the last.
+    let hits : i32 = 0;
+    for (i of 0..128) {
+        if (m.containsKey(i as i64)) { hits = hits + 1; }
+    }
+    if (hits != 128) { return 2; }
+
+    if (m.containsKey(128)) { return 3; }
+    return 0;
+}

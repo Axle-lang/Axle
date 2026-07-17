@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 1
+// A bounds proof describes a VALUE, not a NAME — reassigning the name kills it.
+//
+// `if (i >= 0 && i < a.length)` narrows `i` to `[0, 4)`, which alone would let
+// the following `a[i]` drop its runtime guard. But `i` is then reassigned from
+// a second opaque load: the narrowing no longer describes `i`, so the elision
+// must be dropped and the guard kept. `40` is far out of bounds, so the guard
+// traps (exit 1) instead of reading past the buffer.
+//
+// Both values come out of heap arrays, so sema cannot fold the reassignment
+// away and see the out-of-range value at compile time — the narrowing and the
+// invalidation both have to happen at the analysis level this sample targets.
+// Reaching `return 5` means the guard survived but the narrowing sent control
+// the wrong way; any other exit means the elision outlived its proof.
+fn main() : i32 {
+    let a : i32[] = [10, 20, 30, 40];
+    let src : i64[] = malloc<i64>(2);
+    src[0] = 2;
+    src[1] = 40;
+    let i : i64 = src[0];
+    if (i >= 0 && i < a.length) {
+        // The proof holds for `i` at this point …
+        i = src[1];
+        // … and describes nothing at this one.
+        return a[i];
+    }
+    return 5;
+}

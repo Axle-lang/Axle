@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// The case where the mask shortcut legitimately FIRES.
+//
+// `i` is a `for`-of induction over `0..1024`, so the dividend is proven `>= 0`:
+// signed and unsigned remainder coincide and `% 8` may lower to the plain
+// `& 7`. This is the positive control for
+// `strength_rem_pow2_negative_dividend.axle` — the mask is not wrong, it is
+// wrong *without the non-negativity fact*, and dropping that fact is the whole
+// failure mode.
+//
+// 1024 iterations is exactly 128 full cycles of `0..7`, so the sum is a closed
+// form: an off-by-one in the mask width (`& 3` or `& 15`) changes it.
+fn main() : i32 {
+    let sum : i64 = 0;
+    for (i of 0..1024) {
+        sum = sum + (i % 8);
+    }
+    // 128 cycles of (0+1+…+7 = 28) = 3584.
+    if (sum != 3584) { return 1; }
+    return 0;
+}

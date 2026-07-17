@@ -209,3 +209,112 @@ fn diamond_value_without_exit_block_is_a_shape_error() {
     );
     assert!(matches!(r, Err(IrError::Shape(_))));
 }
+
+/// The `require_exit` guard is reached from three distinct arms of the
+/// live-shape match, and each arm calls it on its own operand. A test of one
+/// arm proves nothing about the others: the else-only arm, and each side of
+/// the both-live arm, need their own refusal.
+#[test]
+fn diamond_else_only_value_without_exit_block_is_a_shape_error() {
+    let ctx = Context::create();
+    let builder = ctx.create_builder();
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+    let v = i64t.const_int(1, false);
+
+    // Mirror of the then-only shape: the `(None, Some(v))` arm reads `els.1`,
+    // and an arm that read `then.1` by copy-paste would report success here.
+    let r = Diamond::seal(
+        &fb,
+        i64t.into(),
+        (None, None),
+        (Some(v.into()), None),
+        "phi",
+    );
+    assert!(matches!(
+        r,
+        Err(IrError::Shape(
+            "diamond branch produced a value without a live exit block"
+        ))
+    ));
+}
+
+#[test]
+fn diamond_both_live_then_without_exit_block_is_a_shape_error() {
+    let ctx = Context::create();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+    let else_bb = fb.append("else").unwrap();
+
+    // Both arms live, but `then` hands no exit block. The guard runs before
+    // the identical-value short-circuit, so it must fire even here.
+    let r = Diamond::seal(
+        &fb,
+        i64t.into(),
+        (Some(i64t.const_int(1, false).into()), None),
+        (Some(i64t.const_int(2, false).into()), Some(else_bb)),
+        "phi",
+    );
+    assert!(matches!(r, Err(IrError::Shape(_))));
+}
+
+#[test]
+fn diamond_both_live_else_without_exit_block_is_a_shape_error() {
+    let ctx = Context::create();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+    let then_bb = fb.append("then").unwrap();
+
+    // The other side of the both-live arm: `then` is complete and `else` is
+    // not. Checking only `then.1` would let this reach `phi` with a bad edge.
+    let r = Diamond::seal(
+        &fb,
+        i64t.into(),
+        (Some(i64t.const_int(1, false).into()), Some(then_bb)),
+        (Some(i64t.const_int(2, false).into()), None),
+        "phi",
+    );
+    assert!(matches!(r, Err(IrError::Shape(_))));
+}
+
+#[test]
+fn diamond_both_live_identical_value_still_requires_both_exits() {
+    let ctx = Context::create();
+    let builder = ctx.create_builder();
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+    let v = i64t.const_int(7, false);
+
+    // The `tv == ev` short-circuit sits *after* the exit checks. Hoisting it
+    // above them would silently accept a caller that lost track of a branch's
+    // exit block — the very bug the guard exists to name.
+    let r = Diamond::seal(
+        &fb,
+        i64t.into(),
+        (Some(v.into()), None),
+        (Some(v.into()), None),
+        "phi",
+    );
+    assert!(matches!(r, Err(IrError::Shape(_))));
+}
+
+#[test]
+fn diamond_both_dead_returns_a_zero_of_the_requested_type() {
+    let ctx = Context::create();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let f64t = ctx.f64_type();
+
+    // The unreachable-merge arm must type its filler off `ty`, not off a
+    // hard-wired int: the caller's slot is whatever type the diamond declared.
+    let out = Diamond::seal(&fb, f64t.into(), (None, None), (None, None), "phi").unwrap();
+
+    assert!(
+        out.is_float_value(),
+        "the dead-merge filler must match the requested type"
+    );
+    assert!(fb.is_terminated(), "the dead merge must be capped");
+    assert_valid!(module);
+}

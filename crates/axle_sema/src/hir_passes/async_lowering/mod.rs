@@ -19,6 +19,7 @@
 //! synthesis), and the spawn thunk's i64 widen conventions (read by
 //! codegen off `async_frame` / `effective_return_type`).
 
+mod extract;
 mod frame;
 mod normalize;
 mod rewrite;
@@ -26,6 +27,7 @@ mod segments;
 
 use std::collections::HashMap;
 
+use crate::error::SemanticError;
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::naming::ASYNC_FRAME_PARAM_NAME;
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
@@ -41,7 +43,13 @@ use axle_hir::{
 const FRAME_PARAM: ParamId = ParamId::new(0);
 
 /// Run the transform over the whole program.
-pub(crate) fn run(program: &mut HirProgram) {
+///
+/// A frame-synthesis drift (a "should be unreachable" invariant break in
+/// the segmenter / frame builder) pushes a typed E0001 diagnostic into
+/// `errors` rather than aborting, so the pass is infallible for the
+/// pipeline: on drift the program is rejected before codegen, on the
+/// happy path `errors` is untouched and the produced HIR is unchanged.
+pub(crate) fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     let targets: Vec<usize> = program
         .functions
         .iter()
@@ -55,7 +63,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     let mut ids = program.take_node_id_allocator();
     let mut frames: HashMap<FunctionId, TypeId> = HashMap::new();
     for idx in targets {
-        let tid = lower_one(program, idx, &mut ids);
+        let tid = lower_one(program, idx, &mut ids, errors);
         frames.insert(program.functions[idx].id, tid);
     }
     // Every call site of an async fn — in sync bodies AND inside the
@@ -69,7 +77,12 @@ pub(crate) fn run(program: &mut HirProgram) {
 }
 
 /// Rewrite one async fn into its machine; returns the frame TypeId.
-fn lower_one(program: &mut HirProgram, idx: usize, ids: &mut NodeIdAllocator) -> TypeId {
+fn lower_one(
+    program: &mut HirProgram,
+    idx: usize,
+    ids: &mut NodeIdAllocator,
+    errors: &mut Vec<SemanticError>,
+) -> TypeId {
     let span = program.functions[idx].span;
 
     // 1. Every await becomes its own `let __awN = await fut;`.
@@ -89,7 +102,7 @@ fn lower_one(program: &mut HirProgram, idx: usize, ids: &mut NodeIdAllocator) ->
     .run(&mut body);
 
     // 4. Split at the awaits and assemble the dispatch machine.
-    let machine = segments::build_machine(span, body.stmts, &mut layout, program, ids);
+    let machine = segments::build_machine(span, body.stmts, &mut layout, program, ids, errors);
 
     // 5. Signature: `i64 resume(frame*)`.
     let f = &mut program.functions[idx];
@@ -302,7 +315,7 @@ mod tests {
     #[test]
     fn test_async_lowering_machine_shape_and_signature() {
         let mut p = two_fn_program();
-        run(&mut p);
+        run(&mut p, &mut Vec::new());
         let f = &p.functions[0];
         assert!(f.async_frame.is_some(), "frame stamped");
         assert_eq!(f.effective_return_type, HirType::I64);
@@ -314,7 +327,7 @@ mod tests {
     #[test]
     fn test_async_lowering_no_original_refs_survive() {
         let mut p = two_fn_program();
-        run(&mut p);
+        run(&mut p, &mut Vec::new());
         let s = scan(&p.functions[0].body);
         assert_eq!(s.locals, 0, "all locals rewritten to frame fields");
         assert_eq!(s.foreign_params, 0, "all params rewritten");
@@ -323,7 +336,7 @@ mod tests {
     #[test]
     fn test_async_lowering_call_site_becomes_coro_create() {
         let mut p = two_fn_program();
-        run(&mut p);
+        run(&mut p, &mut Vec::new());
         let s = scan(&p.functions[0].body);
         assert_eq!(s.coro_creates, 1, "g() rewritten to CoroCreate");
         // The single await survives, re-pointed at the pend slot.
@@ -333,7 +346,7 @@ mod tests {
     #[test]
     fn test_async_lowering_frame_struct_layout() {
         let mut p = two_fn_program();
-        run(&mut p);
+        run(&mut p, &mut Vec::new());
         let tid = p.functions[0].async_frame.expect("frame");
         let axle_hir::HirTypeDef::Struct { name, fields, .. } = p.type_def(tid) else {
             panic!("frame must be a struct");
@@ -436,7 +449,7 @@ mod tests {
             sp(),
         );
         p.functions[0].body = HirBlock::new(vec![decl, if_stmt, ret], sp());
-        run(&mut p);
+        run(&mut p, &mut Vec::new());
         let dump = crate::pretty::pretty_hir(&p);
         // The pend slot must exist and the branches must keep their stores.
         assert!(dump.contains("__pend"), "pend slot missing:\n{}", dump);
@@ -484,7 +497,7 @@ fn main() : i32 {
         p.functions[0].is_async = false;
         // Only g is async now; f's body keeps its Call → CoroCreate
         // rewrite (it calls g) but is not itself a machine.
-        run(&mut p);
+        run(&mut p, &mut Vec::new());
         assert!(p.functions[0].async_frame.is_none());
         let s = scan(&p.functions[0].body);
         assert_eq!(s.coro_creates, 1);
@@ -509,7 +522,7 @@ fn main() : i32 {
         //   [2] r      (local, i32)
         //   [3] __pend_0 (Future<i32> — the single pend slot)
         let mut p = two_fn_program();
-        run(&mut p);
+        run(&mut p, &mut Vec::new());
         let tid = p.functions[0]
             .async_frame
             .expect("async frame must be stamped");
@@ -605,7 +618,7 @@ fn main() : i32 {
             ..axle_hir::HirLocal::default()
         });
         p.functions[0].body = HirBlock::new(vec![decl0, decl1, ret], sp());
-        run(&mut p);
+        run(&mut p, &mut Vec::new());
         let tid = p.functions[0]
             .async_frame
             .expect("async frame must be stamped");
@@ -689,7 +702,7 @@ fn main() : i32 {
             sp(),
         );
         p.functions[0].body = HirBlock::new(vec![decl, ret], sp());
-        run(&mut p);
+        run(&mut p, &mut Vec::new());
 
         // After lowering, the machine must contain exactly one Await node.
         // Its AwaitRuntime must be Thread (not Coro) — verifying that
@@ -1017,7 +1030,7 @@ fn main() : i32 {
             ..Default::default()
         });
 
-        run(&mut p);
+        run(&mut p, &mut Vec::new());
 
         let f = &p.functions[0];
         // The frame records exactly the `s` local's field index.

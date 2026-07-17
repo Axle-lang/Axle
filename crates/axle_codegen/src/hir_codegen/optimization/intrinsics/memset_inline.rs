@@ -13,10 +13,9 @@
 //! the choice between inline and libc call based on its own heuristic.
 
 use crate::error::CodegenError;
-use crate::hir_codegen::ctx::attr;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use inkwell::attributes::{Attribute, AttributeLoc};
+use axle_codegen_kernel::{apply_call_param_align, get_or_declare_fn};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
@@ -28,10 +27,15 @@ const INTR_MEMSET_INLINE: &str = labels::LL_INTR_MEMSET_INLINE_I64;
 
 /// Idempotently fetch / declare `@llvm.memset.inline.p0.i64` on the
 /// module. Signature: `void (ptr, i8, i64, i1)`.
-fn intr_memset_inline<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> FunctionValue<'ctx> {
-    if let Some(f) = module.get_function(INTR_MEMSET_INLINE) {
-        return f;
-    }
+///
+/// # Errors
+/// Surfaces the kernel's [`get_or_declare_fn`] drift error when the
+/// intrinsic is already declared with a signature other than
+/// `void(ptr, i8, i64, i1)`.
+fn intr_memset_inline<'ctx>(
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+) -> Result<FunctionValue<'ctx>, CodegenError> {
     let ptr_ty = context.ptr_type(AddressSpace::default());
     let i8_ty = context.i8_type();
     let i64_ty = context.i64_type();
@@ -41,7 +45,7 @@ fn intr_memset_inline<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> Fu
         &[ptr_ty.into(), i8_ty.into(), i64_ty.into(), i1_ty.into()],
         false,
     );
-    module.add_function(INTR_MEMSET_INLINE, fn_ty, None)
+    Ok(get_or_declare_fn(module, INTR_MEMSET_INLINE, fn_ty)?)
 }
 
 /// Emit `call void @llvm.memset.inline(ptr align A %dst, i8 %val, i64 N,
@@ -55,7 +59,7 @@ pub(in crate::hir_codegen) fn emit_memset_inline<'ctx, 'hir>(
     len: u64,
     align: u32,
 ) -> Result<(), CodegenError> {
-    let memset_fn = intr_memset_inline(cg.context, &cg.mcg.module);
+    let memset_fn = intr_memset_inline(cg.context, &cg.mcg.module)?;
     let len_v = cg.context.i64_type().const_int(len, false);
     let is_volatile = cg.context.bool_type().const_int(0, false);
     let site = cg.ir().call(
@@ -67,12 +71,7 @@ pub(in crate::hir_codegen) fn emit_memset_inline<'ctx, 'hir>(
     // widen the inlined stores to a vector store. Rejected for
     // `align <= 1`, where the default ABI alignment already applies.
     if align > 1 {
-        let kind = Attribute::get_named_enum_kind_id(attr::names::PARAM_ALIGN);
-        debug_assert!(kind != 0, "LLVM build does not expose `align`");
-        if kind != 0 {
-            let attr_dst = cg.context.create_enum_attribute(kind, align as u64);
-            site.add_attribute(AttributeLoc::Param(0), attr_dst);
-        }
+        apply_call_param_align(cg.context, site, align as u64, 0);
     }
     Ok(())
 }
@@ -136,8 +135,8 @@ mod tests {
     fn declaration_is_idempotent() {
         let context = Context::create();
         let module = context.create_module("memset_inline_test");
-        let f1 = intr_memset_inline(&context, &module);
-        let f2 = intr_memset_inline(&context, &module);
+        let f1 = intr_memset_inline(&context, &module).expect("declare memset.inline");
+        let f2 = intr_memset_inline(&context, &module).expect("declare memset.inline");
         assert_eq!(
             f1.as_global_value().get_name(),
             f2.as_global_value().get_name()

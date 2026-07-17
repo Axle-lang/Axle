@@ -16,6 +16,8 @@
 //! `@llvm.invariant.start` / `@llvm.invariant.end` are not emitted: they
 //! need an explicit lifetime tracker like the one in `lifetime.rs`.
 
+use crate::error::CodegenError;
+use axle_codegen_kernel::{kind_id, md_node, set_metadata};
 use axle_common::abi::llvm_md;
 use inkwell::context::Context;
 use inkwell::values::{BasicValueEnum, InstructionValue};
@@ -29,24 +31,33 @@ use inkwell::values::{BasicValueEnum, InstructionValue};
 /// The low-level primitive: a caller that already holds the load
 /// `InstructionValue` uses this directly; [`attach_to_load_value`] is
 /// the convenience wrapper for a `BasicValueEnum`.
-pub(in crate::hir_codegen) fn attach<'ctx>(context: &'ctx Context, inst: InstructionValue<'ctx>) {
-    let kind = context.get_kind_id(llvm_md::KIND_INVARIANT_LOAD);
-    let node = context.metadata_node(&[]);
-    inst.set_metadata(node, kind).ok();
+///
+/// # Errors
+/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
+pub(in crate::hir_codegen) fn attach<'ctx>(
+    context: &'ctx Context,
+    inst: InstructionValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let node = md_node(context, &[]);
+    set_metadata(inst, kind_id(context, llvm_md::KIND_INVARIANT_LOAD), node)?;
+    Ok(())
 }
 
 /// Convenience: when `value` is the result of an LLVM `load`, stamp
 /// `!invariant.load` on the underlying instruction. No-op for
 /// constants, GEPs, or anything that didn't come straight out of a
 /// `load`. Delegates the actual attach to [`attach`].
+///
+/// # Errors
+/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_to_load_value<'ctx>(
     context: &'ctx Context,
     value: BasicValueEnum<'ctx>,
-) {
+) -> Result<(), CodegenError> {
     let Some(inst) = super::underlying_load(value) else {
-        return;
+        return Ok(());
     };
-    attach(context, inst);
+    attach(context, inst)
 }
 
 #[cfg(test)]
@@ -77,10 +88,10 @@ mod tests {
                 .build_gep(i32_ty, ptr, &[i32_ty.const_int(0, false)], "gep")
                 .expect("gep")
         };
-        attach_to_load_value(&context, gep.as_basic_value_enum());
+        attach_to_load_value(&context, gep.as_basic_value_enum()).expect("no-op attach");
 
         let loaded = builder.build_load(i32_ty, ptr, "v").expect("load");
-        attach_to_load_value(&context, loaded);
+        attach_to_load_value(&context, loaded).expect("attach invariant.load");
         builder.build_return(Some(&loaded)).expect("ret");
 
         let ir = module.print_to_string().to_string();

@@ -294,4 +294,92 @@ mod tests {
             "index carries a modules array"
         );
     }
+
+    #[test]
+    fn test_render_module_json_carries_full_doc_tags_exactly() {
+        // Every `@`-tag DocBlock recognises must survive into the JSON
+        // model with the exact text — a dropped tag (params/returns/
+        // throws/since/deprecated) would silently empty a docs-site field.
+        let src = "/** A util module. */\n\
+                   /** Divides a by b.\n\
+                   \x20* @param a the dividend\n\
+                   \x20* @param b the divisor\n\
+                   \x20* @return the quotient\n\
+                   \x20* @throws DivByZero when b is zero\n\
+                   \x20* @since 1.2\n\
+                   \x20* @deprecated use div2 instead */\n\
+                   fn div(a : i32, b : i32) : i32 ! DivByZero { return a / b; }";
+        let module = extract_module("std/test", src).expect("extract");
+        let json = render_module_json(&module, "test").expect("render");
+        let value: serde_json::Value = serde_json::from_str(&json).expect("valid json");
+
+        assert_eq!(value["description"], "A util module.");
+        let f = &value["freeFunctions"][0];
+        assert_eq!(f["name"], "div");
+        assert_eq!(f["ret"], "i32");
+        assert_eq!(f["sig"], "div(a : i32, b : i32) : i32 ! DivByZero");
+        assert_eq!(f["native"], false);
+        assert_eq!(f["desc"], "Divides a by b.");
+        assert_eq!(f["params"][0]["name"], "a");
+        assert_eq!(f["params"][0]["desc"], "the dividend");
+        assert_eq!(f["params"][1]["name"], "b");
+        assert_eq!(f["params"][1]["desc"], "the divisor");
+        assert_eq!(f["returns"], "the quotient");
+        assert_eq!(f["throws"][0]["type"], "DivByZero");
+        assert_eq!(f["throws"][0]["desc"], "when b is zero");
+        assert_eq!(f["since"], "1.2");
+        assert_eq!(f["deprecated"], "use div2 instead");
+    }
+
+    #[test]
+    fn test_render_module_json_excludes_private_fields() {
+        // Only `pub` fields belong in the public reference; a private
+        // implementation-detail field slipping through would leak
+        // internals (e.g. stdlib FFI `handle : i64`) into the docs site.
+        let src = "class Point {\n\
+                   pub x : i32,\n\
+                   y : i32,\n\
+                   }";
+        let module = extract_module("std/test", src).expect("extract");
+        let json = render_module_json(&module, "test").expect("render");
+        let value: serde_json::Value = serde_json::from_str(&json).expect("valid json");
+
+        let fields = value["classes"][0]["fields"].as_array().expect("fields");
+        assert_eq!(fields.len(), 1, "the private field must not be rendered");
+        assert_eq!(fields[0]["name"], "x");
+        assert_eq!(fields[0]["ty"], "i32");
+    }
+
+    #[test]
+    fn test_render_module_json_folds_generic_factory_functions_into_constructor() {
+        // Free functions returning `Box<…>` for a generic `Box<T>` class
+        // are construction factories: they must NOT appear under
+        // `freeFunctions`, and must fold into one synthetic `new`
+        // constructor carrying every instantiation.
+        let src = "/** Header. */\n\
+                   class Box<T> {\n}\n\
+                   /** Creates an empty box. */\n\
+                   fn box_new_i32() : Box<i32> { return null; }\n\
+                   fn box_new_string() : Box<string> { return null; }\n";
+        let module = extract_module("std/test", src).expect("extract");
+        let json = render_module_json(&module, "test").expect("render");
+        let value: serde_json::Value = serde_json::from_str(&json).expect("valid json");
+
+        assert!(
+            value.get("freeFunctions").is_none(),
+            "both factory shims must be folded away, got: {value}"
+        );
+        let ctors = value["classes"][0]["constructors"]
+            .as_array()
+            .expect("constructors");
+        assert_eq!(ctors.len(), 1, "one synthetic constructor for the family");
+        assert_eq!(ctors[0]["name"], "new");
+        assert_eq!(ctors[0]["ret"], "Box<T>");
+        assert_eq!(ctors[0]["sig"], "new Box<T>()");
+        assert_eq!(ctors[0]["desc"], "Creates an empty box.");
+        let instantiations = value["classes"][0]["instantiations"]
+            .as_array()
+            .expect("instantiations");
+        assert_eq!(instantiations, &["Box<i32>", "Box<string>"]);
+    }
 }

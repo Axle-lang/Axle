@@ -228,9 +228,7 @@ fn lower_funnel_rotate<'ctx, 'hir>(
     let count = if raw_count.get_type().get_bit_width() == intrinsic_bits {
         raw_count
     } else {
-        cg.mcg
-            .builder
-            .build_int_z_extend(raw_count, int_ty, labels::LL_NOOP)?
+        cg.ir().int_z_extend(raw_count, int_ty, labels::LL_NOOP)?
     };
     let fn_ty = int_ty.fn_type(
         &[

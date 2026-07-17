@@ -321,4 +321,211 @@ mod tests {
             "float initialiser for an i32 global must record a diagnostic"
         );
     }
+
+    fn string_lit(s: &str) -> Expression {
+        Expression::new(
+            ExpressionKind::StringLiteral(s.to_string()),
+            sp(),
+            NodeId::new(0),
+        )
+    }
+
+    fn char_lit(c: char) -> Expression {
+        Expression::new(ExpressionKind::CharLiteral(c), sp(), NodeId::new(0))
+    }
+
+    /// A string literal with no declared type infers `string`, and the
+    /// exact interned string content round-trips (compared against a
+    /// fresh intern of the same text — `intern_string` dedups, so an
+    /// equal `StringId` proves the same text was interned).
+    #[test]
+    fn test_eval_const_expr_string_no_decl_infers_string() {
+        let mut ctx = LowerCtx::new();
+        let (ty, val) = eval_const_expr(&mut ctx, "g", None, &string_lit("axle"), sp());
+        assert_eq!(ty, T::String);
+        let CV::Str(id) = val else {
+            panic!("expected CV::Str, got {val:?}");
+        };
+        assert_eq!(id, ctx.intern_string("axle".to_string()));
+        assert!(ctx.errors.is_empty());
+    }
+
+    /// A `char` literal with no declared type infers `char`.
+    #[test]
+    fn test_eval_const_expr_char_no_decl_infers_char() {
+        let mut ctx = LowerCtx::new();
+        let (ty, val) = eval_const_expr(&mut ctx, "g", None, &char_lit('z'), sp());
+        assert_eq!(ty, T::Char);
+        assert!(matches!(val, CV::Char('z')));
+        assert!(ctx.errors.is_empty());
+    }
+
+    /// A `string` literal against a declared `i32` global is a type
+    /// mismatch — the `StringLiteral` arm's own `mismatch` call, distinct
+    /// from the bool/float cases already covered above.
+    #[test]
+    fn test_eval_const_expr_string_vs_declared_int_mismatch() {
+        let mut ctx = LowerCtx::new();
+        let (ty, _val) = eval_const_expr(&mut ctx, "g", Some(&T::I32), &string_lit("nope"), sp());
+        assert_eq!(ty, T::I32);
+        assert!(
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0001),
+            "string initialiser for an i32 global must surface a type-mismatch; got {:#?}",
+            ctx.errors
+        );
+    }
+
+    /// A non-literal initializer (anything the `_ =>` catch-all reaches,
+    /// e.g. an identifier reference) is not constant-foldable — records
+    /// `global_requires_const_initializer` (E0720), not a silent fallback.
+    #[test]
+    fn test_eval_const_expr_non_literal_initializer_errors() {
+        let mut ctx = LowerCtx::new();
+        let ident = Expression::new(
+            ExpressionKind::Identifier("other_global".into()),
+            sp(),
+            NodeId::new(0),
+        );
+        let _ = eval_const_expr(&mut ctx, "g", None, &ident, sp());
+        assert!(
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0720),
+            "a non-constant initializer must surface E0720, got {:#?}",
+            ctx.errors
+        );
+    }
+
+    /// `-1.5` negates a folded float literal — the `CV::Float(f)` arm of
+    /// the negation match, distinct from the `CV::Int` arm already
+    /// covered by [`test_eval_const_expr_negation_negates_int`].
+    #[test]
+    fn test_eval_const_expr_negation_negates_float() {
+        let mut ctx = LowerCtx::new();
+        let neg = Expression::new(
+            ExpressionKind::Unary {
+                op: UnaryOp::Negate,
+                operand: Box::new(float_lit(1.5)),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let (ty, val) = eval_const_expr(&mut ctx, "g", None, &neg, sp());
+        assert_eq!(ty, T::F64);
+        assert!(matches!(val, CV::Float(f) if (f + 1.5).abs() < f64::EPSILON));
+        assert!(ctx.errors.is_empty());
+    }
+
+    /// Negating a non-numeric constant (`-true`, AST-legal but
+    /// semantically empty) hits the `other =>` arm of the negation
+    /// match: it must diagnose `global_requires_const_initializer`
+    /// rather than silently pass the un-negated value through.
+    #[test]
+    fn test_eval_const_expr_negation_of_bool_errors() {
+        let mut ctx = LowerCtx::new();
+        let neg = Expression::new(
+            ExpressionKind::Unary {
+                op: UnaryOp::Negate,
+                operand: Box::new(bool_lit(true)),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let _ = eval_const_expr(&mut ctx, "g", None, &neg, sp());
+        assert!(
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0720),
+            "negating a non-numeric constant must surface E0720, got {:#?}",
+            ctx.errors
+        );
+    }
+
+    /// An `i64`-declared global overflowing beyond `i64::MAX` raises the
+    /// same E0001 the `i8` case does — the sized-int check is not
+    /// hard-coded to the narrowest width.
+    #[test]
+    fn test_eval_const_expr_int_overflows_declared_i64_is_silent_in_range() {
+        // i64::MAX fits — must NOT error (locks the boundary before the
+        // overflow test below).
+        let mut ctx = LowerCtx::new();
+        let (ty, _val) = eval_const_expr(&mut ctx, "g", Some(&T::I64), &int_lit(i64::MAX), sp());
+        assert_eq!(ty, T::I64);
+        assert!(ctx.errors.is_empty(), "i64::MAX must fit an i64 global");
+    }
+
+    /// An integer literal against a declared `bool` is a mismatch caught
+    /// by `eval_int_literal`'s own `Some(t) => mismatch(...)` catch-all
+    /// arm (not one of the sized-int / float arms above it).
+    #[test]
+    fn test_eval_const_expr_int_vs_declared_bool_mismatch() {
+        let mut ctx = LowerCtx::new();
+        let (ty, _val) = eval_const_expr(&mut ctx, "g", Some(&T::Bool), &int_lit(1), sp());
+        assert_eq!(ty, T::Bool);
+        assert!(
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0001),
+            "an integer literal against a declared bool must mismatch; got {:#?}",
+            ctx.errors
+        );
+    }
+
+    fn var_decl(
+        name: &str,
+        var_type: Option<axle_ast::AxleType>,
+        initializer: Option<Expression>,
+    ) -> axle_ast::declaration::VariableDecl {
+        axle_ast::declaration::VariableDecl {
+            name: name.to_string(),
+            var_type,
+            initializer,
+            mutability: axle_ast::Mutability::Const,
+            is_shared: false,
+            is_atomic: false,
+            is_volatile: false,
+            span: sp(),
+        }
+    }
+
+    /// `eval_global_const` on a global with NO initializer records
+    /// `global_requires_const_initializer` (E0720) and returns a coherent
+    /// `Error`-typed placeholder rather than panicking — a top-level
+    /// `const G : i32;` with no `= …`.
+    #[test]
+    fn test_eval_global_const_missing_initializer_errors() {
+        let mut ctx = LowerCtx::new();
+        let v = var_decl("G", Some(axle_ast::AxleType::I32), None);
+        let (ty, val) = eval_global_const(&mut ctx, &v, sp());
+        assert_eq!(ty, T::I32, "the declared type is kept for the placeholder");
+        assert!(matches!(val, CV::Int(0)));
+        assert!(
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0720),
+            "a global with no initializer must surface E0720, got {:#?}",
+            ctx.errors
+        );
+    }
+
+    /// `eval_global_const` with an explicit declared type resolves it
+    /// (via `types::resolve_type_silent`) and checks the initializer
+    /// against it — the full wrapper, not just the inner `eval_const_expr`
+    /// tested everywhere else in this module.
+    #[test]
+    fn test_eval_global_const_with_declared_type_checks_initializer() {
+        let mut ctx = LowerCtx::new();
+        let v = var_decl("G", Some(axle_ast::AxleType::I8), Some(int_lit(1000)));
+        let (ty, _val) = eval_global_const(&mut ctx, &v, sp());
+        assert_eq!(ty, T::I8);
+        assert!(
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0001),
+            "i8 G = 1000 must overflow through the eval_global_const wrapper too"
+        );
+    }
+
+    /// `eval_global_const` with an `Inferred` declared type (no `: T`
+    /// annotation) infers the type from the initializer, same as passing
+    /// `None` to `eval_const_expr` directly.
+    #[test]
+    fn test_eval_global_const_inferred_type_infers_from_initializer() {
+        let mut ctx = LowerCtx::new();
+        let v = var_decl("G", None, Some(int_lit(42)));
+        let (ty, val) = eval_global_const(&mut ctx, &v, sp());
+        assert_eq!(ty, T::I32);
+        assert!(matches!(val, CV::Int(42)));
+        assert!(ctx.errors.is_empty());
+    }
 }

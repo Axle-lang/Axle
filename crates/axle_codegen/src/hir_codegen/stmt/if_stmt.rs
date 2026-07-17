@@ -49,10 +49,10 @@ pub(in crate::hir_codegen) fn lower_if<'ctx, 'hir>(
     // the false edge cold, so it attaches the same profile flipped.
     match cold_arm {
         ColdArm::Then => {
-            branch_weights::attach(cg.context, branch_inst, BranchProfile::UserColdArm)
+            branch_weights::attach(cg.context, branch_inst, BranchProfile::UserColdArm)?
         }
         ColdArm::Else => {
-            branch_weights::attach_flipped(cg.context, branch_inst, BranchProfile::UserColdArm)
+            branch_weights::attach_flipped(cg.context, branch_inst, BranchProfile::UserColdArm)?
         }
         ColdArm::Neither => {}
     }

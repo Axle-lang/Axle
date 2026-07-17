@@ -289,7 +289,7 @@ impl<'a> SemaPipeline<'a> {
     /// already empty.
     fn lower_async(&mut self) {
         if self.ctx.inline_trivial {
-            transforms::async_lowering::run(&mut self.ctx.program);
+            transforms::async_lowering::run(&mut self.ctx.program, &mut self.errors);
         }
     }
 

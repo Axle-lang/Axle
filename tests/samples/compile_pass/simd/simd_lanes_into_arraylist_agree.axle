@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// CROSSING: SIMD lane extraction × `ArrayList<i32>` × horizontal reduce —
+// the vector's own `sum()` CROSS-CHECKED against a stdlib collection fold.
+//
+// Lanes leave the vector world through `v[k]` (extractelement) and enter the
+// stdlib world as ordinary `i32`s in a growable list; folding the list back must
+// reproduce `v.sum()` (llvm.vector.reduce.add). Two completely different
+// summations — one in vector registers, one through a heap buffer and a
+// bounds-checked `get` — over the same four numbers.
+//
+// Why the interaction is trapping: `lane_extract.axle` extracts lanes and
+// asserts nothing; `generic_arraylist.axle` folds a list and never sees a
+// vector. The seam between them is where a lane index could be read in the wrong
+// order or a `v[k]` could be mistaken for an ARRAY index (the same surface
+// syntax!) — `mem/index/gep.rs` and the vector lane path share that spelling.
+// The list's own order is asserted separately so a permutation cannot hide
+// inside a matching sum.
+//
+// exit codes:
+//  1 — the list lost elements
+//  2 — the fold and the horizontal reduce disagree
+//  3 — both agree but on the wrong total
+//  4 — lanes landed in the wrong order
+
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let v : i32x4 = i32x4(10, 20, 30, 40);
+
+    let l : ArrayList<i32> = new ArrayList<i32>();
+    l.add(v[0]);
+    l.add(v[1]);
+    l.add(v[2]);
+    l.add(v[3]);
+    if (l.size() != 4) { return 1; }
+
+    let folded : i32 = 0;
+    for (i of 0..4) {
+        folded = folded + (l.get(i) ?? 0);
+    }
+
+    if (folded != v.sum()) { return 2; }
+    if (folded != 100) { return 3; }
+
+    // Order is observable independently of the sum.
+    if (l.get(0) != 10) { return 4; }
+    if (l.get(3) != 40) { return 4; }
+    return 0;
+}

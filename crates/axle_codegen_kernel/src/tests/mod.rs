@@ -7,6 +7,13 @@
 //! wrong predecessor). Split by concern: [`diamond`] (the φ-seal, the
 //! kernel's highest-risk path), [`builder_core`] (guards + downcasts),
 //! [`ops_coverage`] (every emitting op builds valid IR).
+//!
+//! The refusal suites carry the rest of the guarded surface, one file per
+//! concern: [`terminators`] (one refusal per terminator-emitting op),
+//! [`phi`] (both φ forms' well-formedness), [`downcasts`] (each `expect_*`
+//! against every value kind), [`gep`] (the `unsafe` pointer-arithmetic
+//! family), [`overflow`] (the `{ iN, i1 }` intrinsic shape), [`casts`]
+//! (the sign-flagged width cast), [`fat_ptr`], [`layout`], [`globals`].
 
 use inkwell::builder::Builder;
 use inkwell::context::Context;
@@ -25,9 +32,19 @@ macro_rules! assert_valid {
 }
 
 mod builder_core;
+mod casts;
+mod consts_and_types;
 mod diamond;
+mod downcasts;
+mod fat_ptr;
+mod gep;
+mod globals;
+mod layout;
 mod ops_coverage;
+mod overflow;
+mod phi;
 mod target;
+mod terminators;
 
 /// A `fn f(i64) -> i64` fixture with the builder positioned at a fresh
 /// `entry` block — the boilerplate every test repeats.

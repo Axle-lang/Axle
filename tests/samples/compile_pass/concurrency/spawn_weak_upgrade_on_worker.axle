@@ -1,0 +1,67 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads × `Weak<T>` × `Shared<T>` × an upgrade performed ON the
+// worker while the main thread holds the only strong reference.
+//
+// The main thread downgrades a `Shared<Cell>` to a `Weak<Cell>` and hands the
+// weak handle to four workers. Each worker upgrades it back — so four threads
+// concurrently attempt the strong-count resurrection on a block whose strong
+// count is kept alive (at 1) by `main` alone, then drop their upgraded strong
+// references again.
+//
+// Why the interaction is trapping: `weak_upgrade_live.axle` upgrades on one
+// thread; nothing upgrades concurrently. `Weak::upgrade` is the one refcount
+// operation that must FAIL gracefully (return null) if the strong count is
+// already zero — which makes it a compare-and-increment, not a plain increment.
+// Four threads racing that CAS against each other, while a fifth (main) holds
+// the count from below, is precisely where a non-atomic fast path chosen by
+// `thread_locality` would resurrect a dying block or lose an upgrade.
+//
+// The strong reference in `main` outlives every join, so every upgrade MUST
+// succeed — a null here is a lost race, not a legitimate answer.
+//
+// exit codes:
+//  1 — a worker's upgrade returned null while a strong reference was live
+//  2 — an upgraded reference read the wrong payload
+//  3 — the main thread's own reference did not survive the workers
+
+class Cell {
+    n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
+// Upgrades on the worker thread; returns the payload, or 0 on a lost upgrade.
+fn touch(w : Weak<Cell>) : i32 {
+    let r = Weak::upgrade(w);
+    if (r != null) {
+        return r.n;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let s : Shared<Cell> = new shared Cell(21);
+    let w = Shared::downgrade(s); // Weak<Cell>
+
+    let a : Task<i32> = spawn touch(w);
+    let b : Task<i32> = spawn touch(w);
+    let c : Task<i32> = spawn touch(w);
+    let d : Task<i32> = spawn touch(w);
+
+    let va : i32 = a.join();
+    let vb : i32 = b.join();
+    let vc : i32 = c.join();
+    let vd : i32 = d.join();
+
+    // `s` is live throughout, so no upgrade may fail.
+    if (va == 0) { return 1; }
+    if (vb == 0) { return 1; }
+    if (vc == 0) { return 1; }
+    if (vd == 0) { return 1; }
+
+    if (va + vb + vc + vd != 84) { return 2; } // 4 × 21
+    if (s.n != 21) { return 3; }
+    return 0;
+}

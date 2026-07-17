@@ -69,7 +69,7 @@
 //! freshness is the FFI author's contract, not a fact this pass should
 //! assert (and `returns_fresh` leaves a bodyless native decl `false`).
 
-use crate::hir_codegen::ctx::attr;
+use axle_codegen_kernel::{apply_return_attr, AttrKind};
 use axle_hir::HirType;
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
@@ -93,15 +93,15 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
     // function cannot throw. `noalias` (below) is left untouched: an
     // `undef` return aliases nothing.
     if effective_return.is_nonnull_pointer() && !may_throw {
-        attr::api::add_return_enum(context, llvm_fn, attr::names::RET_NONNULL);
-        attr::api::add_return_enum(context, llvm_fn, attr::names::RET_NOUNDEF);
+        apply_return_attr(context, llvm_fn, AttrKind::Nonnull);
+        apply_return_attr(context, llvm_fn, AttrKind::Noundef);
     }
     // The returned pointer is a fresh allocation, unique to this call —
     // the malloc-style `noalias` contract. Gated on sema's freshness proof
     // (which excludes move-through / interior returns); the no-second-channel
     // half rests on Axle's move-only `own` + E0513 + E0707 (see module doc).
     if returns_fresh_alloc {
-        attr::api::add_return_enum(context, llvm_fn, attr::names::RET_NOALIAS);
+        apply_return_attr(context, llvm_fn, AttrKind::Noalias);
     }
 }
 

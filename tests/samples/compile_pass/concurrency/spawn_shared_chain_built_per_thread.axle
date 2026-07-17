@@ -1,0 +1,67 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads × `Shared<T>` chain construction × recursive teardown.
+//
+// The mirror of `spawn_shared_chain_read_by_threads.axle`: instead of four
+// threads READING one chain, four threads each BUILD, walk and tear down a chain
+// of their own. The teardown is the interesting half — dropping the head of a
+// 50-node `Shared` chain cascades 50 destructor decs down the `next` links, and
+// four such cascades run concurrently while `thread_locality` holds every count
+// on the atomic path.
+//
+// Why the interaction is trapping: the cascading drop is a recursive
+// free-while-freeing shape. Single-threaded it is proven; concurrently, an
+// allocator or refcount seam that is only nearly thread-safe fails here and
+// nowhere else — and it fails as a SIGSEGV (exit None) under contention, i.e.
+// exactly the class of bug an isolated test can never reach.
+//
+// Each worker returns its own chain sum, so a lost node shows as a wrong total
+// rather than a silent skew.
+//
+// exit codes:
+//  1 — a worker's chain sum disagreed (a node was lost or double-visited)
+
+class Node {
+    v : i32;
+    next : Shared<Node> | null;
+
+    constructor(val : i32) {
+        self.v = val;
+        self.next = null;
+    }
+}
+
+fn buildAndSum(n : i32) : i32 {
+    let cur : Shared<Node> = new shared Node(0);
+    let i : i32 = 1;
+    while (i < n) {
+        let node : Shared<Node> = new shared Node(i);
+        node.next = cur;
+        cur = node;
+        i = i + 1;
+    }
+
+    let sum : i32 = 0;
+    let walk : Shared<Node> | null = cur;
+    while (walk != null) {
+        sum = sum + walk.v;
+        walk = walk.next;
+    }
+    return sum;
+    // The chain head falls out of scope here: one dec cascading 50 deep.
+}
+
+fn main() : i32 {
+    let ts : Task<i32>[4];
+    for (t of 0..4) {
+        ts[t] = spawn buildAndSum(50);
+    }
+
+    let total : i32 = 0;
+    for (t of 0..4) {
+        total = total + ts[t].join();
+    }
+
+    // Each chain holds 0 + 1 + … + 49 = 1225; four of them = 4900.
+    if (total != 4900) { return 1; }
+    return 0;
+}

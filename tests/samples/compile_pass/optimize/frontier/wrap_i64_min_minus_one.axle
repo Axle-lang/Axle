@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// The `i64` mirror of `wrap_i32_max_plus_one.axle`, at the opposite end of the
+// type: `i64::MIN - 1` wraps to `i64::MAX`.
+//
+// Subtracting from a negative value produces a positive one. An analysis that
+// treats `-` as monotone decreasing — the natural dual of the "counter only
+// grows" assumption — concludes `w <= lo < 0` and is wrong on both counts.
+// `i64` is worth its own sample: the wrap point is a different constant and a
+// 64-bit literal takes a different path through literal typing than a 32-bit
+// one.
+//
+// `one` is an opaque heap load, so `lo` is `i64::MIN` at runtime without being a
+// compile-time constant the subtraction can fold against.
+fn main() : i32 {
+    let xs : i64[] = malloc<i64>(1);
+    xs[0] = 1;
+    let one : i64 = xs[0];
+    let lo : i64 = (0 - 9223372036854775807 - 1) * one;
+    let w : i64 = lo - one;
+    if (w != 9223372036854775807) { return 1; }
+    if (w <= 0) { return 2; }
+    return 0;
+}

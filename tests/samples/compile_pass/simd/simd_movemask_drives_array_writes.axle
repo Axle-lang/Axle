@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// CROSSING: SIMD `movemask` × scalar control flow × heap array writes.
+//
+// A vector predicate crosses into the scalar world as a bitmask and then STEERS
+// ordinary control flow: each set bit selects an array slot to write. This is
+// the exact shape the stdlib's own SwissTable probe uses (`group.eq(needle)
+// .movemask()` then a per-lane branch), reduced to something whose result can be
+// worked out by hand.
+//
+// Why the interaction is trapping: `movemask_pack.axle` pins the mask's VALUE.
+// It does not pin what happens when that value drives branches and stores — the
+// point where a lane→bit ordering mistake (lane 0 must be bit 0) turns into
+// writes at the wrong indices. Asserting each slot individually, rather than
+// their sum, is what makes a reversed bit order visible.
+//
+// exit codes:
+//  1 — the packed mask is wrong
+//  2 — the wrong number of slots was written
+//  3..6 — a specific slot disagrees with its lane's sign bit
+
+fn main() : i32 {
+    let d : i32[] = malloc<i32>(4);
+    for (i of 0..4) {
+        d[i] = 0;
+    }
+
+    // Lanes 0 and 2 are negative (MSB set) → bits 0 and 2 → 0b0101 = 5.
+    let v : i32x4 = i32x4(0 - 1, 5, 0 - 3, 7);
+    let mask : i32 = v.movemask();
+    if (mask != 5) { return 1; }
+
+    // The vector predicate drives scalar branches and scalar stores.
+    for (i of 0..4) {
+        if (((mask >> i) & 1) != 0) {
+            d[i] = 1;
+        }
+    }
+
+    if (d[0] + d[1] + d[2] + d[3] != 2) { return 2; }
+    if (d[0] != 1) { return 3; }
+    if (d[1] != 0) { return 4; }
+    if (d[2] != 1) { return 5; }
+    if (d[3] != 0) { return 6; }
+    return 0;
+}

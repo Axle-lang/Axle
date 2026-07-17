@@ -30,8 +30,11 @@ pub(in crate::hir_codegen) fn load_global<'ctx, 'hir>(
     match init {
         HirConstValue::Int(v) => literals::lower_int(cg, v, &ty),
         HirConstValue::Float(v) => literals::lower_float(cg, v, &ty),
-        HirConstValue::Bool(b) => Ok(cg.context.bool_type().const_int(b as u64, false).into()),
-        HirConstValue::Char(c) => Ok(cg.context.i32_type().const_int(c as u64, false).into()),
+        HirConstValue::Bool(b) => Ok(cg.const_bool(b).into()),
+        HirConstValue::Char(c) => Ok(cg
+            .ir()
+            .const_int_of(cg.context.i32_type(), c as u64, false)
+            .into()),
         HirConstValue::Str(sid) => string_literal::lower(cg, sid.0),
     }
 }

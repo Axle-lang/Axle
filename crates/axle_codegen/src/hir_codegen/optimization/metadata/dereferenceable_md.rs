@@ -16,6 +16,8 @@
 //! projected here from codegen's authoritative `TargetData` layout, so
 //! the two can never drift on `N`.
 
+use crate::error::CodegenError;
+use axle_codegen_kernel::{kind_id, md_node, set_metadata};
 use axle_common::abi::llvm_md;
 use inkwell::context::Context;
 use inkwell::values::BasicValueEnum;
@@ -25,26 +27,29 @@ use inkwell::values::BasicValueEnum;
 /// instruction (the LLVM verifier rejects `!dereferenceable` on a
 /// non-pointer load) or when `n == 0` (a zero-size pointee carries no
 /// readable region to promise).
+///
+/// # Errors
+/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach<'ctx>(
     context: &'ctx Context,
     value: BasicValueEnum<'ctx>,
     n: u64,
-) {
+) -> Result<(), CodegenError> {
     if n == 0 {
-        return;
+        return Ok(());
     }
     let BasicValueEnum::PointerValue(pv) = value else {
-        return;
+        return Ok(());
     };
     let Some(inst) = pv.as_instruction() else {
-        return;
+        return Ok(());
     };
     if inst.get_opcode() != inkwell::values::InstructionOpcode::Load {
-        return;
+        return Ok(());
     }
-    let node = context.metadata_node(&[context.i64_type().const_int(n, false).into()]);
-    let kind = context.get_kind_id(llvm_md::KIND_DEREFERENCEABLE);
-    inst.set_metadata(node, kind).ok();
+    let node = md_node(context, &[context.i64_type().const_int(n, false).into()]);
+    set_metadata(inst, kind_id(context, llvm_md::KIND_DEREFERENCEABLE), node)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -66,7 +71,7 @@ mod tests {
         builder.position_at_end(entry);
         let pp = f.get_nth_param(0).expect("p0").into_pointer_value();
         let loaded = builder.build_load(ptr_ty, pp, "v").expect("load");
-        attach(&context, loaded, n);
+        attach(&context, loaded, n).expect("attach dereferenceable");
         builder
             .build_return(Some(&loaded))
             .expect("build_return must succeed");
@@ -110,7 +115,7 @@ mod tests {
         builder.position_at_end(entry);
         let p = f.get_nth_param(0).expect("p0").into_pointer_value();
         let loaded = builder.build_load(i32_ty, p, "v").expect("load");
-        attach(&context, loaded.as_basic_value_enum(), 4);
+        attach(&context, loaded.as_basic_value_enum(), 4).expect("no-op attach");
         builder.build_return(Some(&loaded)).expect("ret");
         let ir = module.print_to_string().to_string();
         assert!(

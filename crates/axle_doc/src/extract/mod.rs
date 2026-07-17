@@ -309,4 +309,125 @@ mod tests {
             "string-embedded /** must not attach as a doc"
         );
     }
+
+    #[test]
+    fn test_extract_pub_field_and_generic_field_type_captured() {
+        // `try_parse_field` (tokens.rs): a `pub` modifier flips visibility,
+        // and the angle-depth tracking in the type scan must keep the
+        // `<i32>` of a generic field type intact instead of stopping at
+        // the first `,`/`;` it would hit *inside* the brackets.
+        let src = "class Container {\n\
+                   pub items : ArrayList<i32>,\n\
+                   count : i32,\n\
+                   }";
+        let module = extract_module("std/test", src).expect("extract");
+        assert_eq!(module.classes.len(), 1);
+        let class = &module.classes[0];
+        assert_eq!(class.fields.len(), 2, "both fields captured");
+        let items = class
+            .fields
+            .iter()
+            .find(|f| f.name == "items")
+            .expect("items field");
+        assert_eq!(items.visibility, Visibility::Public);
+        assert_eq!(items.ty, "ArrayList<i32>");
+        let count = class
+            .fields
+            .iter()
+            .find(|f| f.name == "count")
+            .expect("count field");
+        assert_eq!(count.visibility, Visibility::Private, "no `pub` ⇒ private");
+        assert_eq!(count.ty, "i32");
+    }
+
+    #[test]
+    fn test_extract_trait_generics_header_and_method_signatures() {
+        // `consume_generics` (tokens.rs) must return the raw `<T>` text
+        // verbatim, `consume_until_lbrace` (tokens.rs) the `: Base` clause,
+        // and `try_parse_iface_method` (tokens.rs) the exact shorthand
+        // signature text up to (but excluding) the terminating `;`.
+        let src = "trait It<T> : Base {\n\
+                   hasNext() : bool;\n\
+                   get() : T;\n\
+                   }";
+        let module = extract_module("std/test", src).expect("extract");
+        assert_eq!(module.traits.len(), 1);
+        let iface = &module.traits[0];
+        assert_eq!(iface.name, "It");
+        assert_eq!(iface.generics, "<T>");
+        assert_eq!(iface.header, ": Base");
+        assert_eq!(iface.methods.len(), 2);
+        assert_eq!(iface.methods[0].signature, "hasNext() : bool");
+        assert_eq!(iface.methods[1].signature, "get() : T");
+    }
+
+    #[test]
+    fn test_extract_constructor_with_error_set_signature() {
+        // `parse_ctor_or_dtor` (walker.rs) must splice the `constructor`
+        // keyword back onto the parenthesised parameter list *and* the
+        // trailing `! ErrorType` error-set clause.
+        let src = "class C {\n\
+                   constructor(code : i32) ! Oops { self.code = code; }\n\
+                   }";
+        let module = extract_module("std/test", src).expect("extract");
+        assert_eq!(module.classes.len(), 1);
+        let class = &module.classes[0];
+        assert_eq!(class.constructors.len(), 1);
+        assert_eq!(
+            class.constructors[0].signature,
+            "constructor(code : i32) ! Oops"
+        );
+    }
+
+    #[test]
+    fn test_extract_native_generic_function_angle_depth_tracked() {
+        // `signature_until_body_or_semi` (tokens.rs) tracks paren AND angle
+        // depth together: a generic parameter type (`Ptr<T>`) nested inside
+        // the parameter list must not be mistaken for the function's own
+        // `<T>` closing, and the semicolon terminator must still end the
+        // scan at depth 0.
+        let src = "native fn make<T>(x : Ptr<T>, y : i32) : T;";
+        let module = extract_module("std/test", src).expect("extract");
+        assert_eq!(module.free_functions.len(), 1);
+        let f = &module.free_functions[0];
+        assert!(f.native);
+        assert_eq!(f.signature, "fn make<T>(x : Ptr<T>, y : i32) : T");
+    }
+
+    #[test]
+    fn test_extract_class_skips_non_field_identifier_then_parses_next_field() {
+        // `try_parse_field` (tokens.rs) restores its cursor on a shape
+        // mismatch (an identifier with no `:` behind it); `parse_class_body`
+        // (walker.rs) must then advance past just that one token and still
+        // recover the real field that follows, rather than getting stuck or
+        // eating the next field's tokens.
+        let src = "class C {\n\
+                   stray\n\
+                   name : string,\n\
+                   }";
+        let module = extract_module("std/test", src).expect("extract");
+        let class = &module.classes[0];
+        assert_eq!(class.fields.len(), 1, "only the real field is captured");
+        assert_eq!(class.fields[0].name, "name");
+        assert_eq!(class.fields[0].ty, "string");
+    }
+
+    #[test]
+    fn test_extract_block_doc_not_attached_across_non_blank_gap() {
+        // `seed_block_doc` (walker.rs) only binds a `/** … */` block when
+        // the gap to the next declaration is pure whitespace. A stray
+        // statement between the block and the following `fn` must leave
+        // that function's doc empty rather than bleeding the block through.
+        let src = "fn noop() : i32 { return 0; }\n\n\
+                   /** Should not attach. */\n\
+                   let x = 1;\n\
+                   fn add() : i32 { return 1; }";
+        let module = extract_module("std/test", src).expect("extract");
+        assert_eq!(module.free_functions.len(), 2);
+        assert!(
+            module.free_functions[1].doc.is_empty(),
+            "a block doc separated by a non-blank gap must not attach, got {:?}",
+            module.free_functions[1].doc
+        );
+    }
 }

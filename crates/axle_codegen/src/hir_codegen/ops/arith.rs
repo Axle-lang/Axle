@@ -14,11 +14,12 @@ use axle_codegen_kernel::{expect_float, expect_int, expect_vector, FnBuilder};
 use axle_hir::{ArithOp, HirExpr, HirNodeId, HirType, ScalarSignedness};
 use inkwell::values::{BasicValueEnum, FloatMathValue, FloatValue, IntMathValue, IntValue};
 
-/// Whether codegen must emit the signed div/mod UB guard for a node, or
-/// sema proved it dead. `Elide` is set only when the node's `HirNodeId`
-/// is in `HirProgram::div_guard_safe` — sema's `hir_analyses::div_guard`
-/// proved the divisor `>= 1`, so both the `divisor == 0` and the
-/// `INT_MIN / -1` overflow shapes are impossible and the guard is dead.
+/// Whether codegen must emit the div/mod UB guard for a node, or sema
+/// proved it dead. `Elide` is set only when the node's `HirNodeId` is in
+/// `HirProgram::div_guard_safe` — sema's `hir_analyses::div_guard` proved
+/// the divisor `>= 1`, so both the `divisor == 0` and the `INT_MIN / -1`
+/// overflow shapes are impossible and the guard is dead on either the
+/// signed or the unsigned path.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::hir_codegen) enum SignedDivGuard {
     /// Emit the runtime guard (the conservative default).
@@ -86,7 +87,8 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
         // map — codegen re-derives nothing (CONV-001); only presence matters
         // here, the recorded interval's bounds are `expr::args`'s concern.
         // `udiv`/`urem` also drop the `INT_MIN / -1` overflow guard for free
-        // (see `arith_int`).
+        // (see `arith_int`) — but *not* the zero-divisor guard: `>= 0` does
+        // not imply `!= 0`, and `udiv x, 0` is as much poison as `sdiv x, 0`.
         let signedness = if matches!(op, ArithOp::Div | ArithOp::Mod)
             && cg.hir.nonneg_values.contains_key(&lhs.id)
             && cg.hir.nonneg_values.contains_key(&rhs.id)
@@ -227,21 +229,23 @@ fn arith_cache_key<'ctx>(
     )
 }
 
-/// Lower an integer arithmetic op with the shared signed-div /
-/// signed-rem UB guard. Used by both the standalone `BinaryArith`
-/// path and the compound `x /= y` path so they share the same abort
-/// shape on `r == 0` and `INT_MIN / -1`.
+/// Lower an integer arithmetic op with the shared div / rem UB guard.
+/// Used by both the standalone `BinaryArith` path and the compound
+/// `x /= y` path so they share the same abort shape on a zero divisor
+/// and (signed only) `INT_MIN / -1`.
 ///
 /// `signedness` is the sema stamp read off the op node: it selects
-/// `sdiv`/`srem` vs `udiv`/`urem` for `Div`/`Mod`. The `INT_MIN / -1`
-/// guard is only emitted on the signed path, where that shape is UB
-/// (`udiv` has no such overflow). Every current scalar is signed, so
-/// today the signed path is taken.
+/// `sdiv`/`srem` vs `udiv`/`urem` for `Div`/`Mod`, and with it the
+/// guard's shape. The zero-divisor clause is emitted on **both** paths —
+/// `udiv x, 0` is poison exactly like `sdiv x, 0`. Only the
+/// `INT_MIN / -1` overflow clause is signed-specific: `udiv` has no such
+/// overflow, so the unsigned guard is the single `r == 0` compare.
 ///
 /// `guard` is the sema-stamped elision witness: `SignedDivGuard::Elide`
 /// when `hir_analyses::div_guard` proved the divisor `>= 1`, so the
-/// whole guard is dead and skipped. The compound `x /= y` path carries
-/// no per-node stamp and always passes `Emit`.
+/// whole guard is dead and skipped — `>= 1` rules out the zero divisor
+/// on the unsigned path too. The compound `x /= y` path carries no
+/// per-node stamp and always passes `Emit`.
 pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
@@ -262,14 +266,60 @@ pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
             return Ok(out);
         }
     }
-    if signed
-        && matches!(op, ArithOp::Div | ArithOp::Mod)
-        && matches!(guard, SignedDivGuard::Emit)
-        && !const_div::is_const_signed_div_safe(l, r)
-    {
-        emit_signed_div_guard(cg, l, r)?;
+    if matches!(op, ArithOp::Div | ArithOp::Mod) && matches!(guard, SignedDivGuard::Emit) {
+        emit_div_guard(cg, l, r, signedness)?;
     }
     build_int_op(cg.ir(), op, l, r, signed)
+}
+
+/// Emit the divisor UB guard for an integer `/` `%` that sema did not
+/// prove guard-free, in the shape the operand signedness makes UB:
+/// the signed path adds the `INT_MIN / -1` overflow clause to the zero
+/// clause, the unsigned path carries the zero clause alone. Either is
+/// skipped when the constant-folded operands already rule the shape out
+/// — the only witness of non-zero-ness codegen may read besides sema's
+/// `div_guard` stamp, since a divisor proven merely `>= 0` can still be
+/// `0` at run time.
+fn emit_div_guard<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    l: IntValue<'ctx>,
+    r: IntValue<'ctx>,
+    signedness: ScalarSignedness,
+) -> Result<(), CodegenError> {
+    if signedness.is_signed() {
+        if !const_div::is_const_signed_div_safe(l, r) {
+            emit_signed_div_guard(cg, l, r)?;
+        }
+    } else if !const_div::is_const_unsigned_div_safe(r) {
+        emit_unsigned_div_guard(cg, r)?;
+    }
+    Ok(())
+}
+
+/// Emit `if (r == 0) { abort; }` before an unsigned div / rem so LLVM
+/// never sees the `udiv x, 0` poison shape. The signed path's
+/// `INT_MIN / -1` clause is absent: that overflow does not exist for
+/// `udiv`/`urem`, which is the whole win of the unsigned selection —
+/// only the necessary compare stays.
+fn emit_unsigned_div_guard<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    r: IntValue<'ctx>,
+) -> Result<(), CodegenError> {
+    use crate::hir_codegen::runtime_call::emit_runtime_guard;
+    use inkwell::IntPredicate;
+
+    let zero = r.get_type().const_zero();
+    let bad = cg
+        .ir()
+        .int_compare(IntPredicate::EQ, r, zero, labels::LL_UDIV_GUARD_RZERO)?;
+    emit_runtime_guard(
+        cg,
+        bad,
+        labels::LL_UDIV_GUARD_PANIC,
+        labels::LL_UDIV_GUARD_OK,
+        labels::LL_UDIV_GUARD_ABORT,
+        super::guard_msg::UNSIGNED_DIV,
+    )
 }
 
 /// Emit `if (r == 0 || (r == -1 && l == INT_MIN)) { abort; }`
@@ -287,14 +337,15 @@ fn emit_signed_div_guard<'ctx, 'hir>(
 
     let int_ty = l.get_type();
     let zero = int_ty.const_zero();
-    let neg_one = int_ty.const_all_ones();
+    let neg_one = cg.ir().const_all_ones(int_ty);
     let width = int_ty.get_bit_width();
     // INT_MIN as a width-correct constant (sign bit set, rest clear).
-    // `const_int_arbitrary_precision` would be cleaner but
-    // `const_int(0x8000…, false)` works for every supported width and
-    // matches LLVM's IntegerType layout. The bit pattern is the shared
-    // `HirType::int_min_u64` so the scalar and vector guards agree.
-    let int_min = int_ty.const_int(axle_hir::HirType::int_min_u64(width), false);
+    // `const_int_of(int_ty, 0x8000…, false)` works for every supported
+    // width and matches LLVM's IntegerType layout. The bit pattern is the
+    // shared `HirType::int_min_u64` so the scalar and vector guards agree.
+    let int_min = cg
+        .ir()
+        .const_int_of(int_ty, axle_hir::HirType::int_min_u64(width), false);
 
     let r_is_zero = cg
         .ir()

@@ -6,9 +6,37 @@ small carrier that exposes intention-named operations.
 
 Depends only on `inkwell`. References no HIR / Axle type (`HirProgram`,
 `HirExpr`, …) — enforced by `tools/check_l0_purity.sh` (rule R-09) and
-`tools/check_layers.sh`. `#![forbid(unsafe_code)]`: it exposes only safe
-LLVM operations (e.g. `struct_gep`); the rare `unsafe` general GEPs stay
-confined in `axle_codegen`.
+`tools/check_layers.sh`.
+
+## What belongs here
+
+**Any LLVM mechanism that names no Axle type.** If a helper in `axle_codegen`
+takes inkwell values and returns inkwell values, it is plumbing and it belongs
+in this crate — the back-end should be reading stamped HIR fields and choosing
+shapes, not re-deriving how to call an intrinsic. The test is mechanical: if
+the code would still make sense to a back-end for a different language, move it.
+
+That test is not decoration. `check_no_burst_builder.sh` was green over **68**
+raw `cg.mcg.builder` calls (a grep blind to rustfmt's chain splitting), and
+what they were doing was re-implementing ops this crate already exposed —
+`extract_value`, `int_add`, `int_compare`, `is_null`. Duplicated plumbing is
+what the gate exists to prevent, so the gate now has fixtures of its own
+(`tools/test_watchdogs.sh`).
+
+## `unsafe`
+
+`#![deny(unsafe_code)]`, with exactly one `#[allow]`: `builder/gep.rs`.
+
+inkwell marks `build_gep` / `build_in_bounds_gep` `unsafe` because nothing in
+the type system keeps the computed address inside the allocation. That proof
+belongs to the caller and **no wrapper can discharge it** — so the GEP family
+here stays `unsafe fn` and propagates the obligation. What it does own is the
+mechanism: the block-position guard, the `IrError` mapping, one audited place
+where the contract is written down. The alternative was every call site
+re-deriving that plumbing behind its own `// SAFETY:` note, which is what the
+back-end used to do. Centralising `unsafe` is what `unsafe` encapsulation is
+for; `deny` rather than `forbid` exists only to make that one `allow`
+expressible. No other module may repeat it.
 
 ## Modules
 

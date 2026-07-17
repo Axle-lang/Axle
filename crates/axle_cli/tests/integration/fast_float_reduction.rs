@@ -31,27 +31,50 @@ fn has_vector_fadd_reduce(ir: &str) -> bool {
     ir.contains("llvm.vector.reduce.fadd") || ir.contains("__axle_simd_reduce_fadd_")
 }
 
-/// `true` when the IR shows a fast-math-flagged, vector-typed `fadd` —
-/// the per-lane accumulate the vectorized main loop emits. Distinct from
-/// [`has_vector_fadd_reduce`] (the horizontal fold at the loop exit): this
-/// one pins the *main loop body*, so the guard still fails if only the
-/// final fold vectorized but the loop itself didn't.
+/// `true` when the IR carries a fast-math-flagged vector float add, in
+/// either spelling the reassociated reduction can take:
+///
+/// - `fadd fast <N x double>` — the per-lane accumulate of a vectorized
+///   main loop;
+/// - a `fast`-flagged `llvm.vector.reduce.fadd` **call** — the horizontal
+///   fold at the loop exit, whose fast-math flag is precisely what makes
+///   its reassociation legal.
+///
+/// Both witness the one property the guard exists to lock: the float
+/// reduction was reassociated under fast-math. The per-lane accumulate is
+/// not independently observable — over a constant array LLVM folds the
+/// vector `fadd`s into the fold's operands, leaving the flagged reduce as
+/// the sole survivor — so pinning the loop-body spelling alone tracks a
+/// backend version rather than the property.
+///
+/// The `call` requirement keeps the bare `declare` of the intrinsic (which
+/// carries no fast-math flag) from matching.
 fn has_fast_vector_fadd(ir: &str) -> bool {
-    ir.lines()
-        .any(|l| l.contains("fadd fast <") || l.contains("fadd reassoc"))
+    ir.lines().any(|l| {
+        l.contains("fadd fast <") || l.contains("fadd reassoc") || is_fast_vector_reduce_call(l)
+    })
 }
 
-/// The `@fast` sample must vectorize: a fast-math vector `fadd` in the
-/// main loop, plus the horizontal reduce (intrinsic or trampoline) that
-/// folds the lanes back into a scalar.
+/// `true` when `line` is a *call* to the horizontal float-add reduce
+/// intrinsic carrying a reassociation-permitting fast-math flag.
+fn is_fast_vector_reduce_call(line: &str) -> bool {
+    line.contains("call")
+        && line.contains("llvm.vector.reduce.fadd")
+        && (line.contains("fast") || line.contains("reassoc"))
+}
+
+/// The `@fast` sample must vectorize: a fast-math vector float add
+/// (per-lane accumulate or flagged horizontal fold), plus the horizontal
+/// reduce (intrinsic or trampoline) that folds the lanes back to a scalar.
 #[test]
 fn fast_float_reduction_vectorizes_with_fast_math() {
     let sample = workspace_root().join(FAST_SAMPLE);
     let ir = emit_ir(&sample, OptLevel::O3).expect("O3 emit");
     assert!(
         has_fast_vector_fadd(&ir),
-        "expected a fast-math vector `fadd` in the @fast sample's main loop; \
-         got IR:\n{ir}"
+        "expected a fast-math vector float add in the @fast sample — either a \
+         vector `fadd fast` accumulate or a `fast`-flagged \
+         llvm.vector.reduce.fadd fold; got IR:\n{ir}"
     );
     assert!(
         has_vector_fadd_reduce(&ir),
@@ -69,8 +92,9 @@ fn fast_float_reduction_control_stays_scalar() {
     let ir = emit_ir(&sample, OptLevel::O3).expect("O3 emit");
     assert!(
         !has_fast_vector_fadd(&ir),
-        "the non-@fast control must not vectorize the float reduction \
-         (reassociation is unsound under FpMode::Contract); got IR:\n{ir}"
+        "the non-@fast control must carry no fast-math vector float add in \
+         any spelling (reassociation is unsound under FpMode::Contract); \
+         got IR:\n{ir}"
     );
     assert!(
         !has_vector_fadd_reduce(&ir),

@@ -23,6 +23,12 @@
 //!    - Placed in a collection (`ArrayInit`, `TupleInit`)
 //!    - Passed to `spawn` (crosses task boundary)
 //!    - Bound to a `try-resources` declaration
+//!    - Written, from inside a loop, into a slot that outlives the
+//!      iteration — a parameter, or a local declared outside that loop
+//!      (`prev = cur`). Stack promotion gives the whole loop ONE reused
+//!      entry-block alloca, so the next iteration's re-initialisation
+//!      would be what the outer slot reads back
+//!      (`collector::EscapeCollector::outlives_iteration`)
 //!    - Materialised as a value-position branch of any conditional
 //!      form — either branch of a `Ternary` / `If`, any arm body of a
 //!      `Match`, or either operand of a `??` (NullCoalesce) — routed

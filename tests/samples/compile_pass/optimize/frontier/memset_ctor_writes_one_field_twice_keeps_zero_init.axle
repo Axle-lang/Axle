@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// The frontier: as many top-level `self.… =` writes as there are fields, and
+// still not total.
+//
+// `Rec` has two fields and the constructor performs two top-level writes — but
+// both target `a`. An analysis that decided totality by COUNTING assignments
+// against the field count would call this constructor total and drop the
+// zero-init, leaving `b` reading allocator garbage. Coverage has to be per
+// field, by identity.
+//
+// `b` must read `0`, which is only true if the memset was kept. The `a` chain
+// (`10`, then `11`) additionally pins that a re-write of an already-written
+// field is not itself mistaken for the missing one.
+class Rec {
+    a : i32;
+    b : i32;
+
+    constructor(x : i32) {
+        self.a = x;
+        self.a = self.a + 1;
+    }
+}
+
+fn main() : i32 {
+    let xs : i32[] = [10];
+    let r : Rec = new Rec(xs[0]);
+    if (r.a != 11) { return 1; }
+    if (r.b != 0) { return 2; }
+    return 0;
+}

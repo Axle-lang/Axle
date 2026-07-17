@@ -1,0 +1,118 @@
+# Architecture
+
+This document is the map of the Axle compiler: the pipeline, the layered crate workspace, and the one contract everything is built to protect. For the exhaustive internals — pass by pass, field by field — see [`.claude/docs/`](.claude/docs/README.md), which is written to be read *before* the source.
+
+---
+
+## The founding contract
+
+> **Sema decides, codegen transcribes.**
+
+A *shape decision* — does this allocation go on the stack or the heap? is this loop unrollable? is this index provably non-negative? — is made once, by a semantic-analysis pass, and **stamped as a field on the HIR**. The backend never re-derives it; it reads the stamped field and emits code.
+
+This is not a stylistic preference. If codegen re-computed a fact that sema already knew, the two could diverge silently, and the binary would stop honouring the semantics the front-end verified — the costliest class of compiler bug (IR corruption with no diagnostic). Keeping the decision in exactly one place is what makes the memory model, the exception model, and the optimisations trustworthy.
+
+Every other rule in [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md) follows from this contract or protects it.
+
+---
+
+## The pipeline
+
+```
+             ┌──────────────────────────────────────────────────────────────┐
+ project ──▶ │ axle_project: axle.toml + import graph → one merged unit      │
+             └──────────────────────────────────────────────────────────────┘
+   │
+   ▼
+ .axle ──lexer──▶ tokens ──parser──▶ AST ──sema──▶ HIR ──codegen──▶ LLVM IR ──lld──▶ native binary
+                                          │
+                                          ├─ ownership analysis      (borrow / mut / own)
+                                          ├─ escape analysis         (which of 4 tiers)
+                                          ├─ exception analysis      (the `! E` contract)
+                                          ├─ type checking + inference
+                                          └─ … every result stamped on the HIR
+```
+
+- **Lexer** (`logos`) turns source bytes into `Vec<SpannedToken>`.
+- **Parser** (recursive descent + Pratt) builds the AST.
+- **Sema** lowers AST → HIR and runs the analysis walkers, stamping every shape decision.
+- **Codegen** lowers HIR → LLVM IR via `inkwell`, emits an object file, and links with `lld`.
+- **Runtime** (`libaxle_runtime.a`) provides the C-ABI primitives the emitted code calls: arena, refcount, mutex, exception machinery, FFI.
+
+Exceptions, strings, and generics are **not** separate phases — they are HIR variants handled by focused codegen lowerers.
+
+---
+
+## The layered workspace
+
+Twenty crates form a strict descending hierarchy. Dependencies always point **down**: L4 → L3 → L2 → L1 → L0. An upward or cross-layer edge is a CI failure.
+
+```
+L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_doc · axle_mcp
+     │            pipeline orchestration, the CLI, the language server, tooling
+     ▼
+L3  BACK-END      axle_codegen · axle_runtime · axle_stdlib · axle_stdlib_macros
+     │            · axle_project · axle_fmt
+     │            HIR → LLVM IR → binary; the C-ABI runtime; the stdlib; the formatter
+     ▼
+L2  FRONT-END     axle_lexer · axle_parser · axle_sema
+     │            tokenize → AST → HIR + analysis walkers (side-effect free)
+     ▼
+L1  DATA / CORE   axle_common · axle_diagnostics · axle_ast · axle_hir
+     │            pure data: types, ids, ABI constants, Span/Diagnostic, AST, HIR
+     ▼
+L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
+                  language-agnostic mechanism: the pass scheduler + fixpoint
+                  engines, and the guarded LLVM IR builder — no Axle domain type
+```
+
+| Layer | Crate | Role |
+|---|---|---|
+| **L0** kernel | [`axle_sema_kernel`](crates/axle_sema_kernel/) | Pass scheduler, monotone fixpoint engines, interval domain, CFG/dominators, scope stack — reusable apart from Axle |
+| | [`axle_codegen_kernel`](crates/axle_codegen_kernel/) | The guarded `FnBuilder` over `inkwell`: terminator / φ / type guards, fallible downcasts |
+| **L1** data / core | [`axle_common`](crates/axle_common/) | Shared constants, ABI symbol names, limits, `NodeId` |
+| | [`axle_diagnostics`](crates/axle_diagnostics/) | `Span` / `SourceMap` / `Diagnostic` / `ErrorCode` |
+| | [`axle_ast`](crates/axle_ast/) | AST nodes + visitor traits (pure, zero external deps) |
+| | [`axle_hir`](crates/axle_hir/) | Resolved, typed HIR — the sema↔codegen contract |
+| **L2** front-end | [`axle_lexer`](crates/axle_lexer/) | Source bytes → tokens (`logos`) |
+| | [`axle_parser`](crates/axle_parser/) | Tokens → AST |
+| | [`axle_sema`](crates/axle_sema/) | AST → HIR + ownership / exception / type / escape analysis |
+| **L3** back-end | [`axle_project`](crates/axle_project/) | `axle.toml` + import-graph resolution, shared by CLI & LSP |
+| | [`axle_fmt`](crates/axle_fmt/) | Source formatter (tokenize + parse → Doc → text) |
+| | [`axle_codegen`](crates/axle_codegen/) | HIR → LLVM IR (`inkwell`) → object → binary (`lld`) |
+| | [`axle_runtime`](crates/axle_runtime/) | `libaxle_runtime.a`: arena, refcount, mutex, exception, FFI |
+| | [`axle_stdlib`](crates/axle_stdlib/) | Standard library (`.axle` modules + `#[axle_native]` shims) |
+| | [`axle_stdlib_macros`](crates/axle_stdlib_macros/) | The `#[axle_native]` proc-macro backing the stdlib FFI layer |
+| **L4** drivers | [`axle_cli`](crates/axle_cli/) | The `axle` binary — pipeline orchestration + CLI |
+| | [`axle_lsp`](crates/axle_lsp/) | The `axle-lsp` language server |
+| | [`axle_bench`](crates/axle_bench/) | Benchmark + profile harness |
+| | [`axle_doc`](crates/axle_doc/) | Stdlib doc-comment extractor → reference pages |
+| | [`axle_mcp`](crates/axle_mcp/) | MCP server exposing tooling endpoints |
+| _(outside workspace)_ | [`axle_fuzz`](crates/axle_fuzz/) | Nightly-only `cargo-fuzz` harnesses for the front-end + runtime |
+
+**Why the isolation matters:** each crate can be worked on — and tested — independently; incremental builds stay fast; a crate can be replaced without rewriting its neighbours.
+
+The L0 kernels are deliberately **Axle-agnostic**: they name no HIR, AST, or Axle type, so the pass scheduler, the fixpoint engine, and the IR builder stay reusable and testable apart from the language's semantics (enforced by `tools/check_l0_purity.sh`).
+
+---
+
+## The memory model
+
+Escape analysis routes every allocation to one of four tiers, and the compiler inserts every cleanup:
+
+| Tier | Chosen when | Cleanup |
+|------|------------|---------|
+| **Stack** | The value provably stays local | Frame pop |
+| **Arena** | Scoped / short-lived | O(1) bulk reset |
+| **Owned heap** | Escapes its frame | Compiler-inserted free at the owner's scope exit |
+| **Shared** | Crosses threads / aliased | Atomic refcount, `Weak<T>` for cycles |
+
+Ownership is three parameter keywords (borrow / `mut` / `own`), checked by a branch-aware flow lattice; use-after-move and double-free are compile errors. Full model: [`.claude/docs/memory/`](.claude/docs/memory/README.md).
+
+---
+
+## How the invariants are enforced
+
+The architecture is not upheld by convention alone — it is mechanically gated. Each `tools/check_*.sh` watchdog enforces exactly one invariant (correct layering, no codegen→sema edge, no HIR walker in codegen, ABI symbols centralised, no `panic!`/`unwrap` in production, no `Span::dummy()`, files under the line cap, …). Every gate is itself tested against a fixture it must reject and one it must accept (`tools/test_watchdogs.sh`) — a gate nobody has watched fail proves nothing.
+
+The authoritative gate list is §11 of [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md).

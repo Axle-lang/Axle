@@ -1,24 +1,20 @@
-//! Centralised LLVM attribute attachment API.
+//! Back-end-owned attribute glue over the kernel attribute mechanism.
 //!
-//! All attribute attachments funnel through [`api`] — without it the
-//! same `kind_id` lookup + `create_enum_attribute` + `add_attribute`
-//! dance would be duplicated across `inline_hint`, the three
-//! `optimization/param_attrs/*` modules, `optimization/fn_attrs`,
-//! `optimization/runtime_attrs`, and ad-hoc spots like
-//! `functions/declare::apply_nounwind_if_pure`.
+//! The mechanism of stamping an LLVM attribute lives in the L0 kernel
+//! ([`axle_codegen_kernel::attributes`]): the `apply_fn_attr` /
+//! `apply_param_attr` / `apply_return_attr` family behind the closed
+//! [`axle_codegen_kernel::AttrKind`] enum, plus the integer-valued
+//! `apply_fn_allocsize` / `apply_fn_memory_effect` /
+//! `apply_param_dereferenceable` / `apply_param_align` functions. The
+//! derivers under `optimization/attrs/**` call those directly.
 //!
-//! Entry points:
-//!   - [`api::add_fn_enum`]              — function enum attr.
-//!   - [`api::add_fn_string`]            — function string attr.
-//!   - [`api::add_fn_allocsize`]         — function `allocsize(...)` attr.
-//!   - [`api::add_fn_memory_effect`]     — function typed `memory(...)` attr.
-//!   - [`api::add_param_enum`]           — per-param enum attr.
-//!   - [`api::add_return_enum`]          — return-position enum attr.
-//!
-//! Each API entry runs `debug_assert!(kind != 0, "unknown LLVM
-//! attribute: {name}")` so a typo or LLVM-version mismatch fails
-//! loudly in CI / debug builds. Release builds keep the silent
-//! skip — the user's program stays valid, just without the hint.
+//! What stays on the codegen side, because the L0 kernel may not name an
+//! Axle type, is the thin glue two modules here hold:
+//!   - [`api::memory_effect_spec`] — maps Axle's `MemoryEffect` onto the
+//!     kernel [`axle_codegen_kernel::MemoryEffectSpec`] and owns the
+//!     skip-the-default policy.
+//!   - [`names`] — the allocator `allockind` / `alloc-family` string
+//!     attribute keys and Axle-specific family values.
 
 pub mod api;
 pub mod names;

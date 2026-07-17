@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// CROSSING: manual `f64x4` dot product (splat + load + fma + horizontal sum) ×
+// the scalar reduction of the same data — CROSS-CHECKED.
+//
+// `dot_product.axle` already spells this kernel out, but it asserts NOTHING: it
+// computes the dot product and returns 0 regardless. This sample makes the same
+// surface load-bearing by pairing it with the scalar loop it is supposed to
+// replace, and by pinning the exact result.
+//
+// Why the interaction is trapping: the accumulator threads through two chained
+// `fma`s (acc → acc1 → acc2) before one horizontal reduce — so a lane dropped in
+// the first chunk is only visible against an independent computation of the same
+// number. The scalar twin is a plain reduction, which auto-vectorise leaves
+// alone (reductions are outside its coverage) — so the two really are different
+// code. Operands are small integers in f64: fused and unfused agree exactly, and
+// the equality is about lanes, not rounding.
+//
+// exit codes:
+//  1 — the SIMD dot product and the scalar dot product disagree
+//  2 — both agree but on the wrong value
+
+fn main() : i32 {
+    let a : f64[8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+    let b : f64[8] = [2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0];
+
+    // Two 4-lane chunks accumulated through chained fma, then one reduce.
+    let acc : f64x4 = f64x4.splat(0.0);
+    let a0 : f64x4 = f64x4.load(a, 0);
+    let b0 : f64x4 = f64x4.load(b, 0);
+    let acc1 : f64x4 = a0.fma(b0, acc);
+    let a1 : f64x4 = f64x4.load(a, 4);
+    let b1 : f64x4 = f64x4.load(b, 4);
+    let acc2 : f64x4 = a1.fma(b1, acc1);
+    let simd : f64 = acc2.sum();
+
+    // Scalar twin: a plain reduction (auto-vectorise does not rewrite these).
+    let scalar : f64 = 0.0;
+    for (i of 0..8) {
+        scalar = scalar + a[i] * b[i];
+    }
+
+    if (simd != scalar) { return 1; }
+
+    // (1+2+3+4)·2 + (5+6+7+8)·3 = 20 + 78 = 98.
+    if (simd != 98.0) { return 2; }
+    return 0;
+}

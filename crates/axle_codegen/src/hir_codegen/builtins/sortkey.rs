@@ -75,7 +75,7 @@ pub(super) fn lower_sort_key<'ctx, 'hir>(
         // Non-radix operand: dead code (the radix body is never called for
         // this `T`). A neutral `0` keeps it compilable; the value is never
         // observed. See the module doc.
-        _ => Ok(cg.context.i64_type().const_zero().into()),
+        _ => Ok(cg.ir().const_i64(0).into()),
     }
 }
 
@@ -89,7 +89,7 @@ fn signed_int_key<'ctx, 'hir>(
     let wide = cg
         .ir()
         .int_s_extend_or_bit_cast(a, i64_ty, labels::LL_NOOP)?;
-    let sign_bit = i64_ty.const_int(1u64 << 63, false);
+    let sign_bit = cg.ir().const_u64(1u64 << 63);
     Ok(cg.ir().xor(wide, sign_bit, labels::LL_NOOP)?.into())
 }
 
@@ -122,7 +122,7 @@ fn float64_key<'ctx, 'hir>(
     let is_nan = cg
         .ir()
         .float_compare(FloatPredicate::UNO, f, f, labels::LL_NOOP)?;
-    let all_ones = i64_ty.const_all_ones();
+    let all_ones = cg.ir().const_all_ones(i64_ty);
     let key = cg
         .ir()
         .select(is_nan, all_ones, transformed, labels::LL_NOOP)?;
@@ -146,7 +146,7 @@ fn float32_key<'ctx, 'hir>(
         .float_compare(FloatPredicate::UNO, f, f, labels::LL_NOOP)?;
     // f32 keys live in the low 32 bits, so a NaN maps to `0xFFFF_FFFF` to
     // stay the largest among them.
-    let nan_key = i64_ty.const_int(0xFFFF_FFFF, false);
+    let nan_key = cg.ir().const_u64(0xFFFF_FFFF);
     let key = cg.ir().select(is_nan, nan_key, wide, labels::LL_NOOP)?;
     Ok(key)
 }
@@ -160,11 +160,240 @@ fn order_preserving<'ctx, 'hir>(
     sign_pos: u64,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let ty = bits.get_type();
-    let shift = ty.const_int(sign_pos, false);
+    let shift = cg.ir().const_int_of(ty, sign_pos, false);
     // Arithmetic shift: all-ones when the sign bit is set (negative), all
     // zeros otherwise.
     let spread = cg.ir().right_shift(bits, shift, true, labels::LL_NOOP)?;
-    let sign_bit = ty.const_int(1u64 << sign_pos, false);
+    let sign_bit = cg.ir().const_int_of(ty, 1u64 << sign_pos, false);
     let mask = cg.ir().or(spread, sign_bit, labels::LL_NOOP)?;
     Ok(cg.ir().xor(bits, mask, labels::LL_NOOP)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::hir_codegen::compile_hir_to_module;
+    use crate::hir_codegen::test_support::fn_from_stmts;
+    use axle_common::abi::fn_name;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        BuiltinId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt,
+        HirStmtKind, HirType,
+    };
+    use inkwell::context::Context;
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn builtin_id(name: &str) -> u32 {
+        axle_hir::builtins::id_for(name)
+            .expect("builtin name must resolve to an id")
+            .0
+    }
+
+    fn call_sort_key(arg: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I64,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: HirCallTarget::Builtin(BuiltinId::new(builtin_id(fn_name::SORT_KEY))),
+                args: vec![arg],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// Compile `fn f() : i64 { return sortKey(<arg>); }` and return the
+    /// emitted IR. The operand is a literal in every case, so the whole
+    /// bit-twiddling chain (sext/zext/bitcast/ashr/or/xor/select) folds
+    /// at IR-build time into the single `ret i64 <k>` LLVM's constant
+    /// folder can prove — a stronger check than matching instruction
+    /// text, since a wrong sign-bit / mask constant changes the folded
+    /// value.
+    fn compile_sort_key_returning(arg: HirExpr) -> String {
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::Return(Some(call_sort_key(arg))),
+            sp(),
+        )];
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_from_stmts("f", HirType::I64, stmts));
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("sortKey must compile");
+        module.verify().expect("emitted IR must verify");
+        module.print_to_string().to_string()
+    }
+
+    fn int_lit(ty: HirType, v: i64) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), ty, HirExprKind::IntLiteral(v))
+    }
+
+    /// A signed `i32` key sign-extends to `i64` then flips bit 63:
+    /// `sortKey(-1) == sext(-1) ^ (1<<63) == 0x7FFF...FFFF == i64::MAX`
+    /// — the largest key, matching "-1 sorts near the top of the signed
+    /// range mapped onto unsigned order".
+    #[test]
+    fn test_sort_key_i32_negative_one_folds_to_i64_max() {
+        let ir = compile_sort_key_returning(int_lit(HirType::I32, -1));
+        assert!(
+            ir.contains("ret i64 9223372036854775807"),
+            "sortKey(-1 : i32) must fold to i64::MAX — IR:\n{ir}"
+        );
+    }
+
+    /// `sortKey(0 : i32) == 0 ^ (1<<63) == i64::MIN` — the smallest key,
+    /// so `0` sorts below every negative-flipped-to-large key and above
+    /// nothing, anchoring the signed→unsigned order-preserving map.
+    #[test]
+    fn test_sort_key_i32_zero_folds_to_i64_min() {
+        let ir = compile_sort_key_returning(int_lit(HirType::I32, 0));
+        assert!(
+            ir.contains("ret i64 -9223372036854775808"),
+            "sortKey(0 : i32) must fold to i64::MIN — IR:\n{ir}"
+        );
+    }
+
+    /// `bool` is already unsigned — `sortKey(true)` must zero-extend to
+    /// plain `1`, NOT route through the signed sign-flip transform (which
+    /// would instead produce `i64::MIN + 1`).
+    #[test]
+    fn test_sort_key_bool_true_zero_extends_to_one() {
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        let ir = compile_sort_key_returning(arg);
+        assert!(
+            ir.contains("ret i64 1"),
+            "sortKey(true) must fold to plain 1 (zero-extend, no sign flip) — IR:\n{ir}"
+        );
+    }
+
+    /// `char` is already unsigned — `sortKey('A')` (codepoint 65) must
+    /// zero-extend to plain `65`.
+    #[test]
+    fn test_sort_key_char_zero_extends_to_codepoint() {
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Char,
+            HirExprKind::CharLiteral('A'),
+        );
+        let ir = compile_sort_key_returning(arg);
+        assert!(
+            ir.contains("ret i64 65"),
+            "sortKey('A') must fold to its bare codepoint 65 — IR:\n{ir}"
+        );
+    }
+
+    fn float_lit(v: f64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::F64,
+            HirExprKind::FloatLiteral(v),
+        )
+    }
+
+    /// `sortKey(1.0 : f64)` — a positive float flips only the sign bit;
+    /// the exact folded key locks the order-preserving transform's
+    /// constant (a wrong shift amount or mask would fold to a different
+    /// value here).
+    #[test]
+    fn test_sort_key_f64_positive_folds_to_expected_key() {
+        let ir = compile_sort_key_returning(float_lit(1.0));
+        assert!(
+            ir.contains("ret i64 -4616189618054758400"),
+            "sortKey(1.0) must fold to the order-preserving key for 1.0 — IR:\n{ir}"
+        );
+    }
+
+    /// `sortKey(-1.0 : f64)` — a negative float flips every bit. Locks
+    /// the negative-float branch's constant distinctly from the
+    /// positive-float case above (a copy-paste of the positive branch's
+    /// mask would collapse the two to the same key).
+    #[test]
+    fn test_sort_key_f64_negative_folds_to_expected_key() {
+        let ir = compile_sort_key_returning(float_lit(-1.0));
+        assert!(
+            ir.contains("ret i64 4616189618054758399"),
+            "sortKey(-1.0) must fold to the order-preserving key for -1.0 — IR:\n{ir}"
+        );
+        // The two keys must also respect the total order sortKey promises:
+        // -1.0 sorts before 1.0, so its unsigned key must be smaller.
+        assert!(4616189618054758399u64 < (-4616189618054758400i64) as u64);
+    }
+
+    /// Any `f64` NaN must fold to the maximum `i64` key (`-1` as two's
+    /// complement, i.e. all bits set) so every NaN sorts after every
+    /// non-NaN value — matching `compare`'s NaN-last order. A plain
+    /// order-preserving transform (no NaN special-case) would instead
+    /// fold a negative-signed NaN's bit pattern to a small key.
+    #[test]
+    fn test_sort_key_f64_nan_folds_to_all_ones() {
+        let ir = compile_sort_key_returning(float_lit(f64::NAN));
+        assert!(
+            ir.contains("ret i64 -1"),
+            "sortKey(NaN) must fold to all-ones (i64 -1, the maximum unsigned key) — IR:\n{ir}"
+        );
+    }
+
+    /// `sortKey` on a non-radix-eligible operand (here `string`) is dead
+    /// code by construction (never called for such a `T`), and the
+    /// module doc promises a neutral `0` so it still type-checks.
+    #[test]
+    fn test_sort_key_non_radix_type_folds_to_zero() {
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::String,
+            HirExprKind::StringLiteral(axle_hir::StringId::new(0)),
+        );
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::Return(Some(call_sort_key(arg))),
+            sp(),
+        )];
+        let mut hir = HirProgram::new();
+        hir.strings.push("x".into());
+        hir.push_function(fn_from_stmts("f", HirType::I64, stmts));
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("sortKey(string) must compile");
+        module.verify().expect("emitted IR must verify");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("ret i64 0"),
+            "sortKey on a non-radix type must fold to the neutral key 0 — IR:\n{ir}"
+        );
+    }
+
+    /// Error case (CONV-033): `sortKey()` with zero args must surface a
+    /// typed internal error (arity mismatch), never panic on `args[0]`.
+    #[test]
+    fn test_sort_key_wrong_arity_errors() {
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I64,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: HirCallTarget::Builtin(BuiltinId::new(builtin_id(fn_name::SORT_KEY))),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let stmts = vec![HirStmt::new(HirStmtKind::Return(Some(call)), sp())];
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_from_stmts("f", HirType::I64, stmts));
+        let ctx = Context::create();
+        let errs =
+            compile_hir_to_module(&hir, &ctx, "t").expect_err("sortKey() with no args must error");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "sortKey arity mismatch must be a typed Internal error — got {errs:?}"
+        );
+    }
 }

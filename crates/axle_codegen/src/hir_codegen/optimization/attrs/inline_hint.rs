@@ -13,7 +13,7 @@
 //! stamp and applies the matching LLVM attribute — no HIR-shape
 //! inspection — "codegen reads, sema decides".
 
-use crate::hir_codegen::ctx::attr;
+use axle_codegen_kernel::{apply_fn_attr, AttrKind};
 use axle_hir::{HirFunction, InlineHint};
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
@@ -27,6 +27,6 @@ pub(in crate::hir_codegen) fn apply_if_trivial<'ctx>(
     f: &HirFunction,
 ) {
     if matches!(f.inline_hint, InlineHint::Always) {
-        attr::api::add_fn_enum(context, llvm_fn, attr::names::FN_ALWAYSINLINE);
+        apply_fn_attr(context, llvm_fn, AttrKind::Alwaysinline);
     }
 }

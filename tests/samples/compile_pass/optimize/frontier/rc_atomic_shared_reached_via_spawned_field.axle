@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// The frontier: `Cell` never appears at a `spawn` — it is only REACHABLE from
+// one.
+//
+// The spawn argument is a `Box`. Its static class is `Box`, and `churn`'s
+// signature mentions `Box` and nothing else: a seeding rule that looked only at
+// the types written at the spawn site would find no reason to keep `Cell`
+// atomic, promote it to the plain path, and lose count updates while two threads
+// churn `b.cell` — a use-after-free with no `Shared<Cell>` anywhere near a
+// `spawn` keyword to explain it.
+//
+// `thread_locality` must close its escaping set over the class-field graph: a
+// `Shared<D>` field of an already-escaping class marks `D` escaping too. This
+// sample is that closure step, executed. Both threads race 200000 inc/dec pairs
+// on `Cell`'s count through the field; exit 0 means the closure held.
+class Cell {
+    v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+class Box {
+    cell : Shared<Cell>;
+    constructor(c : Shared<Cell>) { self.cell = c; }
+}
+
+fn churn(b : Box) : i32 {
+    let sum : i32 = 0;
+    let i : i32 = 0;
+    while (i < 200000) {
+        let t : Shared<Cell> = b.cell;
+        sum = sum + t.v;
+        i = i + 1;
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    let cell : Shared<Cell> = new shared Cell(1);
+    let alias : Shared<Cell> = cell;
+    // Two distinct Boxes over the SAME shared block: `Cell` is reachable from
+    // the spawned `b1` only through a field, and never named at the spawn site.
+    let b1 : Box = new Box(cell);
+    let b2 : Box = new Box(alias);
+    let t1 : Task<i32> = spawn churn(b1);
+    let mine : i32 = churn(b2);
+    let theirs : i32 = t1.join();
+    if (mine != 200000) { return 1; }
+    if (theirs != 200000) { return 2; }
+    return 0;
+}

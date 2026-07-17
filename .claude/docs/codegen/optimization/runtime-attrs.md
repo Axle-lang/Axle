@@ -1,6 +1,6 @@
 # Runtime attrs — catalog for runtime fns
 
-`hir_codegen/optimization/attrs/runtime_attrs.rs` — keyed table of pre-defined LLVM attributes for each runtime fn declaration. The table is internal; callers reach it through two entry points: `apply(ctx, symbol, fn_val)` (invoked by `ProgramCodegen::declare_runtime_fn` at declaration time, stamps the full catalog set) and `apply_if_readonly_query(ctx, symbol, fn_val)` (stamps the catalog set onto a native `@link_name` FFI declaration **only** when its row is `readonly` — a pure reader like `axle_string_byte_len` carries none of the allocation-shaping columns, so this lifts the read-purity summary onto the binding without touching the allocator/mutating rows whose `allocsize`/`alloc_family`/return-`noalias` are meaningful only where codegen controls the exact ABI).
+`hir_codegen/optimization/attrs/runtime_attrs.rs` — keyed table of pre-defined LLVM attributes for each runtime fn declaration. The table is internal; callers reach it through two entry points: `apply(ctx, symbol, fn_val)` (invoked by `ProgramCodegen::declare_runtime_fn` at declaration time, stamps the full catalog set) and `apply_if_readonly_query(ctx, symbol, fn_val)` (stamps the catalog set onto a native `@link_name` FFI declaration **only** when its row is `memory: Some(MemoryEffect::ReadOnly)` — a pure reader like `axle_string_byte_len` carries none of the allocation-shaping columns, so this lifts the read-purity summary onto the binding without touching the allocator/mutating rows whose `allocsize`/`alloc_family`/return-`noalias` are meaningful only where codegen controls the exact ABI).
 
 ## Why a separate catalog
 
@@ -24,7 +24,7 @@ struct RuntimeAttrSet {
     allockind: Option<&'static str>,// "alloc,uninitialized" / "alloc,zeroed"
     alloc_family: Option<&'static str>,
                                     // "malloc" / "axle_shared" / "axle_huge" / "axle_arena"
-    readonly: bool,                 // observes memory but writes nothing caller-visible
+    memory: Option<MemoryEffect>,   // typed memory(...) summary; None = LLVM default (full r/w)
 }
 
 const CATALOG: &[(&str, RuntimeAttrSet)] = &[ /* one row per symbol */ ];
@@ -40,13 +40,13 @@ Symbol literals come from `axle_common::abi::symbol::*` — never hand-typed at 
 
 ## What lands per symbol
 
-| Symbol | nounwind | noreturn | returns_noalias | nofree | nosync | willreturn | cold | allocsize | allockind | alloc-family | readonly |
+| Symbol | nounwind | noreturn | returns_noalias | nofree | nosync | willreturn | cold | allocsize | allockind | alloc-family | memory |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| `axle_has_exception` / `axle_current_exception_class_id` | ✓ | — | — | ✓ | ✓ | ✓ | — | — | — | — | ✓ |
+| `axle_has_exception` / `axle_current_exception_class_id` | ✓ | — | — | ✓ | ✓ | ✓ | — | — | — | — | `read` |
 | `axle_take_exception` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
-| `axle_string_byte_len` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | ✓ |
-| `axle_string_byte_at` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | ✓ |
-| `axle_string_char_count_prefix` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | ✓ |
+| `axle_string_byte_len` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `read` |
+| `axle_string_byte_at` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `read` |
+| `axle_string_char_count_prefix` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `read` |
 | `axle_unhandled_exception` | ✓ | ✓ | — | — | — | — | ✓ | — | — | — | — |
 | `__axle_throw` | ✓ | — | — | — | — | — | ✓ | — | — | — | — |
 | `axle_native_throw` | ✓ | — | — | — | — | — | ✓ | — | — | — | — |
@@ -63,7 +63,7 @@ Symbol literals come from `axle_common::abi::symbol::*` — never hand-typed at 
 | `axle_refcount_decrement` | ✓ | — | — | — | — | ✓ | — | — | — | — | — |
 | `axle_arena_allocate` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
 | `axle_arena_reset` | ✓ | — | — | — | — | ✓ | — | — | — | — | — |
-| `axle_arena_mark` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
+| `axle_arena_mark` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `inaccessiblemem: read` |
 | `axle_arena_reset_to_mark` | ✓ | — | — | — | — | ✓ | — | — | — | — | — |
 | `axle_mutex_lock` | ✓ | — | — | — | — | — | — | — | — | — | — |
 | `axle_mutex_unlock` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
@@ -86,6 +86,20 @@ These eight rows are conservative on purpose:
 - **`axle_arena_allocate`** mirrors `axle_arena_alloc_slow`'s nounwind /
   nofree / willreturn but omits the `allocsize` / `allockind` /
   `alloc_family` hints (the legacy slow path doesn't carry the shape).
+- **`axle_arena_mark` is `memory(inaccessiblemem: read)`**, the one row
+  whose summary is narrower than `read` on the *location* axis. The
+  signature is `axle_arena_mark(cursor: i64) -> u64`: it receives no
+  pointer, so it can reach no caller memory, and the chunk / big-alloc
+  counts it reads are allocator-private thread-local state. It notably
+  cannot touch `@axle_arena_cursor` — that global is `internal` and only
+  the inlined fast path names it, which is why the mark site loads it and
+  passes the *value* across the FFI boundary
+  ([`../../memory/tiers/arena.md`](../../memory/tiers/arena.md)). Plain
+  `read` would be too weak: it still permits reading caller-visible
+  memory, forcing a reload of the cursor after every mark. The
+  rewinding / bump-allocating helpers (`axle_arena_reset_to_mark`,
+  `axle_arena_reset`, `axle_arena_alloc_slow`) write that state through
+  the pointers codegen hands them, so none may inherit this summary.
 
 The refcount **increment** runtime body uses a `Relaxed` atomic; the
 catalog stamps only the LLVM function attributes, the ordering lives in
@@ -93,7 +107,7 @@ catalog stamps only the LLVM function attributes, the ordering lives in
 [`../../memory/tiers/shared-refcount.md`](../../memory/tiers/shared-refcount.md)).
 The invariants above are test-locked in `runtime_attrs::tests`.
 
-Memory effects are emitted as the typed `memory(...)` attribute. The catalog's `readonly: bool` flag maps to `add_fn_memory_effect(_, _, MemoryEffect::ReadOnly)` (i.e. LLVM `memory(read)`), the same `attr::api::add_fn_memory_effect` helper the user-function path uses. The legacy single-bit `readonly` fn-enum and the `argmemonly` / `inaccessiblememonly` enums are rejected by the LLVM verifier from version 16 onwards, so none of them is emitted.
+Memory effects are emitted as the typed `memory(...)` attribute. The catalog's `memory` column is handed straight to `add_fn_memory_effect`, the same `attr::api::add_fn_memory_effect` helper the user-function path uses. `MemoryEffect::ReadOnly` packs to LLVM `memory(read)`; `MemoryEffect::InaccessibleMemRead` to `memory(inaccessiblemem: read)`. The legacy single-bit `readonly` fn-enum and the `argmemonly` / `inaccessiblememonly` enums are rejected by the LLVM verifier from version 16 onwards, so none of them is emitted.
 
 ## Benefit
 
@@ -104,7 +118,7 @@ Memory effects are emitted as the typed `memory(...)` attribute. The catalog's `
 
 ## Extensibility
 
-Adding a new runtime fn → add a row to `CATALOG` keyed by the `axle_common::abi::symbol::*` constant. The attribute set is automatically applied at declaration time by `ProgramCodegen::declare_runtime_fn`. Regression tests in `runtime_attrs::tests` lock the partition (one test per family of invariant : allocator allocsize, allocator alloc-family, exception-path cold, exception-poller readonly, `free` is NOT `nofree`).
+Adding a new runtime fn → add a row to `CATALOG` keyed by the `axle_common::abi::symbol::*` constant. The attribute set is automatically applied at declaration time by `ProgramCodegen::declare_runtime_fn`. Regression tests in `runtime_attrs::tests` lock the partition (one test per family of invariant : allocator allocsize, allocator alloc-family, exception-path cold, exception-poller readonly, arena-mark `inaccessiblemem: read` vs the arena mutators, `free` is NOT `nofree`).
 
 ## See also
 

@@ -1,0 +1,61 @@
+// EXPECTED_EXIT: 0
+// CROSSING: auto-vectorisation × heap `i32[]` × an odd trip count —
+// CROSS-CHECKED against the scalar twin of the same computation.
+//
+// `v[i] = a[i] * 2 + b[i]` is exactly the AXPY shape `hir_passes::auto_vectorize`
+// rewrites into a 4-lane main loop plus a scalar tail. The twin loop computes
+// the identical values through local temps, a shape the rewrite does not match,
+// so it stays scalar. The two must agree ELEMENT BY ELEMENT.
+//
+// Why the interaction is trapping: the whole promise of the rewrite is that it
+// is iso-semantic. Every existing auto-vec sample asserts a hand-computed total,
+// which catches a wrong lane count but not a wrong lane ORDER — a permuted
+// vector body sums to the same number. Comparing against the scalar twin
+// per-index catches both, and 37 elements make the tail non-trivial (main covers
+// [0,36), the tail is the single index 36).
+//
+// exit codes:
+//  1 — vectorised and scalar results differ at some index
+//  2 — both agree but on the wrong total (they drifted together)
+
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(37);
+    let b : i32[] = malloc<i32>(37);
+    let v : i32[] = malloc<i32>(37);
+    let s : i32[] = malloc<i32>(37);
+
+    for (i of 0..37) {
+        a[i] = i * 3 + 1; // scalar: `i` used as a value
+    }
+    for (i of 0..37) {
+        b[i] = 37 - i; // scalar
+    }
+
+    // Vectorisable: same-index loads, an invariant splat, `* +`.
+    for (i of 0..37) {
+        v[i] = a[i] * 2 + b[i];
+    }
+
+    // Scalar twin: identical arithmetic through temps.
+    for (i of 0..37) {
+        let x : i32 = a[i];
+        let y : i32 = b[i];
+        s[i] = x * 2 + y;
+    }
+
+    let diff : i32 = 0;
+    for (i of 0..37) {
+        if (v[i] != s[i]) { diff = diff + 1; }
+    }
+    if (diff != 0) { return 1; }
+
+    let total : i32 = 0;
+    for (i of 0..37) {
+        total = total + v[i];
+    }
+
+    // v[i] = 2·(3i+1) + (37−i) = 5i + 39.
+    // Σ over i = 0..36: 5·666 + 39·37 = 3330 + 1443 = 4773.
+    if (total != 4773) { return 2; }
+    return 0;
+}

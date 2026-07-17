@@ -25,7 +25,7 @@ pub(super) fn lower_splat<'ctx, 'hir>(
     let scalar = cg.lower_expr(&args[0])?;
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let undef = vec_ty.get_undef();
-    let zero_i32 = cg.context.i32_type().const_zero();
+    let zero_i32 = cg.ir().const_i32(0);
     let single = cg
         .ir()
         .insert_element(undef, scalar, zero_i32, labels::LL_VEC_SPLAT)?;
@@ -50,7 +50,8 @@ pub(super) fn lower_literal_construct<'ctx, 'hir>(
     let mut cur: BasicValueEnum<'ctx> = vec_ty.get_undef().into();
     for (i, arg) in args.iter().enumerate() {
         let val = cg.lower_expr(arg)?;
-        let idx = cg.context.i32_type().const_int(i as u64, false);
+        let i32_ty = cg.context.i32_type();
+        let idx = cg.ir().const_int_of(i32_ty, i as u64, false);
         let next = cg.ir().insert_element(
             expect_vector(cur, "vector literal accumulator is a vector")?,
             val,

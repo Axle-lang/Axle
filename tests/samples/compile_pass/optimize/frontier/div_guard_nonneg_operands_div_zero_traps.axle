@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 1
+// The frontier: `>= 0` is ALMOST `!= 0` — and the gap is a miscompile.
+//
+// Both operands are narrowed to non-negative by the `if (n >= 0 && d >= 0)`
+// guard, which is the exact condition that lets codegen pick the shorter
+// UNSIGNED lowering (`udiv`) for `/`. The unsigned instruction genuinely has
+// no `INT_MIN / -1` overflow shape, so that clause of the guard is dead. But
+// the zero-divisor clause is NOT: `d` is proven `>= 0`, and `0` satisfies that
+// proof. `udiv x, 0` is exactly as much poison as `sdiv x, 0`.
+//
+// So the zero-divisor guard must survive the unsigned selection and trap
+// (exit 1). Reaching any `return` below means the guard was dropped along
+// with the overflow clause and the division produced garbage — a value that
+// differs from run to run, with no diagnostic.
+//
+// `d` and `n` come out of a heap `i32[]`: opaque loads, so no literal-zero
+// E0019 fires at sema and the division reaches the binary.
+fn main() : i32 {
+    let xs : i32[] = [0, 100];
+    let d : i32 = xs[0];
+    let n : i32 = xs[1];
+    if (n >= 0 && d >= 0) {
+        // `d` is proven `>= 0` here — and it is `0`.
+        let q : i32 = n / d;
+        if (q != 0) { return 2; }
+        return 3;
+    }
+    return 4;
+}

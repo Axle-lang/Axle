@@ -187,3 +187,299 @@ pub(super) fn stdlib_visibility_to_ast(
         axle_hir::stdlib_metadata::Visibility::Private => axle_ast::Visibility::Private,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::ErrorCode;
+    use crate::hir_builder::ctx::LowerCtx;
+    use axle_hir::ArraySize;
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    /// Every ground `HirTypeRef` variant maps to its exact `HirType`
+    /// counterpart with no wrapping and no diagnostic — the base case
+    /// every wrapper arm recurses down to.
+    #[test]
+    fn test_lower_type_ref_ground_types_map_directly() {
+        let mut ctx = LowerCtx::new();
+        let cases: &[(HirTypeRef, HirType)] = &[
+            (HirTypeRef::Void, HirType::Unit),
+            (HirTypeRef::Bool, HirType::Bool),
+            (HirTypeRef::I8, HirType::I8),
+            (HirTypeRef::I16, HirType::I16),
+            (HirTypeRef::I32, HirType::I32),
+            (HirTypeRef::I64, HirType::I64),
+            (HirTypeRef::F32, HirType::F32),
+            (HirTypeRef::F64, HirType::F64),
+            (HirTypeRef::Char, HirType::Char),
+            (HirTypeRef::String, HirType::String),
+        ];
+        for (r, expected) in cases {
+            assert_eq!(&lower_type_ref(&mut ctx, r, sp()), expected, "for {r:?}");
+        }
+        assert!(ctx.errors.is_empty(), "ground types must not diagnose");
+    }
+
+    /// `HeapOwned<i32>` — the inner type is not `User`, so the
+    /// double-`HeapOwned` collapse must not engage; the wrapper is kept
+    /// as-is around the ground type.
+    #[test]
+    fn test_lower_type_ref_heap_owned_ground_not_collapsed() {
+        let mut ctx = LowerCtx::new();
+        let got = lower_type_ref(
+            &mut ctx,
+            &HirTypeRef::HeapOwned(Box::new(HirTypeRef::I32)),
+            sp(),
+        );
+        assert_eq!(got, HirType::HeapOwned(Box::new(HirType::I32)));
+    }
+
+    #[test]
+    fn test_lower_type_ref_heap_shared_wraps() {
+        let mut ctx = LowerCtx::new();
+        let got = lower_type_ref(
+            &mut ctx,
+            &HirTypeRef::HeapShared(Box::new(HirTypeRef::Bool)),
+            sp(),
+        );
+        assert_eq!(got, HirType::HeapShared(Box::new(HirType::Bool)));
+    }
+
+    /// `ArenaRef` metadata carries no arena identity (the class body is
+    /// synthesised once, shared across every user compilation), so the
+    /// lowering always mints `ArenaId::new(0)` — locking that fixed id.
+    #[test]
+    fn test_lower_type_ref_arena_ref_wraps_with_arena_zero() {
+        let mut ctx = LowerCtx::new();
+        let got = lower_type_ref(
+            &mut ctx,
+            &HirTypeRef::ArenaRef(Box::new(HirTypeRef::I32)),
+            sp(),
+        );
+        assert_eq!(
+            got,
+            HirType::ArenaRef(Box::new(HirType::I32), axle_hir::ArenaId::new(0))
+        );
+    }
+
+    #[test]
+    fn test_lower_type_ref_borrow_wraps() {
+        let mut ctx = LowerCtx::new();
+        let got = lower_type_ref(
+            &mut ctx,
+            &HirTypeRef::Borrow(Box::new(HirTypeRef::I64)),
+            sp(),
+        );
+        assert_eq!(got, HirType::Borrow(Box::new(HirType::I64)));
+    }
+
+    #[test]
+    fn test_lower_type_ref_nullable_wraps() {
+        let mut ctx = LowerCtx::new();
+        let got = lower_type_ref(
+            &mut ctx,
+            &HirTypeRef::Nullable(Box::new(HirTypeRef::String)),
+            sp(),
+        );
+        assert_eq!(got, HirType::Nullable(Box::new(HirType::String)));
+    }
+
+    #[test]
+    fn test_lower_type_ref_array_static_size_becomes_static() {
+        let mut ctx = LowerCtx::new();
+        let r = HirTypeRef::Array {
+            elem: Box::new(HirTypeRef::I32),
+            size: Some(4),
+        };
+        let got = lower_type_ref(&mut ctx, &r, sp());
+        assert_eq!(
+            got,
+            HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: ArraySize::Static(4),
+            }
+        );
+    }
+
+    #[test]
+    fn test_lower_type_ref_array_no_size_becomes_dynamic() {
+        let mut ctx = LowerCtx::new();
+        let r = HirTypeRef::Array {
+            elem: Box::new(HirTypeRef::I32),
+            size: None,
+        };
+        let got = lower_type_ref(&mut ctx, &r, sp());
+        assert_eq!(
+            got,
+            HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: ArraySize::Dynamic,
+            }
+        );
+    }
+
+    #[test]
+    fn test_lower_type_ref_tuple_lowers_each_part() {
+        let mut ctx = LowerCtx::new();
+        let r = HirTypeRef::Tuple(vec![HirTypeRef::I32, HirTypeRef::Bool]);
+        let got = lower_type_ref(&mut ctx, &r, sp());
+        assert_eq!(got, HirType::Tuple(vec![HirType::I32, HirType::Bool]));
+    }
+
+    #[test]
+    fn test_lower_type_ref_range_task_future_wrap() {
+        let mut ctx = LowerCtx::new();
+        assert_eq!(
+            lower_type_ref(
+                &mut ctx,
+                &HirTypeRef::Range(Box::new(HirTypeRef::I64)),
+                sp()
+            ),
+            HirType::Range(Box::new(HirType::I64))
+        );
+        assert_eq!(
+            lower_type_ref(&mut ctx, &HirTypeRef::Task(Box::new(HirTypeRef::I32)), sp()),
+            HirType::Task(Box::new(HirType::I32))
+        );
+        assert_eq!(
+            lower_type_ref(
+                &mut ctx,
+                &HirTypeRef::Future(Box::new(HirTypeRef::I32)),
+                sp()
+            ),
+            HirType::Future(Box::new(HirType::I32))
+        );
+    }
+
+    #[test]
+    fn test_lower_type_ref_ptr_opaque_and_typed() {
+        let mut ctx = LowerCtx::new();
+        assert_eq!(
+            lower_type_ref(&mut ctx, &HirTypeRef::Ptr(None), sp()),
+            HirType::Ptr(None)
+        );
+        assert_eq!(
+            lower_type_ref(
+                &mut ctx,
+                &HirTypeRef::Ptr(Some(Box::new(HirTypeRef::I8))),
+                sp()
+            ),
+            HirType::Ptr(Some(Box::new(HirType::I8)))
+        );
+    }
+
+    #[test]
+    fn test_lower_type_ref_type_param_keeps_index() {
+        let mut ctx = LowerCtx::new();
+        assert_eq!(
+            lower_type_ref(&mut ctx, &HirTypeRef::TypeParam(2), sp()),
+            HirType::TypeParam(2)
+        );
+    }
+
+    /// A `Function` reference lowers every param plus the return type,
+    /// preserving the async/variadic flags — the shape a comparator /
+    /// callback parameter needs to survive the metadata round-trip.
+    #[test]
+    fn test_lower_type_ref_function_maps_params_return_and_flags() {
+        let mut ctx = LowerCtx::new();
+        let r = HirTypeRef::Function {
+            params: vec![HirTypeRef::I32, HirTypeRef::I32],
+            return_type: Box::new(HirTypeRef::Bool),
+            is_async: true,
+            is_variadic: false,
+        };
+        let got = lower_type_ref(&mut ctx, &r, sp());
+        let HirType::Function(sig) = got else {
+            panic!("expected HirType::Function, got {got:?}");
+        };
+        assert_eq!(sig.params, vec![HirType::I32, HirType::I32]);
+        assert_eq!(*sig.return_type, HirType::Bool);
+        assert!(sig.is_async);
+        assert!(!sig.is_variadic);
+    }
+
+    /// A `User(name)` reference that resolves to no class / trait / enum
+    /// in the (empty, for this test) stdlib metadata degrades to
+    /// `HirType::Error` and pushes `stdlib_metadata_unknown_type` — the
+    /// error path that keeps a stale `stdlib_meta.bin` from silently
+    /// reaching codegen as a bad type.
+    #[test]
+    fn test_lower_type_ref_unknown_user_type_errors_to_error() {
+        let mut ctx = LowerCtx::new();
+        let got = lower_type_ref(&mut ctx, &HirTypeRef::User("NoSuchClass".into()), sp());
+        assert_eq!(got, HirType::Error);
+        assert!(
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0001),
+            "an unresolvable metadata User(..) must diagnose, got {:#?}",
+            ctx.errors
+        );
+    }
+
+    /// An empty `throws` list resolves to an empty type list with no
+    /// diagnostic — the common case for the vast majority of native
+    /// stdlib functions.
+    #[test]
+    fn test_resolve_throws_names_empty_list_is_empty() {
+        let mut ctx = LowerCtx::new();
+        let got = resolve_throws_names(&mut ctx, &[], sp());
+        assert!(got.is_empty());
+        assert!(ctx.errors.is_empty());
+    }
+
+    /// A `throws` entry naming a class absent from stdlib metadata
+    /// degrades to `HirType::Error` and diagnoses — mirrors the `User`
+    /// branch of `lower_type_ref` for the throws-specific resolver.
+    #[test]
+    fn test_resolve_throws_names_unknown_class_errors_to_error() {
+        let mut ctx = LowerCtx::new();
+        let got = resolve_throws_names(&mut ctx, &["NoSuchException".to_string()], sp());
+        assert_eq!(got, vec![HirType::Error]);
+        assert!(
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0001),
+            "an unresolvable throws entry must diagnose, got {:#?}",
+            ctx.errors
+        );
+    }
+
+    /// A module-qualified `throws` entry (`"std/lang::IOException"`) uses
+    /// only the trailing `::`-segment to resolve — still unresolvable in
+    /// empty test metadata, but the SHORT name must be what is looked up
+    /// (not the fully-qualified string), otherwise every qualified throws
+    /// entry would always miss even against real metadata.
+    #[test]
+    fn test_resolve_throws_names_uses_trailing_segment_of_qualified_name() {
+        let mut ctx = LowerCtx::new();
+        let _ = resolve_throws_names(&mut ctx, &["std/lang::IOException".to_string()], sp());
+        let diag = ctx
+            .errors
+            .iter()
+            .find(|e| e.code == ErrorCode::E0001)
+            .expect("qualified throws entry must still diagnose against empty metadata");
+        assert!(
+            diag.message.contains("IOException") && !diag.message.contains("std/lang::"),
+            "diagnostic must name the trailing segment only, got {:?}",
+            diag.message
+        );
+    }
+
+    #[test]
+    fn test_stdlib_visibility_to_ast_maps_all_three_variants() {
+        use axle_hir::stdlib_metadata::Visibility as SV;
+        assert_eq!(
+            stdlib_visibility_to_ast(SV::Public),
+            axle_ast::Visibility::Public
+        );
+        assert_eq!(
+            stdlib_visibility_to_ast(SV::Protected),
+            axle_ast::Visibility::Protected
+        );
+        assert_eq!(
+            stdlib_visibility_to_ast(SV::Private),
+            axle_ast::Visibility::Private
+        );
+    }
+}

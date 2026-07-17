@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// CROSSING: auto-vectorised loop × `HashMap<i32, i32>` × SwissTable probe
+// (itself SIMD) × round-trip.
+//
+// Two independent SIMD consumers meet: the compiler's auto-vectoriser rewrites
+// `dst[i] = src[i] * 4` into vector IR, and every `put` / `getOrDefault` on the
+// map runs the stdlib's own hand-written `i8x16` probe. So one program has
+// compiler-generated vector code writing the values that hand-written vector
+// code then hashes, stores and finds again.
+//
+// Why the interaction is trapping: both halves emit vector IR into the same
+// function, and `uses_simd` / the CPU-dispatch prologue (`__axle_simd_init`) are
+// program-wide facts. A dispatch table initialised late, or initialised twice,
+// breaks whichever half runs first — and the failure mode depends on which half
+// that is. Neither an auto-vec sample nor a map sample alone puts both in one
+// binary and then demands the round-trip be exact.
+//
+// exit codes:
+//  1 — the map lost entries
+//  2 — the round-tripped sum is wrong
+//  3 — a specific vectorised value did not survive the round-trip
+
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let src : i32[] = malloc<i32>(12);
+    let dst : i32[] = malloc<i32>(12);
+
+    for (i of 0..12) {
+        src[i] = i + 1; // scalar (`i` used as a value)
+    }
+
+    // Vectorisable map: an invariant splat over a same-index load.
+    for (i of 0..12) {
+        dst[i] = src[i] * 4;
+    }
+
+    // Every put runs the stdlib's own i8x16 probe.
+    let m : HashMap<i32, i32> = new HashMap<i32, i32>();
+    for (i of 0..12) {
+        m.put(i, dst[i]);
+    }
+    if (m.size() != 12) { return 1; }
+
+    let total : i32 = 0;
+    for (i of 0..12) {
+        total = total + m.getOrDefault(i, 0);
+    }
+
+    // Σ 4·(i+1) for i = 0..11 = 4 · 78 = 312.
+    if (total != 312) { return 2; }
+    if (m.getOrDefault(0, 0) != 4) { return 3; }
+    if (m.getOrDefault(11, 0) != 48) { return 3; }
+    return 0;
+}

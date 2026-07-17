@@ -138,3 +138,157 @@ impl HirVisit for AssignedAnywhereScan {
         walk_hir_expr(self, expr);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArraySize, HirAssignExpr, HirBlock, HirFunction, HirNodeId, HirType, HirVariableDecl,
+        LocalId,
+    };
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn int_lit(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn uninit_decl(ty: HirType, id: u32) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(id),
+                name: format!("v{id}"),
+                ty,
+                init: None,
+                mutability: axle_ast::Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    fn fun(stmts: Vec<HirStmt>) -> HirFunction {
+        HirFunction {
+            id: axle_hir::FunctionId::new(0),
+            name: "f".into(),
+            params: vec![],
+            return_type: HirType::Unit,
+            body: HirBlock::new(stmts, sp()),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    /// A scalar local declared without an initialiser is tracked — the
+    /// exact shape the E0010 dataflow guards.
+    #[test]
+    fn test_collect_tracked_scalar_uninit_is_tracked() {
+        let f = fun(vec![uninit_decl(HirType::I32, 0)]);
+        let tracked = collect_tracked(&f);
+        assert_eq!(tracked, [LocalId::new(0)].into_iter().collect());
+    }
+
+    /// A local declared *with* an initialiser is never tracked — sema
+    /// only needs to guard the read-before-any-assignment case.
+    #[test]
+    fn test_collect_tracked_initialised_decl_is_untracked() {
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "v0".into(),
+                ty: HirType::I32,
+                init: Some(int_lit(0)),
+                mutability: axle_ast::Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let f = fun(vec![decl]);
+        assert!(collect_tracked(&f).is_empty());
+    }
+
+    /// An aggregate type (a fixed-size array) declared bare is a
+    /// materialised alloca buffer, never an ICE risk — `is_trackable_ty`
+    /// must exclude it even though it is otherwise a "bare declaration".
+    #[test]
+    fn test_collect_tracked_aggregate_type_is_untracked() {
+        let array_ty = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Static(4),
+        };
+        let f = fun(vec![uninit_decl(array_ty, 0)]);
+        assert!(
+            collect_tracked(&f).is_empty(),
+            "an aggregate slot must never be tracked by the definite-assignment rule"
+        );
+    }
+
+    /// A local whose address is taken (`&x`) anywhere in the body drops
+    /// out of tracking — codegen always materialises a real slot for it,
+    /// and a flow-only read could misjudge an assignment reached through
+    /// the escaped pointer.
+    #[test]
+    fn test_collect_tracked_address_taken_local_is_untracked() {
+        let read = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        let addr = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Ptr(Some(Box::new(HirType::I32))),
+            HirExprKind::AddrOf(Box::new(read)),
+        );
+        let stmt = HirStmt::new(HirStmtKind::Expression(addr), sp());
+        let f = fun(vec![uninit_decl(HirType::I32, 0), stmt]);
+        assert!(
+            collect_tracked(&f).is_empty(),
+            "an address-taken local must be excluded from tracking"
+        );
+    }
+
+    /// `collect_assigned_anywhere` sees a plain `x = …` assignment
+    /// anywhere in the body, independent of control-flow position — the
+    /// baseline a `defer` body is checked against.
+    #[test]
+    fn test_collect_assigned_anywhere_finds_bare_assign() {
+        let assign = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(int_lit(1)),
+            }),
+        );
+        let stmt = HirStmt::new(HirStmtKind::Expression(assign), sp());
+        let f = fun(vec![uninit_decl(HirType::I32, 0), stmt]);
+        let anywhere = collect_assigned_anywhere(&f);
+        assert!(anywhere.contains(&LocalId::new(0)));
+    }
+
+    /// A local that is only ever read, never assigned, is absent from
+    /// `collect_assigned_anywhere` — the negative case of the same
+    /// predicate.
+    #[test]
+    fn test_collect_assigned_anywhere_excludes_never_assigned() {
+        let read = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        let stmt = HirStmt::new(HirStmtKind::Expression(read), sp());
+        let f = fun(vec![uninit_decl(HirType::I32, 0), stmt]);
+        let anywhere = collect_assigned_anywhere(&f);
+        assert!(!anywhere.contains(&LocalId::new(0)));
+    }
+}

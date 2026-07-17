@@ -382,15 +382,23 @@ mod tests {
     }
 
     fn await_local(id: u32) -> HirExpr {
+        await_local_at(id, sp())
+    }
+
+    /// Like [`await_local`] but at an explicit span — used where two
+    /// distinct await sites must NOT collide in the `reported`
+    /// `(key, span)` dedup set (e.g. sibling ternary/match branches built
+    /// by hand, which would otherwise share the same dummy span).
+    fn await_local_at(id: u32, span: Span) -> HirExpr {
         let fut = HirExpr::new(
             HirNodeId::new(0),
-            sp(),
+            span,
             HirType::Task(Box::new(HirType::I32)),
             HirExprKind::Local(LocalId::new(id)),
         );
         HirExpr::new(
             HirNodeId::new(0),
-            sp(),
+            span,
             HirType::I32,
             HirExprKind::Await(HirAwait {
                 future: Box::new(fut),
@@ -568,5 +576,146 @@ mod tests {
         let mut errors = Vec::new();
         check_function(&f, &mut errors);
         assert!(errors.is_empty(), "{:?}", errors);
+    }
+
+    fn do_while_loop(body: Vec<HirStmt>) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::DoWhile(axle_hir::HirDoWhileStmt {
+                body: axle_hir::stmt::HirBlock::new(body, sp()),
+                condition: bool_lit(),
+                meta: Default::default(),
+            }),
+            sp(),
+        )
+    }
+
+    /// `do { await x; } while (c);` — a `do-while` body also replays
+    /// (the loop always runs at least once, and may run again), so a
+    /// single `await x` inside it is a genuine second-iteration
+    /// double-await exactly like `while`.
+    #[test]
+    fn await_in_do_while_loop_emits_e0510() {
+        let f = fn_with(
+            vec![do_while_loop(vec![await_stmt(0)])],
+            vec![future_local(0)],
+        );
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+    }
+
+    fn for_loop(update_awaits: bool, body: Vec<HirStmt>) -> HirStmt {
+        let update = update_awaits.then(|| await_local(0));
+        HirStmt::new(
+            HirStmtKind::ForLoop(axle_hir::HirForLoopStmt {
+                init: None,
+                condition: None,
+                update,
+                body: axle_hir::stmt::HirBlock::new(body, sp()),
+                meta: Default::default(),
+            }),
+            sp(),
+        )
+    }
+
+    /// `for (;;) { await x; }` — the C-style for-loop body replays twice
+    /// exactly like `while`/`do-while`, so a single `await x` inside it
+    /// is a second-iteration double-await.
+    #[test]
+    fn await_in_for_loop_body_emits_e0510() {
+        let f = fn_with(
+            vec![for_loop(false, vec![await_stmt(0)])],
+            vec![future_local(0)],
+        );
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+    }
+
+    /// `for (; ; t.join()) { }` — the `update` clause runs every
+    /// iteration just like the body, so an await there is replayed
+    /// exactly like a body await and must also fire E0510.
+    #[test]
+    fn await_in_for_loop_update_emits_e0510() {
+        let f = fn_with(vec![for_loop(true, vec![])], vec![future_local(0)]);
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+    }
+
+    fn for_of_loop(body: Vec<HirStmt>) -> HirStmt {
+        use axle_hir::stmt::HirForPattern;
+        HirStmt::new(
+            HirStmtKind::ForOf(axle_hir::HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(99)),
+                iterable: bool_lit(),
+                body: axle_hir::stmt::HirBlock::new(body, sp()),
+                bounds_prechecks: Vec::new(),
+                has_outer_continue: false,
+                meta: Default::default(),
+            }),
+            sp(),
+        )
+    }
+
+    /// `for v of iterable { await x; }` — the for-of body replays like
+    /// every other loop shape; a single `await x` inside it is a
+    /// second-iteration double-await.
+    #[test]
+    fn await_in_for_of_loop_emits_e0510() {
+        let f = fn_with(
+            vec![for_of_loop(vec![await_stmt(0)])],
+            vec![future_local(0)],
+        );
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+    }
+
+    fn ternary_awaiting_both(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Ternary(axle_hir::HirConditional {
+                cond: Box::new(bool_lit()),
+                // Distinct spans: two hand-built await sites must not
+                // collide in the `reported` `(key, span)` dedup set the
+                // way two real source awaits never would.
+                then_expr: Box::new(await_local_at(id, Span::new(10, 11))),
+                else_expr: Box::new(await_local_at(id, Span::new(20, 21))),
+            }),
+        )
+    }
+
+    /// `c ? await x : await x` — the two branches are mutually
+    /// exclusive, exactly like an `if`/`else`; awaiting the same future
+    /// in both arms must stay clean.
+    #[test]
+    fn ternary_disjoint_branches_awaiting_same_future_is_clean() {
+        let stmt = HirStmt::new(HirStmtKind::Expression(ternary_awaiting_both(0)), sp());
+        let f = fn_with(vec![stmt], vec![future_local(0)]);
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert!(errors.is_empty(), "{:?}", errors);
+    }
+
+    /// `await x; c ? await x : await x` — `x` is awaited unconditionally
+    /// before the ternary, so both branches read an already-drained
+    /// promise. Must fire E0510 on both arms.
+    #[test]
+    fn ternary_branches_after_unconditional_await_emit_e0510() {
+        let stmt = HirStmt::new(HirStmtKind::Expression(ternary_awaiting_both(0)), sp());
+        let f = fn_with(vec![await_stmt(0), stmt], vec![future_local(0)]);
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert_eq!(errors.len(), 2, "{:?}", errors);
+        assert!(errors
+            .iter()
+            .all(|e| e.code == crate::error::ErrorCode::E0510));
     }
 }

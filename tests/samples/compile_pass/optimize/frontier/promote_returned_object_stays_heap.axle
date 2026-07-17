@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// The case where stack promotion must NOT fire: the object outlives its frame.
+//
+// `make` returns its `Cell`, so the allocation escapes to the caller. Promoting
+// it to an entry-block alloca would hand the caller a pointer into a frame that
+// has already popped — every `c.v` read below would be a use-after-free,
+// producing whatever the next call left on the stack rather than a crash.
+//
+// Same arithmetic as `promote_pure_local_object.axle`, so the two samples differ
+// only in whether the object escapes, and that difference alone decides the tier.
+
+use std::system::process::argc;
+
+class Cell {
+    v : i64;
+    constructor(v : i64) { self.v = v; }
+}
+
+fn make(i : i64) : Cell {
+    return new Cell(i * 3);
+}
+
+fn main() : i32 {
+    let n : i64 = 200 + (argc() as i64);
+    let acc : i64 = 0;
+    let i : i64 = 0;
+    while (i < n) {
+        let c : Cell = make(i);
+        acc = acc + c.v;
+        i = i + 1;
+    }
+    if (acc != 3 * (n * (n - 1) / 2)) {
+        return 1;
+    }
+    return 0;
+}

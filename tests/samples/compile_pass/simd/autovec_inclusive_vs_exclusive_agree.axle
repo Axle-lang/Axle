@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// CROSSING: auto-vectorised INCLUSIVE range × auto-vectorised EXCLUSIVE range ×
+// the identical span — CROSS-CHECKED against each other.
+//
+// `0..11` and `0..=10` describe the same eleven indices, but they reach the
+// rewrite through different boundary maths: the vector main covers [0,8) in both
+// cases while the tail is `8..11` for one and `8..=10` for the other. Writing
+// the same computation both ways and comparing element-wise pins the inclusive
+// tail's off-by-one directly, rather than through a sum that would absorb it.
+//
+// Why the interaction is trapping: `auto_vectorize_inclusive_tail.axle` asserts
+// a total for the inclusive form alone. A tail that runs one index short leaves
+// the last slot at its previous value; a tail that runs one long writes past the
+// span. Neither is visible unless a second loop that must agree writes the same
+// buffer positions — which is what makes the two forms each other's oracle.
+//
+// exit codes:
+//  1 — the inclusive and exclusive rewrites wrote different elements
+//  2 — both agree but on the wrong total (they drifted together)
+
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(11);
+    let x : i32[] = malloc<i32>(11);
+    let y : i32[] = malloc<i32>(11);
+
+    for (i of 0..11) {
+        a[i] = i * i; // 0, 1, 4, 9, …, 100  (scalar: `i` used as a value)
+    }
+
+    // Exclusive span — vector main [0,8), scalar tail 8..11.
+    for (i of 0..11) {
+        x[i] = a[i] * 3;
+    }
+
+    // Inclusive span over the SAME eleven indices — tail 8..=10.
+    for (i of 0..=10) {
+        y[i] = a[i] * 3;
+    }
+
+    let diff : i32 = 0;
+    for (i of 0..11) {
+        if (x[i] != y[i]) { diff = diff + 1; }
+    }
+    if (diff != 0) { return 1; }
+
+    let total : i32 = 0;
+    for (i of 0..11) {
+        total = total + x[i];
+    }
+
+    // Σ 3·i² for i = 0..10 = 3 · 385 = 1155.
+    if (total != 1155) { return 2; }
+    return 0;
+}

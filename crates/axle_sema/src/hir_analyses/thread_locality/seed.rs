@@ -199,18 +199,44 @@ fn seed_spawn_target(
     }
 }
 
-/// Bounded worklist closure over the class-field graph: pop a class, walk
-/// its fields (including inherited ones via [`HirProgram::base_chain`]) and
-/// enum-variant payloads, seeding any class reached and additionally
-/// escaping a `Shared<D>` / `Weak<D>` field's `D`.
+/// The class ids one field-graph hop from `class_id`: every field of the
+/// class and its inherited bases (via [`HirProgram::base_chain`]) plus every
+/// enum-variant payload that is (or is an array of) a class, peeled to that
+/// class's id. This is the successor relation the reachability taint follows.
+fn field_successors(program: &HirProgram, class_id: TypeId) -> Vec<u32> {
+    let mut out = Vec::new();
+    for base in program.base_chain(class_id) {
+        for ty in type_field_types(program.type_def(base)) {
+            if let Some(child) = ty.peel_class_id_through_array() {
+                out.push(child.0);
+            }
+        }
+    }
+    out
+}
+
+/// Close the seeded `escaping` set over the class-field graph. Reachability
+/// from the seeded classes is a plain worklist taint over field edges — the
+/// shared kernel engine ([`axle_sema_kernel::dataflow::propagate`]) owns that
+/// enqueue-once loop, seeded from the pending `worklist`. The
+/// `Shared<D>` / `Weak<D>` escape mark is then derived from the reached set:
+/// `D` escapes when a reached class holds it through a shared/weak field
+/// (inherited fields via [`HirProgram::base_chain`] and enum-variant payloads
+/// included) — an edge-local property of the reachable set, not of the path
+/// taken to it, so the mark can never drift from the reachability it rides on.
 pub(super) fn close_over_field_graph(
     program: &HirProgram,
     escaping: &mut HashSet<TypeId>,
     reachable: &mut HashSet<TypeId>,
     worklist: &mut Vec<TypeId>,
 ) {
-    while let Some(class_id) = worklist.pop() {
-        for base in program.base_chain(class_id) {
+    let reached =
+        axle_sema_kernel::dataflow::propagate(worklist.drain(..).map(|class| class.0), |raw| {
+            field_successors(program, TypeId::new(raw))
+        });
+
+    for &raw in &reached {
+        for base in program.base_chain(TypeId::new(raw)) {
             for ty in type_field_types(program.type_def(base)) {
                 let Some(child) = ty.peel_class_id_through_array() else {
                     continue;
@@ -218,10 +244,117 @@ pub(super) fn close_over_field_graph(
                 if contains_shared_or_weak(ty) {
                     escaping.insert(child);
                 }
-                if reachable.insert(child) {
-                    worklist.push(child);
-                }
             }
         }
+    }
+
+    reachable.extend(reached.into_iter().map(TypeId::new));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::close_over_field_graph;
+    use std::collections::HashSet;
+
+    use axle_diagnostics::Span;
+    use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn class_with_fields(name: &str, fields: Vec<HirField>) -> HirTypeDef {
+        HirTypeDef::Class {
+            name: name.into(),
+            base: None,
+            traits: Vec::new(),
+            fields,
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        }
+    }
+
+    fn field(name: &str, ty: HirType) -> HirField {
+        HirField {
+            name: name.into(),
+            ty,
+            span: sp(),
+        }
+    }
+
+    /// Locks the closure on a three-class chain `A ──Shared──▶ B ──own──▶ C`
+    /// seeded at `A`. Reachability follows *every* class-typed edge, so all of
+    /// `{A, B, C}` join `reachable`; the escape mark fires only on the
+    /// `Shared` edge, so `B` joins `escaping` while `C` — reached through an
+    /// owned edge — does not. The distinct outcome for `C` proves the escape
+    /// mark is edge-local, derived from the reachable set rather than equal to
+    /// it.
+    #[test]
+    fn test_close_over_field_graph_reaches_all_edges_escapes_only_shared() {
+        let mut p = HirProgram::new();
+        let c = p.push_type(class_with_fields("C", vec![]));
+        let b = p.push_type(class_with_fields(
+            "B",
+            vec![field("c", HirType::HeapOwned(Box::new(HirType::User(c))))],
+        ));
+        let a = p.push_type(class_with_fields(
+            "A",
+            vec![field("b", HirType::HeapShared(Box::new(HirType::User(b))))],
+        ));
+
+        let mut escaping: HashSet<TypeId> = HashSet::from([a]);
+        let mut reachable: HashSet<TypeId> = HashSet::from([a]);
+        let mut worklist: Vec<TypeId> = vec![a];
+
+        close_over_field_graph(&p, &mut escaping, &mut reachable, &mut worklist);
+
+        assert_eq!(
+            reachable,
+            HashSet::from([a, b, c]),
+            "every field edge is followed"
+        );
+        assert_eq!(
+            escaping,
+            HashSet::from([a, b]),
+            "only the Shared edge escapes"
+        );
+        assert!(
+            !escaping.contains(&c),
+            "C is reachable through an owned edge but never escaping"
+        );
+        assert!(worklist.is_empty(), "the seed worklist is drained");
+    }
+
+    /// A field-graph cycle `A ──Shared──▶ B ──Shared──▶ A` must terminate
+    /// (the kernel enqueues each class once) and mark both classes escaping.
+    #[test]
+    fn test_close_over_field_graph_terminates_on_a_cycle() {
+        let mut p = HirProgram::new();
+        // Both classes reference each other, so `A` is registered empty to
+        // mint its id, then rewritten with the back-edge field once `B` exists.
+        let a = p.push_type(class_with_fields("A", vec![]));
+        let b = p.push_type(class_with_fields(
+            "B",
+            vec![field("a", HirType::HeapShared(Box::new(HirType::User(a))))],
+        ));
+        p.set_type(
+            a,
+            class_with_fields(
+                "A",
+                vec![field("b", HirType::HeapShared(Box::new(HirType::User(b))))],
+            ),
+        );
+
+        let mut escaping: HashSet<TypeId> = HashSet::from([a]);
+        let mut reachable: HashSet<TypeId> = HashSet::from([a]);
+        let mut worklist: Vec<TypeId> = vec![a];
+
+        close_over_field_graph(&p, &mut escaping, &mut reachable, &mut worklist);
+
+        assert_eq!(reachable, HashSet::from([a, b]));
+        assert_eq!(escaping, HashSet::from([a, b]));
     }
 }

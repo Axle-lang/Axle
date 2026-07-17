@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `async fn` × owned strings × a raise × REUSE of the same machine
+// afterwards.
+//
+// The same `async fn` is driven three times: succeed, raise, succeed. The middle
+// call tears its frame down on the exception path with an owned string live in
+// it; the third call must then mint a fresh frame and produce a correct result.
+//
+// Why the interaction is trapping: nearly every exception sample ENDS at the
+// catch — the process exits before anything reuses the machinery. That hides
+// state the exceptional teardown failed to reset: a coroutine table slot never
+// released, a stashed exception never cleared, a frame free-list corrupted by an
+// unwind. Running a healthy call AFTER the raise, on the same async fn, is what
+// makes that visible — and asserting its exact content (not just that it
+// returned) is what makes a recycled-but-dirty frame fail.
+//
+// exit codes:
+//  1 — the pre-raise call returned the wrong length
+//  2 — the pre-raise call returned the wrong content
+//  3 — the raise did not reach the catch
+//  4 — the post-raise call returned the wrong content
+//  5 — the catch never fired
+
+use std::text::i64ToString;
+
+exception Boom {}
+
+async fn tagged(n : i64, fail : bool) : string ! Boom {
+    let s : string = i64ToString(n) + "-tag"; // owned, live across the await
+    await Async::sleep(1);
+    if (fail) {
+        throw Boom(); // `s` is live in the frame at the raise
+    }
+    return s.repeat(2);
+}
+
+fn main() : i32 ! Boom {
+    let a : string = await tagged(5, false); // "5-tag5-tag"
+    if (a.length != 10) { return 1; }
+    if (!a.equals("5-tag5-tag")) { return 2; }
+
+    let caught : i32 = 0;
+    try {
+        let b : string = await tagged(6, true);
+        return 3; // unreachable
+    } catch e : Boom {
+        caught = 1;
+    }
+
+    // The machine must still be correct after an exceptional frame teardown.
+    let c : string = await tagged(7, false); // "7-tag7-tag"
+    if (!c.equals("7-tag7-tag")) { return 4; }
+    if (caught != 1) { return 5; }
+    return 0;
+}

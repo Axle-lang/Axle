@@ -44,7 +44,7 @@ pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
                     nonnull,
                     ..Default::default()
                 },
-            );
+            )?;
             cg.record_local_load(id, value);
             cg.drop_pending_local_store(id);
             Ok(value)

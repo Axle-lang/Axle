@@ -271,6 +271,129 @@ mod tests {
         axle_shared_free(p);
     }
 
+    /// The literal behavioural contract: after N retains followed by N
+    /// releases, the object's destructor fires exactly once — signalled by
+    /// exactly one `axle_refcount_decrement` call returning `1` (the
+    /// caller's cue to run the destructor and free the block) — AND that
+    /// signal must land on the *last* of the N releases, not an earlier
+    /// one. Checking only the total count of `1`s is not enough: an
+    /// off-by-one in the trigger condition (firing when the count drops to
+    /// 2 instead of 0) still produces exactly one `1` overall, just at the
+    /// wrong release — signalling "free me" while another live reference
+    /// still holds the object, an early free / use-after-free bug that a
+    /// bare count check would miss entirely. Every release before the last
+    /// must return `0`.
+    #[test]
+    fn test_n_retains_then_n_releases_frees_exactly_once() {
+        const N: u32 = 6;
+        let p = axle_shared_alloc(48);
+        // Object starts at strong=1; N-1 extra retains bring it to N.
+        for _ in 0..N - 1 {
+            axle_refcount_increment(p);
+        }
+        assert_eq!(unsafe { counts(p) }.0, N);
+
+        let mut free_signal_at: Option<u32> = None;
+        for i in 0..N {
+            let signalled = axle_refcount_decrement(p) == 1;
+            if i + 1 < N {
+                assert!(
+                    !signalled,
+                    "release {} of {N} must not signal free — {} live reference(s) remain",
+                    i + 1,
+                    N - i - 1
+                );
+            } else if signalled {
+                free_signal_at = Some(i);
+            }
+        }
+        assert_eq!(
+            free_signal_at,
+            Some(N - 1),
+            "the free signal must land on exactly the Nth (final) release"
+        );
+        axle_shared_free(p);
+    }
+
+    /// A strong-count underflow (a release with no matching retain, i.e. a
+    /// double-decrement past zero) must abort the process in *every*
+    /// build, not only debug — in release the `debug_assert!` compiles
+    /// out, so a wrap to `u32::MAX` would silently revive the block for a
+    /// stale reference to keep using. Driven in a re-exec of the test
+    /// binary because the abort kills the process; a normal child exit
+    /// would mean the guard silently passed. Mirrors the weak-underflow /
+    /// upgrade-overflow abort tests below for the strong-count path.
+    #[test]
+    fn test_strong_decrement_underflow_aborts_in_every_build() {
+        const TRIGGER: &str = "AXLE_RT_TEST_STRONG_UNDERFLOW";
+        if std::env::var(TRIGGER).is_ok() {
+            // Child: keep the block mapped but force its strong count to 0
+            // (the state an extra decrement would leave it in), then run
+            // one more `axle_refcount_decrement`. The `fetch_sub` from 0
+            // must abort *before* returning a bogus "free me" signal.
+            let p = axle_shared_alloc(16);
+            // SAFETY: `p` is live; we overwrite the header's strong counter
+            // to simulate the post-double-free state without actually
+            // freeing the block.
+            unsafe {
+                let header = p.sub(HEADER_SIZE) as *const Header;
+                (*header).strong.store(0, Ordering::Release);
+            }
+            axle_refcount_decrement(p); // strong 0 → underflow → abort
+                                        // Unreachable in a correct build.
+            std::process::exit(0);
+        }
+        let exe = std::env::current_exe().expect("test binary path");
+        let status = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "refcount::tests::test_strong_decrement_underflow_aborts_in_every_build",
+            ])
+            .env(TRIGGER, "1")
+            .output()
+            .expect("re-exec test binary");
+        assert!(
+            !status.status.success(),
+            "strong-count underflow must abort the process, not return a free signal"
+        );
+    }
+
+    /// A strong-count overflow on `axle_refcount_increment` (count already
+    /// at `u32::MAX`) must abort in *every* build rather than wrap to
+    /// zero — a wrap would let the very next decrement free still-live
+    /// data out from under every other live reference. Driven in a
+    /// re-exec for the same reason as the sibling abort tests: the abort
+    /// kills the process.
+    #[test]
+    fn test_strong_increment_overflow_aborts_in_every_build() {
+        const TRIGGER: &str = "AXLE_RT_TEST_STRONG_INCREMENT_OVERFLOW";
+        if std::env::var(TRIGGER).is_ok() {
+            let p = axle_shared_alloc(16);
+            // SAFETY: `p` is live; overwrite the header's strong counter to
+            // simulate the saturated state without 2^32 real increments.
+            unsafe {
+                let header = p.sub(HEADER_SIZE) as *const Header;
+                (*header).strong.store(u32::MAX, Ordering::Release);
+            }
+            axle_refcount_increment(p); // strong u32::MAX → overflow → abort
+                                        // Unreachable in a correct build.
+            std::process::exit(0);
+        }
+        let exe = std::env::current_exe().expect("test binary path");
+        let status = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "refcount::tests::test_strong_increment_overflow_aborts_in_every_build",
+            ])
+            .env(TRIGGER, "1")
+            .output()
+            .expect("re-exec test binary");
+        assert!(
+            !status.status.success(),
+            "strong-count overflow must abort the process, not wrap to zero"
+        );
+    }
+
     #[test]
     fn null_ptr_is_safe() {
         axle_refcount_increment(std::ptr::null_mut());

@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// CROSSING: sema-side auto-vectorisation × HAND-WRITTEN `f64x4` intrinsics ×
+// the same AXPY — the two vectorisation paths CROSS-CHECKED against each other.
+//
+// Axle vectorises along two independent routes: `hir_passes::auto_vectorize`
+// rewrites the scalar loop `c[i] = a[i]*2.0 + b[i]` into vector IR, while
+// `f64x4.load(...).fma(...)` goes through `HirCallTarget::VectorBuiltin` to a
+// CPU-dispatched runtime kernel. Different sema code, different codegen
+// lowerers, possibly a different LLVM intrinsic — one answer.
+//
+// Why the interaction is trapping: this is the only sample where the two SIMD
+// paths are compared. `fma` is FUSED (one rounding) while `a*2.0 + b` is
+// unfused (two roundings) — so the operands here are small integers exactly
+// representable in f64, where both are exact and the equality is a real claim
+// about lane mapping rather than about float rounding. If the auto-vectoriser
+// and the intrinsic path disagree on lane order or chunk offset, no
+// single-path sample can see it.
+//
+// exit codes:
+//  1 — the auto-vectorised loop and the manual kernel disagree
+//  2 — both agree but on the wrong total (they drifted together)
+
+fn main() : i32 {
+    let a : f64[8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+    let b : f64[8] = [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0];
+    let c : f64[8] = f64[8];
+
+    // Route 1 — the scalar loop the auto-vectoriser rewrites.
+    for (i of 0..8) {
+        c[i] = a[i] * 2.0 + b[i];
+    }
+    let autovec : f64 = 0.0;
+    for (i of 0..8) {
+        autovec = autovec + c[i];
+    }
+
+    // Route 2 — the same AXPY through two hand-written 4-lane chunks.
+    let two : f64x4 = f64x4.splat(2.0);
+    let a0 : f64x4 = f64x4.load(a, 0);
+    let b0 : f64x4 = f64x4.load(b, 0);
+    let m0 : f64x4 = a0.fma(two, b0);
+    let a1 : f64x4 = f64x4.load(a, 4);
+    let b1 : f64x4 = f64x4.load(b, 4);
+    let m1 : f64x4 = a1.fma(two, b1);
+    let manual : f64 = m0.sum() + m1.sum();
+
+    if (autovec != manual) { return 1; }
+
+    // c[i] = 2·(i+1) + 2i = 4i + 2. Σ over i = 0..7: 4·28 + 8·2 = 112 + 16 = 128.
+    if (autovec != 128.0) { return 2; }
+    return 0;
+}

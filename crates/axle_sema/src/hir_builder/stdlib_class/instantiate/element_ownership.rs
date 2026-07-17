@@ -115,16 +115,28 @@ pub(super) fn owned_string_array_fields(
 /// Membership here marks the latter; [`insert_element_incs`] is applied only
 /// to non-members.
 ///
-/// CONSTRAINT for future collection methods: this signal assumes a method
-/// reached from a sibling is *only* reached with a moved element. That holds
-/// for the current collections (the sole internal callee, `__insertRaw`, is a
-/// rehash helper). If a future method calls a *public element-storing mutator*
-/// internally with a fresh element (`addAll` calling `self.add(x)`, a copy
-/// constructor, …), that mutator would be classified internal and lose its
-/// inc on **every** call — under-counting the element into a double-free. Such
-/// a method must store elements through its own un-shared path, not by calling
-/// `add`/`put`, or this signal must be refined to test the *origin* of the
-/// stored value (a backing-store read = move) rather than mere reachability.
+/// This membership is *necessary but imprecise*. Necessary: `__insertRaw` is
+/// the one member that both takes an element param and param-stores it, and its
+/// only caller (`__rehashInto`) passes an `Index` read of the old buffer — a
+/// move — so incing there would over-count on every rehash. Imprecise: it also
+/// captures public API methods that merely happen to be reached from a sibling
+/// (`ArrayList.sort()` and `sortDescending()` via the `sort(dir : Sort)`
+/// overload, `indexOf` via `contains`). That imprecision costs nothing only
+/// because none of those param-stores an element, so their membership has no
+/// inc to strip — the **per-store** filter is what absorbs it.
+///
+/// CONSTRAINT for future collection methods: the two filters only compose while
+/// no method is both in this set *and* a param-storer of a *fresh* element. A
+/// method that calls a public element-storing mutator internally (`addAll`
+/// calling `self.add(x)`, a copy constructor, …) puts that mutator in this set
+/// and strips its inc on **every** call — including direct user calls —
+/// under-counting the element into a double-free. Such a method must store
+/// elements through its own un-shared path, not by calling `add`/`put`. Lifting
+/// the constraint means testing the *origin* of the stored value (a
+/// backing-store read = move) instead of reachability, which is interprocedural
+/// (a param is moved-in iff every intra-class call site passes a backing-store
+/// read) and additionally needs to know whether the source buffer is abandoned:
+/// an `addAll` reading a live foreign container must not dec its source.
 pub(super) fn internal_helper_fids(
     ctx: &LowerCtx,
     class_id: TypeId,

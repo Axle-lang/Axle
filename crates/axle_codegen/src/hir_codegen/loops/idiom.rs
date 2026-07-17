@@ -105,9 +105,8 @@ pub(in crate::hir_codegen) fn lower_array_move<'ctx, 'hir>(
     // the original loop header only ran once.
     let (lo_i64, count) = lower_range_bounds(cg, &am.range)?;
     let total_bytes = cg
-        .mcg
-        .builder
-        .build_int_mul(count, elem_size, labels::LL_ARR_FILL_BYTES)?;
+        .ir()
+        .int_mul(count, elem_size, labels::LL_ARR_FILL_BYTES)?;
     let dst_start_bytes = offset_bytes_from_lo(cg, lo_i64, elem_size, storage_ty, am.dst_offset)?;
     let src_start_bytes = offset_bytes_from_lo(cg, lo_i64, elem_size, storage_ty, am.src_offset)?;
 
@@ -140,14 +139,11 @@ fn lower_range_bounds<'ctx, 'hir>(
         .ir()
         .int_s_extend_or_bit_cast(hi_v, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
     let count = cg
-        .mcg
-        .builder
-        .build_int_sub(hi_i64, lo_i64, labels::LL_ARR_FILL_COUNT_I64)?;
+        .ir()
+        .int_sub(hi_i64, lo_i64, labels::LL_ARR_FILL_COUNT_I64)?;
     let count = if range.inclusive {
         let one = i64_ty.const_int(1, false);
-        cg.mcg
-            .builder
-            .build_int_add(count, one, labels::LL_ARR_FILL_COUNT_I64)?
+        cg.ir().int_add(count, one, labels::LL_ARR_FILL_COUNT_I64)?
     } else {
         count
     };
@@ -169,10 +165,9 @@ fn offset_bytes_from_lo<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     let offset_const = i64_ty.const_int(index_offset as u64, true);
-    let shifted_lo =
-        cg.mcg
-            .builder
-            .build_int_add(lo_i64, offset_const, labels::LL_ARR_FILL_COUNT_I64)?;
+    let shifted_lo = cg
+        .ir()
+        .int_add(lo_i64, offset_const, labels::LL_ARR_FILL_COUNT_I64)?;
     if let Some(s) = array::static_size_bytes(elem_storage_ty) {
         // Only fold a non-negative shifted start — a shift that pushes
         // the range below zero (an out-of-bounds source loop to begin
@@ -185,9 +180,8 @@ fn offset_bytes_from_lo<'ctx, 'hir>(
         }
     }
     Ok(cg
-        .mcg
-        .builder
-        .build_int_mul(shifted_lo, elem_size, labels::LL_ARR_FILL_BYTES)?)
+        .ir()
+        .int_mul(shifted_lo, elem_size, labels::LL_ARR_FILL_BYTES)?)
 }
 
 fn emit_memset_for_range<'ctx, 'hir>(
@@ -277,12 +271,8 @@ fn offset_buffer<'ctx, 'hir>(
     // `array_idioms` only rewrites loops whose bounds are in range, and
     // `compute_byte_extent` clamps a reversed range to a zero length.
     let gep = unsafe {
-        cg.mcg.builder.build_in_bounds_gep(
-            i8_ty,
-            buffer,
-            &[start_offset_bytes],
-            labels::LL_INDEX_GEP,
-        )?
+        cg.ir()
+            .gep_in_bounds(i8_ty, buffer, &[start_offset_bytes], labels::LL_INDEX_GEP)?
     };
     Ok(gep)
 }
@@ -324,14 +314,11 @@ fn compute_byte_extent<'ctx, 'hir>(
         .ir()
         .int_s_extend_or_bit_cast(hi_v, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
     let count = cg
-        .mcg
-        .builder
-        .build_int_sub(hi_i64, lo_i64, labels::LL_ARR_FILL_COUNT_I64)?;
+        .ir()
+        .int_sub(hi_i64, lo_i64, labels::LL_ARR_FILL_COUNT_I64)?;
     let count = if range.inclusive {
         let one = i64_ty.const_int(1, false);
-        cg.mcg
-            .builder
-            .build_int_add(count, one, labels::LL_ARR_FILL_COUNT_I64)?
+        cg.ir().int_add(count, one, labels::LL_ARR_FILL_COUNT_I64)?
     } else {
         count
     };
@@ -364,14 +351,12 @@ fn compute_byte_extent<'ctx, 'hir>(
             }
         }
     }
-    let start_offset_bytes =
-        cg.mcg
-            .builder
-            .build_int_mul(lo_i64, elem_size, labels::LL_ARR_FILL_BYTES)?;
+    let start_offset_bytes = cg
+        .ir()
+        .int_mul(lo_i64, elem_size, labels::LL_ARR_FILL_BYTES)?;
     let total_bytes = cg
-        .mcg
-        .builder
-        .build_int_mul(count, elem_size, labels::LL_ARR_FILL_BYTES)?;
+        .ir()
+        .int_mul(count, elem_size, labels::LL_ARR_FILL_BYTES)?;
     Ok((start_offset_bytes, total_bytes))
 }
 
@@ -393,10 +378,9 @@ fn clamp_count_nonneg<'ctx, 'hir>(
         zero,
         labels::LL_ARR_FILL_COUNT_I64,
     )?;
-    let clamped =
-        cg.mcg
-            .builder
-            .build_select(is_nonneg, count, zero, labels::LL_ARR_FILL_COUNT_I64)?;
+    let clamped = cg
+        .ir()
+        .select(is_nonneg, count, zero, labels::LL_ARR_FILL_COUNT_I64)?;
     Ok(expect_int(clamped, "count-clamp select yields an integer")?)
 }
 

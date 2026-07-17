@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 1
+// The off-by-one frontier: `i <= a.length` is ALMOST the bounds proof.
+//
+// The guard proves `i` lies in `[0, a.length]` — a closed interval that
+// includes `a.length` itself, the one index that is NOT a valid slot. An
+// elision keyed on "the index is bounded by the length" rather than "the index
+// is strictly below the length" fires here and reads one element past the end.
+//
+// `i` is exactly `a.length` (4) at runtime, sourced from an opaque heap load so
+// the value is not visible to constant folding. The runtime guard must survive
+// the near-miss proof and trap (exit 1).
+fn main() : i32 {
+    let a : i32[] = [10, 20, 30, 40];
+    let src : i64[] = malloc<i64>(1);
+    src[0] = 4;
+    let i : i64 = src[0];
+    if (i >= 0 && i <= a.length) {
+        return a[i];
+    }
+    return 5;
+}

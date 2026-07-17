@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `ArrayList<string>` × growth × `StringBuilder` × a read-back loop.
+//
+// Two owning string subsystems chained: fifty owned `i64ToString` payloads are
+// parked in a growing list, then read back out one by one and appended into a
+// builder's single mutable buffer. The list keeps owning its payloads while the
+// builder COPIES their bytes — so the same fifty allocations are live, borrowed,
+// and copied, all inside one loop.
+//
+// Why the interaction is trapping: `l.get(i)` hands out a payload the LIST still
+// owns. If that read were treated as a move, the list's destructor would later
+// free a payload already released at the loop's scope exit; if the builder's
+// append retained rather than copied, the joined string would alias buffers the
+// list frees. The joined length is exact and content-anchored at both ends, so a
+// torn or truncated payload is a wrong answer rather than a plausible one.
+//
+// exit codes:
+//  1 — the list lost elements across its grows
+//  2 — the joined length is wrong (a payload was truncated or lost)
+//  3 — the joined prefix is wrong
+//  4 — the joined suffix is wrong
+
+use std::collections::ArrayList;
+use std::text::StringBuilder;
+use std::text::i64ToString;
+
+fn main() : i32 {
+    let l : ArrayList<string> = new ArrayList<string>();
+    for (i of 0..50) {
+        l.add(i64ToString(i as i64)); // owned payload parked in the list
+    }
+    if (l.size() != 50) { return 1; }
+
+    let sb : StringBuilder = new StringBuilder();
+    for (i of 0..50) {
+        sb.append(l.get(i) ?? "?"); // borrow out, copy bytes in
+    }
+    let joined : string = sb.toString();
+
+    // "0".."9" = 10 × 1 byte, "10".."49" = 40 × 2 bytes → 10 + 80 = 90.
+    if (joined.length != 90) { return 2; }
+    if (!joined.startsWith("0123456789")) { return 3; }
+    if (!joined.endsWith("4849")) { return 4; }
+    return 0;
+}

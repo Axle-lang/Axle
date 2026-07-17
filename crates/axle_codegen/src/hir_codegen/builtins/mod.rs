@@ -155,8 +155,8 @@ mod tests {
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BuiltinId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType,
+        BuiltinId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
+        HirProgram, HirStmt, HirStmtKind, HirType,
     };
     use inkwell::context::Context;
 
@@ -666,5 +666,235 @@ mod tests {
         assert_eq!(super::kernel_arity(H::Exact(3)), K::Exact(3));
         assert_eq!(super::kernel_arity(H::AtLeast(2)), K::AtLeast(2));
         assert_eq!(super::kernel_arity(H::Variadic), K::Variadic);
+    }
+
+    // ── `builtins::bits` — IR-shape coverage ─────────────────────────────
+    //
+    // Each bit intrinsic must emit the exact LLVM intrinsic call the
+    // module doc promises (`@llvm.cttz.iN` / `@llvm.ctlz.iN` /
+    // `@llvm.ctpop.iN` / `@llvm.bitreverse.iN` / `@llvm.bswap.iN` /
+    // `@llvm.fshl.iN` / `@llvm.fshr.iN`). Two intrinsics with adjacent
+    // names (`cttz`/`ctlz`, `fshl`/`fshr`) are exactly the kind of typo a
+    // copy-paste introduces, so the call-site text is asserted precisely
+    // rather than merely checking the lowering didn't error.
+
+    #[test]
+    fn test_lower_ctlz_i32_emits_exact_intrinsic_call() {
+        let ir = compile_builtin_returning(
+            fn_name::CTLZ_I32,
+            vec![int_lit(HirType::I32, 16)],
+            HirType::I32,
+        )
+        .expect("ctlz_i32 must compile");
+        assert!(
+            ir.contains("call i32 @llvm.ctlz.i32(i32 16, i1 false)"),
+            "ctlz_i32(16) must call @llvm.ctlz.i32(i32 16, i1 false) — IR:\n{ir}"
+        );
+        assert!(
+            !ir.contains("llvm.cttz"),
+            "ctlz_i32 must not call the trailing-zero intrinsic — IR:\n{ir}"
+        );
+    }
+
+    #[test]
+    fn test_lower_ctlz_i64_emits_i64_intrinsic() {
+        let ir = compile_builtin_returning(
+            fn_name::CTLZ_I64,
+            vec![int_lit(HirType::I64, 4)],
+            HirType::I64,
+        )
+        .expect("ctlz_i64 must compile");
+        assert!(
+            ir.contains("call i64 @llvm.ctlz.i64(i64 4, i1 false)"),
+            "ctlz_i64(4) must call @llvm.ctlz.i64(i64 4, i1 false) — IR:\n{ir}"
+        );
+    }
+
+    #[test]
+    fn test_lower_popcnt_i32_emits_single_arg_call() {
+        let ir = compile_builtin_returning(
+            fn_name::POPCNT_I32,
+            vec![int_lit(HirType::I32, 7)],
+            HirType::I32,
+        )
+        .expect("popcnt_i32 must compile");
+        // `ctpop` takes no `is_zero_poison` flag — a single-argument call,
+        // unlike `cttz`/`ctlz`. Asserting the exact call text catches a
+        // regression that accidentally threads the poison bool through.
+        assert!(
+            ir.contains("call i32 @llvm.ctpop.i32(i32 7)"),
+            "popcnt_i32(7) must call @llvm.ctpop.i32(i32 7) with no extra arg — IR:\n{ir}"
+        );
+    }
+
+    #[test]
+    fn test_lower_popcnt_i64_emits_i64_intrinsic() {
+        let ir = compile_builtin_returning(
+            fn_name::POPCNT_I64,
+            vec![int_lit(HirType::I64, 255)],
+            HirType::I64,
+        )
+        .expect("popcnt_i64 must compile");
+        assert!(
+            ir.contains("call i64 @llvm.ctpop.i64(i64 255)"),
+            "popcnt_i64(255) must call @llvm.ctpop.i64(i64 255) — IR:\n{ir}"
+        );
+    }
+
+    #[test]
+    fn test_lower_bitreverse_i64_emits_exact_intrinsic_call() {
+        let ir = compile_builtin_returning(
+            fn_name::BITREVERSE_I64,
+            vec![int_lit(HirType::I64, 1)],
+            HirType::I64,
+        )
+        .expect("bitreverse_i64 must compile");
+        assert!(
+            ir.contains("call i64 @llvm.bitreverse.i64(i64 1)"),
+            "bitreverse_i64(1) must call @llvm.bitreverse.i64(i64 1) — IR:\n{ir}"
+        );
+    }
+
+    #[test]
+    fn test_lower_bswap_i64_emits_exact_intrinsic_call() {
+        let ir = compile_builtin_returning(
+            fn_name::BSWAP_I64,
+            vec![int_lit(HirType::I64, 1)],
+            HirType::I64,
+        )
+        .expect("bswap_i64 must compile");
+        assert!(
+            ir.contains("call i64 @llvm.bswap.i64(i64 1)"),
+            "bswap_i64(1) must call @llvm.bswap.i64(i64 1) — IR:\n{ir}"
+        );
+        assert!(
+            !ir.contains("llvm.bitreverse"),
+            "bswap_i64 must not call the bit-reverse intrinsic — IR:\n{ir}"
+        );
+    }
+
+    /// Compile `fn g(n : i32) : i64 { return <builtin>(1, n); }` — a
+    /// non-constant `i32` rotate-count parameter so the width-reconciling
+    /// `zext` survives IR-build-time constant folding (a literal count
+    /// would fold the zext into a bare constant, hiding the widening
+    /// instruction the rotate lowering is supposed to emit).
+    fn compile_rotate_with_param_count(name: &str) -> String {
+        use axle_hir::{HirParameter, ParamId};
+        let n_param = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        let call = call_builtin(
+            builtin_id(name),
+            vec![int_lit(HirType::I64, 1), n_param],
+            HirType::I64,
+        );
+        let stmts = vec![HirStmt::new(HirStmtKind::Return(Some(call)), sp())];
+        let mut hir = HirProgram::new();
+        hir.push_function(HirFunction {
+            name: "g".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "n".into(),
+                ty: HirType::I32,
+                ..Default::default()
+            }],
+            return_type: HirType::I64,
+            body: HirBlock::new(stmts, sp()),
+            ..Default::default()
+        });
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("rotate must compile");
+        module.verify().expect("emitted IR must verify");
+        module.print_to_string().to_string()
+    }
+
+    /// `rotl_i64(x, n)` lowers to `@llvm.fshl.i64(x, x, n)` — the
+    /// rotate-count operand (`i32` per the stdlib wrapper) is
+    /// zero-extended to `i64` before the call since the funnel-shift
+    /// intrinsic is monomorphic on the value width.
+    #[test]
+    fn test_lower_rotl_i64_zext_counts_then_calls_fshl() {
+        let ir = compile_rotate_with_param_count(fn_name::ROTL_I64);
+        assert!(
+            ir.contains("zext i32 %load.param.0 to i64"),
+            "rotl_i64's i32 rotate count must zext to i64 — IR:\n{ir}"
+        );
+        assert!(
+            ir.contains("call i64 @llvm.fshl.i64(i64 1, i64 1, i64"),
+            "rotl_i64(1, n) must call @llvm.fshl.i64(1, 1, <zext count>) — IR:\n{ir}"
+        );
+        assert!(
+            !ir.contains("llvm.fshr"),
+            "rotl_i64 must not call the funnel-shift-right intrinsic — IR:\n{ir}"
+        );
+    }
+
+    /// `rotr_i64(x, n)` lowers to `@llvm.fshr.i64(x, x, n)` — the mirror
+    /// of [`test_lower_rotl_i64_zext_counts_then_calls_fshl`], asserting
+    /// the right-rotate intrinsic specifically (an `fshl`/`fshr` swap is
+    /// silent: both compile and both produce a rotate, just the wrong
+    /// direction).
+    #[test]
+    fn test_lower_rotr_i64_calls_fshr_not_fshl() {
+        let ir = compile_rotate_with_param_count(fn_name::ROTR_I64);
+        assert!(
+            ir.contains("call i64 @llvm.fshr.i64(i64 1, i64 1, i64"),
+            "rotr_i64(1, n) must call @llvm.fshr.i64(1, 1, <zext count>) — IR:\n{ir}"
+        );
+        assert!(
+            !ir.contains("llvm.fshl"),
+            "rotr_i64 must not call the funnel-shift-left intrinsic — IR:\n{ir}"
+        );
+    }
+
+    #[test]
+    fn test_rotl_wrong_arity_errors() {
+        let errs = compile_builtin_returning(
+            fn_name::ROTL_I64,
+            vec![int_lit(HirType::I64, 1)],
+            HirType::I64,
+        )
+        .expect_err("rotl_i64 with one arg must error");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "rotl_i64 arity mismatch must be a typed Internal error — got {errs:?}"
+        );
+    }
+
+    /// `rotl_i64` declared with an `i32` value operand (should be `i64`):
+    /// the width guard must reject rather than silently zero-extend, which
+    /// would rotate within the wrong bit width.
+    #[test]
+    fn test_rotl_value_width_mismatch_errors() {
+        let errs = compile_builtin_returning(
+            fn_name::ROTL_I64,
+            vec![int_lit(HirType::I32, 1), int_lit(HirType::I32, 4)],
+            HirType::I64,
+        )
+        .expect_err("rotl_i64 with an i32 value operand must error");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "rotl_i64 value-width mismatch must be a typed Internal error — got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_popcnt_width_mismatch_errors() {
+        let errs = compile_builtin_returning(
+            fn_name::POPCNT_I32,
+            vec![int_lit(HirType::I64, 7)],
+            HirType::I32,
+        )
+        .expect_err("popcnt_i32 on an i64 operand must error");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "popcnt_i32 width mismatch must be a typed Internal error — got {errs:?}"
+        );
     }
 }

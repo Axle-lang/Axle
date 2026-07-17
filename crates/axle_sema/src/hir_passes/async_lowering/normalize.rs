@@ -271,3 +271,75 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
         | HirExprKind::CoroCreate(_) => Vec::new(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{ArithOp, HirArithBinary, HirConditional, HirNodeId, HirType, ScalarSignedness};
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn leaf() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(0)),
+        )
+    }
+
+    #[test]
+    fn test_child_exprs_mut_eager_binary_descends_both_operands() {
+        // An arithmetic binary evaluates both operands unconditionally, so
+        // a nested await in either must be hoisted ahead of it.
+        let mut e = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                op: ArithOp::Add,
+                lhs: Box::new(leaf()),
+                rhs: Box::new(leaf()),
+                unified_ty: HirType::I32,
+                signedness: ScalarSignedness::default(),
+            }),
+        );
+        assert_eq!(
+            child_exprs_mut(&mut e).len(),
+            2,
+            "both eager operands are exposed as hoist sites"
+        );
+    }
+
+    #[test]
+    fn test_child_exprs_mut_lazy_ternary_yields_no_hoist_site() {
+        // A ternary evaluates only the taken branch; hoisting a branch await
+        // would run the future unconditionally and change evaluation order.
+        let mut e = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::I32,
+            HirExprKind::Ternary(HirConditional {
+                cond: Box::new(leaf()),
+                then_expr: Box::new(leaf()),
+                else_expr: Box::new(leaf()),
+            }),
+        );
+        assert!(
+            child_exprs_mut(&mut e).is_empty(),
+            "a lazily-evaluated ternary exposes no operand to hoisting"
+        );
+    }
+
+    #[test]
+    fn test_child_exprs_mut_leaf_has_no_children() {
+        let mut e = leaf();
+        assert!(
+            child_exprs_mut(&mut e).is_empty(),
+            "a leaf carries no sub-expression to descend into"
+        );
+    }
+}

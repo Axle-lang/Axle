@@ -109,3 +109,194 @@ fn is_basic_const(v: BasicValueEnum<'_>) -> Option<BasicValueEnum<'_>> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::hir_codegen::compile_hir_to_module;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram,
+        HirRangeBinary, HirStmt, HirStmtKind, HirType, ParamId,
+    };
+    use inkwell::context::Context;
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn int_lit(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn range_expr(lo: HirExpr, hi: HirExpr, inclusive: bool) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Range(Box::new(HirType::I32)),
+            HirExprKind::RangeBinary(HirRangeBinary {
+                inclusive,
+                lo: Box::new(lo),
+                hi: Box::new(hi),
+                signedness: Default::default(),
+            }),
+        )
+    }
+
+    fn compile(f: HirFunction, name: &str) -> String {
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, name).expect("range must compile");
+        module.verify().expect("range IR must verify");
+        module.print_to_string().to_string()
+    }
+
+    /// Both bounds are LLVM constants — `range_binary` must take the
+    /// const-fold path and emit a `const_named_struct` result rather
+    /// than the alloca/GEP/store/load round-trip: no `alloca` should
+    /// appear anywhere in the function.
+    #[test]
+    fn test_range_binary_const_bounds_folds_to_const_struct_no_alloca() {
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::Range(Box::new(HirType::I32)),
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(range_expr(int_lit(0), int_lit(10), false))),
+                    sp(),
+                )],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        };
+        let ir = compile(f, "range_const");
+        assert!(
+            !ir.contains("alloca"),
+            "two constant bounds must const-fold to a struct literal, no spill:\n{ir}"
+        );
+        assert!(
+            ir.contains("{ i32, i32, i1 } { i32 0, i32 10, i1 false }"),
+            "the folded value must be the exclusive [0, 10) struct literal:\n{ir}"
+        );
+    }
+
+    /// `0..=10` (inclusive) must fold with the `i1 true` flag — the
+    /// counterpart to the exclusive-range test above, locking that
+    /// `inclusive` actually reaches the third struct field.
+    #[test]
+    fn test_range_binary_inclusive_const_bounds_sets_incl_flag_true() {
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::Range(Box::new(HirType::I32)),
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(range_expr(int_lit(0), int_lit(10), true))),
+                    sp(),
+                )],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        };
+        let ir = compile(f, "range_const_incl");
+        assert!(
+            ir.contains("{ i32, i32, i1 } { i32 0, i32 10, i1 true }"),
+            "`0..=10` must fold with the inclusive flag set:\n{ir}"
+        );
+    }
+
+    /// A runtime-dependent bound (a function parameter) is not an LLVM
+    /// constant, so `range_binary` must fall through to the
+    /// alloca+GEP+store+load path — locks the three field labels and
+    /// the final struct reload.
+    #[test]
+    fn test_range_binary_runtime_bound_spills_through_entry_alloca() {
+        let hi_param = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::I32,
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "n".into(),
+                ty: HirType::I32,
+                ..Default::default()
+            }],
+            return_type: HirType::Range(Box::new(HirType::I32)),
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(range_expr(int_lit(0), hi_param, false))),
+                    sp(),
+                )],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        };
+        let ir = compile(f, "range_runtime");
+        assert!(
+            ir.contains("range.tmp = alloca"),
+            "a runtime-dependent bound must spill into the entry alloca:\n{ir}"
+        );
+        assert!(
+            ir.contains("range.start") && ir.contains("range.end") && ir.contains("range.incl"),
+            "each field must be GEP'd through its dedicated label:\n{ir}"
+        );
+        assert!(
+            ir.contains("range.load = load"),
+            "the struct must be loaded back as the result value:\n{ir}"
+        );
+    }
+
+    /// A `range_ty` whose payload is not `Range(_)` is a sema↔codegen
+    /// drift (sema always stamps a bare `Range` on a `RangeBinary`
+    /// expression). Must surface a typed internal error instead of
+    /// panicking on the missing payload.
+    #[test]
+    fn test_range_binary_non_range_type_returns_internal_err() {
+        use crate::error::CodegenError;
+
+        // `expr.ty` set to `I32` instead of `Range(I32)` — the
+        // sema↔codegen contract violation this guards against.
+        let bad_range = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::RangeBinary(HirRangeBinary {
+                inclusive: false,
+                lo: Box::new(int_lit(0)),
+                hi: Box::new(int_lit(10)),
+                signedness: Default::default(),
+            }),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(bad_range)), sp())],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let errs = compile_hir_to_module(&hir, &ctx, "range_bad_ty")
+            .expect_err("a non-Range expr.ty on RangeBinary must be rejected");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "expected a typed internal error, got {errs:?}"
+        );
+    }
+}

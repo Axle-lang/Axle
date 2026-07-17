@@ -102,5 +102,5 @@ pub(super) fn lower_store<'ctx, 'hir>(
         .map_err(|_| internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED))?;
     // Store returns `Unit` — represented as the `i8` constant zero
     // so value-flow stays uniform with scalar statements.
-    Ok(cg.context.i8_type().const_zero().into())
+    Ok(cg.ir().const_i8(0).into())
 }

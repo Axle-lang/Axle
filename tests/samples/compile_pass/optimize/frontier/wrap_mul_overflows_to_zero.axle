@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// Multiplication wraps too — and it can land exactly on `0`.
+//
+// `2^30 * 4` is `2^32`, which is `0` in an `i32`. That is the shape that breaks
+// a "the divisor is a product of non-zero factors, so it cannot be zero" proof:
+// every factor is non-zero and the product is zero. `2^30 * 2` lands on
+// `INT_MIN`, the other value a sign-based proof gets wrong.
+//
+// `x` is an opaque heap load so both multiplies reach a real `mul` instead of
+// being folded (and widened) at sema.
+fn main() : i32 {
+    let xs : i32[] = [1073741824];
+    let x : i32 = xs[0];
+
+    // 2^30 * 2 = 2^31 → wraps to INT_MIN.
+    let d : i32 = x * 2;
+    if (d != 0 - 2147483647 - 1) { return 1; }
+    if (d >= 0) { return 2; }
+
+    // 2^30 * 4 = 2^32 → wraps to 0: a product of non-zero factors that is zero.
+    let q : i32 = x * 4;
+    if (q != 0) { return 3; }
+    return 0;
+}

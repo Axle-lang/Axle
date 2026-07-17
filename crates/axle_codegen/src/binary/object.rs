@@ -229,6 +229,16 @@ pub(crate) fn write_module_to_file(
     )
     .map_err(object_machine_error)?;
 
+    // Verify at the single emit choke point every path funnels through.
+    // `prepare_user_module` verifies the compile path before its LLVM passes,
+    // but `ir_to_binary` (replay / test) and the bare `--emit=object|asm`
+    // paths skip it — so without this, an invalid module reaches the backend
+    // and a broken object is written with no diagnostic. Making the check
+    // universal here is what lets the crate claim every emit path is verified.
+    module
+        .verify()
+        .map_err(|e| emit_err(crate::error::msg::module_verify_failed(e.to_string())))?;
+
     target_machine
         .write_to_file(module, file_type, output)
         .map_err(|e| emit_err(crate::error::msg::emit_object_failed(e)))?;
@@ -326,5 +336,45 @@ mod tests {
             assert!(dir.exists());
             let _ = fs::remove_dir_all(dir);
         }
+    }
+
+    /// The emit choke point must verify: an unverifiable module (a block
+    /// with no terminator — the same shape `verify_module` catches upstream)
+    /// must surface a typed error and leave no object on disk, instead of
+    /// handing invalid IR to the backend. Guards the `ir_to_binary` / bare
+    /// `--emit` paths that skip the pre-pass verify.
+    #[test]
+    fn write_module_rejects_an_unverifiable_module() {
+        use inkwell::context::Context;
+        use inkwell::targets::TargetMachine;
+
+        crate::ensure_llvm_targets_initialized();
+        let ctx = Context::create();
+        let module = ctx.create_module("bad_emit");
+        module.set_triple(&TargetMachine::get_default_triple());
+        // Entry block with no terminator: builds fine, fails verify.
+        let fn_ty = ctx.void_type().fn_type(&[], false);
+        let f = module.add_function("f", fn_ty, None);
+        let _entry = ctx.append_basic_block(f, "entry");
+
+        let out = std::env::temp_dir().join(format!("axle_bad_emit_{}.o", std::process::id()));
+        let _ = fs::remove_file(&out);
+        let result = write_module_to_file(
+            &module,
+            &out,
+            FileType::Object,
+            TargetCpu::Generic,
+            OptimizationLevel::None,
+            RelocMode::PIC,
+        );
+        assert!(
+            result.is_err(),
+            "an unverifiable module must not be written to disk"
+        );
+        assert!(
+            !out.exists(),
+            "no object file may be produced for an invalid module"
+        );
+        let _ = fs::remove_file(&out);
     }
 }

@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `async fn` × owned FFI string × three suspensions × chained
+// `concat`/`repeat` on a frame-held value.
+//
+// An owned string is minted from a native call before the first await, rebuilt
+// by `+` between the first and second, and consumed by a `concat`/`repeat` chain
+// after the third. Each stage's owned result must be live in the frame at the
+// next resume: three distinct allocations threading through three suspensions,
+// each one reachable only through a frame field.
+//
+// Why the interaction is trapping: `a + ":" + a` reads the SAME frame field
+// twice in one expression while producing a new owned value that then rebinds
+// over it — a self-referential rebind on a resume path. The old payload must be
+// released only after the new one is built, and the frame field must be updated
+// exactly once. Getting the order wrong reads freed memory (corrupted content),
+// not a crash.
+//
+// exit codes:
+//  1 — the native-minted string did not survive the first suspension
+//  2 — the self-referential rebind produced the wrong content
+//  3 — the post-suspension chain produced the wrong length
+//  4 — the post-suspension chain produced the wrong content
+
+use std::text::i64ToString;
+
+async fn label(n : i64) : string {
+    let a : string = i64ToString(n); // owned, from a native call
+    await Async::sleep(1);
+    if (!a.equals("42")) {
+        return "?"; // the frame lost the native-minted payload
+    }
+
+    let b : string = a + ":" + a; // reads the frame field twice, rebinds a new owned value
+    await Async::sleep(1);
+    if (!b.equals("42:42")) {
+        return "??";
+    }
+
+    await Async::sleep(1);
+    return b.concat("|").repeat(2);
+}
+
+fn main() : i32 {
+    let r : string = await label(42);
+
+    if (r.equals("?")) { return 1; }
+    if (r.equals("??")) { return 2; }
+
+    // "42:42" + "|" = "42:42|" (6 bytes), repeated twice = 12 bytes.
+    if (r.length != 12) { return 3; }
+    if (!r.equals("42:42|42:42|")) { return 4; }
+    return 0;
+}

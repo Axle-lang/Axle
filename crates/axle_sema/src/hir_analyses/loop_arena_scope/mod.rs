@@ -791,4 +791,175 @@ mod tests {
              outer local must disqualify the per-iteration reset (else UAF)"
         );
     }
+
+    /// `while (cond) { let p = arena T(); sink(p); }` — an arena value
+    /// passed as a call argument disqualifies: the callee might retain
+    /// the pointer past the per-iteration `axle_arena_reset_to_mark`.
+    /// Exercises `Checker::visit_expr`'s `HirExprKind::Call` arm.
+    #[test]
+    fn test_arena_alloc_passed_as_call_arg_disqualifies() {
+        use axle_hir::{HirCallExpr, HirCallTarget};
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "p".into(),
+                ty: HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
+                init: Some(mk_arena_alloc()),
+                mutability: Mutability::Const,
+            }),
+            sp(),
+        );
+        let call = HirStmt::new(
+            HirStmtKind::Expression(mk_expr(
+                HirExprKind::Call(HirCallExpr {
+                    target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                    args: vec![mk_expr(
+                        HirExprKind::Local(LocalId::new(0)),
+                        HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
+                    )],
+                    callee_span: sp(),
+                    effect: Default::default(),
+                }),
+                HirType::Unit,
+            )),
+            sp(),
+        );
+        let inner_body = HirBlock::new(vec![decl, call], sp());
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
+                body: inner_body,
+                bounds_prechecks: Vec::new(),
+                meta: Default::default(),
+            }),
+            sp(),
+        );
+        let body = HirBlock::new(vec![while_stmt], sp());
+        let mut prog = HirProgram::new();
+        prog.push_function(make_fn(body));
+        compute(&mut prog);
+        let HirStmtKind::While(w) = &prog.functions[0].body.stmts[0].kind else {
+            panic!("expected While")
+        };
+        assert!(
+            !w.meta.arena_per_iteration,
+            "an arena value passed as a call argument must disqualify the loop"
+        );
+    }
+
+    /// `while (cond) { let p = arena T(); throw Err; }` — a `throw` in the
+    /// body escapes the function carrying live arena state, exactly like
+    /// `return` — must disqualify. Exercises the `HirStmtKind::Throw` arm
+    /// of `Checker::visit_stmt`.
+    #[test]
+    fn test_throw_in_body_disqualifies() {
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "p".into(),
+                ty: HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
+                init: Some(mk_arena_alloc()),
+                mutability: Mutability::Const,
+            }),
+            sp(),
+        );
+        let throw = HirStmt::new(
+            HirStmtKind::Throw(axle_hir::HirThrowStmt {
+                value: mk_expr(HirExprKind::NullLiteral, HirType::Unit),
+                thrown_class: None,
+            }),
+            sp(),
+        );
+        let inner_body = HirBlock::new(vec![decl, throw], sp());
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
+                body: inner_body,
+                bounds_prechecks: Vec::new(),
+                meta: Default::default(),
+            }),
+            sp(),
+        );
+        let body = HirBlock::new(vec![while_stmt], sp());
+        let mut prog = HirProgram::new();
+        prog.push_function(make_fn(body));
+        compute(&mut prog);
+        let HirStmtKind::While(w) = &prog.functions[0].body.stmts[0].kind else {
+            panic!("expected While")
+        };
+        assert!(
+            !w.meta.arena_per_iteration,
+            "a throw in the body must disqualify"
+        );
+    }
+
+    /// `while (cond) { let p = arena T(); outer.f = p; }` where `outer` is
+    /// declared OUTSIDE the loop — an assignment through a `Field` lvalue
+    /// (not a bare `Local`) is never provably safe (`safe_target` only
+    /// matches `HirLValue::Local`), so it must disqualify even though the
+    /// receiver object itself is a body-local's field on an outer value.
+    /// Exercises the `_ => false` arm of `Checker`'s `safe_target` match.
+    #[test]
+    fn test_arena_alloc_assigned_through_field_lvalue_disqualifies() {
+        use axle_hir::{HirAssignExpr, HirLValue};
+        let outer_ty = HirType::User(TypeId::new(1));
+        let outer_decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "outer".into(),
+                ty: outer_ty.clone(),
+                init: None,
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let p_decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(1),
+                name: "p".into(),
+                ty: HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
+                init: Some(mk_arena_alloc()),
+                mutability: Mutability::Const,
+            }),
+            sp(),
+        );
+        let field_assign = HirStmt::new(
+            HirStmtKind::Expression(mk_expr(
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Field {
+                        receiver: Box::new(mk_expr(HirExprKind::Local(LocalId::new(0)), outer_ty)),
+                        index: 0,
+                        origin: TypeId::new(1),
+                    },
+                    value: Box::new(mk_expr(
+                        HirExprKind::Local(LocalId::new(1)),
+                        HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
+                    )),
+                }),
+                HirType::Unit,
+            )),
+            sp(),
+        );
+        let inner_body = HirBlock::new(vec![p_decl, field_assign], sp());
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
+                body: inner_body,
+                bounds_prechecks: Vec::new(),
+                meta: Default::default(),
+            }),
+            sp(),
+        );
+        let body = HirBlock::new(vec![outer_decl, while_stmt], sp());
+        let mut prog = HirProgram::new();
+        prog.push_function(make_fn(body));
+        compute(&mut prog);
+        let HirStmtKind::While(w) = &prog.functions[0].body.stmts[1].kind else {
+            panic!("expected While")
+        };
+        assert!(
+            !w.meta.arena_per_iteration,
+            "a Field-lvalue write of an arena value is never provably safe"
+        );
+    }
 }

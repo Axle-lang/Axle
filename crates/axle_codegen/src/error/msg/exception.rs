@@ -110,3 +110,147 @@ pub fn diamond_type_mismatch(
         then_ty, else_ty
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_hir::TypeId;
+
+    /// [`throw_operand_not_pointer`] and [`free_operand_not_pointer`]
+    /// are near-identical factories (same body shape, one word
+    /// different) — exactly the copy-paste hazard where fixing one
+    /// operator's message and forgetting the other leaves a stale
+    /// "throw" mention inside a `free` diagnostic. Lock both texts and
+    /// that they stay distinct.
+    #[test]
+    fn test_throw_and_free_operand_not_pointer_are_distinct() {
+        let throw_msg = throw_operand_not_pointer("i32");
+        let free_msg = free_operand_not_pointer("i32");
+        assert!(throw_msg.contains("throw operand"));
+        assert!(free_msg.contains("free operand"));
+        assert_ne!(throw_msg, free_msg);
+        assert_eq!(
+            throw_msg,
+            "throw operand is not a pointer — got \"i32\"; sema should have rejected this"
+        );
+    }
+
+    #[test]
+    fn test_safe_field_non_pointer_embeds_the_type() {
+        let msg = safe_field_non_pointer("i32");
+        assert!(msg.contains("i32"));
+        assert!(msg.starts_with("`?.` safe field access on non-pointer field type i32"));
+    }
+
+    #[test]
+    fn test_safe_field_receiver_not_pointer_embeds_debug_type() {
+        assert_eq!(
+            safe_field_receiver_not_pointer("IntType"),
+            "safe_field expects a pointer receiver, got \"IntType\""
+        );
+    }
+
+    /// `safe_field_non_pointer` (the field's inner type) and
+    /// `safe_field_receiver_not_pointer` (the receiver's type) diagnose
+    /// two different values at two different `?.` lowering checkpoints
+    /// — they must not collapse to the same wording even when fed the
+    /// "same" type text, or a bug report can't tell which check fired.
+    #[test]
+    fn test_safe_field_inner_and_receiver_messages_are_distinct() {
+        assert_ne!(
+            safe_field_non_pointer("i32"),
+            safe_field_receiver_not_pointer("i32")
+        );
+    }
+
+    /// [`scoped_path_not_enum`] / [`scoped_path_unknown_variant`] /
+    /// [`enum_variant_index_oor`] / [`enum_payload_field_index_oor`] all
+    /// describe a broken `TypeId(N)`-keyed enum lookup at four different
+    /// checkpoints (namespace isn't an enum / variant name unknown /
+    /// tag index oob / payload field index oob). Distinctness matters
+    /// here specifically: any two colliding would misdirect debugging
+    /// toward the wrong lowering stage.
+    #[test]
+    fn test_enum_lookup_failure_messages_are_pairwise_distinct() {
+        let id = TypeId::new(7);
+        let not_enum = scoped_path_not_enum(id);
+        let unknown_variant = scoped_path_unknown_variant("Blue", id);
+        let variant_oor = enum_variant_index_oor(id, 3);
+        let payload_oor = enum_payload_field_index_oor(id, 3);
+        let all = [
+            not_enum.clone(),
+            unknown_variant.clone(),
+            variant_oor.clone(),
+            payload_oor.clone(),
+        ];
+        for i in 0..all.len() {
+            for j in (i + 1)..all.len() {
+                assert_ne!(all[i], all[j], "messages at indices {i} and {j} collided");
+            }
+        }
+        // Each must actually embed the `TypeId`'s numeric payload (7),
+        // not just a placeholder — an argument-order bug that dropped
+        // the id would still pass a bare `contains("TypeId")` check.
+        assert!(not_enum.contains("TypeId(7)"));
+        assert!(unknown_variant.contains("TypeId(7)") && unknown_variant.contains("Blue"));
+        assert!(variant_oor.contains("TypeId(7)") && variant_oor.contains('3'));
+        assert!(payload_oor.contains("TypeId(7)") && payload_oor.contains('3'));
+    }
+
+    /// `scoped_path_unknown_variant(name, id)` — argument order matters:
+    /// swapping `name`/`id` would embed the variant name where the
+    /// numeric id belongs.
+    #[test]
+    fn test_scoped_path_unknown_variant_orders_name_then_id() {
+        assert_eq!(
+            scoped_path_unknown_variant("Blue", TypeId::new(7)),
+            "ScopedPath variant `Blue` not found on enum TypeId(7)"
+        );
+    }
+
+    #[test]
+    fn test_enum_backing_not_int_embeds_id() {
+        assert_eq!(
+            enum_backing_not_int(TypeId::new(2)),
+            "enum TypeId(2) backing did not map to an integer type"
+        );
+    }
+
+    /// `enum_variant_index_oor(id, idx)` and
+    /// `enum_payload_field_index_oor(id, idx)` share the exact
+    /// `(TypeId, u32)` argument shape — pin each one's argument order
+    /// (index before/after the id text) independently so a transposed
+    /// call is caught even though both factories compile fine either
+    /// way (both args coerce to `Display`/positional `format!` slots).
+    #[test]
+    fn test_enum_variant_index_oor_orders_index_then_id() {
+        assert_eq!(
+            enum_variant_index_oor(TypeId::new(5), 9),
+            "variant index 9 out of range for enum TypeId(5)"
+        );
+    }
+
+    #[test]
+    fn test_enum_payload_field_index_oor_orders_index_then_id() {
+        assert_eq!(
+            enum_payload_field_index_oor(TypeId::new(5), 9),
+            "payload field index 9 out of range for enum TypeId(5)"
+        );
+    }
+
+    #[test]
+    fn test_diamond_type_mismatch_orders_then_before_else() {
+        let msg = diamond_type_mismatch("IntType", "FloatType");
+        assert_eq!(
+            msg,
+            "diamond branches produced mismatched LLVM types: \"IntType\" vs \"FloatType\""
+        );
+    }
+
+    #[test]
+    fn test_catch_non_class_type_and_catch_closure_empty_are_distinct() {
+        assert_ne!(CATCH_NON_CLASS_TYPE, CATCH_CLOSURE_EMPTY);
+        assert!(CATCH_NON_CLASS_TYPE.contains("not a class"));
+        assert!(CATCH_CLOSURE_EMPTY.contains("empty id closure"));
+    }
+}

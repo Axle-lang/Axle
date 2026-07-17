@@ -126,3 +126,107 @@ fn method_param_types(
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::error::ErrorCode;
+
+    /// A hoisted (non-capturing) lambda's `HirFunction` — every lowered
+    /// lambda argument lands on `HirProgram.functions` with a name
+    /// starting `__lambda_` (`ctrl::lambda::hoist_to_function`).
+    fn hoisted_lambda(hir: &axle_hir::HirProgram) -> &axle_hir::HirFunction {
+        hir.functions
+            .iter()
+            .find(|f| f.name.starts_with("__lambda_"))
+            .expect("a hoisted lambda function must exist in the lowered program")
+    }
+
+    /// `apply(f : (i32, i32) => i32, …)` called with an untyped lambda arg
+    /// `(x, y) => x - y` — `convert_fn_args` threads `apply`'s declared
+    /// `Function` param type into `ctx.fn_ctx.expected_lambda_sig`, so
+    /// both untyped params infer `i32` rather than poisoning to `Error`
+    /// (which would reject the program with E0730).
+    #[test]
+    fn test_convert_fn_args_infers_untyped_lambda_params_from_function_target() {
+        let src = "\
+fn apply(f : (i32, i32) => i32, a : i32, b : i32) : i32 {\n\
+    return f(a, b);\n\
+}\n\
+fn use_it() : i32 {\n\
+    return apply((x, y) => x - y, 5, 2);\n\
+}\n\
+";
+        let hir = crate::tests::analyze_code(src).expect("lambda-arg-inference program compiles");
+        let lambda_fn = hoisted_lambda(&hir);
+        assert_eq!(
+            lambda_fn
+                .params
+                .iter()
+                .map(|p| p.ty.clone())
+                .collect::<Vec<_>>(),
+            vec![axle_hir::HirType::I32, axle_hir::HirType::I32],
+            "both untyped lambda params must infer i32 from apply's declared Function param"
+        );
+    }
+
+    /// A lambda argument passed to a **constructor** call is not one of
+    /// the shapes `convert_fn_args` threads an expected signature for
+    /// (only a direct, non-generic `HirCallTarget::Function` is) — its
+    /// untyped params get no expected type, poison to `Error`, and the
+    /// lambda is rejected with E0730 rather than silently mistyped. This
+    /// is the conservative-fallback edge case the module doc calls out.
+    #[test]
+    fn test_convert_fn_args_constructor_target_lambda_param_unresolved_errors() {
+        let src = "\
+class Box {\n\
+    f : (i32, i32) => i32;\n\
+    constructor(cb : (i32, i32) => i32) { self.f = cb; }\n\
+}\n\
+fn use_it() : i32 {\n\
+    let b : Box = new Box((x, y) => x - y);\n\
+    return 0;\n\
+}\n\
+";
+        let errs = crate::tests::analyze_code(src)
+            .expect_err("an untyped lambda arg to a constructor must be rejected");
+        assert!(
+            errs.iter().any(|e| e.code == ErrorCode::E0730),
+            "expected E0730 (lambda_param_type_unresolved), got {errs:#?}"
+        );
+    }
+
+    /// `r.apply(f : (i32, i32) => i32, a, b)` called on a class instance
+    /// with an untyped lambda arg — `convert_method_args` /
+    /// `method_param_types` must align the declared method params against
+    /// the call's user-supplied arity by skipping the leading `self` slot
+    /// (`off = func.params.len() - arg_count`), so the lambda still infers
+    /// `i32` from the SECOND declared param, not the first (`self`).
+    #[test]
+    fn test_convert_method_args_infers_untyped_lambda_params_with_self_offset() {
+        let src = "\
+class Runner {\n\
+    constructor() {}\n\
+    fn apply(self, f : (i32, i32) => i32, a : i32, b : i32) : i32 {\n\
+        return f(a, b);\n\
+    }\n\
+}\n\
+fn use_it() : i32 {\n\
+    let r : Runner = new Runner();\n\
+    return r.apply((x, y) => x - y, 5, 2);\n\
+}\n\
+";
+        let hir =
+            crate::tests::analyze_code(src).expect("method-lambda-arg-inference program compiles");
+        let lambda_fn = hoisted_lambda(&hir);
+        assert_eq!(
+            lambda_fn
+                .params
+                .iter()
+                .map(|p| p.ty.clone())
+                .collect::<Vec<_>>(),
+            vec![axle_hir::HirType::I32, axle_hir::HirType::I32],
+            "the self-offset alignment must land the lambda's inference on the \
+             SECOND declared method param (`f`), not `self`"
+        );
+    }
+}

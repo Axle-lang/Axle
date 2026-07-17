@@ -1,0 +1,473 @@
+//! LLVM attribute attachment — Layer 0 (L0 KERNEL).
+//!
+//! The HIR-agnostic **mechanism** for stamping LLVM enum / string /
+//! integer-valued attributes on functions, parameters, return slots and
+//! direct call sites, plus the calling-convention setter. A back-end
+//! decides *which* attribute a given function earns (reading the HIR);
+//! this module only *attaches* the one it is told to, behind a closed
+//! [`AttrKind`] enum so the LLVM spelling can never be a stray literal.
+//!
+//! Entry: an inkwell `FunctionValue` / `CallSiteValue` plus a typed
+//! [`AttrKind`] (or a numeric operand for the integer-valued forms).
+//! Exit: the attribute installed at the requested position.
+//!
+//! **Why a closed enum, not a `&str` name + kind-id lookup.** Inkwell
+//! resolves an enum attribute through `Attribute::get_named_enum_kind_id`,
+//! which returns id `0` for a spelling the linked LLVM build does not
+//! know — a typo, or an attribute renamed across LLVM versions. Driving
+//! that lookup off a free `&str` meant an unknown spelling produced a
+//! `create_enum_attribute(0, …)` that silently attached nothing in
+//! release (the guarding `debug_assert!` fired only in debug), stripping
+//! the optimisation hint with no diagnostic. [`AttrKind`] closes the set
+//! to spellings LLVM 21 (pinned by inkwell's `llvm21-1`) is guaranteed to
+//! expose, so every kind id resolves non-zero: kind `0` is structurally
+//! unreachable and there is no silent-no-op branch to hide behind. The
+//! tests attach each attribute and read it back out of the printed IR —
+//! the standing proof that the spelling still resolves.
+//!
+//! R-09: this module names no Axle domain type. The `memory(…)` effect is
+//! expressed as a kernel-native [`MemoryEffectSpec`] over LLVM's own three
+//! memory locations; a back-end maps its semantic effect onto it and owns
+//! the decision to skip the attach entirely.
+
+use inkwell::attributes::{Attribute, AttributeLoc};
+use inkwell::context::Context;
+use inkwell::values::{CallSiteValue, FunctionValue};
+
+/// LLVM spelling of the integer-valued `allocsize` function attribute.
+const SPELL_ALLOCSIZE: &str = "allocsize";
+/// LLVM spelling of the typed `memory(…)` function attribute.
+const SPELL_MEMORY: &str = "memory";
+/// LLVM spelling of the integer-valued `dereferenceable` param attribute.
+const SPELL_DEREFERENCEABLE: &str = "dereferenceable";
+/// LLVM spelling of the integer-valued `align` param attribute.
+const SPELL_ALIGN: &str = "align";
+
+/// A closed set of the zero-payload LLVM enum attributes the back-end
+/// attaches, each mapping to a spelling LLVM 21 is guaranteed to expose.
+///
+/// The kind is position-independent: the same `AttrKind` is legal on a
+/// function, a parameter, a return slot or a call site — the position is
+/// chosen by *which* apply function receives it, mirroring LLVM's model
+/// where an attribute id is separate from its `AttributeLoc`. The
+/// integer-valued attributes (`allocsize`, `memory`, `dereferenceable`,
+/// `align`) are not members: they carry an operand and have dedicated
+/// apply functions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttrKind {
+    /// `nounwind` — the function never raises an exception.
+    Nounwind,
+    /// `noreturn` — control never returns to the caller.
+    Noreturn,
+    /// `nofree` — the function frees no memory reachable through its args.
+    Nofree,
+    /// `nosync` — the function performs no cross-thread synchronisation.
+    Nosync,
+    /// `willreturn` — every call that begins eventually returns.
+    Willreturn,
+    /// `mustprogress` — the function is required to make forward progress.
+    Mustprogress,
+    /// `inlinehint` — the function is a good inlining candidate.
+    Inlinehint,
+    /// `alwaysinline` — the inliner must inline every call.
+    Alwaysinline,
+    /// `cold` — rarely executed (throw / panic / abort path); drives
+    /// cold-block layout and discourages inlining.
+    Cold,
+    /// `nonnull` — the pointer (param or return) is never null.
+    Nonnull,
+    /// `noundef` — the value is never `undef` / `poison`.
+    Noundef,
+    /// `noalias` — the pointer is based on no other reachable pointer.
+    Noalias,
+    /// `readonly` (param) — the function never writes through this pointer.
+    ReadonlyParam,
+    /// `writeonly` (param) — the function never reads this pointer's pointee.
+    WriteonlyParam,
+    /// `captures(none)` (param) — no copy of the pointer outlives the call.
+    /// LLVM 21 spelling of the retired standalone `nocapture` attribute;
+    /// the empty capture set is its integer payload `0`.
+    CapturesNone,
+}
+
+impl AttrKind {
+    /// The exact LLVM IR spelling `Attribute::get_named_enum_kind_id`
+    /// accepts for this kind.
+    fn spelling(self) -> &'static str {
+        match self {
+            AttrKind::Nounwind => "nounwind",
+            AttrKind::Noreturn => "noreturn",
+            AttrKind::Nofree => "nofree",
+            AttrKind::Nosync => "nosync",
+            AttrKind::Willreturn => "willreturn",
+            AttrKind::Mustprogress => "mustprogress",
+            AttrKind::Inlinehint => "inlinehint",
+            AttrKind::Alwaysinline => "alwaysinline",
+            AttrKind::Cold => "cold",
+            AttrKind::Nonnull => "nonnull",
+            AttrKind::Noundef => "noundef",
+            AttrKind::Noalias => "noalias",
+            AttrKind::ReadonlyParam => "readonly",
+            AttrKind::WriteonlyParam => "writeonly",
+            AttrKind::CapturesNone => "captures",
+        }
+    }
+}
+
+/// Per-location access kind, with LLVM `MemoryEffects` semantics:
+/// the two low bits LLVM packs for each memory location.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// The location is never touched.
+    None,
+    /// The location is only read.
+    Read,
+    /// The location is only written.
+    Write,
+    /// The location is both read and written.
+    ReadWrite,
+}
+
+impl Access {
+    /// The 2-bit LLVM encoding (NoAccess=0, Read=1, Write=2, ReadWrite=3).
+    fn bits(self) -> u64 {
+        match self {
+            Access::None => 0,
+            Access::Read => 1,
+            Access::Write => 2,
+            Access::ReadWrite => 3,
+        }
+    }
+}
+
+/// The three memory locations LLVM's `memory(…)` attribute distinguishes,
+/// each with its own [`Access`]. Packs to the operand of the `memory`
+/// enum attribute; a back-end maps its semantic effect onto this and
+/// decides itself whether an attach is worthwhile (LLVM's implicit
+/// default is full read-write everywhere).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoryEffectSpec {
+    /// Access to memory reachable through the function's pointer arguments.
+    pub argmem: Access,
+    /// Access to memory not accessible through any IR value (e.g. errno,
+    /// runtime-internal state).
+    pub inaccessible: Access,
+    /// Access to any other memory (globals, captured pointers, …).
+    pub other: Access,
+}
+
+impl MemoryEffectSpec {
+    /// LLVM `MemoryEffects::toIntValue` encoding — each location's 2-bit
+    /// access kind packed into `argmem | (inaccessible << 2) | (other << 4)`.
+    pub fn pack(self) -> u64 {
+        self.argmem.bits() | (self.inaccessible.bits() << 2) | (self.other.bits() << 4)
+    }
+}
+
+/// Build the zero-payload enum attribute for `kind` in `context`. The
+/// kind id resolves non-zero for every [`AttrKind`] variant on the pinned
+/// LLVM build, so no fallible / no-op branch exists.
+fn enum_attr(context: &Context, kind: AttrKind) -> Attribute {
+    let id = Attribute::get_named_enum_kind_id(kind.spelling());
+    context.create_enum_attribute(id, 0)
+}
+
+/// Build an integer-valued enum attribute (`spelling(value)`), used by the
+/// operand-carrying attributes whose spellings live outside [`AttrKind`].
+fn valued_attr(context: &Context, spelling: &str, value: u64) -> Attribute {
+    let id = Attribute::get_named_enum_kind_id(spelling);
+    context.create_enum_attribute(id, value)
+}
+
+/// Attach a zero-payload enum attribute (`nounwind`, `cold`, …) to the
+/// function itself.
+pub fn apply_fn_attr<'ctx>(context: &'ctx Context, llvm_fn: FunctionValue<'ctx>, kind: AttrKind) {
+    llvm_fn.add_attribute(AttributeLoc::Function, enum_attr(context, kind));
+}
+
+/// Attach `allocsize(elt_size_arg [, num_elts_arg])` to `llvm_fn`.
+///
+/// LLVM packs the two argument indices into the attribute's `u64` value —
+/// `(elt_size << 32) | num_elts`, with `num_elts = 0xFFFFFFFF` meaning
+/// "no count argument" (single-arg `allocsize(elt_size)`, the `malloc`
+/// shape). The two-argument form is for `calloc`-like allocators.
+pub fn apply_fn_allocsize<'ctx>(
+    context: &'ctx Context,
+    llvm_fn: FunctionValue<'ctx>,
+    elt_size_arg: u32,
+    num_elts_arg: Option<u32>,
+) {
+    let num_elts = num_elts_arg.unwrap_or(u32::MAX) as u64;
+    let value = ((elt_size_arg as u64) << 32) | num_elts;
+    llvm_fn.add_attribute(
+        AttributeLoc::Function,
+        valued_attr(context, SPELL_ALLOCSIZE, value),
+    );
+}
+
+/// Attach the typed `memory(…)` attribute to `llvm_fn` from a packed
+/// [`MemoryEffectSpec`]. The caller owns the decision to attach at all:
+/// an effect that equals LLVM's implicit default (full read-write) is
+/// better expressed by *not* calling this than by attaching a redundant
+/// attribute.
+pub fn apply_fn_memory_effect<'ctx>(
+    context: &'ctx Context,
+    llvm_fn: FunctionValue<'ctx>,
+    effect: MemoryEffectSpec,
+) {
+    llvm_fn.add_attribute(
+        AttributeLoc::Function,
+        valued_attr(context, SPELL_MEMORY, effect.pack()),
+    );
+}
+
+/// Attach a string key/value attribute (`"frame-pointer"="all"`, …) to
+/// the function. String attributes are not gated by a kind-id table, so
+/// this always succeeds.
+pub fn apply_fn_string<'ctx>(
+    context: &'ctx Context,
+    llvm_fn: FunctionValue<'ctx>,
+    key: &str,
+    value: &str,
+) {
+    let attr = context.create_string_attribute(key, value);
+    llvm_fn.add_attribute(AttributeLoc::Function, attr);
+}
+
+/// Attach a zero-payload enum attribute (`nonnull`, `noalias`, `readonly`,
+/// `captures`, …) to parameter `param_idx` of `llvm_fn`.
+pub fn apply_param_attr<'ctx>(
+    context: &'ctx Context,
+    llvm_fn: FunctionValue<'ctx>,
+    kind: AttrKind,
+    param_idx: u32,
+) {
+    llvm_fn.add_attribute(AttributeLoc::Param(param_idx), enum_attr(context, kind));
+}
+
+/// Attach `dereferenceable(n)` to parameter `param_idx` — the pointer
+/// addresses at least `n` bytes of a live allocation, letting LLVM
+/// speculate / hoist loads through it. The caller guarantees `n` is a
+/// sound lower bound (an over-stated `n` is UB on a speculative load).
+pub fn apply_param_dereferenceable<'ctx>(
+    context: &'ctx Context,
+    llvm_fn: FunctionValue<'ctx>,
+    n: u64,
+    param_idx: u32,
+) {
+    llvm_fn.add_attribute(
+        AttributeLoc::Param(param_idx),
+        valued_attr(context, SPELL_DEREFERENCEABLE, n),
+    );
+}
+
+/// Attach `align(n)` to parameter `param_idx` — the pointer is known to be
+/// `n`-byte aligned, letting LLVM emit aligned / vectorised accesses. The
+/// caller guarantees `n` is a true lower bound (an over-stated alignment
+/// is UB on the first misaligned access).
+pub fn apply_param_align<'ctx>(
+    context: &'ctx Context,
+    llvm_fn: FunctionValue<'ctx>,
+    n: u64,
+    param_idx: u32,
+) {
+    llvm_fn.add_attribute(
+        AttributeLoc::Param(param_idx),
+        valued_attr(context, SPELL_ALIGN, n),
+    );
+}
+
+/// Attach a zero-payload enum attribute (`noalias`, `nonnull`, `noundef`)
+/// to the return position of `llvm_fn`.
+pub fn apply_return_attr<'ctx>(
+    context: &'ctx Context,
+    llvm_fn: FunctionValue<'ctx>,
+    kind: AttrKind,
+) {
+    llvm_fn.add_attribute(AttributeLoc::Return, enum_attr(context, kind));
+}
+
+/// Attach a zero-payload enum attribute to parameter `param_idx` of a
+/// direct *call site* (as opposed to the callee declaration). The
+/// `@llvm.memcpy.inline` / `@llvm.memset.inline` lowerings stamp `align`
+/// on their pointer operands this way — use [`apply_call_param_valued`]
+/// for the integer-valued forms.
+pub fn apply_call_param_attr<'ctx>(
+    context: &'ctx Context,
+    site: CallSiteValue<'ctx>,
+    kind: AttrKind,
+    param_idx: u32,
+) {
+    site.add_attribute(AttributeLoc::Param(param_idx), enum_attr(context, kind));
+}
+
+/// Attach `align(n)` to parameter `param_idx` of a direct call site — the
+/// call-site mirror of [`apply_param_align`], used by the inline
+/// memcpy / memset lowerings to widen the emitted load+store to a vector.
+pub fn apply_call_param_align<'ctx>(
+    context: &'ctx Context,
+    site: CallSiteValue<'ctx>,
+    n: u64,
+    param_idx: u32,
+) {
+    site.add_attribute(
+        AttributeLoc::Param(param_idx),
+        valued_attr(context, SPELL_ALIGN, n),
+    );
+}
+
+/// Set the LLVM calling convention on a function *definition*. `conv` is
+/// the numeric convention id (e.g. `fastcc`); the back-end owns the choice
+/// and the decl↔call-site symmetry it must preserve.
+pub fn set_call_conv(llvm_fn: FunctionValue<'_>, conv: u32) {
+    llvm_fn.set_call_conventions(conv);
+}
+
+/// Set the LLVM calling convention on a direct *call site* — the mirror of
+/// [`set_call_conv`] that keeps a call convention matched to its callee's
+/// declaration (a mismatch is undefined behaviour).
+pub fn set_call_site_conv(site: CallSiteValue<'_>, conv: u32) {
+    site.set_call_convention(conv);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inkwell::context::Context;
+    use inkwell::module::Module;
+    use inkwell::values::FunctionValue;
+    use inkwell::AddressSpace;
+
+    /// A `void(ptr, ptr)` function so param-position attributes are legal.
+    fn two_ptr_fn<'ctx>(module: &Module<'ctx>, name: &str) -> FunctionValue<'ctx> {
+        let ctx = module.get_context();
+        let ptr = ctx.ptr_type(AddressSpace::default());
+        let ty = ctx.void_type().fn_type(&[ptr.into(), ptr.into()], false);
+        module.add_function(name, ty, None)
+    }
+
+    #[test]
+    fn test_apply_fn_attr_nounwind_appears_in_ir() {
+        let context = Context::create();
+        let module = context.create_module("t");
+        let f = two_ptr_fn(&module, "f");
+        apply_fn_attr(&context, f, AttrKind::Nounwind);
+        apply_fn_attr(&context, f, AttrKind::Cold);
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("nounwind"),
+            "nounwind must be attached; got:\n{ir}"
+        );
+        assert!(ir.contains("cold"), "cold must be attached; got:\n{ir}");
+        module.verify().expect("module must verify");
+    }
+
+    #[test]
+    fn test_apply_fn_string_appears_in_ir() {
+        let context = Context::create();
+        let module = context.create_module("t");
+        let f = two_ptr_fn(&module, "f");
+        apply_fn_string(&context, f, "frame-pointer", "all");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("\"frame-pointer\"=\"all\""),
+            "string attribute must round-trip; got:\n{ir}"
+        );
+        module.verify().expect("module must verify");
+    }
+
+    #[test]
+    fn test_memory_effect_pack_readonly_matches_expected_bits() {
+        // ReadOnly everywhere: Read (=1) in all three 2-bit slots →
+        // 1 | (1<<2) | (1<<4) = 1 | 4 | 16 = 21.
+        let spec = MemoryEffectSpec {
+            argmem: Access::Read,
+            inaccessible: Access::Read,
+            other: Access::Read,
+        };
+        assert_eq!(spec.pack(), 21);
+        // ArgMem-write only: Write (=2) in argmem, NoAccess elsewhere → 2.
+        let arg_write = MemoryEffectSpec {
+            argmem: Access::Write,
+            inaccessible: Access::None,
+            other: Access::None,
+        };
+        assert_eq!(arg_write.pack(), 2);
+    }
+
+    #[test]
+    fn test_apply_fn_memory_effect_attaches_memory_attribute() {
+        let context = Context::create();
+        let module = context.create_module("t");
+        let f = two_ptr_fn(&module, "f");
+        apply_fn_memory_effect(
+            &context,
+            f,
+            MemoryEffectSpec {
+                argmem: Access::Read,
+                inaccessible: Access::None,
+                other: Access::None,
+            },
+        );
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("memory("),
+            "memory(…) must be attached; got:\n{ir}"
+        );
+        module.verify().expect("module must verify");
+    }
+
+    #[test]
+    fn test_apply_param_attr_lands_at_requested_index() {
+        let context = Context::create();
+        let module = context.create_module("t");
+        let f = two_ptr_fn(&module, "f");
+        // A body makes `f` a definition, so its params print as `%0` / `%1`
+        // (a bare declaration prints `declare void @f(ptr, ptr nonnull)` with no
+        // value names, and the index assertion could not observe placement).
+        let builder = context.create_builder();
+        builder.position_at_end(context.append_basic_block(f, "entry"));
+        builder.build_return(None).expect("ret void");
+        // Stamp nonnull on the SECOND parameter only.
+        apply_param_attr(&context, f, AttrKind::Nonnull, 1);
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("nonnull %1"),
+            "nonnull must land on param 1; got:\n{ir}"
+        );
+        assert!(
+            !ir.contains("nonnull %0"),
+            "param 0 must carry no nonnull; got:\n{ir}"
+        );
+        module.verify().expect("module must verify");
+    }
+
+    #[test]
+    fn test_apply_return_attr_appears_on_return_slot() {
+        let context = Context::create();
+        let module = context.create_module("t");
+        let ctx = &context;
+        let ptr = ctx.ptr_type(AddressSpace::default());
+        let f = module.add_function("g", ptr.fn_type(&[], false), None);
+        apply_return_attr(&context, f, AttrKind::Noalias);
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("noalias"),
+            "return noalias must attach; got:\n{ir}"
+        );
+        module.verify().expect("module must verify");
+    }
+
+    #[test]
+    fn test_set_call_conv_sets_fastcc() {
+        // LLVM `fastcc` numeric id is 8.
+        const FASTCC: u32 = 8;
+        let context = Context::create();
+        let module = context.create_module("t");
+        let f = two_ptr_fn(&module, "f");
+        set_call_conv(f, FASTCC);
+        assert_eq!(f.get_call_conventions(), FASTCC);
+        let ir = module.print_to_string().to_string();
+        assert!(ir.contains("fastcc"), "fastcc must appear; got:\n{ir}");
+    }
+}

@@ -124,3 +124,222 @@ pub(crate) fn variant_skipped(lang: &str, opt_level: u8, err: impl std::fmt::Dis
     let _ = write!(s, "{} -O{} skipped: {}", lang, opt_level, err);
     s
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // ── Generic — fixed-text factories ──────────────────────────────
+    //
+    // Each of these has no runtime input, so the wording IS the
+    // contract: a caller matching on the string (or a human reading the
+    // CLI output) depends on the exact spelling, not "some non-empty
+    // message".
+
+    #[test]
+    fn test_empty_sample_vector_exact_text() {
+        assert_eq!(empty_sample_vector(), "empty sample vector");
+    }
+
+    #[test]
+    fn test_empty_compile_command_exact_text() {
+        assert_eq!(empty_compile_command(), "empty compile command");
+    }
+
+    #[test]
+    fn test_runs_must_be_positive_exact_text() {
+        assert_eq!(runs_must_be_positive(), "--runs must be >= 1");
+    }
+
+    #[test]
+    fn test_no_opt_levels_exact_text() {
+        assert_eq!(no_opt_levels(), "no opt levels to bench (empty opt_levels)");
+    }
+
+    #[test]
+    fn test_compare_axle_rejected_exact_text() {
+        assert_eq!(
+            compare_axle_rejected(),
+            "axle (the baseline is always measured — pass only cpp/rust)"
+        );
+    }
+
+    #[test]
+    fn test_native_received_axle_exact_text() {
+        assert_eq!(
+            native_received_axle(),
+            "bench_native received Lang::Axle (Axle routes through bench_axle)"
+        );
+    }
+
+    #[test]
+    fn test_axle_input_not_utf8_exact_text() {
+        assert_eq!(axle_input_not_utf8(), "axle input not utf-8");
+    }
+
+    #[test]
+    fn test_no_samples_too_short_exact_text() {
+        assert_eq!(
+            no_samples_too_short(),
+            "no samples collected — try a longer-running program"
+        );
+    }
+
+    #[test]
+    fn test_no_stacks_after_folding_exact_text() {
+        assert_eq!(
+            no_stacks_after_folding(),
+            "no stacks survived folding — try increasing program runtime"
+        );
+    }
+
+    #[test]
+    fn test_perf_not_in_path_exact_text() {
+        assert_eq!(
+            perf_not_in_path(),
+            "`perf` is not in PATH (install `linux-tools-generic` on Debian/Ubuntu)"
+        );
+    }
+
+    #[test]
+    fn test_profiler_unsupported_platform_exact_text() {
+        assert_eq!(
+            profiler_unsupported_platform(),
+            "`axle profile` currently supports Linux (perf) and Windows (ETW) — \
+             macOS support is not yet implemented"
+        );
+    }
+
+    /// Every fixed-text (no-argument) factory must be pairwise distinct —
+    /// two identical strings behind different factory names is either a
+    /// copy-paste bug or a redundant factory (CONV-008 SSOT).
+    #[test]
+    fn test_fixed_text_factories_are_pairwise_distinct() {
+        let texts = [
+            empty_sample_vector(),
+            empty_compile_command(),
+            runs_must_be_positive(),
+            no_opt_levels(),
+            compare_axle_rejected(),
+            native_received_axle(),
+            axle_input_not_utf8(),
+            no_samples_too_short(),
+            no_stacks_after_folding(),
+            perf_not_in_path(),
+            profiler_unsupported_platform(),
+        ];
+        for (i, a) in texts.iter().enumerate() {
+            for (j, b) in texts.iter().enumerate() {
+                if i != j {
+                    assert_ne!(a, b, "factories at index {i} and {j} collide: {a:?}");
+                }
+            }
+        }
+    }
+
+    // ── Parameterised factories — interpolation must land verbatim ─────
+
+    #[test]
+    fn test_json_serialize_failed_embeds_source_error_text() {
+        let source_err = serde_json::from_str::<i32>("not json").unwrap_err();
+        let msg = json_serialize_failed(source_err);
+        assert!(msg.starts_with("json serialize failed: "));
+        assert!(
+            msg.len() > "json serialize failed: ".len(),
+            "the source error's own message must be appended"
+        );
+    }
+
+    #[test]
+    fn test_perf_record_failed_exact_text() {
+        assert_eq!(perf_record_failed("boom"), "`perf record` failed: boom");
+    }
+
+    /// Anti-regression: the stderr payload is `.trim()`med — a trailing
+    /// newline (the normal shape of captured subprocess stderr) must not
+    /// leak into the rendered message.
+    #[test]
+    fn test_perf_record_failed_trims_surrounding_whitespace() {
+        assert_eq!(
+            perf_record_failed("  boom \n"),
+            "`perf record` failed: boom"
+        );
+    }
+
+    #[test]
+    fn test_perf_script_failed_trims_surrounding_whitespace() {
+        assert_eq!(
+            perf_script_failed("\nno symbols\n"),
+            "`perf script` failed: no symbols"
+        );
+    }
+
+    #[test]
+    fn test_blondie_etw_failed_exact_text() {
+        assert_eq!(
+            blondie_etw_failed("access denied"),
+            "blondie ETW session failed (run from an Administrator shell): \"access denied\""
+        );
+    }
+
+    #[test]
+    fn test_blondie_dtrace_dump_failed_exact_text() {
+        assert_eq!(
+            blondie_dtrace_dump_failed("bad dump"),
+            "blondie dtrace dump: \"bad dump\""
+        );
+    }
+
+    #[test]
+    fn test_perf_folder_failed_exact_text() {
+        assert_eq!(
+            perf_folder_failed("parse error"),
+            "perf-folder: parse error"
+        );
+    }
+
+    #[test]
+    fn test_dtrace_folder_failed_exact_text() {
+        assert_eq!(
+            dtrace_folder_failed("parse error"),
+            "dtrace-folder: parse error"
+        );
+    }
+
+    #[test]
+    fn test_inferno_failed_exact_text() {
+        assert_eq!(inferno_failed("render error"), "inferno: render error");
+    }
+
+    #[test]
+    fn test_variant_compiler_missing_exact_text() {
+        assert_eq!(
+            variant_compiler_missing("g++"),
+            "g++ not found in PATH — skipping comparison"
+        );
+    }
+
+    #[test]
+    fn test_variant_source_missing_exact_text() {
+        assert_eq!(
+            variant_source_missing("cpp", "bench/foo.cpp"),
+            "cpp comparison source missing: bench/foo.cpp"
+        );
+    }
+
+    #[test]
+    fn test_variant_skipped_exact_text() {
+        assert_eq!(
+            variant_skipped("rust", 3, "timeout"),
+            "rust -O3 skipped: timeout"
+        );
+    }
+
+    /// Anti-regression for the `write!` + discard-`Result` shape in
+    /// `variant_skipped`: proves the buffer isn't silently left empty
+    /// when `write!` is (in practice, infallibly) exercised.
+    #[test]
+    fn test_variant_skipped_is_never_empty() {
+        assert!(!variant_skipped("cpp", 0, "x").is_empty());
+    }
+}

@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// The non-power-of-two divisor: `/ 7` reduces to a magic multiply, which must
+// be exact for EVERY input — `INT_MIN` included.
+//
+// The magic sequence (`mulhiₛ`, an optional add-back, a shift, a sign-bit
+// correction) is derived from bounds that are tight: a rounding-mode slip in the
+// derivation, or a missing add-back for the divisors that need one, is off by
+// one on a thin band of inputs and correct everywhere else. `INT_MIN` sits at
+// the edge of the band and is the input a table transcribed by hand gets wrong.
+//
+// All the dividends are opaque heap loads (or built from one), so the sequence
+// is emitted rather than const-folded. Every expected value is traced by hand:
+//
+//   100 = 7*14 + 2         -100 = 7*(-14) + (-2)
+//   INT_MIN = 7*(-306783378) + (-2)
+fn main() : i32 {
+    let xs : i32[] = [100, 0 - 100, 0, 1];
+    let p : i32 = xs[0];
+    let n : i32 = xs[1];
+    let z : i32 = xs[2];
+    let one : i32 = xs[3];
+
+    if (p / 7 != 14) { return 1; }
+    if (p % 7 != 2) { return 2; }
+    if (n / 7 != 0 - 14) { return 3; }
+    if (n % 7 != 0 - 2) { return 4; }
+    if (z / 7 != 0) { return 5; }
+
+    let lo : i32 = (0 - 2147483647 - 1) * one;
+    // 2147483648 / 7 = 306783378.28… → truncates to 306783378.
+    if (lo / 7 != 0 - 306783378) { return 6; }
+    // INT_MIN - 7*(-306783378) = -2147483648 + 2147483646 = -2.
+    if (lo % 7 != 0 - 2) { return 7; }
+    return 0;
+}

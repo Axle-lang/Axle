@@ -160,3 +160,235 @@ pub fn temp_dir_create_failed(err: impl std::fmt::Display) -> String {
 pub fn unique_temp_dir_create_failed(err: impl std::fmt::Display) -> String {
     format!("Failed to create unique temp directory: {}", err)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_pass_manager_target_resolution_failed_embeds_detail() {
+        assert_eq!(
+            pass_manager_target_resolution_failed("bad triple"),
+            "PassManager: failed to resolve target: bad triple"
+        );
+    }
+
+    /// [`pass_manager_target_machine_failed`] and
+    /// [`target_machine_create_failed`] both describe "TargetMachine
+    /// creation failed" but at two different call sites (PassManager vs
+    /// the object-emit path) — a search-and-replace on one must not
+    /// silently make the other say the same thing, which would blur
+    /// which stage actually failed in a bug report.
+    #[test]
+    fn test_pass_manager_and_object_emit_target_machine_messages_are_distinct() {
+        assert_ne!(
+            pass_manager_target_machine_failed(),
+            target_machine_create_failed()
+        );
+        assert_eq!(
+            pass_manager_target_machine_failed(),
+            "PassManager: failed to create TargetMachine"
+        );
+        assert_eq!(
+            target_machine_create_failed(),
+            "Failed to create target machine"
+        );
+    }
+
+    #[test]
+    fn test_pass_manager_pipeline_failed_embeds_detail() {
+        assert_eq!(
+            pass_manager_pipeline_failed("bad pass name"),
+            "LLVM pass pipeline failed: bad pass name"
+        );
+    }
+
+    #[test]
+    fn test_failed_to_emit_binary_embeds_detail() {
+        assert_eq!(
+            failed_to_emit_binary("disk full"),
+            "Failed to emit binary: disk full"
+        );
+    }
+
+    /// `failed_to_create_dir` / `failed_to_write_file` share the
+    /// `(path, err)` argument shape — a transposed call would produce a
+    /// message with the error text where the path should be. Pin the
+    /// argument order for each.
+    #[test]
+    fn test_failed_to_create_dir_orders_path_then_err() {
+        assert_eq!(
+            failed_to_create_dir("/tmp/axle", "permission denied"),
+            "failed to create /tmp/axle: permission denied"
+        );
+    }
+
+    #[test]
+    fn test_failed_to_write_file_orders_path_then_err() {
+        assert_eq!(
+            failed_to_write_file("out.o", "no space left"),
+            "failed to write out.o: no space left"
+        );
+    }
+
+    #[test]
+    fn test_failed_to_parse_stdlib_bitcode_embeds_err() {
+        assert_eq!(
+            failed_to_parse_stdlib_bitcode("bad magic"),
+            "failed to parse stdlib bitcode: bad magic"
+        );
+    }
+
+    #[test]
+    fn test_module_verify_failed_embeds_multiline_errors() {
+        assert_eq!(
+            module_verify_failed("line 1\nline 2"),
+            "module failed LLVM verification:\nline 1\nline 2"
+        );
+    }
+
+    /// `failed_to_parse_bitcode` (named, generic) and
+    /// `failed_to_parse_stdlib_bitcode` (dedicated) must stay
+    /// distinguishable text so a diagnostic clearly names which bitcode
+    /// buffer failed to parse.
+    #[test]
+    fn test_failed_to_parse_bitcode_orders_name_then_err() {
+        assert_eq!(
+            failed_to_parse_bitcode("user.bc", "truncated"),
+            "failed to parse user.bc: truncated"
+        );
+        assert_ne!(
+            failed_to_parse_bitcode("stdlib", "truncated"),
+            failed_to_parse_stdlib_bitcode("truncated")
+        );
+    }
+
+    /// [`llvm_link_failed`] (no name) and [`llvm_link_of_failed`] (named
+    /// input) are easy to confuse at a call site with only one obvious
+    /// argument — lock both shapes and that they stay distinct.
+    #[test]
+    fn test_llvm_link_failed_and_llvm_link_of_failed_are_distinct_shapes() {
+        assert_eq!(
+            llvm_link_failed("bad module"),
+            "llvm-link failed: bad module"
+        );
+        assert_eq!(
+            llvm_link_of_failed("stdlib.bc", "bad module"),
+            "llvm-link of stdlib.bc failed: bad module"
+        );
+        assert_ne!(
+            llvm_link_failed("bad module"),
+            llvm_link_of_failed("x", "bad module")
+        );
+    }
+
+    #[test]
+    fn test_linker_spawn_failed_embeds_err() {
+        assert_eq!(
+            linker_spawn_failed("ENOENT"),
+            "Failed to run LLVM linker: ENOENT"
+        );
+    }
+
+    /// [`linker_exit_failed`] has two branches on `code` — both must be
+    /// exercised, since a `None`/`Some` mix-up would misreport a signal
+    /// kill as "exit 0" or vice versa.
+    #[test]
+    fn test_linker_exit_failed_with_code_reports_exit_number() {
+        assert_eq!(
+            linker_exit_failed("undefined symbol foo", Some(1)),
+            "Linker failed (exit 1): undefined symbol foo"
+        );
+    }
+
+    #[test]
+    fn test_linker_exit_failed_without_code_reports_signal_kill() {
+        assert_eq!(
+            linker_exit_failed("killed", None),
+            "Linker failed (terminated by signal): killed"
+        );
+    }
+
+    /// Both `linker_exit_failed` branches must share the stable "Linker
+    /// failed" prefix the doc comment promises, and must still read
+    /// distinctly from each other.
+    #[test]
+    fn test_linker_exit_failed_branches_share_prefix_but_differ() {
+        let with_code = linker_exit_failed("x", Some(2));
+        let without_code = linker_exit_failed("x", None);
+        assert!(with_code.starts_with("Linker failed"));
+        assert!(without_code.starts_with("Linker failed"));
+        assert_ne!(with_code, without_code);
+    }
+
+    #[test]
+    fn test_linker_alias_failed_orders_link_target_err() {
+        assert_eq!(
+            linker_alias_failed("ld.lld", "ld.lld-21", "EEXIST"),
+            "Failed to alias ld.lld → ld.lld-21: EEXIST"
+        );
+    }
+
+    #[test]
+    fn test_parse_llvm_ir_failed_embeds_err() {
+        assert_eq!(
+            parse_llvm_ir_failed("unexpected token"),
+            "Failed to parse LLVM IR: unexpected token"
+        );
+    }
+
+    #[test]
+    fn test_target_lookup_failed_embeds_err() {
+        assert_eq!(
+            target_lookup_failed("unknown triple"),
+            "Failed to get target: unknown triple"
+        );
+    }
+
+    #[test]
+    fn test_emit_object_failed_embeds_err() {
+        assert_eq!(
+            emit_object_failed("write error"),
+            "Failed to emit object file: write error"
+        );
+    }
+
+    /// The three linker-not-found messages (`lld-link` on Windows, the
+    /// C driver, `ld.lld` on Unix) must each name their own missing
+    /// tool distinctly — a copy-paste that left one saying "lld-link"
+    /// while diagnosing the Unix path would send the user hunting for
+    /// the wrong binary.
+    #[test]
+    fn test_linker_not_found_messages_are_pairwise_distinct_and_name_their_tool() {
+        let win = linker_not_found();
+        let cc = cc_driver_not_found();
+        let unix = ld_lld_not_found();
+        assert!(win.contains("lld-link"));
+        assert!(cc.contains("cc / gcc / clang"));
+        assert!(unix.contains("ld.lld"));
+        assert_ne!(win, cc);
+        assert_ne!(win, unix);
+        assert_ne!(cc, unix);
+    }
+
+    #[test]
+    fn test_temp_dir_create_failed_embeds_err() {
+        assert_eq!(
+            temp_dir_create_failed("EACCES"),
+            "Failed to create temp directory: EACCES"
+        );
+    }
+
+    /// [`temp_dir_create_failed`] (base dir) and
+    /// [`unique_temp_dir_create_failed`] (per-process subdir) describe
+    /// two different failure points in the same call chain — they must
+    /// read distinctly so a failure report says which directory step
+    /// broke.
+    #[test]
+    fn test_unique_temp_dir_create_failed_distinct_from_base() {
+        let base = temp_dir_create_failed("EACCES");
+        let unique = unique_temp_dir_create_failed("EACCES");
+        assert_ne!(base, unique);
+        assert_eq!(unique, "Failed to create unique temp directory: EACCES");
+    }
+}

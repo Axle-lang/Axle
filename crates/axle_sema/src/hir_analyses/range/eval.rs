@@ -454,7 +454,7 @@ mod tests {
         // With `seed` proven `[0, +inf)`, `seed % 20000` is `[0, 19999]`.
         let ctx = ctx();
         let mut env = Env::new();
-        env.insert(
+        env.set(
             LocalId::new(0),
             Interval::range(0, axle_sema_kernel::interval::POS_INF),
         );
@@ -500,7 +500,7 @@ mod tests {
         // `assume(arg <= 1023)`.
         let ctx = ctx();
         let mut env = Env::new();
-        env.insert(LocalId::new(0), Interval::range(0, i128::from(u32::MAX)));
+        env.set(LocalId::new(0), Interval::range(0, i128::from(u32::MAX)));
         let arg = node(HirExprKind::BitBinary(axle_hir::HirBitBinary {
             op: BitOp::And,
             lhs: Box::new(node(HirExprKind::Local(LocalId::new(0)))),
@@ -522,7 +522,7 @@ mod tests {
         // proven non-negative but with no finite upper bound to assume.
         let ctx = ctx();
         let mut env = Env::new();
-        env.insert(
+        env.set(
             LocalId::new(0),
             Interval::range(0, axle_sema_kernel::interval::POS_INF),
         );

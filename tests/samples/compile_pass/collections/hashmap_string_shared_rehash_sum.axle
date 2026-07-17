@@ -1,0 +1,58 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `HashMap<string, Shared<T>>` × owned string keys × refcounted
+// values × forced rehash.
+//
+// Both of the map's ownership dimensions are loaded at once: the KEYS are owned
+// FFI strings the map parks in its key buffer, the VALUES are refcounted blocks
+// the map co-owns. Sixty-four entries force at least one rehash, so
+// `__rehashInto` moves both an owned pointer and a refcounted handle per slot —
+// and must treat them differently: the key moves, the value moves too (no inc,
+// because `__insertRaw` is an internal helper), while the public `put` incs.
+//
+// Why the interaction is trapping: the existing samples split these apart —
+// `hashmap_string_rehash_no_double_free.axle` (string keys, plain values) and
+// `hashmap_shared_rehash_balanced.axle` (i32 keys, shared values). Combining them
+// puts two different disciplines in the same slot walk, where the rehash's
+// move-not-copy rule has to hold for each independently. Incing the value on the
+// rehash path over-counts; freeing the key there frees a live key.
+//
+// The sum is accumulated from the handle BEFORE the put, so the assertion never
+// reads a `Shared` back out of the collection.
+//
+// exit codes:
+//  1 — the map lost entries across the rehash
+//  2 — the accumulated total is wrong
+//  3 — a key did not survive the rehash
+//  4 — a key that was never inserted is present
+
+use std::collections::HashMap;
+use std::text::i64ToString;
+
+class Node {
+    v : i32;
+
+    constructor(val : i32) {
+        self.v = val;
+    }
+}
+
+fn main() : i32 {
+    let m : HashMap<string, Shared<Node>> = new HashMap<string, Shared<Node>>();
+    let acc : i32 = 0;
+
+    for (i of 0..64) {
+        let n : Shared<Node> = new shared Node(i * 2);
+        acc = acc + n.v;
+        m.put(i64ToString(i as i64), n); // owned key + co-owned value
+    }
+
+    if (m.size() != 64) { return 1; }
+
+    // Σ 2·i for i = 0..63 = 2 · 2016 = 4032.
+    if (acc != 4032) { return 2; }
+
+    if (!m.containsKey("0")) { return 3; }
+    if (!m.containsKey("63")) { return 3; }
+    if (m.containsKey("64")) { return 4; }
+    return 0;
+}

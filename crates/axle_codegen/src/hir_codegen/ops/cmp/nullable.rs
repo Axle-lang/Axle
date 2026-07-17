@@ -115,9 +115,8 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
         scalar_cmp(cg, op, value, other_raw, inner, signedness)?,
         "nullable payload cmp yields i1",
     )?;
-    let res =
-        cg.mcg
-            .builder
-            .build_select(present, value_cmp, absent, labels::LL_NULLABLE_SELECT)?;
+    let res = cg
+        .ir()
+        .select(present, value_cmp, absent, labels::LL_NULLABLE_SELECT)?;
     Ok(Some(res))
 }

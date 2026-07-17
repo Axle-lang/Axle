@@ -123,13 +123,13 @@ fn assume_nonneg_if_stamped<'ctx>(
     if lo < 0 {
         return Ok(());
     }
-    let lo_const = int_ty.const_int(lo as u64, false);
+    let lo_const = cg.ir().const_int_of(int_ty, lo as u64, false);
     let ge = cg
         .ir()
         .int_compare(IntPredicate::SGE, iv, lo_const, labels::LL_IDX_NONNEG)?;
     assume::emit_assume(cg, ge)?;
     if hi != POS_INF {
-        let hi_const = int_ty.const_int(hi as u64, false);
+        let hi_const = cg.ir().const_int_of(int_ty, hi as u64, false);
         let le =
             cg.ir()
                 .int_compare(IntPredicate::SLE, iv, hi_const, labels::LL_IDX_UPPER_BOUND)?;
@@ -205,7 +205,7 @@ mod tests {
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
     use axle_diagnostics::Span;
     use axle_hir::stdlib_metadata::StdlibMetadata;
-    use axle_hir::{HirNodeId, HirProgram, HirType, ParamId};
+    use axle_hir::{ArraySize, HirNodeId, HirProgram, HirType, LocalId, ParamId};
     use inkwell::context::Context;
 
     /// Build a bare `ProgramCodegen` with the builder positioned in a fresh
@@ -319,5 +319,154 @@ mod tests {
             !ir.contains("@llvm.assume"),
             "an unproven argument must emit no assume:\n{ir}"
         );
+    }
+
+    fn array_ty() -> HirType {
+        HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Static(4),
+        }
+    }
+
+    /// A `Local` array argument's own alloca IS its backing storage —
+    /// `array_arg_pointer` must pass that pointer straight through with
+    /// no extra spill alloca.
+    #[test]
+    fn test_array_arg_pointer_local_slot_passes_alloca_address_directly() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = cg_with_entry(&context, &hir);
+        let arr_ty = cg.context.i32_type().array_type(4);
+        let alloca = cg.ir().alloca_in_entry(arr_ty, "arr").expect("alloca");
+        cg.state
+            .bindings
+            .locals
+            .insert(0, slot::LocalSlot::Alloca(alloca));
+
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            array_ty(),
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        let result = array_arg_pointer(&mut cg, &arg).expect("array_arg_pointer must succeed");
+        assert_eq!(
+            result,
+            BasicValueEnum::PointerValue(alloca),
+            "a Local array's own alloca must be returned verbatim"
+        );
+        let ir = cg.mcg.module.print_to_string().to_string();
+        assert_eq!(
+            ir.matches(" alloca ").count(),
+            1,
+            "no extra spill alloca for a Local array arg:\n{ir}"
+        );
+    }
+
+    /// A spilled array `Param` (`ParamSlot::Alloca`) holds a POINTER at
+    /// its alloca, not the array itself — `array_arg_pointer` must load
+    /// through it once rather than handing the callee a
+    /// pointer-to-pointer.
+    #[test]
+    fn test_array_arg_pointer_param_slot_loads_indirect_pointer() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = cg_with_entry(&context, &hir);
+        let ptr_ty = cg.opaque_ptr_type();
+        let slot_alloca = cg
+            .ir()
+            .alloca_in_entry(ptr_ty, "arr_param_slot")
+            .expect("alloca");
+        cg.state
+            .bindings
+            .params
+            .insert(0, slot::ParamSlot::Alloca(slot_alloca));
+
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            array_ty(),
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        let result = array_arg_pointer(&mut cg, &arg).expect("array_arg_pointer must succeed");
+        assert!(matches!(result, BasicValueEnum::PointerValue(_)));
+        let ir = cg.mcg.module.print_to_string().to_string();
+        assert!(
+            ir.contains(&format!(
+                "{} = load ptr, ptr",
+                labels::LL_ARRAY_ARG_PTR_LOAD
+            )),
+            "a spilled array PARAM must be indirected through one load:\n{ir}"
+        );
+    }
+
+    /// A computed (non-`Local`/non-`Param`) array temp is spilled into a
+    /// fresh entry alloca the first time it's addressed; a second
+    /// `array_arg_pointer` call on the exact same node id must reuse
+    /// that cached spill rather than allocate + store again.
+    #[test]
+    fn test_array_arg_pointer_computed_temp_spills_once_and_reuses_cache() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = cg_with_entry(&context, &hir);
+
+        let arg = HirExpr::new(
+            HirNodeId::new(7),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(42),
+        );
+        let first = array_arg_pointer(&mut cg, &arg).expect("first spill must succeed");
+        let second = array_arg_pointer(&mut cg, &arg).expect("second call must reuse the cache");
+        assert_eq!(
+            first, second,
+            "a repeated call for the same node id must return the same cached pointer"
+        );
+        let ir = cg.mcg.module.print_to_string().to_string();
+        assert_eq!(
+            ir.matches(" alloca ").count(),
+            1,
+            "a repeated computed-arg node id must not re-spill:\n{ir}"
+        );
+    }
+
+    /// `lower_args_prepended` must place the already-lowered receiver
+    /// at slot 0, followed by the lowered user arguments in source
+    /// order — the convention every method-call emission site relies on.
+    #[test]
+    fn test_lower_args_prepended_places_receiver_first_then_args_in_order() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = cg_with_entry(&context, &hir);
+        let i32_ty = cg.context.i32_type();
+        let receiver = BasicValueEnum::IntValue(i32_ty.const_int(11, false));
+        let args = vec![
+            HirExpr::new(
+                HirNodeId::new(1),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::IntLiteral(22),
+            ),
+            HirExpr::new(
+                HirNodeId::new(2),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::IntLiteral(33),
+            ),
+        ];
+        let out = lower_args_prepended(&mut cg, receiver, &args)
+            .expect("lower_args_prepended must succeed");
+        assert_eq!(
+            out.len(),
+            3,
+            "receiver + 2 args must yield 3 metadata slots"
+        );
+        let extract = |m: BasicMetadataValueEnum| match m {
+            BasicMetadataValueEnum::IntValue(i) => i.get_zero_extended_constant(),
+            _ => None,
+        };
+        assert_eq!(extract(out[0]), Some(11), "slot 0 must be the receiver");
+        assert_eq!(extract(out[1]), Some(22), "slot 1 must be the first arg");
+        assert_eq!(extract(out[2]), Some(33), "slot 2 must be the second arg");
     }
 }

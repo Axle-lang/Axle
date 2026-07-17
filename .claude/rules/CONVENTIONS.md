@@ -655,6 +655,17 @@ This §11 table is the **authoritative** list of watchdogs (CONV-045);
 `CLAUDE.md` and `.claude/docs/overview/pipeline.md` reference it rather
 than maintaining a divergent subset.
 
+**A gate is tested or it is decoration.** `tools/test_watchdogs.sh` runs each
+covered gate against a fixture that must be **rejected** and one that must be
+**accepted** (`tools/fixtures/<gate>/`). Adding a gate means adding both;
+changing a gate's pattern means re-running the harness, because the fixture is
+the only thing that distinguishes "this gate found nothing" from "this gate
+looks for nothing". That distinction is not academic:
+`check_no_burst_builder.sh` passed for months over 68 violations — its pattern
+assumed `cg.mcg.builder.build_*` on one line, and rustfmt splits long chains
+across three. A grep gate must be written against the *formatted* shape of what
+it forbids, and the fixture is what proves it was.
+
 Shared helpers: `tools/lib/test_boundary.sh` computes the inline
 test-module boundary for the line-scanning watchdogs — a `#[cfg(test)]`
 counts as the boundary only when immediately followed by a `mod …`

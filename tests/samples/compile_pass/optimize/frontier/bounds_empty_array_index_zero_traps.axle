@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 1
+// The degenerate frontier: a length-0 array has NO valid index — not even 0.
+//
+// Index `0` is the value every bounds analysis treats as trivially safe, and
+// `if (i >= 0 && i < 1)` proves `i` is exactly `0`. On a zero-length buffer
+// that proof is worthless: slot 0 does not exist, and the guard's `uge i,
+// length` comparison against `0` is true. The runtime check must therefore
+// survive the "obviously in range" index and trap (exit 1).
+//
+// This is the case a proof of the form "the index is a small non-negative
+// constant" gets wrong, because it never consults the length at all.
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(0);
+    let src : i64[] = malloc<i64>(1);
+    src[0] = 0;
+    let i : i64 = src[0];
+    if (i >= 0 && i < 1) {
+        return a[i];
+    }
+    return 5;
+}

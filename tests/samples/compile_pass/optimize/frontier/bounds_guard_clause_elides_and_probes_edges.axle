@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// The case where bounds elision legitimately FIRES — probed at both edges.
+//
+// `if (k < 0 || k >= a.length) { return -1; }` diverges, so the code after it
+// runs only when `0 <= k < a.length`: the following `a[k]` is proven in bounds
+// and its runtime guard is elided. The proof covers the whole index domain,
+// which is what makes the elision sound — so the sample drives all four
+// interesting values: the first slot, the last slot, one past the end, and a
+// negative index. The last two must take the guard clause and return `-1`
+// rather than read out of bounds.
+fn at(a : i32[], k : i64) : i32 {
+    if (k < 0 || k >= a.length) {
+        return -1;
+    }
+    return a[k];
+}
+
+fn main() : i32 {
+    let a : i32[] = [10, 20, 30, 40];
+    if (at(a, 0) != 10) { return 1; }
+    if (at(a, 3) != 40) { return 2; }
+    if (at(a, 4) != 0 - 1) { return 3; }
+    if (at(a, 0 - 1) != 0 - 1) { return 4; }
+    return 0;
+}

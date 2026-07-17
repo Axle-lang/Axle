@@ -288,3 +288,335 @@ impl HirVisit for FieldDisqualifier<'_> {
         walk_hir_expr(self, expr);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_ast::Mutability;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArraySize, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr, HirCallExpr,
+        HirCallTarget, HirField, HirFieldExpr, HirFunction, HirNodeId, HirParameter, HirTypeDef,
+        HirVariableDecl, LocalId, MethodId, ParamId,
+    };
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn node() -> HirNodeId {
+        HirNodeId::new(0)
+    }
+
+    fn dyn_array_ty() -> HirType {
+        HirType::Array {
+            size: ArraySize::Dynamic,
+            elem: Box::new(HirType::I32),
+        }
+    }
+
+    /// A class with a single owned dynamic-array field `data: i32[]` — its
+    /// per-field cleanup is `FreeArray` (single-owner-free), the shape the
+    /// reclaim is allowed to run on a superseded value.
+    fn array_field_class(p: &mut HirProgram, name: &str, base: Option<TypeId>) -> TypeId {
+        p.push_type(HirTypeDef::Class {
+            name: name.to_string(),
+            base,
+            traits: Vec::new(),
+            fields: vec![HirField {
+                name: "data".to_string(),
+                ty: dyn_array_ty(),
+                span: sp(),
+            }],
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        })
+    }
+
+    fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
+        HirExpr::new(node(), sp(), ty, kind)
+    }
+
+    /// A fresh, uniquely-owned array allocation — a safe move-in RHS.
+    fn fresh_array() -> HirExpr {
+        expr(dyn_array_ty(), HirExprKind::ArrayInit(Vec::new()))
+    }
+
+    /// The field store's receiver — a bare `self` parameter.
+    fn receiver() -> HirExpr {
+        expr(HirType::I32, HirExprKind::Param(ParamId::new(0)))
+    }
+
+    /// A whole-field read `self.data` — an alias-out position.
+    fn field_read(class: TypeId) -> HirExpr {
+        expr(
+            dyn_array_ty(),
+            HirExprKind::Field(HirFieldExpr::new(Box::new(receiver()), 0, class)),
+        )
+    }
+
+    /// `self.data = <value>;`
+    fn store_stmt(class: TypeId, value: HirExpr) -> HirStmt {
+        let assign = expr(
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Field {
+                    receiver: Box::new(receiver()),
+                    index: 0,
+                    origin: class,
+                },
+                value: Box::new(value),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(assign), sp())
+    }
+
+    fn fn_with_body(name: &str, stmts: Vec<HirStmt>) -> HirFunction {
+        HirFunction {
+            name: name.to_string(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "self".to_string(),
+                ty: HirType::I32,
+                ..HirParameter::default()
+            }],
+            body: HirBlock::new(stmts, sp()),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    fn solve(p: &HirProgram) -> FieldPlan {
+        let ownership = OwnershipFacts::build(p);
+        FieldPlan::build(p, &ownership)
+    }
+
+    // ── The eligible baseline ───────────────────────────────────────
+
+    #[test]
+    fn test_field_plan_fresh_alloc_store_is_eligible() {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
+        assert!(
+            solve(&p).lookup(class, 0).is_some(),
+            "a field only ever overwritten with a fresh unique owner, never aliased out, is eligible"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_clean_temp_move_in_is_eligible() {
+        // `let t = <fresh>; self.data = t;` — t is a clean single-owner temp
+        // (one fresh-alloc definition, moved once into the field).
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "t".to_string(),
+                ty: dyn_array_ty(),
+                init: Some(fresh_array()),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let store = store_stmt(
+            class,
+            expr(dyn_array_ty(), HirExprKind::Local(LocalId::new(0))),
+        );
+        p.push_function(fn_with_body("grow", vec![decl, store]));
+        assert!(
+            solve(&p).lookup(class, 0).is_some(),
+            "a clean single-owner temp moved into the field is a safe move-in — eligible"
+        );
+    }
+
+    // ── The conservative-to-leak boundary (every doubt ⇒ NOT eligible) ─
+
+    #[test]
+    fn test_field_plan_alias_out_into_let_disqualifies() {
+        // Monotone union: eligible-looking in `grow`, aliased out in `peek`;
+        // disqualified in ANY function stays disqualified program-wide.
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
+        let alias = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "b".to_string(),
+                ty: dyn_array_ty(),
+                init: Some(field_read(class)),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        );
+        p.push_function(fn_with_body("peek", vec![alias]));
+        assert!(
+            solve(&p).lookup(class, 0).is_none(),
+            "a field aliased out anywhere in the program stays disqualified (leak is safe, dangle is not)"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_return_of_field_disqualifies() {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
+        let ret = HirStmt::new(HirStmtKind::Return(Some(field_read(class))), sp());
+        p.push_function(fn_with_body("expose", vec![ret]));
+        assert!(
+            solve(&p).lookup(class, 0).is_none(),
+            "returning the field aliases it out to the caller — not eligible"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_opaque_call_rhs_disqualifies() {
+        // `self.data = make()` — a call result is not a provably-fresh unique
+        // owner, so the store is not a safe move-in.
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        let call = expr(
+            dyn_array_ty(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(9)),
+                args: Vec::new(),
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        p.push_function(fn_with_body("grow", vec![store_stmt(class, call)]));
+        assert!(
+            solve(&p).lookup(class, 0).is_none(),
+            "a store whose RHS is an opaque call is not a unique-owner move-in"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_field_passed_as_moved_arg_disqualifies() {
+        // `sink.m(self.data)` — a method arg may retain the buffer
+        // (`arg_is_moved` is conservatively true for a method target).
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        let sink = array_field_class(&mut p, "Sink", None);
+        p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
+        let call = expr(
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Method {
+                    class: sink,
+                    method: MethodId::new(0),
+                },
+                args: vec![field_read(class)],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        p.push_function(fn_with_body(
+            "leak",
+            vec![HirStmt::new(HirStmtKind::Expression(call), sp())],
+        ));
+        assert!(
+            solve(&p).lookup(class, 0).is_none(),
+            "the field moved into a method argument may be retained — not eligible"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_field_into_ctor_alloc_disqualifies() {
+        // `new Wrapper(self.data)` — the constructed object may retain the
+        // buffer (`ctor_alloc_args` treats every ctor arg as aliasing).
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        let wrapper = array_field_class(&mut p, "Wrapper", None);
+        p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
+        let alloc = expr(
+            HirType::heap_owned_class(wrapper),
+            HirExprKind::HeapAlloc(HirAllocation {
+                ty: wrapper,
+                args: vec![field_read(class)],
+                strategy: HirAllocStrategy::LibcMalloc,
+            }),
+        );
+        p.push_function(fn_with_body(
+            "wrap",
+            vec![HirStmt::new(HirStmtKind::Expression(alloc), sp())],
+        ));
+        assert!(
+            solve(&p).lookup(class, 0).is_none(),
+            "a field moved into a constructor argument is retained — not eligible"
+        );
+    }
+
+    // ── Structural gates (standalone keying, single-owner-free) ──────
+
+    #[test]
+    fn test_field_plan_subclass_field_not_standalone() {
+        // A class WITH a base keys a field an upcast could alias through the
+        // base view — never standalone-eligible (base/subclass keying).
+        let mut p = HirProgram::new();
+        let base = array_field_class(&mut p, "Base", None);
+        let derived = array_field_class(&mut p, "Derived", Some(base));
+        p.push_function(fn_with_body(
+            "grow",
+            vec![store_stmt(derived, fresh_array())],
+        ));
+        assert!(
+            solve(&p).lookup(derived, 0).is_none(),
+            "a derived class's field is not standalone"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_base_class_field_not_standalone() {
+        // A class that IS someone's base is likewise not standalone.
+        let mut p = HirProgram::new();
+        let base = array_field_class(&mut p, "Base", None);
+        let _derived = array_field_class(&mut p, "Derived", Some(base));
+        p.push_function(fn_with_body("grow", vec![store_stmt(base, fresh_array())]));
+        assert!(
+            solve(&p).lookup(base, 0).is_none(),
+            "a class that is a base is not standalone — a derived view could alias the field"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_refcounted_field_not_single_owner_free() {
+        // A `Shared<T>` field's cleanup is `RefcountDec`, whose balance
+        // belongs to `refcount_balance`, not the single-owner-free reclaim.
+        // The store RHS is a fresh alloc (a safe move-in), so ONLY the
+        // cleanup-shape gate can reject it.
+        let mut p = HirProgram::new();
+        let class = p.push_type(HirTypeDef::Class {
+            name: "Node".to_string(),
+            base: None,
+            traits: Vec::new(),
+            fields: vec![HirField {
+                name: "next".to_string(),
+                ty: HirType::HeapShared(Box::new(HirType::I32)),
+                span: sp(),
+            }],
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        });
+        let fresh = expr(
+            HirType::heap_owned_class(class),
+            HirExprKind::HeapAlloc(HirAllocation {
+                ty: class,
+                args: Vec::new(),
+                strategy: HirAllocStrategy::LibcMalloc,
+            }),
+        );
+        p.push_function(fn_with_body("set", vec![store_stmt(class, fresh)]));
+        assert!(
+            solve(&p).lookup(class, 0).is_none(),
+            "a refcounted field is excluded — its balance is refcount_balance's"
+        );
+    }
+}

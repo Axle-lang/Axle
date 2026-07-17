@@ -27,28 +27,34 @@ use axle_hir::{
     HirIfStmt, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirUnaryExpr, HirWhileStmt,
     NodeIdAllocator, UnaryOp,
 };
+use axle_sema_kernel::graph::cfg::CfgGraph;
 
+use crate::error::SemanticError;
+use crate::hir_passes::async_lowering::extract::{
+    return_none, stmt_contains_await, try_extract_suspension,
+};
 use crate::hir_passes::async_lowering::frame::FrameLayout;
 use crate::hir_passes::async_lowering::rewrite::RefRewriter;
 use crate::hir_passes::async_lowering::synth;
 
 /// Build the machine body from the rewritten statement stream.
+///
+/// A frame-synthesis drift (a pend slot that cannot be appended, an
+/// await handle that is neither `Future` nor `Task`, a state-transition
+/// target arm left empty) is a compiler bug: it pushes a typed E0001
+/// diagnostic into `errors` and takes a well-formed degenerate path, so
+/// the program is rejected before codegen rather than aborting the
+/// process or silently miscompiling.
 pub(super) fn build_machine(
     program_span: Span,
     stmts: Vec<HirStmt>,
     layout: &mut FrameLayout,
     program: &mut HirProgram,
     ids: &mut NodeIdAllocator,
+    errors: &mut Vec<SemanticError>,
 ) -> HirBlock {
     let span = synth(program_span);
-    let mut b = Segmenter {
-        layout,
-        program,
-        ids,
-        arms: vec![Vec::new()],
-        span,
-        targeted: std::collections::HashSet::new(),
-    };
+    let mut b = Segmenter::new(layout, program, ids, span, errors);
     let last = b.lower_stmts(stmts, 0, Exit::FunctionEnd);
     // A void body may fall off its end — stamp DONE so the pump
     // terminates. Dead after a guaranteed return; DCE trims it.
@@ -89,11 +95,14 @@ struct Segmenter<'a> {
     ids: &'a mut NodeIdAllocator,
     arms: Vec<Vec<HirStmt>>,
     span: Span,
-    /// Arm indices a `__state = k` store transitions *into* — the only
-    /// arms the dispatch must keep. Lets `into_dispatch` assert its
-    /// empty-arm skip never drops a real transition target; scratch arms
-    /// are never recorded here.
-    targeted: std::collections::HashSet<usize>,
+    /// The arm predecessor graph: `graph.preds()[k]` lists every arm a
+    /// `__state = k` store transitions *from*. Node indices are index-paired
+    /// with `arms` (both grow only through [`new_arm`](Self::new_arm)), so a
+    /// non-empty `preds()[k]` is exactly "arm `k` is a real transition
+    /// target" — what `into_dispatch`'s empty-arm skip must never drop.
+    graph: CfgGraph<()>,
+    /// Diagnostic sink for a frame-synthesis drift (see [`build_machine`]).
+    errors: &'a mut Vec<SemanticError>,
 }
 
 impl NodeBuilder for Segmenter<'_> {
@@ -102,7 +111,29 @@ impl NodeBuilder for Segmenter<'_> {
     }
 }
 
-impl Segmenter<'_> {
+impl<'a> Segmenter<'a> {
+    /// A fresh segmenter over arm 0 (the function's entry state), wired into
+    /// the same predecessor graph the arm content vec grows in step with.
+    fn new(
+        layout: &'a mut FrameLayout,
+        program: &'a mut HirProgram,
+        ids: &'a mut NodeIdAllocator,
+        span: Span,
+        errors: &'a mut Vec<SemanticError>,
+    ) -> Self {
+        let mut graph = CfgGraph::new();
+        graph.push((), &[]);
+        Segmenter {
+            layout,
+            program,
+            ids,
+            arms: vec![Vec::new()],
+            span,
+            graph,
+            errors,
+        }
+    }
+
     fn rewriter(&mut self) -> RefRewriter<'_> {
         RefRewriter {
             layout: self.layout,
@@ -111,9 +142,28 @@ impl Segmenter<'_> {
         }
     }
 
+    /// Mint a fresh, as-yet-unreachable arm: an empty statement vec paired
+    /// with an empty-predecessor graph node at the same index. Its
+    /// predecessor(s) are wired later, once the transition that reaches it is
+    /// emitted, via [`record_edge`](Self::record_edge).
     fn new_arm(&mut self) -> usize {
         self.arms.push(Vec::new());
-        self.arms.len() - 1
+        self.graph.push((), &[])
+    }
+
+    /// Wire `from → to` into the predecessor graph: a `__state = to` store
+    /// was just emitted into arm `from`. `to` is always minted by an earlier
+    /// `new_arm` before this is called, so the edge is well-formed by
+    /// construction; a graph rejection is still surfaced as a diagnostic
+    /// rather than `.expect()`-ed away — the same well-formed-degenerate
+    /// posture every frame-synthesis drift in this pass takes (see
+    /// [`build_machine`]).
+    fn record_edge(&mut self, from: usize, to: usize) {
+        if let Err(e) = self.graph.add_edge(from, to) {
+            let span = self.span;
+            self.errors
+                .push(SemanticError::pass_schedule_invalid(&e.to_string(), span));
+        }
     }
 
     /// Lower `stmts` starting in arm `cur`; returns the arm holding the
@@ -135,7 +185,7 @@ impl Segmenter<'_> {
             let span = self.span;
             let store = self.rewriter().state_store(join as i64, span);
             self.arms[cur].push(store);
-            self.targeted.insert(join);
+            self.record_edge(cur, join);
         }
         cur
     }
@@ -150,11 +200,25 @@ impl Segmenter<'_> {
         fut: HirExpr,
     ) -> usize {
         let span = self.span;
-        let next = self.new_arm();
         let handle_ty = fut.ty.clone();
-        let pend_idx = self
+        // Append the pend slot before minting the re-entry arm. A `None`
+        // is a frame-synthesis drift (`build_for` did not leave a Struct):
+        // report it and leave `cur` unchanged so no partial suspension arm
+        // is built — the program is rejected before codegen.
+        let pend_idx = match self
             .layout
-            .add_pend_slot(self.program, handle_ty.clone(), span);
+            .add_pend_slot(self.program, handle_ty.clone(), span)
+        {
+            Some(idx) => idx,
+            None => {
+                self.errors.push(SemanticError::pass_schedule_invalid(
+                    "async_lowering: coroutine frame did not resolve to its synthesised struct",
+                    span,
+                ));
+                return cur;
+            }
+        };
+        let next = self.new_arm();
 
         // frame.__pend_j = <fut>;
         let pend_store = self.rewriter().field_store(pend_idx, fut, span);
@@ -163,8 +227,8 @@ impl Segmenter<'_> {
         self.arms[cur].push(state_store);
         self.arms[cur].push(return_none(span));
         // Record `next` as a real transition target so `into_dispatch`'s
-        // empty-arm skip asserts it is never dropped.
-        self.targeted.insert(next);
+        // empty-arm skip reports it as a drift if it is ever dropped.
+        self.record_edge(cur, next);
 
         // Re-entry guard: a machine whose dependency is still pending
         // yields right back (bare return, state untouched) so the loop can
@@ -200,21 +264,18 @@ impl Segmenter<'_> {
             .rewriter()
             .field_read(pend_idx, handle_ty.clone(), span);
         // `handle_ty` is always `Future<T>` (Coro) or `Task<T>` (Thread),
-        // since only a sema-typed `Await` reaches here. The `other` arm is
-        // unreachable on valid HIR, kept explicit so a future variant trips
-        // a debug panic instead of a silent miscompile.
+        // since only a sema-typed `Await` reaches here. A different type is
+        // a normaliser / type-checker drift: report it (E0001) and take a
+        // well-formed `(Unit, Coro)` degenerate path, so the program is
+        // rejected before codegen rather than miscompiling silently.
         let (result_ty, runtime) = match &handle_ty {
             HirType::Future(t) => ((**t).clone(), AwaitRuntime::Coro),
             HirType::Task(t) => ((**t).clone(), AwaitRuntime::Thread),
-            other => {
-                // Release falls back to a well-formed `(Unit, Coro)` that
-                // codegen rejects loudly rather than miscompiling.
-                debug_assert!(
-                    false,
-                    "emit_suspension: handle type is not Future/Task: {:?}. \
-                     Normaliser or type-checker drifted — compiler bug",
-                    other
-                );
+            _ => {
+                self.errors.push(SemanticError::pass_schedule_invalid(
+                    "async_lowering: await handle type is neither Future nor Task",
+                    span,
+                ));
                 (HirType::Unit, AwaitRuntime::Coro)
             }
         };
@@ -309,15 +370,17 @@ impl Segmenter<'_> {
             let body = std::mem::take(&mut self.arms[k]);
             if body.is_empty() && chain.is_some() {
                 // Only scratch arms (drained into an inline block) are
-                // legitimately empty; a transition target is always filled,
-                // so skipping a *targeted* empty arm would drop a reachable
-                // `__state == k` and livelock the machine — assert it.
-                debug_assert!(
-                    !self.targeted.contains(&k),
-                    "into_dispatch dropped an empty arm {k} that a state_store \
-                     transitions into — async machine would livelock; \
-                     segmenter invariant violated (compiler bug)"
-                );
+                // legitimately empty; a transition target is always filled.
+                // Skipping a *targeted* empty arm would drop a reachable
+                // `__state == k` and livelock the machine — a segmenter drift
+                // (compiler bug) reported as a diagnostic in every build,
+                // never silently dropped in release.
+                if !self.graph.preds()[k].is_empty() {
+                    self.errors.push(SemanticError::pass_schedule_invalid(
+                        "async_lowering: a state-transition target arm was left empty",
+                        span,
+                    ));
+                }
                 continue;
             }
             let cond = self.state_eq(k as i64, span);
@@ -357,75 +420,226 @@ impl Segmenter<'_> {
     }
 }
 
-/// A bare `return;` node. The suspend yield, the re-entry guard's early
-/// yield, the machine's fall-off terminator, and the dispatch fallback
-/// all emit this same span-carrying statement.
-fn return_none(span: Span) -> HirStmt {
-    HirStmt::new(HirStmtKind::Return(None), span)
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hir_passes::async_lowering::frame;
+    use axle_hir::{
+        AwaitRuntime, FunctionId, HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirElse,
+        HirFunction, HirNodeId, LocalId,
+    };
 
-/// Try to consume `stmt` as the uniform suspension shape
-/// (`<lvalue> = await <fut>` or bare `await <fut>`); give the
-/// statement back untouched when it isn't one.
-fn try_extract_suspension(stmt: HirStmt) -> Result<(Option<HirLValue>, HirExpr), Box<HirStmt>> {
-    let span = stmt.span;
-    match stmt.kind {
-        HirStmtKind::Expression(e) => {
-            let HirExpr {
-                id,
-                span: e_span,
-                ty,
-                kind,
-            } = e;
-            match kind {
-                HirExprKind::Await(aw) => Ok((None, *aw.future)),
-                HirExprKind::Assign(a) => {
-                    let HirAssignExpr { target, value } = a;
-                    let HirExpr {
-                        id: v_id,
-                        span: v_span,
-                        ty: v_ty,
-                        kind: v_kind,
-                    } = *value;
-                    match v_kind {
-                        HirExprKind::Await(aw) => Ok((Some(target), *aw.future)),
-                        other => Err(Box::new(HirStmt::new(
-                            HirStmtKind::Expression(HirExpr::new(
-                                id,
-                                e_span,
-                                ty,
-                                HirExprKind::Assign(HirAssignExpr {
-                                    target,
-                                    value: Box::new(HirExpr::new(v_id, v_span, v_ty, other)),
-                                }),
-                            )),
-                            span,
-                        ))),
-                    }
-                }
-                other => Err(Box::new(HirStmt::new(
-                    HirStmtKind::Expression(HirExpr::new(id, e_span, ty, other)),
-                    span,
-                ))),
-            }
-        }
-        other => Err(Box::new(HirStmt::new(other, span))),
+    fn sp() -> Span {
+        Span::new(0, 1)
     }
-}
 
-/// `true` when any await lives anywhere inside the statement.
-pub(super) fn stmt_contains_await(stmt: &HirStmt) -> bool {
-    use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-    struct Finder(bool);
-    impl HirVisit for Finder {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if matches!(e.kind, HirExprKind::Await(_)) {
-                self.0 = true;
-            }
-            axle_hir::visitor::walk_hir_expr(self, e);
-        }
+    fn node() -> HirNodeId {
+        HirNodeId::new(0)
     }
-    let mut f = Finder(false);
-    walk_hir_stmt(&mut f, stmt);
-    f.0
+
+    /// A bare `async fn f(): i32 {}` — no params, no locals — just enough
+    /// scaffolding for `frame::build_for` to mint a frame `TypeId` the
+    /// segmenter appends pend slots onto.
+    fn bare_async_program() -> HirProgram {
+        let mut p = HirProgram::new();
+        p.push_function(HirFunction {
+            id: FunctionId::new(0),
+            name: "f".to_string(),
+            is_async: true,
+            return_type: HirType::I32,
+            body: HirBlock::new(Vec::new(), sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        p
+    }
+
+    fn future_call(fid: u32) -> HirExpr {
+        HirExpr::new(
+            node(),
+            sp(),
+            HirType::Future(Box::new(HirType::I32)),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(fid)),
+                args: Vec::new(),
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// `l<local> = await g();` — the uniform suspension shape the segmenter
+    /// splits at.
+    fn await_stmt(local: u32, fid: u32) -> HirStmt {
+        let awaited = HirExpr::new(
+            node(),
+            sp(),
+            HirType::I32,
+            HirExprKind::Await(HirAwait {
+                future: Box::new(future_call(fid)),
+                runtime: AwaitRuntime::Coro,
+            }),
+        );
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                node(),
+                sp(),
+                HirType::Unit,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(local)),
+                    value: Box::new(awaited),
+                }),
+            )),
+            sp(),
+        )
+    }
+
+    /// Two sequential awaits lower into a straight-line waterfall: arm 0 →
+    /// arm 1 → arm 2, one predecessor edge per suspension, mirrored by the
+    /// inverted successor view.
+    #[test]
+    fn test_lower_stmts_two_sequential_awaits_wires_waterfall_predecessors() {
+        let mut program = bare_async_program();
+        let mut layout = frame::build_for(&mut program, 0, sp());
+        let mut ids = NodeIdAllocator::new(0);
+        let mut errors = Vec::new();
+        let mut seg = Segmenter::new(&mut layout, &mut program, &mut ids, sp(), &mut errors);
+
+        let stmts = vec![await_stmt(0, 1), await_stmt(0, 1)];
+        let last = seg.lower_stmts(stmts, 0, Exit::FunctionEnd);
+
+        assert_eq!(last, 2, "two suspensions mint two fresh re-entry arms");
+        assert_eq!(
+            seg.graph.preds(),
+            &[vec![], vec![0], vec![1]],
+            "each suspension wires exactly one predecessor edge, in sequence"
+        );
+        let succ = seg.graph.succ();
+        assert_eq!(succ[0], vec![1], "arm 0 falls through to its re-entry arm");
+        assert_eq!(succ[1], vec![2], "arm 1 falls through to its re-entry arm");
+        assert!(
+            errors.is_empty(),
+            "a well-formed waterfall reports no drift: {errors:?}"
+        );
+    }
+
+    /// An `if` whose then-branch awaits and whose else-branch does not: both
+    /// branch continuations transition into the same join arm — the branch
+    /// merge shape `CfgGraph::succ` documents (`{then, else} → merge`), here
+    /// with the then-side continuation one hop further out because of its
+    /// suspension. Filling the join arm afterward (as the real caller would,
+    /// continuing the statement stream past the `if`) converges cleanly.
+    #[test]
+    fn test_lower_compound_if_wires_both_branches_into_join_and_converges() {
+        let mut program = bare_async_program();
+        let mut layout = frame::build_for(&mut program, 0, sp());
+        let mut ids = NodeIdAllocator::new(0);
+        let mut errors = Vec::new();
+        let mut seg = Segmenter::new(&mut layout, &mut program, &mut ids, sp(), &mut errors);
+
+        let cond = HirExpr::new(node(), sp(), HirType::Bool, HirExprKind::BoolLiteral(true));
+        let if_stmt = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: cond,
+                then_block: HirBlock::new(vec![await_stmt(0, 1)], sp()),
+                else_arm: Some(HirElse::Block(HirBlock::new(Vec::new(), sp()))),
+            }),
+            sp(),
+        );
+
+        let join = seg.lower_compound(if_stmt, 0);
+        assert_eq!(join, 1, "join is minted first, right after the entry arm");
+
+        // then-scratch (2) and else-scratch (4) are drained into their inline
+        // blocks and carry no predecessor edge (nothing transitions into a
+        // branch's own scratch arm); the post-await continuation (3) has
+        // exactly the scratch it suspended from as its predecessor; the join
+        // (1) has both branch continuations as predecessors.
+        assert_eq!(seg.graph.preds()[2], Vec::<usize>::new(), "then-scratch");
+        assert_eq!(seg.graph.preds()[4], Vec::<usize>::new(), "else-scratch");
+        assert_eq!(seg.graph.preds()[3], vec![2], "post-await continuation");
+        assert_eq!(
+            seg.graph.preds()[1],
+            vec![3, 4],
+            "join sees both branch continuations"
+        );
+
+        // The caller continues lowering past the `if` into the join arm —
+        // exactly what makes arm 1's content non-empty despite being a
+        // transition target.
+        seg.arms[0].push(return_none(sp()));
+        seg.arms[join].push(return_none(sp()));
+        let _ = seg.into_dispatch();
+        assert!(
+            errors.is_empty(),
+            "every transition target is filled: no drift reported: {errors:?}"
+        );
+    }
+
+    /// The former livelock hazard: a `__state = k` transition target the
+    /// statement stream never continues into. Before the debug_assert →
+    /// diagnostic hardening this arm silently vanished from the dispatch
+    /// chain in release builds (`into_dispatch`'s empty-arm skip has no way
+    /// to tell a legitimate scratch arm from a dropped reachable state), and
+    /// the runtime pump would loop forever re-entering a state with no arm.
+    /// `into_dispatch` now reports it as a typed E0001 instead of silently
+    /// dropping it — the compiler rejects the program rather than shipping a
+    /// binary that hangs.
+    #[test]
+    fn test_into_dispatch_reports_drift_when_a_targeted_arm_is_left_empty() {
+        let mut program = bare_async_program();
+        let mut layout = frame::build_for(&mut program, 0, sp());
+        let mut ids = NodeIdAllocator::new(0);
+        let mut errors = Vec::new();
+        let mut seg = Segmenter::new(&mut layout, &mut program, &mut ids, sp(), &mut errors);
+
+        let cond = HirExpr::new(node(), sp(), HirType::Bool, HirExprKind::BoolLiteral(true));
+        let if_stmt = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: cond,
+                then_block: HirBlock::new(vec![await_stmt(0, 1)], sp()),
+                else_arm: Some(HirElse::Block(HirBlock::new(Vec::new(), sp()))),
+            }),
+            sp(),
+        );
+        seg.lower_compound(if_stmt, 0);
+        seg.arms[0].push(return_none(sp()));
+        // The join arm (1) is never filled — the drift `into_dispatch` must
+        // catch instead of silently dropping the `__state == 1` case.
+
+        let dispatch = seg.into_dispatch();
+        assert!(
+            matches!(dispatch.kind, HirStmtKind::If(_)),
+            "still produces a well-formed dispatch chain, not a panic or a hang"
+        );
+        assert_eq!(
+            errors.len(),
+            1,
+            "the empty targeted join arm is reported exactly once: {errors:?}"
+        );
+        assert_eq!(errors[0].code, crate::error::ErrorCode::E0001);
+        assert!(errors[0].message.contains("left empty"));
+    }
+
+    /// `CfgGraph::add_edge` rejects a target index it never saw pushed
+    /// (`CfgError::EdgeNodeOutOfRange`); `record_edge` surfaces that as a
+    /// diagnostic rather than propagating a panic, so a segmenter bug that
+    /// somehow named an unminted arm is a reported compiler bug, not an ICE.
+    #[test]
+    fn test_record_edge_reports_out_of_range_target_instead_of_panicking() {
+        let mut program = bare_async_program();
+        let mut layout = frame::build_for(&mut program, 0, sp());
+        let mut ids = NodeIdAllocator::new(0);
+        let mut errors = Vec::new();
+        let mut seg = Segmenter::new(&mut layout, &mut program, &mut ids, sp(), &mut errors);
+
+        seg.record_edge(0, 7);
+
+        assert_eq!(
+            errors.len(),
+            1,
+            "an out-of-range edge is reported: {errors:?}"
+        );
+        assert_eq!(errors[0].code, crate::error::ErrorCode::E0001);
+    }
 }

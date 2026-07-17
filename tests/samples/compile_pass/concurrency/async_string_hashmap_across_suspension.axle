@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `async fn` × `HashMap<string, i64>` × forced rehash × owned keys.
+//
+// A string-keyed map is created before the first suspension, filled with forty
+// FRESHLY ALLOCATED keys between the suspensions (forcing a rehash), and probed
+// after the second. The map instance, its meta/keys/values buffers and every
+// owned key string all live in the coroutine frame across two resumes.
+//
+// Why the interaction is trapping: `i64ToString(i)` returns an OWNED string that
+// `put` parks in the map's key buffer. The map now owns it, so the coroutine's
+// per-turn owned-string bookkeeping must NOT free it at the suspension — while
+// the rehash simultaneously moves those same key pointers into a new buffer. A
+// key freed at a suspend edge makes the later probe miss (a wrong sum) or read
+// freed memory; a key freed twice at the rehash crashes.
+//
+// The read-back sum is exact, so a lost key is a wrong answer, not a near miss.
+//
+// exit codes:
+//  1 — the read-back sum disagreed (a key was lost across a rehash or a resume)
+
+use std::collections::HashMap;
+use std::text::i64ToString;
+
+async fn index(n : i32) : i32 {
+    let m : HashMap<string, i64> = new HashMap<string, i64>();
+    await Async::sleep(1);
+
+    for (i of 0..n) {
+        m.put(i64ToString(i as i64), (i * 2) as i64); // owned key parked in the map
+    }
+    await Async::sleep(1); // map + keys live in the frame across this suspension
+
+    if (m.size() != n) { return 0; }
+
+    let acc : i64 = 0;
+    for (i of 0..n) {
+        acc = acc + m.getOrDefault(i64ToString(i as i64), 0);
+    }
+    return acc as i32;
+}
+
+fn main() : i32 {
+    // Σ 2·i for i in 0..40 = 2 · 780 = 1560.
+    let r : i32 = await index(40);
+    if (r != 1560) { return 1; }
+    return 0;
+}

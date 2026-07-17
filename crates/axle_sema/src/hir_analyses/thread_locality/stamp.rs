@@ -181,7 +181,6 @@ mod tests {
     fn sp() -> Span {
         Span::new(0, 1)
     }
-
     fn dec_expr(id: u32, node: TypeId) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(id),
@@ -248,5 +247,287 @@ mod tests {
             panic!("expected a RefcountDec expression");
         };
         assert_eq!(*atomicity, RefcountAtomicity::Plain);
+    }
+    /// A proven thread-local class drops the atomic traffic.
+    #[test]
+    fn test_atomicity_for_thread_local_class_is_plain() {
+        let node = TypeId::new(3);
+        assert_eq!(
+            atomicity_for(Some(node), &HashSet::from([node])),
+            RefcountAtomicity::Plain
+        );
+    }
+
+    /// A class absent from the thread-local set escapes (or was never proven
+    /// not to), so it keeps the atomic path.
+    #[test]
+    fn test_atomicity_for_escaping_class_is_atomic() {
+        assert_eq!(
+            atomicity_for(Some(TypeId::new(3)), &HashSet::new()),
+            RefcountAtomicity::Atomic
+        );
+    }
+
+    /// The `None` frontier — a refcount node whose class sema could not
+    /// resolve. It names no class, so no proof applies to it and it MUST fall
+    /// to `Atomic`. Reading `None` as "not in the escaping set ⇒ promote"
+    /// would emit a non-atomic decrement on a value that may be shared across
+    /// threads: a torn count, a double free.
+    #[test]
+    fn test_atomicity_for_unresolved_class_id_is_atomic() {
+        // Even with a non-empty thread-local set, `None` resolves to nothing.
+        assert_eq!(
+            atomicity_for(None, &HashSet::from([TypeId::new(0), TypeId::new(3)])),
+            RefcountAtomicity::Atomic
+        );
+    }
+
+    /// A different class being thread-local says nothing about this one — the
+    /// lookup is per-class, not "the set is non-empty".
+    #[test]
+    fn test_atomicity_for_other_class_thread_local_stays_atomic() {
+        assert_eq!(
+            atomicity_for(Some(TypeId::new(1)), &HashSet::from([TypeId::new(0)])),
+            RefcountAtomicity::Atomic
+        );
+    }
+
+    /// A `RefcountDec` whose `class_id` is `None`, seeded with the WRONG
+    /// `Plain`: the stamper must reach it and write the conservative `Atomic`
+    /// back. Proves the `None` rule survives the walk, not just the helper.
+    #[test]
+    fn test_stamp_atomicity_unresolved_refcount_node_is_forced_atomic() {
+        let mut p = HirProgram::new();
+        let node = p.push_type(axle_hir::HirTypeDef::Class {
+            name: "Node".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        });
+        let mut dec = dec_expr(0, node);
+        let HirExprKind::RefcountDec {
+            class_id,
+            atomicity,
+            ..
+        } = &mut dec.kind
+        else {
+            panic!("expected a RefcountDec expression");
+        };
+        *class_id = None;
+        *atomicity = RefcountAtomicity::Plain;
+        p.push_function(axle_hir::HirFunction {
+            id: axle_hir::FunctionId::new(0),
+            name: "main".into(),
+            body: HirBlock::new(vec![HirStmt::new(HirStmtKind::Expression(dec), sp())], sp()),
+            span: sp(),
+            ..Default::default()
+        });
+
+        stamp_atomicity(&mut p, &HashSet::from([node]));
+
+        let HirStmtKind::Expression(e) = &p.functions[0].body.stmts[0].kind else {
+            panic!("expected an Expression statement");
+        };
+        let HirExprKind::RefcountDec { atomicity, .. } = &e.kind else {
+            panic!("expected a RefcountDec expression");
+        };
+        assert_eq!(*atomicity, RefcountAtomicity::Atomic);
+    }
+
+    /// A `RefcountDec` on a thread-local class gets the plain shape — the
+    /// positive direction through the walk, seeded with the wrong `Atomic` so
+    /// the assertion cannot pass on a default.
+    #[test]
+    fn test_stamp_atomicity_refcount_dec_thread_local_class_is_plain() {
+        let mut p = HirProgram::new();
+        let node = p.push_type(axle_hir::HirTypeDef::Class {
+            name: "Node".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        });
+        let mut dec = dec_expr(0, node);
+        let HirExprKind::RefcountDec { atomicity, .. } = &mut dec.kind else {
+            panic!("expected a RefcountDec expression");
+        };
+        *atomicity = RefcountAtomicity::Atomic;
+        p.push_function(axle_hir::HirFunction {
+            id: axle_hir::FunctionId::new(0),
+            name: "main".into(),
+            body: HirBlock::new(vec![HirStmt::new(HirStmtKind::Expression(dec), sp())], sp()),
+            span: sp(),
+            ..Default::default()
+        });
+
+        stamp_atomicity(&mut p, &HashSet::from([node]));
+
+        let HirStmtKind::Expression(e) = &p.functions[0].body.stmts[0].kind else {
+            panic!("expected an Expression statement");
+        };
+        let HirExprKind::RefcountDec { atomicity, .. } = &e.kind else {
+            panic!("expected a RefcountDec expression");
+        };
+        assert_eq!(*atomicity, RefcountAtomicity::Plain);
+    }
+
+    /// A `SharedAlloc` is a refcount site codegen looks up, so its class must
+    /// enter the universe even when no explicit inc/dec node names it —
+    /// otherwise the class could never be promoted.
+    #[test]
+    fn test_collect_universe_includes_shared_alloc_class() {
+        let mut p = HirProgram::new();
+        let node = p.push_type(axle_hir::HirTypeDef::Class {
+            name: "Node".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        });
+        let alloc = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::HeapShared(Box::new(HirType::User(node))),
+            HirExprKind::SharedAlloc(axle_hir::HirAllocation {
+                ty: node,
+                args: Vec::new(),
+                strategy: axle_hir::HirAllocStrategy::default(),
+            }),
+        );
+        p.push_function(axle_hir::HirFunction {
+            id: axle_hir::FunctionId::new(0),
+            name: "main".into(),
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Expression(alloc), sp())],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+
+        assert!(collect_universe(&p).contains(&node));
+    }
+
+    /// A class named only by a `Shared<D>` FIELD — with no refcount node
+    /// anywhere — is still in the universe: codegen resolves atomicity from the
+    /// value's class at the node-less sites (a closure capture, an env drop,
+    /// `try_unwrap`).
+    #[test]
+    fn test_collect_universe_includes_shared_field_class() {
+        let mut p = HirProgram::new();
+        let node = p.push_type(axle_hir::HirTypeDef::Class {
+            name: "Node".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        });
+        p.push_type(axle_hir::HirTypeDef::Class {
+            name: "Holder".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: vec![axle_hir::HirField {
+                name: "child".into(),
+                ty: HirType::HeapShared(Box::new(HirType::User(node))),
+                span: sp(),
+            }],
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        });
+
+        assert!(collect_universe(&p).contains(&node));
+    }
+
+    /// The universe's excluding direction: a plain (non-`Shared`) field names
+    /// no refcount site, so its class stays out. Without this the universe
+    /// would degenerate into "every class", and the `difference` that defines
+    /// `thread_local` would stamp classes codegen never looks up.
+    #[test]
+    fn test_collect_universe_excludes_plain_field_class() {
+        let mut p = HirProgram::new();
+        let node = p.push_type(axle_hir::HirTypeDef::Class {
+            name: "Node".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        });
+        p.push_type(axle_hir::HirTypeDef::Class {
+            name: "Holder".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: vec![axle_hir::HirField {
+                name: "child".into(),
+                // Owned, not Shared — no refcount traffic.
+                ty: HirType::HeapOwned(Box::new(HirType::User(node))),
+                span: sp(),
+            }],
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        });
+
+        assert!(!collect_universe(&p).contains(&node));
+    }
+
+    /// A `Weak<D>` field reaches `D` through the same `contains_shared_or_weak`
+    /// gate the `Shared<D>` field does — a weak count is refcount traffic too.
+    #[test]
+    fn test_collect_universe_includes_weak_field_class() {
+        let mut p = HirProgram::new();
+        let node = p.push_type(axle_hir::HirTypeDef::Class {
+            name: "Node".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        });
+        p.push_type(axle_hir::HirTypeDef::Class {
+            name: "Holder".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: vec![axle_hir::HirField {
+                name: "parent".into(),
+                ty: HirType::HeapWeak(Box::new(HirType::User(node))),
+                span: sp(),
+            }],
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        });
+
+        assert!(collect_universe(&p).contains(&node));
     }
 }

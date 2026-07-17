@@ -137,3 +137,134 @@ pub fn raise(class: &str, message: &str) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Clear both the test-mirror slot and the real thread-local exception
+    /// slot so each test starts from a known-empty state regardless of
+    /// what a previous test in the same thread left behind.
+    fn clear_state() {
+        AxleException::reset_last_raised();
+        // SAFETY: reads and clears only this thread's exception slot; no
+        // pointer returned by `axle_take_exception` is dereferenced.
+        unsafe {
+            if crate::exception::axle_has_exception() {
+                crate::exception::axle_take_exception();
+            }
+        }
+    }
+
+    #[test]
+    fn test_raise_sets_last_raised_and_arms_the_exception_slot() {
+        clear_state();
+        raise("ExceptionMirrorProbeA", "boom");
+        assert_eq!(
+            AxleException::last_raised(),
+            Some(("ExceptionMirrorProbeA".to_string(), "boom".to_string()))
+        );
+        // SAFETY: a read-only poll of this thread's exception slot.
+        assert!(
+            unsafe { crate::exception::axle_has_exception() },
+            "raise must arm the real exception slot, not only the test mirror"
+        );
+        clear_state();
+    }
+
+    #[test]
+    fn test_reset_last_raised_clears_the_mirror() {
+        clear_state();
+        raise("ExceptionMirrorProbeB", "boom");
+        assert!(AxleException::last_raised().is_some());
+        AxleException::reset_last_raised();
+        assert_eq!(AxleException::last_raised(), None);
+        clear_state();
+    }
+
+    #[test]
+    fn test_last_raised_reflects_only_the_most_recent_raise() {
+        clear_state();
+        raise("ExceptionMirrorProbeC", "first");
+        raise("ExceptionMirrorProbeC", "second");
+        assert_eq!(
+            AxleException::last_raised(),
+            Some(("ExceptionMirrorProbeC".to_string(), "second".to_string()))
+        );
+        clear_state();
+    }
+
+    /// The test-mirror stores the message the caller passed in — the raw,
+    /// pre-truncation bytes — even though the actual delivered exception
+    /// message is NUL-truncated at the throw boundary. A regression that
+    /// moved the mirror's `set` call after the truncation would silently
+    /// hide interior-NUL bugs from every test that asserts against
+    /// `last_raised()`.
+    #[test]
+    fn test_last_raised_mirrors_the_raw_message_before_nul_truncation() {
+        clear_state();
+        raise("ExceptionMirrorProbeD", "abc\0def");
+        assert_eq!(
+            AxleException::last_raised(),
+            Some(("ExceptionMirrorProbeD".to_string(), "abc\0def".to_string()))
+        );
+        clear_state();
+    }
+
+    #[test]
+    fn test_io_exception_uses_the_io_exception_class_name() {
+        clear_state();
+        AxleException::io_exception("disk full");
+        let (class, msg) = AxleException::last_raised().expect("io_exception must raise");
+        assert_eq!(class, axle_common::lang::exception_name::IO_EXCEPTION);
+        assert_eq!(msg, "disk full");
+        clear_state();
+    }
+
+    #[test]
+    fn test_parse_exception_uses_the_parse_exception_class_name() {
+        clear_state();
+        AxleException::parse_exception("bad token");
+        let (class, msg) = AxleException::last_raised().expect("parse_exception must raise");
+        assert_eq!(class, axle_common::lang::exception_name::PARSE_EXCEPTION);
+        assert_eq!(msg, "bad token");
+        clear_state();
+    }
+
+    #[test]
+    fn test_no_such_element_uses_the_no_such_element_class_name() {
+        clear_state();
+        AxleException::no_such_element("empty iterator");
+        let (class, _) = AxleException::last_raised().expect("no_such_element must raise");
+        assert_eq!(class, axle_common::lang::exception_name::NO_SUCH_ELEMENT);
+        clear_state();
+    }
+
+    #[test]
+    fn test_index_out_of_bounds_uses_the_index_out_of_bounds_class_name() {
+        clear_state();
+        AxleException::index_out_of_bounds("index 5 len 3");
+        let (class, _) = AxleException::last_raised().expect("index_out_of_bounds must raise");
+        assert_eq!(
+            class,
+            axle_common::lang::exception_name::INDEX_OUT_OF_BOUNDS
+        );
+        clear_state();
+    }
+
+    #[test]
+    fn test_file_not_found_formats_the_path_into_the_message() {
+        clear_state();
+        AxleException::file_not_found("/tmp/missing.axle");
+        let (class, msg) = AxleException::last_raised().expect("file_not_found must raise");
+        assert_eq!(class, axle_common::lang::exception_name::FILE_NOT_FOUND);
+        assert_eq!(msg, "File not found: /tmp/missing.axle");
+        clear_state();
+    }
+
+    #[test]
+    fn test_last_raised_is_none_when_nothing_has_been_raised() {
+        clear_state();
+        assert_eq!(AxleException::last_raised(), None);
+    }
+}

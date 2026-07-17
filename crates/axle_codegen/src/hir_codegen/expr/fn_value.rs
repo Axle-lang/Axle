@@ -36,7 +36,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     fid: FunctionId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let code = code_pointer(cg, fid)?;
-    let null_env = cg.opaque_ptr_type().const_null();
+    let null_env = cg.ir().const_null();
     // Both halves are constants (a function address + a null pointer),
     // so the fat value is a constant aggregate — no builder instruction.
     let fat = cg

@@ -1047,6 +1047,266 @@ fn reclaim_slot_none_emits_no_control_flow() {
     );
 }
 
+/// Field access at index 0 must NOT emit a `getelementptr` at all — the
+/// per-block GEP cache (`cached_struct_field_gep`) special-cases index 0
+/// as the identity mapping (a struct's field 0 sits at its base address),
+/// so `obj.x` returns the receiver pointer directly. This is the twin of
+/// [`field_access_nonzero_index_emits_struct_gep`]; together they lock
+/// the field-index-0 fast path from silently regressing into an
+/// always-GEP shape.
+#[test]
+fn field_access_zero_index_skips_gep() {
+    let ir = compile_field_access_ir(3, 0);
+    assert!(
+        !ir.contains("f.0 ="),
+        "field index 0 must be the identity (receiver == field-0 address), no `f.0` GEP — IR:\n{}",
+        ir,
+    );
+    assert!(
+        ir.contains("%f.load = load i32, ptr %recv.tmp"),
+        "field index 0 must load directly off the receiver pointer, no intermediate GEP — IR:\n{}",
+        ir,
+    );
+}
+
+/// Field access at a non-zero index must emit an exact
+/// `getelementptr inbounds %T.Point3, ptr %recv.tmp, i32 0, i32 <index>`
+/// against the struct's own field index — not index 0, and not the
+/// receiver's raw pointer. A regression that always read index 0 (or
+/// forgot the class's `__type_id` header shift) would read the wrong
+/// field's bytes silently; this locks the exact index in the emitted
+/// GEP text.
+#[test]
+fn field_access_nonzero_index_emits_struct_gep() {
+    let ir = compile_field_access_ir(3, 2);
+    assert!(
+        ir.contains("%f.2 = getelementptr inbounds nuw %T.Point3, ptr %recv.tmp, i32 0, i32 2"),
+        "field index 2 must GEP field 2 of %T.Point3 off the receiver — IR:\n{}",
+        ir,
+    );
+    assert!(
+        ir.contains("%f.load = load i32, ptr %f.2"),
+        "field index 2 must load through the field-2 GEP, not the receiver directly — IR:\n{}",
+        ir,
+    );
+}
+
+/// Build `struct Point3 { f0, f1, f2 : i32 }`, spill the struct-init
+/// receiver to a pointer (`recv.tmp`, the by-value receiver spill every
+/// field read goes through), and return `fn f() : i32 { return
+/// <spilled receiver>.field[index]; }`'s IR text. `field_count` and
+/// `index` are parameterised so both the identity fast path (index 0)
+/// and the real-GEP path (index > 0) share one builder.
+fn compile_field_access_ir(field_count: usize, index: u32) -> String {
+    let fields: Vec<HirField> = (0..field_count)
+        .map(|i| HirField {
+            name: format!("f{i}"),
+            ty: HirType::I32,
+            span: Span::dummy(),
+        })
+        .collect();
+    let mut hir = HirProgram::new();
+    let point_id = hir.add_type(HirTypeDef::Struct {
+        name: "Point3".into(),
+        fields,
+        implements: vec![],
+        methods: vec![],
+        span: Span::dummy(),
+    });
+    let inits: Vec<HirFieldInit> = (0..field_count)
+        .map(|i| HirFieldInit {
+            index: i as u32,
+            value: int((i as i64 + 1) * 10),
+            span: Span::dummy(),
+        })
+        .collect();
+    let init = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::User(point_id),
+        HirExprKind::StructInit(axle_hir::HirStructInit {
+            ty: point_id,
+            fields: inits,
+            name_span: Span::dummy(),
+        }),
+    );
+    let field_read = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Field(axle_hir::HirFieldExpr {
+            receiver: Box::new(init),
+            index,
+            origin: point_id,
+            load_attrs: Default::default(),
+        }),
+    );
+    let f = HirFunction {
+        name: "f".into(),
+        return_type: HirType::I32,
+        body: HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(field_read)),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    hir.push_function(f);
+    let ctx = Context::create();
+    let module = compile_hir_to_module(&hir, &ctx, "t").expect("field access must compile");
+    module.verify().expect("emitted IR must verify");
+    module.print_to_string().to_string()
+}
+
+/// `obj?.field` (`safe_field`) over a nullable pointer-shaped field must
+/// emit the documented null-guarded diamond: an `is_null` test, a null
+/// branch that leaves the pre-zeroed slot alone, a load branch that GEPs
+/// and loads and stores into the slot, and a merge block that reloads
+/// it.
+///
+/// Exercises every named label the doc comment promises, in one pass —
+/// a lowering that collapsed the diamond (e.g. always taking the load
+/// branch) would drop one of these labels.
+#[test]
+fn safe_field_null_guarded_diamond_has_every_block() {
+    use axle_hir::{HirParameter, LoadAbiAttrs, ParamId};
+    let mut hir = HirProgram::new();
+    let ptr_i32 = HirType::Ptr(Some(Box::new(HirType::I32)));
+    let node_id = hir.add_type(HirTypeDef::Struct {
+        name: "Node".into(),
+        fields: vec![HirField {
+            name: "next".into(),
+            ty: ptr_i32.clone(),
+            span: Span::dummy(),
+        }],
+        implements: vec![],
+        methods: vec![],
+        span: Span::dummy(),
+    });
+    let recv = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::Ptr(Some(Box::new(HirType::User(node_id)))),
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let safe_read = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::Nullable(Box::new(ptr_i32.clone())),
+        HirExprKind::SafeField(axle_hir::HirFieldExpr {
+            receiver: Box::new(recv),
+            index: 0,
+            origin: node_id,
+            load_attrs: LoadAbiAttrs::default(),
+        }),
+    );
+    let f = HirFunction {
+        name: "g".into(),
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "n".into(),
+            ty: HirType::Ptr(Some(Box::new(HirType::User(node_id)))),
+            ..Default::default()
+        }],
+        return_type: HirType::Nullable(Box::new(ptr_i32)),
+        body: HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(safe_read)),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    hir.push_function(f);
+    let ctx = Context::create();
+    let module = compile_hir_to_module(&hir, &ctx, "t").expect("safe_field must compile");
+    module.verify().expect("emitted IR must verify");
+    let ir = module.print_to_string().to_string();
+    for label in ["safe.isnull", "safe.null", "safe.load", "safe.merge"] {
+        assert!(
+            ir.contains(label),
+            "safe_field diamond must contain the `{label}` block — IR:\n{}",
+            ir,
+        );
+    }
+    assert!(
+        ir.contains("icmp eq ptr"),
+        "safe_field must test the receiver against null — IR:\n{}",
+        ir,
+    );
+}
+
+/// Error case (CONV-033): `?.` on a field whose inner type is a scalar
+/// (not pointer-shaped) must surface `Unsupported`, not a wrong-width
+/// load. `Nullable<T>` lowers to `opaque_ptr`, so a value-primitive
+/// field has no nullable representation to null-guard into.
+#[test]
+fn safe_field_non_pointer_inner_is_unsupported_error() {
+    use axle_hir::{HirParameter, LoadAbiAttrs, ParamId};
+    let mut hir = HirProgram::new();
+    let node_id = hir.add_type(HirTypeDef::Struct {
+        name: "Scalar".into(),
+        fields: vec![HirField {
+            name: "v".into(),
+            ty: HirType::I32,
+            span: Span::dummy(),
+        }],
+        implements: vec![],
+        methods: vec![],
+        span: Span::dummy(),
+    });
+    let recv = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::Ptr(Some(Box::new(HirType::User(node_id)))),
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let safe_read = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::Nullable(Box::new(HirType::I32)),
+        HirExprKind::SafeField(axle_hir::HirFieldExpr {
+            receiver: Box::new(recv),
+            index: 0,
+            origin: node_id,
+            load_attrs: LoadAbiAttrs::default(),
+        }),
+    );
+    let f = HirFunction {
+        name: "g".into(),
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "n".into(),
+            ty: HirType::Ptr(Some(Box::new(HirType::User(node_id)))),
+            ..Default::default()
+        }],
+        return_type: HirType::Nullable(Box::new(HirType::I32)),
+        body: HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(safe_read)),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    hir.push_function(f);
+    let ctx = Context::create();
+    let errs = compile_hir_to_module(&hir, &ctx, "t")
+        .expect_err("safe_field on a scalar field must be rejected");
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e, crate::error::CodegenError::Unsupported { .. })),
+        "safe_field on a non-pointer inner type must be a typed Unsupported error — got {errs:?}"
+    );
+}
+
 /// Error case (CONV-033): indexing a receiver that peels to no element
 /// type (here a bare `i32`) must surface the
 /// `index_receiver_not_indexable` internal error rather than panicking.

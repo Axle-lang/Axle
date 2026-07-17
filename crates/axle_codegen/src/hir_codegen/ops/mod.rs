@@ -238,7 +238,11 @@ fn bool_trunc_source(int_v: inkwell::values::IntValue) -> Option<inkwell::values
     if inst.get_opcode() != InstructionOpcode::Trunc {
         return None;
     }
-    let src = ctx::llvm_helpers::operand_value(inst.get_operand(0)?)?.into_int_value();
+    let src = expect_int(
+        ctx::llvm_helpers::operand_value(inst.get_operand(0)?)?,
+        "trunc-to-i1 source operand is an integer",
+    )
+    .ok()?;
     (src.get_type().get_bit_width() == 8).then_some(src)
 }
 

@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 1
+// `INT_MIN % -1` is the trap everyone forgets.
+//
+// The mathematical remainder is `0`, which tempts a peephole into folding
+// `x % -1 -> 0` unconditionally. LLVM's `srem INT_MIN, -1` is poison all the
+// same — it shares the quotient's overflow — so the guard's `divisor == -1 &&
+// dividend == INT_MIN` clause covers `%` exactly as it covers `/`, and this
+// must trap (exit 1).
+//
+// The operands are opaque heap `i32[]` loads, so neither the divisor proof nor
+// the constant-divisor strength reduction sees the `-1`. Reaching `return 5`
+// means the clause was applied to `/` but not to `%`.
+fn main() : i32 {
+    let xs : i32[] = [1];
+    let one : i32 = xs[0];
+    let lo : i32 = (0 - 2147483647 - 1) * one;
+    let m : i32 = 0 - one;
+    let r : i32 = lo % m;
+    if (r != 0) { return 2; }
+    return 5;
+}

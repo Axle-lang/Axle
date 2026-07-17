@@ -202,17 +202,209 @@ pub fn float_intrinsic_no_value(intrinsic: impl std::fmt::Display) -> String {
     format!("{}: LLVM intrinsic returned void unexpectedly", intrinsic)
 }
 
-/// `__string_byte_len` lowering invoked outside an active basic
-/// block — the inkwell builder had no insertion point. Means a
-/// previous codegen step left the builder un-positioned; the
-/// strlen CFG can't be attached anywhere.
-pub const STRLEN_NO_INSERT_BLOCK: &str = "__string_byte_len: builder has no active insert block";
-
 /// `timeout` lowering needed the current basic block for its phi
 /// incoming edge but the builder had no insertion point.
 pub const AWAIT_TIMEOUT_NO_INSERT_BLOCK: &str = "timeout: builder has no active insert block";
 
-/// `__string_byte_len`'s active insert block had no parent
-/// function — a free-standing block that isn't owned by any LLVM
-/// function. Can't append the strlen sub-blocks without a parent.
-pub const STRLEN_NO_PARENT_FN: &str = "__string_byte_len: insert block has no parent function";
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_no_system_signature_embeds_the_builtin_name() {
+        assert_eq!(no_system_signature("now"), "no system signature for `now`");
+    }
+
+    #[test]
+    fn test_system_fn_returned_void_embeds_the_builtin_name() {
+        assert_eq!(
+            system_fn_returned_void("cwd"),
+            "stdlib system fn `cwd` returned void unexpectedly"
+        );
+    }
+
+    #[test]
+    fn test_builtin_id_out_of_range_embeds_the_id() {
+        assert_eq!(
+            builtin_id_out_of_range(42),
+            "BuiltinId(42) not in the BUILTINS table"
+        );
+    }
+
+    #[test]
+    fn test_builtin_name_unregistered_embeds_the_name() {
+        assert_eq!(
+            builtin_name_unregistered("frobnicate"),
+            "builtin `frobnicate` has no entry in the BUILTINS table"
+        );
+    }
+
+    #[test]
+    fn test_builtin_arity_embeds_id_arity_and_argument_count() {
+        assert_eq!(
+            builtin_arity(3, axle_codegen_kernel::Arity::Exact(2), 5),
+            "BuiltinId(3) arity mismatch: Exact(2) does not accept 5 argument(s)"
+        );
+    }
+
+    #[test]
+    fn test_print_unsupported_hir_type_embeds_debug_form() {
+        assert_eq!(
+            print_unsupported_hir_type(axle_hir::HirType::Bool),
+            "print: unsupported HIR type Bool"
+        );
+    }
+
+    #[test]
+    fn test_match_arm_pattern_unsupported_embeds_what() {
+        assert_eq!(
+            match_arm_pattern_unsupported("nested tuple pattern"),
+            "match arm pattern — nested tuple pattern"
+        );
+    }
+
+    #[test]
+    fn test_spawn_return_type_unsupported_embeds_debug_form() {
+        assert_eq!(
+            spawn_return_type_unsupported(axle_hir::HirType::Bool),
+            "spawn return type not yet supported: Bool"
+        );
+    }
+
+    #[test]
+    fn test_await_cannot_produce_embeds_debug_form() {
+        assert_eq!(
+            await_cannot_produce(axle_hir::HirType::Bool),
+            "await cannot yet produce Bool"
+        );
+    }
+
+    #[test]
+    fn test_hash_key_unsupported_ty_embeds_debug_form() {
+        assert_eq!(
+            hash_key_unsupported_ty(axle_hir::HirType::F64),
+            "hash_key: unsupported key type F64"
+        );
+    }
+
+    #[test]
+    fn test_compare_unsupported_ty_embeds_debug_form() {
+        assert_eq!(
+            compare_unsupported_ty(axle_hir::HirType::Bool),
+            "compare: unsupported operand type Bool"
+        );
+    }
+
+    #[test]
+    fn test_sort_key_unsupported_ty_embeds_debug_form() {
+        assert_eq!(
+            sort_key_unsupported_ty(axle_hir::HirType::String),
+            "sortKey: unsupported operand type String"
+        );
+    }
+
+    /// [`compare_unsupported_ty`] and [`sort_key_unsupported_ty`] both
+    /// describe "unsupported operand type" at two different call sites
+    /// (three-way compare vs radix sort key) — a search-and-replace on
+    /// one must not silently make the other say the same thing, which
+    /// would blur which dispatcher actually rejected the type.
+    #[test]
+    fn test_compare_and_sort_key_messages_are_distinct() {
+        assert_ne!(
+            compare_unsupported_ty(axle_hir::HirType::Bool),
+            sort_key_unsupported_ty(axle_hir::HirType::Bool)
+        );
+    }
+
+    #[test]
+    fn test_bit_intrinsic_no_value_embeds_intrinsic_name() {
+        assert_eq!(
+            bit_intrinsic_no_value("cttz_i32"),
+            "cttz_i32: LLVM intrinsic returned void unexpectedly"
+        );
+    }
+
+    #[test]
+    fn test_bit_intrinsic_width_mismatch_embeds_both_widths() {
+        assert_eq!(
+            bit_intrinsic_width_mismatch("ctlz_i64", 32, 64),
+            "ctlz_i64: operand width 32 does not match intrinsic width 64"
+        );
+    }
+
+    #[test]
+    fn test_float_intrinsic_arity_embeds_the_got_count() {
+        assert_eq!(
+            float_intrinsic_arity("llvm.sqrt.f64", 2),
+            "llvm.sqrt.f64: expected 1 argument, got 2"
+        );
+    }
+
+    #[test]
+    fn test_float_intrinsic_operand_not_f64_embeds_intrinsic_name() {
+        assert_eq!(
+            float_intrinsic_operand_not_f64("llvm.sqrt.f64"),
+            "llvm.sqrt.f64: operand is not f64"
+        );
+    }
+
+    #[test]
+    fn test_float_intrinsic_no_value_embeds_intrinsic_name() {
+        assert_eq!(
+            float_intrinsic_no_value("llvm.sqrt.f64"),
+            "llvm.sqrt.f64: LLVM intrinsic returned void unexpectedly"
+        );
+    }
+
+    #[test]
+    fn test_await_timeout_no_insert_block_const_text() {
+        assert_eq!(
+            AWAIT_TIMEOUT_NO_INSERT_BLOCK,
+            "timeout: builder has no active insert block"
+        );
+    }
+
+    /// The native-return-value diagnostics (`HASH_KEY_NATIVE_NO_VALUE`,
+    /// `COMPARE_STRING_NATIVE_NO_VALUE`, `STRING_EQ_NATIVE_NO_VALUE`) and
+    /// `CMP_STRINGS_ORDERED_UNSUPPORTED` each name a distinct dispatcher —
+    /// collapsing any pair to the same text would blur which stdlib call
+    /// site actually failed in a bug report.
+    #[test]
+    fn test_native_call_site_consts_are_pairwise_distinct() {
+        let consts = [
+            HASH_KEY_NATIVE_NO_VALUE,
+            COMPARE_STRING_NATIVE_NO_VALUE,
+            STRING_EQ_NATIVE_NO_VALUE,
+            CMP_STRINGS_ORDERED_UNSUPPORTED,
+        ];
+        for i in 0..consts.len() {
+            for j in (i + 1)..consts.len() {
+                assert_ne!(consts[i], consts[j], "consts at {i} and {j} collide");
+            }
+        }
+    }
+
+    /// The eight `VECTOR_BUILTIN_*` / `VECTOR_SHUFFLE_*` / `VECTOR_DIV_*`
+    /// consts each diagnose a distinct sema↔codegen drift in the vector
+    /// pipeline — pairwise distinctness is what makes each one point a
+    /// bug report at the right lowering site instead of a generic
+    /// "something about vectors broke".
+    #[test]
+    fn test_vector_builtin_consts_are_pairwise_distinct() {
+        let consts = [
+            VECTOR_BUILTIN_UNSUPPORTED_OP,
+            VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA,
+            VECTOR_SHUFFLE_MASK_NOT_VECTOR,
+            VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED,
+            VECTOR_BUILTIN_NO_BASIC_VALUE,
+            VECTOR_DIV_GUARD_NO_REDUCE_VALUE,
+            VECTOR_BUILTIN_BAD_LANE_TYPE,
+            VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA,
+        ];
+        for i in 0..consts.len() {
+            for j in (i + 1)..consts.len() {
+                assert_ne!(consts[i], consts[j], "consts at {i} and {j} collide");
+            }
+        }
+    }
+}

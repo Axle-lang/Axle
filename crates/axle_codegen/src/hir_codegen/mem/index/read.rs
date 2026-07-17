@@ -48,7 +48,7 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     // Attach the `!range` implied by the HIR element type (Bool → i8
     // [0,2) ; Char → i32 [0,0x110000)). The dispatcher is the single
     // source of bounds — bool/char are not hand-wired here.
-    range_md::attach_for_hir_load(cg.context, raw, result_ty);
+    range_md::attach_for_hir_load(cg.context, raw, result_ty)?;
     // Seed the forwarding cache so a second read of the same SSA
     // GEP in the same block hits without going through the load.
     // Use the load-side seeder which doesn't invalidate the entries

@@ -1,0 +1,75 @@
+// EXPECTED_EXIT: 0
+// CROSSING: per-iteration arena scoping × a loop × a stdlib collection that
+// OUTLIVES every iteration.
+//
+// Each turn allocates two short-lived objects that qualify for the arena's
+// per-iteration mark/reset, and then pushes a SCALAR derived from them into an
+// `ArrayList<i64>` that lives for the whole function. So the arena reclaims the
+// objects at the end of every turn while the list keeps growing across turns —
+// the two lifetimes are deliberately interleaved and must not touch.
+//
+// Why the interaction is trapping: `arena_for_of_per_iteration.axle` resets an
+// arena in a loop that owns nothing else. Add a collection and the question
+// becomes: does `loop_arena_scope::body_qualifies` still hold when the body also
+// calls into a stdlib method that heap-allocates? The list's `__growTo` runs
+// `libc_malloc` INSIDE the arena scope — if the arena mark/reset were to reclaim
+// that buffer, the list would read freed memory on the next turn. Only a scalar
+// escapes the iteration, so the loop must still qualify AND the list must be
+// untouched by the reset.
+//
+// The list is read back after the loop, so a reset that reclaimed the backing
+// buffer surfaces as wrong data rather than staying invisible.
+//
+// exit codes:
+//  1 — the list lost elements
+//  2 — the in-loop accumulator is wrong
+//  3 — the read-back disagrees with the in-loop accumulator
+//  4 — a specific element did not survive the arena resets
+
+use std::collections::ArrayList;
+
+class Wrap {
+    value : i64;
+
+    constructor(v : i64) {
+        self.value = v;
+    }
+}
+
+// Reads scalars out of its arguments and stores no reference, so it owns
+// nothing and carries no destructor — the preconditions for its arguments to be
+// arena-promotable.
+class Pair {
+    n : i64;
+
+    constructor(a : Wrap, b : Wrap) {
+        self.n = a.value + b.value;
+    }
+}
+
+fn main() : i32 {
+    let l : ArrayList<i64> = new ArrayList<i64>();
+    let acc : i64 = 0;
+    let n : i64 = 16;
+
+    for (i of 0 as i64..n) {
+        // `cur` escapes its block as a borrowed ctor argument → arena, not stack.
+        let cur : Wrap = new Wrap(i * 3);
+        let p : Pair = new Pair(cur, cur);
+        acc = acc + p.n;
+        l.add(p.n); // only a scalar leaves the iteration
+    }
+
+    if (l.size() != 16) { return 1; }
+
+    // p.n = 2 · 3i = 6i. Σ over i = 0..15: 6 · 120 = 720.
+    if (acc != 720) { return 2; }
+
+    let readBack : i64 = 0;
+    for (i of 0..16) {
+        readBack = readBack + (l.get(i) ?? 0);
+    }
+    if (readBack != acc) { return 3; }
+    if (l.get(15) != 90) { return 4; } // 6 · 15
+    return 0;
+}

@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// The frontier of the power-of-two remainder shortcut: `% 4` is NOT `& 3`.
+//
+// The mask is the unsigned remainder. The signed one follows the sign of the
+// DIVIDEND, so the two diverge on every negative input that is not an exact
+// multiple:
+//
+//   -7 & 3 ==  1  but  -7 % 4 == -3
+//   -9 & 3 ==  3  but  -9 % 4 == -1
+//
+// The masked answer is not merely a different representative of the same
+// congruence class — it has the wrong sign, so any code that branches on
+// `x % 4 == 0` still works while code that branches on `x % 4 < 0` silently
+// stops. `-8` is the exact multiple where mask and remainder agree, included so
+// the sample cannot pass on the easy inputs alone.
+//
+// The dividends are opaque heap loads, so the signed remainder is emitted
+// rather than folded.
+fn main() : i32 {
+    let xs : i32[] = [0 - 7, 0 - 8, 0 - 9, 7];
+    let a : i32 = xs[0];
+    let b : i32 = xs[1];
+    let c : i32 = xs[2];
+    let d : i32 = xs[3];
+
+    if (a % 4 != 0 - 3) { return 1; }
+    if (b % 4 != 0) { return 2; }
+    if (c % 4 != 0 - 1) { return 3; }
+    if (d % 4 != 3) { return 4; }
+    return 0;
+}

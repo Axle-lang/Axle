@@ -35,7 +35,9 @@ pub(super) fn match_enum_variant<'ctx, 'hir>(
         aggregates::unwrap_enum_tag(cg, scrutinee)?,
         "enum scrutinee tag is an integer",
     )?;
-    let disc = tag.get_type().const_int(discriminant as u64, false);
+    let disc = cg
+        .ir()
+        .const_int_of(tag.get_type(), discriminant as u64, false);
     let matched = cg
         .ir()
         .int_compare(inkwell::IntPredicate::EQ, tag, disc, labels::LL_MATCH_EQ)?;

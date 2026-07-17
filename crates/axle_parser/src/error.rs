@@ -100,4 +100,46 @@ mod tests {
         assert_eq!(error.message, "test error");
         assert_eq!(error.hint, Some("try this".to_string()));
     }
+
+    #[test]
+    fn test_parse_error_with_label_appends_secondary_span() {
+        let error = ParseError::new("missing `}`", Span::new(20, 21))
+            .with_label(Span::new(0, 1), "opening `{` here");
+        assert_eq!(error.labels.len(), 1);
+        assert_eq!(error.labels[0].0, Span::new(0, 1));
+        assert_eq!(error.labels[0].1, "opening `{` here");
+        // The primary span is untouched by attaching a label.
+        assert_eq!(error.span, Span::new(20, 21));
+    }
+
+    #[test]
+    fn test_lex_errors_to_parse_error_single_error_keeps_its_own_span() {
+        let errors = vec![LexError::new("bad char".to_string(), Span::new(5, 6))];
+        let err = lex_errors_to_parse_error(errors, Span::new(0, 0));
+        assert_eq!(err.message, "bad char");
+        assert_eq!(err.span, Span::new(5, 6));
+    }
+
+    #[test]
+    fn test_lex_errors_to_parse_error_multiple_errors_aggregates_messages() {
+        let errors = vec![
+            LexError::new("first".to_string(), Span::new(1, 2)),
+            LexError::new("second".to_string(), Span::new(3, 4)),
+        ];
+        let err = lex_errors_to_parse_error(errors, Span::new(0, 0));
+        assert!(err.message.contains("first"));
+        assert!(err.message.contains("second"));
+        // The aggregate is reported at the FIRST error's span.
+        assert_eq!(err.span, Span::new(1, 2));
+    }
+
+    #[test]
+    fn test_lex_errors_to_parse_error_empty_uses_fallback_span() {
+        // No positioned lexer error at all (a defensive case the caller
+        // must still be able to render): the fallback span carries a real
+        // source position instead of `Span::dummy()`.
+        let err = lex_errors_to_parse_error(Vec::new(), Span::new(7, 9));
+        assert_eq!(err.span, Span::new(7, 9));
+        assert!(!err.message.is_empty());
+    }
 }

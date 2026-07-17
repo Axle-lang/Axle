@@ -76,18 +76,15 @@ fn shared_strong_field<'ctx, 'hir>(
     label: &str,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let offset: i64 = -(SHARED_HEADER_SIZE as i64);
-    let off = cg.context.i64_type().const_int(offset as u64, true);
+    let off = cg.ir().const_i64(offset);
     // SAFETY: `user_ptr` originates from `axle_shared_alloc`, which places a
     // `SHARED_HEADER_SIZE`-byte header immediately before it; the `strong`
     // AtomicU32 is the first header field (offset 0), so
     // `user_ptr - SHARED_HEADER_SIZE` addresses the strong count and stays
-    // within the allocation. inkwell's `build_gep` is `unsafe` only as an API
-    // boundary — it emits a non-dereferencing address computation.
-    Ok(unsafe {
-        cg.mcg
-            .builder
-            .build_gep(cg.context.i8_type(), user_ptr, &[off], label)?
-    })
+    // within the allocation — the `inbounds` obligation `byte_gep` carries.
+    // `byte_gep` is `unsafe` only as an inkwell API boundary; it emits a
+    // non-dereferencing byte-granular address computation.
+    Ok(unsafe { cg.ir().byte_gep(user_ptr, off, label)? })
 }
 
 /// `atomicrmw add … monotonic` — the cross-thread-safe increment, a
@@ -409,7 +406,7 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     // the hot dec path. The `RuntimeErrorGuard` profile `(1, 1000)` puts
     // the weight on the false (continue) edge — the same cold-when-true
     // shape the inc/dec overflow guards in this file already carry.
-    branch_weights::attach(cg.context, drop_br, BranchProfile::RuntimeErrorGuard);
+    branch_weights::attach(cg.context, drop_br, BranchProfile::RuntimeErrorGuard)?;
 
     cg.ir().position(drop_bb);
     // Acquire fence on the last-drop edge, mirroring the runtime's

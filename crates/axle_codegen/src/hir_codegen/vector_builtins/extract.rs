@@ -26,9 +26,6 @@ pub(super) fn lower_extract<'ctx, 'hir>(
         "lane-extract receiver is a vector",
     )?;
     let idx = cg.lower_int(&args[1])?;
-    let elem = cg
-        .mcg
-        .builder
-        .build_extract_element(v, idx, labels::LL_VEC_EXTRACT)?;
+    let elem = cg.ir().extract_element(v, idx, labels::LL_VEC_EXTRACT)?;
     Ok(elem)
 }

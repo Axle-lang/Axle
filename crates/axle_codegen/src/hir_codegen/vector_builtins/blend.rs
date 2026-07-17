@@ -36,10 +36,7 @@ pub(super) fn lower_select<'ctx, 'hir>(
     let cmp =
         cg.ir()
             .vector_int_compare(IntPredicate::NE, mask_vec, zero, labels::LL_VEC_SELECT)?;
-    let blended = cg
-        .mcg
-        .builder
-        .build_select(cmp, a_vec, b_vec, labels::LL_VEC_SELECT)?;
+    let blended = cg.ir().select(cmp, a_vec, b_vec, labels::LL_VEC_SELECT)?;
     let want = vec_llvm_ty(cg, shape)?;
     if blended.get_type() != want.into() {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
@@ -74,9 +71,8 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
     let want = vec_llvm_ty(cg, shape)?;
     let undef = want.get_undef();
     let out = cg
-        .mcg
-        .builder
-        .build_shuffle_vector(v_in, undef, mask, labels::LL_VEC_SHUFFLE)?;
+        .ir()
+        .shuffle_vector(v_in, undef, mask, labels::LL_VEC_SHUFFLE)?;
     // Symmetric with `lower_select`: LLVM derives the shuffle result
     // width from the index mask, so a mask whose lane count drifts from
     // `shape` would silently yield the wrong vector width.
@@ -184,6 +180,129 @@ mod tests {
         assert!(
             ir.contains("<4 x float>"),
             "select must compile to a verifiable f32x4 result — IR:\n{ir}"
+        );
+    }
+
+    /// `f32x4.shuffle(v, indices)` — `indices` must be a constant
+    /// `<4 x i32>` vector for LLVM's `shufflevector`. The source vector
+    /// `v` is a runtime parameter (a constant source would let LLVM's
+    /// own constant folder collapse the whole shuffle away), so the
+    /// emitted IR must retain a real `shufflevector` instruction and
+    /// the module must verify.
+    #[test]
+    fn test_lower_shuffle_const_mask_emits_shufflevector() {
+        let f32x4 = VectorShape::new(VectorElem::F32, 4);
+        let mask_shape = f32x4.integer_mask();
+        let mask = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            mask_shape.vec(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::VectorBuiltin {
+                    shape: mask_shape,
+                    op: VectorOp::LiteralConstruct,
+                },
+                args: vec![i32_lit(3), i32_lit(2), i32_lit(1), i32_lit(0)],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let v_param = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            f32x4.vec(),
+            HirExprKind::Param(axle_hir::ParamId::new(0)),
+        );
+        let shuffle = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            f32x4.vec(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::VectorBuiltin {
+                    shape: f32x4,
+                    op: VectorOp::Shuffle,
+                },
+                args: vec![v_param, mask],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            params: vec![axle_hir::HirParameter {
+                id: axle_hir::ParamId::new(0),
+                name: "v".into(),
+                ty: f32x4.vec(),
+                ..Default::default()
+            }],
+            return_type: f32x4.vec(),
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(shuffle)), sp())],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("shuffle must compile");
+        module.verify().expect("shuffle IR must verify");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("shufflevector"),
+            "shuffle must lower to LLVM's shufflevector instruction — IR:\n{ir}"
+        );
+        assert!(
+            ir.contains("<4 x i32> <i32 3, i32 2, i32 1, i32 0>"),
+            "the const index mask must appear verbatim in the shufflevector — IR:\n{ir}"
+        );
+    }
+
+    /// `shuffle`'s index argument reaching codegen as a non-vector value
+    /// is a sema↔codegen drift (sema's E0716 enforces the shape
+    /// upstream). Codegen must refuse with a typed internal error
+    /// instead of mis-lowering the mask.
+    #[test]
+    fn test_lower_shuffle_non_vector_mask_returns_internal_err() {
+        use crate::error::CodegenError;
+
+        let f32x4 = VectorShape::new(VectorElem::F32, 4);
+        let shuffle = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            f32x4.vec(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::VectorBuiltin {
+                    shape: f32x4,
+                    op: VectorOp::Shuffle,
+                },
+                // `i32_lit` is a scalar, not a vector — the mask sema
+                // would have rejected upstream (E0716).
+                args: vec![splat(f32x4, f32_lit(9.0)), i32_lit(0)],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: f32x4.vec(),
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(shuffle)), sp())],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let errs = compile_hir_to_module(&hir, &ctx, "t")
+            .expect_err("a non-vector shuffle mask must be rejected");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "expected a typed internal error, got {errs:?}"
         );
     }
 }

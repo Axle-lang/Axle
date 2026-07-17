@@ -13,6 +13,8 @@
 //! require pointee size data the load site does not always carry today,
 //! and are tracked separately.
 
+use crate::error::CodegenError;
+use axle_codegen_kernel::{kind_id, md_node, set_metadata};
 use axle_common::abi::llvm_md;
 use axle_hir::LoadAbiAttrs;
 use inkwell::context::Context;
@@ -21,26 +23,29 @@ use inkwell::values::BasicValueEnum;
 /// Stamp `!nonnull` on a freshly-loaded pointer from its sema-stamped
 /// [`LoadAbiAttrs`]. No-op when the summary says nullable, when `value`
 /// is not a pointer, or when it is not a `Load` instruction.
+///
+/// # Errors
+/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_from_stamp<'ctx>(
     context: &'ctx Context,
     value: BasicValueEnum<'ctx>,
     load_attrs: LoadAbiAttrs,
-) {
+) -> Result<(), CodegenError> {
     if !load_attrs.nonnull {
-        return;
+        return Ok(());
     }
     let BasicValueEnum::PointerValue(pv) = value else {
-        return;
+        return Ok(());
     };
     let Some(inst) = pv.as_instruction() else {
-        return;
+        return Ok(());
     };
     if inst.get_opcode() != inkwell::values::InstructionOpcode::Load {
-        return;
+        return Ok(());
     }
-    let kind = context.get_kind_id(llvm_md::KIND_NONNULL);
-    let node = context.metadata_node(&[]);
-    inst.set_metadata(node, kind).ok();
+    let node = md_node(context, &[]);
+    set_metadata(inst, kind_id(context, llvm_md::KIND_NONNULL), node)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -83,7 +88,8 @@ mod tests {
                 nonnull,
                 ..Default::default()
             },
-        );
+        )
+        .expect("attach nonnull");
         builder
             .build_return(Some(&loaded))
             .expect("build_return must succeed");

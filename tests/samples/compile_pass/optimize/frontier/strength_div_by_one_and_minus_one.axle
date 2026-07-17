@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// The three divisors the strength reduction must REFUSE: `-1`, `0` and `1`.
+//
+// The magic table is only valid for `|d| >= 2`. `1` and `-1` are excluded
+// because they have no magic form, and `-1` additionally because `INT_MIN / -1`
+// overflows — the one shape the reduction cannot express and the guarded `sdiv`
+// exists to catch (see `div_guard_int_min_over_minus_one_traps.axle`). All three
+// fall through to the guarded instruction.
+//
+// The dividends here are ordinary values, well away from `INT_MIN`, so the
+// fall-through path must produce the plain arithmetic answer and nothing else.
+// A reduction that wrongly accepted `d == 1` (`q = mulhi(l, M) >> s` with the
+// degenerate constants) would return `0` for every input, and every assertion
+// below would catch it.
+fn main() : i32 {
+    let xs : i32[] = [100, 0 - 100];
+    let p : i32 = xs[0];
+    let n : i32 = xs[1];
+
+    if (p / 1 != 100) { return 1; }
+    if (p % 1 != 0) { return 2; }
+    if (n / 1 != 0 - 100) { return 3; }
+
+    // Safe: -100 is not INT_MIN, so `/ -1` is a plain sign flip.
+    if (n / -1 != 100) { return 4; }
+    if (n % -1 != 0) { return 5; }
+    if (p / -1 != 0 - 100) { return 6; }
+    return 0;
+}

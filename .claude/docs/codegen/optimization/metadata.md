@@ -140,8 +140,9 @@ LLVM can hoist these loads out of loops.
 - `LoopContinuation` — back-edge branches of `while` / `do-while` / `for-of-range`
 - `NullCheck` — `??` / `?.` branches built on `is_null` (true=null=cold). Stamped via `attach_flipped`, which swaps the `(true, false)` weight pair so the physical branch order encodes the cold-when-null intent
 - `UserColdArm` — a user `if` / `else` arm sema proved always-cold: it leaves via `throw`, or unconditionally calls a `cold` function, on every path. The fact is a **sema stamp** (`hir_analyses::cold_fn` fills `HirProgram::cold_if_arms`, keyed by the condition node); the `stmt::if_stmt` lowering reads it and attaches the weight — `attach` when the `then` arm is cold, `attach_flipped` when the `else` arm is. Absent key → `ColdArm::Neither` → no metadata. Advisory only, so a wrong or missing value pessimises but never miscompiles
+- `ArenaChunkExhausted` — the inlined arena bump pointer overran the active chunk and must call the runtime's chunk-swap slow path (`alloc::arena_inline::emit_bump_check`). Exhaustion costs one call per chunk's worth of allocations, and a scope-marked arena rewinds the cursor on exit instead of consuming a fresh chunk, so on a bump-heavy loop this is the function's coldest edge. Like `NullCheck` it is stamped via `attach_flipped`: the physical branch is built on the inverse `fits` predicate (true = the hot in-chunk path)
 
-The first four are codegen-owned patterns (no sema input); `UserColdArm` is the one sema-stamped entry. LLVM uses these for cold-path placement (off the hot icache line), inlining, and register-allocation priority.
+All but `UserColdArm` are codegen-owned patterns (no sema input); `UserColdArm` is the one sema-stamped entry. LLVM uses these for cold-path placement (off the hot icache line), inlining, and register-allocation priority.
 
 ## `distinct !{}` — identity-pinned MDNodes
 

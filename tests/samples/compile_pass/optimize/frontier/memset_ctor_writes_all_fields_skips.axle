@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// The case where the pre-constructor zero-init is legitimately SKIPPED.
+//
+// Every field of `Rec` is written by a top-level `self.<field> = …` statement in
+// the constructor, so `ctor_init` sets `ctor_inits_all` and codegen drops the
+// `memset(self, 0)` at the allocation site: every byte the memset would have
+// written is overwritten anyway. The skip is only sound if the field coverage is
+// exact — a field the analysis wrongly counts as written reads allocator
+// garbage, so this asserts all three land.
+//
+// The constructor argument is an opaque heap load, so the object is genuinely
+// built at runtime rather than folded to a constant.
+class Rec {
+    a : i32;
+    b : i32;
+    c : i32;
+
+    constructor(x : i32) {
+        self.a = x;
+        self.b = x + 1;
+        self.c = x + 2;
+    }
+}
+
+fn main() : i32 {
+    let xs : i32[] = [10];
+    let r : Rec = new Rec(xs[0]);
+    if (r.a != 10) { return 1; }
+    if (r.b != 11) { return 2; }
+    if (r.c != 12) { return 3; }
+    return 0;
+}

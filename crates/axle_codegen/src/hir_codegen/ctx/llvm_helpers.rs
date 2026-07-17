@@ -117,12 +117,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.ir().const_bool(b)
     }
 
-    /// LLVM `i32 0` — the first GEP index on array / struct address
-    /// computations.
-    pub(in crate::hir_codegen) fn const_i32_zero(&self) -> inkwell::values::IntValue<'ctx> {
-        self.context.i32_type().const_zero()
-    }
-
     /// Extract the basic value returned by a runtime / user call,
     /// escalating to `CodegenError::Internal(msg)` when the callee
     /// actually returned `void`.
@@ -156,7 +150,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         label: &str,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let loaded = self.ir().load(ty, ptr, label)?;
-        self.mcg.tbaa.attach_load(self.context, loaded, hir_ty);
+        self.mcg.tbaa.attach_load(self.context, loaded, hir_ty)?;
         if let Some(inst) = loaded.as_instruction_value() {
             // `!noundef` asserts no bit of the loaded value is `undef`.
             // Sound for scalars (int / float / pointer): Axle enforces
@@ -169,10 +163,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             // blanket `!noundef` on such a load is UB; restrict it to
             // the scalar shapes where the assertion holds.
             if is_scalar_load(loaded) {
-                noundef_md::attach(self.context, inst);
+                noundef_md::attach(self.context, inst)?;
             }
             if let Some(align) = loaded_pointer_alignment(hir_ty) {
-                align_md::attach(self.context, inst, align);
+                align_md::attach(self.context, inst, align)?;
             }
         }
         Ok(loaded)
@@ -188,7 +182,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         hir_ty: &axle_hir::HirType,
     ) -> Result<inkwell::values::InstructionValue<'ctx>, CodegenError> {
         let inst = self.ir().store(ptr, value)?;
-        self.mcg.tbaa.attach_store(self.context, inst, hir_ty);
+        self.mcg.tbaa.attach_store(self.context, inst, hir_ty)?;
         Ok(inst)
     }
 }

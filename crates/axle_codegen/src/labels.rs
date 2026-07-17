@@ -87,6 +87,14 @@ pub const LL_SDIV_GUARD_PANIC: &str = "sdiv.guard.panic";
 pub const LL_SDIV_GUARD_OK: &str = "sdiv.guard.ok";
 pub const LL_SDIV_GUARD_ABORT: &str = "sdiv.guard.abort";
 
+// ── Unsigned div / rem runtime guard (divisor == 0 → abort) ──────────────────
+// The unsigned form has no `INT_MIN / -1` overflow shape, so it carries the
+// zero-divisor clause alone.
+pub const LL_UDIV_GUARD_RZERO: &str = "udiv.guard.rzero";
+pub const LL_UDIV_GUARD_PANIC: &str = "udiv.guard.panic";
+pub const LL_UDIV_GUARD_OK: &str = "udiv.guard.ok";
+pub const LL_UDIV_GUARD_ABORT: &str = "udiv.guard.abort";
+
 // ── Float div / rem runtime guard (divisor == 0.0 → abort) ───────────────────
 pub const LL_FDIV_GUARD_RZERO: &str = "fdiv.guard.rzero";
 pub const LL_FDIV_GUARD_PANIC: &str = "fdiv.guard.panic";
@@ -269,12 +277,12 @@ pub const LL_LOOP_IND_CMP: &str = "loop.i.cmp";
 pub const LL_LOOP_IND_INC: &str = "loop.i.inc";
 pub const LL_LOOP_BODY: &str = "loop.body";
 pub const LL_LOOP_EXIT: &str = "loop.exit";
-/// `__string_byte_len`'s open-coded strlen CFG — the scan-step
-/// block and the post-NUL exit block.
-pub const LL_STRLEN_LOOP: &str = "strlen.loop";
-pub const LL_STRLEN_EXIT: &str = "strlen.exit";
-/// PHI / cmp labels used by the same strlen lowering.
-pub const LL_STRLEN_INDEX: &str = "strlen.i";
+/// `__string_byte_len`'s length-header read — the pointer stepped
+/// back onto the header, the raw `i64` load, and the length left
+/// once the static-literal tag is masked off.
+pub const LL_STRLEN_HEADER_PTR: &str = "strlen.header.ptr";
+pub const LL_STRLEN_HEADER_LOAD: &str = "strlen.header.raw";
+pub const LL_STRLEN_LEN: &str = "strlen.len";
 pub const LL_DO_BODY: &str = "do.body";
 pub const LL_DO_COND: &str = "do.cond";
 pub const LL_DO_EXIT: &str = "do.exit";
@@ -936,3 +944,344 @@ pub const LL_TEST_MODULE: &str = "t";
 pub const LL_TEST_LOCAL: &str = "x";
 #[cfg(test)]
 pub const LL_TEST_LOAD_TMP: &str = "load.tmp";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // ── Indexed factories — exact text ──────────────────────────────────
+
+    #[test]
+    fn test_ll_closure_env_gep_formats_index() {
+        assert_eq!(ll_closure_env_gep(3), "closure.env.gep.3");
+    }
+
+    #[test]
+    fn test_ll_closure_env_load_formats_index() {
+        assert_eq!(ll_closure_env_load(3), "closure.env.load.3");
+    }
+
+    /// `ll_closure_env_gep` and `ll_closure_env_load` are easy to
+    /// transpose at a call site (both take one `u32` index) — locking
+    /// their text apart catches a swap immediately instead of silently
+    /// naming a load like a GEP in the dumped IR.
+    #[test]
+    fn test_ll_closure_env_gep_and_load_are_distinct() {
+        assert_ne!(ll_closure_env_gep(0), ll_closure_env_load(0));
+    }
+
+    #[test]
+    fn test_ll_trait_case_formats_index() {
+        assert_eq!(ll_trait_case(2), "trait.case2");
+    }
+
+    #[test]
+    fn test_ll_try_handler_formats_index() {
+        assert_eq!(ll_try_handler(1), "try.handler.1");
+    }
+
+    #[test]
+    fn test_ll_try_dispatch_next_formats_index() {
+        assert_eq!(ll_try_dispatch_next(1), "try.dispatch.next.1");
+    }
+
+    #[test]
+    fn test_ll_try_dispatch_cmp_formats_index() {
+        assert_eq!(ll_try_dispatch_cmp(1), "try.dispatch.cmp.1");
+    }
+
+    #[test]
+    fn test_ll_try_dispatch_cmp_sub_formats_both_indices() {
+        assert_eq!(ll_try_dispatch_cmp_sub(1, 2), "try.dispatch.cmp.1.2");
+    }
+
+    /// `ll_try_dispatch_cmp` (one index) and `ll_try_dispatch_cmp_sub`
+    /// (two indices) must never collide for the same `i` — a collision
+    /// would let the per-block GEP/SSA-name cache alias two unrelated
+    /// compares.
+    #[test]
+    fn test_ll_try_dispatch_cmp_and_cmp_sub_do_not_collide() {
+        assert_ne!(ll_try_dispatch_cmp(1), ll_try_dispatch_cmp_sub(1, 0));
+    }
+
+    #[test]
+    fn test_ll_try_dispatch_or_formats_both_indices() {
+        assert_eq!(ll_try_dispatch_or(0, 3), "try.dispatch.or.0.3");
+    }
+
+    #[test]
+    fn test_ll_match_arm_formats_index() {
+        assert_eq!(ll_match_arm(4), "match.arm4");
+    }
+
+    #[test]
+    fn test_ll_match_next_formats_index() {
+        assert_eq!(ll_match_next(4), "match.next4");
+    }
+
+    #[test]
+    fn test_ll_match_guard_formats_index() {
+        assert_eq!(ll_match_guard(4), "match.guard4");
+    }
+
+    /// `ll_match_arm` / `ll_match_next` / `ll_match_guard` share the
+    /// index `4` here — pairwise distinctness catches a copy-pasted
+    /// factory body that forgot to change its literal prefix.
+    #[test]
+    fn test_ll_match_arm_next_guard_are_pairwise_distinct() {
+        let arm = ll_match_arm(4);
+        let next = ll_match_next(4);
+        let guard = ll_match_guard(4);
+        assert_ne!(arm, next);
+        assert_ne!(arm, guard);
+        assert_ne!(next, guard);
+    }
+
+    #[test]
+    fn test_ll_load_local_formats_id() {
+        assert_eq!(ll_load_local(7), "load.local.7");
+    }
+
+    #[test]
+    fn test_ll_load_param_formats_id() {
+        assert_eq!(ll_load_param(7), "load.param.7");
+    }
+
+    /// A local and a param sharing the same numeric id must not produce
+    /// the same label — `TypeId`/`LocalId`-style id confusion (CONV-016)
+    /// would otherwise alias a param load's SSA name onto a local's.
+    #[test]
+    fn test_ll_load_local_and_load_param_do_not_collide() {
+        assert_ne!(ll_load_local(7), ll_load_param(7));
+    }
+
+    #[test]
+    fn test_ll_tuple_field_formats_index() {
+        assert_eq!(ll_tuple_field(2), "t.2");
+    }
+
+    #[test]
+    fn test_ll_array_elem_formats_index() {
+        assert_eq!(ll_array_elem(2), "a.2");
+    }
+
+    #[test]
+    fn test_ll_field_gep_formats_index() {
+        assert_eq!(ll_field_gep(5), "f.5");
+    }
+
+    #[test]
+    fn test_ll_struct_init_gep_formats_index() {
+        assert_eq!(ll_struct_init_gep(5), "init.5");
+    }
+
+    /// A struct-init GEP and a field-read GEP sharing the same physical
+    /// index must not collide — the write path (`init.N`) and the read
+    /// path (`f.N`) are separate GEP-cache cohorts.
+    #[test]
+    fn test_ll_field_gep_and_struct_init_gep_do_not_collide() {
+        assert_ne!(ll_field_gep(5), ll_struct_init_gep(5));
+    }
+
+    #[test]
+    fn test_ll_string_global_formats_id() {
+        assert_eq!(ll_string_global(9), ".str.9");
+    }
+
+    #[test]
+    fn test_ll_frame_owned_str_offsets_formats_id() {
+        assert_eq!(
+            ll_frame_owned_str_offsets(3),
+            "axle.frame.owned_str_offsets.3"
+        );
+    }
+
+    #[test]
+    fn test_ll_user_struct_name_wraps_name() {
+        assert_eq!(ll_user_struct_name("Point"), "T.Point");
+    }
+
+    #[test]
+    fn test_ll_tbaa_struct_node_formats_id() {
+        assert_eq!(
+            ll_tbaa_struct_node(4),
+            format!("{}.4", axle_common::abi::llvm_md::TBAA_STRUCT_PREFIX)
+        );
+    }
+
+    // ── Intrinsic-name factories — exact text + pairwise distinctness ──
+    //
+    // `cttz`/`ctlz` and `fshl`/`fshr` are one-letter-apart intrinsic
+    // stems; a copy-paste of one factory into the other is exactly the
+    // silent bug this pins (both compile, both run, one rotates/counts
+    // the wrong direction).
+
+    #[test]
+    fn test_ll_cttz_intrinsic_formats_bits() {
+        assert_eq!(ll_cttz_intrinsic(32), "llvm.cttz.i32");
+    }
+
+    #[test]
+    fn test_ll_ctlz_intrinsic_formats_bits() {
+        assert_eq!(ll_ctlz_intrinsic(32), "llvm.ctlz.i32");
+    }
+
+    #[test]
+    fn test_ll_ctpop_intrinsic_formats_bits() {
+        assert_eq!(ll_ctpop_intrinsic(32), "llvm.ctpop.i32");
+    }
+
+    #[test]
+    fn test_ll_cttz_ctlz_ctpop_are_pairwise_distinct() {
+        let cttz = ll_cttz_intrinsic(64);
+        let ctlz = ll_ctlz_intrinsic(64);
+        let ctpop = ll_ctpop_intrinsic(64);
+        assert_ne!(cttz, ctlz);
+        assert_ne!(cttz, ctpop);
+        assert_ne!(ctlz, ctpop);
+    }
+
+    #[test]
+    fn test_ll_abs_intrinsic_formats_bits() {
+        assert_eq!(ll_abs_intrinsic(32), "llvm.abs.i32");
+    }
+
+    #[test]
+    fn test_ll_bitreverse_intrinsic_formats_bits() {
+        assert_eq!(ll_bitreverse_intrinsic(64), "llvm.bitreverse.i64");
+    }
+
+    #[test]
+    fn test_ll_bswap_intrinsic_formats_bits() {
+        assert_eq!(ll_bswap_intrinsic(64), "llvm.bswap.i64");
+    }
+
+    #[test]
+    fn test_ll_bitreverse_and_bswap_are_distinct() {
+        assert_ne!(ll_bitreverse_intrinsic(64), ll_bswap_intrinsic(64));
+    }
+
+    #[test]
+    fn test_ll_fshl_intrinsic_formats_bits() {
+        assert_eq!(ll_fshl_intrinsic(64), "llvm.fshl.i64");
+    }
+
+    #[test]
+    fn test_ll_fshr_intrinsic_formats_bits() {
+        assert_eq!(ll_fshr_intrinsic(64), "llvm.fshr.i64");
+    }
+
+    #[test]
+    fn test_ll_fshl_and_fshr_are_distinct() {
+        assert_ne!(ll_fshl_intrinsic(64), ll_fshr_intrinsic(64));
+    }
+
+    #[test]
+    fn test_ll_float_unary_intrinsic_formats_op() {
+        assert_eq!(ll_float_unary_intrinsic("sqrt"), "llvm.sqrt.f64");
+        assert_eq!(ll_float_unary_intrinsic("fabs"), "llvm.fabs.f64");
+    }
+
+    #[test]
+    fn test_ll_fptosi_sat_intrinsic_formats_both_widths_in_order() {
+        assert_eq!(ll_fptosi_sat_intrinsic(32, 64), "llvm.fptosi.sat.i32.f64");
+        // Swapping the argument order must NOT be silently accepted:
+        // (64, 32) names a different (and likely non-existent for
+        // Axle's i32/i64×f32/f64 matrix confusion) intrinsic.
+        assert_ne!(
+            ll_fptosi_sat_intrinsic(32, 64),
+            ll_fptosi_sat_intrinsic(64, 32)
+        );
+    }
+
+    #[test]
+    fn test_ll_reduce_or_i1_intrinsic_formats_lanes() {
+        assert_eq!(ll_reduce_or_i1_intrinsic(4), "llvm.vector.reduce.or.v4i1");
+    }
+
+    #[test]
+    fn test_ll_reduce_fadd_intrinsic_formats_lanes_and_scalar() {
+        assert_eq!(
+            ll_reduce_fadd_intrinsic(8, "f32"),
+            "llvm.vector.reduce.fadd.v8f32"
+        );
+    }
+
+    #[test]
+    fn test_ll_reduce_smax_and_umax_are_distinct() {
+        assert_ne!(
+            ll_reduce_smax_intrinsic(4, "i32"),
+            ll_reduce_umax_intrinsic(4, "i32")
+        );
+    }
+
+    #[test]
+    fn test_ll_reduce_smin_and_smax_are_distinct() {
+        assert_ne!(
+            ll_reduce_smin_intrinsic(4, "i32"),
+            ll_reduce_smax_intrinsic(4, "i32")
+        );
+    }
+
+    #[test]
+    fn test_ll_reduce_fmax_and_fmin_are_distinct() {
+        assert_ne!(
+            ll_reduce_fmax_intrinsic(4, "f32"),
+            ll_reduce_fmin_intrinsic(4, "f32")
+        );
+    }
+
+    #[test]
+    fn test_ll_reduce_iadd_intrinsic_formats_lanes_and_scalar() {
+        assert_eq!(
+            ll_reduce_iadd_intrinsic(4, "i32"),
+            "llvm.vector.reduce.add.v4i32"
+        );
+    }
+
+    #[test]
+    fn test_ll_system_call_wraps_short_name() {
+        assert_eq!(ll_system_call("free"), "call.free");
+    }
+
+    #[test]
+    fn test_ll_field_lvalue_gep_formats_index() {
+        assert_eq!(ll_field_lvalue_gep(6), "lv.f.6");
+    }
+
+    /// The lvalue-write GEP factory and the read-path GEP factory must
+    /// stay distinct for the same index — matched read+write field
+    /// accesses (`obj.x = obj.x + 1`) rely on this to not misfile a
+    /// write's cache entry under the read's key.
+    #[test]
+    fn test_ll_field_lvalue_gep_and_ll_field_gep_do_not_collide() {
+        assert_ne!(ll_field_lvalue_gep(6), ll_field_gep(6));
+    }
+
+    #[test]
+    fn test_ll_spawn_arg_ptr_formats_index() {
+        assert_eq!(ll_spawn_arg_ptr(0), "spawn_arg_0_ptr");
+    }
+
+    #[test]
+    fn test_ll_thunk_arg_ptr_formats_index() {
+        assert_eq!(ll_thunk_arg_ptr(0), "thunk_arg_0_ptr");
+    }
+
+    #[test]
+    fn test_ll_thunk_arg_formats_index() {
+        assert_eq!(ll_thunk_arg(0), "thunk_arg_0");
+    }
+
+    /// `ll_thunk_arg_ptr` and `ll_thunk_arg` share the "thunk_arg_N"
+    /// prefix; the `_ptr` suffix must survive so the two never alias.
+    #[test]
+    fn test_ll_thunk_arg_ptr_and_ll_thunk_arg_do_not_collide() {
+        assert_ne!(ll_thunk_arg_ptr(0), ll_thunk_arg(0));
+    }
+
+    #[test]
+    fn test_ll_text_section_formats_name() {
+        assert_eq!(ll_text_section("axle_main"), ".text.axle_main");
+    }
+}

@@ -7,12 +7,28 @@
 //! diagnostic. Free functions (not methods): they touch no builder
 //! state, only the value.
 
+use inkwell::types::{
+    ArrayType, BasicTypeEnum, FloatType, IntType, PointerType, StructType, VectorType,
+};
 use inkwell::values::{
-    AggregateValueEnum, BasicValueEnum, FloatValue, IntValue, PointerValue, StructValue,
-    VectorValue,
+    AggregateValueEnum, BasicValueEnum, CallSiteValue, FloatValue, IntValue, PointerValue,
+    StructValue, ValueKind, VectorValue,
 };
 
 use super::{IrError, IrResult};
+
+/// Reduce a call site to the value it produced, or `None` for a void call.
+///
+/// inkwell returns a [`ValueKind`], so every caller that just wants to ask
+/// "did this call produce a value?" would otherwise re-spell the same two-arm
+/// match. Pair it with an [`expect_int`]-family downcast when the callee's
+/// return type is known.
+pub fn call_site_basic(site: CallSiteValue<'_>) -> Option<BasicValueEnum<'_>> {
+    match site.try_as_basic_value() {
+        ValueKind::Basic(v) => Some(v),
+        ValueKind::Instruction(_) => None,
+    }
+}
 
 /// `value` as an integer; `invariant` names the violated expectation on
 /// mismatch.
@@ -134,5 +150,132 @@ pub fn expect_vector<'ctx>(
         | BasicValueEnum::PointerValue(_)
         | BasicValueEnum::StructValue(_)
         | BasicValueEnum::ScalableVectorValue(_) => Err(IrError::Shape(invariant)),
+    }
+}
+
+/// `ty` as an integer type; `invariant` names the violated expectation on
+/// mismatch. The type-side twin of [`expect_int`], sparing the panicking
+/// `into_int_type()` when a lowerer knows the LLVM kind it holds.
+///
+/// # Errors
+/// [`IrError::Shape`] carrying `invariant` when `ty` is not an integer
+/// type.
+pub fn expect_int_type<'ctx>(
+    ty: BasicTypeEnum<'ctx>,
+    invariant: &'static str,
+) -> IrResult<IntType<'ctx>> {
+    match ty {
+        BasicTypeEnum::IntType(t) => Ok(t),
+        BasicTypeEnum::ArrayType(_)
+        | BasicTypeEnum::FloatType(_)
+        | BasicTypeEnum::PointerType(_)
+        | BasicTypeEnum::StructType(_)
+        | BasicTypeEnum::VectorType(_)
+        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::Shape(invariant)),
+    }
+}
+
+/// `ty` as a float type; `invariant` names the violated expectation on
+/// mismatch. The type-side twin of [`expect_float`].
+///
+/// # Errors
+/// [`IrError::Shape`] carrying `invariant` when `ty` is not a float type.
+pub fn expect_float_type<'ctx>(
+    ty: BasicTypeEnum<'ctx>,
+    invariant: &'static str,
+) -> IrResult<FloatType<'ctx>> {
+    match ty {
+        BasicTypeEnum::FloatType(t) => Ok(t),
+        BasicTypeEnum::ArrayType(_)
+        | BasicTypeEnum::IntType(_)
+        | BasicTypeEnum::PointerType(_)
+        | BasicTypeEnum::StructType(_)
+        | BasicTypeEnum::VectorType(_)
+        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::Shape(invariant)),
+    }
+}
+
+/// `ty` as a pointer type; `invariant` names the violated expectation on
+/// mismatch. The type-side twin of [`expect_ptr`].
+///
+/// # Errors
+/// [`IrError::Shape`] carrying `invariant` when `ty` is not a pointer
+/// type.
+pub fn expect_ptr_type<'ctx>(
+    ty: BasicTypeEnum<'ctx>,
+    invariant: &'static str,
+) -> IrResult<PointerType<'ctx>> {
+    match ty {
+        BasicTypeEnum::PointerType(t) => Ok(t),
+        BasicTypeEnum::ArrayType(_)
+        | BasicTypeEnum::IntType(_)
+        | BasicTypeEnum::FloatType(_)
+        | BasicTypeEnum::StructType(_)
+        | BasicTypeEnum::VectorType(_)
+        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::Shape(invariant)),
+    }
+}
+
+/// `ty` as a struct type; `invariant` names the violated expectation on
+/// mismatch. The type-side twin of [`expect_struct`].
+///
+/// # Errors
+/// [`IrError::Shape`] carrying `invariant` when `ty` is not a struct
+/// type.
+pub fn expect_struct_type<'ctx>(
+    ty: BasicTypeEnum<'ctx>,
+    invariant: &'static str,
+) -> IrResult<StructType<'ctx>> {
+    match ty {
+        BasicTypeEnum::StructType(t) => Ok(t),
+        BasicTypeEnum::ArrayType(_)
+        | BasicTypeEnum::IntType(_)
+        | BasicTypeEnum::FloatType(_)
+        | BasicTypeEnum::PointerType(_)
+        | BasicTypeEnum::VectorType(_)
+        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::Shape(invariant)),
+    }
+}
+
+/// `ty` as a (fixed-width) vector type; `invariant` names the violated
+/// expectation on mismatch. The type-side twin of [`expect_vector`].
+///
+/// # Errors
+/// [`IrError::Shape`] carrying `invariant` when `ty` is not a fixed-width
+/// vector type (a scalable vector is a distinct kind and is refused too).
+pub fn expect_vector_type<'ctx>(
+    ty: BasicTypeEnum<'ctx>,
+    invariant: &'static str,
+) -> IrResult<VectorType<'ctx>> {
+    match ty {
+        BasicTypeEnum::VectorType(t) => Ok(t),
+        BasicTypeEnum::ArrayType(_)
+        | BasicTypeEnum::IntType(_)
+        | BasicTypeEnum::FloatType(_)
+        | BasicTypeEnum::PointerType(_)
+        | BasicTypeEnum::StructType(_)
+        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::Shape(invariant)),
+    }
+}
+
+/// `ty` as an array type (`[N x T]`); `invariant` names the violated
+/// expectation on mismatch. The type-side twin of the value-side array
+/// downcast — used where an aggregate is known to be a fixed-length array
+/// (an `[a, b, c]` literal's inline storage).
+///
+/// # Errors
+/// [`IrError::Shape`] carrying `invariant` when `ty` is not an array type.
+pub fn expect_array_type<'ctx>(
+    ty: BasicTypeEnum<'ctx>,
+    invariant: &'static str,
+) -> IrResult<ArrayType<'ctx>> {
+    match ty {
+        BasicTypeEnum::ArrayType(t) => Ok(t),
+        BasicTypeEnum::IntType(_)
+        | BasicTypeEnum::FloatType(_)
+        | BasicTypeEnum::PointerType(_)
+        | BasicTypeEnum::StructType(_)
+        | BasicTypeEnum::VectorType(_)
+        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::Shape(invariant)),
     }
 }

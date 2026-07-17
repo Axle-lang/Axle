@@ -265,3 +265,151 @@ pub fn build(args: &Value) -> Envelope {
         Err(errors) => codegen_fail(&errors, &unit.source),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // ── opt_level ────────────────────────────────────────────────────
+
+    #[test]
+    fn test_opt_level_missing_opt_key_defaults_to_o0() {
+        assert_eq!(opt_level(&json!({})), OptLevel::O0);
+    }
+
+    #[test]
+    fn test_opt_level_reads_the_requested_level() {
+        assert_eq!(opt_level(&json!({"opt": 2})), OptLevel::O2);
+    }
+
+    /// Anti-regression: a value above the `u8` range must saturate
+    /// through `.min(u8::MAX)` rather than truncate/wrap — a wrapped
+    /// `as u8` on `256` would silently produce `0` (`OptLevel::O0`,
+    /// the OPPOSITE of "maximum optimisation").
+    #[test]
+    fn test_opt_level_huge_value_saturates_to_o3_not_wraps_to_o0() {
+        assert_eq!(
+            opt_level(&json!({"opt": 999_999_999_999_u64})),
+            OptLevel::O3
+        );
+    }
+
+    // ── resolve_out ──────────────────────────────────────────────────
+    //
+    // Only the explicit-`out` branch is I/O-free (the fallback branch
+    // touches the sandbox directory), so that's the branch under test.
+
+    #[test]
+    fn test_resolve_out_explicit_path_used_verbatim_regardless_of_emit() {
+        for emit in ["binary", "object", "bitcode"] {
+            let got =
+                resolve_out(&json!({"out": "/tmp/axle_test_out"}), emit).expect("explicit out");
+            assert_eq!(got, PathBuf::from("/tmp/axle_test_out"));
+        }
+    }
+
+    // ── expect_fail: the argument-validation gate (no compile needed) ──
+
+    #[test]
+    fn test_expect_fail_missing_expect_key_is_a_tool_error() {
+        let env = expect_fail(&json!({}));
+        assert!(env.verdict == Verdict::Fail);
+        assert_eq!(env.summary, "`expect` requires at least one code");
+        let err = env.error.expect("missing `expect` must attach an error");
+        assert_eq!(err.code, "E_BAD_ARGS");
+        assert!(err.is_tool());
+    }
+
+    #[test]
+    fn test_expect_fail_empty_expect_array_is_a_tool_error() {
+        let env = expect_fail(&json!({"expect": []}));
+        assert!(env.is_tool_error());
+    }
+
+    /// Anti-regression: `expect` entries are filtered through
+    /// `Value::as_str` — a list holding only non-string JSON values
+    /// (numbers, bools) must filter down to empty and hit the SAME
+    /// "at least one code" gate, not silently stringify them.
+    #[test]
+    fn test_expect_fail_non_string_expect_entries_filter_to_empty() {
+        let env = expect_fail(&json!({"expect": [42, true, null]}));
+        assert!(env.is_tool_error());
+        assert_eq!(env.summary, "`expect` requires at least one code");
+    }
+
+    // ── ast: the input-shape gate (no compile needed) ───────────────────
+
+    #[test]
+    fn test_ast_missing_input_is_a_tool_error() {
+        let env = ast(&json!({}));
+        assert!(env.verdict == Verdict::Fail);
+        assert_eq!(env.summary, "input required (inline|file)");
+        let err = env.error.expect("missing input must attach an error");
+        assert_eq!(err.code, "E_BAD_INPUT");
+        assert_eq!(err.message, "missing inline|file");
+    }
+
+    #[test]
+    fn test_ast_project_only_input_is_rejected_with_a_pointer_to_axle_hir() {
+        let env = ast(&json!({"project": "/some/dir"}));
+        assert!(env.verdict == Verdict::Fail);
+        assert_eq!(
+            env.summary,
+            "axle_ast: use inline|file (for a project, use axle_hir)"
+        );
+        let err = env.error.expect("project-only input must attach an error");
+        assert_eq!(err.code, "E_BAD_INPUT");
+        assert_eq!(err.message, "ast supports inline|file, not project");
+    }
+
+    // ── spy_hir: the fn/name presence gate ──────────────────────────────
+
+    fn tiny_unit() -> crate::compile::Unit {
+        match crate::compile::compile_once("fn main() : void {}", "<test>.axle") {
+            Ok(unit) => unit,
+            Err(_) => panic!("a trivial valid program must compile"),
+        }
+    }
+
+    /// A unit whose `main` declares a real local `x` — lets the
+    /// both-args-present spy test reach a genuine binding instead of
+    /// tripping the (unrelated) `E_NO_BINDING` tool error.
+    fn unit_with_local_x() -> crate::compile::Unit {
+        match crate::compile::compile_once("fn main() : void { let x : i32 = 1; }", "<test>.axle") {
+            Ok(unit) => unit,
+            Err(_) => panic!("a trivial valid program with a local must compile"),
+        }
+    }
+
+    #[test]
+    fn test_spy_hir_missing_both_args_is_a_tool_error() {
+        let unit = tiny_unit();
+        let env = spy_hir(&unit, &json!({}));
+        assert!(env.verdict == Verdict::Fail);
+        assert_eq!(env.summary, "spy mode requires `fn` and `name`");
+        let err = env.error.expect("missing fn/name must attach an error");
+        assert_eq!(err.code, "E_BAD_ARGS");
+        assert!(err.is_tool());
+    }
+
+    #[test]
+    fn test_spy_hir_missing_name_only_is_still_a_tool_error() {
+        let unit = tiny_unit();
+        let env = spy_hir(&unit, &json!({"fn": "main"}));
+        assert!(
+            env.is_tool_error(),
+            "a partial arg set must not pass the gate"
+        );
+    }
+
+    #[test]
+    fn test_spy_hir_both_args_present_clears_the_arg_gate() {
+        let unit = unit_with_local_x();
+        let env = spy_hir(&unit, &json!({"fn": "main", "name": "x"}));
+        assert!(
+            !env.is_tool_error(),
+            "fn+name present, `x` a real local of `main`, must clear the arg gate \
+             and resolve the binding — got a tool error instead"
+        );
+    }
+}

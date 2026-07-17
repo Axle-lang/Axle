@@ -184,4 +184,174 @@ mod tests {
         assert!(matches!(parts[0].kind, HirExprKind::StringLiteral(_)));
         assert!(matches!(parts[1].kind, HirExprKind::IntLiteral(1)));
     }
+
+    /// Register a stub `HirFunction` named `fn_name` in `ctx.program` /
+    /// `ctx.naming.ids`, exactly as `stdlib_class::synthesize` would have
+    /// left it. `ensure_string` only needs the name resolvable through
+    /// `ctx.naming.ids.lookup_function`; the body/kind is irrelevant to
+    /// this unit test.
+    fn register_stringify_stub(ctx: &mut LowerCtx, fn_name: &str) {
+        let fid = ctx.program.push_function(axle_hir::HirFunction {
+            name: fn_name.to_string(),
+            ..Default::default()
+        });
+        ctx.naming.ids.insert_function(fn_name.to_string(), fid);
+    }
+
+    /// `i8` / `i16` operands are widened to `i32` (`CastKind::IntWidening`)
+    /// BEFORE the `i32ToString` call, so the call's arity matches the
+    /// stdlib declaration (`i32ToString(i32)`).
+    #[test]
+    fn test_ensure_string_widens_i8_to_i32_before_stringify_call() {
+        use axle_common::abi::stdlib_text as text_sym;
+        let mut ctx = LowerCtx::new();
+        register_stringify_stub(&mut ctx, text_sym::I32_TO_STRING);
+        let operand = ctx.make_expr(sp(), HirType::I8, HirExprKind::IntLiteral(5));
+        let got = ensure_string(&mut ctx, operand);
+        assert_eq!(got.ty, HirType::String);
+        let HirExprKind::Call(call) = &got.kind else {
+            panic!("expected a stringify Call, got {:?}", got.kind);
+        };
+        let arg = call
+            .args
+            .first()
+            .expect("stringify call must carry the widened arg");
+        let HirExprKind::Cast(c) = &arg.kind else {
+            panic!(
+                "expected the i8 arg to be wrapped in a widening Cast, got {:?}",
+                arg.kind
+            );
+        };
+        assert_eq!(c.to, HirType::I32);
+        assert!(matches!(c.kind, axle_hir::CastKind::IntWidening));
+        assert!(ctx.errors.is_empty());
+    }
+
+    /// `f32` is widened to `f64` before `f64ToString`, symmetric with the
+    /// `i8`/`i16` int-widening case.
+    #[test]
+    fn test_ensure_string_widens_f32_to_f64_before_stringify_call() {
+        use axle_common::abi::stdlib_text as text_sym;
+        let mut ctx = LowerCtx::new();
+        register_stringify_stub(&mut ctx, text_sym::F64_TO_STRING);
+        let operand = ctx.make_expr(sp(), HirType::F32, HirExprKind::FloatLiteral(1.5));
+        let got = ensure_string(&mut ctx, operand);
+        let HirExprKind::Call(call) = &got.kind else {
+            panic!("expected a stringify Call, got {:?}", got.kind);
+        };
+        let arg = call
+            .args
+            .first()
+            .expect("stringify call must carry the widened arg");
+        let HirExprKind::Cast(c) = &arg.kind else {
+            panic!(
+                "expected the f32 arg to be wrapped in a widening Cast, got {:?}",
+                arg.kind
+            );
+        };
+        assert_eq!(c.to, HirType::F64);
+        assert!(matches!(c.kind, axle_hir::CastKind::FloatWidening));
+    }
+
+    /// `bool` stringifies through `boolToString` with NO widening cast
+    /// (bool already matches the stdlib helper's declared width) — the
+    /// arg the call carries is the ORIGINAL operand, untouched.
+    #[test]
+    fn test_ensure_string_bool_operand_needs_no_widening_cast() {
+        use axle_common::abi::stdlib_text as text_sym;
+        let mut ctx = LowerCtx::new();
+        register_stringify_stub(&mut ctx, text_sym::BOOL_TO_STRING);
+        let operand = ctx.make_expr(sp(), HirType::Bool, HirExprKind::BoolLiteral(true));
+        let got = ensure_string(&mut ctx, operand);
+        let HirExprKind::Call(call) = &got.kind else {
+            panic!("expected a stringify Call, got {:?}", got.kind);
+        };
+        let arg = call
+            .args
+            .first()
+            .expect("stringify call must carry the arg");
+        assert!(
+            matches!(arg.kind, HirExprKind::BoolLiteral(true)),
+            "a bool operand needs no widening cast, got {:?}",
+            arg.kind
+        );
+    }
+
+    /// An already-`String`-typed operand passes through `ensure_string`
+    /// unchanged — the no-op fast path every concat's own operands hit.
+    #[test]
+    fn test_ensure_string_already_string_is_noop() {
+        let mut ctx = LowerCtx::new();
+        let s = literals::string_literal(&mut ctx, "hi", sp());
+        let HirExprKind::StringLiteral(orig_id) = s.kind else {
+            panic!("expected a StringLiteral fixture");
+        };
+        let got = ensure_string(&mut ctx, s);
+        match got.kind {
+            HirExprKind::StringLiteral(id) => assert_eq!(id, orig_id),
+            other => panic!("expected the same StringLiteral unchanged, got {other:?}"),
+        }
+        assert!(ctx.errors.is_empty());
+    }
+
+    /// An already-errored (`HirType::Error`) operand passes through
+    /// unchanged too — no duplicate diagnostic stacked on top of the
+    /// upstream one.
+    #[test]
+    fn test_ensure_string_error_typed_operand_is_noop_no_duplicate_diagnostic() {
+        let mut ctx = LowerCtx::new();
+        let err_expr = ctx.make_error(sp(), HirType::Error);
+        let got = ensure_string(&mut ctx, err_expr);
+        assert_eq!(got.ty, HirType::Error);
+        assert!(
+            ctx.errors.is_empty(),
+            "an already-errored operand must not stack a second diagnostic"
+        );
+    }
+
+    /// A stringifiable-typed operand (`i32`) whose helper name is NOT
+    /// registered in `ctx.naming.ids` (stdlib bootstrap / a test driver
+    /// that opted out of the prelude) passes through UNCHANGED — the
+    /// documented lenient fallback, not an error.
+    #[test]
+    fn test_ensure_string_unregistered_stringify_helper_passes_through_leniently() {
+        let mut ctx = LowerCtx::new();
+        let operand = ctx.make_expr(sp(), HirType::I32, HirExprKind::IntLiteral(7));
+        let got = ensure_string(&mut ctx, operand);
+        assert!(
+            matches!(got.kind, HirExprKind::IntLiteral(7)),
+            "with no registered i32ToString, the operand must pass through untouched, got {:?}",
+            got.kind
+        );
+        assert_eq!(
+            got.ty,
+            HirType::I32,
+            "the lenient path does not retype the operand"
+        );
+        assert!(ctx.errors.is_empty());
+    }
+
+    /// `"v=" + foo` where `foo` is a class instance — no stringify path
+    /// exists for a `User` type, so `ensure_string` rejects it with
+    /// `string_concat_non_string` (E0001) rather than silently emitting a
+    /// call to a nonexistent stringify symbol.
+    #[test]
+    fn test_concat_non_coercible_operand_errors() {
+        let src = "\
+class Foo {\n\
+    constructor() {}\n\
+}\n\
+fn f() : string {\n\
+    let x : Foo = new Foo();\n\
+    return \"v=\" + x;\n\
+}\n\
+";
+        let errs =
+            crate::tests::analyze_code(src).expect_err("concatenating a class instance must fail");
+        assert!(
+            errs.iter()
+                .any(|e| e.code == crate::error::ErrorCode::E0001),
+            "expected E0001 (string_concat_non_string), got {errs:#?}"
+        );
+    }
 }

@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// Pending: a constructor that throws mid-body can leave fields unwritten with
+// no zero-init behind them.
+//
+// `ctor_init` proves "every field is written" over the constructor body's
+// SHAPE, not over its REACHABILITY. Both `self.a = …` and `self.b = …` are
+// top-level writes, so `ctor_inits_all` is true and codegen skips the pre-ctor
+// `memset(self, 0)` — yet when `boom()` raises, neither store ever ran. An
+// object `self` was leaked into before the raise is then observable with
+// uninitialised fields where a kept zero-init would have shown zeroes.
+//
+// This sample makes the half-built object reachable on purpose: the constructor
+// publishes `self` into a holder that outlives the unwind, so the handler can
+// read it back. `seen.a` / `seen.b` must be `0` (the zero-init), not allocator
+// garbage. For an `i32` that is a wrong value; for a field of pointer type the
+// same hole turns an uninitialised read into `free(garbage)`.
+//
+// Tracked in `.claude/roadmap/remaining.md` §2 ("A constructor that throws
+// mid-body can leave fields unwritten with no memset behind them"). Kept out of
+// `compile_pass/` because the fix — treating a field write whose value can throw
+// as not-yet-written for the fields that follow it, or keeping the zero-init
+// whenever `may_throw` holds on the constructor — has not landed.
+
+exception Boom : Exception {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+fn boom(x : i32) : i32 ! Boom {
+    throw Boom("mid-constructor");
+}
+
+class Rec {
+    a : i32;
+    b : i32;
+
+    constructor(h : Holder, x : i32) ! Boom {
+        // Publish the half-built object BEFORE the raise, so the handler can
+        // observe its fields after the unwind.
+        h.leaked = self;
+        self.a = boom(x);
+        self.b = 2;
+    }
+}
+
+class Holder {
+    leaked : Rec | null;
+
+    constructor() {
+        self.leaked = null;
+    }
+}
+
+fn main() : i32 {
+    let probe : Holder = new Holder();
+    let xs : i32[] = [10];
+    try {
+        let r : Rec = new Rec(probe, xs[0]);
+        return 1;
+    } catch e : Boom {
+        let seen : Rec | null = probe.leaked;
+        if (seen == null) { return 2; }
+        if (seen.a != 0) { return 3; }
+        if (seen.b != 0) { return 4; }
+        return 0;
+    }
+}

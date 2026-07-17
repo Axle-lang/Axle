@@ -274,4 +274,236 @@ mod tests {
         let body = body_of(index_read(2, expr(HirExprKind::IntLiteral(3))));
         assert!(!has_non_affine_indexed_read(&body, LocalId::new(0)));
     }
+
+    fn bool_lit() -> HirExpr {
+        expr(HirExprKind::BoolLiteral(true))
+    }
+
+    /// A non-affine indexed read buried inside an `if`'s `then` block is
+    /// still detected — the detector must descend into nested control
+    /// flow, not just the loop's top-level statement list.
+    #[test]
+    fn test_has_non_affine_indexed_read_descends_into_if_then_block() {
+        use axle_hir::stmt::{HirBlock as Block, HirIfStmt};
+        let then_stmt = HirStmt::new(
+            HirStmtKind::Expression(index_read(2, local(1))),
+            Span::dummy(),
+        );
+        let if_stmt = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: bool_lit(),
+                then_block: Block::new(vec![then_stmt], Span::dummy()),
+                else_arm: None,
+            }),
+            Span::dummy(),
+        );
+        let body = Block::new(vec![if_stmt], Span::dummy());
+        assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
+
+    /// A non-affine indexed read inside a nested `while` body is detected
+    /// — `collect_stmt`'s `While` arm must recurse into its own body.
+    #[test]
+    fn test_has_non_affine_indexed_read_descends_into_nested_while() {
+        let inner = HirStmt::new(
+            HirStmtKind::Expression(index_read(2, local(1))),
+            Span::dummy(),
+        );
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(axle_hir::HirWhileStmt {
+                condition: bool_lit(),
+                body: HirBlock::new(vec![inner], Span::dummy()),
+                bounds_prechecks: Vec::new(),
+                meta: Default::default(),
+            }),
+            Span::dummy(),
+        );
+        let body = HirBlock::new(vec![while_stmt], Span::dummy());
+        assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
+
+    /// `arr[v] + 1` — the indexed read is an operand of an arithmetic
+    /// binary, reached only through `walk_expr_children`'s `ArithBinary`
+    /// arm, not a top-level expression.
+    #[test]
+    fn test_has_non_affine_indexed_read_inside_arith_binary_operand() {
+        let plus_one = expr(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            signedness: axle_hir::ScalarSignedness::default(),
+            op: axle_hir::ArithOp::Add,
+            lhs: Box::new(index_read(2, local(1))),
+            rhs: Box::new(expr(HirExprKind::IntLiteral(1))),
+            unified_ty: HirType::I64,
+        }));
+        let body = body_of(plus_one);
+        assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
+
+    /// `arr2[v] = 5;` — a non-affine index used only as the **write
+    /// target** of an assignment is NOT detected. `collect_lvalue_write`'s
+    /// `Index` arm recurses into `receiver` / `idx` looking for a nested
+    /// indexed *read* buried in either (e.g. `arr[helper[j]] = 5`); it
+    /// does not itself stamp `idx`'s bare local into the indexed set the
+    /// way `collect_expr`'s own `Index` arm does for a read. This matches
+    /// the module doc's stated scope ("holds an indexed READ arr[v]") —
+    /// the detector is a read-side prefetch heuristic, not a general
+    /// random-access-pattern detector — so this locks the boundary
+    /// rather than silently widening it.
+    #[test]
+    fn test_has_non_affine_indexed_read_write_target_alone_is_undetected() {
+        let assign = expr(HirExprKind::Assign(axle_hir::HirAssignExpr {
+            target: HirLValue::Index {
+                receiver: Box::new(local(2)),
+                idx: Box::new(local(1)),
+                idx_signedness: IndexSignedness::Signed,
+                check: BoundsCheckPolicy::Checked,
+            },
+            value: Box::new(expr(HirExprKind::IntLiteral(5))),
+        }));
+        let body = body_of(assign);
+        assert!(
+            !has_non_affine_indexed_read(&body, LocalId::new(0)),
+            "a bare indexed write target is out of this read-side detector's scope"
+        );
+    }
+
+    /// `let y = arr[v];` — a non-affine indexed read inside a
+    /// `VariableDecl` initialiser is detected.
+    #[test]
+    fn test_has_non_affine_indexed_read_in_variable_decl_init() {
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: LocalId::new(5),
+                name: "y".into(),
+                ty: HirType::I64,
+                init: Some(index_read(2, local(1))),
+                mutability: axle_ast::Mutability::Mutable,
+            }),
+            Span::dummy(),
+        );
+        let body = HirBlock::new(vec![decl], Span::dummy());
+        assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
+
+    /// `return arr[v];` — a non-affine indexed read inside a `return`
+    /// value is detected.
+    #[test]
+    fn test_has_non_affine_indexed_read_in_return_value() {
+        let ret = HirStmt::new(
+            HirStmtKind::Return(Some(index_read(2, local(1)))),
+            Span::dummy(),
+        );
+        let body = HirBlock::new(vec![ret], Span::dummy());
+        assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
+
+    /// Documented conservative gap: an indexed read buried inside a
+    /// `StructInit` field is NOT descended into (`walk_expr_children`'s
+    /// `_ => {}` catch-all). This locks the intentional
+    /// under-detection — a future accidental widening of the walk would
+    /// flip this test, which is the point.
+    #[test]
+    fn test_has_non_affine_indexed_read_struct_init_field_is_undetected() {
+        let struct_init = expr(HirExprKind::StructInit(axle_hir::HirStructInit {
+            ty: axle_hir::TypeId::new(0),
+            fields: vec![axle_hir::HirFieldInit {
+                index: 0,
+                value: index_read(2, local(1)),
+                span: Span::dummy(),
+            }],
+            name_span: Span::dummy(),
+        }));
+        let body = body_of(struct_init);
+        assert!(
+            !has_non_affine_indexed_read(&body, LocalId::new(0)),
+            "a StructInit field is an intentionally undetected shape"
+        );
+    }
+
+    /// A non-affine indexed read inside a nested `do-while` body is
+    /// detected — `collect_stmt`'s `DoWhile` arm must recurse into its
+    /// own body, symmetric with the `While` case.
+    #[test]
+    fn test_has_non_affine_indexed_read_descends_into_nested_do_while() {
+        let inner = HirStmt::new(
+            HirStmtKind::Expression(index_read(2, local(1))),
+            Span::dummy(),
+        );
+        let do_while = HirStmt::new(
+            HirStmtKind::DoWhile(axle_hir::HirDoWhileStmt {
+                body: HirBlock::new(vec![inner], Span::dummy()),
+                condition: bool_lit(),
+                meta: Default::default(),
+            }),
+            Span::dummy(),
+        );
+        let body = HirBlock::new(vec![do_while], Span::dummy());
+        assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
+
+    /// A non-affine indexed read inside a nested C-style `for` body is
+    /// detected — `collect_stmt`'s `ForLoop` arm.
+    #[test]
+    fn test_has_non_affine_indexed_read_descends_into_nested_for_loop() {
+        let inner = HirStmt::new(
+            HirStmtKind::Expression(index_read(2, local(1))),
+            Span::dummy(),
+        );
+        let for_loop = HirStmt::new(
+            HirStmtKind::ForLoop(axle_hir::HirForLoopStmt {
+                init: None,
+                condition: None,
+                update: None,
+                body: HirBlock::new(vec![inner], Span::dummy()),
+                meta: Default::default(),
+            }),
+            Span::dummy(),
+        );
+        let body = HirBlock::new(vec![for_loop], Span::dummy());
+        assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
+
+    /// A non-affine indexed read inside a nested `Block` statement (a
+    /// bare `{ … }`) is detected — `collect_stmt`'s `Block` arm.
+    #[test]
+    fn test_has_non_affine_indexed_read_descends_into_nested_block() {
+        let inner = HirStmt::new(
+            HirStmtKind::Expression(index_read(2, local(1))),
+            Span::dummy(),
+        );
+        let block_stmt = HirStmt::new(
+            HirStmtKind::Block(HirBlock::new(vec![inner], Span::dummy())),
+            Span::dummy(),
+        );
+        let body = HirBlock::new(vec![block_stmt], Span::dummy());
+        assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
+
+    /// `throw arr[v];` — a non-affine indexed read inside a `throw`'s
+    /// value is detected — `collect_stmt`'s `Throw` arm.
+    #[test]
+    fn test_has_non_affine_indexed_read_in_throw_value() {
+        let throw = HirStmt::new(
+            HirStmtKind::Throw(axle_hir::HirThrowStmt {
+                value: index_read(2, local(1)),
+                thrown_class: None,
+            }),
+            Span::dummy(),
+        );
+        let body = HirBlock::new(vec![throw], Span::dummy());
+        assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
+
+    /// `arr2[v] += arr[w];` — the *value* side of a compound assignment
+    /// is a read position and IS detected (unlike the write-target side,
+    /// see [`test_has_non_affine_indexed_read_write_target_alone_is_undetected`]).
+    #[test]
+    fn test_has_non_affine_indexed_read_in_compound_value() {
+        let compound = expr(HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
+            target: HirLValue::Local(LocalId::new(3)),
+            value: Box::new(index_read(2, local(1))),
+        }));
+        let body = body_of(compound);
+        assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
 }

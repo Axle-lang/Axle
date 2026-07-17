@@ -302,9 +302,62 @@ hand-maintained subset:
 
 ```bash
 for s in tools/check_*.sh; do bash "$s"; done
+
+# The gates themselves: each is run against a fixture it must reject and one
+# it must accept. A gate nobody has watched fail proves nothing.
+bash tools/test_watchdogs.sh
 ```
 
 Active bugs on landed phases are tracked in `.claude/roadmap/remaining.md` — fix them there rather than opening ad-hoc scratch docs.
+
+### A green check is a claim, not a fact
+
+Every rule below was paid for by a real bug that a green gate, a green test,
+or a doc comment actively hid. They are not style advice.
+
+- **A watchdog that has never been shown to fail is not a gate.** Adding or
+  editing a `tools/check_*.sh` means adding a fixture under
+  `tools/fixtures/<gate>/` that the gate **must reject**, plus one it must
+  accept, and wiring both into `tools/test_watchdogs.sh`. Precedent:
+  `check_no_burst_builder.sh` reported OK for months over **68** raw
+  `cg.mcg.builder` calls — it grepped the dotted path on one line, and rustfmt
+  splits a long chain across three. The pattern matched nothing; the gate was
+  green because it was blind, not because the tree was clean. Any grep-based
+  gate must be checked against the *formatted* shape of what it forbids.
+- **A test must be shown to fail without the fix.** A guard that passes on
+  broken code is worse than none: it certifies. Two live examples —
+  `fast_float_reduction`'s control half folds to `__axle_exit(0)` at `-O3`, so
+  both its assertions hold on an empty body; the `await`-unwind sample scopes
+  its owned local inside a `try`, so it never reaches the path it claims to
+  guard.
+- **A unit test that hand-builds HIR only proves the code agrees with your
+  model of sema.** `ctor_init`'s tests built the constructor body as `stmts`
+  and passed for years, while real sema parks a body's last statement in
+  `body.result` — so the skip-memset optimisation was dead **program-wide** and
+  no test noticed. Pair any hand-built-HIR test with a sample that goes through
+  the real front-end.
+- **Derive a fact from the property, never from the spelling.** `arg_is_moved`
+  branched on `HirCallTarget::Method` and so blanket-disqualified native shims
+  (spelled as methods, bodiless in fact) — one line, and every reply body the
+  http server produced leaked. The handle-class detector keyed on "has any
+  non-native method" and misread a real handle class as a heap class, binding a
+  constructor symbol nothing compiles. Ask what the fact *is* (does the callee
+  have a body? does the ABI take a handle?), not how the node is written.
+- **Say which way "conservative" runs.** `retains_arg` answers `None => true`
+  ("assume retained"), which is conservative against a double-free and
+  **anti-conservative for leaks** — the unknown case silently suppresses a
+  free. A defaulting rule must name the failure it protects against *and* the
+  one it opens.
+- **A justification that names a mechanism dies with it.** `hashing.axle` kept
+  an open-coded `strlen` to avoid an FFI hop that had been deleted two months
+  earlier — the hot loop paid an O(n) scan and a blocked unroll for a reason
+  that no longer existed. `orchestrate.rs` still claims drop-insertion cleanups
+  "travel through the frame rewrite"; they are discarded. When you remove a
+  mechanism, grep for the comments that justified working around it.
+- **A "fixed" ledger entry must name the guard that keeps it fixed.** An entry
+  claiming a fix, and a second entry describing the same thing as open, were
+  both wrong: the code had landed and did nothing. Cite the sample or test, and
+  make sure it fails without the fix (see above).
 
 Cross-cutting tripwires (full list: `remaining.md` §14):
 - Stdlib metadata is load-bearing: `stdlib_metadata()` panics on a bad blob; a new serialisable HIR field needs `#[serde(default)]` or `stdlib_meta.bin` breaks.
@@ -498,7 +551,7 @@ A: No. Error handling is specified in `.claude/rules/CONVENTIONS.md` (CONV-020 �
 A: Create integration tests in `tests/` directory (integration tests), not unit tests inside crates.
 
 **Q: When is the work done?**
-A: When `cargo fmt --check`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace`, every `tools/check_*.sh`, **and** the compile-and-run corpus (`cargo test -p axle_cli --test integration`) all pass. All of it is green on HEAD; any regression is yours.
+A: When `cargo fmt --check`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace`, every `tools/check_*.sh`, `tools/test_watchdogs.sh`, **and** the compile-and-run corpus (`cargo test -p axle_cli --test integration`) all pass. All of it is green on HEAD; any regression is yours. If you touched a gate, its fixtures are part of the change — see §"A green check is a claim, not a fact".
 
 **Q: A `tests/samples/` sample or a sema invariant went red — can I adjust it?**
 A: Only with explicit justification. `tests/samples/{compile_pass,compile_fail,pending_features}` and `crates/axle_sema/tests/invariants.rs` are the end-to-end language contract (CONV-034).

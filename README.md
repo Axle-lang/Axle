@@ -2,14 +2,14 @@
 
 # ⚙️ Axle
 
-**A statically-typed language that compiles to native code — TypeScript ergonomics, C-class performance, and memory safety without a garbage collector — ownership checked by the compiler, with no lifetime annotations to write.**
+**A statically-typed language that compiles to native code — TypeScript-shaped syntax, C-class performance, and memory safety without a garbage collector and without lifetime annotations. The compiler proves ownership; you write none of it.**
 
-[![Language](https://img.shields.io/badge/language-Rust-orange.svg)](https://www.rust-lang.org/)
-[![Backend](https://img.shields.io/badge/backend-LLVM%2018-blue.svg)](https://llvm.org/)
+[![LLVM](https://img.shields.io/badge/backend-LLVM%2021-blue.svg)](https://llvm.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-400%2B%20sample%20programs-brightgreen.svg)](tests/samples/)
+[![Tests](https://img.shields.io/badge/corpus-1000%2B%20sample%20programs-brightgreen.svg)](tests/samples/)
+[![Status](https://img.shields.io/badge/status-pre--1.0-orange.svg)](.claude/roadmap/remaining.md)
 
-[Quick start](#-quick-start) · [Why Axle?](#-why-axle) · [Language tour](#-a-taste-of-axle) · [Memory model](#-memory-without-a-gc--and-without-lifetime-annotations) · [Tooling](#-tooling) · [Docs](#-documentation)
+[Quick start](#-quick-start) · [Why Axle?](#-why-axle) · [Language tour](#-a-taste-of-axle) · [Memory](#-memory-without-a-gc--and-without-lifetime-annotations) · [Performance](#-performance-is-a-design-goal-not-an-afterthought) · [Concurrency](#-concurrency-two-worlds) · [Errors](#-errors-typed-and-never-silent) · [Tooling](#-tooling) · [Architecture](ARCHITECTURE.md) · [Docs](#-documentation)
 
 </div>
 
@@ -24,18 +24,18 @@ class Box {
         self.data[0] = v;
         self.n = v;
     }
-    fn peek() : i32 { return self.n; }
+    fn peek(self) : i32 { return self.n; }
 }
 
 fn forge(v: i32) : Box {
-    return new Box(v);          // escapes → heap; the CALLER frees it
+    return new Box(v);          // escapes → heap; the CALLER owns it
 }
 
 fn main() : i32 {
     let m = forge(7);           // owned result — released at scope exit,
-    let r = m.peek();           // buffer included, no `free` to write
+    let r = m.peek();           // its buffer included, no `free` to write
 
-    let t : Task<i32> = spawn work(r);     // OS thread, one keyword
+    let t : Task<i32> = spawn work(r);     // an OS thread, one keyword
     return t.join();
 }
 
@@ -43,6 +43,14 @@ fn work(x : i32) : i32 { return x * 6; }
 ```
 
 No `free`. No `Rc<RefCell<…>>`. No GC pauses. The compiler's escape analysis decides where every value lives, inserts every release, and proves at compile time that nothing is freed twice or used after a move.
+
+---
+
+## 🎯 The idea
+
+Systems languages make you choose. C and C++ hand you the machine — and the footguns: manual `free`, dangling pointers, undefined behaviour. Rust closes the safety gap but charges it back in lifetime annotations and a borrow checker you argue with. High-level languages are a joy to write but tax every run with a garbage collector and its pauses.
+
+Axle's bet is that you shouldn't have to choose. It reads like a high-level language — classes, generics, `match`, nullable types, string interpolation — and compiles to a native binary with no runtime and no GC. The safety Rust spells out in lifetimes, Axle *infers*: the compiler runs the ownership and escape analysis for you and writes every `free` itself. Low-level output, high-level source, and nothing in between to fight.
 
 ---
 
@@ -57,16 +65,16 @@ brew install llvm@21 && export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21) # ma
 # Windows → see SETUP-WINDOWS.md
 
 # 2. Build the compiler
-git clone https://gitlab.com/axle-lang/axle.git && cd axle
+git clone <repository-url> && cd axle
 cargo build --release --workspace
 
 # 3. Hello, world
-echo 'fn main() : void { Console.println("Hello, World!"); }' > hello.axle
+echo 'fn main() : void { Console::println("Hello, World!"); }' > hello.axle
 cargo run --release -p axle_cli -- build hello.axle -o hello
 ./hello
 ```
 
-Want to look under the hood? Every intermediate stage is one flag away:
+Every intermediate stage of the pipeline is one flag away:
 
 ```bash
 axle build prog.axle --emit={ast,hir,llvm,asm,object,binary}
@@ -78,11 +86,11 @@ axle build prog.axle --emit={ast,hir,llvm,asm,object,binary}
 
 | | The usual trade-off | Axle's answer |
 |---|---|---|
-| **Memory** | GC pauses *or* annotating lifetimes | Compiler-checked **ownership** (move / borrow-escape) + **escape analysis + 4 storage tiers** — deterministic frees, no lifetime annotations |
-| **Performance** | Interpreter / JIT warm-up | **Native binaries via LLVM 21** with the full `-O0…-O3` pipeline, SIMD intrinsics, and aggressive metadata (`!tbaa`, `!nonnull`, branch weights) |
-| **Ergonomics** | Verbose systems languages | TypeScript-shaped syntax: classes, traits, `match`, nullable types `T \| null` with flow narrowing, `??` / `?.`, string interpolation |
-| **Concurrency** | Callback soup or colored functions | `spawn fn(...)` → `Task<T>` → `.join()` over OS threads, `synchronized` blocks, atomics, channels |
-| **Errors** | Cryptic compiler output | Every diagnostic carries a span, a message **and an actionable hint**, rendered with source snippets (ariadne) |
+| **Memory** | GC pauses *or* hand-annotated lifetimes | Compiler-checked **ownership** (borrow / `mut` / `own`) + **escape analysis across 4 storage tiers** — deterministic frees, zero lifetime syntax to write |
+| **Performance** | Interpreter / JIT warm-up | **Native binaries through LLVM 21** with the full `-O0…-O3` pipeline, SIMD intrinsics, and aggressive metadata (`!tbaa`, `!nonnull`, branch weights) |
+| **Ergonomics** | Verbose systems languages | TypeScript-shaped syntax: classes, traits, generics, `match`, nullable `T \| null` with flow narrowing, `??` / `?.`, string interpolation |
+| **Concurrency** | Callback soup *or* colored functions | `spawn f(...)` → `Task<T>` over OS threads **and** `async fn` → `Future<T>` over an event loop, sharing one handle space |
+| **Errors** | Cryptic compiler output | Every diagnostic carries a source span, a plain-language message **and an actionable hint** — and every exception a function can raise is attested in its type |
 
 ---
 
@@ -100,23 +108,7 @@ fn classify(x : i32) : string {
 }
 ```
 
-**Exceptions with typed, hierarchy-aware catches:**
-
-```axle
-fn readConfig(path : string) : string ! IOException {
-    try {
-        let reader = BufferedReader.open(path);   // raises FileNotFoundException
-        defer reader.close();                     // LIFO — runs on every exit path
-        return reader.readLine();
-    } catch e : FileNotFoundException {
-        return "{}";                              // subclass catch
-    }
-}
-```
-
-The error set after `:` … `!` is the function's checked-exception contract: every exception a function can raise is attested there (or caught), enforced by sema in user code.
-
-**Nullables that the compiler actually tracks:**
+**Nullables the compiler actually tracks:**
 
 ```axle
 let cfg : Box | null = lookup();
@@ -124,46 +116,158 @@ let v = cfg ?? defaultBox();   // null-coalesce — typed non-null after this
 cfg ??= defaultBox();          // assign only when null (short-circuit)
 ```
 
-**Deterministic cleanup, three ways:**
+**SIMD that lowers to real vector instructions:**
 
 ```axle
-fn process(path : string) {
-    let f = openFile(path);
-    defer f.close();           // LIFO, runs at every return
-    // … destructors (`drop()`) and scope-exit frees are automatic
-}
+let a : f64x4 = f64x4.splat(2.0);   // one scalar, broadcast to 4 lanes
+let b : f64x4 = f64x4.load(buf, 0);  // 4 lanes from a f64[], at offset 0
+let c = a.fma(b, a);                // a*b + a, fused → a single AVX vfmadd
 ```
 
-Plus: structs with value semantics, generics (monomorphised), enums, inheritance + traits, SIMD vector types (`f32x8.fma(...)` → real AVX), `unsafe { }` as a hard gate for raw-pointer work, and a `use std::…` module system with a batteries-included stdlib (collections, io, net, text, time, concurrent…).
+Plus: structs with value semantics, monomorphised generics, enums, inheritance + traits, `defer` for LIFO cleanup, `unsafe { }` as a hard gate for raw-pointer work, and a `use std::…` module system over a batteries-included [standard library](#-standard-library).
 
-The complete spec lives in [`.claude/docs/language.md`](.claude/docs/language.md); the user guide in [`docs/`](docs/src/).
+The full language specification lives in [`.claude/docs/language.md`](.claude/docs/language.md).
 
 ---
 
 ## 🧠 Memory without a GC — and without lifetime annotations
 
-The flagship. Sema decides where every allocation lives; codegen transcribes:
+The flagship. **Sema decides where every allocation lives; codegen only transcribes.**
 
 | Tier | Chosen when | Cleanup |
 |------|------------|---------|
-| **Stack** | Escape analysis proves the value local | Frame pop — free |
-| **Arena** | Scoped / short-lived (the vast majority) | O(1) bulk reset |
+| **Stack** | Escape analysis proves the value stays local | Frame pop — free |
+| **Arena** | Scoped / short-lived (the common case) | O(1) bulk reset |
 | **Owned heap** | Escapes its frame (returned, stored) | Compiler-inserted free at the owner's scope exit |
 | **Shared** | Crosses threads / aliased (`Shared<T>`) | Atomic refcount, `Weak<T>` for cycles |
 
-Ownership is three parameter keywords — borrow (default), `mut`, `own` — checked by a branch-aware flow lattice: use-after-move, double-free, leaked borrows and unbalanced refcounts are **compile errors**, not crashes. Destructors, `defer`, element-wise array teardown and exception-unwind cleanup are all inserted by the compiler and verified by a compile-AND-RUN corpus of 400+ sample programs.
+Ownership is **three parameter keywords** — borrow (the default), `mut`, `own` — checked by a branch-aware flow lattice. Use-after-move, double-free, leaked borrows and unbalanced refcounts are **compile errors**, not runtime crashes. Destructors (`drop()`), `defer` blocks, element-wise array teardown, and exception-unwind cleanup are all inserted by the compiler — and verified end-to-end by a **compile-and-run sample corpus** (a double-free shows up as a wrong exit code, so the corpus is the tripwire).
 
 Deep dive: [`.claude/docs/memory/`](.claude/docs/memory/README.md).
 
 ---
 
+## 🏎 Performance is a design goal, not an afterthought
+
+Speed isn't bolted on at `-O3` — it's designed in, and the discipline is always the same: **measure first, read the emitted IR, and fix the missing fact in sema** rather than hack the backend. Because every semantic fact is stamped on the HIR, the optimiser sees everything the front-end proved.
+
+- **LLVM 21** with the full `-O0…-O3` pipeline and aggressive metadata (`!tbaa`, `!nonnull`, branch weights).
+- **Bounds-check elision** driven by sema — when the range analysis proves an index in-bounds, no runtime guard is emitted at all.
+- **SIMD** — explicit `f64x4` / `f32x8` types plus an auto-vectoriser that rewrites scalar loops to vector IR.
+- **No GC, four memory tiers** — arena allocation is an O(1) bulk reset; stack-resident values cost nothing to reclaim.
+
+The payoff is real: on a number of workloads Axle lands on par with — and on some, ahead of — idiomatic C++ and Rust. The harness is built in, so the numbers are reproducible on your own machine:
+
+```bash
+axle bench prog.axle          # time it
+axle profile prog.axle        # flamegraph the hot paths
+```
+
+---
+
+## ⚡ Concurrency: two worlds
+
+Axle runs two concurrency models that share one `i64` handle space, so a `Task` and a `Future` compose without ceremony.
+
+**Threads** — `spawn` any call, get a typed `Task<T>`, `join` it:
+
+```axle
+fn main() : i32 {
+    let a : Task<i32> = spawn heavy(21);   // runs on an OS thread
+    let b : Task<i32> = spawn heavy(21);
+    return a.join() + b.join();            // 42
+}
+
+fn heavy(x : i32) : i32 { return x * 2; }
+```
+
+**Async** — `async fn` produces a `Future<T>`, driven by the built-in event loop; `await` suspends without blocking a thread:
+
+```axle
+async fn work(x : i32) : i32 {
+    await Async::sleep(1);         // suspends the coroutine, frees the thread
+    return x * 2;
+}
+
+fn main() : i32 {
+    let f : Future<i32> = work(21);
+    return await f;                // driven on the event loop → 42
+}
+```
+
+`synchronized` blocks, atomics, and channels round out the model. The execution model (thread vs coroutine state machine) is decided in sema and stamped on the HIR — codegen never guesses it.
+
+Details: [`.claude/docs/concurrency/`](.claude/docs/concurrency/README.md).
+
+---
+
+## 🚨 Errors: typed, and never silent
+
+A function's exception contract is part of its type, after `!`:
+
+```axle
+exception Boom {
+    constructor(msg : string) { super(msg); }
+}
+
+fn risky(id : i32) : i32 ! Boom {
+    defer Console::println("cleanup");     // LIFO — runs on every exit path
+    if (id < 0) { throw Boom("bad id"); }  // attested in the `! Boom` contract
+    return id * 2;
+}
+
+fn main() : i32 {
+    try {
+        return risky(-1);
+    } catch e : Boom {
+        return 0;                          // hierarchy-aware: also catchable as `Exception`
+    }
+}
+```
+
+Every exception a function can raise is **attested** in the `! E` clause, or caught. In user code this non-silence is total — sema rejects an unhandled, unattested throw. Catches are hierarchy-aware (a `catch` on a base type catches its subclasses), and `defer` guarantees LIFO cleanup on every path, including unwind.
+
+Every diagnostic is rendered with [ariadne](https://github.com/zesterer/ariadne): the offending source span, a plain-language message, and a concrete hint — never an internal type dump. The catalogue of `E0xxx` codes lives in [`.claude/docs/errors/`](.claude/docs/errors/README.md).
+
+---
+
+## 📦 Standard library
+
+Written in Axle itself (`.axle` modules) over a thin `#[axle_native]` FFI layer:
+
+| Module | What's inside |
+|---|---|
+| `collections` | `ArrayList`, `HashMap`, `HashSet` |
+| `io` | files, paths, streams |
+| `net` | TCP/UDP sockets, an async HTTP client |
+| `text` | string building, formatting, regex |
+| `time` | instants, durations, clocks |
+| `concurrent` | locks, channels, atomics |
+| `numeric` | numeric helpers, math |
+| `core` / `lang` | the built-in prelude types |
+
+```axle
+use std::collections::HashMap;
+
+fn scores() : i32 {
+    let m = new HashMap<string, i32>();   // type inferred from `new`
+    m.put("alice", 10);
+    m.put("bob", 20);
+    return (m.get("alice") ?? 0) + (m.get("bob") ?? 0);   // 30 — get() returns i32?
+}
+```
+
+The API reference is generated straight from doc-comments by [`axle_doc`](crates/axle_doc/).
+
+---
+
 ## 🛠 Tooling
 
-- **LSP server** (`axle-lsp`) — diagnostics as you type, hover with **memory-behaviour insights** (which tier, which ownership), completion, goto/rename across files, inlay hints, semantic highlighting.
+- **LSP server** (`axle-lsp`) — diagnostics as you type, hover with **memory-behaviour insight** (which tier, which ownership a value gets), completion, goto/rename across files, inlay hints, semantic highlighting.
 - **VS Code extension** ([`editors/vscode/`](editors/vscode/)) — grammar, themes, snippets, walkthrough; speaks to `axle-lsp`.
-- **Multi-file projects** — `axle.toml` manifest, `use crate::…` imports, path dependencies.
-- **`axle bench` / `axle profile`** — benchmarking + flamegraph harness built in.
-- **`axle_doc`** — generates the stdlib API reference straight from doc-comments.
+- **Source formatter** ([`axle_fmt`](crates/axle_fmt/)) — a Prettier-style pretty-printer for `.axle`.
+- **Multi-file projects** — an `axle.toml` manifest, `use crate::…` imports, path dependencies.
+- **`axle bench` / `axle profile`** — a benchmarking + flamegraph harness, built in.
 
 ---
 
@@ -176,31 +280,9 @@ Deep dive: [`.claude/docs/memory/`](.claude/docs/memory/README.md).
                                             (every decision is stamped on the HIR)
 ```
 
-Seventeen Rust crates in a strictly layered workspace (L1 data → L2 front-end → L3 back-end → L4 drivers). The founding contract: **sema decides, codegen transcribes** — the backend never re-derives a semantic fact, which is what keeps the memory model trustworthy. Architecture rules are enforced in CI by a suite of watchdog scripts ([`tools/`](tools/)).
+Twenty Rust crates in a strictly layered workspace (**L0** kernel → **L1** data → **L2** front-end → **L3** back-end → **L4** drivers), plus `axle_fuzz` outside it. The founding contract — **sema decides, codegen transcribes** — means the backend never re-derives a semantic fact, which is what keeps the memory model trustworthy. The layering and the anti-drift invariants are enforced in CI by a suite of watchdog scripts ([`tools/`](tools/)).
 
-Each crate carries its own README detailing its role, dependencies, public entry points, and invariants:
-
-| Layer | Crate | Role |
-|---|---|---|
-| **L1** data / core | [`axle_common`](crates/axle_common/) | Shared domain constants, ABI symbol names, limits, `NodeId` |
-| | [`axle_diagnostics`](crates/axle_diagnostics/) | `Span` / `SourceMap` / `Diagnostic` / `ErrorCode` |
-| | [`axle_ast`](crates/axle_ast/) | AST node definitions + visitor traits |
-| | [`axle_hir`](crates/axle_hir/) | Resolved, typed HIR — the sema↔codegen contract |
-| **L2** front-end | [`axle_lexer`](crates/axle_lexer/) | Source bytes → `Vec<SpannedToken>` (logos) |
-| | [`axle_parser`](crates/axle_parser/) | Tokens → AST (recursive descent + Pratt) |
-| | [`axle_sema`](crates/axle_sema/) | AST → HIR + ownership / exception / type / escape analysis |
-| **L3** back-end | [`axle_project`](crates/axle_project/) | `axle.toml` + import-graph resolution, shared by CLI & LSP |
-| | [`axle_codegen`](crates/axle_codegen/) | HIR → LLVM IR (inkwell) → object → binary (lld) |
-| | [`axle_runtime`](crates/axle_runtime/) | `libaxle_runtime.a`: arena, refcount, mutex, exception, FFI |
-| | [`axle_stdlib`](crates/axle_stdlib/) | Standard library (`.axle` modules + `#[axle_native]` shims) |
-| | [`axle_stdlib_macros`](crates/axle_stdlib_macros/) | `#[axle_native]` proc-macro backing the stdlib FFI layer |
-| **L4** drivers | [`axle_cli`](crates/axle_cli/) | The `axle` binary — pipeline orchestration + CLI |
-| | [`axle_lsp`](crates/axle_lsp/) | The `axle-lsp` Language Server |
-| | [`axle_bench`](crates/axle_bench/) | Benchmark + profile harness (backs `axle bench` / `profile`) |
-| | [`axle_doc`](crates/axle_doc/) | Stdlib doc-comment extractor → docs-site reference pages |
-| _(outside workspace)_ | [`axle_fuzz`](crates/axle_fuzz/) | Nightly-only `cargo-fuzz` harnesses for the front-end + runtime |
-
-Full internals documentation — written to be read before the code — under [`.claude/docs/`](.claude/docs/README.md).
+A full walk-through of the layers, the crates, and the pipeline is in **[ARCHITECTURE.md](ARCHITECTURE.md)**; the internals documentation — written to be read *before* the code — lives under [`.claude/docs/`](.claude/docs/README.md).
 
 ---
 
@@ -208,21 +290,19 @@ Full internals documentation — written to be read before the code — under [`
 
 | | |
 |---|---|
-| **User guide** (install, tour, memory, errors, stdlib) | [`docs/src/`](docs/src/) — source for the docs site (`web/`, SvelteKit → Cloudflare Pages) |
+| **Architecture** (pipeline, crates, layering) | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | **Language spec** | [`.claude/docs/language.md`](.claude/docs/language.md) |
-| **Compiler internals** (pipeline, sema, codegen, memory, LSP…) | [`.claude/docs/`](.claude/docs/README.md) |
-| **Stdlib API reference** | [`docs/src/stdlib/reference/`](docs/src/stdlib/) (generated) |
+| **Compiler internals** (sema, codegen, memory, concurrency, LSP…) | [`.claude/docs/`](.claude/docs/README.md) |
+| **Coding constitution** (the rules the code obeys) | [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md) |
 | **Windows setup** | [SETUP-WINDOWS.md](SETUP-WINDOWS.md) |
 
 ---
 
 ## 🤝 Contributing
 
-The repo is specification-first and heavily gated:
+Axle is specification-first and heavily gated. In short: read the spec for the area you're touching, keep errors as typed data (no `panic!`/`unwrap` in production), and make sure the full gate suite is green before you push.
 
-1. Read the matching spec under [`.claude/docs/`](.claude/docs/README.md) before touching an area.
-2. Conventions live in [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md) — errors as typed data (no `panic!`/`unwrap`), exhaustive matches, files ≤ 450 lines, single source of truth for every shared constant.
-3. Definition of done: `cargo fmt --check` + `clippy -D warnings` + `cargo test --workspace` + every [`tools/check_*.sh`](tools/) + the compile-and-run sample corpus — all green.
+The complete workflow — prerequisites, how to run the tests and `tools/check_*.sh`, the definition of done, and where the specs live — is in **[CONTRIBUTING.md](CONTRIBUTING.md)**. Please also read our [Code of Conduct](CODE_OF_CONDUCT.md). Security issues: see [SECURITY.md](SECURITY.md).
 
 Open work is tracked in [`.claude/roadmap/remaining.md`](.claude/roadmap/remaining.md).
 
@@ -230,4 +310,4 @@ Open work is tracked in [`.claude/roadmap/remaining.md`](.claude/roadmap/remaini
 
 ## 📄 License
 
-[MIT](LICENSE)
+[MIT](LICENSE) © the Axle authors.

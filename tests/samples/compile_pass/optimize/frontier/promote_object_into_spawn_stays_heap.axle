@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 42
+// The case where promotion must NOT fire: the object crosses a thread.
+//
+// `spawn worker(c)` copies the `Cell*` into the thunk's capture struct, and the
+// worker dereferences it from another thread AFTER the inner scope — and its
+// whole stack frame — is gone. A promoted `Cell` would be an alloca in `main`'s
+// frame: still mapped, but free to be reused by anything `main` does next, so
+// the worker's `c.v` reads whatever overwrote it. That is a garbage exit code,
+// not a segfault, which is why only a value assertion catches it.
+//
+// Escape analysis must treat a `spawn` argument as escaping, keeping the object
+// heap-resident and its destructor off the inner scope's exit. The worker burns
+// a long loop so the scope closes well before `join`.
+class Cell {
+    v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+fn worker(c : Cell) : i32 {
+    let s : i64 = 0;
+    let i : i64 = 0;
+    while (i < 10000000) {
+        s = s + i;
+        i = i + 1;
+    }
+    return c.v;
+}
+
+fn main() : i32 {
+    let t : Task<i32>;
+    {
+        let c : Cell = new Cell(42);
+        t = spawn worker(c);
+    }
+    return t.join();
+}

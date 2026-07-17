@@ -433,3 +433,282 @@ fn implemented_traits<'a>(
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use axle_hir::{HirTypeDef, TraitDefaultImpl};
+
+    /// Find the `TypeId` of the class named `name` in the lowered program.
+    fn class_id(hir: &axle_hir::HirProgram, name: &str) -> axle_hir::TypeId {
+        hir.types
+            .iter()
+            .find_map(|(id, def)| match def {
+                HirTypeDef::Class { name: n, .. } if n == name => Some(*id),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("class `{name}` not found in lowered program"))
+    }
+
+    /// The `trait_default_impls` entries grafted onto `class_id`.
+    fn grafts_for(
+        hir: &axle_hir::HirProgram,
+        class_id: axle_hir::TypeId,
+    ) -> Vec<&TraitDefaultImpl> {
+        hir.trait_default_impls
+            .iter()
+            .filter(|d| d.class_id == class_id)
+            .collect()
+    }
+
+    /// A class that omits a defaulted trait method earns a graft: the
+    /// `trait_default_impls` entry names the right method, and the lowered
+    /// body is a real filled-in method (not the pass-1 empty placeholder —
+    /// `HirFunction::placeholder` leaves `body.result` at `None`).
+    #[test]
+    fn test_trait_default_graft_created_when_method_omitted() {
+        let src = "\
+trait Area {\n\
+    fn base(self) : i32;\n\
+    fn describe(self) : i32 { return self.base() + 1; }\n\
+}\n\
+class Shape : Area {\n\
+    constructor() {}\n\
+    fn base(self) : i32 { return 5; }\n\
+}\n\
+fn use_it(s : Shape) : i32 { return s.describe(); }\n\
+";
+        let hir = crate::tests::analyze_code(src).expect("graft-eligible program compiles");
+        let shape = class_id(&hir, "Shape");
+        let grafts = grafts_for(&hir, shape);
+        assert_eq!(
+            grafts.len(),
+            1,
+            "expected exactly one graft, got {grafts:?}"
+        );
+        assert_eq!(grafts[0].method_name, "describe");
+        let grafted_fn = hir.function(grafts[0].function);
+        assert!(
+            matches!(grafted_fn.kind, axle_hir::HirFunctionKind::Method { .. }),
+            "the graft must be rebound onto the class as a Method, got {:?}",
+            grafted_fn.kind
+        );
+        assert!(
+            grafted_fn.body.result.is_some() || !grafted_fn.body.stmts.is_empty(),
+            "the graft must carry the lowered default body, not an empty placeholder"
+        );
+    }
+
+    /// A class that overrides the defaulted method with its own body earns
+    /// no graft — the class body wins over the trait default (own member
+    /// checked before the default is considered).
+    #[test]
+    fn test_trait_default_no_graft_when_class_overrides() {
+        let src = "\
+trait Area {\n\
+    fn base(self) : i32;\n\
+    fn describe(self) : i32 { return self.base() + 1; }\n\
+}\n\
+class Shape : Area {\n\
+    constructor() {}\n\
+    fn base(self) : i32 { return 5; }\n\
+    fn describe(self) : i32 { return 100; }\n\
+}\n\
+";
+        let hir = crate::tests::analyze_code(src).expect("overriding program compiles");
+        let shape = class_id(&hir, "Shape");
+        assert!(
+            grafts_for(&hir, shape).is_empty(),
+            "an overriding class must not earn a graft"
+        );
+    }
+
+    /// KNOWN GAP (reported, not silently patched — see the task's audit
+    /// notes): `ast_class_provides_method`'s doc claims a base class that
+    /// declares the method makes the derived class's own graft redundant.
+    /// That base-chain walk reads `ClassDecl.base_class` off the **AST**,
+    /// but `parse_supertypes` (`axle_parser::declarations::structs::mod`)
+    /// always leaves it `None` for the unified `class C : Base, Trait`
+    /// list — base vs. trait is classified later, only in HIR lowering
+    /// (`class::lower_class_inheritance`, keyed on `class_type_ids`), and
+    /// that classification is never written back onto the AST node. So for
+    /// every ordinary class (the `exception` form is the one AST shape that
+    /// does populate `base_class` directly), the walk's `current =
+    /// cd.base_class...` step is dead: it can only ever inspect `cd`
+    /// itself, never a real base. A class that implements a trait directly
+    /// while its base already provides the method still earns a spurious
+    /// graft here.
+    ///
+    /// This is not a miscompile: `resolve_type_method` /
+    /// `trait_vtables::build_row` both resolve the *real* class method
+    /// first and only fall back to `trait_default_impl_for` on a miss, so
+    /// the inherited body is what every call site and vtable row actually
+    /// dispatches to. The spurious graft is inert — reserved, lowered, and
+    /// never read — but it is exactly the "extra `FunctionId` + extra
+    /// lowered body for nothing" a compile-time-diet reader wouldn't
+    /// expect. This test locks the CURRENT (surprising) behaviour so a fix
+    /// to the base/trait classification shows up here as a test failure to
+    /// update, not a silent behaviour change.
+    #[test]
+    fn test_trait_default_grafts_even_when_base_class_provides_method() {
+        let src = "\
+trait Area {\n\
+    fn base(self) : i32;\n\
+    fn describe(self) : i32 { return self.base() + 1; }\n\
+}\n\
+class Shape {\n\
+    constructor() {}\n\
+    fn describe(self) : i32 { return 999; }\n\
+}\n\
+class Circle : Shape, Area {\n\
+    constructor() {}\n\
+    fn base(self) : i32 { return 6; }\n\
+}\n\
+";
+        let hir = crate::tests::analyze_code(src).expect("base-provides program compiles");
+        let circle = class_id(&hir, "Circle");
+        assert_eq!(
+            grafts_for(&hir, circle).len(),
+            1,
+            "current behaviour: the base-chain skip in `ast_class_provides_method` \
+             never engages for a `class C : Base, Trait` declaration, so `describe` \
+             is (spuriously, but harmlessly) grafted onto Circle too"
+        );
+    }
+
+    /// Two implemented traits declaring the *same* defaulted method name
+    /// (a diamond) graft it exactly once — the `seen.insert` dedup in
+    /// `defaulted_grafts` must not double-reserve the slot.
+    #[test]
+    fn test_trait_default_diamond_method_grafted_once() {
+        let src = "\
+trait A {\n\
+    fn base(self) : i32;\n\
+    fn describe(self) : i32 { return self.base() + 1; }\n\
+}\n\
+trait B {\n\
+    fn base(self) : i32;\n\
+    fn describe(self) : i32 { return self.base() + 2; }\n\
+}\n\
+class Combo : A, B {\n\
+    constructor() {}\n\
+    fn base(self) : i32 { return 1; }\n\
+}\n\
+";
+        let hir = crate::tests::analyze_code(src).expect("diamond program compiles");
+        let combo = class_id(&hir, "Combo");
+        let grafts = grafts_for(&hir, combo);
+        assert_eq!(
+            grafts.len(),
+            1,
+            "a diamond-shaped default must graft exactly once, got {grafts:?}"
+        );
+        assert_eq!(grafts[0].method_name, "describe");
+    }
+
+    /// A default method declared on a *supertrait* (`trait Sub : Base`)
+    /// still grafts onto a class that implements only `Sub` — the
+    /// `implemented_traits` walk must follow `supertraits` transitively.
+    #[test]
+    fn test_trait_default_grafted_through_supertrait() {
+        let src = "\
+trait Base {\n\
+    fn x(self) : i32;\n\
+    fn helper(self) : i32 { return self.x() + 10; }\n\
+}\n\
+trait Sub : Base {\n\
+    fn y(self) : i32;\n\
+}\n\
+class Impl : Sub {\n\
+    constructor() {}\n\
+    fn x(self) : i32 { return 1; }\n\
+    fn y(self) : i32 { return 2; }\n\
+}\n\
+";
+        let hir = crate::tests::analyze_code(src).expect("supertrait program compiles");
+        let impl_id = class_id(&hir, "Impl");
+        let grafts = grafts_for(&hir, impl_id);
+        assert_eq!(
+            grafts.len(),
+            1,
+            "the supertrait's default must be reached transitively, got {grafts:?}"
+        );
+        assert_eq!(grafts[0].method_name, "helper");
+    }
+
+    /// A class implementing the **stdlib** trait `Rankable` (its default
+    /// `rank()` body ships in the carried metadata, not the user's AST)
+    /// and omitting `rank()` earns a graft through the metadata path
+    /// ([`reserve_metadata_grafts`] / [`fill_metadata_default`]), exactly
+    /// like [`test_trait_default_graft_created_when_method_omitted`] does
+    /// for an AST trait. The reconstructed body is rebound onto the user
+    /// class (`carried_body = true`, `kind` a `Method` on `Ranked`, not on
+    /// the stdlib `DefaultRankable`) and carries the real default value
+    /// (`return 0;`), not an empty placeholder.
+    #[test]
+    fn test_trait_default_metadata_graft_created_for_stdlib_trait_default() {
+        let src = "\
+class Ranked : Rankable {\n\
+    constructor() {}\n\
+}\n\
+";
+        let hir = crate::tests::analyze_code(src).expect("Rankable-implementing program compiles");
+        let ranked = class_id(&hir, "Ranked");
+        let grafts = grafts_for(&hir, ranked);
+        assert_eq!(
+            grafts.len(),
+            1,
+            "expected exactly one metadata graft, got {grafts:?}"
+        );
+        assert_eq!(grafts[0].method_name, "rank");
+        let grafted_fn = hir.function(grafts[0].function);
+        assert!(
+            grafted_fn.carried_body,
+            "a metadata-reconstructed default body must be marked `carried_body`"
+        );
+        match &grafted_fn.kind {
+            axle_hir::HirFunctionKind::Method { class, .. } => {
+                assert_eq!(
+                    *class, ranked,
+                    "the reconstructed body must be rebound onto the user class, not the \
+                     stdlib carrier class"
+                );
+            }
+            other => panic!("expected Method, got {other:?}"),
+        }
+        // The carried default is `return 0;` — a real body, not the
+        // pass-1 empty placeholder (`HirFunction::placeholder` leaves
+        // `body.result` at `None` and `body.stmts` empty).
+        let returns_zero = grafted_fn.body.stmts.iter().any(|s| {
+            matches!(
+                &s.kind,
+                axle_hir::HirStmtKind::Return(Some(e))
+                    if matches!(e.kind, axle_hir::HirExprKind::IntLiteral(0))
+            )
+        });
+        assert!(
+            returns_zero,
+            "the reconstructed `rank()` body must return the carried literal 0, got {:#?}",
+            grafted_fn.body
+        );
+    }
+
+    /// A class implementing `Rankable` that supplies its OWN `rank()`
+    /// earns no metadata graft — `metadata_default_method_names` runs the
+    /// same `ast_class_provides_method` own-member check the AST path
+    /// uses, so the class body wins over the stdlib default here too.
+    #[test]
+    fn test_trait_default_no_metadata_graft_when_class_overrides_stdlib_default() {
+        let src = "\
+class Ranked : Rankable {\n\
+    constructor() {}\n\
+    fn rank(self) : i32 { return 7; }\n\
+}\n\
+";
+        let hir = crate::tests::analyze_code(src).expect("overriding Rankable program compiles");
+        let ranked = class_id(&hir, "Ranked");
+        assert!(
+            grafts_for(&hir, ranked).is_empty(),
+            "an overriding class must not earn a metadata graft"
+        );
+    }
+}

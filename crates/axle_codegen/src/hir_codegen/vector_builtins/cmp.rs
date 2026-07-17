@@ -42,22 +42,17 @@ pub(super) fn lower_eq<'ctx, 'hir>(
     let result_ty = vec_llvm_ty(cg, shape.integer_mask())?;
     let cmp = if shape.elem.is_float() {
         let c = cg
-            .mcg
-            .builder
-            .build_float_compare(FloatPredicate::OEQ, a, b, labels::LL_VEC_EQ)?;
+            .ir()
+            .vector_float_compare(FloatPredicate::OEQ, a, b, labels::LL_VEC_EQ)?;
         // Align the vector `fcmp` on the scalar path (`ops/cmp.rs`): under
         // `@fast` its `nnan`/`ninf` flags fold NaN/Inf edge cases.
         fast_math::apply_to_value(c.into(), cg.state.bindings.current_fp_mode);
         c
     } else {
-        cg.mcg
-            .builder
-            .build_int_compare(IntPredicate::EQ, a, b, labels::LL_VEC_EQ)?
+        cg.ir()
+            .vector_int_compare(IntPredicate::EQ, a, b, labels::LL_VEC_EQ)?
     };
-    let widened = cg
-        .mcg
-        .builder
-        .build_int_s_extend(cmp, result_ty, labels::LL_VEC_EQ)?;
+    let widened = cg.ir().int_s_extend(cmp, result_ty, labels::LL_VEC_EQ)?;
     Ok(widened.into())
 }
 

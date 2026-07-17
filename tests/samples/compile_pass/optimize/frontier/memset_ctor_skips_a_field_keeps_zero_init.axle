@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// The case where the zero-init must be KEPT: a field the constructor never
+// writes on this path.
+//
+// `self.b = 99` sits inside an `if`, so it is not a top-level write and `Rec`
+// is not total: `ctor_inits_all` stays false and the `memset(self, 0)` survives.
+// Constructed with `false`, `b` is never stored — the only thing that makes
+// `r.b` read `0` rather than allocator garbage is that memset. Reading a stale
+// value here would be silent for an `i32`, and a `free(garbage)` for a field of
+// pointer type.
+//
+// The value assertion is the whole test: an exit-0-regardless sample would not
+// notice the zero-init going missing.
+class Rec {
+    a : i32;
+    b : i32;
+
+    constructor(x : i32, setB : bool) {
+        self.a = x;
+        if (setB) {
+            self.b = 99;
+        }
+    }
+}
+
+fn main() : i32 {
+    let xs : i32[] = [10];
+    let r : Rec = new Rec(xs[0], false);
+    if (r.a != 10) { return 1; }
+    if (r.b != 0) { return 2; }
+    return 0;
+}

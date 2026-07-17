@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// The frontier for every "this local only ever grows" proof: it grows, and it
+// becomes negative.
+//
+// `c` is only ever incremented, by a strictly positive step, from a
+// non-negative start. Every syntactic monotonicity argument says `c >= 0`
+// throughout. Two's complement says otherwise: after two steps of `2^30` the
+// counter is `INT_MIN`, and it is negative for two of the four iterations
+// before landing back on `0`.
+//
+// The `neg` tally is the assertion — a sample that only checked the final `c`
+// would miss the excursion through the negative half entirely, because the
+// counter comes back. `step` is an opaque heap load so the loop is not folded.
+fn main() : i32 {
+    let xs : i32[] = [1073741824];
+    let step : i32 = xs[0];
+    let c : i32 = 0;
+    let neg : i32 = 0;
+    let i : i32 = 0;
+    while (i < 4) {
+        c = c + step;
+        if (c < 0) {
+            neg = neg + 1;
+        }
+        i = i + 1;
+    }
+    // c walks 2^30 (>=0), -2^31 (<0), -2^30 (<0), 0 (>=0).
+    if (neg != 2) { return 1; }
+    if (c != 0) { return 2; }
+    return 0;
+}

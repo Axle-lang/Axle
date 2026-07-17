@@ -52,9 +52,12 @@ Same for auto-imported classes (`Console`, `Math`, `Random`, etc.) listed in `pr
 
 ### Class shapes (handle / exception-heap / regular-heap)
 
-A field-bearing stdlib class is synthesised in one of three shapes:
+A field-bearing stdlib class is synthesised in one of three shapes. The
+handle-vs-regular verdict is `declares_native_instance_method` — see
+§"The handle discriminator" below; it drives the allocation, so an error
+in *either* direction miscompiles.
 
-- **Native handle class** — methods are all `native fn` (`is_native`).
+- **Native handle class** — declares at least one `native fn m(self, …)`.
   Added to `stdlib_handle_classes`, so the instance lowers to an `i64`
   registry handle; `new C()` calls the native factory
   `__axle_stdlib_<stem>_C_new` (`register_synthetic_ctor`), each method calls
@@ -63,8 +66,8 @@ A field-bearing stdlib class is synthesised in one of three shapes:
   stamped as the distinct `HirTypeDef::Exception` variant. A heap struct;
   `register_exception_ctor` synthesises a real `self.message = message` ctor
   body so `super(message)` links.
-- **Regular heap class** — has fields **and** at least one Axle-body method
-  (`is_native == false`, body compiled into `stdlib.bc`). Not a handle: the
+- **Regular heap class** — declares **no** native instance method; its ctor
+  and methods are Axle bodies compiled into `stdlib.bc`. Not a handle: the
   instance is a heap struct pointer, `new C()` runs the standard
   `lower_alloc` + `invoke_ctor` path, and `register_external_ctor` registers
   an **extern** `Constructor` bound to the `__ctor` symbol `stdlib.bc` exports.
@@ -77,6 +80,41 @@ A field-bearing stdlib class is synthesised in one of three shapes:
   return must not stack a second wrapper). The external-ctor path covers
 non-generic classes; a generic class with a compiled body is synthesised
 through the Phase 2 monomorphisation path below.
+
+### The handle discriminator
+
+`synthesize` reads the class's **native instance surface**: a class is a
+native handle class iff it declares at least one `native fn m(self, …)`
+(`is_native && !is_static` on the method's `HirFunctionExport`). That
+declaration *is* the handle receiver ABI — the paired Rust shim takes the
+`handle : i64` as its first parameter, and the FFI coherence check in
+`axle_stdlib`'s build fails otherwise — so such a class cannot have struct
+instances. The verdict is stamped once, on `HirProgram::stdlib_handle_classes`;
+codegen only reads it (CONV-001).
+
+Two discriminators are wrong, in the two opposite dangerous directions:
+
+- *"has no Axle-body method"* misses in the **regular→handle** direction: a
+  pure-Axle façade over a sibling `native fn …Raw` (the shape an enum-typed
+  builder needs — `setMethod(m : HttpMethod)` delegating to
+  `setMethodRaw(m : i32)`) is an Axle body, so it would flip a handle class
+  onto the struct-alloc path and let `new C()` hand codegen a struct whose
+  handle slot is never written by the native factory. `static fn` bodies are
+  the same trap: `Process` pairs eight native instance methods with two
+  `static fn` delegates.
+- *the field shape* misses in the **handle→regular** direction: a regular
+  class may itself carry a lone `handle : i64` — `FileInputStream` holds its
+  libc `FILE*` there — while every method is a compiled Axle body.
+
+A `static native fn` (`HttpClient::getAsync`) is not evidence either: it
+carries no receiver, so it says nothing about how an instance crosses the FFI.
+
+What it still misses: a handle class whose *entire* instance surface is
+Axle façades (no `native fn` left to key on) reads as regular. Nothing in
+the metadata could distinguish it — the fact lives in the Rust side's
+`_new` shim, which `HirClassExport` does not carry — and no such class can
+be written today, since a façade needs a native instance method to delegate
+to.
 
 ### The ctor table key (`"new"` vs `"__ctor"`)
 

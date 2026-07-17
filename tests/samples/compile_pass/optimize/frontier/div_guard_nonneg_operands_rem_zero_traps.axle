@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 1
+// The `%` half of `div_guard_nonneg_operands_div_zero_traps.axle`.
+//
+// Two operands proven `>= 0` select `urem` over `srem`. `urem` drops the
+// `INT_MIN / -1` overflow clause soundly — it has no such shape — but the
+// zero-divisor clause must stay: `urem x, 0` is poison. `d` is proven `>= 0`
+// and is `0` at runtime, so the remainder must trap (exit 1) rather than
+// produce an unconstrained value.
+//
+// Kept as its own file from the `/` sample because the two lower through
+// different instructions: a guard fix applied to `udiv` alone would leave
+// `urem` broken and only this sample would go red.
+fn main() : i32 {
+    let xs : i32[] = [0, 100];
+    let d : i32 = xs[0];
+    let n : i32 = xs[1];
+    if (n >= 0 && d >= 0) {
+        let r : i32 = n % d;
+        if (r != 0) { return 2; }
+        return 3;
+    }
+    return 4;
+}

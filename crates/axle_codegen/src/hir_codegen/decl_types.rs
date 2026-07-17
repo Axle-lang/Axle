@@ -120,7 +120,7 @@ fn enum_body<'ctx>(
     }
     Ok(vec![
         tag,
-        union_storage(cg, max_size, max_align).as_basic_type_enum(),
+        union_storage(cg, max_size, max_align)?.as_basic_type_enum(),
     ])
 }
 
@@ -131,15 +131,16 @@ fn union_storage<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     size: u64,
     align: u32,
-) -> inkwell::types::ArrayType<'ctx> {
+) -> Result<inkwell::types::ArrayType<'ctx>, CodegenError> {
     let (elem, elem_bytes) = match align {
         1 => (cg.context.i8_type(), 1u64),
         2 => (cg.context.i16_type(), 2),
         4 => (cg.context.i32_type(), 4),
         _ => (cg.context.i64_type(), 8),
     };
-    let n = size.div_ceil(elem_bytes).max(1) as u32;
-    elem.array_type(n)
+    let n = u32::try_from(size.div_ceil(elem_bytes).max(1))
+        .map_err(|_| internal_err(msg::UNION_STORAGE_TOO_LARGE))?;
+    Ok(elem.array_type(n))
 }
 
 /// Map each `HirField` to its LLVM type, in declaration order.

@@ -1,0 +1,465 @@
+//! Immediate-dominator tree over a control-flow graph — the shared
+//! dominance oracle a flow-sensitive analysis queries to prove "block A
+//! always executes before block B".
+//!
+//! # Role
+//!
+//! A pure graph utility carrying no domain type: it consumes the predecessor
+//! lists a structured-CFG builder assembles with [`crate::graph::cfg::CfgGraph`] and
+//! answers [`DomTree::idom`] / [`DomTree::dominates`]. A consumer builds a
+//! function's CFG that way and uses the tree to decide when one control point
+//! dominates — and so can cover — another.
+//!
+//! # Method
+//!
+//! Cooper–Harvey–Kennedy ("A Simple, Fast Dominance Algorithm"): iterate the
+//! immediate-dominator array over reverse-postorder until it settles. Simple
+//! and correct at the block counts a single procedure body produces — no
+//! Lengauer–Tarjan is needed.
+//!
+//! # Invariants
+//!
+//! The entry block has no immediate dominator, so [`DomTree::idom`] returns
+//! `None` for it. A block not reachable from entry likewise has
+//! `idom == None`, is reported unreachable by [`DomTree::reachable`], and is
+//! dominated by nothing but itself. Predecessor ids must be `< preds.len()`
+//! (the [`CfgGraph`](crate::graph::cfg::CfgGraph) contract), so no query can index
+//! out of range.
+
+/// A control-flow-graph block id — a newtype over the dense node index a
+/// [`CfgGraph`](crate::graph::cfg::CfgGraph) mints, so a block id can never be
+/// confused with any other bare integer id (CONV-016).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BlockId(pub u32);
+
+impl BlockId {
+    /// The dense index this id addresses.
+    fn ix(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// An immediate-dominator tree: `idom[b]` is `b`'s immediate dominator, or
+/// `None` for the entry and for any block unreachable from it.
+pub struct DomTree {
+    /// Immediate dominator per block; `None` = entry or unreachable.
+    idom: Vec<Option<u32>>,
+    /// Whether each block is reachable from the entry.
+    reachable: Vec<bool>,
+}
+
+/// The "no dominator computed yet" sentinel used inside the fixpoint — a
+/// value no real block index can take.
+const UNDEF: usize = usize::MAX;
+
+impl DomTree {
+    /// Build the dominator tree of the CFG given by its predecessor
+    /// adjacency (`preds[b]` = the blocks whose control flows into `b`) and
+    /// its `entry` block. Blocks unreachable from `entry` are left without an
+    /// immediate dominator.
+    pub fn from_preds(preds: &[Vec<usize>], entry: BlockId) -> DomTree {
+        let n = preds.len();
+        let entry = entry.ix();
+        if n == 0 || entry >= n {
+            return DomTree {
+                idom: vec![None; n],
+                reachable: vec![false; n],
+            };
+        }
+
+        let succ = invert(preds, n);
+        let (postorder, reachable) = postorder_from(entry, &succ, n);
+
+        // Postorder index per block (entry ends up with the largest, since
+        // the root is popped last); unreachable blocks keep `UNDEF`.
+        let mut po = vec![UNDEF; n];
+        for (i, &b) in postorder.iter().enumerate() {
+            po[b] = i;
+        }
+        // Reverse postorder drives the fixpoint; entry leads it.
+        let rpo: Vec<usize> = postorder.iter().rev().copied().collect();
+
+        let mut idom = vec![UNDEF; n];
+        idom[entry] = entry;
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for &b in &rpo {
+                if b == entry {
+                    continue;
+                }
+                let mut new_idom = UNDEF;
+                for &p in &preds[b] {
+                    if idom[p] == UNDEF {
+                        continue;
+                    }
+                    new_idom = if new_idom == UNDEF {
+                        p
+                    } else {
+                        intersect(p, new_idom, &idom, &po)
+                    };
+                }
+                if new_idom != UNDEF && idom[b] != new_idom {
+                    idom[b] = new_idom;
+                    changed = true;
+                }
+            }
+        }
+
+        let idom: Vec<Option<u32>> = (0..n)
+            .map(|b| {
+                if b == entry || idom[b] == UNDEF {
+                    None
+                } else {
+                    Some(idom[b] as u32)
+                }
+            })
+            .collect();
+        DomTree { idom, reachable }
+    }
+
+    /// The immediate dominator of `b`, or `None` when `b` is the entry or is
+    /// unreachable from it.
+    pub fn idom(&self, b: BlockId) -> Option<BlockId> {
+        self.idom.get(b.ix()).copied().flatten().map(BlockId)
+    }
+
+    /// `true` when `b` is reachable from the entry block.
+    pub fn reachable(&self, b: BlockId) -> bool {
+        self.reachable.get(b.ix()).copied().unwrap_or(false)
+    }
+
+    /// `true` when `a` dominates `b` — every path from the entry to `b`
+    /// passes through `a`. Reflexive (`a` dominates `a`). An unreachable `b`
+    /// is dominated by nothing but itself.
+    pub fn dominates(&self, a: BlockId, b: BlockId) -> bool {
+        if a == b {
+            return true;
+        }
+        // Walk `b`'s immediate-dominator chain toward the entry; `a` dominates
+        // `b` iff it lies on that chain. The chain strictly ascends and
+        // terminates at the entry (idom `None`), so the loop is bounded.
+        let mut cur = b;
+        while let Some(parent) = self.idom(cur) {
+            cur = parent;
+            if cur == a {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// Invert a predecessor adjacency into a successor adjacency.
+fn invert(preds: &[Vec<usize>], n: usize) -> Vec<Vec<usize>> {
+    let mut succ = vec![Vec::new(); n];
+    for (b, ps) in preds.iter().enumerate() {
+        for &p in ps {
+            if p < n {
+                succ[p].push(b);
+            }
+        }
+    }
+    succ
+}
+
+/// Iterative (stack-based, so a deep graph cannot overflow the native
+/// stack) postorder DFS from `entry` over `succ`. Returns the postorder
+/// block sequence and the reachable-from-entry mask.
+fn postorder_from(entry: usize, succ: &[Vec<usize>], n: usize) -> (Vec<usize>, Vec<bool>) {
+    let mut visited = vec![false; n];
+    let mut postorder = Vec::new();
+    let mut stack: Vec<(usize, usize)> = Vec::new();
+    visited[entry] = true;
+    stack.push((entry, 0));
+    while let Some(&(node, cursor)) = stack.last() {
+        if cursor < succ[node].len() {
+            if let Some(top) = stack.last_mut() {
+                top.1 = cursor + 1;
+            }
+            let s = succ[node][cursor];
+            if !visited[s] {
+                visited[s] = true;
+                stack.push((s, 0));
+            }
+        } else {
+            postorder.push(node);
+            stack.pop();
+        }
+    }
+    (postorder, visited)
+}
+
+/// Cooper–Harvey–Kennedy `intersect`: climb the two fingers up their
+/// immediate-dominator chains until they meet, walking the one that is
+/// deeper (smaller postorder index) each step. Both fingers are reachable
+/// blocks with defined idom chains ending at the entry, so this terminates.
+fn intersect(mut f1: usize, mut f2: usize, idom: &[usize], po: &[usize]) -> usize {
+    while f1 != f2 {
+        while po[f1] < po[f2] {
+            f1 = idom[f1];
+        }
+        while po[f2] < po[f1] {
+            f2 = idom[f2];
+        }
+    }
+    f1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    fn b(i: u32) -> BlockId {
+        BlockId(i)
+    }
+
+    #[test]
+    fn test_dominates_straight_line_chain_each_predecessor_dominates() {
+        // 0 → 1 → 2. Every earlier block dominates every later one.
+        let preds = vec![vec![], vec![0], vec![1]];
+        let dom = DomTree::from_preds(&preds, b(0));
+        assert_eq!(dom.idom(b(0)), None, "entry has no immediate dominator");
+        assert_eq!(dom.idom(b(1)), Some(b(0)));
+        assert_eq!(dom.idom(b(2)), Some(b(1)));
+        assert!(dom.dominates(b(0), b(2)));
+        assert!(dom.dominates(b(1), b(2)));
+        assert!(dom.dominates(b(2), b(2)), "dominance is reflexive");
+        assert!(
+            !dom.dominates(b(2), b(0)),
+            "a later block never dominates an earlier one"
+        );
+    }
+
+    #[test]
+    fn test_dominates_diamond_merge_dominated_by_head_not_arms() {
+        // 0 → {1, 2} → 3. The merge is dominated by the head, never by a
+        // single conditional arm.
+        let preds = vec![vec![], vec![0], vec![0], vec![1, 2]];
+        let dom = DomTree::from_preds(&preds, b(0));
+        assert_eq!(dom.idom(b(1)), Some(b(0)));
+        assert_eq!(dom.idom(b(2)), Some(b(0)));
+        assert_eq!(dom.idom(b(3)), Some(b(0)), "the merge's idom is the head");
+        assert!(dom.dominates(b(0), b(3)));
+        assert!(
+            !dom.dominates(b(1), b(3)),
+            "an arm does not dominate the merge"
+        );
+        assert!(!dom.dominates(b(2), b(3)));
+    }
+
+    #[test]
+    fn test_dominates_loop_header_dominates_body_and_exit() {
+        // 0 → 1 → 2 → 1 (back edge); 1 → 3 (exit). The header dominates the
+        // body and the exit; the body dominates neither the header nor the
+        // exit (the loop may run zero times).
+        let preds = vec![vec![], vec![0, 2], vec![1], vec![1]];
+        let dom = DomTree::from_preds(&preds, b(0));
+        assert_eq!(dom.idom(b(1)), Some(b(0)));
+        assert_eq!(dom.idom(b(2)), Some(b(1)));
+        assert_eq!(dom.idom(b(3)), Some(b(1)));
+        assert!(dom.dominates(b(1), b(2)), "the header dominates the body");
+        assert!(dom.dominates(b(1), b(3)), "the header dominates the exit");
+        assert!(
+            !dom.dominates(b(2), b(3)),
+            "the body does not dominate the exit"
+        );
+        assert!(
+            !dom.dominates(b(2), b(1)),
+            "the body does not dominate the header"
+        );
+    }
+
+    #[test]
+    fn test_reachable_flags_unreachable_block_and_leaves_it_without_idom() {
+        // 0 → 1; block 2 has no predecessors and is not the entry, so it is
+        // unreachable. It gets no idom and dominates nothing.
+        let preds = vec![vec![], vec![0], vec![]];
+        let dom = DomTree::from_preds(&preds, b(0));
+        assert!(dom.reachable(b(0)));
+        assert!(dom.reachable(b(1)));
+        assert!(
+            !dom.reachable(b(2)),
+            "a no-predecessor non-entry block is unreachable"
+        );
+        assert_eq!(dom.idom(b(2)), None);
+        assert!(
+            !dom.dominates(b(0), b(2)),
+            "the entry does not reach an unreachable block"
+        );
+    }
+
+    #[test]
+    fn test_from_preds_empty_graph_is_inert() {
+        let dom = DomTree::from_preds(&[], b(0));
+        assert!(!dom.reachable(b(0)), "there is no block to reach");
+        assert_eq!(dom.idom(b(0)), None);
+    }
+
+    #[test]
+    fn test_from_preds_irreducible_two_entry_loop_dominated_only_by_entry() {
+        // 0 → {1, 2}; 1 ↔ 2. The loop {1, 2} has two entries (both from 0),
+        // so it is irreducible: neither of its blocks dominates the other,
+        // and the entry is the sole dominator of each.
+        //   preds: 1 ← {0, 2}, 2 ← {0, 1}
+        let preds = vec![vec![], vec![0, 2], vec![0, 1]];
+        let dom = DomTree::from_preds(&preds, b(0));
+        assert_eq!(
+            dom.idom(b(1)),
+            Some(b(0)),
+            "block 1's only dominator is entry"
+        );
+        assert_eq!(
+            dom.idom(b(2)),
+            Some(b(0)),
+            "block 2's only dominator is entry"
+        );
+        assert!(
+            !dom.dominates(b(1), b(2)),
+            "the 0 → 2 path reaches 2 without 1"
+        );
+        assert!(
+            !dom.dominates(b(2), b(1)),
+            "the 0 → 1 path reaches 1 without 2"
+        );
+        assert!(dom.dominates(b(0), b(1)));
+        assert!(dom.dominates(b(0), b(2)));
+    }
+
+    #[test]
+    fn test_from_preds_nested_back_edges_converge_over_multiple_rounds() {
+        // Two nested loops whose back edges feed predecessors that are only
+        // resolved on a later fixpoint sweep, so the Cooper–Harvey–Kennedy
+        // iteration must run more than one round before it settles.
+        //   0 → 1 → 2 → 3 → 4 → 5, back edges 4 → 1 and 5 → 2.
+        //   preds: 1 ← {0, 4}, 2 ← {1, 5}, 3 ← {2}, 4 ← {3}, 5 ← {4}
+        let preds = vec![vec![], vec![0, 4], vec![1, 5], vec![2], vec![3], vec![4]];
+        let dom = DomTree::from_preds(&preds, b(0));
+        assert_eq!(dom.idom(b(1)), Some(b(0)));
+        assert_eq!(dom.idom(b(2)), Some(b(1)));
+        assert_eq!(dom.idom(b(3)), Some(b(2)));
+        assert_eq!(dom.idom(b(4)), Some(b(3)));
+        assert_eq!(dom.idom(b(5)), Some(b(4)));
+        assert!(
+            dom.dominates(b(1), b(5)),
+            "the outer header dominates the tail"
+        );
+        assert!(
+            dom.dominates(b(2), b(5)),
+            "the inner header dominates the tail"
+        );
+    }
+
+    #[test]
+    fn test_from_preds_deep_chain_postorder_does_not_overflow() {
+        // A straight-line chain of many blocks: the postorder DFS is
+        // iterative, so a depth that would blow a recursive stack is fine.
+        const N: usize = 5000;
+        let mut preds = vec![vec![]; N];
+        for (i, p) in preds.iter_mut().enumerate().skip(1) {
+            *p = vec![i - 1];
+        }
+        let dom = DomTree::from_preds(&preds, b(0));
+        assert!(dom.reachable(b((N - 1) as u32)), "the tail is reachable");
+        assert_eq!(dom.idom(b((N - 1) as u32)), Some(b((N - 2) as u32)));
+        assert!(
+            dom.dominates(b(0), b((N - 1) as u32)),
+            "the entry dominates the whole chain"
+        );
+        assert!(
+            dom.dominates(b((N / 2) as u32), b((N - 1) as u32)),
+            "a midpoint dominates every later block"
+        );
+    }
+
+    /// Invert a successor adjacency into a predecessor adjacency — the shape
+    /// [`DomTree::from_preds`] consumes.
+    fn preds_of(succ: &[Vec<usize>]) -> Vec<Vec<usize>> {
+        let n = succ.len();
+        let mut preds = vec![Vec::new(); n];
+        for (s, outs) in succ.iter().enumerate() {
+            for &t in outs {
+                preds[t].push(s);
+            }
+        }
+        preds
+    }
+
+    /// The set of nodes reachable from `entry` while avoiding `blocked` (an
+    /// avoided entry yields the empty set). The independent reference the
+    /// dominance oracle is built on: `a` dominates `b` exactly when deleting
+    /// `a` disconnects `b` from the entry.
+    fn reachable_avoiding(entry: usize, blocked: usize, succ: &[Vec<usize>]) -> HashSet<usize> {
+        let mut seen = HashSet::new();
+        if entry == blocked {
+            return seen;
+        }
+        let mut stack = vec![entry];
+        while let Some(n) = stack.pop() {
+            if !seen.insert(n) {
+                continue;
+            }
+            for &s in &succ[n] {
+                if s != blocked {
+                    stack.push(s);
+                }
+            }
+        }
+        seen
+    }
+
+    /// Enumerate every directed graph on `N` nodes (each of the `N²` possible
+    /// edges present or absent) and yield its successor adjacency.
+    fn all_digraphs<const N: usize>() -> impl Iterator<Item = Vec<Vec<usize>>> {
+        let edges: Vec<(usize, usize)> = (0..N).flat_map(|i| (0..N).map(move |j| (i, j))).collect();
+        let count = 1u32 << edges.len();
+        (0..count).map(move |mask| {
+            let mut succ = vec![Vec::new(); N];
+            for (k, &(i, j)) in edges.iter().enumerate() {
+                if mask & (1 << k) != 0 {
+                    succ[i].push(j);
+                }
+            }
+            succ
+        })
+    }
+
+    /// Cross-check [`DomTree::dominates`] against the delete-a-node oracle
+    /// over every digraph on `N` nodes rooted at 0.
+    fn check_dominance_against_oracle<const N: usize>() {
+        for succ in all_digraphs::<N>() {
+            let preds = preds_of(&succ);
+            let dom = DomTree::from_preds(&preds, b(0));
+            let reachable_all = reachable_avoiding(0, N, &succ); // N is never blocked
+            for a in 0..N {
+                for target in 0..N {
+                    let got = dom.dominates(b(a as u32), b(target as u32));
+                    let oracle = if a == target {
+                        true
+                    } else if !reachable_all.contains(&target) {
+                        false
+                    } else {
+                        // `a` dominates `target` iff removing `a` cuts every
+                        // path from the entry to `target`.
+                        !reachable_avoiding(0, a, &succ).contains(&target)
+                    };
+                    assert_eq!(
+                        got, oracle,
+                        "dominates({a}, {target}) mismatch for succ={succ:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn prop_dominates_matches_delete_node_oracle_three_nodes() {
+        check_dominance_against_oracle::<3>();
+    }
+
+    #[test]
+    fn prop_dominates_matches_delete_node_oracle_four_nodes() {
+        check_dominance_against_oracle::<4>();
+    }
+}

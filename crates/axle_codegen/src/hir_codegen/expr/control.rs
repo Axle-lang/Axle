@@ -101,10 +101,7 @@ fn null_coalesce_branch<'ctx, 'hir>(
                 return Err(internal_err(msg::NULL_COALESCE_LHS_NOT_PTR));
             }
         };
-        let is_null = cg
-            .mcg
-            .builder
-            .build_is_null(lhs_ptr, labels::LL_COALESCE_IS_NULL)?;
+        let is_null = cg.ir().is_null(lhs_ptr, labels::LL_COALESCE_IS_NULL)?;
         (is_null, lhs_val)
     };
     let lhs_block = cg
@@ -114,7 +111,7 @@ fn null_coalesce_branch<'ctx, 'hir>(
     let coalesce_bb = cg.ir().append_in(function, labels::LL_IFX_ELSE);
     let merge_bb = cg.ir().append_in(function, labels::LL_IFX_MERGE);
     let br = cg.ir().cond_br(is_null, coalesce_bb, merge_bb)?;
-    branch_weights::attach_flipped(cg.context, br, BranchProfile::NullCheck);
+    branch_weights::attach_flipped(cg.context, br, BranchProfile::NullCheck)?;
 
     // Coalesce branch — evaluate the fallback. The `rhs` may itself
     // early-terminate (a block-expr ending in `return` / `throw` /

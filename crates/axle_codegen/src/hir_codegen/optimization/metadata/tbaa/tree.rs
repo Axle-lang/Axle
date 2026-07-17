@@ -7,9 +7,11 @@
 //! [`super::plan`].
 
 use super::class::{FieldDesc, TbaaLeafKey};
+use crate::error::CodegenError;
+use axle_codegen_kernel::{kind_id, md_node, md_string, set_metadata, MdNode};
 use axle_common::abi::llvm_md;
 use inkwell::context::Context;
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, InstructionValue, MetadataValue};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, InstructionValue};
 use std::collections::HashMap;
 
 /// The layout facts needed to stamp a path-aware `!tbaa` on one field
@@ -50,20 +52,20 @@ impl FieldTbaaPlan {
 /// pointer-equal across the module (LLVM's TBAA semantics rely on
 /// metadata identity, not structural equality).
 pub(crate) struct TbaaTree<'ctx> {
-    root: MetadataValue<'ctx>,
-    leaves: HashMap<TbaaLeafKey, MetadataValue<'ctx>>,
-    tags: HashMap<TbaaLeafKey, MetadataValue<'ctx>>,
+    root: MdNode<'ctx>,
+    leaves: HashMap<TbaaLeafKey, MdNode<'ctx>>,
+    tags: HashMap<TbaaLeafKey, MdNode<'ctx>>,
     /// Struct-path type descriptor per user `TypeId.0`.
-    struct_nodes: HashMap<u32, MetadataValue<'ctx>>,
+    struct_nodes: HashMap<u32, MdNode<'ctx>>,
     /// Field access tag per `(TypeId.0, field byte offset)` — the stable
     /// key a repeated access to the same field reuses (identity memo).
-    field_tags: HashMap<(u32, u64), MetadataValue<'ctx>>,
+    field_tags: HashMap<(u32, u64), MdNode<'ctx>>,
 }
 
 impl<'ctx> TbaaTree<'ctx> {
     pub(in crate::hir_codegen) fn new(context: &'ctx Context) -> Self {
-        let root_name = context.metadata_string(llvm_md::TBAA_ROOT);
-        let root = context.metadata_node(&[root_name.into()]);
+        let root_name = md_string(context, llvm_md::TBAA_ROOT);
+        let root = md_node(context, &[root_name.into()]);
         Self {
             root,
             leaves: HashMap::new(),
@@ -73,24 +75,27 @@ impl<'ctx> TbaaTree<'ctx> {
         }
     }
 
-    fn leaf(&mut self, context: &'ctx Context, key: TbaaLeafKey) -> MetadataValue<'ctx> {
+    fn leaf(&mut self, context: &'ctx Context, key: TbaaLeafKey) -> MdNode<'ctx> {
         if let Some(v) = self.leaves.get(&key) {
             return *v;
         }
-        let name = context.metadata_string(key.label());
-        let leaf = context.metadata_node(&[name.into(), self.root.into()]);
+        let name = md_string(context, key.label());
+        let leaf = md_node(context, &[name.into(), self.root.as_operand()]);
         self.leaves.insert(key, leaf);
         leaf
     }
 
-    fn tag(&mut self, context: &'ctx Context, key: TbaaLeafKey) -> MetadataValue<'ctx> {
+    fn tag(&mut self, context: &'ctx Context, key: TbaaLeafKey) -> MdNode<'ctx> {
         if let Some(v) = self.tags.get(&key) {
             return *v;
         }
         let leaf = self.leaf(context, key);
         let i64_ty = context.i64_type();
         let zero = i64_ty.const_int(0, false);
-        let tag = context.metadata_node(&[leaf.into(), leaf.into(), zero.into()]);
+        let tag = md_node(
+            context,
+            &[leaf.as_operand(), leaf.as_operand(), zero.into()],
+        );
         self.tags.insert(key, tag);
         tag
     }
@@ -105,20 +110,20 @@ impl<'ctx> TbaaTree<'ctx> {
         context: &'ctx Context,
         type_id: u32,
         fields: &[FieldDesc],
-    ) -> MetadataValue<'ctx> {
+    ) -> MdNode<'ctx> {
         if let Some(v) = self.struct_nodes.get(&type_id) {
             return *v;
         }
-        let name = context.metadata_string(&crate::labels::ll_tbaa_struct_node(type_id));
+        let name = md_string(context, &crate::labels::ll_tbaa_struct_node(type_id));
         let i64_ty = context.i64_type();
         let mut ops: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(1 + fields.len() * 2);
         ops.push(name.into());
         for d in fields {
             let leaf = self.leaf(context, d.leaf);
-            ops.push(leaf.into());
+            ops.push(leaf.as_operand());
             ops.push(i64_ty.const_int(d.offset, false).into());
         }
-        let node = context.metadata_node(&ops);
+        let node = md_node(context, &ops);
         self.struct_nodes.insert(type_id, node);
         node
     }
@@ -132,25 +137,24 @@ impl<'ctx> TbaaTree<'ctx> {
         &mut self,
         context: &'ctx Context,
         type_id: u32,
-        struct_node: MetadataValue<'ctx>,
+        struct_node: MdNode<'ctx>,
         access: TbaaLeafKey,
         offset: u64,
-    ) -> MetadataValue<'ctx> {
+    ) -> MdNode<'ctx> {
         if let Some(v) = self.field_tags.get(&(type_id, offset)) {
             return *v;
         }
         let leaf = self.leaf(context, access);
         let off = context.i64_type().const_int(offset, false);
-        let tag = context.metadata_node(&[struct_node.into(), leaf.into(), off.into()]);
+        let tag = md_node(
+            context,
+            &[struct_node.as_operand(), leaf.as_operand(), off.into()],
+        );
         self.field_tags.insert((type_id, offset), tag);
         tag
     }
 
-    fn field_tag_for(
-        &mut self,
-        context: &'ctx Context,
-        plan: &FieldTbaaPlan,
-    ) -> MetadataValue<'ctx> {
+    fn field_tag_for(&mut self, context: &'ctx Context, plan: &FieldTbaaPlan) -> MdNode<'ctx> {
         let node = self.struct_node(context, plan.type_id, &plan.fields);
         self.field_tag(context, plan.type_id, node, plan.access, plan.offset)
     }
@@ -158,74 +162,86 @@ impl<'ctx> TbaaTree<'ctx> {
     /// Stamp `!tbaa` on the load instruction backing `value`. No-op
     /// when `value` is not a Load result or when the HIR type maps
     /// to `Unknown`. Mirrors the safety pattern of `range_md`.
+    ///
+    /// # Errors
+    /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
     pub(in crate::hir_codegen) fn attach_load(
         &mut self,
         context: &'ctx Context,
         value: BasicValueEnum<'ctx>,
         ty: &axle_hir::HirType,
-    ) {
+    ) -> Result<(), CodegenError> {
         let key = TbaaLeafKey::from_hir(ty);
         if matches!(key, TbaaLeafKey::Unknown) {
-            return;
+            return Ok(());
         }
         let Some(inst) = super::super::underlying_load(value) else {
-            return;
+            return Ok(());
         };
         let tag = self.tag(context, key);
-        let kind = context.get_kind_id(llvm_md::KIND_TBAA);
-        inst.set_metadata(tag, kind).ok();
+        set_metadata(inst, kind_id(context, llvm_md::KIND_TBAA), tag)?;
+        Ok(())
     }
 
     /// Stamp `!tbaa` on a freshly-built store instruction. Caller
     /// passes the store's `InstructionValue` directly because
     /// inkwell's `build_store` returns it (no need to round-trip
     /// through `BasicValueEnum`).
+    ///
+    /// # Errors
+    /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
     pub(in crate::hir_codegen) fn attach_store(
         &mut self,
         context: &'ctx Context,
         store_inst: InstructionValue<'ctx>,
         ty: &axle_hir::HirType,
-    ) {
+    ) -> Result<(), CodegenError> {
         let key = TbaaLeafKey::from_hir(ty);
         if matches!(key, TbaaLeafKey::Unknown) {
-            return;
+            return Ok(());
         }
         let tag = self.tag(context, key);
-        let kind = context.get_kind_id(llvm_md::KIND_TBAA);
-        store_inst.set_metadata(tag, kind).ok();
+        set_metadata(store_inst, kind_id(context, llvm_md::KIND_TBAA), tag)?;
+        Ok(())
     }
 
     /// Replace the flat `!tbaa` on a field load with its path-aware tag
     /// (`attach_load` ran first through `typed_load`). No-op when
     /// `value` is not a Load result. `set_metadata` replaces the node of
     /// the same kind, so the load ends up carrying only the path tag.
+    ///
+    /// # Errors
+    /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
     pub(in crate::hir_codegen) fn attach_field_load(
         &mut self,
         context: &'ctx Context,
         value: BasicValueEnum<'ctx>,
         plan: &FieldTbaaPlan,
-    ) {
+    ) -> Result<(), CodegenError> {
         let Some(inst) = super::super::underlying_load(value) else {
-            return;
+            return Ok(());
         };
         let tag = self.field_tag_for(context, plan);
-        let kind = context.get_kind_id(llvm_md::KIND_TBAA);
-        inst.set_metadata(tag, kind).ok();
+        set_metadata(inst, kind_id(context, llvm_md::KIND_TBAA), tag)?;
+        Ok(())
     }
 
     /// Replace the flat `!tbaa` on a field store with its path-aware tag.
     /// Tagging the store (not only the load) is what lets LLVM reorder a
     /// read of one field past a write to a different field of the same
     /// struct.
+    ///
+    /// # Errors
+    /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
     pub(in crate::hir_codegen) fn attach_field_store(
         &mut self,
         context: &'ctx Context,
         store_inst: InstructionValue<'ctx>,
         plan: &FieldTbaaPlan,
-    ) {
+    ) -> Result<(), CodegenError> {
         let tag = self.field_tag_for(context, plan);
-        let kind = context.get_kind_id(llvm_md::KIND_TBAA);
-        store_inst.set_metadata(tag, kind).ok();
+        set_metadata(store_inst, kind_id(context, llvm_md::KIND_TBAA), tag)?;
+        Ok(())
     }
 }
 
@@ -258,9 +274,11 @@ mod tests {
         let src = f.get_nth_param(0).expect("p0").into_pointer_value();
         let dst = f.get_nth_param(1).expect("p1").into_pointer_value();
         let loaded = builder.build_load(i32_ty, src, "v").expect("load");
-        tree.attach_load(&context, loaded, &HirType::I32);
+        tree.attach_load(&context, loaded, &HirType::I32)
+            .expect("attach load tbaa");
         let store = builder.build_store(dst, loaded).expect("store");
-        tree.attach_store(&context, store, &HirType::I32);
+        tree.attach_store(&context, store, &HirType::I32)
+            .expect("attach store tbaa");
         builder.build_return(None).expect("ret");
 
         let ir = module.print_to_string().to_string();
@@ -326,11 +344,15 @@ mod tests {
         );
 
         // Containment: the field tag's base operand IS the struct node.
-        let ops = x0.get_node_values().expect("field tag is a node");
+        let ops = x0
+            .into_raw()
+            .get_node_values()
+            .expect("field tag is a node");
         match ops.first().expect("tag has a base operand") {
             BasicMetadataValueEnum::MetadataValue(base) => {
                 assert_eq!(
-                    *base, node_a,
+                    *base,
+                    node_a.into_raw(),
                     "field access base type must be the struct node"
                 );
             }
@@ -384,13 +406,15 @@ mod tests {
             .build_struct_gep(struct_ty, base, 0, "gx")
             .expect("gep x");
         let vx = builder.build_load(i32_ty, gx, "x").expect("load x");
-        tree.attach_field_load(&context, vx, &plan_x);
+        tree.attach_field_load(&context, vx, &plan_x)
+            .expect("attach field load x");
 
         let gy = builder
             .build_struct_gep(struct_ty, base, 1, "gy")
             .expect("gep y");
         let vy = builder.build_load(i32_ty, gy, "y").expect("load y");
-        tree.attach_field_load(&context, vy, &plan_y);
+        tree.attach_field_load(&context, vy, &plan_y)
+            .expect("attach field load y");
 
         let sum = builder
             .build_int_add(vx.into_int_value(), vy.into_int_value(), "sum")

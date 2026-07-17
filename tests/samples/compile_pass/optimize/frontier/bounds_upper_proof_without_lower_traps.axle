@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 1
+// Half a bounds proof is not a bounds proof.
+//
+// `if (i < a.length)` establishes the UPPER bound and nothing else. An elision
+// that fires on it alone lets a negative index through: the GEP walks backwards
+// off the front of the buffer, which is a silent read of whatever precedes the
+// allocation, not a crash.
+//
+// `i` is `-1` at runtime, sourced from an opaque heap load. Both halves of the
+// guard (`i >= 0` and `i < length`) must be present, so the access traps
+// (exit 1). Reaching `return 5` would mean the narrowing rejected the value the
+// guard was supposed to catch; any other exit means the lower half went missing.
+fn main() : i32 {
+    let a : i32[] = [10, 20, 30, 40];
+    let src : i64[] = malloc<i64>(1);
+    src[0] = 0 - 1;
+    let i : i64 = src[0];
+    if (i < a.length) {
+        return a[i];
+    }
+    return 5;
+}

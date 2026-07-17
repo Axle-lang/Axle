@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// The case where the elision must NOT fire even though the divisor is
+// genuinely always positive.
+//
+// `d` ranges over `1..5`, so it is `>= 1` on every iteration — but it is a
+// variable, not a positive literal, and `hir_analyses::div_guard` accepts only
+// the literal shape. The guard therefore stays. That is the correct trade: a
+// variable "proven" positive by arithmetic reasoning can wrap in two's
+// complement, and only a type-bounded interval analysis makes the variable
+// case sound (see `wrap_monotone_divisor_reaches_zero.axle`, where exactly
+// that reasoning would have been fatal).
+//
+// The kept guard must be invisible in the result: the sum below is the value
+// contract this locks.
+fn main() : i32 {
+    let sum : i64 = 0;
+    for (d of 1..5) {
+        sum = sum + 100 / d;
+    }
+    // 100/1 + 100/2 + 100/3 + 100/4 = 100 + 50 + 33 + 25 = 208.
+    if (sum != 208) { return 1; }
+    return 0;
+}

@@ -61,6 +61,11 @@ pub(crate) struct ModuleOwnNames {
 
 #[path = "build_modules/doc_index.rs"]
 mod doc_index;
+// Also compiled into the crate proper (`src/lib.rs`), where the run-time
+// half of the guard lives; the build script only needs the producer side.
+#[allow(dead_code)]
+#[path = "build_modules/fingerprint.rs"]
+mod fingerprint;
 #[path = "build_modules/generic_body_refs.rs"]
 mod generic_body_refs;
 #[path = "build_modules/metadata.rs"]
@@ -69,10 +74,16 @@ mod metadata;
 mod native_scan;
 
 fn main() {
-    println!("cargo:rerun-if-changed=axle/");
-    println!("cargo:rerun-if-changed=native/");
-    println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=build_modules/");
+    // One list drives both cargo's rebuild trigger and the staleness
+    // guard's watch set, so an input can never be watched by one and
+    // missed by the other (`fingerprint::SOURCE_ROOTS`).
+    for root in fingerprint::SOURCE_ROOTS {
+        println!("cargo:rerun-if-changed={}", root);
+    }
+
+    if let Err(e) = stamp_source_fingerprint() {
+        panic!("axle_stdlib build pipeline failed:\n{}", e);
+    }
 
     if let Err(e) = run_pipeline() {
         // Any divergence kills the build. `panic!` from a build
@@ -80,6 +91,33 @@ fn main() {
         // with cargo's `error:` prefix.
         panic!("axle_stdlib build pipeline failed:\n{}", e);
     }
+}
+
+/// Stamp the digest of the sources being compiled, plus the tree they were
+/// read from, into the crate as `env!`-visible constants.
+///
+/// `src/lib.rs` reads both back to decide whether the artefacts it embeds
+/// still describe the stdlib on disk. Both values are produced here, in the
+/// same build-script run that produces `stdlib.bc` / `stdlib_meta.bin`, so
+/// the digest always describes exactly the blobs shipped beside it.
+fn stamp_source_fingerprint() -> Result<(), BuildError> {
+    let manifest_dir = env_path("CARGO_MANIFEST_DIR")?;
+    let fingerprint = fingerprint::fingerprint_tree(&manifest_dir).ok_or_else(|| {
+        BuildError(format!(
+            "cannot read the stdlib source roots {:?} under {}",
+            fingerprint::SOURCE_ROOTS,
+            manifest_dir.display(),
+        ))
+    })?;
+    println!(
+        "cargo:rustc-env=AXLE_STDLIB_SOURCE_FINGERPRINT={}",
+        fingerprint
+    );
+    println!(
+        "cargo:rustc-env=AXLE_STDLIB_SOURCE_DIR={}",
+        manifest_dir.display(),
+    );
+    Ok(())
 }
 
 #[derive(Debug)]

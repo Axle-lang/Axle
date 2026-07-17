@@ -337,3 +337,121 @@ fn test_parse_readonly_field_sets_flag() {
     assert!(fields[0].is_readonly, "`readonly x` should set is_readonly");
     assert!(!fields[1].is_readonly, "plain `y` should not be readonly");
 }
+
+// ============================================================================
+// `cursor.rs` — glued `>` splitting, arm arrow, variable-decl predicate
+// ============================================================================
+
+fn one_token_parser(token: Token) -> Parser {
+    Parser::new(vec![
+        SpannedToken::new(token, Span::new(0, 1)),
+        SpannedToken::new(Token::Eof, Span::new(1, 1)),
+    ])
+}
+
+#[test]
+fn test_expect_generic_close_splits_shift_right_into_greater() {
+    // The lexer fuses `Point<Shared<T>>`'s two closing `>` into one
+    // `ShiftRight` token. The inner `expect_generic_close` call must
+    // consume ONE `>` worth and rewrite the token in place to the bare
+    // `Greater` remainder, leaving `pos` untouched so the outer level
+    // consumes it next.
+    let mut parser = one_token_parser(Token::ShiftRight);
+    assert!(parser.expect_generic_close().is_ok());
+    assert_eq!(parser.pos(), 0, "the rewritten token is not yet consumed");
+    assert_eq!(parser.peek(), Token::Greater);
+}
+
+#[test]
+fn test_expect_generic_close_splits_greater_eq_into_assign() {
+    // `Vec<i32>= …` glues the close and the assignment into `GreaterEq`;
+    // the remainder after peeling one `>` is a bare `=`.
+    let mut parser = one_token_parser(Token::GreaterEq);
+    assert!(parser.expect_generic_close().is_ok());
+    assert_eq!(parser.peek(), Token::Assign);
+}
+
+#[test]
+fn test_expect_generic_close_consumes_plain_greater() {
+    let mut parser = one_token_parser(Token::Greater);
+    assert!(parser.expect_generic_close().is_ok());
+    assert_eq!(parser.pos(), 1, "a bare `>` is fully consumed");
+}
+
+#[test]
+fn test_expect_generic_close_errs_on_non_greater_token() {
+    let mut parser = one_token_parser(Token::Plus);
+    let err = parser
+        .expect_generic_close()
+        .expect_err("`+` cannot close a generic");
+    assert!(err.message.contains("expected"));
+}
+
+#[test]
+fn test_expect_arm_arrow_errs_on_non_fat_arrow_with_canonical_message() {
+    let mut parser = one_token_parser(Token::Colon);
+    let err = parser
+        .expect_arm_arrow()
+        .expect_err("`:` is not the arm arrow");
+    assert_eq!(err.message, crate::messages::ERR_EXPECTED_ARM_ARROW);
+}
+
+#[test]
+fn test_expect_arm_arrow_accepts_fat_arrow() {
+    let mut parser = one_token_parser(Token::FatArrow);
+    assert!(parser.expect_arm_arrow().is_ok());
+    assert_eq!(parser.pos(), 1);
+}
+
+#[test]
+fn test_is_variable_decl_start_true_for_generic_type_name() {
+    // `ArrayList<T> xs` — an identifier followed by `<` is the generic-type
+    // shape of a variable declaration start.
+    let tokens = vec![
+        SpannedToken::new(Token::Identifier("ArrayList".to_string()), Span::new(0, 9)),
+        SpannedToken::new(Token::Less, Span::new(9, 10)),
+        SpannedToken::new(Token::Eof, Span::new(10, 10)),
+    ];
+    let parser = Parser::new(tokens);
+    assert!(parser.is_variable_decl_start());
+}
+
+#[test]
+fn test_is_variable_decl_start_false_for_bare_call_expression() {
+    // `foo(1)` — an identifier followed by `(` starts a call, not a
+    // variable declaration.
+    let tokens = vec![
+        SpannedToken::new(Token::Identifier("foo".to_string()), Span::new(0, 3)),
+        SpannedToken::new(Token::LParen, Span::new(3, 4)),
+        SpannedToken::new(Token::Eof, Span::new(4, 4)),
+    ];
+    let parser = Parser::new(tokens);
+    assert!(!parser.is_variable_decl_start());
+}
+
+#[test]
+fn test_expect_identifier_accepts_contextual_keywords_with_lexer_spelling() {
+    // `shared` / `ptr` / `volatile` / `new` / `self` double as identifiers
+    // in the few grammar spots that allow it; the returned text must be
+    // the exact lexer spelling, not a hand-typed copy that could drift.
+    assert_eq!(
+        one_token_parser(Token::Shared).expect_identifier().unwrap(),
+        axle_lexer::token::kw::SHARED
+    );
+    assert_eq!(
+        one_token_parser(Token::Ptr).expect_identifier().unwrap(),
+        axle_lexer::token::kw::PTR
+    );
+    assert_eq!(
+        one_token_parser(Token::New).expect_identifier().unwrap(),
+        axle_lexer::token::kw::NEW
+    );
+}
+
+#[test]
+fn test_expect_identifier_rejects_non_identifier_token() {
+    let err = one_token_parser(Token::Plus)
+        .expect_identifier()
+        .expect_err("`+` is not an identifier");
+    assert!(err.message.contains("expected an identifier"));
+}

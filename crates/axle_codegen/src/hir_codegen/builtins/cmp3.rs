@@ -109,14 +109,8 @@ fn three_way_ptr<'ctx, 'hir>(
     let a = expect_ptr(a, "compare user-class operand lowers to a pointer")?;
     let b = expect_ptr(b, "compare user-class operand lowers to a pointer")?;
     let i64_ty = cg.context.i64_type();
-    let ai = cg
-        .mcg
-        .builder
-        .build_ptr_to_int(a, i64_ty, labels::LL_NOOP)?;
-    let bi = cg
-        .mcg
-        .builder
-        .build_ptr_to_int(b, i64_ty, labels::LL_NOOP)?;
+    let ai = cg.ir().ptr_to_int(a, i64_ty, labels::LL_NOOP)?;
+    let bi = cg.ir().ptr_to_int(b, i64_ty, labels::LL_NOOP)?;
     let a_gt_b = cg
         .ir()
         .int_compare(IntPredicate::UGT, ai, bi, labels::LL_NOOP)?;

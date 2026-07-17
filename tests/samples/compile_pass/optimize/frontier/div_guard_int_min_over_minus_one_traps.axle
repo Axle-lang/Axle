@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 1
+// The second failing shape of the signed div guard: `INT_MIN / -1`.
+//
+// The quotient 2147483648 has no i32 representation, so `sdiv INT_MIN, -1` is
+// poison — not a wrap. Only the `divisor >= 1` literal proof kills this clause
+// for free; a `-1` divisor is not a positive literal, so the guard must be
+// emitted and must trap (exit 1).
+//
+// Both operands are made opaque through a heap `i32[]` load: `xs[0]` is `1`,
+// so `lo` is `INT_MIN` and `m` is `-1` at runtime, but neither is a compile-
+// time constant the divisor proof or the constant-divisor strength reduction
+// can see. Reaching `return 5` means the overflow clause was dropped.
+fn main() : i32 {
+    let xs : i32[] = [1];
+    let one : i32 = xs[0];
+    let lo : i32 = (0 - 2147483647 - 1) * one;
+    let m : i32 = 0 - one;
+    let q : i32 = lo / m;
+    if (q != 0) { return 2; }
+    return 5;
+}

@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 42
+// A `spawn` whose argument is itself a *class-typed field read* of a heap
+// object composed in a narrower scope, where the worker then dereferences a
+// second, nested class-typed slot: `spawn worker(o.job)` captures `Job*` out
+// of `o`'s field, and the worker reads `j.dayState.x` from another thread
+// after the inner scope has exited.
+//
+// Regression guard for the transitive half of the receiver-peel: escape
+// analysis peels the `o.job` read to its receiver and marks `o` as escaping,
+// and the container-edge fixpoint must then carry that escape down the whole
+// owned chain `o -> job -> dayState`. If only `o` were kept heap-resident,
+// the *grandchild* `DayState` would still be stack/arena promoted and freed
+// at the inner-scope exit while the worker still points at it — a
+// use-after-free surfacing as a garbage exit code / SIGSEGV.
+//
+// The sibling `spawn_nested_class_field.axle` locks the one-level peel
+// (`spawn worker(job.dayState)`); this one locks that the escape propagates
+// through a container edge to a grandchild. The peel lives in
+// `escape::peel_escape_receiver`, read by `escape::collector::mark_if_heap`
+// and the arena `FrameWalker`; the propagation is `collect_frame_escape`'s
+// `held_by_alloc` fixpoint.
+// The worker burns a long loop so the inner scope exits well before `join`.
+
+class DayState {
+    x : i32;
+    constructor(x : i32) { self.x = x; }
+}
+
+class Job {
+    dayState : DayState;
+    constructor(own ds : DayState) { self.dayState = ds; }
+}
+
+class Outer {
+    job : Job;
+    constructor(own j : Job) { self.job = j; }
+}
+
+fn worker(j : Job) : i32 {
+    let i : i64 = 0;
+    while (i < 10000000) {
+        i = i + 1;
+    }
+    return j.dayState.x;
+}
+
+fn main() : i32 {
+    let f : Task<i32>;
+    {
+        let o : Outer = new Outer(new Job(new DayState(42)));
+        f = spawn worker(o.job);
+    }
+    return f.join();
+}

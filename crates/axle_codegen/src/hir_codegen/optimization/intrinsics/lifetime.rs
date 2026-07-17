@@ -34,7 +34,7 @@
 //! Tightening this requires a HIR-side scope tracker.
 
 use crate::labels;
-use axle_codegen_kernel::FnBuilder;
+use axle_codegen_kernel::{get_or_declare_fn, FnBuilder, IrResult};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{FunctionValue, PointerValue};
@@ -59,30 +59,34 @@ pub(crate) struct LifetimeSlot<'ctx> {
 /// (`llvm.lifetime.start.p0` / `.end.p0`) on the module. Both markers
 /// share the exact same signature, so `intr_start` / `intr_end` differ
 /// only by the symbol `name`.
+///
+/// # Errors
+/// Surfaces the kernel's [`get_or_declare_fn`] drift error when `name`
+/// is already declared with a signature other than `void(i64, ptr)`.
 fn declare_lifetime_intrinsic<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
     name: &str,
-) -> FunctionValue<'ctx> {
-    if let Some(f) = module.get_function(name) {
-        return f;
-    }
+) -> IrResult<FunctionValue<'ctx>> {
     let ptr_ty = context.ptr_type(AddressSpace::default());
     let i64_ty = context.i64_type();
     let void_ty = context.void_type();
     let fn_ty = void_ty.fn_type(&[i64_ty.into(), ptr_ty.into()], false);
-    module.add_function(name, fn_ty, None)
+    get_or_declare_fn(module, name, fn_ty)
 }
 
 /// Idempotently fetch / declare the `llvm.lifetime.start.p0`
 /// intrinsic on the module.
-fn intr_start<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> FunctionValue<'ctx> {
+fn intr_start<'ctx>(
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+) -> IrResult<FunctionValue<'ctx>> {
     declare_lifetime_intrinsic(context, module, INTR_LIFETIME_START)
 }
 
 /// Idempotently fetch / declare the `llvm.lifetime.end.p0`
 /// intrinsic on the module.
-fn intr_end<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> FunctionValue<'ctx> {
+fn intr_end<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> IrResult<FunctionValue<'ctx>> {
     declare_lifetime_intrinsic(context, module, INTR_LIFETIME_END)
 }
 
@@ -100,7 +104,13 @@ pub(in crate::hir_codegen) fn emit_start<'ctx>(
     fb: FnBuilder<'ctx, '_>,
     slot: LifetimeSlot<'ctx>,
 ) {
-    let f = intr_start(context, module);
+    // Declaration drift is swallowed for the same reason as the builder
+    // error below: a lifetime marker is a pure stack-colouring hint, so a
+    // failure to emit one pessimises layout but cannot produce incorrect
+    // code — never a reason to abort compilation.
+    let Ok(f) = intr_start(context, module) else {
+        return;
+    };
     let size = context.i64_type().const_int(slot.size, false);
     // Builder error is swallowed by design: lifetime markers are a
     // pure stack-colouring hint to LLVM. A failure to emit one
@@ -117,7 +127,10 @@ pub(in crate::hir_codegen) fn emit_end<'ctx>(
     fb: FnBuilder<'ctx, '_>,
     slot: LifetimeSlot<'ctx>,
 ) {
-    let f = intr_end(context, module);
+    // See `emit_start` for why a declaration-drift error is swallowed.
+    let Ok(f) = intr_end(context, module) else {
+        return;
+    };
     let size = context.i64_type().const_int(slot.size, false);
     // See `emit_start` for why the builder error is swallowed.
     let _ = fb.call(f, &[size.into(), slot.ptr.into()], labels::LL_NOOP);
@@ -144,10 +157,10 @@ mod tests {
     fn lifetime_decls_are_idempotent() {
         let context = Context::create();
         let module = context.create_module("lifetime_decl_test");
-        let s1 = intr_start(&context, &module);
-        let s2 = intr_start(&context, &module);
-        let e1 = intr_end(&context, &module);
-        let e2 = intr_end(&context, &module);
+        let s1 = intr_start(&context, &module).expect("declare lifetime.start");
+        let s2 = intr_start(&context, &module).expect("declare lifetime.start");
+        let e1 = intr_end(&context, &module).expect("declare lifetime.end");
+        let e2 = intr_end(&context, &module).expect("declare lifetime.end");
         assert_eq!(s1.get_name(), s2.get_name());
         assert_eq!(e1.get_name(), e2.get_name());
         assert_eq!(count_decls(&module, INTR_LIFETIME_START), 1);

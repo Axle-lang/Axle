@@ -337,12 +337,6 @@ pub const FOR_OF_RANGE_INDUCTION_UNBOUND: &str =
 pub const FOR_OF_RANGE_ELEM_NOT_INTEGER: &str =
     "for_of_range: range element type is not an integer — sema's hir_checks::range_check (E0518) must reject a floating-point for-of range before codegen";
 
-/// `set_metadata` for `!llvm.loop` failed — wraps the inkwell error
-/// so the diagnostic carries the underlying cause.
-pub fn set_metadata_loop_failed(e: impl std::fmt::Display) -> String {
-    format!("set_metadata for !llvm.loop failed: {}", e)
-}
-
 // ── `abs` builtin invariants — `hir_codegen::builtins::emit_abs` ─────────
 //
 // Sema's `transforms::abs_idiom` synthesises `Call(Builtin(abs), [Mod])`
@@ -510,3 +504,188 @@ pub fn ir_shape_violation(what: &str) -> String {
 // SIMD intrinsic emission diagnostics live in `error::msg::builtin`
 // alongside the rest of the `VECTOR_BUILTIN_*` family — see
 // `VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA` etc.
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_hir::TypeId;
+
+    /// [`index_lvalue_non_indexable`] (the write/lvalue path) and
+    /// [`index_receiver_not_indexable`] (the shared read+write receiver
+    /// resolver) diagnose two different call sites over the same
+    /// underlying shape (`Debug` of the offending type) — they must not
+    /// collapse to identical wording, or a bug report can't tell which
+    /// path actually failed.
+    #[test]
+    fn test_index_lvalue_and_receiver_messages_are_distinct() {
+        let lvalue_msg = index_lvalue_non_indexable("I32");
+        let receiver_msg = index_receiver_not_indexable("I32");
+        assert_ne!(lvalue_msg, receiver_msg);
+        assert_eq!(lvalue_msg, "Index lvalue over non-indexable type: \"I32\"");
+        assert_eq!(
+            receiver_msg,
+            "Index receiver is not a pointer or array: \"I32\""
+        );
+    }
+
+    #[test]
+    fn test_array_count_exceeds_llvm_limit_embeds_count() {
+        let msg = array_count_exceeds_llvm_limit(5_000_000_000);
+        assert!(msg.contains("5000000000"));
+        assert!(msg.starts_with("array element count 5000000000 exceeds"));
+    }
+
+    #[test]
+    fn test_stdlib_handle_not_class_embeds_id() {
+        assert_eq!(
+            stdlib_handle_not_class(TypeId::new(3)),
+            "stdlib handle TypeId(3) is not a class"
+        );
+    }
+
+    #[test]
+    fn test_stdlib_class_no_new_ctor_embeds_class_name() {
+        assert_eq!(
+            stdlib_class_no_new_ctor("FileHandle"),
+            "stdlib class `FileHandle` has no `_new` ctor registered on its method list"
+        );
+    }
+
+    #[test]
+    fn test_call_target_not_implemented_embeds_debug_discriminant() {
+        assert_eq!(
+            call_target_not_implemented("Lambda"),
+            "hir_codegen: call target not yet implemented: \"Lambda\""
+        );
+    }
+
+    #[test]
+    fn test_string_id_out_of_range_embeds_id() {
+        assert_eq!(string_id_out_of_range(42), "string id 42 out of range");
+    }
+
+    #[test]
+    fn test_interior_nul_in_string_embeds_err() {
+        assert_eq!(
+            interior_nul_in_string("nul byte found in provided data"),
+            "interior NUL in string literal: nul byte found in provided data"
+        );
+    }
+
+    #[test]
+    fn test_param_index_missing_embeds_index() {
+        assert_eq!(
+            param_index_missing(2),
+            "param index 2 missing on LLVM function"
+        );
+    }
+
+    /// [`int_literal_non_integer_type`] / [`float_literal_non_float_type`]
+    /// are structurally identical factories one letter apart
+    /// (`int`/`float`, `integer`/`float`) — the textbook copy-paste
+    /// hazard. Lock both texts and their distinctness.
+    #[test]
+    fn test_int_and_float_literal_type_messages_are_distinct() {
+        let int_msg = int_literal_non_integer_type("String");
+        let float_msg = float_literal_non_float_type("String");
+        assert_ne!(int_msg, float_msg);
+        assert_eq!(int_msg, "IntLiteral with non-integer HirType: \"String\"");
+        assert_eq!(float_msg, "FloatLiteral with non-float HirType: \"String\"");
+    }
+
+    #[test]
+    fn test_expected_pointer_at_orders_site_then_type() {
+        assert_eq!(
+            expected_pointer_at("refcount_dec", "IntType"),
+            "refcount_dec: expected a pointer SSA value, got \"IntType\" \
+         — sema invariant violated"
+        );
+    }
+
+    /// Two different call sites feeding `expected_pointer_at` must
+    /// produce two different messages — the `site` argument is the
+    /// entire point of the generic factory (so a bug report can tell
+    /// `"free"` apart from `"refcount_dec"`).
+    #[test]
+    fn test_expected_pointer_at_distinguishes_call_sites() {
+        assert_ne!(
+            expected_pointer_at("free", "IntType"),
+            expected_pointer_at("refcount_dec", "IntType")
+        );
+    }
+
+    #[test]
+    fn test_stack_dtor_no_destructor_embeds_class_id() {
+        let msg = stack_dtor_no_destructor(TypeId::new(11));
+        assert!(msg.contains("TypeId(11)"));
+        assert!(msg.starts_with("StackDtor reached codegen for class TypeId(11)"));
+    }
+
+    #[test]
+    fn test_spawn_widen_value_unmatched_orders_value_then_future_type() {
+        let msg = spawn_widen_value_unmatched("IntValue", "Task");
+        assert!(msg.contains("(\"IntValue\", \"Task\")"));
+    }
+
+    #[test]
+    fn test_struct_pattern_field_idx_oor_embeds_index() {
+        assert_eq!(
+            struct_pattern_field_idx_oor(4),
+            "struct pattern: field index 4 out of range"
+        );
+    }
+
+    #[test]
+    fn test_is_check_receiver_not_class_embeds_debug_type() {
+        assert_eq!(
+            is_check_receiver_not_class("F64"),
+            "is-check receiver isn't a class type: \"F64\""
+        );
+    }
+
+    #[test]
+    fn test_direct_local_no_initialiser_embeds_name() {
+        assert_eq!(
+            direct_local_no_initialiser("counter"),
+            "Direct local `counter` must have an initialiser — sema invariant violated"
+        );
+    }
+
+    #[test]
+    fn test_vec_non_scalar_elem_embeds_debug_elem() {
+        let msg = vec_non_scalar_elem("String");
+        assert!(msg.starts_with("HirType::Vec elem must be a numeric scalar"));
+        assert!(msg.contains("\"String\""));
+    }
+
+    #[test]
+    fn test_ir_shape_violation_embeds_what_and_fixed_suffix() {
+        assert_eq!(
+            ir_shape_violation("diamond branch missing exit block"),
+            "IR-assembly invariant violated: diamond branch missing exit block — sema↔codegen contract breach"
+        );
+    }
+
+    /// A representative sample of the `pub const` invariant strings must
+    /// stay pairwise distinct — two constants colliding on the exact
+    /// same wording would make an `Internal` error's message ambiguous
+    /// about which invariant actually broke.
+    #[test]
+    fn test_representative_const_invariants_are_pairwise_distinct() {
+        let consts = [
+            HIR_ERROR_REACHED_CODEGEN,
+            HIR_STMT_ERROR_REACHED_CODEGEN,
+            HIR_TYPE_ERROR_REACHED_CODEGEN,
+            MATCH_TYPE_REACHED_CODEGEN,
+            BREAK_OUTSIDE_LOOP,
+            CONTINUE_OUTSIDE_LOOP,
+            MALLOC_RETURNED_NO_VALUE,
+            CALLOC_RETURNED_NO_VALUE,
+        ];
+        for i in 0..consts.len() {
+            for j in (i + 1)..consts.len() {
+                assert_ne!(consts[i], consts[j], "constants at {i} and {j} collided");
+            }
+        }
+    }
+}

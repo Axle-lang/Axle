@@ -49,11 +49,7 @@ pub(in crate::hir_codegen) fn narrow_to_hir<'ctx, 'hir>(
         return Ok(v);
     }
     let i1_ty = cg.context.bool_type();
-    Ok(cg
-        .mcg
-        .builder
-        .build_int_truncate(i, i1_ty, labels::LL_TRUNC)?
-        .into())
+    Ok(cg.ir().int_truncate(i, i1_ty, labels::LL_TRUNC)?.into())
 }
 
 /// Reverse of [`narrow_to_hir`]: widen an SSA value to the array's
@@ -83,11 +79,7 @@ pub(in crate::hir_codegen) fn widen_to_storage<'ctx, 'hir>(
     if let Some(src) = trunc_from_i8_source(v) {
         return Ok(src);
     }
-    Ok(cg
-        .mcg
-        .builder
-        .build_int_z_extend(i, i8_ty, labels::LL_ZEXT)?
-        .into())
+    Ok(cg.ir().int_z_extend(i, i8_ty, labels::LL_ZEXT)?.into())
 }
 
 /// If `v` is the result of a `trunc i8 → i1` instruction, return

@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `async fn` × owned-string concatenation × loop — CROSS-CHECKED
+// against the identical synchronous computation.
+//
+// The strongest form of assertion available here: the same string-building loop
+// is written twice, once in a plain fn and once in an `async fn` that suspends
+// on either side of it. The two results must be byte-identical. This claim needs
+// no knowledge of the expected value — it only needs the coroutine rewrite to be
+// SEMANTICS-PRESERVING, which is exactly the property the frame lowering can
+// break silently.
+//
+// Why the interaction is trapping: each `s = s + … + ","` in the loop mints a
+// fresh owned string and rebinds `s`, so the loop churns owned FFI strings while
+// `s` is a frame field live across both suspensions. The per-iteration owned
+// string free and the frame's ownership of `s` must agree: free one turn too
+// early and the next concat reads freed memory (a corrupted string, i.e. a
+// content mismatch, or a crash).
+//
+// exit codes:
+//  1 — async and sync built different content
+//  2 — async and sync built different lengths
+//  3 — the two agree on content but hash differently (a torn payload)
+
+use std::text::i64ToString;
+
+fn buildSync(n : i32) : string {
+    let s : string = "";
+    for (i of 0..n) {
+        s = s + i64ToString(i as i64) + ",";
+    }
+    return s;
+}
+
+async fn buildAsync(n : i32) : string {
+    await Async::sleep(1);
+    let s : string = "";
+    for (i of 0..n) {
+        s = s + i64ToString(i as i64) + ",";
+    }
+    await Async::sleep(1); // `s` is owned and live across this suspension
+    return s;
+}
+
+fn main() : i32 {
+    let a : string = buildSync(20);
+    let b : string = await buildAsync(20);
+
+    if (!a.equals(b)) { return 1; }
+    if (a.length != b.length) { return 2; }
+    if (a.hashCode() != b.hashCode()) { return 3; }
+    return 0;
+}

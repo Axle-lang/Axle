@@ -10,7 +10,7 @@
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_int;
+use axle_codegen_kernel::{expect_int, expect_int_type, get_or_declare_fn};
 use inkwell::values::IntValue;
 
 /// Emit the divisor guard for a vector `Div` / `Mod`. The float and
@@ -52,10 +52,15 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
             // unsigned operands like `255 / 255`).
             (r_is_zero, super::guard_msg::VEC_UNSIGNED_DIV)
         } else {
-            let elem = vec_ty.get_element_type().into_int_type();
-            let neg_one_lane = elem.const_all_ones();
+            let elem = expect_int_type(
+                vec_ty.get_element_type(),
+                "signed vector div guard lane type is an integer",
+            )?;
+            let neg_one_lane = cg.ir().const_all_ones(elem);
             let width = elem.get_bit_width();
-            let int_min_lane = elem.const_int(axle_hir::HirType::int_min_u64(width), false);
+            let int_min_lane =
+                cg.ir()
+                    .const_int_of(elem, axle_hir::HirType::int_min_u64(width), false);
             let neg_one = splat_int(neg_one_lane, lanes);
             let int_min = splat_int(int_min_lane, lanes);
 
@@ -83,11 +88,7 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
     let intrinsic_name = labels::ll_reduce_or_i1_intrinsic(lanes);
     let bool_ty = cg.context.bool_type();
     let fn_ty = bool_ty.fn_type(&[bad_vec.get_type().into()], false);
-    let func = cg
-        .mcg
-        .module
-        .get_function(&intrinsic_name)
-        .unwrap_or_else(|| cg.mcg.module.add_function(&intrinsic_name, fn_ty, None));
+    let func = get_or_declare_fn(&cg.mcg.module, &intrinsic_name, fn_ty)?;
     let site = cg
         .ir()
         .call(func, &[bad_vec.into()], labels::LL_VDIV_GUARD_ANY)?;

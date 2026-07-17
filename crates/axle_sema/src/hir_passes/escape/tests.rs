@@ -629,3 +629,423 @@ fn returned_heap_alloc_via_null_coalesce_stays_heap_alloc() {
         n.rhs.kind
     );
 }
+
+/// Builds `let prev : T; while (true) { let cur = new T(); <tail> }` and
+/// returns the loop-body allocation's kind after the tier passes ran.
+/// `tail` is appended inside the loop body, after `cur`'s declaration.
+#[cfg(test)]
+fn loop_body_alloc_kind_after_promotion(tail: Vec<HirStmt>) -> HirExprKind {
+    use axle_common::Mutability;
+    use axle_hir::{HirVariableDecl, HirWhileStmt, LocalId};
+    let ty = TypeId::new(0);
+    let owned_ty = HirType::HeapOwned(Box::new(HirType::User(ty)));
+    let decl = |local, name: &str, init| {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local,
+                name: name.into(),
+                ty: owned_ty.clone(),
+                mutability: Mutability::Mutable,
+                init,
+            }),
+            sp(),
+        )
+    };
+    // `prev` is declared OUTSIDE the loop: one slot the loop reuses.
+    let decl_prev = decl(LocalId::new(0), "prev", None);
+    // `cur` is declared INSIDE the loop: re-created every iteration.
+    let mut body_stmts = vec![decl(LocalId::new(1), "cur", Some(heap_node(30, ty)))];
+    body_stmts.extend(tail);
+    let loop_stmt = HirStmt::new(
+        HirStmtKind::While(HirWhileStmt {
+            condition: HirExpr::new(
+                HirNodeId::new(29),
+                sp(),
+                HirType::Bool,
+                HirExprKind::BoolLiteral(true),
+            ),
+            body: HirBlock::new(body_stmts, sp()),
+            bounds_prechecks: vec![],
+            meta: Default::default(),
+        }),
+        sp(),
+    );
+    let mut prog = make_program_with_body(HirBlock::new(vec![decl_prev, loop_stmt], sp()));
+    promote_stack_allocations(&mut prog);
+    let HirStmtKind::While(w) = &prog.functions[0].body.stmts[1].kind else {
+        panic!("expected the While statement");
+    };
+    let HirStmtKind::VariableDecl(v) = &w.body.stmts[0].kind else {
+        panic!("expected VariableDecl for cur");
+    };
+    v.init.as_ref().expect("cur init").kind.clone()
+}
+
+/// A loop-local `new T()` reassigned into a local declared OUTSIDE the
+/// loop (`prev = cur`) hands the object to the next iteration, so it must
+/// not be stack-promoted: the whole loop shares ONE reused entry-block
+/// alloca, and the next iteration's re-initialisation would be what the
+/// reader observes through `prev` (a silently wrong value — an
+/// accumulator loop reading 14 instead of 10).
+#[test]
+fn loop_reassign_to_outer_local_is_not_stack_promoted() {
+    use axle_hir::{HirAssignExpr, HirLValue, LocalId};
+    let owned_ty = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(0))));
+    // prev = cur;
+    let assign = HirStmt::new(
+        HirStmtKind::Expression(HirExpr::new(
+            HirNodeId::new(31),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(HirExpr::new(
+                    HirNodeId::new(32),
+                    sp(),
+                    owned_ty,
+                    HirExprKind::Local(LocalId::new(1)),
+                )),
+            }),
+        )),
+        sp(),
+    );
+    let kind = loop_body_alloc_kind_after_promotion(vec![assign]);
+    assert!(
+        !matches!(kind, HirExprKind::StackAlloc(_)),
+        "an alloc smuggled to an outer-scope local must not share one reused \
+         per-iteration stack slot; got {kind:?}"
+    );
+}
+
+/// The counterpart guard on the same shape: WITHOUT the outer-local
+/// reassignment the allocation never leaves its iteration, so it must
+/// still be stack-promoted. Pins the escape rule to the smuggling write
+/// alone — marking every loop-body alloc escaped would cost the stack
+/// tier across every loop in the language.
+#[test]
+fn loop_local_alloc_without_outer_reassign_still_promotes() {
+    let kind = loop_body_alloc_kind_after_promotion(vec![]);
+    assert!(
+        matches!(kind, HirExprKind::StackAlloc(_)),
+        "an alloc confined to its iteration must stay stack-promoted; got {kind:?}"
+    );
+}
+
+/// The single-statement body's allocation kind after the tier passes ran.
+fn single_stmt_alloc_kind(stmt: HirStmt, extract: fn(&HirStmt) -> &HirExpr) -> HirExprKind {
+    let mut prog = make_program_with_body(HirBlock::new(vec![stmt], sp()));
+    promote_stack_allocations(&mut prog);
+    extract(&prog.functions[0].body.stmts[0]).kind.clone()
+}
+
+/// A thrown allocation propagates out of the function exactly like a
+/// returned one, so it must stay heap-resident. Promoting it would hand
+/// the catch handler a pointer into the unwound frame.
+#[test]
+fn test_escape_thrown_heap_alloc_stays_heap_alloc() {
+    let ty = TypeId::new(0);
+    let throw = HirStmt::new(
+        HirStmtKind::Throw(axle_hir::HirThrowStmt {
+            value: heap_node(60, ty),
+            thrown_class: Some(ty),
+        }),
+        sp(),
+    );
+    let kind = single_stmt_alloc_kind(throw, |s| {
+        let HirStmtKind::Throw(t) = &s.kind else {
+            panic!("expected Throw");
+        };
+        &t.value
+    });
+    assert!(
+        matches!(kind, HirExprKind::HeapAlloc(_)),
+        "a thrown alloc must remain HeapAlloc; got {kind:?}"
+    );
+}
+
+/// An allocation moved into a struct field is owned by the aggregate and
+/// outlives the expression, so it must not be stack-promoted — the
+/// aggregate's teardown would free a stack pointer.
+#[test]
+fn test_escape_heap_alloc_in_struct_init_field_stays_heap_alloc() {
+    let ty = TypeId::new(0);
+    let init = HirExpr::new(
+        HirNodeId::new(61),
+        sp(),
+        HirType::User(ty),
+        HirExprKind::StructInit(axle_hir::HirStructInit {
+            ty,
+            fields: vec![axle_hir::HirFieldInit {
+                index: 0,
+                value: heap_node(62, ty),
+                span: sp(),
+            }],
+            name_span: sp(),
+        }),
+    );
+    let kind = single_stmt_alloc_kind(HirStmt::new(HirStmtKind::Expression(init), sp()), |s| {
+        let HirStmtKind::Expression(e) = &s.kind else {
+            panic!("expected Expression");
+        };
+        e
+    });
+    let HirExprKind::StructInit(si) = &kind else {
+        panic!("expected StructInit; got {kind:?}");
+    };
+    assert!(
+        matches!(si.fields[0].value.kind, HirExprKind::HeapAlloc(_)),
+        "an alloc stored in a struct field must remain HeapAlloc; got {:?}",
+        si.fields[0].value.kind
+    );
+}
+
+/// An allocation moved into an enum payload is owned by the enum value and
+/// freed by its teardown — same reasoning as a struct field.
+#[test]
+fn test_escape_heap_alloc_in_enum_payload_stays_heap_alloc() {
+    let ty = TypeId::new(0);
+    let ctor = HirExpr::new(
+        HirNodeId::new(63),
+        sp(),
+        HirType::User(ty),
+        HirExprKind::EnumCtor {
+            enum_ty: ty,
+            variant_index: 0,
+            discriminant: 0,
+            payload: vec![heap_node(64, ty)],
+        },
+    );
+    let kind = single_stmt_alloc_kind(HirStmt::new(HirStmtKind::Expression(ctor), sp()), |s| {
+        let HirStmtKind::Expression(e) = &s.kind else {
+            panic!("expected Expression");
+        };
+        e
+    });
+    let HirExprKind::EnumCtor { payload, .. } = &kind else {
+        panic!("expected EnumCtor; got {kind:?}");
+    };
+    assert!(
+        matches!(payload[0].kind, HirExprKind::HeapAlloc(_)),
+        "an alloc moved into an enum payload must remain HeapAlloc; got {:?}",
+        payload[0].kind
+    );
+}
+
+/// A `spawn`ed allocation crosses a task boundary and outlives the frame
+/// that made it. Stack-promoting it would hand the worker thread a pointer
+/// into a frame that returns immediately.
+#[test]
+fn test_escape_spawned_heap_alloc_stays_heap_alloc() {
+    let ty = TypeId::new(0);
+    let call = HirExpr::new(
+        HirNodeId::new(65),
+        sp(),
+        HirType::Unit,
+        HirExprKind::Call(axle_hir::HirCallExpr {
+            target: axle_hir::expr::HirCallTarget::Function(FunctionId::new(1)),
+            args: vec![heap_node(66, ty)],
+            callee_span: sp(),
+            effect: Default::default(),
+        }),
+    );
+    let spawn = HirExpr::new(
+        HirNodeId::new(67),
+        sp(),
+        HirType::Task(Box::new(HirType::Unit)),
+        HirExprKind::Spawn(Box::new(call)),
+    );
+    let kind = single_stmt_alloc_kind(HirStmt::new(HirStmtKind::Expression(spawn), sp()), |s| {
+        let HirStmtKind::Expression(e) = &s.kind else {
+            panic!("expected Expression");
+        };
+        e
+    });
+    let HirExprKind::Spawn(inner) = &kind else {
+        panic!("expected Spawn; got {kind:?}");
+    };
+    let HirExprKind::Call(c) = &inner.kind else {
+        panic!("expected Call inside Spawn");
+    };
+    assert!(
+        matches!(c.args[0].kind, HirExprKind::HeapAlloc(_)),
+        "a spawned alloc must remain HeapAlloc; got {:?}",
+        c.args[0].kind
+    );
+}
+
+/// An allocation placed in an array literal is owned by the collection,
+/// which can outlive the expression — it must stay on the heap.
+#[test]
+fn test_escape_heap_alloc_in_array_init_stays_heap_alloc() {
+    let ty = TypeId::new(0);
+    let arr = HirExpr::new(
+        HirNodeId::new(68),
+        sp(),
+        HirType::Array {
+            elem: Box::new(HirType::HeapOwned(Box::new(HirType::User(ty)))),
+            size: axle_hir::ArraySize::Static(1),
+        },
+        HirExprKind::ArrayInit(vec![heap_node(69, ty)]),
+    );
+    let kind = single_stmt_alloc_kind(HirStmt::new(HirStmtKind::Expression(arr), sp()), |s| {
+        let HirStmtKind::Expression(e) = &s.kind else {
+            panic!("expected Expression");
+        };
+        e
+    });
+    let HirExprKind::ArrayInit(elems) = &kind else {
+        panic!("expected ArrayInit; got {kind:?}");
+    };
+    assert!(
+        matches!(elems[0].kind, HirExprKind::HeapAlloc(_)),
+        "an alloc placed in an array must remain HeapAlloc; got {:?}",
+        elems[0].kind
+    );
+}
+
+/// The loop rule's third slot shape: writing the iteration's allocation into
+/// a **parameter** hands it out of the frame just as an outer local does.
+/// One reused per-iteration alloca behind a parameter the caller reads is the
+/// same silently-wrong value.
+#[test]
+fn test_escape_loop_reassign_to_param_is_not_stack_promoted() {
+    use axle_hir::{HirAssignExpr, HirLValue, LocalId, ParamId};
+    let owned_ty = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(0))));
+    let assign = HirStmt::new(
+        HirStmtKind::Expression(HirExpr::new(
+            HirNodeId::new(70),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Param(ParamId::new(0)),
+                value: Box::new(HirExpr::new(
+                    HirNodeId::new(71),
+                    sp(),
+                    owned_ty,
+                    HirExprKind::Local(LocalId::new(1)),
+                )),
+            }),
+        )),
+        sp(),
+    );
+    let kind = loop_body_alloc_kind_after_promotion(vec![assign]);
+    assert!(
+        !matches!(kind, HirExprKind::StackAlloc(_)),
+        "an alloc smuggled into a parameter must not share one reused \
+         per-iteration stack slot; got {kind:?}"
+    );
+}
+
+/// The bounding counterpart: a write to a local declared INSIDE the same
+/// loop body does not outlive the iteration, so the allocation still
+/// promotes. Without this the rule could be widened to "any assignment in a
+/// loop escapes" and every loop in the language would lose the stack tier
+/// while all the negative tests above kept passing.
+#[test]
+fn test_escape_loop_reassign_to_loop_local_still_promotes() {
+    use axle_common::Mutability;
+    use axle_hir::{HirAssignExpr, HirLValue, HirVariableDecl, LocalId};
+    let owned_ty = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(0))));
+    // `let tmp;` declared inside the loop body, after `cur`.
+    let decl_tmp = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(2),
+            name: "tmp".into(),
+            ty: owned_ty.clone(),
+            mutability: Mutability::Mutable,
+            init: None,
+        }),
+        sp(),
+    );
+    // tmp = cur;
+    let assign = HirStmt::new(
+        HirStmtKind::Expression(HirExpr::new(
+            HirNodeId::new(72),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(2)),
+                value: Box::new(HirExpr::new(
+                    HirNodeId::new(73),
+                    sp(),
+                    owned_ty,
+                    HirExprKind::Local(LocalId::new(1)),
+                )),
+            }),
+        )),
+        sp(),
+    );
+    let kind = loop_body_alloc_kind_after_promotion(vec![decl_tmp, assign]);
+    assert!(
+        matches!(kind, HirExprKind::StackAlloc(_)),
+        "an alloc written only to a same-iteration local must stay \
+         stack-promoted; got {kind:?}"
+    );
+}
+
+/// An `async` body is skipped wholesale: it suspends by returning, so a
+/// stack-promoted value would die at every suspend while the frame lives on.
+/// Even the most obviously frame-confined allocation must stay on the heap.
+#[test]
+fn test_escape_async_function_body_is_not_promoted() {
+    let ty = TypeId::new(0);
+    let mut prog = HirProgram::new();
+    prog.push_function(HirFunction {
+        kind: axle_hir::HirFunctionKind::Free,
+        id: FunctionId::new(0),
+        name: "f".into(),
+        is_async: true,
+        body: HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(heap_node(74, ty)),
+                sp(),
+            )],
+            sp(),
+        ),
+        span: sp(),
+        ..Default::default()
+    });
+    promote_stack_allocations(&mut prog);
+    let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
+        panic!("expected Expression stmt");
+    };
+    assert!(
+        matches!(e.kind, HirExprKind::HeapAlloc(_)),
+        "an async body's alloc must not be promoted; got {:?}",
+        e.kind
+    );
+}
+
+/// A `carried_body` (a body reconstructed from a precompiled generic stdlib
+/// class) already had escape analysis run at stdlib build time, against the
+/// un-promoted shape its drop statements were placed for. Re-promoting here
+/// desyncs that cleanup — a free of a stack pointer.
+#[test]
+fn test_escape_carried_body_is_not_promoted() {
+    let ty = TypeId::new(0);
+    let mut prog = HirProgram::new();
+    prog.push_function(HirFunction {
+        kind: axle_hir::HirFunctionKind::Free,
+        id: FunctionId::new(0),
+        name: "f".into(),
+        carried_body: true,
+        body: HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(heap_node(75, ty)),
+                sp(),
+            )],
+            sp(),
+        ),
+        span: sp(),
+        ..Default::default()
+    });
+    promote_stack_allocations(&mut prog);
+    let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
+        panic!("expected Expression stmt");
+    };
+    assert!(
+        matches!(e.kind, HirExprKind::HeapAlloc(_)),
+        "a carried body's alloc must not be promoted; got {:?}",
+        e.kind
+    );
+}

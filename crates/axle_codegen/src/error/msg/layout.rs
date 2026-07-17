@@ -73,3 +73,13 @@ pub fn method_out_of_range(method: MethodId, class: TypeId) -> String {
         method.0, class.0
     )
 }
+
+/// A static array declares more elements than LLVM's `[N x T]` count
+/// (a `u32`) can hold — over four billion elements, so the object is
+/// larger than any target could allocate.
+pub const ARRAY_ELEMENT_COUNT_OVERFLOW: &str =
+    "static array element count exceeds LLVM's u32 array-type limit";
+
+/// A union's storage array would need more than a `u32` element count —
+/// a union wider than four gigabytes, which no target can lay out.
+pub const UNION_STORAGE_TOO_LARGE: &str = "union storage size exceeds LLVM's u32 array-type limit";

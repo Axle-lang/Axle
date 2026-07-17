@@ -179,3 +179,154 @@ pub fn from_codegen(errors: &[axle_codegen::CodegenError], source: &str) -> Vec<
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    // ── line_col ─────────────────────────────────────────────────────
+    //
+    // Every diagnostic's (line, col) traces back to this function. A
+    // regression here silently mis-points every rendered diagnostic at
+    // the wrong source location.
+
+    #[test]
+    fn test_line_col_start_of_source_is_line_one_col_one() {
+        assert_eq!(line_col("hello", 0), (1, 1));
+    }
+
+    #[test]
+    fn test_line_col_mid_first_line_counts_bytes_plus_one() {
+        assert_eq!(line_col("hello", 3), (1, 4));
+    }
+
+    #[test]
+    fn test_line_col_after_newline_resets_column_to_one() {
+        let src = "abc\ndef";
+        assert_eq!(line_col(src, 4), (2, 1));
+        assert_eq!(line_col(src, 6), (2, 3));
+    }
+
+    /// Anti-regression: the column counts **characters**, not bytes — a
+    /// multi-byte UTF-8 prefix (`é` = 2 bytes) must not push a later
+    /// column past its true on-screen position.
+    #[test]
+    fn test_line_col_counts_characters_not_bytes_across_multibyte_prefix() {
+        let src = "héllo";
+        let byte_of_second_l = src.char_indices().nth(2).unwrap().0;
+        assert_eq!(line_col(src, byte_of_second_l), (1, 3));
+    }
+
+    // ── cap ──────────────────────────────────────────────────────────
+
+    #[test]
+    fn test_cap_under_limit_returns_all_untruncated() {
+        let items = vec![json!(1), json!(2)];
+        let (out, total) = cap(items.clone(), 5);
+        assert_eq!(out, items);
+        assert_eq!(total, 2);
+    }
+
+    #[test]
+    fn test_cap_over_limit_truncates_to_max_and_reports_original_total() {
+        let items: Vec<Value> = (0..10).map(|i| json!(i)).collect();
+        let (out, total) = cap(items, 3);
+        assert_eq!(out, vec![json!(0), json!(1), json!(2)]);
+        assert_eq!(total, 10, "the ORIGINAL count must survive truncation");
+    }
+
+    // ── from_lex / from_parse / from_sema / from_codegen ────────────────
+    //
+    // Each maps a phase-specific error type into the stable MCP JSON
+    // shape. Asserting the exact `Value` (not "is non-empty") is what
+    // catches a swapped field or a wrong literal code/severity.
+
+    #[test]
+    fn test_from_lex_renders_exact_mcp_shape() {
+        let err = axle_lexer::LexError::new("unterminated string".to_string(), Span::new(2, 5));
+        let out = from_lex(&[err], "ab\"cd");
+        assert_eq!(
+            out,
+            vec![json!({
+                "code": "LEX",
+                "severity": "error",
+                "message": "unterminated string",
+                "span": {"start": 2, "end": 5, "line": 1, "col": 3},
+            })]
+        );
+    }
+
+    #[test]
+    fn test_from_parse_with_hint_includes_hint_field() {
+        let err =
+            axle_parser::ParseError::with_hint("expected `)`", Span::new(1, 2), "insert `)` here");
+        let out = from_parse(&[err], "(a");
+        assert_eq!(
+            out,
+            vec![json!({
+                "code": "PARSE",
+                "severity": "error",
+                "message": "expected `)`",
+                "span": {"start": 1, "end": 2, "line": 1, "col": 2},
+                "hint": "insert `)` here",
+            })]
+        );
+    }
+
+    /// Anti-regression for `#[serde(skip_serializing_if = "Option::is_none")]`
+    /// on `hint`: a `None` hint must OMIT the key entirely, never
+    /// serialize `"hint": null` (a consumer checking `.get("hint")` would
+    /// otherwise see a spurious `Some(Null)`).
+    #[test]
+    fn test_from_parse_without_hint_omits_hint_key() {
+        let err = axle_parser::ParseError::new("stray token", Span::new(0, 1));
+        let out = from_parse(&[err], "@");
+        let obj = out[0].as_object().expect("from_parse emits a JSON object");
+        assert!(
+            !obj.contains_key("hint"),
+            "a None hint must omit the key, got {out:?}"
+        );
+    }
+
+    #[test]
+    fn test_from_sema_renders_stable_error_code() {
+        let err = axle_sema::SemanticError::new(
+            axle_sema::ErrorCode::E0002,
+            "undefined variable `x`",
+            Span::new(0, 1),
+        );
+        let out = from_sema(&[err], "x");
+        assert_eq!(
+            out,
+            vec![json!({
+                "code": "E0002",
+                "severity": "error",
+                "message": "undefined variable `x`",
+                "span": {"start": 0, "end": 1, "line": 1, "col": 1},
+            })]
+        );
+    }
+
+    #[test]
+    fn test_from_codegen_uses_display_message_fixed_code_and_zero_span() {
+        // `CodegenError::span()` / `.hint()` always return `None` today —
+        // every surviving variant is module-wide or shape-only (see
+        // `axle_codegen::error::CodegenError::span`'s doc comment) — so
+        // the zero-span fallback is the only shape `from_codegen` ever
+        // actually renders in production.
+        let err = axle_codegen::CodegenError::LlvmError {
+            message: "bad module".to_string(),
+        };
+        let out = from_codegen(&[err], "whatever");
+        assert_eq!(
+            out,
+            vec![json!({
+                "code": "CODEGEN",
+                "severity": "error",
+                "message": "LLVM error: bad module",
+                "span": {"start": 0, "end": 0, "line": 1, "col": 1},
+            })]
+        );
+    }
+}

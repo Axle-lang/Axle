@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 1
+// The `i == length` off-by-one on a STATIC array, where the length is a
+// compile-time property of the type rather than a runtime header field.
+//
+// A static `i32[4]` carries its extent in `HirType`, so the bounds check has a
+// constant to compare against and is the most tempting to fold away. The index
+// is `4` — exactly the extent — and comes from an opaque heap load, so the fold
+// cannot see it. The guard must trap (exit 1).
+//
+// Kept separate from the dynamic-array sibling: the two lower through different
+// length sources (type extent vs `[capacity|length]` header), so a regression in
+// one leaves the other green.
+fn main() : i32 {
+    let a : i32[4] = i32[4];
+    let src : i32[] = [4];
+    let i : i32 = src[0];
+    a[0] = 10;
+    return a[i];
+}

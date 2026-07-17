@@ -674,7 +674,7 @@ fn ownership_flow_walks_defer_stmt_body() {
 /// `mustprogress` onto an LLVM declaration and let the optimiser
 /// assume the call terminates — a soundness bug.
 ///
-/// `analysis/termination.rs` is the producer. We exercise the
+/// `hir_analyses/termination/` is the producer. We exercise the
 /// public `HirProgram::termination` map.
 #[test]
 fn termination_does_not_claim_unbounded_recursion_terminates() {

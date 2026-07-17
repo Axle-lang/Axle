@@ -316,4 +316,83 @@ mod tests {
         }
         assert!((lo - -3.25).abs() < 1e-9);
     }
+
+    #[test]
+    fn sum_f32x8_after_install_matches_naive() {
+        crate::simd_dispatch::__axle_simd_init();
+        let xs: [f32; 8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+        let mut out = 0.0f32;
+        unsafe {
+            __axle_simd_reduce_fadd_f32x8(
+                xs.as_ptr() as *const u8,
+                &mut out as *mut f32 as *mut u8,
+            );
+        }
+        assert!((out - 36.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn sum_f64x2_after_install_matches_naive() {
+        crate::simd_dispatch::__axle_simd_init();
+        let xs: [f64; 2] = [10.5, 20.25];
+        let mut out = 0.0f64;
+        unsafe {
+            __axle_simd_reduce_fadd_f64x2(
+                xs.as_ptr() as *const u8,
+                &mut out as *mut f64 as *mut u8,
+            );
+        }
+        assert!((out - 30.75).abs() < 1e-9);
+    }
+
+    #[test]
+    fn max_min_f64x4_extreme_lanes() {
+        crate::simd_dispatch::__axle_simd_init();
+        let xs: [f64; 4] = [-1.5, 9.5, -20.0, 3.0];
+        let mut hi = 0.0f64;
+        let mut lo = 0.0f64;
+        unsafe {
+            __axle_simd_reduce_fmax_f64x4(xs.as_ptr() as *const u8, &mut hi as *mut f64 as *mut u8);
+            __axle_simd_reduce_fmin_f64x4(xs.as_ptr() as *const u8, &mut lo as *mut f64 as *mut u8);
+        }
+        assert!((hi - 9.5).abs() < 1e-9);
+        assert!((lo - -20.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn max_min_f32x4_single_extreme_lane() {
+        crate::simd_dispatch::__axle_simd_init();
+        let xs: [f32; 4] = [0.0, -0.5, 100.0, 50.0];
+        let mut hi = 0.0f32;
+        let mut lo = 0.0f32;
+        unsafe {
+            __axle_simd_reduce_fmax_f32x4(xs.as_ptr() as *const u8, &mut hi as *mut f32 as *mut u8);
+            __axle_simd_reduce_fmin_f32x4(xs.as_ptr() as *const u8, &mut lo as *mut f32 as *mut u8);
+        }
+        assert!((hi - 100.0).abs() < 1e-6);
+        assert!((lo - -0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn install_before_use_is_not_required_baseline_still_correct() {
+        // The trampoline must fall back to the scalar baseline when the
+        // dispatch slot is still null (i.e. before `__axle_simd_init` ever
+        // runs on this kernel) — calling a reduction without an explicit
+        // install must not read an uninitialised function pointer.
+        // This test only asserts a value is produced correctly; it
+        // intentionally does not call `__axle_simd_init` first, relying on
+        // whichever state the process is already in (either untouched, in
+        // which case the null-slot fallback fires, or already installed by
+        // a sibling test, in which case the installed kernel must agree
+        // with the baseline anyway since both compute the same sum).
+        let xs: [f32; 4] = [2.0, 2.0, 2.0, 2.0];
+        let mut out = 0.0f32;
+        unsafe {
+            __axle_simd_reduce_fadd_f32x4(
+                xs.as_ptr() as *const u8,
+                &mut out as *mut f32 as *mut u8,
+            );
+        }
+        assert!((out - 8.0).abs() < 1e-6);
+    }
 }

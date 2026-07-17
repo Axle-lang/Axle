@@ -330,7 +330,116 @@ pub use crate::thread::{
 
 #[cfg(test)]
 mod tests {
-    use super::interpolate_format;
+    use super::*;
+    use std::ffi::CString;
+    use std::time::Instant;
+
+    #[test]
+    fn test_sleep_zero_millis_returns_almost_immediately() {
+        let start = Instant::now();
+        __axle_sleep(0);
+        assert!(
+            start.elapsed() < std::time::Duration::from_millis(200),
+            "a zero-duration sleep must not block noticeably"
+        );
+    }
+
+    #[test]
+    fn test_sleep_negative_millis_is_a_noop_not_a_multi_year_hang() {
+        // A naive `as u64` cast on a negative value would wrap into a
+        // multi-million-year duration; `.max(0)` must clamp it to zero.
+        let start = Instant::now();
+        __axle_sleep(-500);
+        assert!(
+            start.elapsed() < std::time::Duration::from_millis(200),
+            "a negative-duration sleep must be a no-op, not hang"
+        );
+    }
+
+    #[test]
+    fn test_now_returns_plausible_and_nondecreasing_epoch_millis() {
+        let first = __axle_now();
+        // Sanity floor: any correct clock reading is after 2023-01-01
+        // (1_672_531_200_000 ms since epoch) — catches a broken clock
+        // source silently returning 0 or a bogus small value instead of
+        // an error.
+        assert!(first > 1_672_531_200_000, "implausible epoch ms: {first}");
+        let second = __axle_now();
+        assert!(
+            second >= first,
+            "clock must not go backwards: {second} < {first}"
+        );
+    }
+
+    #[test]
+    fn test_decode_format_null_pointer_returns_none() {
+        assert!(decode_format(std::ptr::null()).is_none());
+    }
+
+    #[test]
+    fn test_decode_format_valid_utf8_round_trips() {
+        let c = CString::new("hello %s").expect("no interior NUL");
+        let decoded = decode_format(c.as_ptr()).expect("non-null pointer must decode");
+        assert_eq!(decoded, "hello %s");
+    }
+
+    #[test]
+    fn test_axle_printf_s_null_format_returns_negative_one() {
+        let arg = CString::new("x").expect("no interior NUL");
+        assert_eq!(axle_printf_s(std::ptr::null(), arg.as_ptr()), -1);
+    }
+
+    #[test]
+    fn test_axle_printf_s_null_arg_substitutes_null_literal() {
+        // A null string argument prints the C convention `(null)` rather
+        // than dereferencing — the guard in `axle_printf_s` before the
+        // `CStr::from_ptr` call.
+        let fmt = CString::new("%s").expect("no interior NUL");
+        let written = axle_printf_s(fmt.as_ptr(), std::ptr::null());
+        assert_eq!(written as usize, "(null)".len());
+    }
+
+    #[test]
+    fn test_axle_printf_0_returns_output_byte_length() {
+        let fmt = CString::new("hello\\n").expect("no interior NUL");
+        let written = axle_printf_0(fmt.as_ptr());
+        // The format string unescapes `\n` to one byte, so the printed
+        // output is "hello" + LF = 6 bytes, not the 7-byte source literal.
+        assert_eq!(written, 6);
+    }
+
+    #[test]
+    fn test_axle_printf_d_interpolates_and_returns_length() {
+        let fmt = CString::new("n=%d").expect("no interior NUL");
+        let written = axle_printf_d(fmt.as_ptr(), 123);
+        assert_eq!(written as usize, "n=123".len());
+    }
+
+    #[test]
+    fn test_axle_printf_ld_interpolates_and_returns_length() {
+        let fmt = CString::new("n=%ld").expect("no interior NUL");
+        let written = axle_printf_ld(fmt.as_ptr(), 9_000_000_000i64);
+        assert_eq!(written as usize, "n=9000000000".len());
+    }
+
+    #[test]
+    fn test_axle_printf_f_interpolates_and_returns_length() {
+        let fmt = CString::new("n=%f").expect("no interior NUL");
+        let written = axle_printf_f(fmt.as_ptr(), 2.5);
+        assert_eq!(written as usize, "n=2.5".len());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_axle_libc_stdout_stderr_stdin_are_non_null() {
+        // SAFETY: reading libc's static stdio handles is always safe; no
+        // dereference happens here, only a null check.
+        unsafe {
+            assert!(!axle_libc_stdout().is_null());
+            assert!(!axle_libc_stderr().is_null());
+            assert!(!axle_libc_stdin().is_null());
+        }
+    }
 
     #[test]
     fn test_printf_preserves_utf8_in_format_literal() {

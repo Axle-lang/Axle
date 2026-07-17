@@ -29,12 +29,7 @@ pub(in crate::hir_codegen) fn unwrap_enum_tag<'ctx>(
     v: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match v {
-        BasicValueEnum::StructValue(sv) => {
-            Ok(cg
-                .mcg
-                .builder
-                .build_extract_value(sv, 0, labels::LL_ENUM_TAG)?)
-        }
+        BasicValueEnum::StructValue(sv) => Ok(cg.ir().extract_value(sv, 0, labels::LL_ENUM_TAG)?),
         other => Ok(other),
     }
 }

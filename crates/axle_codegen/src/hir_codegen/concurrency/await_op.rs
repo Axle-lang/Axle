@@ -132,9 +132,8 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     let ms = if ms_raw.get_type().get_bit_width() == 64 {
         ms_raw
     } else {
-        cg.mcg
-            .builder
-            .build_int_s_extend(ms_raw, i64_ty, labels::LL_TIMER_MS_SEXT)?
+        cg.ir()
+            .int_s_extend(ms_raw, i64_ty, labels::LL_TIMER_MS_SEXT)?
     };
     let wait_ty = bool_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false);
     let wait_fn = cg.declare_runtime_fn(symbol::FUTURE_WAIT_FOR, wait_ty)?;
@@ -225,31 +224,26 @@ pub(super) fn narrow_i64_to_hir_type<'ctx, 'hir>(
     match target_ty {
         HirType::Unit => Ok(cg.unit_placeholder()),
         HirType::Bool => Ok(cg
-            .mcg
-            .builder
-            .build_int_truncate(raw, cg.context.bool_type(), labels::LL_AWAIT_TRUNC_BOOL)?
+            .ir()
+            .int_truncate(raw, cg.context.bool_type(), labels::LL_AWAIT_TRUNC_BOOL)?
             .into()),
         HirType::I8 => Ok(cg
-            .mcg
-            .builder
-            .build_int_truncate(raw, cg.context.i8_type(), labels::LL_AWAIT_TRUNC_I8)?
+            .ir()
+            .int_truncate(raw, cg.context.i8_type(), labels::LL_AWAIT_TRUNC_I8)?
             .into()),
         HirType::I16 => Ok(cg
-            .mcg
-            .builder
-            .build_int_truncate(raw, cg.context.i16_type(), labels::LL_AWAIT_TRUNC_I16)?
+            .ir()
+            .int_truncate(raw, cg.context.i16_type(), labels::LL_AWAIT_TRUNC_I16)?
             .into()),
         HirType::I32 => Ok(cg
-            .mcg
-            .builder
-            .build_int_truncate(raw, cg.context.i32_type(), labels::LL_AWAIT_TRUNC_I32)?
+            .ir()
+            .int_truncate(raw, cg.context.i32_type(), labels::LL_AWAIT_TRUNC_I32)?
             .into()),
         // `char` is a 32-bit Unicode codepoint — truncate back to i32
         // (the widen side zero-extended it). Mirror of `widen_value_to_i64`.
         HirType::Char => Ok(cg
-            .mcg
-            .builder
-            .build_int_truncate(raw, cg.context.i32_type(), labels::LL_AWAIT_TRUNC_I32)?
+            .ir()
+            .int_truncate(raw, cg.context.i32_type(), labels::LL_AWAIT_TRUNC_I32)?
             .into()),
         HirType::I64 => Ok(raw.into()),
         HirType::F32 => {
@@ -274,9 +268,8 @@ pub(super) fn narrow_i64_to_hir_type<'ctx, 'hir>(
         | HirType::ArenaRef(..)
         | HirType::Borrow(_)
         | HirType::String => Ok(cg
-            .mcg
-            .builder
-            .build_int_to_ptr(
+            .ir()
+            .int_to_ptr(
                 raw,
                 cg.context.ptr_type(AddressSpace::default()),
                 labels::LL_AWAIT_TO_PTR,
@@ -318,10 +311,7 @@ fn unbox_composite_result<'ctx, 'hir>(
     let size_const = llvm_ty
         .size_of()
         .ok_or_else(|| internal_err(msg::AWAIT_COMPOSITE_NO_SIZEOF))?;
-    let box_ptr = cg
-        .mcg
-        .builder
-        .build_int_to_ptr(raw, ptr_ty, labels::LL_AWAIT_TO_PTR)?;
+    let box_ptr = cg.ir().int_to_ptr(raw, ptr_ty, labels::LL_AWAIT_TO_PTR)?;
     let value = cg.ir().load(llvm_ty, box_ptr, labels::LL_AWAIT_BOX_LOAD)?;
     let free_fn_ty = cg
         .context

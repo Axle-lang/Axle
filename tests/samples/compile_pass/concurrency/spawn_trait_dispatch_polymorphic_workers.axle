@@ -1,0 +1,88 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads × trait dispatch × RTTI × `Shared<T>` receivers.
+//
+// Four workers all run the SAME function, whose parameter is trait-typed
+// (`Reader`) — so each thread resolves `r.read()` at run time off the RTTI header
+// of an object allocated on the MAIN thread, and three different classes select
+// three different bodies. One receiver is handed to two different threads at
+// once, so its header is read concurrently.
+//
+// Why the interaction is trapping: `trait_dispatch.axle` dispatches on one
+// thread; `spawn_method.axle` spawns a monomorphic method. Together they demand
+// that the vtable/RTTI lookup work from a worker thread against a header written
+// before the spawn — i.e. that the object's type identity be published to the
+// other thread, not just its address. A stack- or arena-promoted receiver would
+// also die at main's scope exit while the worker still reads it: escape analysis
+// must see through the trait-typed spawn argument.
+//
+// (The refcounted counterpart — a `Shared<T>` type argument reaching a bounded
+// type parameter's method across a spawn — is
+// `generics/generic_box_shared_across_spawn.axle`.)
+//
+// exit codes:
+//  1 — a worker dispatched to the wrong body
+//  2 — the fan-in total is wrong
+
+trait Reader {
+    fn read(self) : i32;
+}
+
+class Mem : Reader {
+    v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+    fn read(self) : i32 {
+        return self.v;
+    }
+}
+
+class Const : Reader {
+    constructor() {}
+    fn read(self) : i32 {
+        return 12;
+    }
+}
+
+class Doubler : Reader {
+    v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+    fn read(self) : i32 {
+        return self.v * 2;
+    }
+}
+
+// One function, three bodies — selected on the worker thread.
+fn readOnThread(r : Reader) : i32 {
+    return r.read();
+}
+
+fn main() : i32 {
+    let m : Mem = new Mem(30);
+    let c : Const = new Const();
+    let s : Doubler = new Doubler(5);
+
+    // `m` is read by two threads at once; each spawn upcasts a different
+    // concrete class into the same trait-typed parameter.
+    let a : Task<i32> = spawn readOnThread(m);
+    let b : Task<i32> = spawn readOnThread(c);
+    let d : Task<i32> = spawn readOnThread(s);
+    let e : Task<i32> = spawn readOnThread(m);
+
+    let va : i32 = a.join();
+    let vb : i32 = b.join();
+    let vd : i32 = d.join();
+    let ve : i32 = e.join();
+
+    if (va != 30) { return 1; }
+    if (vb != 12) { return 1; }
+    if (vd != 10) { return 1; } // Doubler doubles: 5 · 2
+    if (ve != 30) { return 1; }
+
+    if (va + vb + vd + ve != 82) { return 2; }
+    return 0;
+}

@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// The companion to `bounds_empty_array_index_zero_traps.axle`: on a length-0
+// array the elision is FREE, because the loop never runs.
+//
+// `for (i of 0..a.length)` over a zero-length buffer is an empty range: the
+// body executes zero times, so eliding the guard inside it is trivially sound.
+// A lowering that emits `lo..hi` as a do-while — one guaranteed trip before
+// the test — would index slot 0 of an empty array with the guard already
+// elided, and read out of bounds silently.
+//
+// Exit 0 proves both that the range is empty and that nothing was read.
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(0);
+    if (a.length != 0) { return 1; }
+    let sum : i32 = 0;
+    for (i of 0..a.length) {
+        sum = sum + a[i];
+    }
+    if (sum != 0) { return 2; }
+    return 0;
+}
