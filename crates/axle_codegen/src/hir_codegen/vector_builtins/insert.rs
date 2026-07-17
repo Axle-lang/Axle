@@ -23,9 +23,6 @@ pub(super) fn lower_insert<'ctx, 'hir>(
     let v = expect_vector(cg.lower_expr(&args[0])?, "withLane receiver is a vector")?;
     let idx = cg.lower_int(&args[1])?;
     let x = cg.lower_expr(&args[2])?;
-    let out = cg
-        .mcg
-        .builder
-        .build_insert_element(v, x, idx, labels::LL_VEC_INSERT)?;
+    let out = cg.ir().insert_element(v, x, idx, labels::LL_VEC_INSERT)?;
     Ok(out.into())
 }

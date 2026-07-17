@@ -57,10 +57,7 @@ pub(in crate::hir_codegen) fn lower_drop_owned_object<'ctx, 'hir>(
     let function = cg.current_function()?;
     let do_bb = cg.ir().append_in(function, labels::LL_DROP_OWNED_DO_BB);
     let end_bb = cg.ir().append_in(function, labels::LL_DROP_OWNED_END_BB);
-    let is_null = cg
-        .mcg
-        .builder
-        .build_is_null(ptr, labels::LL_DROP_OWNED_IS_NULL)?;
+    let is_null = cg.ir().is_null(ptr, labels::LL_DROP_OWNED_IS_NULL)?;
     cg.ir().cond_br(is_null, end_bb, do_bb)?;
     cg.ir().position(do_bb);
     array_free::emit_dtor_then_free(cg, class_id, ptr)?;

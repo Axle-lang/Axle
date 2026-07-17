@@ -152,10 +152,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     let load_bb = cg.ir().append_in(function, labels::LL_SAFE_LOAD);
     let merge_bb = cg.ir().append_in(function, labels::LL_SAFE_MERGE);
 
-    let is_null = cg
-        .mcg
-        .builder
-        .build_is_null(recv_ptr, labels::LL_SAFE_ISNULL)?;
+    let is_null = cg.ir().is_null(recv_ptr, labels::LL_SAFE_ISNULL)?;
     let br = cg.ir().cond_br(is_null, null_bb, load_bb)?;
     branch_weights::attach_flipped(cg.context, br, BranchProfile::NullCheck);
 

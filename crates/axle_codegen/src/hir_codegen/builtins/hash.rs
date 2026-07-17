@@ -97,10 +97,7 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
         HirType::User(_) => {
             let ptr_v = expect_ptr(lowered, "hash_key user-class handle lowers to a pointer")?;
             let i64_ty = cg.context.i64_type();
-            let int_v = cg
-                .mcg
-                .builder
-                .build_ptr_to_int(ptr_v, i64_ty, labels::LL_NOOP)?;
+            let int_v = cg.ir().ptr_to_int(ptr_v, i64_ty, labels::LL_NOOP)?;
             inline_mix_i64(cg, int_v.into())
         }
         other => Err(internal_err(msg::hash_key_unsupported_ty(other))),
@@ -254,9 +251,6 @@ fn widen_int_to_i64<'ctx, 'hir>(
     if int_v.get_type().get_bit_width() == 64 {
         return Ok(int_v.into());
     }
-    let widened = cg
-        .mcg
-        .builder
-        .build_int_z_extend(int_v, i64_ty, labels::LL_NOOP)?;
+    let widened = cg.ir().int_z_extend(int_v, i64_ty, labels::LL_NOOP)?;
     Ok(widened.into())
 }

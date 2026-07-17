@@ -11,6 +11,10 @@
 pub(super) const SIGNED_DIV: &str =
     "signed division: divisor is zero or operands trigger INT_MIN / -1 overflow";
 
+/// Scalar unsigned `/` `%`: zero divisor. No `INT_MIN / -1` case —
+/// that shape is not UB for `udiv`/`urem`.
+pub(super) const UNSIGNED_DIV: &str = "unsigned division: divisor is zero";
+
 /// Scalar float `/` `%`: zero divisor.
 pub(super) const FLOAT_DIV: &str = "float division: divisor is zero";
 

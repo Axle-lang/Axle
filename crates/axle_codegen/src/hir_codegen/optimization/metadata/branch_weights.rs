@@ -40,6 +40,16 @@ pub enum BranchProfile {
     /// whose *else* arm is the cold one attaches via [`attach_flipped`].
     /// (1 / 1000).
     UserColdArm,
+    /// The inlined arena bump pointer overran the active chunk, so the
+    /// allocation must call out to the runtime's chunk-swap slow path
+    /// (`alloc::arena_inline`). Exhaustion costs one call per chunk's
+    /// worth of allocations, and a scope-marked arena rewinds the cursor
+    /// on exit rather than consuming a fresh chunk — so on a bump-heavy
+    /// loop this is the coldest edge in the function. The true edge is
+    /// the exhausted (cold) one; the emission site branches on the
+    /// inverse `fits` predicate and attaches via [`attach_flipped`].
+    /// (1 / 1000).
+    ArenaChunkExhausted,
 }
 
 impl BranchProfile {
@@ -55,6 +65,7 @@ impl BranchProfile {
             BranchProfile::LoopContinuation => (1024, 1),
             BranchProfile::NullCheck => (256, 1),
             BranchProfile::UserColdArm => (1, 1000),
+            BranchProfile::ArenaChunkExhausted => (1, 1000),
         }
     }
 }

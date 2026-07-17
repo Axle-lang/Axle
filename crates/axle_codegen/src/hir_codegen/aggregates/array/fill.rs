@@ -115,10 +115,9 @@ fn emit_memset_fill<'ctx, 'hir>(
     let count_i64 =
         cg.ir()
             .int_z_extend_or_bit_cast(count, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
-    let total_bytes =
-        cg.mcg
-            .builder
-            .build_int_mul(count_i64, elem_size, labels::LL_ARR_FILL_BYTES)?;
+    let total_bytes = cg
+        .ir()
+        .int_mul(count_i64, elem_size, labels::LL_ARR_FILL_BYTES)?;
     // `build_memset(dest, align, val, size)` lowers to
     // `@llvm.memset.p0.iN(ptr, i8 val, iN size, i1 isvolatile)`.
     cg.ir().memset(buffer, align, byte, total_bytes)?;
@@ -169,15 +168,11 @@ fn emit_loop_fill<'ctx, 'hir>(
     // allocation being filled — so the in-bounds GEP never steps past
     // the backing storage.
     let gep = unsafe {
-        cg.mcg
-            .builder
-            .build_in_bounds_gep(elem_ty, buffer, &[cur], labels::LL_ARR_FILL_GEP)?
+        cg.ir()
+            .gep_in_bounds(elem_ty, buffer, &[cur], labels::LL_ARR_FILL_GEP)?
     };
     cg.ir().store(gep, v)?;
-    let next = cg
-        .mcg
-        .builder
-        .build_int_add(cur, one, labels::LL_ARR_FILL_NEXT)?;
+    let next = cg.ir().int_add(cur, one, labels::LL_ARR_FILL_NEXT)?;
     cg.ir().store(counter, next)?;
     cg.ir().br(cond_bb)?;
 

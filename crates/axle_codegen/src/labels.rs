@@ -87,6 +87,14 @@ pub const LL_SDIV_GUARD_PANIC: &str = "sdiv.guard.panic";
 pub const LL_SDIV_GUARD_OK: &str = "sdiv.guard.ok";
 pub const LL_SDIV_GUARD_ABORT: &str = "sdiv.guard.abort";
 
+// ── Unsigned div / rem runtime guard (divisor == 0 → abort) ──────────────────
+// The unsigned form has no `INT_MIN / -1` overflow shape, so it carries the
+// zero-divisor clause alone.
+pub const LL_UDIV_GUARD_RZERO: &str = "udiv.guard.rzero";
+pub const LL_UDIV_GUARD_PANIC: &str = "udiv.guard.panic";
+pub const LL_UDIV_GUARD_OK: &str = "udiv.guard.ok";
+pub const LL_UDIV_GUARD_ABORT: &str = "udiv.guard.abort";
+
 // ── Float div / rem runtime guard (divisor == 0.0 → abort) ───────────────────
 pub const LL_FDIV_GUARD_RZERO: &str = "fdiv.guard.rzero";
 pub const LL_FDIV_GUARD_PANIC: &str = "fdiv.guard.panic";
@@ -269,12 +277,12 @@ pub const LL_LOOP_IND_CMP: &str = "loop.i.cmp";
 pub const LL_LOOP_IND_INC: &str = "loop.i.inc";
 pub const LL_LOOP_BODY: &str = "loop.body";
 pub const LL_LOOP_EXIT: &str = "loop.exit";
-/// `__string_byte_len`'s open-coded strlen CFG — the scan-step
-/// block and the post-NUL exit block.
-pub const LL_STRLEN_LOOP: &str = "strlen.loop";
-pub const LL_STRLEN_EXIT: &str = "strlen.exit";
-/// PHI / cmp labels used by the same strlen lowering.
-pub const LL_STRLEN_INDEX: &str = "strlen.i";
+/// `__string_byte_len`'s length-header read — the pointer stepped
+/// back onto the header, the raw `i64` load, and the length left
+/// once the static-literal tag is masked off.
+pub const LL_STRLEN_HEADER_PTR: &str = "strlen.header.ptr";
+pub const LL_STRLEN_HEADER_LOAD: &str = "strlen.header.raw";
+pub const LL_STRLEN_LEN: &str = "strlen.len";
 pub const LL_DO_BODY: &str = "do.body";
 pub const LL_DO_COND: &str = "do.cond";
 pub const LL_DO_EXIT: &str = "do.exit";

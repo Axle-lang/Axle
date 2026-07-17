@@ -242,10 +242,7 @@ fn match_struct<'ctx, 'hir>(
         let sub_match = pattern_matches(cg, sub_pat, field_val, bindings)?;
         acc = Some(match acc {
             None => sub_match,
-            Some(prev) => cg
-                .mcg
-                .builder
-                .build_and(prev, sub_match, labels::LL_MATCH_AND)?,
+            Some(prev) => cg.ir().and(prev, sub_match, labels::LL_MATCH_AND)?,
         });
     }
     // The `fields.is_empty()` fast-path above guarantees `acc` is `Some` by the
@@ -292,9 +289,8 @@ fn match_null_literal<'ctx, 'hir>(
             return Err(internal_err(msg::NULL_PATTERN_SCRUTINEE_NOT_PTR));
         }
     };
-    cg.mcg
-        .builder
-        .build_is_null(p, labels::LL_MATCH_IS_NULL)
+    cg.ir()
+        .is_null(p, labels::LL_MATCH_IS_NULL)
         .map_err(Into::into)
 }
 
@@ -350,9 +346,8 @@ fn match_int_range<'ctx, 'hir>(
     let lt_hi = cg
         .ir()
         .int_compare(upper_pred, sv, hi_val, labels::LL_MATCH_EQ)?;
-    cg.mcg
-        .builder
-        .build_and(ge_lo, lt_hi, labels::LL_MATCH_AND)
+    cg.ir()
+        .and(ge_lo, lt_hi, labels::LL_MATCH_AND)
         .map_err(Into::into)
 }
 
@@ -391,9 +386,8 @@ fn coerce_to_int_type<'ctx, 'hir>(
     if v.get_type() == target_ty {
         return Ok(v);
     }
-    cg.mcg
-        .builder
-        .build_int_cast_sign_flag(v, target_ty, true, labels::LL_MATCH_COERCE)
+    cg.ir()
+        .int_cast_sign_flag(v, target_ty, true, labels::LL_MATCH_COERCE)
         .map_err(Into::into)
 }
 

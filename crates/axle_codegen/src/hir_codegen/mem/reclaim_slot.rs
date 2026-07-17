@@ -51,10 +51,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
     // Null slot (an unwritten capacity cell or a cleared tombstone) has
     // nothing to release — mirror the walk's null-skip.
-    let is_null = cg
-        .mcg
-        .builder
-        .build_is_null(elem, labels::LL_RECLAIM_IS_NULL)?;
+    let is_null = cg.ir().is_null(elem, labels::LL_RECLAIM_IS_NULL)?;
     cg.ir().cond_br(is_null, cont_bb, cleanup_bb)?;
 
     cg.ir().position(cleanup_bb);

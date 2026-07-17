@@ -39,10 +39,9 @@ pub(super) fn lower_movemask<'ctx, 'hir>(
         "movemask: operand is an integer-lane vector",
     )?;
     let zero = v.get_type().const_zero();
-    let cmp =
-        cg.mcg
-            .builder
-            .build_int_compare(IntPredicate::SLT, v, zero, labels::LL_VEC_MOVEMASK)?;
+    let cmp = cg
+        .ir()
+        .vector_int_compare(IntPredicate::SLT, v, zero, labels::LL_VEC_MOVEMASK)?;
     // `<lanes x i1>` bitcasts directly to `i<lanes>` (low bit = lane 0).
     // `lanes` is non-zero by `VectorShape` construction; the
     // `NonZeroU32::new` cannot return `None` here, but we route any
@@ -61,9 +60,8 @@ pub(super) fn lower_movemask<'ctx, 'hir>(
     )?;
     let i32_ty = cg.context.i32_type();
     let widened = cg
-        .mcg
-        .builder
-        .build_int_z_extend(packed, i32_ty, labels::LL_VEC_MOVEMASK)?;
+        .ir()
+        .int_z_extend(packed, i32_ty, labels::LL_VEC_MOVEMASK)?;
     Ok(widened.into())
 }
 

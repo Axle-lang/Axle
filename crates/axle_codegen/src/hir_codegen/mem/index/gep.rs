@@ -90,13 +90,9 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
             expect_int(cached, "cached widened index is an integer")?
         } else {
             let v = if idx_is_nonneg {
-                cg.mcg
-                    .builder
-                    .build_int_z_extend(idx_raw, i64_ty, labels::LL_ZEXT)?
+                cg.ir().int_z_extend(idx_raw, i64_ty, labels::LL_ZEXT)?
             } else {
-                cg.mcg
-                    .builder
-                    .build_int_s_extend(idx_raw, i64_ty, labels::LL_SEXT)?
+                cg.ir().int_s_extend(idx_raw, i64_ty, labels::LL_SEXT)?
             };
             cg.record_cast(cast_key, v.into());
             v
@@ -221,16 +217,11 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     let gep = unsafe {
         if two_index {
             let zero = cg.const_i32_zero();
-            cg.mcg.builder.build_in_bounds_gep(
-                elem_llvm_for_key,
-                ptr,
-                &[zero, idx_val],
-                gep_label,
-            )?
+            cg.ir()
+                .gep_in_bounds(elem_llvm_for_key, ptr, &[zero, idx_val], gep_label)?
         } else {
-            cg.mcg
-                .builder
-                .build_in_bounds_gep(elem_llvm_for_key, ptr, &[idx_val], gep_label)?
+            cg.ir()
+                .gep_in_bounds(elem_llvm_for_key, ptr, &[idx_val], gep_label)?
         }
     };
     cg.record_gep(key, gep);

@@ -48,7 +48,7 @@ pub(in crate::hir_codegen) fn heap_array_init<'ctx, 'hir>(
         // flat single-index `[i]` GEP for `i < count` addresses an in-bounds
         // slot; `build_gep` emits a non-dereferencing address computation.
         let gep = unsafe {
-            cg.mcg.builder.build_gep(
+            cg.ir().gep(
                 elem_storage_ty,
                 buffer_ptr,
                 &[idx],

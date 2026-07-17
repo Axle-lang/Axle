@@ -7,10 +7,11 @@
 //! `nounwind`, `noreturn`, return-position `noalias`, `nofree`,
 //! `nosync`, `willreturn`, `cold`, `allocsize`, `allockind`,
 //! `alloc_family`, and the typed LLVM 18 `memory(...)` summary (the
-//! `readonly` column, packed via `add_fn_memory_effect`).
+//! `memory` column, packed via `add_fn_memory_effect`).
 
 use crate::hir_codegen::ctx::attr;
 use axle_common::abi::symbol as sym;
+use axle_hir::analysis::MemoryEffect;
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
 
@@ -66,12 +67,18 @@ struct RuntimeAttrSet {
     /// `__axle_runtime_huge_alloc` returns can't be `axle_shared_free`d,
     /// etc.
     alloc_family: Option<&'static str>,
-    /// Stamp the typed `memory(read)` summary — observes memory but
-    /// writes nothing the caller can see — via `add_fn_memory_effect`
-    /// (`MemoryEffect::ReadOnly`). This is LLVM 18's structured
-    /// replacement for the `readonly` / `argmemonly` /
-    /// `inaccessiblememonly` enums removed in LLVM 16.
-    readonly: bool,
+    /// Typed `memory(...)` summary stamped via `add_fn_memory_effect` —
+    /// LLVM 18's structured replacement for the `readonly` / `argmemonly`
+    /// / `inaccessiblememonly` enums removed in LLVM 16. `None` leaves
+    /// LLVM's conservative default (full r/w everywhere).
+    ///
+    /// The location axis is load-bearing, not decoration:
+    /// `MemoryEffect::ReadOnly` still lets a call clobber nothing but
+    /// still *read* caller-visible memory, whereas
+    /// `MemoryEffect::InaccessibleMemRead` states the call touches no
+    /// caller-nameable memory at all — which is what keeps a load of a
+    /// module global live across it.
+    memory: Option<MemoryEffect>,
 }
 
 /// Per-symbol catalogue. Entries are matched by `==` against the
@@ -88,7 +95,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nosync: true,
             willreturn: true,
             // Pure read of the thread-local exception slot.
-            readonly: true,
+            memory: Some(MemoryEffect::ReadOnly),
             ..STUB
         },
     ),
@@ -99,7 +106,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             nosync: true,
             willreturn: true,
-            readonly: true,
+            memory: Some(MemoryEffect::ReadOnly),
             ..STUB
         },
     ),
@@ -124,7 +131,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
-            readonly: true,
+            memory: Some(MemoryEffect::ReadOnly),
             ..STUB
         },
     ),
@@ -138,7 +145,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
-            readonly: true,
+            memory: Some(MemoryEffect::ReadOnly),
             ..STUB
         },
     ),
@@ -153,7 +160,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
-            readonly: true,
+            memory: Some(MemoryEffect::ReadOnly),
             ..STUB
         },
     ),
@@ -362,12 +369,23 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
     // Arena mark snapshots the chunk / big-alloc counts and the bump
     // cursor the caller hands it. It allocates nothing and frees
     // nothing, never unwinds, and always returns.
+    //
+    // `inaccessiblemem: read` is exact: the signature is
+    // `axle_arena_mark(cursor: i64) -> u64`, so it receives no pointer and
+    // can reach no caller memory; the chunk / big-alloc counts it reads are
+    // allocator-private thread-local state. In particular it cannot touch
+    // `@axle_arena_cursor` — that global is `internal` and only this
+    // module's inlined fast path names it, which is exactly why the mark
+    // site loads it and passes the value across the FFI boundary. Without
+    // the summary LLVM assumes a universal clobber and reloads the cursor
+    // after every mark.
     (
         sym::ARENA_MARK,
         RuntimeAttrSet {
             nounwind: true,
             nofree: true,
             willreturn: true,
+            memory: Some(MemoryEffect::InaccessibleMemRead),
             ..STUB
         },
     ),
@@ -440,7 +458,7 @@ const STUB: RuntimeAttrSet = RuntimeAttrSet {
     allocsize_args: None,
     allockind: None,
     alloc_family: None,
-    readonly: false,
+    memory: None,
 };
 
 /// Apply the catalogued attribute set for `symbol`. No-op when the
@@ -457,8 +475,8 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
 }
 
 /// Apply the catalogued attribute set for `symbol` to a *native*
-/// (`@link_name`) declaration, but only when the entry is a pure query
-/// (`readonly == true`). No-op for an absent or non-`readonly` symbol.
+/// (`@link_name`) declaration, but only when the entry is a pure
+/// `memory(read)` query. No-op for any other symbol.
 ///
 /// Native FFI declarations carry no analysed body, so the sema purity
 /// pass is silent on them and [`crate::hir_codegen::functions::declare`]
@@ -466,15 +484,17 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
 /// of truth for the runtime queries whose effect IS known — this reads
 /// the same table the `declare_runtime_fn` path uses.
 ///
-/// The `readonly` gate is deliberate: the allocator / mutating rows
-/// (`malloc`, `calloc`, `free`, the arena / refcount helpers) shape
-/// codegen-owned call sites through `allocsize` / `alloc_family` /
-/// return-`noalias`, which are meaningful only where codegen controls
-/// the exact ABI — never on a foreign binding. Gating on `readonly`
-/// leaves those bindings untouched (a pure reader carries none of those
-/// allocation-shaping columns, so `apply_set` stamps exactly the
-/// read-purity summary `nounwind` / `nofree` / `willreturn` /
-/// `memory(read)`).
+/// The `MemoryEffect::ReadOnly` gate is deliberate: the allocator /
+/// mutating rows (`malloc`, `calloc`, `free`, the arena / refcount
+/// helpers) shape codegen-owned call sites through `allocsize` /
+/// `alloc_family` / return-`noalias`, which are meaningful only where
+/// codegen controls the exact ABI — never on a foreign binding. Gating on
+/// the read-only summary leaves those bindings untouched (a pure reader
+/// carries none of those allocation-shaping columns, so `apply_set` stamps
+/// exactly the read-purity summary `nounwind` / `nofree` / `willreturn` /
+/// `memory(read)`). The narrower location-axis summaries — e.g. the
+/// `memory(inaccessiblemem: read)` of `axle_arena_mark` — are likewise
+/// out: they describe a helper whose call sites codegen emits itself.
 pub(in crate::hir_codegen) fn apply_if_readonly_query<'ctx>(
     context: &'ctx Context,
     symbol: &str,
@@ -483,7 +503,7 @@ pub(in crate::hir_codegen) fn apply_if_readonly_query<'ctx>(
     let Some(set) = CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a) else {
         return;
     };
-    if !set.readonly {
+    if set.memory != Some(MemoryEffect::ReadOnly) {
         return;
     }
     apply_set(context, fn_val, set);
@@ -520,12 +540,8 @@ fn apply_set<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, set: Run
     if let Some(family) = set.alloc_family {
         attr::api::add_fn_string(context, fn_val, attr::names::FN_ALLOC_FAMILY, family);
     }
-    if set.readonly {
-        attr::api::add_fn_memory_effect(
-            context,
-            fn_val,
-            axle_hir::analysis::MemoryEffect::ReadOnly,
-        );
+    if let Some(effect) = set.memory {
+        attr::api::add_fn_memory_effect(context, fn_val, effect);
     }
 }
 
@@ -664,7 +680,12 @@ mod tests {
                 .find(|(name, _)| name == s)
                 .map(|(_, a)| *a)
                 .unwrap_or_else(|| panic!("catalog missing entry for {}", s));
-            assert!(entry.readonly, "{} must carry `readonly`", s);
+            assert_eq!(
+                entry.memory,
+                Some(MemoryEffect::ReadOnly),
+                "{} must carry memory(read)",
+                s
+            );
         }
     }
 
@@ -675,7 +696,11 @@ mod tests {
     #[test]
     fn string_byte_len_is_a_readonly_query() {
         let e = entry(sym::STRING_BYTE_LEN);
-        assert!(e.readonly, "byte_len is a pure read");
+        assert_eq!(
+            e.memory,
+            Some(MemoryEffect::ReadOnly),
+            "byte_len is a pure read"
+        );
         assert!(e.willreturn, "byte_len is straight-line, always returns");
         assert!(e.nofree, "byte_len frees nothing");
         assert!(e.nounwind, "byte_len never unwinds");
@@ -694,13 +719,45 @@ mod tests {
     fn string_byte_at_and_char_count_prefix_are_readonly_queries() {
         for s in &[sym::STRING_BYTE_AT, sym::STRING_CHAR_COUNT_PREFIX] {
             let e = entry(s);
-            assert!(e.readonly, "{s} is a pure read");
+            assert_eq!(e.memory, Some(MemoryEffect::ReadOnly), "{s} is a pure read");
             assert!(e.willreturn, "{s} is straight-line, always returns");
             assert!(e.nofree, "{s} frees nothing");
             assert!(e.nounwind, "{s} never unwinds");
             assert!(!e.returns_noalias, "{s} returns an i32, not a pointer");
             assert!(e.allocsize_args.is_none(), "{s} is not an allocator");
             assert!(e.alloc_family.is_none(), "{s} is not an allocator");
+        }
+    }
+
+    /// `axle_arena_mark(cursor: i64) -> u64` takes no pointer and reads
+    /// only allocator-private thread-local counters, so its summary is
+    /// `memory(inaccessiblemem: read)` — strictly narrower than
+    /// `ReadOnly`, which would still let the call read (and therefore
+    /// force a reload of) the caller's `@axle_arena_cursor`. Locks the
+    /// row: widening it back to `ReadOnly`/`None` reintroduces a
+    /// redundant cursor load after every mark site.
+    #[test]
+    fn arena_mark_reads_only_inaccessible_memory() {
+        let e = entry(sym::ARENA_MARK);
+        assert_eq!(e.memory, Some(MemoryEffect::InaccessibleMemRead));
+        assert!(e.nofree, "the mark only reads counters");
+        assert!(e.willreturn, "the mark is straight-line");
+        assert!(e.allocsize_args.is_none(), "the mark is not an allocator");
+    }
+
+    /// The rewinding / bump-allocating arena helpers write allocator state
+    /// the mark only observes, so neither may inherit the mark's read-only
+    /// location summary.
+    #[test]
+    fn arena_mutators_carry_no_read_only_memory_summary() {
+        for s in &[
+            sym::ARENA_RESET_TO_MARK,
+            sym::ARENA_RESET,
+            sym::ARENA_ALLOC_SLOW,
+        ] {
+            let e = entry(s);
+            assert_ne!(e.memory, Some(MemoryEffect::InaccessibleMemRead), "{s}");
+            assert_ne!(e.memory, Some(MemoryEffect::ReadOnly), "{s}");
         }
     }
 
@@ -711,8 +768,9 @@ mod tests {
     fn readonly_query_gate_skips_allocators_and_free() {
         for s in &[sym::MALLOC, sym::CALLOC, sym::FREE] {
             let e = entry(s);
-            assert!(
-                !e.readonly,
+            assert_ne!(
+                e.memory,
+                Some(MemoryEffect::ReadOnly),
                 "{s} is not a readonly query — the native gate must skip it"
             );
         }

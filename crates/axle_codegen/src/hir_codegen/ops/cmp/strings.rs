@@ -113,10 +113,7 @@ pub(super) fn cmp_string_nullable<'ctx, 'hir>(
         .insert_block()
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    let present = cg
-        .mcg
-        .builder
-        .build_is_not_null(nptr, labels::LL_NULLABLE_IS_NULL)?;
+    let present = cg.ir().is_not_null(nptr, labels::LL_NULLABLE_IS_NULL)?;
     let entry = cg
         .ir()
         .insert_block()

@@ -101,10 +101,7 @@ fn null_coalesce_branch<'ctx, 'hir>(
                 return Err(internal_err(msg::NULL_COALESCE_LHS_NOT_PTR));
             }
         };
-        let is_null = cg
-            .mcg
-            .builder
-            .build_is_null(lhs_ptr, labels::LL_COALESCE_IS_NULL)?;
+        let is_null = cg.ir().is_null(lhs_ptr, labels::LL_COALESCE_IS_NULL)?;
         (is_null, lhs_val)
     };
     let lhs_block = cg

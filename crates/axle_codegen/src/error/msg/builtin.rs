@@ -202,17 +202,6 @@ pub fn float_intrinsic_no_value(intrinsic: impl std::fmt::Display) -> String {
     format!("{}: LLVM intrinsic returned void unexpectedly", intrinsic)
 }
 
-/// `__string_byte_len` lowering invoked outside an active basic
-/// block — the inkwell builder had no insertion point. Means a
-/// previous codegen step left the builder un-positioned; the
-/// strlen CFG can't be attached anywhere.
-pub const STRLEN_NO_INSERT_BLOCK: &str = "__string_byte_len: builder has no active insert block";
-
 /// `timeout` lowering needed the current basic block for its phi
 /// incoming edge but the builder had no insertion point.
 pub const AWAIT_TIMEOUT_NO_INSERT_BLOCK: &str = "timeout: builder has no active insert block";
-
-/// `__string_byte_len`'s active insert block had no parent
-/// function — a free-standing block that isn't owned by any LLVM
-/// function. Can't append the strlen sub-blocks without a parent.
-pub const STRLEN_NO_PARENT_FN: &str = "__string_byte_len: insert block has no parent function";

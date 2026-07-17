@@ -7,17 +7,18 @@
 //!
 //! `AxleString` lowers to a single `ptr` (see
 //! `axle_runtime::marshal`), so byte access is one
-//! `getelementptr i8 + load i8`, and length is a strlen scan
-//! inlined into the caller's IR. Reached only from the byte-
-//! iterating FNV-1a hash loop in `axle/text/hashing.axle`.
+//! `getelementptr i8 + load i8`, and length is the O(1) `i64`
+//! length-header read at `ptr - STRING_HEADER_SIZE`. Reached only
+//! from the byte-iterating FNV-1a hash loop in
+//! `axle/text/hashing.axle`.
 
 use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::CodegenError;
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr};
+use axle_common::limits::{STRING_HEADER_SIZE, STRING_STATIC_LEN_TAG};
 use axle_hir::HirExpr;
 use inkwell::values::BasicValueEnum;
-use inkwell::IntPredicate;
 
 /// `string_byte_at(s, i) : i32` — load the unsigned byte at
 /// `s.ptr + i`. Caller is responsible for bounds (the builtin is
@@ -46,9 +47,8 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
     // those bounds, `gep i8 + load i8` is always in-bounds of the
     // backing allocation, so `build_in_bounds_gep` is sound.
     let elem_ptr = unsafe {
-        cg.mcg
-            .builder
-            .build_in_bounds_gep(i8_ty, s_ptr, &[i_val], labels::LL_NOOP)?
+        cg.ir()
+            .gep_in_bounds(i8_ty, s_ptr, &[i_val], labels::LL_NOOP)?
     };
     let byte = expect_int(
         cg.ir().load(i8_ty, elem_ptr, labels::LL_NOOP)?,
@@ -57,20 +57,24 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
     // Zero-extend to i32 so callers can `& 0xff` / arithmetic-mix
     // without sign-extending high bytes. Matches the FFI shim's
     // i32 return that pure-Axle callers already consume.
-    let widened = cg
-        .mcg
-        .builder
-        .build_int_z_extend(byte, i32_ty, labels::LL_NOOP)?;
+    let widened = cg.ir().int_z_extend(byte, i32_ty, labels::LL_NOOP)?;
     Ok(widened.into())
 }
 
-/// `string_len(s) : i64` — open-coded `strlen`. Scans until the
-/// NUL terminator and returns the count of bytes before it.
+/// `string_len(s) : i64` — the O(1) length-header read. Every
+/// `string` payload is preceded by its `i64` byte length at
+/// `ptr - STRING_HEADER_SIZE` (the start of the libc allocation,
+/// see `axle_common::limits::STRING_HEADER_SIZE`), so the length is
+/// a single aligned `load` plus the mask that strips
+/// `STRING_STATIC_LEN_TAG` — the high bit codegen sets on literal
+/// globals to mark them as static, read-only buffers. This mirrors
+/// the runtime leaf `axle_string_byte_len`
+/// (`axle_runtime::ffi::marshal::string_len`), which folds to the
+/// same `load` + `and` at its own call sites.
 ///
-/// Inlined as a small loop CFG so cross-block analysis can hoist
-/// repeated lengths out of the caller (e.g. when a body calls
-/// `string_len` once before iterating with `string_byte_at`,
-/// LICM keeps the length scan out of the inner loop).
+/// The header is authoritative over a NUL scan: it counts the bytes
+/// the string actually holds, so an interior NUL no longer truncates
+/// the hashed span.
 pub(super) fn lower_string_byte_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
@@ -83,57 +87,26 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
         "__string_byte_len source AxleString lowers to a pointer",
     )?;
 
-    let i8_ty = cg.context.i8_type();
     let i64_ty = cg.context.i64_type();
-    let zero8 = i8_ty.const_zero();
-    let zero64 = i64_ty.const_zero();
-    let one64 = i64_ty.const_int(1, false);
-
-    // Resolve the entry block once and reuse it as the PHI's incoming edge:
-    // the index PHI's `zero64` value must be tied to the block that branched
-    // into the loop, so the same block handle feeds both the GEP setup and
-    // `add_incoming`.
-    let entry_bb = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::STRLEN_NO_INSERT_BLOCK.to_string()))?;
-    let func = entry_bb
-        .get_parent()
-        .ok_or_else(|| internal_err(msg::STRLEN_NO_PARENT_FN.to_string()))?;
-    let loop_bb = cg.ir().append_in(func, labels::LL_STRLEN_LOOP);
-    let exit_bb = cg.ir().append_in(func, labels::LL_STRLEN_EXIT);
-
-    cg.ir().br(loop_bb)?;
-    cg.ir().position(loop_bb);
-
-    let mut phi = cg.ir().phi_seal(i64_ty, labels::LL_STRLEN_INDEX)?;
-    phi.add_incoming(&zero64, entry_bb);
-    let i_val = expect_int(phi.value(), "strlen loop counter phi is i64")?;
-    // SAFETY: `AxleString` is a NUL-terminated heap buffer
-    // (`axle_runtime::marshal::AxleString` contract). The scan either
-    // terminates at the NUL byte (always within the allocation) or earlier;
-    // `gep i8 + load i8` walks bytes strictly inside the buffer plus the
-    // trailing NUL. Hence `build_in_bounds_gep` is sound. It stays raw —
-    // inkwell marks GEP `unsafe`, which the kernel `#![forbid(unsafe_code)]`s.
-    let elem_ptr = unsafe {
-        cg.mcg
-            .builder
-            .build_in_bounds_gep(i8_ty, s_ptr, &[i_val], labels::LL_NOOP)?
-    };
-    let byte = expect_int(
-        cg.ir().load(i8_ty, elem_ptr, labels::LL_NOOP)?,
-        "__string_byte_len loaded byte is an i8",
+    // The header sits immediately before the payload, so the slot offset is
+    // the negated header size — derived from the `axle_common::limits` SSOT
+    // rather than restated, so a header-layout change moves both together.
+    let header_offset = -(STRING_HEADER_SIZE as i64);
+    let header_ptr = crate::hir_codegen::mem::header_slot(
+        cg,
+        s_ptr,
+        header_offset,
+        labels::LL_STRLEN_HEADER_PTR,
     )?;
-    let is_nul = cg
-        .ir()
-        .int_compare(IntPredicate::EQ, byte, zero8, labels::LL_NOOP)?;
-    let next_i = cg.ir().int_add(i_val, one64, labels::LL_NOOP)?;
-    phi.add_incoming(&next_i, loop_bb);
-    cg.ir().cond_br(is_nul, exit_bb, loop_bb)?;
-    // The joined value was taken as `i_val`; seal enforces the φ is non-empty
-    // now that both incoming edges are wired.
-    phi.seal()?;
-
-    cg.ir().position(exit_bb);
-    Ok(i_val.into())
+    let raw = expect_int(
+        cg.ir()
+            .load(i64_ty, header_ptr, labels::LL_STRLEN_HEADER_LOAD)?,
+        "__string_byte_len loaded length header is an i64",
+    )?;
+    // Mask off the static-literal tag: a literal's header carries the
+    // length OR'd with the high bit, so an unmasked read would report
+    // ~2^63 bytes.
+    let mask = i64_ty.const_int(!STRING_STATIC_LEN_TAG, false);
+    let len = cg.ir().and(raw, mask, labels::LL_STRLEN_LEN)?;
+    Ok(len.into())
 }

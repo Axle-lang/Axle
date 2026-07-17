@@ -273,13 +273,11 @@ pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
         // ≥ 0) widen by zero-extension — both are unsigned values, so
         // a sign-extend would be wrong. The narrow side truncates back.
         (Some(BasicValueEnum::IntValue(v)), HirType::Bool | HirType::Char) => Ok(cg
-            .mcg
-            .builder
-            .build_int_z_extend(v, i64_ty, labels::LL_SPAWN_RET_ZEXT_I64)?),
+            .ir()
+            .int_z_extend(v, i64_ty, labels::LL_SPAWN_RET_ZEXT_I64)?),
         (Some(BasicValueEnum::IntValue(v)), HirType::I8 | HirType::I16 | HirType::I32) => Ok(cg
-            .mcg
-            .builder
-            .build_int_s_extend(v, i64_ty, labels::LL_SPAWN_RET_SEXT_I64)?),
+            .ir()
+            .int_s_extend(v, i64_ty, labels::LL_SPAWN_RET_SEXT_I64)?),
         (Some(BasicValueEnum::IntValue(v)), HirType::I64) => Ok(v),
         (Some(BasicValueEnum::FloatValue(v)), HirType::F32) => {
             let as_f64 =
@@ -300,10 +298,11 @@ pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
         | (Some(BasicValueEnum::PointerValue(v)), HirType::HeapWeak(_))
         | (Some(BasicValueEnum::PointerValue(v)), HirType::ArenaRef(..))
         | (Some(BasicValueEnum::PointerValue(v)), HirType::Borrow(_))
-        | (Some(BasicValueEnum::PointerValue(v)), HirType::String) => Ok(cg
-            .mcg
-            .builder
-            .build_ptr_to_int(v, i64_ty, labels::LL_SPAWN_RET_PTR_TO_I64)?),
+        | (Some(BasicValueEnum::PointerValue(v)), HirType::String) => {
+            Ok(cg
+                .ir()
+                .ptr_to_int(v, i64_ty, labels::LL_SPAWN_RET_PTR_TO_I64)?)
+        }
         // A stdlib handle class value is already the i64 registry
         // handle.
         (Some(BasicValueEnum::IntValue(v)), HirType::User(id))
@@ -349,7 +348,6 @@ fn box_composite_result<'ctx, 'hir>(
     let box_ptr = alloc_raw_struct(cg, size_const, labels::LL_SPAWN_RET_BOX_ALLOC)?;
     cg.ir().store(box_ptr, value)?;
     Ok(cg
-        .mcg
-        .builder
-        .build_ptr_to_int(box_ptr, i64_ty, labels::LL_SPAWN_RET_PTR_TO_I64)?)
+        .ir()
+        .ptr_to_int(box_ptr, i64_ty, labels::LL_SPAWN_RET_PTR_TO_I64)?)
 }

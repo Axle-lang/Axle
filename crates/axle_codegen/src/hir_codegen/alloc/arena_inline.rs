@@ -54,6 +54,7 @@ use inkwell::IntPredicate;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::call_site_basic;
 use crate::hir_codegen::optimization::intrinsics::assume::intr_assume;
+use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::runtime::call_builder::RuntimeReturn;
 use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
@@ -262,7 +263,10 @@ fn emit_bump_check<'ctx, 'hir>(
     let fits = cg
         .ir()
         .int_compare(IntPredicate::ULE, new_cur, end, labels::LL_ARENA_FITS)?;
-    cg.ir().cond_br(fits, fast, slow)?;
+    let br = cg.ir().cond_br(fits, fast, slow)?;
+    // The branch is built on `fits` — true is the hot in-chunk path — so
+    // the exhaustion profile lands inverted.
+    branch_weights::attach_flipped(cg.context, br, BranchProfile::ArenaChunkExhausted);
 
     Ok(AllocSites {
         aligned,
@@ -308,12 +312,8 @@ fn emit_fast_path<'ctx, 'hir>(
     // exactly the precondition for `in_bounds_gep`. It stays raw —
     // inkwell marks GEP `unsafe`, which the kernel `#![forbid(unsafe_code)]`s.
     let ptr = unsafe {
-        cg.mcg.builder.build_in_bounds_gep(
-            i8_ty,
-            base,
-            &[sites.aligned],
-            labels::LL_ARENA_FAST_PTR,
-        )?
+        cg.ir()
+            .gep_in_bounds(i8_ty, base, &[sites.aligned], labels::LL_ARENA_FAST_PTR)?
     };
     cg.ir().br(sites.done)?;
     // `position_at_end(sites.fast)` then a single un-branched

@@ -268,19 +268,15 @@ where
     // element storage. inkwell's `build_gep` is `unsafe` only as an API
     // boundary — it computes an address without dereferencing.
     let slot_gep = unsafe {
-        cg.mcg
-            .builder
-            .build_gep(opaque_ptr_ty, arr_ptr, &[iv], labels::LL_ARR_FREE_SLOT_GEP)?
+        cg.ir()
+            .gep(opaque_ptr_ty, arr_ptr, &[iv], labels::LL_ARR_FREE_SLOT_GEP)?
     };
     let elem = expect_ptr(
         cg.ir()
             .load(opaque_ptr_ty, slot_gep, labels::LL_ARR_FREE_ELEM)?,
         "array element slot loads a pointer",
     )?;
-    let is_null = cg
-        .mcg
-        .builder
-        .build_is_null(elem, labels::LL_ARR_FREE_IS_NULL)?;
+    let is_null = cg.ir().is_null(elem, labels::LL_ARR_FREE_IS_NULL)?;
     cg.ir().cond_br(is_null, cont_bb, cleanup_bb)?;
 
     cg.ir().position(cleanup_bb);
@@ -290,10 +286,9 @@ where
     }
 
     cg.ir().position(cont_bb);
-    let next =
-        cg.mcg
-            .builder
-            .build_int_add(iv, i64_ty.const_int(1, false), labels::LL_ARR_FREE_NEXT)?;
+    let next = cg
+        .ir()
+        .int_add(iv, i64_ty.const_int(1, false), labels::LL_ARR_FREE_NEXT)?;
     cg.ir().store(i_slot, next)?;
     cg.ir().br(header_bb)?;
 

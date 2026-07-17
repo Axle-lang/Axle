@@ -83,11 +83,7 @@ fn shared_strong_field<'ctx, 'hir>(
     // `user_ptr - SHARED_HEADER_SIZE` addresses the strong count and stays
     // within the allocation. inkwell's `build_gep` is `unsafe` only as an API
     // boundary — it emits a non-dereferencing address computation.
-    Ok(unsafe {
-        cg.mcg
-            .builder
-            .build_gep(cg.context.i8_type(), user_ptr, &[off], label)?
-    })
+    Ok(unsafe { cg.ir().gep(cg.context.i8_type(), user_ptr, &[off], label)? })
 }
 
 /// `atomicrmw add … monotonic` — the cross-thread-safe increment, a

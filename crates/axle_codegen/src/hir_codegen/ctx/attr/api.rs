@@ -99,6 +99,7 @@ fn pack_memory_effect(effect: axle_hir::analysis::MemoryEffect) -> Option<u64> {
         M::WriteOnly => (WRITE, WRITE, WRITE),
         M::ArgMemRead => (READ, 0, 0),
         M::ArgMemWrite => (WRITE, 0, 0),
+        M::InaccessibleMemRead => (0, READ, 0),
         M::InaccessibleMem | M::Unknown => return None,
     };
     Some(argmem | (inaccessible << 2) | (other << 4))

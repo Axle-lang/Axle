@@ -55,10 +55,7 @@ fn build_induction_inc<'ctx, 'hir>(
     one: IntValue<'ctx>,
     nuw: InductionNuw,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let next = cg
-        .mcg
-        .builder
-        .build_int_nsw_add(i_int, one, labels::LL_LOOP_IND_INC)?;
+    let next = cg.ir().int_nsw_add(i_int, one, labels::LL_LOOP_IND_INC)?;
     if let InductionNuw::Allowed = nuw {
         // SAFETY: `next` is a fresh add instruction we own — inkwell's
         // `build_int_nsw_add` always returns an add — and setting an

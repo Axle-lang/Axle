@@ -190,3 +190,15 @@ pub(in crate::hir_codegen) fn is_const_signed_div_safe<'ctx>(
     };
     ls != min
 }
+
+/// The unsigned twin of [`is_const_signed_div_safe`]: `true` when the
+/// constant-folded divisor rules out the only LLVM-`udiv`/`urem` UB
+/// shape, `r == 0` (division by zero, a poison value). `udiv` has no
+/// `INT_MIN / -1` overflow shape, so the dividend is irrelevant here.
+///
+/// Returns `false` whenever the divisor is non-constant — a divisor
+/// proven `>= 0` by sema's range analysis may still be `0` at run time,
+/// so only a *constant* non-zero value licenses skipping the guard.
+pub(in crate::hir_codegen) fn is_const_unsigned_div_safe(r: IntValue) -> bool {
+    matches!(r.get_sign_extended_constant(), Some(rs) if rs != 0)
+}

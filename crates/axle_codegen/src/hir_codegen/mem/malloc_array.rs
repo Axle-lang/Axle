@@ -179,9 +179,8 @@ fn widen_count_to_i64<'ctx, 'hir>(
         return Ok(count);
     }
     Ok(cg
-        .mcg
-        .builder
-        .build_int_s_extend(count, i64_ty, labels::LL_ARR_COUNT_I64)?)
+        .ir()
+        .int_s_extend(count, i64_ty, labels::LL_ARR_COUNT_I64)?)
 }
 
 /// `header + count * sizeof(elem)`, as an i64 value, where `header` is
@@ -269,15 +268,13 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
         "umul.with.overflow.i64 returns a { i64, i1 } struct",
     )?;
     let product = expect_int(
-        cg.mcg
-            .builder
-            .build_extract_value(mul_res, 0, labels::LL_ARR_SIZE_MUL_VAL)?,
+        cg.ir()
+            .extract_value(mul_res, 0, labels::LL_ARR_SIZE_MUL_VAL)?,
         "product field 0 of the umul overflow struct is i64",
     )?;
     let mul_ovf = expect_int(
-        cg.mcg
-            .builder
-            .build_extract_value(mul_res, 1, labels::LL_ARR_SIZE_MUL_OVF)?,
+        cg.ir()
+            .extract_value(mul_res, 1, labels::LL_ARR_SIZE_MUL_OVF)?,
         "overflow field 1 of the umul struct is i1",
     )?;
 
@@ -299,15 +296,13 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
                 "uadd.with.overflow.i64 returns a { i64, i1 } struct",
             )?;
             let total = expect_int(
-                cg.mcg
-                    .builder
-                    .build_extract_value(add_res, 0, labels::LL_ARR_SIZE_ADD_VAL)?,
+                cg.ir()
+                    .extract_value(add_res, 0, labels::LL_ARR_SIZE_ADD_VAL)?,
                 "sum field 0 of the uadd overflow struct is i64",
             )?;
             let add_ovf = expect_int(
-                cg.mcg
-                    .builder
-                    .build_extract_value(add_res, 1, labels::LL_ARR_SIZE_ADD_OVF)?,
+                cg.ir()
+                    .extract_value(add_res, 1, labels::LL_ARR_SIZE_ADD_OVF)?,
                 "overflow field 1 of the uadd struct is i1",
             )?;
             // Abort if either step overflowed: an under-sized buffer is a
@@ -346,7 +341,7 @@ fn write_array_header<'ctx, 'hir>(
     // only as an API boundary — LLVM GEP computes an address without
     // dereferencing, so no memory is touched here.
     let user = unsafe {
-        cg.mcg.builder.build_gep(
+        cg.ir().gep(
             cg.context.i8_type(),
             base,
             &[header],
@@ -361,9 +356,12 @@ fn write_array_header<'ctx, 'hir>(
 }
 
 /// GEP to the header slot `offset` bytes from the user-visible
-/// pointer. The single place dynamic-array header arithmetic lives,
-/// driven by the `ARRAY_*_OFFSET` constants — shared by the allocation
-/// (header write), the free paths, and the dynamic bounds guard.
+/// pointer. The single place header arithmetic lives for every
+/// buffer that carries one: dynamic arrays (driven by the
+/// `ARRAY_*_OFFSET` constants — the allocation's header write, the
+/// free paths, the dynamic bounds guard) and strings (the `i64`
+/// length header at `-STRING_HEADER_SIZE`, read by
+/// `builtins::strings`).
 pub(in crate::hir_codegen) fn header_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     user_ptr: PointerValue<'ctx>,
@@ -371,17 +369,14 @@ pub(in crate::hir_codegen) fn header_slot<'ctx, 'hir>(
     label: &str,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let off = cg.context.i64_type().const_int(offset as u64, true);
-    // SAFETY: `user_ptr` is the user element-0 pointer of a buffer that
-    // always carries the `ARRAY_HEADER_SIZE`-byte header, so the in-range
-    // `ARRAY_*_OFFSET` (a small negative, into the header) and forward
-    // element offsets stay within the allocation. `build_gep` is `unsafe`
-    // only as an inkwell API boundary — it emits a non-dereferencing
-    // address computation.
-    Ok(unsafe {
-        cg.mcg
-            .builder
-            .build_gep(cg.context.i8_type(), user_ptr, &[off], label)?
-    })
+    // SAFETY: `user_ptr` is the user-visible payload pointer of a buffer
+    // that always carries its header immediately before that pointer
+    // (`ARRAY_HEADER_SIZE` for arrays, `STRING_HEADER_SIZE` for strings),
+    // so the in-range negative header offsets and forward element offsets
+    // stay within the allocation. `build_gep` is `unsafe` only as an
+    // inkwell API boundary — it emits a non-dereferencing address
+    // computation.
+    Ok(unsafe { cg.ir().gep(cg.context.i8_type(), user_ptr, &[off], label)? })
 }
 
 /// Recover the libc allocation base of a dynamic-array buffer from its

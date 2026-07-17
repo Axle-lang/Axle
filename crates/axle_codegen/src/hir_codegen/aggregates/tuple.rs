@@ -42,8 +42,7 @@ pub(in crate::hir_codegen) fn tuple_access<'ctx, 'hir>(
         cg.lower_expr(base)?,
         "tuple element access base lowers to a struct value",
     )?;
-    cg.mcg
-        .builder
-        .build_extract_value(agg, index, labels::LL_TUPLE_EXTRACT)
+    cg.ir()
+        .extract_value(agg, index, labels::LL_TUPLE_EXTRACT)
         .map_err(Into::into)
 }

@@ -36,10 +36,7 @@ pub(super) fn lower_select<'ctx, 'hir>(
     let cmp =
         cg.ir()
             .vector_int_compare(IntPredicate::NE, mask_vec, zero, labels::LL_VEC_SELECT)?;
-    let blended = cg
-        .mcg
-        .builder
-        .build_select(cmp, a_vec, b_vec, labels::LL_VEC_SELECT)?;
+    let blended = cg.ir().select(cmp, a_vec, b_vec, labels::LL_VEC_SELECT)?;
     let want = vec_llvm_ty(cg, shape)?;
     if blended.get_type() != want.into() {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
@@ -74,9 +71,8 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
     let want = vec_llvm_ty(cg, shape)?;
     let undef = want.get_undef();
     let out = cg
-        .mcg
-        .builder
-        .build_shuffle_vector(v_in, undef, mask, labels::LL_VEC_SHUFFLE)?;
+        .ir()
+        .shuffle_vector(v_in, undef, mask, labels::LL_VEC_SHUFFLE)?;
     // Symmetric with `lower_select`: LLVM derives the shuffle result
     // width from the index mask, so a mask whose lane count drifts from
     // `shape` would silently yield the wrong vector width.

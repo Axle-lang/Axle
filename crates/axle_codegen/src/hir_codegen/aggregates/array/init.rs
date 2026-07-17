@@ -44,7 +44,7 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
         // so the alloca is `[N x T]` with `N == elements.len()` and the
         // `[0, i]` GEP addresses an in-bounds slot of the array.
         let gep = unsafe {
-            cg.mcg.builder.build_in_bounds_gep(
+            cg.ir().gep_in_bounds(
                 arr_ty.as_basic_type_enum(),
                 alloca,
                 &[idx0, idx_i],

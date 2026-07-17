@@ -155,9 +155,8 @@ fn sitofp<'ctx, 'hir>(
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Ok(cg
-        .mcg
-        .builder
-        .build_signed_int_to_float(
+        .ir()
+        .signed_int_to_float(
             expect_int(v, "IntToFloat cast source lowers to an integer")?,
             target_ty.into_float_type(),
             labels::LL_SITOFP,
@@ -265,11 +264,9 @@ fn reinterpret<'ctx, 'hir>(
         }
         // `i64 → ptr` — LLVM `inttoptr`. Other half of the same
         // pointer-arith roundtrip.
-        (BasicValueEnum::IntValue(iv), inkwell::types::BasicTypeEnum::PointerType(pt)) => Ok(cg
-            .mcg
-            .builder
-            .build_int_to_ptr(iv, pt, labels::LL_INT_TO_PTR)?
-            .into()),
+        (BasicValueEnum::IntValue(iv), inkwell::types::BasicTypeEnum::PointerType(pt)) => {
+            Ok(cg.ir().int_to_ptr(iv, pt, labels::LL_INT_TO_PTR)?.into())
+        }
         (got, expected) => Err(internal_err(msg::reinterpret_type_mismatch(got, expected))),
     }
 }

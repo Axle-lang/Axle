@@ -93,9 +93,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     // has a name, but provides a void value!"). inkwell's
     // `build_fence` doesn't gate on this, so the empty label is
     // load-bearing.
-    cg.mcg
-        .builder
-        .build_fence(inkwell::AtomicOrdering::Release, false, "")?;
+    cg.ir().fence(inkwell::AtomicOrdering::Release, false, "")?;
     let thunk_ptr = thunk.as_global_value().as_pointer_value();
     let site = cg.ir().call(
         spawn_fn,

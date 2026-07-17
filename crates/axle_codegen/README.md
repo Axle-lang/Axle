@@ -76,8 +76,34 @@ The HIR walk inside `hir_codegen` runs in two passes:
 | `hir_codegen/simd`              | Vector intrinsics                                                    |
 | `hir_codegen/optimization`      | Attribute derivers + per-instruction `!md` attachers + FP modes      |
 
+## This crate chooses shapes; the kernel builds IR
+
+Every IR operation goes through the guarded builder, `cg.ir()` — the
+`FnBuilder` in [`axle_codegen_kernel`], which owns the terminator / φ / type
+guards and the fallible `expect_*` downcasts. Reaching `cg.mcg.builder`
+directly bypasses them. The one exception is the general pointer GEP, and it
+now lives on `cg.ir()` too (`gep_in_bounds` / `byte_gep`, `unsafe fn` because
+the in-bounds proof is the caller's and no wrapper can discharge it).
+
+The line between the two crates is mechanical: **if a helper takes inkwell
+values and returns inkwell values, naming no Axle type, it is plumbing and
+belongs in the kernel.** What stays here is the decision — which shape to
+emit for a stamped HIR fact.
+
+This is worth stating plainly because the gate that enforces it was blind for
+months: it grepped `cg.mcg.builder.build_*` on a single line, rustfmt splits
+long chains across three, and **68** raw builder calls sat behind that. They
+were not doing anything exotic — they were re-rolling `extract_value`,
+`int_add`, `int_compare`, `is_null`, which the kernel already exposed. The
+gate now understands split chains and has fixtures proving it catches both
+forms (`tools/test_watchdogs.sh`).
+
 ## Invariants enforced by CI watchdogs
 
+- `tools/check_no_burst_builder.sh` — every IR op goes through `cg.ir()`; no
+  raw `cg.mcg.builder`, inline **or** split across lines by rustfmt.
+- `tools/check_no_into_value_panic.sh` — no panicking inkwell
+  `into_*_value()`; use the kernel's fallible `expect_*` family.
 - `tools/check_no_inline_abi_symbol.sh` — every runtime symbol name comes from
   `axle_common::abi::*`; no string literal at the call site.
 - `tools/check_no_inline_ll_label.sh` — every LLVM label is produced by
