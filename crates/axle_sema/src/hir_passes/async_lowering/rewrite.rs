@@ -193,3 +193,116 @@ impl HirVisitMut for RefRewriter<'_> {
         walk_hir_lvalue_mut(self, lv);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hir_passes::async_lowering::frame::build_for;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirFunction, HirNodeId, HirProgram};
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    /// A minimal async fn plus its synthesised frame layout — a real
+    /// `build_for` result (its private field counter cannot be constructed
+    /// by hand from this sibling module).
+    fn async_frame() -> (HirProgram, FrameLayout) {
+        let mut p = HirProgram::new();
+        p.push_function(HirFunction {
+            name: "f".to_string(),
+            is_async: true,
+            body: HirBlock::new(Vec::new(), sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        let layout = build_for(&mut p, 0, sp());
+        (p, layout)
+    }
+
+    fn i64_literal() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I64,
+            HirExprKind::IntLiteral(0),
+        )
+    }
+
+    #[test]
+    fn test_field_read_projects_from_the_frame_param() {
+        let (_p, layout) = async_frame();
+        let mut ids = NodeIdAllocator::new(0);
+        let mut rw = RefRewriter {
+            layout: &layout,
+            ids: &mut ids,
+            current_span: sp(),
+        };
+        let read = rw.field_read(ASYNC_STATE_FIELD_INDEX, HirType::I64, sp());
+        let HirExprKind::Field(fe) = &read.kind else {
+            panic!("field_read must build a Field access");
+        };
+        assert_eq!(
+            fe.index, ASYNC_STATE_FIELD_INDEX,
+            "reads the state word slot"
+        );
+        assert_eq!(fe.origin, layout.type_id, "origin is the frame struct");
+        assert!(
+            matches!(fe.receiver.kind, HirExprKind::Param(p) if p == FRAME_PARAM),
+            "the receiver is the sole frame parameter"
+        );
+    }
+
+    #[test]
+    fn test_field_store_targets_the_named_frame_index() {
+        let (_p, layout) = async_frame();
+        let mut ids = NodeIdAllocator::new(0);
+        let mut rw = RefRewriter {
+            layout: &layout,
+            ids: &mut ids,
+            current_span: sp(),
+        };
+        let store = rw.field_store(3, i64_literal(), sp());
+        let HirStmtKind::Expression(e) = &store.kind else {
+            panic!("field_store must build an expression statement");
+        };
+        let HirExprKind::Assign(a) = &e.kind else {
+            panic!("the statement must be an assignment");
+        };
+        let HirLValue::Field { index, origin, .. } = &a.target else {
+            panic!("the assignment target must be a frame field");
+        };
+        assert_eq!(*index, 3, "stores into the named frame field");
+        assert_eq!(*origin, layout.type_id);
+    }
+
+    #[test]
+    fn test_state_store_writes_the_state_word_slot() {
+        let (_p, layout) = async_frame();
+        let mut ids = NodeIdAllocator::new(0);
+        let mut rw = RefRewriter {
+            layout: &layout,
+            ids: &mut ids,
+            current_span: sp(),
+        };
+        let store = rw.state_store(ASYNC_STATE_DONE, sp());
+        let HirStmtKind::Expression(e) = &store.kind else {
+            panic!("state_store must build an expression statement");
+        };
+        let HirExprKind::Assign(a) = &e.kind else {
+            panic!("the statement must be an assignment");
+        };
+        let HirLValue::Field { index, .. } = &a.target else {
+            panic!("the target must be a frame field");
+        };
+        assert_eq!(
+            *index, ASYNC_STATE_FIELD_INDEX,
+            "the state store targets word 0"
+        );
+        let HirExprKind::IntLiteral(v) = a.value.kind else {
+            panic!("the stored value must be the state literal");
+        };
+        assert_eq!(v, ASYNC_STATE_DONE, "the DONE state is written verbatim");
+    }
+}

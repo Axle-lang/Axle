@@ -34,6 +34,10 @@
 
 pub mod cfg;
 pub mod dataflow;
+pub mod dominators;
 pub mod interval;
+pub mod lattice;
 pub mod pass;
 pub mod scope;
+
+pub use lattice::{Lattice, MapLattice};

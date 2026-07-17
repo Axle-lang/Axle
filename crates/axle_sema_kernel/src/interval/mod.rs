@@ -2,11 +2,12 @@
 //!
 //! Pure, language-agnostic mechanism (L0, R-09): a bounded integer interval
 //! `[lo, hi]` with ±∞ endpoints, its lattice operations (join / meet / the
-//! **widening** that guarantees a loop fixpoint terminates), and the monotone
-//! integer-arithmetic transfer functions (`+ − × & % <<`, negation). `axle_sema`
-//! maps HIR expressions onto these and drives them to a fixpoint with
-//! [`crate::dataflow`]; the kernel owns the algebra and the convergence, never
-//! an Axle type.
+//! **widening** that guarantees a loop fixpoint terminates and the **narrowing**
+//! that recovers precision on the way down), the branch-narrowing refinements a
+//! comparison edge applies (`< <= > >= == !=`), and the integer-arithmetic
+//! transfer functions (`+ − × / & | ^ % << >>`, negation). `axle_sema` maps HIR
+//! expressions onto these and drives them to a fixpoint with [`crate::dataflow`];
+//! the kernel owns the algebra and the convergence, never an Axle type.
 //!
 //! Endpoints are `i128`, wide enough to hold every `i64` (and narrower) Axle
 //! value with headroom, so [`i128::MIN`] / [`i128::MAX`] serve as the `∓∞`
@@ -203,147 +204,6 @@ impl Interval {
             }
         }
     }
-
-    /// `self + other`, saturating each endpoint to ∓∞ on i128 overflow.
-    /// Named (not `std::ops::Add`) to read alongside the other lattice ops
-    /// `join` / `meet` / `widen`.
-    #[allow(clippy::should_implement_trait)]
-    pub fn add(self, other: Interval) -> Interval {
-        self.pointwise(other, sat_add, sat_add)
-    }
-
-    /// `self - other`.
-    #[allow(clippy::should_implement_trait)]
-    pub fn sub(self, other: Interval) -> Interval {
-        // [a,b] - [c,d] = [a-d, b-c].
-        match (self, other) {
-            (Interval::Empty, _) | (_, Interval::Empty) => Interval::Empty,
-            (Interval::Range { lo: a, hi: b }, Interval::Range { lo: c, hi: d }) => {
-                Interval::range(sat_sub(a, d), sat_sub(b, c))
-            }
-        }
-    }
-
-    /// Unary negation `-self` = `[-hi, -lo]`.
-    #[allow(clippy::should_implement_trait)]
-    pub fn neg(self) -> Interval {
-        match self {
-            Interval::Empty => Interval::Empty,
-            Interval::Range { lo, hi } => Interval::range(sat_neg(hi), sat_neg(lo)),
-        }
-    }
-
-    /// `self * other` — the min/max of the four endpoint products.
-    #[allow(clippy::should_implement_trait)]
-    pub fn mul(self, other: Interval) -> Interval {
-        match (self, other) {
-            (Interval::Empty, _) | (_, Interval::Empty) => Interval::Empty,
-            (Interval::Range { lo: a, hi: b }, Interval::Range { lo: c, hi: d }) => {
-                let ps = [sat_mul(a, c), sat_mul(a, d), sat_mul(b, c), sat_mul(b, d)];
-                let lo = ps.iter().copied().min().unwrap_or(NEG_INF);
-                let hi = ps.iter().copied().max().unwrap_or(POS_INF);
-                Interval::range(lo, hi)
-            }
-        }
-    }
-
-    /// `self & mask` for a **constant** `mask`. A non-negative mask bounds the
-    /// result to `[0, mask]` (every set bit is within `mask`), the exact fact a
-    /// power-of-two-sized hash table's `slot = h & (cap-1)` relies on. A
-    /// negative mask is not bounded this way → ⊤.
-    pub fn and_mask(self, mask: i128) -> Interval {
-        if self.is_empty() {
-            return Interval::Empty;
-        }
-        if mask >= 0 {
-            Interval::range(0, mask)
-        } else {
-            Interval::top()
-        }
-    }
-
-    /// `self % c` for a **constant non-zero** `c`. When the dividend is proven
-    /// non-negative the result is `[0, |c|-1]`; otherwise the signed remainder
-    /// spans `[-(|c|-1), |c|-1]`. `c == 0` yields ⊤ (the caller keeps the guard).
-    pub fn rem_const(self, c: i128) -> Interval {
-        if self.is_empty() {
-            return Interval::Empty;
-        }
-        if c == 0 {
-            return Interval::top();
-        }
-        // A ±∞ "constant" divisor is a degenerate abstract value (`NEG_INF`
-        // *is* `i128::MIN`, whose `.abs()` overflows) with no finite modulus
-        // bound: the remainder is unbounded. Non-negative dividend ⇒ `[0, +∞]`,
-        // otherwise ⊤ — both sound supersets.
-        if c == NEG_INF || c == POS_INF {
-            return if self.is_nonneg() {
-                Interval::nonneg_upto(POS_INF)
-            } else {
-                Interval::top()
-            };
-        }
-        let m = (c.abs()).saturating_sub(1);
-        if self.is_nonneg() {
-            Interval::range(0, m)
-        } else {
-            Interval::range(sat_neg(m), m)
-        }
-    }
-
-    /// `self % divisor` for an **arbitrary** divisor interval. A constant
-    /// non-zero divisor defers to the tighter [`Self::rem_const`]. Otherwise
-    /// the two's-complement signed remainder follows the dividend's sign and
-    /// never exceeds it in magnitude (`a >= 0 ⇒ a % b ∈ [0, a]`), so a
-    /// non-negative dividend yields `[0, hi]` regardless of the divisor's sign
-    /// or width; a possibly-negative dividend is ⊤ (the caller keeps the
-    /// guard). A zero divisor is UB the `div_guard` analysis handles
-    /// separately — the value bound here stays sound either way.
-    pub fn rem_by(self, divisor: Interval) -> Interval {
-        if self.is_empty() || divisor.is_empty() {
-            return Interval::Empty;
-        }
-        if let Interval::Range { lo, hi } = divisor {
-            if lo == hi && lo != 0 {
-                return self.rem_const(lo);
-            }
-        }
-        match self {
-            Interval::Range { lo, hi } if lo >= 0 => Interval::nonneg_upto(hi),
-            _ => Interval::top(),
-        }
-    }
-
-    /// `self << shift` for a **constant** `shift` in `[0, 127]`, saturating.
-    /// Equivalent to `self * 2^shift`.
-    pub fn shl_const(self, shift: u32) -> Interval {
-        if shift >= 127 {
-            // Beyond i128 precision — only 0 stays 0; be conservative.
-            return match self {
-                Interval::Range { lo: 0, hi: 0 } => Interval::constant(0),
-                Interval::Empty => Interval::Empty,
-                _ => Interval::top(),
-            };
-        }
-        let factor = 1i128 << shift;
-        self.mul(Interval::constant(factor))
-    }
-
-    /// Apply a symmetric pointwise endpoint op (used for the monotone-in-both
-    /// cases: `add`). `lo_op`/`hi_op` combine the low and high endpoints.
-    fn pointwise(
-        self,
-        other: Interval,
-        lo_op: fn(i128, i128) -> i128,
-        hi_op: fn(i128, i128) -> i128,
-    ) -> Interval {
-        match (self, other) {
-            (Interval::Empty, _) | (_, Interval::Empty) => Interval::Empty,
-            (Interval::Range { lo: a, hi: b }, Interval::Range { lo: c, hi: d }) => {
-                Interval::range(lo_op(a, c), hi_op(b, d))
-            }
-        }
-    }
 }
 
 /// Saturating add that keeps ∓∞ absorbing.
@@ -381,6 +241,50 @@ fn sat_mul(x: i128, y: i128) -> i128 {
     }
     x.saturating_mul(y)
 }
+
+/// The largest magnitude `|x|` any `x ∈ [lo, hi]` can take, saturating an
+/// infinite endpoint to `+∞`. Sentinel-aware: `NEG_INF` *is* `i128::MIN`, whose
+/// bare `.abs()` overflows, so the sentinels short-circuit before any negate.
+fn mag_bound(lo: i128, hi: i128) -> i128 {
+    abs_sat(lo).max(abs_sat(hi))
+}
+
+/// `|x|`, mapping either infinity to `+∞` and saturating so `i128::MIN` cannot
+/// overflow a plain negate.
+fn abs_sat(x: i128) -> i128 {
+    match x {
+        NEG_INF | POS_INF => POS_INF,
+        v => v.saturating_abs(),
+    }
+}
+
+/// Arithmetic right shift of an endpoint, saturating the shift amount to the
+/// i128 width and keeping ∓∞ absorbing. Floors toward −∞ (signed `>>`).
+fn sat_shr(x: i128, s: u32) -> i128 {
+    match x {
+        NEG_INF => NEG_INF,
+        POS_INF => POS_INF,
+        v => v >> s.min(127),
+    }
+}
+
+/// The smallest all-ones value `2^k - 1` covering the non-negative bound `v`:
+/// every value in `[0, v]` fits under it, so a bitwise OR / XOR of operands
+/// bounded by `v` cannot exceed it. Saturates to `+∞` when `v` reaches the top
+/// i128 bit (no finite all-ones mask fits).
+fn all_ones_cover(v: i128) -> i128 {
+    if v <= 0 {
+        return 0;
+    }
+    let bits = 128 - v.leading_zeros();
+    if bits >= 127 {
+        POS_INF
+    } else {
+        (1i128 << bits) - 1
+    }
+}
+
+mod transfers;
 
 #[cfg(test)]
 mod tests {
@@ -836,5 +740,200 @@ mod tests {
                 );
             }
         }
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // Narrowing + branch-narrowing + the div / shr / bit transfers.
+    // ─────────────────────────────────────────────────────────────────
+
+    #[test]
+    fn test_narrow_recovers_infinity_keeps_finite() {
+        // Widening pushed hi to +∞; re-evaluation says [0,5], so hi narrows back
+        // to 5 while the finite lo 0 is preserved.
+        assert_eq!(
+            Interval::range(0, POS_INF).narrow(Interval::range(0, 5)),
+            Interval::range(0, 5)
+        );
+        // A finite endpoint is never re-widened by narrowing, even when `new`
+        // is looser there.
+        assert_eq!(
+            Interval::range(2, 5).narrow(Interval::range(0, 9)),
+            Interval::range(2, 5)
+        );
+    }
+
+    #[test]
+    fn test_narrow_comparisons_carve_the_edge() {
+        assert_eq!(
+            Interval::range(0, 10).narrow_lt(Interval::constant(5)),
+            Interval::range(0, 4)
+        );
+        assert_eq!(
+            Interval::range(0, 10).narrow_le(Interval::constant(5)),
+            Interval::range(0, 5)
+        );
+        assert_eq!(
+            Interval::range(0, 10).narrow_gt(Interval::constant(3)),
+            Interval::range(4, 10)
+        );
+        assert_eq!(
+            Interval::range(0, 10).narrow_ge(Interval::constant(3)),
+            Interval::range(3, 10)
+        );
+        assert_eq!(
+            Interval::range(0, 10).narrow_eq(Interval::range(3, 6)),
+            Interval::range(3, 6)
+        );
+    }
+
+    #[test]
+    fn test_narrow_ne_only_peels_singleton_endpoint() {
+        // A singleton on the low end is peeled off.
+        assert_eq!(
+            Interval::range(3, 10).narrow_ne(Interval::constant(3)),
+            Interval::range(4, 10)
+        );
+        // An interior singleton is inexpressible as a hole → unchanged.
+        assert_eq!(
+            Interval::range(0, 10).narrow_ne(Interval::constant(5)),
+            Interval::range(0, 10)
+        );
+        // A non-singleton bound never tightens.
+        assert_eq!(
+            Interval::range(0, 10).narrow_ne(Interval::range(2, 4)),
+            Interval::range(0, 10)
+        );
+    }
+
+    #[test]
+    fn test_div_sign_and_magnitude() {
+        // nonneg / positive → nonneg, bounded by the dividend magnitude.
+        assert_eq!(
+            Interval::range(0, 3).div(Interval::constant(1)),
+            Interval::range(0, 3)
+        );
+        // nonneg / negative → nonpos.
+        assert_eq!(
+            Interval::range(0, 4).div(Interval::range(-2, -1)),
+            Interval::range(-4, 0)
+        );
+        // divisor straddles zero → both signs, bounded by magnitude.
+        assert_eq!(
+            Interval::range(-3, 3).div(Interval::range(-2, 2)),
+            Interval::range(-3, 3)
+        );
+    }
+
+    #[test]
+    fn test_shr_is_floor_division() {
+        assert_eq!(Interval::range(8, 16).shr(1), Interval::range(4, 8));
+        // Arithmetic shift floors toward −∞: -1 >> 1 == -1, not 0.
+        assert_eq!(Interval::range(-8, -1).shr(1), Interval::range(-4, -1));
+        assert_eq!(Interval::empty().shr(3), Interval::empty());
+    }
+
+    #[test]
+    fn test_bitor_mask_bounds_and_sign() {
+        // [0,3] | 4 sets bit 2 on every value → [4, 7].
+        assert_eq!(Interval::range(0, 3).bitor_mask(4), Interval::range(4, 7));
+        // A sign bit spans ⊤.
+        assert_eq!(Interval::range(-1, 3).bitor_mask(4), Interval::top());
+    }
+
+    #[test]
+    fn test_bitxor_nonneg_bit_span() {
+        assert_eq!(
+            Interval::range(0, 3).bitxor(Interval::range(0, 3)),
+            Interval::range(0, 3)
+        );
+        // A sign bit spans ⊤.
+        assert_eq!(
+            Interval::range(-1, 1).bitxor(Interval::constant(1)),
+            Interval::top()
+        );
+    }
+
+    /// Soundness of a branch-narrowing: it never widens `self`, and it drops no
+    /// concrete `x ∈ self` that satisfies `rel(x, y)` for some `y ∈ bound`.
+    fn assert_narrow_sound(
+        name: &str,
+        narrow: impl Fn(Interval, Interval) -> Interval,
+        rel: impl Fn(i128, i128) -> bool,
+    ) {
+        for s in all_intervals() {
+            for b in all_intervals() {
+                let r = narrow(s, b);
+                assert!(r.le(s), "{name}: {s:?} ▷ {b:?} = {r:?} must be ⊑ self");
+                let ys = concrete_members(b);
+                for x in concrete_members(s) {
+                    if ys.iter().any(|&y| rel(x, y)) {
+                        assert!(
+                            contains(r, x),
+                            "{name}: {s:?} ▷ {b:?} = {r:?} dropped {x} (has a witness in {b:?})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn prop_branch_narrowings_are_sound() {
+        assert_narrow_sound("narrow_lt", |s, b| s.narrow_lt(b), |x, y| x < y);
+        assert_narrow_sound("narrow_le", |s, b| s.narrow_le(b), |x, y| x <= y);
+        assert_narrow_sound("narrow_gt", |s, b| s.narrow_gt(b), |x, y| x > y);
+        assert_narrow_sound("narrow_ge", |s, b| s.narrow_ge(b), |x, y| x >= y);
+        assert_narrow_sound("narrow_eq", |s, b| s.narrow_eq(b), |x, y| x == y);
+        assert_narrow_sound("narrow_ne", |s, b| s.narrow_ne(b), |x, y| x != y);
+    }
+
+    #[test]
+    fn prop_narrow_recovers_within_bounds() {
+        // narrow(a, b) stays ⊒ a ⊓ b (sound) and ⊑ a (never widens) for every
+        // pair — the two-sided contract that makes a descending sequence safe.
+        for a in all_intervals() {
+            for b in all_intervals() {
+                let r = a.narrow(b);
+                assert!(r.le(a), "narrow {a:?}△{b:?}={r:?} must be ⊑ self");
+                assert!(
+                    a.meet(b).le(r),
+                    "narrow {a:?}△{b:?}={r:?} must be ⊒ meet {:?}",
+                    a.meet(b)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn prop_div_shr_are_sound() {
+        assert_sound_binary(
+            "div",
+            |a, b| a.div(b),
+            |x, y| if y == 0 { None } else { Some(x / y) },
+        );
+        for shift in 0u32..4 {
+            for a in all_intervals() {
+                let r = a.shr(shift);
+                for x in concrete_members(a) {
+                    assert!(
+                        contains(r, x >> shift),
+                        "shr {a:?}>>{shift} must contain {}",
+                        x >> shift
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn prop_bitor_bitxor_are_sound() {
+        for &m in &[0i128, 1, 2, 3] {
+            assert_sound_binary(
+                "bitor_mask",
+                move |a, _| a.bitor_mask(m),
+                move |x, _| Some(x | m),
+            );
+        }
+        assert_sound_binary("bitxor", |a, b| a.bitxor(b), |x, y| Some(x ^ y));
     }
 }

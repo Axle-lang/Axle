@@ -28,17 +28,29 @@ use axle_hir::{
     NodeIdAllocator, UnaryOp,
 };
 
+use crate::error::SemanticError;
+use crate::hir_passes::async_lowering::extract::{
+    return_none, stmt_contains_await, try_extract_suspension,
+};
 use crate::hir_passes::async_lowering::frame::FrameLayout;
 use crate::hir_passes::async_lowering::rewrite::RefRewriter;
 use crate::hir_passes::async_lowering::synth;
 
 /// Build the machine body from the rewritten statement stream.
+///
+/// A frame-synthesis drift (a pend slot that cannot be appended, an
+/// await handle that is neither `Future` nor `Task`, a state-transition
+/// target arm left empty) is a compiler bug: it pushes a typed E0001
+/// diagnostic into `errors` and takes a well-formed degenerate path, so
+/// the program is rejected before codegen rather than aborting the
+/// process or silently miscompiling.
 pub(super) fn build_machine(
     program_span: Span,
     stmts: Vec<HirStmt>,
     layout: &mut FrameLayout,
     program: &mut HirProgram,
     ids: &mut NodeIdAllocator,
+    errors: &mut Vec<SemanticError>,
 ) -> HirBlock {
     let span = synth(program_span);
     let mut b = Segmenter {
@@ -48,6 +60,7 @@ pub(super) fn build_machine(
         arms: vec![Vec::new()],
         span,
         targeted: std::collections::HashSet::new(),
+        errors,
     };
     let last = b.lower_stmts(stmts, 0, Exit::FunctionEnd);
     // A void body may fall off its end — stamp DONE so the pump
@@ -90,10 +103,12 @@ struct Segmenter<'a> {
     arms: Vec<Vec<HirStmt>>,
     span: Span,
     /// Arm indices a `__state = k` store transitions *into* — the only
-    /// arms the dispatch must keep. Lets `into_dispatch` assert its
+    /// arms the dispatch must keep. Lets `into_dispatch` verify its
     /// empty-arm skip never drops a real transition target; scratch arms
     /// are never recorded here.
     targeted: std::collections::HashSet<usize>,
+    /// Diagnostic sink for a frame-synthesis drift (see [`build_machine`]).
+    errors: &'a mut Vec<SemanticError>,
 }
 
 impl NodeBuilder for Segmenter<'_> {
@@ -150,11 +165,25 @@ impl Segmenter<'_> {
         fut: HirExpr,
     ) -> usize {
         let span = self.span;
-        let next = self.new_arm();
         let handle_ty = fut.ty.clone();
-        let pend_idx = self
+        // Append the pend slot before minting the re-entry arm. A `None`
+        // is a frame-synthesis drift (`build_for` did not leave a Struct):
+        // report it and leave `cur` unchanged so no partial suspension arm
+        // is built — the program is rejected before codegen.
+        let pend_idx = match self
             .layout
-            .add_pend_slot(self.program, handle_ty.clone(), span);
+            .add_pend_slot(self.program, handle_ty.clone(), span)
+        {
+            Some(idx) => idx,
+            None => {
+                self.errors.push(SemanticError::pass_schedule_invalid(
+                    "async_lowering: coroutine frame did not resolve to its synthesised struct",
+                    span,
+                ));
+                return cur;
+            }
+        };
+        let next = self.new_arm();
 
         // frame.__pend_j = <fut>;
         let pend_store = self.rewriter().field_store(pend_idx, fut, span);
@@ -163,7 +192,7 @@ impl Segmenter<'_> {
         self.arms[cur].push(state_store);
         self.arms[cur].push(return_none(span));
         // Record `next` as a real transition target so `into_dispatch`'s
-        // empty-arm skip asserts it is never dropped.
+        // empty-arm skip reports it as a drift if it is ever dropped.
         self.targeted.insert(next);
 
         // Re-entry guard: a machine whose dependency is still pending
@@ -200,21 +229,18 @@ impl Segmenter<'_> {
             .rewriter()
             .field_read(pend_idx, handle_ty.clone(), span);
         // `handle_ty` is always `Future<T>` (Coro) or `Task<T>` (Thread),
-        // since only a sema-typed `Await` reaches here. The `other` arm is
-        // unreachable on valid HIR, kept explicit so a future variant trips
-        // a debug panic instead of a silent miscompile.
+        // since only a sema-typed `Await` reaches here. A different type is
+        // a normaliser / type-checker drift: report it (E0001) and take a
+        // well-formed `(Unit, Coro)` degenerate path, so the program is
+        // rejected before codegen rather than miscompiling silently.
         let (result_ty, runtime) = match &handle_ty {
             HirType::Future(t) => ((**t).clone(), AwaitRuntime::Coro),
             HirType::Task(t) => ((**t).clone(), AwaitRuntime::Thread),
-            other => {
-                // Release falls back to a well-formed `(Unit, Coro)` that
-                // codegen rejects loudly rather than miscompiling.
-                debug_assert!(
-                    false,
-                    "emit_suspension: handle type is not Future/Task: {:?}. \
-                     Normaliser or type-checker drifted — compiler bug",
-                    other
-                );
+            _ => {
+                self.errors.push(SemanticError::pass_schedule_invalid(
+                    "async_lowering: await handle type is neither Future nor Task",
+                    span,
+                ));
                 (HirType::Unit, AwaitRuntime::Coro)
             }
         };
@@ -309,15 +335,17 @@ impl Segmenter<'_> {
             let body = std::mem::take(&mut self.arms[k]);
             if body.is_empty() && chain.is_some() {
                 // Only scratch arms (drained into an inline block) are
-                // legitimately empty; a transition target is always filled,
-                // so skipping a *targeted* empty arm would drop a reachable
-                // `__state == k` and livelock the machine — assert it.
-                debug_assert!(
-                    !self.targeted.contains(&k),
-                    "into_dispatch dropped an empty arm {k} that a state_store \
-                     transitions into — async machine would livelock; \
-                     segmenter invariant violated (compiler bug)"
-                );
+                // legitimately empty; a transition target is always filled.
+                // Skipping a *targeted* empty arm would drop a reachable
+                // `__state == k` and livelock the machine — a segmenter drift
+                // (compiler bug) reported as a diagnostic in every build,
+                // never silently dropped in release.
+                if self.targeted.contains(&k) {
+                    self.errors.push(SemanticError::pass_schedule_invalid(
+                        "async_lowering: a state-transition target arm was left empty",
+                        span,
+                    ));
+                }
                 continue;
             }
             let cond = self.state_eq(k as i64, span);
@@ -355,77 +383,4 @@ impl Segmenter<'_> {
             }),
         )
     }
-}
-
-/// A bare `return;` node. The suspend yield, the re-entry guard's early
-/// yield, the machine's fall-off terminator, and the dispatch fallback
-/// all emit this same span-carrying statement.
-fn return_none(span: Span) -> HirStmt {
-    HirStmt::new(HirStmtKind::Return(None), span)
-}
-
-/// Try to consume `stmt` as the uniform suspension shape
-/// (`<lvalue> = await <fut>` or bare `await <fut>`); give the
-/// statement back untouched when it isn't one.
-fn try_extract_suspension(stmt: HirStmt) -> Result<(Option<HirLValue>, HirExpr), Box<HirStmt>> {
-    let span = stmt.span;
-    match stmt.kind {
-        HirStmtKind::Expression(e) => {
-            let HirExpr {
-                id,
-                span: e_span,
-                ty,
-                kind,
-            } = e;
-            match kind {
-                HirExprKind::Await(aw) => Ok((None, *aw.future)),
-                HirExprKind::Assign(a) => {
-                    let HirAssignExpr { target, value } = a;
-                    let HirExpr {
-                        id: v_id,
-                        span: v_span,
-                        ty: v_ty,
-                        kind: v_kind,
-                    } = *value;
-                    match v_kind {
-                        HirExprKind::Await(aw) => Ok((Some(target), *aw.future)),
-                        other => Err(Box::new(HirStmt::new(
-                            HirStmtKind::Expression(HirExpr::new(
-                                id,
-                                e_span,
-                                ty,
-                                HirExprKind::Assign(HirAssignExpr {
-                                    target,
-                                    value: Box::new(HirExpr::new(v_id, v_span, v_ty, other)),
-                                }),
-                            )),
-                            span,
-                        ))),
-                    }
-                }
-                other => Err(Box::new(HirStmt::new(
-                    HirStmtKind::Expression(HirExpr::new(id, e_span, ty, other)),
-                    span,
-                ))),
-            }
-        }
-        other => Err(Box::new(HirStmt::new(other, span))),
-    }
-}
-
-/// `true` when any await lives anywhere inside the statement.
-pub(super) fn stmt_contains_await(stmt: &HirStmt) -> bool {
-    use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-    struct Finder(bool);
-    impl HirVisit for Finder {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if matches!(e.kind, HirExprKind::Await(_)) {
-                self.0 = true;
-            }
-            axle_hir::visitor::walk_hir_expr(self, e);
-        }
-    }
-    let mut f = Finder(false);
-    walk_hir_stmt(&mut f, stmt);
-    f.0
 }

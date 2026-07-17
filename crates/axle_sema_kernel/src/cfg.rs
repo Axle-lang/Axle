@@ -104,6 +104,25 @@ impl<N> CfgGraph<N> {
         &self.preds
     }
 
+    /// The successor lists, materialised by inverting the predecessor
+    /// adjacency: `succ[from]` holds every node `to` with an edge
+    /// `from → to`. Successor order within a list follows ascending target
+    /// index and is not the source order edges were pushed in. A successor
+    /// view lets a cycle or forward-dataflow consumer read out-edges without
+    /// hand-rolling a transpose of [`preds`](Self::preds).
+    pub fn succ(&self) -> Vec<Vec<usize>> {
+        let n = self.preds.len();
+        let mut succ = vec![Vec::new(); n];
+        for (to, sources) in self.preds.iter().enumerate() {
+            for &from in sources {
+                if from < n {
+                    succ[from].push(to);
+                }
+            }
+        }
+        succ
+    }
+
     /// The per-node payloads, index-aligned with [`preds`](Self::preds).
     pub fn nodes(&self) -> &[N] {
         &self.nodes
@@ -176,6 +195,30 @@ mod tests {
         );
         // The graph is unchanged by the rejected edge.
         assert_eq!(g.preds(), &[Vec::<usize>::new()]);
+    }
+
+    #[test]
+    fn succ_inverts_preds_into_out_edges() {
+        // cond → {then, else} → merge, plus a merge → cond back edge.
+        let mut g = CfgGraph::new();
+        let cond = g.push("cond", &[]);
+        let then = g.push("then", &[cond]);
+        let els = g.push("else", &[cond]);
+        let merge = g.push("merge", &[then, els]);
+        assert_eq!(g.add_edge(merge, cond), Ok(()));
+        let succ = g.succ();
+        // cond fans out to both arms; the arms feed the merge; the merge's
+        // back edge points at cond.
+        assert_eq!(succ[cond], vec![then, els]);
+        assert_eq!(succ[then], vec![merge]);
+        assert_eq!(succ[els], vec![merge]);
+        assert_eq!(succ[merge], vec![cond]);
+    }
+
+    #[test]
+    fn succ_of_empty_graph_is_empty() {
+        let g: CfgGraph<()> = CfgGraph::new();
+        assert!(g.succ().is_empty());
     }
 
     #[test]
