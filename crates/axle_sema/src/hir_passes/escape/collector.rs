@@ -10,7 +10,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirType,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Run a read-only escape walk on `block` and return the set of
 /// `HirNodeId`s of `HeapAlloc` nodes that escape.
@@ -23,6 +23,8 @@ pub(super) fn collect_escaped_block(
         escaped: HashSet::new(),
         escaped_locals: HashSet::new(),
         reassigns: Vec::new(),
+        loop_depth: 0,
+        decl_loop_depth: HashMap::new(),
         facts,
         local_origins: &local_origins,
     };
@@ -49,6 +51,15 @@ struct EscapeCollector<'a> {
     escaped_locals: HashSet<u32>,
     /// `(target_local, source)` for every reassignment to a local.
     reassigns: Vec<(u32, ReassignSource)>,
+    /// Number of loop statements enclosing the node being visited. `0`
+    /// means the walk is in straight-line frame scope, where every slot
+    /// is written at most once per frame and no slot can be reused
+    /// across iterations.
+    loop_depth: u32,
+    /// Local slot → the `loop_depth` its declaration sits at. A slot
+    /// written at a *deeper* depth than it was declared at is written
+    /// from inside a loop it outlives — see [`Self::outlives_iteration`].
+    decl_loop_depth: HashMap<u32, u32>,
     facts: &'a OwnershipFacts,
     local_origins: &'a OriginMap,
 }
@@ -100,12 +111,62 @@ impl<'a> EscapeCollector<'a> {
     /// holds — the path `local_origins` cannot see because it only maps
     /// `VariableDecl` inits, never later `Assign`s.
     fn record_local_reassign(&mut self, target: &HirLValue, rhs: &HirExpr) {
+        // A write to a slot that outlives the iteration performing it
+        // publishes the value to the NEXT iteration, so the allocation
+        // must survive its own iteration — see
+        // [`Self::outlives_iteration`] for why stack promotion cannot.
+        if self.outlives_iteration(target) {
+            self.mark_if_heap(rhs);
+        }
         let Some(target_local) = target.as_local() else {
             return;
         };
         if let Some(src) = reassign_source(rhs) {
             self.reassigns.push((target_local.0, src));
         }
+    }
+
+    /// `true` when `target` names a slot that stays live across loop
+    /// iterations while the write itself happens *inside* that loop: a
+    /// parameter (frame-scoped by definition), or a local declared
+    /// outside the innermost enclosing loop.
+    ///
+    /// Such a write hands the value to a later iteration, so each `new`
+    /// the loop runs must land at a distinct address. Stack promotion
+    /// cannot honour that: it gives the whole loop ONE reused
+    /// entry-block alloca, which the next iteration re-initialises
+    /// (`store zeroinitializer` + constructor) before the reader loads
+    /// through the outer slot — the reader then observes the writer's
+    /// re-initialised object instead of the one it was handed. Keeping
+    /// the allocation heap/arena-resident restores one address per
+    /// `new`.
+    ///
+    /// A slot declared *at* the current loop's own depth is re-created
+    /// every iteration and never read by the next one, so it stays
+    /// promotable — the common `let cur = new T(); use(cur);` body must
+    /// not be dragged onto the heap by this rule. A slot with no
+    /// recorded declaration is treated as outer (conservative: at worst
+    /// a heap allocation that could have been a stack one).
+    fn outlives_iteration(&self, target: &HirLValue) -> bool {
+        if self.loop_depth == 0 {
+            return false;
+        }
+        match target {
+            HirLValue::Param(_) => true,
+            HirLValue::Local(id) => self
+                .decl_loop_depth
+                .get(&id.0)
+                .is_none_or(|depth| *depth < self.loop_depth),
+            _ => false,
+        }
+    }
+
+    /// Pin `local`'s declaring loop depth. The first record wins: a
+    /// slot is declared once, and the C-style `for` init is pinned at
+    /// the enclosing depth before the descent revisits it inside the
+    /// loop (see [`HirVisit::visit_stmt`]).
+    fn record_decl_scope(&mut self, local: u32) {
+        self.decl_loop_depth.entry(local).or_insert(self.loop_depth);
     }
 
     /// Reconcile reassignments against the escaping-slot set, to a
@@ -185,6 +246,23 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                     self.mark_if_heap(&r.init);
                 }
             }
+            // The slot is born here: pin the loop depth it lives at, so a
+            // later write can tell an iteration-local slot from one the
+            // loop merely reuses (`outlives_iteration`).
+            HirStmtKind::VariableDecl(v) => self.record_decl_scope(v.local.0),
+            // A `for (let i = …; …; …)` init declares its binding in the
+            // loop's OWN scope — one slot for the whole loop. The descent
+            // below reaches that init only after `loop_depth` was bumped,
+            // which would misread the binding as iteration-local, so pin
+            // it at the enclosing depth first (`record_decl_scope` keeps
+            // the first record).
+            HirStmtKind::ForLoop(f) => {
+                if let Some(init) = &f.init {
+                    if let HirStmtKind::VariableDecl(v) = &init.kind {
+                        self.record_decl_scope(v.local.0);
+                    }
+                }
+            }
             // No stack-escape decision at this statement: none of these move a
             // heap value into a position that outlives the frame (control flow
             // descends via `walk_hir_stmt` below; cleanup/drop statements act on
@@ -192,14 +270,12 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             // `HirStmtKind` that could escape a heap value breaks this match and
             // forces a conscious safe/unsafe decision — the compile-time guard
             // against recurrence of the use-after-return blind spot.
-            HirStmtKind::VariableDecl(_)
-            | HirStmtKind::Expression(_)
+            HirStmtKind::Expression(_)
             | HirStmtKind::Return(None)
             | HirStmtKind::Free(_)
             | HirStmtKind::If(_)
             | HirStmtKind::While(_)
             | HirStmtKind::DoWhile(_)
-            | HirStmtKind::ForLoop(_)
             | HirStmtKind::ForOf(_)
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)
@@ -222,7 +298,23 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::Error => {}
         }
+        // Every slot the descent below meets is one loop deeper, and every
+        // slot written there against a shallower declaration is reused
+        // across iterations.
+        let opens_loop = matches!(
+            stmt.kind,
+            HirStmtKind::While(_)
+                | HirStmtKind::DoWhile(_)
+                | HirStmtKind::ForLoop(_)
+                | HirStmtKind::ForOf(_)
+        );
+        if opens_loop {
+            self.loop_depth += 1;
+        }
         walk_hir_stmt(self, stmt);
+        if opens_loop {
+            self.loop_depth = self.loop_depth.saturating_sub(1);
+        }
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
