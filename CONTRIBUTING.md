@@ -1,0 +1,92 @@
+# Contributing to Axle
+
+Thanks for your interest in Axle. This is a **specification-first, heavily gated** compiler: designs are written down before they are coded, and a suite of CI watchdogs keeps the codebase honest. This guide gets you from a clean checkout to a green pull request.
+
+---
+
+## Prerequisites
+
+- **Rust** (stable) — via [rustup](https://rustup.rs/).
+- **LLVM 21** — the backend is built on `inkwell` pinned to LLVM 21.
+
+```bash
+# Linux
+sudo apt-get install llvm-21 llvm-21-dev lld-21 clang-21 build-essential
+export LLVM_SYS_211_PREFIX=/usr/lib/llvm-21
+
+# macOS
+brew install llvm@21
+export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
+```
+
+Windows: see [SETUP-WINDOWS.md](SETUP-WINDOWS.md).
+
+```bash
+cargo build --release --workspace
+```
+
+> **Gotcha:** `axle_rt_*` link failures on a clean tree mean a stale runtime staticlib — run `cargo build -p axle_runtime` first.
+
+---
+
+## The golden rule: read the spec first
+
+Every area of the compiler has a spec under [`.claude/docs/`](.claude/docs/README.md), organised by area (`overview/`, `sema/`, `codegen/`, `memory/`, `concurrency/`, …). **Read the matching `README.md` and the relevant sub-page before you touch an area.** The docs are written so the compiler is understood from the `.md` faster than from the `.rs`, and they are kept in sync with the code (a behaviour change updates its doc in the *same* commit).
+
+The one contract everything else protects: **sema decides, codegen transcribes.** Every shape decision is stamped on the HIR by a sema pass; codegen only reads the stamped field. See [ARCHITECTURE.md](ARCHITECTURE.md).
+
+---
+
+## Coding rules
+
+The full coding constitution is [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md) (`CONV-001 … CONV-036`). The essentials:
+
+- **Errors are data, never panics.** No `panic!` / `unwrap()` / `todo!` / `unreachable!` in production code — return a typed, per-phase error enum with a real `Span`. (`.unwrap()` is fine in tests.)
+- **Exhaustive matches.** No premature `_` arm on HIR dispatch — adding a variant must break compilation, not silently fall through.
+- **Single source of truth.** ABI symbol names, LLVM labels, shared thresholds, and diagnostic messages each live in exactly one place. No inline duplicates.
+- **Files ≤ 450 production lines**, one responsibility per file, folders by language taxonomy.
+- **Comments explain *why*, not *what*** — and carry no temporal/process markers ("TODO", "for now", "previously", audit tags).
+- **Newtype every id** (`TypeId`, `LocalId`, …) — never a bare `u32` in a signature.
+
+---
+
+## Writing tests
+
+Tests are written **as you code**, not after. A test that cannot fail is worse than no test — it certifies broken code.
+
+- **Unit tests** live in-crate (`#[cfg(test)] mod tests`), named `test_<unit>_<scenario>_<expected>`, covering the happy path **and** at least one error case.
+- **The language contract** is the sample corpus: [`tests/samples/{compile_pass,compile_fail,pending_features}`](tests/samples/) plus the cross-pass invariants in `crates/axle_sema/tests/invariants.rs`. These are authoritative on what compiles and what fails; a change must preserve them.
+- **A test must be shown to fail without the fix.** If you add a guard, break the code and watch the test go red before you trust it.
+
+---
+
+## Definition of done
+
+A change is ready when **all** of the following are green — this is exactly what CI checks:
+
+```bash
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+
+# the layering + anti-drift watchdogs (one invariant each)
+for s in tools/check_*.sh; do bash "$s"; done
+bash tools/test_watchdogs.sh          # proves each gate rejects what it must
+
+# the compile-and-run corpus — the anti-double-free tripwire
+cargo test -p axle_cli --test integration
+```
+
+If you touched a watchdog, its fixtures under `tools/fixtures/<gate>/` are part of your change: a gate is tested (it rejects a bad fixture and accepts a good one) or it is decoration.
+
+---
+
+## Pull request workflow
+
+1. **Branch** off `main`.
+2. Read the area spec, implement + test together, keep files small and matches exhaustive.
+3. Run the full definition-of-done suite locally.
+4. Open the PR with a clear description of *what* changed and *why*. Link any relevant item in [`.claude/roadmap/remaining.md`](.claude/roadmap/remaining.md).
+5. Keep the area doc under `.claude/docs/` updated in the same commit as the behaviour.
+
+By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE), and you agree to abide by our [Code of Conduct](CODE_OF_CONDUCT.md).
