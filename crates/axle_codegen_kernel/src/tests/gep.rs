@@ -275,3 +275,67 @@ fn test_byte_gep_without_a_positioned_builder_keeps_the_builder_error() {
         Err(IrError::Builder(BuilderError::UnsetPosition))
     ));
 }
+
+#[test]
+fn test_element_gep_inline_emits_two_index_gep_on_the_array_type() {
+    let ctx = Context::create();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let arr_ty = i64t.array_type(4);
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let base = fb.alloca_in_entry(arr_ty, "arr").unwrap();
+    let shape = crate::ElemGep::Inline(arr_ty);
+    // SAFETY (test): `base` is a 4-element allocation; index 2 is inside it.
+    let elem = unsafe { fb.element_gep(shape, base, i64t.const_int(2, false), "e") }.unwrap();
+    fb.store(elem, i64t.const_int(7, false)).unwrap();
+    fb.ret(Some(&i64t.const_zero())).unwrap();
+
+    let ir = module.print_to_string().to_string();
+    // The inline shape walks through the array type with a leading 0 index.
+    assert!(
+        ir.contains("getelementptr inbounds [4 x i64]"),
+        "inline element_gep must GEP through the [N x T] array type — IR:\n{ir}"
+    );
+    assert!(
+        ir.contains("i32 0, i64 2"),
+        "inline element_gep must lead with the fixed i32 0 outer index — IR:\n{ir}"
+    );
+    assert!(shape.is_inline() && shape.pointee() == arr_ty.into());
+    assert_valid!(module);
+}
+
+#[test]
+fn test_element_gep_flat_emits_single_index_gep_on_the_element_type() {
+    let ctx = Context::create();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    // A flat heap buffer: an opaque pointer to i64 elements.
+    let base = fb.alloca_in_entry(fb.opaque_ptr_type(), "buf").unwrap();
+    let buf = crate::expect_ptr(
+        fb.load(fb.opaque_ptr_type(), base, "p").unwrap(),
+        "loaded a pointer",
+    )
+    .unwrap();
+    let shape = crate::ElemGep::Flat(i64t.into());
+    // SAFETY (test): the address is formed but never dereferenced.
+    let elem = unsafe { fb.element_gep(shape, buf, i64t.const_int(3, false), "e") }.unwrap();
+    let _ = fb.store(elem, i64t.const_int(7, false));
+    fb.ret(Some(&i64t.const_zero())).unwrap();
+
+    let ir = module.print_to_string().to_string();
+    // The flat shape strides by the element type with a single index — no
+    // leading 0, and the pointee is the scalar element, not an array.
+    assert!(
+        ir.contains("getelementptr inbounds i64"),
+        "flat element_gep must stride by the element type — IR:\n{ir}"
+    );
+    assert!(
+        !ir.contains("i32 0, i64 3"),
+        "flat element_gep must NOT emit the two-index [0, i] form — IR:\n{ir}"
+    );
+    assert!(!shape.is_inline() && shape.pointee() == i64t.into());
+    assert_valid!(module);
+}

@@ -62,6 +62,7 @@ pub use downcast::{
     expect_vector, expect_vector_type,
 };
 pub use fat_ptr::fat_pointer_type;
+pub use gep::ElemGep;
 pub use phi_seal::PhiSeal;
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {

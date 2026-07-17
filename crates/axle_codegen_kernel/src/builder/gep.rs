@@ -22,10 +22,51 @@
 // make this `allow` expressible — no other module may repeat it.
 #![allow(unsafe_code)]
 
-use inkwell::types::BasicType;
+use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
 use inkwell::values::{IntValue, PointerValue};
 
 use super::{FnBuilder, IrResult};
+
+/// How an indexable buffer lays its elements out, and — inseparably — the
+/// LLVM type the element GEP addresses through.
+///
+/// This is the crux the type exists to protect: a two-index `[0, i]` GEP is
+/// correct *only* on an array-typed pointee, and a flat `[i]` GEP *only* on
+/// an element-typed pointee. Splitting "which GEP shape" (a bool) from
+/// "which pointee type" across two call-site computations lets them drift —
+/// a `[0, i]` on a scalar pointee, or a `[i]` on an array, silently computes
+/// the wrong address. Carrying both in one value makes that mismatch
+/// unrepresentable: [`FnBuilder::element_gep`] reads the shape and cannot
+/// pair the wrong index count with the wrong pointee.
+#[derive(Debug, Clone, Copy)]
+pub enum ElemGep<'ctx> {
+    /// The element sits inline in a fixed `[N x T]` array (a `T[N]` stored
+    /// in its parent object). Addressed with `[0, i]` on the array type:
+    /// index 0 steps over the single array, `i` selects the element.
+    Inline(ArrayType<'ctx>),
+    /// The element sits in a flat `T`-typed buffer reached through a
+    /// pointer (a heap allocation). Addressed with `[i]` striding by the
+    /// element type.
+    Flat(BasicTypeEnum<'ctx>),
+}
+
+impl<'ctx> ElemGep<'ctx> {
+    /// The pointee type the GEP walks through — the array type for
+    /// [`Self::Inline`], the element type for [`Self::Flat`]. A caller keys
+    /// a GEP CSE cache on this so the two shapes never collide.
+    pub fn pointee(self) -> BasicTypeEnum<'ctx> {
+        match self {
+            ElemGep::Inline(arr) => arr.as_basic_type_enum(),
+            ElemGep::Flat(elem) => elem,
+        }
+    }
+
+    /// `true` for the inline `[0, i]` shape — for a cache key that must
+    /// distinguish it from the flat `[i]` shape addressing the same base.
+    pub fn is_inline(self) -> bool {
+        matches!(self, ElemGep::Inline(_))
+    }
+}
 
 impl<'ctx> FnBuilder<'ctx, '_> {
     /// `getelementptr inbounds` — the address of the `indices`-th element of
@@ -114,5 +155,42 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         // SAFETY: the caller's in-allocation obligation, propagated by this fn
         // being `unsafe`; `gep_in_bounds` performs the position guard.
         unsafe { self.gep_in_bounds(i8_ty, ptr, &[offset], name) }
+    }
+
+    /// `getelementptr inbounds` to the `idx`-th element of an indexable
+    /// buffer at `ptr`, dispatched on `shape` (see [`ElemGep`]).
+    ///
+    /// - [`ElemGep::Inline`] emits `[0, idx]` on the array type (`0` is a
+    ///   fixed `i32`, matching the C/clang shape for a `T[N]` field).
+    /// - [`ElemGep::Flat`] emits `[idx]` on the element type.
+    ///
+    /// Because `shape` binds the index count to the pointee type, the
+    /// wrong-shape/wrong-pointee mismatch — the corruption a hand-paired
+    /// `bool` + type invites — cannot be expressed here.
+    ///
+    /// # Safety
+    /// `idx` must keep the computed address within `ptr`'s allocation (the
+    /// caller carries a bounds proof — a runtime `Checked` trap or a stamped
+    /// static bound), exactly as [`Self::gep_in_bounds`] requires.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] when the block is already terminated; otherwise
+    /// propagates an inkwell [`BuilderError`].
+    pub unsafe fn element_gep(
+        &self,
+        shape: ElemGep<'ctx>,
+        ptr: PointerValue<'ctx>,
+        idx: IntValue<'ctx>,
+        name: &str,
+    ) -> IrResult<PointerValue<'ctx>> {
+        // SAFETY: the caller's in-bounds obligation, propagated by this fn
+        // being `unsafe`; `gep_in_bounds` performs the position guard.
+        match shape {
+            ElemGep::Inline(arr) => {
+                let zero = self.ctx.i32_type().const_zero();
+                unsafe { self.gep_in_bounds(arr, ptr, &[zero, idx], name) }
+            }
+            ElemGep::Flat(elem) => unsafe { self.gep_in_bounds(elem, ptr, &[idx], name) },
+        }
     }
 }

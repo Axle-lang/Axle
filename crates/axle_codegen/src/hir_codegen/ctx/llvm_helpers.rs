@@ -117,12 +117,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.ir().const_bool(b)
     }
 
-    /// LLVM `i32 0` — the first GEP index on array / struct address
-    /// computations.
-    pub(in crate::hir_codegen) fn const_i32_zero(&self) -> inkwell::values::IntValue<'ctx> {
-        self.context.i32_type().const_zero()
-    }
-
     /// Extract the basic value returned by a runtime / user call,
     /// escalating to `CodegenError::Internal(msg)` when the callee
     /// actually returned `void`.

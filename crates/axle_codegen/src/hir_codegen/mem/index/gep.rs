@@ -15,7 +15,7 @@ use crate::hir_codegen::ctx::CastCacheKey;
 use crate::hir_codegen::optimization::invariant_md;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_int;
+use axle_codegen_kernel::{expect_array_type, expect_int, ElemGep};
 use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::HirExpr;
 use inkwell::values::PointerValue;
@@ -130,7 +130,6 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // emitting `[0 x T] [0, i]` here would walk a zero-sized array
     // and silently corrupt anything stored after the pointer slot.
     let direct_array = receiver.ty.peel_array().filter(|t| t.is_static_array());
-    let two_index = direct_array.is_some() || static_buf_count.is_some();
     // Bounds guard for a `Checked` index. One unsigned `icmp uge`
     // covers both bounds — a negative index sext'd to i64 becomes a
     // huge unsigned value ≥ len, a too-large positive one is caught
@@ -168,62 +167,60 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
             emit_bounds_trap(cg, idx_val, len_v)?;
         }
     }
-    let elem_llvm_for_key: inkwell::types::BasicTypeEnum<'ctx> = if let Some(arr_hir) = direct_array
-    {
-        cg.mcg.type_mapper.map(arr_hir)?
+    // The addressing shape and the pointee type are one decision, carried in
+    // a single `ElemGep` so the `[0, i]`-vs-`[i]` index count can never be
+    // paired with the wrong pointee (a `[0, i]` on a scalar, or a `[i]` on an
+    // array — the silent wrong-base corruption this dispatch exists to avoid).
+    // `peel_indexable` returns the wrapped element type for `HeapOwned<T>` /
+    // `HeapShared<T>` / etc.
+    let shape: ElemGep<'ctx> = if let Some(arr_hir) = direct_array {
+        // Static inline `T[N]`: address the whole `[N x T]` with `[0, i]`.
+        ElemGep::Inline(expect_array_type(
+            cg.mcg.type_mapper.map(arr_hir)?,
+            "a static array receiver maps to an [N x T] LLVM type",
+        )?)
     } else if let Some(n) = static_buf_count {
-        // Synthesise the `[N x elem]` LLVM type from the heap-pointer
-        // element. Sema's `peel_indexable` returns the wrapped element
-        // type for `HeapOwned<T>` / `HeapShared<T>` / etc.
+        // Heap pointer with a sema-stamped static count: synthesise the
+        // `[N x elem]` type so LLVM sees the typed inline shape.
         let elem_hir = receiver
             .ty
             .peel_indexable()
             .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
         let elem_storage = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
         use inkwell::types::BasicType;
-        // `array_type` takes a `u32`; a truncating `as u32` on a count
-        // above `u32::MAX` would synthesise a `[0 x elem]` (e.g. `2^32`
-        // wraps to `0`) and mark every index > 0 as `inbounds` UB. Such a
-        // count is impossible in practice (sema / limits reject it long
-        // before), so refuse it as a typed internal error instead of
-        // silently under-sizing the GEP source type.
+        // `array_type` takes a `u32`; a truncating `as u32` on a count above
+        // `u32::MAX` would synthesise a `[0 x elem]` (`2^32` wraps to `0`) and
+        // mark every index > 0 as `inbounds` UB. Such a count is impossible
+        // (sema / limits reject it first), so refuse it as a typed error
+        // instead of silently under-sizing the GEP source type.
         let n_u32 =
             u32::try_from(n).map_err(|_| internal_err(msg::array_count_exceeds_llvm_limit(n)))?;
-        elem_storage.array_type(n_u32).as_basic_type_enum()
+        ElemGep::Inline(elem_storage.array_type(n_u32))
     } else {
+        // Flat heap `T` buffer: stride by the element type with `[i]`.
         let elem_hir = receiver
             .ty
             .peel_indexable()
             .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
-        cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?
+        ElemGep::Flat(cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?)
     };
     let key = crate::hir_codegen::ctx::GepCacheKey {
         base: ptr.as_value_ref() as u64,
         index: idx_val.as_value_ref() as u64,
-        elem_ty: elem_llvm_for_key.as_type_ref() as u64,
-        two_index,
+        elem_ty: shape.pointee().as_type_ref() as u64,
+        two_index: shape.is_inline(),
         struct_field: false,
     };
     if let Some(cached) = cg.cached_gep(key) {
         return Ok(cached);
     }
-    // SAFETY: a `Checked` index has already been trapped by
-    // `emit_bounds_trap` above if out of range, and an `Elided` /
-    // unchecked index carries sema-proven static bounds
-    // (`static_array_len` / `static_buf_count`) — so `idx_val` is within
-    // the allocation and the `inbounds` GEP's no-UB precondition holds.
-    // inkwell's `build_in_bounds_gep` is `unsafe` only as an API
-    // boundary: it emits a non-dereferencing address computation.
-    let gep = unsafe {
-        if two_index {
-            let zero = cg.const_i32_zero();
-            cg.ir()
-                .gep_in_bounds(elem_llvm_for_key, ptr, &[zero, idx_val], gep_label)?
-        } else {
-            cg.ir()
-                .gep_in_bounds(elem_llvm_for_key, ptr, &[idx_val], gep_label)?
-        }
-    };
+    // SAFETY: a `Checked` index has already been trapped by `emit_bounds_trap`
+    // above if out of range, and an `Elided` / unchecked index carries
+    // sema-proven static bounds (`static_array_len` / `static_buf_count`) — so
+    // `idx_val` is within the allocation and `element_gep`'s inbounds
+    // precondition holds. inkwell's GEP builders are `unsafe` only as an API
+    // boundary: they emit a non-dereferencing address computation.
+    let gep = unsafe { cg.ir().element_gep(shape, ptr, idx_val, gep_label)? };
     cg.record_gep(key, gep);
     Ok(gep)
 }

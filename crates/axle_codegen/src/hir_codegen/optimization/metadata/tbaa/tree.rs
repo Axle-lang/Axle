@@ -344,7 +344,10 @@ mod tests {
         );
 
         // Containment: the field tag's base operand IS the struct node.
-        let ops = x0.into_raw().get_node_values().expect("field tag is a node");
+        let ops = x0
+            .into_raw()
+            .get_node_values()
+            .expect("field tag is a node");
         match ops.first().expect("tag has a base operand") {
             BasicMetadataValueEnum::MetadataValue(base) => {
                 assert_eq!(
