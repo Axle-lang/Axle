@@ -1,26 +1,33 @@
 //! Abstract environment for the value-range analysis — a per-program-point
-//! map `LocalId → Interval` over the kernel's interval lattice.
+//! map `LocalId → Interval`, the kernel's [`MapLattice`] over the interval
+//! lattice.
 //!
 //! Entry/exit invariant: the map is **canonical** — an absent key means ⊤
-//! (unknown), so ⊤-valued keys are never stored. That keeps map equality a
-//! sound fixpoint test and bounds the state. Every operation here
-//! **over-approximates**: a local that is absent, or in the alias-poisoned
-//! set, reads as ⊤ and therefore can never be proven in bounds — its index
-//! stays `Checked`. The join, the 0-threshold widening (the loop
-//! termination guarantee), and the receiver static-length lookup codegen
-//! mirrors all live here.
+//! (unknown), so ⊤-valued keys are never stored. That invariant is baked into
+//! [`MapLattice`] (its `set` / `join` drop a ⊤ automatically), which is what
+//! keeps map equality a sound fixpoint test and bounds the state. Every
+//! operation here **over-approximates**: a local that is absent, or in the
+//! alias-poisoned set, reads as ⊤ and therefore can never be proven in bounds —
+//! its index stays `Checked`. The two range-specific concerns the kernel
+//! lattice does not carry live here: the two's-complement store clamp
+//! (`env_set`) and the modulus / mask threshold widening (`widen_env`, the loop
+//! termination guarantee), alongside the receiver static-length lookup codegen
+//! mirrors.
 
 use axle_hir::{HirExpr, HirExprKind, LocalId};
 use axle_sema_kernel::interval::{Interval, POS_INF};
-use std::collections::HashMap;
+use axle_sema_kernel::MapLattice;
 
-/// Per-program-point abstract state: each tracked local's proven interval.
-/// An absent key is ⊤ (see the module invariant).
-pub(crate) type Env = HashMap<LocalId, Interval>;
+/// Per-program-point abstract state: each tracked local's proven interval,
+/// over the kernel's canonical map lattice. An absent key is ⊤ (see the module
+/// invariant), and the lattice never stores a ⊤ — that canonicality is what
+/// makes the fixpoint's map equality test sound.
+pub(crate) type Env = MapLattice<LocalId, Interval>;
 
 /// Read a local's interval, honouring the poison set: an address-taken
 /// (aliased) local is ⊤ because a store through the alias is invisible to
-/// this value-blind pass.
+/// this value-blind pass. Off the poison path this is [`MapLattice::get`],
+/// whose absent-key default is `Interval::top()`.
 pub(crate) fn env_get(
     env: &Env,
     ctx: &crate::hir_analyses::range::RangeCtx,
@@ -29,7 +36,7 @@ pub(crate) fn env_get(
     if ctx.is_poisoned(id) {
         return Interval::top();
     }
-    env.get(&id).copied().unwrap_or_else(Interval::top)
+    env.get(&id)
 }
 
 /// Write a local's interval, keeping the map canonical: a poisoned local is
@@ -56,41 +63,41 @@ pub(crate) fn env_set(
         Some(_) => Interval::top(),
         None => iv,
     };
-    if ctx.is_poisoned(id) || iv == Interval::top() {
-        env.remove(&id);
+    // A poisoned local is never tracked. [`MapLattice::set`] drops a ⊤ value
+    // to the absent default on its own, so both a clamp-to-⊤ and a poisoned
+    // local collapse to "unconstrained" without a hand-rolled removal.
+    let stored = if ctx.is_poisoned(id) {
+        Interval::top()
     } else {
-        env.insert(id, iv);
-    }
+        iv
+    };
+    env.set(id, stored);
 }
 
-/// Lattice join of two environments (a control-flow merge). A key present
-/// in only one side has ⊤ on the other, so its join is ⊤ and is dropped —
-/// only the intersection can carry a non-⊤ bound.
+/// Lattice join of two environments (a control-flow merge). Delegates to
+/// [`MapLattice::join`]: a key present in only one side has ⊤ on the other, so
+/// its join is ⊤ and is dropped — only the intersection can carry a non-⊤
+/// bound, and any pair that still joins to ⊤ is dropped too.
 pub(crate) fn join_env(a: &Env, b: &Env) -> Env {
-    let mut out = Env::new();
-    for (k, va) in a {
-        if let Some(vb) = b.get(k) {
-            let j = va.join(*vb);
-            if j != Interval::top() {
-                out.insert(*k, j);
-            }
-        }
-    }
-    out
+    a.join(b)
 }
 
 /// Widen every key carried at the loop head (`old`) against the post-join
 /// state (`new`, which satisfies `new ⊒ old`). A key that appears solely in
 /// `new` widens to ⊤ and is dropped — loop-body-local bindings do not need
 /// to be loop-carried, they are recomputed during the body pass.
+///
+/// This is [`MapLattice::widen`]'s pointwise structure with a range-specific
+/// per-key operator: [`widen_interval`] applies the modulus / mask threshold
+/// ladder and the non-negative `lo = 0` clamp, neither of which the kernel's
+/// default `Interval::widen` (plain ∓∞ widening) performs. The map storage and
+/// the canonical ⊤-drop come from the lattice ([`MapLattice::set`]); the
+/// widening operator stays here where the threshold ladder lives.
 pub(crate) fn widen_env(old: &Env, new: &Env, thresholds: &[i128]) -> Env {
     let mut out = Env::new();
-    for (k, ov) in old {
-        let nv = new.get(k).copied().unwrap_or_else(Interval::top);
-        let w = widen_interval(*ov, nv, thresholds);
-        if w != Interval::top() {
-            out.insert(*k, w);
-        }
+    for (k, ov) in old.iter() {
+        let widened = widen_interval(*ov, new.get(k), thresholds);
+        out.set(*k, widened);
     }
     out
 }
@@ -149,6 +156,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirNodeId, HirType};
     use axle_sema_kernel::interval::{Interval, NEG_INF};
+    use std::collections::HashMap;
 
     fn empty_ctx() -> RangeCtx {
         RangeCtx::for_test(Default::default(), Default::default())
@@ -189,8 +197,8 @@ mod tests {
         env_set(&mut b, &ctx, LocalId::new(0), Interval::range(2, 9));
         let j = join_env(&a, &b);
         // Key 0 is in both → joined; key 1 only in `a` → ⊤ → dropped.
-        assert_eq!(j.get(&LocalId::new(0)), Some(&Interval::range(0, 9)));
-        assert!(!j.contains_key(&LocalId::new(1)));
+        assert_eq!(j.get(&LocalId::new(0)), Interval::range(0, 9));
+        assert_eq!(j.get(&LocalId::new(1)), Interval::top());
     }
 
     #[test]
@@ -198,9 +206,10 @@ mod tests {
         let ctx = empty_ctx();
         let mut e = Env::new();
         env_set(&mut e, &ctx, LocalId::new(0), Interval::range(0, 5));
-        assert!(e.contains_key(&LocalId::new(0)));
+        assert_eq!(e.get(&LocalId::new(0)), Interval::range(0, 5));
         env_set(&mut e, &ctx, LocalId::new(0), Interval::top());
-        assert!(!e.contains_key(&LocalId::new(0)));
+        assert_eq!(e.get(&LocalId::new(0)), Interval::top());
+        assert!(e.is_empty());
     }
 
     #[test]
@@ -210,7 +219,7 @@ mod tests {
         let ctx = RangeCtx::for_test(poisoned, Default::default());
         let mut e = Env::new();
         // Even a stored value is masked by the poison set.
-        e.insert(LocalId::new(7), Interval::range(0, 1));
+        e.set(LocalId::new(7), Interval::range(0, 1));
         assert_eq!(env_get(&e, &ctx, LocalId::new(7)), Interval::top());
     }
 
@@ -287,7 +296,7 @@ mod tests {
         let ctx = ctx_with_local_ty(0, HirType::I32);
         let mut e = Env::new();
         env_set(&mut e, &ctx, LocalId::new(0), Interval::range(1, POS_INF));
-        assert!(!e.contains_key(&LocalId::new(0)));
+        assert_eq!(e.get(&LocalId::new(0)), Interval::top());
     }
 
     /// The accepting direction: an interval wholly inside the declared width
@@ -298,7 +307,7 @@ mod tests {
         let ctx = ctx_with_local_ty(0, HirType::I32);
         let mut e = Env::new();
         env_set(&mut e, &ctx, LocalId::new(0), Interval::range(0, 100));
-        assert_eq!(e.get(&LocalId::new(0)), Some(&Interval::range(0, 100)));
+        assert_eq!(e.get(&LocalId::new(0)), Interval::range(0, 100));
     }
 
     /// The exact frontier: `[0, i32::MAX]` is representable, so it is kept.
@@ -308,7 +317,7 @@ mod tests {
         let mut e = Env::new();
         let iv = Interval::range(0, i32::MAX as i128);
         env_set(&mut e, &ctx, LocalId::new(0), iv);
-        assert_eq!(e.get(&LocalId::new(0)), Some(&iv));
+        assert_eq!(e.get(&LocalId::new(0)), iv);
     }
 
     /// One value past the frontier: `[0, i32::MAX + 1]` is not, so it is ⊤.
@@ -323,7 +332,7 @@ mod tests {
             LocalId::new(0),
             Interval::range(0, i32::MAX as i128 + 1),
         );
-        assert!(!e.contains_key(&LocalId::new(0)));
+        assert_eq!(e.get(&LocalId::new(0)), Interval::top());
     }
 
     /// The same interval that a declared `i32` rejects is kept for a declared
@@ -334,7 +343,7 @@ mod tests {
         let mut e = Env::new();
         let iv = Interval::range(0, i32::MAX as i128 + 1);
         env_set(&mut e, &ctx, LocalId::new(0), iv);
-        assert_eq!(e.get(&LocalId::new(0)), Some(&iv));
+        assert_eq!(e.get(&LocalId::new(0)), iv);
     }
 
     /// A local with no registered integer range (a non-integer, or a local the
@@ -347,7 +356,7 @@ mod tests {
         let mut e = Env::new();
         let iv = Interval::range(1, POS_INF);
         env_set(&mut e, &ctx, LocalId::new(0), iv);
-        assert_eq!(e.get(&LocalId::new(0)), Some(&iv));
+        assert_eq!(e.get(&LocalId::new(0)), iv);
     }
 
     /// A poisoned local is never tracked even when the value would fit: the
@@ -359,7 +368,7 @@ mod tests {
         let ctx = RangeCtx::for_test(poisoned, Default::default());
         let mut e = Env::new();
         env_set(&mut e, &ctx, LocalId::new(0), Interval::range(0, 5));
-        assert!(!e.contains_key(&LocalId::new(0)));
+        assert_eq!(e.get(&LocalId::new(0)), Interval::top());
     }
 
     #[test]
@@ -390,7 +399,7 @@ mod tests {
         let ctx = empty_ctx();
         let mut a = Env::new();
         let mut b = Env::new();
-        a.insert(LocalId::new(0), Interval::range(NEG_INF, 0));
+        a.set(LocalId::new(0), Interval::range(NEG_INF, 0));
         env_set(&mut b, &ctx, LocalId::new(0), Interval::range(0, POS_INF));
         assert!(join_env(&a, &b).is_empty());
     }
@@ -444,6 +453,43 @@ mod tests {
         let mut new = Env::new();
         env_set(&mut new, &ctx, LocalId::new(1), Interval::range(0, 3));
         assert!(widen_env(&Env::new(), &new, &[]).is_empty());
+    }
+
+    /// The migration's behavioural anchor: on a two-key environment the
+    /// `MapLattice`-backed `join_env` / `widen_env` produce exactly what the
+    /// hand-rolled pointwise map lattice did. `join` hulls the shared key and
+    /// drops the one-sided one to ⊤; `widen` threshold-widens each of `old`'s
+    /// keys against `new` (⊤ when absent), keeping the non-negative `lo = 0`
+    /// and dropping a key that widens to ⊤. A drift here is a wrong bound, so a
+    /// wrongly-elided guard.
+    #[test]
+    fn test_join_and_widen_match_pointwise_semantics_on_two_keys() {
+        let ctx = empty_ctx();
+        let k0 = LocalId::new(0);
+        let k1 = LocalId::new(1);
+
+        let mut a = Env::new();
+        let mut b = Env::new();
+        env_set(&mut a, &ctx, k0, Interval::range(0, 10));
+        env_set(&mut a, &ctx, k1, Interval::range(0, 3));
+        env_set(&mut b, &ctx, k0, Interval::range(5, 20));
+        // k1 is present only in `a`.
+
+        // Join: the shared key is the convex hull `[0,10] ⊔ [5,20] = [0,20]`;
+        // the one-sided k1 joins against ⊤ and is dropped.
+        let j = join_env(&a, &b);
+        assert_eq!(j.get(&k0), Interval::range(0, 20));
+        assert_eq!(j.get(&k1), Interval::top());
+        assert_eq!(j.len(), 1);
+
+        // Widen(old = a, new = j) with no thresholds: k0's hi moves `10 → 20`
+        // with no landmark to snap to, so it climbs to `+∞`, but the
+        // non-negative clamp holds `lo = 0` → `[0, +∞)`. k1's new value is ⊤,
+        // so it widens to ⊤ and is dropped — matching the hand-rolled path.
+        let w = widen_env(&a, &j, &[]);
+        assert_eq!(w.get(&k0), Interval::range(0, POS_INF));
+        assert_eq!(w.get(&k1), Interval::top());
+        assert_eq!(w.len(), 1);
     }
 
     /// The static-array type length wins over a `static_buf_count` on the same

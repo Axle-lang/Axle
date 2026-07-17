@@ -355,3 +355,30 @@ fn test_classify_opaque_call_target_proves_nothing() {
     assert!(!info.will_return);
     assert!(!info.must_progress);
 }
+
+/// The fixpoint adapter itself, over a recursion + loop fixture: a
+/// self-recursive body (f0) and a body with a loop (f1) never enter the
+/// proven set; a loop-free leaf (f2) and a caller forwarding to it (f3)
+/// do — and the native leaf (f4) is seeded proven. The kernel proves the
+/// convergence; this locks the candidate universe, the admission
+/// predicate, and the raw-id keying.
+#[test]
+fn test_will_return_fixpoint_result_equals_expected_set() {
+    let user = |has_loop: bool, callees: &[u32]| LocalTermination {
+        has_loop,
+        callees: callees.iter().map(|&c| FunctionId::new(c)).collect(),
+        ..Default::default()
+    };
+    let locals = vec![
+        (FunctionId::new(0), user(false, &[0])), // self-recursive → never proven
+        (FunctionId::new(1), user(true, &[])),   // has a loop → never proven
+        (FunctionId::new(2), user(false, &[])),  // loop-free leaf → proven
+        (FunctionId::new(3), user(false, &[2])), // forwards to f2 → proven once f2 is
+        (FunctionId::new(5), user(false, &[4])), // forwards to the native leaf → proven
+    ];
+    let natives = HashSet::from([FunctionId::new(4)]);
+
+    let proven = will_return_fixpoint(&locals, natives);
+
+    assert_eq!(proven, HashSet::from([2, 3, 4, 5]));
+}

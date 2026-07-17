@@ -74,7 +74,7 @@
 
 mod counted_for;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::analysis::TerminationInfo;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -130,14 +130,15 @@ struct LocalTermination {
 
 impl LocalTermination {
     /// `true` when every call this body issues reaches a callee already
-    /// proven to return.
-    fn callees_return(&self, proven: &HashSet<FunctionId>) -> bool {
-        !self.has_opaque_call && self.callees.iter().all(|c| proven.contains(c))
+    /// proven to return. `proven` is keyed by raw `FunctionId.0`, the same
+    /// space the fixpoint carries and `callees` is compared against.
+    fn callees_return(&self, proven: &HashSet<u32>) -> bool {
+        !self.has_opaque_call && self.callees.iter().all(|c| proven.contains(&c.0))
     }
 
     /// Project the local facts onto the two attribute-bearing flags,
     /// against a settled `will_return` fixpoint.
-    fn info(&self, proven: &HashSet<FunctionId>) -> TerminationInfo {
+    fn info(&self, proven: &HashSet<u32>) -> TerminationInfo {
         let callees_return = self.callees_return(proven);
         TerminationInfo {
             will_return: !self.has_loop && callees_return,
@@ -153,26 +154,33 @@ impl LocalTermination {
 /// and every one of its callees is already in it. A recursive cycle —
 /// direct or mutual — can therefore never enter, since each member would
 /// have to be proven before itself. That is exactly the unbounded-recursion
-/// hazard, closed without an explicit SCC search. Monotone growth over a
-/// finite set terminates.
+/// hazard, closed without an explicit SCC search.
+///
+/// The candidate universe is every raw id the proof can name: the body-less
+/// `natives`, admitted unconditionally (a C-ABI leaf is assumed to return),
+/// and the user functions, admitted once loop-free with every callee already
+/// proven. The admission predicate is monotone in the proven set, so the
+/// kernel's iterate-until-stable growth converges to a set independent of
+/// candidate order. Returned ids are raw `FunctionId.0`, the space `callees`
+/// and [`LocalTermination::info`] read against.
 fn will_return_fixpoint(
     locals: &[(FunctionId, LocalTermination)],
     natives: HashSet<FunctionId>,
-) -> HashSet<FunctionId> {
-    let mut proven = natives;
-    loop {
-        let mut changed = false;
-        for (id, l) in locals {
-            if proven.contains(id) || l.has_loop || !l.callees_return(&proven) {
-                continue;
-            }
-            proven.insert(*id);
-            changed = true;
-        }
-        if !changed {
-            return proven;
-        }
-    }
+) -> HashSet<u32> {
+    // Recover a candidate's per-function facts from the bare id the kernel
+    // hands the predicate. Only user functions have a `LocalTermination`;
+    // a native id resolves to `None` and is admitted on that absence.
+    let by_id: HashMap<u32, &LocalTermination> = locals.iter().map(|(id, l)| (id.0, l)).collect();
+    let candidates: Vec<u32> = natives
+        .iter()
+        .map(|id| id.0)
+        .chain(locals.iter().map(|(id, _)| id.0))
+        .collect();
+
+    axle_sema_kernel::dataflow::grow_fixpoint(&candidates, |id, proven| match by_id.get(&id) {
+        Some(l) => !l.has_loop && l.callees_return(proven),
+        None => true,
+    })
 }
 
 fn classify_local(program: &HirProgram, f: &HirFunction) -> LocalTermination {

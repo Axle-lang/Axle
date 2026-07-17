@@ -223,10 +223,11 @@ where
     }
     let exit = transfer(ctx, stamp_head, stamp);
     // Post-loop: the zero-iteration path (entry) joined with the body
-    // exit; the induction variable leaves scope.
+    // exit; the induction variable leaves scope, so it is unconstrained back
+    // to ⊤ (which `MapLattice::set` drops from the map).
     let mut post = join_env(&entry, &exit);
     if let Some((v, _)) = induction {
-        post.remove(&v);
+        post.set(v, Interval::top());
     }
     post
 }

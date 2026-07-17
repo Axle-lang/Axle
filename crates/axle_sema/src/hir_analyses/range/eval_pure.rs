@@ -94,7 +94,7 @@ mod tests {
 
     fn env_with(id: u32, iv: Interval) -> Env {
         let mut e = Env::new();
-        e.insert(LocalId::new(id), iv);
+        e.set(LocalId::new(id), iv);
         e
     }
 

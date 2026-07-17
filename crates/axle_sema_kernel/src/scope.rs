@@ -17,6 +17,7 @@
 //! stack, the shadowing search, the clear-across-all-frames on
 //! invalidation — lives here once.
 
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::hash::Hash;
 
@@ -68,8 +69,15 @@ impl<K: Eq + Hash, V> ScopeStack<K, V> {
     }
 
     /// The value bound to `key`, searching innermost → outermost so the
-    /// most local binding wins. `None` if no frame binds it.
-    pub fn get(&self, key: &K) -> Option<&V> {
+    /// most local binding wins. `None` if no frame binds it. Borrow-generic
+    /// so an owned-key stack (`K = String`) resolves from a borrowed probe
+    /// (`&str`) without allocating — the shape name resolution needs on its
+    /// hot path.
+    pub fn get<Q>(&self, key: &Q) -> Option<&V>
+    where
+        K: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
         self.frames.iter().rev().find_map(|frame| frame.get(key))
     }
 
@@ -117,6 +125,31 @@ impl<K: Eq + Hash, V> ScopeStack<K, V> {
         for frame in &mut self.frames {
             frame.retain(|k, v| keep(k, v));
         }
+    }
+
+    /// `true` iff the innermost (top) frame binds `key`. Unlike
+    /// [`Self::contains`], which searches every frame, this asks the top
+    /// frame alone — the shape a consumer needs to reject a re-binding in
+    /// the current scope while still letting an inner scope shadow an outer
+    /// one. Borrow-generic for the same alloc-free-probe reason as
+    /// [`Self::get`].
+    pub fn top_contains<Q>(&self, key: &Q) -> bool
+    where
+        K: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        self.frames
+            .last()
+            .map(|frame| frame.contains_key(key))
+            .unwrap_or(false)
+    }
+
+    /// Iterate every `(key, value)` binding, innermost frame first, so a
+    /// shadowing binding is yielded before the one it shadows. The shape a
+    /// consumer needs to reverse-index by value — recovering a key from a
+    /// payload it carries — stopping at the first match.
+    pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
+        self.frames.iter().rev().flat_map(|frame| frame.iter())
     }
 }
 
@@ -218,6 +251,41 @@ mod tests {
     fn get_mut_of_absent_key_is_none() {
         let mut s: ScopeStack<u32, i64> = ScopeStack::new();
         assert!(s.get_mut(&9).is_none());
+    }
+
+    #[test]
+    fn top_contains_ignores_outer_frame() {
+        let mut s = ScopeStack::new();
+        s.insert(1u32, "outer");
+        s.push();
+        // Bound in the outer frame, not the top one.
+        assert!(!s.top_contains(&1));
+        assert!(s.contains(&1));
+        s.insert(2u32, "inner");
+        assert!(s.top_contains(&2));
+    }
+
+    #[test]
+    fn iter_yields_inner_before_outer() {
+        let mut s = ScopeStack::new();
+        s.insert(1u32, "animal");
+        s.push();
+        s.insert(1u32, "dog");
+        // The shadowing (inner) binding must be visited before the shadowed
+        // one, so a first-match reverse lookup finds the live binding.
+        let first = s.iter().find(|(k, _)| **k == 1).map(|(_, v)| *v);
+        assert_eq!(first, Some("dog"));
+    }
+
+    #[test]
+    fn get_probes_a_string_stack_with_a_borrowed_str() {
+        // The Borrow-generic lookup: an owned-`String` stack resolves from
+        // a `&str` probe with no allocation — the name-resolution hot path.
+        let mut s: ScopeStack<String, i32> = ScopeStack::new();
+        s.insert("count".to_string(), 7);
+        assert_eq!(s.get("count"), Some(&7));
+        assert!(s.top_contains("count"));
+        assert_eq!(s.get("ghost"), None);
     }
 
     #[test]
