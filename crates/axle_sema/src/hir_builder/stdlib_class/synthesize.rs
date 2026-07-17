@@ -156,26 +156,21 @@ pub(in crate::hir_builder) fn synthesize(
     // is computed above, before the push, so the type is already stamped
     // `HirTypeDef::Exception`.
     //
-    // A *regular* (body-bearing) stdlib class — at least one non-native
-    // method whose body is compiled into `stdlib.bc` — is lowered as a
-    // heap struct (real ctor + compiled methods), NOT a native `i64`
-    // handle. Native handle classes expose only `native fn` methods
-    // (`is_native`), so the presence of a body method is the sole
-    // discriminator — *independent* of whether the class carries fields
-    // (a field-less utility class with a body still belongs on the
-    // struct-alloc path, not the native `_new` shim). Keeps `new C()` on
-    // the standard struct-alloc path (`lower_alloc` + `invoke_ctor`).
-    let is_regular_heap = !is_exception_heap
-        && class_export.methods.iter().any(|m| {
-            ctx.stdlib_meta
-                .lookup_function(
-                    &module_path,
-                    &axle_hir::naming::qualified_method_key(class_name, m),
-                )
-                .map(|f| !f.is_native)
-                .unwrap_or(false)
-        });
-    if !class_export.fields.is_empty() && !is_exception_heap && !is_regular_heap {
+    // A stdlib class's instances are **native `i64` handles** iff the
+    // class declares a native instance surface — see
+    // [`declares_native_instance_method`] for why that, and not the
+    // absence of a compiled body, is the discriminator. Everything else
+    // is a *regular* (body-bearing) heap class: its ctor and methods are
+    // compiled into `stdlib.bc` and `new C()` takes the standard
+    // struct-alloc path (`lower_alloc` + `invoke_ctor`).
+    let is_native_handle = !is_exception_heap
+        && declares_native_instance_method(ctx, &module_path, class_name, &class_export);
+    let is_regular_heap = !is_exception_heap && !is_native_handle;
+    // A field-less native class (`Async`, whose whole surface is
+    // `native fn sleep(self, …)`) holds no handle slot to lower to, so it
+    // stays off the `i64` circuit while still binding the native `_new`
+    // ctor below.
+    if !class_export.fields.is_empty() && is_native_handle {
         ctx.program.add_stdlib_handle_class(type_id);
     } else {
         ctx.naming.sigs.class_type_ids.insert(type_id);
@@ -284,6 +279,51 @@ pub(in crate::hir_builder) fn synthesize(
     Some(type_id)
 }
 
+/// `true` when the class declares at least one `native fn m(self, …)` —
+/// the evidence that its instances are native `i64` handles rather than
+/// Axle structs.
+///
+/// A native **instance** declaration *is* the handle receiver ABI: the
+/// paired Rust shim takes the `handle : i64` as its first parameter, and
+/// `axle_stdlib`'s FFI coherence check fails the build when it does not.
+/// A class carrying such a method therefore cannot have struct instances
+/// — every call would hand the shim a struct pointer where the registry
+/// expects a handle.
+///
+/// The two rejected discriminators:
+///
+/// - *"has no compiled body method"* — a pure-Axle façade delegating to a
+///   sibling `native fn …Raw` (an enum-typed `setMethod(m : HttpMethod)`
+///   over `setMethodRaw(m : i32)`) is a body method, so it would flip a
+///   handle class onto the struct-alloc path and let `new C()` hand
+///   codegen an uninitialised handle field. Reading the *native* surface
+///   instead is stable under adding a façade. `static fn` bodies are the
+///   same trap already realised: `Process` pairs eight native instance
+///   methods with two `static fn` delegates.
+/// - *the field shape* — a regular class may itself carry a lone
+///   `handle : i64` (`FileInputStream` holds its libc `FILE*` there)
+///   while every method is a compiled Axle body.
+///
+/// A `static native fn` is not evidence either: it takes no receiver
+/// (`HttpClient::getAsync`), so it says nothing about how an instance
+/// crosses the FFI.
+fn declares_native_instance_method(
+    ctx: &LowerCtx,
+    module_path: &str,
+    class_name: &str,
+    export: &HirClassExport,
+) -> bool {
+    export.methods.iter().any(|m| {
+        ctx.stdlib_meta
+            .lookup_function(
+                module_path,
+                &axle_hir::naming::qualified_method_key(class_name, m),
+            )
+            .map(|f| f.is_native && !f.is_static)
+            .unwrap_or(false)
+    })
+}
+
 fn lower_fields(
     ctx: &mut LowerCtx,
     export: &HirClassExport,
@@ -307,4 +347,175 @@ fn lower_fields(
         });
     }
     (fields, layout)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_hir::stdlib_metadata::{
+        HirFieldExport, HirFunctionExport, HirModuleExport, HirTypeRef, StdlibMetadata,
+        StdlibModule, Visibility,
+    };
+
+    const MODULE: &str = "std/probe";
+
+    /// One exported method of the probe class under test.
+    struct Method {
+        name: &'static str,
+        is_native: bool,
+        is_static: bool,
+    }
+
+    fn native_instance(name: &'static str) -> Method {
+        Method {
+            name,
+            is_native: true,
+            is_static: false,
+        }
+    }
+
+    fn axle_body(name: &'static str) -> Method {
+        Method {
+            name,
+            is_native: false,
+            is_static: false,
+        }
+    }
+
+    fn axle_static_body(name: &'static str) -> Method {
+        Method {
+            name,
+            is_native: false,
+            is_static: true,
+        }
+    }
+
+    /// Metadata for a single class `Probe` in `std/probe` carrying
+    /// `fields` and `methods`, wired the way `axle_stdlib/build.rs`
+    /// exports one: the class's `methods` list holds short names, the
+    /// module's `functions` list holds the `Probe.<name>` entries.
+    fn meta(fields: &[(&str, HirTypeRef)], methods: Vec<Method>) -> StdlibMetadata {
+        let mut m = StdlibMetadata::empty();
+        let functions = methods
+            .iter()
+            .map(|f| HirFunctionExport {
+                name: axle_hir::naming::qualified_method_key("Probe", f.name),
+                // Instance methods carry the receiver slot at index 0.
+                params: if f.is_static {
+                    vec![]
+                } else {
+                    vec![HirTypeRef::User("Probe".into())]
+                },
+                param_names: vec![],
+                return_type: HirTypeRef::I64,
+                throws: vec![],
+                is_native: f.is_native,
+                is_static: f.is_static,
+                ffi_symbol: None,
+                link_name: None,
+                visibility: Visibility::Public,
+                doc: None,
+                generic_body: None,
+                generic_body_refs: None,
+            })
+            .collect();
+        let class = HirClassExport {
+            name: "Probe".into(),
+            fields: fields
+                .iter()
+                .map(|(n, ty)| HirFieldExport {
+                    name: (*n).into(),
+                    ty: ty.clone(),
+                    visibility: Visibility::Public,
+                })
+                .collect(),
+            methods: methods.iter().map(|f| f.name.to_string()).collect(),
+            ..Default::default()
+        };
+        m.modules.push(StdlibModule {
+            path: MODULE.into(),
+            hir: HirModuleExport {
+                types: vec![],
+                functions,
+                classes: vec![class],
+                traits: vec![],
+            },
+        });
+        m
+    }
+
+    /// Synthesise `Probe` from `meta` and report whether the verdict put
+    /// it on the native `i64` handle circuit.
+    fn is_handle(meta: StdlibMetadata) -> bool {
+        let mut ctx = LowerCtx::with_stdlib_metadata(meta);
+        let id = synthesize(&mut ctx, "Probe", Span::dummy()).expect("Probe is in the metadata");
+        ctx.program.stdlib_handle_classes.contains(&id)
+    }
+
+    fn handle_field() -> [(&'static str, HirTypeRef); 1] {
+        [("handle", HirTypeRef::I64)]
+    }
+
+    /// Baseline: an all-native handle class (`ReentrantLock`, `Socket`)
+    /// lands on the `i64` circuit.
+    #[test]
+    fn test_synthesize_all_native_class_is_handle_class() {
+        assert!(is_handle(meta(
+            &handle_field(),
+            vec![native_instance("lock"), native_instance("unlock")],
+        )));
+    }
+
+    /// The parked-`HttpMethod` shape: a pure-Axle façade method
+    /// (`setMethod(HttpMethod)`) delegating to a sibling `native fn
+    /// setMethodRaw` must NOT flip the class off the handle circuit —
+    /// `new C()` would take the struct-alloc path and leave the handle
+    /// field uninitialised, which the native side then frees as a
+    /// registry id.
+    #[test]
+    fn test_synthesize_handle_class_with_axle_facade_method_stays_handle() {
+        assert!(is_handle(meta(
+            &handle_field(),
+            vec![native_instance("setMethodRaw"), axle_body("setMethod")],
+        )));
+    }
+
+    /// The `Process` shape: native instance methods beside `static fn`
+    /// Axle delegates. A static body carries no receiver, so it says
+    /// nothing about how an instance crosses the FFI.
+    #[test]
+    fn test_synthesize_static_axle_method_does_not_flip_handle_class() {
+        assert!(is_handle(meta(
+            &handle_field(),
+            vec![native_instance("waitFor"), axle_static_body("exit")],
+        )));
+    }
+
+    /// The `FileInputStream` refutation of a field-shape discriminator: a
+    /// body-bearing class carrying a lone `handle : i64` (its libc
+    /// `FILE*`) is a regular heap class — it must keep the struct-alloc
+    /// path, not lower to a bare `i64`.
+    #[test]
+    fn test_synthesize_body_bearing_class_with_handle_field_is_regular() {
+        assert!(!is_handle(meta(
+            &handle_field(),
+            vec![axle_body("read"), axle_body("close")],
+        )));
+    }
+
+    /// A body-bearing struct class (`StringBuilder`) stays regular.
+    #[test]
+    fn test_synthesize_body_bearing_struct_class_is_regular() {
+        assert!(!is_handle(meta(
+            &[("data", HirTypeRef::I64), ("len", HirTypeRef::I64)],
+            vec![axle_body("append")],
+        )));
+    }
+
+    /// A field-less class holds no handle slot to lower, so it stays off
+    /// the `i64` circuit even with a native instance surface (`Async`).
+    #[test]
+    fn test_synthesize_field_less_native_class_is_not_handle() {
+        assert!(!is_handle(meta(&[], vec![native_instance("sleep")])));
+    }
 }
