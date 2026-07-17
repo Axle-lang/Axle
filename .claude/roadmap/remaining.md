@@ -90,11 +90,37 @@ générique en couche L0). **Livré et vert** :
   hand-rollés (voir ÉTAPE 9 NOT-CLEAN-FIT). NB : le rapport 06 décrit un
   crate séparé `axle_sema_dataflow` — périmé, superseded par
   `axle_sema_kernel::dataflow`.
-- **ÉTAPE 6 §3** ✅ — locals possédés non libérés sur l'unwind d'un `await`.
-  **CORRIGÉ** (commit `fix(memory): free owned locals on an await-unwind edge`)
-  : `CallIdCollector` collecte les nœuds `Await`/`AwaitTimeout`, `await_expr`/
-  `await_timeout` passent leur node id au poll post-appel. Sample de
-  non-régression `owned_locals_freed_on_await_unwind.axle`.
+- **ÉTAPE 6 §3** ❌ — locals possédés non libérés sur l'unwind d'un `await`.
+  **PAS corrigé** — la mécanique annoncée est bien en place (`CallIdCollector`
+  collecte `Await`/`AwaitTimeout`, `walker_ops.rs:416` ; `await_op.rs:66,176`
+  passent `Some(node_id)` au poll post-appel — les deux vérifiés) mais elle
+  **ne tire jamais**, et le défaut réel est plus large que l'arête d'unwind :
+  un local possédé vivant à travers une suspension n'est détruit **sur aucun
+  chemin** d'une `async fn`. Mesuré au drop-counter : appel sync qui throw
+  `drops=1` ✅ ; `await` qui throw `drops=0` ❌ ; **async sans aucun throw
+  `drops=0`** ❌ — donc la clause « le chemin nominal n'est pas affecté » qui
+  justifiait le report était fausse. Deux défauts indépendants :
+  (a) `drop_insertion` tourne **avant** `lower_async` (`orchestrate.rs:290`,
+  dont le commentaire affirme que les cleanups « travel through the frame
+  rewrite » — ils ne le font pas) : le local devient un champ de frame et son
+  `StackDtor` est jeté ; (b) la clé du stamp est orpheline — `segments.rs:221`
+  synthétise l'`Await` de ré-entrée via `NodeIdAllocator::fresh()`, l'id
+  d'origine est perdu et `async_lowering` ne réécrit pas
+  `call_site_unwind_cleanups` (contrairement à `thread_locality::stamp` qui
+  itère `values_mut()`), donc le `get(&node_id)` de codegen rate toujours.
+  ⚠️ Re-keyer le stamp **seul** serait pire qu'inutile : les statements
+  stampés référencent un `Local` qui n'existe plus après le lowering →
+  dtor contre un `LocalId` périmé → UAF (une fuite bénigne promue en crash).
+  Le fix appartient à `async_lowering/frame.rs` : généraliser le teardown des
+  champs de frame possédés (objets, `Shared<T>`, `T[]`) — aujourd'hui seul le
+  canal `owns_ffi_string` / `owned_string_fields` existe, et il ne couvre que
+  les strings. Le runtime est correct (`coro_round.rs` appelle
+  `teardown_coro_frame` sur `ASYNC_STATE_DONE` **et** sur le chemin exception) :
+  ce qui manque, c'est ce que sema lui déclare. Le teardown de frame doit
+  rester le **propriétaire unique** du free, sinon l'arête d'unwind
+  double-free. Le sample nommé ici en garde de non-régression
+  (`owned_locals_freed_on_await_unwind.axle`) **n'existe pas dans l'arbre** —
+  seules les docs le mentionnent.
 
 - **ÉTAPE 6 §2** ✅ — fuite owned-FFI-string par itération de boucle. **CORRIGÉ**
   (commit `fix(memory): free owned FFI strings per loop iteration`) : 313 Mo → 1,5 Mo
@@ -417,14 +443,28 @@ fix sketch (🟡).
   today only because the type system has no pointer arithmetic (`ptr+off` never
   typechecks). Fix if raw-pointer arithmetic lands: route `write_base`'s residual
   through the capture backstop.
-- **`termination` loop detection is a `matches!(While|DoWhile|ForLoop|ForOf)`**
-  (A8) — a new loop-bearing `HirStmtKind` would leave `has_unproven_loop` false
-  → false `mustprogress` → deleted-loop. Fix: default an unrecognised
-  control-flow statement to `has_unproven_loop = true`.
-- **`termination` accepts unbounded *mutual* recursion** (pre-existing; A8's
-  `mustprogress` decoupling touches it). `a()→b()→a()` side-effect-free is
-  stamped `mustprogress` → deletable. Fix: a call-graph SCC check, or deny the
-  local proof on any call to a non-proven-`will_return` callee.
+- **`termination` destructor edges are not call edges.** The callee gate
+  (below) models explicit calls, `super(...)`, and `new Foo()`, but not the
+  compiler-inserted `__dtor` runs behind `StackDtor` / `DropOwnedObject` / a
+  `FreeArray` element walk. A destructor whose body never returns would leave
+  its enclosing function stamped `willreturn`. Reachable only by writing an
+  infinite loop in a destructor. Fix: route the dtor edges through the same
+  `record_edge` gate.
+- **`termination` treats `new Foo()` as an opaque call** — a precision, not a
+  soundness, gap: the constructor edge is real but resolving it needs the
+  class → ctor lookup `hir_analyses/call_graph.rs` builds. Every function that
+  allocates therefore forfeits `willreturn` / `mustprogress`. Costs nothing
+  measurable today (such functions are neither `memory(none)` nor, once they
+  contain a call, vectorisable). Fix: reuse `build_ctor_lookup` to resolve the
+  edge instead of denying the proof.
+- **`termination` assumes a body-less leaf returns.** The callee gate seeds
+  its fixpoint with every `native` declaration and treats `Builtin` /
+  `VectorBuiltin` intrinsics as returning. Load-bearing on an external
+  invariant: no shipped `axle_runtime` / `axle_stdlib` native spins forever
+  without carrying `noreturn`. Denying them instead is sound but forfeits
+  `willreturn` on anything that transitively reaches `Console::println` —
+  i.e. every real program — so the assumption is deliberate. Revisit if a
+  blocking/diverging native ever lands without `noreturn`.
 - **Sound mono-thread mutex elision** (`concurrency/mutex.rs`). A first cut
   keyed `axle_mutex_lock`/`_unlock` elision on a global `threads_spawned()`
   snapshot; it was reverted as an S1 — the snapshot is falsifiable by a
@@ -487,33 +527,52 @@ ctor-throw cases are landed — see
 
 ### 2. Open runtime bugs
 
-- 🔴 **The nonneg→unsigned div/rem switch drops the divide-by-zero guard —
-  a silent miscompile.** `ops::arith` picks `udiv`/`urem` when
-  `hir_analyses::range` proves *both* operands `>= 0`
-  (`nonneg_values.contains_key(lhs.id) && …(rhs.id)`), on the stated
-  ground that the unsigned form has no `INT_MIN / -1` overflow shape. It
-  does not — but the guard `emit_int_div` skips carries **two** clauses,
-  and only the overflow one is signed-specific:
-  `bad = (r == 0) || (r == -1 && l == INT_MIN)`. The whole emission sits
-  behind `if signed && …`, so switching to unsigned drops the `r == 0`
-  clause too. **`>= 0` does not imply `!= 0`**, and `udiv x, 0` is exactly
-  as much poison as `sdiv x, 0`.
-  Reproducer: `tests/samples/compile_pass/operators/int_fold_div_zero_traps.axle`
-  (red on `main`) — `main` lowers to `call void @__axle_exit(i32 poison)`
-  at `-O0`, no guard, no `udiv` left after folding; the binary exits with
-  whatever garbage the register held (a *different* value per run) instead
-  of the trap's exit 1. Not limited to the constant case: any divisor the
-  range analysis proves non-negative but that is `0` at run time — an empty
-  `arr.length`, a loop counter, a value clamped `>= 0` — takes the same
-  unguarded `udiv`.
-  Fix: keep the zero clause on the unsigned path. In `emit_int_div`, gate
-  the *signed-only* overflow clause on `signed` and emit `if (r == 0) panic`
-  for `Div`/`Mod` regardless of signedness, skipping it only for a divisor
-  that is a known non-zero constant (the unsigned twin of
-  `const_div::is_const_signed_div_safe`) or one carrying the
-  `div_guard::div_guard_safe` stamp (proven `>= 1`, so non-zero). The
-  unsigned magic-sequence win is preserved — only the one necessary compare
-  comes back.
+- 🟡 **The `expect_*` family has no type-level counterpart, and 20 unguarded
+  `into_*_type()` downcasts ride on that.** `axle_codegen_kernel::builder::downcast`
+  turns inkwell's panicking `into_*_value()` into a typed `IrError::Shape` — and
+  `check_no_into_value_panic.sh` enforces its use. Neither covers the *type*
+  side: `crates/axle_codegen/src` holds **21** `into_{vector,int,float,struct,
+  array,pointer}_type()` calls and only **one** is preceded by an `is_*_type()`
+  check (`vector_builtins/mod.rs::vec_llvm_ty`, which returns
+  `VECTOR_BUILTIN_BAD_LANE_TYPE` instead — the shape every other site should
+  have). The remaining 20 abort the process with no diagnostic if a mapped type
+  is ever not the kind the site assumed — the same failure `expect_*` was
+  written to eliminate, against a `TypeEnum` instead of a `BasicValueEnum`.
+  Fix: an `expect_*_type` family mirroring the value one, then convert the 20
+  and widen the watchdog's pattern to `into_*_type()`. Note `vec_llvm_ty`
+  itself stays in codegen — it names `VectorShape` and routes through
+  `HirTypeMapper`, so it is an Axle *decision*, not kernel mechanism (R-09);
+  only the check-then-downcast inside it is the generic part.
+
+- 🟡 **`fast_float_reduction`'s control half is vacuous at `-O3`.** The pair is
+  meant to bracket auto-vectorisation: the `@fast` sample must vectorise with
+  fast-math, the control must stay scalar. But LLVM 21 constant-folds the
+  control's loop away entirely — its `main` is `tail call void @__axle_exit(i32 0)`
+  — so *both* its assertions hold on an empty body and it discriminates
+  nothing. The guard rests entirely on the `@fast` side. Pre-existing and
+  independent of the assertion widening the `@fast` half needed. Fix: make the
+  control's input opaque enough to survive folding (its result must not be a
+  compile-time constant), so the "stays scalar" claim is made about a loop that
+  still exists. Touches `tests/samples/compile_pass/simd/` — language-contract
+  ground truth (CONV-034), hence not done inline.
+
+- 🟡 **A constructor that throws mid-body can leave fields unwritten with no
+  memset behind them.** `ctor_init` proves "every field is written" over the
+  body's shape, not over its *reachability*: for
+  `constructor() { self.a = mayThrow(); self.b = 2; }` both fields count as
+  written, so `ctor_inits_all` is `true` and codegen skips the pre-ctor
+  zero-init — yet if `mayThrow()` raises, neither field was ever stored.
+  Verified not to be exploitable today: on the throw the half-built object is
+  simply abandoned — the unwind edge runs the handler directly, no destructor
+  and no field read touches it (checked on a class with a `string` field, the
+  shape that would turn an uninitialised read into `free(garbage)`). It becomes
+  reachable only if the constructor leaks `self` before the raise, at which
+  point a handler reads uninitialised memory where it previously read zeroes.
+  Restoring the tail-expr scan widened the exposure (the flag now holds for
+  nearly every class rather than a handful), so this is worth closing before
+  something makes half-built objects observable. Fix: treat a field write whose
+  value can throw as not-yet-written for the fields that follow it, or keep the
+  zero-init whenever `may_throw` holds on the constructor.
 
 - 🔴 **The async http server leaks one reply body per request — RSS grows
   linearly with load.** Measured with the runner's new `peak_rss_mb` column
@@ -568,17 +627,6 @@ ctor-throw cases are landed — see
   the section should state the measured position and drop the agenda it no
   longer justifies.
 
-- 🟡 **`fast_float_reduction_vectorizes_with_fast_math` asserts a pre-LLVM-21
-  IR shape.** The test greps the `@fast` sample's main loop for a vector
-  `fadd`; LLVM 21 now contracts the whole reduction into
-  `tail call fast double @llvm.vector.reduce.fadd.v8f64(...)` — still
-  fast-math, still vectorised, strictly better codegen than the shape the
-  test was written against. Red on `main`, unrelated to any behaviour
-  change. Fix: accept the reduction intrinsic (a `vector.reduce.fadd` with
-  the `fast` flag) as satisfying the assertion alongside a plain vector
-  `fadd`, so the guard tracks "the reduction vectorised with fast-math"
-  rather than one LLVM version's spelling of it.
-
 Surface bugs surfaced by the stdlib compile_pass coverage sweep
 that still need investigation or are dependent on bigger fixes:
 
@@ -624,42 +672,63 @@ reproduced with a minimal program through `axle build` + run):
   iterations) so it stays a clean arena-scoping guard and does not depend
   on this path. Unrelated to the `loop_arena_scope` origin-based fix
   (which is correct — no arena mark/reset is emitted for this loop).
-- **Nested class-field of a heap object read across the `spawn`
-  boundary SIGSEGVs.** A worker thread (`spawn` → `*Job`) that reads a
-  *class-typed* field of a heap object composed on the spawning side
-  (e.g. `captured.dayState.x` inside the spawned closure) segfaults — a
-  nested class-typed slot is not correctly marshalled / kept live across
-  the spawn boundary when read from another thread. Field workaround:
-  inline the nested data as flat fields instead of a nested class field.
-  Repro/fix needed: a minimal `spawn` capturing a heap object and reading
-  `captured.nestedClassField.member` from the worker; likely a missing
-  escape/arena or capture-marshalling rule for a class-typed captured
-  field in `concurrency/{thunk,spawn}.rs`.
+- ✅ **Nested class-field of a heap object read across the `spawn`
+  boundary SIGSEGVs.** Closed by `a19250c4` (`fix(sema): escape a
+  container when a pointer-bearing field read of it escapes`). The fault
+  was never marshalling: `SpawnArgsLayout` ferries a class-typed field as
+  a plain pointer like any other arg. It was escape analysis failing to
+  peel a `job.dayState` field read to its receiver, so the *container*
+  was stack/arena promoted and its destructor freed the nested object at
+  scope exit while the worker still pointed at it — a use-after-free, not
+  a lost capture. The fix is sema-only (`escape::peel_escape_receiver`,
+  read by `escape::collector::mark_if_heap` and the arena `FrameWalker`);
+  codegen `concurrency/{thunk,spawn}.rs` — the suspected site — was
+  correct throughout, per CONV-001.
+  Guards: `concurrency/spawn_nested_class_field.axle` (one-level peel) and
+  `concurrency/spawn_nested_class_field_grandchild.axle` (the peel's
+  transitive half: `spawn worker(o.job)` reading `j.dayState.x` escapes
+  `o` and must propagate down the owned chain to the grandchild). Both
+  return a garbage exit code if `peel_escape_receiver` regresses to
+  `None`.
 - **Stale embedded stdlib metadata degrades `throws` contracts
-  silently.** Re-diagnosed: native exceptions propagate correctly
-  through callees AND coroutines at HEAD (pinned by
-  `native_throw_through_callee.axle`). The earlier "swallowing"
-  repro ran a CLI whose embedded `stdlib_meta.bin` predated a stdlib
-  rebuild — in that state `Socket` resolved without an import but
-  its methods lost their `throws` lists, so codegen skipped the
-  post-call polls. The stale-artifact window is the real issue: a
-  metadata/stdlib-archive version stamp checked at CLI startup (or a
-  build.rs dependency tightening) would turn the silent degradation
-  into a loud error.
-- **`await` on the unwind edge leaks live owned-locals (no try-scope).**
-  The post-`await` poll calls `emit_post_call_unwind_check(cg, None)`
-  (`concurrency/await_op.rs`). On the no-try-scope propagation branch,
-  `emit_call_site_unwind_cleanups` is a no-op when `call_id` is `None`,
-  so a `Shared<T>` / `T[]` / owned object live at the `await` point is
-  not dec'd / freed when the awaited computation surfaces an exception
-  out of the frame — a leak (and a skewed `Shared<T>` refcount), not a
-  UAF. A throwing *call* receives its `call_id` and purges correctly;
-  `await` is the asymmetric path. The fix is to extend
-  `drop_insertion`'s `CallIdCollector` to stamp `Await` / `AwaitTimeout`
-  nodes with the live owned-local list and pass `Some(await_expr.id)` —
-  deferred from the sprint-08 exception consolidation because it widens
-  a sema collector (a behavioural expansion) rather than an
-  iso-semantic fix. The nominal (non-throwing) await path is unaffected.
+  silently.** ✅ **CORRIGÉ** — la fenêtre de péremption est fermée par
+  un stamp de contenu vérifié au démarrage du CLI.
+  `build_modules/fingerprint.rs` (compilé à la fois dans `build.rs` et
+  dans `src/lib.rs`, donc producteur et consommateur partagent l'algo
+  par construction) hache l'arbre source (`fingerprint::SOURCE_ROOTS` =
+  `axle/`, `native/`, `build.rs`, `build_modules/`) ; `build.rs` stampe
+  le digest dans le rlib (`STDLIB_SOURCE_FINGERPRINT`), et
+  `axle_cli::stdlib_guard::ensure_fresh_stdlib` le recompare à l'arbre
+  au démarrage des commandes qui lisent les contrats stdlib
+  (`build`/`run`/`check`/`bench`/`profile`). Mismatch → erreur typée
+  `StaleStdlib` + exit 1 nommant `cargo build -p axle_cli`. Le digest
+  est **content-addressed** (un `touch` / `git checkout` ne rougit pas)
+  et toute lecture impossible de l'arbre dégrade en
+  `SourceDrift::Unavailable` — un compilateur installé n'est jamais
+  bloqué. Aucun bump de `CURRENT_SCHEMA_VERSION` : le stamp voyage à
+  côté du blob (`cargo:rustc-env`), pas dedans, donc le canary
+  `stdlib_metadata_shape_is_pinned_to_schema_version` et le tripwire
+  `#[serde(default)]` restent intacts. `SOURCE_ROOTS` sert aussi de
+  liste `cargo:rerun-if-changed=` (mêmes 4 racines qu'avant — coût de
+  rebuild inchangé), donc le déclencheur cargo et la surveillance du
+  garde ne peuvent plus diverger.
+  Reste ouvert (mineur) : `axle-lsp` et `axle-mcp` embarquent le même
+  blob et n'appellent pas `source_drift()` — `axle-mcp` a son propre
+  `stdlib_freshness`, mais basé sur les mtimes (faux positifs sur un
+  `touch`) et opt-in ; les faire passer sur `axle_stdlib::source_drift()`
+  unifierait le mécanisme.
+- 🔴 **An owned local live across a suspension is never dropped in an
+  `async fn` — on any path.** Supersedes the former "`await` on the unwind
+  edge leaks live owned-locals" entry, whose premise was wrong twice over: the
+  prescribed fix is already landed (and inert), and the nominal path leaks too.
+  See §0.05 "ÉTAPE 6 §3" for the full diagnosis — the two independent defects
+  (`drop_insertion` running before `lower_async` so the frame rewrite discards
+  the `StackDtor`; the re-entry `Await` getting a fresh node id that orphans
+  the stamp key), the drop-counter evidence, and why re-keying the stamp alone
+  would turn the leak into a UAF. The fix belongs in `async_lowering/frame.rs`:
+  generalise owned-frame-field teardown beyond the string-only
+  `owns_ffi_string` channel, keeping `teardown_coro_frame` the single owner of
+  the free.
 - **Enum owning payloads — `Shared`/`Weak`/dynamic-array variants still
   gated.** Scalars, `string`, and owning objects (`HeapOwned<User>`) are
   done (tag-keyed `DropEnumPayload`, owning set keyed off
@@ -669,21 +738,79 @@ reproduced with a minimal program through `axle build` + run):
   at the `EnumCtor` site), and arrays need a per-element walk from a raw
   union pointer (refactor `lower_free_array` to a pointer entry). Rejected
   with E0001 until then.
-- **Owning collections (`Shared<U>` elements) — two deferred soundness gaps.**
+- **Owning collections (`Shared<U>` elements) — one leak, one fragile signal.**
   `ArrayList`/`HashMap`/`HashSet<Shared<U>>` add/get/iterate/grow/rehash/set/
   removeAt are sound (`instantiate::element_ownership` inc + destructor dec,
-  drop-counter samples). Remaining (memory-safe leaks, never double-free):
-  (a) **overwrite-without-move leaks** — `HashMap.put` over an existing key and
-  `clear` then re-`add` overwrite a still-live slot without decrementing the
-  displaced element, leaking it (the displaced co-ownership is never released).
-  Fix: a dec on the overwritten slot before the store. (b) **`internal_helper`
-  signal is reachability-based** (`element_ownership::internal_helper_fids`):
-  it assumes a method reached from a sibling only ever receives a moved
-  element. A future method that calls a public element-storing mutator
-  internally with a *fresh* element would lose its inc and under-count into a
-  double-free. Fix: test the *origin* of the stored value (a backing-store read
-  = move) rather than mere reachability. Both are guarded by comments at the
-  site.
+  drop-counter samples).
+
+  (a) **Overwrite-without-move is CLOSED**, not open: `insert_reclaim_and_mark_moves`
+  emits a `ReclaimSlot`(`RefcountDec`) on the displaced element before the store,
+  pinned by `compile_pass/memory/hashmap_shared_put_overwrite_balanced.axle`.
+  The inc/dec **order** is the safe one and is load-bearing: `method_clone`
+  runs `insert_element_incs` *first*, then `insert_reclaim_and_mark_moves`
+  walks the already-rewritten body, so the emitted order is
+  **inc(new) → dec(old) → store**. Under `m.put(k, v)` twice with the *same*
+  `v`, that reads +1 then −1 on one object (net 0, survives); the reverse order
+  would dec a sole reference to zero, free it, and let the inc resurrect a
+  dangling pointer.
+
+  The **surviving leak has a different root cause** than "overwrite without a
+  dec". `clear` (meta reset) and `remove` (tombstone) leave the element
+  *unreachable but still live* in the backing buffer; it is released only by the
+  destructor's full-capacity sweep. When a `__rehashInto` / `__growTo`
+  intervenes first, it copies only the **live** entries and frees the old buffer
+  **bare** (moved-from classification) — those elements are dropped on the
+  floor. Measured with drop-counter repros on a clean tree
+  (`HashMap<i32, Shared<Guard>>`, one shared drop cell):
+  clear-only → 10/10 (no leak, the sweep catches them);
+  clear + forced grow → **48/50** (2 leaked); remove ×10 + forced grow →
+  **43/50** (7 leaked).
+
+  **Not fixable from `.axle`** — measured, not assumed. Binding each dead slot
+  to a local in `__rehashInto` (`let deadVal : V = oldVals[i];`, intending the
+  local's scope-exit dec to release it) changed nothing (48/43 unchanged): a
+  carried body bypasses `refcount_balance`, and `element_ownership` only stamps
+  **param stores**, so an `Index`-read local gets no dec. Closing it needs the
+  deferred sema work — a per-element dec on the abandoned buffer plus a null-out
+  of the moved-out slots (so the sweep's null-skip makes the two halves
+  disjoint) — i.e. the same "retrait du gate d'instance" machinery
+  (`field_reclaim` / `synth_dtor` / codegen `array_free`) already parked above.
+
+  (b) **`internal_helper_fids` reachability signal — unreachable today, PROVEN,
+  but the reachability half is already wrong.** The signal marks any method
+  called from a sibling. Enumerated at HEAD: HashMap/HashSet → {`__rehashInto`,
+  `__insertRaw`}; ArrayList → {`__growTo`, `indexOf`, `sort()`,
+  `sortDescending`, `__introsortDescending`, `__floorLog2`, `__introsort`,
+  `__reverseRange`, `__swap`, `__heapSort`, `__partition`, `__insertionSort`,
+  `__siftDown`, `__radixSort`}. That set already contains **three public API
+  methods** — `sort()` and `sortDescending()` (reached from the `sort(dir : Sort)`
+  overload) and `indexOf` (reached from `contains`).
+
+  The signal is thus *necessary but imprecise*. Necessary: without it
+  `__insertRaw` would be inc'd and over-count on every rehash (a leak).
+  Imprecise: those three public methods are misclassified, and it costs nothing
+  only because the **per-store filter** absorbs it — none of them param-stores an
+  element, so there is no inc to strip. Proof that no method satisfies both "in
+  the internal set" and "param-stores a *fresh* element": `__insertRaw` is the only member
+  that both takes an element param and param-stores it, and its sole caller
+  `__rehashInto` passes `oldKeys[i]` / `oldVals[i]` — `Index` reads, i.e. moves.
+  Every other member either takes no element param (the sort family, `__growTo`;
+  `__swap` takes indices, and its stores read an `Index`/local, not a `Param`)
+  or only reads it (`indexOf`). `__insertionSort`'s `self.data[j+1] = key`
+  stores a *local*, not a `Param`, so it is correctly not inc'd. `ArrayList.set`
+  reaches its slot through `setUnchecked`, which lowers to the **same**
+  `Assign` → `HirLValue::Index` node (only `check` differs), so it does keep its
+  inc.
+
+  The margin is one natural method wide: an `addAll` / `putAll` / copy-ctor
+  calling `self.put(…)` puts `put` in the internal set, stripping its inc **and**
+  its reclaim on *every* call — including direct user calls — - i.e. a
+  double-free. The origin-based fix is interprocedural (a param is moved-in iff
+  every intra-class call site passes a backing-store `Index` read) and needs one
+  fact more than origin: whether the source buffer is being *abandoned*, since
+  `addAll` reading a live foreign container must **not** dec its source. That
+  lands in `field_reclaim` / `drop_insertion` — the same deferred machinery as
+  (a)'s residue, so the two close together or not at all.
 - **`std/io` async streams segfault at runtime.** `FileInputStream.readAsync`
   / `FileOutputStream.writeAsync` (instance `native fn` returning `Future<…>`
   via the `Offload` worker, mirroring `Socket.readAsync`) compile + link but
@@ -705,15 +832,23 @@ reproduced with a minimal program through `axle build` + run):
   facade pattern (shipped for `LogLevel`) modernizes a native-fn module
   cleanly, but two cases are still blocked:
   - **Enum-typed builder method on a native handle class** (e.g.
-    `HttpRequest.setMethod(HttpMethod)`). A pure-Axle facade method delegating
-    to a `native fn __…Raw` flips the class out of handle-class status: the
-    detector in `stdlib_class::synthesize` keys "regular heap vs native i64
-    handle" on *"has any non-native method"*, so the facade makes `new` take
-    the struct-alloc path with an uninitialised handle → double-free at
-    runtime. A field-shape discriminator doesn't work either (regular classes
-    like `FileInputStream` also have a single `handle : i64` field + compiled
-    methods). Needs a real discriminator (native `_new` presence, or
-    facade-over-native vs real-body). `HttpMethod` is parked until then.
+    `HttpRequest.setMethod(HttpMethod)`). The *synthesis-side* discriminator is
+    fixed: `stdlib_class::synthesize` keys "regular heap vs native i64 handle"
+    on the class's **native instance surface**
+    (`declares_native_instance_method` — any `native fn m(self, …)`), which is
+    the handle receiver ABI itself and is stable under adding a façade. The
+    same change corrects three standing misclassifications: `Process` (native
+    handle, read as regular because of its two `static fn` delegates — the bug
+    already live), `Pair` and `DefaultRankable` (read as handles, binding a
+    `_new` symbol no Rust shim defines).
+    What still blocks `HttpMethod` is one layer down: the façade body is
+    compiled into `stdlib.bc` by the stdlib's own build, where the class is a
+    locally-declared class and `self` is a struct pointer — while the user side
+    now calls it with the `i64` handle. Unblocking needs the declaration-side
+    lowering (`hir_builder::type_def::class`) to stamp the same verdict so the
+    façade body compiles with the handle receiver. That reaches every class
+    carrying a `native fn`, user classes included — an @architect call, not a
+    local fix. `HttpMethod` stays parked on it.
   - **DayOfWeek** (datetime) deferred — low value vs the 7-branch int→enum
     facade + native-shim rename boilerplate.
   - *Cross-module enum + class reference at self-build is no longer a
