@@ -30,6 +30,14 @@ pub enum MemoryEffect {
     /// `memory(inaccessiblemem: rw)` — touches state outside the
     /// caller's reach (allocators, threads, syscalls).
     InaccessibleMem,
+    /// `memory(inaccessiblemem: read)` — only *observes* state outside
+    /// the caller's reach, and touches nothing the caller can name.
+    /// Distinct from [`Self::ReadOnly`] on the location axis: a reader of
+    /// inaccessible state clobbers no caller-visible memory at all, so
+    /// loads of module globals stay live across the call. The shape of a
+    /// runtime query that takes no pointer and reports on allocator-private
+    /// bookkeeping.
+    InaccessibleMemRead,
     /// Unknown / not analysed yet — codegen treats this as the
     /// conservative `memory(...)` (everything r/w).
     #[default]
