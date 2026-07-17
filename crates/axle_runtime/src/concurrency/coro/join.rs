@@ -219,9 +219,20 @@ pub unsafe extern "C" fn axle_join_finish(js: *mut u8, threw: i64) {
 ///
 /// None beyond ordinary allocation — `values` is read-only.
 unsafe fn alloc_raw_i64_array(values: &[i64]) -> *mut u8 {
-    let header = axle_common::limits::ARRAY_HEADER_SIZE as usize;
+    use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
+    let header = ARRAY_HEADER_SIZE as usize;
+    // The cap / len words sit at `user_ptr + {CAP,LEN}_OFFSET`; measured from
+    // the allocation base (`user_ptr - header`) that is `header + OFFSET` —
+    // derived from the SSOT constants, never a hand-typed byte offset.
+    let cap_off = (header as i64 + ARRAY_CAP_OFFSET) as usize;
+    let len_off = (header as i64 + ARRAY_LEN_OFFSET) as usize;
     let data = std::mem::size_of_val(values);
-    let total = header + data;
+    // `values` is an existing slice, so `data` cannot overflow `usize`; the
+    // `checked_add` guards the header term defensively and refuses rather than
+    // wrapping to an undersized allocation.
+    let Some(total) = header.checked_add(data) else {
+        return std::ptr::null_mut();
+    };
     // SAFETY: `libc::malloc` with a non-zero size; the header + data bytes
     // are fully initialised below before any reader can observe them.
     let base = unsafe { libc::malloc(total) as *mut u8 };
@@ -229,11 +240,11 @@ unsafe fn alloc_raw_i64_array(values: &[i64]) -> *mut u8 {
         return std::ptr::null_mut();
     }
     // SAFETY: `base` is a fresh `total`-byte allocation; `cap`/`len` each
-    // write one in-bounds `i64` word, and the data words follow at the
-    // user-visible pointer `base + header`.
+    // write one in-bounds `i64` word at their SSOT-derived offset, and the
+    // data words follow at the user-visible pointer `base + header`.
     unsafe {
-        let cap_ptr = base as *mut i64;
-        let len_ptr = base.add(8) as *mut i64;
+        let cap_ptr = base.add(cap_off) as *mut i64;
+        let len_ptr = base.add(len_off) as *mut i64;
         *cap_ptr = values.len() as i64;
         *len_ptr = values.len() as i64;
         let user_ptr = base.add(header) as *mut i64;

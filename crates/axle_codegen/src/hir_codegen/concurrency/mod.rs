@@ -86,6 +86,7 @@
 mod await_op;
 mod coro_create;
 mod join_create;
+mod join_resume;
 mod raw_alloc;
 mod spawn;
 mod spawn_args_layout;

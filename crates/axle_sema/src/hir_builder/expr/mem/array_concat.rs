@@ -96,16 +96,20 @@ pub(crate) fn build_array_concat(
         size: ArraySize::Dynamic,
     };
 
-    // A spread source that is a fresh heap-array rvalue (`makeArray()`, a
-    // nested concat) has no binding, so `drop_insertion` never frees it: the
-    // concat COPIES each slot (`+1` per `Shared<U>` via `copy_inc`) but the
-    // source buffer — and its own `+1`/slot — would leak. Materialise each
-    // such source into a `let` temp so the ordinary `FreeArray` teardown
-    // releases it at scope exit (source `+1`, copy `+1`, source free `-1` ⇒
-    // the result owns `+1`, balanced by its own teardown). Only provably
-    // fresh rvalues are lifted — an existing `let`-local / param / field
-    // source keeps its own single owner and must NOT be re-freed.
-    let temp_decls = materialise_fresh_spread_sources(ctx, &mut segments, span);
+    // A fresh-rvalue operand with no binding leaks the co-owning `+1` codegen
+    // emits for it, because `drop_insertion` never gives it a balancing `-1`:
+    //  - a fresh **spread** source (`makeArray()`, a nested concat) leaks both
+    //    its buffer and each slot's copy `+1`;
+    //  - a fresh **plain** `Shared<U>` element (`new shared Node()`, a call
+    //    returning a new owner) leaks its own copy `+1` — codegen co-owns every
+    //    plain slot with a `RefcountInc` (`copy_inc`), but the temporary has no
+    //    scope-exit `RefcountDec` to match it.
+    // Materialise each such operand into a `let` temp so the ordinary scope
+    // teardown releases it (source/element `+1`, copy `+1`, temp free `-1` ⇒
+    // the result owns `+1`, balanced by its own teardown). Only provably fresh
+    // rvalues are lifted — an existing `let`-local / param / field operand
+    // keeps its own single owner and is left as a genuine copy.
+    let temp_decls = materialise_fresh_owned_operands(ctx, &mut segments, copy_inc.is_some(), span);
 
     let concat = ctx.make_expr(
         span,
@@ -188,22 +192,40 @@ fn is_wrapped_fresh_concat(s: &HirExpr) -> bool {
     )
 }
 
-/// Replace each fresh-rvalue [`HirArraySegment::Spread`] source with a read of
-/// a synthesised `let` temp bound to it, returning the temp declarations (in
-/// segment order). An empty result means no source needed lifting.
-fn materialise_fresh_spread_sources(
+/// `true` when a plain [`HirArraySegment::One`] element is a fresh owned
+/// `Shared<U>` rvalue with no binding — a `new shared` allocation, or a call
+/// that returns a new owner. Codegen co-owns every plain slot with a
+/// `copy_inc` `RefcountInc`; for such a temporary that inc is unbalanced (no
+/// scope-exit `RefcountDec`), so the element is materialised into a `let` temp
+/// whose own teardown dec balances the copy. Caller gates this on the element
+/// type actually being co-owning (`copy_inc.is_some()`). A place-read
+/// (`Local` / `Param` / `Field` / `Index`) is an existing owner and is left as
+/// a genuine copy, balanced by that owner's own scope dec.
+fn plain_element_is_fresh_owned(e: &HirExpr) -> bool {
+    matches!(e.kind, HirExprKind::SharedAlloc(_) | HirExprKind::Call(_))
+}
+
+/// Replace each fresh-rvalue operand — a [`HirArraySegment::Spread`] source
+/// ([`spread_source_is_fresh_rvalue`]) or, when the element type co-owns
+/// (`co_owning_element`), a fresh plain [`HirArraySegment::One`] `Shared<U>`
+/// element ([`plain_element_is_fresh_owned`]) — with a read of a synthesised
+/// `let` temp bound to it, returning the temp declarations (in segment order).
+/// An empty result means no operand needed lifting.
+fn materialise_fresh_owned_operands(
     ctx: &mut LowerCtx,
     segments: &mut [HirArraySegment],
+    co_owning_element: bool,
     span: Span,
 ) -> Vec<HirStmt> {
     let mut decls = Vec::new();
     for seg in segments.iter_mut() {
-        let HirArraySegment::Spread(src) = seg else {
-            continue;
+        // Both variants are named (no wildcard): a new `HirArraySegment` must
+        // force a lift/keep decision here instead of being silently kept.
+        let src = match seg {
+            HirArraySegment::Spread(s) if spread_source_is_fresh_rvalue(s) => s,
+            HirArraySegment::One(e) if co_owning_element && plain_element_is_fresh_owned(e) => e,
+            HirArraySegment::Spread(_) | HirArraySegment::One(_) => continue,
         };
-        if !spread_source_is_fresh_rvalue(src) {
-            continue;
-        }
         let ty = src.ty.clone();
         let id = ctx.alloc_local_id();
         ctx.push_local(id, SPREAD_SRC_TMP_NAME, ty.clone(), span);
