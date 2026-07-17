@@ -48,7 +48,16 @@
 //!   plus [`target::MachineCache`], the per-owner memo that amortises the
 //!   (non-free) LLVM subtarget scrape across same-config builds.
 
-#![forbid(unsafe_code)]
+// `deny` rather than `forbid` so [`builder::FnBuilder`]'s `getelementptr`
+// family can carry the crate's one `#[allow(unsafe_code)]` (see `builder/gep.rs`).
+// inkwell marks `build_gep` / `build_in_bounds_gep` `unsafe` — the in-bounds
+// proof is the caller's and no wrapper can discharge it — so the choice is
+// where that `unsafe` lives: in one audited module here, or re-derived at every
+// back-end call site that needs pointer arithmetic. Centralising it is what
+// `unsafe` encapsulation is for, and it lets the guarded builder be the whole
+// IR surface with no exception carved out of it. No other module may repeat
+// the `allow`.
+#![deny(unsafe_code)]
 
 pub mod builder;
 pub mod builtins;
