@@ -21,7 +21,7 @@
 //! miscompiles — so the soundness lives wholly in the sema proof this
 //! module transcribes.
 
-use crate::hir_codegen::ctx::attr;
+use axle_codegen_kernel::{apply_param_attr, AttrKind};
 use axle_hir::HirParameter;
 use inkwell::context::Context;
 use inkwell::types::BasicTypeEnum;
@@ -46,15 +46,15 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
             continue;
         }
         if p.abi_attrs.readonly {
-            attr::api::add_param_enum(context, llvm_fn, i, attr::names::PARAM_READONLY);
+            apply_param_attr(context, llvm_fn, AttrKind::ReadonlyParam, i as u32);
         }
         // `writeonly` is mutually exclusive with `readonly` in sema, so
         // the two `if`s never both fire.
         if p.abi_attrs.writeonly {
-            attr::api::add_param_enum(context, llvm_fn, i, attr::names::PARAM_WRITEONLY);
+            apply_param_attr(context, llvm_fn, AttrKind::WriteonlyParam, i as u32);
         }
         if p.abi_attrs.nocapture {
-            attr::api::add_param_enum(context, llvm_fn, i, attr::names::PARAM_NOCAPTURE);
+            apply_param_attr(context, llvm_fn, AttrKind::CapturesNone, i as u32);
         }
     }
 }

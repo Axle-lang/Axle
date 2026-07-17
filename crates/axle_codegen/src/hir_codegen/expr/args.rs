@@ -123,13 +123,13 @@ fn assume_nonneg_if_stamped<'ctx>(
     if lo < 0 {
         return Ok(());
     }
-    let lo_const = int_ty.const_int(lo as u64, false);
+    let lo_const = cg.ir().const_int_of(int_ty, lo as u64, false);
     let ge = cg
         .ir()
         .int_compare(IntPredicate::SGE, iv, lo_const, labels::LL_IDX_NONNEG)?;
     assume::emit_assume(cg, ge)?;
     if hi != POS_INF {
-        let hi_const = int_ty.const_int(hi as u64, false);
+        let hi_const = cg.ir().const_int_of(int_ty, hi as u64, false);
         let le =
             cg.ir()
                 .int_compare(IntPredicate::SLE, iv, hi_const, labels::LL_IDX_UPPER_BOUND)?;

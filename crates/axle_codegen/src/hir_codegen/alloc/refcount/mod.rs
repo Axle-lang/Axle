@@ -405,7 +405,7 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     // the hot dec path. The `RuntimeErrorGuard` profile `(1, 1000)` puts
     // the weight on the false (continue) edge — the same cold-when-true
     // shape the inc/dec overflow guards in this file already carry.
-    branch_weights::attach(cg.context, drop_br, BranchProfile::RuntimeErrorGuard);
+    branch_weights::attach(cg.context, drop_br, BranchProfile::RuntimeErrorGuard)?;
 
     cg.ir().position(drop_bb);
     // Acquire fence on the last-drop edge, mirroring the runtime's

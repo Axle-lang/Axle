@@ -14,7 +14,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::optimization::fast_math;
 use crate::labels;
-use axle_codegen_kernel::expect_vector;
+use axle_codegen_kernel::{expect_vector, get_or_declare_fn};
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorShape};
 use inkwell::types::VectorType;
@@ -85,10 +85,8 @@ fn emit_llvm_fma<'ctx, 'hir>(
     let intrinsic_name = labels::ll_fma_intrinsic(inputs.shape.lanes, inputs.shape.elem.bit_tag());
     let module = &cg.mcg.module;
     let vec_ty = inputs.vec_ty;
-    let func = module.get_function(&intrinsic_name).unwrap_or_else(|| {
-        let fty = vec_ty.fn_type(&[vec_ty.into(), vec_ty.into(), vec_ty.into()], false);
-        module.add_function(&intrinsic_name, fty, None)
-    });
+    let fty = vec_ty.fn_type(&[vec_ty.into(), vec_ty.into(), vec_ty.into()], false);
+    let func = get_or_declare_fn(module, &intrinsic_name, fty)?;
     let metadata: [BasicMetadataValueEnum<'ctx>; 3] =
         [inputs.a.into(), inputs.b.into(), inputs.c.into()];
     let call = cg.ir().call(func, &metadata, labels::LL_VEC_FMA)?;

@@ -266,7 +266,7 @@ fn emit_bump_check<'ctx, 'hir>(
     let br = cg.ir().cond_br(fits, fast, slow)?;
     // The branch is built on `fits` — true is the hot in-chunk path — so
     // the exhaustion profile lands inverted.
-    branch_weights::attach_flipped(cg.context, br, BranchProfile::ArenaChunkExhausted);
+    branch_weights::attach_flipped(cg.context, br, BranchProfile::ArenaChunkExhausted)?;
 
     Ok(AllocSites {
         aligned,
@@ -286,7 +286,7 @@ fn emit_fast_path<'ctx, 'hir>(
 ) -> Result<(BasicBlock<'ctx>, PointerValue<'ctx>), CodegenError> {
     let ptr_ty = cg.opaque_ptr_type();
     let i8_ty = cg.context.i8_type();
-    let assume_fn = intr_assume(cg.context, &cg.mcg.module);
+    let assume_fn = intr_assume(cg.context, &cg.mcg.module)?;
     cg.ir().position(sites.fast);
     let base = expect_ptr(
         cg.ir().load(

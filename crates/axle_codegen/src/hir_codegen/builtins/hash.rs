@@ -46,10 +46,9 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels::{self, LL_HASH_SEED_HI, LL_HASH_SEED_LO};
-use axle_codegen_kernel::{expect_int, expect_ptr};
+use axle_codegen_kernel::{expect_int, expect_ptr, get_or_create_internal_global};
 use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
 use axle_hir::{HirExpr, HirType};
-use inkwell::module::Linkage;
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{BasicValueEnum, GlobalValue};
 
@@ -108,13 +107,15 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
 /// at module load. The actual process-random value is written by
 /// [`emit_hash_seed_init`] from `main`'s prologue.
 fn hash_seed_global<'ctx>(cg: &ProgramCodegen<'ctx, '_>, name: &str) -> GlobalValue<'ctx> {
-    if let Some(g) = cg.mcg.module.get_global(name) {
-        return g;
-    }
     let i64_ty = cg.context.i64_type();
-    let g = cg.mcg.module.add_global(i64_ty, None, name);
-    g.set_linkage(Linkage::Internal);
-    g.set_initializer(&i64_ty.const_zero());
+    let g = get_or_create_internal_global(&cg.mcg.module, name, i64_ty.into());
+    // The kernel leaves a freshly-created global without an initializer (an
+    // external declaration); install the zero initializer on that first
+    // creation so the seed lands in `.bss` and is set from `main`'s prologue.
+    // A pre-existing global already carries it — leave it untouched.
+    if g.get_initializer().is_none() {
+        g.set_initializer(&i64_ty.const_zero());
+    }
     g
 }
 
@@ -166,41 +167,28 @@ fn inline_mix_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
     let (k0, k1) = load_hash_key(cg)?;
     let k0 = expect_int(k0, "hash seed lo (k0) is i64")?;
     let k1 = expect_int(k1, "hash seed hi (k1) is i64")?;
     let x = expect_int(v, "hash_key integer key is i64")?;
     // SplitMix64: h = x ^ k0; mix two times; finaliser xor-shift.
     let h0 = cg.ir().xor(x, k0, labels::LL_NOOP)?;
-    let c1 = i64_ty.const_int(SPLITMIX64_MUL1, false);
+    let c1 = cg.ir().const_u64(SPLITMIX64_MUL1);
+    let s1 = cg.ir().const_u64(SPLITMIX64_SHIFT1);
     let h1 = {
-        let shifted = cg.ir().right_shift(
-            h0,
-            i64_ty.const_int(SPLITMIX64_SHIFT1, false),
-            false,
-            labels::LL_NOOP,
-        )?;
+        let shifted = cg.ir().right_shift(h0, s1, false, labels::LL_NOOP)?;
         let xored = cg.ir().xor(h0, shifted, labels::LL_NOOP)?;
         cg.ir().int_mul(xored, c1, labels::LL_NOOP)?
     };
-    let c2 = i64_ty.const_int(SPLITMIX64_MUL2, false);
+    let c2 = cg.ir().const_u64(SPLITMIX64_MUL2);
+    let s2 = cg.ir().const_u64(SPLITMIX64_SHIFT2);
     let h2 = {
-        let shifted = cg.ir().right_shift(
-            h1,
-            i64_ty.const_int(SPLITMIX64_SHIFT2, false),
-            false,
-            labels::LL_NOOP,
-        )?;
+        let shifted = cg.ir().right_shift(h1, s2, false, labels::LL_NOOP)?;
         let xored = cg.ir().xor(h1, shifted, labels::LL_NOOP)?;
         cg.ir().int_mul(xored, c2, labels::LL_NOOP)?
     };
-    let shifted = cg.ir().right_shift(
-        h2,
-        i64_ty.const_int(SPLITMIX64_SHIFT3, false),
-        false,
-        labels::LL_NOOP,
-    )?;
+    let s3 = cg.ir().const_u64(SPLITMIX64_SHIFT3);
+    let shifted = cg.ir().right_shift(h2, s3, false, labels::LL_NOOP)?;
     let h3 = cg.ir().xor(h2, shifted, labels::LL_NOOP)?;
     // Mask the bijection's output with the independent high key so a
     // single observed hash can't be inverted back to k0.

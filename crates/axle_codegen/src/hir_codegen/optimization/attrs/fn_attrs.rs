@@ -10,7 +10,7 @@
 //! LLVM enum attribute. Sema owns the inline decision; codegen reads
 //! the stamped hint and never inspects the function body.
 
-use crate::hir_codegen::ctx::attr;
+use axle_codegen_kernel::{apply_fn_attr, AttrKind};
 use axle_hir::{HirFunction, InlineHint};
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
@@ -25,7 +25,7 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
     f: &HirFunction,
 ) {
     if matches!(f.inline_hint, InlineHint::Hint) {
-        attr::api::add_fn_enum(context, llvm_fn, attr::names::FN_INLINEHINT);
+        apply_fn_attr(context, llvm_fn, AttrKind::Inlinehint);
     }
 }
 

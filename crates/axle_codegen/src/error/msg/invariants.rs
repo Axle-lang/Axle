@@ -337,12 +337,6 @@ pub const FOR_OF_RANGE_INDUCTION_UNBOUND: &str =
 pub const FOR_OF_RANGE_ELEM_NOT_INTEGER: &str =
     "for_of_range: range element type is not an integer — sema's hir_checks::range_check (E0518) must reject a floating-point for-of range before codegen";
 
-/// `set_metadata` for `!llvm.loop` failed — wraps the inkwell error
-/// so the diagnostic carries the underlying cause.
-pub fn set_metadata_loop_failed(e: impl std::fmt::Display) -> String {
-    format!("set_metadata for !llvm.loop failed: {}", e)
-}
-
 // ── `abs` builtin invariants — `hir_codegen::builtins::emit_abs` ─────────
 //
 // Sema's `transforms::abs_idiom` synthesises `Call(Builtin(abs), [Mod])`

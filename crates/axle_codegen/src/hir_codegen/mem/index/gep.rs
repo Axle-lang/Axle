@@ -245,7 +245,7 @@ fn load_dynamic_array_len<'ctx, 'hir>(
         labels::LL_IDX_LEN_GEP,
     )?;
     let len_loaded = cg.ir().load(i64_ty, len_gep, labels::LL_IDX_LEN_LOAD)?;
-    invariant_md::attach_to_load_value(cg.context, len_loaded);
+    invariant_md::attach_to_load_value(cg.context, len_loaded)?;
     Ok(expect_int(
         len_loaded,
         "dynamic array length loads as an i64",

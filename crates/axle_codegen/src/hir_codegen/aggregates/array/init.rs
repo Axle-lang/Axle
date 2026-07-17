@@ -7,6 +7,7 @@ use inkwell::values::BasicValueEnum;
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::expect_array_type;
 
 /// Lower an `[a, b, c]` array literal: alloca the `[N x T]`, store each
 /// element into its slot, and load the aggregate back as the value.
@@ -19,7 +20,7 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
     let llvm_ty = cg.mcg.type_mapper.map(array_ty)?;
     let alloca = cg.build_entry_alloca(llvm_ty, labels::LL_ARRAY_ALLOCA)?;
 
-    let arr_ty = llvm_ty.into_array_type();
+    let arr_ty = expect_array_type(llvm_ty, "an array literal lowers to an [N x T] array")?;
     // Sema derives an `[a, b, c]` literal's `Static(N)` from its element
     // count, so `array_ty`'s stamped `N` equals `elements.len()`. The
     // `[0, i]` GEP + store below rely on that equality for in-bounds

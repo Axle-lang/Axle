@@ -6,6 +6,7 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use axle_codegen_kernel::{expect_float_type, expect_int_type};
 use axle_hir::HirType;
 use inkwell::values::BasicValueEnum;
 
@@ -27,16 +28,22 @@ pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
         return Ok(v);
     }
     match target {
-        HirType::F32 | HirType::F64 => coerce_to_float(cg, v, target_ll.into_float_type()),
+        HirType::F32 | HirType::F64 => coerce_to_float(
+            cg,
+            v,
+            expect_float_type(target_ll, "numeric coercion float target is a float type")?,
+        ),
         // `Char` lowers to `i32`, so it reconciles widths through the
         // integer path exactly like the `I*` scalars. Without this arm a
         // mixed-width `char`/`int` op (e.g. an i32 literal not yet widened)
         // would feed `build_int_*` two different widths — valid IR text
         // but a bitcode-reader reject (same failure the bitwise note in
         // `ops::bit` documents).
-        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 | HirType::Char => {
-            coerce_to_int(cg, v, target_ll.into_int_type())
-        }
+        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 | HirType::Char => coerce_to_int(
+            cg,
+            v,
+            expect_int_type(target_ll, "numeric coercion int target is an integer type")?,
+        ),
         // Non-numeric target — leave untouched; the later `into_*_value`
         // dispatch will surface the mismatch.
         _ => Ok(v),

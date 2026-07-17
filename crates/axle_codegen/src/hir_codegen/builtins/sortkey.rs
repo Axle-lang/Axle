@@ -75,7 +75,7 @@ pub(super) fn lower_sort_key<'ctx, 'hir>(
         // Non-radix operand: dead code (the radix body is never called for
         // this `T`). A neutral `0` keeps it compilable; the value is never
         // observed. See the module doc.
-        _ => Ok(cg.context.i64_type().const_zero().into()),
+        _ => Ok(cg.ir().const_i64(0).into()),
     }
 }
 
@@ -89,7 +89,7 @@ fn signed_int_key<'ctx, 'hir>(
     let wide = cg
         .ir()
         .int_s_extend_or_bit_cast(a, i64_ty, labels::LL_NOOP)?;
-    let sign_bit = i64_ty.const_int(1u64 << 63, false);
+    let sign_bit = cg.ir().const_u64(1u64 << 63);
     Ok(cg.ir().xor(wide, sign_bit, labels::LL_NOOP)?.into())
 }
 
@@ -122,7 +122,7 @@ fn float64_key<'ctx, 'hir>(
     let is_nan = cg
         .ir()
         .float_compare(FloatPredicate::UNO, f, f, labels::LL_NOOP)?;
-    let all_ones = i64_ty.const_all_ones();
+    let all_ones = cg.ir().const_all_ones(i64_ty);
     let key = cg
         .ir()
         .select(is_nan, all_ones, transformed, labels::LL_NOOP)?;
@@ -146,7 +146,7 @@ fn float32_key<'ctx, 'hir>(
         .float_compare(FloatPredicate::UNO, f, f, labels::LL_NOOP)?;
     // f32 keys live in the low 32 bits, so a NaN maps to `0xFFFF_FFFF` to
     // stay the largest among them.
-    let nan_key = i64_ty.const_int(0xFFFF_FFFF, false);
+    let nan_key = cg.ir().const_u64(0xFFFF_FFFF);
     let key = cg.ir().select(is_nan, nan_key, wide, labels::LL_NOOP)?;
     Ok(key)
 }
@@ -160,11 +160,11 @@ fn order_preserving<'ctx, 'hir>(
     sign_pos: u64,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let ty = bits.get_type();
-    let shift = ty.const_int(sign_pos, false);
+    let shift = cg.ir().const_int_of(ty, sign_pos, false);
     // Arithmetic shift: all-ones when the sign bit is set (negative), all
     // zeros otherwise.
     let spread = cg.ir().right_shift(bits, shift, true, labels::LL_NOOP)?;
-    let sign_bit = ty.const_int(1u64 << sign_pos, false);
+    let sign_bit = cg.ir().const_int_of(ty, 1u64 << sign_pos, false);
     let mask = cg.ir().or(spread, sign_bit, labels::LL_NOOP)?;
     Ok(cg.ir().xor(bits, mask, labels::LL_NOOP)?)
 }

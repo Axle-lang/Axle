@@ -24,7 +24,7 @@
 //! (`param_abi_attrs::derive`) must stop setting `noundef` for it —
 //! this emission site trusts that decision and does not re-check it.
 
-use crate::hir_codegen::ctx::attr;
+use axle_codegen_kernel::{apply_param_attr, AttrKind};
 use axle_hir::HirParameter;
 use inkwell::context::Context;
 use inkwell::types::BasicTypeEnum;
@@ -44,10 +44,10 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
         let is_ptr = matches!(param_value.get_type(), BasicTypeEnum::PointerType(_));
 
         if is_ptr && p.abi_attrs.nonnull {
-            attr::api::add_param_enum(context, llvm_fn, i, attr::names::PARAM_NONNULL);
+            apply_param_attr(context, llvm_fn, AttrKind::Nonnull, i as u32);
         }
         if p.abi_attrs.noundef {
-            attr::api::add_param_enum(context, llvm_fn, i, attr::names::PARAM_NOUNDEF);
+            apply_param_attr(context, llvm_fn, AttrKind::Noundef, i as u32);
         }
     }
 }

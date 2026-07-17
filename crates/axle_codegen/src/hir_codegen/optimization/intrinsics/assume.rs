@@ -19,6 +19,7 @@
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::get_or_declare_fn;
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{FunctionValue, IntValue};
@@ -32,17 +33,19 @@ const INTR_ASSUME: &str = labels::LL_INTR_ASSUME;
 /// emission (e.g. `alloc/arena_inline.rs`) can route through the
 /// shared declaration and avoid emitting two `declare` lines per
 /// module.
+///
+/// # Errors
+/// Surfaces the kernel's [`get_or_declare_fn`] drift error (mapped to
+/// `CodegenError`) if `@llvm.assume` is already declared on the module
+/// with a signature other than `void(i1)`.
 pub(in crate::hir_codegen) fn intr_assume<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
-) -> FunctionValue<'ctx> {
-    if let Some(f) = module.get_function(INTR_ASSUME) {
-        return f;
-    }
+) -> Result<FunctionValue<'ctx>, CodegenError> {
     let i1_ty = context.bool_type();
     let void_ty = context.void_type();
     let fn_ty = void_ty.fn_type(&[i1_ty.into()], false);
-    module.add_function(INTR_ASSUME, fn_ty, None)
+    Ok(get_or_declare_fn(module, INTR_ASSUME, fn_ty)?)
 }
 
 /// Emit `call void @llvm.assume(i1 %cond)` at the builder's
@@ -60,7 +63,7 @@ pub(in crate::hir_codegen) fn emit_assume<'ctx, 'hir>(
     if matches!(cond.get_zero_extended_constant(), Some(1)) {
         return Ok(());
     }
-    let assume_fn = intr_assume(cg.context, &cg.mcg.module);
+    let assume_fn = intr_assume(cg.context, &cg.mcg.module)?;
     cg.ir().call(assume_fn, &[cond.into()], labels::LL_NOOP)?;
     Ok(())
 }

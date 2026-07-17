@@ -337,14 +337,15 @@ fn emit_signed_div_guard<'ctx, 'hir>(
 
     let int_ty = l.get_type();
     let zero = int_ty.const_zero();
-    let neg_one = int_ty.const_all_ones();
+    let neg_one = cg.ir().const_all_ones(int_ty);
     let width = int_ty.get_bit_width();
     // INT_MIN as a width-correct constant (sign bit set, rest clear).
-    // `const_int_arbitrary_precision` would be cleaner but
-    // `const_int(0x8000…, false)` works for every supported width and
-    // matches LLVM's IntegerType layout. The bit pattern is the shared
-    // `HirType::int_min_u64` so the scalar and vector guards agree.
-    let int_min = int_ty.const_int(axle_hir::HirType::int_min_u64(width), false);
+    // `const_int_of(int_ty, 0x8000…, false)` works for every supported
+    // width and matches LLVM's IntegerType layout. The bit pattern is the
+    // shared `HirType::int_min_u64` so the scalar and vector guards agree.
+    let int_min = cg
+        .ir()
+        .const_int_of(int_ty, axle_hir::HirType::int_min_u64(width), false);
 
     let r_is_zero = cg
         .ir()

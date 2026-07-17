@@ -308,7 +308,7 @@ fn match_int_eq<'ctx, 'hir>(
         scrutinee,
         "match literal-arm scrutinee lowers to an integer",
     )?;
-    let lit = sv.get_type().const_int(value, signed);
+    let lit = cg.ir().const_int_of(sv.get_type(), value, signed);
     cg.ir()
         .int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
         .map_err(Into::into)

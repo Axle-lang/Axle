@@ -12,6 +12,7 @@ use crate::hir_codegen::optimization::param_attrs::{
 };
 use crate::hir_codegen::optimization::{fn_attrs, inline_hint, return_attrs, runtime_attrs};
 use crate::hir_codegen::ProgramCodegen;
+use axle_codegen_kernel::{apply_fn_attr, apply_fn_memory_effect, apply_fn_string, AttrKind};
 use axle_hir::{HirFunction, HirType};
 
 /// Register the LLVM function for a `HirFunction`. Stores the
@@ -153,7 +154,7 @@ fn apply_target_attrs<'ctx, 'hir>(
     llvm_fn: inkwell::values::FunctionValue<'ctx>,
 ) {
     if let Some(cpu) = &cg.opts.target_cpu {
-        attr::api::add_fn_string(
+        apply_fn_string(
             cg.context,
             llvm_fn,
             axle_codegen_kernel::LL_ATTR_TARGET_CPU,
@@ -161,7 +162,7 @@ fn apply_target_attrs<'ctx, 'hir>(
         );
     }
     if let Some(feats) = &cg.opts.target_features {
-        attr::api::add_fn_string(
+        apply_fn_string(
             cg.context,
             llvm_fn,
             axle_codegen_kernel::LL_ATTR_TARGET_FEATURES,
@@ -188,10 +189,10 @@ fn apply_purity_attrs<'ctx, 'hir>(
         return;
     };
     if info.no_free {
-        attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_NOFREE);
+        apply_fn_attr(cg.context, llvm_fn, AttrKind::Nofree);
     }
     if info.no_sync {
-        attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_NOSYNC);
+        apply_fn_attr(cg.context, llvm_fn, AttrKind::Nosync);
     }
     // Project the typed `memory(...)` summary onto LLVM 18's
     // structured `memory` attribute. The legacy `readnone` /
@@ -202,15 +203,17 @@ fn apply_purity_attrs<'ctx, 'hir>(
     // `MemoryEffect` directly and packs the location/access bits
     // like `MemoryEffects::toIntValue` — `InaccessibleMem` /
     // `Unknown` no-op (default = full r/w, the conservative shape).
-    attr::api::add_fn_memory_effect(cg.context, llvm_fn, info.memory_effect);
+    if let Some(spec) = attr::api::memory_effect_spec(info.memory_effect) {
+        apply_fn_memory_effect(cg.context, llvm_fn, spec);
+    }
     // Termination flags drive `willreturn` / `mustprogress`. Filled
     // by `analysis::termination`.
     if let Some(term) = cg.hir.termination.get(&f.id) {
         if term.will_return {
-            attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_WILLRETURN);
+            apply_fn_attr(cg.context, llvm_fn, AttrKind::Willreturn);
         }
         if term.must_progress {
-            attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_MUSTPROGRESS);
+            apply_fn_attr(cg.context, llvm_fn, AttrKind::Mustprogress);
         }
     }
 }
@@ -259,7 +262,7 @@ fn apply_cold_attr<'ctx, 'hir>(
         return;
     }
     if cg.hir.cold_functions.contains(&f.id) {
-        attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_COLD);
+        apply_fn_attr(cg.context, llvm_fn, AttrKind::Cold);
     }
 }
 
@@ -289,11 +292,11 @@ fn apply_nounwind_if_pure<'ctx, 'hir>(
     f: &HirFunction,
 ) {
     if f.is_native {
-        attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_NOUNWIND);
+        apply_fn_attr(cg.context, llvm_fn, AttrKind::Nounwind);
         return;
     }
     if cg.callee_may_throw(f.id) {
         return;
     }
-    attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_NOUNWIND);
+    apply_fn_attr(cg.context, llvm_fn, AttrKind::Nounwind);
 }

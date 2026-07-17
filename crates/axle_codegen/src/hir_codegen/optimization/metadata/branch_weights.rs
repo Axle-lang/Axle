@@ -12,6 +12,8 @@
 //! hot". Sites whose physical branch is built on `is_null` (true =
 //! null = cold) attach via [`attach_flipped`].
 
+use crate::error::CodegenError;
+use axle_codegen_kernel::{branch_weights_node, kind_id, set_metadata};
 use axle_common::abi::llvm_md;
 use inkwell::context::Context;
 use inkwell::values::InstructionValue;
@@ -71,29 +73,32 @@ impl BranchProfile {
 }
 
 /// Attach the `!prof` metadata node corresponding to `profile` onto
-/// `branch_inst` (a conditional `br`). Silently no-ops if LLVM's
-/// metadata layer rejects the attachment (e.g. the instruction is
-/// no longer a terminator); errors are non-fatal — the branch stays
-/// valid, just unannotated.
+/// `branch_inst` (a conditional `br`).
+///
+/// # Errors
+/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach<'ctx>(
     context: &'ctx Context,
     branch_inst: InstructionValue<'ctx>,
     profile: BranchProfile,
-) {
+) -> Result<(), CodegenError> {
     let (taken, not_taken) = profile.weights();
-    stamp(context, branch_inst, taken, not_taken);
+    stamp(context, branch_inst, taken, not_taken)
 }
 
 /// Like [`attach`] but with the (true, false) weights swapped. Used
 /// at sites whose conditional was built on the inverse predicate
 /// (e.g. `is_null` where `cond=true` is the cold null path).
+///
+/// # Errors
+/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_flipped<'ctx>(
     context: &'ctx Context,
     branch_inst: InstructionValue<'ctx>,
     profile: BranchProfile,
-) {
+) -> Result<(), CodegenError> {
     let (taken, not_taken) = profile.weights();
-    stamp(context, branch_inst, not_taken, taken);
+    stamp(context, branch_inst, not_taken, taken)
 }
 
 fn stamp<'ctx>(
@@ -101,15 +106,14 @@ fn stamp<'ctx>(
     branch_inst: InstructionValue<'ctx>,
     taken: u32,
     not_taken: u32,
-) {
-    let i32_ty = context.i32_type();
-    let weights_node = context.metadata_node(&[
-        context.metadata_string(llvm_md::BRANCH_WEIGHTS).into(),
-        i32_ty.const_int(taken as u64, false).into(),
-        i32_ty.const_int(not_taken as u64, false).into(),
-    ]);
-    let kind = context.get_kind_id(llvm_md::KIND_PROF);
-    branch_inst.set_metadata(weights_node, kind).ok();
+) -> Result<(), CodegenError> {
+    let weights_node = branch_weights_node(context, taken, not_taken);
+    set_metadata(
+        branch_inst,
+        kind_id(context, llvm_md::KIND_PROF),
+        weights_node,
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

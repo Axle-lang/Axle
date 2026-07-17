@@ -15,14 +15,14 @@ pub(in crate::hir_codegen) fn lower_int<'ctx, 'hir>(
     value: i64,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let int_ty = match ty {
-        HirType::I8 => cg.context.i8_type(),
-        HirType::I16 => cg.context.i16_type(),
-        HirType::I32 => cg.context.i32_type(),
-        HirType::I64 => cg.context.i64_type(),
+    let konst = match ty {
+        HirType::I8 => cg.ir().const_i8(value),
+        HirType::I16 => cg.ir().const_i16(value),
+        HirType::I32 => cg.ir().const_i32(value),
+        HirType::I64 => cg.ir().const_i64(value),
         other => return Err(internal_err(msg::int_literal_non_integer_type(other))),
     };
-    Ok(int_ty.const_int(value as u64, true).into())
+    Ok(konst.into())
 }
 
 pub(in crate::hir_codegen) fn lower_float<'ctx, 'hir>(
@@ -43,7 +43,7 @@ pub(in crate::hir_codegen) fn lower_bool<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     value: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Ok(cg.context.bool_type().const_int(value as u64, false).into())
+    Ok(cg.const_bool(value).into())
 }
 
 /// `CharLiteral` → an `i32` constant (Axle `char` is a Unicode scalar).
@@ -51,12 +51,15 @@ pub(in crate::hir_codegen) fn lower_char<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     value: char,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Ok(cg.context.i32_type().const_int(value as u64, false).into())
+    Ok(cg
+        .ir()
+        .const_int_of(cg.context.i32_type(), value as u64, false)
+        .into())
 }
 
 /// `NullLiteral` → a null opaque pointer.
 pub(in crate::hir_codegen) fn lower_null<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Ok(cg.opaque_ptr_type().const_null().into())
+    Ok(cg.ir().const_null().into())
 }

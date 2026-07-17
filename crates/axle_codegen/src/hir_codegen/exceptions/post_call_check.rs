@@ -68,7 +68,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     // for the polling model — without the hint, the branch
     // predictor + block reordering treat the two edges as equally
     // likely.
-    branch_weights::attach(cg.context, branch_inst, BranchProfile::ExceptionUnwind);
+    branch_weights::attach(cg.context, branch_inst, BranchProfile::ExceptionUnwind)?;
 
     // Unwind path.
     cg.ir().position(unwind_bb);

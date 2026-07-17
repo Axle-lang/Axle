@@ -59,25 +59,23 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     let tag_ptr = tag_pointer(cg, recv_class, recv_ptr)?;
     let i32_ty = cg.context.i32_type();
     let tag_loaded = cg.ir().load(i32_ty, tag_ptr, labels::LL_RTTI_TAG_LOAD)?;
-    range_md::attach_tag_range(cg.context, tag_loaded, cg.hir.types.len() as u64);
-    invariant_md::attach_to_load_value(cg.context, tag_loaded);
+    range_md::attach_tag_range(cg.context, tag_loaded, cg.hir.types.len() as u64)?;
+    invariant_md::attach_to_load_value(cg.context, tag_loaded)?;
     let tag = expect_int(tag_loaded, "RTTI receiver __type_id loads as an i32")?;
 
     let accept = accept_set(cg, against);
     let mut result: Option<IntValue<'ctx>> = None;
     for id in accept {
-        let cmp = cg.ir().int_compare(
-            IntPredicate::EQ,
-            tag,
-            i32_ty.const_int(id.0 as u64, false),
-            labels::LL_RTTI_IS_CHECK,
-        )?;
+        let case = cg.ir().const_int_of(i32_ty, id.0 as u64, false);
+        let cmp = cg
+            .ir()
+            .int_compare(IntPredicate::EQ, tag, case, labels::LL_RTTI_IS_CHECK)?;
         result = Some(match result {
             None => cmp,
             Some(prev) => cg.ir().or(prev, cmp, labels::LL_RTTI_IS_CHECK)?,
         });
     }
-    let bool_result = result.unwrap_or_else(|| cg.context.bool_type().const_int(0, false));
+    let bool_result = result.unwrap_or_else(|| cg.const_bool(false));
     Ok(bool_result.into())
 }
 

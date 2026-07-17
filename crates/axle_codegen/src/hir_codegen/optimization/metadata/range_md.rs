@@ -14,6 +14,8 @@
 //! Bounds-driven integer ranges ride on the same `attach_int_range`
 //! builder once `bounds::infer` data reaches load sites.
 
+use crate::error::CodegenError;
+use axle_codegen_kernel::{kind_id, md_node, set_metadata};
 use axle_common::abi::llvm_md;
 use axle_hir::HirType;
 use inkwell::context::Context;
@@ -36,20 +38,23 @@ const CHAR_RANGE_HI_EXCLUSIVE: u64 = 0x0011_0000;
 /// used by the load; an endpoint that doesn't is dropped to a no-op
 /// (see the width guard below) rather than silently truncated by
 /// `const_int` into a degenerate / poison range.
+///
+/// # Errors
+/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_int_range<'ctx>(
     context: &'ctx Context,
     inst: InstructionValue<'ctx>,
     bit_width: u32,
     lo: u64,
     hi_exclusive: u64,
-) {
+) -> Result<(), CodegenError> {
     // inkwell 0.9 took `bit_width: NonZeroU32` and returns
     // `Result<IntType, &str>`. The width is sema-pinned at the call
     // site (only `i1`/`i8`/`i16`/`i32`/`i64` reach here), so the
     // unwrap path is unreachable in practice; surface as a no-op
     // attach-failure rather than a panic.
     let Some(nz_bits) = std::num::NonZeroU32::new(bit_width) else {
-        return;
+        return Ok(());
     };
     // Defensive: `const_int` silently truncates an out-of-width value,
     // which can fold a `!range` into an empty/poison interval that LLVM
@@ -60,17 +65,17 @@ pub(in crate::hir_codegen) fn attach_int_range<'ctx>(
     if bit_width < 64 {
         let representable = 1u64 << bit_width;
         if lo >= representable || hi_exclusive > representable {
-            return;
+            return Ok(());
         }
     }
     let Ok(int_ty) = context.custom_width_int_type(nz_bits) else {
-        return;
+        return Ok(());
     };
     let lo_md = int_ty.const_int(lo, false);
     let hi_md = int_ty.const_int(hi_exclusive, false);
-    let node = context.metadata_node(&[lo_md.into(), hi_md.into()]);
-    let kind = context.get_kind_id(llvm_md::KIND_RANGE);
-    inst.set_metadata(node, kind).ok();
+    let node = md_node(context, &[lo_md.into(), hi_md.into()]);
+    set_metadata(inst, kind_id(context, llvm_md::KIND_RANGE), node)?;
+    Ok(())
 }
 
 /// Attach the `!range` metadata implied by `hir_ty` to the load that
@@ -86,31 +91,30 @@ pub(in crate::hir_codegen) fn attach_int_range<'ctx>(
 ///
 /// No-op when `value` isn't a Load instruction at the expected
 /// storage width (constants, already-narrowed values, etc.).
+///
+/// # Errors
+/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_for_hir_load<'ctx>(
     context: &'ctx Context,
     value: BasicValueEnum<'ctx>,
     hir_ty: &HirType,
-) {
+) -> Result<(), CodegenError> {
     match hir_ty {
-        HirType::Bool => {
-            attach_fixed_range(
-                context,
-                value,
-                BOOL_STORAGE_WIDTH,
-                0,
-                BOOL_RANGE_HI_EXCLUSIVE,
-            );
-        }
-        HirType::Char => {
-            attach_fixed_range(
-                context,
-                value,
-                CHAR_STORAGE_WIDTH,
-                0,
-                CHAR_RANGE_HI_EXCLUSIVE,
-            );
-        }
-        _ => {}
+        HirType::Bool => attach_fixed_range(
+            context,
+            value,
+            BOOL_STORAGE_WIDTH,
+            0,
+            BOOL_RANGE_HI_EXCLUSIVE,
+        ),
+        HirType::Char => attach_fixed_range(
+            context,
+            value,
+            CHAR_STORAGE_WIDTH,
+            0,
+            CHAR_RANGE_HI_EXCLUSIVE,
+        ),
+        _ => Ok(()),
     }
 }
 
@@ -125,20 +129,20 @@ fn attach_fixed_range<'ctx>(
     expected_bits: u32,
     lo: u64,
     hi_exclusive: u64,
-) {
+) -> Result<(), CodegenError> {
     let BasicValueEnum::IntValue(iv) = value else {
-        return;
+        return Ok(());
     };
     if iv.get_type().get_bit_width() != expected_bits {
-        return;
+        return Ok(());
     }
     let Some(inst) = iv.as_instruction() else {
-        return;
+        return Ok(());
     };
     if inst.get_opcode() != inkwell::values::InstructionOpcode::Load {
-        return;
+        return Ok(());
     }
-    attach_int_range(context, inst, expected_bits, lo, hi_exclusive);
+    attach_int_range(context, inst, expected_bits, lo, hi_exclusive)
 }
 
 /// Stamp `!range !{ iN 0, iN n_variants }` onto the load that
@@ -159,23 +163,26 @@ fn attach_fixed_range<'ctx>(
 /// range is therefore skipped entirely when the endpoint is not
 /// representable; the type already constrains the tag and the
 /// missing hint only forgoes a redundant-check elimination.
+///
+/// # Errors
+/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_tag_range<'ctx>(
     context: &'ctx Context,
     value: BasicValueEnum<'ctx>,
     n_variants: u64,
-) {
+) -> Result<(), CodegenError> {
     if n_variants == 0 {
-        return;
+        return Ok(());
     }
     let BasicValueEnum::IntValue(iv) = value else {
-        return;
+        return Ok(());
     };
     let bit_width = iv.get_type().get_bit_width();
     let Some(inst) = iv.as_instruction() else {
-        return;
+        return Ok(());
     };
     if inst.get_opcode() != inkwell::values::InstructionOpcode::Load {
-        return;
+        return Ok(());
     }
     // Number of values representable in `bit_width` (`2^bit_width`).
     // The exclusive endpoint `n_variants` must be < this count to be
@@ -186,10 +193,10 @@ pub(in crate::hir_codegen) fn attach_tag_range<'ctx>(
     if bit_width < 64 {
         let representable = 1u64 << bit_width;
         if n_variants >= representable {
-            return;
+            return Ok(());
         }
     }
-    attach_int_range(context, inst, bit_width, 0, n_variants);
+    attach_int_range(context, inst, bit_width, 0, n_variants)
 }
 
 #[cfg(test)]
@@ -216,7 +223,7 @@ mod tag_range_tests {
         let loaded = builder
             .build_load(int_ty, ptr, "tag")
             .expect("build_load must succeed");
-        attach_tag_range(context, loaded, n_variants);
+        attach_tag_range(context, loaded, n_variants).expect("attach tag range");
         builder
             .build_return(Some(&loaded))
             .expect("build_return must succeed");
@@ -268,7 +275,7 @@ mod tag_range_tests {
         let loaded = builder
             .build_load(int_ty, ptr, "v")
             .expect("build_load must succeed");
-        attach_for_hir_load(context, loaded, hir_ty);
+        attach_for_hir_load(context, loaded, hir_ty).expect("attach hir range");
         builder
             .build_return(Some(&loaded))
             .expect("build_return must succeed");
@@ -340,7 +347,7 @@ mod tag_range_tests {
             .into_int_value()
             .as_instruction()
             .expect("load lowers to an instruction");
-        attach_int_range(&context, inst, 0, 0, 4);
+        attach_int_range(&context, inst, 0, 0, 4).expect("no-op attach");
         builder.build_return(Some(&loaded)).expect("ret");
         let ir = module.print_to_string().to_string();
         assert!(

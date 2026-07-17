@@ -143,7 +143,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
                     None => cg.const_bool(true),
                 };
                 let br = cg.ir().cond_br(cond, body_bb, exit_bb)?;
-                branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation);
+                branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation)?;
             }
             LoopShape::DoWhile => {
                 // The header block is the post-body condition. We
@@ -153,7 +153,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
                     condition.ok_or_else(|| internal_err(msg::DO_WHILE_NO_CONDITION))?;
                 let cond = cg.lower_int(cond_expr)?;
                 let br = cg.ir().cond_br(cond, body_bb, exit_bb)?;
-                branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation);
+                branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation)?;
             }
         }
 

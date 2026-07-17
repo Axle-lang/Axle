@@ -31,15 +31,16 @@ fn attach_dereferenceable<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     loaded: BasicValueEnum<'ctx>,
     load_attrs: LoadAbiAttrs,
-) {
+) -> Result<(), CodegenError> {
     let Some(pointee) = load_attrs.dereferenceable else {
-        return;
+        return Ok(());
     };
     let Ok(st) = cg.resolve_struct_type(pointee) else {
-        return;
+        return Ok(());
     };
     let n = cg.abi_layout().abi_size(&st);
-    dereferenceable_md::attach(cg.context, loaded, n);
+    dereferenceable_md::attach(cg.context, loaded, n)?;
+    Ok(())
 }
 
 /// `obj.field` — receiver must resolve to a value-or-pointer of a
@@ -82,13 +83,13 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     }
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
     let loaded = cg.typed_load(llvm_ty, gep, result_ty, labels::LL_FIELD_LOAD)?;
-    nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs);
-    attach_dereferenceable(cg, loaded, load_attrs);
+    nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs)?;
+    attach_dereferenceable(cg, loaded, load_attrs)?;
     // Refine the flat per-primitive `!tbaa` `typed_load` stamped into the
     // path-aware field tag (distinct fields prove non-aliasing) when the
     // parent struct is fully describable; otherwise the flat tag stands.
     if let Some(plan) = field_tbaa {
-        cg.mcg.tbaa.attach_field_load(cg.context, loaded, &plan);
+        cg.mcg.tbaa.attach_field_load(cg.context, loaded, &plan)?;
     }
     cg.seed_field_load(gep, loaded);
     Ok(loaded)
@@ -154,7 +155,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
 
     let is_null = cg.ir().is_null(recv_ptr, labels::LL_SAFE_ISNULL)?;
     let br = cg.ir().cond_br(is_null, null_bb, load_bb)?;
-    branch_weights::attach_flipped(cg.context, br, BranchProfile::NullCheck);
+    branch_weights::attach_flipped(cg.context, br, BranchProfile::NullCheck)?;
 
     // Null branch — slot stays at its zero/null init; fall through.
     cg.ir().position(null_bb);
@@ -169,8 +170,8 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     let index = cg.phys_field_index(origin, index);
     let gep = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
     let loaded = cg.typed_load(inner_llvm, gep, inner_hir, labels::LL_FIELD_LOAD)?;
-    nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs);
-    attach_dereferenceable(cg, loaded, load_attrs);
+    nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs)?;
+    attach_dereferenceable(cg, loaded, load_attrs)?;
     cg.typed_store(slot, loaded, result_ty)?;
     cg.ir().br(merge_bb)?;
 

@@ -26,6 +26,7 @@
 //! `expr/calls.rs`, so its decl↔call convention stays symmetric.
 
 use crate::hir_codegen::ProgramCodegen;
+use axle_codegen_kernel::{set_call_conv, set_call_site_conv};
 use axle_common::abi::{fn_name, LLVM_CALLCONV_FAST};
 use axle_hir::{FunctionId, HirFunction, HirFunctionKind};
 use inkwell::values::{CallSiteValue, FunctionValue};
@@ -54,7 +55,7 @@ pub(in crate::hir_codegen) fn apply_to_decl<'ctx>(
     f: &HirFunction,
 ) {
     if is_fastcc_eligible(cg, f) {
-        llvm_fn.set_call_conventions(LLVM_CALLCONV_FAST);
+        set_call_conv(llvm_fn, LLVM_CALLCONV_FAST);
     }
 }
 
@@ -68,7 +69,7 @@ pub(in crate::hir_codegen) fn apply_to_call_site<'ctx>(
 ) {
     if let Some(f) = cg.hir.try_function(callee) {
         if is_fastcc_eligible(cg, f) {
-            site.set_call_convention(LLVM_CALLCONV_FAST);
+            set_call_site_conv(site, LLVM_CALLCONV_FAST);
         }
     }
 }

@@ -6,10 +6,15 @@
 //! [`RuntimeAttrSet`] + a row to [`CATALOG`]. The catalog covers
 //! `nounwind`, `noreturn`, return-position `noalias`, `nofree`,
 //! `nosync`, `willreturn`, `cold`, `allocsize`, `allockind`,
-//! `alloc_family`, and the typed LLVM 18 `memory(...)` summary (the
-//! `memory` column, packed via `add_fn_memory_effect`).
+//! `alloc_family`, and the typed `memory(...)` summary (the `memory`
+//! column, mapped onto the kernel spec by `attr::api::memory_effect_spec`
+//! and stamped via the kernel `apply_fn_memory_effect`).
 
 use crate::hir_codegen::ctx::attr;
+use axle_codegen_kernel::{
+    apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect, apply_fn_string, apply_return_attr,
+    AttrKind,
+};
 use axle_common::abi::symbol as sym;
 use axle_hir::analysis::MemoryEffect;
 use inkwell::context::Context;
@@ -67,8 +72,10 @@ struct RuntimeAttrSet {
     /// `__axle_runtime_huge_alloc` returns can't be `axle_shared_free`d,
     /// etc.
     alloc_family: Option<&'static str>,
-    /// Typed `memory(...)` summary stamped via `add_fn_memory_effect` —
-    /// LLVM 18's structured replacement for the `readonly` / `argmemonly`
+    /// Typed `memory(...)` summary stamped via the kernel
+    /// `apply_fn_memory_effect` (mapped from this Axle `MemoryEffect` by
+    /// `attr::api::memory_effect_spec`) —
+    /// LLVM's structured replacement for the `readonly` / `argmemonly`
     /// / `inaccessiblememonly` enums removed in LLVM 16. `None` leaves
     /// LLVM's conservative default (full r/w everywhere).
     ///
@@ -511,37 +518,42 @@ pub(in crate::hir_codegen) fn apply_if_readonly_query<'ctx>(
 
 fn apply_set<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, set: RuntimeAttrSet) {
     if set.nounwind {
-        attr::api::add_fn_enum(context, fn_val, attr::names::FN_NOUNWIND);
+        apply_fn_attr(context, fn_val, AttrKind::Nounwind);
     }
     if set.noreturn {
-        attr::api::add_fn_enum(context, fn_val, attr::names::FN_NORETURN);
+        apply_fn_attr(context, fn_val, AttrKind::Noreturn);
     }
     if set.nofree {
-        attr::api::add_fn_enum(context, fn_val, attr::names::FN_NOFREE);
+        apply_fn_attr(context, fn_val, AttrKind::Nofree);
     }
     if set.nosync {
-        attr::api::add_fn_enum(context, fn_val, attr::names::FN_NOSYNC);
+        apply_fn_attr(context, fn_val, AttrKind::Nosync);
     }
     if set.willreturn {
-        attr::api::add_fn_enum(context, fn_val, attr::names::FN_WILLRETURN);
+        apply_fn_attr(context, fn_val, AttrKind::Willreturn);
     }
     if set.returns_noalias {
-        attr::api::add_return_enum(context, fn_val, attr::names::RET_NOALIAS);
+        apply_return_attr(context, fn_val, AttrKind::Noalias);
     }
     if set.cold {
-        attr::api::add_fn_enum(context, fn_val, attr::names::FN_COLD);
+        apply_fn_attr(context, fn_val, AttrKind::Cold);
     }
     if let Some((elt, num)) = set.allocsize_args {
-        attr::api::add_fn_allocsize(context, fn_val, elt, num);
+        apply_fn_allocsize(context, fn_val, elt, num);
     }
     if let Some(kind) = set.allockind {
-        attr::api::add_fn_string(context, fn_val, attr::names::FN_ALLOCKIND, kind);
+        apply_fn_string(context, fn_val, attr::names::FN_ALLOCKIND, kind);
     }
     if let Some(family) = set.alloc_family {
-        attr::api::add_fn_string(context, fn_val, attr::names::FN_ALLOC_FAMILY, family);
+        apply_fn_string(context, fn_val, attr::names::FN_ALLOC_FAMILY, family);
     }
+    // The map onto the kernel spec owns the skip-the-default policy: an
+    // effect that equals LLVM's implicit full read-write returns `None`,
+    // so no redundant `memory(…)` is stamped.
     if let Some(effect) = set.memory {
-        attr::api::add_fn_memory_effect(context, fn_val, effect);
+        if let Some(spec) = attr::api::memory_effect_spec(effect) {
+            apply_fn_memory_effect(context, fn_val, spec);
+        }
     }
 }
 

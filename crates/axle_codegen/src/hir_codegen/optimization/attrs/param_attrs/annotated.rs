@@ -13,7 +13,7 @@
 //! to a pointer (an `i32` slot with the flag has nothing to apply to)
 //! — `noalias` is only meaningful on a pointer-shaped LLVM slot.
 
-use crate::hir_codegen::ctx::attr;
+use axle_codegen_kernel::{apply_param_attr, AttrKind};
 use axle_hir::HirParameter;
 use inkwell::context::Context;
 use inkwell::types::BasicTypeEnum;
@@ -49,7 +49,7 @@ fn apply_noalias_if_pointer<'ctx>(
     if !matches!(param_value.get_type(), BasicTypeEnum::PointerType(_)) {
         return;
     }
-    attr::api::add_param_enum(context, llvm_fn, index, attr::names::PARAM_NOALIAS);
+    apply_param_attr(context, llvm_fn, AttrKind::Noalias, index as u32);
 }
 
 #[cfg(test)]

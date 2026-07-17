@@ -13,7 +13,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::optimization::fast_math;
 use crate::labels;
-use axle_codegen_kernel::expect_vector;
+use axle_codegen_kernel::{expect_float_type, expect_vector, get_or_declare_fn};
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
 use inkwell::types::{BasicType, VectorType};
@@ -63,23 +63,16 @@ pub(super) fn lower_sum<'ctx, 'hir>(
     if shape.elem.is_float() {
         let intrinsic_name = labels::ll_reduce_fadd_intrinsic(shape.lanes, scalar_tag);
         let fn_ty = elem_ll.fn_type(&[elem_ll.into(), vec_ty.into()], false);
-        let func = cg
-            .mcg
-            .module
-            .get_function(&intrinsic_name)
-            .unwrap_or_else(|| cg.mcg.module.add_function(&intrinsic_name, fn_ty, None));
-        let zero = elem_ll.into_float_type().const_zero();
+        let func = get_or_declare_fn(&cg.mcg.module, &intrinsic_name, fn_ty)?;
+        let zero =
+            expect_float_type(elem_ll, "vec fadd-reduce accumulator lane is a float")?.const_zero();
         let args: [BasicMetadataValueEnum<'ctx>; 2] = [zero.into(), v.into()];
         let site = cg.ir().call(func, &args, labels::LL_VEC_REDUCE_FADD)?;
         finish_reduce(cg, site)
     } else {
         let intrinsic_name = labels::ll_reduce_iadd_intrinsic(shape.lanes, scalar_tag);
         let fn_ty = elem_ll.fn_type(&[vec_ty.into()], false);
-        let func = cg
-            .mcg
-            .module
-            .get_function(&intrinsic_name)
-            .unwrap_or_else(|| cg.mcg.module.add_function(&intrinsic_name, fn_ty, None));
+        let func = get_or_declare_fn(&cg.mcg.module, &intrinsic_name, fn_ty)?;
         let args: [BasicMetadataValueEnum<'ctx>; 1] = [v.into()];
         let site = cg.ir().call(func, &args, labels::LL_VEC_REDUCE_IADD)?;
         finish_reduce(cg, site)
@@ -155,11 +148,7 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
         }
     };
     let fn_ty = elem_ll.fn_type(&[vec_ty.into()], false);
-    let func = cg
-        .mcg
-        .module
-        .get_function(&intrinsic_name)
-        .unwrap_or_else(|| cg.mcg.module.add_function(&intrinsic_name, fn_ty, None));
+    let func = get_or_declare_fn(&cg.mcg.module, &intrinsic_name, fn_ty)?;
     let metadata: [BasicMetadataValueEnum<'ctx>; 1] = [v.into()];
     let site = cg.ir().call(func, &metadata, label)?;
     finish_reduce(cg, site)

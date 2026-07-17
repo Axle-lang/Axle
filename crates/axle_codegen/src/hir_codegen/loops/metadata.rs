@@ -28,9 +28,10 @@
 //! dependency. Without the self-ref, LLVM's `drop_begin` walk would
 //! skip our property at slot 0 and the hint would silently no-op.
 
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::CodegenError;
 use crate::hir_codegen::optimization::metadata::distinct_md;
 use crate::hir_codegen::ProgramCodegen;
+use axle_codegen_kernel::{kind_id, md_node, md_string, set_metadata};
 use axle_common::abi::loop_hints;
 use axle_common::VectorizeHint;
 use inkwell::values::{BasicMetadataValueEnum, InstructionValue};
@@ -65,14 +66,14 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
     // so `inkwell::metadata_node` builds an MDTuple with the right
     // shape; the actual contents of slot 0 get overwritten by
     // `LLVMReplaceMDNodeOperandWith`.
-    let placeholder = ctx.metadata_string(loop_hints::LOOP_ID_PLACEHOLDER);
+    let placeholder = md_string(ctx, loop_hints::LOOP_ID_PLACEHOLDER);
     let mut loop_operands: Vec<BasicMetadataValueEnum<'ctx>> =
         Vec::with_capacity(1 + properties.len());
     loop_operands.push(placeholder.into());
     for p in properties {
         loop_operands.push(p.into());
     }
-    let loop_md = ctx.metadata_node(&loop_operands);
+    let loop_md = md_node(ctx, &loop_operands);
 
     // Patch slot 0 to point at the loop ID itself, matching the
     // canonical `distinct !{!N, ...}` shape clang emits. Without
@@ -80,10 +81,8 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
     // — which would be our property — and the hint silently no-ops.
     distinct_md::patch_self_reference(loop_md);
 
-    let kind = ctx.get_kind_id(loop_hints::KIND_LLVM_LOOP);
-    latch_br
-        .set_metadata(loop_md, kind)
-        .map_err(|e| internal_err(msg::set_metadata_loop_failed(e)))?;
+    let kind = kind_id(ctx, loop_hints::KIND_LLVM_LOOP);
+    set_metadata(latch_br, kind, loop_md)?;
     Ok(())
 }
 
@@ -95,9 +94,9 @@ fn tag_property<'ctx, 'hir>(
     name: &str,
 ) -> inkwell::values::MetadataValue<'ctx> {
     let ctx = cg.context;
-    let name_md = ctx.metadata_string(name);
+    let name_md = md_string(ctx, name);
     let operands: [inkwell::values::BasicMetadataValueEnum<'ctx>; 1] = [name_md.into()];
-    ctx.metadata_node(&operands)
+    md_node(ctx, &operands)
 }
 
 /// Build a single `!{ !"<name>", i1 <value> }` property node.
@@ -107,10 +106,10 @@ fn bool_property<'ctx, 'hir>(
     value: bool,
 ) -> inkwell::values::MetadataValue<'ctx> {
     let ctx = cg.context;
-    let name_md = ctx.metadata_string(name);
+    let name_md = md_string(ctx, name);
     let bool_val = ctx.bool_type().const_int(value as u64, false);
     let operands: [BasicMetadataValueEnum<'ctx>; 2] = [name_md.into(), bool_val.into()];
-    ctx.metadata_node(&operands)
+    md_node(ctx, &operands)
 }
 
 /// Build a single `!{ !"<name>", i32 <value> }` property node.
@@ -120,8 +119,8 @@ fn i32_property<'ctx, 'hir>(
     value: u32,
 ) -> inkwell::values::MetadataValue<'ctx> {
     let ctx = cg.context;
-    let name_md = ctx.metadata_string(name);
+    let name_md = md_string(ctx, name);
     let int_val = ctx.i32_type().const_int(value as u64, false);
     let operands: [BasicMetadataValueEnum<'ctx>; 2] = [name_md.into(), int_val.into()];
-    ctx.metadata_node(&operands)
+    md_node(ctx, &operands)
 }

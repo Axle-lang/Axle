@@ -34,8 +34,8 @@
 //! (`peel_class_id` → `None`). The nullness/liveness decision is sema's;
 //! this site only projects it (CONV-001).
 
-use crate::hir_codegen::ctx::attr;
 use crate::hir_codegen::ProgramCodegen;
+use axle_codegen_kernel::{apply_param_align, apply_param_dereferenceable};
 use axle_hir::{HirParameter, HirType};
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::FunctionValue;
@@ -77,7 +77,7 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
         };
         let n = layout.abi_size(&st);
         if n > 0 {
-            attr::api::add_param_dereferenceable(cg.context, llvm_fn, i, n);
+            apply_param_dereferenceable(cg.context, llvm_fn, n, i as u32);
         }
         // `align align_of(pointee)` on the same slot — under opaque
         // pointers LLVM has erased the pointee type, so without this it
@@ -87,7 +87,7 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
         // default LLVM already assumes.
         let align = u64::from(layout.abi_alignment(&st));
         if align > 1 {
-            attr::api::add_param_align(cg.context, llvm_fn, i, align);
+            apply_param_align(cg.context, llvm_fn, align, i as u32);
         }
     }
 }
