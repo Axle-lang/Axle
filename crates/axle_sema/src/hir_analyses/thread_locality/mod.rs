@@ -550,7 +550,7 @@ mod tests {
         };
         let tys = type_field_types(&def);
         assert_eq!(tys.len(), 2, "both variants' payloads are flattened in");
-        assert!(tys.iter().any(|t| contains_shared_or_weak(*t)));
+        assert!(tys.iter().any(|t| contains_shared_or_weak(t)));
     }
 
     /// A trait carries no field/payload shape, so it contributes no edge. The

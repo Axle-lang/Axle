@@ -1,0 +1,227 @@
+//! `EscapeCollector` — read-only `HirVisit` walk that records every
+//! `HeapAlloc` `HirNodeId` whose owning value can outlive its
+//! declaring scope. The set is consumed by
+//! [`super::promoter::StackPromoter`] to decide which allocations
+//! stay heap-resident vs. get rewritten to `StackAlloc`.
+//!
+//! This module owns the state and the escape rules — *what* escapes, and
+//! the alias fixpoint that closes over it. [`walk`] owns the exhaustive
+//! per-variant descent that decides *where* each rule applies; a new
+//! `HirExprKind` breaks the build there, which is the point.
+
+use super::{OriginMap, OriginVariants};
+use crate::hir_shared::ownership_facts::OwnershipFacts;
+mod walk;
+
+use axle_hir::visitor::HirVisit;
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId};
+use std::collections::{HashMap, HashSet};
+
+/// Run a read-only escape walk on `block` and return the set of
+/// `HirNodeId`s of `HeapAlloc` nodes that escape.
+pub(super) fn collect_escaped_block(
+    block: &HirBlock,
+    facts: &OwnershipFacts,
+) -> HashSet<HirNodeId> {
+    let local_origins = OriginMap::build(block, OriginVariants::HeapOnly);
+    let mut collector = EscapeCollector {
+        escaped: HashSet::new(),
+        escaped_locals: HashSet::new(),
+        reassigns: Vec::new(),
+        loop_depth: 0,
+        decl_loop_depth: HashMap::new(),
+        facts,
+        local_origins: &local_origins,
+    };
+    collector.visit_block(block);
+    collector.seal();
+    collector.escaped
+}
+
+/// What a reassignment `target = rhs` may store into `target`. Recorded
+/// during the walk and reconciled in [`EscapeCollector::seal`] once the
+/// set of escaping local slots is known.
+enum ReassignSource {
+    /// The RHS resolves to this `HeapAlloc` origin node.
+    Origin(HirNodeId),
+    /// The RHS is an alias of another local (`q = p`) — escape flows
+    /// transitively from `target` to this source local.
+    Alias(u32),
+}
+
+struct EscapeCollector<'a> {
+    escaped: HashSet<HirNodeId>,
+    /// Local slots observed in an escaping read position. A heap value
+    /// later reassigned into one of these escapes too — see [`Self::seal`].
+    escaped_locals: HashSet<u32>,
+    /// `(target_local, source)` for every reassignment to a local.
+    reassigns: Vec<(u32, ReassignSource)>,
+    /// Number of loop statements enclosing the node being visited. `0`
+    /// means the walk is in straight-line frame scope, where every slot
+    /// is written at most once per frame and no slot can be reused
+    /// across iterations.
+    loop_depth: u32,
+    /// Local slot → the `loop_depth` its declaration sits at. A slot
+    /// written at a *deeper* depth than it was declared at is written
+    /// from inside a loop it outlives — see [`Self::outlives_iteration`].
+    decl_loop_depth: HashMap<u32, u32>,
+    facts: &'a OwnershipFacts,
+    local_origins: &'a OriginMap,
+}
+
+impl<'a> EscapeCollector<'a> {
+    /// Peel through `Cast` wrappers and mark the underlying node if it
+    /// is a `HeapAlloc`. A `Local` read whose binding was initialised
+    /// from a `HeapAlloc` (tracked in `local_origins`) marks that
+    /// origin too — without this, `let p = new T(); return p;`
+    /// would let `StackPromoter` rewrite the `HeapAlloc` even though
+    /// its pointer escapes the frame.
+    fn mark_if_heap(&mut self, expr: &HirExpr) {
+        // A field / element read whose value escapes carries its container's
+        // ownership — peel to the receiver and escape it too (see
+        // `super::peel_escape_receiver`).
+        if let Some(recv) = super::peel_escape_receiver(expr) {
+            return self.mark_if_heap(recv);
+        }
+        match &expr.kind {
+            HirExprKind::HeapAlloc(_) => {
+                self.escaped.insert(expr.id);
+            }
+            // A capturing closure carries a heap environment when it
+            // escapes: treat the `Closure` node exactly like a `HeapAlloc`
+            // so the tier promoter downgrades a non-escaping one to a stack
+            // environment and keeps an escaping one on the heap.
+            HirExprKind::Closure(_) => {
+                self.escaped.insert(expr.id);
+            }
+            HirExprKind::Cast(c) => self.mark_if_heap(&c.expr),
+            HirExprKind::Local(id) => {
+                // The binding's `let`-init origin (if any) escapes — and
+                // the slot itself is recorded so a value *reassigned* into
+                // it later (which `local_origins` does not track) is
+                // reconciled in `seal`.
+                if let Some(origin) = self.local_origins.lookup_local(id.0) {
+                    self.escaped.insert(origin);
+                }
+                self.escaped_locals.insert(id.0);
+            }
+            HirExprKind::AddrOf(inner) => self.mark_if_heap(inner),
+            _ => {}
+        }
+    }
+
+    /// Record a reassignment `target = rhs` to a local slot. The RHS's
+    /// heap origin (or its alias source local) is remembered so `seal`
+    /// can let escape flow from an escaping `target` back to the alloc it
+    /// holds — the path `local_origins` cannot see because it only maps
+    /// `VariableDecl` inits, never later `Assign`s.
+    fn record_local_reassign(&mut self, target: &HirLValue, rhs: &HirExpr) {
+        // A write to a slot that outlives the iteration performing it
+        // publishes the value to the NEXT iteration, so the allocation
+        // must survive its own iteration — see
+        // [`Self::outlives_iteration`] for why stack promotion cannot.
+        if self.outlives_iteration(target) {
+            self.mark_if_heap(rhs);
+        }
+        let Some(target_local) = target.as_local() else {
+            return;
+        };
+        if let Some(src) = reassign_source(rhs) {
+            self.reassigns.push((target_local.0, src));
+        }
+    }
+
+    /// `true` when `target` names a slot that stays live across loop
+    /// iterations while the write itself happens *inside* that loop: a
+    /// parameter (frame-scoped by definition), or a local declared
+    /// outside the innermost enclosing loop.
+    ///
+    /// Such a write hands the value to a later iteration, so each `new`
+    /// the loop runs must land at a distinct address. Stack promotion
+    /// cannot honour that: it gives the whole loop ONE reused
+    /// entry-block alloca, which the next iteration re-initialises
+    /// (`store zeroinitializer` + constructor) before the reader loads
+    /// through the outer slot — the reader then observes the writer's
+    /// re-initialised object instead of the one it was handed. Keeping
+    /// the allocation heap/arena-resident restores one address per
+    /// `new`.
+    ///
+    /// A slot declared *at* the current loop's own depth is re-created
+    /// every iteration and never read by the next one, so it stays
+    /// promotable — the common `let cur = new T(); use(cur);` body must
+    /// not be dragged onto the heap by this rule. A slot with no
+    /// recorded declaration is treated as outer (conservative: at worst
+    /// a heap allocation that could have been a stack one).
+    fn outlives_iteration(&self, target: &HirLValue) -> bool {
+        if self.loop_depth == 0 {
+            return false;
+        }
+        match target {
+            HirLValue::Param(_) => true,
+            HirLValue::Local(id) => self
+                .decl_loop_depth
+                .get(&id.0)
+                .is_none_or(|depth| *depth < self.loop_depth),
+            _ => false,
+        }
+    }
+
+    /// Pin `local`'s declaring loop depth. The first record wins: a
+    /// slot is declared once, and the C-style `for` init is pinned at
+    /// the enclosing depth before the descent revisits it inside the
+    /// loop (see [`HirVisit::visit_stmt`]).
+    fn record_decl_scope(&mut self, local: u32) {
+        self.decl_loop_depth.entry(local).or_insert(self.loop_depth);
+    }
+
+    /// Reconcile reassignments against the escaping-slot set, to a
+    /// fixpoint: if a target slot escapes, every alloc reassigned into it
+    /// escapes, and escape propagates transitively through alias chains
+    /// (`q = p; r = q; return r`). The maps are tiny (one entry per
+    /// reassignment), so the worst case is `O(reassigns²)`.
+    fn seal(&mut self) {
+        // Move the reassignment list out so the fixpoint can mutate
+        // `escaped` / `escaped_locals` without aliasing the borrow.
+        let reassigns = std::mem::take(&mut self.reassigns);
+        loop {
+            let mut changed = false;
+            for (target, src) in &reassigns {
+                if !self.escaped_locals.contains(target) {
+                    continue;
+                }
+                match src {
+                    ReassignSource::Origin(node) => {
+                        changed |= self.escaped.insert(*node);
+                    }
+                    ReassignSource::Alias(src_local) => {
+                        if self.escaped_locals.insert(*src_local) {
+                            changed = true;
+                        }
+                        // The alias source's own `let`-origin escapes too.
+                        if let Some(origin) = self.local_origins.lookup_local(*src_local) {
+                            changed |= self.escaped.insert(origin);
+                        }
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+}
+
+/// Classify the RHS of `target = rhs` for reassignment escape tracking:
+/// a directly-materialised `HeapAlloc` (peeling `Cast`), an alias of
+/// another local, or a value reaching a known `let`-origin. Returns
+/// `None` for any RHS that carries no heap value to track.
+fn reassign_source(rhs: &HirExpr) -> Option<ReassignSource> {
+    match &rhs.kind {
+        HirExprKind::HeapAlloc(_) => Some(ReassignSource::Origin(rhs.id)),
+        HirExprKind::Closure(_) => Some(ReassignSource::Origin(rhs.id)),
+        HirExprKind::Cast(c) => reassign_source(&c.expr),
+        HirExprKind::AddrOf(inner) => reassign_source(inner),
+        HirExprKind::Local(id) => Some(ReassignSource::Alias(id.0)),
+        _ => None,
+    }
+}

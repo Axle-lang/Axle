@@ -67,8 +67,8 @@ use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
 use axle_hir::{
-    ControlFlowRef, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue,
-    HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
+    ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt,
+    HirStmtKind, HirType, LocalId,
 };
 use facts::OwnedStringFacts;
 use std::collections::HashSet;
