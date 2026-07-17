@@ -141,7 +141,11 @@ impl Cfg<'_> {
                 let body_exit = self.build_block(&ws.body, vec![header]);
                 // Back edge: the body loops to the header.
                 for e in body_exit {
-                    self.graph.add_edge(e, header);
+                    // `header` was pushed immediately above, so it is always a
+                    // valid node index — the edge can never be out of range.
+                    self.graph
+                        .add_edge(e, header)
+                        .expect("loop header was just pushed, so it is a valid CFG node");
                 }
                 // The loop is left from the header (condition false).
                 vec![header]

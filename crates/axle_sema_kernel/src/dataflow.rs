@@ -631,4 +631,135 @@ mod tests {
         let out = forward_dataflow(&[], 0u32, 0u32, max_meet, |_n, &i| i, 8);
         assert!(out.is_empty());
     }
+
+    // ─────────────────────────────────────────────────────────────────
+    // Property / oracle tests. Each engine is cross-checked against an
+    // independent brute-force reference over an exhaustive enumeration of
+    // small graphs, so a bug in the loop surfaces as a mismatch, not a
+    // hand-picked example that happens to pass.
+    // ─────────────────────────────────────────────────────────────────
+
+    /// BFS reachable set from `start` over a successor adjacency (the
+    /// independent reference `propagate` / `nodes_on_cycle` are checked
+    /// against).
+    fn reachable(start: usize, succ: &[Vec<usize>]) -> HashSet<usize> {
+        let mut seen = HashSet::new();
+        let mut stack = vec![start];
+        while let Some(n) = stack.pop() {
+            if seen.insert(n) {
+                for &s in &succ[n] {
+                    stack.push(s);
+                }
+            }
+        }
+        seen
+    }
+
+    /// Enumerate every directed graph on `N` nodes (each of the `N²`
+    /// possible edges present/absent) and yield its successor adjacency.
+    fn all_digraphs<const N: usize>() -> impl Iterator<Item = Vec<Vec<usize>>> {
+        let edges: Vec<(usize, usize)> = (0..N).flat_map(|i| (0..N).map(move |j| (i, j))).collect();
+        let count = 1u32 << edges.len();
+        (0..count).map(move |mask| {
+            let mut succ = vec![Vec::new(); N];
+            for (k, &(i, j)) in edges.iter().enumerate() {
+                if mask & (1 << k) != 0 {
+                    succ[i].push(j);
+                }
+            }
+            succ
+        })
+    }
+
+    #[test]
+    fn prop_nodes_on_cycle_matches_reachability_oracle() {
+        // Over all 2^9 three-node digraphs: a node is on a cycle iff one of
+        // its successors can reach it back.
+        for succ in all_digraphs::<3>() {
+            let got = nodes_on_cycle(&succ);
+            let oracle: HashSet<usize> = (0..succ.len())
+                .filter(|&n| succ[n].iter().any(|&s| reachable(s, &succ).contains(&n)))
+                .collect();
+            assert_eq!(got, oracle, "nodes_on_cycle mismatch for succ={succ:?}");
+        }
+    }
+
+    #[test]
+    fn prop_propagate_matches_bfs_reachability() {
+        // Over all 2^9 three-node digraphs, seeded at node 0.
+        for succ in all_digraphs::<3>() {
+            let got = propagate([0u32], |n| succ[n as usize].iter().map(|&s| s as u32));
+            let oracle: HashSet<u32> = reachable(0, &succ).into_iter().map(|n| n as u32).collect();
+            assert_eq!(got, oracle, "propagate mismatch for succ={succ:?}");
+        }
+    }
+
+    #[test]
+    fn prop_grow_fixpoint_is_order_independent_for_monotone() {
+        // A monotone transitive predicate: 3 always; 2 once 3 in; 1 once 2 in.
+        let admits = |n: u32, set: &HashSet<u32>| match n {
+            3 => true,
+            2 => set.contains(&3),
+            1 => set.contains(&2),
+            _ => false,
+        };
+        let full: HashSet<u32> = [1, 2, 3].into_iter().collect();
+        // Every permutation of the candidate order converges to the same set.
+        for order in [
+            [1, 2, 3],
+            [3, 2, 1],
+            [2, 1, 3],
+            [1, 3, 2],
+            [2, 3, 1],
+            [3, 1, 2],
+        ] {
+            assert_eq!(grow_fixpoint(&order, admits), full, "order {order:?}");
+        }
+    }
+
+    #[test]
+    fn prop_iterate_to_fixpoint_reaches_the_least_fixpoint() {
+        // A monotone climb capped at 5: reaches exactly 5 and reports converged.
+        let fx = iterate_to_fixpoint(0u32, 100, |&s| (s + 1).min(5));
+        assert!(fx.converged, "a bounded monotone climb must converge");
+        assert_eq!(fx.state, 5);
+        // Independent oracle: the least fixpoint of `s ↦ min(s+1,5)` from 0.
+        let mut oracle = 0u32;
+        while (oracle + 1).min(5) != oracle {
+            oracle = (oracle + 1).min(5);
+        }
+        assert_eq!(fx.state, oracle);
+    }
+
+    #[test]
+    fn prop_forward_dataflow_over_a_structured_lattice_converges() {
+        // A per-node reaching-set lattice (`HashSet<u32>` under union) over a
+        // 3-node loop — exercises the solver on a NON-u32 structured state and
+        // proves back-edge convergence, the shape a real analysis rides.
+        // 0 → 1 → 2 → 1 (back edge); entry injects {0} at node 0.
+        let preds = vec![vec![], vec![0usize, 2], vec![1]];
+        let meet = |states: &[HashSet<u32>]| {
+            let mut acc = HashSet::new();
+            for s in states {
+                acc.extend(s.iter().copied());
+            }
+            acc
+        };
+        let transfer = |n: usize, incoming: &HashSet<u32>| {
+            let mut s = incoming.clone();
+            s.insert(n as u32); // each node generates its own id
+            s
+        };
+        let out = forward_dataflow(
+            &preds,
+            HashSet::from([0u32]), // entry fact for no-pred nodes
+            HashSet::new(),        // per-node init = ⊥
+            meet,
+            transfer,
+            32,
+        );
+        // Node 2 sees {0,1,2}; the loop header 1 also sees all three at fixpoint.
+        assert_eq!(out[1], HashSet::from([0, 1, 2]));
+        assert_eq!(out[2], HashSet::from([0, 1, 2]));
+    }
 }

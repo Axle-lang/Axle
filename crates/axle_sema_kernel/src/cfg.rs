@@ -20,6 +20,33 @@ pub struct CfgGraph<N> {
     nodes: Vec<N>,
 }
 
+/// An edge operation that named a node index outside `[0, node_count)`.
+///
+/// Returned rather than panicked: the kernel is infallible, so a caller
+/// bug (an edge to a not-yet-pushed node) surfaces as a value the caller
+/// handles, never a process abort.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CfgError {
+    /// [`CfgGraph::add_edge`] targeted a node that has not been pushed.
+    EdgeNodeOutOfRange {
+        /// The out-of-range target node index.
+        node: usize,
+        /// The number of nodes pushed so far (the valid range is `0..count`).
+        node_count: usize,
+    },
+}
+
+impl std::fmt::Display for CfgError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CfgError::EdgeNodeOutOfRange { node, node_count } => write!(
+                f,
+                "cfg edge targets node {node}, out of range for {node_count} pushed node(s)"
+            ),
+        }
+    }
+}
+
 impl<N> Default for CfgGraph<N> {
     fn default() -> Self {
         Self::new()
@@ -53,11 +80,22 @@ impl<N> CfgGraph<N> {
     /// Add an extra in-edge `from → node`, e.g. a `while` body's back edge to
     /// its header, discovered only after the body is built.
     ///
-    /// # Panics
-    /// If `node` is out of range — a caller bug (the node must be pushed
-    /// before an edge targets it).
-    pub fn add_edge(&mut self, from: usize, node: usize) {
-        self.preds[node].push(from);
+    /// # Errors
+    /// [`CfgError::EdgeNodeOutOfRange`] when `node` has not been pushed. The
+    /// caller minted `node` via [`push`](Self::push), so a valid index cannot
+    /// fail — the `Result` exists so the impossible case is a value, not a
+    /// panic (this crate is infallible-by-construction).
+    pub fn add_edge(&mut self, from: usize, node: usize) -> Result<(), CfgError> {
+        match self.preds.get_mut(node) {
+            Some(preds) => {
+                preds.push(from);
+                Ok(())
+            }
+            None => Err(CfgError::EdgeNodeOutOfRange {
+                node,
+                node_count: self.nodes.len(),
+            }),
+        }
     }
 
     /// The predecessor lists, ready to feed
@@ -116,10 +154,38 @@ mod tests {
         let mut g = CfgGraph::new();
         let header = g.push("header", &[]);
         let body = g.push("body", &[header]);
-        g.add_edge(body, header);
+        assert_eq!(g.add_edge(body, header), Ok(()));
         assert_eq!(g.preds()[header], vec![body]);
         let (preds, nodes) = g.into_parts();
         assert_eq!(preds.len(), 2);
         assert_eq!(nodes, vec!["header", "body"]);
+    }
+
+    #[test]
+    fn add_edge_to_an_unpushed_node_returns_err_not_panic() {
+        // The one operation that could have indexed out of range now yields a
+        // value — the kernel never panics on a caller bug.
+        let mut g = CfgGraph::new();
+        let a = g.push("a", &[]);
+        assert_eq!(
+            g.add_edge(a, 7),
+            Err(CfgError::EdgeNodeOutOfRange {
+                node: 7,
+                node_count: 1
+            })
+        );
+        // The graph is unchanged by the rejected edge.
+        assert_eq!(g.preds(), &[Vec::<usize>::new()]);
+    }
+
+    #[test]
+    fn add_edge_allows_a_duplicate_edge() {
+        // Dedup is the caller's job; the accumulator records what it is told.
+        let mut g = CfgGraph::new();
+        let a = g.push("a", &[]);
+        let b = g.push("b", &[]);
+        assert_eq!(g.add_edge(a, b), Ok(()));
+        assert_eq!(g.add_edge(a, b), Ok(()));
+        assert_eq!(g.preds()[b], vec![a, a]);
     }
 }

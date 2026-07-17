@@ -272,6 +272,17 @@ impl Interval {
         if c == 0 {
             return Interval::top();
         }
+        // A ±∞ "constant" divisor is a degenerate abstract value (`NEG_INF`
+        // *is* `i128::MIN`, whose `.abs()` overflows) with no finite modulus
+        // bound: the remainder is unbounded. Non-negative dividend ⇒ `[0, +∞]`,
+        // otherwise ⊤ — both sound supersets.
+        if c == NEG_INF || c == POS_INF {
+            return if self.is_nonneg() {
+                Interval::nonneg_upto(POS_INF)
+            } else {
+                Interval::top()
+            };
+        }
         let m = (c.abs()).saturating_sub(1);
         if self.is_nonneg() {
             Interval::range(0, m)
@@ -548,5 +559,282 @@ mod tests {
             Interval::empty().join(Interval::range(1, 2)),
             Interval::range(1, 2)
         );
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // Corner cases: endpoint sentinels, ⊤/⊥ fallbacks, overflow branches.
+    // Each is a place a wrong result is a silent unsound bound.
+    // ─────────────────────────────────────────────────────────────────
+
+    #[test]
+    fn test_sub_endpoint_ordering() {
+        // [a,b] - [c,d] = [a-d, b-c].
+        assert_eq!(
+            Interval::range(1, 5).sub(Interval::range(2, 3)),
+            Interval::range(-2, 3)
+        );
+        assert_eq!(
+            Interval::range(0, 0).sub(Interval::range(1, 1)),
+            Interval::constant(-1)
+        );
+    }
+
+    #[test]
+    fn test_neg_flips_and_reverses_endpoints() {
+        assert_eq!(Interval::range(-2, 5).neg(), Interval::range(-5, 2));
+        assert_eq!(Interval::constant(3).neg(), Interval::constant(-3));
+        assert_eq!(Interval::empty().neg(), Interval::empty());
+    }
+
+    #[test]
+    fn test_sat_neg_maps_infinities_and_avoids_min_ub() {
+        // The two sentinels swap; i128::MIN would overflow a plain negate, so
+        // it must saturate, not panic/wrap.
+        assert_eq!(sat_neg(NEG_INF), POS_INF);
+        assert_eq!(sat_neg(POS_INF), NEG_INF);
+        // NEG_INF *is* i128::MIN; sat_neg treats it as −∞ → +∞ (not the wrap).
+        assert_eq!(sat_neg(i128::MIN), POS_INF);
+        assert_eq!(sat_neg(5), -5);
+    }
+
+    #[test]
+    fn test_sat_mul_infinity_and_zero_rules() {
+        assert_eq!(sat_mul(0, POS_INF), 0, "0·∞ = 0");
+        assert_eq!(sat_mul(NEG_INF, 0), 0, "∞·0 = 0");
+        assert_eq!(sat_mul(POS_INF, 2), POS_INF);
+        assert_eq!(sat_mul(POS_INF, -2), NEG_INF, "+∞ · negative = −∞");
+        assert_eq!(sat_mul(NEG_INF, -3), POS_INF, "−∞ · negative = +∞");
+        assert_eq!(sat_mul(NEG_INF, POS_INF), NEG_INF, "signs differ → −∞");
+        assert_eq!(sat_mul(3, 4), 12);
+    }
+
+    #[test]
+    fn test_add_indeterminate_infinity_is_saturated_not_wrapped() {
+        // −∞ + +∞ is genuinely indeterminate; `sat_add` checks −∞ first, so it
+        // resolves to −∞ (a sound over-approx: the whole line contains it).
+        assert_eq!(sat_add(NEG_INF, POS_INF), NEG_INF);
+        assert_eq!(sat_add(POS_INF, NEG_INF), NEG_INF);
+    }
+
+    #[test]
+    fn test_shl_const_overflow_branch() {
+        // shift ≥ 127 exceeds i128 precision: only 0 stays 0, ⊥ stays ⊥,
+        // everything else is conservatively ⊤.
+        assert_eq!(Interval::constant(0).shl_const(200), Interval::constant(0));
+        assert_eq!(Interval::empty().shl_const(200), Interval::empty());
+        assert_eq!(Interval::range(1, 2).shl_const(200), Interval::top());
+        // A normal shift is a multiply by 2^shift.
+        assert_eq!(Interval::range(1, 3).shl_const(2), Interval::range(4, 12));
+    }
+
+    #[test]
+    fn test_rem_const_zero_divisor_is_top() {
+        assert_eq!(Interval::range(0, 10).rem_const(0), Interval::top());
+    }
+
+    #[test]
+    fn test_nonneg_upto_negative_is_empty() {
+        assert_eq!(Interval::nonneg_upto(-1), Interval::empty());
+        assert_eq!(Interval::nonneg_upto(3), Interval::range(0, 3));
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // Deterministic grid property tests. The domain is enumerated
+    // exhaustively over a small endpoint ladder (incl. ∓∞); soundness is
+    // checked against every concrete member in a window. A bug in any
+    // transfer or in the lattice order surfaces as a failing
+    // (interval, concrete) pair rather than a hand-picked example passing.
+    // ─────────────────────────────────────────────────────────────────
+
+    /// Endpoint ladder: small finite values plus the two sentinels.
+    const LADDER: [i128; 9] = [NEG_INF, -3, -2, -1, 0, 1, 2, 3, POS_INF];
+
+    /// Every representable interval over [`LADDER`] — `Empty` plus each
+    /// `lo <= hi` pair.
+    fn all_intervals() -> Vec<Interval> {
+        let mut v = vec![Interval::Empty];
+        for &lo in &LADDER {
+            for &hi in &LADDER {
+                if lo <= hi {
+                    v.push(Interval::Range { lo, hi });
+                }
+            }
+        }
+        v
+    }
+
+    /// The concrete integers in `iv`, clamped to a window so an unbounded
+    /// endpoint still yields test points near the boundary. Sufficient to
+    /// catch unsoundness: a too-narrow *finite* result is produced only by
+    /// *finite* inputs, which the window enumerates fully.
+    fn concrete_members(iv: Interval) -> Vec<i128> {
+        match iv {
+            Interval::Empty => vec![],
+            Interval::Range { lo, hi } => {
+                let lo_c = lo.max(-8);
+                let hi_c = hi.min(8);
+                (lo_c..=hi_c).collect()
+            }
+        }
+    }
+
+    /// `z ∈ iv`.
+    fn contains(iv: Interval, z: i128) -> bool {
+        match iv {
+            Interval::Empty => false,
+            Interval::Range { lo, hi } => lo <= z && z <= hi,
+        }
+    }
+
+    /// Soundness of a binary transfer: every concrete result lands in the
+    /// abstract result. `conc` returns `None` where the concrete op is
+    /// undefined (e.g. `% 0`).
+    fn assert_sound_binary(
+        name: &str,
+        abs: impl Fn(Interval, Interval) -> Interval,
+        conc: impl Fn(i128, i128) -> Option<i128>,
+    ) {
+        for a in all_intervals() {
+            for b in all_intervals() {
+                let r = abs(a, b);
+                for x in concrete_members(a) {
+                    for y in concrete_members(b) {
+                        if let Some(z) = conc(x, y) {
+                            assert!(
+                                contains(r, z),
+                                "{name}: {a:?} ⊙ {b:?} = {r:?} must contain {x}⊙{y}={z}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Monotonicity of a binary transfer in both arguments: `a ⊑ a' ⇒
+    /// f(a,b) ⊑ f(a',b)` and symmetrically.
+    fn assert_monotone_binary(name: &str, f: impl Fn(Interval, Interval) -> Interval) {
+        let ivs = all_intervals();
+        for &a in &ivs {
+            for &a2 in &ivs {
+                if !a.le(a2) {
+                    continue;
+                }
+                for &b in &ivs {
+                    assert!(
+                        f(a, b).le(f(a2, b)),
+                        "{name} not monotone in arg1: {a:?}⊑{a2:?} but f(a,b)={:?} ⋢ f(a',b)={:?}",
+                        f(a, b),
+                        f(a2, b)
+                    );
+                    assert!(f(b, a).le(f(b, a2)), "{name} not monotone in arg2");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn prop_add_sub_mul_are_sound() {
+        assert_sound_binary("add", |a, b| a.add(b), |x, y| Some(x + y));
+        assert_sound_binary("sub", |a, b| a.sub(b), |x, y| Some(x - y));
+        assert_sound_binary("mul", |a, b| a.mul(b), |x, y| Some(x * y));
+    }
+
+    #[test]
+    fn prop_neg_is_sound() {
+        for a in all_intervals() {
+            let r = a.neg();
+            for x in concrete_members(a) {
+                assert!(contains(r, -x), "neg {a:?}={r:?} must contain -{x}");
+            }
+        }
+    }
+
+    #[test]
+    fn prop_rem_and_shl_are_sound() {
+        // rem_const over each finite constant in the ladder.
+        for &c in &[-3i128, -2, -1, 1, 2, 3] {
+            assert_sound_binary(
+                "rem_const",
+                move |a, _| a.rem_const(c),
+                move |x, _| Some(x % c),
+            );
+        }
+        assert_sound_binary(
+            "rem_by",
+            |a, b| a.rem_by(b),
+            |x, y| if y == 0 { None } else { Some(x % y) },
+        );
+        // and_mask over each finite non-negative mask.
+        for &m in &[0i128, 1, 2, 3] {
+            assert_sound_binary(
+                "and_mask",
+                move |a, _| a.and_mask(m),
+                move |x, _| Some(x & m),
+            );
+        }
+        for shift in 0u32..4 {
+            for a in all_intervals() {
+                let r = a.shl_const(shift);
+                for x in concrete_members(a) {
+                    assert!(
+                        contains(r, x << shift),
+                        "shl {a:?}<<{shift} must contain {}",
+                        x << shift
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn prop_lattice_ops_are_sound_and_monotone() {
+        // join over-approximates both operands; meet under-approximates.
+        for a in all_intervals() {
+            for b in all_intervals() {
+                let j = a.join(b);
+                assert!(a.le(j) && b.le(j), "join {a:?}⊔{b:?}={j:?} must be ≥ both");
+                let m = a.meet(b);
+                assert!(m.le(a) && m.le(b), "meet {a:?}⊓{b:?}={m:?} must be ≤ both");
+            }
+        }
+        assert_monotone_binary("join", |a, b| a.join(b));
+        assert_monotone_binary("meet", |a, b| a.meet(b));
+        assert_monotone_binary("add", |a, b| a.add(b));
+        assert_monotone_binary("mul", |a, b| a.mul(b));
+    }
+
+    #[test]
+    fn prop_widen_is_upper_bound_and_terminates() {
+        // widen(a, b) ⊒ a ⊔ b for every pair (sound over-approximation).
+        for a in all_intervals() {
+            for b in all_intervals() {
+                assert!(
+                    a.join(b).le(a.widen(b)),
+                    "widen {a:?}▽{b:?}={:?} must be ≥ join {:?}",
+                    a.widen(b),
+                    a.join(b)
+                );
+            }
+        }
+        // Ascending chain: from any start, feeding an ever-growing range must
+        // stabilise (endpoints jump to ∓∞) in a bounded number of steps — the
+        // termination guarantee a loop fixpoint rides.
+        for &start in &all_intervals() {
+            let mut acc = start;
+            let mut steps = 0;
+            loop {
+                let next = acc.widen(acc.join(Interval::range(-(steps as i128), steps as i128)));
+                if next == acc {
+                    break;
+                }
+                acc = next;
+                steps += 1;
+                assert!(
+                    steps <= 4,
+                    "widen chain from {start:?} did not stabilise in ≤4 steps"
+                );
+            }
+        }
     }
 }
