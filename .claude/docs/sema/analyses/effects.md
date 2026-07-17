@@ -81,25 +81,54 @@ allocates, throws, or branches falls back to `Unknown`:
 `WriteOnly` / `ArgMemWrite` / `InaccessibleMem` remain reserved for the
 deeper write-through / escape walker.
 
-## `analyses/termination.rs`
+## `analyses/termination/`
 
-Stamps two independent facts on each `TerminationInfo`:
+A **whole-program** analysis — a caller returns only if its callees do —
+split into the driver + call-graph fixpoint (`mod.rs`) and the
+counted-`for` proof (`counted_for.rs`). Stamps two facts on each
+`TerminationInfo`:
 
 - `will_return` — the function is proven to **terminate**: no loop
-  (`while` / `do-while` / `for` / `for-of`) and no direct self-recursion.
-  Conservative: any loop or self-call denies it.
+  (`while` / `do-while` / `for` / `for-of`) **and** every call it issues
+  reaches a callee already proven to return.
 - `must_progress` — every loop makes **forward progress**, which is
-  sound even when `will_return` is false. It is set when there is no
-  direct self-recursion and every loop in the body is a *proven-bounded
-  counted `for`*: a loop-owned induction (`for (let i = init; …)`)
-  stepped by exactly ±1 (`i++` / `i += 1` / `i = i + 1`, and the `--`
-  mirror) toward a **loop-invariant** bound under a **strict** `<` / `>`.
-  Strictness matters: `i <= n` with `n` at the type maximum would wrap
-  past it and spin forever, so it is rejected — the same wrapping-integer
-  hazard the value-range analyses guard against. A moving bound
-  (rebound in the body) or an address-taken induction/bound is refused.
-  Any `while` / `do-while` / `for-of`, any `for` that fails the proof, or
-  any self-call pins `must_progress` back to `will_return`.
+  sound even when `will_return` is false. It is set when no call appears
+  inside a loop, every call reaches a proven-returning callee, and every
+  loop in the body is a *proven-bounded counted `for`*: a loop-owned
+  induction (`for (let i = init; …)`) stepped by exactly ±1 (`i++` /
+  `i += 1` / `i = i + 1`, and the `--` mirror) toward a **loop-invariant**
+  bound under a **strict** `<` / `>`. Strictness matters: `i <= n` with
+  `n` at the type maximum would wrap past it and spin forever, so it is
+  rejected — the same wrapping-integer hazard the value-range analyses
+  guard against. A moving bound (rebound in the body) or an address-taken
+  induction/bound is refused.
+
+The loop classifier is an **exhaustive** `match` over `HirStmtKind`
+(CONV-003 / CONV-028): a new statement variant breaks the build rather
+than defaulting to "not a loop", which would leave `must_progress` true
+and let LLVM delete a genuinely infinite loop.
+
+### The callee gate
+
+`will_return` is a *least* fixpoint over the direct-call graph: a
+function enters the proven set only once all its callees are in it. A
+purely local proof ("no loop, no *self*-call") is unsound in two shapes,
+both of which the fixpoint closes:
+
+- **mutual recursion** — `a() → b() → a()` is loop-free and self-call-free
+  in each body, so a local proof stamps both; LLVM then deletes the
+  recursion outright.
+- **an acyclic call to a non-returning callee** — `a()` calls a `spin()`
+  that loops forever. `a` is loop-free, so a local proof stamps it; the
+  always-inliner then pulls `spin`'s loop into `a`, where the surviving
+  `willreturn` deletes it and falls through to `unreachable`.
+
+A call whose target does not resolve to a **user** function is opaque — a
+native/FFI declaration, a vtable or indirect target, a builtin, or a
+`new Foo()` constructor edge — and denies both proofs. This mirrors the
+rule LLVM applies when inferring `willreturn` itself. Compiler-inserted
+destructor edges are not modelled, so an infinite loop in a `__dtor`
+would escape the gate.
 
 Stored on `HirProgram::termination: HashMap<FunctionId, TerminationInfo>`.
 Codegen attaches `willreturn` (from `will_return`) and `mustprogress`
