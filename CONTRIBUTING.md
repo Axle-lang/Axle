@@ -70,14 +70,14 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
 # the layering + anti-drift watchdogs (one invariant each)
-for s in tools/check_*.sh; do bash "$s"; done
-bash tools/test_watchdogs.sh          # proves each gate rejects what it must
+for s in tools/watchdogs/check_*.sh; do bash "$s"; done
+bash tools/watchdogs/test_watchdogs.sh          # proves each gate rejects what it must
 
 # the compile-and-run corpus — the anti-double-free tripwire
 cargo test -p axle_cli --test integration
 ```
 
-If you touched a watchdog, its fixtures under `tools/fixtures/<gate>/` are part of your change: a gate is tested (it rejects a bad fixture and accepts a good one) or it is decoration.
+If you touched a watchdog, its fixtures under `tools/watchdogs/fixtures/<gate>/` are part of your change: a gate is tested (it rejects a bad fixture and accepts a good one) or it is decoration.
 
 ---
 

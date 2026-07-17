@@ -23,7 +23,7 @@ thiserror.workspace = true
 # crate-level `tests/samples.rs` runs every `compile_pass/*.axle`
 # through the full pipeline; that runner needs the upstream
 # layers. The `[dev-dependencies]` block is excluded from
-# `tools/check_layers.sh` so this stays L3-clean for production.
+# `tools/watchdogs/check_layers.sh` so this stays L3-clean for production.
 axle_lexer.workspace = true
 axle_parser.workspace = true
 axle_runtime.workspace = true

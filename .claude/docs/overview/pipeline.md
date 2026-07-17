@@ -67,7 +67,7 @@ Notes:
 
 The pipeline upholds the following invariants. They are enforced either by tooling or by compile-time exhaustiveness:
 
-- **Layering (R-01 … R-09).** No `use` of `axle_codegen::*` in sema or vice versa; L1 crates never import from L2/L3/L4; the L0 kernel crates reference no Axle domain type. `tools/check_layers.sh` rejects violations.
+- **Layering (R-01 … R-09).** No `use` of `axle_codegen::*` in sema or vice versa; L1 crates never import from L2/L3/L4; the L0 kernel crates reference no Axle domain type. `tools/watchdogs/check_layers.sh` rejects violations.
 - **Centralised string surfaces.** Runtime ABI symbol names live in `axle_common::abi::*`. LLVM label strings (`"entry"`, `"then"`, etc.) live in `axle_codegen::labels::*`. Codegen diagnostic strings live in `axle_codegen::error::msg::*`; sema diagnostic strings live in `SemanticError::*` factories.
 - **Single codegen path.** `axle_codegen` has zero `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` dependency.
 - **Sema owns all checks.** Ownership / exception / type / escape walkers live as sibling top-level modules of `axle_sema` (`hir_checks/`, `hir_passes/escape/`, `hir_analyses/`) and are scheduled by `analyze_with_opts` — there is no separate analyser crate.
@@ -75,7 +75,7 @@ The pipeline upholds the following invariants. They are enforced either by tooli
 
 ### CI watchdog scripts
 
-The `tools/check_*.sh` family validates each invariant in CI:
+The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 
 | Script | Rule |
 |---|---|
@@ -116,7 +116,7 @@ The authoritative script → rule mapping is the §11 table of
 `report_large_files.sh` and `track_hardcoded_strings.sh` are
 informational (no CI gate).
 
-The line-scanning watchdogs share `tools/lib/test_boundary.sh`, which
+The line-scanning watchdogs share `tools/watchdogs/lib/test_boundary.sh`, which
 treats a `#[cfg(test)]` as the inline-test boundary only when it is
 immediately followed by a `mod …` declaration, so a mid-file
 `#[cfg(test)] use …;` does not hide the production code below it.

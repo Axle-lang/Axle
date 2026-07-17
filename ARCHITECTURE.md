@@ -92,7 +92,7 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 
 **Why the isolation matters:** each crate can be worked on — and tested — independently; incremental builds stay fast; a crate can be replaced without rewriting its neighbours.
 
-The L0 kernels are deliberately **Axle-agnostic**: they name no HIR, AST, or Axle type, so the pass scheduler, the fixpoint engine, and the IR builder stay reusable and testable apart from the language's semantics (enforced by `tools/check_l0_purity.sh`).
+The L0 kernels are deliberately **Axle-agnostic**: they name no HIR, AST, or Axle type, so the pass scheduler, the fixpoint engine, and the IR builder stay reusable and testable apart from the language's semantics (enforced by `tools/watchdogs/check_l0_purity.sh`).
 
 ---
 
@@ -113,6 +113,6 @@ Ownership is three parameter keywords (borrow / `mut` / `own`), checked by a bra
 
 ## How the invariants are enforced
 
-The architecture is not upheld by convention alone — it is mechanically gated. Each `tools/check_*.sh` watchdog enforces exactly one invariant (correct layering, no codegen→sema edge, no HIR walker in codegen, ABI symbols centralised, no `panic!`/`unwrap` in production, no `Span::dummy()`, files under the line cap, …). Every gate is itself tested against a fixture it must reject and one it must accept (`tools/test_watchdogs.sh`) — a gate nobody has watched fail proves nothing.
+The architecture is not upheld by convention alone — it is mechanically gated. Each `tools/watchdogs/check_*.sh` watchdog enforces exactly one invariant (correct layering, no codegen→sema edge, no HIR walker in codegen, ABI symbols centralised, no `panic!`/`unwrap` in production, no `Span::dummy()`, files under the line cap, …). Every gate is itself tested against a fixture it must reject and one it must accept (`tools/watchdogs/test_watchdogs.sh`) — a gate nobody has watched fail proves nothing.
 
 The authoritative gate list is §11 of [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md).

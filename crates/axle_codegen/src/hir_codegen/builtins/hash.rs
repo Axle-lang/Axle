@@ -210,7 +210,7 @@ fn call_hash_string<'ctx, 'hir>(
     // Holds today because Axle has no static initialisers and
     // `main` is the sole entry point ; adding either would need
     // an explicit re-init hook before this assumption stands.
-    // `tools/check_hash_seed_before_use.sh` freezes it.
+    // `tools/watchdogs/check_hash_seed_before_use.sh` freezes it.
     let symbol = stdlib_symbol::mangle(mod_path::HASHING, fn_name::HASH_STRING_SEEDED);
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());

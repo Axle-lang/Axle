@@ -14,12 +14,12 @@
 # Adding a gate means adding its bad/ fixture here. Changing a gate's pattern
 # means checking the fixture still fails — that is the whole point.
 #
-# Fixtures live in `tools/fixtures/<gate-name>/{bad,good}/` and mirror the
+# Fixtures live in `tools/watchdogs/fixtures/<gate-name>/{bad,good}/` and mirror the
 # repo path the gate scans (a gate rooted at `crates/axle_codegen/src` needs
 # `.../bad/crates/axle_codegen/src/…`), because every gate takes the scan root
 # as `$1`.
 #
-# Usage: bash tools/test_watchdogs.sh
+# Usage: bash tools/watchdogs/test_watchdogs.sh
 
 set -uo pipefail
 

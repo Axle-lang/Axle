@@ -302,7 +302,7 @@ A full walk-through of the layers, the crates, and the pipeline is in **[ARCHITE
 
 Axle is specification-first and heavily gated. In short: read the spec for the area you're touching, keep errors as typed data (no `panic!`/`unwrap` in production), and make sure the full gate suite is green before you push.
 
-The complete workflow — prerequisites, how to run the tests and `tools/check_*.sh`, the definition of done, and where the specs live — is in **[CONTRIBUTING.md](CONTRIBUTING.md)**. Please also read our [Code of Conduct](CODE_OF_CONDUCT.md). Security issues: see [SECURITY.md](SECURITY.md).
+The complete workflow — prerequisites, how to run the tests and `tools/watchdogs/check_*.sh`, the definition of done, and where the specs live — is in **[CONTRIBUTING.md](CONTRIBUTING.md)**. Please also read our [Code of Conduct](CODE_OF_CONDUCT.md). Security issues: see [SECURITY.md](SECURITY.md).
 
 Open work is tracked in [`.claude/roadmap/remaining.md`](.claude/roadmap/remaining.md).
 
