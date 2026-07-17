@@ -153,7 +153,12 @@ mod tests {
     }
 
     fn int_lit(v: i64) -> HirExpr {
-        HirExpr::new(HirNodeId::new(0), sp(), HirType::I32, HirExprKind::IntLiteral(v))
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
     }
 
     fn uninit_decl(ty: HirType, id: u32) -> HirStmt {

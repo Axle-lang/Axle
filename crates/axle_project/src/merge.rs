@@ -412,4 +412,35 @@ mod tests {
 
         let _ = fs::remove_dir_all(src.parent().unwrap());
     }
+
+    #[test]
+    fn test_resolve_dedups_repeated_stdlib_import_across_files() {
+        // `seen_use` in `concat` is shared across every file of the unit:
+        // the same `std::…` import repeated in a dependency and the entry
+        // must survive exactly once in the merged source, or the second
+        // copy would double-declare the same symbol once folded together.
+        let src = scratch_src("stdlib_dedup");
+        fs::write(
+            src.join("helper.axle"),
+            "use std::io::println;\nfn helped() : i32 { return 1; }\n",
+        )
+        .unwrap();
+        fs::write(
+            src.join("main.axle"),
+            "use crate::helper::helped;\nuse std::io::println;\nfn main() : i32 { return helped(); }\n",
+        )
+        .unwrap();
+
+        let merged = resolve(&src.join("main.axle")).expect("resolve ok");
+        let occurrences = merged.matches("use std::io::println;").count();
+        assert_eq!(
+            occurrences, 1,
+            "the repeated stdlib import must be deduplicated, got:\n{merged}"
+        );
+        // The local import is always stripped regardless of dedup.
+        assert!(!merged.contains("use crate::helper::helped"));
+        assert!(merged.contains("fn helped()"));
+
+        let _ = fs::remove_dir_all(src.parent().unwrap());
+    }
 }

@@ -418,4 +418,92 @@ mod tests {
             "a StructInit field is an intentionally undetected shape"
         );
     }
+
+    /// A non-affine indexed read inside a nested `do-while` body is
+    /// detected — `collect_stmt`'s `DoWhile` arm must recurse into its
+    /// own body, symmetric with the `While` case.
+    #[test]
+    fn test_has_non_affine_indexed_read_descends_into_nested_do_while() {
+        let inner = HirStmt::new(
+            HirStmtKind::Expression(index_read(2, local(1))),
+            Span::dummy(),
+        );
+        let do_while = HirStmt::new(
+            HirStmtKind::DoWhile(axle_hir::HirDoWhileStmt {
+                body: HirBlock::new(vec![inner], Span::dummy()),
+                condition: bool_lit(),
+                meta: Default::default(),
+            }),
+            Span::dummy(),
+        );
+        let body = HirBlock::new(vec![do_while], Span::dummy());
+        assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
+
+    /// A non-affine indexed read inside a nested C-style `for` body is
+    /// detected — `collect_stmt`'s `ForLoop` arm.
+    #[test]
+    fn test_has_non_affine_indexed_read_descends_into_nested_for_loop() {
+        let inner = HirStmt::new(
+            HirStmtKind::Expression(index_read(2, local(1))),
+            Span::dummy(),
+        );
+        let for_loop = HirStmt::new(
+            HirStmtKind::ForLoop(axle_hir::HirForLoopStmt {
+                init: None,
+                condition: None,
+                update: None,
+                body: HirBlock::new(vec![inner], Span::dummy()),
+                meta: Default::default(),
+            }),
+            Span::dummy(),
+        );
+        let body = HirBlock::new(vec![for_loop], Span::dummy());
+        assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
+
+    /// A non-affine indexed read inside a nested `Block` statement (a
+    /// bare `{ … }`) is detected — `collect_stmt`'s `Block` arm.
+    #[test]
+    fn test_has_non_affine_indexed_read_descends_into_nested_block() {
+        let inner = HirStmt::new(
+            HirStmtKind::Expression(index_read(2, local(1))),
+            Span::dummy(),
+        );
+        let block_stmt = HirStmt::new(
+            HirStmtKind::Block(HirBlock::new(vec![inner], Span::dummy())),
+            Span::dummy(),
+        );
+        let body = HirBlock::new(vec![block_stmt], Span::dummy());
+        assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
+
+    /// `throw arr[v];` — a non-affine indexed read inside a `throw`'s
+    /// value is detected — `collect_stmt`'s `Throw` arm.
+    #[test]
+    fn test_has_non_affine_indexed_read_in_throw_value() {
+        let throw = HirStmt::new(
+            HirStmtKind::Throw(axle_hir::HirThrowStmt {
+                value: index_read(2, local(1)),
+                thrown_class: None,
+            }),
+            Span::dummy(),
+        );
+        let body = HirBlock::new(vec![throw], Span::dummy());
+        assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
+
+    /// `arr2[v] += arr[w];` — the *value* side of a compound assignment
+    /// is a read position and IS detected (unlike the write-target side,
+    /// see [`test_has_non_affine_indexed_read_write_target_alone_is_undetected`]).
+    #[test]
+    fn test_has_non_affine_indexed_read_in_compound_value() {
+        let compound = expr(HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
+            target: HirLValue::Local(LocalId::new(3)),
+            value: Box::new(index_read(2, local(1))),
+        }));
+        let body = body_of(compound);
+        assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
 }

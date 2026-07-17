@@ -71,3 +71,168 @@ pub(in crate::hir_codegen) fn lower_stack_dtor<'ctx, 'hir>(
     )?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::error::CodegenError;
+    use crate::hir_codegen::compile_hir_to_module;
+    use axle_common::abi::symbol;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram, HirStmt,
+        HirStmtKind, HirType, HirTypeDef, ParamId,
+    };
+    use inkwell::context::Context;
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn ptr_param_expr() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Ptr(None),
+            HirExprKind::Param(ParamId::new(0)),
+        )
+    }
+
+    fn fn_with_ptr_param(name: &str, stmt: HirStmt) -> HirFunction {
+        HirFunction {
+            name: name.into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "p".into(),
+                ty: HirType::Ptr(None),
+                ..Default::default()
+            }],
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![stmt], sp()),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    fn compile(hir: &HirProgram, name: &str) -> String {
+        let ctx = Context::create();
+        let module = compile_hir_to_module(hir, &ctx, name).expect("must compile");
+        module.verify().expect("IR must verify");
+        module.print_to_string().to_string()
+    }
+
+    /// `StringFree` must lower to a direct call to the runtime's
+    /// string-free symbol on the operand pointer — not, say, the
+    /// generic heap `free` (that would skip whatever string-specific
+    /// bookkeeping the runtime symbol owns).
+    #[test]
+    fn test_lower_string_free_calls_runtime_string_free_symbol() {
+        let stmt = HirStmt::new(HirStmtKind::StringFree(ptr_param_expr()), sp());
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_with_ptr_param("f", stmt));
+        let ir = compile(&hir, "string_free");
+        assert!(
+            ir.contains(&format!("call void @{}(ptr", symbol::STRING_FREE)),
+            "StringFree must call the runtime string-free symbol on the pointer:\n{ir}"
+        );
+    }
+
+    /// `MutexDestroy` must lower to a direct call to the runtime's
+    /// mutex-destroy symbol on the lock pointer.
+    #[test]
+    fn test_lower_mutex_destroy_calls_runtime_mutex_destroy_symbol() {
+        let stmt = HirStmt::new(HirStmtKind::MutexDestroy(ptr_param_expr()), sp());
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_with_ptr_param("f", stmt));
+        let ir = compile(&hir, "mutex_destroy");
+        assert!(
+            ir.contains(&format!("call void @{}(ptr", symbol::MUTEX_DESTROY)),
+            "MutexDestroy must call the runtime mutex-destroy symbol on the pointer:\n{ir}"
+        );
+    }
+
+    /// `StackDtor { class, ptr }` must call the class's registered
+    /// `__dtor` directly — no runtime `free` call, since the alloca is
+    /// reclaimed by the LLVM frame rather than the heap allocator.
+    #[test]
+    fn test_lower_stack_dtor_calls_registered_class_destructor() {
+        let mut hir = HirProgram::new();
+        let class_id = hir.push_type(HirTypeDef::Class {
+            name: "Cell".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        });
+        let dtor = HirFunction {
+            name: "Cell::__dtor".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "self".into(),
+                ty: HirType::Ptr(None),
+                ..Default::default()
+            }],
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![], sp()),
+            span: sp(),
+            ..Default::default()
+        };
+        hir.push_function(dtor);
+        let stmt = HirStmt::new(
+            HirStmtKind::StackDtor {
+                class: class_id,
+                ptr: ptr_param_expr(),
+            },
+            sp(),
+        );
+        hir.push_function(fn_with_ptr_param("f", stmt));
+        let ir = compile(&hir, "stack_dtor");
+        assert!(
+            ir.contains("call void @\"Cell::__dtor\"(ptr"),
+            "StackDtor must call the class's registered destructor by its exact symbol:\n{ir}"
+        );
+        assert!(
+            !ir.contains(&format!("call void @{}", symbol::FREE)),
+            "StackDtor must not also emit a runtime free — the alloca is frame-reclaimed:\n{ir}"
+        );
+    }
+
+    /// A class with no registered `__dtor` (no explicit `destructor`
+    /// block, no `<Class>::__dtor` function) reaching `StackDtor` is a
+    /// codegen↔HIR-indices contract violation. Must surface a typed
+    /// internal error rather than a panic on the missing lookup.
+    #[test]
+    fn test_lower_stack_dtor_missing_destructor_returns_internal_err() {
+        let mut hir = HirProgram::new();
+        let class_id = hir.push_type(HirTypeDef::Class {
+            name: "Empty".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        });
+        let stmt = HirStmt::new(
+            HirStmtKind::StackDtor {
+                class: class_id,
+                ptr: ptr_param_expr(),
+            },
+            sp(),
+        );
+        hir.push_function(fn_with_ptr_param("f", stmt));
+        let ctx = Context::create();
+        let errs = compile_hir_to_module(&hir, &ctx, "stack_dtor_missing")
+            .expect_err("a class with no registered destructor must fail");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "expected a typed internal error, got {errs:?}"
+        );
+    }
+}

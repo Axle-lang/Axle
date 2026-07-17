@@ -685,7 +685,10 @@ mod tests {
             HirType::HeapOwned(Box::new(HirType::User(class_id))),
         ));
         let pushed_class_id = p.push_type(class("Widget", vec![iface_id], vec![clone_fn]));
-        assert_eq!(pushed_class_id, class_id, "fixture sanity: id prediction must hold");
+        assert_eq!(
+            pushed_class_id, class_id,
+            "fixture sanity: id prediction must hold"
+        );
         let mut errors = Vec::new();
         check(&p, &mut errors);
         assert!(

@@ -341,7 +341,10 @@ mod tests {
         let src = "enum Level : i32 { Lo = 5, Mid, Hi }\n";
         let hir = crate::tests::analyze_code(src).expect("seeded auto-increment enum compiles");
         let vs = variants(enum_def(&hir, "Level"));
-        let discs: Vec<(String, i64)> = vs.iter().map(|v| (v.name.clone(), v.discriminant)).collect();
+        let discs: Vec<(String, i64)> = vs
+            .iter()
+            .map(|v| (v.name.clone(), v.discriminant))
+            .collect();
         assert_eq!(
             discs,
             vec![
@@ -395,8 +398,8 @@ mod tests {
     #[test]
     fn test_enum_discriminant_out_of_range_for_backing_reports_e0001() {
         let src = "enum Small : i8 { Over = 200 }\n";
-        let errs =
-            crate::tests::analyze_code(src).expect_err("out-of-range discriminant must be rejected");
+        let errs = crate::tests::analyze_code(src)
+            .expect_err("out-of-range discriminant must be rejected");
         assert!(
             codes(&errs).contains(&ErrorCode::E0001),
             "expected E0001 in {errs:?}"
@@ -440,6 +443,10 @@ enum Color { Red = compute(), Green }\n\
     fn test_enum_scalar_payload_variant_is_silent() {
         let src = "enum Shape { Circle(i32), Square(i32) }\n";
         let hir = crate::tests::analyze_code(src);
-        assert!(hir.is_ok(), "scalar payload enum must compile, got {:?}", hir.err());
+        assert!(
+            hir.is_ok(),
+            "scalar payload enum must compile, got {:?}",
+            hir.err()
+        );
     }
 }

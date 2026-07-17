@@ -22,8 +22,7 @@ fn assert_formats(src: &str, expected: &str) {
 fn test_function_with_generic_param_bound_and_throws_clause() {
     let src = "exception E {}\nfn f<T:Comparable>(x:T):T!E{return x;}\n";
     let out = fmt(src);
-    let expected =
-        "exception E {}\nfn f<T : Comparable>(x : T) : T ! E {\n    return x;\n}\n";
+    let expected = "exception E {}\nfn f<T : Comparable>(x : T) : T ! E {\n    return x;\n}\n";
     assert_eq!(out, expected);
     assert_eq!(fmt(&out), out, "generic + throws signature is idempotent");
 }
@@ -71,10 +70,7 @@ fn test_enum_variant_with_tuple_fields() {
 
 #[test]
 fn test_use_declaration_with_grouped_and_aliased_items() {
-    assert_formats(
-        "use std::{io,net as n};\n",
-        "use std::{io, net as n};\n",
-    );
+    assert_formats("use std::{io,net as n};\n", "use std::{io, net as n};\n");
 }
 
 #[test]

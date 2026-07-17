@@ -432,9 +432,12 @@ fn call_str(b : Box) : i64 { return b.take(\"hi\"); }\n\
                 _ => None,
             })
         }
-        let has_arith_return = takes
-            .iter()
-            .any(|f| matches!(returned_kind(f), Some(axle_hir::HirExprKind::ArithBinary(_))));
+        let has_arith_return = takes.iter().any(|f| {
+            matches!(
+                returned_kind(f),
+                Some(axle_hir::HirExprKind::ArithBinary(_))
+            )
+        });
         // The `i32` literal `99` returned from an `i64`-typed function is
         // implicitly widened, so the returned kind is a `Cast` wrapping
         // the literal rather than the bare literal.
@@ -464,7 +467,8 @@ struct Box {\n\
     fn take(self, s : string) : i64 { return 99; }\n\
 }\n\
 ";
-        let hir = crate::tests::analyze_code(src).expect("overloaded struct method program compiles");
+        let hir =
+            crate::tests::analyze_code(src).expect("overloaded struct method program compiles");
         let takes: Vec<&axle_hir::HirFunction> = hir
             .functions
             .iter()
@@ -475,6 +479,82 @@ struct Box {\n\
             2,
             "both struct overloads must reach the HIR as distinct functions, got {:?}",
             takes.iter().map(|f| &f.name).collect::<Vec<_>>()
+        );
+    }
+
+    /// `lower_destructor` overwrites the `Class::__dtor` slot reserved by
+    /// pass 1 with the real lowered `drop()` body, keyed by
+    /// `naming::dtor_of` through the IdTable — the destructor's body must
+    /// survive lowering, not stay the pass-1 empty placeholder.
+    #[test]
+    fn test_destructor_body_is_lowered_into_reserved_slot() {
+        let src = "\
+class Res {\n\
+    v : i64;\n\
+    constructor() { self.v = 0; }\n\
+    drop() { self.v = 99; }\n\
+}\n\
+";
+        let hir = crate::tests::analyze_code(src).expect("class-with-destructor program compiles");
+        let key = axle_hir::naming::dtor_of("Res");
+        let dtor = hir
+            .functions
+            .iter()
+            .find(|f| f.name == key)
+            .unwrap_or_else(|| panic!("destructor slot `{key}` not found in lowered program"));
+        assert!(
+            matches!(dtor.kind, axle_hir::HirFunctionKind::Destructor { .. }),
+            "the reserved slot must be rebound as a Destructor, got {:?}",
+            dtor.kind
+        );
+        // Locate `self.v = 99;` — proves the real `drop()` body (not the
+        // pass-1 empty placeholder) was lowered into this slot. A single
+        // statement in the block lands in `body.result` (the implicit
+        // tail slot), not `body.stmts` — check both.
+        let is_assign_99 = |e: &axle_hir::HirExpr| {
+            matches!(
+                &e.kind,
+                axle_hir::HirExprKind::Assign(a)
+                    if matches!(a.value.kind, axle_hir::HirExprKind::IntLiteral(99))
+            )
+        };
+        let assigns_99 = dtor.body.stmts.iter().any(|s| match &s.kind {
+            axle_hir::HirStmtKind::Expression(e) => is_assign_99(e),
+            _ => false,
+        }) || dtor.body.result.as_deref().is_some_and(is_assign_99);
+        assert!(
+            assigns_99,
+            "destructor body must carry `self.v = 99`, got {:#?}",
+            dtor.body
+        );
+    }
+
+    /// Two overloaded enum methods (same name, different signature) each
+    /// lower into their own reserved `FunctionId` slot — mirrors the
+    /// class / struct position-paired pairing
+    /// ([`test_overloaded_methods_each_get_a_distinct_lowered_body`]) for
+    /// [`lower_enum_methods`].
+    #[test]
+    fn test_enum_overloaded_methods_each_get_a_distinct_lowered_body() {
+        let src = "\
+enum Status {\n\
+    Ok,\n\
+    Err,\n\
+    fn describe(self, x : i64) : i64 { return x + 1; }\n\
+    fn describe(self, s : string) : i64 { return 99; }\n\
+}\n\
+";
+        let hir = crate::tests::analyze_code(src).expect("overloaded enum method program compiles");
+        let describes: Vec<&axle_hir::HirFunction> = hir
+            .functions
+            .iter()
+            .filter(|f| f.name.ends_with("describe"))
+            .collect();
+        assert_eq!(
+            describes.len(),
+            2,
+            "both enum overloads must reach the HIR as distinct functions, got {:?}",
+            describes.iter().map(|f| &f.name).collect::<Vec<_>>()
         );
     }
 }

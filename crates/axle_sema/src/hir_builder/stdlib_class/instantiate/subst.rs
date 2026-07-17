@@ -363,7 +363,10 @@ mod tests {
     fn test_map_user_ids_rewrites_nested_tuple_member() {
         let ty = HirType::Tuple(vec![HirType::User(tid(1)), HirType::I32]);
         let got = map_user_ids(&ty, &|id| if id == tid(1) { tid(9) } else { id });
-        assert_eq!(got, HirType::Tuple(vec![HirType::User(tid(9)), HirType::I32]));
+        assert_eq!(
+            got,
+            HirType::Tuple(vec![HirType::User(tid(9)), HirType::I32])
+        );
     }
 
     /// `rebind_kind_class` carries a `Method`'s `self_param` slot through
@@ -398,5 +401,64 @@ mod tests {
         use axle_hir::HirFunctionKind;
         let rebound = rebind_kind_class(HirFunctionKind::Free, tid(9));
         assert!(matches!(rebound, HirFunctionKind::Free));
+    }
+
+    /// `StaticMethod` carries no `self_param` — only `class` retargets.
+    #[test]
+    fn test_rebind_kind_class_static_method_retargets_class() {
+        use axle_hir::HirFunctionKind;
+        let kind = HirFunctionKind::StaticMethod { class: tid(1) };
+        let rebound = rebind_kind_class(kind, tid(9));
+        match rebound {
+            HirFunctionKind::StaticMethod { class } => assert_eq!(class, tid(9)),
+            other => panic!("expected StaticMethod, got {other:?}"),
+        }
+    }
+
+    /// `Constructor` keeps its `self_param` slot through the rebind,
+    /// symmetric with `Method` — the per-instance clone of a generic
+    /// class's constructor depends on this.
+    #[test]
+    fn test_rebind_kind_class_constructor_keeps_self_param_retargets_class() {
+        use axle_hir::HirFunctionKind;
+        let self_param = axle_hir::ParamId::new(4);
+        let kind = HirFunctionKind::Constructor {
+            class: tid(1),
+            self_param,
+        };
+        let rebound = rebind_kind_class(kind, tid(9));
+        match rebound {
+            HirFunctionKind::Constructor {
+                class,
+                self_param: sp,
+            } => {
+                assert_eq!(class, tid(9));
+                assert_eq!(sp, self_param);
+            }
+            other => panic!("expected Constructor, got {other:?}"),
+        }
+    }
+
+    /// `Destructor` keeps its `self_param` slot through the rebind,
+    /// symmetric with `Method` / `Constructor`.
+    #[test]
+    fn test_rebind_kind_class_destructor_keeps_self_param_retargets_class() {
+        use axle_hir::HirFunctionKind;
+        let self_param = axle_hir::ParamId::new(5);
+        let kind = HirFunctionKind::Destructor {
+            class: tid(1),
+            self_param,
+        };
+        let rebound = rebind_kind_class(kind, tid(9));
+        match rebound {
+            HirFunctionKind::Destructor {
+                class,
+                self_param: sp,
+            } => {
+                assert_eq!(class, tid(9));
+                assert_eq!(sp, self_param);
+            }
+            other => panic!("expected Destructor, got {other:?}"),
+        }
     }
 }

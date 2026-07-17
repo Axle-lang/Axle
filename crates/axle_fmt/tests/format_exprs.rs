@@ -252,8 +252,7 @@ fn test_match_or_pattern_and_range_pattern() {
 
 #[test]
 fn test_match_struct_pattern_destructures_fields() {
-    let out =
-        fmt("fn f(p : Point) : i32 { return match p { Point{x:a,y:b} => a+b, _ => 0, }; }\n");
+    let out = fmt("fn f(p : Point) : i32 { return match p { Point{x:a,y:b} => a+b, _ => 0, }; }\n");
     assert_eq!(
         out,
         "fn f(p : Point) : i32 {\n    return match p {\n        Point { x: a, y: b } => a + b,\n        _ => 0,\n    };\n}\n"
@@ -284,8 +283,7 @@ fn test_struct_literal_wraps_one_field_per_line_when_overflowing() {
         max_line_width: 40,
         ..Default::default()
     };
-    let src =
-        "fn f() : void { let p = Point{xxxxxxxxxx:1,yyyyyyyyyy:2,zzzzzzzzzz:3}; }\n";
+    let src = "fn f() : void { let p = Point{xxxxxxxxxx:1,yyyyyyyyyy:2,zzzzzzzzzz:3}; }\n";
     let out = format_source(src, &cfg).expect("format");
     let expected = "fn f() : void {\n    let p = Point {\n        xxxxxxxxxx: 1,\n        yyyyyyyyyy: 2,\n        zzzzzzzzzz: 3,\n    };\n}\n";
     assert_eq!(out, expected);

@@ -199,3 +199,178 @@ fn emit_runtime_reduce<'ctx, 'hir>(
     let loaded = cg.ir().load(elem_ll, out_ptr, labels::LL_VEC_REDUCE_OUT)?;
     Ok(loaded)
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::hir_codegen::compile_hir_to_module;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
+        HirProgram, HirStmt, HirStmtKind, VectorElem, VectorOp, VectorShape,
+    };
+    use inkwell::context::Context;
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn splat(shape: VectorShape, scalar: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shape.vec(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::VectorBuiltin {
+                    shape,
+                    op: VectorOp::Splat,
+                },
+                args: vec![scalar],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    fn scalar_lit(elem: VectorElem, v: i64) -> HirExpr {
+        if elem.is_float() {
+            HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                elem.to_hir_type(),
+                HirExprKind::FloatLiteral(v as f64),
+            )
+        } else {
+            HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                elem.to_hir_type(),
+                HirExprKind::IntLiteral(v),
+            )
+        }
+    }
+
+    fn reduce_call(shape: VectorShape, op: VectorOp) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shape.elem.to_hir_type(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::VectorBuiltin { shape, op },
+                args: vec![splat(shape, scalar_lit(shape.elem, 2))],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    fn compile(shape: VectorShape, op: VectorOp, name: &str) -> String {
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: shape.elem.to_hir_type(),
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(reduce_call(shape, op))),
+                    sp(),
+                )],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, name).expect("reduce must compile");
+        module.verify().expect("reduce IR must verify");
+        module.print_to_string().to_string()
+    }
+
+    /// `f32x4.sum()` is one of the shapes wired to
+    /// `SIMD_DISPATCH_SHAPES` — must route through the runtime
+    /// trampoline, not the inline `fadd` reduce intrinsic.
+    #[test]
+    fn test_lower_sum_registered_float_shape_emits_runtime_trampoline_call() {
+        let shape = VectorShape::new(VectorElem::F32, 4);
+        let ir = compile(shape, VectorOp::Sum, "sum_runtime");
+        assert!(
+            ir.contains("call void @__axle_simd_reduce_fadd_f32x4"),
+            "sum on a registered float shape must call the fadd trampoline:\n{ir}"
+        );
+        assert!(
+            !ir.contains("llvm.vector.reduce.fadd"),
+            "the runtime-trampoline path must not also emit the inline reduce intrinsic:\n{ir}"
+        );
+    }
+
+    /// `f32x2` has no registered runtime kernel — falls back to
+    /// `llvm.vector.reduce.fadd.v2f32`, seeded with a `0.0` accumulator.
+    #[test]
+    fn test_lower_sum_unregistered_float_shape_emits_fadd_intrinsic() {
+        let shape = VectorShape::new(VectorElem::F32, 2);
+        let ir = compile(shape, VectorOp::Sum, "sum_intrinsic");
+        assert!(
+            ir.contains("@llvm.vector.reduce.fadd.v2f32(float"),
+            "an unregistered float shape must inline the fadd reduce:\n{ir}"
+        );
+        assert!(
+            !ir.contains("__axle_simd_reduce_"),
+            "no runtime trampoline symbol should appear for an unregistered shape:\n{ir}"
+        );
+    }
+
+    /// Integer `sum()` never has a runtime kernel (only the four float
+    /// shapes are wired) — always the plain `add` reduce, no
+    /// accumulator seed.
+    #[test]
+    fn test_lower_sum_integer_shape_emits_iadd_intrinsic() {
+        let shape = VectorShape::new(VectorElem::I32, 4);
+        let ir = compile(shape, VectorOp::Sum, "sum_int");
+        assert!(
+            ir.contains("@llvm.vector.reduce.add.v4i32("),
+            "integer sum must lower to the plain add reduce, not fadd:\n{ir}"
+        );
+    }
+
+    /// Signed-integer `max()` picks the `smax` reduce opcode.
+    #[test]
+    fn test_lower_reduce_max_signed_integer_emits_smax_intrinsic() {
+        let shape = VectorShape::new(VectorElem::I32, 4);
+        let ir = compile(shape, VectorOp::Max, "max_signed");
+        assert!(
+            ir.contains("@llvm.vector.reduce.smax.v4i32("),
+            "a signed integer max must use smax:\n{ir}"
+        );
+        assert!(
+            !ir.contains("umax"),
+            "a signed shape must never emit the unsigned opcode:\n{ir}"
+        );
+    }
+
+    /// Unsigned-integer `min()` picks the `umin` reduce opcode — the
+    /// signedness-to-opcode mapping is the fact this test locks.
+    #[test]
+    fn test_lower_reduce_min_unsigned_integer_emits_umin_intrinsic() {
+        let shape = VectorShape::new(VectorElem::U16, 8);
+        let ir = compile(shape, VectorOp::Min, "min_unsigned");
+        assert!(
+            ir.contains("@llvm.vector.reduce.umin.v8i16("),
+            "an unsigned integer min must use umin:\n{ir}"
+        );
+        assert!(
+            !ir.contains("smin"),
+            "an unsigned shape must never emit the signed opcode:\n{ir}"
+        );
+    }
+
+    /// `f64x4.max()` is registered — locks the `fmax` trampoline symbol
+    /// for the second wired element kind.
+    #[test]
+    fn test_lower_reduce_max_registered_f64_shape_uses_fmax_trampoline() {
+        let shape = VectorShape::new(VectorElem::F64, 4);
+        let ir = compile(shape, VectorOp::Max, "max_f64_runtime");
+        assert!(
+            ir.contains("call void @__axle_simd_reduce_fmax_f64x4"),
+            "the f64x4 max trampoline symbol must be exact:\n{ir}"
+        );
+    }
+}

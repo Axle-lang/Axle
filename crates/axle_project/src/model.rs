@@ -238,4 +238,116 @@ mod tests {
         assert!(ti < mi, "dependency must precede entry");
         let _ = fs::remove_dir_all(src.parent().unwrap());
     }
+
+    fn scratch_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("axle_model_proj_{}_{}", process::id(), tag));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create scratch project");
+        dir
+    }
+
+    #[test]
+    fn test_discover_manifest_reads_entry_and_path_deps_exactly() {
+        // `discover_manifest` must resolve `root`/`entry` from the
+        // manifest's own package layout, and translate every
+        // `[dependencies]` path entry into `(name, <dep>/src)` — a
+        // dropped or misnamed dependency here silently drops that
+        // crate's whole source tree from the build.
+        let proj = scratch_dir("manifest_deps");
+        fs::create_dir_all(proj.join("app/src")).unwrap();
+        fs::write(
+            proj.join("app/axle.toml"),
+            "[package]\nname = \"app\"\n\n[dependencies]\nmathx = { path = \"../mathx\" }\n",
+        )
+        .unwrap();
+        fs::write(
+            proj.join("app/src/main.axle"),
+            "fn main() : i32 { return 0; }\n",
+        )
+        .unwrap();
+        fs::create_dir_all(proj.join("mathx/src")).unwrap();
+
+        let model = discover(&proj.join("app/src/main.axle"));
+        assert_eq!(model.root, canon(&proj.join("app/src")));
+        assert_eq!(model.entry, canon(&proj.join("app/src/main.axle")));
+        assert_eq!(model.deps.len(), 1);
+        assert_eq!(model.deps[0].0, "mathx");
+        // Dependency roots are joined but not canonicalised (`d.join(path)`
+        // keeps the literal `../mathx` segment) — only `root`/`entry` go
+        // through `canon`.
+        assert_eq!(model.deps[0].1, proj.join("app/../mathx/src"));
+        assert!(
+            model.fmt.max_line_width.is_none(),
+            "no [fmt] table ⇒ all-default"
+        );
+
+        let _ = fs::remove_dir_all(&proj);
+    }
+
+    #[test]
+    fn test_discover_manifest_malformed_degrades_to_package_layout_no_deps() {
+        // A present-but-unparseable `axle.toml` must not re-root the
+        // project at some unrelated ancestor: it degrades to the nearest
+        // manifest's own package layout (`src/main.axle`, no deps) rather
+        // than silently falling further back and losing the crate root.
+        let proj = scratch_dir("manifest_malformed");
+        fs::create_dir_all(proj.join("src")).unwrap();
+        fs::write(proj.join("axle.toml"), "this is { not valid toml").unwrap();
+        fs::write(
+            proj.join("src/main.axle"),
+            "fn main() : i32 { return 0; }\n",
+        )
+        .unwrap();
+
+        let model = discover(&proj.join("src/main.axle"));
+        assert_eq!(model.root, canon(&proj.join("src")));
+        assert_eq!(model.entry, canon(&proj.join("src/main.axle")));
+        assert!(
+            model.deps.is_empty(),
+            "a malformed manifest carries no deps"
+        );
+
+        let _ = fs::remove_dir_all(&proj);
+    }
+
+    #[test]
+    fn test_build_unit_diamond_import_dedups_shared_dependency() {
+        // main imports both `a` and `b`; both import the shared sibling
+        // `c`. The post-order walk's `done` set must dedup `c` to a single
+        // occurrence — a regression here would either duplicate `c`'s
+        // declarations (redefinition errors) or, worse, order it after one
+        // of its dependents.
+        let src = scratch_src("diamond");
+        fs::write(src.join("c.axle"), "fn c_val() : i32 { return 1; }\n").unwrap();
+        fs::write(
+            src.join("a.axle"),
+            "use crate::c::c_val;\nfn a_val() : i32 { return c_val(); }\n",
+        )
+        .unwrap();
+        fs::write(
+            src.join("b.axle"),
+            "use crate::c::c_val;\nfn b_val() : i32 { return c_val(); }\n",
+        )
+        .unwrap();
+        fs::write(
+            src.join("main.axle"),
+            "use crate::a::a_val;\nuse crate::b::b_val;\nfn main() : i32 { return a_val() + b_val(); }\n",
+        )
+        .unwrap();
+
+        let model = discover(&src.join("main.axle"));
+        let files = file_set(&model, &[], &crate::graph::disk_read).expect("file set");
+        let names: Vec<String> = files
+            .iter()
+            .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+            .collect();
+
+        assert_eq!(
+            names,
+            vec!["c.axle", "a.axle", "b.axle", "main.axle"],
+            "c is visited once via a, then skipped (already done) via b"
+        );
+
+        let _ = fs::remove_dir_all(src.parent().unwrap());
+    }
 }

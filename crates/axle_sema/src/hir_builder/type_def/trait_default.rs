@@ -480,7 +480,11 @@ fn use_it(s : Shape) : i32 { return s.describe(); }\n\
         let hir = crate::tests::analyze_code(src).expect("graft-eligible program compiles");
         let shape = class_id(&hir, "Shape");
         let grafts = grafts_for(&hir, shape);
-        assert_eq!(grafts.len(), 1, "expected exactly one graft, got {grafts:?}");
+        assert_eq!(
+            grafts.len(),
+            1,
+            "expected exactly one graft, got {grafts:?}"
+        );
         assert_eq!(grafts[0].method_name, "describe");
         let grafted_fn = hir.function(grafts[0].function);
         assert!(
@@ -629,5 +633,82 @@ class Impl : Sub {\n\
             "the supertrait's default must be reached transitively, got {grafts:?}"
         );
         assert_eq!(grafts[0].method_name, "helper");
+    }
+
+    /// A class implementing the **stdlib** trait `Rankable` (its default
+    /// `rank()` body ships in the carried metadata, not the user's AST)
+    /// and omitting `rank()` earns a graft through the metadata path
+    /// ([`reserve_metadata_grafts`] / [`fill_metadata_default`]), exactly
+    /// like [`test_trait_default_graft_created_when_method_omitted`] does
+    /// for an AST trait. The reconstructed body is rebound onto the user
+    /// class (`carried_body = true`, `kind` a `Method` on `Ranked`, not on
+    /// the stdlib `DefaultRankable`) and carries the real default value
+    /// (`return 0;`), not an empty placeholder.
+    #[test]
+    fn test_trait_default_metadata_graft_created_for_stdlib_trait_default() {
+        let src = "\
+class Ranked : Rankable {\n\
+    constructor() {}\n\
+}\n\
+";
+        let hir = crate::tests::analyze_code(src).expect("Rankable-implementing program compiles");
+        let ranked = class_id(&hir, "Ranked");
+        let grafts = grafts_for(&hir, ranked);
+        assert_eq!(
+            grafts.len(),
+            1,
+            "expected exactly one metadata graft, got {grafts:?}"
+        );
+        assert_eq!(grafts[0].method_name, "rank");
+        let grafted_fn = hir.function(grafts[0].function);
+        assert!(
+            grafted_fn.carried_body,
+            "a metadata-reconstructed default body must be marked `carried_body`"
+        );
+        match &grafted_fn.kind {
+            axle_hir::HirFunctionKind::Method { class, .. } => {
+                assert_eq!(
+                    *class, ranked,
+                    "the reconstructed body must be rebound onto the user class, not the \
+                     stdlib carrier class"
+                );
+            }
+            other => panic!("expected Method, got {other:?}"),
+        }
+        // The carried default is `return 0;` — a real body, not the
+        // pass-1 empty placeholder (`HirFunction::placeholder` leaves
+        // `body.result` at `None` and `body.stmts` empty).
+        let returns_zero = grafted_fn.body.stmts.iter().any(|s| {
+            matches!(
+                &s.kind,
+                axle_hir::HirStmtKind::Return(Some(e))
+                    if matches!(e.kind, axle_hir::HirExprKind::IntLiteral(0))
+            )
+        });
+        assert!(
+            returns_zero,
+            "the reconstructed `rank()` body must return the carried literal 0, got {:#?}",
+            grafted_fn.body
+        );
+    }
+
+    /// A class implementing `Rankable` that supplies its OWN `rank()`
+    /// earns no metadata graft — `metadata_default_method_names` runs the
+    /// same `ast_class_provides_method` own-member check the AST path
+    /// uses, so the class body wins over the stdlib default here too.
+    #[test]
+    fn test_trait_default_no_metadata_graft_when_class_overrides_stdlib_default() {
+        let src = "\
+class Ranked : Rankable {\n\
+    constructor() {}\n\
+    fn rank(self) : i32 { return 7; }\n\
+}\n\
+";
+        let hir = crate::tests::analyze_code(src).expect("overriding Rankable program compiles");
+        let ranked = class_id(&hir, "Ranked");
+        assert!(
+            grafts_for(&hir, ranked).is_empty(),
+            "an overriding class must not earn a metadata graft"
+        );
     }
 }

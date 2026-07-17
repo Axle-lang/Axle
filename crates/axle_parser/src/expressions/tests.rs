@@ -173,4 +173,58 @@ mod tests {
     fn unterminated_string_interpolation_is_an_error() {
         assert!(parse_expr_is_err("\"${x\""));
     }
+
+    #[test]
+    fn string_interpolation_hole_parses_a_full_binary_expression() {
+        // The `${…}` hole is re-entrantly lexed and parsed with a fresh
+        // `Parser` (`parse_interpolated_expression_inner`); it must accept
+        // more than a bare identifier — a full sub-expression tree.
+        use axle_ast::{BinaryOp, StringPart};
+        let expr = parse_expr_ok("\"sum: ${a + b}\"");
+        let ExpressionKind::StringInterpolation(parts) = expr.kind else {
+            panic!("expected StringInterpolation, got {:?}", expr.kind);
+        };
+        assert_eq!(parts.len(), 2);
+        assert!(matches!(&parts[0], StringPart::Literal(s) if s == "sum: "));
+        let StringPart::Expression(hole) = &parts[1] else {
+            panic!("expected an Expression part, got {:?}", parts[1]);
+        };
+        let ExpressionKind::Binary { left, op, right } = &hole.kind else {
+            panic!("expected Binary, got {:?}", hole.kind);
+        };
+        assert_eq!(*op, BinaryOp::Add);
+        assert!(matches!(&left.kind, ExpressionKind::Identifier(n) if n == "a"));
+        assert!(matches!(&right.kind, ExpressionKind::Identifier(n) if n == "b"));
+    }
+
+    #[test]
+    fn string_interpolation_unterminated_hole_reports_canonical_message() {
+        let tokens = tokenize("\"${x\"").expect("Lexer failed");
+        let err = Parser::new(tokens)
+            .parse_expression()
+            .expect_err("unterminated interpolation must error");
+        assert_eq!(err.message, "Unterminated string interpolation");
+    }
+
+    #[test]
+    fn string_interpolation_lex_error_inside_hole_surfaces_real_span() {
+        // A byte the lexer rejects (no token starts with it) inside a
+        // `${…}` hole must still produce a real, non-dummy `Span` — a
+        // caller rendering this diagnostic must never fall back to
+        // `<synthetic>` because the remap step lost the position.
+        let tokens = tokenize("\"x${`}y\"").expect("Lexer failed");
+        let err = Parser::new(tokens)
+            .parse_expression()
+            .expect_err("a backtick lexes to nothing in Axle");
+        assert!(
+            err.message.contains("Unexpected character"),
+            "got: {}",
+            err.message
+        );
+        assert!(
+            !err.span.is_synthetic(),
+            "the remapped span must stay a real Source span, got {:?}",
+            err.span
+        );
+    }
 }

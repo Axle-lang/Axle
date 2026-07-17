@@ -92,7 +92,8 @@ fn test_throw_statement_keeps_one_space_before_expression() {
 
 #[test]
 fn test_super_call_forwards_constructor_args() {
-    let out = fmt("class Base { constructor() {} }\nclass Derived : Base { constructor(){super();} }\n");
+    let out =
+        fmt("class Base { constructor() {} }\nclass Derived : Base { constructor(){super();} }\n");
     let expected = "class Base {\n    constructor() {}\n}\nclass Derived : Base {\n    constructor() {\n        super();\n    }\n}\n";
     assert_eq!(out, expected);
     assert_eq!(fmt(&out), out);
@@ -100,7 +101,8 @@ fn test_super_call_forwards_constructor_args() {
 
 #[test]
 fn test_try_catch_with_multi_type_union() {
-    let src = "exception A {}\nexception B {}\nfn f() : void { try{risky();}catch e:A|B{handle(e);} }\n";
+    let src =
+        "exception A {}\nexception B {}\nfn f() : void { try{risky();}catch e:A|B{handle(e);} }\n";
     let out = fmt(src);
     let expected = "exception A {}\nexception B {}\nfn f() : void {\n    try {\n        risky();\n    } catch e : A | B {\n        handle(e);\n    }\n}\n";
     assert_eq!(out, expected);
@@ -146,9 +148,8 @@ fn test_unsafe_block_wraps_inner_statements() {
 
 #[test]
 fn test_if_else_if_else_chain_never_compacts() {
-    let out = fmt(
-        "fn f(x : i32) : i32 { if(x>0){return 1;}else if(x<0){return -1;}else{return 0;} }\n",
-    );
+    let out =
+        fmt("fn f(x : i32) : i32 { if(x>0){return 1;}else if(x<0){return -1;}else{return 0;} }\n");
     let expected = "fn f(x : i32) : i32 {\n    if (x > 0) {\n        return 1;\n    } else if (x < 0) {\n        return -1;\n    } else {\n        return 0;\n    }\n}\n";
     assert_eq!(out, expected);
     assert_eq!(fmt(&out), out);
