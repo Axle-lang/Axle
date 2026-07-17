@@ -31,7 +31,7 @@ use axle_hir::{
     HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt,
     HirStmtKind, LocalId,
 };
-use axle_sema_kernel::cfg::CfgGraph;
+use axle_sema_kernel::graph::cfg::CfgGraph;
 
 /// What a CFG node does to the slot lattice, plus whether it is a
 /// reclaim-candidate store.

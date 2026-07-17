@@ -29,6 +29,8 @@
 //! lattice state is a caller generic, the predicates / transfers / CFG shape
 //! are the caller's data and closures — so it stays L0 (R-09).
 
+pub mod lattice;
+
 use std::collections::{HashSet, VecDeque};
 
 /// Least fixpoint of a monotone set-membership relation over `u32` node

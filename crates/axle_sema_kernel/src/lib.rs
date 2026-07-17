@@ -11,17 +11,22 @@
 //! - [`pass`] — the pass scheduler ([`pass::Schedule`]): declared order,
 //!   per-pass timing, gating, a post-run hook, and an order-validity
 //!   check.
-//! - [`dataflow`] — the monotone fixpoint engines:
-//!   [`dataflow::grow_fixpoint`] / [`dataflow::propagate`] drive a growing
-//!   set of node ids to its least fixpoint, [`dataflow::nodes_on_cycle`]
-//!   reports which nodes lie on a directed cycle, and
-//!   [`dataflow::iterate_to_fixpoint`] folds an arbitrary lattice state to
-//!   convergence under a caller step + hard iteration cap.
+//! - [`dataflow`] — the monotone fixpoint engines and the lattice
+//!   interface they compose with: [`dataflow::grow_fixpoint`] /
+//!   [`dataflow::propagate`] drive a growing set of node ids to its least
+//!   fixpoint, [`dataflow::nodes_on_cycle`] reports which nodes lie on a
+//!   directed cycle, [`dataflow::iterate_to_fixpoint`] folds an arbitrary
+//!   lattice state to convergence under a caller step + hard iteration cap,
+//!   and [`dataflow::lattice`] holds the [`Lattice`] trait + [`MapLattice`]
+//!   the solver is generic over.
+//! - [`graph`] — the control-flow graph structures a flow-sensitive
+//!   analysis runs over: [`graph::cfg::CfgGraph`] (the predecessor
+//!   accumulator) and [`graph::dominators`] (the immediate-dominator tree
+//!   derived from it).
 //! - [`interval`] — the integer interval abstract domain
 //!   ([`interval::Interval`]): the `[lo, hi]` lattice (join / meet / widening)
 //!   and the monotone integer-arithmetic transfer functions a range analysis
 //!   rides on top of the [`dataflow`] fixpoint. Pure algebra, no Axle type.
-//!
 //! - [`scope`] — the lexically-scoped shadowing key→value stack
 //!   ([`scope::ScopeStack`]): the frame-stack discipline (push/pop a
 //!   nested scope, inner bindings shadow outer, clear-across-all-frames on
@@ -32,12 +37,10 @@
 
 #![forbid(unsafe_code)]
 
-pub mod cfg;
 pub mod dataflow;
-pub mod dominators;
+pub mod graph;
 pub mod interval;
-pub mod lattice;
 pub mod pass;
 pub mod scope;
 
-pub use lattice::{Lattice, MapLattice};
+pub use dataflow::lattice::{Lattice, MapLattice};

@@ -38,7 +38,7 @@ use axle_hir::{
     ArithOp, BoundsCheckPolicy, HirBlock, HirElse, HirExpr, HirExprKind, HirLValue, HirStmtKind,
     LocalId, ParamId,
 };
-use axle_sema_kernel::cfg::CfgGraph;
+use axle_sema_kernel::graph::cfg::CfgGraph;
 use std::collections::HashSet;
 
 /// The array base of a tracked index access — a bare, never-rebound binding

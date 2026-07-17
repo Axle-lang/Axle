@@ -41,9 +41,9 @@
 
 mod scan;
 
-use axle_sema_kernel::dominators::{BlockId, DomTree};
 use crate::hir_analyses::index_signedness::compute_nonneg_locals;
 use axle_hir::{collect_binding_writes, HirProgram, LocalId};
+use axle_sema_kernel::graph::dominators::{BlockId, DomTree};
 use scan::{Access, Scan};
 use std::collections::HashSet;
 

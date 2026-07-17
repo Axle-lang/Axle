@@ -5,7 +5,7 @@
 //! # Role
 //!
 //! A pure graph utility carrying no domain type: it consumes the predecessor
-//! lists a structured-CFG builder assembles with [`crate::cfg::CfgGraph`] and
+//! lists a structured-CFG builder assembles with [`crate::graph::cfg::CfgGraph`] and
 //! answers [`DomTree::idom`] / [`DomTree::dominates`]. A consumer builds a
 //! function's CFG that way and uses the tree to decide when one control point
 //! dominates — and so can cover — another.
@@ -23,11 +23,11 @@
 //! `None` for it. A block not reachable from entry likewise has
 //! `idom == None`, is reported unreachable by [`DomTree::reachable`], and is
 //! dominated by nothing but itself. Predecessor ids must be `< preds.len()`
-//! (the [`CfgGraph`](crate::cfg::CfgGraph) contract), so no query can index
+//! (the [`CfgGraph`](crate::graph::cfg::CfgGraph) contract), so no query can index
 //! out of range.
 
 /// A control-flow-graph block id — a newtype over the dense node index a
-/// [`CfgGraph`](crate::cfg::CfgGraph) mints, so a block id can never be
+/// [`CfgGraph`](crate::graph::cfg::CfgGraph) mints, so a block id can never be
 /// confused with any other bare integer id (CONV-016).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BlockId(pub u32);
