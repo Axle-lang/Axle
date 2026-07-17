@@ -20,6 +20,19 @@
 # This gate forbids both `&cg.mcg.builder` (a burst binding or a builder handed
 # to a helper) and inline `cg.mcg.builder.build_*`, except the two GEP builders.
 #
+# The scan is chain-aware, and has to be: rustfmt splits a long method chain
+# across lines, so `cg.mcg.builder.build_extract_value(…)` reaches the file as
+#
+#     cg.mcg
+#         .builder
+#         .build_extract_value(…)
+#
+# and a line-oriented grep for the dotted path matches none of the three. That
+# blind spot is not hypothetical — it is how `build_extract_value` /
+# `build_int_compare` / `build_int_add` calls survived this gate. So a line
+# whose trimmed form *ends* at `.builder` opens a pending chain, and the next
+# `.build_*` line is judged against the GEP exception exactly as an inline one.
+#
 # Tolerated: `tests/` dirs, `tests.rs` / `*_tests.rs`, `src/tests/`, inline test
 # modules (via tools/lib/test_boundary.sh), comment lines.
 
@@ -34,9 +47,38 @@ source "${SCRIPT_DIR}/lib/scan.sh"
 ROOT="${1:-$(pwd)}"
 TARGET="${ROOT}/crates/axle_codegen/src"
 
-hits=$(scan_production_hits '&cg\.mcg\.builder|cg\.mcg\.builder\.build_' "${TARGET}" \
+# Inline form: the whole chain on one line.
+inline_hits=$(scan_production_hits '&cg\.mcg\.builder|cg\.mcg\.builder\.build_' "${TARGET}" \
     | grep -vE ':[0-9]+:[[:space:]]*//' \
     | grep -vE 'build_in_bounds_gep|build_gep' || true)
+
+# Split form: rustfmt broke the chain. Walk each production file, remember a
+# line that trails off at `.builder`, and judge the `.build_*` that follows it.
+# The reported line is the `.build_*` call, which is what a reader needs.
+split_hits=""
+for f in $(find "${TARGET}" -name '*.rs' -not -path '*/tests/*' -not -name 'tests.rs' -not -name '*_tests.rs' | sort); do
+    boundary=$(test_boundary_line "$f")
+    file_hits=$(awk -v limit="$boundary" '
+        NR > limit { exit }
+        {
+            line = $0
+            sub(/^[[:space:]]+/, "", line)
+            sub(/[[:space:]]+$/, "", line)
+            if (line ~ /^\/\//) { next }
+            if (pending && line ~ /^\.build_/) {
+                if (line !~ /^\.build_(in_bounds_)?gep[[:space:]]*\(/) {
+                    printf "%s:%d:%s\n", FILENAME, NR, line
+                }
+                pending = 0
+                next
+            }
+            pending = (line ~ /\.builder$/)
+        }
+    ' "$f" || true)
+    [[ -n "$file_hits" ]] && split_hits="${split_hits}${file_hits}"$'\n'
+done
+
+hits=$(printf '%s\n%s' "$inline_hits" "${split_hits%$'\n'}" | grep -vE '^[[:space:]]*$' || true)
 
 if [[ -n "$hits" ]]; then
     echo "raw 'cg.mcg.builder' use found in codegen production:"
