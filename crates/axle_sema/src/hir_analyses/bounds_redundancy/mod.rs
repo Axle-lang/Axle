@@ -41,7 +41,7 @@
 
 mod scan;
 
-use crate::hir_analyses::dominators::{BlockId, DomTree};
+use axle_sema_kernel::dominators::{BlockId, DomTree};
 use crate::hir_analyses::index_signedness::compute_nonneg_locals;
 use axle_hir::{collect_binding_writes, HirProgram, LocalId};
 use scan::{Access, Scan};

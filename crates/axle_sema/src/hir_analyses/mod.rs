@@ -31,7 +31,6 @@ mod call_graph;
 pub mod cold_fn;
 pub mod ctor_init;
 pub mod div_guard;
-pub mod dominators;
 pub mod ffi_string_ownership;
 pub mod index_signedness;
 pub mod inline_decision;
