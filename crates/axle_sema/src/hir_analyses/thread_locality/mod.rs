@@ -431,4 +431,157 @@ mod tests {
         run(&mut p);
         assert!(!p.thread_local_shared_classes.contains(&unrelated));
     }
+
+    fn user(id: u32) -> HirType {
+        HirType::User(TypeId::new(id))
+    }
+
+    #[test]
+    fn test_contains_shared_or_weak_bare_shared_is_true() {
+        assert!(contains_shared_or_weak(&HirType::HeapShared(Box::new(
+            user(0)
+        ))));
+    }
+
+    #[test]
+    fn test_contains_shared_or_weak_bare_weak_is_true() {
+        assert!(contains_shared_or_weak(&HirType::HeapWeak(Box::new(user(
+            0
+        )))));
+    }
+
+    /// The wrapper chain must be peeled: an `own Shared<D>` field still holds a
+    /// shared block. A check that only matched the outermost layer would miss
+    /// every wrapped field and wrongly promote `D`.
+    #[test]
+    fn test_contains_shared_or_weak_through_owned_wrapper_is_true() {
+        let ty = HirType::HeapOwned(Box::new(HirType::HeapShared(Box::new(user(0)))));
+        assert!(contains_shared_or_weak(&ty));
+    }
+
+    #[test]
+    fn test_contains_shared_or_weak_through_nullable_wrapper_is_true() {
+        let ty = HirType::Nullable(Box::new(HirType::HeapShared(Box::new(user(0)))));
+        assert!(contains_shared_or_weak(&ty));
+    }
+
+    #[test]
+    fn test_contains_shared_or_weak_through_borrow_wrapper_is_true() {
+        let ty = HirType::Borrow(Box::new(HirType::HeapWeak(Box::new(user(0)))));
+        assert!(contains_shared_or_weak(&ty));
+    }
+
+    /// One array level is peeled: a `Shared<D>[]` field owns a shared block per
+    /// slot, so `D` is reachable through it.
+    #[test]
+    fn test_contains_shared_or_weak_through_array_element_is_true() {
+        let ty = HirType::Array {
+            elem: Box::new(HirType::HeapShared(Box::new(user(0)))),
+            size: axle_hir::ArraySize::Dynamic,
+        };
+        assert!(contains_shared_or_weak(&ty));
+    }
+
+    /// The excluding direction on the same shape family: an `own D` field is a
+    /// unique owner with no refcount traffic. If this read `true` the universe
+    /// would swallow every owned field's class.
+    #[test]
+    fn test_contains_shared_or_weak_owned_class_is_false() {
+        assert!(!contains_shared_or_weak(&HirType::HeapOwned(Box::new(
+            user(0)
+        ))));
+    }
+
+    #[test]
+    fn test_contains_shared_or_weak_bare_class_is_false() {
+        assert!(!contains_shared_or_weak(&user(0)));
+    }
+
+    #[test]
+    fn test_contains_shared_or_weak_scalar_is_false() {
+        assert!(!contains_shared_or_weak(&HirType::I32));
+        assert!(!contains_shared_or_weak(&HirType::String));
+    }
+
+    /// An array of plain classes carries no shared layer — the array arm must
+    /// peel to the element and answer on IT, not on the array-ness.
+    #[test]
+    fn test_contains_shared_or_weak_array_of_owned_is_false() {
+        let ty = HirType::Array {
+            elem: Box::new(HirType::HeapOwned(Box::new(user(0)))),
+            size: axle_hir::ArraySize::Dynamic,
+        };
+        assert!(!contains_shared_or_weak(&ty));
+    }
+
+    #[test]
+    fn test_type_field_types_class_yields_its_field_types() {
+        let def = class_def("C", vec![heap_shared_field("a", TypeId::new(0))]);
+        let tys = type_field_types(&def);
+        assert_eq!(tys.len(), 1);
+        assert!(contains_shared_or_weak(tys[0]));
+    }
+
+    /// An enum's field graph lives in its VARIANT payloads, flattened. A
+    /// `Shared<D>` smuggled into a payload is a real reachability edge — an
+    /// empty answer here would leave `D` wrongly promotable.
+    #[test]
+    fn test_type_field_types_enum_flattens_variant_payloads() {
+        let def = HirTypeDef::Enum {
+            name: "E".into(),
+            backing: HirType::I32,
+            variants: vec![
+                axle_hir::HirEnumVariant {
+                    name: "A".into(),
+                    fields: vec![HirType::HeapShared(Box::new(user(0)))],
+                    discriminant: 0,
+                    span: sp(),
+                },
+                axle_hir::HirEnumVariant {
+                    name: "B".into(),
+                    fields: vec![HirType::I32],
+                    discriminant: 1,
+                    span: sp(),
+                },
+            ],
+            implements: vec![],
+            methods: vec![],
+            span: sp(),
+        };
+        let tys = type_field_types(&def);
+        assert_eq!(tys.len(), 2, "both variants' payloads are flattened in");
+        assert!(tys.iter().any(|t| contains_shared_or_weak(*t)));
+    }
+
+    /// A trait carries no field/payload shape, so it contributes no edge. The
+    /// empty arm is the correct answer, not an oversight.
+    #[test]
+    fn test_type_field_types_trait_is_empty() {
+        let def = HirTypeDef::Trait {
+            name: "T".into(),
+            methods: vec![],
+            extends: vec![],
+            span: sp(),
+        };
+        assert!(type_field_types(&def).is_empty());
+    }
+
+    #[test]
+    fn test_type_field_types_class_without_fields_is_empty() {
+        assert!(type_field_types(&class_def("C", vec![])).is_empty());
+    }
+
+    /// The pass is documented idempotent — recomputed from scratch each run.
+    /// A stale class surviving a rerun would emit a plain refcount on a class a
+    /// newly-added `spawn` has since made escaping.
+    #[test]
+    fn test_thread_locality_rerun_clears_a_stale_class() {
+        let mut p = HirProgram::new();
+        let unrelated = p.push_type(class_def("Unrelated", vec![]));
+        p.push_function(leaf_fn(0, "main", vec![]));
+        p.thread_local_shared_classes.insert(unrelated);
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&unrelated));
+    }
 }

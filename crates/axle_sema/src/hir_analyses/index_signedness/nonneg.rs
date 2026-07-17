@@ -192,6 +192,202 @@ mod tests {
         assert!(!set.contains(&LocalId::new(0)));
     }
 
+    /// The exact frontier of the literal seed: `0` is non-negative and seeds,
+    /// `-1` does not (covered above). Pins `>= 0` rather than `> 0` — a rule
+    /// tightened to positive would lose the `let i = 0` seed that every
+    /// counting loop starts from.
+    #[test]
+    fn test_compute_nonneg_zero_literal_init_seeds_local() {
+        let body = block(vec![decl(0, Some(int_lit(0)))]);
+        assert!(compute_nonneg_locals(&body).contains(&LocalId::new(0)));
+    }
+
+    /// A `let` with no initialiser has nothing to prove from — it must not
+    /// seed. The `d.init` `Option` guard's other direction.
+    #[test]
+    fn test_compute_nonneg_uninitialised_decl_does_not_seed() {
+        let body = block(vec![decl(0, None)]);
+        assert!(!compute_nonneg_locals(&body).contains(&LocalId::new(0)));
+    }
+
+    /// A non-literal initialiser (`let i = other`) is not a proof, even when
+    /// `other` happens to be non-negative — this pass does not track value
+    /// flow, and crediting it would stamp `KnownNonNeg` on an index codegen
+    /// would then `zext`.
+    #[test]
+    fn test_compute_nonneg_local_copy_init_does_not_seed() {
+        let body = block(vec![decl(0, Some(local_read(9)))]);
+        assert!(!compute_nonneg_locals(&body).contains(&LocalId::new(0)));
+    }
+
+    /// An arithmetic initialiser is likewise no literal — `0 + 1` is a
+    /// constant to a human, an `ArithBinary` to `as_int_literal`.
+    #[test]
+    fn test_compute_nonneg_arith_init_does_not_seed() {
+        use axle_hir::{HirArithBinary, ScalarSignedness};
+        let sum = expr(HirExprKind::ArithBinary(HirArithBinary {
+            op: axle_hir::ArithOp::Add,
+            lhs: Box::new(int_lit(0)),
+            rhs: Box::new(int_lit(1)),
+            unified_ty: HirType::I64,
+            signedness: ScalarSignedness::Signed,
+        }));
+        let body = block(vec![decl(0, Some(sum))]);
+        assert!(!compute_nonneg_locals(&body).contains(&LocalId::new(0)));
+    }
+
+    /// A write demotes even when it stores a NON-negative value (`i = 5`). The
+    /// rule is "seeded and never written", not "never written a negative" — the
+    /// pass has no value flow to distinguish them, so the conservative reading
+    /// is the only sound one.
+    #[test]
+    fn test_compute_nonneg_assign_of_nonneg_value_still_demotes() {
+        let assign = expr(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(LocalId::new(0)),
+            value: Box::new(int_lit(5)),
+        }));
+        let body = block(vec![decl(0, Some(int_lit(0))), expr_stmt(assign)]);
+        assert!(!compute_nonneg_locals(&body).contains(&LocalId::new(0)));
+    }
+
+    /// A bare `i++` demotes too — `IncDec` is one of the four write shapes the
+    /// shared binding-write set records.
+    #[test]
+    fn test_compute_nonneg_bare_incdec_demotes_local() {
+        let bump = expr(HirExprKind::IncDec(HirIncDecExpr {
+            target: HirLValue::Local(LocalId::new(0)),
+            op: IncDecOp::PostInc,
+        }));
+        let body = block(vec![decl(0, Some(int_lit(0))), expr_stmt(bump)]);
+        assert!(!compute_nonneg_locals(&body).contains(&LocalId::new(0)));
+    }
+
+    /// A write to a DIFFERENT local leaves the seed intact — the demotion is
+    /// per-local, not "any write in the body poisons everything".
+    #[test]
+    fn test_compute_nonneg_write_to_other_local_leaves_seed() {
+        let assign = expr(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(LocalId::new(1)),
+            value: Box::new(int_lit(-1)),
+        }));
+        let body = block(vec![
+            decl(0, Some(int_lit(0))),
+            decl(1, Some(int_lit(0))),
+            expr_stmt(assign),
+        ]);
+        let set = compute_nonneg_locals(&body);
+        assert!(set.contains(&LocalId::new(0)));
+        assert!(!set.contains(&LocalId::new(1)));
+    }
+
+    /// A `for i of -1..n` induction is NOT seeded: the range's `lo` is the
+    /// counter's first value, and it is negative.
+    #[test]
+    fn test_compute_nonneg_forof_negative_lo_does_not_seed_induction() {
+        use axle_hir::{HirForOfStmt, HirForPattern, HirRangeBinary, RangeSignedness};
+        let range = expr(HirExprKind::RangeBinary(HirRangeBinary {
+            inclusive: false,
+            lo: Box::new(int_lit(-1)),
+            hi: Box::new(local_read(9)),
+            signedness: RangeSignedness::MixedSigned,
+        }));
+        let for_of = HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(0)),
+                iterable: range,
+                body: block(vec![]),
+                bounds_prechecks: Vec::new(),
+                has_outer_continue: false,
+                meta: Default::default(),
+            }),
+            Span::dummy(),
+        );
+        assert!(!compute_nonneg_locals(&block(vec![for_of])).contains(&LocalId::new(0)));
+    }
+
+    /// A `for-of` over a non-literal `lo` (`for i of start..n`) proves nothing
+    /// — `start` could be negative. The `literal_nonneg(&r.lo)` guard's other
+    /// direction.
+    #[test]
+    fn test_compute_nonneg_forof_non_literal_lo_does_not_seed_induction() {
+        use axle_hir::{HirForOfStmt, HirForPattern, HirRangeBinary, RangeSignedness};
+        let range = expr(HirExprKind::RangeBinary(HirRangeBinary {
+            inclusive: false,
+            lo: Box::new(local_read(8)),
+            hi: Box::new(local_read(9)),
+            signedness: RangeSignedness::MixedSigned,
+        }));
+        let for_of = HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(0)),
+                iterable: range,
+                body: block(vec![]),
+                bounds_prechecks: Vec::new(),
+                has_outer_continue: false,
+                meta: Default::default(),
+            }),
+            Span::dummy(),
+        );
+        assert!(!compute_nonneg_locals(&block(vec![for_of])).contains(&LocalId::new(0)));
+    }
+
+    /// A `for-of` over a non-range iterable (an array) carries no `lo` to read,
+    /// so the binding is not seeded — the `RangeBinary` shape guard.
+    #[test]
+    fn test_compute_nonneg_forof_over_array_does_not_seed_binding() {
+        use axle_hir::{HirForOfStmt, HirForPattern};
+        let for_of = HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(0)),
+                iterable: local_read(9),
+                body: block(vec![]),
+                bounds_prechecks: Vec::new(),
+                has_outer_continue: false,
+                meta: Default::default(),
+            }),
+            Span::dummy(),
+        );
+        assert!(!compute_nonneg_locals(&block(vec![for_of])).contains(&LocalId::new(0)));
+    }
+
+    /// A `for-of` induction the BODY reassigns is demoted: the seed proves the
+    /// loop-control value, and a body write replaces it with anything.
+    #[test]
+    fn test_compute_nonneg_forof_body_writing_induction_demotes_it() {
+        use axle_hir::{HirForOfStmt, HirForPattern, HirRangeBinary, RangeSignedness};
+        let assign = expr(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(LocalId::new(0)),
+            value: Box::new(int_lit(-1)),
+        }));
+        let range = expr(HirExprKind::RangeBinary(HirRangeBinary {
+            inclusive: false,
+            lo: Box::new(int_lit(0)),
+            hi: Box::new(local_read(9)),
+            signedness: RangeSignedness::MixedSigned,
+        }));
+        let for_of = HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(0)),
+                iterable: range,
+                body: block(vec![expr_stmt(assign)]),
+                bounds_prechecks: Vec::new(),
+                has_outer_continue: false,
+                meta: Default::default(),
+            }),
+            Span::dummy(),
+        );
+        assert!(!compute_nonneg_locals(&block(vec![for_of])).contains(&LocalId::new(0)));
+    }
+
+    /// A seed inside a nested block is still found — the seed scan is a full
+    /// walk, not a top-level-statement scan.
+    #[test]
+    fn test_compute_nonneg_seed_in_nested_block_is_found() {
+        let inner = block(vec![decl(0, Some(int_lit(3)))]);
+        let body = block(vec![HirStmt::new(HirStmtKind::Block(inner), Span::dummy())]);
+        assert!(compute_nonneg_locals(&body).contains(&LocalId::new(0)));
+    }
+
     #[test]
     fn test_compute_nonneg_incdec_in_lvalue_index_demotes() {
         // `let i = 0; arr[i++] = 5;` — inc-dec nested in the target.

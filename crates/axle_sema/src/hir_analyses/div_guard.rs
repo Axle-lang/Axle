@@ -88,15 +88,41 @@ mod tests {
     }
 
     fn div_mod(id: u32, op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        arith_typed(id, op, HirType::I64, lhs, rhs)
+    }
+
+    /// An `ArithBinary` whose op and result type are both caller-chosen — the
+    /// two conditions (`op` is `Div`/`Mod`, `expr.ty` is an integer) the stamp
+    /// gates on besides the divisor literal.
+    fn arith_typed(id: u32, op: ArithOp, ty: HirType, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         node(
             id,
-            HirType::I64,
+            ty.clone(),
             HirExprKind::ArithBinary(HirArithBinary {
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
-                unified_ty: HirType::I64,
+                unified_ty: ty,
                 signedness: ScalarSignedness::Signed,
+            }),
+        )
+    }
+
+    fn ret(e: HirExpr) -> HirStmt {
+        HirStmt::new(HirStmtKind::Return(Some(e)), Span::dummy())
+    }
+
+    /// `f(<arg>)` — a container the stamper must descend into to reach a
+    /// nested `Div`/`Mod`.
+    fn call_with_arg(id: u32, arg: HirExpr) -> HirExpr {
+        node(
+            id,
+            HirType::I64,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                args: vec![arg],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
             }),
         )
     }
@@ -191,5 +217,169 @@ mod tests {
             HirStmt::new(HirStmtKind::Return(Some(div)), Span::dummy()),
         ]);
         assert!(run(f).is_empty());
+    }
+
+    /// The exact frontier of the `>= 1` proof rule: `1` is the smallest
+    /// divisor for which BOTH failing shapes (`d == 0`, `d == -1 &&
+    /// n == INT_MIN`) are impossible, so it must stamp. A rule tightened to
+    /// `> 1` would silently keep a dead guard on every `/ 1`.
+    #[test]
+    fn test_div_guard_divisor_literal_one_is_stamped() {
+        let div = div_mod(10, ArithOp::Div, int_lit(1, 100), int_lit(2, 1));
+        assert!(run(fn_with(vec![ret(div)])).contains(&HirNodeId::new(10)));
+    }
+
+    /// The `Div` half of the op gate — the existing positive-literal proof
+    /// runs through `Mod`, so without this a `Div`-only regression would go
+    /// unseen.
+    #[test]
+    fn test_div_guard_div_op_positive_literal_divisor_is_stamped() {
+        let div = div_mod(10, ArithOp::Div, int_lit(1, 100), int_lit(2, 7));
+        assert!(run(fn_with(vec![ret(div)])).contains(&HirNodeId::new(10)));
+    }
+
+    /// The zero frontier on the `Mod` side: `x % 0` traps exactly like
+    /// `x / 0`, so the guard must survive there too.
+    #[test]
+    fn test_div_guard_mod_zero_literal_divisor_is_not_stamped() {
+        let m = div_mod(10, ArithOp::Mod, int_lit(1, 100), int_lit(2, 0));
+        assert!(run(fn_with(vec![ret(m)])).is_empty());
+    }
+
+    /// A negative divisor beyond `-1` still fails the `>= 1` rule. `-7`
+    /// cannot itself overflow an `sdiv`, so this pins the rule to the stated
+    /// `>= 1` proof rather than a narrower "not 0 and not -1" reading.
+    #[test]
+    fn test_div_guard_mod_negative_literal_divisor_is_not_stamped() {
+        let m = div_mod(10, ArithOp::Mod, int_lit(1, 100), int_lit(2, -7));
+        assert!(run(fn_with(vec![ret(m)])).is_empty());
+    }
+
+    /// A parameter divisor carries no compile-time value: it can be `0` or
+    /// `-1` at any call, so the guard is the only thing standing between the
+    /// program and a `SIGFPE`.
+    #[test]
+    fn test_div_guard_param_divisor_is_not_stamped() {
+        let p = node(
+            3,
+            HirType::I64,
+            HirExprKind::Param(axle_hir::ParamId::new(0)),
+        );
+        let div = div_mod(10, ArithOp::Div, int_lit(1, 100), p);
+        assert!(run(fn_with(vec![ret(div)])).is_empty());
+    }
+
+    /// A call-returned divisor is opaque — same reasoning as a parameter.
+    #[test]
+    fn test_div_guard_call_divisor_is_not_stamped() {
+        let d = call_with_arg(3, int_lit(4, 2));
+        let div = div_mod(10, ArithOp::Div, int_lit(1, 100), d);
+        assert!(run(fn_with(vec![ret(div)])).is_empty());
+    }
+
+    /// `n / (4 + 3)` is a constant to a human but an `ArithBinary` to the
+    /// stamp: `as_int_literal` sees no literal, so the proof rule declines.
+    /// The rule accepts the literal SHAPE, not a folded value — pinning that
+    /// keeps the pass from being credited with a folding it does not do.
+    #[test]
+    fn test_div_guard_unfolded_constant_divisor_is_not_stamped() {
+        let folded = arith_typed(6, ArithOp::Add, HirType::I64, int_lit(7, 4), int_lit(8, 3));
+        let div = div_mod(10, ArithOp::Div, int_lit(1, 100), folded);
+        assert!(run(fn_with(vec![ret(div)])).is_empty());
+    }
+
+    /// The result-type gate in isolation: an integer-literal divisor on a
+    /// **float** division. The signed integer UB guard never fires there, so
+    /// stamping the node would put a float `Div` in a set codegen reads to
+    /// elide an integer guard.
+    #[test]
+    fn test_div_guard_float_result_type_is_not_stamped() {
+        let div = arith_typed(
+            10,
+            ArithOp::Div,
+            HirType::F64,
+            int_lit(1, 100),
+            int_lit(2, 7),
+        );
+        assert!(run(fn_with(vec![ret(div)])).is_empty());
+    }
+
+    /// The op gate in isolation: `n + 7` has a positive integer literal on
+    /// the right but carries no divisor at all.
+    #[test]
+    fn test_div_guard_add_with_positive_literal_rhs_is_not_stamped() {
+        let add = arith_typed(
+            10,
+            ArithOp::Add,
+            HirType::I64,
+            int_lit(1, 100),
+            int_lit(2, 7),
+        );
+        assert!(run(fn_with(vec![ret(add)])).is_empty());
+    }
+
+    /// Same, for `Sub` — the two remaining `ArithOp`s must both fall through.
+    #[test]
+    fn test_div_guard_sub_with_positive_literal_rhs_is_not_stamped() {
+        let sub = arith_typed(
+            10,
+            ArithOp::Sub,
+            HirType::I64,
+            int_lit(1, 100),
+            int_lit(2, 7),
+        );
+        assert!(run(fn_with(vec![ret(sub)])).is_empty());
+    }
+
+    /// The stamper is a visitor, so a `Div` buried in a call argument must be
+    /// reached — a top-level-only scan would leave most real divisions
+    /// unstamped while still passing every straight-line test.
+    #[test]
+    fn test_div_guard_div_nested_in_call_argument_is_stamped() {
+        let div = div_mod(10, ArithOp::Div, int_lit(1, 100), int_lit(2, 4));
+        let call = call_with_arg(20, div);
+        assert!(run(fn_with(vec![ret(call)])).contains(&HirNodeId::new(10)));
+    }
+
+    /// Sibling discrimination: the qualifying node is stamped and the
+    /// non-qualifying one is not, in the SAME walk. An over-broad stamp that
+    /// marked every `Div` would pass each single-node test above.
+    #[test]
+    fn test_div_guard_stamps_only_the_qualifying_sibling() {
+        let good = div_mod(10, ArithOp::Div, int_lit(1, 100), int_lit(2, 4));
+        let bad = div_mod(11, ArithOp::Div, int_lit(3, 100), int_lit(4, 0));
+        let f = fn_with(vec![
+            HirStmt::new(HirStmtKind::Expression(good), Span::dummy()),
+            ret(bad),
+        ]);
+        let safe = run(f);
+        assert!(safe.contains(&HirNodeId::new(10)));
+        assert!(!safe.contains(&HirNodeId::new(11)));
+    }
+
+    /// `compute` walks `iter_user_functions`, which skips `native` bodies. A
+    /// native function has no Axle-authored body to optimise; pinning the skip
+    /// keeps a future switch to `functions` from stamping ids that live in a
+    /// declaration-only shell.
+    #[test]
+    fn test_div_guard_native_function_body_is_not_stamped() {
+        let div = div_mod(10, ArithOp::Div, int_lit(1, 100), int_lit(2, 4));
+        let mut f = fn_with(vec![ret(div)]);
+        f.is_native = true;
+        assert!(run(f).is_empty());
+    }
+
+    /// The pass is documented idempotent — it rebuilds the set from scratch.
+    /// A stale id surviving a rerun would let codegen elide the guard of a
+    /// node an earlier HIR shape once justified and a rewrite has since
+    /// invalidated.
+    #[test]
+    fn test_div_guard_rerun_clears_a_stale_entry() {
+        let div = div_mod(10, ArithOp::Div, int_lit(1, 100), int_lit(2, 0));
+        let mut p = HirProgram::new();
+        p.push_function(fn_with(vec![ret(div)]));
+        p.div_guard_safe.insert(HirNodeId::new(777));
+        compute(&mut p);
+        assert!(!p.div_guard_safe.contains(&HirNodeId::new(777)));
     }
 }

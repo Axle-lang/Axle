@@ -116,6 +116,22 @@ impl RangeCtx {
             nonneg: RefCell::new(HashMap::new()),
         }
     }
+
+    /// Test-only constructor carrying declared per-local type ranges — the
+    /// input `env_set`'s two's-complement store clamp reads. Lets the clamp be
+    /// exercised on its own frontier (an interval that exactly fits its width
+    /// vs one value past it) rather than only end-to-end through a loop
+    /// fixpoint.
+    #[cfg(test)]
+    pub(crate) fn for_test_with_ranges(local_ranges: HashMap<LocalId, Interval>) -> Self {
+        Self {
+            poisoned: HashSet::new(),
+            buf_counts: HashMap::new(),
+            local_ranges,
+            widen_thresholds: Vec::new(),
+            nonneg: RefCell::new(HashMap::new()),
+        }
+    }
 }
 
 /// Entry point — stamp `BoundsCheckPolicy::Elided` on every provably

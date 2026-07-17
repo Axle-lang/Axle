@@ -148,7 +148,7 @@ mod tests {
     use crate::hir_analyses::range::RangeCtx;
     use axle_diagnostics::Span;
     use axle_hir::{HirNodeId, HirType};
-    use axle_sema_kernel::interval::Interval;
+    use axle_sema_kernel::interval::{Interval, NEG_INF};
 
     fn empty_ctx() -> RangeCtx {
         RangeCtx::for_test(Default::default(), Default::default())
@@ -263,6 +263,232 @@ mod tests {
                 size: axle_hir::ArraySize::Dynamic,
             },
             HirExprKind::Local(LocalId::new(0)),
+        );
+        assert_eq!(receiver_static_len(&ctx, &recv), None);
+    }
+
+    /// A ctx where local `id` is declared with `ty`'s integer width — the
+    /// input `env_set`'s store clamp reads.
+    fn ctx_with_local_ty(id: u32, ty: HirType) -> RangeCtx {
+        let mut ranges = HashMap::new();
+        if let Some(iv) = crate::hir_analyses::range::tyrange::int_type_range(&ty) {
+            ranges.insert(LocalId::new(id), iv);
+        }
+        RangeCtx::for_test_with_ranges(ranges)
+    }
+
+    /// The store clamp's rejecting direction: `[1, +inf)` — the shape a
+    /// widened accumulator takes — is not a sound bound for an `i32`, whose
+    /// concrete value wraps negative. It must collapse to ⊤ (an absent key),
+    /// or a later `acc % 16` inherits a positive range it does not have and
+    /// its index check is wrongly elided (an OOB write).
+    #[test]
+    fn test_env_set_interval_overflowing_declared_i32_is_dropped() {
+        let ctx = ctx_with_local_ty(0, HirType::I32);
+        let mut e = Env::new();
+        env_set(&mut e, &ctx, LocalId::new(0), Interval::range(1, POS_INF));
+        assert!(!e.contains_key(&LocalId::new(0)));
+    }
+
+    /// The accepting direction: an interval wholly inside the declared width
+    /// cannot wrap, so it survives verbatim. Without this the clamp could be
+    /// "fixed" into dropping every store and silently disabling the analysis.
+    #[test]
+    fn test_env_set_interval_fitting_declared_i32_is_stored() {
+        let ctx = ctx_with_local_ty(0, HirType::I32);
+        let mut e = Env::new();
+        env_set(&mut e, &ctx, LocalId::new(0), Interval::range(0, 100));
+        assert_eq!(e.get(&LocalId::new(0)), Some(&Interval::range(0, 100)));
+    }
+
+    /// The exact frontier: `[0, i32::MAX]` is representable, so it is kept.
+    #[test]
+    fn test_env_set_interval_touching_i32_max_is_stored() {
+        let ctx = ctx_with_local_ty(0, HirType::I32);
+        let mut e = Env::new();
+        let iv = Interval::range(0, i32::MAX as i128);
+        env_set(&mut e, &ctx, LocalId::new(0), iv);
+        assert_eq!(e.get(&LocalId::new(0)), Some(&iv));
+    }
+
+    /// One value past the frontier: `[0, i32::MAX + 1]` is not, so it is ⊤.
+    /// The pair with the test above pins the clamp to `<=`, not `<`.
+    #[test]
+    fn test_env_set_interval_one_past_i32_max_is_dropped() {
+        let ctx = ctx_with_local_ty(0, HirType::I32);
+        let mut e = Env::new();
+        env_set(
+            &mut e,
+            &ctx,
+            LocalId::new(0),
+            Interval::range(0, i32::MAX as i128 + 1),
+        );
+        assert!(!e.contains_key(&LocalId::new(0)));
+    }
+
+    /// The same interval that a declared `i32` rejects is kept for a declared
+    /// `i64` — the clamp is per-local-width, not a global cap.
+    #[test]
+    fn test_env_set_i32_overflowing_interval_fits_an_i64_local() {
+        let ctx = ctx_with_local_ty(0, HirType::I64);
+        let mut e = Env::new();
+        let iv = Interval::range(0, i32::MAX as i128 + 1);
+        env_set(&mut e, &ctx, LocalId::new(0), iv);
+        assert_eq!(e.get(&LocalId::new(0)), Some(&iv));
+    }
+
+    /// A local with no registered integer range (a non-integer, or a local the
+    /// function never declared) is left unclamped — the documented `None`
+    /// branch. Pinned so a future change to "unknown width ⇒ drop" is a
+    /// deliberate decision, not an accident.
+    #[test]
+    fn test_env_set_local_without_declared_range_is_unclamped() {
+        let ctx = RangeCtx::for_test_with_ranges(HashMap::new());
+        let mut e = Env::new();
+        let iv = Interval::range(1, POS_INF);
+        env_set(&mut e, &ctx, LocalId::new(0), iv);
+        assert_eq!(e.get(&LocalId::new(0)), Some(&iv));
+    }
+
+    /// A poisoned local is never tracked even when the value would fit: the
+    /// alias channel makes any stored bound unsound.
+    #[test]
+    fn test_env_set_poisoned_local_is_never_stored() {
+        let mut poisoned = std::collections::HashSet::new();
+        poisoned.insert(LocalId::new(0));
+        let ctx = RangeCtx::for_test(poisoned, Default::default());
+        let mut e = Env::new();
+        env_set(&mut e, &ctx, LocalId::new(0), Interval::range(0, 5));
+        assert!(!e.contains_key(&LocalId::new(0)));
+    }
+
+    #[test]
+    fn test_env_get_absent_key_is_top() {
+        assert_eq!(
+            env_get(&Env::new(), &empty_ctx(), LocalId::new(0)),
+            Interval::top()
+        );
+    }
+
+    /// Two environments sharing no key join to the empty (all-⊤) map — the
+    /// canonical form the fixpoint's equality test depends on.
+    #[test]
+    fn test_join_env_disjoint_keys_yields_empty_map() {
+        let ctx = empty_ctx();
+        let mut a = Env::new();
+        let mut b = Env::new();
+        env_set(&mut a, &ctx, LocalId::new(0), Interval::range(0, 5));
+        env_set(&mut b, &ctx, LocalId::new(1), Interval::range(0, 5));
+        assert!(join_env(&a, &b).is_empty());
+    }
+
+    /// A key whose two sides join to ⊤ is dropped rather than stored as ⊤ —
+    /// storing it would break the canonical-map invariant and make the
+    /// fixpoint's `widened == head` test compare non-equal maps forever.
+    #[test]
+    fn test_join_env_top_join_drops_the_key() {
+        let ctx = empty_ctx();
+        let mut a = Env::new();
+        let mut b = Env::new();
+        a.insert(LocalId::new(0), Interval::range(NEG_INF, 0));
+        env_set(&mut b, &ctx, LocalId::new(0), Interval::range(0, POS_INF));
+        assert!(join_env(&a, &b).is_empty());
+    }
+
+    /// The widening's threshold ladder: a hi end moving outward snaps to the
+    /// tightest covering landmark (`1023`, a `& 1023` mask) instead of jumping
+    /// to +∞. That is what keeps a masked loop-carried value bounded across the
+    /// fixpoint — without it the bound is lost and every index stays checked.
+    #[test]
+    fn test_widen_interval_snaps_hi_to_the_covering_threshold() {
+        let w = widen_interval(Interval::range(0, 10), Interval::range(0, 20), &[1023]);
+        assert_eq!(w, Interval::range(0, 1023));
+    }
+
+    /// The ladder's other direction: no threshold covers the moved endpoint, so
+    /// the hi falls to +∞. The bound is lost — sound, just unoptimised.
+    #[test]
+    fn test_widen_interval_uncovered_hi_falls_to_infinity() {
+        let w = widen_interval(Interval::range(0, 10), Interval::range(0, 5000), &[1023]);
+        assert_eq!(w, Interval::range(0, POS_INF));
+    }
+
+    /// A stable endpoint does not widen at all: widening only ever fires on an
+    /// endpoint that actually moved outward.
+    #[test]
+    fn test_widen_interval_stable_interval_is_unchanged() {
+        let iv = Interval::range(0, 10);
+        assert_eq!(widen_interval(iv, iv, &[1023]), iv);
+    }
+
+    /// `widen_env` drops a key carried at the head whose widened value is ⊤ —
+    /// again the canonical-map invariant, and the reason a loop that loses a
+    /// bound converges instead of oscillating.
+    #[test]
+    fn test_widen_env_key_widening_to_top_is_dropped() {
+        let ctx = empty_ctx();
+        let mut old = Env::new();
+        let mut new = Env::new();
+        env_set(&mut old, &ctx, LocalId::new(0), Interval::range(0, 10));
+        // The new value moved outward on both ends with no threshold to snap
+        // to, and is not provably non-negative → ⊤.
+        env_set(&mut new, &ctx, LocalId::new(0), Interval::range(-5, 5000));
+        assert!(widen_env(&old, &new, &[]).is_empty());
+    }
+
+    /// A key present only in `new` is loop-body-local, not loop-carried: it is
+    /// not widened into the head.
+    #[test]
+    fn test_widen_env_key_absent_from_old_is_not_carried() {
+        let ctx = empty_ctx();
+        let mut new = Env::new();
+        env_set(&mut new, &ctx, LocalId::new(1), Interval::range(0, 3));
+        assert!(widen_env(&Env::new(), &new, &[]).is_empty());
+    }
+
+    /// The static-array type length wins over a `static_buf_count` on the same
+    /// `Local` — the `.or_else` fallback order, which must mirror codegen's
+    /// `compute_index_gep` exactly. Proving `idx < N` against the wrong `N`
+    /// would elide a guard the GEP is not built for.
+    #[test]
+    fn test_receiver_static_len_static_array_type_wins_over_buf_count() {
+        let mut counts = HashMap::new();
+        counts.insert(LocalId::new(0), 99u64);
+        let ctx = RangeCtx::for_test(Default::default(), counts);
+        let recv = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            arr_static(16),
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        assert_eq!(receiver_static_len(&ctx, &recv), Some(16));
+    }
+
+    /// A non-`Local` receiver with no static-array type has no length source at
+    /// all — the `buf_count` fallback keys on the binding, so a field read
+    /// cannot reach it.
+    #[test]
+    fn test_receiver_static_len_non_local_receiver_is_none() {
+        let ctx = empty_ctx();
+        let recv = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            HirExprKind::Param(axle_hir::ParamId::new(0)),
+        );
+        assert_eq!(receiver_static_len(&ctx, &recv), None);
+    }
+
+    /// A `Local` with neither a static-array type nor a recorded buf count is
+    /// likewise `None` — the both-sources-miss path.
+    #[test]
+    fn test_receiver_static_len_untracked_local_is_none() {
+        let ctx = empty_ctx();
+        let recv = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            HirExprKind::Local(LocalId::new(5)),
         );
         assert_eq!(receiver_static_len(&ctx, &recv), None);
     }
