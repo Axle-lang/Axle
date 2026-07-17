@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 1
+// A divisor sema's range analysis proves non-negative is NOT thereby
+// non-zero: `d` is a `for`-of induction variable over `0..3`, so it is
+// proven `[0, 2]` — and it is `0` on the first iteration. Both operands
+// being proven `>= 0` selects the unsigned `udiv`, whose only UB shape
+// is the zero divisor (it has no `INT_MIN / -1` overflow). The divisor
+// guard must therefore survive the unsigned selection and trap on the
+// first iteration: `udiv x, 0` is exactly as much poison as `sdiv x, 0`.
+// Reaching the `return 0` means the guard was dropped and the division
+// produced garbage.
+fn main() : i32 {
+    let sum : i64 = 0;
+    for (d of 0..3) {
+        sum = sum + 100 / d;
+    }
+    if (sum != 0) {
+        return 2;
+    }
+    return 0;
+}
