@@ -8,10 +8,10 @@
 
 use super::class::{FieldDesc, TbaaLeafKey};
 use crate::error::CodegenError;
-use axle_codegen_kernel::{kind_id, md_node, md_string, set_metadata};
+use axle_codegen_kernel::{kind_id, md_node, md_string, set_metadata, MdNode};
 use axle_common::abi::llvm_md;
 use inkwell::context::Context;
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, InstructionValue, MetadataValue};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, InstructionValue};
 use std::collections::HashMap;
 
 /// The layout facts needed to stamp a path-aware `!tbaa` on one field
@@ -52,14 +52,14 @@ impl FieldTbaaPlan {
 /// pointer-equal across the module (LLVM's TBAA semantics rely on
 /// metadata identity, not structural equality).
 pub(crate) struct TbaaTree<'ctx> {
-    root: MetadataValue<'ctx>,
-    leaves: HashMap<TbaaLeafKey, MetadataValue<'ctx>>,
-    tags: HashMap<TbaaLeafKey, MetadataValue<'ctx>>,
+    root: MdNode<'ctx>,
+    leaves: HashMap<TbaaLeafKey, MdNode<'ctx>>,
+    tags: HashMap<TbaaLeafKey, MdNode<'ctx>>,
     /// Struct-path type descriptor per user `TypeId.0`.
-    struct_nodes: HashMap<u32, MetadataValue<'ctx>>,
+    struct_nodes: HashMap<u32, MdNode<'ctx>>,
     /// Field access tag per `(TypeId.0, field byte offset)` — the stable
     /// key a repeated access to the same field reuses (identity memo).
-    field_tags: HashMap<(u32, u64), MetadataValue<'ctx>>,
+    field_tags: HashMap<(u32, u64), MdNode<'ctx>>,
 }
 
 impl<'ctx> TbaaTree<'ctx> {
@@ -75,24 +75,27 @@ impl<'ctx> TbaaTree<'ctx> {
         }
     }
 
-    fn leaf(&mut self, context: &'ctx Context, key: TbaaLeafKey) -> MetadataValue<'ctx> {
+    fn leaf(&mut self, context: &'ctx Context, key: TbaaLeafKey) -> MdNode<'ctx> {
         if let Some(v) = self.leaves.get(&key) {
             return *v;
         }
         let name = md_string(context, key.label());
-        let leaf = md_node(context, &[name.into(), self.root.into()]);
+        let leaf = md_node(context, &[name.into(), self.root.as_operand()]);
         self.leaves.insert(key, leaf);
         leaf
     }
 
-    fn tag(&mut self, context: &'ctx Context, key: TbaaLeafKey) -> MetadataValue<'ctx> {
+    fn tag(&mut self, context: &'ctx Context, key: TbaaLeafKey) -> MdNode<'ctx> {
         if let Some(v) = self.tags.get(&key) {
             return *v;
         }
         let leaf = self.leaf(context, key);
         let i64_ty = context.i64_type();
         let zero = i64_ty.const_int(0, false);
-        let tag = md_node(context, &[leaf.into(), leaf.into(), zero.into()]);
+        let tag = md_node(
+            context,
+            &[leaf.as_operand(), leaf.as_operand(), zero.into()],
+        );
         self.tags.insert(key, tag);
         tag
     }
@@ -107,7 +110,7 @@ impl<'ctx> TbaaTree<'ctx> {
         context: &'ctx Context,
         type_id: u32,
         fields: &[FieldDesc],
-    ) -> MetadataValue<'ctx> {
+    ) -> MdNode<'ctx> {
         if let Some(v) = self.struct_nodes.get(&type_id) {
             return *v;
         }
@@ -117,7 +120,7 @@ impl<'ctx> TbaaTree<'ctx> {
         ops.push(name.into());
         for d in fields {
             let leaf = self.leaf(context, d.leaf);
-            ops.push(leaf.into());
+            ops.push(leaf.as_operand());
             ops.push(i64_ty.const_int(d.offset, false).into());
         }
         let node = md_node(context, &ops);
@@ -134,25 +137,24 @@ impl<'ctx> TbaaTree<'ctx> {
         &mut self,
         context: &'ctx Context,
         type_id: u32,
-        struct_node: MetadataValue<'ctx>,
+        struct_node: MdNode<'ctx>,
         access: TbaaLeafKey,
         offset: u64,
-    ) -> MetadataValue<'ctx> {
+    ) -> MdNode<'ctx> {
         if let Some(v) = self.field_tags.get(&(type_id, offset)) {
             return *v;
         }
         let leaf = self.leaf(context, access);
         let off = context.i64_type().const_int(offset, false);
-        let tag = md_node(context, &[struct_node.into(), leaf.into(), off.into()]);
+        let tag = md_node(
+            context,
+            &[struct_node.as_operand(), leaf.as_operand(), off.into()],
+        );
         self.field_tags.insert((type_id, offset), tag);
         tag
     }
 
-    fn field_tag_for(
-        &mut self,
-        context: &'ctx Context,
-        plan: &FieldTbaaPlan,
-    ) -> MetadataValue<'ctx> {
+    fn field_tag_for(&mut self, context: &'ctx Context, plan: &FieldTbaaPlan) -> MdNode<'ctx> {
         let node = self.struct_node(context, plan.type_id, &plan.fields);
         self.field_tag(context, plan.type_id, node, plan.access, plan.offset)
     }

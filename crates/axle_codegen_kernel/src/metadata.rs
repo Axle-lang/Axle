@@ -26,12 +26,38 @@ use crate::{IrError, IrResult};
 /// the kernel owns it (R-09 keeps this crate off `axle_common`).
 const BRANCH_WEIGHTS: &str = "branch_weights";
 
+/// A metadata **node** (`!{ … }`), as distinct from a metadata operand.
+///
+/// LLVM only attaches node-form metadata to an instruction; a bare
+/// [`md_string`] is an *operand*, valid only inside a node. Making the
+/// node a distinct type means [`set_metadata`] accepts only a real node
+/// — handing it a string is a *compile* error, not a runtime
+/// [`IrError::Shape`]. Build one with [`md_node`] / [`branch_weights_node`];
+/// nest it inside another node's operand list with [`Self::as_operand`].
+#[derive(Debug, Clone, Copy)]
+pub struct MdNode<'ctx>(MetadataValue<'ctx>);
+
+impl<'ctx> MdNode<'ctx> {
+    /// This node as an operand for a *parent* node's list (a TBAA tag
+    /// references its type node this way).
+    pub fn as_operand(self) -> BasicMetadataValueEnum<'ctx> {
+        self.0.into()
+    }
+
+    /// The raw inkwell node, for the one operation the kernel does not
+    /// own: rewriting an operand in place to form LLVM's self-referential
+    /// `distinct !{…}` loop node (the back-end's `unsafe` llvm-sys patch,
+    /// which the `#![deny(unsafe_code)]` kernel cannot carry).
+    pub fn into_raw(self) -> MetadataValue<'ctx> {
+        self.0
+    }
+}
+
 /// Intern a metadata string `!"text"` in `ctx`.
 ///
 /// The string form is an *operand* — LLVM only attaches node-form
-/// metadata, so a bare string handed to [`set_metadata`] is refused
-/// (see its error contract). Use this to build the operands of an
-/// [`md_node`].
+/// metadata. It has no way *into* [`set_metadata`], which takes an
+/// [`MdNode`]: use this to build the operands of an [`md_node`].
 pub fn md_string<'ctx>(ctx: &'ctx Context, text: &str) -> MetadataValue<'ctx> {
     ctx.metadata_string(text)
 }
@@ -48,8 +74,8 @@ pub fn md_string<'ctx>(ctx: &'ctx Context, text: &str) -> MetadataValue<'ctx> {
 pub fn md_node<'ctx>(
     ctx: &'ctx Context,
     operands: &[BasicMetadataValueEnum<'ctx>],
-) -> MetadataValue<'ctx> {
-    ctx.metadata_node(operands)
+) -> MdNode<'ctx> {
+    MdNode(ctx.metadata_node(operands))
 }
 
 /// Resolve the numeric metadata kind id `name` maps to in `ctx`.
@@ -65,21 +91,22 @@ pub fn kind_id(ctx: &Context, name: &str) -> u32 {
 ///
 /// This is the pointed replacement for the raw
 /// `inst.set_metadata(node, kind).ok()` idiom: the failure LLVM reports
-/// (notably: `node` is not a metadata *node* — an [`md_string`] passed
-/// where an [`md_node`] was meant) comes back typed instead of being
-/// dropped on the floor, so a caller can `?` it up rather than shipping a
-/// silently-unannotated instruction.
+/// comes back typed instead of being dropped on the floor, so a caller
+/// can `?` it up rather than shipping a silently-unannotated instruction.
+///
+/// The [`MdNode`] type already rules out the commonest misuse — attaching
+/// a bare [`md_string`] — at compile time; this `Result` still catches the
+/// residual runtime refusals (a kind LLVM rejects for the instruction).
 ///
 /// # Errors
-/// [`IrError::Shape`] when LLVM refuses the attachment — carrying LLVM's
-/// own reason string (e.g. the value is a string, not a node).
+/// [`IrError::Shape`] when LLVM refuses the attachment.
 pub fn set_metadata<'ctx>(
     inst: InstructionValue<'ctx>,
     kind_id: u32,
-    node: MetadataValue<'ctx>,
+    node: MdNode<'ctx>,
 ) -> IrResult<()> {
-    inst.set_metadata(node, kind_id).map_err(|_| {
-        IrError::Shape("set_metadata: LLVM refused the attachment (a metadata string passed where a node was required?)")
+    inst.set_metadata(node.0, kind_id).map_err(|_| {
+        IrError::Shape("set_metadata: LLVM refused the attachment for this instruction/kind")
     })
 }
 
@@ -91,11 +118,7 @@ pub fn set_metadata<'ctx>(
 /// reads the ratio to lay cold blocks out of the hot path. The back-end
 /// decides the weights and which edge is cold; the kernel only lays out
 /// the fixed tuple LLVM's profile reader expects.
-pub fn branch_weights_node<'ctx>(
-    ctx: &'ctx Context,
-    taken: u32,
-    not_taken: u32,
-) -> MetadataValue<'ctx> {
+pub fn branch_weights_node<'ctx>(ctx: &'ctx Context, taken: u32, not_taken: u32) -> MdNode<'ctx> {
     let i32_ty = ctx.i32_type();
     md_node(
         ctx,
@@ -148,29 +171,11 @@ mod tests {
         );
     }
 
-    /// The bug this module removes: an [`md_string`] is an operand, not a
-    /// node, so LLVM refuses the attach. The wrapper must surface that as
-    /// [`IrError::Shape`] instead of the `.ok()` silent-swallow.
-    #[test]
-    fn test_set_metadata_non_node_surfaces_shape_error() {
-        let ctx = Context::create();
-        let module = ctx.create_module("md_err");
-        let builder = ctx.create_builder();
-        let i32_ty = ctx.i32_type();
-        let f = module.add_function("id", i32_ty.fn_type(&[i32_ty.into()], false), None);
-        builder.position_at_end(ctx.append_basic_block(f, "entry"));
-        let a = f.get_nth_param(0).expect("p0").into_int_value();
-        let sum = builder.build_int_add(a, a, "sum").expect("add");
-        let inst = sum.as_instruction().expect("add lowers to an instruction");
-
-        let non_node = md_string(&ctx, "not-a-node");
-        let err = set_metadata(inst, kind_id(&ctx, "axle.probe"), non_node)
-            .expect_err("attaching a non-node must fail");
-        assert!(
-            matches!(err, IrError::Shape(_)),
-            "inkwell's refusal must map to IrError::Shape, not be swallowed"
-        );
-    }
+    // The bug this module removes — attaching a bare `md_string` where a
+    // node was meant — is no longer expressible: `set_metadata` takes an
+    // `MdNode`, and `md_string` returns a `MetadataValue`, so the misuse is
+    // a *compile* error rather than a runtime `IrError::Shape`. There is
+    // nothing left to test at runtime; the type system is the guard.
 
     /// [`branch_weights_node`] prints the fixed `!prof` tuple, and the
     /// module carrying it verifies.

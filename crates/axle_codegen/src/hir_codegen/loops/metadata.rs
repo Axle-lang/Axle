@@ -31,7 +31,7 @@
 use crate::error::CodegenError;
 use crate::hir_codegen::optimization::metadata::distinct_md;
 use crate::hir_codegen::ProgramCodegen;
-use axle_codegen_kernel::{kind_id, md_node, md_string, set_metadata};
+use axle_codegen_kernel::{kind_id, md_node, md_string, set_metadata, MdNode};
 use axle_common::abi::loop_hints;
 use axle_common::VectorizeHint;
 use inkwell::values::{BasicMetadataValueEnum, InstructionValue};
@@ -50,7 +50,7 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
     // both `enable=true` and the explicit lane count so LLVM doesn't
     // discard the width when its cost model would otherwise leave
     // vectorization off.
-    let properties: Vec<inkwell::values::MetadataValue<'ctx>> = match hint {
+    let properties: Vec<MdNode<'ctx>> = match hint {
         VectorizeHint::Enable => vec![bool_property(cg, loop_hints::VECTORIZE_ENABLE, true)],
         VectorizeHint::Disable => vec![bool_property(cg, loop_hints::VECTORIZE_ENABLE, false)],
         VectorizeHint::Width(n) => vec![
@@ -71,7 +71,7 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
         Vec::with_capacity(1 + properties.len());
     loop_operands.push(placeholder.into());
     for p in properties {
-        loop_operands.push(p.into());
+        loop_operands.push(p.as_operand());
     }
     let loop_md = md_node(ctx, &loop_operands);
 
@@ -79,7 +79,7 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
     // canonical `distinct !{!N, ...}` shape clang emits. Without
     // this, LLVM's `getOptionalIntLoopAttribute` walk skips slot 0
     // — which would be our property — and the hint silently no-ops.
-    distinct_md::patch_self_reference(loop_md);
+    distinct_md::patch_self_reference(loop_md.into_raw());
 
     let kind = kind_id(ctx, loop_hints::KIND_LLVM_LOOP);
     set_metadata(latch_br, kind, loop_md)?;
@@ -89,10 +89,7 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
 /// Build a tag-only `!{ !"<name>" }` property node — no value
 /// operand. LLVM treats some hints (e.g. `llvm.loop.unroll.disable`)
 /// as bool tags whose presence alone carries the meaning.
-fn tag_property<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    name: &str,
-) -> inkwell::values::MetadataValue<'ctx> {
+fn tag_property<'ctx, 'hir>(cg: &ProgramCodegen<'ctx, 'hir>, name: &str) -> MdNode<'ctx> {
     let ctx = cg.context;
     let name_md = md_string(ctx, name);
     let operands: [inkwell::values::BasicMetadataValueEnum<'ctx>; 1] = [name_md.into()];
@@ -104,7 +101,7 @@ fn bool_property<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     name: &str,
     value: bool,
-) -> inkwell::values::MetadataValue<'ctx> {
+) -> MdNode<'ctx> {
     let ctx = cg.context;
     let name_md = md_string(ctx, name);
     let bool_val = ctx.bool_type().const_int(value as u64, false);
@@ -117,7 +114,7 @@ fn i32_property<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     name: &str,
     value: u32,
-) -> inkwell::values::MetadataValue<'ctx> {
+) -> MdNode<'ctx> {
     let ctx = cg.context;
     let name_md = md_string(ctx, name);
     let int_val = ctx.i32_type().const_int(value as u64, false);
