@@ -34,7 +34,7 @@ const BRANCH_WEIGHTS: &str = "branch_weights";
 /// — handing it a string is a *compile* error, not a runtime
 /// [`IrError::Shape`]. Build one with [`md_node`] / [`branch_weights_node`];
 /// nest it inside another node's operand list with [`Self::as_operand`].
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MdNode<'ctx>(MetadataValue<'ctx>);
 
 impl<'ctx> MdNode<'ctx> {
