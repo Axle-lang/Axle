@@ -83,43 +83,54 @@ caller chooses) drives the **existing** `axle_coro_await` /
 first resume of the join's coroutine runs the synthesised join-resume
 function, whose body:
 
-1. reads the frame's `children_ptr` / `count`,
-2. calls the one new runtime primitive, `axle_join_drive_and_collect`
-   (§3), which **drives every child to completion inline** — the same
-   "holds its native stack frame while it drives, other coroutines keep
-   advancing round-robin" cost model as an in-`try` await
-   (`async-exceptions.md`) — collecting each child's raw (unnarrowed)
-   `i64` result into a header-bearing buffer, or leaving the
-   first-by-array-order exception pending and returning null,
-3. polls `axle_has_exception()`: if set, stores `__state = DONE` and
-   returns `0` — the scheduler's own post-resume check
-   (`coro_scheduler::run_one_round`) captures **any** pending exception
-   left by a resume, before it ever inspects the return value, into the
-   join's own `Done { exception }`. No join-specific capture code exists;
-   this is the exact mechanism a throwing `async fn` already relies on,
-4. otherwise narrows each raw child `i64` to `T` (only codegen knows `T`
-   here — CONV-001), rebuilds a genuine `T[]` via the ordinary dynamic-array
-   allocator, frees the raw buffer and the (`JoinCreate`-owned) children
+1. reads the frame's `join_state_ptr`. Null ⇒ first entry: call
+   `axle_join_begin(children_ptr, count)` (§3) to mint the cross-suspension
+   collector and store it; non-null ⇒ a resume continuing where the last
+   step parked,
+2. calls `axle_join_step(collector)` (§3) — one **non-driving** pass that
+   `try_consume`s the not-yet-collected children in array order. On the
+   first child still pending it records that child as the join's park
+   dependency (`PARK_DEP`) and returns `JOIN_STEP_PENDING`; the join-resume
+   then returns `0` with `__state` left at `START`, so the scheduler
+   suspends the machine on that child — **no re-entrant driving of the
+   event loop from inside a resume**, which is the deadlock the earlier
+   blocking `axle_join_drive_and_collect` design hit (its enclosing resume
+   batch had already claimed every sibling child as `running`). The
+   ordinary top-level loop advances the child; settling it re-queues the
+   join,
+3. on `JOIN_STEP_THREW`, calls `axle_join_finish(collector, threw=1)` —
+   which re-stashes the first-by-order exception — frees the children
+   buffer, stores `__state = DONE` and returns `0`. The scheduler's own
+   post-resume check (`coro_round::run_one_round`) captures the pending
+   exception into the join's `Done { exception }`, the exact mechanism a
+   throwing `async fn` already relies on; no join-specific capture exists,
+4. on `JOIN_STEP_DONE`, calls `axle_join_take_raw(collector)` for the
+   collected `i64[count]` buffer, narrows each raw `i64` to `T` (only
+   codegen knows `T` here — CONV-001), rebuilds a genuine `T[]` via the
+   ordinary dynamic-array allocator, frees the raw buffer, the collector
+   (`axle_join_finish(_, threw=0)`) and the (`JoinCreate`-owned) children
    buffer, boxes the array pointer through the same composite convention
    any `Future<Array<_>>`-returning coroutine already uses
-   (`thunk::widen_value_to_i64`), and returns.
+   (`thunk::widen_value_to_i64`), stores `__state = DONE` and returns.
 
-**Consequence**: the whole join settles inside **one** resume invocation —
-not a re-tested "is everyone done yet" peek repeated every scheduler tour.
-This improves on this spec's original V1 sketch, which anticipated O(N)
-polling per round; `TaskTable::park` is untouched either way (no
-multi-dependency parking was added — the owner constraint holds, it simply
-turned out unnecessary).
+**Consequence**: the join is a genuine suspending state machine. It parks
+on one pending child at a time (its `PARK_DEP`), reusing the existing
+`TaskTable::park` / `wake_waiters` waiter machinery exactly as an ordinary
+`await` on a coroutine does — no multi-dependency parking, and no nested
+event loop. Each resume collects every child that is ready and re-parks on
+the next pending one, so a join over `N` children costs at most `N`
+resumes.
 
 ### 2.3 Wait-for-all, raise-first
 
-`axle_join_drive_and_collect` (`axle_runtime::coro::join`) drives children
-strictly in **array order** (not settle order): for index `i`, it drives
-the shared event loop (`run_one_round` / `park_idle`, the same primitives
-`axle_coro_await` uses) until `children[i]` settles, before moving to
-`i+1`. Because `run_one_round` resumes *every* runnable coroutine each
-round, all children still progress concurrently even though they are
-*observed* in array order. The **first** child (by index) that settles
+`axle_join_step` (`axle_runtime::coro::join`) collects children strictly in
+**array order** (not settle order): it walks from the cursor, and on the
+first child not yet ready it parks the join on that child and suspends,
+resuming (via `wake_waiters`) only once that child settles, before moving
+to `i+1`. Because the ordinary top-level `run_one_round` resumes *every*
+runnable coroutine each round, all children still progress concurrently
+even though they are *collected* in array order. The **first** child (by
+index) that settles
 exceptionally — or is missing / the wrong verb, an unreachable case in a
 well-typed program — decides the outcome; every other child is still
 driven to a terminal state (so its resources are released), but its
@@ -134,23 +145,32 @@ V1 simplification; see §6).
 
 ---
 
-## 3. Runtime — `axle_join_drive_and_collect`
+## 3. Runtime — the suspending collector
 
-One new primitive (`axle_common::abi::symbol::JOIN_DRIVE_AND_COLLECT`,
-`axle_runtime::coro::join`):
+Four primitives (`axle_common::abi::symbol::JOIN_BEGIN` / `JOIN_STEP` /
+`JOIN_TAKE_RAW` / `JOIN_FINISH`, `axle_runtime::coro::join`), around an
+opaque heap `JoinState` the join-resume function parks in its frame:
 
 ```
-axle_join_drive_and_collect(children_ptr: *const i64, count: i64) -> *mut u8
+axle_join_begin(children_ptr: *const i64, count: i64) -> *mut u8   // collector
+axle_join_step(collector: *mut u8) -> i64                          // JOIN_STEP_{PENDING,DONE,THREW}
+axle_join_take_raw(collector: *mut u8) -> *mut u8                  // i64[count] buffer
+axle_join_finish(collector: *mut u8, threw: i64) -> void           // reclaim (+ restash on threw)
 ```
 
-Drives every handle in `children_ptr[0..count)` to completion (§2.3),
-collecting each raw `i64` result into a fresh header-bearing `i64[count]`
-buffer (`[ capacity | length ]`, matching `axle_common::limits::ARRAY_HEADER_SIZE` —
+`axle_join_step` does one **non-driving** pass (never re-enters the
+scheduler): it `try_consume`s children from the collector's cursor, pushing
+each ready result, and on the first pending child sets that child as the
+join's `PARK_DEP` and returns `JOIN_STEP_PENDING` so the join suspends. When
+the cursor reaches `count` it returns `JOIN_STEP_DONE`, or `JOIN_STEP_THREW`
+if any child settled exceptionally. `axle_join_take_raw` materialises the
+collected raw `i64`s into a fresh header-bearing `i64[count]` buffer
+(`[ capacity | length ]`, matching `axle_common::limits::ARRAY_HEADER_SIZE` —
 built directly via `libc::malloc` + manual header write, not through any
-codegen-side allocator). On the first-by-order failure it restashes that
-exception into the calling thread's slot (`coro::consume::restash_exception`)
-and returns null; codegen's `axle_has_exception()` poll (§2.2 step 3) picks
-it up.
+codegen-side allocator). `axle_join_finish` reclaims the collector and, on
+the throw path, restashes the first-by-order exception into the calling
+thread's slot (`coro::consume::restash_exception`) so codegen's
+`axle_has_exception()`-equivalent poll (§2.2 step 3) picks it up.
 
 Internally, `try_consume_raw` / `ConsumeRaw` (`coro::consume`) is the
 non-restashing sibling of the existing `try_consume` / `Consume`: a
@@ -217,7 +237,7 @@ spread always copies, never aliases — and is freed by its own owner.
 | Check | `hir_checks::async_check` | `JoinCreate` joins the no-gate arm (a mint, not a suspension); the wrapping `Await` is gated exactly like any other await (E0721/E0722); E0729 portability reused via `handle_type_is_portable` (now `pub(crate)`) |
 | Sema fix-up | `hir_builder::expr::mem::collections::is_scalar_elem` | `Task<_>` / `Future<_>` classified as scalar (buffer-scalar) elements, so a spread/concat of futures needs no `Shared`-style refcount handling |
 | Codegen | `axle_codegen::hir_codegen::concurrency::join_create` | `join_create` (the mint) + the synthesised join-resume function; dispatcher arm. No new consume-side lowerer — `await_op::{await_expr, future_is_done, await_timeout}` handle a joined `Future<T[]>` unmodified |
-| Runtime/ABI | `axle_runtime::coro::join` + `axle_common::abi` | `axle_join_drive_and_collect` (+ `symbol::JOIN_DRIVE_AND_COLLECT`, `symbol::JOIN_RESUME_PREFIX`/`join_resume_name`); `coro::consume::{try_consume_raw, ConsumeRaw, restash_exception}` |
+| Runtime/ABI | `axle_runtime::coro::join` + `axle_common::abi` | `axle_join_{begin,step,take_raw,finish}` (+ `symbol::JOIN_{BEGIN,STEP,TAKE_RAW,FINISH}`, `JOIN_STEP_{PENDING,DONE,THREW}`, `symbol::JOIN_RESUME_PREFIX`/`join_resume_name`); `coro::consume::{try_consume_raw, ConsumeRaw, restash_exception}` |
 | Stdlib | `axle_stdlib` (`concurrent.axle`) | one doc-comment line on `Async` mentioning `Async::all` / `await all`; no declared signature (§4.2) |
 | Samples | `tests/samples` | `compile_pass` (§7) + `compile_fail` (§6) |
 
@@ -287,7 +307,7 @@ distinct E0739.
 - [`async-world.md`](async-world.md) — the async execution model, `TaskEntry::Coro`,
   the scheduler's post-resume exception capture.
 - [`../sema/transforms/async-exceptions.md`](../sema/transforms/async-exceptions.md)
-  — the in-`try` inline-drive cost model `axle_join_drive_and_collect` mirrors.
+  — the scheduler's per-resume exception capture the join's throw path reuses.
 - [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) —
   `CoroCreate` / `await_op`, the machinery `join_create` reuses.
 - [`../errors/catalogue.md`](../errors/catalogue.md) — E0738.

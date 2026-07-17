@@ -232,15 +232,33 @@ pub const TIMER_CREATE: &str = "axle_timer_create";
 /// expiry path of `Future.timeout(ms)`; the post-call poll then routes
 /// it to an enclosing `catch` or propagates it.
 pub const RAISE_TIMEOUT: &str = "axle_raise_timeout";
-/// `axle_join_drive_and_collect(handles_ptr, count) -> ptr` — drive the
-/// event loop until every handle in `[handles_ptr, handles_ptr+count)` is
-/// done, collecting each raw `i64` result into a fresh header-bearing
-/// `i64[count]` buffer. If any child completed exceptionally, the FIRST
-/// (lowest-index) exception is re-stashed into this thread's slot and the
-/// call returns null — later exceptions are discarded (wait-for-all,
-/// raise-first semantics). Backs `Async::all` / `await all`'s join-resume
-/// function (see `.claude/docs/concurrency/join-all.md`).
-pub const JOIN_DRIVE_AND_COLLECT: &str = "axle_join_drive_and_collect";
+/// `axle_join_begin(handles_ptr, count) -> ptr` — allocate the opaque join
+/// collector that persists across the join coroutine's suspensions (the
+/// growing raw-result buffer, the next-child cursor, the first-by-order
+/// exception). Called once, on the join-resume function's first entry.
+/// Paired with [`JOIN_FINISH`], which reclaims it.
+pub const JOIN_BEGIN: &str = "axle_join_begin";
+/// `axle_join_step(collector) -> i64` — one **non-driving** collection pass:
+/// `try_consume` each not-yet-collected child in array order, advancing the
+/// cursor over the ready ones. On the first child still pending it records
+/// that child as this coroutine's park dependency and returns
+/// [`JOIN_STEP_PENDING`] so the join suspends (the ordinary top-level event
+/// loop then advances the child, and settling it re-queues the join). When
+/// every child has settled it returns [`JOIN_STEP_DONE`], or
+/// [`JOIN_STEP_THREW`] if any completed exceptionally. Never re-enters the
+/// scheduler — that is the fix for the re-entrant-drive deadlock the earlier
+/// blocking driver hit.
+pub const JOIN_STEP: &str = "axle_join_step";
+/// `axle_join_take_raw(collector) -> ptr` — on [`JOIN_STEP_DONE`], materialise
+/// the collected raw `i64` results into a fresh header-bearing `i64[count]`
+/// buffer codegen then narrows per element to the stamped type `T`.
+pub const JOIN_TAKE_RAW: &str = "axle_join_take_raw";
+/// `axle_join_finish(collector, threw) -> void` — reclaim the collector; on
+/// the throw path (`threw != 0`) re-stash its first-by-order exception into
+/// this thread's slot first, so the join-resume's post-call poll routes it to
+/// an enclosing `catch` or propagates it (wait-for-all, raise-first). Backs
+/// `Async::all` / `await all` (see `.claude/docs/concurrency/join-all.md`).
+pub const JOIN_FINISH: &str = "axle_join_finish";
 /// `axle_spawn_args_alloc(size) -> ptr` — untyped heap alloc for the
 /// spawn args struct. Pairs with [`SPAWN_ARGS_FREE`].
 pub const SPAWN_ARGS_ALLOC: &str = "axle_spawn_args_alloc";

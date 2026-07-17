@@ -136,3 +136,15 @@ pub const REFCOUNT_DEC_UNDERFLOW_MSG: &str = "shared refcount: strong count unde
 pub const ASYNC_STATE_START: i64 = 0;
 /// See [`ASYNC_STATE_START`].
 pub const ASYNC_STATE_DONE: i64 = -1;
+
+/// Return protocol of `axle_join_step` (see [`symbol::JOIN_STEP`]), shared
+/// between the runtime collector and the codegen-synthesised join-resume
+/// function that switches on it. `PENDING` means the join parked on a child
+/// and must suspend (frame state left at [`ASYNC_STATE_START`] — the join
+/// distinguishes first entry from a resume by its collector pointer being
+/// null, not by a state word); `DONE`/`THREW` are the two terminal outcomes.
+pub const JOIN_STEP_PENDING: i64 = 0;
+/// See [`JOIN_STEP_PENDING`] — every child settled with a value.
+pub const JOIN_STEP_DONE: i64 = 1;
+/// See [`JOIN_STEP_PENDING`] — every child settled, at least one exceptionally.
+pub const JOIN_STEP_THREW: i64 = 2;
