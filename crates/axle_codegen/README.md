@@ -1,5 +1,7 @@
 # axle_codegen — HIR → LLVM IR → native binary
 
+**Layer L3** — HIR → LLVM IR → native binary.
+
 Translates [`axle_hir::HirProgram`] into LLVM IR via [inkwell] (LLVM 21),
 runs the New Pass Manager, then emits an object file and links it
 into a native executable through `lld`.
@@ -90,33 +92,30 @@ values and returns inkwell values, naming no Axle type, it is plumbing and
 belongs in the kernel.** What stays here is the decision — which shape to
 emit for a stamped HIR fact.
 
-This is worth stating plainly because the gate that enforces it was blind for
-months: it grepped `cg.mcg.builder.build_*` on a single line, rustfmt splits
-long chains across three, and **68** raw builder calls sat behind that. They
-were not doing anything exotic — they were re-rolling `extract_value`,
-`int_add`, `int_compare`, `is_null`, which the kernel already exposed. The
-gate now understands split chains and has fixtures proving it catches both
-forms (`tools/test_watchdogs.sh`).
+`tools/watchdogs/check_no_burst_builder.sh` enforces this: a raw `cg.mcg.builder` use —
+inline **or** split across lines by rustfmt — bypasses the kernel's guards and
+is rejected. The gate carries fixtures proving it catches both forms
+(`tools/watchdogs/test_watchdogs.sh`).
 
 ## Invariants enforced by CI watchdogs
 
-- `tools/check_no_burst_builder.sh` — every IR op goes through `cg.ir()`; no
+- `tools/watchdogs/check_no_burst_builder.sh` — every IR op goes through `cg.ir()`; no
   raw `cg.mcg.builder`, inline **or** split across lines by rustfmt.
-- `tools/check_no_into_value_panic.sh` — no panicking inkwell
+- `tools/watchdogs/check_no_into_value_panic.sh` — no panicking inkwell
   `into_*_value()`; use the kernel's fallible `expect_*` family.
-- `tools/check_no_inline_abi_symbol.sh` — every runtime symbol name comes from
+- `tools/watchdogs/check_no_inline_abi_symbol.sh` — every runtime symbol name comes from
   `axle_common::abi::*`; no string literal at the call site.
-- `tools/check_no_inline_ll_label.sh` — every LLVM label is produced by
+- `tools/watchdogs/check_no_inline_ll_label.sh` — every LLVM label is produced by
   `labels::*`, never inline `format!("then{}", i)`.
-- `tools/check_no_debug_format_in_diag.sh` — no `{:?}` in user-facing
+- `tools/watchdogs/check_no_debug_format_in_diag.sh` — no `{:?}` in user-facing
   diagnostic strings.
-- `tools/check_no_format_in_diag.sh` — no multi-line `format!(…)` at
+- `tools/watchdogs/check_no_format_in_diag.sh` — no multi-line `format!(…)` at
   diagnostic sites; templates live in `error::msg::*`.
-- `tools/check_no_hir_visit_in_codegen.sh` — `HirVisit`/`HirVisitMut`
+- `tools/watchdogs/check_no_hir_visit_in_codegen.sh` — `HirVisit`/`HirVisitMut`
   belong to sema; codegen walks the HIR directly.
-- `tools/check_unsupported_in_codegen.sh` — caps the number of
+- `tools/watchdogs/check_unsupported_in_codegen.sh` — caps the number of
   `unsupported(...)` call sites at the current baseline.
-- `tools/check_layers.sh` — `axle_codegen` depends only on `axle_common`
+- `tools/watchdogs/check_layers.sh` — `axle_codegen` depends only on `axle_common`
   and `axle_hir` (never AST, never sema).
 
 ## Build prerequisites

@@ -5,8 +5,8 @@ its lowerers. It owns the raw LLVM plumbing a back-end repeats — behind a
 small carrier that exposes intention-named operations.
 
 Depends only on `inkwell`. References no HIR / Axle type (`HirProgram`,
-`HirExpr`, …) — enforced by `tools/check_l0_purity.sh` (rule R-09) and
-`tools/check_layers.sh`.
+`HirExpr`, …) — enforced by `tools/watchdogs/check_l0_purity.sh` (rule R-09) and
+`tools/watchdogs/check_layers.sh`.
 
 ## What belongs here
 
@@ -16,12 +16,11 @@ in this crate — the back-end should be reading stamped HIR fields and choosing
 shapes, not re-deriving how to call an intrinsic. The test is mechanical: if
 the code would still make sense to a back-end for a different language, move it.
 
-That test is not decoration. `check_no_burst_builder.sh` was green over **68**
-raw `cg.mcg.builder` calls (a grep blind to rustfmt's chain splitting), and
-what they were doing was re-implementing ops this crate already exposed —
-`extract_value`, `int_add`, `int_compare`, `is_null`. Duplicated plumbing is
-what the gate exists to prevent, so the gate now has fixtures of its own
-(`tools/test_watchdogs.sh`).
+`tools/watchdogs/check_no_burst_builder.sh` protects that boundary: every codegen IR op
+goes through this crate's guarded `FnBuilder` (via `cg.ir()`), and a raw
+`cg.mcg.builder` use — re-implementing an op this crate already exposes, such
+as `extract_value` / `int_add` / `int_compare` / `is_null` — is rejected. The
+gate carries fixtures of its own (`tools/watchdogs/test_watchdogs.sh`).
 
 ## `unsafe`
 
@@ -32,11 +31,11 @@ the type system keeps the computed address inside the allocation. That proof
 belongs to the caller and **no wrapper can discharge it** — so the GEP family
 here stays `unsafe fn` and propagates the obligation. What it does own is the
 mechanism: the block-position guard, the `IrError` mapping, one audited place
-where the contract is written down. The alternative was every call site
-re-deriving that plumbing behind its own `// SAFETY:` note, which is what the
-back-end used to do. Centralising `unsafe` is what `unsafe` encapsulation is
-for; `deny` rather than `forbid` exists only to make that one `allow`
-expressible. No other module may repeat it.
+where the contract is written down. The alternative is every call site
+re-deriving that plumbing behind its own `// SAFETY:` note. Centralising
+`unsafe` is what `unsafe` encapsulation is for; `deny` rather than `forbid`
+exists only to make that one `allow` expressible. No other module may repeat
+it.
 
 ## Modules
 
