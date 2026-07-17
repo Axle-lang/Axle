@@ -260,7 +260,9 @@ impl<'ctx> HirTypeMapper<'ctx> {
             Array { elem, size } => match size {
                 ArraySize::Static(n) => {
                     let elem_ty = self.array_elem_storage_type(elem)?;
-                    elem_ty.array_type(*n as u32).as_basic_type_enum()
+                    let count = u32::try_from(*n)
+                        .map_err(|_| internal_err(msg::ARRAY_ELEMENT_COUNT_OVERFLOW))?;
+                    elem_ty.array_type(count).as_basic_type_enum()
                 }
                 // Dynamic-sized arrays (`T[]`) lower to an opaque
                 // pointer: the underlying storage is always heap-

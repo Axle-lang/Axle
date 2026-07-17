@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Reject inkwell's panicking `into_*_value()` downcasts in codegen production.
+# Reject inkwell's panicking `into_*_value()` / `into_*_type()` downcasts in
+# codegen production.
 #
-# `BasicValueEnum::into_int_value()` (and the float / pointer / struct / vector
-# / array siblings) abort the process on a kind mismatch with no diagnostic —
-# the unwind can even cross the FFI boundary. The codegen kernel exposes the
-# fallible `expect_int(value, "<invariant>")?` family
-# (`axle_codegen_kernel::builder::downcast`) that surfaces a typed
+# `BasicValueEnum::into_int_value()` and `BasicTypeEnum::into_int_type()` (and
+# the float / pointer / struct / vector / array siblings) abort the process on a
+# kind mismatch with no diagnostic — the unwind can even cross the FFI boundary.
+# The codegen kernel exposes the fallible `expect_int(value, "<invariant>")?`
+# value family AND the `expect_int_type(ty, "<invariant>")?` type family
+# (`axle_codegen_kernel::builder::downcast`), each surfacing a typed
 # `IrError::Shape` instead, propagated as a `CodegenError` via the existing
 # `From<IrError>`. Every statically-correct downcast in a `Result`-returning
-# lowering fn goes through `expect_*`.
+# lowering fn goes through `expect_*` / `expect_*_type`.
 #
 # Tolerated locations:
 #   * `tests/` dirs, `tests.rs` / `*_tests.rs`, `src/tests/`, inline test
@@ -31,19 +33,20 @@ source "${SCRIPT_DIR}/lib/scan.sh"
 ROOT="${1:-$(pwd)}"
 TARGET="${ROOT}/crates/axle_codegen/src"
 
-PATTERN='\.into_(int|float|pointer|struct|vector|array)_value\('
+PATTERN='\.into_(int|float|pointer|struct|vector|array)_(value|type)\('
 
 hits=$(scan_production_hits "$PATTERN" "${TARGET}" | grep -vE ':[0-9]+:[[:space:]]*//' | grep -vE '/hir_codegen/ops/mod\.rs:' || true)
 
 if [[ -n "$hits" ]]; then
-    echo "panicking into_*_value() found in codegen production:"
+    echo "panicking into_*_value() / into_*_type() found in codegen production:"
     printf '%s\n' "$hits" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     echo
     echo "Replace with the kernel's fallible downcast:"
-    echo "  expect_int(<value>, \"<invariant>\")?   (also expect_{float,ptr,struct,vector})"
+    echo "  expect_int(<value>, \"<invariant>\")?        (value: also float/ptr/struct/vector)"
+    echo "  expect_int_type(<ty>, \"<invariant>\")?      (type:  also float/ptr/struct/vector/array)"
     echo "from 'use axle_codegen_kernel::{…};'. It surfaces a typed IrError::Shape"
     echo "instead of aborting the process; '?' propagates via From<IrError>."
     exit 1
 fi
 
-echo "OK: no panicking into_*_value() in codegen production (outside the documented aggregate/Option exemptions)."
+echo "OK: no panicking into_*_value()/into_*_type() in codegen production (outside the documented aggregate/Option exemptions)."
