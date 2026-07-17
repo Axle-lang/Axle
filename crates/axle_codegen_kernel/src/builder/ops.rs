@@ -497,6 +497,53 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         self.ctx.bool_type().const_int(u64::from(value), false)
     }
 
+    /// An `i8` constant carrying the low 8 bits of `v` (sign-extended into
+    /// the LLVM constant, so a negative `v` yields the two's-complement `i8`).
+    pub fn const_i8(&self, v: i64) -> IntValue<'ctx> {
+        self.const_int_of(self.ctx.i8_type(), v as u64, true)
+    }
+
+    /// An `i16` constant carrying the low 16 bits of `v` (sign-extended).
+    pub fn const_i16(&self, v: i64) -> IntValue<'ctx> {
+        self.const_int_of(self.ctx.i16_type(), v as u64, true)
+    }
+
+    /// An `i32` constant carrying the low 32 bits of `v` (sign-extended).
+    pub fn const_i32(&self, v: i64) -> IntValue<'ctx> {
+        self.const_int_of(self.ctx.i32_type(), v as u64, true)
+    }
+
+    /// An `i64` constant equal to `v` (sign-extended, which is exact at 64
+    /// bits — the value round-trips).
+    pub fn const_i64(&self, v: i64) -> IntValue<'ctx> {
+        self.const_int_of(self.ctx.i64_type(), v as u64, true)
+    }
+
+    /// An `i64` constant equal to the unsigned `v` (zero-extended, exact at
+    /// 64 bits).
+    pub fn const_u64(&self, v: u64) -> IntValue<'ctx> {
+        self.const_int_of(self.ctx.i64_type(), v, false)
+    }
+
+    /// A null opaque pointer (`ptr null` in textual IR).
+    pub fn const_null(&self) -> PointerValue<'ctx> {
+        self.opaque_ptr_type().const_null()
+    }
+
+    /// The all-ones constant of `ty` (`-1` two's-complement, i.e. every bit
+    /// set) — the width-agnostic bitmask a caller ANDs / XORs against.
+    pub fn const_all_ones(&self, ty: IntType<'ctx>) -> IntValue<'ctx> {
+        ty.const_all_ones()
+    }
+
+    /// An integer constant of the explicit width `ty` holding `v`; when
+    /// `sign_extend` is set, `v`'s high bit is propagated to fill `ty` (the
+    /// two's-complement encoding of a negative value narrower than `ty`).
+    /// The primitive the width-named helpers above delegate to.
+    pub fn const_int_of(&self, ty: IntType<'ctx>, v: u64, sign_extend: bool) -> IntValue<'ctx> {
+        ty.const_int(v, sign_extend)
+    }
+
     /// The zero / null value of an LLVM basic type.
     pub fn zero_of(&self, ty: BasicTypeEnum<'ctx>) -> BasicValueEnum<'ctx> {
         match ty {

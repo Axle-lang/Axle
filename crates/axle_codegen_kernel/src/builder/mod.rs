@@ -57,8 +57,9 @@ mod phi_seal;
 mod vector;
 
 pub use downcast::{
-    call_site_basic, expect_aggregate_struct, expect_float, expect_int, expect_ptr, expect_struct,
-    expect_vector,
+    call_site_basic, expect_aggregate_struct, expect_float, expect_float_type, expect_int,
+    expect_int_type, expect_ptr, expect_ptr_type, expect_struct, expect_struct_type, expect_vector,
+    expect_vector_type,
 };
 pub use fat_ptr::fat_pointer_type;
 pub use phi_seal::PhiSeal;

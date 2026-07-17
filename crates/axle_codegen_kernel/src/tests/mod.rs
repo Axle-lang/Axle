@@ -33,6 +33,7 @@ macro_rules! assert_valid {
 
 mod builder_core;
 mod casts;
+mod consts_and_types;
 mod diamond;
 mod downcasts;
 mod fat_ptr;
