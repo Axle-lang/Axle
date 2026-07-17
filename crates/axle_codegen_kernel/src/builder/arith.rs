@@ -4,8 +4,12 @@
 //! Third `impl` block for [`super::FnBuilder`]. The arithmetic / bitwise ops
 //! are generic over inkwell's `IntMathValue` / `FloatMathValue`, so one wrapper
 //! serves both the scalar (`IntValue` / `FloatValue`) and the SIMD
-//! (`VectorValue`) path — the caller's element type flows through `T`. The
-//! `select` and the pointer/integer width casts stay scalar. Split from the
+//! (`VectorValue`) path — the caller's element type flows through `T`. That
+//! holds for `select` and the width casts too: their type argument is
+//! `T::BaseType`, an `IntType` for a scalar and a `VectorType` for a vector, so
+//! a lane-wise `sext` / `trunc` / `select` needs no separate wrapper. Only
+//! `ptr_to_int` / `int_to_ptr` stay scalar, pointers having no lane form here.
+//! Split from the
 //! memory / call ops in `ops.rs` to keep each file under the length cap; being
 //! a descendant module of the struct's, it reaches the private `builder` field
 //! directly.
@@ -189,9 +193,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
-    pub fn select<V: BasicValue<'ctx>>(
+    pub fn select<V: BasicValue<'ctx>, C: IntMathValue<'ctx>>(
         &self,
-        cond: IntValue<'ctx>,
+        cond: C,
         then: V,
         els: V,
         name: &str,
@@ -217,13 +221,36 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
-    pub fn int_z_extend(
+    pub fn int_z_extend<T: IntMathValue<'ctx>>(
+        &self,
+        value: T,
+        ty: T::BaseType,
+        name: &str,
+    ) -> IrResult<T> {
+        Ok(self.builder.build_int_z_extend(value, ty, name)?)
+    }
+
+    /// Resize `value` to `ty` in whichever direction the widths call for —
+    /// truncate, or extend with `is_signed` picking sign- vs zero-extension.
+    ///
+    /// Distinct from [`Self::int_truncate`] / [`Self::int_z_extend`] /
+    /// [`Self::int_s_extend`], which each assert one direction: reach for this
+    /// only where the relative widths are a runtime property of the operands
+    /// (a cast whose target width comes from the source type), never to dodge
+    /// knowing which way a conversion goes.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn int_cast_sign_flag(
         &self,
         value: IntValue<'ctx>,
         ty: IntType<'ctx>,
+        is_signed: bool,
         name: &str,
     ) -> IrResult<IntValue<'ctx>> {
-        Ok(self.builder.build_int_z_extend(value, ty, name)?)
+        Ok(self
+            .builder
+            .build_int_cast_sign_flag(value, ty, is_signed, name)?)
     }
 
     /// Sign-extend `value` to the wider integer type `ty`. Use
@@ -231,12 +258,12 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
-    pub fn int_s_extend(
+    pub fn int_s_extend<T: IntMathValue<'ctx>>(
         &self,
-        value: IntValue<'ctx>,
-        ty: IntType<'ctx>,
+        value: T,
+        ty: T::BaseType,
         name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
+    ) -> IrResult<T> {
         Ok(self.builder.build_int_s_extend(value, ty, name)?)
     }
 
@@ -244,12 +271,12 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
-    pub fn int_truncate(
+    pub fn int_truncate<T: IntMathValue<'ctx>>(
         &self,
-        value: IntValue<'ctx>,
-        ty: IntType<'ctx>,
+        value: T,
+        ty: T::BaseType,
         name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
+    ) -> IrResult<T> {
         Ok(self.builder.build_int_truncate(value, ty, name)?)
     }
 
