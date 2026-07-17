@@ -1,5 +1,7 @@
 # axle-mcp
 
+**Layer L4** — MCP server driver fronting the Axle compiler as a library.
+
 An **MCP (Model Context Protocol) server** that fronts the Axle compiler
 so an AI agent can build and inspect Axle code cheaply — inline snippets,
 single files, or whole projects — through **verdict-first, token-thin**
@@ -71,7 +73,7 @@ Every compile tool takes exactly one of:
 ```jsonc
 {
   "verdict": "pass",            // pass|fail|stale|fresh|broken|degraded|empty|created|deleted|blocked
-  "summary": "1 define(s), 23 ligne(s) IR",
+  "summary": "1 define(s), 23 line(s) IR",
   "data": { /* only when a mode/query asked for it, always bounded */ },
   "diagnostics": [ /* { code, span:{line,col,...}, hint } */ ],
   "truncated": false,           // true → payload was cut to budget

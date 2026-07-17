@@ -58,7 +58,7 @@ fn main() : i32 {
 
 A raw-pointer cast outside an `unsafe { … }` block is rejected by sema
 (E0707), mirrored at the stdlib boundary by
-`tools/check_no_raw_ptr_outside_unsafe.sh`.
+`tools/watchdogs/check_no_raw_ptr_outside_unsafe.sh`.
 
 ## Cross-platform notes
 
@@ -72,6 +72,6 @@ libc spelling diverges per OS: the divergence is resolved once inside
 
 - `crates/axle_runtime/` — the `axle_rt_*` symbols `runtime.axle` binds
 - `axle_common::abi` — canonical names for the `__axle_*` runtime symbols
-- `docs/src/stdlib/reference/` — the auto-generated per-module reference
-  (`ffi/libc/mem`, `ffi/libc/cstr`, `ffi/libc/fs`, `ffi/libm`,
+- `web/apps/docs/src/content/reference/` — the auto-generated per-module
+  reference (`ffi/libc/mem`, `ffi/libc/cstr`, `ffi/libc/fs`, `ffi/libm`,
   `ffi/runtime`)

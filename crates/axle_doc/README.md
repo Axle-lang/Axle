@@ -1,6 +1,7 @@
 # axle_doc
 
-Auto-generates the public stdlib API reference from the canonical `.axle` source files.
+**Layer L4** — auto-generates the public stdlib API reference from the canonical `.axle` source files. Stand-alone
+binary; not pulled in by any other compiler crate.
 
 ## What it does
 
@@ -48,9 +49,8 @@ fn put(key : K, value : V) : void { … }
 When a module exposes a run of `__`-prefixed `@link_name` shims that differ only by a trailing type-suffix,
 `axle_doc` folds them into a **single** synthetic entry showing the generic signature plus the concrete
 instantiations as a list (`render/group.rs`), rather than one entry per suffix. (Pure-Axle generic containers
-such as `HashMap<K, V>` no longer ship per-instantiation `new` shims — they monomorphise in the user
-compilation from a body carried in the metadata — so the folding now applies to the remaining FFI shim
-families.)
+such as `HashMap<K, V>` monomorphise in the user compilation from a body carried in the metadata rather than
+shipping per-instantiation `new` shims, so the folding applies to the FFI shim families.)
 
 After the per-module files are written, the tool emits an `index.json` at the root of the output directory, listing
 every module (slug + label) sorted by label. Stale `*.json` files in the output root are deleted at the start of each
@@ -98,10 +98,6 @@ tool is invoked by `web/tools/gen-reference.mjs`.
 | `--root`           | `crates/axle_stdlib/axle`                | Directory scanned recursively for `*.axle` files.                |
 | `--out`            | `web/apps/docs/src/content/reference`    | Where per-module `{slug}.json` and the `index.json` are written. |
 | `-v` / `--verbose` | _off_                                    | Prints one summary line per processed file.                      |
-
-## Layer
-
-L4 (handler). Stand-alone binary; not pulled in by any other compiler crate.
 
 ## Dependencies
 

@@ -5,13 +5,13 @@ single source of truth for how a `.axle` entry file and its imports become
 a compilation unit. Shared by both drivers (`axle_cli` and `axle_lsp`) so
 module resolution can never drift between batch builds and the editor.
 
-## Layer
+## Dependencies
 
-L3 (front-end support). Internal deps: `axle_lexer`, `axle_parser`,
-`axle_ast`, `axle_hir` (`CrateId`), `axle_diagnostics` — all L1/L2, so
-both L4 drivers can use it without an L4→L4 edge. External: `serde` +
-`toml` (`axle.toml` parsing). Returns diagnostics as data
-(`ResolveError` / `WorkspaceError`); rendering them is the caller's job.
+Internal: `axle_lexer`, `axle_parser`, `axle_ast`, `axle_hir` (`CrateId`),
+`axle_diagnostics` — all L1/L2, so both L4 drivers can use it without an
+L4→L4 edge. External: `serde` + `toml` (`axle.toml` parsing). Returns
+diagnostics as data (`ResolveError` / `WorkspaceError`); rendering them is
+the caller's job.
 
 ## Two consumers, two shapes
 

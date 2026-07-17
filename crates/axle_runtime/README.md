@@ -23,7 +23,7 @@ hand-typed strings).
 | `memory.rs`    | `__axle_runtime_huge_alloc`, `__axle_runtime_huge_calloc`, `__axle_runtime_huge_free` — THP-friendly ≥ 2 MiB alloc (Linux fast path: mmap naturally 2 MiB-aligned; slow path: over-alloc + trim)                                                                                                                                                                                        |
 | `refcount.rs`  | `axle_shared_alloc`, `axle_shared_free`, `axle_refcount_increment`, `axle_refcount_decrement`, `axle_shared_downgrade`, `axle_weak_decrement`, `axle_weak_upgrade` — 16-byte header (`strong : AtomicU32` \| `weak : AtomicU32` \| payload-size `u64`) preceding the user data; the `u32` counts keep the header 16-byte aligned at zero ABI cost (the `Weak` half is wired, Arc-style) |
 | `mutex.rs`     | `axle_mutex_lock`, `axle_mutex_unlock` — parking_lot-backed                                                                                                                                                                                                                                                                                                                             |
-| `exception.rs` | `__axle_throw`, `axle_native_throw`, `axle_current_exception`, `axle_take_exception`, `axle_clear_exception`, `axle_has_exception`, `axle_current_exception_class_id`, `axle_register_exception_class`, `axle_unhandled_exception`, `axle_panic_msg` — polling-MVP flow + class registry (parking_lot::Mutex)                                                                           |
+| `exception.rs` | `__axle_throw`, `axle_native_throw`, `axle_current_exception`, `axle_take_exception`, `axle_clear_exception`, `axle_has_exception`, `axle_current_exception_class_id`, `axle_register_exception_class`, `axle_unhandled_exception`, `axle_panic_msg` — polling-based flow + class registry (parking_lot::Mutex)                                                                           |
 | `thread.rs`    | `axle_thread_spawn`, `axle_thread_await`, `axle_spawn_args_alloc`, `axle_spawn_args_free`, `axle_task_is_alive` — i64-handle spawn/await over the task registry; composite args/results cross as boxed heap blocks                                                                                                                                                                      |
 | `marshal.rs`   | *(no `#[no_mangle]`)* — pure Rust API: `StringStruct`, `AxleString`, `AxleException::raise` + named factories (`io_exception`, `file_not_found`, `parse_exception`, `index_out_of_bounds`, `no_such_element`). TLS exception slot lives here.                                                                                                                                           |
 | `ffi.rs`       | `__axle_exit`, `__axle_sleep`, `__axle_now`, `axle_printf_s`/`d`/`ld`/`f`/`0` — process-global I/O + string formatting                                                                                                                                                  |
@@ -63,14 +63,14 @@ regular FFI.
 Surface: `print` / `println` / `printI32` / `printlnI32` / `printI64` / `printlnI64` / `printF64` / `printlnF64` /
 `printBool` / `printlnBool` / `error` / `errorln` / `readLine` / `readI64` (`! ParseException`) / `flush`.
 
-⚠ `Console.println(boolean)` prints `-1` for `true` (codegen bool→i32 sign-extension). Use `printlnBool` until fixed.
+`Console.println(boolean)` renders `true` as `-1` (codegen bool→i32 sign-extension); use `printlnBool` for a boolean.
 
 ### `runtime/lang` — root types
 
-Roots of the exception cascade. **Field inheritance is wired**: an exception inherits its base's fields and prepends
+Roots of the exception cascade. **Field inheritance**: an exception inherits its base's fields and prepends
 them to its own, so every exception gets `message` from `Exception` — `e.message` resolves in `catch` blocks (a `code`
-is a user-declared field, not a base concept). **Subclass `catch` dispatch is wired** — the subclass-id closure sema
-stamps lets `catch e : Exception` catch every subclass. **Constructor inheritance** is not wired.
+is a user-declared field, not a base concept). **Subclass `catch` dispatch** is supported — the subclass-id closure sema
+stamps lets `catch e : Exception` catch every subclass. **Constructor inheritance** is not supported.
 
 | Type                                | Role                                                                                                                                                                                                                                                                                                                                                                                                                        |
 |-------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
