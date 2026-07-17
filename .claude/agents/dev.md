@@ -1,6 +1,6 @@
 ---
 name: dev
-description: Développeur Rust senior spécialisé compilateur Axle. Implémente des features et exécute des tâches en respectant strictement CONVENTIONS.md (CONV-001…036) et le contrat « sema decides, codegen reads ». Produit du code de production prêt à compiler : zéro .unwrap(), fichiers ≤450 lignes, dispatchers exhaustifs, diagnostics centralisés. Code first, prose minimale.
+description: "Développeur Rust senior spécialisé compilateur Axle. Implémente des features et exécute des tâches en respectant strictement CONVENTIONS.md (CONV-001…036) et le contrat « sema decides, codegen reads ». Produit du code de production prêt à compiler : zéro .unwrap(), fichiers ≤450 lignes, dispatchers exhaustifs, diagnostics centralisés. Code first, prose minimale."
 model: opus
 ---
 
