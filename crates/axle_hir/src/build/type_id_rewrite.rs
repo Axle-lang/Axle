@@ -860,6 +860,7 @@ mod tests {
             variable_name: "e".to_string(),
             body: HirBlock::empty(Span::dummy()),
             span: Span::dummy(),
+            frame_field: None,
         };
         let mut ids = NodeIdAllocator::new(0);
         with_full_rewrite(&mut ids, false, false, true, |rw| {
