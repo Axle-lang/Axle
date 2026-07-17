@@ -1,0 +1,62 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads returning a BOXED COMPOSITE × coroutines returning scalars ×
+// `await all` × both worlds' results folded together.
+//
+// A struct return does not fit the uniform i64 handle ABI as a value, so the
+// spawn thunk boxes it via `axle_raw_alloc` and `join` unboxes and frees the box.
+// That composite path runs on OS threads in the SAME program where `await all`
+// drives coroutines through the scalar path — two different transports for two
+// different worlds, both feeding one total.
+//
+// Why the interaction is trapping: `spawn_struct_return.axle` boxes a struct on
+// a thread; `await_all_basic.axle` joins scalars on the loop. Running both means
+// the thread-side box allocator and the coroutine table are live at once, and
+// `Task<T>` and `Future<T>` SHARE an i64 handle space — a handle minted by the
+// join being read as a task result box (or vice versa) would free arbitrary
+// memory. Interleaving the two worlds' handle lifetimes in one function is what
+// makes a collision reachable.
+//
+// exit codes:
+//  1 — a boxed composite came back wrong
+//  2 — the joined coroutine results are wrong
+//  3 — the combined total is wrong
+
+struct Pair {
+    a : i32;
+    b : i32;
+}
+
+fn minmax(x : i32, y : i32) : Pair {
+    if (x < y) {
+        return Pair { a: x, b: y };
+    }
+    return Pair { a: y, b: x };
+}
+
+async fn scaled(x : i32) : i32 {
+    await Async::sleep(1);
+    return x * 2;
+}
+
+fn main() : i32 {
+    // Thread world: composite returns, boxed and unboxed across the join.
+    // Both handles are live before either is joined.
+    let t1 : Task<Pair> = spawn minmax(9, 4);
+    let t2 : Task<Pair> = spawn minmax(3, 7);
+    let p1 : Pair = t1.join();
+    let p2 : Pair = t2.join();
+
+    if (p1.a != 4) { return 1; }
+    if (p1.b != 9) { return 1; }
+    if (p2.a != 3) { return 1; }
+    if (p2.b != 7) { return 1; }
+
+    // Async world: scalar returns through the coroutine table.
+    let rs : i32[] = await all [ scaled(1), scaled(2), scaled(3) ];
+    if (rs[0] + rs[1] + rs[2] != 12) { return 2; } // 2 + 4 + 6
+
+    // Both worlds' results folded together.
+    let total : i32 = p1.a + p1.b + p2.a + p2.b + rs[0] + rs[1] + rs[2];
+    if (total != 35) { return 3; } // (4 + 9 + 3 + 7) + 12 = 23 + 12
+    return 0;
+}

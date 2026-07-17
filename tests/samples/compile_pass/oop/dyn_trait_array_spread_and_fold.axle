@@ -64,7 +64,8 @@ fn main() : i32 {
     let a : Widget = new Widget(10);
     let b : Panel = Panel { w: 20 };
     let c : Shape = Shape::Dot(12);
-    let d : Shape = Shape::Box(3, 4);
+    let d : Shape = Shape::Box(3, 5); // 15 — distinct from Dot's 12, so a
+                                      // swapped pair cannot hide in the sum
 
     let left : dyn Draw[] = [a, b];
     let right : dyn Draw[] = [c, d];
@@ -81,17 +82,17 @@ fn main() : i32 {
 
     if (l.get(0) != 10) { return 2; } // Widget
     if (l.get(1) != 20) { return 2; } // Panel (boxed struct)
-    if (l.get(2) != 12) { return 2; } // Shape::Dot
-    if (l.get(3) != 12) { return 2; } // Shape::Box(3, 4) → 3 · 4
+    if (l.get(2) != 12) { return 2; } // Shape::Dot(12)
+    if (l.get(3) != 15) { return 2; } // Shape::Box(3, 5) → 3 · 5
 
     let sum : i32 = 0;
     for (i of 0..4) {
         sum = sum + (l.get(i) ?? 0);
     }
-    if (sum != 54) { return 3; } // 10 + 20 + 12 + 12
+    if (sum != 57) { return 3; } // 10 + 20 + 12 + 15
 
     // The sources still dispatch correctly — the spread borrowed, it did not move.
     if (left[0].f() != 10) { return 4; }
-    if (right[1].f() != 12) { return 4; }
+    if (right[1].f() != 15) { return 4; }
     return 0;
 }

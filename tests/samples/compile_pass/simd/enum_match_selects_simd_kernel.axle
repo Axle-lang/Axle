@@ -27,12 +27,27 @@ enum Op {
     Zero,
 }
 
+fn addKernel(v : f64x4) : f64 {
+    let w : f64x4 = v + f64x4.splat(1.0);
+    return w.sum();
+}
+
+fn scaleKernel(v : f64x4) : f64 {
+    let w : f64x4 = v * f64x4.splat(3.0);
+    return w.sum();
+}
+
+fn zeroKernel() : f64 {
+    let w : f64x4 = f64x4.splat(0.0);
+    return w.sum();
+}
+
 // Each arm runs its own vector kernel and reduces to a scalar.
 fn apply(op : Op, v : f64x4) : f64 {
     return match op {
-        Add => (v + f64x4.splat(1.0)).sum(),
-        Scale => (v * f64x4.splat(3.0)).sum(),
-        Zero => f64x4.splat(0.0).sum(),
+        Add => addKernel(v),
+        Scale => scaleKernel(v),
+        Zero => zeroKernel(),
     };
 }
 
