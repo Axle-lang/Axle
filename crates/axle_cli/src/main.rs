@@ -44,8 +44,35 @@ fn default_output_for(input: &Path, emit: EmitKind) -> String {
     }
 }
 
+/// Does this command compile Axle source, and therefore read the stdlib
+/// contracts embedded in this binary?
+///
+/// `new` scaffolds a project and `fmt` stops at the parser: neither reads
+/// stdlib metadata, so neither is worth blocking on its freshness.
+fn reads_stdlib_contracts(command: &Commands) -> bool {
+    match command {
+        Commands::Build { .. }
+        | Commands::Run { .. }
+        | Commands::Check { .. }
+        | Commands::Bench { .. }
+        | Commands::Profile { .. } => true,
+        Commands::New { .. } | Commands::Fmt { .. } => false,
+    }
+}
+
 fn main() {
     let cli = Cli::parse();
+
+    // An axle linked before the last stdlib edit still answers from the
+    // stdlib it embedded — silently, since nothing about the older copy is
+    // malformed. Refuse to compile against it rather than report contracts
+    // that no longer hold.
+    if cli.command.as_ref().is_some_and(reads_stdlib_contracts) {
+        if let Err(e) = axle_cli::stdlib_guard::ensure_fresh_stdlib() {
+            eprintln!("{}", format!("error: {}", e).red());
+            std::process::exit(1);
+        }
+    }
 
     match cli.command {
         Some(Commands::New {
