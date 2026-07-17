@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// CROSSING: auto-vectorised zip-map × heap `i32[]` × non-monotone data —
+// CROSS-CHECKED element-wise against the scalar twin.
+//
+// The sibling of `autovec_vs_scalar_agree_i32.axle`, with two deliberate
+// differences: the source data is NON-MONOTONE (`i*7 % 13` and `i*5 % 11` fold
+// back on themselves), and the assertion is purely an element-wise equality — no
+// hand-computed total at all.
+//
+// Why the interaction is trapping: a hand-computed sum only pins the fold of the
+// result. Modular data means adjacent lanes carry unrelated values, so a lane
+// mis-mapping (a wrong shuffle, an off-by-one gather, a tail overlapping the
+// main loop) changes individual elements without necessarily changing their sum.
+// This sample can only pass if the rewrite maps every index to its own value.
+// 16 elements = exactly four full 4-lane vectors and an empty tail — the
+// boundary case where a tail that runs anyway silently redoes work.
+//
+// exit codes:
+//  1 — vectorised and scalar results differ at some index
+
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(16);
+    let b : i32[] = malloc<i32>(16);
+    let v : i32[] = malloc<i32>(16);
+    let s : i32[] = malloc<i32>(16);
+
+    for (i of 0..16) {
+        a[i] = i * 7 % 13; // non-monotone: 0,7,1,8,2,9,3,10,4,11,5,12,6,0,7,1
+    }
+    for (i of 0..16) {
+        b[i] = i * 5 % 11; // non-monotone: 0,5,10,4,9,3,8,2,7,1,6,0,5,10,4,9
+    }
+
+    // Vectorisable zip-map: two same-index loads, `+` only, no splat.
+    for (i of 0..16) {
+        v[i] = a[i] + b[i];
+    }
+
+    // Scalar twin.
+    for (i of 0..16) {
+        let x : i32 = a[i];
+        s[i] = x + b[i];
+    }
+
+    let diff : i32 = 0;
+    for (i of 0..16) {
+        if (v[i] != s[i]) { diff = diff + 1; }
+    }
+    if (diff != 0) { return 1; }
+    return 0;
+}

@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// CROSSING: six threads × per-handle try/catch INSIDE a loop × half the workers
+// raising.
+//
+// Six tasks are started before any is joined, then drained in a loop where each
+// join sits in its own try/catch. Three raise, three return — so the loop
+// alternates between the normal join path and the exceptional one, on the same
+// statement, across iterations.
+//
+// Why the interaction is trapping: `spawn_throw_caught.axle` catches ONE raise
+// at ONE join site. Here one join site handles both outcomes repeatedly, so the
+// joiner's stashed-exception slot must be consumed and CLEARED by each catch: a
+// leftover stash makes the next (healthy) join re-raise someone else's
+// exception, and the counts below would swap. The sum and the catch count are
+// asserted separately — a leak of the stash across iterations moves both.
+//
+// exit codes:
+//  1 — the wrong number of raises reached the catch
+//  2 — the healthy workers' total is wrong (a stale stash stole a result)
+
+exception Boom {}
+
+fn worker(id : i32) : i32 ! Boom {
+    if (id % 2 == 1) {
+        throw Boom();
+    }
+    return id * 10;
+}
+
+fn main() : i32 {
+    let ts : Task<i32>[6];
+    for (i of 0..6) {
+        ts[i] = spawn worker(i);
+    }
+
+    let sum : i32 = 0;
+    let caught : i32 = 0;
+    for (i of 0..6) {
+        try {
+            sum = sum + ts[i].join();
+        } catch e : Boom {
+            caught = caught + 1;
+        }
+    }
+
+    if (caught != 3) { return 1; }  // ids 1, 3, 5
+    if (sum != 60) { return 2; }    // 0 + 20 + 40
+    return 0;
+}

@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads returning a TUPLE (boxed composite) × coroutines returning
+// scalars × `await all` × both worlds' results folded together.
+//
+// A `(i32, i32)` return does not fit the uniform i64 handle ABI as a value, so
+// the spawn thunk boxes it via `axle_raw_alloc` and `join` unboxes and frees the
+// box. That composite path runs on OS threads in the SAME program where `await
+// all` drives coroutines through the scalar path — two different transports for
+// two different worlds, both feeding one total.
+//
+// Why the interaction is trapping: `spawn_struct_return.axle` boxes a struct on
+// a thread; `await_all_basic.axle` joins scalars on the loop. Running both means
+// the thread-side box allocator and the coroutine table are live at once, and
+// the handle spaces (`Task` and `Future` share an i64 handle space) must not
+// collide — a handle minted by the join being read as a task box would free
+// arbitrary memory.
+//
+// exit codes:
+//  1 — a boxed tuple came back wrong
+//  2 — the joined coroutine results are wrong
+//  3 — the combined total is wrong
+
+fn minmax(a : i32, b : i32) : (i32, i32) {
+    if (a < b) {
+        return (a, b);
+    }
+    return (b, a);
+}
+
+async fn scaled(x : i32) : i32 {
+    await Async::sleep(1);
+    return x * 2;
+}
+
+fn main() : i32 {
+    // Thread world: composite returns, boxed and unboxed across the join.
+    let t1 : Task<(i32, i32)> = spawn minmax(9, 4);
+    let t2 : Task<(i32, i32)> = spawn minmax(3, 7);
+    let p1 : (i32, i32) = t1.join();
+    let p2 : (i32, i32) = t2.join();
+
+    if (p1.0 != 4) { return 1; }
+    if (p1.1 != 9) { return 1; }
+    if (p2.0 != 3) { return 1; }
+    if (p2.1 != 7) { return 1; }
+
+    // Async world: scalar returns through the coroutine table.
+    let rs : i32[] = await all [ scaled(1), scaled(2), scaled(3) ];
+    if (rs[0] + rs[1] + rs[2] != 12) { return 2; } // 2 + 4 + 6
+
+    // Both worlds' results folded together.
+    let total : i32 = p1.0 + p1.1 + p2.0 + p2.1 + rs[0] + rs[1] + rs[2];
+    if (total != 35) { return 3; } // (4+9+3+7) + 12 = 23 + 12
+    return 0;
+}

@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `await all` (one suspension, N children) × sequential `await`
+// (N suspensions, one child each) — CROSS-CHECKED against each other.
+//
+// The same four coroutines are driven two different ways in the same program:
+// once through the join's single `JoinCreate` suspension, once through four
+// ordinary awaits. The two totals must be equal. Concurrency is not allowed to
+// change the answer — that is the whole claim, and it needs no knowledge of the
+// values.
+//
+// Why the interaction is trapping: the join drives its children through a
+// DIFFERENT scheduler path than a plain await (one parked awaiter with N passive
+// dependencies vs N sequential park/resume pairs). A completion notification
+// lost on one path and not the other, or a result collected out of order, shows
+// up here as a mismatch — while each path alone happily reports a plausible
+// total.
+//
+// exit codes:
+//  1 — the joined total and the sequential total disagreed
+//  2 — both paths agree but on the wrong value (they drifted together)
+
+async fn worker(x : i32) : i32 {
+    await Async::sleep(1);
+    return x * x;
+}
+
+fn main() : i32 {
+    // Path A — one suspension joining four children.
+    let joined : i32[] = await all [ worker(1), worker(2), worker(3), worker(4) ];
+    let s1 : i32 = joined[0] + joined[1] + joined[2] + joined[3];
+
+    // Path B — four suspensions, all started before any is awaited.
+    let f1 : Future<i32> = worker(1);
+    let f2 : Future<i32> = worker(2);
+    let f3 : Future<i32> = worker(3);
+    let f4 : Future<i32> = worker(4);
+    let s2 : i32 = (await f1) + (await f2) + (await f3) + (await f4);
+
+    if (s1 != s2) { return 1; }
+    if (s1 != 30) { return 2; } // 1 + 4 + 9 + 16
+    return 0;
+}

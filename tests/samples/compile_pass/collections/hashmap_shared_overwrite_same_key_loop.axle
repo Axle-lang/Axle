@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `HashMap<i64, Shared<T>>` × 500 overwrites of ONE key × the
+// replaced value's release.
+//
+// The map never grows — size stays 1 throughout — but the same slot is
+// overwritten five hundred times. Each `put` must inc the incoming block AND
+// release the block it displaces, or the loop either leaks 500 blocks or frees
+// the live one.
+//
+// Why the interaction is trapping: every other shared-collection sample grows
+// the table and watches the rehash. This one holds the table perfectly still and
+// watches the SLOT: the overwrite path is the one place a value leaves the
+// collection without the collection being destroyed, and it is easy to write a
+// `put` that incs the new value and simply forgets the old. Five hundred turns
+// makes a leak measurable and a premature free near-certain, while the
+// assertions stay trivially hand-computable (size 1, the last value wins).
+//
+// exit codes:
+//  1 — the map does not hold exactly one entry
+//  2 — the key vanished
+//  3 — a key that was never inserted is present
+
+use std::collections::HashMap;
+
+class Node {
+    v : i32;
+
+    constructor(val : i32) {
+        self.v = val;
+    }
+}
+
+fn main() : i32 {
+    let m : HashMap<i64, Shared<Node>> = new HashMap<i64, Shared<Node>>();
+
+    for (i of 0..500) {
+        let n : Shared<Node> = new shared Node(i);
+        m.put(0, n); // same key every turn: the displaced block must be released
+    }
+
+    if (m.size() != 1) { return 1; }
+    if (!m.containsKey(0)) { return 2; }
+    if (m.containsKey(1)) { return 3; }
+    return 0;
+}

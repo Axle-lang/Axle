@@ -1,0 +1,58 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads × `throw` × an owned FFI string AND a growing
+// `ArrayList<string>` live at the raise.
+//
+// The worker owns two different kinds of heap resource when it raises: an owned
+// string minted by a native call, and a collection that has itself parked owned
+// strings in its backing buffer (and grown it). The unwind on the worker thread
+// must release the local string once, and run the list's destructor — which
+// releases the strings the list owns — exactly once, with no double release of
+// the payloads that appear in both.
+//
+// Why the interaction is trapping: `spawn_struct_throw_no_leak.axle` covers a
+// thunk-level box on the throw path; nothing covers user-level owned resources
+// of TWO different ownership disciplines unwinding together off the main thread.
+// The list holds copies of the same `i64ToString` results the loop also bound to
+// locals — the classic "who owns this payload" seam, resolved on an unwind edge,
+// on a worker thread.
+//
+// The non-throwing call pins the exact same shape's normal edge, so the two
+// differ only in whether the raise fires.
+//
+// exit codes:
+//  1 — the non-throwing worker returned the wrong size
+//  2 — the throw was swallowed
+//  3 — the machinery did not survive the exceptional teardown
+
+use std::collections::ArrayList;
+use std::text::i64ToString;
+
+exception Boom {}
+
+fn worker(n : i32) : i32 ! Boom {
+    let tag : string = i64ToString(n as i64).repeat(8); // owned, live at the raise
+    let l : ArrayList<string> = new ArrayList<string>();
+    for (i of 0..n) {
+        l.add(i64ToString(i as i64)); // owned payloads parked in the list
+    }
+    if (l.size() > 8) {
+        throw Boom(); // both `tag` and `l` are live here
+    }
+    return l.size() + tag.length;
+}
+
+fn main() : i32 {
+    // n = 5: tag = "5" × 8 = 8 bytes, list holds 5 → 5 + 8 = 13.
+    let ok : Task<i32> = spawn worker(5);
+    if (ok.join() != 13) { return 1; }
+
+    try {
+        let bad : Task<i32> = spawn worker(20); // size 20 > 8 → raises
+        let r : i32 = bad.join();
+        return 2; // unreachable
+    } catch e : Boom {
+        let again : Task<i32> = spawn worker(5);
+        if (again.join() != 13) { return 3; }
+        return 0;
+    }
+}

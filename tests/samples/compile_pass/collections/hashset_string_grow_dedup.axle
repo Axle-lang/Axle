@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `HashSet<string>` × owned FFI string elements × dedup ×
+// forced rehash.
+//
+// Three hundred `i64ToString` calls produce three hundred DISTINCT owned string
+// allocations whose CONTENT collapses onto 97 distinct values. So the set must
+// hash and compare by content while owning exactly the 97 payloads it keeps —
+// and release the 203 duplicates whose `add` returned false.
+//
+// Why the interaction is trapping: `hashset_i64_dedup_loop.axle` dedups scalars,
+// where a rejected insert costs nothing. Here a rejected insert hands the set an
+// owned payload it must NOT park (the equal one is already stored) and must NOT
+// leak either — the "add returned false, who frees the argument?" seam, hit 203
+// times, while the table simultaneously rehashes as it grows to 97 entries. A
+// double release corrupts the set's own key; a missed one leaks per duplicate.
+//
+// 300 > 97 guarantees every residue appears, so the expected size is exactly the
+// modulus — no knowledge of the hash function required.
+//
+// exit codes:
+//  1 — the deduped size is wrong (payload aliasing or lost entries)
+//  2 — a value that was inserted is missing
+//  3 — a value that was never inserted is present
+
+use std::collections::HashSet;
+use std::text::i64ToString;
+
+fn main() : i32 {
+    let s : HashSet<string> = new HashSet<string>();
+
+    for (i of 0..300) {
+        s.add(i64ToString((i % 97) as i64)); // 300 owned strings, 97 distinct values
+    }
+
+    if (s.size() != 97) { return 1; }
+    if (!s.contains("0")) { return 2; }
+    if (!s.contains("96")) { return 2; }
+    if (s.contains("97")) { return 3; }
+    return 0;
+}

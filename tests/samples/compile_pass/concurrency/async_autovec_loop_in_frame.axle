@@ -1,0 +1,67 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `async fn` × heap arrays LIVING IN THE COROUTINE FRAME ×
+// an auto-vectorised loop on the resume path — CROSS-CHECKED against the
+// identical synchronous function.
+//
+// The buffers are declared inside the `async fn`, so the frame lowering hoists
+// them into frame fields: every `a[i]` in the vectorised loop addresses through
+// a frame slot rather than a stack alloca, and the loop itself is rewritten into
+// a vector main + scalar tail by `hir_passes::auto_vectorize`.
+//
+// Why the interaction is trapping: two sema passes must compose in one function
+// — `async_lowering` (locals → frame fields) and `auto_vectorize` (scalar loop →
+// vector loop over those same locals). Pass ordering decides whether the
+// vectoriser sees locals or frame fields, and its bounds proof
+// (`static_buf_count`) must survive the rewrite either way. If the proof is lost,
+// the loop silently stays scalar (harmless); if it is wrongly retained across
+// the frame rewrite, the vector stores address the wrong base — a wrong answer
+// or heap corruption. The sync twin makes the answer non-negotiable.
+//
+// exit codes:
+//  1 — the coroutine's result disagreed with the synchronous twin
+//  2 — both agree but on the wrong total
+
+fn syncKernel() : i32 {
+    let a : i32[] = malloc<i32>(24);
+    let b : i32[] = malloc<i32>(24);
+    for (i of 0..24) {
+        a[i] = i + 1;
+    }
+    for (i of 0..24) {
+        b[i] = a[i] * 3 + 2;
+    }
+    let s : i32 = 0;
+    for (i of 0..24) {
+        s = s + b[i];
+    }
+    return s;
+}
+
+// Identical body, except every local is a coroutine frame field.
+async fn asyncKernel() : i32 {
+    await Async::sleep(1);
+    let a : i32[] = malloc<i32>(24);
+    let b : i32[] = malloc<i32>(24);
+    for (i of 0..24) {
+        a[i] = i + 1;
+    }
+    for (i of 0..24) {
+        b[i] = a[i] * 3 + 2; // vectorisable, over frame-held buffers
+    }
+    let s : i32 = 0;
+    for (i of 0..24) {
+        s = s + b[i];
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let onStack : i32 = syncKernel();
+    let onResume : i32 = await asyncKernel();
+
+    if (onResume != onStack) { return 1; }
+
+    // b[i] = 3·(i+1) + 2 = 3i + 5. Σ over i = 0..23: 3·276 + 24·5 = 828 + 120 = 948.
+    if (onResume != 948) { return 2; }
+    return 0;
+}

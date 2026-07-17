@@ -1,0 +1,97 @@
+// EXPECTED_EXIT: 0
+// CROSSING: heterogeneous `dyn Draw[]` (class + struct + enum implementers) ×
+// array SPREAD × RTTI dispatch through the concat's result × an
+// `ArrayList<i32>` fold.
+//
+// Three different KINDS of implementer — a class (its own pointer), a struct and
+// an enum (each boxed into a tagged class-box so their leading `__type_id` drives
+// the same RTTI switch) — are spread out of two arrays into a third, and then
+// dispatched through. So the spread copies pointers whose pointees have three
+// different physical shapes, and the RTTI switch must still route each one.
+//
+// Why the interaction is trapping: `dyn_trait_array_dispatch.axle` builds the
+// heterogeneous array as a literal and dispatches in place. A SPREAD of that
+// array is a bulk element copy whose element type is a trait object — the concat
+// has to treat a `dyn` element as a plain pointer copy (borrowed: the boxes stay
+// owned by their sources) rather than as an owned move, or the boxes are freed
+// twice. And the dispatch after the copy proves the type tags survived it — a
+// concat that copied the wrong stride would dispatch on garbage.
+//
+// exit codes:
+//  1 — the concatenated length is wrong
+//  2 — dispatch through the spread result gave the wrong values
+//  3 — the fold through the collection disagrees
+//  4 — the sources were disturbed by the spread
+
+use std::collections::ArrayList;
+
+trait Draw {
+    fn f(self) : i32;
+}
+
+class Widget : Draw {
+    v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+    fn f(self) : i32 {
+        return self.v;
+    }
+}
+
+struct Panel : Draw {
+    w : i32;
+
+    fn f(self) : i32 {
+        return self.w;
+    }
+}
+
+enum Shape : Draw {
+    Dot(i32),
+    Box(i32, i32),
+
+    fn f(self) : i32 {
+        return match self {
+            Shape::Dot(r) => r,
+            Shape::Box(w, h) => w * h,
+        };
+    }
+}
+
+fn main() : i32 {
+    let a : Widget = new Widget(10);
+    let b : Panel = Panel { w: 20 };
+    let c : Shape = Shape::Dot(12);
+    let d : Shape = Shape::Box(3, 4);
+
+    let left : dyn Draw[] = [a, b];
+    let right : dyn Draw[] = [c, d];
+
+    // Bulk copy of trait-object pointers across three implementer kinds.
+    let all : dyn Draw[] = [ ...left, ...right ];
+    if (all.length as i32 != 4) { return 1; }
+
+    // Dispatch through the copied pointers.
+    let l : ArrayList<i32> = new ArrayList<i32>();
+    for (i of 0..4) {
+        l.add(all[i].f());
+    }
+
+    if (l.get(0) != 10) { return 2; } // Widget
+    if (l.get(1) != 20) { return 2; } // Panel (boxed struct)
+    if (l.get(2) != 12) { return 2; } // Shape::Dot
+    if (l.get(3) != 12) { return 2; } // Shape::Box(3, 4) → 3 · 4
+
+    let sum : i32 = 0;
+    for (i of 0..4) {
+        sum = sum + (l.get(i) ?? 0);
+    }
+    if (sum != 54) { return 3; } // 10 + 20 + 12 + 12
+
+    // The sources still dispatch correctly — the spread borrowed, it did not move.
+    if (left[0].f() != 10) { return 4; }
+    if (right[1].f() != 12) { return 4; }
+    return 0;
+}

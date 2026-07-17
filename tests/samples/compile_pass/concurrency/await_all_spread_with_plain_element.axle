@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `await all` × mixed spread/plain concat segments.
+//
+// The join operand mixes both `HirArraySegment` kinds — `[ ...a, worker(2),
+// ...b ]` — so the concat's runtime length is `len(a) + 1 + len(b)`, computed at
+// run time, and the middle segment is a future minted INLINE inside the operand
+// rather than pre-bound. Three segments, two kinds, one join.
+//
+// Why the interaction is trapping: a plain segment between two spreads is where
+// the per-slot copy loop's write cursor can drift — the middle handle must land
+// at index `len(a)`, not at 0 or at the end. And the inline `worker(2)` creates a
+// coroutine whose handle is owned by nothing but the concat buffer: if the
+// buffer is freed before the join drives it, the middle future is never pumped
+// and the join parks forever (the sample would TIME OUT rather than fail).
+//
+// exit codes:
+//  1 — the concatenated operand has the wrong length
+//  2 — the inline middle future did not land at its operand-order slot
+//  3 — the total is wrong
+
+async fn worker(x : i32) : i32 {
+    await Async::sleep(1);
+    return x * 10;
+}
+
+fn main() : i32 {
+    let a : Future<i32>[] = [ worker(1) ];
+    let b : Future<i32>[] = [ worker(3) ];
+
+    // len = 1 (spread a) + 1 (plain) + 1 (spread b) = 3.
+    let rs : i32[] = await all [ ...a, worker(2), ...b ];
+
+    if (rs.length as i32 != 3) { return 1; }
+    if (rs[1] != 20) { return 2; } // the inline future sits between the spreads
+    if (rs[0] + rs[1] + rs[2] != 60) { return 3; }
+    return 0;
+}

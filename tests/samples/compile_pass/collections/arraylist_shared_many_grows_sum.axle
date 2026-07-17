@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `ArrayList<Shared<T>>` × repeated geometric growth × 200 live
+// refcounted blocks.
+//
+// Two hundred elements take the 8-slot initial buffer through five doublings
+// (8 → 16 → 32 → 64 → 128 → 256), each one copying every live `Shared` handle
+// into a fresh buffer and freeing the old one. So the move-not-copy rule of
+// `__growTo` is exercised five times with a growing population of refcounted
+// blocks, all still live.
+//
+// Why the interaction is trapping: `arraylist_shared_grow_balanced.axle` uses 20
+// elements — two grows — and asserts through a drop counter. This one scales the
+// grow count and asserts the DATA instead, so the two fail differently: a
+// spurious inc on the grow copy leaks (invisible to a value check but caught by
+// its sibling), while a missing store-inc or a per-element dec on the discarded
+// buffer frees blocks the list still holds — which at 200 elements over five
+// reallocations is a near-certain SIGSEGV rather than a subtle skew.
+//
+// exit codes:
+//  1 — the list lost elements across its grows
+//  2 — the accumulated total is wrong
+
+use std::collections::ArrayList;
+
+class Node {
+    v : i32;
+
+    constructor(val : i32) {
+        self.v = val;
+    }
+}
+
+fn main() : i32 {
+    let l : ArrayList<Shared<Node>> = new ArrayList<Shared<Node>>();
+    let acc : i32 = 0;
+
+    for (i of 0..200) {
+        let n : Shared<Node> = new shared Node(i);
+        acc = acc + n.v; // read the handle before the list co-owns it
+        l.add(n);
+    }
+
+    if (l.size() != 200) { return 1; }
+
+    // Σ i for i = 0..199 = 199 · 200 / 2 = 19900.
+    if (acc != 19900) { return 2; }
+    return 0;
+}

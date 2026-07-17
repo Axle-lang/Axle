@@ -1,0 +1,82 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads × trait dispatch × RTTI × `Shared<T>` receivers.
+//
+// Four workers all run the SAME function, whose parameter is trait-typed
+// (`Reader`) — so each thread resolves `r.read()` at run time off the RTTI header
+// of an object allocated on the MAIN thread, and three different classes select
+// three different bodies. One of them is refcounted (`Shared<Counted>`), so the
+// dynamic dispatch and the atomic refcount ride the same spawn.
+//
+// Why the interaction is trapping: `trait_dispatch.axle` dispatches on one
+// thread; `spawn_method.axle` spawns a monomorphic method. Together they demand
+// that the vtable/RTTI lookup work from a worker thread against a header written
+// before the spawn — i.e. that the object's type identity be published to the
+// other thread, not just its address. A stack- or arena-promoted receiver would
+// also die at main's scope exit while the worker still reads it: escape analysis
+// must see through the trait-typed spawn argument.
+//
+// exit codes:
+//  1 — a worker dispatched to the wrong body
+//  2 — the fan-in total is wrong
+
+trait Reader {
+    fn read(self) : i32;
+}
+
+class Mem : Reader {
+    v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+    fn read(self) : i32 {
+        return self.v;
+    }
+}
+
+class Const : Reader {
+    constructor() {}
+    fn read(self) : i32 {
+        return 12;
+    }
+}
+
+class Counted : Reader {
+    v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+    fn read(self) : i32 {
+        return self.v * 2;
+    }
+}
+
+// One function, three bodies — selected on the worker thread.
+fn readOnThread(r : Reader) : i32 {
+    return r.read();
+}
+
+fn main() : i32 {
+    let m : Mem = new Mem(30);
+    let c : Const = new Const();
+    let s : Shared<Counted> = new shared Counted(5);
+
+    let a : Task<i32> = spawn readOnThread(m);
+    let b : Task<i32> = spawn readOnThread(c);
+    let d : Task<i32> = spawn readOnThread(s);
+    let e : Task<i32> = spawn readOnThread(m);
+
+    let va : i32 = a.join();
+    let vb : i32 = b.join();
+    let vd : i32 = d.join();
+    let ve : i32 = e.join();
+
+    if (va != 30) { return 1; }
+    if (vb != 12) { return 1; }
+    if (vd != 10) { return 1; } // Counted doubles: 5 · 2
+    if (ve != 30) { return 1; }
+
+    if (va + vb + vd + ve != 82) { return 2; }
+    return 0;
+}

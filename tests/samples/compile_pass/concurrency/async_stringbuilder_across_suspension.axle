@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `async fn` × coroutine frame × `StringBuilder` × loop.
+//
+// A `StringBuilder` is created BEFORE the first suspension, appended to BETWEEN
+// two suspensions, and finalised AFTER the second — so the builder object and
+// its growing heap buffer live in the coroutine frame across two resumes, and
+// the appends run on a resume path with `self` loaded back out of a frame field.
+//
+// Why the interaction is trapping: `stringbuilder.axle` proves the builder on
+// the plain call stack; `async_fn_multi_await.axle` proves a scalar threading
+// through a frame. A mutable heap-backed object threading through a frame is
+// neither: the frame rewrite must re-point every `sb.*` receiver at the frame
+// field, and the appends between the awaits must mutate the SAME buffer the
+// pre-await `append("<")` wrote — not a copy resurrected per resume.
+//
+// exit codes:
+//  1 — the forged string has the wrong length (appends lost across a resume)
+//  2 — the content is wrong (a resume observed a stale buffer)
+//  3 — the pre-first-suspension append did not survive into the frame
+//  4 — the post-last-suspension append did not land
+
+use std::text::StringBuilder;
+
+async fn forge(n : i32) : string {
+    let sb : StringBuilder = new StringBuilder();
+    sb.append("<"); // written before any suspension → must survive into the frame
+    await Async::sleep(1);
+    for (i of 0..n) {
+        sb.appendI32(i % 10); // mutates the frame-held builder on the resume path
+    }
+    await Async::sleep(1);
+    sb.append(">"); // written after the last suspension
+    return sb.toString();
+}
+
+fn main() : i32 {
+    let r : string = await forge(10);
+
+    // "<" + "0123456789" + ">" = 12 bytes.
+    if (r.length != 12) { return 1; }
+    if (!r.equals("<0123456789>")) { return 2; }
+    if (!r.startsWith("<0")) { return 3; }
+    if (!r.endsWith("9>")) { return 4; }
+    return 0;
+}

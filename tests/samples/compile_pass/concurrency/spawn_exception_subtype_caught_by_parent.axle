@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads × a USER exception subclass × subclass-closure catch
+// dispatch × field read on the re-stashed exception.
+//
+// A worker raises a user-declared `WorkerError : IOException`, and the joiner
+// catches it as its PARENT type — so the subclass closure sema stamped
+// (`hir_analyses::subclass_closure`) must be consulted against an exception
+// object that was constructed on ANOTHER thread and ferried across the join
+// through a `StashedException`. The catch then reads the inherited `message`
+// field off it.
+//
+// Why the interaction is trapping: `user_subtype_stdlib_caught_by_parent.axle`
+// proves the closure on one thread; `spawn_throw_caught.axle` proves the ferry
+// with an exact-type catch. Together they demand that the RTTI type id embedded
+// in the object survive the cross-thread hand-off and still index the closure
+// correctly — and that the inherited field offset (`message` comes from the base)
+// resolve against an object the catching thread never allocated.
+//
+// exit codes:
+//  1 — the non-throwing worker lost its value
+//  2 — the raise was swallowed by the parent catch
+//  3 — the parent catch bound the wrong object (message mismatch)
+
+exception WorkerError : IOException {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+fn worker(fail : bool) : i32 ! WorkerError {
+    if (fail) {
+        throw WorkerError("worker failed");
+    }
+    return 11;
+}
+
+fn main() : i32 {
+    let ok : Task<i32> = spawn worker(false);
+    if (ok.join() != 11) { return 1; }
+
+    try {
+        let bad : Task<i32> = spawn worker(true);
+        let r : i32 = bad.join();
+        return 2; // unreachable — join must raise
+    } catch e : IOException {
+        // Parent catch matched the subclass minted on the worker thread.
+        if (e.message != "worker failed") { return 3; }
+        return 0;
+    }
+}

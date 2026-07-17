@@ -1,0 +1,65 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `enum` × exhaustive `match` × a different SIMD kernel per arm ×
+// the scalar oracle for each arm.
+//
+// One match, three arms, each running a DIFFERENT vector kernel (`+` with a
+// splat, `*` with a splat, a bare splat) and reducing it horizontally. Every arm
+// is cross-checked against the plain scalar arithmetic that computes the same
+// number, so the vector path is never its own witness.
+//
+// Why the interaction is trapping: the arms of a match are lowered into separate
+// blocks that converge on one φ. Emitting vector IR inside those blocks means
+// the vector ops must not assume they sit on a function's straight-line entry
+// path — the CPU-dispatched kernel call (`sum` → a runtime trampoline for the
+// wired `f64x4` shape) happens in a conditionally-reached block, and its result
+// is what the φ merges. Nothing in the corpus emits a dispatched vector call
+// from inside a match arm.
+//
+// exit codes:
+//  1 — the Add arm disagreed with its scalar oracle
+//  2 — the Scale arm disagreed with its scalar oracle
+//  3 — the Zero arm disagreed with its scalar oracle
+//  4 — the fold over all three arms is wrong
+
+enum Op {
+    Add,
+    Scale,
+    Zero,
+}
+
+// Each arm runs its own vector kernel and reduces to a scalar.
+fn apply(op : Op, v : f64x4) : f64 {
+    return match op {
+        Add => (v + f64x4.splat(1.0)).sum(),
+        Scale => (v * f64x4.splat(3.0)).sum(),
+        Zero => f64x4.splat(0.0).sum(),
+    };
+}
+
+// The scalar oracle over the same four lane values.
+fn applyScalar(op : Op, a : f64, b : f64, c : f64, d : f64) : f64 {
+    return match op {
+        Add => (a + 1.0) + (b + 1.0) + (c + 1.0) + (d + 1.0),
+        Scale => (a * 3.0) + (b * 3.0) + (c * 3.0) + (d * 3.0),
+        Zero => 0.0,
+    };
+}
+
+fn main() : i32 {
+    let base : f64x4 = f64x4(1.0, 2.0, 3.0, 4.0);
+
+    let add : f64 = apply(Op::Add, base);
+    if (add != applyScalar(Op::Add, 1.0, 2.0, 3.0, 4.0)) { return 1; }
+    if (add != 14.0) { return 1; } // 10 + 4·1
+
+    let scale : f64 = apply(Op::Scale, base);
+    if (scale != applyScalar(Op::Scale, 1.0, 2.0, 3.0, 4.0)) { return 2; }
+    if (scale != 30.0) { return 2; } // 10 · 3
+
+    let zero : f64 = apply(Op::Zero, base);
+    if (zero != applyScalar(Op::Zero, 1.0, 2.0, 3.0, 4.0)) { return 3; }
+    if (zero != 0.0) { return 3; }
+
+    if (add + scale + zero != 44.0) { return 4; }
+    return 0;
+}

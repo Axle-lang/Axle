@@ -1,0 +1,80 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads × `Shared<T>` × pointer-chasing × concurrent refcount.
+//
+// ONE `Shared<Node>` chain built on the main thread is handed to FOUR workers
+// that all walk it at the same time. Every `cur = cur.next` read binds a
+// `Shared<Node> | null` local: `refcount_balance` incs at the alias, the rebind
+// decs the previous binding — so four threads hammer the SAME strong counts
+// concurrently, up and down, over the whole chain.
+//
+// Why the interaction is trapping: `shared_rc_thread_local_no_spawn.axle` proves
+// the chain-walk shape is rc-balanced single-threaded, and
+// `shared_rc_thread_local_spawn_escapes.axle` proves ONE handle survives ONE
+// spawn — neither has several threads racing the same counts through a chain of
+// aliases. If `thread_locality` wrongly promoted `Node` to the non-atomic rc
+// path, the interleaved inc/dec would lose updates and free a node another
+// thread still points at (SIGSEGV / garbage sum), and no single-threaded sample
+// could ever see it.
+//
+// The result is CROSS-CHECKED, not just asserted: each worker's sum must equal
+// main's own sequential walk of the same chain.
+//
+// exit codes:
+//  1 — main's own sequential walk disagreed with the known chain sum
+//  2 — a worker's concurrent walk disagreed with main's sequential walk
+
+class Node {
+    v : i32;
+    next : Shared<Node> | null;
+
+    constructor(val : i32) {
+        self.v = val;
+        self.next = null;
+    }
+}
+
+fn build(n : i32) : Shared<Node> {
+    let head : Shared<Node> = new shared Node(0);
+    let cur : Shared<Node> = head;
+    let i : i32 = 1;
+    while (i < n) {
+        let node : Shared<Node> = new shared Node(i);
+        node.next = cur;
+        cur = node;
+        i = i + 1;
+    }
+    return cur;
+}
+
+fn walk(head : Shared<Node>) : i32 {
+    let sum : i32 = 0;
+    let cur : Shared<Node> | null = head;
+    while (cur != null) {
+        sum = sum + cur.v;
+        cur = cur.next;
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    let head : Shared<Node> = build(50);
+
+    // Sequential reference walk on the main thread: 0 + 1 + … + 49 = 1225.
+    let reference : i32 = walk(head);
+    if (reference != 1225) { return 1; }
+
+    let ts : Task<i32>[4];
+    for (t of 0..4) {
+        ts[t] = spawn walk(head);
+    }
+
+    let total : i32 = 0;
+    for (t of 0..4) {
+        total = total + ts[t].join();
+    }
+
+    // Four concurrent walks of the same chain must agree with the sequential
+    // one — the cross-check needs no knowledge of the chain's contents.
+    if (total != reference * 4) { return 2; }
+    return 0;
+}

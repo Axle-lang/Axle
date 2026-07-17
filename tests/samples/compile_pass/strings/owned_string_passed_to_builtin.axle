@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// An owned string handed to a builtin (`Console::print`) stays owned by the
+// declaring scope: a builtin reads its operand and keeps nothing, so the
+// per-iteration `axle_string_free` must still be emitted.
+//
+// Regression: `ffi_string_ownership` resolved a builtin target to no
+// `FunctionId`, and the unresolved-callee default is "assume the callee
+// retains the argument" — so the flag was dropped and every printed
+// `sb.toString()` leaked its buffer. Measured before the fix at `-O2`:
+// peak RSS grew linearly with the loop count (66 / 127 / 250 MB at 1M / 2M /
+// 4M iterations) where the same loop without the `print` stayed flat.
+//
+// Exit 0 is the anti-double-free half of the contract: the buffer is freed
+// exactly once per iteration. A wrongly-widened flag would free a live or
+// already-freed pointer and abort here instead.
+use std::text::StringBuilder;
+use std::text::i64ToString;
+
+fn main() : i32 {
+    let sb : StringBuilder = new StringBuilder();
+    let acc : i32 = 0;
+    for (i of 0..100) {
+        sb.clear();
+        sb.append("row-");
+        sb.append(i64ToString(i));
+        let s : string = sb.toString();
+        Console::print(s);
+        acc = acc + (s.byteAt(0) as i32); // 'r' = 114
+    }
+    Console::println("");
+    if (acc != 11400) { return 1; }
+    return 0;
+}

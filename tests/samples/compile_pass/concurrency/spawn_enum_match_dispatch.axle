@@ -1,0 +1,61 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads × `enum` values crossing the spawn boundary × exhaustive
+// `match` on the worker × a `HashMap` keyed by the decision.
+//
+// An enum with explicit discriminants is packed into the spawn thunk's args
+// struct, unpacked on the worker, matched exhaustively, and the arm's result
+// keyed back into a map on the main thread. The enum is a tag whose numeric
+// identity must survive the i64 arg-marshalling round-trip intact.
+//
+// Why the interaction is trapping: `enum_explicit_discriminant.axle` matches on
+// one thread; `spawn_mixed_args.axle` marshals scalars. An enum is a scalar the
+// compiler assigns MEANING to — if the thunk widens/narrows it with the wrong
+// signedness or width, the tag arrives as a value no arm matches, and an
+// exhaustive match with no `_` arm has nowhere to go. Explicit non-zero
+// discriminants (5/6/7) make a zeroed or truncated tag visible rather than
+// accidentally landing on a valid variant.
+//
+// exit codes:
+//  1 — a worker's match took the wrong arm
+//  2 — the map round-trip lost a result
+//  3 — the total is wrong
+
+use std::collections::HashMap;
+
+enum Level : i32 {
+    Lo = 5,
+    Mid,
+    Hi,
+}
+
+fn weigh(v : Level) : i32 {
+    return match v {
+        Level::Lo => 100,
+        Level::Mid => 200,
+        Level::Hi => 300,
+    };
+}
+
+fn main() : i32 {
+    let a : Task<i32> = spawn weigh(Level::Lo);
+    let b : Task<i32> = spawn weigh(Level::Mid);
+    let c : Task<i32> = spawn weigh(Level::Hi);
+
+    let va : i32 = a.join();
+    let vb : i32 = b.join();
+    let vc : i32 = c.join();
+
+    if (va != 100) { return 1; }
+    if (vb != 200) { return 1; }
+    if (vc != 300) { return 1; }
+
+    let m : HashMap<i32, i32> = new HashMap<i32, i32>();
+    m.put(5, va);
+    m.put(6, vb);
+    m.put(7, vc);
+    if (m.size() != 3) { return 2; }
+
+    let total : i32 = m.getOrDefault(5, 0) + m.getOrDefault(6, 0) + m.getOrDefault(7, 0);
+    if (total != 600) { return 3; }
+    return 0;
+}

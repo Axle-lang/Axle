@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 0
+// CROSSING: two independent string machineries × the same coroutine shape —
+// CROSS-CHECKED against each other.
+//
+// `viaBuilder` grows one reused `StringBuilder` buffer; `viaConcat` mints a
+// fresh owned string per iteration. Both run inside an `async fn` between two
+// suspensions and must produce byte-identical output. The two paths share no
+// code below the surface: `appendI32` writes decimal digits into a mutable
+// buffer, `i64ToString` returns an owned FFI string that `+` then copies into
+// another fresh allocation.
+//
+// Why the interaction is trapping: the equality is what pins them. Each path can
+// be individually "plausible" in a coroutine frame and still disagree — a stale
+// buffer read on a resume, a length field not restored across the frame rewrite,
+// an owned-string free one iteration early. Only comparing two structurally
+// unrelated implementations of the same string catches a wrong answer that both
+// are equally happy to produce alone.
+//
+// exit codes:
+//  1 — the two async paths built different content
+//  2 — the two async paths built different lengths
+//  3 — the builder path disagreed with the known length (both drifted together)
+
+use std::text::StringBuilder;
+use std::text::i64ToString;
+
+async fn viaBuilder(n : i32) : string {
+    let sb : StringBuilder = new StringBuilder();
+    await Async::sleep(1);
+    for (i of 0..n) {
+        sb.appendI32(i);
+        sb.append("-");
+    }
+    await Async::sleep(1);
+    return sb.toString();
+}
+
+async fn viaConcat(n : i32) : string {
+    await Async::sleep(1);
+    let s : string = "";
+    for (i of 0..n) {
+        s = s + i64ToString(i as i64) + "-";
+    }
+    await Async::sleep(1);
+    return s;
+}
+
+fn main() : i32 {
+    let a : string = await viaBuilder(12);
+    let b : string = await viaConcat(12);
+
+    if (!a.equals(b)) { return 1; }
+    if (a.length != b.length) { return 2; }
+
+    // "0-" … "9-" = 10 × 2 = 20 bytes, "10-" and "11-" = 2 × 3 = 6 bytes → 26.
+    // Anchoring the shared value catches both paths drifting the same way.
+    if (a.length != 26) { return 3; }
+    return 0;
+}

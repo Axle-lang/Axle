@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `string[]` spread (borrowed payloads) × a plain element ×
+// `StringBuilder` × a read loop.
+//
+// A string spread copies POINTERS — the payloads stay owned by their sources —
+// and the concat result's teardown must free only its own buffer. Here that
+// result is then walked and its payloads copied into a builder, so the borrowed
+// pointers are dereferenced AFTER the concat, while the source arrays are still
+// live and will free the payloads themselves at scope exit.
+//
+// Why the interaction is trapping: `spread_string_borrowed.axle` compares the
+// elements with `==` and stops there. Feeding them to a builder makes the
+// borrow's validity load-bearing across a second heap subsystem: if the concat
+// wrongly took ownership, the payloads are freed twice (once by the result, once
+// by `a`/`b`); if the builder retained rather than copied, the joined string
+// aliases buffers that die first. Either way the assertion below reads freed
+// memory — and the exact joined content makes a torn read a wrong answer rather
+// than a lucky pass.
+//
+// exit codes:
+//  1 — the concatenated length is wrong
+//  2 — the joined content is wrong (a borrowed payload was lost)
+//  3 — the builder's length disagrees with its content
+//  4 — a source array's payload did not survive the concat
+
+use std::text::StringBuilder;
+
+fn main() : i32 {
+    let a : string[] = ["ab", "cd"];
+    let b : string[] = ["ef", "gh"];
+
+    // Borrowed pointers, in order, with a plain element in the middle.
+    let all : string[] = [ ...a, "--", ...b ];
+    if (all.length as i32 != 5) { return 1; }
+
+    let sb : StringBuilder = new StringBuilder();
+    for (i of 0..5) {
+        sb.append(all[i]); // dereferences a borrowed payload
+    }
+
+    if (!sb.toString().equals("abcd--efgh")) { return 2; }
+    if (sb.length() != 10) { return 3; }
+
+    // The sources still own their payloads and are unaffected by the concat.
+    if (!a[0].equals("ab")) { return 4; }
+    if (!b[1].equals("gh")) { return 4; }
+    return 0;
+}

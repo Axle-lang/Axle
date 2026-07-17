@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `async fn` × `StringBuilder` half-built in the frame × a raise
+// DECIDED BY the builder's own state.
+//
+// The coroutine raises or completes depending on `sb.length()` — a value that
+// only exists because the pre-suspension append and the post-suspension appends
+// both landed in the same frame-held buffer. So the control flow of the
+// exception path is itself a proof that the frame threading worked, and the
+// raise then abandons a partially-built mutable heap buffer.
+//
+// Why the interaction is trapping: the throw fires with a live `StringBuilder`
+// whose backing buffer has already grown at least once. Its release runs on the
+// coroutine's exception teardown — a path that only knows what sema declared to
+// it. An object whose ownership the frame lowering did not declare simply leaks;
+// one it declares twice crashes. And because the branch is data-dependent, a
+// frame that lost the pre-await append would take the WRONG branch and this
+// sample fails loudly rather than silently.
+//
+// exit codes:
+//  1 — the completing call built the wrong string (a lost append)
+//  2 — the raising call returned instead of raising
+//  3 — the machinery did not survive the exceptional teardown
+
+use std::text::StringBuilder;
+
+exception Boom {}
+
+async fn build(n : i32) : string ! Boom {
+    let sb : StringBuilder = new StringBuilder();
+    sb.append("["); // before any suspension
+    await Async::sleep(1);
+    for (i of 0..n) {
+        sb.appendI32(i % 10); // grows the frame-held buffer
+    }
+    if (sb.length() > 9) {
+        throw Boom(); // half-built builder live in the frame
+    }
+    sb.append("]");
+    return sb.toString();
+}
+
+fn main() : i32 ! Boom {
+    // n = 5 → "[" + "01234" = 6 bytes, not > 9 → completes as "[01234]".
+    let ok : string = await build(5);
+    if (!ok.equals("[01234]")) { return 1; }
+
+    try {
+        // n = 20 → "[" + 20 digits = 21 bytes > 9 → raises mid-build.
+        let bad : string = await build(20);
+        return 2; // unreachable
+    } catch e : Boom {
+        // The event loop must still be usable afterwards.
+        let again : string = await build(5);
+        if (!again.equals("[01234]")) { return 3; }
+        return 0;
+    }
+}

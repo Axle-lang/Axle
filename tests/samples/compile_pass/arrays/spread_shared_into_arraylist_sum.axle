@@ -1,0 +1,63 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `Shared<T>[]` spread × co-owning copies × `ArrayList<i32>` fold.
+//
+// A spread that duplicates a live handle (`[ ...src, a ]` puts `a` in twice)
+// feeds a stdlib collection: the values are read off the co-owned array elements
+// and folded through an `ArrayList<i32>`. So the concat's per-slot `RefcountInc`
+// and the collection's own ownership discipline are live in the same scope, over
+// data derived from the same blocks.
+//
+// Why the interaction is trapping: `spread_shared.axle` proves the concat's
+// refcount balance and reads the elements inline. Routing those reads through a
+// collection adds a second heap buffer with its own teardown, freed at the same
+// scope exit as the concat result — so the ORDER of the two teardowns matters: if
+// the array's per-slot `RefcountDec` ran after the blocks were already released,
+// the fold's source would be gone. The duplicated handle (`a` appears at index 0
+// and 2) means an off-by-one in the copy loop shows up as a wrong sum rather
+// than a crash.
+//
+// exit codes:
+//  1 — the concatenated length is wrong
+//  2 — the list lost elements
+//  3 — the fold is wrong
+//  4 — the duplicated handle did not land at both of its slots
+
+use std::collections::ArrayList;
+
+class Node {
+    n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
+fn main() : i32 {
+    let a : Shared<Node> = new shared Node(3);
+    let b : Shared<Node> = new shared Node(4);
+
+    let src : Shared<Node>[] = malloc<Shared<Node>>(2);
+    src[0] = a;
+    src[1] = b;
+
+    // Two spread slots plus one plain element — `a` is co-owned twice over.
+    let all : Shared<Node>[] = [ ...src, a ];
+    if (all.length as i32 != 3) { return 1; }
+
+    let l : ArrayList<i32> = new ArrayList<i32>();
+    l.add(all[0].n);
+    l.add(all[1].n);
+    l.add(all[2].n);
+    if (l.size() != 3) { return 2; }
+
+    let s : i32 = 0;
+    for (i of 0..3) {
+        s = s + (l.get(i) ?? 0);
+    }
+    if (s != 10) { return 3; } // 3 + 4 + 3
+
+    // The same block appears at both ends.
+    if (l.get(0) != 3) { return 4; }
+    if (l.get(2) != 3) { return 4; }
+    return 0;
+}

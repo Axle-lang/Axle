@@ -1,0 +1,74 @@
+// EXPECTED_EXIT: 0
+// CROSSING: a USER generic class × `Shared<T>` as its type argument × the
+// spawn boundary × a bounded type parameter's method called on the worker.
+//
+// `Holder<T>` is monomorphised at `Holder<Shared<Counted>>`, so its field is a
+// refcounted handle inside a user-defined generic instance — and the whole thing
+// crosses to a worker thread, which calls the bound trait's method through the
+// type parameter.
+//
+// Why the interaction is trapping: three mechanisms that each rewrite types meet
+// here. Monomorphisation substitutes `T := Shared<Counted>` (so the field's
+// ownership discipline is only known post-substitution); `refcount_balance` must
+// then see a refcounted field in a synthesised instantiation and give the
+// instance a destructor that decs it; and escape analysis must mark the holder
+// as escaping through the spawn so it is not stack-promoted and destroyed while
+// the worker still reads it. `edge_generic_box_class_field_single.axle` covers
+// the owned-class field on one thread; nothing puts a `Shared` type argument
+// through a spawn.
+//
+// exit codes:
+//  1 — a worker read the wrong payload through the type parameter
+//  2 — the fan-in total is wrong
+//  3 — the holder's block did not survive the workers
+
+trait Marked {
+    fn mark(self) : i32;
+}
+
+class Counted : Marked {
+    v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+    fn mark(self) : i32 {
+        return self.v;
+    }
+}
+
+// The type argument is refcounted; the bound's method is called through `T`.
+class Holder<T : Marked> {
+    base : i32;
+    item : T;
+
+    constructor(base : i32, item : T) {
+        self.base = base;
+        self.item = item;
+    }
+    fn total(self) : i32 {
+        return self.base + self.item.mark();
+    }
+}
+
+fn readOnThread(h : Holder<Shared<Counted>>) : i32 {
+    return h.total();
+}
+
+fn main() : i32 {
+    let c : Shared<Counted> = new shared Counted(32);
+    let h : Holder<Shared<Counted>> = new Holder<Shared<Counted>>(10, c);
+
+    let a : Task<i32> = spawn readOnThread(h);
+    let b : Task<i32> = spawn readOnThread(h);
+    let va : i32 = a.join();
+    let vb : i32 = b.join();
+
+    if (va != 42) { return 1; } // 10 + 32
+    if (vb != 42) { return 1; }
+    if (va + vb != 84) { return 2; }
+
+    // The original handle is still a live co-owner after the workers finished.
+    if (c.v != 32) { return 3; }
+    return 0;
+}

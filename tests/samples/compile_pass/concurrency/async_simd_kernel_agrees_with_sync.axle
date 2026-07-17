@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// CROSSING: `async fn` × a SIMD kernel on the resume path — CROSS-CHECKED
+// against the same kernel called synchronously.
+//
+// The vector work runs AFTER a suspension, i.e. on the coroutine's resume
+// function rather than on `main`'s stack. That matters because vector code
+// depends on a program-wide fact — the CPU dispatch table installed by
+// `__axle_simd_init` in `main`'s prologue — and on the resume path the kernel
+// executes from a runtime-driven callback whose entry never ran that prologue.
+//
+// Why the interaction is trapping: `uses_simd` is flipped by sema when a vector
+// call is lowered anywhere in the program; the init is emitted once, in `main`.
+// A coroutine resuming before/without that init would read a null dispatch slot
+// (a crash) or a stale one (a wrong answer). No SIMD sample suspends, and no
+// async sample vectorises — the gap is exactly here.
+//
+// exit codes:
+//  1 — the coroutine's kernel disagreed with the synchronous one
+//  2 — both agree but on the wrong value
+
+// The shared kernel: (2·x + 1) per lane, folded horizontally.
+fn simdWeighted(a : f64, b : f64, c : f64, d : f64) : f64 {
+    let v : f64x4 = f64x4(a, b, c, d);
+    let w : f64x4 = v.fma(f64x4.splat(2.0), f64x4.splat(1.0));
+    return w.sum();
+}
+
+// The scalar oracle — same arithmetic, no vectors.
+fn scalarWeighted(a : f64, b : f64, c : f64, d : f64) : f64 {
+    return (a * 2.0 + 1.0) + (b * 2.0 + 1.0) + (c * 2.0 + 1.0) + (d * 2.0 + 1.0);
+}
+
+// The kernel reached only through a resume.
+async fn asyncWeighted(a : f64, b : f64, c : f64, d : f64) : f64 {
+    await Async::sleep(1);
+    return simdWeighted(a, b, c, d);
+}
+
+fn main() : i32 {
+    let expected : f64 = scalarWeighted(1.0, 2.0, 3.0, 4.0);
+    let onStack : f64 = simdWeighted(1.0, 2.0, 3.0, 4.0);
+    let onResume : f64 = await asyncWeighted(1.0, 2.0, 3.0, 4.0);
+
+    if (onResume != onStack) { return 1; }
+    if (onResume != expected) { return 1; }
+
+    // 2·(1+2+3+4) + 4·1 = 20 + 4 = 24.
+    if (onResume != 24.0) { return 2; }
+    return 0;
+}

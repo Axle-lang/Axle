@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads × `HashSet<i64>` × forced rehash × SwissTable probe.
+//
+// Four workers each dedup 300 insertions down to a distinct prime number of
+// residues, so every worker drives its own SwissTable through several rehashes
+// concurrently. The set's probe loop is itself SIMD (`i8x16.load` + `eq` +
+// `movemask` in `HashSet.contains`/`add`), so this also crosses threads × SIMD:
+// four threads running the vectorised probe at once, each over a table that is
+// being resized underneath it.
+//
+// Why the interaction is trapping: `hashset_i64_dedup_loop.axle` proves dedup
+// single-threaded; nothing proves the SwissTable's per-instance state (meta
+// array, mask, cap) stays genuinely per-instance once four instances live on
+// four threads. Any accidental sharing (a global probe scratch buffer, a static
+// seed written after start) collapses the counts.
+//
+// The primes are chosen < 300 so every residue is hit and each size is exactly
+// the modulus — computable by hand with no knowledge of the hash function.
+//
+// exit codes:
+//  1 — the summed distinct counts disagreed (elements lost or aliased)
+
+use std::collections::HashSet;
+
+// 300 insertions of `i % m`; with 300 > m every residue 0..m-1 appears, so the
+// deduped size is exactly `m`.
+fn dedup(n : i64, m : i64) : i32 {
+    let s : HashSet<i64> = new HashSet<i64>();
+    let i : i64 = 0;
+    while (i < n) {
+        s.add(i % m);
+        i = i + 1;
+    }
+    return s.size();
+}
+
+fn main() : i32 {
+    let a : Task<i32> = spawn dedup(300, 37);
+    let b : Task<i32> = spawn dedup(300, 41);
+    let c : Task<i32> = spawn dedup(300, 53);
+    let d : Task<i32> = spawn dedup(300, 59);
+
+    let total : i32 = a.join() + b.join() + c.join() + d.join();
+
+    // 37 + 41 + 53 + 59 = 190.
+    if (total != 190) { return 1; }
+    return 0;
+}
