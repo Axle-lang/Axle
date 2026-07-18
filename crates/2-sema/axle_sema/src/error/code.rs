@@ -318,6 +318,12 @@ pub enum ErrorCode {
     /// A capturing closure flows into `spawn` or is held live across
     /// `await` — its environment could outlive the creating frame.
     E0734,
+    /// A constructor may leave a non-nullable heap field (`Shared<T>` /
+    /// `Weak<T>` / owned object / array / string) unassigned on a path that
+    /// completes construction — the field is then zero-initialised to null,
+    /// violating its non-null type and segfaulting on teardown. Hint: assign
+    /// it on every branch before the constructor returns.
+    E0740,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -355,7 +361,7 @@ error_code_wire!(
     E0506, E0508, E0509, E0510, E0511, E0512, E0513, E0517, E0518, E0601, E0602, E0603, E0604,
     E0605, E0606, E0608, E0609, E0700, E0701, E0703, E0705, E0707, E0708, E0710, E0711, E0712,
     E0713, E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725,
-    E0726, E0727, E0728, E0729, E0730, E0731, E0732, E0733, E0734,
+    E0726, E0727, E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0740,
 );
 
 impl fmt::Display for ErrorCode {

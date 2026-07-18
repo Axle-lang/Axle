@@ -96,6 +96,9 @@ fn blocking_checks() -> Result<Schedule<HirProgram, Vec<SemanticError>, CheckFla
             checks::exception_check::check(p, e)
         }),
         step("flow", &[], |p, e| checks::flow::check(p, e)),
+        step("ctor_field_init", &[], |p, e| {
+            checks::ctor_field_init::check(p, e)
+        }),
         step("return_type", &[], |p, e| checks::return_type::check(p, e)),
         // Mutating transform: return widening — after the return types are checked.
         step("return_widening", &["return_type"], |p, _e| {
@@ -164,6 +167,7 @@ mod tests {
         "drop_insertion",
         "exception_check",
         "flow",
+        "ctor_field_init",
         "return_type",
         "return_widening",
         "range_check",
