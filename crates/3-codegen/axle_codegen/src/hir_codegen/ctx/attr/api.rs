@@ -31,6 +31,10 @@ pub(in crate::hir_codegen) fn memory_effect_spec(effect: MemoryEffect) -> Option
         M::ArgMemRead => (Access::Read, Access::None, Access::None),
         M::ArgMemWrite => (Access::Write, Access::None, Access::None),
         M::InaccessibleMemRead => (Access::None, Access::Read, Access::None),
+        // argmem + inaccessible read-write, `other` untouched — the
+        // registrar shape (`axle_coro_create`): reads its frame argument,
+        // writes the private task table, reaches no caller global/heap.
+        M::ArgAndInaccessibleMem => (Access::ReadWrite, Access::ReadWrite, Access::None),
         // Full read-write everywhere is LLVM's implicit default — attach
         // nothing so the verifier keeps the conservative shape.
         M::InaccessibleMem | M::Unknown => return None,
@@ -69,5 +73,15 @@ mod tests {
     fn default_equivalent_variants_are_skipped() {
         assert_eq!(memory_effect_spec(MemoryEffect::InaccessibleMem), None);
         assert_eq!(memory_effect_spec(MemoryEffect::Unknown), None);
+    }
+
+    /// `ArgAndInaccessibleMem` touches argmem (3) and inaccessible (3 << 2)
+    /// read-write, `other` untouched — `3 | 12 = 15`, the registrar summary
+    /// `axle_coro_create` carries so a caller global stays live across it.
+    #[test]
+    fn arg_and_inaccessible_mem_packs_to_argmem_and_inaccessible_readwrite() {
+        let spec = memory_effect_spec(MemoryEffect::ArgAndInaccessibleMem)
+            .expect("ArgAndInaccessibleMem maps to a spec");
+        assert_eq!(spec.pack(), 15);
     }
 }

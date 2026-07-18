@@ -38,6 +38,16 @@ pub enum MemoryEffect {
     /// runtime query that takes no pointer and reports on allocator-private
     /// bookkeeping.
     InaccessibleMemRead,
+    /// `memory(argmem: readwrite, inaccessiblemem: readwrite)` — touches
+    /// its pointer arguments and allocator-private state, and **nothing on
+    /// the `other` location** (no module global, no caller heap it did not
+    /// receive as an argument). The shape of a runtime registrar like
+    /// `axle_coro_create`: it reads the frame passed to it and writes the
+    /// private task table, but runs no user code, so a load of a caller
+    /// global stays live across it. It must NOT be used for a helper that
+    /// drives user code (`axle_coro_await`), which can reach `other`
+    /// memory through the coroutines it resumes.
+    ArgAndInaccessibleMem,
     /// Unknown / not analysed yet — codegen treats this as the
     /// conservative `memory(...)` (everything r/w).
     #[default]
