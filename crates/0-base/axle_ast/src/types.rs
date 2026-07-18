@@ -142,17 +142,6 @@ impl AxleType {
     pub fn is_float(&self) -> bool {
         matches!(self, AxleType::F32 | AxleType::F64)
     }
-
-    pub fn is_future(&self) -> bool {
-        matches!(self, AxleType::Task(_))
-    }
-
-    pub fn as_future(&self) -> Option<&AxleType> {
-        match self {
-            AxleType::Task(inner) => Some(inner),
-            _ => None,
-        }
-    }
 }
 
 impl fmt::Display for AxleType {
@@ -311,14 +300,14 @@ mod tests {
     }
 
     #[test]
-    fn test_future_type() {
+    fn test_task_type_is_not_primitive() {
         let i32_type = AxleType::Named {
             name: "i32".to_string(),
             generic_args: vec![],
             is_dyn: false,
         };
-        let future = AxleType::Task(Box::new(i32_type));
-        assert!(!future.is_primitive());
+        let task = AxleType::Task(Box::new(i32_type));
+        assert!(!task.is_primitive());
     }
 
     #[test]
@@ -356,30 +345,6 @@ mod tests {
             size: None
         }
         .is_builtin());
-    }
-
-    /// `is_future` / `as_future` key on `Task`, not the separate `Future`
-    /// variant — despite the name, `AxleType::Future(_)` is not recognised
-    /// as "a future" by either method. A caller who wants to test for
-    /// `async fn`'s return type (`Future<T>`) rather than `spawn`'s
-    /// (`Task<T>`) must match `AxleType::Future` directly; `is_future()`
-    /// will silently answer `false`. Locking in the current behavior here
-    /// so a change to either method shows up as an intentional diff.
-    #[test]
-    fn test_is_future_and_as_future_recognise_task_not_future_variant() {
-        let task = AxleType::Task(Box::new(AxleType::I32));
-        assert!(task.is_future());
-        assert_eq!(task.as_future(), Some(&AxleType::I32));
-
-        let future = AxleType::Future(Box::new(AxleType::I32));
-        assert!(!future.is_future());
-        assert_eq!(future.as_future(), None);
-    }
-
-    #[test]
-    fn test_is_future_false_for_unrelated_types() {
-        assert!(!AxleType::I32.is_future());
-        assert!(!AxleType::Void.is_future());
     }
 
     #[test]
