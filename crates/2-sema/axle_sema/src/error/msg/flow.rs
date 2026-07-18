@@ -260,6 +260,16 @@ impl SemanticError {
     );
 
     def_error!(
+        ctor_field_maybe_uninitialized(class: &str, field: &str, ty: &str) = E0740,
+        "constructor may leave `{class}.{field} : {ty}` unassigned on a path \
+         that completes construction — a non-nullable heap field left unset is \
+         zero-initialised to null, and its teardown dereferences that null",
+        hint = "Assign `self.{field} = …` on every branch before the \
+                constructor returns (or declare the field `T | null` if it is \
+                genuinely optional)."
+    );
+
+    def_error!(
         for_of_range_must_be_integer(found: &str) = E0518,
         "`for … of` over a range requires an integer element type, got `{found}`",
         hint = "Loop induction over a range steps by 1 and is carried in \
