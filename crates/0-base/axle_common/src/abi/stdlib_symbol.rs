@@ -153,6 +153,17 @@ mod tests {
         );
     }
 
+    /// The pre-computed `STRING_CONCAT_MANGLED` const (keyed by the codegen
+    /// attribute catalogue) must track the live mangling — if `mangle` ever
+    /// changes, this fails instead of silently un-stamping `__stringConcat`.
+    #[test]
+    fn string_concat_mangled_const_tracks_mangle() {
+        assert_eq!(
+            crate::abi::stdlib_text::STRING_CONCAT_MANGLED,
+            mangle("std/text", "__string_concat")
+        );
+    }
+
     #[test]
     fn nested_module_path_keys_on_stem() {
         // Sub-module within a group keeps the full
