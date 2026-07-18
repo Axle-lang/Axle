@@ -75,6 +75,7 @@
 //!   backing `HirLocal`.
 
 mod invariance;
+mod load_hoist;
 
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};

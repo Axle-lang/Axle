@@ -23,6 +23,8 @@ use axle_hir::{
 
 use axle_hir::record_binding_write;
 
+use super::load_hoist::{computes_something, contains_trapping_load};
+
 /// The locals / params a loop body reassigns or address-takes, plus the
 /// locals it declares. A value is loop-invariant-from-outside only if it
 /// reads none of these (nor the induction local, folded in by the caller).
@@ -150,26 +152,26 @@ fn divisor_cannot_trap(rhs: &HirExpr) -> bool {
 }
 
 /// `true` when `e` only reads memory and computes something — the wider
-/// surface a *load* hoist needs. `obj.scale`, `arr[k]`, `*p`, `x as f64`
-/// all qualify, as do arithmetic trees built from them.
+/// surface a *load* hoist needs. `obj.scale` (a field read over a valid
+/// receiver) and `x as f64` (a cast) qualify, as do arithmetic trees built
+/// from them.
+///
+/// An `Index` (`arr[k]`) or a `Deref` (`*p`) does **not** qualify: both can
+/// trap on an invalid address — a bounds-check abort, or a null / dangling
+/// raw-pointer read — and a hoist places the load unconditionally *before*
+/// the loop. Ahead of a possibly-zero-trip loop, or past a leading
+/// `break` / `return` / `throw` the body may take before ever reaching the
+/// load, speculating a trapping load turns a clean run into an abort (or a
+/// segfault for `Deref`). This is the load counterpart of the `Div` / `Mod`
+/// exclusion [`is_hoistable_init`] already applies.
 ///
 /// This says nothing about whether the loop *writes* the memory `e` reads;
 /// [`body_writes_memory`] answers that, and the caller must consult it.
-/// It does exclude a trapping `Div` / `Mod`, for the same reason as
-/// [`is_hoistable_init`].
 pub(super) fn is_hoistable_load(e: &HirExpr) -> bool {
-    e.is_read_only_expr() && computes_something(e) && !contains_trapping_div_mod(e)
-}
-
-/// `true` when `e` is more than a bare leaf. A `let x = y` or `let x = 3`
-/// costs nothing to keep in the loop, and hoisting it only churns the HIR.
-fn computes_something(e: &HirExpr) -> bool {
-    match e.trivial_leaf_children() {
-        // An arithmetic node: it computes iff it has operands.
-        Some(children) => !children.is_empty(),
-        // Outside the arithmetic whitelist — a load, a cast. It computes.
-        None => true,
-    }
+    e.is_read_only_expr()
+        && computes_something(e)
+        && !contains_trapping_div_mod(e)
+        && !contains_trapping_load(e)
 }
 
 /// `true` when the loop body can write memory that a hoisted load — or a
@@ -529,6 +531,70 @@ mod tests {
         // `INT_MIN / -1` overflows the quotient — codegen guards it.
         assert!(!is_hoistable_init(&arith(ArithOp::Div, local(0), lit(-1))));
         assert!(!is_hoistable_init(&arith(ArithOp::Mod, local(0), lit(-1))));
+    }
+
+    fn field(recv: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::Field(axle_hir::HirFieldExpr {
+                receiver: Box::new(recv),
+                index: 0,
+                origin: axle_hir::TypeId::new(1),
+                load_attrs: axle_hir::LoadAbiAttrs::default(),
+            }),
+        )
+    }
+
+    fn index(recv: HirExpr, idx: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::Index(axle_hir::HirIndexExpr {
+                receiver: Box::new(recv),
+                idx: Box::new(idx),
+                idx_signedness: axle_hir::IndexSignedness::default(),
+                check: axle_hir::BoundsCheckPolicy::default(),
+            }),
+        )
+    }
+
+    fn deref(ptr: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::Deref(Box::new(ptr)),
+        )
+    }
+
+    /// A field read over a valid receiver never traps, so it stays a
+    /// hoistable load.
+    #[test]
+    fn test_is_hoistable_load_accepts_field_read() {
+        assert!(is_hoistable_load(&field(local(0))));
+    }
+
+    /// `arr[k]` can abort on an out-of-bounds bounds check; hoisting it
+    /// ahead of a possibly-zero-trip loop would speculate that abort.
+    #[test]
+    fn test_is_hoistable_load_rejects_index() {
+        assert!(!is_hoistable_load(&index(local(0), local(1))));
+    }
+
+    /// `*p` can segfault on a null / dangling pointer — never speculate it.
+    #[test]
+    fn test_is_hoistable_load_rejects_deref() {
+        assert!(!is_hoistable_load(&deref(local(0))));
+    }
+
+    /// A trapping `Index` buried under an otherwise-safe field access
+    /// (`arr[k].scale`) is still caught by the recursive scan.
+    #[test]
+    fn test_is_hoistable_load_rejects_trapping_load_under_a_field() {
+        assert!(!is_hoistable_load(&field(index(local(0), local(1)))));
     }
 
     #[test]
