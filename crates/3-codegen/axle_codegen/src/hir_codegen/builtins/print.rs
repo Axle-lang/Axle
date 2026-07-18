@@ -192,15 +192,19 @@ fn zext_to_i32<'ctx, 'hir>(
     })
 }
 
-/// Float-extend an `f32` to `f64`. Pass-through for `f64` /
-/// non-float operands.
+/// Float-extend an `f32` to `f64`. Pass-through for `f64` and
+/// non-float operands: `fpext` must widen, so an already-`f64` value
+/// is returned as-is — feeding it to `float_ext` would emit an invalid
+/// `fpext double to double`. Guarding on `f32` keeps that shape
+/// unreachable regardless of the caller.
 fn fpext_to_f64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let f64_ty = cg.context.f64_type();
+    let f32_ty = cg.context.f32_type();
     Ok(match value {
-        BasicValueEnum::FloatValue(fv) => cg
+        BasicValueEnum::FloatValue(fv) if fv.get_type() == f32_ty => cg
             .ir()
             .float_ext(fv, f64_ty, labels::LL_PRINT_FPEXT)?
             .into(),

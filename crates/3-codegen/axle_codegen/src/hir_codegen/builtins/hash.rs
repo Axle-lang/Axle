@@ -106,9 +106,15 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
 /// Get-or-create one `@axle_hash_seed_* : i64` global, zero-initialised
 /// at module load. The actual process-random value is written by
 /// [`emit_hash_seed_init`] from `main`'s prologue.
-fn hash_seed_global<'ctx>(cg: &ProgramCodegen<'ctx, '_>, name: &str) -> GlobalValue<'ctx> {
+fn hash_seed_global<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    name: &str,
+) -> Result<GlobalValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let g = get_or_create_internal_global(&cg.mcg.module, name, i64_ty.into());
+    // The kernel refuses to hand back a same-named global of a divergent type
+    // (a drift guard mirroring `get_or_declare_fn`); the `?` surfaces that as
+    // a typed `CodegenError` via `From<IrError>` rather than a mistyped load.
+    let g = get_or_create_internal_global(&cg.mcg.module, name, i64_ty.into())?;
     // The kernel leaves a freshly-created global without an initializer (an
     // external declaration); install the zero initializer on that first
     // creation so the seed lands in `.bss` and is set from `main`'s prologue.
@@ -116,7 +122,7 @@ fn hash_seed_global<'ctx>(cg: &ProgramCodegen<'ctx, '_>, name: &str) -> GlobalVa
     if g.get_initializer().is_none() {
         g.set_initializer(&i64_ty.const_zero());
     }
-    g
+    Ok(g)
 }
 
 /// Load the 128-bit hash key `(k0, k1)` from the seed globals.
@@ -126,12 +132,12 @@ fn load_hash_key<'ctx>(
     let i64_ty = cg.context.i64_type();
     let lo = cg.ir().load(
         i64_ty,
-        hash_seed_global(cg, LL_HASH_SEED_LO).as_pointer_value(),
+        hash_seed_global(cg, LL_HASH_SEED_LO)?.as_pointer_value(),
         labels::LL_NOOP,
     )?;
     let hi = cg.ir().load(
         i64_ty,
-        hash_seed_global(cg, LL_HASH_SEED_HI).as_pointer_value(),
+        hash_seed_global(cg, LL_HASH_SEED_HI)?.as_pointer_value(),
         labels::LL_NOOP,
     )?;
     Ok((lo, hi))
@@ -151,7 +157,7 @@ pub(in crate::hir_codegen) fn emit_hash_seed_init(
     for name in [LL_HASH_SEED_LO, LL_HASH_SEED_HI] {
         let site = cg.ir().call(func, &[], labels::LL_NOOP)?;
         let word = cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE.to_string())?;
-        let g = hash_seed_global(cg, name);
+        let g = hash_seed_global(cg, name)?;
         cg.ir().store(g.as_pointer_value(), word)?;
     }
     Ok(())
