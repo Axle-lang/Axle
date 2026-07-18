@@ -36,7 +36,7 @@ mod weak_call;
 pub(crate) use free_function::function_call;
 pub(crate) use method::method_call;
 pub(crate) use safe_method::safe_method_call;
-pub(crate) use signature::wrap_implicit_widening;
+pub(crate) use signature::{coerce_call_args, wrap_implicit_widening, wrap_nullable_param};
 pub(crate) use trait_box::try_box_coercion;
 
 #[cfg(test)]

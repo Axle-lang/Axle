@@ -326,10 +326,10 @@ pub(crate) fn convert_constructor(
     // `preregister_ids` guarantees `class_name` is registered — every
     // `ClassDecl` that produces a constructor also calls `reg_type`
     // for the enclosing class. On a miss we emit the diagnostic and
-    // synthesise a body-less stub with a `HirType::Unit` self, so the
-    // `FunctionId` ordering from the pre-pass is preserved but nothing
-    // downstream can mistake the ctor for one that belongs to a real
-    // class.
+    // synthesise a receiver-less `HirType::Unit` function with no
+    // pinned class, so the `FunctionId` ordering from the pre-pass is
+    // preserved but nothing downstream can mistake the ctor for one
+    // that belongs to a real class.
     let Some(class_type_id) = ctx.lookup_type_or_err(class_name, span) else {
         return HirFunctionBuilder::new(ctx, naming::ctor_of(class_name), span)
             .with_return_type(HirType::Unit)

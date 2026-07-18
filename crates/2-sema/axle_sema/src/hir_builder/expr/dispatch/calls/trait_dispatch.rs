@@ -159,5 +159,10 @@ fn check_contract_args(
         // whose type disagrees with the callee signature — invalid IR
         // the stdlib bitcode merge rejects on re-parse.
         super::wrap_implicit_widening(arg, pty);
+        // Materialise the tagged `{ i1, T }` nullable representation when a
+        // bare value flows into a `T | null` contract slot — the same wrap
+        // the regular-call boundary applies. Without it the parameter
+        // receives a raw scalar (a silent miscompile).
+        super::wrap_nullable_param(arg, pty);
     }
 }
