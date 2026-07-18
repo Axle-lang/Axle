@@ -117,7 +117,12 @@ pub const INTERNAL_PREFIX: &str = "__";
 /// agree on the same spelling — the param is named `self` when
 /// constructed in `hir_builder::function` and matched verbatim in
 /// `hir_codegen::functions` to locate `current_self`.
-pub const SELF_PARAM_NAME: &str = "self";
+///
+/// Re-exports [`axle_ast::SELF_RECEIVER_NAME`] — the parser owns the
+/// receiver spelling (it emits exactly this string for a `self` /
+/// `mut self` / `own self` receiver), so the HIR side anchors to that
+/// single source rather than repeating the literal.
+pub const SELF_PARAM_NAME: &str = axle_ast::SELF_RECEIVER_NAME;
 
 /// Built-in single-arg generic wrapper: `Task<T>` — thread-based
 /// spawn/await return type resolved by the sema type checker and

@@ -22,7 +22,8 @@ pub enum ExprFamily {
     /// `StringLiteral` / `NullLiteral`.
     Literal,
     /// A read of an addressable location: `Local`, `Param`, `Global`,
-    /// `Field`, `SafeField`, `Index`, `ScopedPath`, `SelfExpr`, `TupleAccess`.
+    /// `Field`, `SafeField`, `Index`, `ScopedPath`, `SelfExpr`,
+    /// `EnvCapture`, `TupleAccess`.
     Place,
     /// `ArithBinary`, `CmpBinary`, `LogicBinary`, `BitBinary`,
     /// `RangeBinary`, `StringConcat`, `Unary`.
@@ -30,16 +31,17 @@ pub enum ExprFamily {
     /// A resolved `Call`.
     Call,
     /// Storage-producing allocation: `StackAlloc`, `ArenaAlloc`, `HeapAlloc`,
-    /// `SharedAlloc`, `MallocArray`, `ArrayRepeat`.
+    /// `SharedAlloc`, `MallocArray`, `ArrayRepeat`, `HeapArrayInit`,
+    /// `ArrayConcat`.
     Alloc,
     /// Composite literal: `StructInit`, `ArrayInit`, `TupleInit`, `EnumCtor`.
     Aggregate,
-    /// Control flow in value position: `Block`, `If`, `Ternary`, `Match`,
-    /// `NullCoalesce`.
+    /// Control flow in value position: `Block`, `Ternary` (the lowered form
+    /// of a value-position `if`), `Match`, `MatchType`, `NullCoalesce`.
     ControlFlow,
     /// A store: `Assign`, `Compound`, `IncDec`.
     Mutation,
-    /// `Deref`, `AddrOf`.
+    /// `Deref`, `AddrOf`, `ArrayLen`.
     MemoryOp,
     /// Compiler-inserted refcount transitions: `RefcountInc`, `RefcountDec`,
     /// `ShareOwned`, `TryUnwrapShared`, `Downgrade`, `UpgradeWeak`, `WeakDec`.
@@ -49,7 +51,7 @@ pub enum ExprFamily {
     /// `Spawn`, `AsyncBlock`, `Await`, `TaskIsAlive`, `FutureIsDone`,
     /// `AwaitTimeout`, `CoroCreate`, `JoinCreate`.
     Concurrency,
-    /// `Lambda`, `FnValue` — function-value expressions.
+    /// `Lambda`, `FnValue`, `Closure` — function-value expressions.
     Lambda,
     /// `Error` — sema already diagnosed.
     Error,

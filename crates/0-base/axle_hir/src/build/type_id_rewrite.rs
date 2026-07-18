@@ -240,6 +240,24 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
                     *fid = (self.map_fid)(*fid);
                 }
             }
+            // The closure-env teardown carries the environment struct's field
+            // types (a captured `T` monomorphises to a concrete type) and the
+            // per-field co-owned `Shared<T>` class ids — a stale `TypeParam` in
+            // `field_tys` or a stale template `class_id` surviving into an
+            // instance body would GEP / destruct the wrong layout on the
+            // env-free path (a silent miscompile / wrong-vtable teardown).
+            HirStmtKind::DropClosureEnv {
+                field_tys,
+                owned_fields,
+                ..
+            } => {
+                for t in field_tys.iter_mut() {
+                    *t = self.ty(t);
+                }
+                for f in owned_fields.iter_mut() {
+                    self.tid_opt(&mut f.class_id);
+                }
+            }
             HirStmtKind::Expression(_)
             | HirStmtKind::Return(_)
             | HirStmtKind::If(_)
@@ -257,7 +275,6 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::DropArray { .. }
-            | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::Block(_)
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::Error => {}
@@ -778,6 +795,53 @@ mod tests {
             unreachable!("test fixture built a Throw above");
         };
         assert_eq!(t.thrown_class, None);
+    }
+
+    #[test]
+    fn test_rewrite_retargets_drop_closure_env_field_tys_and_owned_class() {
+        // A monomorphised closure-env teardown must retarget both the
+        // environment field types (a captured `User(template)` → the instance
+        // type) and each co-owned field's class id — otherwise the env-free
+        // path GEPs the wrong layout / destructs the wrong class.
+        let mut stmt = HirStmt::new(
+            HirStmtKind::DropClosureEnv {
+                env_local: LocalId::new(0),
+                tier: crate::expr::EnvTier::Heap,
+                field_tys: vec![HirType::User(tid(3)), HirType::I32],
+                owned_fields: vec![
+                    crate::expr::OwnedEnvField {
+                        index: 0,
+                        class_id: Some(tid(3)),
+                    },
+                    crate::expr::OwnedEnvField {
+                        index: 1,
+                        class_id: None,
+                    },
+                ],
+            },
+            Span::dummy(),
+        );
+        let mut ids = NodeIdAllocator::new(0);
+        with_full_rewrite(&mut ids, false, false, true, |rw| rw.visit_stmt(&mut stmt));
+        let HirStmtKind::DropClosureEnv {
+            field_tys,
+            owned_fields,
+            ..
+        } = &stmt.kind
+        else {
+            unreachable!("test fixture built a DropClosureEnv above");
+        };
+        assert_eq!(field_tys[0], HirType::User(tid(11)), "captured T remaps");
+        assert_eq!(field_tys[1], HirType::I32, "a concrete field is untouched");
+        assert_eq!(
+            owned_fields[0].class_id,
+            Some(tid(11)),
+            "the co-owned field's class id remaps"
+        );
+        assert_eq!(
+            owned_fields[1].class_id, None,
+            "a class-free owned field stays None (never the TypeId(0) sentinel)"
+        );
     }
 
     #[test]
