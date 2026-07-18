@@ -214,7 +214,16 @@ fn is_scalar_load(loaded: BasicValueEnum<'_>) -> bool {
 fn loaded_pointer_alignment(ty: &axle_hir::HirType) -> Option<u32> {
     use axle_hir::HirType::*;
     match ty {
-        HeapOwned(_) | HeapShared(_) | ArenaRef(_, _) | Borrow(_) | Nullable(_) | String => {
+        HeapOwned(_) | HeapShared(_) | ArenaRef(_, _) | Borrow(_) | String => {
+            Some(axle_common::abi::PTR_ALIGN_BYTES)
+        }
+        // A `T | null` over a pointer inner lowers to a nullable `ptr` (8-byte
+        // aligned); over a value primitive it lowers to a tagged `{ i1, T }`
+        // struct — and `!align` on a struct load is rejected by the LLVM
+        // verifier — so only the pointer-inner nullable earns the pointer
+        // alignment. The tagged form falls through to `None`. The predicate is
+        // the same one `HirTypeMapper` reads to pick the representation.
+        Nullable(inner) if !inner.is_tagged_nullable_inner() => {
             Some(axle_common::abi::PTR_ALIGN_BYTES)
         }
         _ => None,
