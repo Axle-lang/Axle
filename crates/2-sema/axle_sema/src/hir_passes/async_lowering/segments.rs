@@ -368,20 +368,30 @@ impl<'a> Segmenter<'a> {
         let mut chain: Option<HirStmt> = None;
         for k in (0..self.arms.len()).rev() {
             let body = std::mem::take(&mut self.arms[k]);
-            if body.is_empty() && chain.is_some() {
+            if body.is_empty() {
                 // Only scratch arms (drained into an inline block) are
                 // legitimately empty; a transition target is always filled.
                 // Skipping a *targeted* empty arm would drop a reachable
                 // `__state == k` and livelock the machine — a segmenter drift
                 // (compiler bug) reported as a diagnostic in every build,
-                // never silently dropped in release.
+                // never silently dropped in release. The check is evaluated
+                // for *every* empty arm — including the highest-index one, the
+                // first the reversed walk visits, where `chain` is still `None`
+                // — because that is exactly the transition target the machine
+                // would drop; gating it behind `chain.is_some()` left the last
+                // arm unchecked. The `continue` that skips a legitimately empty
+                // scratch arm stays conditioned on an existing chain, so the
+                // innermost arm still falls through to build the terminal
+                // `else { return }`.
                 if !self.graph.preds()[k].is_empty() {
                     self.errors.push(SemanticError::pass_schedule_invalid(
                         "async_lowering: a state-transition target arm was left empty",
                         span,
                     ));
                 }
-                continue;
+                if chain.is_some() {
+                    continue;
+                }
             }
             let cond = self.state_eq(k as i64, span);
             let else_arm = match chain.take() {
@@ -630,6 +640,38 @@ mod tests {
             errors.len(),
             1,
             "the empty targeted join arm is reported exactly once: {errors:?}"
+        );
+        assert_eq!(errors[0].code, crate::error::ErrorCode::E0001);
+        assert!(errors[0].message.contains("left empty"));
+    }
+
+    /// The blind spot the `&& chain.is_some()` guard hid: when the empty
+    /// *targeted* arm is the highest-index one, the reversed dispatch walk
+    /// visits it first with `chain` still `None`, so the old guard's
+    /// short-circuit skipped its predecessor check and the reachable
+    /// `__state == k` was dropped with no diagnostic. The check must fire on
+    /// the highest arm too — this mints arm 1 as a real transition target
+    /// (`preds = [0]`) but leaves it empty, with arm 0 carrying the
+    /// terminator, and asserts the drift is still reported exactly once.
+    #[test]
+    fn test_into_dispatch_reports_drift_when_the_highest_arm_is_left_empty() {
+        let mut program = bare_async_program();
+        let mut layout = frame::build_for(&mut program, 0, sp());
+        let mut ids = NodeIdAllocator::new(0);
+        let mut errors = Vec::new();
+        let mut seg = Segmenter::new(&mut layout, &mut program, &mut ids, sp(), &mut errors);
+
+        let arm1 = seg.new_arm();
+        seg.record_edge(0, arm1);
+        seg.arms[0].push(return_none(sp()));
+        // arm1 is the highest index and a real transition target, but is left
+        // empty — the case the reversed walk hits first, `chain == None`.
+
+        let _dispatch = seg.into_dispatch();
+        assert_eq!(
+            errors.len(),
+            1,
+            "the empty highest-index target arm is reported exactly once: {errors:?}"
         );
         assert_eq!(errors[0].code, crate::error::ErrorCode::E0001);
         assert!(errors[0].message.contains("left empty"));
