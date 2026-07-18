@@ -5,12 +5,16 @@
 //!
 //! - `x != null` / `null != x` → `x` non-null
 //! - `a && b` → propagate both sides (intersection of facts)
+//! - `!cond` → the falsity of `cond` (double-negation re-enters the
+//!   positive path, so the then-branch of `if (!(x == null))` proves
+//!   `x` non-null)
 //!
 //! The negated entry point [`propagate_from_negated_condition`]
 //! handles the else-branch dual:
 //!
 //! - `!(x == null)` ≡ `x != null` → `x` non-null
 //! - `!(a || b)` ≡ `!a && !b` → propagate both halves negated
+//! - `!(!cond)` ≡ `cond` → propagate the positive
 //!
 //! `&&` negation expands to `!a || !b` — a disjunctive set of facts
 //! that the flat [`NullScope`] can't represent without unions, so
@@ -18,7 +22,7 @@
 //! [`crate::hir_builder::bounds::propagate`]).
 
 use super::null_scope::{NullKey, NullScope};
-use axle_hir::{CmpOp, HirExpr, HirExprKind, LogicOp};
+use axle_hir::{CmpOp, HirExpr, HirExprKind, LogicOp, UnaryOp};
 
 /// Tighten `scope` based on the truth of `cond`. Idempotent: calling
 /// twice with the same condition is harmless — `mark_non_null` is a
@@ -28,6 +32,11 @@ pub(crate) fn propagate_from_condition(cond: &HirExpr, scope: &mut NullScope) {
         HirExprKind::LogicBinary(lb) if matches!(lb.op, LogicOp::And) => {
             propagate_from_condition(&lb.lhs, scope);
             propagate_from_condition(&lb.rhs, scope);
+        }
+        // `!(…)` in a then-branch is the falsity of its operand, so
+        // `!(x == null)` re-enters the negated path and proves `x` non-null.
+        HirExprKind::Unary(u) if matches!(u.op, UnaryOp::LogicalNot) => {
+            propagate_from_negated_condition(&u.operand, scope);
         }
         HirExprKind::CmpBinary(cb) => apply_null_cmp(cb.op, &cb.lhs, &cb.rhs, scope),
         _ => {}
@@ -44,6 +53,11 @@ pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut NullS
         HirExprKind::LogicBinary(lb) if matches!(lb.op, LogicOp::Or) => {
             propagate_from_negated_condition(&lb.lhs, scope);
             propagate_from_negated_condition(&lb.rhs, scope);
+        }
+        // `!(!cond)` ≡ `cond` — the else of `if (!(x != null))` proves
+        // `x` non-null through the positive path.
+        HirExprKind::Unary(u) if matches!(u.op, UnaryOp::LogicalNot) => {
+            propagate_from_condition(&u.operand, scope);
         }
         HirExprKind::CmpBinary(cb) => apply_null_cmp(negate_cmp(cb.op), &cb.lhs, &cb.rhs, scope),
         _ => {}
@@ -124,6 +138,18 @@ mod tests {
         )
     }
 
+    fn not(inner: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::Unary(axle_hir::HirUnaryExpr {
+                op: UnaryOp::LogicalNot,
+                operand: Box::new(inner),
+            }),
+        )
+    }
+
     fn cmp(op: CmpOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
@@ -175,6 +201,31 @@ mod tests {
         // null) { … }` proves x non-null.
         let mut s = NullScope::new();
         propagate_from_negated_condition(&cmp(CmpOp::Eq, local(0), null_lit()), &mut s);
+        assert!(s.is_non_null(NullKey::Local(LocalId::new(0))));
+    }
+
+    #[test]
+    fn not_eq_null_marks_local_non_null_in_then_branch() {
+        // `if (!(x == null))` ≡ `x != null` — the then-branch proves x non-null.
+        let mut s = NullScope::new();
+        propagate_from_condition(&not(cmp(CmpOp::Eq, local(0), null_lit())), &mut s);
+        assert!(s.is_non_null(NullKey::Local(LocalId::new(0))));
+    }
+
+    #[test]
+    fn not_ne_null_does_not_narrow_then_branch() {
+        // `if (!(x != null))` ≡ `x == null` — the then-branch knows x IS
+        // null, so nothing is proven non-null.
+        let mut s = NullScope::new();
+        propagate_from_condition(&not(cmp(CmpOp::NotEq, local(0), null_lit())), &mut s);
+        assert!(!s.is_non_null(NullKey::Local(LocalId::new(0))));
+    }
+
+    #[test]
+    fn double_negation_marks_local_non_null_in_else_branch() {
+        // else-branch of `if (!(x != null))` ≡ `!(!(x != null))` ≡ `x != null`.
+        let mut s = NullScope::new();
+        propagate_from_negated_condition(&not(cmp(CmpOp::NotEq, local(0), null_lit())), &mut s);
         assert!(s.is_non_null(NullKey::Local(LocalId::new(0))));
     }
 

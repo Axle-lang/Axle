@@ -162,10 +162,10 @@ pub(crate) fn method_call(
         }
     }
     // Peel the receiver type to a concrete `User(TypeId)` so we can
-    // look up the method table for that class. Anything else — a
-    // primitive, array, lambda, unknown — falls back to the
-    // placeholder (class=0, method=0); codegen turns that into a
-    // dispatch error rather than a silent miscompile.
+    // look up the method table for that class. Anything without a
+    // concrete class id — a primitive, array, lambda, unknown — yields
+    // `None` here and flows to the resolution's `None` arm below, which
+    // surfaces `method_not_found` with the receiver's source span.
     // Look up the method on the receiver's concrete class, then
     // walk the `extends` chain if the class didn't declare it
     // locally — so `derived.handle()` calls `Base::handle` when
@@ -297,8 +297,8 @@ pub(super) enum ReceiverSource {
 /// defining class (an inherited generic method is declared on a base, but the
 /// `type_args` to substitute belong to the receiver). An empty substitution
 /// (non-generic class, or a static-style call with no call-site `type_args`)
-/// is a no-op — so unifying the tails gives the static path the substitution
-/// it previously lacked.
+/// is a no-op — so the static path receives the same generic substitution as
+/// the instance path through this single shared tail.
 pub(super) fn finish_method_call(
     ctx: &mut LowerCtx,
     resolved: (TypeId, MethodId, FunctionId),

@@ -135,19 +135,7 @@ pub(super) fn register_synthetic_ctor(
         fid
     });
 
-    let entry = MethodEntry {
-        method: MethodId::new(method_idx),
-        function: fid,
-    };
-    let ctor_key = ctor_table_key(ctx, class_id).to_string();
-    ctx.naming
-        .sigs
-        .method_tables
-        .entry(class_id)
-        .or_default()
-        .entry(ctor_key)
-        .or_default()
-        .push(entry);
+    register_ctor_table_entry(ctx, class_id, method_idx, fid);
     Some(fid)
 }
 
@@ -245,18 +233,7 @@ pub(super) fn register_exception_ctor(
             .insert_function(axle_hir::naming::ctor_of(class_name), fid);
         fid
     });
-    let ctor_key = ctor_table_key(ctx, class_id).to_string();
-    ctx.naming
-        .sigs
-        .method_tables
-        .entry(class_id)
-        .or_default()
-        .entry(ctor_key)
-        .or_default()
-        .push(MethodEntry {
-            method: MethodId::new(method_idx),
-            function: fid,
-        });
+    register_ctor_table_entry(ctx, class_id, method_idx, fid);
     fid
 }
 
@@ -361,18 +338,7 @@ pub(super) fn register_external_ctor(
             .insert_function(axle_hir::naming::ctor_of(class_name), fid);
         fid
     });
-    let ctor_key = ctor_table_key(ctx, class_id).to_string();
-    ctx.naming
-        .sigs
-        .method_tables
-        .entry(class_id)
-        .or_default()
-        .entry(ctor_key)
-        .or_default()
-        .push(MethodEntry {
-            method: MethodId::new(method_idx),
-            function: fid,
-        });
+    register_ctor_table_entry(ctx, class_id, method_idx, fid);
     fid
 }
 
@@ -431,18 +397,7 @@ pub(super) fn register_empty_ctor(
             .insert_function(axle_hir::naming::ctor_of(class_name), fid);
         fid
     });
-    let ctor_key = ctor_table_key(ctx, class_id).to_string();
-    ctx.naming
-        .sigs
-        .method_tables
-        .entry(class_id)
-        .or_default()
-        .entry(ctor_key)
-        .or_default()
-        .push(MethodEntry {
-            method: MethodId::new(method_idx),
-            function: fid,
-        });
+    register_ctor_table_entry(ctx, class_id, method_idx, fid);
     fid
 }
 
