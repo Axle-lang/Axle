@@ -155,7 +155,7 @@ pub(crate) fn convert_method(
     decl: &AstFunctionDecl,
     span: Span,
 ) -> HirFunction {
-    let is_instance = has_self_receiver(decl) && !decl.is_static;
+    let is_instance = decl.is_instance_method();
     // Strip the receiver from the user-visible params: an instance
     // method's real arguments start after `self`.
     let user_params: &[axle_ast::declaration::Parameter] = if is_instance {
@@ -217,7 +217,7 @@ pub(crate) fn convert_struct_method(
     // spells a `self` receiver: the `!decl.is_static` gate matches the class
     // lowering exactly, so a `static fn foo(self)` never lowers differently
     // across class / struct / enum (no divergent bogus receiver injection).
-    let is_instance = has_self_receiver(decl) && !decl.is_static;
+    let is_instance = decl.is_instance_method();
     // The receiver is stripped from the user-visible parameter list: an
     // instance method's real arguments start after `self`.
     let user_params: &[axle_ast::declaration::Parameter] = if is_instance {
@@ -272,7 +272,7 @@ pub(crate) fn convert_enum_method(
     // spells a `self` receiver: the `!decl.is_static` gate matches the class
     // lowering exactly, so a `static fn foo(self)` never lowers differently
     // across class / struct / enum (no divergent bogus receiver injection).
-    let is_instance = has_self_receiver(decl) && !decl.is_static;
+    let is_instance = decl.is_instance_method();
     // The receiver is stripped from the user-visible parameter list: an
     // instance method's real arguments start after `self`.
     let user_params: &[axle_ast::declaration::Parameter] = if is_instance {
@@ -300,19 +300,6 @@ pub(crate) fn convert_enum_method(
         builder.with_kind(KindTemplate::StaticMethod(mc.class_type_id))
     };
     builder.build(&decl.body)
-}
-
-/// `true` when the method's first parameter is the `self` / `mut self` /
-/// `own self` receiver, so it is an instance method. The parser encodes a
-/// receiver as a leading parameter named [`naming::SELF_PARAM_NAME`] whose
-/// type is the `AxleType::Inferred` sentinel (a real parameter always
-/// carries an explicit annotated type), so the two are unambiguous. Shared by
-/// the struct-body and enum-body method lowerings.
-fn has_self_receiver(decl: &AstFunctionDecl) -> bool {
-    decl.params.first().is_some_and(|first| {
-        first.name == naming::SELF_PARAM_NAME
-            && matches!(first.param_type, axle_ast::AxleType::Inferred)
-    })
 }
 
 /// Lower a `ConstructorDecl` into a synthetic `HirFunction` named
