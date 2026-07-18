@@ -105,10 +105,12 @@ pub(super) fn flip_guards(
 }
 
 /// Whether the loop bound is safe to precheck once at entry: it references
-/// no place the body reassigns and contains no call. The bound is
-/// re-evaluated each iteration, so a mutable / call-valued bound could grow
-/// past the length the precheck asserted — a silent out-of-bounds if the
-/// per-iteration guard were dropped.
+/// no place the body reassigns, reads no memory whose per-iteration mutation
+/// the `mutated` set cannot model (an array element, a pointee, or a field
+/// whose base `place_key` cannot key), and contains no call. The bound is
+/// re-evaluated each iteration, so a bound that can grow past the length the
+/// precheck asserted would be a silent out-of-bounds once the per-iteration
+/// guard is dropped. The safe direction is to keep the guard.
 pub(super) fn bound_is_invariant(bound: &HirExpr, mutated: &HashSet<ArrayKey>) -> bool {
     let mut w = BoundInvariance {
         mutated,
@@ -222,8 +224,9 @@ pub(super) fn runs_user_code(target: &axle_hir::HirCallTarget) -> bool {
     )
 }
 
-/// Sets `invariant = false` on the first reference to a body-mutated place
-/// or a call within the loop bound.
+/// Sets `invariant = false` on the first reference to a body-mutated place,
+/// a call, or a read of memory whose per-iteration mutation the `mutated`
+/// set cannot model, within the loop bound.
 struct BoundInvariance<'a> {
     mutated: &'a HashSet<ArrayKey>,
     invariant: bool,
@@ -240,7 +243,21 @@ impl HirVisit for BoundInvariance<'_> {
                 | HirExprKind::CoroCreate(_)
                 | HirExprKind::AwaitTimeout(_)
         );
-        if touches_mutated || is_call {
+        // A read of memory whose per-iteration mutation the `mutated` set does
+        // NOT model: an array element (`sizes[0]`) or a pointee (`*p`) — an
+        // element / `*p` store leaves the array binding untouched, so it never
+        // enters `mutated` yet does change the value read here; and a field
+        // whose base `place_key` cannot key (a shared/weak or computed-base
+        // field, `self.a.b`, `obj?.f`), whose write `field_base` likewise
+        // refuses to record. Treating any of these as invariant would let the
+        // bound grow past the prechecked length after the guard is elided — an
+        // out-of-bounds access. The safe direction is to keep the guard.
+        let reads_untracked_memory = match &expr.kind {
+            HirExprKind::Index(_) | HirExprKind::Deref(_) => true,
+            HirExprKind::Field(_) | HirExprKind::SafeField(_) => place_key(expr).is_none(),
+            _ => false,
+        };
+        if touches_mutated || is_call || reads_untracked_memory {
             self.invariant = false;
         }
         walk_hir_expr(self, expr);
@@ -333,5 +350,42 @@ mod tests {
     #[test]
     fn literal_bound_is_always_invariant() {
         assert!(bound_is_invariant(&int(16), &HashSet::new()));
+    }
+
+    /// A bound that reads an array element (`while i < sizes[0]`) is NOT
+    /// invariant: an element store `sizes[0] = sizes[0] + 1` never enters the
+    /// `mutated` set (it reassigns no binding), yet grows the bound each
+    /// iteration. Trusting it would elide `arr[i]`'s guard while `i` climbs
+    /// past the prechecked length — an out-of-bounds write.
+    #[test]
+    fn bound_reading_an_array_element_is_variant() {
+        let indexed = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Index(axle_hir::HirIndexExpr {
+                receiver: Box::new(local(2)),
+                idx: Box::new(int(0)),
+                idx_signedness: Default::default(),
+                check: Default::default(),
+            }),
+        );
+        // Empty `mutated`: the element store is invisible to it, which is
+        // exactly why the read itself must disqualify the bound.
+        assert!(!bound_is_invariant(&indexed, &HashSet::new()));
+    }
+
+    /// A bound that dereferences a pointer (`while i < *p`) is NOT invariant:
+    /// a `*p = …` store is not recorded in `mutated`, so the pointee can grow
+    /// unseen — same out-of-bounds hazard as the array-element bound.
+    #[test]
+    fn bound_reading_a_pointee_is_variant() {
+        let deref = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Deref(Box::new(local(2))),
+        );
+        assert!(!bound_is_invariant(&deref, &HashSet::new()));
     }
 }

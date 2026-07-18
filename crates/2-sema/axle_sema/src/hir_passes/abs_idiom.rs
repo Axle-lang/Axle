@@ -86,10 +86,9 @@ fn rewrite_block(block: &mut HirBlock, abs_id: BuiltinId) {
         if let Some(rewritten) = try_rewrite_pair(&block.stmts[i], &block.stmts[i + 1], abs_id) {
             block.stmts[i] = rewritten;
             block.stmts.remove(i + 1);
-            // Don't advance `i` — the freshly rewritten stmt is a
-            // single VariableDecl/Assign; the next pair starts at
-            // (i, i+1) just like before, and a shape miss there will
-            // bump `i` normally.
+            // The merged statement's init is now `Call(abs, …)`, never a
+            // top-level `Mod`, so it can never re-match as an intro — the
+            // `i += 1` below moves on to the next window with no rewrite lost.
         }
         i += 1;
     }

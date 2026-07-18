@@ -32,11 +32,15 @@
 //! over-approximations: a body classified `None` / `ArgMemRead` /
 //! `ReadOnly` provably performs no more than the named effect.
 //!
-//! `no_free` is set when the body holds no `Free` statement and no
-//! `HeapShared` / `HeapOwned` drop site.
-//!
-//! `no_sync` is set when the body holds no `Synchronized` block and
-//! no spawn (a future flag — `synchronized` is the only signal).
+//! `no_free` / `no_sync` are claimed only for a body with **no observed
+//! side effect at all**. Every freeing operation (`Free`, and the
+//! drop-insertion `Drop*` / `Free*` statements) and every synchronising
+//! operation (`Synchronized`, and an atomic `Refcount{Inc,Dec}` expression)
+//! sets `observed_side_effect`, so gating on it keeps the pass from claiming
+//! `nofree` on a field-freeing destructor (a use-after-free the optimiser
+//! would be free to introduce) or `nosync` on a thread-shared atomic refcount
+//! (a racy reorder). A side-effecting body simply loses the two flags — the
+//! memory-safe direction.
 //!
 //! [`HirExpr::is_pure_arith_leaf`]: axle_hir::HirExpr::is_pure_arith_leaf
 //! [`HirExpr::is_read_only_expr`]: axle_hir::HirExpr::is_read_only_expr
@@ -80,8 +84,19 @@ fn classify_function(f: &HirFunction) -> PurityInfo {
     };
     PurityInfo {
         memory_effect,
-        no_free: !walker.has_free,
-        no_sync: !walker.has_sync,
+        // `no_free` / `no_sync` are claimed ONLY for a body with no observed
+        // side effect at all. Drop-insertion and refcount-balance run before
+        // this analysis, so a freeing body carries a `Drop*` / `Free*`
+        // statement and a thread-shared body an atomic `Refcount{Inc,Dec}`
+        // expression — both land in `observed_side_effect`. Gating on it (not
+        // on the narrow `has_free` / `has_sync` signals alone, which catch only
+        // the legacy `Free` / `Synchronized` shapes) keeps the pass from
+        // claiming `nofree` on a destructor that frees its fields (→ LLVM
+        // treats freed pre-call memory as live → use-after-free) or `nosync` on
+        // an atomic refcount (→ the atomic is reordered → racy refcount). The
+        // direction is safe: a side-effecting body merely loses the attribute.
+        no_free: !walker.observed_side_effect && !walker.has_free,
+        no_sync: !walker.observed_side_effect && !walker.has_sync,
     }
 }
 
