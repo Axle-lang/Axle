@@ -57,7 +57,7 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         analysis!(
             "call_effects",
             call_effects::run,
-            requires = &["tail_call"],
+            requires = &["tail_call", "may_throw"],
             flips = call_effects
         ),
         // Per-fn purity classification — drives `memory(none)`.

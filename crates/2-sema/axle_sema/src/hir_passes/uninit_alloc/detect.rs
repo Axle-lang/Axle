@@ -12,7 +12,8 @@ use axle_hir::{
 use crate::hir_analyses::alloc_routing::array_repeat_freed_when_uninit;
 
 use super::local_uses::{
-    block_can_divert, expr_references_local, stmt_references_local, stmts_mutate_local,
+    block_can_divert, expr_mutates_local, expr_references_local, stmt_references_local,
+    stmts_mutate_local,
 };
 
 /// Match `let local : T = T[N](0)` (zero-byte fill, literal count).
@@ -133,6 +134,14 @@ pub(super) fn for_loop_writes_all(stmt: &HirStmt, local: LocalId, count: i64) ->
     }
     if let Some(tail) = &body.result {
         if expr_references_local(tail, local) {
+            return false;
+        }
+        // The induction-mutation guard above scans only `body.stmts`; a
+        // tail `result` (a block's last expression with no trailing `;`)
+        // sits outside it, so an `idx = …` / `idx++` parked there would
+        // otherwise slip past and break the "each index visited once"
+        // proof — leaving skipped elements as raw heap bytes.
+        if expr_mutates_local(tail, idx_local) {
             return false;
         }
     }

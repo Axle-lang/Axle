@@ -181,3 +181,18 @@ pub(super) fn stmts_mutate_local(stmts: &[HirStmt], local: LocalId) -> bool {
     }
     f.found
 }
+
+/// `true` when `expr` mutates `local` — the expression-level sibling of
+/// [`stmts_mutate_local`], for a block's tail `result` value (which lives
+/// outside `body.stmts`). A for-of body whose tail expression rewrites the
+/// induction index (`idx = …` / `idx++` / `&idx`) breaks the same
+/// exhaustive-cover proof `stmts_mutate_local` guards, so it must reject
+/// the elision just as a statement-position mutation does.
+pub(super) fn expr_mutates_local(expr: &HirExpr, local: LocalId) -> bool {
+    let mut f = LocalMutationFinder {
+        target: local,
+        found: false,
+    };
+    f.visit_expr(expr);
+    f.found
+}

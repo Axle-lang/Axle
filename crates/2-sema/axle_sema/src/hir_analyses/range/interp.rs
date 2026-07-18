@@ -152,10 +152,15 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
         }
         HirStmtKind::Block(b) => exec_block(ctx, b, env, stamp),
         HirStmtKind::Defer(inner) => {
-            // A deferred statement runs at scope exit; its writes are not
-            // ordered here, so stamp its body but discard the env effect
-            // (keeping the pre-defer environment — conservative).
-            let _ = exec_stmt(ctx, inner, env.clone(), stamp);
+            // A deferred statement runs at scope exit, reading whatever the
+            // locals hold *then* — not at this textual point. The environment
+            // captured here is stale (a local the deferred index depends on
+            // may be reassigned after this statement and before scope exit),
+            // so an index proven in-bounds against it could be out-of-bounds
+            // at the real execution. Walk with `stamp = false` so nothing
+            // inside the defer body is elided (its env effect is discarded
+            // regardless); the safe direction is to keep every guard.
+            let _ = exec_stmt(ctx, inner, env.clone(), false);
             env
         }
         // Compiler-inserted releases and control markers carry no user

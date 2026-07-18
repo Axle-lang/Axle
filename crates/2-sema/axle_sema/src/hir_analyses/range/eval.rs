@@ -79,17 +79,19 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             let l = eval(ctx, env, &mut b.lhs, stamp);
             let r = eval(ctx, env, &mut b.rhs, stamp);
             match b.op {
-                // `x & maskLit` / `maskLit & x`: a non-negative constant
-                // mask bounds the result to `[0, mask]`.
-                BitOp::And => {
-                    if let Some(m) = b.rhs.as_int_literal() {
-                        l.and_mask(m as i128)
-                    } else if let Some(m) = b.lhs.as_int_literal() {
-                        r.and_mask(m as i128)
-                    } else {
-                        Interval::top()
-                    }
-                }
+                // `x & maskLit` / `maskLit & x`: only a **non-negative**
+                // constant mask bounds the result to `[0, mask]`. A negative
+                // mask (sign bit set, e.g. `x & -8`) leaves the high bits
+                // through, so `[0, mask]` is nonsensical (an inverted range);
+                // fall back to ⊤. This mirrors the `m >= 0` guard the
+                // `ThresholdCollector` already applies to the same op, so the
+                // two never disagree — the safe direction, since an inverted
+                // interval could vacuously "fit" an index and wrongly elide it.
+                BitOp::And => match (b.rhs.as_int_literal(), b.lhs.as_int_literal()) {
+                    (Some(m), _) if m >= 0 => l.and_mask(m as i128),
+                    (_, Some(m)) if m >= 0 => r.and_mask(m as i128),
+                    _ => Interval::top(),
+                },
                 // `x << k` is `x * 2^k`, which wraps: bound it only when the
                 // shifted interval still fits the result type.
                 BitOp::Shl => match b.rhs.as_int_literal() {
