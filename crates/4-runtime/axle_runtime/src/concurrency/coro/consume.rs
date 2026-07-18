@@ -12,7 +12,7 @@
 //! because it is also called from `axle_coro_create`'s re-entry guard path.
 
 use axle_common::lang::exception_name as exception_class_name;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use crate::coro_round::run_one_round;
 use crate::coro_scheduler::{capture_pending, park_idle, park_idle_until};
@@ -94,10 +94,15 @@ pub(super) fn try_consume_raw(handle: i64) -> ConsumeRaw {
                 // a coroutine's own throw, so the deferred-restash contract
                 // stays uniform across entry kinds.
                 crate::marshal::raise(&class, &message);
-                return ConsumeRaw::Exception(
-                    capture_pending()
-                        .expect("marshal::raise just armed this thread's exception slot"),
-                );
+                return match capture_pending() {
+                    Some(exc) => ConsumeRaw::Exception(exc),
+                    // `raise` arms the slot only for a class the codegen
+                    // registry knows; an offload closure that named an
+                    // unregistered class leaves it un-armed. Surface the raw
+                    // result rather than panic across the `extern "C"` await
+                    // boundary (CONV-023).
+                    None => ConsumeRaw::Value(outcome.result),
+                };
             }
             ConsumeRaw::Value(outcome.result)
         }
@@ -194,7 +199,7 @@ pub unsafe extern "C" fn axle_coro_await(handle: i64) -> i64 {
 /// Same contract as [`axle_coro_await`].
 #[no_mangle]
 pub unsafe extern "C" fn axle_future_wait_for(handle: i64, ms: i64) -> bool {
-    let deadline = Instant::now() + Duration::from_millis(ms.max(0) as u64);
+    let deadline = super::saturating_deadline(ms);
     loop {
         if super::axle_future_is_done(handle) {
             return true;

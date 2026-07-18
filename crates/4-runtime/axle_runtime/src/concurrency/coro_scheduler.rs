@@ -90,9 +90,20 @@ fn is_known_not_ready(ready: &Option<HashMap<i64, bool>>, id: i64) -> bool {
 /// Must run with NO task-table lock held (the syscall inside
 /// `try_complete` must not be serialised behind it).
 pub(crate) fn settle_io(mut io: Box<dyn crate::coro::IoPollable>) -> TaskEntry {
-    match io.try_complete() {
-        Some(result) => capture_done(result),
-        None => TaskEntry::Io(io),
+    // `try_complete` runs stdlib-native poll code across the `extern "C"` await
+    // boundary; it is expected to `raise`, never unwind. Catch a stray panic
+    // and funnel it into a settled exception rather than let it cross the
+    // boundary (UB), mirroring `settle_io`'s ordinary raise capture.
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| io.try_complete())) {
+        Ok(Some(result)) => capture_done(result),
+        Ok(None) => TaskEntry::Io(io),
+        Err(_) => {
+            crate::marshal::raise(
+                axle_common::lang::exception_name::ILLEGAL_STATE,
+                "async IO completion panicked",
+            );
+            capture_done(0)
+        }
     }
 }
 

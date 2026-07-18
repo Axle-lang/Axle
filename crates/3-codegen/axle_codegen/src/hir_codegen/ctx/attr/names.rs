@@ -39,3 +39,7 @@ pub const ALLOC_FAMILY_MALLOC: &str = "malloc";
 pub const ALLOC_FAMILY_AXLE_HUGE: &str = "axle_huge";
 pub const ALLOC_FAMILY_AXLE_SHARED: &str = "axle_shared";
 pub const ALLOC_FAMILY_AXLE_ARENA: &str = "axle_arena";
+/// Coroutine-frame allocator family (`axle_spawn_args_alloc` /
+/// `axle_spawn_args_free`) — distinct from every heap family so LLVM never
+/// pairs a frame allocation with `free` / `axle_shared_free`.
+pub const ALLOC_FAMILY_AXLE_FRAME: &str = "axle_frame";

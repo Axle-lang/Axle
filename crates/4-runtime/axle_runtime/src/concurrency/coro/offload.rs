@@ -144,6 +144,11 @@ impl Pool {
             shutdown: AtomicBool::new(false),
             in_flight: AtomicUsize::new(0),
         });
+        // The workers below are real OS threads. Latch the multi-threading
+        // flag BEFORE any of them can run, so the single-threaded fast paths
+        // (`handles::with_mut`, the thread-local `frame_pool`) take the
+        // synchronised path from the first offloaded operation onwards.
+        crate::thread::mark_threads_spawned();
         let handles = (0..size)
             .map(|i| {
                 let p = pool.clone();

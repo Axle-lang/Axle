@@ -231,13 +231,19 @@ unsafe fn alloc_raw_i64_array(values: &[i64]) -> *mut u8 {
     // `checked_add` guards the header term defensively and refuses rather than
     // wrapping to an undersized allocation.
     let Some(total) = header.checked_add(data) else {
-        return std::ptr::null_mut();
+        // Returning null would hand codegen a pointer it dereferences
+        // unconditionally; abort deterministically like `axle_spawn_args_alloc`.
+        crate::diag::abort_with_diag(format_args!(
+            "Axle runtime: join result array size overflow ({header} + {data} bytes)"
+        ))
     };
     // SAFETY: `libc::malloc` with a non-zero size; the header + data bytes
     // are fully initialised below before any reader can observe them.
     let base = unsafe { libc::malloc(total) as *mut u8 };
     if base.is_null() {
-        return std::ptr::null_mut();
+        crate::diag::abort_with_diag(format_args!(
+            "Axle runtime: join result array allocation failed ({total} bytes, OOM)"
+        ))
     }
     // SAFETY: `base` is a fresh `total`-byte allocation; `cap`/`len` each
     // write one in-bounds `i64` word at their SSOT-derived offset, and the

@@ -102,7 +102,18 @@ fn check_spawn_borrow_capture(ctx: &mut LowerCtx, inner: &HirExpr) {
         _ => return,
     };
     for arg in args {
-        if let HirExprKind::AddrOf(addr_inner) = &arg.kind {
+        flag_borrowed_caller_locals(ctx, arg);
+    }
+}
+
+/// Recursively flag any `&local` / `&param` reaching a `spawn` argument.
+/// Descends through a nested call **only when that call itself returns a
+/// borrow** (`g(&x)` typed `Borrow<T>` propagates its borrow into the value
+/// handed to `spawn`); a call returning an owned value consumes its args'
+/// borrows before the thread starts, so it is safe and not descended into.
+fn flag_borrowed_caller_locals(ctx: &mut LowerCtx, arg: &HirExpr) {
+    match &arg.kind {
+        HirExprKind::AddrOf(addr_inner) => {
             let name = match &addr_inner.kind {
                 HirExprKind::Local(id) => ctx
                     .fn_ctx
@@ -116,6 +127,12 @@ fn check_spawn_borrow_capture(ctx: &mut LowerCtx, inner: &HirExpr) {
             };
             ctx.err(SemanticError::spawn_borrows_caller_local(&name, arg.span));
         }
+        HirExprKind::Call(c) if matches!(arg.ty, HirType::Borrow(_)) => {
+            for nested in &c.args {
+                flag_borrowed_caller_locals(ctx, nested);
+            }
+        }
+        _ => {}
     }
 }
 
