@@ -14,6 +14,7 @@ use axle_ast::declaration::{UseDecl, UseItem, UseTree};
 use axle_ast::{
     Annotation, AnnotationArg, Declaration, DeclarationKind, FunctionDecl, GenericParam,
     Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl, Visibility,
+    SELF_RECEIVER_NAME,
 };
 
 /// Lower one declaration: its annotations, then its `pub` marker, then
@@ -149,9 +150,6 @@ fn param_doc(p: &Parameter) -> Doc {
         type_str(&p.param_type)
     ))
 }
-
-/// The parser-side name of the method receiver keyword (`self`).
-const SELF_RECEIVER_NAME: &str = "self";
 
 /// The `mut ` / `own ` prefix that precedes a by-value or mutable-borrow
 /// parameter name; the empty string for a plain borrow.
