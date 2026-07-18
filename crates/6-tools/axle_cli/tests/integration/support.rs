@@ -10,13 +10,24 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub(crate) fn workspace_root() -> PathBuf {
-    // CARGO_MANIFEST_DIR is crates/6-tools/axle_cli, go up two levels to workspace root
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf()
+    // Walk up from this crate's manifest to the ancestor whose Cargo.toml
+    // declares `[workspace]`. Depth-agnostic, so it survives the crate's
+    // nesting under crates/ (e.g. crates/6-tools/axle_cli) instead of
+    // hard-coding a `.parent()` count that a reorganisation silently breaks.
+    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    loop {
+        if fs::read_to_string(dir.join("Cargo.toml"))
+            .map(|s| s.contains("[workspace]"))
+            .unwrap_or(false)
+        {
+            return dir;
+        }
+        assert!(
+            dir.pop(),
+            "workspace root (a Cargo.toml with [workspace]) not found above {}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+    }
 }
 
 /// Recursively collect all .axle files from a directory

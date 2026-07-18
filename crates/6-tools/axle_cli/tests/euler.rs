@@ -25,12 +25,19 @@ use std::process::Command;
 type ProblemOutcome = Result<(String, u128, u128), String>;
 
 fn workspace_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf()
+    // Depth-agnostic: walk up to the ancestor whose Cargo.toml declares
+    // `[workspace]`, so the crate's nesting under crates/ can change without
+    // breaking a hard-coded `.parent()` count.
+    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    loop {
+        if fs::read_to_string(dir.join("Cargo.toml"))
+            .map(|s| s.contains("[workspace]"))
+            .unwrap_or(false)
+        {
+            return dir;
+        }
+        assert!(dir.pop(), "workspace root not found");
+    }
 }
 
 fn problems_dir() -> PathBuf {
