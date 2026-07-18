@@ -39,27 +39,44 @@ pub(in crate::hir_codegen) fn const_int_div_strength_reduce<'ctx, 'hir>(
     r: IntValue<'ctx>,
     signed: bool,
 ) -> Result<Option<IntValue<'ctx>>, CodegenError> {
-    let Some(c) = r.get_sign_extended_constant() else {
-        return Ok(None);
-    };
     let ty = l.get_type();
     let width = ty.get_bit_width();
 
-    // Positive power of two → shift sequence.
+    // Unsigned: only a power-of-two divisor reduces (to `lshr` / `and`
+    // mask). Read the divisor *unsigned* — a high-bit-set power of two
+    // (`u8` 128, `u16` 32768, `u64` 2^63) is a genuine `2^k`, but its
+    // sign-extended i64 is negative and would fail the `>= 2` test,
+    // needlessly keeping the hardware `udiv`.
+    if !signed {
+        let Some(u) = r.get_zero_extended_constant() else {
+            return Ok(None);
+        };
+        if u < 2 || !u.is_power_of_two() {
+            return Ok(None);
+        }
+        let k = u.trailing_zeros();
+        let k_c = ty.const_int(u64::from(k), false);
+        let out = match op {
+            ArithOp::Div => cg.ir().right_shift(l, k_c, false, labels::LL_LSHR)?,
+            ArithOp::Mod => {
+                let mask = ty.const_int(u - 1, false);
+                cg.ir().and(l, mask, labels::LL_AND)?
+            }
+            _ => return Ok(None),
+        };
+        return Ok(Some(out));
+    }
+
+    // Signed from here: the divisor's signed value drives both the
+    // power-of-two sign-bias form and the magic-multiply fallback.
+    let Some(c) = r.get_sign_extended_constant() else {
+        return Ok(None);
+    };
+
+    // Positive power of two → sign-biased shift sequence.
     if c >= 2 && (c as u64).is_power_of_two() {
         let k = (c as u64).trailing_zeros();
         let k_c = ty.const_int(u64::from(k), false);
-        if !signed {
-            let out = match op {
-                ArithOp::Div => cg.ir().right_shift(l, k_c, false, labels::LL_LSHR)?,
-                ArithOp::Mod => {
-                    let mask = ty.const_int((c as u64) - 1, false);
-                    cg.ir().and(l, mask, labels::LL_AND)?
-                }
-                _ => return Ok(None),
-            };
-            return Ok(Some(out));
-        }
         let wm1 = ty.const_int(u64::from(width - 1), false);
         let wmk = ty.const_int(u64::from(width - k), false);
         let sign = cg.ir().right_shift(l, wm1, true, labels::LL_ASHR)?;
@@ -82,7 +99,7 @@ pub(in crate::hir_codegen) fn const_int_div_strength_reduce<'ctx, 'hir>(
     // `x ⊘ C ≡ truncᵢₙ(sextᵢ₆₄(x) ⊘ C)` — sign-extension preserves the value,
     // and the i64 quotient/remainder of an iN-range dividend fits back in iN
     // (`C ∉ {−1,0,1}` rules out the one overflowing quotient, `iN::MIN / −1`).
-    if !signed || c == 0 || c == 1 || c == -1 {
+    if c == 0 || c == 1 || c == -1 {
         return Ok(None);
     }
     if width == 64 {

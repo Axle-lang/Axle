@@ -238,9 +238,8 @@ pub(super) fn build_join_resume<'ctx, 'hir>(
     // is the element-0 pointer of a fresh `i64[count]` buffer built by
     // `axle_join_take_raw`.
     let raw_gep = unsafe {
-        cg.mcg
-            .builder
-            .build_gep(i64_ty, raw_ptr, &[jv], labels::LL_JOIN_RESUME_RAW_GEP)?
+        cg.ir()
+            .gep_in_bounds(i64_ty, raw_ptr, &[jv], labels::LL_JOIN_RESUME_RAW_GEP)?
     };
     let raw_elem = expect_int(
         cg.ir()
@@ -252,7 +251,7 @@ pub(super) fn build_join_resume<'ctx, 'hir>(
     // SAFETY: `jv` is bounded by the same guard; `result_ptr` is the
     // element-0 pointer of the freshly allocated `T[count]` buffer.
     let dst_gep = unsafe {
-        cg.mcg.builder.build_gep(
+        cg.ir().gep_in_bounds(
             elem_storage_ty,
             result_ptr,
             &[jv],

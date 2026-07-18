@@ -65,12 +65,16 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
         .get(cc.resume.0 as usize)
         .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
     let owned_str_fields = hir_fn.async_owned_string_fields.clone();
-    // A `Future<string>` coroutine returns an owned `AxleString` pointer as
-    // its result; the async fn's logical element type (`return_type`, kept
-    // distinct from the `i64` resume ABI in `effective_return_type`) is the
-    // stamped source of truth. The runtime frees it on `cancel` of a resolved
-    // future (a normal `await` consumes it) — see `axle_future_cancel`.
-    let result_owns_string = matches!(hir_fn.return_type, axle_hir::HirType::String);
+    // A `Future<string>` (or `Future<string | null>`) coroutine returns an
+    // owned `AxleString` pointer as its result; the async fn's logical element
+    // type (`return_type`, kept distinct from the `i64` resume ABI in
+    // `effective_return_type`) is the stamped source of truth. `peel_nullable`
+    // strips the `T | null` layer so a resolved-non-null `Future<string|null>`
+    // result is still freed on `cancel` (`axle_string_free` is null-safe, so a
+    // resolved-null result frees harmlessly) instead of leaking. The runtime
+    // frees it on `cancel` of a resolved future (a normal `await` consumes it)
+    // — see `axle_future_cancel`.
+    let result_owns_string = matches!(hir_fn.return_type.peel_nullable(), axle_hir::HirType::String);
     let null_ptr = ptr_ty.const_null();
     for &idx in &owned_str_fields {
         let gep = cg

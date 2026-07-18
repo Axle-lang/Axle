@@ -244,12 +244,11 @@ fn store_slot<'ctx, 'hir>(
     // SAFETY: `idx` is the write cursor, kept in `0..total` by construction
     // (`total` is the summed segment length the buffer was allocated for),
     // and `buffer_ptr` is the element-0 user pointer of that buffer — so a
-    // single-index GEP addresses an in-bounds slot; `build_gep` emits a
+    // single-index GEP addresses an in-bounds slot; the emitted GEP is a
     // non-dereferencing address computation.
     let gep = unsafe {
-        cg.mcg
-            .builder
-            .build_gep(elem_storage_ty, buffer_ptr, &[idx], label)?
+        cg.ir()
+            .gep_in_bounds(elem_storage_ty, buffer_ptr, &[idx], label)?
     };
     cg.ir().store(gep, v)?;
     Ok(())
@@ -297,9 +296,8 @@ fn copy_spread<'ctx, 'hir>(
     // is the element-0 pointer of the spread source, so the load is
     // in-bounds.
     let src_gep = unsafe {
-        cg.mcg
-            .builder
-            .build_gep(elem_storage_ty, src_ptr, &[jv], labels::LL_CONCAT_SRC_GEP)?
+        cg.ir()
+            .gep_in_bounds(elem_storage_ty, src_ptr, &[jv], labels::LL_CONCAT_SRC_GEP)?
     };
     let elem = cg
         .ir()
