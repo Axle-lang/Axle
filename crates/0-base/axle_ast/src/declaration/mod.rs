@@ -4,7 +4,7 @@
 //! The `Declaration` struct carries span, id, and annotations.
 //! Every concrete shape lives in a thematic submodule:
 //! [`function`], [`variable`], [`struct_decl`], [`class`],
-//! [`trait`], [`enum_decl`], [`type_alias`], [`use_decl`],
+//! [`trait_decl`], [`enum_decl`], [`type_alias`], [`use_decl`],
 //! [`annotation`].
 
 mod annotation;
@@ -23,7 +23,7 @@ mod tests;
 pub use annotation::{Annotation, AnnotationArg};
 pub use class::{ClassDecl, ClassMember, ConstructorDecl, WhenBlock};
 pub use enum_decl::{EnumDecl, EnumVariant};
-pub use function::{FunctionDecl, GenericParam, Parameter};
+pub use function::{FunctionDecl, GenericParam, Parameter, ReceiverKind, SELF_RECEIVER_NAME};
 pub use struct_decl::{StructDecl, StructField};
 pub use trait_decl::{ImplSelfBody, ImplSelfBranch, TraitDecl, TraitMethod, TypePattern};
 pub use type_alias::TypeAliasDecl;
@@ -103,8 +103,6 @@ pub enum DeclarationKind {
 
     /// class Name extends Base implements I1, I2 { members }
     Class(ClassDecl),
-
-    /// trait Name { methods }
 
     /// trait Name<...> : Super { method signatures + defaults }
     Trait(TraitDecl),

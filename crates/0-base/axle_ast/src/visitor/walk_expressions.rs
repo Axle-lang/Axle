@@ -139,6 +139,12 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
             for arm in arms {
                 use super::walk_pattern;
                 walk_pattern(visitor, &arm.pattern);
+                // The guard (`pat if cond => body`) runs after the pattern
+                // binds and before the body; its condition is a real
+                // sub-expression a pass must see, so descend into it.
+                if let Some(guard) = &arm.guard {
+                    walk_expression(visitor, guard);
+                }
                 walk_expression(visitor, &arm.body);
             }
         }
@@ -994,6 +1000,37 @@ mod tests {
                 "e:x".to_string(),
                 "e:1".to_string(), // arm pattern's literal expression
                 "e:2".to_string(), // arm body
+            ]
+        );
+    }
+
+    /// A guarded arm's condition is a real sub-expression. This proves the
+    /// walk descends into it between the pattern and the body — deleting the
+    /// `if let Some(guard)` descent in `walk_expression` turns this red.
+    #[test]
+    fn test_walk_expression_match_guarded_arm_visits_pattern_guard_then_body() {
+        let expr = Expression::new(
+            ExpressionKind::Match {
+                value: Box::new(ident("x")),
+                arms: vec![crate::statement::MatchArm {
+                    pattern: Pattern::Binding("n".to_string()),
+                    guard: Some(ident("cond")),
+                    body: int(2),
+                    span: Span::new(0, 1),
+                }],
+            },
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec![
+                "e:?".to_string(),
+                "e:x".to_string(),
+                "e:cond".to_string(), // arm guard condition
+                "e:2".to_string(),    // arm body
             ]
         );
     }
