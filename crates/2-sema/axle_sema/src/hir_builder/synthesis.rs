@@ -336,13 +336,24 @@ pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
     ));
     // Snapshot the names so we can iterate without holding a
     // borrow on `ctx.stdlib_meta`.
-    let free_fns: Vec<String> = ctx
+    //
+    // Sort before synthesising: `stdlib_class::synthesize` mints a
+    // `TypeId` via `program.push_type` in call order, and a class's
+    // `TypeId.0` is the numeric class-id codegen stamps into the RTTI
+    // slot and the exception name→id registry. `PreludeSpec.free_functions`
+    // is a `HashMap`, whose key-iteration order varies process-to-process
+    // (a fresh `RandomState` seed per build). Left unsorted, two builds of
+    // the same source assign different class-ids — an ABI hazard the moment
+    // a precompiled module's frozen ids meet a separately-compiled one.
+    // The lexicographic key order is stable and reproducible.
+    let mut free_fns: Vec<String> = ctx
         .stdlib_meta
         .prelude
         .free_functions
         .keys()
         .cloned()
         .collect();
+    free_fns.sort_unstable();
     for name in free_fns {
         stdlib_class::synthesize(ctx, &name, span);
     }
@@ -353,14 +364,117 @@ pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
     // is enough to make it reachable bare-name AND give its
     // builtin-named methods (print / println / …) the typed-
     // variadic dispatch path.
-    let builtin_classes: Vec<String> = ctx
+    // Sorted for the same reason as `free_fns` above: a builtin class's
+    // methods carry `throws` clauses that transitively synthesise the
+    // exception hierarchy, so this iteration order seeds the class-ids of
+    // `IOException` / `ParseException` / … . `HashMap` key order is
+    // process-random; the lexicographic order keeps the ids reproducible.
+    let mut builtin_classes: Vec<String> = ctx
         .stdlib_meta
         .prelude
         .builtin_classes
         .keys()
         .cloned()
         .collect();
+    builtin_classes.sort_unstable();
     for name in builtin_classes {
         stdlib_class::synthesize(ctx, &name, span);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_hir::stdlib_metadata::{HirClassExport, HirModuleExport, StdlibMetadata, StdlibModule};
+
+    const MODULE: &str = "std/probe";
+
+    /// Metadata exposing `names` as plain (non-exception, field-less,
+    /// method-less) builtin classes, with `builtin_classes` populated in
+    /// `insertion` order — the order a `HashMap` would iterate under one
+    /// process seed. Each class mints exactly one `TypeId` when
+    /// synthesised (no base / trait / field recursion), so the resulting
+    /// id order is a direct readout of the synthesis call order.
+    fn builtin_meta(names: &[&str], insertion: &[&str]) -> StdlibMetadata {
+        let mut m = StdlibMetadata::empty();
+        let classes = names
+            .iter()
+            .map(|n| HirClassExport {
+                name: (*n).into(),
+                ..Default::default()
+            })
+            .collect();
+        m.modules.push(StdlibModule {
+            path: MODULE.into(),
+            hir: HirModuleExport {
+                types: vec![],
+                functions: vec![],
+                classes,
+                traits: vec![],
+            },
+        });
+        for n in insertion {
+            m.prelude
+                .builtin_classes
+                .insert((*n).into(), MODULE.into());
+        }
+        m
+    }
+
+    /// Map each synthesised class name to the `TypeId.0` it was assigned.
+    fn synth_ids(meta: StdlibMetadata, names: &[&str]) -> Vec<(String, u32)> {
+        let mut ctx = LowerCtx::with_stdlib_metadata(meta);
+        synthesize_prelude(&mut ctx);
+        names
+            .iter()
+            .map(|n| {
+                let id = ctx
+                    .naming
+                    .ids
+                    .lookup_type(n)
+                    .expect("every builtin class in the prelude is synthesised");
+                ((*n).to_string(), id.0)
+            })
+            .collect()
+    }
+
+    /// A class's `TypeId.0` is the numeric class-id codegen stamps into
+    /// the RTTI slot and the exception name→id registry, so the synthesis
+    /// order must not depend on `HashMap` seed. Inserting the prelude
+    /// entries in reverse order must still assign ids in lexicographic
+    /// name order — i.e. sorting the classes by their assigned id
+    /// reproduces the sorted-name sequence. Without the `sort_unstable`
+    /// in `synthesize_prelude` the ids follow the `HashMap` iteration
+    /// order and this reverse-insertion case fails.
+    #[test]
+    fn test_synthesize_prelude_builtin_classes_assign_ids_in_sorted_name_order() {
+        let names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo"];
+        let reversed: Vec<&str> = names.iter().rev().copied().collect();
+        let mut pairs = synth_ids(builtin_meta(&names, &reversed), &names);
+        pairs.sort_by_key(|(_, id)| *id);
+        let by_id: Vec<&str> = pairs.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(
+            by_id,
+            names.to_vec(),
+            "class-ids must ascend in lexicographic name order regardless of prelude insertion order"
+        );
+    }
+
+    /// Determinism across two independent constructions: two prelude maps
+    /// holding the same class set in different insertion orders must yield
+    /// an identical name→class-id mapping. This is the ABI-stability
+    /// guarantee — two separate compilations of the same source assign the
+    /// same ids.
+    #[test]
+    fn test_synthesize_prelude_ids_are_insertion_order_independent() {
+        let names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo"];
+        let forward: Vec<&str> = names.to_vec();
+        let reversed: Vec<&str> = names.iter().rev().copied().collect();
+        let a = synth_ids(builtin_meta(&names, &forward), &names);
+        let b = synth_ids(builtin_meta(&names, &reversed), &names);
+        assert_eq!(
+            a, b,
+            "class-id assignment must be independent of prelude insertion order"
+        );
     }
 }
