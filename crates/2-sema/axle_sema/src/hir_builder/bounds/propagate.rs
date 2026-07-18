@@ -7,6 +7,9 @@
 //! - `i < N` / `i <= N` → upper bound on `i`
 //! - `i > N` / `i >= N` → lower bound on `i`
 //! - `a && b` → propagate both sides
+//! - `!cond` → the falsity of `cond` (double-negation re-enters the
+//!   positive path, so the then-branch of `if (!(i < 10))` proves
+//!   `i >= 10`)
 //!
 //! For else-branches the dual entry point
 //! [`propagate_from_negated_condition`] flips each comparison and
@@ -15,7 +18,7 @@
 //! frame to model unions.
 
 use super::{len_key_of, BoundsScope};
-use axle_hir::{CmpOp, HirExpr, HirExprKind, LogicOp};
+use axle_hir::{CmpOp, HirExpr, HirExprKind, LogicOp, UnaryOp};
 
 /// Tighten `scope` based on the truth of `cond`. Idempotent: calling
 /// twice with the same condition is harmless.
@@ -24,6 +27,11 @@ pub(crate) fn propagate_from_condition(cond: &HirExpr, scope: &mut BoundsScope) 
         HirExprKind::LogicBinary(lb) if matches!(lb.op, LogicOp::And) => {
             propagate_from_condition(&lb.lhs, scope);
             propagate_from_condition(&lb.rhs, scope);
+        }
+        // `!(…)` in a then-branch is the falsity of its operand, so
+        // `if (!(i < 10))` re-enters the negated path and proves `i >= 10`.
+        HirExprKind::Unary(u) if matches!(u.op, UnaryOp::LogicalNot) => {
+            propagate_from_negated_condition(&u.operand, scope);
         }
         HirExprKind::CmpBinary(cb) => {
             if let Some((id, op, n)) = local_literal_pair(&cb.lhs, &cb.rhs, cb.op) {
@@ -95,6 +103,11 @@ pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut Bound
         HirExprKind::LogicBinary(lb) if matches!(lb.op, LogicOp::Or) => {
             propagate_from_negated_condition(&lb.lhs, scope);
             propagate_from_negated_condition(&lb.rhs, scope);
+        }
+        // `!(!cond)` ≡ `cond` — the else of `if (!(i >= 10))` proves
+        // `i >= 10` through the positive path.
+        HirExprKind::Unary(u) if matches!(u.op, UnaryOp::LogicalNot) => {
+            propagate_from_condition(&u.operand, scope);
         }
         HirExprKind::CmpBinary(cb) => {
             if let Some((id, op, n)) = local_literal_pair(&cb.lhs, &cb.rhs, cb.op) {
@@ -184,6 +197,18 @@ mod tests {
         )
     }
 
+    fn not(inner: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::Unary(axle_hir::HirUnaryExpr {
+                op: UnaryOp::LogicalNot,
+                operand: Box::new(inner),
+            }),
+        )
+    }
+
     fn cmp(op: CmpOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
@@ -233,6 +258,22 @@ mod tests {
         let r = s.range_of(LocalId::new(0)).unwrap();
         assert_eq!(r.lo, Some(i64::MAX));
         assert_eq!(r.hi, None);
+    }
+
+    #[test]
+    fn not_less_constrains_lo_in_then_branch() {
+        // `if (!(i < 10))` ≡ `i >= 10` → lower bound 10 in the then-branch.
+        let mut s = BoundsScope::new();
+        propagate_from_condition(&not(cmp(CmpOp::Less, local(0), lit(10))), &mut s);
+        assert_eq!(s.range_of(LocalId::new(0)).unwrap().lo, Some(10));
+    }
+
+    #[test]
+    fn double_negation_constrains_hi_in_then_branch() {
+        // `if (!(!(i < 10)))` ≡ `i < 10` → upper bound 10 in the then-branch.
+        let mut s = BoundsScope::new();
+        propagate_from_condition(&not(not(cmp(CmpOp::Less, local(0), lit(10)))), &mut s);
+        assert_eq!(s.range_of(LocalId::new(0)).unwrap().hi, Some(10));
     }
 
     #[test]

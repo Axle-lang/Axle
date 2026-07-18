@@ -7,10 +7,11 @@
 //! `MallocArray`, `StructInit`) so later passes can reason about
 //! ownership directly from the HIR shape.
 //!
-//! As with calls, the `TypeId` for the allocated type is a
-//! placeholder until the type table on `HirProgram` is populated —
-//! the children of the expression are still walked so their type
-//! info propagates.
+//! The allocated type is resolved to its concrete `TypeId` here (via
+//! the naming table, or `stdlib_class::try_instantiate` for a generic
+//! `new Foo<T>(…)`). On an unresolved name the argument subtree is
+//! still walked for its own diagnostics before an `HirExpr::Error`
+//! placeholder is returned.
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

@@ -213,7 +213,11 @@ pub(crate) fn convert_struct_method(
     decl: &AstFunctionDecl,
     span: Span,
 ) -> HirFunction {
-    let is_instance = has_self_receiver(decl);
+    // An explicit `static fn` is an associated function even when the source
+    // spells a `self` receiver: the `!decl.is_static` gate matches the class
+    // lowering exactly, so a `static fn foo(self)` never lowers differently
+    // across class / struct / enum (no divergent bogus receiver injection).
+    let is_instance = has_self_receiver(decl) && !decl.is_static;
     // The receiver is stripped from the user-visible parameter list: an
     // instance method's real arguments start after `self`.
     let user_params: &[axle_ast::declaration::Parameter] = if is_instance {
@@ -264,7 +268,11 @@ pub(crate) fn convert_enum_method(
     decl: &AstFunctionDecl,
     span: Span,
 ) -> HirFunction {
-    let is_instance = has_self_receiver(decl);
+    // An explicit `static fn` is an associated function even when the source
+    // spells a `self` receiver: the `!decl.is_static` gate matches the class
+    // lowering exactly, so a `static fn foo(self)` never lowers differently
+    // across class / struct / enum (no divergent bogus receiver injection).
+    let is_instance = has_self_receiver(decl) && !decl.is_static;
     // The receiver is stripped from the user-visible parameter list: an
     // instance method's real arguments start after `self`.
     let user_params: &[axle_ast::declaration::Parameter] = if is_instance {

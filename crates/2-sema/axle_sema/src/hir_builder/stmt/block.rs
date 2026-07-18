@@ -27,8 +27,17 @@ pub(crate) fn convert(ctx: &mut LowerCtx, block: &AstBlock) -> HirBlock {
     let (stmts_in, tail_in) = split_trailing_expr(block);
 
     let (stmts, result) = ctx.with_scope(|ctx| {
-        let stmts = lower_stmts_with_dead_code_check(ctx, stmts_in);
-        let result = tail_in.map(|e| convert_expression(ctx, e));
+        let (stmts, terminated) = lower_stmts_with_dead_code_check(ctx, stmts_in);
+        let result = tail_in.map(|e| {
+            // A trailing block-value expression sitting after an
+            // unconditional terminator is just as unreachable as a
+            // punctuated statement would be — `{ return; 42 }` must
+            // flag E0021 exactly like `{ return; 42; }` does.
+            if terminated {
+                ctx.err(SemanticError::unreachable_code(e.span));
+            }
+            convert_expression(ctx, e)
+        });
         (stmts, result)
     });
 
@@ -45,10 +54,14 @@ pub(crate) fn convert(ctx: &mut LowerCtx, block: &AstBlock) -> HirBlock {
 /// the dead tail lets *other* errors (undefined variables, type
 /// mismatches) surface in one compile rather than only after the
 /// user fixes the unreachable warning first.
+///
+/// Returns the lowered statements plus whether an unconditional
+/// terminator fired, so the caller can extend the same E0021 verdict
+/// onto a trailing block-value expression.
 fn lower_stmts_with_dead_code_check(
     ctx: &mut LowerCtx,
     ast_stmts: &[AstStatement],
-) -> Vec<HirStmt> {
+) -> (Vec<HirStmt>, bool) {
     let mut out = Vec::with_capacity(ast_stmts.len());
     let mut terminated = false;
     for ast_stmt in ast_stmts {
@@ -60,7 +73,7 @@ fn lower_stmts_with_dead_code_check(
             terminated = true;
         }
     }
-    out
+    (out, terminated)
 }
 
 /// `true` iff `stmt` unconditionally exits its enclosing block —
@@ -131,6 +144,33 @@ mod tests {
         let b = AstBlock::new(vec![s1, s2], sp());
         let hb = convert(&mut ctx, &b);
         assert_eq!(hb.stmts.len(), 2);
+    }
+
+    #[test]
+    fn trailing_expr_after_terminator_is_unreachable() {
+        // `{ return; 42 }` — the trailing block-value `42` sits after an
+        // unconditional `return`, so it must flag E0021 exactly like the
+        // punctuated `{ return; 42; }` form does.
+        let mut ctx = LowerCtx::new();
+        let ret = Statement::new(StatementKind::Return(None), sp(), NodeId::new(0));
+        let tail = Statement::new(
+            StatementKind::Expression(Expression::new(
+                ExpressionKind::IntLiteral(42),
+                sp(),
+                NodeId::new(0),
+            )),
+            sp(),
+            NodeId::new(0),
+        );
+        let b = AstBlock::new(vec![ret, tail], sp());
+        let _ = convert(&mut ctx, &b);
+        assert!(
+            ctx.errors
+                .iter()
+                .any(|e| e.code == crate::error::ErrorCode::E0021),
+            "a trailing expression after `return` must emit E0021, got {:?}",
+            ctx.errors
+        );
     }
 
     #[test]
