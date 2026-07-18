@@ -101,6 +101,11 @@ pub(super) fn run(program: &mut HirProgram) {
     let may_throw = program.may_throw.clone();
     let mut ids = program.take_node_id_allocator();
     for f in program.iter_user_functions_mut() {
+        // Whole-function aliasing floor: a binding whose address escapes the
+        // loop can be mutated in place by a `*p = …` store the body's write
+        // scan cannot attribute to it (`addr_taken` module docs). Computed
+        // over the whole body before the rewrite borrows it mutably.
+        let addr_taken = crate::hir_passes::addr_taken::collect(&f.body);
         let mut licm = Licm {
             facts: HoistFacts {
                 purity: &purity,
@@ -108,6 +113,7 @@ pub(super) fn run(program: &mut HirProgram) {
             },
             minter: LocalMinter::for_function(f),
             ids: &mut ids,
+            addr_taken,
         };
         licm.rewrite_block(&mut f.body);
         licm.minter.commit_to(f);
@@ -123,6 +129,11 @@ struct Licm<'a> {
     facts: HoistFacts<'a>,
     minter: LocalMinter,
     ids: &'a mut NodeIdAllocator,
+    /// Bindings whose address is taken anywhere in the function. When the
+    /// loop body writes memory, every one of these is folded into the
+    /// variant set — a store through an escaped pointer may have changed it
+    /// even with no syntactic reassignment (see [`crate::hir_passes::addr_taken`]).
+    addr_taken: crate::hir_passes::addr_taken::AddressTaken,
 }
 
 impl HirStmtRewrite for Licm<'_> {
@@ -211,6 +222,13 @@ impl Licm<'_> {
         // whole body: if anything in it writes memory, no read of memory
         // is stable.
         let loads_hoistable = !invariance::body_writes_memory(body, self.facts);
+        // The same memory write can reach an address-taken scalar through an
+        // escaped pointer, changing it with no syntactic reassignment the
+        // dep scan would see. Fold those bindings into the variant set so a
+        // pure-arithmetic init reading one is never hoisted stale.
+        if !loads_hoistable {
+            poison_address_taken(&mut deps, &self.addr_taken);
+        }
         let mut hoisted = drain_hoistable(body, &mut deps, loads_hoistable, self.facts);
         hoisted.extend(invariance::extract_subexprs(
             body,
@@ -255,6 +273,12 @@ impl Licm<'_> {
                 .update
                 .as_ref()
                 .is_some_and(|u| invariance::expr_writes_memory(u, self.facts));
+        // A memory write (body or `update`) may reach an address-taken scalar
+        // through an escaped pointer — fold those bindings into the variant
+        // set so an init reading one is never hoisted stale.
+        if !loads_hoistable {
+            poison_address_taken(&mut deps, &self.addr_taken);
+        }
         let mut hoisted = drain_hoistable(&mut fl.body, &mut deps, loads_hoistable, self.facts);
         hoisted.extend(invariance::extract_subexprs(
             &mut fl.body,
@@ -264,6 +288,16 @@ impl Licm<'_> {
         ));
         hoisted
     }
+}
+
+/// Fold every whole-function address-taken binding into `deps` as variant.
+/// Called once the loop is known to write memory: a store through a pointer
+/// that escaped an enclosing `&x` may then have changed `x` with no
+/// reassignment the dep scan can see, so a pure-arithmetic init reading it
+/// must not be hoisted stale (see [`crate::hir_passes::addr_taken`]).
+fn poison_address_taken(deps: &mut LoopDeps, taken: &crate::hir_passes::addr_taken::AddressTaken) {
+    deps.mutated_locals.extend(taken.locals.iter().copied());
+    deps.mutated_params.extend(taken.params.iter().copied());
 }
 
 /// Partition `body`'s top-level statements into the hoistable invariants
@@ -458,11 +492,24 @@ mod tests {
         purity: &HashMap<FunctionId, PurityInfo>,
         may_throw: &HashSet<FunctionId>,
     ) -> Vec<HirStmt> {
+        run_block_with_facts_and_addr(stmts, purity, may_throw, Default::default())
+    }
+
+    /// [`run_block_with_facts`] with a caller-supplied whole-function
+    /// address-taken set — the B6 aliasing-floor tests need a binding marked
+    /// address-taken in an enclosing scope the scanned block never shows.
+    fn run_block_with_facts_and_addr(
+        stmts: Vec<HirStmt>,
+        purity: &HashMap<FunctionId, PurityInfo>,
+        may_throw: &HashSet<FunctionId>,
+        addr_taken: crate::hir_passes::addr_taken::AddressTaken,
+    ) -> Vec<HirStmt> {
         let mut ids = NodeIdAllocator::new(1000);
         let mut licm = Licm {
             facts: HoistFacts { purity, may_throw },
             minter: LocalMinter::from_seed(1000),
             ids: &mut ids,
+            addr_taken,
         };
         let mut block = HirBlock::new(stmts, Span::new(0, 1));
         licm.rewrite_block(&mut block);
@@ -647,6 +694,71 @@ mod tests {
             call,
         ])]);
         assert_eq!(out.len(), 1, "nothing hoisted, got {out:#?}");
+    }
+
+    /// A store `*p = v` as a standalone statement — the memory-write trigger
+    /// the B6 aliasing-floor tests need in a loop body.
+    fn deref_store_stmt(ptr_local: u32, value: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(deref_store(ptr_local, value)),
+            Span::new(0, 1),
+        )
+    }
+
+    /// B6 regression: `x` (local 0) is address-taken in an enclosing scope,
+    /// so the loop body never shows the `&x`, and the body stores through a
+    /// pointer (`*p = v`). That store may alias `x`, so a pure `let d = x*k`
+    /// reading `x` must NOT be hoisted — its value is not stable across
+    /// iterations. Before the fix, the pure-arith hoist ignored the write and
+    /// lifted a stale product before the loop.
+    #[test]
+    fn test_pure_init_reading_address_taken_local_stays_when_body_stores() {
+        let mut addr = crate::hir_passes::addr_taken::AddressTaken::default();
+        addr.locals.insert(LocalId::new(0));
+        let purity = HashMap::new();
+        let may_throw = HashSet::new();
+        let out = run_block_with_facts_and_addr(
+            vec![while_loop(vec![
+                deref_store_stmt(8, local(7)),
+                let_stmt(5, mul(local(0), local(1))),
+            ])],
+            &purity,
+            &may_throw,
+            addr,
+        );
+        assert_eq!(
+            out.len(),
+            1,
+            "nothing hoisted: x may be aliased by the store"
+        );
+        let HirStmtKind::While(w) = &out[0].kind else {
+            panic!("expected while");
+        };
+        assert_eq!(w.body.stmts.len(), 2, "the store and the let both stay");
+    }
+
+    /// Control: the same body, but `x` is *not* address-taken. The store then
+    /// cannot reach `x`, so the pure product is genuinely invariant and lifts
+    /// out — the aliasing floor bites only when a binding truly escaped.
+    #[test]
+    fn test_pure_init_hoists_when_operand_is_not_address_taken() {
+        let purity = HashMap::new();
+        let may_throw = HashSet::new();
+        let out = run_block_with_facts_and_addr(
+            vec![while_loop(vec![
+                deref_store_stmt(8, local(7)),
+                let_stmt(5, mul(local(0), local(1))),
+            ])],
+            &purity,
+            &may_throw,
+            Default::default(),
+        );
+        assert_eq!(
+            out.len(),
+            2,
+            "the invariant product lifts: no aliasing risk"
+        );
+        assert!(matches!(out[0].kind, HirStmtKind::VariableDecl(_)));
     }
 
     /// A bare local read computes nothing; hoisting it only churns the HIR.

@@ -18,6 +18,18 @@
 //! memset the early-exit path still needs. Class hierarchies (`base` set)
 //! and zero-field types always stay `false` — initialising a base requires
 //! recursing into the base ctor, which the simple pattern doesn't model.
+//!
+//! A constructor that can propagate an exception (`may_throw`, stamped
+//! earlier in the schedule) also stays `false`, whatever its field
+//! coverage. The tally proves each field is written on the *normal*
+//! straight-line path, but a `self.field = <throwing expr>` unwinds
+//! *before* the store lands: on the throw path every field the unwind
+//! skips is still unwritten. Skipping the pre-ctor `memset(self, 0)` then
+//! leaks garbage into those slots, which the unwind path (a destructor
+//! run on the partially-built object) reads as a live value — a
+//! double-free on a `Shared<T>` field. Keeping the memset whenever the
+//! ctor is not proven throw-free is the safe direction: a throw-free ctor
+//! keeps the optimisation, a possibly-throwing one keeps the memset.
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{
@@ -59,7 +71,13 @@ pub(crate) fn run(program: &mut HirProgram) {
             f.ctor_inits_all = false;
             continue;
         }
-        f.ctor_inits_all = body_writes_every_field(&f.body, class, field_count);
+        // `may_throw` (schedule index 0, before this pass at index 7) is
+        // stamped when a `self.field = <throwing expr>` can unwind before
+        // its store lands, leaving that field — and every field the throw
+        // skips — unwritten. Field coverage proves the *normal* path only,
+        // so a possibly-throwing ctor must keep its memset regardless of
+        // coverage; the short-circuit also skips the body walk for it.
+        f.ctor_inits_all = !f.may_throw && body_writes_every_field(&f.body, class, field_count);
     }
 }
 
@@ -342,6 +360,51 @@ mod tests {
         prog.push_function(ctor_with_body(class, body));
         run(&mut prog);
         assert!(!prog.functions[0].ctor_inits_all);
+    }
+
+    /// A ctor that writes every field but can throw mid-body
+    /// (`may_throw`, stamped earlier in the schedule) must NOT be stamped
+    /// total: a throw before a `self.field = <throwing expr>` store lands
+    /// leaves fields unwritten, and skipping the memset then leaks garbage
+    /// the unwind path reads. Coverage alone is not enough — the memset
+    /// must survive. Fails without the `!f.may_throw` guard in `run`.
+    #[test]
+    fn test_ctor_init_may_throw_ctor_stays_false() {
+        let mut prog = HirProgram::new();
+        let class = make_class(&mut prog, 2);
+        let body = HirBlock::new(
+            vec![
+                assign_self_field(class, 0, lit(1)),
+                assign_self_field(class, 1, lit(2)),
+            ],
+            sp(),
+        );
+        let mut f = ctor_with_body(class, body);
+        f.may_throw = true;
+        prog.push_function(f);
+        run(&mut prog);
+        assert!(!prog.functions[0].ctor_inits_all);
+    }
+
+    /// The paired positive control: the same total ctor with `may_throw`
+    /// clear keeps the optimisation, so the guard above narrows exactly to
+    /// the throwing case and never suppresses a throw-free skip.
+    #[test]
+    fn test_ctor_init_throw_free_total_ctor_keeps_skip() {
+        let mut prog = HirProgram::new();
+        let class = make_class(&mut prog, 2);
+        let body = HirBlock::new(
+            vec![
+                assign_self_field(class, 0, lit(1)),
+                assign_self_field(class, 1, lit(2)),
+            ],
+            sp(),
+        );
+        let mut f = ctor_with_body(class, body);
+        f.may_throw = false;
+        prog.push_function(f);
+        run(&mut prog);
+        assert!(prog.functions[0].ctor_inits_all);
     }
 
     /// A ctor's last `self.f = v` carries no trailing `;` in the

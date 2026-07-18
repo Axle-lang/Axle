@@ -272,7 +272,18 @@ impl<'a> ExceptionVisitor<'a> {
         // and the diagnostic display name; the id-chain (codegen-aligned)
         // decides coverage.
         let (id_chain, name_chain) = thrown_chains(self.program, &e.ty);
-        if !self.type_is_throwable(&e.ty) {
+        // A throw site requires an ACTUAL throwable class: peel to a class id
+        // and confirm it derives from a stdlib throwable root. Stricter than the
+        // shared `type_is_throwable` (whose `None => true` exists only for the
+        // catch-target path, so a non-class catch target is not double-reported)
+        // — a pointer-like non-class value (`Shared<i32>`, `Borrow<String>`, an
+        // owned array) clears the upstream `is_pointer_like` throw gate but peels
+        // to `None`; delegating here would wrongly accept it and stamp a
+        // parasitic exception tag (a miscompile).
+        let throwable =
+            e.ty.peel_class_id()
+                .is_some_and(|id| self.program.class_is_throwable(id));
+        if !throwable {
             let name = name_chain.first().cloned().unwrap_or_default();
             self.errors
                 .push(SemanticError::throw_non_exception(&name, e.span));

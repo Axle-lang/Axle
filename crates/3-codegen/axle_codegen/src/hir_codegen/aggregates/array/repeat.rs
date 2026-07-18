@@ -151,7 +151,26 @@ fn array_repeat_headered<'ctx, 'hir>(
     }
     let buffer_ptr = buffer.expect_pointer("array_repeat_headered")?;
     let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&value.ty)?;
-    let count_v = cg.lower_int(count)?;
+    // Fill exactly the slots `malloc_array` allocated by reading the count
+    // back from the buffer's `[capacity|length]` header — never by lowering
+    // `count` a second time. `count` may carry a side effect (`[v; getN()]`):
+    // a second evaluation could observe a larger value than the allocation
+    // sized the buffer for and overrun it. The header length is the i64
+    // element count `malloc_array_core` stored at `ARRAY_LEN_OFFSET`.
+    let len_slot = crate::hir_codegen::mem::header_slot(
+        cg,
+        buffer_ptr,
+        axle_common::limits::ARRAY_LEN_OFFSET,
+        crate::labels::LL_ARR_HDR_LEN_GEP,
+    )?;
+    let count_v = axle_codegen_kernel::expect_int(
+        cg.ir().load(
+            cg.context.i64_type(),
+            len_slot,
+            crate::labels::LL_ARR_HDR_LEN_LOAD,
+        )?,
+        "dynamic-array length header is i64",
+    )?;
     let v_raw = cg.lower_expr(value)?;
     let v = crate::hir_codegen::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
     let fill_byte_v = fill_byte.map(|b| cg.context.i8_type().const_int(b as u64, false));

@@ -12,7 +12,11 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{record_binding_write, HirBlock, HirExpr, HirStmt, LocalId, ParamId};
+use axle_hir::{
+    record_binding_write, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, LocalId, ParamId,
+};
+
+use crate::hir_passes::addr_taken::AddressTaken;
 
 /// Locals / params a position gates against — a value reading any of these
 /// is not stable there, so it is never CSE'd at that position.
@@ -33,7 +37,14 @@ impl WriteWindow {
     /// Scan `block`'s statements in order, recording the first index that
     /// (transitively) writes each binding — a nested `if` / loop that
     /// writes `r` attributes the write to the enclosing top-level index.
-    pub(super) fn build(block: &HirBlock) -> Self {
+    ///
+    /// `addr_taken` closes the enclosing-scope aliasing hole: a statement
+    /// that writes memory (a store through a place, a call, an allocation)
+    /// may reach a binding whose `&x` escaped an outer scope this block never
+    /// shows, so every address-taken binding is marked written at that
+    /// statement's index — a candidate reading one is then not merged across
+    /// the store (see [`crate::hir_passes::addr_taken`]).
+    pub(super) fn build(block: &HirBlock, addr_taken: &AddressTaken) -> Self {
         let mut first_local: HashMap<LocalId, usize> = HashMap::new();
         let mut first_param: HashMap<ParamId, usize> = HashMap::new();
         for (i, stmt) in block.stmts.iter().enumerate() {
@@ -43,6 +54,16 @@ impl WriteWindow {
             }
             for p in w.params {
                 first_param.entry(p).or_insert(i);
+            }
+            // A memory write reachable only through an escaped pointer leaves
+            // no binding target in `w`; poison the address-taken set instead.
+            if !addr_taken.is_empty() && stmt_writes_memory(stmt) {
+                for &l in &addr_taken.locals {
+                    first_local.entry(l).or_insert(i);
+                }
+                for &p in &addr_taken.params {
+                    first_param.entry(p).or_insert(i);
+                }
             }
         }
         Self {
@@ -94,4 +115,50 @@ fn stmt_binding_writes(stmt: &HirStmt) -> BlockWrites {
         locals: w.locals,
         params: w.params,
     }
+}
+
+/// `true` when `stmt`'s subtree can write memory an escaped pointer might
+/// route to an address-taken binding: a store through a place
+/// (`obj.f = …` / `arr[i] = …` / `*p = …`), a call (which may write through
+/// any pointer it was handed, or a global), or an allocation (its
+/// constructor runs arbitrary code). CSE holds no purity facts, so every
+/// call counts — the cost of a false positive is a missed merge, never a
+/// stale value.
+fn stmt_writes_memory(stmt: &HirStmt) -> bool {
+    struct MemWrite {
+        found: bool,
+    }
+    impl MemWrite {
+        fn is_place(lvalue: &HirLValue) -> bool {
+            matches!(
+                lvalue,
+                HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_)
+            )
+        }
+    }
+    impl HirVisit for MemWrite {
+        fn visit_expr(&mut self, e: &HirExpr) {
+            if self.found {
+                return;
+            }
+            self.found = match &e.kind {
+                HirExprKind::Assign(a) => Self::is_place(&a.target),
+                HirExprKind::Compound(c) => Self::is_place(&c.target),
+                HirExprKind::IncDec(d) => Self::is_place(&d.target),
+                HirExprKind::Call(_)
+                | HirExprKind::HeapAlloc(_)
+                | HirExprKind::StackAlloc(_)
+                | HirExprKind::ArenaAlloc(_)
+                | HirExprKind::SharedAlloc(_) => true,
+                _ => false,
+            };
+            if self.found {
+                return;
+            }
+            walk_hir_expr(self, e);
+        }
+    }
+    let mut m = MemWrite { found: false };
+    m.visit_stmt(stmt);
+    m.found
 }

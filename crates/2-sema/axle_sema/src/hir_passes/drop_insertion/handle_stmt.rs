@@ -266,8 +266,21 @@ impl Walker<'_> {
                 // cleanup is registered once (emitted after the loop, not
                 // re-run each turn). The slot holds exactly one statement.
                 if let Some(init) = s.init.take() {
+                    let mut init = *init;
+                    // Mirror `rewrite_block`'s per-statement pre-pass
+                    // (mod.rs): a value-position block in the init
+                    // (`for (let n = match k { …owned… }; …; …)`) hosts owning
+                    // bindings that `handle_stmt` alone never descends into —
+                    // only this pre-walk reaches them and inserts their
+                    // scope-exit cleanup. Without it such a binding is never
+                    // dropped and leaks (memory-safe). The direction is
+                    // add-only: each inner block is rewritten through its own
+                    // pushed scope frame, so cleanup fires exactly on the path
+                    // the binding is allocated on — no free is emitted in
+                    // excess, no double-free.
+                    axle_hir::visitor::rewrite_value_blocks_in_stmt(self, &mut init);
                     let mut scratch = Vec::with_capacity(1);
-                    self.handle_stmt(*init, &mut scratch);
+                    self.handle_stmt(init, &mut scratch);
                     s.init = scratch.into_iter().next().map(Box::new);
                 }
                 // The condition and update expressions run each iteration

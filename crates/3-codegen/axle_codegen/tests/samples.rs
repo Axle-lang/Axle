@@ -4,11 +4,18 @@ use std::fs;
 use std::path::PathBuf;
 
 fn get_samples_dir() -> PathBuf {
+    // A crate lives three deep — `crates/<subsystem>/<crate>` (e.g.
+    // `crates/3-codegen/axle_codegen`) — so three `.parent()` hops reach the
+    // workspace root before joining `tests/samples`. Two hops land on
+    // `crates/`, whose `tests/samples` does not exist: the runner would then
+    // find zero samples and pass vacuously.
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .expect("Failed to get parent")
+        .expect("crate dir has a subsystem parent")
         .parent()
-        .expect("Failed to get parent")
+        .expect("subsystem dir has a crates parent")
+        .parent()
+        .expect("crates dir has a workspace-root parent")
         .join("tests/samples")
 }
 
@@ -34,13 +41,25 @@ fn collect_samples() -> Vec<(String, PathBuf)> {
     let samples_dir = get_samples_dir();
     let mut samples = vec![];
 
-    if !samples_dir.exists() {
-        eprintln!("Samples directory not found: {:?}", samples_dir);
-        return samples;
-    }
+    // A missing directory means the path resolution is wrong (e.g. the crate
+    // depth changed): fail loudly rather than return zero samples and let the
+    // suite pass vacuously — an empty CONV-034 corpus certifies nothing.
+    assert!(
+        samples_dir.exists(),
+        "samples directory {samples_dir:?} does not exist — the runner would \
+         otherwise test zero samples and pass vacuously (CONV-034)"
+    );
 
     collect_samples_recursive(&samples_dir, &mut samples, &samples_dir);
     samples.sort_by(|a, b| a.0.cmp(&b.0));
+    // The corpus is never empty: an empty result means the walk found no
+    // `.axle` under an existing directory (a wrong base), which would again
+    // certify nothing. Fail rather than pass on zero samples (CONV-034).
+    assert!(
+        !samples.is_empty(),
+        "no `.axle` samples found under {samples_dir:?} — the CONV-034 corpus \
+         must not be empty"
+    );
     samples
 }
 

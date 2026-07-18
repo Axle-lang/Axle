@@ -85,6 +85,12 @@ ALLOWLIST=(
     # would cross.
     'crates/2-sema/axle_sema/src/hir_passes/self_tail_call/mod.rs'
     'crates/2-sema/axle_sema/src/hir_passes/self_tail_call/rewrite.rs'
+    # Purity/effect walker: threads `observed_side_effect` / `has_free` /
+    # `has_sync` and deliberately stops at every branch / loop boundary
+    # (any such construct is conservatively impure without descending —
+    # only `synchronized` recurses), the exact boundary the canonical
+    # walk would cross.
+    'crates/2-sema/axle_sema/src/hir_analyses/purity.rs'
 )
 
 found=0

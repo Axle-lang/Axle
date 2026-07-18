@@ -61,6 +61,32 @@ fn ctor_table_key(ctx: &LowerCtx, class_id: TypeId) -> &'static str {
     }
 }
 
+/// Append one HIR parameter per metadata type to `params`, after the
+/// implicit `self` slot the caller has already pushed.
+///
+/// One decision point for the user-argument shape shared by every ctor
+/// synthesiser (native `_new` stub, external `__ctor`, defined empty
+/// ctor): each argument fresh-allocates its `ParamId`, takes the
+/// positional `synthetic_arg_name(i)`, resolves its type through
+/// [`lower_type_ref`], and defaults its ownership. Factored so the three
+/// forms cannot drift on arg naming / id allocation / ownership.
+fn push_ctor_arg_params(
+    ctx: &mut LowerCtx,
+    params: &mut Vec<HirParameter>,
+    param_tys: &[axle_hir::stdlib_metadata::HirTypeRef],
+    span: Span,
+) {
+    for (i, p_ty) in param_tys.iter().enumerate() {
+        params.push(HirParameter::new(
+            ctx.alloc_param_id(),
+            axle_hir::naming::synthetic_arg_name(i),
+            lower_type_ref(ctx, p_ty, span),
+            axle_ast::OwnershipKind::default(),
+            span,
+        ));
+    }
+}
+
 /// Synthesise a constructor for a stdlib handle class that maps
 /// directly to `__axle_stdlib_<module>_<Class>_new(args)`.
 /// Signature is inferred from the `<lowerFirst(name)>New` factory
@@ -113,15 +139,7 @@ pub(super) fn register_synthetic_ctor(
                 None => &[],
             }
         };
-        for (i, p_ty) in param_tys.iter().enumerate() {
-            params.push(HirParameter::new(
-                ctx.alloc_param_id(),
-                axle_hir::naming::synthetic_arg_name(i),
-                lower_type_ref(ctx, p_ty, span),
-                axle_ast::OwnershipKind::default(),
-                span,
-            ));
-        }
+        push_ctor_arg_params(ctx, &mut params, param_tys, span);
         let return_type = HirType::User(class_id);
         let hf =
             build_native_hir_function(ffi_symbol.clone(), params, return_type, Vec::new(), span);
@@ -299,15 +317,7 @@ pub(super) fn register_external_ctor(
         // ctor compiled into `stdlib.bc`. The helper enforces the
         // pointer shape for this non-handle class.
         let mut params = vec![ctor_self_param(ctx, class_id, self_id, span)];
-        for (i, p_ty) in ctor_params_meta.iter().enumerate() {
-            params.push(HirParameter::new(
-                ctx.alloc_param_id(),
-                axle_hir::naming::synthetic_arg_name(i),
-                lower_type_ref(ctx, p_ty, span),
-                axle_ast::OwnershipKind::default(),
-                span,
-            ));
-        }
+        push_ctor_arg_params(ctx, &mut params, ctor_params_meta, span);
         let mut hf = HirFunction {
             id: FunctionId::new(0),
             // Keep the canonical `Class::__ctor` name so
@@ -369,15 +379,7 @@ pub(super) fn register_empty_ctor(
     let fid = with_saved_fn_counters(ctx, |ctx| {
         let self_id = ctx.alloc_param_id();
         let mut params = vec![ctor_self_param(ctx, class_id, self_id, span)];
-        for (i, p_ty) in ctor_params_meta.iter().enumerate() {
-            params.push(HirParameter::new(
-                ctx.alloc_param_id(),
-                axle_hir::naming::synthetic_arg_name(i),
-                lower_type_ref(ctx, p_ty, span),
-                axle_ast::OwnershipKind::default(),
-                span,
-            ));
-        }
+        push_ctor_arg_params(ctx, &mut params, ctor_params_meta, span);
         let hf = HirFunction {
             id: FunctionId::new(0),
             name: axle_hir::naming::ctor_of(class_name),

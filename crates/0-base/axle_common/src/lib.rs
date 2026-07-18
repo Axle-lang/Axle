@@ -16,6 +16,7 @@
 //! [`SourceMap`]: axle_diagnostics::SourceMap
 
 pub mod abi;
+pub mod hashing;
 pub mod id_alloc;
 pub mod lang;
 pub mod limits;

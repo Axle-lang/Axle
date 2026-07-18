@@ -343,6 +343,13 @@ pub enum ErrorCode {
     /// violating its non-null type and segfaulting on teardown. Hint: assign
     /// it on every branch before the constructor returns.
     E0740,
+    /// `ClassName { field: value, ... }` brace-initialisation applied to a
+    /// class (or exception): a class carries a runtime type tag and a
+    /// constructor that brace-init cannot populate, so the object would lower
+    /// to a tag-0 by-value aggregate (breaking `is` / trait dispatch) with any
+    /// omitted non-nullable pointer field left null. Hint: build it with
+    /// `new ClassName(...)`; brace-init is for plain `struct` value types.
+    E0741,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -381,7 +388,7 @@ error_code_wire!(
     E0605, E0606, E0608, E0609, E0700, E0701, E0703, E0705, E0707, E0708, E0710, E0711, E0712,
     E0713, E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725,
     E0726, E0727, E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0735, E0736, E0737, E0738,
-    E0739, E0740,
+    E0739, E0740, E0741,
 );
 
 impl fmt::Display for ErrorCode {
