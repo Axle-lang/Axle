@@ -218,10 +218,15 @@ impl HirVisit for BodyScan {
 /// a hoisted loop body.
 pub(super) fn runs_user_code(target: &axle_hir::HirCallTarget) -> bool {
     use axle_hir::HirCallTarget;
-    !matches!(
-        target,
-        HirCallTarget::Builtin(_) | HirCallTarget::VectorBuiltin { .. }
-    )
+    // Read the effect off the SSOT builtin table rather than the `Builtin`
+    // spelling: the append-only `BUILTINS` table means a future builtin that
+    // writes caller memory (an array relocation) must reach the "runs user
+    // code" branch, or an elided bound turns into an OOB.
+    match target {
+        HirCallTarget::Builtin(id) => axle_hir::builtins::builtin_writes_caller_memory(*id),
+        HirCallTarget::VectorBuiltin { op, .. } => op.has_side_effect(),
+        _ => true,
+    }
 }
 
 /// Sets `invariant = false` on the first reference to a body-mutated place,
