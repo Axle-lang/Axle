@@ -235,22 +235,21 @@ impl HirVisit for FieldDisqualifier<'_> {
                         self.disqualified.insert(key);
                     }
                 }
-                // A field value moved into any escaping lvalue is aliased
-                // into that location.
-                if matches!(
-                    a.target,
-                    HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_)
-                ) {
-                    self.disqualify_escaping(&a.value);
-                }
+                // A field value moved into ANY target is aliased into that
+                // location — regardless of whether the target is a
+                // longer-lived lvalue (`obj.f = self.buf`) or a plain local /
+                // param (`local = self.buf`). The local case aliases the
+                // buffer exactly as the field case does, so the field can no
+                // longer be reclaimed without dangling the alias; gating this
+                // on `Field`/`Index`/`Deref` targets left `local = self.buf`
+                // uncovered (a use-after-free the sibling `drop_insertion`
+                // reclaim already guards). The RHS carries no field read on a
+                // non-aliasing store, so the unconditional call is a no-op
+                // there.
+                self.disqualify_escaping(&a.value);
             }
             HirExprKind::Compound(c) => {
-                if matches!(
-                    c.target,
-                    HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_)
-                ) {
-                    self.disqualify_escaping(&c.value);
-                }
+                self.disqualify_escaping(&c.value);
             }
             HirExprKind::Call(call) => {
                 for (i, arg) in call.args.iter().enumerate() {
