@@ -41,6 +41,15 @@ pub const STRING_CONCAT: &str = "__stringConcat";
 /// Held as a const so the codegen attribute catalogue can key on it without a
 /// hand-typed literal (CONV-005); `stdlib_symbol`'s mangle test locks the value.
 pub const STRING_CONCAT_MANGLED: &str = "__axle_stdlib_text___string_concat";
+/// The mangled runtime symbols codegen declares for `s.repeat(n)` and the
+/// decimal formatter behind `i64ToString`. Both allocate a fresh
+/// `AxleString` buffer, so — like [`STRING_CONCAT_MANGLED`] — the codegen
+/// attribute catalogue keys on them to stamp the producer attributes
+/// (`noalias` / `nofree` / `willreturn`) LLVM needs to DSE a dead result
+/// (CONV-005). Held as consts to avoid a hand-typed literal at the catalogue
+/// site.
+pub const STRING_REPEAT_MANGLED: &str = "__axle_stdlib_text___stringRepeat";
+pub const TXT_FORMAT_DECIMAL_MANGLED: &str = "__axle_stdlib_text___txtFormatDecimal";
 pub const STRING_REVERSE: &str = "__stringReverse";
 
 // ── String: comparison ──────────────────────────────────────

@@ -87,6 +87,14 @@ struct RuntimeAttrSet {
     /// caller-nameable memory at all — which is what keeps a load of a
     /// module global live across it.
     memory: Option<MemoryEffect>,
+    /// This row is a stdlib **native** (`@link_name`) string producer —
+    /// declared via the bodyless native path, not `declare_runtime_fn`.
+    /// Its purity is not analysed (no Axle body), so [`apply`] never runs;
+    /// [`apply_if_native_producer`] is the gate that stamps its producer
+    /// columns (`returns_noalias` / `nofree` / `willreturn`) on the native
+    /// declaration, mirroring [`apply_if_readonly_query`] for the pure-read
+    /// rows. `nounwind` is already stamped upstream for every native fn.
+    native_producer: bool,
 }
 
 /// Per-symbol catalogue. Entries are matched by `==` against the
@@ -483,14 +491,18 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         },
     ),
     // Registers a frame in the task table and returns a handle — reads the
-    // frame arg, writes allocator-private table state, always returns. The
-    // combined argmem-read / inaccessible-readwrite summary isn't expressible
-    // on the single-effect axis, so only `nounwind` + `willreturn` here.
+    // frame arg, writes allocator-private table state, runs no user code,
+    // always returns. `memory(argmem: readwrite, inaccessiblemem: readwrite)`
+    // states it reaches no `other` memory (no caller global / heap it was not
+    // handed), so a load of a caller global stays live across the create.
+    // (`axle_coro_await` gets NO such summary — it drives resumed coroutines
+    // that can touch `other` memory.)
     (
         sym::CORO_CREATE,
         RuntimeAttrSet {
             nounwind: true,
             willreturn: true,
+            memory: Some(MemoryEffect::ArgAndInaccessibleMem),
             ..STUB
         },
     ),
@@ -597,6 +609,36 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // `s.repeat(n)` and the decimal formatter behind `i64ToString` each
+    // allocate a fresh `AxleString` from read-only inputs — a distinct
+    // noalias pointer per call, frees nothing observable, always returns.
+    // Same producer shape as `__stringConcat`, but declared via the bodyless
+    // *native* path (their purity is not analysed), so they carry only
+    // `nounwind` upstream and earn the rest through `apply_if_native_producer`
+    // (`native_producer: true`). Without it a dead `.repeat` / decimal temp
+    // survives DSE.
+    (
+        stdlib_text::STRING_REPEAT_MANGLED,
+        RuntimeAttrSet {
+            nounwind: true,
+            returns_noalias: true,
+            nofree: true,
+            willreturn: true,
+            native_producer: true,
+            ..STUB
+        },
+    ),
+    (
+        stdlib_text::TXT_FORMAT_DECIMAL_MANGLED,
+        RuntimeAttrSet {
+            nounwind: true,
+            returns_noalias: true,
+            nofree: true,
+            willreturn: true,
+            native_producer: true,
+            ..STUB
+        },
+    ),
 ];
 
 /// Identity row used to spell out partial table entries via
@@ -614,6 +656,7 @@ const STUB: RuntimeAttrSet = RuntimeAttrSet {
     allockind: None,
     alloc_family: None,
     memory: None,
+    native_producer: false,
 };
 
 /// Apply the catalogued attribute set for `symbol`. No-op when the
@@ -659,6 +702,33 @@ pub(in crate::hir_codegen) fn apply_if_readonly_query<'ctx>(
         return;
     };
     if set.memory != Some(MemoryEffect::ReadOnly) {
+        return;
+    }
+    apply_set(context, fn_val, set);
+}
+
+/// Stamp the producer attributes (`noalias` return / `nofree` /
+/// `willreturn`) on a *native* (`@link_name`) stdlib string producer whose
+/// linked symbol is a catalogued `native_producer` row. No-op for any other
+/// symbol.
+///
+/// The counterpart of [`apply_if_readonly_query`] for the allocating side:
+/// `__stringRepeat` / `__txtFormatDecimal` are bodyless native fns, so the
+/// sema purity pass is silent and only `nounwind` is stamped upstream — yet
+/// they allocate a fresh, distinct buffer and free nothing, exactly like the
+/// codegen-emitted `__stringConcat`. The `native_producer` gate is the reason
+/// the row is applied here and not through [`apply`]: it fires only for the
+/// producer rows, so no allocator / driving row is ever re-shaped on a
+/// foreign binding.
+pub(in crate::hir_codegen) fn apply_if_native_producer<'ctx>(
+    context: &'ctx Context,
+    symbol: &str,
+    fn_val: FunctionValue<'ctx>,
+) {
+    let Some(set) = CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a) else {
+        return;
+    };
+    if !set.native_producer {
         return;
     }
     apply_set(context, fn_val, set);
@@ -1030,6 +1100,48 @@ mod tests {
             assert_eq!(e.memory, Some(MemoryEffect::InaccessibleMemRead), "{s}");
             assert!(e.willreturn && e.nofree, "{s} is a non-driving peek");
         }
+    }
+
+    /// `axle_coro_create` reaches no `other` memory (it registers a frame,
+    /// runs no user code), so it carries the argmem+inaccessible read-write
+    /// summary; `axle_coro_await` carries NO memory summary — bounding it
+    /// would let LLVM forward a caller global across a suspension a resumed
+    /// coroutine mutated (a miscompile).
+    #[test]
+    fn coro_create_bounds_memory_await_does_not() {
+        assert_eq!(
+            entry(sym::CORO_CREATE).memory,
+            Some(MemoryEffect::ArgAndInaccessibleMem),
+            "create registers a frame and reaches no other memory"
+        );
+        assert_eq!(
+            entry(sym::CORO_AWAIT).memory,
+            None,
+            "await drives resumed user code — its memory effect is unbounded"
+        );
+    }
+
+    /// The two native string producers carry the `native_producer` gate and
+    /// the producer columns, but no `memory` summary (they are absent from
+    /// the read-only gate). `__stringConcat` is codegen-emitted, so it is a
+    /// producer WITHOUT the native gate.
+    #[test]
+    fn native_string_producers_carry_producer_columns() {
+        for s in &[
+            stdlib_text::STRING_REPEAT_MANGLED,
+            stdlib_text::TXT_FORMAT_DECIMAL_MANGLED,
+        ] {
+            let e = entry(s);
+            assert!(e.native_producer, "{s} is a native-path producer");
+            assert!(e.returns_noalias, "{s} returns a fresh buffer");
+            assert!(e.nofree, "{s} frees nothing observable");
+            assert!(e.willreturn && e.nounwind, "{s} always returns, never unwinds");
+            assert_eq!(e.memory, None, "{s} is not a readonly query");
+        }
+        assert!(
+            !entry(stdlib_text::STRING_CONCAT_MANGLED).native_producer,
+            "concat is codegen-emitted, not a native-path producer"
+        );
     }
 
     /// A blocking lock is not `willreturn`; `__axle_exit` is `noreturn`.

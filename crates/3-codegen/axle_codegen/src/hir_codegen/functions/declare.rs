@@ -245,6 +245,11 @@ fn apply_native_readonly_query<'ctx, 'hir>(
         return;
     }
     runtime_attrs::apply_if_readonly_query(cg.context, llvm_name, llvm_fn);
+    // Same catalogue, allocating side: a native stdlib string producer
+    // (`__stringRepeat` / `__txtFormatDecimal`) earns its `noalias` / `nofree`
+    // / `willreturn` here — its bodyless declaration is silent to the sema
+    // purity pass, so only `nounwind` was stamped upstream.
+    runtime_attrs::apply_if_native_producer(cg.context, llvm_name, llvm_fn);
 }
 
 /// Stamp the LLVM `cold` attribute on a user function whose body
