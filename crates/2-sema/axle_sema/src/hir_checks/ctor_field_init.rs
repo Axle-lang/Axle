@@ -265,11 +265,63 @@ impl<'a> HirVisit for CtorFieldInit<'a> {
                     self.visit_scope(finally_block);
                 }
             }
+            // `synchronized (lock) { body }` runs its body unconditionally
+            // (no zero-run arm), so a field assigned inside it is guaranteed
+            // on normal exit — thread the body state straight through, like a
+            // nested block. Divergence through it is already modelled by
+            // `stmt_terminates`, so the fall-through report stays correct.
+            HirStmtKind::Synchronized(s) => self.visit_scope(&s.body),
+            // `try(resources) { body }` has no catch clause: the body either
+            // completes — its assignments then hold at the normal exit — or
+            // throws and abandons the half-built object (no join reached). The
+            // resource initialisers and the body run unconditionally, so
+            // thread both straight through, same as a plain block.
+            HirStmtKind::TryResources(tr) => {
+                for r in &tr.resources {
+                    self.visit_expr(&r.init);
+                }
+                self.visit_scope(&tr.body);
+            }
+            // A `let x = init;` initialiser runs unconditionally; a field
+            // assigned in a chained initialiser (`let t = self.p = alloc()`)
+            // is therefore guaranteed here.
+            HirStmtKind::VariableDecl(v) => {
+                if let Some(init) = &v.init {
+                    self.visit_expr(init);
+                }
+            }
             HirStmtKind::Expression(e) => self.visit_expr(e),
-            // Every other statement is a straight-line carrier with no field
-            // assignment or branch join; a nested block is entered directly.
+            // A nested block is entered directly.
             HirStmtKind::Block(b) => self.visit_scope(b),
-            _ => {}
+            // The remaining variants never assign a required field and open no
+            // branch join, so they leave `assigned` unchanged: `break` /
+            // `continue` (loop-local jumps handled by the loop arms), `defer` /
+            // `super(...)` (a base ctor is skipped upstream, `required_fields`
+            // returns empty for a subclass), and the compiler-inserted teardown
+            // / array-idiom statements plus `Error` (none present on the clean
+            // HIR this pass runs over). Enumerated (no `_`) so a NEW
+            // `HirStmtKind` that could carry a field assignment breaks this
+            // match until it is classified — the definite-assignment `_ =>`
+            // trap the wildcard watchdog guards against.
+            HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Free(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => {}
         }
     }
 

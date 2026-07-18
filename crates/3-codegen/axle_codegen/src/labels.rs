@@ -484,6 +484,7 @@ pub const LL_ARR_DATA_BYTES: &str = "arr.data.bytes";
 pub const LL_ARR_TOTAL_BYTES: &str = "arr.total.bytes";
 pub const LL_ARR_HDR_CAP_GEP: &str = "arr.hdr.cap.gep";
 pub const LL_ARR_HDR_LEN_GEP: &str = "arr.hdr.len.gep";
+pub const LL_ARR_HDR_LEN_LOAD: &str = "arr.hdr.len.load";
 pub const LL_ARR_HDR_USER_GEP: &str = "arr.hdr.user.gep";
 pub const LL_ARR_HDR_BASE_GEP: &str = "arr.hdr.base.gep";
 

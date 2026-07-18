@@ -4,6 +4,7 @@
 //! in place and runs after the lower / sema-check phase.
 
 pub mod abs_idiom;
+pub mod addr_taken;
 pub mod alias;
 pub mod array_idioms;
 pub mod async_lowering;

@@ -68,9 +68,15 @@ use writes::{BlockWrites, WriteWindow};
 pub(super) fn run(program: &mut HirProgram) {
     let mut ids = program.take_node_id_allocator();
     for f in program.iter_user_functions_mut() {
+        // Whole-function aliasing floor: a binding whose address escapes a
+        // block can be mutated in place by a `*p = …` store the block's write
+        // window cannot attribute to it (`addr_taken` module docs). Computed
+        // before the walk borrows the body mutably.
+        let addr_taken = super::addr_taken::collect(&f.body);
         let mut cse = Cse {
             ids: &mut ids,
             minter: super::LocalMinter::for_function(f),
+            addr_taken,
         };
         cse.visit_block(&mut f.body);
         cse.minter.commit_to(f);
@@ -83,6 +89,11 @@ struct Cse<'a> {
     /// Detached minter for `_cse` temporaries — appended onto the function's
     /// `locals` after the walk (`fresh_local` never re-reads the live table).
     minter: super::LocalMinter,
+    /// Bindings whose address is taken anywhere in the function. A statement
+    /// that writes memory poisons every one of them at its position, so a
+    /// candidate reading one is never merged across a store that an escaped
+    /// pointer could route to it (see [`crate::hir_passes::addr_taken`]).
+    addr_taken: super::addr_taken::AddressTaken,
 }
 
 impl axle_hir::NodeBuilder for Cse<'_> {
@@ -103,7 +114,7 @@ impl HirVisitMut for Cse<'_> {
 impl Cse<'_> {
     /// CSE this block's own statement list (not its nested blocks).
     fn cse_run(&mut self, block: &mut HirBlock) {
-        let window = WriteWindow::build(block);
+        let window = WriteWindow::build(block, &self.addr_taken);
         let mut cache: KeyCache = HashMap::new();
         let mut counts: HashMap<Key, usize> = HashMap::new();
         for (i, stmt) in block.stmts.iter().enumerate() {
@@ -521,7 +532,18 @@ mod tests {
             .count()
     }
 
-    fn run_block(stmts: Vec<HirStmt>, mut locals: Vec<HirLocal>) -> Vec<HirStmt> {
+    fn run_block(stmts: Vec<HirStmt>, locals: Vec<HirLocal>) -> Vec<HirStmt> {
+        run_block_with_addr(stmts, locals, Default::default())
+    }
+
+    /// [`run_block`] with a caller-supplied whole-function address-taken set —
+    /// the B6 aliasing-floor tests need a binding marked address-taken in an
+    /// enclosing scope the scanned block never shows.
+    fn run_block_with_addr(
+        stmts: Vec<HirStmt>,
+        mut locals: Vec<HirLocal>,
+        addr_taken: crate::hir_passes::addr_taken::AddressTaken,
+    ) -> Vec<HirStmt> {
         let mut ids = NodeIdAllocator::new(1000);
         let mut block = HirBlock::new(stmts, Span::new(0, 1));
         let mut cse = Cse {
@@ -529,6 +551,7 @@ mod tests {
             minter: crate::hir_passes::LocalMinter::from_seed(crate::hir_passes::next_local_id(
                 &locals,
             )),
+            addr_taken,
         };
         cse.visit_block(&mut block);
         cse.minter.append_to(&mut locals);
@@ -740,6 +763,69 @@ mod tests {
             Vec::new(),
         );
         assert_eq!(hoisted_temps(&out), 0, "the write breaks the reuse window");
+    }
+
+    // ── B6: store through an escaped `&x` breaks the reuse window ─────
+
+    /// A store `*p = 0` as a standalone statement — the memory-write trigger
+    /// the aliasing-floor tests place between two occurrences.
+    fn deref_store_stmt(ptr_local: u32, value: HirExpr) -> HirStmt {
+        let e = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::Unit,
+            HirExprKind::Assign(axle_hir::HirAssignExpr {
+                target: axle_hir::HirLValue::Deref(Box::new(local(ptr_local))),
+                value: Box::new(value),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(e), Span::new(0, 1))
+    }
+
+    /// `let a = x*3; *p = 0; let b = x*3;` with `x` (local 0) address-taken in
+    /// an enclosing scope. The `*p = 0` store may route to `x` through the
+    /// escaped pointer, so `record_binding_write` ignoring the deref store is
+    /// not enough — the address-taken poison marks `x` written at the store,
+    /// so `b`'s `x*3` forms no key and is NOT merged with `a`'s stale value.
+    #[test]
+    fn test_cse_not_reused_across_a_store_to_an_address_taken_operand() {
+        let mut addr = crate::hir_passes::addr_taken::AddressTaken::default();
+        addr.locals.insert(LocalId::new(0));
+        let out = run_block_with_addr(
+            vec![
+                let_stmt(5, mul(local(0), int(3))),
+                deref_store_stmt(9, int(0)),
+                let_stmt(6, mul(local(0), int(3))),
+            ],
+            Vec::new(),
+            addr,
+        );
+        assert_eq!(
+            hoisted_temps(&out),
+            0,
+            "store through an escaped &x breaks the reuse window"
+        );
+    }
+
+    /// Control: `x` is not address-taken, so `*p = 0` cannot alias it — both
+    /// products are stable and still merge. The aliasing floor bites only
+    /// when a binding truly escaped.
+    #[test]
+    fn test_cse_reused_across_store_when_operand_not_address_taken() {
+        let out = run_block_with_addr(
+            vec![
+                let_stmt(5, mul(local(0), int(3))),
+                deref_store_stmt(9, int(0)),
+                let_stmt(6, mul(local(0), int(3))),
+            ],
+            Vec::new(),
+            Default::default(),
+        );
+        assert_eq!(
+            hoisted_temps(&out),
+            1,
+            "no aliasing risk → the repeated product still merges"
+        );
     }
 
     // ── width tag: different-width literal trees never merge ─────────

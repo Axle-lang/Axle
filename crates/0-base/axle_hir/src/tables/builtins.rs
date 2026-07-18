@@ -237,7 +237,7 @@ pub fn effect_for(id: BuiltinId) -> Option<BuiltinEffect> {
 /// `call_effects::preserves_caller_locals` and
 /// `loop_bounds_hoist::runs_user_code`.
 pub fn builtin_writes_caller_memory(id: BuiltinId) -> bool {
-    effect_for(id).map_or(true, |e| e.writes_caller_memory)
+    effect_for(id).is_none_or(|e| e.writes_caller_memory)
 }
 
 /// `true` when the builtin `id` retains / takes ownership of one of its
@@ -248,7 +248,7 @@ pub fn builtin_writes_caller_memory(id: BuiltinId) -> bool {
 /// The SSOT replacing the `HirCallTarget::Builtin(_) => false` spelling test
 /// in `ffi_string_ownership::arg_is_moved`.
 pub fn builtin_retains_arg(id: BuiltinId) -> bool {
-    effect_for(id).map_or(true, |e| e.retains_arg)
+    effect_for(id).is_none_or(|e| e.retains_arg)
 }
 
 pub fn id_for(name: &str) -> Option<BuiltinId> {

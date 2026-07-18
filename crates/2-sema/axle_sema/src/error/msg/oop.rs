@@ -149,6 +149,16 @@ impl SemanticError {
     );
 
     def_error!(
+        brace_init_on_class(name: &str) = E0741,
+        "`{name} {{ ... }}` brace-initialisation is not allowed — `{name}` is a \
+         class, not a struct; a class carries a runtime type tag and (for a \
+         subclass) an inherited layout that brace-init cannot populate",
+        hint = "Build the class with `new {name}(...)` so its constructor runs \
+                and its type tag is set. Brace-init is only for plain `struct` \
+                value types."
+    );
+
+    def_error!(
         trait_extends_non_trait(name: &str) = E0001,
         "trait supertype `{name}` is not a trait — a `trait` may only extend \
          other traits",

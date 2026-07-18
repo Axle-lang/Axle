@@ -272,6 +272,21 @@ pub(crate) fn struct_init(
         }
         return ctx.make_error(span, HirType::Unit);
     };
+    // Brace-init is struct-only syntax. A class (constructor-bearing,
+    // RTTI-tagged) reaching here would lower to a tag-less by-value aggregate:
+    // its `__type_id` header stays 0 (so `is` / trait dispatch misreads it) and
+    // any omitted non-nullable pointer field stays null. A class is built with
+    // `new Foo(...)` so its constructor runs and its tag is stamped.
+    if matches!(
+        ctx.program.types.get(ty_id.0 as usize).map(|(_, d)| d),
+        Some(axle_hir::HirTypeDef::Class { .. } | axle_hir::HirTypeDef::Exception { .. })
+    ) {
+        ctx.err(SemanticError::brace_init_on_class(name, span));
+        for f in fields {
+            let _ = convert_expression(ctx, &f.value);
+        }
+        return ctx.make_error(span, HirType::Unit);
+    }
     // Look each written name up in the recorded field layout so the
     // emitted HIR index always matches the struct's declaration
     // order (not the write order). Unknown field names emit E0016;

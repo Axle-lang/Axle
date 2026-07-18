@@ -39,7 +39,7 @@ use super::writes::BlockWrites;
 /// `Ord` exists only to give commutative operands a canonical order —
 /// `a + b` and `b + a` must fingerprint alike. The order itself carries no
 /// meaning.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum Key {
     Local(u32),
     Param(u32),
@@ -50,7 +50,13 @@ pub(super) enum Key {
     FloatBits(u64, u8),
     Arith(ArithOp, Box<Key>, Box<Key>),
     Bit(BitOp, Box<Key>, Box<Key>),
-    Cmp(CmpOp, Box<Key>, Box<Key>),
+    /// The `bool` is the signedness witness (`true` = signed). An ordered
+    /// comparison lowers to `S*` vs `U*` predicates from
+    /// [`axle_hir::HirCmpBinary::signedness`], a fact codegen reads; two
+    /// structurally-identical comparisons of different signedness compute
+    /// different results, so — like [`width_tag`] for a literal's width —
+    /// the witness is part of the fingerprint and they never wrongly merge.
+    Cmp(CmpOp, bool, Box<Key>, Box<Key>),
     Unary(UnaryOp, Box<Key>),
 }
 
@@ -144,7 +150,7 @@ fn compute_struct_key(e: &HirExpr, cache: &mut KeyCache) -> Option<Key> {
             let lhs = struct_key(&cb.lhs, cache)?;
             let rhs = struct_key(&cb.rhs, cache)?;
             let (l, r) = canonical_operands(commutes, Box::new(lhs), Box::new(rhs));
-            Some(Key::Cmp(cb.op, l, r))
+            Some(Key::Cmp(cb.op, cb.signedness.is_signed(), l, r))
         }
         // Div / Mod, memory reads, calls, allocations, control flow,
         // string concat, casts — not a fingerprint root here (F1 descends
@@ -178,10 +184,75 @@ fn key_reads_written(key: &Key, writes: &BlockWrites) -> bool {
     match key {
         Key::Local(l) => writes.locals.contains(&LocalId::new(*l)),
         Key::Param(p) => writes.params.contains(&ParamId::new(*p)),
-        Key::Arith(_, a, b) | Key::Bit(_, a, b) | Key::Cmp(_, a, b) => {
+        Key::Arith(_, a, b) | Key::Bit(_, a, b) | Key::Cmp(_, _, a, b) => {
             key_reads_written(a, writes) || key_reads_written(b, writes)
         }
         Key::Unary(_, a) => key_reads_written(a, writes),
         Key::SelfExpr | Key::Int(..) | Key::Bool(_) | Key::Char(_) | Key::FloatBits(..) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirCmpBinary, HirNodeId, ScalarSignedness};
+
+    fn local(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn cmp(op: CmpOp, signedness: ScalarSignedness) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                op,
+                lhs: Box::new(local(0)),
+                rhs: Box::new(local(1)),
+                unified_ty: HirType::I32,
+                signedness,
+            }),
+        )
+    }
+
+    /// Two ordered comparisons that differ ONLY in signedness lower to
+    /// different predicates (`slt` vs `ult`), so their fingerprints must
+    /// differ — else CSE would merge them into one wrong-signedness temporary
+    /// the other site then reads. The sibling of the width-tag guard.
+    #[test]
+    fn test_cmp_key_differs_by_signedness() {
+        // Keep both expressions alive at distinct addresses so the
+        // identity-keyed cache never serves one's key for the other.
+        let signed_e = cmp(CmpOp::Less, ScalarSignedness::Signed);
+        let unsigned_e = cmp(CmpOp::Less, ScalarSignedness::Unsigned);
+        let writes = BlockWrites::default();
+        let mut cache = KeyCache::new();
+        let signed = build_key(&signed_e, &writes, &mut cache);
+        let unsigned = build_key(&unsigned_e, &writes, &mut cache);
+        assert!(signed.is_some(), "an ordered comparison forms a key");
+        assert_ne!(
+            signed, unsigned,
+            "signed and unsigned `<` must not share a fingerprint"
+        );
+    }
+
+    /// Control: same signedness → same key. The witness does not over-split
+    /// genuinely-identical comparisons.
+    #[test]
+    fn test_cmp_key_equal_for_same_signedness() {
+        let a_e = cmp(CmpOp::Less, ScalarSignedness::Signed);
+        let b_e = cmp(CmpOp::Less, ScalarSignedness::Signed);
+        let writes = BlockWrites::default();
+        let mut cache = KeyCache::new();
+        let a = build_key(&a_e, &writes, &mut cache);
+        let b = build_key(&b_e, &writes, &mut cache);
+        assert_eq!(a, b, "identical comparisons still share one key");
     }
 }

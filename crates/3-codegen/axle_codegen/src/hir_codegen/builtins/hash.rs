@@ -48,20 +48,12 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::labels::{self, LL_HASH_SEED_HI, LL_HASH_SEED_LO};
 use axle_codegen_kernel::{expect_int, expect_ptr, get_or_create_internal_global};
 use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
+use axle_common::hashing::{
+    SPLITMIX64_MUL1, SPLITMIX64_MUL2, SPLITMIX64_SHIFT1, SPLITMIX64_SHIFT2, SPLITMIX64_SHIFT3,
+};
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{BasicValueEnum, GlobalValue};
-
-/// SplitMix64 avalanche constants (Steele/Lea/Vigna 2014). The two
-/// odd multipliers and the three xor-shift amplitudes are the published
-/// finaliser values; naming them keeps the inline mix verifiable
-/// against the reference and pins them as a single source of truth
-/// should a native `hashI64` ever share the same finaliser.
-const SPLITMIX64_MUL1: u64 = 0xbf58476d1ce4e5b9;
-const SPLITMIX64_MUL2: u64 = 0x94d049bb133111eb;
-const SPLITMIX64_SHIFT1: u64 = 30;
-const SPLITMIX64_SHIFT2: u64 = 27;
-const SPLITMIX64_SHIFT3: u64 = 31;
 
 pub(super) fn lower_hash_key<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

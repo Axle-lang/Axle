@@ -358,6 +358,17 @@ impl Splicer<'_> {
         let container = decl.local;
         let init = decl.init.as_mut()?;
         let init_id = init.id;
+        // `inlined_ctor_sites` is keyed by this allocation node's `HirNodeId`,
+        // and codegen skips the ctor call for any alloc whose id is in the
+        // set (`alloc/heap.rs`). `HirNodeId(0)` is the shared placeholder a
+        // great many synthesised nodes carry, so recording a zero-id site
+        // would make codegen skip the constructor for *every* other zero-id
+        // allocation — leaving those objects' fields uninitialised (a
+        // use-of-uninitialised-memory hazard). Refuse the inline rather than
+        // poison the lookup: a missed arena promotion, never a miscompile.
+        if init_id == HirNodeId::new(0) {
+            return None;
+        }
         let alloc = match &mut init.kind {
             HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => a,
             _ => return None,
@@ -598,5 +609,35 @@ mod tests {
             "ctor args stay in place — ctor still called"
         );
         assert!(p.inlined_ctor_sites.is_empty(), "no site recorded");
+    }
+
+    /// B8 regression: a container allocation carrying the `HirNodeId(0)`
+    /// placeholder must NOT be recorded as an inlined-ctor site. Codegen keys
+    /// the ctor-skip on the node id, so a zero key would collide with every
+    /// other zero-id allocation and skip *their* constructors, leaving those
+    /// objects' fields uninitialised.
+    #[test]
+    fn test_run_zero_id_alloc_site_is_not_inlined() {
+        let mut p = make_program();
+        // Force the caller's Pair allocation node to the zero placeholder.
+        let HirStmtKind::VariableDecl(d) = &mut p.functions[1].body.stmts[0].kind else {
+            unreachable!("caller's first stmt is the decl");
+        };
+        d.init.as_mut().expect("decl keeps its init").id = HirNodeId::new(0);
+        run(&mut p);
+        let stmts = caller_stmts(&p);
+        assert_eq!(stmts.len(), 1, "no splice for a zero-id alloc site");
+        let HirStmtKind::VariableDecl(d) = &stmts[0].kind else {
+            unreachable!("decl untouched");
+        };
+        let init = d.init.as_ref().expect("decl keeps its init");
+        let HirExprKind::HeapAlloc(a) = &init.kind else {
+            unreachable!("Pair alloc node unchanged");
+        };
+        assert_eq!(a.args.len(), 2, "ctor args stay — ctor still called");
+        assert!(
+            p.inlined_ctor_sites.is_empty(),
+            "no zero-id site recorded for codegen to collide on"
+        );
     }
 }
