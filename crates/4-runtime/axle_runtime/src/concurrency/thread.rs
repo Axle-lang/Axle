@@ -66,6 +66,15 @@ pub fn threads_spawned() -> bool {
     THREADS_SPAWNED.load(Ordering::Acquire)
 }
 
+/// Latch [`THREADS_SPAWNED`] to `true`. Any code that creates an OS thread
+/// calls this — `axle_thread_spawn` and the offload worker pool alike — so the
+/// single-threaded fast paths that elide synchronisation (`handles::with_mut`,
+/// the thread-local `frame_pool`) stop doing so before a second thread runs.
+/// `Release` so a reader that sees `true` also sees the thread's creation.
+pub fn mark_threads_spawned() {
+    THREADS_SPAWNED.store(true, Ordering::Release);
+}
+
 /// Per-thread override of [`threads_spawned`] for unit tests only.
 ///
 /// `THREADS_SPAWNED` is a process-global latch that never clears, so a
@@ -153,7 +162,7 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
     // thread can only observe `true` (the `thread::spawn` below is
     // a happens-before edge), and this thread, having done the
     // store itself, sees `true` on its own subsequent reads.
-    THREADS_SPAWNED.store(true, Ordering::Release);
+    mark_threads_spawned();
     // Pointers aren't `Send`; launder through `usize` and reconstitute
     // on the worker side. Safety of the target object is the thunk /
     // caller's contract.

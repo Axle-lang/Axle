@@ -29,6 +29,20 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
 
+    // Evaluate every argument BEFORE allocating the frame. An argument
+    // expression can itself throw — any `may_throw` call plants an unwind
+    // branch — and a throw between the allocation and `axle_coro_create`
+    // (which is where the runtime takes ownership) would leak the frame,
+    // since it is never registered in the task table to be freed. Evaluating
+    // first means such a throw unwinds with no frame yet allocated. This
+    // mirrors `spawn.rs::lower_spawn_args`, which packs its args before
+    // allocating for the same reason.
+    let arg_values = cc
+        .args
+        .iter()
+        .map(|arg| cg.lower_expr(arg))
+        .collect::<Result<Vec<_>, CodegenError>>()?;
+
     // Frame allocation — same sized 8-aligned heap pair as the spawn
     // args struct; `axle_coro_await` frees it.
     let frame_ptr = alloc_raw_struct(cg, size, labels::LL_CORO_FRAME_ALLOC)?;
@@ -65,9 +79,9 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
         cg.ir().store(gep, null_ptr)?;
     }
 
-    // Move the evaluated args into the parameter fields (1..=N).
-    for (i, arg) in cc.args.iter().enumerate() {
-        let value = cg.lower_expr(arg)?;
+    // Move the pre-evaluated args into the parameter fields (1..=N). The
+    // frame layout is sema's contract; codegen transcribes the indices.
+    for (i, value) in arg_values.into_iter().enumerate() {
         let idx = (i + 1) as u32;
         let gep = cg
             .ir()

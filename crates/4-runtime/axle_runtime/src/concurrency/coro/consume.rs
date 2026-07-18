@@ -12,7 +12,7 @@
 //! because it is also called from `axle_coro_create`'s re-entry guard path.
 
 use axle_common::lang::exception_name as exception_class_name;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use crate::coro_round::run_one_round;
 use crate::coro_scheduler::{park_idle, park_idle_until};
@@ -141,7 +141,7 @@ pub unsafe extern "C" fn axle_coro_await(handle: i64) -> i64 {
 /// Same contract as [`axle_coro_await`].
 #[no_mangle]
 pub unsafe extern "C" fn axle_future_wait_for(handle: i64, ms: i64) -> bool {
-    let deadline = Instant::now() + Duration::from_millis(ms.max(0) as u64);
+    let deadline = super::saturating_deadline(ms);
     loop {
         if super::axle_future_is_done(handle) {
             return true;

@@ -85,12 +85,33 @@ pub(crate) fn run_one_round() -> bool {
             let state_before = unsafe { *(frame as *const i64) };
             // Mark which machine is resuming + clear the park slot, so a
             // `false` re-entry guard inside `resume` records its dependency
-            // (see `axle_future_is_done`).
+            // (see `axle_future_is_done`). SAVE the enclosing values first:
+            // an inline await (a ternary / match / `.timeout` arm that codegen
+            // drives in place) re-enters `run_one_round` from inside this very
+            // `resume`, so restoring — not zeroing — is what keeps the OUTER
+            // machine's `RESUMING`/`PARK_DEP` intact once the nested drive
+            // returns. Zeroing them stranded the outer coroutine as a plain
+            // runnable instead of a precise waiter → busy-poll.
+            let prev_resuming = crate::coro::RESUMING.with(|r| r.get());
+            let prev_park_dep = crate::coro::PARK_DEP.with(|d| d.get());
             crate::coro::RESUMING.with(|r| r.set(id));
             crate::coro::PARK_DEP.with(|d| d.set(0));
-            let r = resume(frame);
+            // A resume function is codegen'd to `raise`, never to unwind; a
+            // panic escaping one would cross the `extern "C"` await boundary
+            // (UB). Arm the exception slot instead, so the `capture_pending`
+            // below turns it into the machine's terminal throw — the awaiter
+            // gets a diagnosable exception and the loop keeps running, exactly
+            // as the offload worker funnels a job panic.
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| resume(frame))).unwrap_or_else(|_| {
+                crate::marshal::raise(
+                    axle_common::lang::exception_name::ILLEGAL_STATE,
+                    "async coroutine resume panicked",
+                );
+                0
+            });
             let park_dep = crate::coro::PARK_DEP.with(|d| d.get());
-            crate::coro::RESUMING.with(|r| r.set(0));
+            crate::coro::RESUMING.with(|r| r.set(prev_resuming));
+            crate::coro::PARK_DEP.with(|d| d.set(prev_park_dep));
             // A raise left in the slot becomes the machine's terminal
             // outcome — captured as an owned exception (native messages
             // snapshotted) so a later throw can't corrupt it.

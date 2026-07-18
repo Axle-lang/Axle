@@ -449,6 +449,137 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // ── Coroutine / async runtime family ──────────────────────────────
+    // Under `panic = "abort"` no runtime helper can unwind, so the whole
+    // family is `nounwind` (same invariant the exception / arena / refcount
+    // rows rely on). Without it every `axle_coro_*` call is an unwind barrier
+    // that forecloses folding the `axle_has_exception` poll across an await.
+    //
+    // `axle_spawn_args_alloc(size) -> ptr` — the per-connection coroutine
+    // frame allocator (a `frame_pool` free-list pop, malloc on miss). Fresh,
+    // distinct, uninitialised memory per call: the malloc-shape lets LLVM
+    // DSE/SROA the frame's zero-init + field stores that no read observes.
+    (
+        sym::SPAWN_ARGS_ALLOC,
+        RuntimeAttrSet {
+            nounwind: true,
+            returns_noalias: true,
+            nofree: true,
+            willreturn: true,
+            allocsize_args: Some((0, None)),
+            allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
+            alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_FRAME),
+            ..STUB
+        },
+    ),
+    // Frees a coroutine frame — `nofree` OFF; returns promptly.
+    (
+        sym::SPAWN_ARGS_FREE,
+        RuntimeAttrSet {
+            nounwind: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
+    // Registers a frame in the task table and returns a handle — reads the
+    // frame arg, writes allocator-private table state, always returns. The
+    // combined argmem-read / inaccessible-readwrite summary isn't expressible
+    // on the single-effect axis, so only `nounwind` + `willreturn` here.
+    (
+        sym::CORO_CREATE,
+        RuntimeAttrSet {
+            nounwind: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
+    // Non-driving readiness peeks: an `i64` handle in, no caller-nameable
+    // memory reached, only the allocator-private task table read, always
+    // return. `memory(inaccessiblemem: read)` (like `axle_arena_mark`) keeps
+    // the resume fn's frame-field loads live across every re-entry guard.
+    (
+        sym::FUTURE_IS_DONE,
+        RuntimeAttrSet {
+            nounwind: true,
+            nofree: true,
+            willreturn: true,
+            memory: Some(MemoryEffect::InaccessibleMemRead),
+            ..STUB
+        },
+    ),
+    (
+        sym::TASK_IS_ALIVE,
+        RuntimeAttrSet {
+            nounwind: true,
+            nofree: true,
+            willreturn: true,
+            memory: Some(MemoryEffect::InaccessibleMemRead),
+            ..STUB
+        },
+    ),
+    // Drives the event loop until a dependency resolves — may park under
+    // contention (NOT `willreturn`, like `axle_mutex_lock`) and drives user
+    // code that frees (NOT `nofree`). Only the unwind fact is stampable.
+    (
+        sym::CORO_AWAIT,
+        RuntimeAttrSet {
+            nounwind: true,
+            ..STUB
+        },
+    ),
+    (
+        sym::THREAD_AWAIT,
+        RuntimeAttrSet {
+            nounwind: true,
+            ..STUB
+        },
+    ),
+    (
+        sym::FUTURE_WAIT_FOR,
+        RuntimeAttrSet {
+            nounwind: true,
+            ..STUB
+        },
+    ),
+    // Drops an unfinished future (frees the frame → `nofree` OFF); returns.
+    (
+        sym::FUTURE_CANCEL,
+        RuntimeAttrSet {
+            nounwind: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
+    // `await all` join family — driving/allocating helpers that never unwind.
+    (
+        sym::JOIN_BEGIN,
+        RuntimeAttrSet {
+            nounwind: true,
+            ..STUB
+        },
+    ),
+    (
+        sym::JOIN_STEP,
+        RuntimeAttrSet {
+            nounwind: true,
+            ..STUB
+        },
+    ),
+    (
+        sym::JOIN_TAKE_RAW,
+        RuntimeAttrSet {
+            nounwind: true,
+            ..STUB
+        },
+    ),
+    (
+        sym::JOIN_FINISH,
+        RuntimeAttrSet {
+            nounwind: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
 ];
 
 /// Identity row used to spell out partial table entries via
@@ -841,6 +972,47 @@ mod tests {
         // …while the non-freeing ones keep it.
         assert!(entry(sym::REFCOUNT_INCREMENT).nofree);
         assert!(entry(sym::MUTEX_UNLOCK).nofree);
+    }
+
+    /// The whole coroutine / async family is `nounwind` (panic = abort), so
+    /// LLVM stops treating every await as an unwind barrier. Locks the row set
+    /// the async server's IR depends on.
+    #[test]
+    fn coro_family_is_nounwind() {
+        for s in &[
+            sym::SPAWN_ARGS_ALLOC,
+            sym::SPAWN_ARGS_FREE,
+            sym::CORO_CREATE,
+            sym::CORO_AWAIT,
+            sym::THREAD_AWAIT,
+            sym::FUTURE_IS_DONE,
+            sym::TASK_IS_ALIVE,
+            sym::FUTURE_WAIT_FOR,
+            sym::FUTURE_CANCEL,
+            sym::JOIN_BEGIN,
+            sym::JOIN_STEP,
+            sym::JOIN_TAKE_RAW,
+            sym::JOIN_FINISH,
+        ] {
+            assert!(entry(s).nounwind, "{s} must carry nounwind");
+        }
+    }
+
+    /// The frame allocator is malloc-shaped and the readiness peeks read only
+    /// inaccessible memory — the two facts that let LLVM DSE the fresh frame
+    /// and keep frame-field loads live across each re-entry guard.
+    #[test]
+    fn spawn_alloc_is_malloc_shaped_and_peeks_read_inaccessible() {
+        let a = entry(sym::SPAWN_ARGS_ALLOC);
+        assert!(a.returns_noalias, "a fresh frame is noalias");
+        assert_eq!(a.allocsize_args, Some((0, None)), "size arg 0");
+        assert_eq!(a.alloc_family, Some(attr::names::ALLOC_FAMILY_AXLE_FRAME));
+        assert!(!entry(sym::SPAWN_ARGS_FREE).nofree, "free frees the frame");
+        for s in &[sym::FUTURE_IS_DONE, sym::TASK_IS_ALIVE] {
+            let e = entry(s);
+            assert_eq!(e.memory, Some(MemoryEffect::InaccessibleMemRead), "{s}");
+            assert!(e.willreturn && e.nofree, "{s} is a non-driving peek");
+        }
     }
 
     /// A blocking lock is not `willreturn`; `__axle_exit` is `noreturn`.

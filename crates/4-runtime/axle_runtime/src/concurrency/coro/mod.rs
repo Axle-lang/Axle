@@ -122,9 +122,20 @@ pub unsafe extern "C" fn axle_coro_create(
 #[no_mangle]
 pub unsafe extern "C" fn axle_timer_create(ms: i64) -> i64 {
     let id = next_handle();
-    let delay = Duration::from_millis(ms.max(0) as u64);
-    tasks().lock().insert_timer(id, Instant::now() + delay);
+    tasks().lock().insert_timer(id, saturating_deadline(ms));
     id
+}
+
+/// A deadline `ms` milliseconds from now, saturating rather than panicking on
+/// overflow. `std`'s `Instant + Duration` panics past the representable range,
+/// and `ms` is user-controlled (`Timer.after(hugeValue)`, `wait_for`), so a
+/// value near `i64::MAX` must park effectively forever, not unwind across the
+/// `extern "C"` boundary (CONV-023).
+pub(crate) fn saturating_deadline(ms: i64) -> Instant {
+    let now = Instant::now();
+    now.checked_add(Duration::from_millis(ms.max(0) as u64))
+        // ~1 year out — unreachable within any process lifetime, i.e. "never".
+        .unwrap_or_else(|| now + Duration::from_secs(60 * 60 * 24 * 365))
 }
 
 /// Non-driving readiness peek — the re-entry guard codegen plants at every
