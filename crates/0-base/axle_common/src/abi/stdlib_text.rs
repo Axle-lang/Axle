@@ -36,6 +36,11 @@ pub const STRING_LAST_INDEX_OF: &str = "__stringLastIndexOf";
 pub const STRING_REPLACE: &str = "__stringReplace";
 pub const STRING_REPEAT: &str = "__stringRepeat";
 pub const STRING_CONCAT: &str = "__stringConcat";
+/// The mangled runtime symbol codegen actually declares for `a + b`
+/// (`stdlib_symbol::mangle(mod_path::TEXT, fn_name::STRING_CONCAT_INTERNAL)`).
+/// Held as a const so the codegen attribute catalogue can key on it without a
+/// hand-typed literal (CONV-005); `stdlib_symbol`'s mangle test locks the value.
+pub const STRING_CONCAT_MANGLED: &str = "__axle_stdlib_text___string_concat";
 pub const STRING_REVERSE: &str = "__stringReverse";
 
 // ── String: comparison ──────────────────────────────────────

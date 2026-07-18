@@ -16,6 +16,7 @@ use axle_codegen_kernel::{
     AttrKind,
 };
 use axle_common::abi::symbol as sym;
+use axle_common::abi::stdlib_text;
 use axle_hir::analysis::MemoryEffect;
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
@@ -576,6 +577,22 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         sym::JOIN_FINISH,
         RuntimeAttrSet {
             nounwind: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
+    // `a + b` → `__stringConcat` allocates a fresh `AxleString` from two
+    // read-only inputs: a distinct noalias pointer per call, never unwinds
+    // (panic = abort), frees nothing observable, always returns. Declared via
+    // the codegen runtime path under its mangled name, so it must be enrolled
+    // here to earn the attributes its `__stringRepeat` / `__txtFormatDecimal`
+    // neighbours already carry.
+    (
+        stdlib_text::STRING_CONCAT_MANGLED,
+        RuntimeAttrSet {
+            nounwind: true,
+            returns_noalias: true,
+            nofree: true,
             willreturn: true,
             ..STUB
         },

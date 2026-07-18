@@ -384,11 +384,25 @@ impl<'a> Segmenter<'a> {
                 continue;
             }
             let cond = self.state_eq(k as i64, span);
+            let else_arm = match chain.take() {
+                Some(s) => Some(axle_hir::HirElse::ElseIf(Box::new(s))),
+                // Innermost arm: `__state` is always one of the enumerated arm
+                // indices, so an unmatched value is a compiler bug. Terminate
+                // with a neutral `return` instead of falling through to the
+                // `while(true)` header — that empty back-edge is a dead
+                // infinite loop, and it also blocks LLVM from proving the
+                // resume function terminates. Consistent with the all-arms-empty
+                // guard-rail below.
+                None => Some(axle_hir::HirElse::Block(HirBlock::new(
+                    vec![return_none(span)],
+                    span,
+                ))),
+            };
             let if_stmt = HirStmt::new(
                 HirStmtKind::If(HirIfStmt {
                     condition: cond,
                     then_block: HirBlock::new(body, span),
-                    else_arm: chain.take().map(|s| axle_hir::HirElse::ElseIf(Box::new(s))),
+                    else_arm,
                 }),
                 span,
             );
