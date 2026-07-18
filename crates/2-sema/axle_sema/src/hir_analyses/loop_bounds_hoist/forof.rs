@@ -33,6 +33,18 @@ pub(super) fn hoist_for_of(fo: &mut HirForOfStmt) {
 /// The induction variable of a hoistable `for (i of L..n)`: an identifier
 /// pattern, an **exclusive** range, and a non-negative literal lower bound
 /// (peeling a value-preserving widening cast). `None` disqualifies the loop.
+///
+/// Soundness of the guard elision this enables rests on the induction being
+/// stepped **monotonically inside `[L, hi)`** and never reassigned by the
+/// body: the range engine carries `i` in an LLVM phi and
+/// `hir_builder::stmt::loops::declare_iter_binding` declares it
+/// `Mutability::Const`, so the const-assignment check (E-code) rejects any
+/// `i = …` in the body — the body cannot push `i` out of range. Combined with
+/// the non-negative literal `L` (`i >= 0`) and the loop-invariant exclusive
+/// bound (`i < hi`, re-checked by [`bound_is_invariant`]), `0 <= i < hi`
+/// holds every iteration, so the single preheader precheck against `hi`
+/// covers every elided `arr[i]`. A mutable induction (or an inclusive range,
+/// or a variable `L`) would break that chain — hence the shape gate here.
 fn hoistable_shape(fo: &HirForOfStmt) -> Option<LocalId> {
     let HirForPattern::Identifier(induction) = &fo.pattern else {
         return None;

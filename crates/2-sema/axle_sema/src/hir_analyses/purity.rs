@@ -150,10 +150,44 @@ impl PurityWalker {
                 self.observed_side_effect = true;
                 self.visit_block(&s.body);
             }
-            // Anything that branches / loops / throws / defers / nests
-            // is conservatively impure: classifying purely arithmetic
-            // bodies is enough for the headline `memory(none)` win.
-            _ => {
+            // Anything that branches / loops / throws / defers / nests is
+            // conservatively impure — classifying purely arithmetic bodies is
+            // enough for the headline `memory(none)` win. Every compiler-
+            // inserted teardown (`Free*` / `Drop*` / `StringFree` /
+            // `MutexDestroy` / `StackDtor` / `ReclaimSlot`) is a freeing /
+            // side-effecting statement, so landing it here (→
+            // `observed_side_effect`) is what withholds `no_free` / `no_sync`
+            // from a destructor body — the use-after-free / racy-reorder guard
+            // the module doc names. Enumerated (no `_`) so a NEW `HirStmtKind`
+            // — in particular a new drop / free kind — breaks this match until
+            // it is classified, instead of being silently absorbed as pure.
+            HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::TryResources(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => {
                 self.observed_side_effect = true;
             }
         }

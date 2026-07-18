@@ -13,7 +13,7 @@ use axle_hir::{
     TypeId,
 };
 
-use crate::hir_analyses::thread_locality::{contains_shared_or_weak, type_field_types};
+use crate::hir_analyses::thread_locality::{collect_shared_weak_class_ids, type_field_types};
 
 /// The universe of classes a codegen refcount site could ever look up:
 /// every `RefcountInc` / `RefcountDec` / `SharedAlloc` node's class, every
@@ -43,11 +43,13 @@ pub(super) fn collect_universe(program: &HirProgram) -> HashSet<TypeId> {
     }
     for (_, def) in &program.types {
         for ty in type_field_types(def) {
-            if contains_shared_or_weak(ty) {
-                if let Some(id) = ty.peel_class_id_through_array() {
-                    universe.insert(id);
-                }
-            }
+            // Every class named by a `Shared<D>` / `Weak<D>` field, through the
+            // pointer / array wrappers and the `Tuple` / `Task` / `Future`
+            // composites — the same descent the escape closure uses, so the
+            // universe never omits a class the closure can mark escaping.
+            let mut ids = Vec::new();
+            collect_shared_weak_class_ids(ty, &mut ids);
+            universe.extend(ids);
         }
     }
     universe
@@ -566,8 +568,9 @@ mod tests {
         assert!(!collect_universe(&p).contains(&node));
     }
 
-    /// A `Weak<D>` field reaches `D` through the same `contains_shared_or_weak`
-    /// gate the `Shared<D>` field does — a weak count is refcount traffic too.
+    /// A `Weak<D>` field reaches `D` through the same
+    /// `collect_shared_weak_class_ids` descent the `Shared<D>` field does — a
+    /// weak count is refcount traffic too.
     #[test]
     fn test_collect_universe_includes_weak_field_class() {
         let mut p = HirProgram::new();

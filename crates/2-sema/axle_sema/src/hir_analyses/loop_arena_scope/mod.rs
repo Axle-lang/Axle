@@ -297,14 +297,43 @@ fn collect_block_decls(stmt: &HirStmt, out: &mut HashSet<LocalId>) {
             }
         }
         HirStmtKind::Synchronized(s) => collect_body_locals(&s.body, out),
-        // Locals declared inside a nested loop's body are inner-
-        // scoped — they cannot legitimately be the lvalue of an
-        // assignment in the outer body. Including them in the
-        // outer's `body_locals` set would incorrectly mark an
-        // outer-body assignment that names an inner-only local
-        // (impossible by construction, but the analysis must not
-        // depend on that) as "safe".
-        _ => {}
+        // No current-scope local declared here (or a sub-tree this collector
+        // must NOT descend). Locals declared inside a nested loop's body are
+        // inner-scoped — they cannot legitimately be the lvalue of an
+        // assignment in the outer body. Including them in the outer's
+        // `body_locals` set would over-approximate "safe to assign an arena
+        // ref to", marking an escaping write safe — a use-after-free; so the
+        // loop bodies are deliberately not descended. Enumerated (no `_`,
+        // mirroring `annotate_stmt`) so a NEW local-declaring `HirStmtKind`
+        // forces a collect-or-skip decision here instead of being silently
+        // under-collected.
+        HirStmtKind::Expression(_)
+        | HirStmtKind::Return(_)
+        | HirStmtKind::While(_)
+        | HirStmtKind::DoWhile(_)
+        | HirStmtKind::ForLoop(_)
+        | HirStmtKind::ForOf(_)
+        | HirStmtKind::Break
+        | HirStmtKind::Continue
+        | HirStmtKind::Throw(_)
+        | HirStmtKind::TryResources(_)
+        | HirStmtKind::Defer(_)
+        | HirStmtKind::Free(_)
+        | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::ReclaimSlot { .. }
+        | HirStmtKind::StringFree(_)
+        | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::StackDtor { .. }
+        | HirStmtKind::DropOwnedObject { .. }
+        | HirStmtKind::DropEnumPayload { .. }
+        | HirStmtKind::DropArray { .. }
+        | HirStmtKind::DropClosureEnv { .. }
+        | HirStmtKind::SuperCall(_)
+        | HirStmtKind::ArrayFill(_)
+        | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::ArrayMove(_)
+        | HirStmtKind::NestedItem(_)
+        | HirStmtKind::Error => {}
     }
 }
 

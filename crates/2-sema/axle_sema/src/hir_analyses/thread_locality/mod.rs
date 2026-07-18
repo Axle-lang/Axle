@@ -38,11 +38,18 @@
 //!    target.
 //! 3. **Close** `escaping` over the class-field graph: starting from every
 //!    seeded class, walk its fields (including inherited ones) and enum
-//!    variant payloads. A field that is (or is an array of) a class is
-//!    pushed onto the worklist so its own fields are explored in turn; a
-//!    field that is specifically `Shared<D>` / `Weak<D>` additionally marks
-//!    `D` itself as escaping (the shared block is reachable from an
-//!    already-escaping object graph).
+//!    variant payloads. Every class nested in a field
+//!    ([`collect_nested_class_ids`] — through the pointer / array wrappers
+//!    **and** the `Tuple` / `Task` / `Future` composite carriers) is pushed
+//!    onto the worklist so its own fields are explored in turn; every class
+//!    sitting under a `Shared` / `Weak` layer in the field
+//!    ([`collect_shared_weak_class_ids`], the same composite-aware descent)
+//!    additionally marks that class as escaping — the shared block is
+//!    reachable from an already-escaping object graph. Descending the
+//!    composites is load-bearing: a `Shared<D>` hidden in a `(Shared<D>,
+//!    i32)` tuple field or a `Future<Shared<D>>` is otherwise dropped by a
+//!    single-class peel, promoting `D` to a non-atomic count it shares
+//!    across threads (a torn count → double free).
 //! 4. **Bound the output** ([`stamp::collect_universe`]) to the `universe`
 //!    of classes that actually appear at a refcount site anywhere in the
 //!    program (a `RefcountInc` / `RefcountDec` / `SharedAlloc` node, an
@@ -114,19 +121,45 @@ pub(super) fn type_field_types(def: &HirTypeDef) -> Vec<&HirType> {
     }
 }
 
-/// `true` when peeling `ty`'s wrapper chain (`HeapOwned` / `Borrow` /
-/// `ArenaRef` / `Nullable` / array-of-class) reaches a `HeapShared` or
-/// `HeapWeak` layer before the terminal class — i.e. `ty` is (or holds,
-/// through one array level) a `Shared<D>` / `Weak<D>` payload.
-pub(super) fn contains_shared_or_weak(ty: &HirType) -> bool {
+/// Collect into `out` every terminal class id nested anywhere in `ty` — the
+/// successor / seed relation the thread-locality taint follows. Descends the
+/// pointer / nullable / arena wrappers, one or more `Array` levels, **and**
+/// the composite value carriers that genuinely hold instances: `Tuple`
+/// elements and a concurrency handle's result (`Task<T>` / `Future<T>`).
+///
+/// This is the multi-class generalisation of `peel_class_id_through_array`,
+/// which yields at most one class and stops at a composite: a `Shared<D>`
+/// smuggled inside a `(Shared<D>, i32)` tuple field, or a `Future<Shared<D>>`,
+/// is a real reachability edge that the single-peel form silently drops —
+/// leaving `D` wrongly promotable to the non-atomic refcount path even though
+/// it escapes through the composite (a torn cross-thread count → double-free).
+///
+/// A `Function` value is deliberately **not** descended: a stored fn / closure
+/// holds no instance per signature type, and a captured `Shared<D>` lives in
+/// the closure's separate env class, reached through the ordinary field graph.
+/// `Range` / raw `Ptr` / `Vec` / scalars own no class instance either.
+pub(super) fn collect_nested_class_ids(ty: &HirType, out: &mut Vec<TypeId>) {
     match ty {
-        HirType::HeapShared(_) | HirType::HeapWeak(_) => true,
-        HirType::HeapOwned(inner) | HirType::Borrow(inner) | HirType::Nullable(inner) => {
-            contains_shared_or_weak(inner)
+        HirType::User(id) => out.push(*id),
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::HeapWeak(inner)
+        | HirType::Borrow(inner)
+        | HirType::Nullable(inner)
+        | HirType::Task(inner)
+        | HirType::Future(inner) => collect_nested_class_ids(inner, out),
+        HirType::ArenaRef(inner, _) => collect_nested_class_ids(inner, out),
+        HirType::Array { elem, .. } => collect_nested_class_ids(elem, out),
+        HirType::Tuple(elems) => {
+            for e in elems {
+                collect_nested_class_ids(e, out);
+            }
         }
-        HirType::ArenaRef(inner, _) => contains_shared_or_weak(inner),
-        HirType::Array { elem, .. } => contains_shared_or_weak(elem),
-        HirType::I8
+        HirType::Function(_)
+        | HirType::Range(_)
+        | HirType::Ptr(_)
+        | HirType::Vec { .. }
+        | HirType::I8
         | HirType::I16
         | HirType::I32
         | HirType::I64
@@ -137,15 +170,60 @@ pub(super) fn contains_shared_or_weak(ty: &HirType) -> bool {
         | HirType::Unit
         | HirType::Error
         | HirType::String
-        | HirType::Tuple(_)
+        | HirType::TypeParam(_) => {}
+    }
+}
+
+/// Collect into `out` every class id that sits **under a `HeapShared` /
+/// `HeapWeak` layer** anywhere in `ty` — the classes whose shared block is
+/// co-owned along `ty` and must therefore stay on the atomic refcount path
+/// when `ty` escapes. Descends the same wrapper / array / `Tuple` /
+/// `Task` / `Future` carriers as [`collect_nested_class_ids`], so a
+/// `(Shared<D>, i32)` tuple field or a `Future<Shared<D>>` still taints `D`.
+///
+/// The critical soundness edge: an under-collection here (a `Shared<D>`
+/// missed because it hid in a composite) promotes `D` to a non-atomic
+/// inc/dec while it is in fact shared across a `spawn` boundary — a torn
+/// strong count → double free. Over-collection only forgoes the thread-local
+/// optimisation, so descending liberally is the safe direction.
+pub(super) fn collect_shared_weak_class_ids(ty: &HirType, out: &mut Vec<TypeId>) {
+    match ty {
+        HirType::HeapShared(inner) | HirType::HeapWeak(inner) => {
+            // Every class reachable under the shared/weak layer co-owns the
+            // block; then keep descending for a deeper `Shared<Shared<D>>` /
+            // `Shared<(Weak<E>,)>` nesting.
+            collect_nested_class_ids(inner, out);
+            collect_shared_weak_class_ids(inner, out);
+        }
+        HirType::HeapOwned(inner)
+        | HirType::Borrow(inner)
+        | HirType::Nullable(inner)
+        | HirType::Task(inner)
+        | HirType::Future(inner) => collect_shared_weak_class_ids(inner, out),
+        HirType::ArenaRef(inner, _) => collect_shared_weak_class_ids(inner, out),
+        HirType::Array { elem, .. } => collect_shared_weak_class_ids(elem, out),
+        HirType::Tuple(elems) => {
+            for e in elems {
+                collect_shared_weak_class_ids(e, out);
+            }
+        }
+        HirType::User(_)
         | HirType::Function(_)
-        | HirType::Task(_)
-        | HirType::Future(_)
         | HirType::Range(_)
-        | HirType::Vec { .. }
         | HirType::Ptr(_)
-        | HirType::TypeParam(_)
-        | HirType::User(_) => false,
+        | HirType::Vec { .. }
+        | HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Bool
+        | HirType::Char
+        | HirType::Unit
+        | HirType::Error
+        | HirType::String
+        | HirType::TypeParam(_) => {}
     }
 }
 
@@ -436,16 +514,95 @@ mod tests {
         HirType::User(TypeId::new(id))
     }
 
+    /// Test shim: `true` when `ty` co-owns a `Shared`/`Weak` block, read off
+    /// [`collect_shared_weak_class_ids`] (the collector that replaced the old
+    /// single-class predicate).
+    fn has_shared(ty: &HirType) -> bool {
+        let mut ids = Vec::new();
+        collect_shared_weak_class_ids(ty, &mut ids);
+        !ids.is_empty()
+    }
+
+    fn shared_ids(ty: &HirType) -> Vec<TypeId> {
+        let mut ids = Vec::new();
+        collect_shared_weak_class_ids(ty, &mut ids);
+        ids
+    }
+
+    fn nested_ids(ty: &HirType) -> Vec<TypeId> {
+        let mut ids = Vec::new();
+        collect_nested_class_ids(ty, &mut ids);
+        ids
+    }
+
+    /// B2 regression — a `Shared<D>` nested in a `Tuple` field must be seen by
+    /// BOTH collectors. The single-class peel returned `None` for a tuple, so
+    /// `D` was dropped from the escape closure and wrongly promoted to a
+    /// non-atomic count it shares across a `spawn` boundary (a torn count →
+    /// double free).
+    #[test]
+    fn test_collect_shared_weak_through_tuple_element_finds_class() {
+        let ty = HirType::Tuple(vec![HirType::HeapShared(Box::new(user(3))), HirType::I32]);
+        assert_eq!(shared_ids(&ty), vec![TypeId::new(3)]);
+        assert!(nested_ids(&ty).contains(&TypeId::new(3)));
+    }
+
+    /// A `Future<Shared<D>>` field holds a handle whose result co-owns `D` — a
+    /// real escape edge the single-class peel also dropped.
+    #[test]
+    fn test_collect_shared_weak_through_future_finds_class() {
+        let ty = HirType::Future(Box::new(HirType::HeapShared(Box::new(user(5)))));
+        assert_eq!(shared_ids(&ty), vec![TypeId::new(5)]);
+    }
+
+    /// `Task<own Shared<D>>` — the composite-then-wrapper nesting must peel
+    /// fully to `D`.
+    #[test]
+    fn test_collect_shared_weak_through_task_owned_shared_finds_class() {
+        let ty = HirType::Task(Box::new(HirType::HeapOwned(Box::new(HirType::HeapShared(
+            Box::new(user(8)),
+        )))));
+        assert_eq!(shared_ids(&ty), vec![TypeId::new(8)]);
+    }
+
+    /// The reachability collector descends a tuple's *every* element (both a
+    /// `Shared<D>` and a plain `own E`), so both continue the field-graph taint.
+    #[test]
+    fn test_collect_nested_class_ids_tuple_yields_all_elements() {
+        let ty = HirType::Tuple(vec![
+            HirType::HeapShared(Box::new(user(1))),
+            HirType::HeapOwned(Box::new(user(2))),
+        ]);
+        let ids = nested_ids(&ty);
+        assert!(ids.contains(&TypeId::new(1)) && ids.contains(&TypeId::new(2)));
+    }
+
+    /// A `Function`-typed field is NOT a value carrier: a stored fn/closure
+    /// holds no instance per signature type, so neither collector descends it
+    /// (a captured `Shared` lives in the closure's separate env class).
+    #[test]
+    fn test_collect_shared_weak_does_not_descend_function_signature() {
+        let sig = axle_hir::FunctionSig {
+            params: vec![HirType::HeapShared(Box::new(user(4)))],
+            return_type: Box::new(HirType::Unit),
+            is_async: false,
+            is_variadic: false,
+        };
+        let ty = HirType::Function(sig);
+        assert!(shared_ids(&ty).is_empty());
+        assert!(nested_ids(&ty).is_empty());
+    }
+
     #[test]
     fn test_contains_shared_or_weak_bare_shared_is_true() {
-        assert!(contains_shared_or_weak(&HirType::HeapShared(Box::new(
+        assert!(has_shared(&HirType::HeapShared(Box::new(
             user(0)
         ))));
     }
 
     #[test]
     fn test_contains_shared_or_weak_bare_weak_is_true() {
-        assert!(contains_shared_or_weak(&HirType::HeapWeak(Box::new(user(
+        assert!(has_shared(&HirType::HeapWeak(Box::new(user(
             0
         )))));
     }
@@ -456,19 +613,19 @@ mod tests {
     #[test]
     fn test_contains_shared_or_weak_through_owned_wrapper_is_true() {
         let ty = HirType::HeapOwned(Box::new(HirType::HeapShared(Box::new(user(0)))));
-        assert!(contains_shared_or_weak(&ty));
+        assert!(has_shared(&ty));
     }
 
     #[test]
     fn test_contains_shared_or_weak_through_nullable_wrapper_is_true() {
         let ty = HirType::Nullable(Box::new(HirType::HeapShared(Box::new(user(0)))));
-        assert!(contains_shared_or_weak(&ty));
+        assert!(has_shared(&ty));
     }
 
     #[test]
     fn test_contains_shared_or_weak_through_borrow_wrapper_is_true() {
         let ty = HirType::Borrow(Box::new(HirType::HeapWeak(Box::new(user(0)))));
-        assert!(contains_shared_or_weak(&ty));
+        assert!(has_shared(&ty));
     }
 
     /// One array level is peeled: a `Shared<D>[]` field owns a shared block per
@@ -479,7 +636,7 @@ mod tests {
             elem: Box::new(HirType::HeapShared(Box::new(user(0)))),
             size: axle_hir::ArraySize::Dynamic,
         };
-        assert!(contains_shared_or_weak(&ty));
+        assert!(has_shared(&ty));
     }
 
     /// The excluding direction on the same shape family: an `own D` field is a
@@ -487,20 +644,20 @@ mod tests {
     /// would swallow every owned field's class.
     #[test]
     fn test_contains_shared_or_weak_owned_class_is_false() {
-        assert!(!contains_shared_or_weak(&HirType::HeapOwned(Box::new(
+        assert!(!has_shared(&HirType::HeapOwned(Box::new(
             user(0)
         ))));
     }
 
     #[test]
     fn test_contains_shared_or_weak_bare_class_is_false() {
-        assert!(!contains_shared_or_weak(&user(0)));
+        assert!(!has_shared(&user(0)));
     }
 
     #[test]
     fn test_contains_shared_or_weak_scalar_is_false() {
-        assert!(!contains_shared_or_weak(&HirType::I32));
-        assert!(!contains_shared_or_weak(&HirType::String));
+        assert!(!has_shared(&HirType::I32));
+        assert!(!has_shared(&HirType::String));
     }
 
     /// An array of plain classes carries no shared layer — the array arm must
@@ -511,7 +668,7 @@ mod tests {
             elem: Box::new(HirType::HeapOwned(Box::new(user(0)))),
             size: axle_hir::ArraySize::Dynamic,
         };
-        assert!(!contains_shared_or_weak(&ty));
+        assert!(!has_shared(&ty));
     }
 
     #[test]
@@ -519,7 +676,7 @@ mod tests {
         let def = class_def("C", vec![heap_shared_field("a", TypeId::new(0))]);
         let tys = type_field_types(&def);
         assert_eq!(tys.len(), 1);
-        assert!(contains_shared_or_weak(tys[0]));
+        assert!(has_shared(tys[0]));
     }
 
     /// An enum's field graph lives in its VARIANT payloads, flattened. A
@@ -550,7 +707,7 @@ mod tests {
         };
         let tys = type_field_types(&def);
         assert_eq!(tys.len(), 2, "both variants' payloads are flattened in");
-        assert!(tys.iter().any(|t| contains_shared_or_weak(t)));
+        assert!(tys.iter().any(|t| has_shared(t)));
     }
 
     /// A trait carries no field/payload shape, so it contributes no edge. The
