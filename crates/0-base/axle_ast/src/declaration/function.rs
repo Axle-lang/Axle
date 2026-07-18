@@ -5,6 +5,34 @@ use crate::statement::Block;
 use crate::types::AxleType;
 use axle_diagnostics::Span;
 
+/// The receiver-parameter name a method declares (`self`). `self` is a
+/// reserved keyword, so it can never be an ordinary parameter name — the
+/// parser emits exactly this string for a `self` / `mut self` / `own self`
+/// receiver. Owned here (the crate that owns the parameter data) so the
+/// receiver derivation has a single spelling anchor; `axle_hir::naming`
+/// and the parser reference the same string.
+pub const SELF_RECEIVER_NAME: &str = "self";
+
+/// The receiver a method declares in its first parameter position.
+///
+/// First-class encoding of what today is spread across a `self`-named,
+/// [`AxleType::Inferred`] parameter carrying an [`OwnershipKind`]. Deriving
+/// the receiver from that spelling (name + sentinel type) is fragile — the
+/// property "this method has a `mut self` receiver" is what consumers need,
+/// not "the first param happens to be named `self`". [`ReceiverKind`] names
+/// that property directly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReceiverKind {
+    /// No receiver — a free function or an associated (`static fn`) function.
+    None,
+    /// `self` — read-only borrow receiver (the caller keeps ownership).
+    Borrowed,
+    /// `mut self` — mutable borrow receiver.
+    Mut,
+    /// `own self` — ownership-transfer receiver (the receiver is consumed).
+    Own,
+}
+
 #[derive(Debug, Clone)]
 pub struct FunctionDecl {
     pub name: String,
@@ -29,6 +57,42 @@ pub struct FunctionDecl {
     /// AST so the future static-dispatch pass has the flag available.
     pub is_static: bool,
     pub generic_params: Vec<GenericParam>,
+}
+
+impl FunctionDecl {
+    /// The receiver this function *syntactically* declares, independent of
+    /// the `static` modifier. Reads the leading `self`-named,
+    /// [`AxleType::Inferred`] parameter and maps its [`OwnershipKind`] to a
+    /// [`ReceiverKind`]. Returns [`ReceiverKind::None`] when the first
+    /// parameter is an ordinary argument.
+    ///
+    /// This is the single place the `self` sentinel is decoded: consumers
+    /// read the receiver as a property instead of re-deriving it from the
+    /// parameter's spelling. A `static fn foo(self)` still reports its
+    /// spelled receiver here — use [`FunctionDecl::is_instance_method`] for
+    /// the effective instance-vs-associated decision, which folds in
+    /// [`FunctionDecl::is_static`].
+    pub fn receiver_kind(&self) -> ReceiverKind {
+        let Some(first) = self.params.first() else {
+            return ReceiverKind::None;
+        };
+        if first.name != SELF_RECEIVER_NAME || !matches!(first.param_type, AxleType::Inferred) {
+            return ReceiverKind::None;
+        }
+        match first.ownership {
+            OwnershipKind::Borrowed => ReceiverKind::Borrowed,
+            OwnershipKind::Mutable => ReceiverKind::Mut,
+            OwnershipKind::Owned => ReceiverKind::Own,
+        }
+    }
+
+    /// `true` when this function is an instance method: it declares a `self`
+    /// receiver *and* is not an explicit `static fn`. This is the effective
+    /// dispatch decision — an associated function (`static fn`, even one that
+    /// spells `self`) returns `false`, matching the method-lowering gate.
+    pub fn is_instance_method(&self) -> bool {
+        !self.is_static && !matches!(self.receiver_kind(), ReceiverKind::None)
+    }
 }
 
 #[derive(Debug, Clone)]

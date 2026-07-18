@@ -152,6 +152,13 @@ pub fn walk_enum(visitor: &mut dyn AstVisitor, enum_decl: &EnumDecl) {
             walk_type(visitor, field);
         }
     }
+    // Inherent enum methods (`enum E { … fn area(self): i32 {…} }`) are real
+    // bodies mirroring the struct-body method path; a walk that skipped them
+    // would miss their parameter / return types and statements entirely,
+    // exactly as `walk_struct` walks `strct.methods`.
+    for method in &enum_decl.methods {
+        walk_function(visitor, method);
+    }
 }
 
 pub fn walk_annotation(visitor: &mut dyn AstVisitor, annotation: &Annotation) {
@@ -795,6 +802,33 @@ mod tests {
                 "type:f64".to_string(),
                 "type:f64".to_string(),
                 "type:f64".to_string(),
+            ]
+        );
+    }
+
+    /// Inherent enum methods are real bodies. This proves the walk descends
+    /// into them: it is the anti-regression check for the `for method in
+    /// &enum_decl.methods` loop in `walk_enum` — deleting that loop turns
+    /// this test red without touching anything else, exactly like the
+    /// struct-method and `when`-block-method walks.
+    #[test]
+    fn test_walk_enum_visits_inherent_methods() {
+        let enum_decl = EnumDecl {
+            name: "Dir".to_string(),
+            backing: None,
+            variants: vec![],
+            methods: vec![empty_function("opposite")],
+            implements: vec![],
+        };
+        let mut v = DeclRecorder::default();
+        walk_enum(&mut v, &enum_decl);
+        assert_eq!(
+            v.events,
+            vec![
+                "enum:Dir".to_string(),
+                "func:opposite".to_string(),
+                "type:void".to_string(),
+                "block:0".to_string(),
             ]
         );
     }
