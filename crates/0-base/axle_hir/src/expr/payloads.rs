@@ -113,7 +113,11 @@ pub struct HirRangeBinary {
     /// `analysis::range_signedness`. Codegen reads this to pick
     /// `ULE`/`ULT` (both ≥ 0) vs `SLE`/`SLT` (mixed). Default
     /// `MixedSigned` so a HIR constructed before the analysis ran
-    /// produces correct (if pessimistic) IR.
+    /// produces correct (if pessimistic) IR. `#[serde(default)]` keeps
+    /// pre-field `stdlib_meta.bin` blobs deserialisable — the metadata
+    /// tripwire in `remaining.md` §14, matching the sibling witnesses on
+    /// [`HirArithBinary`] / [`HirCmpBinary`] / [`HirCastExpr`].
+    #[serde(default)]
     pub signedness: signedness::RangeSignedness,
 }
 
