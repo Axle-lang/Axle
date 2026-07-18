@@ -50,7 +50,12 @@ fn require_bool(
     types: &[(TypeId, HirTypeDef)],
     errors: &mut Vec<SemanticError>,
 ) {
-    if !matches!(expr.ty, HirType::Bool) {
+    // `HirType::Error` is the placeholder for a condition whose type was
+    // already diagnosed upstream; short-circuit it so a second "condition must
+    // be bool, found <type error>" does not cascade on top of the root cause —
+    // the same `Error` short-circuit the rest of `flow` applies (see
+    // `flow::is_non_unit`).
+    if !matches!(expr.ty, HirType::Bool | HirType::Error) {
         errors.push(SemanticError::non_bool_condition(
             ctx_name,
             &pretty_type(types, &expr.ty),
@@ -136,6 +141,20 @@ mod tests {
         let errs = check(HirBlock::new(vec![if_stmt], sp()));
         assert_eq!(errs.len(), 1);
         assert_eq!(errs[0].code, crate::error::ErrorCode::E0001);
+    }
+
+    /// A condition whose type already resolved to `HirType::Error` (its
+    /// sub-expression was diagnosed upstream) must NOT cascade a second
+    /// E0001 "condition must be bool, found <type error>" on top of the root
+    /// cause — the `Error` short-circuit suppresses it.
+    #[test]
+    fn test_bool_condition_error_typed_cond_no_cascade() {
+        let errs = check(HirBlock::new(vec![while_stmt(cond(HirType::Error))], sp()));
+        assert!(
+            errs.is_empty(),
+            "an already-errored condition type must not cascade E0001, got {:?}",
+            errs
+        );
     }
 
     /// A `do-while` with a non-bool condition fires E0001.

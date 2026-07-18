@@ -106,7 +106,22 @@ fn check_function(
         closed: Default::default(),
     };
     walk_hir_block(&mut visitor, &f.body);
-    let closed = visitor.closed;
+    let mut closed = visitor.closed;
+    // An implicit tail-return (`fn open(): File { ...; f }`) transfers the
+    // resource to the caller exactly like an explicit `return f;`. That tail
+    // lives in `f.body.result`, which `walk_hir_block` routes through
+    // `visit_expr` (which only observes `close()` calls) — never through the
+    // `Return`-clearing `visit_stmt`. Clear it here so the transfer is honoured
+    // on both return forms. Only the function's own result counts: a nested
+    // block-expression tail aliases into an enclosing binding, it does not
+    // return out of the frame.
+    if let Some(result) = &f.body.result {
+        if let Some(local_id) = receiver_local_id(result) {
+            if tracked.contains_key(&local_id) {
+                closed.insert(local_id);
+            }
+        }
+    }
     // Emit in declaration order — `f.locals` is the source-order
     // store, so iterating it produces stable diagnostics.
     for l in &f.locals {
@@ -381,6 +396,30 @@ mod tests {
         let stmts = vec![HirStmt::new(HirStmtKind::Return(Some(ret_expr)), sp())];
         let prog = program_with_user_fn(stmts, vec![file_local(0, "f")]);
         assert!(run(&prog).is_empty());
+    }
+
+    /// An implicit tail-return (`fn open(): File { ...; f }`) transfers the
+    /// resource to the caller exactly like `return f;`. The tail lives in
+    /// `body.result`, which the walker routes through `visit_expr` (never the
+    /// `Return`-clearing `visit_stmt`); before the fix the local was never
+    /// cleared and a false E0511 fired on idiomatic ownership-transferring
+    /// code.
+    #[test]
+    fn closeable_local_returned_as_tail_expr_is_clean() {
+        let mut prog = program_with_user_fn(vec![], vec![file_local(0, "f")]);
+        let tail = local_expr(
+            0,
+            HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1)))),
+        );
+        // `program_with_user_fn` pushes the user function last (the `File.close`
+        // method is index 0); park a bare `f` in its tail-expression slot.
+        let user_fn = prog
+            .functions
+            .last_mut()
+            .expect("program_with_user_fn always pushes the user function");
+        user_fn.body.result = Some(Box::new(tail));
+        let errs = run(&prog);
+        assert!(errs.is_empty(), "tail-returned Closeable must not leak: {:?}", errs);
     }
 
     #[test]
