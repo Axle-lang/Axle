@@ -1,0 +1,138 @@
+//! Axle Runtime ABI — Centralized function symbols and names.
+//!
+//! Defines all function names and LLVM symbols used in the Axle runtime,
+//! ensuring consistency between:
+//! - Axle-visible names (map keys in codegen)
+//! - LLVM symbol names (what the linker resolves)
+//! - C runtime implementations (in axle_runtime and standard C library)
+//!
+//! ## `fn_name::*` vs `symbol::*` asymmetry
+//!
+//! The two modules deliberately don't have identical entries:
+//!
+//! - `fn_name::*` covers names sema reasons about (HashMap keys,
+//!   builtin dispatch, `throws`-clause matching). Includes
+//!   builtins (`PRINT`, `PRINTLN`) and the program entry-point
+//!   (`MAIN`) that have no extern decl.
+//! - `symbol::*` covers names codegen emits as LLVM externs. The
+//!   stdlib-mangled set lives in `stdlib_symbol::*` instead so
+//!   the mod-path → symbol rule has exactly one definition.
+//!
+//! Entries unique to `symbol::*` (CALLOC, THREAD_SPAWN, THREAD_AWAIT,
+//! SPAWN_ARGS_ALLOC, SPAWN_ARGS_FREE, SPAWN_THUNK_PREFIX) are codegen-only
+//! lowering details with no sema-side reference. Entries unique
+//! to `fn_name::*` (`PRINT`, `PRINTLN`, `MAIN`, internal-mangled
+//! `*_INTERNAL`, `ARRAY_INDEX_GET/SET`, `RANGE_EXCLUSIVE/INCLUSIVE`)
+//! are dispatched in-line by codegen or routed through
+//! `stdlib_symbol::mangle`.
+//!
+//! Same-name entries in both modules with **different values**
+//! (e.g. `fn_name::EXIT = "exit"` vs `symbol::EXIT = "__axle_exit"`)
+//! capture the user-facing → mangled mapping the codegen extern
+//! emission applies.
+
+pub mod crate_symbol;
+pub mod fn_name;
+pub mod libm_symbol;
+pub mod libraries;
+pub mod llvm_md;
+pub mod loop_hints;
+pub mod mod_path;
+pub mod printf_spec;
+pub mod runtime_fn;
+pub mod runtime_symbol;
+pub mod stdlib_naming;
+/// Stdlib FFI symbol mangling — single source of truth for the
+/// `__axle_stdlib_*` names produced by
+/// `crates/5-stdlib/axle_stdlib/native/*.rs` and consumed by
+/// `axle_codegen::hir_codegen`.
+///
+/// Mangling rule: `__axle_stdlib_{module_flat}_{symbol_flat}` where
+/// `module_flat` is the `"std/…"` path with `/` → `_` and lowercased,
+/// and `symbol_flat` is the Axle symbol path with `.` → `_` and the
+/// original casing preserved.
+///
+/// Only the prefix is exposed as a constant — every other name is
+/// built at the call site via [`mangle`] / [`mangle_method`] so the
+/// rule has exactly one definition in the codebase.
+pub mod stdlib_symbol;
+pub mod stdlib_text;
+pub mod symbol;
+pub mod symbol_dispatch;
+
+// Preserve the pre-split flat path:
+//   axle_common::abi::ParamTy / ReturnTy / RuntimeFnDef
+//   axle_common::abi::RUNTIME_FUNCTIONS
+//   axle_common::abi::resolve_symbol
+pub use runtime_fn::*;
+
+/// Field index of `message` within an exception's layout. Both the
+/// runtime `ExceptionPayload { message, type_id }` and codegen's
+/// native-throw message load assume `message` is field 0 (offset 0);
+/// this is the single source so a future reorder breaks at compile time
+/// (via the static asserts on both sides) rather than corrupting
+/// `e.message` reads at runtime.
+pub const EXCEPTION_MESSAGE_FIELD_INDEX: u32 = 0;
+
+/// Sentinel class id meaning "no class" — a non-class throw, or a
+/// native throw of a class absent from the runtime registry. Shared by
+/// codegen's throw lowering (`__axle_throw`'s `class_id` operand) and the
+/// runtime exception slot's empty state.
+pub const NO_CLASS_ID: u32 = u32::MAX;
+
+/// LLVM `fastcc` calling-convention id (`llvm::CallingConv::Fast`). The
+/// single source for the numeric convention codegen stamps — via
+/// `FunctionValue::set_call_conventions` on an eligible definition and
+/// `CallSiteValue::set_call_convention` on its direct call sites — so the
+/// decl↔call convention stays symmetric from one constant (a mismatch is
+/// UB). Applied only to `Internal`, non-address-taken free functions
+/// (see `HirProgram::address_taken`).
+pub const LLVM_CALLCONV_FAST: u32 = 8;
+
+/// ABI alignment, in bytes, of every Axle pointer kind on the
+/// supported 64-bit targets. All heap / shared / arena / borrow /
+/// nullable / string values lower to LLVM `ptr`, which is 8-byte
+/// aligned on every 64-bit triple Axle targets. The single source so a
+/// future 32-bit port (or an `AddressSpace` change) propagates the
+/// `!align` stamp mechanically instead of chasing hand-typed `8`s
+/// across codegen.
+pub const PTR_ALIGN_BYTES: u32 = 8;
+
+/// Runtime-abort message baked into the produced binary when a
+/// `malloc<T>(count)` array allocation would overflow the
+/// `count * sizeof(T) (+ header)` byte computation. Single source for the
+/// string the codegen size-overflow guard emits, so the wording lives once
+/// rather than as an inline literal at the emission site.
+pub const ARRAY_ALLOC_SIZE_OVERFLOW_MSG: &str = "array allocation: size overflow";
+
+/// Runtime-abort message baked into the produced binary when a
+/// `malloc<T>(count)` array allocation is requested with a **negative**
+/// `count` (a zero count is a valid empty allocation). Single source for
+/// the codegen `count >= 0` guard's abort string.
+pub const ARRAY_ALLOC_COUNT_NEGATIVE_MSG: &str = "array allocation: count must not be negative";
+
+/// Runtime-abort message for the inlined `shared<T>` strong-count
+/// increment when the count is already at `u32::MAX` (the next bump would
+/// wrap it to zero and free still-live data). Mirrors the runtime
+/// `axle_refcount_increment` overflow-abort (and `Arc::clone`'s policy);
+/// reaching `u32::MAX` live strong references is unreachable in practice
+/// (the handles alone would exhaust memory first), so the guard is a
+/// cold defence never taken in a correct program.
+pub const REFCOUNT_INC_OVERFLOW_MSG: &str = "shared refcount: strong count overflow";
+
+/// Runtime-abort message for the inlined `shared<T>` strong-count
+/// decrement when the pre-decrement count is already zero (a
+/// double-decrement — a compiler-side balance bug). Mirrors the runtime
+/// `axle_refcount_decrement` underflow-abort: aborting deterministically
+/// beats wrapping the count to `u32::MAX`, reviving freed data and arming
+/// a later genuine double-free.
+pub const REFCOUNT_DEC_UNDERFLOW_MSG: &str = "shared refcount: strong count underflow";
+
+/// Coroutine frame word-0 protocol: a fresh frame starts in state
+/// `ASYNC_STATE_START`; the resume function stores
+/// `ASYNC_STATE_DONE` before its final return. Suspension states are
+/// `1..=N` (one per await site). The runtime pump reads ONLY word 0,
+/// so the rest of the frame layout stays private to codegen.
+pub const ASYNC_STATE_START: i64 = 0;
+/// See [`ASYNC_STATE_START`].
+pub const ASYNC_STATE_DONE: i64 = -1;

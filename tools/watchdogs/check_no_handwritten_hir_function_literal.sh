@@ -39,8 +39,8 @@ source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGETS=(
-    "${ROOT}/crates/axle_sema/src"
-    "${ROOT}/crates/axle_codegen/src"
+    "${ROOT}/crates/2-sema/axle_sema/src"
+    "${ROOT}/crates/3-codegen/axle_codegen/src"
 )
 
 # Grep pattern — any of the analysis-phase sentinel fields written explicitly.

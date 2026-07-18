@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reject `format!("some.llvm.label.{}", …)` patterns in codegen
-# outside of `crates/axle_codegen/src/labels.rs`.
+# outside of `crates/3-codegen/axle_codegen/src/labels.rs`.
 #
 # Every LLVM label / global / intrinsic name handed to inkwell goes
 # through a typed factory in `labels.rs` (`ll_load_local`,
@@ -17,7 +17,7 @@ source "${SCRIPT_DIR}/lib/test_boundary.sh"
 source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
-TARGET_DIR="${ROOT}/crates/axle_codegen/src"
+TARGET_DIR="${ROOT}/crates/3-codegen/axle_codegen/src"
 LABELS_FILE="${TARGET_DIR}/labels.rs"
 
 # Heuristic: format!-call producing a string with a dot-separated
@@ -33,7 +33,7 @@ if [[ -n "$hits" ]]; then
     printf '%s\n' "$hits" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     echo
     echo "Add a \`pub fn ll_*(…) -> String\` factory in"
-    echo "crates/axle_codegen/src/labels.rs and route the call site"
+    echo "crates/3-codegen/axle_codegen/src/labels.rs and route the call site"
     echo "through it. Inline label formatting bypasses the central"
     echo "label table and is rejected by CI."
     exit 1

@@ -72,7 +72,7 @@ blocking until the nearest timer deadline or any fd becomes ready, and
 records the resulting per-fd readiness into `LAST_POLL_READY` for the next
 round. When no fd is pending (only offload / thread joins), it falls back to
 `thread::sleep(timeout)`. The platform seam lives in
-`crates/axle_runtime/src/coro_scheduler.rs::poll_fds`.
+`crates/4-runtime/axle_runtime/src/coro_scheduler.rs::poll_fds`.
 
 ### Platform seam
 
@@ -128,7 +128,7 @@ receives it as a normal `string` value and frees it at scope exit.
 
 - [`async-world.md`](async-world.md) — event loop and scheduler
 - [`handle-space.md`](handle-space.md) — `TaskEntry::Io` and `TaskEntry::Offload`
-- `crates/axle_runtime/src/coro/io.rs` — `IoPollable`, `register_io*`
-- `crates/axle_runtime/src/coro/offload.rs` — `OffloadOutcome`, `register_offload`
-- `crates/axle_stdlib/native/net/async_io_sys.rs` — platform seam
-- `crates/axle_stdlib/native/net/async_io.rs` — `Socket.readAsync/writeAsync`
+- `crates/4-runtime/axle_runtime/src/coro/io.rs` — `IoPollable`, `register_io*`
+- `crates/4-runtime/axle_runtime/src/coro/offload.rs` — `OffloadOutcome`, `register_offload`
+- `crates/5-stdlib/axle_stdlib/native/net/async_io_sys.rs` — platform seam
+- `crates/5-stdlib/axle_stdlib/native/net/async_io.rs` — `Socket.readAsync/writeAsync`

@@ -138,4 +138,4 @@ is explicit, never silent.
 - [`state-carriers.md`](state-carriers.md) — `ProgramCodegen` / `ModuleCg` / `EmitState`
 - [`dispatch.md`](dispatch.md) — how dispatchers are organised
 - [`../types/type-mapping.md`](../types/type-mapping.md) — Pass 1 detail
-- `crates/axle_codegen_kernel/README.md` — the L0 kernel's own contract (R-09, `tools/watchdogs/check_l0_purity.sh`)
+- `crates/3-codegen/axle_codegen_kernel/README.md` — the L0 kernel's own contract (R-09, `tools/watchdogs/check_l0_purity.sh`)

@@ -84,7 +84,7 @@ cargo test -p axle_cli --test integration
 # Inspect any intermediate pipeline stage
 cargo run -p axle_cli -- build file.axle --emit={ast,hir,llvm,bitcode,asm,object,binary}
 
-# Benchmarks (crates/axle_bench/README.md)
+# Benchmarks (crates/6-tools/axle_bench/README.md)
 cargo run --release -p axle_bench -- bench tests/debug/intensive.axle
 ```
 
@@ -211,7 +211,7 @@ _Domain specialists_
 | `@gpu` | GPU compute **design** only — nothing is implemented (SPEC-ONLY) |
 
 ```
-@reviewer on crates/axle_sema/
+@reviewer on crates/2-sema/axle_sema/
 @dev implement the new HirExprKind variant per .claude/docs/sema/…
 @tests add a compile_fail sample that triggers E0501
 ```
@@ -230,5 +230,5 @@ per-phase `Vec<…Error>` with a `Span` (CONV-020…024).
 
 **A `tests/samples/` sample or a sema invariant went red — can I adjust it?**
 Only with explicit justification. `tests/samples/{compile_pass,compile_fail,
-pending_features}` and `crates/axle_sema/tests/invariants.rs` are the end-to-end
+pending_features}` and `crates/2-sema/axle_sema/tests/invariants.rs` are the end-to-end
 language contract (CONV-034).

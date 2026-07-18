@@ -37,9 +37,9 @@ ROOT="${1:-$(pwd)}"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/test_boundary.sh"
 
 SCAN_DIRS=(
-    "crates/axle_sema/src/hir_passes"
-    "crates/axle_sema/src/hir_checks"
-    "crates/axle_sema/src/hir_analyses"
+    "crates/2-sema/axle_sema/src/hir_passes"
+    "crates/2-sema/axle_sema/src/hir_checks"
+    "crates/2-sema/axle_sema/src/hir_analyses"
 )
 
 # Statement-list rewriters that historically re-emitted unhandled
@@ -58,9 +58,9 @@ SCAN_DIRS=(
 # `definite_assignment`, where a `_ =>` dropped real analysis on
 # `TryCatch` / `Defer`). Descent is never dropped here.
 ALLOWLIST=(
-    "crates/axle_sema/src/hir_checks/flow/bool_condition.rs"  # E0001 fires only on condition-bearing statements; rest delegates
-    "crates/axle_sema/src/hir_analyses/loop_arena_scope/checker.rs"  # arena-escape marks only loop/return/throw shapes; rest delegates
-    "crates/axle_sema/src/hir_analyses/loop_unroll/mod.rs"    # unroll directive stamps only loop statements; rest delegates
+    "crates/2-sema/axle_sema/src/hir_checks/flow/bool_condition.rs"  # E0001 fires only on condition-bearing statements; rest delegates
+    "crates/2-sema/axle_sema/src/hir_analyses/loop_arena_scope/checker.rs"  # arena-escape marks only loop/return/throw shapes; rest delegates
+    "crates/2-sema/axle_sema/src/hir_analyses/loop_unroll/mod.rs"    # unroll directive stamps only loop statements; rest delegates
 )
 
 found=0

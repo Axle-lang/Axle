@@ -17,8 +17,8 @@ source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGETS=(
-    "${ROOT}/crates/axle_codegen/src"
-    "${ROOT}/crates/axle_sema/src"
+    "${ROOT}/crates/3-codegen/axle_codegen/src"
+    "${ROOT}/crates/2-sema/axle_sema/src"
 )
 
 hits=$(scan_production_hits 'format!\("\{:\?\}".*\.(ty|return_type|expected|found)' "${TARGETS[@]}" || true)
@@ -28,7 +28,7 @@ if [[ -n "$hits" ]]; then
     printf '%s\n' "$hits" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     echo
     echo "Use axle_sema::pretty::pretty_type(types, ty) instead — see"
-    echo "crates/axle_sema/src/pretty.rs."
+    echo "crates/2-sema/axle_sema/src/pretty.rs."
     exit 1
 fi
 

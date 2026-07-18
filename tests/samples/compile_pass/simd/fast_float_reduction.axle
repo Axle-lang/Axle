@@ -5,7 +5,7 @@
 // so the vectorized (reassociated) result is bit-identical to the
 // scalar total regardless of fold order — this sample locks the
 // numeric result, the IR-shape guard lives in
-// crates/axle_cli/tests/integration/fast_float_reduction.rs.
+// crates/6-tools/axle_cli/tests/integration/fast_float_reduction.rs.
 @fast
 fn main() : i32 {
     let arr : f64[] = malloc<f64>(17);

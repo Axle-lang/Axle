@@ -239,4 +239,4 @@ class id from the Rust side.
 - [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md) — `may_throw` analysis
 - [`../../sema/checks/exception-and-return.md`](../../sema/checks/exception-and-return.md) — E0005 checked propagation
 - [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md) — RuntimeCall builder
-- `crates/axle_runtime/README.md` — exception registry detail
+- `crates/4-runtime/axle_runtime/README.md` — exception registry detail

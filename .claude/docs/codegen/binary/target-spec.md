@@ -1,6 +1,6 @@
 # `TargetSpec` — arch / OS / ABI
 
-`crates/axle_codegen/src/target.rs::TargetSpec` — compilation target spec.
+`crates/3-codegen/axle_codegen/src/target.rs::TargetSpec` — compilation target spec.
 
 ## Shape
 

@@ -257,7 +257,7 @@ fn scores() : i32 {
 }
 ```
 
-The API reference is generated straight from doc-comments by [`axle_doc`](crates/axle_doc/).
+The API reference is generated straight from doc-comments by [`axle_doc`](crates/6-tools/axle_doc/).
 
 ---
 
@@ -265,7 +265,7 @@ The API reference is generated straight from doc-comments by [`axle_doc`](crates
 
 - **LSP server** (`axle-lsp`) — diagnostics as you type, hover with **memory-behaviour insight** (which tier, which ownership a value gets), completion, goto/rename across files, inlay hints, semantic highlighting.
 - **VS Code extension** ([`editors/vscode/`](editors/vscode/)) — grammar, themes, snippets, walkthrough; speaks to `axle-lsp`.
-- **Source formatter** ([`axle_fmt`](crates/axle_fmt/)) — a Prettier-style pretty-printer for `.axle`.
+- **Source formatter** ([`axle_fmt`](crates/6-tools/axle_fmt/)) — a Prettier-style pretty-printer for `.axle`.
 - **Multi-file projects** — an `axle.toml` manifest, `use crate::…` imports, path dependencies.
 - **`axle bench` / `axle profile`** — a benchmarking + flamegraph harness, built in.
 

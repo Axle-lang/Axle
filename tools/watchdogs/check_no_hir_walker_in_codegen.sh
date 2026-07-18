@@ -27,7 +27,7 @@
 set -uo pipefail
 
 ROOT="${1:-$(pwd)}"
-TARGET_DIR="${ROOT}/crates/axle_codegen/src"
+TARGET_DIR="${ROOT}/crates/3-codegen/axle_codegen/src"
 
 # Match a fn signature taking an HIR node ref
 # (&HirExpr/Block/Stmt/Parameter/Local/Field/Function) and returning

@@ -138,6 +138,6 @@ prelude doesn't pay the doc-render cost up front. Pending:
 
 ## See also
 
-- `crates/axle_lsp/src/completion/` — implementation
+- `crates/6-tools/axle_lsp/src/completion/` — implementation
 - [`semantic-tokens.md`](semantic-tokens.md) — sibling handler with
   the same span-resolution philosophy

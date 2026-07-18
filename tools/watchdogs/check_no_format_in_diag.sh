@@ -3,8 +3,8 @@
 # sites in sema and codegen.
 #
 # Every user-facing diagnostic message lives in a typed factory under
-# `crates/axle_codegen/src/error/msg/*.rs` or
-# `crates/axle_sema/src/error/msg/*.rs`. Producing a `format!(...)`
+# `crates/3-codegen/axle_codegen/src/error/msg/*.rs` or
+# `crates/2-sema/axle_sema/src/error/msg/*.rs`. Producing a `format!(...)`
 # string inline at the call site bypasses the factory: a future
 # wording change has to chase every duplicate. Single-line `format!`
 # wrappers around a tiny fragment (`format!("{}", x.0)`) stay
@@ -25,8 +25,8 @@ source "${SCRIPT_DIR}/lib/test_boundary.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGETS=(
-    "${ROOT}/crates/axle_codegen/src"
-    "${ROOT}/crates/axle_sema/src"
+    "${ROOT}/crates/3-codegen/axle_codegen/src"
+    "${ROOT}/crates/2-sema/axle_sema/src"
 )
 
 HITS=$(mktemp)

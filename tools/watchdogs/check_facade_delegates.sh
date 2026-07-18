@@ -16,7 +16,7 @@
 set -uo pipefail
 
 ROOT="${1:-$(pwd)}"
-STDLIB_AXLE="$ROOT/crates/axle_stdlib/axle"
+STDLIB_AXLE="$ROOT/crates/5-stdlib/axle_stdlib/axle"
 
 # Façades whose delegation rewrite has not landed yet. An entry here
 # downgrades the hit to a warning; remove the entry when the class

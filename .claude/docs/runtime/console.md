@@ -1,6 +1,6 @@
 # `runtime/console` — typed stdio
 
-**File**: `crates/axle_runtime/axle/console.axle`.
+**File**: `crates/4-runtime/axle_runtime/axle/console.axle`.
 **Auto-imported**: yes, via `prelude.toml::[builtin_classes]`.
 
 ## Definition
@@ -15,7 +15,7 @@
 
 `Console` covers stdout / stderr; stdin input is provided by `std::io::Scanner`. `print` and `println` accept any printable type via the typed-variadic path described above; `error` / `errorln` write the string form to stderr, `flush` runs `fflush(stdout)`. Every method is a `static fn` lowering to a libc primitive — the class has no native (Rust) backing.
 
-Full signatures live next to the implementation in `crates/axle_runtime/axle/console.axle` (the static class + libc bindings).
+Full signatures live next to the implementation in `crates/4-runtime/axle_runtime/axle/console.axle` (the static class + libc bindings).
 
 ## See also
 

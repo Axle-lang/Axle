@@ -45,7 +45,7 @@ source "${SCRIPT_DIR}/lib/test_boundary.sh"
 source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
-TARGET="${ROOT}/crates/axle_codegen/src"
+TARGET="${ROOT}/crates/3-codegen/axle_codegen/src"
 
 # Inline form: the whole chain on one line.
 inline_hits=$(scan_production_hits '&cg\.mcg\.builder|cg\.mcg\.builder\.build_' "${TARGET}" \

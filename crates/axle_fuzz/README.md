@@ -77,7 +77,7 @@ real metadata blobs to mutate.
 
 ## Stable-side smoke test
 
-`crates/axle_parser/tests/fuzz_smoke.rs` runs a 1k-iteration
+`crates/1-frontend/axle_parser/tests/fuzz_smoke.rs` runs a 1k-iteration
 deterministic random-bytes loop through `tokenize` + `parse_program`
 on every `cargo test --workspace`. Same panic contract as the
 libfuzzer targets, no nightly required, ~500 ms. Catches the easiest

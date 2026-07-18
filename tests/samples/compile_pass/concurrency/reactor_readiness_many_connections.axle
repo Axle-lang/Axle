@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // Regression repro for the reactor readiness correlation
-// (crates/axle_runtime/src/concurrency/coro_scheduler.rs `advance_io_round`
+// (crates/4-runtime/axle_runtime/src/concurrency/coro_scheduler.rs `advance_io_round`
 // / `poll_fds`): 80 concurrent echo clients against one server, all
 // event-loop futures, zero spawned threads — a wider fan-out than
 // async_many_clients_one_thread.axle (50) and a longer per-connection

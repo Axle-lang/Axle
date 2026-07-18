@@ -14,7 +14,7 @@ A sibling rule already covers the concurrency escape: `spawn(&local)` is
 
 ## Where it lives
 
-`crates/axle_sema/src/hir_checks/ownership/borrow_escape.rs`, wired into
+`crates/2-sema/axle_sema/src/hir_checks/ownership/borrow_escape.rs`, wired into
 the ownership check entry (`ownership::check`) alongside `mutate` and
 `flow` — it runs per user function during the blocking-check phase. It
 rides `HirVisit` (the light pattern, like `closeable_check`).

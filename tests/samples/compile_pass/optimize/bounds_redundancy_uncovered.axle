@@ -6,7 +6,7 @@
 // out-of-bounds read on a short array. Same dynamic `i32[]`, same result;
 // only the access order differs from the covered sample, and that difference
 // alone changes how many `axle_panic_oob` guards survive (asserted in
-// `crates/axle_cli/tests/integration/bounds_redundancy_ir.rs`).
+// `crates/6-tools/axle_cli/tests/integration/bounds_redundancy_ir.rs`).
 fn spread(a : i32[]) : i32 {
     return a[0] + a[1] + a[2];
 }

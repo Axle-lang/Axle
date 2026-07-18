@@ -43,7 +43,7 @@ strings and offers quick fixes: delete / prefix-with-`_` for
 `axle.unused`, and a `let` → `const` text edit for
 `axle.prefer-const`.
 
-Tests: `crates/axle_lsp/tests/lints.rs`.
+Tests: `crates/6-tools/axle_lsp/tests/lints.rs`.
 
 ## See also
 
