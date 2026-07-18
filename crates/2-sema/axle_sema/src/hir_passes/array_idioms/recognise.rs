@@ -11,6 +11,8 @@
 //! before reaching this matcher, so the recognition rules below apply
 //! identically either way.
 
+use std::collections::HashMap;
+
 use axle_common::limits::MEMCPY_INLINE_MAX_BYTES;
 use axle_diagnostics::Span;
 use axle_hir::{
@@ -30,9 +32,10 @@ pub(super) fn recognise_fill_or_copy(
     body: &HirBlock,
     span: Span,
     aliases: &AliasMap,
+    buf_counts: &HashMap<LocalId, u64>,
 ) -> Option<HirStmt> {
     let assign = single_index_assign(body)?;
-    recognise_assign(induction, range, assign, span, aliases)
+    recognise_assign(induction, range, assign, span, aliases, buf_counts)
 }
 
 /// The shared assignment matcher both [`recognise_fill_or_copy`] (a
@@ -53,6 +56,7 @@ pub(super) fn recognise_assign(
     assign: &HirAssignExpr,
     span: Span,
     aliases: &AliasMap,
+    buf_counts: &HashMap<LocalId, u64>,
 ) -> Option<HirStmt> {
     let (receiver, idx) = match &assign.target {
         HirLValue::Index { receiver, idx, .. } => (receiver.as_ref(), idx.as_ref()),
@@ -70,6 +74,7 @@ pub(super) fn recognise_assign(
         idx,
         &assign.value,
         span,
+        buf_counts,
     ) {
         return Some(mv);
     }
@@ -81,6 +86,20 @@ pub(super) fn recognise_assign(
         return None;
     }
     let elem_ty = receiver.ty.peel_indexable()?.clone();
+
+    // Memory-safety gate: the rewrite collapses the whole loop into one
+    // `@llvm.memset` / `@llvm.memcpy` over `[lo, hi)`, which — unlike the
+    // per-iteration scalar store it replaces — carries NO bounds guard.
+    // Rewrite only when sema can prove that range lies within the
+    // destination buffer; otherwise the scalar loop is kept, and its
+    // `Checked` store traps a genuine out-of-bounds access through
+    // `axle_panic_oob`. The per-iteration guard's own `BoundsCheckPolicy`
+    // is not yet stamped at this pre-check pass, so the proof reads the
+    // buffer's declared `static_buf_count` directly (CONV-001).
+    let dst_count = proven_buffer_count(receiver, buf_counts)?;
+    if !range_within_buffer(range, dst_count) {
+        return None;
+    }
 
     // Constant-byte memset fast path.
     if let Some(byte) = axle_hir::array_fill::extract_fill_byte(&assign.value, &elem_ty) {
@@ -127,6 +146,14 @@ pub(super) fn recognise_assign(
         // other shape (a field, a parameter, an unproven local) keeps
         // the safe element-wise loop.
         if !receivers_provably_distinct(receiver, src_recv, aliases) {
+            return None;
+        }
+        // The `@llvm.memcpy` reads `[lo, hi)` from `src` with no bounds
+        // guard, exactly as it writes `dst` — so the source buffer must
+        // carry the same in-range proof (a source whose scalar load would
+        // have trapped keeps the guarded loop).
+        let src_count = proven_buffer_count(src_recv, buf_counts)?;
+        if !range_within_buffer(range, src_count) {
             return None;
         }
         let lower_mode = pick_bulk_mode(range, &elem_ty);
@@ -198,6 +225,45 @@ fn receivers_provably_distinct(dst: &HirExpr, src: &HirExpr, aliases: &AliasMap)
         return false;
     };
     aliases.provably_distinct(d.0, s.0)
+}
+
+/// The proven element count of the buffer `receiver` denotes, or `None`
+/// when its size is not statically known at this pass — a runtime-sized
+/// `malloc<T>(n)`, a borrowed / parameter / field array, or a local whose
+/// declaration carried no constant count. The count is
+/// [`axle_hir::HirLocal::static_buf_count`], stamped at HIR-build time for
+/// a `T[N]` / `malloc<T>(N)` binding with a constant `N`, collected into
+/// `buf_counts` and keyed here by the buffer's root local
+/// ([`super::alias::peel_local`] peels a `Cast` / rebind).
+pub(super) fn proven_buffer_count(
+    receiver: &HirExpr,
+    buf_counts: &HashMap<LocalId, u64>,
+) -> Option<u64> {
+    buf_counts.get(&peel_local(receiver)?).copied()
+}
+
+/// `true` when every element index a fill/copy over `range` touches is a
+/// valid slot of a `count`-element buffer — i.e. `[lo, hi)` (or the
+/// inclusive `[lo, hi]`) lies within `[0, count)`. Requires literal,
+/// non-negative, ascending bounds; a runtime or reversed bound cannot be
+/// proven in range here and keeps the guarded scalar loop (which traps a
+/// genuine out-of-bounds access) in place.
+pub(super) fn range_within_buffer(range: &HirRangeBinary, count: u64) -> bool {
+    let (Some(lo), Some(hi)) = (range.lo.as_int_literal(), range.hi.as_int_literal()) else {
+        return false;
+    };
+    if lo < 0 || hi < lo {
+        return false;
+    }
+    // Highest element index written is `hi - 1` for the exclusive `[lo,
+    // hi)` and `hi` for the inclusive `[lo, hi]`; the buffer holds slots
+    // `0..count`, so the exclusive bound needs `hi <= count` and the
+    // inclusive one `hi < count`.
+    if range.inclusive {
+        (hi as u64) < count
+    } else {
+        (hi as u64) <= count
+    }
 }
 
 fn single_index_assign(body: &HirBlock) -> Option<&HirAssignExpr> {

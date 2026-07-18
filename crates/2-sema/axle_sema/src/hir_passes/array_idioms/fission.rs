@@ -39,7 +39,7 @@
 //! is guaranteed to complete all `N` iterations, exactly like the peeled
 //! bulk op — so which one runs first is behaviourally irrelevant.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, LocalId,
@@ -62,6 +62,7 @@ pub(super) fn try_peel(
     range: &HirRangeBinary,
     body: &HirBlock,
     aliases: &AliasMap,
+    buf_counts: &HashMap<LocalId, u64>,
 ) -> Option<(HirStmt, HirBlock)> {
     if body.result.is_some() || body.stmts.len() < 2 {
         return None;
@@ -74,9 +75,9 @@ pub(super) fn try_peel(
         let HirExprKind::Assign(assign) = &e.kind else {
             continue;
         };
-        let Some(bulk) =
-            super::recognise::recognise_assign(induction, range, assign, stmt.span, aliases)
-        else {
+        let Some(bulk) = super::recognise::recognise_assign(
+            induction, range, assign, stmt.span, aliases, buf_counts,
+        ) else {
             continue;
         };
         if found.is_some() {
@@ -179,6 +180,18 @@ mod tests {
         Span::new(0, 1)
     }
 
+    /// A `LocalId → element-count` proof map covering every buffer local
+    /// these tests use (0 and 4), sized generously (16) so both the
+    /// `0..8` fills and the `a[i] = a[i + 1]` shift — whose source reaches
+    /// index 8 — are provably in range. Mirrors what
+    /// `mod.rs::buffer_counts` projects from `static_buf_count`.
+    fn counts() -> HashMap<LocalId, u64> {
+        [(0u32, 16u64), (4, 16)]
+            .into_iter()
+            .map(|(id, n)| (LocalId::new(id), n))
+            .collect()
+    }
+
     fn int_lit(v: i64) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
@@ -262,7 +275,7 @@ mod tests {
         let body = HirBlock::new(vec![fill_stmt(0, 1, int_lit(0)), counter_incr(2)], sp());
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
         let (bulk, residual) =
-            try_peel(LocalId::new(1), &range8(), &body, &aliases).expect("must peel");
+            try_peel(LocalId::new(1), &range8(), &body, &aliases, &counts()).expect("must peel");
         assert!(matches!(bulk.kind, HirStmtKind::ArrayFill(_)));
         assert_eq!(residual.stmts.len(), 1);
         assert!(matches!(residual.stmts[0].kind, HirStmtKind::Expression(_)));
@@ -274,7 +287,7 @@ mod tests {
     fn test_try_peel_single_statement_body_returns_none() {
         let body = HirBlock::new(vec![fill_stmt(0, 1, int_lit(0))], sp());
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        assert!(try_peel(LocalId::new(1), &range8(), &body, &aliases).is_none());
+        assert!(try_peel(LocalId::new(1), &range8(), &body, &aliases, &counts()).is_none());
     }
 
     /// No statement in the body matches the idiom shape at all.
@@ -282,7 +295,7 @@ mod tests {
     fn test_try_peel_no_idiom_candidate_returns_none() {
         let body = HirBlock::new(vec![counter_incr(2), counter_incr(3)], sp());
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        assert!(try_peel(LocalId::new(1), &range8(), &body, &aliases).is_none());
+        assert!(try_peel(LocalId::new(1), &range8(), &body, &aliases, &counts()).is_none());
     }
 
     /// Two statements both matching the idiom shape is ambiguous.
@@ -293,7 +306,7 @@ mod tests {
             sp(),
         );
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        assert!(try_peel(LocalId::new(1), &range8(), &body, &aliases).is_none());
+        assert!(try_peel(LocalId::new(1), &range8(), &body, &aliases, &counts()).is_none());
     }
 
     /// An other-statement that reads the buffer via an index load is
@@ -327,7 +340,7 @@ mod tests {
         );
         let body = HirBlock::new(vec![fill_stmt(0, 1, int_lit(0)), read_buffer], sp());
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        assert!(try_peel(LocalId::new(1), &range8(), &body, &aliases).is_none());
+        assert!(try_peel(LocalId::new(1), &range8(), &body, &aliases, &counts()).is_none());
     }
 
     /// An other-statement that reassigns the buffer local itself must
@@ -349,7 +362,7 @@ mod tests {
         );
         let body = HirBlock::new(vec![fill_stmt(0, 1, int_lit(0)), reassign_buffer], sp());
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        assert!(try_peel(LocalId::new(1), &range8(), &body, &aliases).is_none());
+        assert!(try_peel(LocalId::new(1), &range8(), &body, &aliases, &counts()).is_none());
     }
 
     /// `a[i] = a[i + 1]` is recognised as an `ArrayMove` (shift-left, the
@@ -401,7 +414,7 @@ mod tests {
         let body = HirBlock::new(vec![shift, reassign_buffer], sp());
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
         assert!(
-            try_peel(LocalId::new(1), &range8(), &body, &aliases).is_none(),
+            try_peel(LocalId::new(1), &range8(), &body, &aliases, &counts()).is_none(),
             "an ArrayMove peel whose buffer the residual reassigns must be declined"
         );
     }
@@ -426,7 +439,7 @@ mod tests {
         );
         let body = HirBlock::new(vec![fill_stmt(0, 1, int_lit(0)), if_stmt], sp());
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        assert!(try_peel(LocalId::new(1), &range8(), &body, &aliases).is_none());
+        assert!(try_peel(LocalId::new(1), &range8(), &body, &aliases, &counts()).is_none());
     }
 
     /// A `let` whose init is a fresh allocation (not a pure arith leaf)
@@ -457,6 +470,6 @@ mod tests {
         );
         let body = HirBlock::new(vec![fill_stmt(0, 1, int_lit(0)), alloc_decl], sp());
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        assert!(try_peel(LocalId::new(1), &range8(), &body, &aliases).is_none());
+        assert!(try_peel(LocalId::new(1), &range8(), &body, &aliases, &counts()).is_none());
     }
 }
