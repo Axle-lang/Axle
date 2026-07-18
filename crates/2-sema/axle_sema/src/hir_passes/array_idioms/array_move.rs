@@ -5,8 +5,10 @@
 //! original sequential loop, so the opposite direction (a
 //! self-cascading write) is never rewritten here.
 
+use std::collections::HashMap;
+
 use super::alias::peel_local;
-use super::recognise::{clone_range, is_local_with_id, same_element_type};
+use super::recognise::{clone_range, is_local_with_id, proven_buffer_count, same_element_type};
 use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, HirArrayMoveStmt, HirExpr, HirExprKind, HirRangeBinary, HirStmt, HirStmtKind, LocalId,
@@ -24,6 +26,7 @@ pub(super) fn try_rewrite_array_move(
     dst_idx: &HirExpr,
     rhs: &HirExpr,
     span: Span,
+    buf_counts: &HashMap<LocalId, u64>,
 ) -> Option<HirStmt> {
     let dst_offset = affine_offset(dst_idx, induction)?;
     let PlaceRef::Index(src_index) = rhs.as_place()? else {
@@ -52,6 +55,14 @@ pub(super) fn try_rewrite_array_move(
     if dst_root != src_root {
         return None;
     }
+    // Memory-safety gate: the `@llvm.memmove` addresses the buffer at the
+    // *shifted* span `[lo + offset, hi + offset)` on each side with no
+    // per-iteration bounds guard, so only rewrite when that whole span is
+    // proven within the buffer. Both indices root at the same buffer
+    // (checked above), so one count bounds both sides.
+    if !shifted_span_within_buffer(dst_receiver, range, dst_offset, src_offset, buf_counts) {
+        return None;
+    }
     let elem_ty = dst_receiver.ty.peel_indexable()?.clone();
     Some(HirStmt::new(
         HirStmtKind::ArrayMove(HirArrayMoveStmt {
@@ -64,6 +75,57 @@ pub(super) fn try_rewrite_array_move(
         }),
         span,
     ))
+}
+
+/// `true` when the memmove's shifted access span is proven to lie within
+/// the same-array buffer `receiver` denotes. The loop touches indices
+/// `[lo + off, hi + off)` (exclusive) on each side; with `dst_offset <
+/// src_offset` the minimum offset is `dst_offset` and the maximum is
+/// `src_offset`. Requires literal, non-negative, ascending bounds and a
+/// buffer of statically-known count:
+///
+///   * `lo + dst_offset >= 0` — a shift below the buffer base is an
+///     out-of-bounds GEP (poison), even on an exactly-sized buffer;
+///   * `last + src_offset < count` — the highest element addressed
+///     (`hi - 1` exclusive / `hi` inclusive, plus the larger offset) is a
+///     valid slot.
+///
+/// A runtime bound, a reversed range, or a buffer with no proven count
+/// keeps the guarded scalar loop.
+fn shifted_span_within_buffer(
+    receiver: &HirExpr,
+    range: &HirRangeBinary,
+    dst_offset: i64,
+    src_offset: i64,
+    buf_counts: &HashMap<LocalId, u64>,
+) -> bool {
+    let count = match proven_buffer_count(receiver, buf_counts) {
+        Some(n) => n,
+        None => return false,
+    };
+    let (Some(lo), Some(hi)) = (range.lo.as_int_literal(), range.hi.as_int_literal()) else {
+        return false;
+    };
+    if lo < 0 || hi < lo {
+        return false;
+    }
+    // `dst_offset < src_offset` holds at the call site, so the minimum
+    // offset is `dst_offset` and the maximum is `src_offset`.
+    let low_end = match lo.checked_add(dst_offset) {
+        Some(start) => start,
+        None => return false,
+    };
+    if low_end < 0 {
+        return false;
+    }
+    // Highest element index addressed: the last iteration's index (`hi -
+    // 1` exclusive, `hi` inclusive) plus the larger offset.
+    let last = if range.inclusive { hi } else { hi - 1 };
+    let top = match last.checked_add(src_offset) {
+        Some(t) => t,
+        None => return false,
+    };
+    top >= 0 && (top as u64) < count
 }
 
 /// `Some(k)` when `expr` is `induction`, `induction + k`, `k +
@@ -105,6 +167,15 @@ mod tests {
 
     fn sp() -> Span {
         Span::new(0, 1)
+    }
+
+    /// A `LocalId → element-count` proof map, as `mod.rs::buffer_counts`
+    /// projects from the declaring locals' `static_buf_count`.
+    fn counts(pairs: &[(u32, u64)]) -> HashMap<LocalId, u64> {
+        pairs
+            .iter()
+            .map(|(id, n)| (LocalId::new(*id), *n))
+            .collect()
     }
 
     fn arr_ty() -> HirType {
@@ -169,9 +240,16 @@ mod tests {
         let dst_recv = local(0, arr_ty());
         let dst_idx = induction_plus(1, 0);
         let rhs = index_load(0, induction_plus(1, 1));
-        let rewritten =
-            try_rewrite_array_move(LocalId::new(1), &range0(7), &dst_recv, &dst_idx, &rhs, sp())
-                .expect("shift-left same-array move must rewrite");
+        let rewritten = try_rewrite_array_move(
+            LocalId::new(1),
+            &range0(7),
+            &dst_recv,
+            &dst_idx,
+            &rhs,
+            sp(),
+            &counts(&[(0, 8)]),
+        )
+        .expect("shift-left same-array move must rewrite");
         let HirStmtKind::ArrayMove(mv) = rewritten.kind else {
             panic!("expected ArrayMove");
         };
@@ -188,8 +266,16 @@ mod tests {
         let dst_idx = induction_plus(1, 1);
         let rhs = index_load(0, induction_plus(1, 0));
         assert!(
-            try_rewrite_array_move(LocalId::new(1), &range0(7), &dst_recv, &dst_idx, &rhs, sp())
-                .is_none(),
+            try_rewrite_array_move(
+                LocalId::new(1),
+                &range0(7),
+                &dst_recv,
+                &dst_idx,
+                &rhs,
+                sp(),
+                &counts(&[(0, 8)]),
+            )
+            .is_none(),
             "the cascading direction must never become a memmove"
         );
     }
@@ -202,8 +288,16 @@ mod tests {
         let dst_idx = induction_plus(1, 0);
         let rhs = index_load(0, induction_plus(1, 0));
         assert!(
-            try_rewrite_array_move(LocalId::new(1), &range0(7), &dst_recv, &dst_idx, &rhs, sp())
-                .is_none(),
+            try_rewrite_array_move(
+                LocalId::new(1),
+                &range0(7),
+                &dst_recv,
+                &dst_idx,
+                &rhs,
+                sp(),
+                &counts(&[(0, 8)]),
+            )
+            .is_none(),
             "identical dst/src offsets must not rewrite to ArrayMove"
         );
     }
@@ -216,9 +310,116 @@ mod tests {
         let dst_idx = induction_plus(1, 0);
         let rhs = index_load(3, induction_plus(1, 1));
         assert!(
-            try_rewrite_array_move(LocalId::new(1), &range0(7), &dst_recv, &dst_idx, &rhs, sp())
-                .is_none(),
+            try_rewrite_array_move(
+                LocalId::new(1),
+                &range0(7),
+                &dst_recv,
+                &dst_idx,
+                &rhs,
+                sp(),
+                &counts(&[(0, 8), (3, 8)]),
+            )
+            .is_none(),
             "a shift between two different arrays is out of scope for ArrayMove"
+        );
+    }
+
+    /// `a[i] = a[i + 1]` over `0..7` on a buffer whose size sema cannot
+    /// prove (no `static_buf_count` entry) must NOT become a memmove — the
+    /// bulk op carries no bounds guard, so an unproven span keeps the
+    /// trapping scalar loop.
+    #[test]
+    fn test_shift_left_no_proven_count_is_not_rewritten() {
+        let dst_recv = local(0, arr_ty());
+        let dst_idx = induction_plus(1, 0);
+        let rhs = index_load(0, induction_plus(1, 1));
+        assert!(
+            try_rewrite_array_move(
+                LocalId::new(1),
+                &range0(7),
+                &dst_recv,
+                &dst_idx,
+                &rhs,
+                sp(),
+                &counts(&[]),
+            )
+            .is_none(),
+            "a same-array shift over a buffer of unproven size must stay a loop"
+        );
+    }
+
+    /// `a[i] = a[i + 1]` over `0..8` on an 8-element buffer reads index
+    /// `7 + 1 = 8` — one past the end. The upper-bound proof must reject
+    /// it, keeping the trapping scalar loop rather than over-reading.
+    #[test]
+    fn test_shift_left_span_exceeds_buffer_is_not_rewritten() {
+        let dst_recv = local(0, arr_ty());
+        let dst_idx = induction_plus(1, 0);
+        let rhs = index_load(0, induction_plus(1, 1));
+        assert!(
+            try_rewrite_array_move(
+                LocalId::new(1),
+                &range0(8),
+                &dst_recv,
+                &dst_idx,
+                &rhs,
+                sp(),
+                &counts(&[(0, 8)]),
+            )
+            .is_none(),
+            "a shift whose source reads one past the buffer must not memmove"
+        );
+    }
+
+    /// `a[i - 1] = a[i]` over `0..7` — `dst_offset(-1) < src_offset(0)`, the
+    /// sound *direction*, but the low end `lo + dst_offset = -1` addresses
+    /// below the buffer base (an out-of-bounds GEP even on an exactly-sized
+    /// buffer). The negative-low-end proof must reject it.
+    #[test]
+    fn test_shift_left_negative_low_end_is_not_rewritten() {
+        let dst_recv = local(0, arr_ty());
+        let dst_idx = induction_plus(1, -1);
+        let rhs = index_load(0, induction_plus(1, 0));
+        assert!(
+            try_rewrite_array_move(
+                LocalId::new(1),
+                &range0(7),
+                &dst_recv,
+                &dst_idx,
+                &rhs,
+                sp(),
+                &counts(&[(0, 8)]),
+            )
+            .is_none(),
+            "a shift addressing below the buffer base must not become a memmove"
+        );
+    }
+
+    /// A runtime (non-literal) upper bound cannot be proven in range, so
+    /// even a sound-direction same-array shift keeps the guarded loop.
+    #[test]
+    fn test_shift_left_runtime_bound_is_not_rewritten() {
+        let dst_recv = local(0, arr_ty());
+        let dst_idx = induction_plus(1, 0);
+        let rhs = index_load(0, induction_plus(1, 1));
+        let runtime_range = HirRangeBinary {
+            inclusive: false,
+            lo: Box::new(int_lit(0)),
+            hi: Box::new(local(9, HirType::I64)),
+            signedness: RangeSignedness::default(),
+        };
+        assert!(
+            try_rewrite_array_move(
+                LocalId::new(1),
+                &runtime_range,
+                &dst_recv,
+                &dst_idx,
+                &rhs,
+                sp(),
+                &counts(&[(0, 1_000_000)]),
+            )
+            .is_none(),
+            "a runtime upper bound cannot be proven in range and must stay a loop"
         );
     }
 }
