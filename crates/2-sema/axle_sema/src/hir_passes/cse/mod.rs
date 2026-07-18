@@ -742,6 +742,86 @@ mod tests {
         assert_eq!(hoisted_temps(&out), 0, "the write breaks the reuse window");
     }
 
+    // ── width tag: different-width literal trees never merge ─────────
+
+    fn int_ty(ty: HirType, n: i64) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::new(0, 1), ty, HirExprKind::IntLiteral(n))
+    }
+
+    fn mul_ty(ty: HirType, a: HirExpr, b: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            ty.clone(),
+            HirExprKind::ArithBinary(HirArithBinary {
+                signedness: ScalarSignedness::default(),
+                op: ArithOp::Mul,
+                lhs: Box::new(a),
+                rhs: Box::new(b),
+                unified_ty: ty,
+            }),
+        )
+    }
+
+    fn let_stmt_ty(id: u32, ty: HirType, init: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(id),
+                name: format!("v{id}"),
+                ty,
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            Span::new(0, 1),
+        )
+    }
+
+    /// `let a : i64 = 100000*100000; let b : i32 = 100000*100000;` — the two
+    /// products are structurally identical but compute different values at
+    /// different widths, so they must NOT merge. Before the width tag they
+    /// shared one key and `b` read an `i64` temporary as `i32`.
+    #[test]
+    fn test_cse_does_not_merge_literal_products_of_different_widths() {
+        let a = let_stmt_ty(
+            5,
+            HirType::I64,
+            mul_ty(HirType::I64, int_ty(HirType::I64, 100000), int_ty(HirType::I64, 100000)),
+        );
+        let b = let_stmt_ty(
+            6,
+            HirType::I32,
+            mul_ty(HirType::I32, int_ty(HirType::I32, 100000), int_ty(HirType::I32, 100000)),
+        );
+        let out = run_block(vec![a, b], Vec::new());
+        assert_eq!(
+            hoisted_temps(&out),
+            0,
+            "different-width literal products must not merge"
+        );
+    }
+
+    /// Control: identical-width literal products still merge — the width tag
+    /// only splits genuinely-different widths, it does not over-reject.
+    #[test]
+    fn test_cse_merges_same_width_literal_products() {
+        let a = let_stmt_ty(
+            5,
+            HirType::I64,
+            mul_ty(HirType::I64, int_ty(HirType::I64, 7), int_ty(HirType::I64, 7)),
+        );
+        let b = let_stmt_ty(
+            6,
+            HirType::I64,
+            mul_ty(HirType::I64, int_ty(HirType::I64, 7), int_ty(HirType::I64, 7)),
+        );
+        let out = run_block(vec![a, b], Vec::new());
+        assert_eq!(
+            hoisted_temps(&out),
+            1,
+            "identical-width literal products still merge"
+        );
+    }
+
     #[test]
     fn test_empty_program_is_noop() {
         let mut p = HirProgram::new();

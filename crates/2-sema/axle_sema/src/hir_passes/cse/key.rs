@@ -19,7 +19,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, LocalId, ParamId, UnaryOp};
+use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirType, LocalId, ParamId, UnaryOp};
 
 use super::writes::BlockWrites;
 
@@ -27,6 +27,14 @@ use super::writes::BlockWrites;
 /// id and span (two source occurrences differ there but must compare
 /// equal); floats are keyed by bit pattern so `+0.0` / `-0.0` / `NaN`
 /// never wrongly merge.
+///
+/// A numeric literal leaf additionally carries a width tag ([`width_tag`]).
+/// A `Local` / `Param` leaf pins its own type (a given binding has one),
+/// and an arithmetic tree is width-homogeneous, so the only way two
+/// structurally-identical trees can differ in result width is a literal
+/// evaluated at a different width — `100000 * 100000` as `i64` vs `i32`.
+/// Without the tag both fingerprint alike and merge into a single
+/// wrong-width temporary the narrower site then reads.
 ///
 /// `Ord` exists only to give commutative operands a canonical order —
 /// `a + b` and `b + a` must fingerprint alike. The order itself carries no
@@ -36,14 +44,30 @@ pub(super) enum Key {
     Local(u32),
     Param(u32),
     SelfExpr,
-    Int(i64),
+    Int(i64, u8),
     Bool(bool),
     Char(char),
-    FloatBits(u64),
+    FloatBits(u64, u8),
     Arith(ArithOp, Box<Key>, Box<Key>),
     Bit(BitOp, Box<Key>, Box<Key>),
     Cmp(CmpOp, Box<Key>, Box<Key>),
     Unary(UnaryOp, Box<Key>),
+}
+
+/// A compact scalar-width discriminant for a numeric literal leaf's type,
+/// so two structurally-identical all-literal trees of different widths
+/// never share a fingerprint. Non-scalar / unresolved types map to `0`;
+/// they never reach a keyed literal leaf.
+fn width_tag(ty: &HirType) -> u8 {
+    match ty {
+        HirType::I8 => 1,
+        HirType::I16 => 2,
+        HirType::I32 => 3,
+        HirType::I64 => 4,
+        HirType::F32 => 5,
+        HirType::F64 => 6,
+        _ => 0,
+    }
 }
 
 /// Per-run memo of the structural key of each node, keyed by the node's
@@ -90,10 +114,10 @@ fn compute_struct_key(e: &HirExpr, cache: &mut KeyCache) -> Option<Key> {
         HirExprKind::Local(l) => Some(Key::Local(l.0)),
         HirExprKind::Param(p) => Some(Key::Param(p.0)),
         HirExprKind::SelfExpr => Some(Key::SelfExpr),
-        HirExprKind::IntLiteral(v) => Some(Key::Int(*v)),
+        HirExprKind::IntLiteral(v) => Some(Key::Int(*v, width_tag(&e.ty))),
         HirExprKind::BoolLiteral(b) => Some(Key::Bool(*b)),
         HirExprKind::CharLiteral(c) => Some(Key::Char(*c)),
-        HirExprKind::FloatLiteral(f) => Some(Key::FloatBits(f.to_bits())),
+        HirExprKind::FloatLiteral(f) => Some(Key::FloatBits(f.to_bits(), width_tag(&e.ty))),
         HirExprKind::Unary(u) => {
             let operand = struct_key(&u.operand, cache)?;
             Some(Key::Unary(u.op, Box::new(operand)))
@@ -158,6 +182,6 @@ fn key_reads_written(key: &Key, writes: &BlockWrites) -> bool {
             key_reads_written(a, writes) || key_reads_written(b, writes)
         }
         Key::Unary(_, a) => key_reads_written(a, writes),
-        Key::SelfExpr | Key::Int(_) | Key::Bool(_) | Key::Char(_) | Key::FloatBits(_) => false,
+        Key::SelfExpr | Key::Int(..) | Key::Bool(_) | Key::Char(_) | Key::FloatBits(..) => false,
     }
 }

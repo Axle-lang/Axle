@@ -34,18 +34,32 @@ pub fn run(program: &mut HirProgram) {
         if f.is_native {
             continue;
         }
-        // `Unit` returns can't widen — nothing to do.
-        if matches!(f.return_type, HirType::Unit) {
-            continue;
-        }
         let return_ty = f.return_type.clone();
-        let mut walker = ReturnWidener {
-            return_ty: &return_ty,
-        };
-        walker.visit_block(&mut f.body);
-        if let Some(tail) = f.body.result.as_mut() {
-            wrap_implicit_widening(tail, &return_ty);
-        }
+        widen_returns(&mut f.body, &return_ty);
+    }
+    // Lambdas live in their own table (`program.lambdas`) and carry the same
+    // declared-return-vs-body-value numeric mismatch. Without this, codegen
+    // would emit `ret i32` inside an `i64` lambda body — the LLVM verifier
+    // rejects it. The sibling numeric-normalisation passes (`const_fold`,
+    // `slot_class`, `prim_bound_dispatch`, …) walk `program.lambdas` too.
+    for l in &mut program.lambdas {
+        let return_ty = l.return_type.clone();
+        widen_returns(&mut l.body, &return_ty);
+    }
+}
+
+/// Insert implicit-widening casts on every return path of one body — an
+/// explicit `Return(Some(e))` and a tail-expression `result` — whose value
+/// type differs from `return_ty`. A `Unit` return can't widen, so it is a
+/// no-op.
+fn widen_returns(body: &mut HirBlock, return_ty: &HirType) {
+    if matches!(return_ty, HirType::Unit) {
+        return;
+    }
+    let mut walker = ReturnWidener { return_ty };
+    walker.visit_block(body);
+    if let Some(tail) = body.result.as_mut() {
+        wrap_implicit_widening(tail, return_ty);
     }
 }
 
@@ -135,6 +149,31 @@ mod tests {
             "no cast inserted on an already-conforming return"
         );
         assert_eq!(e.ty, HirType::I64);
+    }
+
+    /// A lambda `() : i64 { return 7_i32; }` must be widened exactly like a
+    /// free function — it lives in `program.lambdas`, which the pass now
+    /// walks too. Without it codegen emits `ret i32` in an `i64` lambda body.
+    #[test]
+    fn test_run_lambda_i32_return_in_i64_lambda_widened() {
+        let mut p = HirProgram::new();
+        p.lambdas.push(axle_hir::HirLambda {
+            id: axle_hir::LambdaId::new(0),
+            params: Vec::new(),
+            return_type: HirType::I64,
+            body: return_block(int_lit(HirType::I32, 7)),
+            is_async: false,
+            span: Span::dummy(),
+        });
+        run(&mut p);
+        let HirStmtKind::Return(Some(e)) = &p.lambdas[0].body.stmts[0].kind else {
+            panic!("expected the return statement");
+        };
+        let HirExprKind::Cast(c) = &e.kind else {
+            panic!("expected a widening Cast wrapper around the lambda return");
+        };
+        assert!(matches!(c.kind, CastKind::IntWidening));
+        assert_eq!(e.ty, HirType::I64, "the wrapper carries the declared type");
     }
 
     #[test]

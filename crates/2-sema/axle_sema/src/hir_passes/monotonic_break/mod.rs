@@ -149,6 +149,14 @@ impl<'a> HirVisitMut for Rewriter<'a> {
 /// A header that assigns a pre-existing local (`for (i = 0; …)`), or has
 /// no `init` at all, is refused: the loop's exit value of `i` is
 /// observable after it.
+///
+/// The header's `condition` is evaluated once per iteration; the early
+/// break stops the loop the iteration after the flag flips, where the
+/// original ran the condition to exhaustion. A condition with an observable
+/// side effect (a call, a store) would therefore run **fewer** times under
+/// the rewrite — a behaviour change — so a non-read-only condition is
+/// refused. A read-only condition (or none) is safe: evaluating it fewer
+/// times is unobservable.
 fn header_owns_its_induction(fl: &axle_hir::HirForLoopStmt) -> bool {
     let Some(init) = &fl.init else {
         return false;
@@ -156,6 +164,13 @@ fn header_owns_its_induction(fl: &axle_hir::HirForLoopStmt) -> bool {
     let HirStmtKind::VariableDecl(vd) = &init.kind else {
         return false;
     };
+    if fl
+        .condition
+        .as_ref()
+        .is_some_and(|c| !c.is_read_only_expr())
+    {
+        return false;
+    }
     match &fl.update {
         None => true,
         Some(u) => update_writes_only(u, vd.local),
@@ -471,6 +486,36 @@ mod tests {
         );
         let fl = for_loop(Some(decl_stmt(3)), Some(update_assign(3, call)));
         assert!(!header_owns_its_induction(&fl));
+    }
+
+    /// `for (let i = 0; f(); i = i+1)` — the condition `f()` has a side
+    /// effect and runs fewer times once the early break fires, so the
+    /// header is refused.
+    #[test]
+    fn header_with_side_effecting_condition_is_refused() {
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                args: Vec::new(),
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let mut fl = for_loop(Some(decl_stmt(3)), Some(update_assign(3, int_lit(1))));
+        fl.condition = Some(call);
+        assert!(!header_owns_its_induction(&fl));
+    }
+
+    /// A read-only `condition` (`!flag`) is safe under the early break —
+    /// evaluating it fewer times is unobservable — so the header qualifies.
+    #[test]
+    fn header_with_read_only_condition_qualifies() {
+        let mut fl = for_loop(Some(decl_stmt(3)), Some(update_assign(3, int_lit(1))));
+        fl.condition = Some(not_local(0));
+        assert!(header_owns_its_induction(&fl));
     }
 
     /// The whole rewrite through the visitor, on a C-style `for` whose body
