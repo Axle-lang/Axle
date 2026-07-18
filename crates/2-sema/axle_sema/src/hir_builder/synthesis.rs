@@ -164,7 +164,40 @@ fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
                     collect_named(t, out);
                 }
             }
-            _ => {}
+            // A function type carries named references in its parameter and
+            // return positions (`fn(MyStdlibClass) : Other`); a `Simd` lane
+            // is a nested type too. Walking them keeps the eager-synth window
+            // over a class reached only through a callback / vector type, so a
+            // later lazy synth can't shift `program.types` indices.
+            AxleType::Function {
+                params,
+                return_type,
+                ..
+            } => {
+                for p in params {
+                    collect_named(p, out);
+                }
+                collect_named(return_type, out);
+            }
+            AxleType::Simd { lane, .. } => collect_named(lane, out),
+            // Ground / sentinel types carry no nested named reference.
+            // Enumerated (no bare `_`) so a future type-bearing `AxleType`
+            // variant breaks compilation here instead of silently escaping
+            // the eager-synth window — the same discipline the sibling
+            // `collect_referenced_types` DeclarationKind match keeps.
+            AxleType::Pointer(None)
+            | AxleType::I8
+            | AxleType::I16
+            | AxleType::I32
+            | AxleType::I64
+            | AxleType::F32
+            | AxleType::F64
+            | AxleType::Boolean
+            | AxleType::Char
+            | AxleType::String
+            | AxleType::Void
+            | AxleType::Inferred
+            | AxleType::Error => {}
         }
     }
 

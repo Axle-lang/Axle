@@ -10,7 +10,6 @@
 //! resolved ctor's LLVM signature, so the emitted call passes module
 //! verification.
 
-use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls;
@@ -146,28 +145,20 @@ fn check_arity(ctx: &mut LowerCtx, expected: usize, found: usize, span: Span) ->
     false
 }
 
-/// Per-argument assignability check, mirroring
-/// `expr::calls::check_call_signature` but specialised for the
-/// `new` site so the ctor's user-visible param list (no implicit
-/// receiver) feeds the loop directly.
+/// Per-argument coercion at the `new Class(args)` site. Routes through
+/// the single per-argument boundary [`calls::coerce_call_args`] the
+/// regular call sites use, feeding the ctor's user-visible param list (no
+/// implicit receiver) directly, so the `new` path applies the exact same
+/// sequence — primitive→trait boxing (§5.11.5), assignability (E0001),
+/// implicit numeric widening, and nullable materialisation — and cannot
+/// drift from it. Two coercions this uniformity guarantees:
 ///
-/// Mutates each arg with the same `wrap_implicit_widening` cast
-/// that `check_call_signature` applies on regular call sites —
-/// without this, an `i32` user arg landing in an `i64` ctor slot
-/// would reach codegen un-widened and surface as a verify-time
-/// "Call parameter type does not match function signature!".
+/// * an `i32` user arg landing in an `i64` ctor slot is widened, so it
+///   does not reach codegen un-widened and trip a verify-time "Call
+///   parameter type does not match function signature!";
+/// * a bare value flowing into a `T | null` ctor slot is wrapped in the
+///   tagged `{ i1, T }` nullable representation the parameter expects —
+///   without it the slot would receive a raw scalar (a silent miscompile).
 fn check_arg_types(ctx: &mut LowerCtx, args: &mut [HirExpr], param_types: &[HirType]) {
-    for (arg, pty) in args.iter_mut().zip(param_types.iter()) {
-        // Primitive→trait coercion (§5.11.5) at the `new Class(args)` site —
-        // a primitive ctor argument flowing into a trait-typed field box is
-        // wrapped exactly as on a regular call (see `calls::trait_box`).
-        if calls::try_box_coercion(ctx, arg, pty) {
-            continue;
-        }
-        if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
-            ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
-            continue;
-        }
-        calls::wrap_implicit_widening(arg, pty);
-    }
+    calls::coerce_call_args(ctx, param_types, args);
 }

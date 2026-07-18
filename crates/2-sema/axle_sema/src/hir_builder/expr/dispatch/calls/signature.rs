@@ -170,7 +170,7 @@ pub(super) fn check_indirect_signature(
 /// nullable type (codegen reads that as an identity). Sema's
 /// assignability has already confirmed the payload matches the inner
 /// type exactly, so the wrap never hides a width mismatch.
-fn wrap_nullable_param(arg: &mut HirExpr, pty: &HirType) {
+pub(crate) fn wrap_nullable_param(arg: &mut HirExpr, pty: &HirType) {
     if !matches!(pty, HirType::Nullable(_)) || arg.ty == *pty {
         return;
     }

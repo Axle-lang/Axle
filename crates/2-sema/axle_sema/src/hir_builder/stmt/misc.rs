@@ -10,6 +10,7 @@ use crate::hir_builder::expr;
 use crate::hir_builder::expr::dispatch::calls;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
+use axle_common::limits::MAX_INHERITANCE_DEPTH;
 use axle_diagnostics::Span;
 use axle_hir::{HirStmt, HirStmtKind, HirType};
 
@@ -162,8 +163,20 @@ fn resolve_super_target(ctx: &crate::hir_builder::ctx::LowerCtx) -> Option<axle_
     // `stdlib_class::register::register_exception_ctor`), so a user
     // exception's `super(message)` resolves the base `Exception` ctor
     // through the same `CTOR_NAME` probe as a hand-written class base.
+    // Bound the climb by `MAX_INHERITANCE_DEPTH`, the same cap the sibling
+    // base-chain walks (`inheritance_check::chain_revisits_self`,
+    // `field_layouts::ensure_layout`) use. An inheritance cycle is diagnosed
+    // as E0032 but that pass never severs the cyclic `base` link, and body
+    // lowering (where `super(...)` is reached) still runs on the malformed
+    // program — without the cap this loop spins forever instead of bottoming
+    // out on the already-rejected cycle.
     let mut probe = Some(base);
+    let mut depth = 0;
     while let Some(c) = probe {
+        if depth > MAX_INHERITANCE_DEPTH {
+            return None;
+        }
+        depth += 1;
         if let Some(table) = ctx.naming.sigs.method_tables.get(&c) {
             if let Some(entry) = table
                 .get(axle_hir::naming::CTOR_NAME)

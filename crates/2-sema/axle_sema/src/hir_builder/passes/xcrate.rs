@@ -27,7 +27,9 @@ pub(super) fn register_xcrate_use(ctx: &mut LowerCtx, dep_alias: &str, tree: &Us
                 .errors
                 .push(SemanticError::crate_item_not_public(dep_alias, &item, span)),
             // `Missing`, or `None` (export entry absent) → item-not-found.
-            _ => ctx
+            // Enumerated (no bare `_`) so a new `CrateItem` variant breaks
+            // this match rather than silently resolving to "not found".
+            Some(CrateItem::Missing) | None => ctx
                 .errors
                 .push(SemanticError::crate_item_not_found(dep_alias, &item, span)),
         }

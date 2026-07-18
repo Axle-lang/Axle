@@ -159,6 +159,24 @@ fn collect_user_class_refs(r: &axle_hir::stdlib_metadata::HirTypeRef, out: &mut 
         }
         Array { elem, .. } => collect_user_class_refs(elem, out),
         Tuple(parts) => parts.iter().for_each(|p| collect_user_class_refs(p, out)),
-        _ => {}
+        // A callback parameter (`cmp : (T, T) => i32`) or a `ptr<Class>` nests
+        // named references that `lower_type_ref` later descends into. Missing
+        // them here would over-report `all_synthesisable` and let
+        // `synthesize_qualified` push a spurious E0001 for a class the caller
+        // never referenced. Walk them so the gate sees the full class set.
+        Function {
+            params,
+            return_type,
+            ..
+        } => {
+            params.iter().for_each(|p| collect_user_class_refs(p, out));
+            collect_user_class_refs(return_type, out);
+        }
+        Ptr(Some(inner)) => collect_user_class_refs(inner, out),
+        // Ground / sentinel refs carry no nested named reference. Enumerated
+        // (no bare `_`) so a future type-bearing `HirTypeRef` variant breaks
+        // compilation here instead of silently escaping the class-set scan.
+        Ptr(None) | TypeParam(_) | Void | Bool | I8 | I16 | I32 | I64 | F32 | F64 | Char
+        | String => {}
     }
 }
