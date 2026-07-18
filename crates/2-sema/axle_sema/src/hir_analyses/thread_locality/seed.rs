@@ -8,7 +8,9 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, TypeId};
 
-use crate::hir_analyses::thread_locality::{contains_shared_or_weak, type_field_types};
+use crate::hir_analyses::thread_locality::{
+    collect_nested_class_ids, collect_shared_weak_class_ids, type_field_types,
+};
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 
 /// Record `id` as escaping and, if newly discovered, push it onto the
@@ -27,14 +29,20 @@ fn seed_class(
     }
 }
 
-/// [`seed_class`] for a type annotation: no-op for a non-class shape.
+/// [`seed_class`] for a type annotation: seed **every** class nested in `ty`
+/// (through the pointer / array wrappers and the `Tuple` / `Task` / `Future`
+/// composites — see [`collect_nested_class_ids`]), so a spawn argument or a
+/// signature slot of type `(Shared<D>, own E)` escapes both `D` and `E`, not
+/// just a single peeled class. A non-class shape seeds nothing.
 fn seed_ty(
     ty: &HirType,
     escaping: &mut HashSet<TypeId>,
     reachable: &mut HashSet<TypeId>,
     worklist: &mut Vec<TypeId>,
 ) {
-    if let Some(id) = ty.peel_class_id_through_array() {
+    let mut ids = Vec::new();
+    collect_nested_class_ids(ty, &mut ids);
+    for id in ids {
         seed_class(id, escaping, reachable, worklist);
     }
 }
@@ -199,20 +207,19 @@ fn seed_spawn_target(
     }
 }
 
-/// The class ids one field-graph hop from `class_id`: every field of the
-/// class and its inherited bases (via [`HirProgram::base_chain`]) plus every
-/// enum-variant payload that is (or is an array of) a class, peeled to that
-/// class's id. This is the successor relation the reachability taint follows.
+/// The class ids one field-graph hop from `class_id`: every class nested in a
+/// field of the class and its inherited bases (via [`HirProgram::base_chain`])
+/// or an enum-variant payload — through the pointer / array wrappers and the
+/// `Tuple` / `Task` / `Future` composites ([`collect_nested_class_ids`]). This
+/// is the successor relation the reachability taint follows.
 fn field_successors(program: &HirProgram, class_id: TypeId) -> Vec<u32> {
-    let mut out = Vec::new();
+    let mut children = Vec::new();
     for base in program.base_chain(class_id) {
         for ty in type_field_types(program.type_def(base)) {
-            if let Some(child) = ty.peel_class_id_through_array() {
-                out.push(child.0);
-            }
+            collect_nested_class_ids(ty, &mut children);
         }
     }
-    out
+    children.into_iter().map(|id| id.0).collect()
 }
 
 /// Close the seeded `escaping` set over the class-field graph. Reachability
@@ -238,12 +245,15 @@ pub(super) fn close_over_field_graph(
     for &raw in &reached {
         for base in program.base_chain(TypeId::new(raw)) {
             for ty in type_field_types(program.type_def(base)) {
-                let Some(child) = ty.peel_class_id_through_array() else {
-                    continue;
-                };
-                if contains_shared_or_weak(ty) {
-                    escaping.insert(child);
-                }
+                // Every class sitting under a `Shared` / `Weak` layer in the
+                // field co-owns a block reachable from this escaping class —
+                // through the pointer / array wrappers AND the `Tuple` /
+                // `Task` / `Future` composites. A single-class peel would drop
+                // a `Shared<D>` nested in a tuple / handle, promoting `D` to a
+                // non-atomic count it shares across threads.
+                let mut shared = Vec::new();
+                collect_shared_weak_class_ids(ty, &mut shared);
+                escaping.extend(shared);
             }
         }
     }
