@@ -26,7 +26,7 @@ source "${SCRIPT_DIR}/lib/test_boundary.sh"
 source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
-TARGET_DIR="${ROOT}/crates/axle_codegen/src"
+TARGET_DIR="${ROOT}/crates/3-codegen/axle_codegen/src"
 
 hits=$(scan_production_hits '(^use[[:space:]]+.*HirVisit(Mut)?|^impl[[:space:]]+HirVisit(Mut)?)' "${TARGET_DIR}" || true)
 

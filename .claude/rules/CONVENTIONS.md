@@ -45,7 +45,7 @@ stamped by a sema analysis and read off the field.
 diverge silently — the binary stops honouring the verified semantics.
 That is the costliest drift in a compiler (IR corruption with no
 diagnostic).
-**✅**: `crates/axle_codegen/src/hir_codegen/mem/index/gep.rs` reads
+**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/gep.rs` reads
 `i.idx_signedness` (stamped by `hir_analyses::index_signedness`) instead
 of recomputing non-negativity.
 **❌**: `fn loop_has_memset_shape(&HirBlock) -> bool` in codegen — idiom
@@ -60,7 +60,7 @@ else it is a shape decision that belongs in sema.
 **Why**: a `match &x.kind` buried in a lowerer is an emission decision
 taken by codegen — exactly what the contract forbids. The whitelist
 names the only legitimate routing / addressing points.
-**✅**: `crates/axle_codegen/src/hir_codegen/expr/dispatcher.rs`
+**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/dispatcher.rs`
 `match &expr.kind { … }` — a declared dispatcher: emits no IR, routes
 each variant to a focused lowerer.
 **❌**: a `match &arg.kind` inside an arbitrary lowerer that picks an
@@ -92,7 +92,7 @@ duplicates a `HirLocal` / `HirParameter` field (`nonneg_locals`,
 `heap_buf_sizes`, `local_slot_classes`, `owned_ffi_string_locals`).
 **Why**: a codegen cache that re-stores HIR data reopens the drift
 channel. The fact is read off `HirLocal` via `cg.current_local(id)`.
-**✅**: `crates/axle_codegen/src/hir_codegen/functions/emit_body.rs`
+**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/functions/emit_body.rs`
 reads `owns_ffi_string` / `static_buf_count` directly off the
 `HirLocal`.
 **❌**: `struct EmitState { nonneg_locals: HashSet<u32>, … }`
@@ -114,7 +114,7 @@ side.
 **Why**: a runtime rename must propagate mechanically to codegen. A
 hard-coded literal breaks that — the linker fails, or worse, links the
 wrong symbol.
-**✅**: `crates/axle_codegen/src/abi_resolver.rs` resolves roles via
+**✅**: `crates/3-codegen/axle_codegen/src/abi_resolver.rs` resolves roles via
 `AbiResolver` backed by `axle_common::abi`.
 **❌**: `module.add_function("__axle_arena_allocate", …)` instead of
 importing the `const`.
@@ -127,7 +127,7 @@ through a `const LL_*` or an `ll_*(…)` factory in `labels.rs`; no inline
 **Why**: a label naming convention scattered across `format!` calls
 contradicts itself at the first refactor. The central table keeps it
 consistent and dedup-able.
-**✅**: `crates/axle_codegen/src/hir_codegen/expr/args.rs`
+**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`
 `labels::LL_HEAP_PTR_LOAD`.
 **❌**: `builder.build_load(ty, p, &format!("field.gep.{}", idx))`.
 **Enforcement**: watchdog `tools/watchdogs/check_no_inline_ll_label.sh`.
@@ -150,7 +150,7 @@ allocates into the wrong tier.
 the sema side; no multi-line `format!(…)` at the diagnostic site.
 **Why**: an inline duplicated message forces chasing every copy on the
 slightest wording change. The factory is the single point.
-**✅**: `crates/axle_codegen/src/error/msg/*.rs` (factories); call sites:
+**✅**: `crates/3-codegen/axle_codegen/src/error/msg/*.rs` (factories); call sites:
 `Err(unsupported(msg::top_level_global_unsupported(&name)))`.
 **❌**: `Err(CodegenError::Unsupported { message: format!("feature {} not\n supported in {}", f, ctx) })`
 at the site.
@@ -164,7 +164,7 @@ at the site.
 **Why**: `{:?}` exposes the internal representation
 (`HeapOwned(User(TypeId(3)))`) instead of the source form (`Point*`).
 The diagnostic becomes unreadable.
-**✅**: `crates/axle_sema/src/pretty.rs` `pretty_type`.
+**✅**: `crates/2-sema/axle_sema/src/pretty.rs` `pretty_type`.
 **❌**: `format!("expected {:?}, found {:?}", expected.ty, found.ty)`.
 **Enforcement**: watchdog `tools/watchdogs/check_no_debug_format_in_diag.sh`.
 
@@ -398,7 +398,7 @@ the source.
 ### CONV-025 — No `TypeId::new(0)` outside seeding
 **Rule**: `TypeId(0)` is the "unresolved" sentinel: ids are minted in
 registration order by `HirProgram::push_type`
-(`crates/axle_hir/src/program/mod.rs`), so index 0 belongs to the first
+(`crates/0-base/axle_hir/src/program/mod.rs`), so index 0 belongs to the first
 type sema pre-registers (`hir_builder::passes::preregister_ids`
 `RegisterVisitor::take_type`). No production sema/codegen code
 constructs `TypeId::new(0)`.
@@ -507,13 +507,13 @@ the body.
 case; `.unwrap()` / `.expect()` are tolerated *only* in tests.
 **Why**: a test that covers only success lets diagnostic regressions
 through; in a test a panic IS the assertion.
-**✅**: `crates/axle_sema/src/tests/core/error_cases.rs` covers the E0xxx.
+**✅**: `crates/2-sema/axle_sema/src/tests/core/error_cases.rs` covers the E0xxx.
 **❌**: a test module with no `is_err()` case.
 **Enforcement**: `reviewer`.
 
 ### CONV-034 — Samples are the ground truth
 **Rule**: `tests/samples/{compile_pass,compile_fail,pending_features}` and
-`crates/axle_sema/tests/invariants.rs` are authoritative on what compiles
+`crates/2-sema/axle_sema/tests/invariants.rs` are authoritative on what compiles
 / fails; every change must preserve them.
 **Why**: these are the end-to-end contracts; breaking them = breaking the
 language. The 9 cross-pass invariants lock the pass ordering.

@@ -13,7 +13,7 @@
 # dereference is left to the sema gate, which can tell `*p` from `a * b`.
 set -euo pipefail
 
-root="${1:-crates/axle_stdlib/axle}"
+root="${1:-crates/5-stdlib/axle_stdlib/axle}"
 status=0
 
 while IFS= read -r -d '' f; do

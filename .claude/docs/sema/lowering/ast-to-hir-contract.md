@@ -44,4 +44,4 @@ What sema guarantees when it hands a `HirProgram` to codegen.
 - [`../pipeline/overview.md`](../pipeline/overview.md) — pass ordering
 - [`../../codegen/pipeline/dispatch.md`](../../codegen/pipeline/dispatch.md) — exhaustiveness invariant codegen side
 - [`../../lsp/identifier-spans.md`](../../lsp/identifier-spans.md) — identifier-span guarantees (callee_span / name_span / HirTypeDef.span) and the LSP consumers
-- `crates/axle_hir/README.md` — HIR variants (step 2)
+- `crates/0-base/axle_hir/README.md` — HIR variants (step 2)

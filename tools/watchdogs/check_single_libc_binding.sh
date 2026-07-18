@@ -11,7 +11,7 @@
 set -uo pipefail
 
 ROOT="${1:-$(pwd)}"
-STDLIB_AXLE="$ROOT/crates/axle_stdlib/axle"
+STDLIB_AXLE="$ROOT/crates/5-stdlib/axle_stdlib/axle"
 CANONICAL_GLOBS=("$STDLIB_AXLE/ffi")
 
 # Extract @link_name("sym") symbols from a file.
@@ -47,7 +47,7 @@ while IFS= read -r file; do
         fi
     done < <(syms_of "$file")
 done < <(find "$STDLIB_AXLE" -name "*.axle" 2>/dev/null)
-# `crates/axle_runtime/axle` is deliberately NOT scanned: the runtime
+# `crates/4-runtime/axle_runtime/axle` is deliberately NOT scanned: the runtime
 # library builds independently of the stdlib and cannot `use
 # std::ffi::…`, so its libc bindings are structural, not drift.
 

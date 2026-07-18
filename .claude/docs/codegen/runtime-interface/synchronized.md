@@ -60,4 +60,4 @@ body between `lock`/`unlock` on that object's key; the lock-less form
 
 - [`runtime-calls.md`](runtime-calls.md) — RuntimeCall for `axle_mutex_lock`/`_unlock`
 - [`../lowering/exceptions.md`](../lowering/exceptions.md) — cleanup chain on exception
-- `crates/axle_runtime/README.md` (step 2) — mutex impl detail
+- `crates/4-runtime/axle_runtime/README.md` (step 2) — mutex impl detail

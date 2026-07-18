@@ -56,7 +56,7 @@ runtime hot leaves".
 
 ## Layer
 
-L3. Depends on `axle_common` + `axle_hir` **only** among the domain crates (R-06) — zero `axle_ast`, zero `axle_sema`, zero `axle_parser`, zero `axle_lexer` — plus the L0 `axle_codegen_kernel` (R-09), the HIR-agnostic IR-assembly mechanism it builds its lowerers on (see [`pipeline/overview.md`](pipeline/overview.md) §"The L0 IR kernel" and `crates/axle_codegen_kernel/README.md`).
+L3. Depends on `axle_common` + `axle_hir` **only** among the domain crates (R-06) — zero `axle_ast`, zero `axle_sema`, zero `axle_parser`, zero `axle_lexer` — plus the L0 `axle_codegen_kernel` (R-09), the HIR-agnostic IR-assembly mechanism it builds its lowerers on (see [`pipeline/overview.md`](pipeline/overview.md) §"The L0 IR kernel" and `crates/3-codegen/axle_codegen_kernel/README.md`).
 
 ## Status
 
@@ -99,4 +99,4 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
 - [`../overview/pipeline.md`](../overview/pipeline.md) — codegen's place
 - [`../sema/`](../sema/) — the HIR producer
 - [`../memory/runtime/allocator-routing.md`](../memory/runtime/allocator-routing.md) — how codegen routes allocs
-- `crates/axle_codegen_kernel/README.md` — the L0 IR-assembly kernel (`FnBuilder`, `Diamond`, `expect_*`)
+- `crates/3-codegen/axle_codegen_kernel/README.md` — the L0 IR-assembly kernel (`FnBuilder`, `Diamond`, `expect_*`)

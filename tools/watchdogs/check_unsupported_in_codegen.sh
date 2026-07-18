@@ -15,7 +15,7 @@
 #   * `CodegenError::Unsupported { ... }` struct literals
 #
 # Tolerated:
-#   * Definitions in `crates/axle_codegen/src/error/` (the type itself,
+#   * Definitions in `crates/3-codegen/axle_codegen/src/error/` (the type itself,
 #     the `unsupported(...)` helper)
 #   * `#[cfg(test)]` modules and `tests/` directories
 
@@ -28,7 +28,7 @@ source "${SCRIPT_DIR}/lib/test_boundary.sh"
 source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
-TARGET_DIR="${ROOT}/crates/axle_codegen/src"
+TARGET_DIR="${ROOT}/crates/3-codegen/axle_codegen/src"
 
 # Bump only with deliberate review — every new entry is technical debt.
 BASELINE_COUNT=13
@@ -71,7 +71,7 @@ if ((count > BASELINE_COUNT)); then
     echo
     echo "New unsupported-feature sites detected. Sema should reject"
     echo "the feature with a typed E0xxx diagnostic (see"
-    echo "crates/axle_sema/src/hir_builder/checks/unsupported_features.rs)."
+    echo "crates/2-sema/axle_sema/src/hir_builder/checks/unsupported_features.rs)."
     echo "If a new transitional site is intentional, bump BASELINE_COUNT"
     echo "and document why in the commit message."
     exit 1

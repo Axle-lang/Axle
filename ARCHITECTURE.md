@@ -68,26 +68,26 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 
 | Layer | Crate | Role |
 |---|---|---|
-| **L0** kernel | [`axle_sema_kernel`](crates/axle_sema_kernel/) | Pass scheduler, monotone fixpoint engines, interval domain, CFG/dominators, scope stack — reusable apart from Axle |
-| | [`axle_codegen_kernel`](crates/axle_codegen_kernel/) | The guarded `FnBuilder` over `inkwell`: terminator / φ / type guards, fallible downcasts |
-| **L1** data / core | [`axle_common`](crates/axle_common/) | Shared constants, ABI symbol names, limits, `NodeId` |
-| | [`axle_diagnostics`](crates/axle_diagnostics/) | `Span` / `SourceMap` / `Diagnostic` / `ErrorCode` |
-| | [`axle_ast`](crates/axle_ast/) | AST nodes + visitor traits (pure, zero external deps) |
-| | [`axle_hir`](crates/axle_hir/) | Resolved, typed HIR — the sema↔codegen contract |
-| **L2** front-end | [`axle_lexer`](crates/axle_lexer/) | Source bytes → tokens (`logos`) |
-| | [`axle_parser`](crates/axle_parser/) | Tokens → AST |
-| | [`axle_sema`](crates/axle_sema/) | AST → HIR + ownership / exception / type / escape analysis |
-| **L3** back-end | [`axle_project`](crates/axle_project/) | `axle.toml` + import-graph resolution, shared by CLI & LSP |
-| | [`axle_fmt`](crates/axle_fmt/) | Source formatter (tokenize + parse → Doc → text) |
-| | [`axle_codegen`](crates/axle_codegen/) | HIR → LLVM IR (`inkwell`) → object → binary (`lld`) |
-| | [`axle_runtime`](crates/axle_runtime/) | `libaxle_runtime.a`: arena, refcount, mutex, exception, FFI |
-| | [`axle_stdlib`](crates/axle_stdlib/) | Standard library (`.axle` modules + `#[axle_native]` shims) |
-| | [`axle_stdlib_macros`](crates/axle_stdlib_macros/) | The `#[axle_native]` proc-macro backing the stdlib FFI layer |
-| **L4** drivers | [`axle_cli`](crates/axle_cli/) | The `axle` binary — pipeline orchestration + CLI |
-| | [`axle_lsp`](crates/axle_lsp/) | The `axle-lsp` language server |
-| | [`axle_bench`](crates/axle_bench/) | Benchmark + profile harness |
-| | [`axle_doc`](crates/axle_doc/) | Stdlib doc-comment extractor → reference pages |
-| | [`axle_mcp`](crates/axle_mcp/) | MCP server exposing tooling endpoints |
+| **L0** kernel | [`axle_sema_kernel`](crates/2-sema/axle_sema_kernel/) | Pass scheduler, monotone fixpoint engines, interval domain, CFG/dominators, scope stack — reusable apart from Axle |
+| | [`axle_codegen_kernel`](crates/3-codegen/axle_codegen_kernel/) | The guarded `FnBuilder` over `inkwell`: terminator / φ / type guards, fallible downcasts |
+| **L1** data / core | [`axle_common`](crates/0-base/axle_common/) | Shared constants, ABI symbol names, limits, `NodeId` |
+| | [`axle_diagnostics`](crates/0-base/axle_diagnostics/) | `Span` / `SourceMap` / `Diagnostic` / `ErrorCode` |
+| | [`axle_ast`](crates/0-base/axle_ast/) | AST nodes + visitor traits (pure, zero external deps) |
+| | [`axle_hir`](crates/0-base/axle_hir/) | Resolved, typed HIR — the sema↔codegen contract |
+| **L2** front-end | [`axle_lexer`](crates/1-frontend/axle_lexer/) | Source bytes → tokens (`logos`) |
+| | [`axle_parser`](crates/1-frontend/axle_parser/) | Tokens → AST |
+| | [`axle_sema`](crates/2-sema/axle_sema/) | AST → HIR + ownership / exception / type / escape analysis |
+| **L3** back-end | [`axle_project`](crates/6-tools/axle_project/) | `axle.toml` + import-graph resolution, shared by CLI & LSP |
+| | [`axle_fmt`](crates/6-tools/axle_fmt/) | Source formatter (tokenize + parse → Doc → text) |
+| | [`axle_codegen`](crates/3-codegen/axle_codegen/) | HIR → LLVM IR (`inkwell`) → object → binary (`lld`) |
+| | [`axle_runtime`](crates/4-runtime/axle_runtime/) | `libaxle_runtime.a`: arena, refcount, mutex, exception, FFI |
+| | [`axle_stdlib`](crates/5-stdlib/axle_stdlib/) | Standard library (`.axle` modules + `#[axle_native]` shims) |
+| | [`axle_stdlib_macros`](crates/5-stdlib/axle_stdlib_macros/) | The `#[axle_native]` proc-macro backing the stdlib FFI layer |
+| **L4** drivers | [`axle_cli`](crates/6-tools/axle_cli/) | The `axle` binary — pipeline orchestration + CLI |
+| | [`axle_lsp`](crates/6-tools/axle_lsp/) | The `axle-lsp` language server |
+| | [`axle_bench`](crates/6-tools/axle_bench/) | Benchmark + profile harness |
+| | [`axle_doc`](crates/6-tools/axle_doc/) | Stdlib doc-comment extractor → reference pages |
+| | [`axle_mcp`](crates/6-tools/axle_mcp/) | MCP server exposing tooling endpoints |
 | _(outside workspace)_ | [`axle_fuzz`](crates/axle_fuzz/) | Nightly-only `cargo-fuzz` harnesses for the front-end + runtime |
 
 **Why the isolation matters:** each crate can be worked on — and tested — independently; incremental builds stay fast; a crate can be replaced without rewriting its neighbours.

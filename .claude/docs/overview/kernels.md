@@ -204,4 +204,4 @@ assembles the IR it is told to.
 - [`pipeline.md`](pipeline.md) — where the kernels sit in the flow
 - [`../sema/analyses/value-range.md`](../sema/analyses/value-range.md) — the range analysis riding the `interval` domain
 - [`../memory/ownership/flow-lattice.md`](../memory/ownership/flow-lattice.md) — the ownership flow analysis riding `iterate_to_fixpoint`
-- `crates/axle_sema_kernel/README.md`, `crates/axle_codegen_kernel/README.md` — per-crate READMEs
+- `crates/2-sema/axle_sema_kernel/README.md`, `crates/3-codegen/axle_codegen_kernel/README.md` — per-crate READMEs

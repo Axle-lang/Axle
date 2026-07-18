@@ -1,6 +1,6 @@
 # LLVM labels — `labels.rs`
 
-`crates/axle_codegen/src/labels.rs` carries **all** LLVM label strings used by codegen. No labelled string literal outside this file.
+`crates/3-codegen/axle_codegen/src/labels.rs` carries **all** LLVM label strings used by codegen. No labelled string literal outside this file.
 
 ## Constants
 

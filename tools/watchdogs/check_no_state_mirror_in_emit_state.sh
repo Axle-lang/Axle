@@ -19,7 +19,7 @@
 set -uo pipefail
 
 ROOT="${1:-$(pwd)}"
-TARGET="${ROOT}/crates/axle_codegen/src/hir_codegen/ctx/emit_state.rs"
+TARGET="${ROOT}/crates/3-codegen/axle_codegen/src/hir_codegen/ctx/emit_state.rs"
 
 if [[ ! -f "$TARGET" ]]; then
     exit 0

@@ -56,7 +56,7 @@ re-derived:
 - **slot** (`slot_class`): kept in a register (`Direct`) or
   materialised as an addressable slot.
 
-Tests: `crates/axle_lsp/tests/hover_memory.rs`.
+Tests: `crates/6-tools/axle_lsp/tests/hover_memory.rs`.
 
 ## See also
 

@@ -11,7 +11,7 @@
 set -uo pipefail
 
 ROOT="${1:-$(pwd)}"
-STDLIB_AXLE="$ROOT/crates/axle_stdlib/axle"
+STDLIB_AXLE="$ROOT/crates/5-stdlib/axle_stdlib/axle"
 
 EXIT=0
 while IFS= read -r file; do
@@ -41,7 +41,7 @@ while IFS= read -r file; do
         echo "[VESTIGIAL HANDLE] $rel: class $cls carries handle : i64 with no constructor or method"
         EXIT=1
     done <<< "$hits"
-done < <(find "$STDLIB_AXLE" "$ROOT/crates/axle_runtime/axle" -name "*.axle" 2>/dev/null)
+done < <(find "$STDLIB_AXLE" "$ROOT/crates/4-runtime/axle_runtime/axle" -name "*.axle" 2>/dev/null)
 
 if [[ $EXIT -eq 0 ]]; then
     echo "OK: no vestigial handle fields."

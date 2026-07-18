@@ -6,7 +6,7 @@
 // declared in `tasks.json` (type "axle") are matched up by
 // `resolveTask` so the user can override args / file per project.
 //
-// Source of truth for the subcommand list is `crates/axle_cli`
+// Source of truth for the subcommand list is `crates/6-tools/axle_cli`
 // (Commands enum). If a new subcommand lands there, mirror it here.
 //
 // The `axle` binary is resolved from `axle.server.path`'s directory

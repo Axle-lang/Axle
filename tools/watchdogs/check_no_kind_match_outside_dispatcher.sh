@@ -21,20 +21,20 @@
 set -uo pipefail
 
 ROOT="${1:-$(pwd)}"
-TARGET_DIR="${ROOT}/crates/axle_codegen/src"
+TARGET_DIR="${ROOT}/crates/3-codegen/axle_codegen/src"
 
 PATTERN='match &[a-z][a-zA-Z0-9_]*\.kind\b|matches!\(&[a-z][a-zA-Z0-9_]*\.kind\b'
 
 # Canonical dispatchers + variant unpackers used at emission time.
 WHITELIST=(
-    'crates/axle_codegen/src/hir_codegen/expr/dispatcher.rs'
-    'crates/axle_codegen/src/hir_codegen/stmt/dispatcher.rs'
-    'crates/axle_codegen/src/hir_codegen/assignment/mod.rs'
-    'crates/axle_codegen/src/hir_codegen/concurrency/spawn.rs'
-    'crates/axle_codegen/src/hir_codegen/mem/index/gep.rs'
-    'crates/axle_codegen/src/hir_codegen/mem/index/receiver.rs'
-    'crates/axle_codegen/src/hir_codegen/loops/range/compare.rs'
-    'crates/axle_codegen/src/hir_codegen/expr/args.rs'
+    'crates/3-codegen/axle_codegen/src/hir_codegen/expr/dispatcher.rs'
+    'crates/3-codegen/axle_codegen/src/hir_codegen/stmt/dispatcher.rs'
+    'crates/3-codegen/axle_codegen/src/hir_codegen/assignment/mod.rs'
+    'crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/spawn.rs'
+    'crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/gep.rs'
+    'crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/receiver.rs'
+    'crates/3-codegen/axle_codegen/src/hir_codegen/loops/range/compare.rs'
+    'crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs'
 )
 
 found=0

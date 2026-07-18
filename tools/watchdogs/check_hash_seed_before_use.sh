@@ -23,7 +23,7 @@
 set -euo pipefail
 
 ROOT="${1:-$(pwd)}"
-CODEGEN="${ROOT}/crates/axle_codegen/src"
+CODEGEN="${ROOT}/crates/3-codegen/axle_codegen/src"
 
 if [[ ! -d "$CODEGEN" ]]; then
     echo "OK: ${CODEGEN} does not exist (nothing to check)."

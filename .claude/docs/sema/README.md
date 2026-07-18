@@ -36,7 +36,7 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
   - [`lowering-stamps.md`](analyses/lowering-stamps.md) — `alloc_routing`, `index_signedness`, `scalar_signedness`, `loop_unroll`, `loop_arena_scope`, `param_abi_attrs`, `load_abi_attrs`, `call_effects`, `tail_expr`, `zero_init`, `subclass_closure`, `ffi_string_ownership`, `intrinsic_lowering`, `thread_locality`, `address_taken`. (`trait_vtables` is the per-`(trait, class)` dispatch-row cache, also driven by `run_all`, followed by `thread_locality` and `trait_box_synth`.)
   - [`value-range.md`](analyses/value-range.md) — `div_guard` + `range`: guard-elision analyses (signed div/mod UB guard, array bounds check) over the kernel interval lattice
 
-## Crate layout (`crates/axle_sema/src/`)
+## Crate layout (`crates/2-sema/axle_sema/src/`)
 
 Sema is organised as four sibling top-level modules — the heavy AST→HIR
 builder, plus three thematic post-build groupings, so each surface
@@ -143,7 +143,7 @@ Run before any HIR rewrite that depends on their decisions. Diagnostics carry th
 
 Two harnesses lock the pipeline beyond the per-pass unit tests:
 
-- **Cross-pass invariants** — `crates/axle_sema/tests/invariants.rs`
+- **Cross-pass invariants** — `crates/2-sema/axle_sema/tests/invariants.rs`
   pins the inter-pass contracts (pass ordering, stamp presence,
   cleanup coverage — e.g. `ctor_invoking_alloc_carries_unwind_cleanup_stamp`).
   Any change to the pipeline order must keep the suite green.

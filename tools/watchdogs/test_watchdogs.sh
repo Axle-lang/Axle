@@ -15,8 +15,8 @@
 # means checking the fixture still fails — that is the whole point.
 #
 # Fixtures live in `tools/watchdogs/fixtures/<gate-name>/{bad,good}/` and mirror the
-# repo path the gate scans (a gate rooted at `crates/axle_codegen/src` needs
-# `.../bad/crates/axle_codegen/src/…`), because every gate takes the scan root
+# repo path the gate scans (a gate rooted at `crates/3-codegen/axle_codegen/src` needs
+# `.../bad/crates/3-codegen/axle_codegen/src/…`), because every gate takes the scan root
 # as `$1`.
 #
 # Usage: bash tools/watchdogs/test_watchdogs.sh

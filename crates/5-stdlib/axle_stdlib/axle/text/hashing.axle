@@ -1,0 +1,173 @@
+/**
+ * std/hashing — non-cryptographic hashes for HashMap-style use.
+ *
+ * All hash functions below are pure Axle. Byte iteration goes
+ * through the `__string_byte_at` / `__string_byte_len` compiler
+ * builtins (`crates/3-codegen/axle_codegen/.../builtins/strings.rs`), which
+ * lower to an inline `gep i8 + load i8` and an O(1) read of the
+ * string's `i64` length header. Reserved-prefix names so user code
+ * can't reach them by bare name — `s.byteAt(i)` / the `s.length`
+ * property stay on their FFI shims because those carry
+ * codepoint-aware semantics (UTF-8 counting, bounds-checked -1 on
+ * OOB) the inline lowering doesn't reproduce; the byte-level form
+ * here is specifically for hash hot loops where every byte counts
+ * and the iteration bound already enforces validity.
+ *
+ * The length header spans the whole buffer, so these hashes cover
+ * every byte a string holds — an interior NUL is hashed like any
+ * other byte rather than ending the digest.
+ */
+
+// ─── Content hashes — fast, deterministic mixers ──────────────
+
+/**
+ * FNV-1a 64-bit hash. Constants from the RFC draft :
+ *   offset = 14695981039346656037 = 0xcbf29ce484222325
+ *   prime  = 1099511628211          = 0x100000001b3
+ *
+ * Signed-`i64` multiplication wraps modulo 2^64, so the bit pattern
+ * of `h` is byte-for-byte identical to the canonical u64 FNV-1a
+ * state.
+ *
+ * @param s   bytes to hash
+ */
+fn fnv1aBytes(s : string) : i64 {
+    // 0xcbf29ce484222325 reinterpreted as a signed i64.
+    const FNV_OFFSET_BASIS : i64 = -3750763034362895579;
+    const FNV_PRIME : i64 = 1099511628211; // 0x100000001b3
+
+    let h : i64 = FNV_OFFSET_BASIS;
+    let length : i64 = __string_byte_len(s);
+    let i : i64 = 0;
+
+    while (i < length) {
+        let byte : i64 = __string_byte_at(s, i) as i64;
+        h = h ^ byte;
+        h = h * FNV_PRIME;
+        i = i + 1;
+    }
+
+    return h;
+}
+
+/**
+ * djb2 — Daniel J. Bernstein's hash. Seed 5381, multiplier 33.
+ *
+ * @param s   bytes to hash
+ */
+fn djb2Bytes(s : string) : i64 {
+    const DJB2_SEED : i64 = 5381;
+    const DJB2_MULTIPLIER : i64 = 33;
+
+    let h : i64 = DJB2_SEED;
+    let length : i64 = __string_byte_len(s);
+    let i : i64 = 0;
+
+    while (i < length) {
+        let byte : i64 = __string_byte_at(s, i) as i64;
+        h = h * DJB2_MULTIPLIER + byte;
+        i = i + 1;
+    }
+
+    return h;
+}
+
+/**
+ * Boost's hash_combine — mixes two `i64` hashes into one.
+ *   h = a ^ (b + 0x9e3779b9 + (a << 6) + (a >> 2))
+ *
+ * @param a   accumulator / first hash to mix
+ * @param b   second hash to fold into `a`
+ */
+fn hashCombine(a : i64, b : i64) : i64 {
+    const GOLDEN_RATIO_32 : i64 = 2654435769; // 0x9e3779b9
+
+    return a ^ (b + GOLDEN_RATIO_32 + (a << 6) + (a >> 2));
+}
+
+// ─── Seeded backend — HashDoS-safe table hashing ──────────────
+
+/**
+ * SwissTable's `HashMap<string, V>` hash backend — a keyed
+ * multiply-mix over the byte buffer, finalised through a keyed
+ * SplitMix64 step. The 128-bit key `(k0, k1)` is the process-random
+ * `@axle_hash_seed_lo/_hi` (same key the inline integer mix uses),
+ * drawn once at `main` prologue from the OS CSPRNG.
+ *
+ * HashDoS-safe : `k0` seeds the basis so an attacker can't pin the
+ * starting state, and the trailing non-linear SplitMix64 keyed with
+ * `k1` breaks the plain-FNV linearity that made the old basis-XOR
+ * keying contournable — the digest can't be inverted back to the key
+ * from observed outputs.
+ *
+ * Routed from `hash_key(string)` in `axle_codegen::builtins::hash`.
+ *
+ * @param s    key bytes to hash
+ * @param k0   low key word — seeds the multiply-mix basis
+ * @param k1   high key word — keys the SplitMix64 finaliser
+ */
+fn hashStringSeeded(s : string, k0 : i64, k1 : i64) : i64 {
+    const FNV_PRIME : i64 = 1099511628211;                    // 0x100000001b3
+    const SPLITMIX_MULTIPLIER_1 : i64 = -4658895280553007687; // 0xbf58476d1ce4e5b9
+    const SPLITMIX_MULTIPLIER_2 : i64 = -7723592293110705685; // 0x94d049bb133111eb
+
+    let h : i64 = k0;
+    let length : i64 = __string_byte_len(s);
+    let i : i64 = 0;
+
+    while (i < length) {
+        let byte : i64 = __string_byte_at(s, i) as i64;
+        h = (h ^ byte) * FNV_PRIME;
+        i = i + 1;
+    }
+
+    // Keyed SplitMix64 finaliser : avalanches the accumulated state
+    // and ties the digest to the high key word.
+    h = h ^ k1;
+    h = (h ^ (h >> 30)) * SPLITMIX_MULTIPLIER_1;
+    h = (h ^ (h >> 27)) * SPLITMIX_MULTIPLIER_2;
+    return h ^ (h >> 31);
+}
+
+// ─── Public entry points — seed-0 deterministic digests ───────
+
+/**
+ * Deterministic public hash entry-points. `hashString(s)` is the
+ * key-0 keyed mix (stable across runs — usable as a content-hash by
+ * callers like `strmap_intensive`). `hashI64(v)` is SplitMix64
+ * with seed 0 (the same mix `axle_codegen::builtins::hash` inlines
+ * at `HashMap<i64, V>` sites, exposed here for explicit calls).
+ *
+ * ── HashDoS warning ────────────────────────────────────────────
+ * Seed = 0 means the digest is FULLY PREDICTABLE. Safe for content
+ * hashing (checksums, dedup, content-addressed caches) but UNSAFE
+ * for hashing untrusted key material into a flat table — an
+ * attacker can pre-compute colliding inputs and drive the table
+ * into O(n²). The `HashMap<string, V>` backend uses the seeded
+ * variant (`hash_key` builtin routes through `hashStringSeeded`
+ * with `@axle_hash_seed`) and is HashDoS-safe ; user code that
+ * hand-rolls a hash table on top of this entry point must wrap it
+ * with its own seed.
+ *
+ * @param s   bytes to hash deterministically (key 0)
+ */
+fn hashString(s : string) : i64 {
+    return hashStringSeeded(s, 0, 0);
+}
+
+/**
+ * SplitMix64 finalizer over an `i64` key (seed 0). The two
+ * multiplier constants and the shift sequence are the canonical
+ * SplitMix64 mix.
+ *
+ * @param v   integer key to finalize through the SplitMix64 mix
+ */
+fn hashI64(v : i64) : i64 {
+    const SPLITMIX_MULTIPLIER_1 : i64 = -4658895280553007687; // 0xbf58476d1ce4e5b9
+    const SPLITMIX_MULTIPLIER_2 : i64 = -7723592293110705685; // 0x94d049bb133111eb
+
+    let h : i64 = v;
+    h = (h ^ (h >> 30)) * SPLITMIX_MULTIPLIER_1;
+    h = (h ^ (h >> 27)) * SPLITMIX_MULTIPLIER_2;
+    return h ^ (h >> 31);
+}

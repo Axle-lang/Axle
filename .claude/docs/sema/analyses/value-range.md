@@ -56,7 +56,7 @@ The only durable output is the per-node bounds policy:
 | `HirIndexExpr` (a read `arr[i]`) | `check: BoundsCheckPolicy` | `Elided` (never `Checked`) |
 | `HirLValue::Index` (a write `arr[i] = …`) | `check: BoundsCheckPolicy` | `Elided` (never `Checked`) |
 
-Codegen's index lowering (`crates/axle_codegen/src/hir_codegen/mem/index/gep.rs`)
+Codegen's index lowering (`crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/gep.rs`)
 reads `check`: a `Checked` index emits the `icmp uge idx, N → axle_panic_oob`
 trap before the GEP; an `Elided` index emits the bare `inbounds` GEP with
 no trap. The pass **only ever writes `Elided`** — it can tighten a guard
@@ -128,7 +128,7 @@ any call / constructor / `await` in scope drops **all** length bounds
 ## The abstract domain — kernel interval lattice
 
 The domain is `axle_sema_kernel::interval::Interval`
-(`crates/axle_sema_kernel/src/interval.rs`) — pure, language-agnostic L0
+(`crates/2-sema/axle_sema_kernel/src/interval.rs`) — pure, language-agnostic L0
 mechanism (R-09; the kernel owns the algebra and the convergence, never
 an Axle type). See [`../../overview/crate-layout.md`](../../overview/crate-layout.md)
 for the L0 kernel's place in the layering.
@@ -432,5 +432,5 @@ carries no `analyses_run` bit.
 - [`../../overview/crate-layout.md`](../../overview/crate-layout.md) — the
   L0 `axle_sema_kernel` (interval lattice + dataflow engines) and R-09
 - [`shape.md`](shape.md) · [`effects.md`](effects.md) — the other analyses
-- `crates/axle_codegen/src/hir_codegen/mem/index/gep.rs` — the `Elided`
+- `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/gep.rs` — the `Elided`
   consumer (bounds-check emission)

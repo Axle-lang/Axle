@@ -13,7 +13,7 @@
 # `alloca` is `_`, not `(`.)
 #
 # Tolerated locations:
-#   * `crates/axle_codegen/src/hir_codegen/alloc/stack.rs` (the canonical home).
+#   * `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/stack.rs` (the canonical home).
 #   * `tests/` directories and `tests.rs` / `*_tests.rs` files.
 #   * `src/tests/` subdirectories and inline test modules.
 #   * comment lines.
@@ -27,7 +27,7 @@ source "${SCRIPT_DIR}/lib/test_boundary.sh"
 source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
-TARGET="${ROOT}/crates/axle_codegen/src"
+TARGET="${ROOT}/crates/3-codegen/axle_codegen/src"
 
 # A raw alloca call (`.alloca(`), not the entry-block helper (`.alloca_in_entry(`).
 PATTERN='\.alloca\('

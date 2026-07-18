@@ -426,7 +426,7 @@ mismatching element) — never `Span::dummy()` (CONV-024). No inline multi-line
 - `spread_heterogeneous.axle` (`[ ...intArr, ...floatArr ]` with no widening) →
   **E0001**.
 
-**Invariants** (`crates/axle_sema/tests/invariants.rs`)
+**Invariants** (`crates/2-sema/axle_sema/tests/invariants.rs`)
 - A spread literal / concat lowers to `HirExprKind::ArrayConcat` typed
   `Array { size: Dynamic }` (never `Static`).
 - `copy_inc = Some(_)` **iff** the element type is `Shared<U>` — the SSOT for

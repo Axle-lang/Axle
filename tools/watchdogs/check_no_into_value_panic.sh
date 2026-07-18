@@ -31,7 +31,7 @@ source "${SCRIPT_DIR}/lib/test_boundary.sh"
 source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
-TARGET="${ROOT}/crates/axle_codegen/src"
+TARGET="${ROOT}/crates/3-codegen/axle_codegen/src"
 
 PATTERN='\.into_(int|float|pointer|struct|vector|array)_(value|type)\('
 

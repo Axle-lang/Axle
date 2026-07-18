@@ -39,10 +39,10 @@ ROOT="${1:-$(pwd)}"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/test_boundary.sh"
 
 SCAN_DIRS=(
-    "crates/axle_sema/src/hir_builder"
-    "crates/axle_sema/src/hir_passes"
-    "crates/axle_sema/src/hir_checks"
-    "crates/axle_sema/src/hir_analyses"
+    "crates/2-sema/axle_sema/src/hir_builder"
+    "crates/2-sema/axle_sema/src/hir_passes"
+    "crates/2-sema/axle_sema/src/hir_checks"
+    "crates/2-sema/axle_sema/src/hir_analyses"
 )
 
 # Genuinely-manual walks that cannot be expressed as a plain visitor:
@@ -53,38 +53,38 @@ SCAN_DIRS=(
 ALLOWLIST=(
     # Reachability: "does this statement fall through?" — needs
     # position-aware control flow, not a uniform node visit.
-    'crates/axle_sema/src/hir_checks/flow/reachable_return.rs'
+    'crates/2-sema/axle_sema/src/hir_checks/flow/reachable_return.rs'
     # Ownership lattice flow: threads a per-binding state with join /
     # meet at branch points.
-    'crates/axle_sema/src/hir_checks/ownership/flow/walk/stmt.rs'
+    'crates/2-sema/axle_sema/src/hir_checks/ownership/flow/walk/stmt.rs'
     # Tail-call detection: intentionally partial (only the constructs
     # that can host a tail position).
-    'crates/axle_sema/src/hir_analyses/tail_call.rs'
+    'crates/2-sema/axle_sema/src/hir_analyses/tail_call.rs'
     # Per-loop arena-scope: threads a per-scope visible-locals set,
     # cloning it per loop body.
-    'crates/axle_sema/src/hir_analyses/loop_arena_scope/mod.rs'
+    'crates/2-sema/axle_sema/src/hir_analyses/loop_arena_scope/mod.rs'
     # Loop-shape: `stmt_has_outer_continue` deliberately returns false
     # at nested-loop boundaries (each swallows its own `continue`).
-    'crates/axle_sema/src/hir_analyses/loop_shape.rs'
+    'crates/2-sema/axle_sema/src/hir_analyses/loop_shape.rs'
     # nonneg pre-pass: threads the accumulating non-negative-local set.
-    'crates/axle_sema/src/hir_analyses/index_signedness/nonneg.rs'
+    'crates/2-sema/axle_sema/src/hir_analyses/index_signedness/nonneg.rs'
     # Value-range interpreter: a flow-sensitive abstract interpreter that
     # threads a `LocalId → Interval` environment, joins it at branch
     # merges, and drives loop bodies to a widened fixpoint — control-/
     # data-flow state a uniform node visit cannot carry.
-    'crates/axle_sema/src/hir_analyses/range/interp.rs'
+    'crates/2-sema/axle_sema/src/hir_analyses/range/interp.rs'
     # Loop-unroll heuristic detectors: bounded predicate walks that
     # stop at the first match / nested-loop boundary.
-    'crates/axle_sema/src/hir_analyses/loop_unroll/nested.rs'
-    'crates/axle_sema/src/hir_analyses/loop_unroll/random_access.rs'
+    'crates/2-sema/axle_sema/src/hir_analyses/loop_unroll/nested.rs'
+    'crates/2-sema/axle_sema/src/hir_analyses/loop_unroll/random_access.rs'
     # Self-tail-recursion → loop: both the detection count and the
     # rewrite deliberately descend through `if` branches only and stop
     # at loop / try / synchronized / defer boundaries — a tail `return`
     # there must stay a real call (a `continue` would target the wrong
     # loop or skip finalisation), the exact boundary a uniform walk
     # would cross.
-    'crates/axle_sema/src/hir_passes/self_tail_call/mod.rs'
-    'crates/axle_sema/src/hir_passes/self_tail_call/rewrite.rs'
+    'crates/2-sema/axle_sema/src/hir_passes/self_tail_call/mod.rs'
+    'crates/2-sema/axle_sema/src/hir_passes/self_tail_call/rewrite.rs'
 )
 
 found=0

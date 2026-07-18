@@ -39,7 +39,7 @@ source "${SCRIPT_DIR}/lib/test_boundary.sh"
 source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
-TARGET="${ROOT}/crates/axle_sema/src/hir_builder/expr"
+TARGET="${ROOT}/crates/2-sema/axle_sema/src/hir_builder/expr"
 
 if [[ ! -d "$TARGET" ]]; then
     echo "OK: ${TARGET} does not exist (nothing to check)."

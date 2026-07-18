@@ -4,18 +4,18 @@
 #
 # Every runtime symbol name (allocator, exception throw/take, refcount,
 # arena, mutex, shared, panic, …) has a typed constant in
-# `crates/axle_common/src/abi.rs`. New code reaching for a literal
+# `crates/0-base/axle_common/src/abi.rs`. New code reaching for a literal
 # bypasses the table and creates a drift channel: a rename in the
 # runtime no longer flows mechanically through codegen.
 #
 # Tolerated locations:
-#   * `crates/axle_common/src/abi.rs` (the definitions themselves)
-#   * `crates/axle_stdlib_macros/` (the proc-macro that mangles names)
-#   * `crates/axle_stdlib/build.rs` and `build_modules/` (build pipeline
+#   * `crates/0-base/axle_common/src/abi.rs` (the definitions themselves)
+#   * `crates/5-stdlib/axle_stdlib_macros/` (the proc-macro that mangles names)
+#   * `crates/5-stdlib/axle_stdlib/build.rs` and `build_modules/` (build pipeline
 #     emits the names by construction)
-#   * `crates/axle_runtime/` (the C-ABI implementations; their function
+#   * `crates/4-runtime/axle_runtime/` (the C-ABI implementations; their function
 #     names ARE the symbols)
-#   * `crates/axle_stdlib/native/` (native FFI shims declare the names)
+#   * `crates/5-stdlib/axle_stdlib/native/` (native FFI shims declare the names)
 #   * doc-comments (`///` lines)
 #   * `#[cfg(test)]` modules and `tests/` directories
 
@@ -29,12 +29,12 @@ source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGETS=(
-    "${ROOT}/crates/axle_codegen/src"
-    "${ROOT}/crates/axle_sema/src"
-    "${ROOT}/crates/axle_hir/src"
-    "${ROOT}/crates/axle_cli/src"
-    "${ROOT}/crates/axle_lsp/src"
-    "${ROOT}/crates/axle_doc/src"
+    "${ROOT}/crates/3-codegen/axle_codegen/src"
+    "${ROOT}/crates/2-sema/axle_sema/src"
+    "${ROOT}/crates/0-base/axle_hir/src"
+    "${ROOT}/crates/6-tools/axle_cli/src"
+    "${ROOT}/crates/6-tools/axle_lsp/src"
+    "${ROOT}/crates/6-tools/axle_doc/src"
 )
 
 # Matches `"__axle_*"` string literals (the convention used by every

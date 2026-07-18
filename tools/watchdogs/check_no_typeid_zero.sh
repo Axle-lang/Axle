@@ -4,9 +4,9 @@
 # `TypeId(0)` is the sentinel for "unresolved" / "synthetic placeholder"
 # in `axle_hir::ids`. Index 0 is minted like any other id — in
 # registration order by `HirProgram::push_type`
-# (`crates/axle_hir/src/program/mod.rs`) — so it belongs to the first
+# (`crates/0-base/axle_hir/src/program/mod.rs`) — so it belongs to the first
 # type sema pre-registers. `TypeId::new(0)` is legitimate inside
-# `crates/axle_hir/src/` and inside test harnesses that synthesise HIR
+# `crates/0-base/axle_hir/src/` and inside test harnesses that synthesise HIR
 # by hand. Anywhere else, a `TypeId::new(0)` means a sema lowering
 # forgot to resolve a type and is about to feed codegen a sentinel that
 # aliases the slot-0 type — silently corrupting GEPs, vtable lookups,
@@ -15,7 +15,7 @@
 # banned in production for the identical reason.
 #
 # Tolerated locations:
-#   * `crates/axle_hir/src/` — the definition + test helpers live here.
+#   * `crates/0-base/axle_hir/src/` — the definition + test helpers live here.
 #   * `#[cfg(test)]` modules (inline at the bottom of any source file).
 #   * `tests.rs` / `*_tests.rs` files pulled in via
 #     `#[cfg(test)] #[path = "tests.rs"] mod tests;`.
@@ -33,8 +33,8 @@ source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGETS=(
-    "${ROOT}/crates/axle_codegen/src"
-    "${ROOT}/crates/axle_sema/src"
+    "${ROOT}/crates/3-codegen/axle_codegen/src"
+    "${ROOT}/crates/2-sema/axle_sema/src"
 )
 
 hits=$(scan_production_hits 'TypeId::(new\(0\)|default\(\))' "${TARGETS[@]}" | grep -vE ':[0-9]+:[[:space:]]*//' || true)

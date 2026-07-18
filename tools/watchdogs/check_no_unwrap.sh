@@ -31,16 +31,16 @@ source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGETS=(
-    "${ROOT}/crates/axle_common/src"
-    "${ROOT}/crates/axle_diagnostics/src"
-    "${ROOT}/crates/axle_ast/src"
-    "${ROOT}/crates/axle_hir/src"
-    "${ROOT}/crates/axle_lexer/src"
-    "${ROOT}/crates/axle_parser/src"
-    "${ROOT}/crates/axle_sema/src"
-    "${ROOT}/crates/axle_codegen/src"
-    "${ROOT}/crates/axle_cli/src"
-    "${ROOT}/crates/axle_lsp/src"
+    "${ROOT}/crates/0-base/axle_common/src"
+    "${ROOT}/crates/0-base/axle_diagnostics/src"
+    "${ROOT}/crates/0-base/axle_ast/src"
+    "${ROOT}/crates/0-base/axle_hir/src"
+    "${ROOT}/crates/1-frontend/axle_lexer/src"
+    "${ROOT}/crates/1-frontend/axle_parser/src"
+    "${ROOT}/crates/2-sema/axle_sema/src"
+    "${ROOT}/crates/3-codegen/axle_codegen/src"
+    "${ROOT}/crates/6-tools/axle_cli/src"
+    "${ROOT}/crates/6-tools/axle_lsp/src"
 )
 
 # Match `.unwrap()` only (`.unwrap_or*` variants are allowed); drop pure
