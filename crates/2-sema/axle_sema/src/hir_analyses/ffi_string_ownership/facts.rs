@@ -97,7 +97,11 @@ impl OwnedStringFacts {
     ///   lets `let s = nativeCall()` conclude the *result* is owned.
     pub(super) fn arg_is_moved(&self, target: &HirCallTarget, i: usize) -> bool {
         match target {
-            HirCallTarget::Builtin(_) => false,
+            // Read the per-builtin retention off the SSOT table rather than
+            // the `Builtin` spelling — the append-only `BUILTINS` table means a
+            // future retaining builtin must not be silently classed as
+            // non-moving (a leaked owned string).
+            HirCallTarget::Builtin(id) => axle_hir::builtins::builtin_retains_arg(*id),
             HirCallTarget::Method { .. } if self.callee_has_body(target) => true,
             _ => self.ownership.retains_arg(target, i),
         }

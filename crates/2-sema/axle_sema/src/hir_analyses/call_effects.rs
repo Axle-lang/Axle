@@ -92,7 +92,11 @@ fn preserves_caller_locals(
         HirCallTarget::Function(id) => {
             !may_throw.contains(id) && args.iter().all(|a| a.ty.is_by_value_scalar())
         }
-        HirCallTarget::Builtin(_) => true,
+        // Read the per-builtin effect off the SSOT table instead of trusting
+        // the `Builtin` spelling: the `BUILTINS` table is append-only, so a
+        // future builtin that writes caller memory must not be silently
+        // classed as preserving it (a stale-cache miscompile).
+        HirCallTarget::Builtin(id) => !axle_hir::builtins::builtin_writes_caller_memory(*id),
         HirCallTarget::VectorBuiltin { op, .. } => !op.has_side_effect(),
         _ => false,
     }
