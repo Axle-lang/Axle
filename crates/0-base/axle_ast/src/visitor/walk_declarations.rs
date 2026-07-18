@@ -50,6 +50,16 @@ pub fn walk_function(visitor: &mut dyn AstVisitor, func: &FunctionDecl) {
 
 pub fn walk_class(visitor: &mut dyn AstVisitor, class: &ClassDecl) {
     visitor.visit_class(class);
+    // The class header's type references — `class Foo : Base implements A, B`
+    // — are real type mentions any pass collecting every type reference (an
+    // LSP hover / bound-verification walk) must see. Skipping them drops the
+    // base-class and trait type subtrees from the walk entirely.
+    if let Some(base_class) = &class.base_class {
+        walk_type(visitor, base_class);
+    }
+    for trait_ref in &class.traits {
+        walk_type(visitor, trait_ref);
+    }
     for member in &class.members {
         match member {
             ClassMember::Field(field) => {
@@ -147,9 +157,19 @@ pub fn walk_type_pattern(visitor: &mut dyn AstVisitor, pattern: &TypePattern) {
 
 pub fn walk_enum(visitor: &mut dyn AstVisitor, enum_decl: &EnumDecl) {
     visitor.visit_enum(enum_decl);
+    // `enum E : i32` — the backing integer type is a real type reference
+    // controlling the tag width; a walk that skipped it never sees it.
+    if let Some(backing) = &enum_decl.backing {
+        walk_type(visitor, backing);
+    }
     for variant in &enum_decl.variants {
         for field in &variant.fields {
             walk_type(visitor, field);
+        }
+        // `Red = 5` — the explicit discriminant initializer is a real
+        // sub-expression sema (and any `AstVisitor`-based pass) must see.
+        if let Some(discriminant) = &variant.discriminant {
+            walk_expression(visitor, discriminant);
         }
     }
     // Inherent enum methods (`enum E { … fn area(self): i32 {…} }`) are real
@@ -553,6 +573,60 @@ mod tests {
         );
     }
 
+    /// The class header carries real type references: `class Dog : Animal
+    /// implements Speaks, Runs`. This proves the walk descends into
+    /// `base_class` then each entry of `traits`, in order, before the
+    /// members — deleting either descent in `walk_class` turns this red.
+    #[test]
+    fn test_walk_class_visits_base_class_then_traits_before_members() {
+        let class = ClassDecl {
+            name: "Dog".to_string(),
+            base_class: Some(AxleType::Named {
+                name: "Animal".to_string(),
+                generic_args: vec![],
+                is_dyn: false,
+            }),
+            traits: vec![
+                AxleType::Named {
+                    name: "Speaks".to_string(),
+                    generic_args: vec![],
+                    is_dyn: false,
+                },
+                AxleType::Named {
+                    name: "Runs".to_string(),
+                    generic_args: vec![],
+                    is_dyn: false,
+                },
+            ],
+            members: vec![ClassMember::Field(StructField {
+                name: "age".to_string(),
+                field_type: AxleType::I32,
+                annotations: vec![],
+                visibility: Visibility::Private,
+                is_shared: false,
+                mutability: Mutability::Mutable,
+                is_volatile: false,
+                is_readonly: false,
+                span: Span::new(0, 1),
+            })],
+            generic_params: vec![],
+            when_blocks: vec![],
+            is_exception: false,
+        };
+        let mut v = DeclRecorder::default();
+        walk_class(&mut v, &class);
+        assert_eq!(
+            v.events,
+            vec![
+                "class:Dog".to_string(),
+                "type:Animal".to_string(), // base_class
+                "type:Speaks".to_string(), // first trait
+                "type:Runs".to_string(),   // second trait
+                "type:i32".to_string(),    // field member
+            ]
+        );
+    }
+
     #[test]
     fn test_walk_class_with_no_members_or_when_blocks_visits_marker_only() {
         let class = ClassDecl {
@@ -829,6 +903,45 @@ mod tests {
                 "func:opposite".to_string(),
                 "type:void".to_string(),
                 "block:0".to_string(),
+            ]
+        );
+    }
+
+    /// `enum Color : i32 { Red = 5, Green }` carries a backing type and an
+    /// explicit discriminant initializer. This proves the walk descends into
+    /// `backing` then each present `variant.discriminant` — deleting either
+    /// descent in `walk_enum` turns this red. A variant with no discriminant
+    /// (`Green`) contributes no event.
+    #[test]
+    fn test_walk_enum_visits_backing_type_then_variant_discriminants() {
+        let enum_decl = EnumDecl {
+            name: "Color".to_string(),
+            backing: Some(AxleType::I32),
+            variants: vec![
+                EnumVariant {
+                    name: "Red".to_string(),
+                    fields: vec![],
+                    discriminant: Some(expr_int(5)),
+                    span: Span::new(0, 1),
+                },
+                EnumVariant {
+                    name: "Green".to_string(),
+                    fields: vec![],
+                    discriminant: None,
+                    span: Span::new(0, 1),
+                },
+            ],
+            methods: vec![],
+            implements: vec![],
+        };
+        let mut v = DeclRecorder::default();
+        walk_enum(&mut v, &enum_decl);
+        assert_eq!(
+            v.events,
+            vec![
+                "enum:Color".to_string(),
+                "type:i32".to_string(), // backing
+                "expr:5".to_string(),   // Red discriminant
             ]
         );
     }
