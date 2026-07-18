@@ -191,10 +191,11 @@ fn collect_candidates(body: &axle_hir::HirBlock, facts: &OwnedStringFacts, out: 
 
 /// `true` when `expr` allocates a fresh `String` buffer this scope owns:
 /// a `+` concatenation (the concat runtime always mallocs fresh), a call
-/// to a native `String` shim, or a call to a user function proven to
-/// transfer ownership of its result (`returns_owned_string`). The
-/// disqualifier pass still excludes any such local that is reassigned or
-/// returned, so the buffer is freed exactly once.
+/// to a native `String` shim, a call to a user function proven to transfer
+/// ownership of its result (`returns_owned_string`), or an `await` /
+/// `.timeout(ms)` resolving to a `String`. The disqualifier pass still
+/// excludes any such local that is reassigned or returned, so the buffer
+/// is freed exactly once.
 ///
 /// The callee is resolved through [`OwnershipFacts::resolve`], so a
 /// static-method native (`I64::toString`, dispatched as a `Method`
@@ -202,6 +203,15 @@ fn collect_candidates(body: &axle_hir::HirBlock, facts: &OwnedStringFacts, out: 
 /// buffer they return. An unresolvable target (trait method / builtin /
 /// lambda) conservatively does not qualify: a missed owned temp leaks
 /// (memory-safe), never a double-free.
+///
+/// Awaiting a `Future<String>` hands the awaiter a buffer the runtime
+/// freshly allocated and transfers to the frame slot — the async analogue
+/// of `let s = native()`. An `async fn : string` (or a native
+/// `readAsync : Future<string>`) owns its result exactly as a sync
+/// owned-string return does, so the result type (not the future's shape)
+/// settles ownership: without flagging it the awaited request/response
+/// string never enters the frame teardown descriptor and leaks one buffer
+/// per suspension.
 fn produces_owned_string(expr: &HirExpr, facts: &OwnedStringFacts) -> bool {
     match &expr.kind {
         HirExprKind::StringConcat { .. } => true,
@@ -211,6 +221,9 @@ fn produces_owned_string(expr: &HirExpr, facts: &OwnedStringFacts) -> bool {
             &facts.owned_returning_fns,
             &facts.ownership,
         ),
+        HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => {
+            matches!(expr.ty, HirType::String)
+        }
         _ => false,
     }
 }
@@ -376,9 +389,10 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirConditional, HirExpr,
-        HirExprKind, HirFunction, HirLValue, HirLocal, HirNodeId, HirNullCoalesce, HirParameter,
-        HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, StringId, TypeId,
+        AwaitRuntime, FunctionId, HirAssignExpr, HirAwait, HirBlock, HirCallExpr, HirCallTarget,
+        HirConditional, HirExpr, HirExprKind, HirFunction, HirLValue, HirLocal, HirNodeId,
+        HirNullCoalesce, HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, StringId,
+        TypeId,
     };
 
     fn sp() -> Span {
@@ -496,6 +510,78 @@ mod tests {
         prog.push_function(user);
         compute(&mut prog);
         assert!(prog.functions[1].locals[0].owns_ffi_string);
+    }
+
+    /// `let s : String = await f;` — a String obtained by awaiting a
+    /// `Future<string>`, never reassigned, never returned. The runtime
+    /// allocates its buffer and transfers it to the awaiter, so the scope
+    /// owns it and MUST be flagged for the frame teardown free (else the
+    /// awaited request/response string leaks one buffer per suspension).
+    fn await_str_expr() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(30),
+            sp(),
+            HirType::String,
+            HirExprKind::Await(HirAwait {
+                future: Box::new(HirExpr::new(
+                    HirNodeId::new(31),
+                    sp(),
+                    HirType::String,
+                    HirExprKind::StringLiteral(StringId::new(0)),
+                )),
+                runtime: AwaitRuntime::Coro,
+            }),
+        )
+    }
+
+    #[test]
+    fn flags_owned_await_string() {
+        let mut prog = HirProgram::new();
+        let body = HirBlock::new(
+            vec![local_decl_stmt(0, await_str_expr(), HirType::String)],
+            sp(),
+        );
+        let mut user = dummy_fn("handle", body, false, HirType::Unit);
+        user.locals.push(user_local(0, HirType::String));
+        prog.push_function(user);
+        compute(&mut prog);
+        assert!(
+            prog.functions[0].locals[0].owns_ffi_string,
+            "an awaited String is owned by the awaiting scope and must be freed at frame teardown"
+        );
+    }
+
+    /// `let s : String = await f; return s;` — the awaited buffer leaves the
+    /// scope, so the disqualifier must drop the flag even though the init is
+    /// an owning producer (a scope-exit free would release a value the caller
+    /// now owns). Proves the await candidate is still subject to escape
+    /// disqualification.
+    #[test]
+    fn returned_await_string_not_flagged() {
+        let mut prog = HirProgram::new();
+        let body = HirBlock::new(
+            vec![
+                local_decl_stmt(0, await_str_expr(), HirType::String),
+                HirStmt::new(
+                    HirStmtKind::Return(Some(HirExpr::new(
+                        HirNodeId::new(40),
+                        sp(),
+                        HirType::String,
+                        HirExprKind::Local(LocalId::new(0)),
+                    ))),
+                    sp(),
+                ),
+            ],
+            sp(),
+        );
+        let mut user = dummy_fn("f", body, false, HirType::String);
+        user.locals.push(user_local(0, HirType::String));
+        prog.push_function(user);
+        compute(&mut prog);
+        assert!(
+            !prog.functions[0].locals[0].owns_ffi_string,
+            "an awaited String that is returned transfers ownership — must not be freed at scope exit"
+        );
     }
 
     /// Reassignment after the native init disqualifies the local.
