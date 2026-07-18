@@ -72,6 +72,14 @@ pub(in crate::hir_codegen) fn lower_branch_expr<'ctx, 'hir>(
     if cg.current_block_is_terminated() {
         return Ok((None, None));
     }
+    // Sema's `TernaryBranch` assignability accepts a branch narrower than the
+    // diamond's result type (`c ? aI64 : bI32` stamps the ternary `i64` off
+    // the then-branch, leaving the else-branch `i32`) without wrapping the
+    // branch in a `Cast`. The φ needs both incomings at the exact
+    // `result_ty` width, so coerce each branch here — the same reason
+    // `match_expr` / `null_coalesce` coerce their arm / fallback. A no-op when
+    // the branch already matches (equal width, or a pointer-shaped result).
+    let val = super::numeric::coerce_numeric(cg, val, result_ty)?;
     // When the diamond's result is a tagged `Nullable<value-primitive>`,
     // each branch value must be lifted into the `{ i1, T }` struct before
     // the φ joins them — a bare scalar arm (`… : value`) or the `null`
