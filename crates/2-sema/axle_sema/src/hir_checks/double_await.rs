@@ -170,13 +170,25 @@ impl<'a> HirVisit for DoubleAwait<'a> {
         // replay does not double-report a genuine single-iteration await).
         match &stmt.kind {
             HirStmtKind::While(w) => {
-                self.visit_expr(&w.condition);
-                self.visit_loop_body(&w.body);
+                // The condition re-executes before every iteration, so it
+                // replays with the body: a handle drained in the condition
+                // (`while (t.join() > 0)`) is re-observed as already-consumed on
+                // the second evaluation, firing E0510 — matching the body/update
+                // replay rather than checking the condition just once.
+                for _ in 0..2 {
+                    self.visit_expr(&w.condition);
+                    self.visit_block(&w.body);
+                }
                 return;
             }
             HirStmtKind::DoWhile(dw) => {
-                self.visit_loop_body(&dw.body);
-                self.visit_expr(&dw.condition);
+                // `do { body } while (cond)` runs `body; cond` each iteration;
+                // replay the pair so an await in the condition surfaces its
+                // second-iteration re-consume (E0510).
+                for _ in 0..2 {
+                    self.visit_block(&dw.body);
+                    self.visit_expr(&dw.condition);
+                }
                 return;
             }
             HirStmtKind::ForLoop(fl) => {
@@ -184,14 +196,15 @@ impl<'a> HirVisit for DoubleAwait<'a> {
                 if let Some(init) = &fl.init {
                     self.visit_stmt(init);
                 }
-                if let Some(cond) = &fl.condition {
-                    self.visit_expr(cond);
-                }
-                // `body` and `update` both run on every iteration, so they
-                // replay together twice: a handle drained on iteration 1
-                // (in the body or by an `update` like `t.join()`) is then
-                // re-observed as already-consumed on iteration 2 (E0510).
+                // `condition`, `body` and `update` all run on every iteration,
+                // so they replay together twice: a handle drained on iteration 1
+                // (in the condition like `for (; t.join() > 0 ;)`, the body, or
+                // an `update` like `t.join()`) is re-observed as already-consumed
+                // on iteration 2 (E0510).
                 for _ in 0..2 {
+                    if let Some(cond) = &fl.condition {
+                        self.visit_expr(cond);
+                    }
                     self.visit_block(&fl.body);
                     if let Some(upd) = &fl.update {
                         self.visit_expr(upd);
@@ -719,5 +732,51 @@ mod tests {
         assert!(errors
             .iter()
             .all(|e| e.code == crate::error::ErrorCode::E0510));
+    }
+
+    /// `while (t.join() > 0) { }` — the loop *condition* re-executes every
+    /// iteration, so awaiting the same future in it drains an already-consumed
+    /// promise from the second evaluation on. The condition replays with the
+    /// body and fires E0510; before the fix it was visited once and the
+    /// double-drain slipped through (a runtime use-after-free with no
+    /// diagnostic).
+    #[test]
+    fn await_in_while_condition_emits_e0510() {
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(axle_hir::HirWhileStmt {
+                condition: await_local(0),
+                body: axle_hir::stmt::HirBlock::new(vec![], sp()),
+                bounds_prechecks: Vec::new(),
+                meta: Default::default(),
+            }),
+            sp(),
+        );
+        let f = fn_with(vec![while_stmt], vec![future_local(0)]);
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+    }
+
+    /// `for (; t.join() > 0 ;) { }` — same as the `while` condition: the
+    /// for-loop condition runs on every iteration, so an await there must
+    /// replay and fire E0510, exactly like the `update` clause already does.
+    #[test]
+    fn await_in_for_condition_emits_e0510() {
+        let for_stmt = HirStmt::new(
+            HirStmtKind::ForLoop(axle_hir::HirForLoopStmt {
+                init: None,
+                condition: Some(await_local(0)),
+                update: None,
+                body: axle_hir::stmt::HirBlock::new(vec![], sp()),
+                meta: Default::default(),
+            }),
+            sp(),
+        );
+        let f = fn_with(vec![for_stmt], vec![future_local(0)]);
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
     }
 }
