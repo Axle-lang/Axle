@@ -171,7 +171,14 @@ impl<'a> FreeScanner<'a> {
     fn record_ctor_edge(&mut self, ty: TypeId) {
         match self.ctor_lookup.get(&ty) {
             Some(&ctor) => self.record_callee(ctor),
-            None if self.program.stdlib_handle_classes.contains(&ty) => {}
+            // An unresolved ctor taints conservatively — including a stdlib
+            // handle class whose `_new` is registered under a mangled symbol
+            // `ctor_lookup` misses. Trusting a handle `_new` to be free-free
+            // (an earlier carve-out did) would stamp its caller `nofree` on an
+            // UNVERIFIED property of foreign code: should any handle ctor ever
+            // free (an internal realloc/replace), LLVM could hoist a load
+            // across it → UAF `module.verify` cannot catch. The miss costs only
+            // a lost `nofree` (less hoisting), never soundness.
             None => self.local_free = true,
         }
     }

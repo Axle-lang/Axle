@@ -595,16 +595,12 @@ mod tests {
 
     #[test]
     fn test_contains_shared_or_weak_bare_shared_is_true() {
-        assert!(has_shared(&HirType::HeapShared(Box::new(
-            user(0)
-        ))));
+        assert!(has_shared(&HirType::HeapShared(Box::new(user(0)))));
     }
 
     #[test]
     fn test_contains_shared_or_weak_bare_weak_is_true() {
-        assert!(has_shared(&HirType::HeapWeak(Box::new(user(
-            0
-        )))));
+        assert!(has_shared(&HirType::HeapWeak(Box::new(user(0)))));
     }
 
     /// The wrapper chain must be peeled: an `own Shared<D>` field still holds a
@@ -644,9 +640,7 @@ mod tests {
     /// would swallow every owned field's class.
     #[test]
     fn test_contains_shared_or_weak_owned_class_is_false() {
-        assert!(!has_shared(&HirType::HeapOwned(Box::new(
-            user(0)
-        ))));
+        assert!(!has_shared(&HirType::HeapOwned(Box::new(user(0)))));
     }
 
     #[test]

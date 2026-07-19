@@ -8,3 +8,4 @@ authors.workspace = true
 [dependencies]
 axle_lexer.workspace = true
 axle_ast.workspace = true
+axle_common.workspace = true

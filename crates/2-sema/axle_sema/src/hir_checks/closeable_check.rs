@@ -419,7 +419,11 @@ mod tests {
             .expect("program_with_user_fn always pushes the user function");
         user_fn.body.result = Some(Box::new(tail));
         let errs = run(&prog);
-        assert!(errs.is_empty(), "tail-returned Closeable must not leak: {:?}", errs);
+        assert!(
+            errs.is_empty(),
+            "tail-returned Closeable must not leak: {:?}",
+            errs
+        );
     }
 
     #[test]

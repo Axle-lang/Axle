@@ -663,8 +663,8 @@ mod tests {
         let body = HirBlock::new(vec![store_index(0, 1, int_lit(0)), counter_stmt(2)], sp());
         let stmt = fill_loop_block(1, 8, body);
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        let rewritten =
-            try_rewrite_for_of(&stmt, &aliases, &counts()).expect("independent counter must fission");
+        let rewritten = try_rewrite_for_of(&stmt, &aliases, &counts())
+            .expect("independent counter must fission");
         assert_eq!(rewritten.len(), 2, "peeled bulk op + residual loop");
         assert!(matches!(rewritten[0].kind, HirStmtKind::ArrayFill(_)));
         let HirStmtKind::ForOf(residual) = &rewritten[1].kind else {

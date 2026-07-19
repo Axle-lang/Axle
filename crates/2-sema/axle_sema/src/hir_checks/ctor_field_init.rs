@@ -29,7 +29,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::control_flow::{arm_leaves_join, stmt_leaves_join};
+use axle_hir::control_flow::{arm_leaves_join, body_can_break_or_continue, stmt_leaves_join};
 use axle_hir::visitor::HirVisit;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
@@ -132,12 +132,13 @@ impl<'a> CtorFieldInit<'a> {
     fn report_missing(&mut self, span: axle_diagnostics::Span) {
         for rf in self.required {
             if !self.assigned.contains(&rf.index) && self.reported.insert(rf.index) {
-                self.errors.push(SemanticError::ctor_field_maybe_uninitialized(
-                    &self.class_name,
-                    &rf.name,
-                    &rf.ty,
-                    span,
-                ));
+                self.errors
+                    .push(SemanticError::ctor_field_maybe_uninitialized(
+                        &self.class_name,
+                        &rf.name,
+                        &rf.ty,
+                        span,
+                    ));
             }
         }
     }
@@ -223,7 +224,18 @@ impl<'a> HirVisit for CtorFieldInit<'a> {
                 let _ = self.run_branch(|s| s.visit_scope(&w.body));
             }
             HirStmtKind::DoWhile(dw) => {
-                self.visit_scope(&dw.body);
+                // A do-while body runs once, so its assignments normally survive
+                // — but a `break`/`continue` on that first iteration can skip a
+                // tail field assignment. When either can fire, the assignments
+                // are NOT guaranteed: discard them (conservative — E0740 may
+                // fire on otherwise-valid code, but never misses a null field
+                // that would segfault on teardown). A jump-free body threads
+                // straight through as before.
+                if body_can_break_or_continue(&dw.body) {
+                    let _ = self.run_branch(|s| s.visit_scope(&dw.body));
+                } else {
+                    self.visit_scope(&dw.body);
+                }
                 self.visit_expr(&dw.condition);
             }
             HirStmtKind::ForLoop(fl) => {

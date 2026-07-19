@@ -122,7 +122,10 @@ mod tests {
         }
         .to_string();
         assert!(rendered.contains(REBUILD_COMMAND), "{rendered}");
-        assert!(rendered.contains("/repo/crates/5-stdlib/axle_stdlib"), "{rendered}");
+        assert!(
+            rendered.contains("/repo/crates/5-stdlib/axle_stdlib"),
+            "{rendered}"
+        );
         assert!(rendered.contains("help:"), "{rendered}");
     }
 }

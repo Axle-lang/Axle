@@ -365,8 +365,11 @@ pub(crate) unsafe fn teardown_coro_frame(
             // following `axle_string_free(*slot)` a free of an arbitrary
             // address. An owned-string slot is a `*const c_char` (8 bytes),
             // so the slot is in-bounds only when `off + 8 <= frame_size`.
-            // An out-of-range offset is skipped, not dereferenced.
-            if off >= 0 && off + 8 <= frame_size {
+            // An out-of-range offset is skipped, not dereferenced. `checked_add`
+            // guards the `off + 8` against an `i64` overflow: an `off` near
+            // `i64::MAX` (the very corruption this defends against) would
+            // otherwise wrap negative and slip past the `<= frame_size` test.
+            if off >= 0 && off.checked_add(8).is_some_and(|end| end <= frame_size) {
                 let slot = frame.add(off as usize) as *mut *const std::os::raw::c_char;
                 crate::marshal::axle_string_free(*slot);
                 *slot = std::ptr::null();

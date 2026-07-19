@@ -21,6 +21,17 @@ pub const MAX_INHERITANCE_DEPTH: usize = 64;
 /// recursion guard.
 pub const MAX_INSTANTIATE_DEPTH: u32 = 64;
 
+/// Hard cap on recursive-descent parser nesting (expressions and types).
+/// Deeply-nested input (`((((…))))`, `----…`, `Vec<Vec<Vec<…>>>`) would
+/// otherwise recurse to the OS stack limit and abort the process — a DoS,
+/// since the parser is the public entry for both `axle build` and the LSP on
+/// untrusted editor buffers. Past this depth the parser returns a `ParseError`
+/// instead of overflowing. Set below the point where the recursive descent
+/// overflows the smallest shipped stack (the Windows main thread's ~1 MB — each
+/// nesting level costs several frames), with margin, and far past any
+/// hand-written or generated source (real code peaks in the low tens).
+pub const MAX_PARSE_DEPTH: usize = 32;
+
 /// Size in bytes above which an array literal initializer is routed
 /// to a heap allocation rather than an entry-block alloca. Below the
 /// threshold sema picks `HirAllocStrategy::StackAlloca` ; above, it

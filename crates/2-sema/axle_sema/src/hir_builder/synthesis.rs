@@ -418,7 +418,9 @@ pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_hir::stdlib_metadata::{HirClassExport, HirModuleExport, StdlibMetadata, StdlibModule};
+    use axle_hir::stdlib_metadata::{
+        HirClassExport, HirModuleExport, StdlibMetadata, StdlibModule,
+    };
 
     const MODULE: &str = "std/probe";
 
@@ -447,9 +449,7 @@ mod tests {
             },
         });
         for n in insertion {
-            m.prelude
-                .builtin_classes
-                .insert((*n).into(), MODULE.into());
+            m.prelude.builtin_classes.insert((*n).into(), MODULE.into());
         }
         m
     }

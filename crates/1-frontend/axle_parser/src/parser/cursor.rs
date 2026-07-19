@@ -143,7 +143,12 @@ impl Parser {
         };
         // Rewrite the fused token to its remainder; `pos` stays put so the
         // enclosing generic level (or the following operator) reads it next.
+        // Record the original in the split-undo log FIRST so a turbofish
+        // speculation that later fails can restore the glued token (otherwise
+        // `a >> b` / `a >= b` re-parses as the wrong tree — a silent misparse).
         if self.pos < self.tokens.len() {
+            self.token_splits
+                .push((self.pos, self.tokens[self.pos].token.clone()));
             self.tokens[self.pos].token = remainder;
         }
         Ok(())

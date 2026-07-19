@@ -42,7 +42,7 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind};
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::control_flow::{arm_leaves_join, stmt_leaves_join};
+use axle_hir::control_flow::{arm_leaves_join, body_can_break_or_continue, stmt_leaves_join};
 use axle_hir::LocalId;
 
 /// Run the definite-assignment rule over one function body.
@@ -185,9 +185,17 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 let _ = self.run_branch(|s| s.visit_scope(&w.body));
             }
             HirStmtKind::DoWhile(dw) => {
-                // Body runs at least once, so its assignments survive;
-                // thread them straight through (no branch clone).
-                self.visit_scope(&dw.body);
+                // Body runs at least once, so its assignments normally survive
+                // — unless a `break`/`continue` on that first iteration skips a
+                // tail assignment. When either can fire, discard the body's
+                // assignments (conservative: E0010 may fire on otherwise-valid
+                // code, never treats an unassigned local as definitely
+                // assigned). A jump-free body threads straight through.
+                if body_can_break_or_continue(&dw.body) {
+                    let _ = self.run_branch(|s| s.visit_scope(&dw.body));
+                } else {
+                    self.visit_scope(&dw.body);
+                }
                 self.visit_expr(&dw.condition);
             }
             HirStmtKind::ForLoop(fl) => {

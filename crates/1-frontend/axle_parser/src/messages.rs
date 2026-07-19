@@ -55,6 +55,8 @@ pub fn expected_use_path_segment(found: &Token) -> String {
 // === For-loop messages ===
 pub const ERR_FOR_PATTERN_EXPECTED_CLOSE: &str = "Expected identifier in destructuring pattern";
 pub const ERR_TRY_MUST_HAVE_CATCH: &str = "try statement must have at least one catch block";
+pub const PARSE_NESTING_TOO_DEEP: &str =
+    "expression or type nesting is too deep — simplify the deeply-nested construct";
 
 // === Field/struct messages ===
 pub const ERR_EXPECTED_FUNCTION_IN_CLASS: &str = "Expected function in class method";

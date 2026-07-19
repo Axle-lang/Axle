@@ -231,13 +231,25 @@ impl Parser {
     {
         let saved_pos = self.pos;
         let saved_error_count = self.errors.len();
+        let saved_splits = self.token_splits.len();
 
         match f(self) {
             Ok(result) => Ok(result),
             Err(e) => {
-                // Rollback: restore position and discard speculation errors.
+                // Rollback: restore position, discard speculation errors, AND
+                // undo any in-place token splits `expect_generic_close` applied
+                // (newest first) so a rewritten `>>`/`>=` slot returns to its
+                // glued form before the caller re-parses — else a failed
+                // turbofish speculation silently corrupts the stream.
                 self.pos = saved_pos;
                 self.errors.truncate(saved_error_count);
+                while self.token_splits.len() > saved_splits {
+                    if let Some((idx, orig)) = self.token_splits.pop() {
+                        if idx < self.tokens.len() {
+                            self.tokens[idx].token = orig;
+                        }
+                    }
+                }
                 Err(e)
             }
         }

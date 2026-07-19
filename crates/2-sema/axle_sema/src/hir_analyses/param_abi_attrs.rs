@@ -83,8 +83,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             // *aliasable* pointer (`Shared`/`Weak`/`ArenaRef`/`Ptr`/`Borrow`)
             // is still reachable through a global / another live reference, so
             // "lone parameter" alone does not make it non-aliasing.
-            let structural =
-                pointer_params == 1 && param_is_unique_owner(&p.ty, p.ownership);
+            let structural = pointer_params == 1 && param_is_unique_owner(&p.ty, p.ownership);
             p.abi_attrs = derive(&p.ty, annotated || structural);
         }
     }

@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 42
+// A `<` after an identifier triggers turbofish speculation
+// (`maybe_parse_type_args`), which parses the RHS as a type and splits a glued
+// `>>` / `>=` closing token in place. When the speculation fails (no `(`
+// follows), it must ROLL BACK the token split — otherwise the `>>` is left
+// rewritten to `>` and the expression re-parses with the wrong precedence
+// (`(mask < flags) > 2` instead of `mask < (flags >> 2)`), a silent misparse.
+//
+// mask=0, flags=8: correct `0 < (8 >> 2)` = `0 < 2` = true  -> 42.
+// Corrupted `(0 < 8) > 2` = `true > 2` = `1 > 2` = false -> would return 7.
+fn main() : i32 {
+    let mask : i32 = 0;
+    let flags : i32 = 8;
+    if (mask < flags >> 2) {
+        return 42;
+    }
+    return 7;
+}

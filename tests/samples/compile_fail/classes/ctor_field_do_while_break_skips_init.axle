@@ -1,0 +1,25 @@
+// EXPECT_ERROR: E0740
+// A do-while body runs once, but a `break` on that first iteration can skip the
+// sole assignment of a non-nullable heap field. E0740 must still fire: without
+// the break-aware guard, the checker threads the do-while body straight through
+// (assuming it always completes), sees `self.child` assigned, and lets the
+// constructor compile — leaving `child` null when `a` is true, so its teardown
+// dereferences the null refcount header (a segfault). Declare it `Shared<Node>
+// | null` if it is genuinely optional.
+class Node {
+    v : i32;
+    constructor(x : i32) { self.v = x; }
+}
+class Holder {
+    child : Shared<Node>;
+    constructor(a : bool) {
+        do {
+            if (a) { break; }
+            self.child = new shared Node(1);
+        } while (false);
+    }
+}
+fn main() : i32 {
+    let h : Holder = new Holder(true);
+    return 0;
+}

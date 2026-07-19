@@ -293,7 +293,7 @@ impl Parser {
     /// type token. Used by `T[N]` (no explicit fill argument) so the
     /// HIR still carries a concrete value into codegen — no special
     /// "uninitialised" sentinel required.
-    fn synth_type_default(&self, ty_token: &Token, span: Span) -> Expression {
+    fn synth_type_default(&mut self, ty_token: &Token, span: Span) -> Expression {
         let kind = match ty_token {
             Token::TypeI8 | Token::TypeI16 | Token::TypeI32 | Token::TypeI64 => {
                 ExpressionKind::IntLiteral(0)
@@ -304,7 +304,10 @@ impl Parser {
             Token::TypeString => ExpressionKind::StringLiteral(String::new()),
             _ => ExpressionKind::IntLiteral(0),
         };
-        Expression::new(kind, span, axle_ast::NodeId::new(0))
+        // Mint a fresh id via `make_expr` — never a literal `NodeId::new(0)`,
+        // which collides with the first parsed node and with every other
+        // synthesized fill (the fresh-id-per-node invariant `make_expr` upholds).
+        self.make_expr(kind, span)
     }
 
     /// Parse unary operation
