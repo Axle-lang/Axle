@@ -9,6 +9,8 @@ fn get_samples_dir() -> PathBuf {
         .expect("Failed to get parent")
         .parent()
         .expect("Failed to get parent")
+        .parent()
+        .expect("Failed to get parent")
         .join("tests/samples")
 }
 
