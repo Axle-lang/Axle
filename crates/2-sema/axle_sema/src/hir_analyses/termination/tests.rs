@@ -1,9 +1,11 @@
 use super::*;
 use axle_diagnostics::Span;
+use axle_hir::naming::{ctor_of, dtor_of};
 use axle_hir::{
-    ArithOp, CmpOp, HirArithBinary, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget,
-    HirCmpBinary, HirForLoopStmt, HirIncDecExpr, HirLValue, HirLoopMeta, HirNodeId, HirType,
-    HirVariableDecl, HirWhileStmt, IncDecOp, LocalId, ScalarSignedness,
+    ArithOp, CmpOp, HirAllocStrategy, HirAllocation, HirArithBinary, HirAssignExpr, HirBlock,
+    HirCallExpr, HirCallTarget, HirCmpBinary, HirForLoopStmt, HirIncDecExpr, HirLValue,
+    HirLoopMeta, HirNodeId, HirType, HirTypeDef, HirVariableDecl, HirWhileStmt, IncDecOp, LocalId,
+    ScalarSignedness,
 };
 
 fn sp() -> Span {
@@ -381,4 +383,125 @@ fn test_will_return_fixpoint_result_equals_expected_set() {
     let proven = will_return_fixpoint(&locals, natives);
 
     assert_eq!(proven, HashSet::from([2, 3, 4, 5]));
+}
+
+/// A minimal class type def named `name`, enough for the ctor/dtor name
+/// index to key `<name>::__ctor` / `<name>::__dtor` off it.
+fn class_def(name: &str) -> HirTypeDef {
+    HirTypeDef::Class {
+        name: name.into(),
+        base: None,
+        traits: vec![],
+        fields: vec![],
+        methods: vec![],
+        type_params: vec![],
+        type_args: vec![],
+        template_id: None,
+        span: sp(),
+    }
+}
+
+/// A `new`-style heap allocation of the class `ty` — the shape
+/// `allocation_ctor_type` recovers the implicit constructor edge from.
+fn heap_alloc(ty: TypeId) -> HirExpr {
+    node(HirExprKind::HeapAlloc(HirAllocation {
+        ty,
+        args: vec![],
+        strategy: HirAllocStrategy::default(),
+    }))
+}
+
+fn termination_of(p: &HirProgram, id: u32) -> TerminationInfo {
+    p.termination
+        .get(&FunctionId::new(id))
+        .copied()
+        .unwrap_or_default()
+}
+
+/// A class `Cell` with a destructor that never returns (`while (true) {}`).
+/// A caller whose only "call" is `Cell`'s scope-exit `StackDtor` must NOT
+/// be stamped `will_return`: codegen emits a direct `Cell::__dtor(ptr)`
+/// call and that destructor spins forever. Without the dtor-edge routing
+/// the caller looks loop-free and call-free, so it would be wrongly proven
+/// — and LLVM would delete the dead call under `willreturn`.
+#[test]
+fn test_classify_caller_of_infinite_stack_dtor_is_not_will_return() {
+    let mut p = HirProgram::default();
+    let cell = p.push_type(class_def("Cell"));
+    let mut dtor = func_id(1, vec![spin_forever()]);
+    dtor.name = dtor_of("Cell");
+    let caller = func_id(
+        0,
+        vec![stmt(HirStmtKind::StackDtor {
+            class: cell,
+            ptr: local(0),
+        })],
+    );
+    p.functions = vec![caller, dtor];
+    compute(&mut p);
+    assert!(
+        !termination_of(&p, 0).will_return,
+        "a StackDtor running an infinite destructor must deny will_return"
+    );
+}
+
+/// The dtor edge must not over-deny: a resolved, proven-returning
+/// destructor (`Cell::__dtor` is a loop-free leaf here) keeps the
+/// `StackDtor` caller's `will_return`.
+#[test]
+fn test_classify_caller_of_finite_stack_dtor_stays_will_return() {
+    let mut p = HirProgram::default();
+    let cell = p.push_type(class_def("Cell"));
+    let mut dtor = func_id(1, vec![stmt(HirStmtKind::Return(None))]);
+    dtor.name = dtor_of("Cell");
+    let caller = func_id(
+        0,
+        vec![stmt(HirStmtKind::StackDtor {
+            class: cell,
+            ptr: local(0),
+        })],
+    );
+    p.functions = vec![caller, dtor];
+    compute(&mut p);
+    assert!(
+        termination_of(&p, 0).will_return,
+        "a proven destructor keeps the StackDtor caller's proof"
+    );
+}
+
+/// `new Point()` with a loop-free constructor keeps `will_return`: the
+/// allocation's ctor edge resolves to `Point::__ctor` (a proven leaf)
+/// instead of an opaque call. Without the resolution the allocation is an
+/// opaque edge and every allocating function forfeits its proof.
+#[test]
+fn test_classify_new_object_loop_free_ctor_stays_will_return() {
+    let mut p = HirProgram::default();
+    let point = p.push_type(class_def("Point"));
+    let mut ctor = func_id(1, vec![stmt(HirStmtKind::Return(None))]);
+    ctor.name = ctor_of("Point");
+    let caller = func_id(0, vec![stmt(HirStmtKind::Expression(heap_alloc(point)))]);
+    p.functions = vec![caller, ctor];
+    compute(&mut p);
+    assert!(
+        termination_of(&p, 0).will_return,
+        "a `new Point()` with a loop-free ctor keeps will_return (resolved, not opaque)"
+    );
+}
+
+/// The `new Foo()` ctor edge is a real edge fed to the fixpoint, not a
+/// blanket grant: an infinite `Point::__ctor` denies the allocating
+/// caller's proof.
+#[test]
+fn test_classify_new_object_infinite_ctor_denies_will_return() {
+    let mut p = HirProgram::default();
+    let point = p.push_type(class_def("Point"));
+    let mut ctor = func_id(1, vec![spin_forever()]);
+    ctor.name = ctor_of("Point");
+    let caller = func_id(0, vec![stmt(HirStmtKind::Expression(heap_alloc(point)))]);
+    p.functions = vec![caller, ctor];
+    compute(&mut p);
+    assert!(
+        !termination_of(&p, 0).will_return,
+        "an infinite constructor denies the allocating caller's proof"
+    );
 }

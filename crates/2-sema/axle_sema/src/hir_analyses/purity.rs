@@ -40,25 +40,96 @@
 //! `nofree` on a field-freeing destructor (a use-after-free the optimiser
 //! would be free to introduce) or `nosync` on a thread-shared atomic refcount
 //! (a racy reorder). A side-effecting body simply loses the two flags — the
-//! memory-safe direction.
+//! memory-safe direction. (The broader call-graph `nofree` — a function whose
+//! transitive callees never free — is a separate stamp raised by
+//! [`super::nofree`]; this pass owns only the strict body-local classification.)
+//!
+//! ## Native whitelist
+//!
+//! A **native** (`@link_name` / runtime) declaration has no analysable body,
+//! so `classify_function` cannot classify it. [`native_purity`] is the
+//! per-symbol whitelist that vouches for the ones whose foreign effect IS
+//! known: the faithful, errno-free libm ops the compiler already lowers to a
+//! pure `@llvm.<op>.f64` intrinsic (`memory(none)`), and the runtime string
+//! readers (`memory(read)`). It is **conservative** — a symbol absent from the
+//! whitelist gets no entry, so codegen leaves it with just the `nounwind`
+//! every native carries. An attribute that over-states a foreign body's purity
+//! is a miscompile the verifier cannot catch, so a symbol is whitelisted only
+//! when its effect is provably no more than the claim, and every transcendental
+//! that may set `errno` stays out.
 //!
 //! [`HirExpr::is_pure_arith_leaf`]: axle_hir::HirExpr::is_pure_arith_leaf
 //! [`HirExpr::is_read_only_expr`]: axle_hir::HirExpr::is_read_only_expr
 //! [`HirExpr::is_arg_mem_read_expr`]: axle_hir::HirExpr::is_arg_mem_read_expr
 
+use axle_common::abi::libm_symbol;
 use axle_hir::analysis::{MemoryEffect, PurityInfo};
 use axle_hir::{HirBlock, HirExpr, HirFunction, HirProgram, HirStmt, HirStmtKind};
 
 pub(crate) fn run(program: &mut HirProgram) {
     let mut entries = Vec::new();
-    for f in program.iter_user_functions() {
-        let info = classify_function(f);
-        if info != PurityInfo::default() {
-            entries.push((f.id, info));
-        }
+    for f in &program.functions {
+        let info = if f.is_native {
+            // A native FFI declaration has no analysable body; only the
+            // per-symbol whitelist can vouch for its effects.
+            match native_purity(f) {
+                Some(info) => info,
+                None => continue,
+            }
+        } else {
+            let info = classify_function(f);
+            if info == PurityInfo::default() {
+                continue;
+            }
+            info
+        };
+        entries.push((f.id, info));
     }
     for (id, info) in entries {
         program.purity.insert(id, info);
+    }
+}
+
+/// Per-symbol purity whitelist for a **native** declaration, keyed on its
+/// linked C / runtime symbol (`@link_name`, else the bare name). Returns
+/// `None` — the conservative default (codegen stamps only `nounwind`) — for
+/// every symbol not proven pure here.
+///
+/// Each entry is justified individually; the direction is strict because an
+/// over-claim on a foreign body miscompiles silently:
+///
+/// - Faithful libm ops (`sqrt` / `fabs` / `floor` / `ceil` / `trunc`) →
+///   `memory(none)`. These are exactly the symbols the compiler already
+///   lowers to the pure `@llvm.<op>.f64` intrinsic
+///   ([`axle_hir::IntrinsicLowering::for_link_name`]); the intrinsic form is
+///   `memory(none)` and errno-free, so the native declaration carries the
+///   same summary consistently. The transcendentals (`sin` / `cos` / `exp` /
+///   `pow` / `log` / …) are deliberately absent — they can write `errno`, a
+///   real memory effect `memory(none)` would misrepresent.
+///
+/// The runtime string readers (`axle_string_byte_len` / `_byte_at` /
+/// `_char_count_prefix`) are `memory(read)` too, but their single authority is
+/// the codegen-side runtime catalogue (`runtime_attrs`) — stamping them here as
+/// well would double-stamp the same declaration and reopen a drift channel.
+fn native_purity(f: &HirFunction) -> Option<PurityInfo> {
+    let symbol = f.link_name.as_deref().unwrap_or(f.name.as_str());
+    match symbol {
+        libm_symbol::SQRT
+        | libm_symbol::FABS
+        | libm_symbol::FLOOR
+        | libm_symbol::CEIL
+        | libm_symbol::TRUNC => Some(PurityInfo {
+            memory_effect: MemoryEffect::None,
+            no_free: true,
+            no_sync: true,
+        }),
+        // The runtime string readers (`axle_string_byte_len` / `_byte_at` /
+        // `_char_count_prefix`) are `memory(read)`, but their single authority
+        // is the codegen-side runtime catalogue (`runtime_attrs`), which already
+        // stamps them — keeping them here too would double-stamp the same decl
+        // and reopen a drift channel (CONV §2 SSOT). The libm intrinsics above
+        // are *not* in that catalogue, so `native_purity` is their sole home.
+        _ => None,
     }
 }
 
@@ -338,6 +409,50 @@ mod tests {
         // (`is_read_only_expr` rejects `Global`, so it lands in Unknown).
         let global = i32_expr(HirExprKind::Global(GlobalId::new(0)));
         assert_ne!(classify_return(global), MemoryEffect::ArgMemRead);
+    }
+
+    /// A native binding whose linked symbol is a faithful libm op is
+    /// whitelisted `memory(none)` (pure math, frees nothing, no atomics).
+    #[test]
+    fn test_native_purity_libm_sqrt_is_memory_none() {
+        let mut f = HirFunction {
+            name: "sqrt".into(),
+            link_name: Some("sqrt".into()),
+            ..Default::default()
+        };
+        f.is_native = true;
+        let info = native_purity(&f).expect("sqrt is whitelisted");
+        assert_eq!(info.memory_effect, MemoryEffect::None);
+        assert!(info.no_free);
+        assert!(info.no_sync);
+    }
+
+    /// A runtime string reader is NOT in `native_purity`: its single authority
+    /// is the codegen-side runtime catalogue (`runtime_attrs`), which stamps its
+    /// `memory(read)`. Keeping it here too would double-stamp the declaration
+    /// (SSOT drift), so `native_purity` returns `None` for it.
+    #[test]
+    fn test_native_purity_string_reader_is_not_whitelisted_here() {
+        use axle_common::abi::symbol as sym;
+        let mut f = HirFunction {
+            name: sym::STRING_BYTE_LEN.into(),
+            ..Default::default()
+        };
+        f.is_native = true;
+        assert!(native_purity(&f).is_none());
+    }
+
+    /// A transcendental (`sin`) can set `errno`, so it is deliberately NOT
+    /// whitelisted — the conservative `None` leaves it with `nounwind` only.
+    #[test]
+    fn test_native_purity_transcendental_is_not_whitelisted() {
+        let mut f = HirFunction {
+            name: "sin".into(),
+            link_name: Some("sin".into()),
+            ..Default::default()
+        };
+        f.is_native = true;
+        assert!(native_purity(&f).is_none());
     }
 
     #[test]

@@ -137,6 +137,33 @@ pub const ASYNC_STATE_START: i64 = 0;
 /// See [`ASYNC_STATE_START`].
 pub const ASYNC_STATE_DONE: i64 = -1;
 
+/// Discriminant for the teardown a coroutine's **result** value needs when
+/// `axle_future_cancel` drops a resolved-but-unconsumed `Future<T>` — the
+/// one payload with no in-body `drop_insertion` cleanup, since a normal
+/// `await` would have consumed it instead. Shared between
+/// `axle_coro_create`'s codegen call site (which classifies the async fn's
+/// logical return type — `coro_create.rs::result_drop_descriptor`) and the
+/// runtime `Done` entry it stamps (`ResultDrop`, `concurrency/coro/types.rs`)
+/// — the runtime never re-derives the kind, only reads it. `NONE` covers a
+/// plain scalar and every shape not yet classified this way (an array or
+/// other composite `Future<T>` result still leaks on cancel, never a
+/// double-free). Each of the other three pairs with one null-safe runtime
+/// release primitive, so a `Done` result still holding its zero-init
+/// sentinel is a harmless no-op.
+pub const ASYNC_RESULT_DROP_NONE: i64 = 0;
+/// See [`ASYNC_RESULT_DROP_NONE`] — `result` is an owned `AxleString`
+/// pointer (`Future<string>`), released via `axle_string_free`.
+pub const ASYNC_RESULT_DROP_STRING: i64 = 1;
+/// See [`ASYNC_RESULT_DROP_NONE`] — `result` is a `Shared<T>` strong
+/// pointer (`Future<Shared<T>>`), released via `axle_refcount_decrement`
+/// and, on the last strong drop, the class destructor (if any) then
+/// `axle_shared_free`.
+pub const ASYNC_RESULT_DROP_SHARED: i64 = 2;
+/// See [`ASYNC_RESULT_DROP_NONE`] — `result` is a single owned heap object
+/// pointer (`Future<T>` for a plain class `T`), released via the class
+/// destructor (if any) then `libc::free`.
+pub const ASYNC_RESULT_DROP_OWNED: i64 = 3;
+
 /// Return protocol of `axle_join_step` (see [`symbol::JOIN_STEP`]), shared
 /// between the runtime collector and the codegen-synthesised join-resume
 /// function that switches on it. `PENDING` means the join parked on a child

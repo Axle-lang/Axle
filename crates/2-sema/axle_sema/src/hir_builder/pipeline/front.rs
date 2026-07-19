@@ -9,6 +9,7 @@
 
 use super::orchestrate::SemaPipeline;
 use super::support::type_decl_name;
+use crate::error::SemanticError;
 use crate::hir_builder::exports::CrateExports;
 use crate::hir_builder::{passes, synthesis};
 use axle_ast::{DeclarationKind, Program, Visibility};
@@ -114,7 +115,26 @@ impl SemaPipeline<'_> {
                         }
                     }
                 }
-                _ => {}
+                DeclarationKind::Variable(v) => {
+                    // `CrateExports` holds only functions and types, so a
+                    // `pub` top-level global (a `const` or type-first variable)
+                    // has no export slot: a dependent's `use dep::<name>` would
+                    // resolve to Missing and surface the misleading E0027 ("no
+                    // such item"). Name the real limitation at the declaration
+                    // instead. A private global is correctly invisible across
+                    // crates, so only `pub` is flagged.
+                    if public {
+                        self.ctx
+                            .errors
+                            .push(SemanticError::cross_crate_pub_global_unsupported(
+                                &v.name, v.span,
+                            ));
+                    }
+                }
+                DeclarationKind::Use(_) => {
+                    // A `use` re-export is not an item this crate owns; there
+                    // is nothing to snapshot into its export table.
+                }
             }
         }
         self.ctx.exports.set(id, exports);

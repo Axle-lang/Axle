@@ -1,13 +1,27 @@
 //! `"a" + "b"` / string interpolation lowering.
 //!
-//! Routes through [`AbiResolver`] so custom stdlibs can override the
-//! concat symbol via `StdlibMetadata::internal_functions`. Folds
-//! chains of `+` left-to-right — one runtime call per `+`.
+//! A flat `StringConcat` of [`STRING_CONCAT_VARIADIC_MIN_PARTS`] or more parts
+//! (a wide interpolation) is emitted as a single variadic
+//! `axle_string_concat_n(parts, count)` — one allocation, each part copied
+//! once (O(N)). A 2-part concat (`a + b`) keeps the binary path, which routes
+//! through [`AbiResolver`] so a custom stdlib can override the concat symbol
+//! via `StdlibMetadata::internal_functions`.
+//!
+//! The parts vec is the fact sema stamped: codegen reads its length, it never
+//! re-derives a concat shape by walking HIR (CONV-001). The number of parts is
+//! exactly what materialised on the node — a left-folded `a + b + c` binary
+//! chain reaches codegen already split into 2-part `StringConcat` temps by
+//! `sema::hir_passes::materialize_temps`, so the wide-parts path here fires for
+//! the flat interpolation shape; folding the binary chain into a single
+//! variadic call is a sema-side flattening (a flat `StringConcat`), not a
+//! codegen shape decision.
 
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use axle_common::abi::symbol;
+use axle_common::limits::STRING_CONCAT_VARIADIC_MIN_PARTS;
 use axle_hir::stdlib_metadata::InternalRole;
 use axle_hir::HirExpr;
 use inkwell::types::BasicType;
@@ -25,12 +39,62 @@ pub(in crate::hir_codegen) fn string_concat<'ctx, 'hir>(
         // pointed at directly.
         return Err(internal_err(msg::STRING_CONCAT_EMPTY));
     }
+    if parts.len() >= STRING_CONCAT_VARIADIC_MIN_PARTS {
+        return concat_variadic(cg, parts);
+    }
     let mut acc = cg.lower_expr(&parts[0])?;
     for rest in &parts[1..] {
         let next = cg.lower_expr(rest)?;
         acc = lower_pair(cg, acc, next)?;
     }
     Ok(acc)
+}
+
+/// Emit the O(N) join: materialise a `[count x ptr]` parts array in the entry
+/// block, lower each part into its slot, then hand `(base, count)` to
+/// `axle_string_concat_n`. The parts are copied by the runtime — never
+/// consumed — so their own owned temporaries are still freed by the existing
+/// `ffi_string_ownership` drops; the variadic result is owned exactly like the
+/// binary concat's, released through the same `axle_string_free` path.
+fn concat_variadic<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    parts: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let ptr_ty = cg.opaque_ptr_type();
+    // Parts fit a `u32` array length: a flat `StringConcat`'s part count is the
+    // source operand / interpolation-segment count, far under `u32::MAX`.
+    let arr_ty = ptr_ty.array_type(parts.len() as u32);
+    let arr_alloca =
+        cg.build_entry_alloca(arr_ty.as_basic_type_enum(), labels::LL_STR_CONCAT_N_PARTS)?;
+
+    let i32_ty = cg.context.i32_type();
+    let idx0 = i32_ty.const_int(0, false);
+    for (i, part) in parts.iter().enumerate() {
+        let value = cg.lower_expr(part)?;
+        let idx_i = i32_ty.const_int(i as u64, false);
+        // SAFETY: `i` ranges over `0..parts.len()` and the alloca is
+        // `[parts.len() x ptr]`, so the `[0, i]` GEP addresses an in-bounds
+        // slot of the array.
+        let slot = unsafe {
+            cg.ir().gep_in_bounds(
+                arr_ty.as_basic_type_enum(),
+                arr_alloca,
+                &[idx0, idx_i],
+                &labels::ll_str_concat_part(i),
+            )?
+        };
+        cg.ir().store(slot, value)?;
+    }
+
+    let count = cg.context.i64_type().const_int(parts.len() as u64, false);
+    RuntimeCall::new(
+        cg,
+        symbol::STRING_CONCAT_N,
+        RuntimeReturn::Basic(ptr_ty.as_basic_type_enum()),
+    )
+    .arg_ptr(arr_alloca)
+    .arg_int(count)
+    .build_basic(labels::LL_STR_CONCAT_N_CALL)
 }
 
 /// Declare (idempotent) + call the runtime's
@@ -108,6 +172,58 @@ mod tests {
             module.get_function(&expected).is_some(),
             "string_concat lowering must declare `{}`",
             expected
+        );
+        module.verify().unwrap();
+    }
+
+    /// A flat `StringConcat` of ≥ `STRING_CONCAT_VARIADIC_MIN_PARTS` parts (a
+    /// wide interpolation) lowers to a single `axle_string_concat_n` call, not
+    /// the left-folded chain of binary `__string_concat` calls — the O(N) join.
+    #[test]
+    fn wide_string_concat_declares_variadic_symbol_not_binary() {
+        use axle_common::abi::symbol;
+
+        let ctx = Context::create();
+        let concat = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::StringConcat {
+                parts: vec![
+                    str_literal(0),
+                    str_literal(1),
+                    str_literal(2),
+                    str_literal(3),
+                ],
+            },
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::String,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(concat)),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.strings = vec!["a".into(), "b".into(), "c".into(), "d".into()];
+        hir.push_function(f);
+
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        assert!(
+            module.get_function(symbol::STRING_CONCAT_N).is_some(),
+            "a wide flat StringConcat must declare `{}`",
+            symbol::STRING_CONCAT_N
+        );
+        let binary = stdlib_symbol::mangle(mod_path::TEXT, fn_name::STRING_CONCAT_INTERNAL);
+        assert!(
+            module.get_function(&binary).is_none(),
+            "the variadic path must not fall back to the binary `{}`",
+            binary
         );
         module.verify().unwrap();
     }

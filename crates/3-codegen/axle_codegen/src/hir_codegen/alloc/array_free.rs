@@ -21,6 +21,10 @@
 //!   destructor). The call is safe on a literal (the runtime no-ops on the
 //!   static length-tag) and on an unwritten capacity slot (zeroed → null →
 //!   skipped by the walk).
+//! * `WeakDec` — non-owning `Weak<U>` element. Codegen emits
+//!   `axle_weak_decrement(slot)` on every non-null slot before the buffer is
+//!   freed — never a strong dtor/free, so the `U` a live strong owner still
+//!   holds is left untouched (releasing it here would double-free it).
 //!
 //! The walk reads the dynamic-array length from the `i64`
 //! immediately above the user-visible pointer — the array layout
@@ -94,6 +98,13 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
         }
         ArrayElementCleanup::FreeString => {
             emit_element_walk(cg, arr_ptr, emit_free_string_slot)?;
+        }
+        ArrayElementCleanup::WeakDec => {
+            // A `Weak<U>` element: release the array's weak reference on every
+            // non-null slot (`axle_weak_decrement`, null-safe) — never a strong
+            // dtor/free, so the pointed-to `U` a live strong owner still holds
+            // is never touched here.
+            emit_element_walk(cg, arr_ptr, super::transitions::emit_weak_dec_slot)?;
         }
     }
 

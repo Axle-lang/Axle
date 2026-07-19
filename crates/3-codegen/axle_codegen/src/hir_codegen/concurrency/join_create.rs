@@ -92,6 +92,7 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
             ptr_ty.into(),
             i64_ty.into(),
             i64_ty.into(),
+            ptr_ty.into(),
         ],
         false,
     );
@@ -105,9 +106,12 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
             frame_size.into(),
             ptr_ty.const_null().into(),
             i64_ty.const_zero().into(),
-            // `result_owns_string`: false — the join's result is a boxed
-            // `Array`, never a raw `AxleString` pointer.
+            // `result_kind`: `ASYNC_RESULT_DROP_NONE` — the join's result is
+            // a boxed `Array`, not yet a classified release shape (never a
+            // raw `AxleString` pointer, so never `ASYNC_RESULT_DROP_STRING`
+            // either); `result_dtor`: null (unused by `NONE`).
             i64_ty.const_zero().into(),
+            ptr_ty.const_null().into(),
         ],
         labels::LL_JOIN_CREATE_CALL,
     )?;

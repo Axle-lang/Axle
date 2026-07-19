@@ -143,10 +143,10 @@ fn capture_done(result: i64) -> TaskEntry {
     TaskEntry::Done {
         result,
         exception: capture_pending(),
-        // IO / offload future results are not tracked as owned strings here
-        // (the ownership descriptor rides `axle_coro_create`, the coroutine
-        // path); their cancel-time freeing is a separate follow-up.
-        result_owns_string: false,
+        // IO / offload future results carry no `ResultDrop` here (the
+        // classification rides `axle_coro_create`, the coroutine path);
+        // their cancel-time release is a separate, still-open follow-up.
+        result_drop: crate::coro::types::ResultDrop::None,
     }
 }
 

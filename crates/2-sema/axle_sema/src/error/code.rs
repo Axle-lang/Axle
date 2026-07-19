@@ -74,6 +74,7 @@ pub enum ErrorCode {
     E0032, // Inheritance cycle — a class's `extends` chain reaches itself
     E0033, // Multiple base classes in a `:` supertype list (single inheritance only)
     E0034, // Plain `new T(...)` (owned, no refcount header) assigned/returned into a `Shared<T>` slot
+    E0035, // Cross-crate public global — a dependency crate's `pub` const/variable is not an exportable item
 
     // E0280 (own<T> consumed twice, counter-based) is retired in
     // favour of the branch-aware flow tracker E0501. The retired
@@ -383,12 +384,12 @@ macro_rules! error_code_wire {
 error_code_wire!(
     E0001, E0002, E0003, E0004, E0005, E0006, E0008, E0009, E0010, E0013, E0014, E0015, E0016,
     E0017, E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0026, E0027, E0028, E0029, E0030,
-    E0031, E0032, E0033, E0034, E0281, E0282, E0283, E0292, E0293, E0294, E0501, E0504, E0505,
-    E0506, E0508, E0509, E0510, E0511, E0512, E0513, E0517, E0518, E0601, E0602, E0603, E0604,
-    E0605, E0606, E0608, E0609, E0700, E0701, E0703, E0705, E0707, E0708, E0710, E0711, E0712,
-    E0713, E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725,
-    E0726, E0727, E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0735, E0736, E0737, E0738,
-    E0739, E0740, E0741,
+    E0031, E0032, E0033, E0034, E0035, E0281, E0282, E0283, E0292, E0293, E0294, E0501, E0504,
+    E0505, E0506, E0508, E0509, E0510, E0511, E0512, E0513, E0517, E0518, E0601, E0602, E0603,
+    E0604, E0605, E0606, E0608, E0609, E0700, E0701, E0703, E0705, E0707, E0708, E0710, E0711,
+    E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724,
+    E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0735, E0736, E0737,
+    E0738, E0739, E0740, E0741,
 );
 
 impl fmt::Display for ErrorCode {

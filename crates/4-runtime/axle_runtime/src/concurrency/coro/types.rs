@@ -13,6 +13,99 @@
 
 use std::time::Duration;
 
+/// How to release a coroutine's **result** value when `axle_future_cancel`
+/// drops a resolved `Future<T>` before its single `await` consumes it — the
+/// one payload with no in-body `drop_insertion` cleanup (see the module doc
+/// of [`super::consume`]). Stamped from the async fn's logical return type
+/// at `axle_coro_create` time (`coro_create.rs::result_drop_descriptor`);
+/// the runtime reads it off the `Done` entry, never re-derives it.
+///
+/// The `Shared`/`Owned` variants carry the class destructor resolved by
+/// codegen at the same call site (`None` when the class has none) — a raw
+/// `extern "C" fn(*mut u8)` pointer, the same calling convention every other
+/// codegen↔runtime function-pointer crossing already uses (the resume fn,
+/// the spawn thunk). Function pointers are inherently `Send`/`Sync` (a plain
+/// address), so no extra bound is needed to carry one into [`CoroTask`] /
+/// `TaskEntry::Done`.
+#[derive(Clone, Copy)]
+pub(crate) enum ResultDrop {
+    /// A plain value (a scalar `i64`, or a shape not yet classified this
+    /// way — an array or other composite `Future<T>` result): nothing to
+    /// release. Leak-safe, never a double-free.
+    None,
+    /// `result` is an owned `AxleString` pointer (`Future<string>`).
+    String,
+    /// `result` is a `Shared<T>` strong pointer (`Future<Shared<T>>`).
+    Shared(Option<extern "C" fn(*mut u8)>),
+    /// `result` is a single owned heap object pointer (`Future<T>` for a
+    /// plain class `T`).
+    Owned(Option<extern "C" fn(*mut u8)>),
+}
+
+impl ResultDrop {
+    /// Release `result` (the raw `i64` the resume function returned)
+    /// exactly once, dispatching on the classification codegen stamped at
+    /// creation. Every branch's underlying primitive is null-safe
+    /// (`axle_string_free`, `axle_refcount_decrement`, a `ptr.is_null()`
+    /// guard before the libc free), so a `Done` result still holding its
+    /// zero-init sentinel — never assigned because the machine threw before
+    /// reaching its `return` — is a harmless no-op rather than a stray free.
+    ///
+    /// # Safety
+    /// `result` must be the exact value a completed resume function
+    /// returned for this entry, and this must be the *only* call that will
+    /// ever observe it: the caller removes the `Done` entry from the task
+    /// table under the lock before calling this, so a concurrent `await` or
+    /// a second `cancel` can never race it (each consumption verb takes the
+    /// entry at most once — see `TaskTable::remove`).
+    pub(crate) unsafe fn release(self, result: i64) {
+        match self {
+            ResultDrop::None => {}
+            ResultDrop::String => {
+                // SAFETY: `result` is the owned `AxleString` pointer a
+                // `Future<string>` resume fn returned; `axle_string_free` is
+                // null-safe and header-aware.
+                unsafe {
+                    crate::marshal::axle_string_free(result as *const std::os::raw::c_char);
+                }
+            }
+            ResultDrop::Shared(dtor) => {
+                let ptr = result as *mut u8;
+                // `axle_refcount_decrement` null-checks internally and
+                // returns `1` only on the strong count's last drop.
+                if crate::refcount::axle_refcount_decrement(ptr) == 1 {
+                    // `dtor` is the class's `__dtor(self)` codegen resolved
+                    // for this exact class at `axle_coro_create` time — a
+                    // safe `extern "C" fn(*mut u8)` value, calling it needs
+                    // no `unsafe` of its own. `ptr` is non-null (the
+                    // decrement just proved the block is still live) and
+                    // owns a live payload until this call.
+                    if let Some(dtor) = dtor {
+                        dtor(ptr);
+                    }
+                    crate::refcount::axle_shared_free(ptr);
+                }
+            }
+            ResultDrop::Owned(dtor) => {
+                let ptr = result as *mut u8;
+                if !ptr.is_null() {
+                    // Same contract as the `Shared` arm: `dtor` is the
+                    // resolved class destructor, a safe fn-pointer call.
+                    if let Some(dtor) = dtor {
+                        dtor(ptr);
+                    }
+                    // SAFETY: `ptr` is the raw `malloc` allocation a
+                    // `HeapOwned<T>`-returning resume fn produced (no
+                    // `[capacity|length]` header, unlike an array), freed
+                    // exactly once under the same contract as this whole
+                    // method (see the `# Safety` section above).
+                    unsafe { libc::free(ptr as *mut libc::c_void) };
+                }
+            }
+        }
+    }
+}
+
 /// Idle-park tick when the only pending dependency is an OS-thread join
 /// (`Task<T>` from `spawn` — a join has no readiness event the loop can
 /// subscribe to yet). A pending blocking offload (`Future<T>`) does not fall
@@ -36,13 +129,13 @@ pub struct CoroTask {
     /// [`crate::thread::teardown_coro_frame`] on completion/exception/cancel.
     pub(crate) owned_str_offsets: *const i64,
     pub(crate) owned_str_count: i64,
-    /// `true` when this coroutine's *result* (the `i64` its resume fn
-    /// returns on completion) is an owned `AxleString` pointer — i.e. a
-    /// `Future<string>`. Stamped by codegen from the async fn's element
-    /// type. Carried into the `Done` entry so `axle_future_cancel` can free
-    /// the result buffer; a normal `await` consumes it instead. Distinct
-    /// from `owned_str_offsets`, which covers the *frame's* string fields.
-    pub(crate) result_owns_string: bool,
+    /// How this coroutine's *result* (the `i64` its resume fn returns on
+    /// completion) must be released — see [`ResultDrop`]. Stamped by
+    /// codegen from the async fn's logical return type. Carried into the
+    /// `Done` entry so `axle_future_cancel` can release the result value; a
+    /// normal `await` consumes it instead. Distinct from `owned_str_offsets`,
+    /// which covers the *frame's* string fields, not the result.
+    pub(crate) result_drop: ResultDrop,
     /// Re-entrancy guard: a machine being resumed must not be resumed again.
     pub(crate) running: bool,
     /// Dependency this machine is parked on (the handle its last re-entry

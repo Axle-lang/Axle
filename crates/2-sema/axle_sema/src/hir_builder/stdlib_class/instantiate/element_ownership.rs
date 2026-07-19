@@ -315,19 +315,19 @@ impl ReclaimWalker<'_> {
     /// buffer-to-buffer move, a non-parameter value).
     ///
     /// - `Shared<U>` element → `Some(RefcountDec)` (dec the displaced co-owner
-    ///   on overwrite), **not** consumed: `insert_element_incs` inc'd the
-    ///   source, which keeps its reference.
+    ///   on overwrite), **not** consumed: `insert_element_incs` inc'd the source.
     /// - owned `string` element (in a stamped generic backing) →
     ///   `Some(FreeString)`, consumed: the source moved its sole ownership
     ///   into the slot.
     /// - owned-class element (`HeapOwned<User(_)>`) → **no** reclaim, consumed:
-    ///   the source pointer moves into the slot. No per-slot free is emitted —
-    ///   a plain class has no destructor, so the container's synthesised
-    ///   teardown does not free the element either; a reclaim `free` here would
-    ///   be an unmatched free. The consume stamp is what the escape pass reads
-    ///   (via `OwnershipFacts::moves_into_container`) to keep the moved-in
-    ///   `new Class()` heap-resident, so every element is a distinct allocation
-    ///   instead of one reused stack slot.
+    ///   the source pointer moves into the slot; no per-slot free (a plain class
+    ///   has no dtor, so a reclaim `free` would be unmatched). The consume stamp
+    ///   is read by the escape pass (`OwnershipFacts::moves_into_container`) to
+    ///   keep the moved-in `new Class()` heap-resident (distinct allocations).
+    /// - `Weak<U>` element → `Some(WeakDec)`, consumed: a non-owning weak has no
+    ///   `WeakInc`, so the store moves it and the displaced slot is `WeakDec`'d
+    ///   (never a strong dtor/free); consumed so the source's scope-exit
+    ///   `WeakDec` does not double-dec the reference the slot now owns.
     fn store_disposition(
         &self,
         target: &HirLValue,
@@ -353,6 +353,11 @@ impl ReclaimWalker<'_> {
             HirType::HeapOwned(inner) if matches!(inner.as_ref(), HirType::User(_)) => {
                 Some((None, true))
             }
+            // Weak has no `WeakInc`, so the store MOVES the source into the slot
+            // (consumed) and the displaced slot's weak is `WeakDec`'d — never a
+            // strong dtor/free. The consume stops the source's scope-exit
+            // `WeakDec` from double-dec'ing the one weak reference (see doc).
+            HirType::HeapWeak(_) => Some((Some(ArrayElementCleanup::WeakDec), true)),
             _ => None,
         }
     }

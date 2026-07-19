@@ -50,7 +50,12 @@
 //! `read` / `written` facts are computed by the local [`RefWalk`]. A
 //! parameter reaching either walk's generic descent as a bare reference is
 //! captured by the backstop arm, so an unmodelled leak defaults to
-//! "captured", never to a false attribute. The bits are **never** derived
+//! "captured", never to a false attribute. A write whose base does not root
+//! to a single parameter (a computed pointer — pointer arithmetic, an
+//! indirect receiver) is the write-side mirror: every parameter feeding the
+//! base is conservatively marked `written` + `read`
+//! ([`RefWalk::mark_computed_write_base`]), so it can only lose a bit, never
+//! keep a false `readonly` / `writeonly`. The bits are **never** derived
 //! from `OwnershipKind::Borrowed` (not enforced read-only — `self` is
 //! `Borrowed` yet a method writes `this.field`).
 //!
@@ -159,6 +164,13 @@ impl RefWalk {
     /// `e` is the base an lvalue writes through. Root it to a parameter
     /// (marking `written`), then treat it as a read receiver so a bare
     /// base is absorbed and a computed base's nested reads / writes descend.
+    ///
+    /// When the base does **not** root to a single parameter (a computed
+    /// pointer — pointer arithmetic `(p + off)[i] = …`, an indirect
+    /// receiver `foo(p).f = …`), routing it through the plain read path
+    /// would leave every parameter feeding it clean → a false `readonly`.
+    /// The residual is handed to the conservative backstop instead
+    /// ([`Self::mark_computed_write_base`]).
     fn write_base(&mut self, e: &HirExpr) {
         if let Some(p) = self.write_base_root(e) {
             self.written.insert(p);
@@ -170,8 +182,40 @@ impl RefWalk {
             if self.value_root(e).is_none() {
                 self.read.insert(p);
             }
+            self.read_use(e);
+        } else {
+            self.mark_computed_write_base(e);
         }
-        self.read_use(e);
+    }
+
+    /// The write lands through a **computed** pointer base — one that does
+    /// not root to a single parameter (pointer arithmetic, a conditional /
+    /// indirect receiver, a call result). The store may therefore write
+    /// through *any* parameter feeding the base, and the address
+    /// computation may load through it, so every such parameter is
+    /// conservatively marked both `written` (kills `readonly`) and `read`
+    /// (kills `writeonly`).
+    ///
+    /// This is the write-side mirror of the capture backstop
+    /// ([`captured_params`]): a base that does not root cleanly can only
+    /// lose bits, never leave a parameter falsely clean — a wrong
+    /// `readonly` would let `-O2` delete the store (a miscompile). The
+    /// pointer-arithmetic case is latent today (the type system rejects
+    /// `ptr + off`), but the backstop keeps the attribute sound if it lands.
+    fn mark_computed_write_base(&mut self, e: &HirExpr) {
+        let mut collector = ParamCollector {
+            params: HashSet::new(),
+            saw_self: false,
+        };
+        collector.visit_expr(e);
+        for id in collector.params {
+            self.written.insert(id);
+            self.read.insert(id);
+        }
+        if let Some(s) = self.self_id.filter(|_| collector.saw_self) {
+            self.written.insert(s);
+            self.read.insert(s);
+        }
     }
 
     /// `e` is read *through* (its pointee is loaded): a read `Field` /
@@ -226,6 +270,33 @@ impl RefWalk {
             HirExprKind::Cast(c) => self.write_base_root(&c.expr),
             _ => None,
         }
+    }
+}
+
+/// Collects every parameter reference reachable in an expression subtree —
+/// each `Param` id, plus whether a bare `SelfExpr` receiver appeared. Drives
+/// [`RefWalk::mark_computed_write_base`]: a write through a computed pointer
+/// poisons every parameter that feeds its base, so none is left falsely
+/// `readonly` / `writeonly`. Rides the shared exhaustive `walk_hir_expr`
+/// descent, so a new sub-expression-bearing variant cannot hide a parameter
+/// from the backstop.
+struct ParamCollector {
+    /// Raw `ParamId.0`s found anywhere in the subtree.
+    params: HashSet<u32>,
+    /// A bare `self` receiver appeared; the caller maps it to the receiver id.
+    saw_self: bool,
+}
+
+impl HirVisit for ParamCollector {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        match &expr.kind {
+            HirExprKind::Param(id) => {
+                self.params.insert(id.0);
+            }
+            HirExprKind::SelfExpr => self.saw_self = true,
+            _ => {}
+        }
+        walk_hir_expr(self, expr);
     }
 }
 
@@ -528,6 +599,19 @@ mod tests {
         )
     }
 
+    /// `lhs + rhs` — a computed value that does not root to a single
+    /// parameter, standing in for a (currently untypeable) pointer
+    /// arithmetic write base.
+    fn arith(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        ex(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            op: axle_hir::ArithOp::Add,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+            unified_ty: axle_hir::HirType::I32,
+            signedness: Default::default(),
+        }))
+    }
+
     fn call_of(args: Vec<HirExpr>) -> HirExpr {
         ex(HirExprKind::Call(HirCallExpr {
             target: HirCallTarget::Function(FunctionId::new(0)),
@@ -618,6 +702,50 @@ mod tests {
         // `p.a.b = 5` writes through `p` (the root of the projection).
         let w = walk(vec![assign(field_lv(field(param(0))), int(5))], None);
         assert!(w.written.contains(&0));
+    }
+
+    // ── computed write base (readonly/writeonly backstop) ────────────────
+
+    #[test]
+    fn test_walk_computed_write_base_marks_written_and_read() {
+        // `(p + off).f = 5` writes through a COMPUTED pointer that does not
+        // root to a single parameter. `captured_params` absorbs `p` as an
+        // arithmetic operand (not captured), so without the write-side
+        // backstop `p` would be neither `written` nor `captured` → a false
+        // `readonly` that lets `-O2` delete the store. The backstop marks it
+        // both `written` (kills `readonly`) and `read` (kills `writeonly`).
+        let base = arith(param(0), int(8));
+        let w = walk(vec![assign(field_lv(base), int(5))], None);
+        assert!(
+            w.written.contains(&0),
+            "a computed write base must mark its parameter written"
+        );
+        assert!(
+            w.read.contains(&0),
+            "a computed write base is conservatively read too"
+        );
+        // The shared capture walk cannot see this leak — it is why the
+        // written/read backstop is load-bearing, not redundant with capture.
+        assert!(
+            !w.captured.contains(&0),
+            "arithmetic operand is not captured — the backstop is what protects the attribute"
+        );
+    }
+
+    #[test]
+    fn test_walk_computed_write_base_of_self_marks_receiver() {
+        // `(self + off).f = 5` — the computed base carries the receiver, which
+        // must be poisoned like any other feeding parameter.
+        let base = arith(self_ref(), int(8));
+        let w = walk(vec![assign(field_lv(base), int(5))], Some(0));
+        assert!(
+            w.written.contains(&0),
+            "a computed self write base marks the receiver written"
+        );
+        assert!(
+            w.read.contains(&0),
+            "a computed self write base marks the receiver read"
+        );
     }
 
     // ── capture (nocapture) negatives ────────────────────────────────────

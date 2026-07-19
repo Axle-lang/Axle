@@ -69,6 +69,15 @@ pub const STACK_ARRAY_MAX_COUNT: u64 = 64;
 /// growth predictable across nested calls.
 pub const STACK_ARRAY_BYTES_THRESHOLD: u64 = 512;
 
+/// Minimum number of parts in a flat `StringConcat` at which codegen emits a
+/// single variadic `axle_string_concat_n(parts, count)` call instead of the
+/// left-folded chain of N-1 binary `__string_concat` calls. At 2 parts the
+/// binary call is strictly cheaper (no parts array to materialise); at 3+ the
+/// variadic path replaces the O(N²) prefix recopy with one O(N) pass and one
+/// allocation. Shared home so a future sema pass that flattens a `+`-chain into
+/// a flat `StringConcat` keys the same threshold codegen reads.
+pub const STRING_CONCAT_VARIADIC_MIN_PARTS: usize = 3;
+
 /// Size in bytes of the metadata header prepended to a dynamic-array
 /// (`T[]` / `malloc<T>(n)`) heap buffer. The buffer layout is
 /// `[ i64 capacity | i64 length ] [ T x capacity ]`; the value handed

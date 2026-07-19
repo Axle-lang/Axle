@@ -42,7 +42,7 @@ use axle_codegen_kernel::expect_ptr;
 use axle_common::abi::{fn_name, symbol};
 use axle_hir::{HirExpr, HirNodeId, HirType};
 use inkwell::types::BasicType;
-use inkwell::values::BasicValueEnum;
+use inkwell::values::{BasicValueEnum, PointerValue};
 
 /// `Shared::wrap(own x)` — move the single-owner payload at `inner`
 /// into a fresh refcounted slot and reclaim the old buffer.
@@ -235,8 +235,25 @@ pub(in crate::hir_codegen) fn emit_weak_dec<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
     let ptr = val.expect_pointer("weak_dec source")?;
+    emit_weak_dec_slot(cg, ptr)?;
+    Ok(val)
+}
+
+/// The null-safe weak-reference drop for a single slot pointer —
+/// `axle_weak_decrement(ptr)`. Releases ONE weak reference and, once every
+/// strong and weak edge is gone, lets the runtime reclaim the refcount
+/// block. It **never** runs a destructor and **never** frees the pointed-to
+/// object: a `Weak<T>` is non-owning, so a live strong owner still holds the
+/// payload — a strong free here would double-free it. Shared by the
+/// expression-level `WeakDec` drop ([`emit_weak_dec`]) and the per-slot
+/// `Weak<U>[]` element cleanup ([`axle_hir::ArrayElementCleanup::WeakDec`],
+/// consumed by `alloc::array_free` and `mem::reclaim_slot`).
+pub(in crate::hir_codegen) fn emit_weak_dec_slot<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ptr: PointerValue<'ctx>,
+) -> Result<(), CodegenError> {
     RuntimeCall::new(cg, symbol::WEAK_DECREMENT, RuntimeReturn::Void)
         .arg_ptr(ptr)
         .build(labels::LL_WEAK_DEC)?;
-    Ok(val)
+    Ok(())
 }

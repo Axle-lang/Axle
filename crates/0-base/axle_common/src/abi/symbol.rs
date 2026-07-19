@@ -120,6 +120,18 @@ pub const WEAK_UPGRADE: &str = "axle_weak_upgrade";
 /// every binding that received such an owned string.
 pub const STRING_FREE: &str = "axle_string_free";
 
+/// Variadic string join — `axle_string_concat_n(parts: ptr, count: i64) ->
+/// ptr`. `parts` addresses `count` consecutive borrowed `AxleString` handles;
+/// the result is a freshly-allocated owned string (`sum(len)` bytes, one
+/// allocation, each part copied once). Codegen emits it in place of the N-1
+/// binary `__string_concat` calls when a flat `StringConcat` carries at least
+/// [`crate::limits::STRING_CONCAT_VARIADIC_MIN_PARTS`] parts, turning the
+/// O(N²) prefix recopy into a single O(N) pass. The runtime owns the layout
+/// (`axle_runtime::marshal::axle_string_concat_n`), so like [`STRING_FREE`]
+/// the symbol lives here, not in the stdlib text module — its owned result is
+/// released through the same `axle_string_free` drop path.
+pub const STRING_CONCAT_N: &str = "axle_string_concat_n";
+
 /// Read the `i64` byte-length header of an owned / literal `AxleString`
 /// in O(1) (a load at `ptr - 8`, not a `strlen` scan). Like
 /// [`STRING_FREE`], the accessor lives in the runtime because the
