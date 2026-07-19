@@ -55,8 +55,14 @@ fn mark_dyn(ty: AxleType) -> AxleType {
 }
 
 impl Parser {
-    /// Parse type annotation (with suffixes like [] and | null)
+    /// Parse type annotation (with suffixes like [] and | null). The public
+    /// entry bounds recursion depth ([`with_depth`]) so a deeply-nested generic
+    /// (`Vec<Vec<Vec<…>>>`) returns a `ParseError` rather than overflowing.
     pub fn parse_type(&mut self) -> Result<AxleType, ParseError> {
+        self.with_depth(|p| p.parse_type_inner())
+    }
+
+    fn parse_type_inner(&mut self) -> Result<AxleType, ParseError> {
         let mut ty = self.parse_base_type()?;
 
         ty = self.parse_array_suffix(ty)?;

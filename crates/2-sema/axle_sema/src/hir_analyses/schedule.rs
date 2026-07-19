@@ -84,7 +84,19 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // Per-ctor "all fields initialised" — drives the
         // skip-pre-ctor-memset optimisation. (FFI-string ownership runs
         // earlier, before async lowering; see `orchestrate`.)
-        analysis!("ctor_init", ctor_init::run, flips = ctor_init),
+        // `may_throw` is a correctness dependency: `ctor_init`'s
+        // `ctor_inits_all = !f.may_throw && …` gate skips the pre-ctor memset
+        // for a throw-free ctor, so if `may_throw` were not stamped first a
+        // possibly-throwing ctor would wrongly skip the memset and leak garbage
+        // into unwritten `Shared<T>` slots (unwind-path double-free). Encoded in
+        // `requires` so `Schedule::try_new` enforces it in every build profile,
+        // not just the pinned-order test.
+        analysis!(
+            "ctor_init",
+            ctor_init::run,
+            requires = &["may_throw"],
+            flips = ctor_init
+        ),
         // Per-type "needs pre-ctor memset". Reads `ctor_inits_all`.
         analysis!(
             "zero_init",

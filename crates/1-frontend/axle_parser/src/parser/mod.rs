@@ -24,7 +24,7 @@ mod tests;
 
 use crate::error::ParseError;
 use axle_ast::{Expression, ExpressionKind, NodeId, Program, Span};
-use axle_lexer::SpannedToken;
+use axle_lexer::{SpannedToken, Token};
 
 /// Core parser structure.
 pub struct Parser {
@@ -32,6 +32,18 @@ pub struct Parser {
     pub(super) pos: usize,
     pub(super) errors: Vec<ParseError>,
     pub(super) next_node_id: u32,
+    /// Undo log for the in-place token splits `expect_generic_close` performs
+    /// (`>>` → `>`, `>=` → `=`, …). Each entry records `(index, original token)`
+    /// so [`with_speculation`](Self::with_speculation) can restore a rewritten
+    /// slot when a turbofish speculation rolls back — otherwise a failed
+    /// speculation permanently corrupts the stream and a valid `a >> b` /
+    /// `a >= b` re-parses as the wrong tree (a silent misparse).
+    pub(super) token_splits: Vec<(usize, Token)>,
+    /// Current recursive-descent nesting depth (expressions + types), bounded by
+    /// [`axle_common::limits::MAX_PARSE_DEPTH`] via [`with_depth`](Self::with_depth)
+    /// so pathological input returns a `ParseError` instead of overflowing the
+    /// OS stack (a DoS on the `axle build` / LSP public entry).
+    pub(super) depth: usize,
 }
 
 impl Parser {
@@ -41,7 +53,30 @@ impl Parser {
             pos: 0,
             errors: vec![],
             next_node_id: 0,
+            token_splits: vec![],
+            depth: 0,
         }
+    }
+
+    /// Run `f` one recursion level deeper, returning a `ParseError` instead of
+    /// recursing past [`axle_common::limits::MAX_PARSE_DEPTH`]. Wraps the two
+    /// unbounded recursion entries (`parse_expression_bp`, `parse_type`); the
+    /// depth is always decremented, including on the error path.
+    pub(super) fn with_depth<T>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<T, ParseError>,
+    ) -> Result<T, ParseError> {
+        self.depth += 1;
+        if self.depth > axle_common::limits::MAX_PARSE_DEPTH {
+            self.depth -= 1;
+            return Err(ParseError::new(
+                crate::messages::PARSE_NESTING_TOO_DEEP,
+                self.current_span(),
+            ));
+        }
+        let result = f(self);
+        self.depth -= 1;
+        result
     }
 
     /// Generate next NodeId.

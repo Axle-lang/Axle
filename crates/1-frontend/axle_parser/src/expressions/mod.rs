@@ -68,8 +68,14 @@ impl Parser {
         ))
     }
 
-    /// Parse expression with binding power (Pratt parser — main loop).
+    /// Parse expression with binding power (Pratt parser — main loop). The
+    /// public entry bounds recursion depth ([`with_depth`]) so deeply-nested
+    /// input returns a `ParseError` rather than overflowing the stack.
     pub fn parse_expression_bp(&mut self, min_bp: u8) -> Result<Expression, ParseError> {
+        self.with_depth(|p| p.parse_expression_bp_inner(min_bp))
+    }
+
+    fn parse_expression_bp_inner(&mut self, min_bp: u8) -> Result<Expression, ParseError> {
         let start = self.current_span();
         let mut left = self.parse_prefix()?;
 

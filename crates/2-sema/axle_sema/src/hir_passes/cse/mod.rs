@@ -831,7 +831,12 @@ mod tests {
     // ── width tag: different-width literal trees never merge ─────────
 
     fn int_ty(ty: HirType, n: i64) -> HirExpr {
-        HirExpr::new(HirNodeId::new(0), Span::new(0, 1), ty, HirExprKind::IntLiteral(n))
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            ty,
+            HirExprKind::IntLiteral(n),
+        )
     }
 
     fn mul_ty(ty: HirType, a: HirExpr, b: HirExpr) -> HirExpr {
@@ -871,12 +876,20 @@ mod tests {
         let a = let_stmt_ty(
             5,
             HirType::I64,
-            mul_ty(HirType::I64, int_ty(HirType::I64, 100000), int_ty(HirType::I64, 100000)),
+            mul_ty(
+                HirType::I64,
+                int_ty(HirType::I64, 100000),
+                int_ty(HirType::I64, 100000),
+            ),
         );
         let b = let_stmt_ty(
             6,
             HirType::I32,
-            mul_ty(HirType::I32, int_ty(HirType::I32, 100000), int_ty(HirType::I32, 100000)),
+            mul_ty(
+                HirType::I32,
+                int_ty(HirType::I32, 100000),
+                int_ty(HirType::I32, 100000),
+            ),
         );
         let out = run_block(vec![a, b], Vec::new());
         assert_eq!(
@@ -893,12 +906,20 @@ mod tests {
         let a = let_stmt_ty(
             5,
             HirType::I64,
-            mul_ty(HirType::I64, int_ty(HirType::I64, 7), int_ty(HirType::I64, 7)),
+            mul_ty(
+                HirType::I64,
+                int_ty(HirType::I64, 7),
+                int_ty(HirType::I64, 7),
+            ),
         );
         let b = let_stmt_ty(
             6,
             HirType::I64,
-            mul_ty(HirType::I64, int_ty(HirType::I64, 7), int_ty(HirType::I64, 7)),
+            mul_ty(
+                HirType::I64,
+                int_ty(HirType::I64, 7),
+                int_ty(HirType::I64, 7),
+            ),
         );
         let out = run_block(vec![a, b], Vec::new());
         assert_eq!(

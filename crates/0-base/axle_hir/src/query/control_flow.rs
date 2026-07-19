@@ -201,46 +201,76 @@ fn stmt_leaves_via_jump(stmt: &HirStmt) -> bool {
 /// (a nested loop swallows its own `break`). Drives the infinite-loop
 /// divergence arms of [`stmt_terminates`].
 fn body_can_break(block: &HirBlock) -> bool {
+    body_can_break_impl(block, false)
+}
+
+/// `true` when `block` contains a `break` **or** `continue` that targets the
+/// enclosing loop (a nested loop swallows its own). A do-while's first
+/// iteration is guaranteed to run its body to the end **only** when neither can
+/// fire — either jump can skip a tail statement (a `continue` jumps to the
+/// condition test, a `break` out of the loop), so a definite-assignment pass
+/// must not thread a do-while body's assignments straight through when this
+/// holds.
+pub fn body_can_break_or_continue(block: &HirBlock) -> bool {
+    body_can_break_impl(block, true)
+}
+
+fn body_can_break_impl(block: &HirBlock, also_continue: bool) -> bool {
     // Descend the tail `result` expression too, not only the statements — a
     // `break` can sit in the block's trailing value position (`{ …; { break }
     // }`). Its sibling `block_terminates` already threads `block.result`;
     // dropping it here mis-classified a loop whose only `break` is in tail
     // position as divergent.
-    block.stmts.iter().any(stmt_can_break) || block.result.as_deref().is_some_and(expr_can_break)
+    block.stmts.iter().any(|s| stmt_can_break(s, also_continue))
+        || block
+            .result
+            .as_deref()
+            .is_some_and(|e| expr_can_break(e, also_continue))
 }
 
-fn stmt_can_break(stmt: &HirStmt) -> bool {
+fn stmt_can_break(stmt: &HirStmt, also_continue: bool) -> bool {
     match &stmt.kind {
         HirStmtKind::Break => true,
-        HirStmtKind::Block(b) => body_can_break(b),
+        HirStmtKind::Continue => also_continue,
+        HirStmtKind::Block(b) => body_can_break_impl(b, also_continue),
         HirStmtKind::If(i) => {
-            body_can_break(&i.then_block)
-                || i.else_block().is_some_and(body_can_break)
-                || i.else_if().is_some_and(stmt_can_break)
+            body_can_break_impl(&i.then_block, also_continue)
+                || i.else_block()
+                    .is_some_and(|b| body_can_break_impl(b, also_continue))
+                || i.else_if()
+                    .is_some_and(|s| stmt_can_break(s, also_continue))
         }
         HirStmtKind::TryCatch(tc) => {
-            body_can_break(&tc.try_block)
-                || tc.catches.iter().any(|c| body_can_break(&c.body))
-                || tc.finally_block.as_ref().is_some_and(body_can_break)
+            body_can_break_impl(&tc.try_block, also_continue)
+                || tc
+                    .catches
+                    .iter()
+                    .any(|c| body_can_break_impl(&c.body, also_continue))
+                || tc
+                    .finally_block
+                    .as_ref()
+                    .is_some_and(|b| body_can_break_impl(b, also_continue))
         }
-        HirStmtKind::TryResources(tr) => body_can_break(&tr.body),
-        HirStmtKind::Synchronized(s) => body_can_break(&s.body),
-        HirStmtKind::Defer(inner) => stmt_can_break(inner),
+        HirStmtKind::TryResources(tr) => body_can_break_impl(&tr.body, also_continue),
+        HirStmtKind::Synchronized(s) => body_can_break_impl(&s.body, also_continue),
+        HirStmtKind::Defer(inner) => stmt_can_break(inner, also_continue),
         // Statement-position expressions can carry a control-flow shape
         // whose own statements include a `Break` (`let _ = { break; 0 };`).
-        HirStmtKind::Expression(e) => expr_can_break(e),
-        HirStmtKind::Return(Some(e)) => expr_can_break(e),
-        HirStmtKind::VariableDecl(v) => v.init.as_ref().is_some_and(expr_can_break),
-        // Nested loops swallow their own `break`.
+        HirStmtKind::Expression(e) => expr_can_break(e, also_continue),
+        HirStmtKind::Return(Some(e)) => expr_can_break(e, also_continue),
+        HirStmtKind::VariableDecl(v) => v
+            .init
+            .as_ref()
+            .is_some_and(|e| expr_can_break(e, also_continue)),
+        // Nested loops swallow their own `break` / `continue`.
         HirStmtKind::While(_)
         | HirStmtKind::DoWhile(_)
         | HirStmtKind::ForLoop(_)
         | HirStmtKind::ForOf(_) => false,
-        // Cannot reach a `break` that targets this loop. Enumerated
-        // explicitly (no wildcard) so a new `HirStmtKind` forces a
+        // Cannot reach a `break` / `continue` that targets this loop.
+        // Enumerated explicitly (no wildcard) so a new `HirStmtKind` forces a
         // decision here.
         HirStmtKind::Return(None)
-        | HirStmtKind::Continue
         | HirStmtKind::Throw(_)
         | HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }
@@ -281,19 +311,22 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
 /// `Match` arm's `guard` is searched as well as its `body`. These extra
 /// positions are why this walk matches `ControlFlowRef` directly rather
 /// than reusing `for_each_branch`.
-fn expr_can_break(expr: &HirExpr) -> bool {
+fn expr_can_break(expr: &HirExpr, also_continue: bool) -> bool {
     let Some(cf) = expr.as_control_flow() else {
         return false;
     };
+    let go = |e: &HirExpr| expr_can_break(e, also_continue);
     match cf {
-        ControlFlowRef::Block(b) => body_can_break(b),
-        ControlFlowRef::Ternary(c) => expr_can_break(&c.then_expr) || expr_can_break(&c.else_expr),
-        ControlFlowRef::Match(m) => m
-            .arms
-            .iter()
-            .any(|a| expr_can_break(&a.body) || a.guard.as_ref().is_some_and(expr_can_break)),
-        ControlFlowRef::NullCoalesce(nc) => expr_can_break(&nc.lhs) || expr_can_break(&nc.rhs),
-        ControlFlowRef::MatchType(m) => m.arms.iter().any(|a| expr_can_break(&a.body)),
+        ControlFlowRef::Block(b) => body_can_break_impl(b, also_continue),
+        ControlFlowRef::Ternary(c) => go(&c.then_expr) || go(&c.else_expr),
+        ControlFlowRef::Match(m) => m.arms.iter().any(|a| {
+            go(&a.body)
+                || a.guard
+                    .as_ref()
+                    .is_some_and(|g| expr_can_break(g, also_continue))
+        }),
+        ControlFlowRef::NullCoalesce(nc) => go(&nc.lhs) || go(&nc.rhs),
+        ControlFlowRef::MatchType(m) => m.arms.iter().any(|a| go(&a.body)),
     }
 }
 

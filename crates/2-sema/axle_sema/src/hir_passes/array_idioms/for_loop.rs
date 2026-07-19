@@ -287,9 +287,8 @@ mod tests {
     fn test_c_style_zero_fill_rewrites_to_array_fill() {
         let body = store_i8(1, e(HirExprKind::IntLiteral(0), HirType::I8));
         let stmt = for_loop(init_let(1), cond_lt(1, 8), update_inc(1), body);
-        let mut rewritten =
-            try_rewrite_for_loop(&stmt, &no_aliases(), &counts(&[(0, 8)]))
-                .expect("C-style fill must rewrite");
+        let mut rewritten = try_rewrite_for_loop(&stmt, &no_aliases(), &counts(&[(0, 8)]))
+            .expect("C-style fill must rewrite");
         assert_eq!(rewritten.len(), 1, "single-statement body: one replacement");
         let HirStmtKind::ArrayFill(fill) = rewritten.remove(0).kind else {
             panic!("expected ArrayFill");
@@ -303,9 +302,8 @@ mod tests {
     fn test_c_style_runtime_byte_fill_rewrites_to_runtime_fill() {
         let body = store_i8(1, local(2, HirType::I8));
         let stmt = for_loop(init_let(1), cond_lt(1, 8), update_inc(1), body);
-        let mut rewritten =
-            try_rewrite_for_loop(&stmt, &no_aliases(), &counts(&[(0, 8)]))
-                .expect("C-style runtime fill must rewrite");
+        let mut rewritten = try_rewrite_for_loop(&stmt, &no_aliases(), &counts(&[(0, 8)]))
+            .expect("C-style runtime fill must rewrite");
         assert_eq!(rewritten.len(), 1, "single-statement body: one replacement");
         let HirStmtKind::ArrayFill(fill) = rewritten.remove(0).kind else {
             panic!("expected ArrayFill");
@@ -437,9 +435,8 @@ mod tests {
         let loop_stmt = for_loop(init_let(1), cond_lt(1, 8), update_inc(1), body);
         let block = HirBlock::new(vec![fresh(0), fresh(3), loop_stmt.clone()], sp());
         let aliases = AliasMap::build(&block);
-        let mut rewritten =
-            try_rewrite_for_loop(&loop_stmt, &aliases, &counts(&[(0, 8), (3, 8)]))
-                .expect("distinct-buffer copy must rewrite");
+        let mut rewritten = try_rewrite_for_loop(&loop_stmt, &aliases, &counts(&[(0, 8), (3, 8)]))
+            .expect("distinct-buffer copy must rewrite");
         assert_eq!(rewritten.len(), 1, "single-statement body: one replacement");
         assert!(matches!(
             rewritten.remove(0).kind,
@@ -477,9 +474,8 @@ mod tests {
             update_inc(1),
             vec![body, counter_stmt],
         );
-        let rewritten =
-            try_rewrite_for_loop(&stmt, &no_aliases(), &counts(&[(0, 8)]))
-                .expect("independent counter must fission");
+        let rewritten = try_rewrite_for_loop(&stmt, &no_aliases(), &counts(&[(0, 8)]))
+            .expect("independent counter must fission");
         assert_eq!(rewritten.len(), 2, "peeled bulk op + residual loop");
         assert!(matches!(rewritten[0].kind, HirStmtKind::ArrayFill(_)));
         let HirStmtKind::ForLoop(residual) = &rewritten[1].kind else {

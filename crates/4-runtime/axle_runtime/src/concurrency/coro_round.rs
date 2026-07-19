@@ -102,13 +102,14 @@ pub(crate) fn run_one_round() -> bool {
             // below turns it into the machine's terminal throw — the awaiter
             // gets a diagnosable exception and the loop keeps running, exactly
             // as the offload worker funnels a job panic.
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| resume(frame))).unwrap_or_else(|_| {
-                crate::marshal::raise(
-                    axle_common::lang::exception_name::ILLEGAL_STATE,
-                    "async coroutine resume panicked",
-                );
-                0
-            });
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| resume(frame)))
+                .unwrap_or_else(|_| {
+                    crate::marshal::raise(
+                        axle_common::lang::exception_name::ILLEGAL_STATE,
+                        "async coroutine resume panicked",
+                    );
+                    0
+                });
             let park_dep = crate::coro::PARK_DEP.with(|d| d.get());
             crate::coro::RESUMING.with(|r| r.set(prev_resuming));
             crate::coro::PARK_DEP.with(|d| d.set(prev_park_dep));

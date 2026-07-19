@@ -15,8 +15,8 @@ use axle_codegen_kernel::{
     apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect, apply_fn_string, apply_return_attr,
     AttrKind,
 };
-use axle_common::abi::symbol as sym;
 use axle_common::abi::stdlib_text;
+use axle_common::abi::symbol as sym;
 use axle_hir::analysis::MemoryEffect;
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
@@ -1135,7 +1135,10 @@ mod tests {
             assert!(e.native_producer, "{s} is a native-path producer");
             assert!(e.returns_noalias, "{s} returns a fresh buffer");
             assert!(e.nofree, "{s} frees nothing observable");
-            assert!(e.willreturn && e.nounwind, "{s} always returns, never unwinds");
+            assert!(
+                e.willreturn && e.nounwind,
+                "{s} always returns, never unwinds"
+            );
             assert_eq!(e.memory, None, "{s} is not a readonly query");
         }
         assert!(

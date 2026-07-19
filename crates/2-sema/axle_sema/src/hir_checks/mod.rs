@@ -25,8 +25,8 @@
 
 pub mod async_check;
 pub mod closeable_check;
-pub mod ctor_field_init;
 pub mod closure_capture;
+pub mod ctor_field_init;
 pub mod double_await;
 pub mod exception_check;
 pub mod flow;

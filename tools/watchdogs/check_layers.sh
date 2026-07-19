@@ -88,14 +88,20 @@ is_known() {
 EXIT=0
 WARN_COUNT=0
 NEW_COUNT=0
+MATCHED_CRATES=0
 
 for rule in "${RULES[@]}"; do
     crate=$(echo "$rule" | awk '{print $1}')
     forbidden=$(echo "$rule" | awk '{print $2}')
     reason=$(echo "$rule" | awk '{$1=""; $2=""; print}' | sed 's/^[[:space:]]*//')
 
-    cargo_toml="${CRATES_DIR}/${crate}/Cargo.toml"
-    if [[ ! -f "$cargo_toml" ]]; then continue; fi
+    # Resolve the manifest by search, not by fixed depth: crates live under a
+    # subsystem dir (`crates/<N-layer>/<crate>/Cargo.toml`), so a flat
+    # `crates/<crate>/Cargo.toml` path silently misses every crate and the gate
+    # no-ops to green (the reorg drift this tripwire guards against).
+    cargo_toml=$(find "$CRATES_DIR" -maxdepth 3 -type f -path "*/${crate}/Cargo.toml" | head -n1)
+    if [[ -z "$cargo_toml" || ! -f "$cargo_toml" ]]; then continue; fi
+    MATCHED_CRATES=$((MATCHED_CRATES + 1))
 
     block=$(deps_block "$cargo_toml")
     if [[ -z "$block" ]]; then continue; fi
@@ -116,11 +122,19 @@ for rule in "${RULES[@]}"; do
     fi
 done
 
+# Tripwire: if not a single rule's crate manifest resolved, the gate scanned
+# nothing and its green is meaningless (a path drift like the crate reorg).
+# Fail loudly rather than certify layering over zero crates.
+if (( MATCHED_CRATES == 0 )); then
+    echo "FAIL: layering gate matched no crates — crate-path drift (expected manifests under crates/<layer>/<crate>/)."
+    exit 1
+fi
+
 if (( EXIT == 0 )); then
     if (( WARN_COUNT == 0 )); then
-        echo "OK: layer rules respected across crates/."
+        echo "OK: layer rules respected across crates/ (${MATCHED_CRATES} crates checked)."
     else
-        echo "OK (with ${WARN_COUNT} allowlisted violation(s))."
+        echo "OK (with ${WARN_COUNT} allowlisted violation(s), ${MATCHED_CRATES} crates checked)."
     fi
 fi
 
