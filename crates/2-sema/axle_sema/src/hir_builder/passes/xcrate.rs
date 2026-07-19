@@ -5,7 +5,7 @@
 //! local alias in the current crate's name maps — so the ordinary
 //! `lookup_function` / `lookup_type` resolvers find it, the crate
 //! boundary having dissolved into the one merged program. A missing or
-//! non-`pub` item surfaces E0027 / E0028.
+//! non-`pub` item surfaces E0036 / E0028.
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

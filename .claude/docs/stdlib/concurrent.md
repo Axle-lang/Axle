@@ -34,8 +34,9 @@
   `try`/`catch` is **allowed**), **E0723** async `main`, **E0724**
   spawn-of-async, **E0725** arena-in-async.
 - IO is awaitable: `Socket.connectAsync/readAsync/writeAsync`,
-  `ServerSocket.acceptAsync`, `readFileAsync`/`writeFileAsync`,
-  `HttpClient::getAsync/postAsync`, `dnsResolveAsync` (see net.md / io.md).
+  `ServerSocket.acceptAsync`, `HttpClient::getAsync/postAsync`,
+  `dnsResolveAsync` (see net.md). File IO has no async verbs —
+  `readFileAsync`/`writeFileAsync` are not implemented.
 
 ## Traits
 

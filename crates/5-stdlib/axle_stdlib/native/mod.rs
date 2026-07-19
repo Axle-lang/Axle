@@ -7,7 +7,8 @@
 //!
 //! ## Group layout
 //!
-//! - `io`          — `readFileAsync`, `writeFileAsync` (async file I/O)
+//! - `io`          — empty; `std/io` is pure Axle over `std/ffi/libc/fs`
+//!   plus the `axle_libc_stdin` runtime shim (see `native/io/mod.rs`)
 //! - `core`        — `util` / `checks` / `bits` / `ascii`
 //! - `text`        — `text`, `encoding`, `escape`, `csv`, `json`,
 //!   `url`, `uuid`, `hashing`, `version`, `checksum`

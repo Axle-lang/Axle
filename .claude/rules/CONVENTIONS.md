@@ -650,9 +650,10 @@ IR op goes through the kernel's guarded `FnBuilder` via `cg.ir()`; a raw
 the terminator / φ / type guards and is rejected, the sole exception
 being the `unsafe` GEP builders the `#![forbid(unsafe_code)]` kernel
 cannot wrap), `check_no_into_value_panic.sh` (no panicking inkwell
-`into_*_value()` downcast in codegen production — the kernel's fallible
-`expect_*` family surfaces a typed `IrError::Shape` that `?` propagates
-via `From<IrError>` instead of aborting the process; one documented
+`into_*_value()` / `into_*_type()` downcast in codegen production — the
+kernel's fallible `expect_*` value family and `expect_*_type` type family
+each surface a typed `IrError::Shape` that `?` propagates via
+`From<IrError>` instead of aborting the process; one documented
 `Option`-returning exemption in `hir_codegen/ops/mod.rs`),
 `check_alloca_in_entry.sh` (every stack allocation is emitted in the
 function's entry block — `build_entry_alloca` (`alloc/stack.rs`) →

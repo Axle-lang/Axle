@@ -142,7 +142,7 @@ confined".
 | `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |
 | `volatile` | (PARTIAL — not observed by codegen) |
 | `Shared<T>` | refcount + cross-thread (type, not a modifier — see [`memory/tiers/shared-refcount.md`](memory/tiers/shared-refcount.md)) |
-| `async` | `async fn` only — the body is rewritten into a coroutine state machine (`hir_passes/async_lowering`); calling it mints `Future<T>` and `await` drives the cooperative event loop (N machines interleave on one thread). Gates: E0721 (no awaits in loops), E0722 (no awaits in `defer` / `synchronized` / `try`-with-`finally` / `try`-with-resources — a **bare `try`/`catch` around an `await` is allowed**, the NodeJS model), E0723 (no async main), E0724 (no spawn-of-async), E0725 (no arena), E0726 (a body must contain a suspension point). Error handling is single-channel — a `throw` re-raises at the awaiting site and is caught by an in-body `try`/`catch`. `Async::sleep(ms) : Future<void>` is the base awaitable; `fut.timeout(ms)` resolves with a deadline or throws `TimeoutException` (caught by the same `try`/`catch`). Every stdlib IO resource has an awaitable verb: `Socket.connectAsync/readAsync/writeAsync`, `ServerSocket.acceptAsync` (reactor, `poll(2)`), `readFileAsync` / `writeFileAsync` / `dnsResolveAsync` / `HttpClient::getAsync/postAsync` (worker offload). |
+| `async` | `async fn` only — the body is rewritten into a coroutine state machine (`hir_passes/async_lowering`); calling it mints `Future<T>` and `await` drives the cooperative event loop (N machines interleave on one thread). Gates: E0721 (no awaits in loops), E0722 (no awaits in `defer` / `synchronized` / `try`-with-`finally` / `try`-with-resources — a **bare `try`/`catch` around an `await` is allowed**, the NodeJS model), E0723 (no async main), E0724 (no spawn-of-async), E0725 (no arena), E0726 (a body must contain a suspension point). Error handling is single-channel — a `throw` re-raises at the awaiting site and is caught by an in-body `try`/`catch`. `Async::sleep(ms) : Future<void>` is the base awaitable; `fut.timeout(ms)` resolves with a deadline or throws `TimeoutException` (caught by the same `try`/`catch`). The awaitable stdlib IO surface: `Socket.connectAsync/readAsync/writeAsync`, `ServerSocket.acceptAsync` (reactor, `poll(2)`), `dnsResolveAsync` / `HttpClient::getAsync/postAsync` (worker offload). File IO has no async verbs yet — `readFileAsync` / `writeFileAsync` are not implemented. |
 
 These modifiers span **three orthogonal channels** — keep them distinct:
 
@@ -1025,7 +1025,7 @@ fn main() : i32 {
 
 Each crate keeps its **own namespace**: two crates may each declare a
 bare `add` / `Point` without colliding — a dependent disambiguates by the
-crate it imports from. Diagnostics: **E0027** when a dependency has no
+crate it imports from. Diagnostics: **E0036** when a dependency has no
 such item, **E0028** when the item exists but isn't `pub`.
 
 `[workspace] members = ["app", "mathx"]` in a root manifest ties a set of

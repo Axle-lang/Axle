@@ -136,9 +136,9 @@ Two table entry kinds make every stdlib IO resource awaitable
   while parked — the reactor proper. unix `cfg`; elsewhere connect
   falls back to a bounded blocking call.
 - **`Offload(JoinHandle<OffloadOutcome>)`** — blocking work with no
-  readiness fd (`readFileAsync` / `writeFileAsync` /
-  `dnsResolveAsync` / `HttpClient::getAsync` / `postAsync`) runs on a
-  worker thread; an error outcome is raised on the CONSUMING thread
+  readiness fd (`dnsResolveAsync` / `HttpClient::getAsync` /
+  `postAsync`, and a hostname `connectAsync`) runs on a worker
+  thread; an error outcome is raised on the CONSUMING thread
   at the await (the worker's exception slot dies with its TLS).
 
 Consume-side polls matter: `await` / `timeout` lowerings emit

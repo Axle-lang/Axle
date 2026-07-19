@@ -119,7 +119,7 @@ impl SemaPipeline<'_> {
                     // `CrateExports` holds only functions and types, so a
                     // `pub` top-level global (a `const` or type-first variable)
                     // has no export slot: a dependent's `use dep::<name>` would
-                    // resolve to Missing and surface the misleading E0027 ("no
+                    // resolve to Missing and surface the misleading E0036 ("no
                     // such item"). Name the real limitation at the declaration
                     // instead. A private global is correctly invisible across
                     // crates, so only `pub` is flagged.

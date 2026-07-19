@@ -116,7 +116,7 @@ general GEP `build_in_bounds_gep`, which the kernel's
 `#![forbid(unsafe_code)]` cannot host, written inline behind a
 `// SAFETY:` note), `tools/watchdogs/check_alloca_in_entry.sh` (no `.alloca(`
 outside `alloc/stack.rs`), and `tools/watchdogs/check_no_into_value_panic.sh`
-(no panicking `into_*_value()` in production).
+(no panicking `into_*_value()` / `into_*_type()` in production).
 
 ## Exhaustiveness — invariant
 

@@ -175,7 +175,7 @@ reaches it through `ProgramCodegen::ir()`.
   propagates. Two watchdogs enforce the funnel:
   `check_no_burst_builder.sh` (every IR op goes through `cg.ir()`, no raw
   `cg.mcg.builder`) and `check_no_into_value_panic.sh` (no panicking
-  `into_*_value()` in codegen).
+  `into_*_value()` / `into_*_type()` in codegen).
 - **`diamond`** — `Diamond::seal` joins a 2-way control-flow diamond with
   a φ, handling both-live / one-live / both-dead shapes. Decoupled from
   any HIR carrier: the caller lowers each branch (reading the HIR) and

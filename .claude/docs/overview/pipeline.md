@@ -108,7 +108,7 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `check_windows_cross.sh` | The platform-bearing crates (`axle_runtime`, `axle_stdlib`) must `cargo check` for `x86_64-pc-windows-gnu`; every OS-specific lives behind a single seam, so a unix-only import outside it fails the gate instead of breaking the other platform |
 | `check_l0_purity.sh` | The L0 kernel crates (`axle_sema_kernel`, `axle_codegen_kernel`) reference no Axle domain type and depend only on `axle_common` / `inkwell` (R-09) |
 | `check_no_burst_builder.sh` | Every codegen IR op goes through the kernel's guarded `FnBuilder` (`cg.ir()`); no raw `cg.mcg.builder` use except the `unsafe` GEP builders the kernel cannot wrap |
-| `check_no_into_value_panic.sh` | No panicking inkwell `into_*_value()` downcast in codegen — the kernel's fallible `expect_*` family surfaces a typed `IrError::Shape` instead |
+| `check_no_into_value_panic.sh` | No panicking inkwell `into_*_value()` / `into_*_type()` downcast in codegen — the kernel's fallible `expect_*` / `expect_*_type` families surface a typed `IrError::Shape` instead |
 | `check_alloca_in_entry.sh` | Every stack allocation is emitted in the function entry block (`build_entry_alloca` → `FnBuilder::alloca_in_entry`); a body-positioned alloca re-allocates per loop iteration |
 
 The authoritative script → rule mapping is the §11 table of

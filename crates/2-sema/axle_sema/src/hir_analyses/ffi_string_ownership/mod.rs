@@ -25,16 +25,17 @@
 //! `let s = (i64ToString(n) + "\n").repeat(k)` owns its buffer exactly as
 //! `let s = native()` does, and both are flagged.
 //!
-//! ## Loop-body candidates leak per iteration
+//! ## Loop-body candidates freed per iteration
 //!
 //! A candidate declared in a loop body (`let s = native()` inside a
-//! `for`/`while`) is flagged like any other, but codegen emits a
-//! single scope-exit `axle_string_free` at the end of the enclosing
-//! *function*, not per iteration. A body run N times therefore mallocs
-//! N buffers into the one `LocalId` slot and frees only the last —
-//! the earlier N-1 leak. The direction is memory-safe (a bounded
-//! leak, never a double-free); tightening it to a per-block free is a
-//! codegen scope-exit concern, not a fact this pass stamps.
+//! `for`/`while`/`for-of`) is flagged like any other. Codegen frees it at
+//! the loop back-edge — and on every `break` / `continue` — not only at
+//! function exit: the loop builder frees each owned-string slot registered
+//! inside the body before branching back, then nulls the slot so the
+//! function-exit sweep re-reads null and never double-frees. A body run N
+//! times therefore frees each iteration's buffer instead of leaking the
+//! earlier N-1. This pass stamps the ownership fact; the per-iteration free
+//! is the codegen scope-exit concern that reads it.
 //!
 //! ## Move into a callee `own` parameter
 //!
@@ -162,10 +163,12 @@ fn annotate(f: &mut HirFunction, facts: &OwnedStringFacts) {
     }
 }
 
-/// Walk the body once to find every `let x : String = <native_call>()`
-/// shape and record the LocalId. Catches the candidate set without
-/// committing — disqualification (reassignment / return) happens in a
-/// second pass.
+/// Walk the body once to find every `let x : String = <owning producer>`
+/// declaration ([`produces_owned_string`]: a native `String` call, an
+/// owned-returning user fn/method, a `+` concat, or an awaited
+/// `Future<String>`) and record the LocalId. Catches the candidate set
+/// without committing — disqualification (reassignment / return) happens in
+/// a second pass.
 fn collect_candidates(body: &axle_hir::HirBlock, facts: &OwnedStringFacts, out: &mut HashSet<u32>) {
     struct Collector<'a> {
         facts: &'a OwnedStringFacts,
