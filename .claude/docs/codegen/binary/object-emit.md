@@ -1,6 +1,6 @@
 # Object emit — `TargetMachine::write_to_file`
 
-`crates/axle_codegen/src/binary/object.rs` — converts the LLVM module
+`crates/3-codegen/axle_codegen/src/binary/object.rs` — converts the LLVM module
 to an object file (`.o` / `.obj`), assembly, or a full binary via
 `TargetMachine`.
 

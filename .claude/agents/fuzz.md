@@ -120,7 +120,7 @@ REPRO MINIMALE
   [le plus petit .axle qui crashe]
 
 CLASSIFICATION
-  .unwrap() en chemin prod : crates/axle_sema/src/.../xxx.rs:NN
+  .unwrap() en chemin prod : crates/2-sema/axle_sema/src/.../xxx.rs:NN
   → BUG (viole CONV-021)
 
 HANDOFF

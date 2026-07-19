@@ -44,24 +44,24 @@ own README :
 
 | Crate | README |
 |---|---|
-| `axle_common` | `crates/axle_common/README.md` |
-| `axle_diagnostics` | `crates/axle_diagnostics/README.md` |
-| `axle_lexer` | `crates/axle_lexer/README.md` |
-| `axle_parser` | `crates/axle_parser/README.md` |
-| `axle_ast` | `crates/axle_ast/README.md` |
-| `axle_hir` | `crates/axle_hir/README.md` |
-| `axle_sema_kernel` | `crates/axle_sema_kernel/README.md` |
-| `axle_sema` | `crates/axle_sema/README.md` |
-| `axle_project` | `crates/axle_project/README.md` |
+| `axle_common` | `crates/0-base/axle_common/README.md` |
+| `axle_diagnostics` | `crates/0-base/axle_diagnostics/README.md` |
+| `axle_lexer` | `crates/1-frontend/axle_lexer/README.md` |
+| `axle_parser` | `crates/1-frontend/axle_parser/README.md` |
+| `axle_ast` | `crates/0-base/axle_ast/README.md` |
+| `axle_hir` | `crates/0-base/axle_hir/README.md` |
+| `axle_sema_kernel` | `crates/2-sema/axle_sema_kernel/README.md` |
+| `axle_sema` | `crates/2-sema/axle_sema/README.md` |
+| `axle_project` | `crates/6-tools/axle_project/README.md` |
 | `axle_fmt` | — (see [`fmt/README.md`](fmt/README.md)) |
-| `axle_codegen_kernel` | `crates/axle_codegen_kernel/README.md` |
-| `axle_codegen` | `crates/axle_codegen/README.md` |
-| `axle_runtime` | `crates/axle_runtime/README.md` |
-| `axle_stdlib` | `crates/axle_stdlib/README.md` |
-| `axle_stdlib_macros` | `crates/axle_stdlib_macros/README.md` |
-| `axle_cli` | `crates/axle_cli/README.md` |
-| `axle_lsp` | `crates/axle_lsp/README.md` |
-| `axle_bench` | `crates/axle_bench/README.md` |
-| `axle_doc` | `crates/axle_doc/README.md` |
-| `axle_mcp` | `crates/axle_mcp/README.md` |
+| `axle_codegen_kernel` | `crates/3-codegen/axle_codegen_kernel/README.md` |
+| `axle_codegen` | `crates/3-codegen/axle_codegen/README.md` |
+| `axle_runtime` | `crates/4-runtime/axle_runtime/README.md` |
+| `axle_stdlib` | `crates/5-stdlib/axle_stdlib/README.md` |
+| `axle_stdlib_macros` | `crates/5-stdlib/axle_stdlib_macros/README.md` |
+| `axle_cli` | `crates/6-tools/axle_cli/README.md` |
+| `axle_lsp` | `crates/6-tools/axle_lsp/README.md` |
+| `axle_bench` | `crates/6-tools/axle_bench/README.md` |
+| `axle_doc` | `crates/6-tools/axle_doc/README.md` |
+| `axle_mcp` | `crates/6-tools/axle_mcp/README.md` |
 | `axle_fuzz` | `crates/axle_fuzz/README.md` |

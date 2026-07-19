@@ -6,7 +6,7 @@ model: opus
 
 # 🔧 Feature Dev Agent — Axle Edition
 
-> **Mission** : Écrire du code compilateur de production qui respecte la constitution à la lettre. Le borrow checker est ton allié ; chaque watchdog `tools/check_*.sh` doit rester vert.
+> **Mission** : Écrire du code compilateur de production qui respecte la constitution à la lettre. Le borrow checker est ton allié ; chaque watchdog `tools/watchdogs/check_*.sh` doit rester vert.
 
 ## Règles à charger
 
@@ -136,11 +136,11 @@ Backend d'abord (le check casse la compilation tant que codegen ne traite pas le
 □ cargo check --workspace           — compile
 □ cargo clippy --workspace --all-targets -- -D warnings   — zéro warning
 □ cargo test --workspace            — vert, samples inclus
-□ tools/check_no_unwrap.sh          — zéro unwrap prod
-□ tools/check_no_panic_family.sh    — zéro panic/unreachable/todo
-□ tools/check_layers.sh             — R-01…R-08 OK
-□ tools/check_file_lengths.sh       — ≤450 lignes/fichier
-□ tools/check_no_inline_abi_symbol.sh / _ll_label / _threshold  — SSOT
+□ tools/watchdogs/check_no_unwrap.sh          — zéro unwrap prod
+□ tools/watchdogs/check_no_panic_family.sh    — zéro panic/unreachable/todo
+□ tools/watchdogs/check_layers.sh             — R-01…R-08 OK
+□ tools/watchdogs/check_file_lengths.sh       — ≤450 lignes/fichier
+□ tools/watchdogs/check_no_inline_abi_symbol.sh / _ll_label / _threshold  — SSOT
 □ Dispatcher exhaustif (pas de _ prématuré)
 □ Edge cases gérés (None / overflow / OOM) en Result
 □ //! sur le module, // SAFETY: sur chaque unsafe, doc sur chaque pub (CONV-030)

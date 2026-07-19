@@ -6,7 +6,7 @@
 // -O3, the upper-bound assume dominates its `idx >= 1024` guard, so the
 // `-1` sentinel it would return becomes unreachable and the guard folds
 // away — verified by the IR-text guard in
-// `crates/axle_cli/tests/integration/nonneg_upper_bound.rs`.
+// `crates/6-tools/axle_cli/tests/integration/nonneg_upper_bound.rs`.
 fn bounded(idx : i32) : i32 {
     if (idx < 0 || idx >= 1024) {
         return -1;

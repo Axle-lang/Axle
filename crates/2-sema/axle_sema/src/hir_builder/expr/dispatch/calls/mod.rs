@@ -1,0 +1,43 @@
+//! `f(args)` and `obj.method(args)` lowering.
+//!
+//! Both lower to `HirExprKind::Call` with a `HirCallTarget` tag.
+//!
+//! Split into per-concern submodules:
+//! * [`free_function`]      — `function_call` + scoped-path flattening
+//! * [`method`]             — `method_call`, `static_method_call`,
+//!                            method-resolution + overload-pick helpers
+//! * [`trait_dispatch`] — trait-typed receiver method calls
+//! * [`signature`]          — arity / arg-type checks + implicit widening
+//! * [`return_ty`]          — `resolve_return_type` / `fn_return_type`
+
+mod enum_ctor;
+mod free_function;
+mod lambda_args;
+mod method;
+mod primitives;
+pub(crate) use primitives::lower_property_call;
+mod resolution;
+mod return_ty;
+mod safe_method;
+pub(crate) mod safe_nav;
+mod shared_call;
+mod signature;
+mod static_call;
+mod struct_receiver;
+mod task_methods;
+mod trait_box;
+mod trait_dispatch;
+pub(crate) mod trait_fallback;
+pub(crate) mod unchecked_index;
+pub(crate) mod vector_builtins;
+mod weak_call;
+
+pub(crate) use free_function::function_call;
+pub(crate) use method::method_call;
+pub(crate) use safe_method::safe_method_call;
+pub(crate) use signature::{coerce_call_args, wrap_implicit_widening, wrap_nullable_param};
+pub(crate) use trait_box::try_box_coercion;
+
+#[cfg(test)]
+#[path = "../calls_tests.rs"]
+mod tests;

@@ -33,7 +33,7 @@ What sema guarantees when it hands a `HirProgram` to codegen.
 - No need to re-typecheck. All types are correct.
 - No need to re-resolve ids. All `TypeId`/`FunctionId` are valid.
 - Expr/stmt dispatchers have **no** wildcard — adding a HIR variant breaks compilation until handled.
-- Shapes codegen can't lower are rejected upstream by sema's `unsupported_features` check with a span (E0700-family); any residual `CodegenError::Unsupported` site is an explicit loud-fail (never silent) and is capped by `tools/check_unsupported_in_codegen.sh`.
+- Shapes codegen can't lower are rejected upstream by sema's `unsupported_features` check with a span (E0700-family); any residual `CodegenError::Unsupported` site is an explicit loud-fail (never silent) and is capped by `tools/watchdogs/check_unsupported_in_codegen.sh`.
 
 ## What can still reach codegen malformed
 
@@ -44,4 +44,4 @@ What sema guarantees when it hands a `HirProgram` to codegen.
 - [`../pipeline/overview.md`](../pipeline/overview.md) — pass ordering
 - [`../../codegen/pipeline/dispatch.md`](../../codegen/pipeline/dispatch.md) — exhaustiveness invariant codegen side
 - [`../../lsp/identifier-spans.md`](../../lsp/identifier-spans.md) — identifier-span guarantees (callee_span / name_span / HirTypeDef.span) and the LSP consumers
-- `crates/axle_hir/README.md` — HIR variants (step 2)
+- `crates/0-base/axle_hir/README.md` — HIR variants (step 2)

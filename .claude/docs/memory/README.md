@@ -55,14 +55,14 @@ sema.escape → HIR alloc-kind → codegen.lower_alloc → runtime allocator
                    └── SharedAlloc → axle_shared_alloc (16 B refcount header)        ─→ refcount_dec → axle_shared_free
 ```
 
-Escape analysis runs as a two-pass collector + promoter in `crates/axle_sema/src/hir_passes/escape/`. The shared `OriginMap` peels `Cast` / `Local` / `Field` / `SafeField` / `Index` / `Deref` / `AddrOf` / `Block`-tail chains, so `let x = obj.field.subfield` (and `let x = { …; new T() }`) does not by itself prevent promotion of the inner alloc.
+Escape analysis runs as a two-pass collector + promoter in `crates/2-sema/axle_sema/src/hir_passes/escape/`. The shared `OriginMap` peels `Cast` / `Local` / `Field` / `SafeField` / `Index` / `Deref` / `AddrOf` / `Block`-tail chains, so `let x = obj.field.subfield` (and `let x = { …; new T() }`) does not by itself prevent promotion of the inner alloc.
 
 ## Known incomplete paths
 
 Items intentionally outside the current memory subsystem :
 
 - **Automatic cycle detection** — strong refcounting alone does not break cycles, and the compiler does not detect them. A cycle whose every edge is `Shared<T>` (strong) leaks its backing storage. The tool to break a cycle by hand exists — `Weak<T>` (see below) — but choosing the weak edge is the user's responsibility; there is no automatic cycle collector.
-- **`Weak<T>` references** — implemented (`HirType::HeapWeak`, `crates/axle_runtime/src/mem/refcount.rs`). The 16-byte header is `[strong: AtomicU32 | weak: AtomicU32 | size: u64]` — both counts fit in `u32`, so the weak slot was added at **zero ABI cost**. `shared.downgrade()` mints a non-owning `Weak<T>` (`axle_shared_downgrade`); `weak.upgrade()` returns `Nullable<Shared<T>>` (`axle_weak_upgrade`, null once the payload dropped); the block is reclaimed when both counts reach 0. See [`tiers/shared-refcount.md`](tiers/shared-refcount.md).
+- **`Weak<T>` references** — implemented (`HirType::HeapWeak`, `crates/4-runtime/axle_runtime/src/mem/refcount.rs`). The 16-byte header is `[strong: AtomicU32 | weak: AtomicU32 | size: u64]` — both counts fit in `u32`, so the weak slot was added at **zero ABI cost**. `shared.downgrade()` mints a non-owning `Weak<T>` (`axle_shared_downgrade`); `weak.upgrade()` returns `Nullable<Shared<T>>` (`axle_weak_upgrade`, null once the payload dropped); the block is reclaimed when both counts reach 0. See [`tiers/shared-refcount.md`](tiers/shared-refcount.md).
 - **Auto-promotion of long-lived collection elements to `Shared<T>`** — collections that outlive their container's frame would benefit from automatic refcount conversion of their elements. The current contract requires the user to opt in via the `Shared<T>` annotation or `new shared T(...)` constructor.
 - **Per-scope arena pinning** — `arena { … }` nested blocks (sub-arena with its own reset boundary) are not implemented. The granularity is per-function and per-loop only.
 - **Destructors on arena objects** — `axle_arena_reset` is a bulk free by design ; per-object dtors do not run on reset. Classes owning OS resources must use `Shared<T>` or explicit `defer …close()`.

@@ -4,7 +4,7 @@ Dataflow analysis catching use-after-move, double-move, refcount imbalance, and 
 
 ## Where it lives
 
-`crates/axle_sema/src/hir_checks/ownership/flow/` — fixpoint walker over `BindingKey` states. The lattice, the structural walk, and the branch `meet` are the analysis's policy and stay here; the bounded loop-body convergence (`walk_loop_body_fixpoint`, cap 8) rides the shared L0 engine `axle_sema_kernel::dataflow::iterate_to_fixpoint`, alongside `may_throw` (`propagate`) and `returns_owned_string` (`grow_fixpoint`).
+`crates/2-sema/axle_sema/src/hir_checks/ownership/flow/` — fixpoint walker over `BindingKey` states. The lattice, the structural walk, and the branch `meet` are the analysis's policy and stay here; the bounded loop-body convergence (`walk_loop_body_fixpoint`, cap 8) rides the shared L0 engine `axle_sema_kernel::dataflow::iterate_to_fixpoint`, alongside `may_throw` (`propagate`) and `returns_owned_string` (`grow_fixpoint`).
 
 ## The lattice
 

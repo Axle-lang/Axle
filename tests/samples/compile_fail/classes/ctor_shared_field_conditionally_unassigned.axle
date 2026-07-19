@@ -1,0 +1,24 @@
+// EXPECT_ERROR: E0740
+// A constructor that assigns a non-nullable `Shared<Node>` field only on
+// one branch leaves it null on the other — the object is zero-initialised
+// (`ctor_inits_all` false) and the field's teardown dereferences the null
+// refcount header (a segfault). Sema must reject it before codegen: a
+// non-nullable heap field has to be definitely assigned on every path that
+// completes the constructor. Declare the field `Shared<Node> | null` if it
+// is genuinely optional.
+class Node {
+    v : i32;
+    constructor(x : i32) { self.v = x; }
+}
+class Holder {
+    child : Shared<Node>;
+    constructor(assign : bool) {
+        if (assign) {
+            self.child = new shared Node(1);
+        }
+    }
+}
+fn main() : i32 {
+    let h : Holder = new Holder(false);
+    return 0;
+}

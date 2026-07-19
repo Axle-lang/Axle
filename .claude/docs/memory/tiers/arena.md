@@ -58,7 +58,7 @@ runtime.
 ## When sema picks the arena
 
 Sema runs two escape passes back-to-back inside
-[`hir_passes::escape`](../../../../crates/axle_sema/src/hir_passes/escape):
+[`hir_passes::escape`](../../../../crates/2-sema/axle_sema/src/hir_passes/escape):
 
 1. **Stack promotion** ([`promoter::StackPromoter`]) — rewrites any
    `HeapAlloc` whose `HirNodeId` does **not** appear in any escape

@@ -55,7 +55,7 @@ The full coding constitution is [`.claude/rules/CONVENTIONS.md`](.claude/rules/C
 Tests are written **as you code**, not after. A test that cannot fail is worse than no test — it certifies broken code.
 
 - **Unit tests** live in-crate (`#[cfg(test)] mod tests`), named `test_<unit>_<scenario>_<expected>`, covering the happy path **and** at least one error case.
-- **The language contract** is the sample corpus: [`tests/samples/{compile_pass,compile_fail,pending_features}`](tests/samples/) plus the cross-pass invariants in `crates/axle_sema/tests/invariants.rs`. These are authoritative on what compiles and what fails; a change must preserve them.
+- **The language contract** is the sample corpus: [`tests/samples/{compile_pass,compile_fail,pending_features}`](tests/samples/) plus the cross-pass invariants in `crates/2-sema/axle_sema/tests/invariants.rs`. These are authoritative on what compiles and what fails; a change must preserve them.
 - **A test must be shown to fail without the fix.** If you add a guard, break the code and watch the test go red before you trust it.
 
 ---
@@ -70,14 +70,14 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
 # the layering + anti-drift watchdogs (one invariant each)
-for s in tools/check_*.sh; do bash "$s"; done
-bash tools/test_watchdogs.sh          # proves each gate rejects what it must
+for s in tools/watchdogs/check_*.sh; do bash "$s"; done
+bash tools/watchdogs/test_watchdogs.sh          # proves each gate rejects what it must
 
 # the compile-and-run corpus — the anti-double-free tripwire
 cargo test -p axle_cli --test integration
 ```
 
-If you touched a watchdog, its fixtures under `tools/fixtures/<gate>/` are part of your change: a gate is tested (it rejects a bad fixture and accepts a good one) or it is decoration.
+If you touched a watchdog, its fixtures under `tools/watchdogs/fixtures/<gate>/` are part of your change: a gate is tested (it rejects a bad fixture and accepts a good one) or it is decoration.
 
 ---
 

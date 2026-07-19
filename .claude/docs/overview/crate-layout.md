@@ -7,26 +7,26 @@
 
 | Crate | Layer | Role | README |
 |---|---|---|---|
-| `axle_common` | L1 | NodeId, ABI constants (`abi::*`), `limits::*`, `VectorizeHint`, `SimdCapabilities`, `Profiler` | `crates/axle_common/README.md` |
-| `axle_diagnostics` | L1 | Span, SourceId, SourceMap, Diagnostic, Severity, ErrorCode | `crates/axle_diagnostics/README.md` |
-| `axle_ast` | L1 | AST nodes + AstVisitor | `crates/axle_ast/README.md` |
-| `axle_hir` | L1 | HIR nodes + HirVisit/HirVisitMut + naming + stdlib_metadata | `crates/axle_hir/README.md` |
-| `axle_sema_kernel` | L0 | Language-agnostic semantic kernel: `pass::Schedule` (ordered pass runner), `dataflow` (fixpoint engines incl. `forward_dataflow`), `interval` (the integer-interval abstract domain — join / meet / widening + saturating transfers), `scope` (shadowing scope stack), `cfg` (predecessor-graph assembly). Depends only on `axle_common`; references no Axle type. `axle_sema` builds its policy on top. See [`kernels.md`](kernels.md). | `crates/axle_sema_kernel/README.md` |
-| `axle_codegen_kernel` | L0 | Language-agnostic IR-construction kernel: `FnBuilder` (guarded block / branch / φ / memory assembly + `expect_*` downcasts), `Diamond` (2-way φ-seal), `AbiLayout`, `DenseMap`, `globals`, `strength_reduce`. Depends only on `inkwell`; references no HIR / Axle type. `axle_codegen` reaches it via `cg.ir()`; `IrError` maps back through one `From`. See [`kernels.md`](kernels.md). | `crates/axle_codegen_kernel/README.md` |
-| `axle_lexer` | L2 | Tokenisation via logos | `crates/axle_lexer/README.md` |
-| `axle_parser` | L2 | Recursive descent + Pratt → AST | `crates/axle_parser/README.md` |
-| `axle_sema` | L2 | AST → HIR + ownership/exception/type/escape walkers | `crates/axle_sema/README.md` |
-| `axle_project` | L3 | Package model shared by CLI + LSP: `axle.toml` manifest, import graph, dependencies-first source merge (the CLI's single translation unit), per-file `ProjectModel` (LSP), `layout::` canonical package-layout spellings. Depends only on `axle_diagnostics` / `axle_ast` / `axle_lexer` / `axle_parser` | `crates/axle_project/README.md` |
+| `axle_common` | L1 | NodeId, ABI constants (`abi::*`), `limits::*`, `VectorizeHint`, `SimdCapabilities`, `Profiler` | `crates/0-base/axle_common/README.md` |
+| `axle_diagnostics` | L1 | Span, SourceId, SourceMap, Diagnostic, Severity, ErrorCode | `crates/0-base/axle_diagnostics/README.md` |
+| `axle_ast` | L1 | AST nodes + AstVisitor | `crates/0-base/axle_ast/README.md` |
+| `axle_hir` | L1 | HIR nodes + HirVisit/HirVisitMut + naming + stdlib_metadata | `crates/0-base/axle_hir/README.md` |
+| `axle_sema_kernel` | L0 | Language-agnostic semantic kernel: `pass::Schedule` (ordered pass runner), `dataflow` (fixpoint engines incl. `forward_dataflow`), `interval` (the integer-interval abstract domain — join / meet / widening + saturating transfers), `scope` (shadowing scope stack), `cfg` (predecessor-graph assembly). Depends only on `axle_common`; references no Axle type. `axle_sema` builds its policy on top. See [`kernels.md`](kernels.md). | `crates/2-sema/axle_sema_kernel/README.md` |
+| `axle_codegen_kernel` | L0 | Language-agnostic IR-construction kernel: `FnBuilder` (guarded block / branch / φ / memory assembly + `expect_*` downcasts), `Diamond` (2-way φ-seal), `AbiLayout`, `DenseMap`, `globals`, `strength_reduce`. Depends only on `inkwell`; references no HIR / Axle type. `axle_codegen` reaches it via `cg.ir()`; `IrError` maps back through one `From`. See [`kernels.md`](kernels.md). | `crates/3-codegen/axle_codegen_kernel/README.md` |
+| `axle_lexer` | L2 | Tokenisation via logos | `crates/1-frontend/axle_lexer/README.md` |
+| `axle_parser` | L2 | Recursive descent + Pratt → AST | `crates/1-frontend/axle_parser/README.md` |
+| `axle_sema` | L2 | AST → HIR + ownership/exception/type/escape walkers | `crates/2-sema/axle_sema/README.md` |
+| `axle_project` | L3 | Package model shared by CLI + LSP: `axle.toml` manifest, import graph, dependencies-first source merge (the CLI's single translation unit), per-file `ProjectModel` (LSP), `layout::` canonical package-layout spellings. Depends only on `axle_diagnostics` / `axle_ast` / `axle_lexer` / `axle_parser` | `crates/6-tools/axle_project/README.md` |
 | `axle_fmt` | L3 | Source formatter (driver-shared tool): tokenize + parse, AST → Wadler/Prettier-style `Doc`, render under `FmtConfig`. Called by `axle_cli` (`axle fmt`) and `axle_lsp` (`textDocument/formatting`); never reaches sema or codegen | — (see [`../fmt/README.md`](../fmt/README.md)) |
-| `axle_codegen` | L3 | HIR → LLVM IR via inkwell + binary via lld | `crates/axle_codegen/README.md` |
-| `axle_runtime` | L3 | libaxle_runtime.a: arena, refcount, mutex, exception, FFI | `crates/axle_runtime/README.md` |
-| `axle_stdlib` | L3 | Stdlib .axle + embedded bitcode + native FFI | `crates/axle_stdlib/README.md` |
-| `axle_stdlib_macros` | L3 | `#[axle_native]` proc-macro | `crates/axle_stdlib_macros/README.md` |
-| `axle_cli` | L4 | `axle` executable (clap), pipeline orchestration | `crates/axle_cli/README.md` |
-| `axle_lsp` | L4 | Language Server Protocol (tower-lsp). See [`../lsp/`](../lsp/) | `crates/axle_lsp/README.md` |
-| `axle_bench` | L4 | Benchmarking + profiling (perf, flamegraphs, blondie/inferno) | `crates/axle_bench/README.md` |
-| `axle_doc` | L4 | `axle_doc` binary — scans `axle_stdlib/axle/`, extracts doc-comments via `axle_lexer`, emits markdown into `docs/src/stdlib/reference/` (+ patches `SUMMARY.md`) | `crates/axle_doc/README.md` |
-| `axle_mcp` | L4 | `axle-mcp` MCP server fronting the compiler-as-a-library: verdict-first, token-thin tools (build / diagnostics / `.ll` / HIR queries) returning small bounded JSON envelopes instead of shelling out to `axle` and re-reading multi-thousand-line dumps | `crates/axle_mcp/README.md` |
+| `axle_codegen` | L3 | HIR → LLVM IR via inkwell + binary via lld | `crates/3-codegen/axle_codegen/README.md` |
+| `axle_runtime` | L3 | libaxle_runtime.a: arena, refcount, mutex, exception, FFI | `crates/4-runtime/axle_runtime/README.md` |
+| `axle_stdlib` | L3 | Stdlib .axle + embedded bitcode + native FFI | `crates/5-stdlib/axle_stdlib/README.md` |
+| `axle_stdlib_macros` | L3 | `#[axle_native]` proc-macro | `crates/5-stdlib/axle_stdlib_macros/README.md` |
+| `axle_cli` | L4 | `axle` executable (clap), pipeline orchestration | `crates/6-tools/axle_cli/README.md` |
+| `axle_lsp` | L4 | Language Server Protocol (tower-lsp). See [`../lsp/`](../lsp/) | `crates/6-tools/axle_lsp/README.md` |
+| `axle_bench` | L4 | Benchmarking + profiling (perf, flamegraphs, blondie/inferno) | `crates/6-tools/axle_bench/README.md` |
+| `axle_doc` | L4 | `axle_doc` binary — scans `axle_stdlib/axle/`, extracts doc-comments via `axle_lexer`, emits markdown into `docs/src/stdlib/reference/` (+ patches `SUMMARY.md`) | `crates/6-tools/axle_doc/README.md` |
+| `axle_mcp` | L4 | `axle-mcp` MCP server fronting the compiler-as-a-library: verdict-first, token-thin tools (build / diagnostics / `.ll` / HIR queries) returning small bounded JSON envelopes instead of shelling out to `axle` and re-reading multi-thousand-line dumps | `crates/6-tools/axle_mcp/README.md` |
 
 > The single sema entry point is `axle_sema::analyze_with_opts(&Program, AnalyzeOptions) -> Result<HirProgram, Vec<SemanticError>>`. It builds a `LowerCtx` and hands it to `hir_builder::pipeline::SemaPipeline`, the named-stage orchestrator that drives AST→HIR lowering, the `hir_checks::*` blocking diagnostics (sequenced as data by the schedule table in `pipeline/checks_schedule.rs`, run by the kernel `Schedule`), the `hir_passes::*` HIR rewrites, and the `hir_analyses::*` read-only stamps. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
 
@@ -41,7 +41,7 @@
 ## Architectural rules (R-01 … R-09)
 
 ### R-01 — Zero circular dependencies
-`tools/check_layers.sh` validates in CI. `Cargo.toml` files only mention crates of layer ≤ their own. The script also pins `axle_project`'s edges: it must not depend on `axle_sema`, `axle_codegen`, `axle_runtime`, `axle_cli`, or `axle_lsp` — project resolution stops at the parser.
+`tools/watchdogs/check_layers.sh` validates in CI. `Cargo.toml` files only mention crates of layer ≤ their own. The script also pins `axle_project`'s edges: it must not depend on `axle_sema`, `axle_codegen`, `axle_runtime`, `axle_cli`, or `axle_lsp` — project resolution stops at the parser.
 
 ### R-02 — L2 = pure functions
 No disk/network I/O, no mutable global state, no `process::exit`. Diagnostics are returned.
@@ -68,7 +68,7 @@ Never `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` in its `Cargo.toml
 `crate-type = ["staticlib", "rlib"]`. The `staticlib` produces `libaxle_runtime.a`, linked by `axle_codegen::binary` (via `lld`) into every user binary. The `rlib` is also depended on by `axle_cli`, `axle_lsp`, `axle_stdlib` (and, dev-only, the sema / codegen test suites) for shared type definitions (`AxleException`, `marshal::*`, class-name constants consumed by `axle_hir::stdlib_metadata`). What R-08 actually forbids is _string-literaling runtime symbol names on the compiler side_ — those go through `axle_common::abi::*`.
 
 ### R-09 — L0 kernel crates stay Axle-agnostic
-The L0 kernel crates (`axle_sema_kernel`, `axle_codegen_kernel`) hold *mechanism*, not *policy*: a generic pass scheduler, a monotone fixpoint engine, an LLVM IR builder. They depend only on `axle_common` (`axle_sema_kernel`) or `inkwell` (`axle_codegen_kernel`) and reference no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …). `axle_sema` / `axle_codegen` build their policy on top. `tools/check_l0_purity.sh` greps their sources and manifests; `tools/check_layers.sh` pins the forbidden edges. This is what makes the mechanic reusable and testable in isolation from Axle's semantics.
+The L0 kernel crates (`axle_sema_kernel`, `axle_codegen_kernel`) hold *mechanism*, not *policy*: a generic pass scheduler, a monotone fixpoint engine, an LLVM IR builder. They depend only on `axle_common` (`axle_sema_kernel`) or `inkwell` (`axle_codegen_kernel`) and reference no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …). `axle_sema` / `axle_codegen` build their policy on top. `tools/watchdogs/check_l0_purity.sh` greps their sources and manifests; `tools/watchdogs/check_layers.sh` pins the forbidden edges. This is what makes the mechanic reusable and testable in isolation from Axle's semantics.
 
 ## Centralised strings
 

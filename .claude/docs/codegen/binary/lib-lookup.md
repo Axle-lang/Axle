@@ -1,6 +1,6 @@
 # Library lookup — Axle staticlibs
 
-`crates/axle_codegen/src/binary/lib_lookup.rs` — locates the
+`crates/3-codegen/axle_codegen/src/binary/lib_lookup.rs` — locates the
 precompiled Axle staticlibs (`libaxle_stdlib.a` / `libaxle_runtime.a`,
 or their `.lib` counterparts on Windows) at link time. The search is
 **relocatable**: nothing is baked into the binary at build time, so
@@ -54,4 +54,4 @@ lists and the glibc/musl caveat.
 
 - [`linker.md`](linker.md) — lld invocation consuming these paths
 - [`target-spec.md`](target-spec.md) — TargetSpec dictates suffix shape
-- `crates/axle_stdlib/build.rs` — produces `libaxle_stdlib.a`
+- `crates/5-stdlib/axle_stdlib/build.rs` — produces `libaxle_stdlib.a`

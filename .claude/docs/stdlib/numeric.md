@@ -40,7 +40,7 @@ Math holds no state, allocates nothing, and (apart from the two
 `absChecked*` methods) throws nothing — failing operations follow IEEE
 754 and return `NaN` / `±∞`. Unlike `Random` below, Math is **not** a
 facade over a set of free functions: there is no free-function layer to
-delegate to, so the watchdog `tools/check_facade_delegates.sh` (which
+delegate to, so the watchdog `tools/watchdogs/check_facade_delegates.sh` (which
 fires only when a static facade re-declares a `native fn` its module
 already exposes as a free fn) is vacuously satisfied here.
 
@@ -60,4 +60,4 @@ Process-wide xoshiro256** RNG; seeded from `nanoTime()` on first use.
 
 ### `class Random` (static facade)
 
-Same method names as the free fns; each method is a same-file pure-Axle delegation to the native free fn (`tools/check_facade_delegates.sh`), so every call routes through the single process-wide stream.
+Same method names as the free fns; each method is a same-file pure-Axle delegation to the native free fn (`tools/watchdogs/check_facade_delegates.sh`), so every call routes through the single process-wide stream.

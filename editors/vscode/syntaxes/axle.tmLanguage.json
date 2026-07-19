@@ -150,7 +150,7 @@
                     "match": "\\b(fn|class|trait|enum|struct|exception|type|constructor|drop|use)\\b"
                 },
                 {
-                    "comment": "Reserved modifiers — mirrors the lexer KEYWORDS SSOT (crates/axle_lexer/src/keywords.rs). Inheritance / trait conformance is expressed with `:` (supertype list), not `extends` / `implements`, and there is no `abstract` keyword — those are not reserved words and must not be coloured here.",
+                    "comment": "Reserved modifiers — mirrors the lexer KEYWORDS SSOT (crates/1-frontend/axle_lexer/src/keywords.rs). Inheritance / trait conformance is expressed with `:` (supertype list), not `extends` / `implements`, and there is no `abstract` keyword — those are not reserved words and must not be coloured here.",
                     "name": "storage.modifier.axle",
                     "match": "\\b(pub|static|inline|readonly|volatile|async|native|new|shared|own|mut|dyn|const|let)\\b"
                 },

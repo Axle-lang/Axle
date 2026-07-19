@@ -176,10 +176,10 @@ keys the *symbol name only*; the instance identity is the concrete
 type-argument tuple (see the generic-instantiation section above). The
 qualified `"Class.method"` export/resolution key goes through the
 `axle_hir::naming` helpers (`qualified_method_key`), never a hand-spliced
-string. See `crates/axle_stdlib/README.md` (step 2) for FFI detail.
+string. See `crates/5-stdlib/axle_stdlib/README.md` (step 2) for FFI detail.
 
 ## See also
 
 - [`type-resolution.md`](type-resolution.md) — IdTable + ScopeEnv (main path)
-- `crates/axle_stdlib/README.md` — FFI mangling + prelude.toml
-- `crates/axle_hir/README.md` — HirType::User + HirTypeDef::Class (step 2)
+- `crates/5-stdlib/axle_stdlib/README.md` — FFI mangling + prelude.toml
+- `crates/0-base/axle_hir/README.md` — HirType::User + HirTypeDef::Class (step 2)

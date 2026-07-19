@@ -5,10 +5,18 @@
 // hir_passes::auto_vectorize::reduce leaves this loop scalar — it must
 // still compile, run, and produce the exact same total as the
 // vectorized sibling.
+//
+// The array is seeded from an opaque runtime value (`argc() - 1`, which is
+// 0 under the harness's single-argument invocation) so the element values
+// are not compile-time constants. Without `@fast` LLVM may not reassociate
+// the fold, so it cannot close-form a sum of opaque floats — the scalar
+// reduction loop survives constant-folding at -O3 and the assertion below
+// exercises a real sequential add chain rather than a vacuous empty body.
 fn main() : i32 {
+    let base : i32 = argc() - 1;
     let arr : f64[] = malloc<f64>(17);
     for (i of 0..17) {
-        arr[i] = i as f64;
+        arr[i] = (i + base) as f64;
     }
     let acc : f64 = 0.0;
     for (i of 0..17) {

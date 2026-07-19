@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 5
+// A bare value passed to a *constructor* parameter typed `T | null` must run
+// the same per-argument coercion the regular call boundary does — the
+// nullable wrap that tags the scalar into its `{ i1, T }` representation.
+// `nullable_param.axle` covers the free-function boundary; this covers the
+// `new Class(...)` boundary, which re-implemented the coercion and once
+// omitted the wrap, so the constructor's `v ?? 0` read a raw scalar back
+// mistagged — a silent miscompile a plain compile-and-run exit check catches.
+class Box {
+    value : i32;
+    constructor(v : i32 | null) {
+        self.value = v ?? 0;   // the nullable param, coalesced to a plain i32
+    }
+    fn get(self) : i32 {
+        return self.value;
+    }
+}
+
+fn main() : i32 {
+    let b : Box = new Box(5);   // bare i32 into an `i32 | null` constructor parameter
+    return b.get();
+}

@@ -20,7 +20,7 @@ in the `hir_passes/transforms_schedule.rs` tables —
 disabled passes.
 
 ```rust
-// crates/axle_sema/src/hir_passes/pipeline.rs
+// crates/2-sema/axle_sema/src/hir_passes/pipeline.rs
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TransformsToggle {
     // Phase A — scalar simplifications
@@ -119,4 +119,4 @@ would clutter an editor's "problems" view during incremental edits.
 - [`overview.md`](overview.md) — full pipeline
 - [`../transforms/overview.md`](../transforms/overview.md) — each transform detail
 - [`../../lsp/README.md`](../../lsp/README.md) — LSP-side architecture + how the preset selection happens via `with_inline_trivial(false)`
-- `crates/axle_lsp/README.md` — module map
+- `crates/6-tools/axle_lsp/README.md` — module map

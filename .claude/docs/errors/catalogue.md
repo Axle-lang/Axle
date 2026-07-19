@@ -325,13 +325,13 @@ Message templates live in `axle_codegen::error::msg::*` (one submodule per topic
 ## Implementation — adding a code
 
 1. Allocate the variant in `axle_sema::error::code::ErrorCode` (keep the slot's first-line comment so the catalogue can be regenerated mechanically).
-2. Add the named factory in `crates/axle_sema/src/error/msg/<topic>.rs` — never inline `format!` at the diagnostic site.
-3. Wire the check in `crates/axle_sema/src/hir_checks/` (or the matching `hir_analyses/` / `hir_passes/` that owns the rule).
+2. Add the named factory in `crates/2-sema/axle_sema/src/error/msg/<topic>.rs` — never inline `format!` at the diagnostic site.
+3. Wire the check in `crates/2-sema/axle_sema/src/hir_checks/` (or the matching `hir_analyses/` / `hir_passes/` that owns the rule).
 4. Add a fixture in `tests/samples/compile_fail/`.
 5. Update this catalogue.
 
 ## See also
 
 - [`README.md`](README.md) — the 5 non-negotiable rules
-- `crates/axle_sema/src/error/code.rs` — the authoritative enum
-- `crates/axle_codegen/src/error/msg/` — codegen message templates
+- `crates/2-sema/axle_sema/src/error/code.rs` — the authoritative enum
+- `crates/3-codegen/axle_codegen/src/error/msg/` — codegen message templates

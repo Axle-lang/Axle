@@ -1,83 +1,375 @@
 # Changelog
 
-All notable changes to the Axle compiler are documented in this file.
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+All notable changes to the Axle compiler are documented here. This changelog is
+written for people who *use* the language: new capabilities, breaking changes,
+notable speedups, and correctness fixes that can change a program's behaviour.
+Internal refactors, CI plumbing, and test-infrastructure churn are omitted.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
+the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Pre-1.0, a minor bump may carry a small breaking change; each one is called out
+under **Breaking**.
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-07-19
+
+A correctness-and-hardening release: a wide pass over the optimiser and the
+memory-management machinery. Sources correct on 0.6.4 stay correct; a cluster
+that silently miscompiled, leaked, or crashed now doesn't, and several
+constructs that were unsound-but-accepted are now rejected with a diagnostic
+(see **Breaking**).
+
+### Breaking
+- A constructor that can reach a normal exit with a non-nullable heap field
+  (`Shared<T>`, owned object, array, string) still unassigned is now rejected
+  (**E0740**). It previously compiled to a zero-initialised (null) field whose
+  teardown dereferenced a null header — a crash. Assign the field on every path
+  (including every `if` / `do-while` branch that can `break` or `continue`), or
+  declare it `T | null`.
+- Brace-initialising a class — `Point { x: 1 }` — is now rejected (**E0741**);
+  it produced an object with no runtime type tag (breaking `is` / trait
+  dispatch) and null non-nullable fields. Construct classes with `new Point(...)`;
+  brace-init stays for plain `struct`s.
+- A dependency crate's `pub` top-level global is no longer resolvable across
+  crates: `use dep::G` reports a clear **E0035** instead of a misleading "no such
+  item" (E0027).
+- `throw`ing a non-exception pointer-like value (e.g. a `Shared<i32>`) is now
+  rejected (**E0001**) instead of stamping a bogus exception tag.
+
 ### Changed
-- Release profile retuned for runtime speed over binary size:
-  `opt-level = 3`, `lto = true`, `codegen-units = 1`, `panic = "abort"`,
-  `strip = "symbols"`. The workspace also builds `libaxle_runtime.a` and
-  `libaxle_stdlib.a`, which are linked into every user program, so their
-  hot paths (arena alloc, refcount, println, collections) need real
-  codegen — `axle_runtime` / `axle_stdlib` are pinned to `opt-level = 3`
-  in dev and test as well.
+- A flat 3-or-more-part string interpolation compiles to a single variadic
+  concatenation — O(N) instead of the previous O(N²) prefix recopy.
+- Faithful math and string-reader natives now carry accurate LLVM `memory` /
+  `nofree` attributes, unlocking more hoisting and dead-code elimination around
+  them.
+
+### Fixed
+- **A failed turbofish speculation no longer corrupts the token stream.** `a >> b`
+  / `a >= b` after an identifier could be silently re-parsed with the wrong
+  precedence (e.g. `(a > b)`) — a different program with no diagnostic. The
+  split is now undone on rollback.
+- **Deeply-nested source returns a parse error instead of overflowing the
+  stack** (a crash on `axle build` and in the editor).
+- **Async / coroutine memory.** An awaited owned string, and a
+  resolved-but-cancelled coroutine's owned result, are now freed on frame
+  teardown / cancel — the async server's per-request reply-body leak (RSS
+  growing with load) is closed on the affected paths. A panicking offload job no
+  longer unwinds its worker thread out of the pool, and an async `catch` keeps
+  its caught-exception binding on the coroutine frame.
+- **Miscompiles.** A mixed-width ternary no longer builds an invalid phi;
+  exception class-ids are assigned in a stable order so a cross-module `catch`
+  matches the right type; LICM / CSE no longer hoist a trapping load, merge
+  across a store, or miss a `&local` taken in an enclosing scope; a
+  constructor-inlining pass no longer skips unrelated constructors; the array
+  fill / copy / move idioms are gated on a proven buffer length (no
+  out-of-bounds bulk op); and no `!align` metadata is attached to a tagged
+  nullable value load.
+- **Diagnostics.** Three gates corrected (E0511, the E0510 loop-condition case,
+  an E0001 error-cascade), and a nullable-`Future<string>` cancel leak plus a
+  div-guard / `fpext` edge closed.
+
+## [0.6.4] - 2026-07-17
+
+A hardening and correctness release — not additive. It closes a cluster of
+miscompiles that all had the same shape: an optimisation firing on a fact that
+was *almost* sufficient. Sources that were correct on 0.6.3 stay correct;
+several that silently miscompiled now don't.
+
+### Fixed
+- The divide-by-zero guard was wrongly dropped when range analysis proved both
+  operands `>= 0` (`>= 0` does not imply `!= 0`; `udiv x, 0` is still poison).
+- A non-escaping loop-local object was stack-promoted into a reused entry-block
+  slot and aliased across iterations, so an accumulator could read a stale `0`.
+- Owned-string ownership was decided from how a call was *written* rather than
+  what the callee *is*, so `Console::print(s)` and native async shims leaked;
+  peak memory on the affected paths drops from linear growth to flat.
+- A loop the analysis cannot classify no longer grants the termination proof, so
+  LLVM stops deleting provably-hanging recursion and whole loops at `-O3`.
+- The native-handle-vs-heap decision now keys on the ABI, fixing a double-free of
+  a shipped stdlib handle class (`Process`).
+- A constructor's memset-skip optimisation no longer skips a field's
+  initialisation when a conditional early return precedes it.
+- The CLI refuses to run against a stale embedded stdlib, which could compile a
+  grown `throws` list as if it were still empty and drop a checked exception.
+
+## [0.6.3] - 2026-07-16
+
+Additive performance release; 0.6.2 sources compile and run identically, faster.
+
+### Changed
+- Loops fold into bulk memory ops where provable: fill → `memset`,
+  copy → `memcpy`, in-place affine shift → `memmove` (including multi-statement
+  bodies via loop fission).
+- A bounds check already covered by a wider dominating check on the same array
+  is dropped.
+- `borrows` / `consumes` per-parameter refcount convention elides net-zero
+  increment/decrement pairs.
+- Blocking work (file, DNS, HTTP) runs on a bounded worker pool with
+  notification wakeup.
+
+### Fixed
+- `ArrayList<class>` elements no longer alias a single slot (silent corruption).
+
+## [0.6.2] - 2026-07-15
+
+### Breaking
+- A string's length is now the property `s.length` (UTF-8 codepoint count), not
+  the method `s.length()` — matching `arr.length`. `File.length()` and
+  `StringBuilder.length()` stay methods. Migrate `s.length()` → `s.length`.
+
+### Changed
+- Index-heavy loops now match and slightly beat equivalent C++ and Rust: a
+  loop-carried range analysis proves an index in-bounds and drops both the bounds
+  check and the `T | null` box, compiling `get(i) ?? d` to a bare indexed load.
+- `Shared<T>` reference counting goes non-atomic when sema proves the class never
+  crosses a thread, and stays atomic exactly when an instance can reach another
+  thread (`spawn` / FFI). Decided per class.
+
+### Fixed
+- `noundef` / `nonnull` were stamped on functions that may throw, whose unwind
+  edge returns `undef`; at `-O2`+ the optimiser used that to delete the caller's
+  `catch` and segfault. Now gated off `may_throw` (`-O0` was unaffected).
+
+## [0.6.1] - 2026-07-15
+
+Additive and behaviour-preserving; the compiler is faster and more honest about
+what it guarantees.
+
+### Changed
+- Stdlib-heavy compiles are ~22% faster in the optimiser: dead pre-monomorphised
+  stdlib/runtime bodies are pruned before the expensive passes run.
+- Runtime free-leaves (`Shared<T>` and owned-string drops) inline into the user
+  module at `-O`≥1, so allocation and string-concat loops emit zero calls to
+  them (`-O0` and cross-compiles keep the plain call).
+
+### Documented
+- `Shared<T>`'s atomic refcount protects the *counter*, not the payload;
+  concurrent cross-thread field mutation is a data race — guard payloads with
+  `synchronized`.
+- "No borrow checker" is reframed as **ownership checking without lifetime
+  annotations**: Axle checks ownership flow-sensitively (E0501–E0513); what it
+  lacks is Rust-style lifetime syntax.
+- The async event loop is single-threaded cooperative (no work-stealing / M:N).
+
+## [0.6.0] - 2026-07-14
+
+A performance and toolchain release. Additive: 0.5.2 sources compile and run
+identically, just into faster, smaller binaries.
+
+### Added
+- **Bounds-check elision from a value-range analysis.** `arr.length` is exposed
+  on static *and* dynamic arrays; a per-iteration bounds check in `for (i of
+  0..n)` and counted `while` loops is hoisted once out of the loop, or elided
+  entirely when the index is proven in range. `ArrayList<T>.get/set` skip the
+  redundant backing check.
+- Auto-vectorised integer reductions (`acc = acc + s[i]`), C-style `for`
+  memset/memcpy idiom recognition, and tail-recursion elimination on
+  expression-bodied functions.
+
+### Changed
+- **The codegen backend moved from LLVM 18 to LLVM 21.1.8** — the same LLVM rustc
+  ships. The compiler now links only the x86-64 + aarch64 backends it emits, and
+  on `windows-msvc` links the static CRT to match the LLVM release.
+- Smaller binaries via `--as-needed`, `--exclude-libs,ALL`, `-z noexecstack`,
+  `/OPT:REF,ICF` on Windows, and a non-PIE final link (`--pie` restores the
+  position-independent build).
 
 ## [0.5.2] - 2026-07-13
 
-Additive release. The language only gains capabilities — v0.5.1 sources
-compile and run identically. `ArrayList<T>.sort()`, written entirely in
-Axle, now beats Rust `slice::sort_unstable` and C++ `std::sort` on 2M
-random i64 (53.8 ms vs 59.4 ms vs 149 ms, -O3 -march=native, identical
-output).
+Additive; 0.5.1 sources are unchanged.
 
 ### Added
-- `ArrayList<T>.sort()` picks its algorithm by element type via a
-  `match type T`: an in-place **LSD radix sort** for integer / `bool` /
-  `char` / `f32` / `f64`, and the comparison **introsort** over
-  `compare(a, b)` for `string` / class.
-- `ArrayList<T>.sort(dir : Sort)` overload with `enum Sort { Up, Down }`,
-  and `reserve(capacity)` (pre-sizes the backing buffer, like
-  `Vec::with_capacity`). `sortDescending()` now radixes on the inverted
-  key — descending with no separate reverse pass.
-- `getUnchecked` / `setUnchecked` (E0708) — trusted bounds-guard-skipping
-  array read/write, confined to `unsafe` (the Axle counterpart of Rust
-  `slice::get_unchecked`).
-- `sortKey(x) : i64` builtin — an order-preserving radix key,
-  type-dispatched at codegen (a sibling of `compare`).
-- `|`-alternation in `match type` patterns (`i8 | i16 | i32 => …`), and
-  `match type` usable in statement position.
-
-### Changed
-- The kernel `BuiltinDispatcher` is built once per compilation (stored on
-  `ProgramCodegen`, consulted via a copy-out `lookup`) instead of rebuilt
-  on every builtin call; codegen wires its builtins as one declarative
-  table fed to `from_entries`.
+- **`ArrayList<T>.sort()`, written entirely in Axle, beats Rust
+  `slice::sort_unstable` and C++ `std::sort`** on 2M random `i64` (53.8 ms vs
+  59.4 ms vs 149 ms, `-O3 -march=native`, byte-identical output). It picks its
+  algorithm at monomorphisation by element type via `match type T`: an in-place
+  LSD radix sort for integer / `bool` / `char` / `f32` / `f64`, and a comparison
+  introsort over `compare(a, b)` for `string` / class.
+- `sort(dir : Sort)` with `enum Sort { Up, Down }`, `sortDescending()`, and
+  `reserve(capacity)` (pre-sizes the backing buffer, like `Vec::with_capacity`).
+- `getUnchecked` / `setUnchecked` (E0708) — bounds-guard-skipping array
+  read/write, confined to `unsafe` (the counterpart of Rust `get_unchecked`).
+- `sortKey(x) : i64` — an order-preserving radix key builtin.
+- `|`-alternation in `match type` patterns (`i8 | i16 | i32 => …`), and `match
+  type` in statement position.
 
 ### Fixed
-- Method overloading on a generic stdlib class: slot remap by (name,
-  ordinal), per-occurrence metadata lookup, user-side enum resolution +
-  global dedup, and a generic-body type-map that resolves referenced
-  enums / traits, not only classes.
-- `char` excluded from the three-way compare fold (it lowers unsigned;
-  the fold stamped signed). The out-of-range builtin message no longer
-  names the removed `BUILTIN_NAMES`.
+- Method overloading on a generic stdlib class (every overload but the first was
+  being dropped).
 
-## [0.1.0] - 2026-04-26
+## [0.5.1] - 2026-07-13
 
-First packaged release. The compiler is functional end-to-end and now
-ships in two distributable formats.
+A pure performance release: 0.5.0 sources run unchanged, the compiler hands LLVM
+more of the facts it proved — path-aware struct-field and SIMD-lane TBAA,
+return-position `noalias` on fresh allocations, sound
+`readonly`/`writeonly`/`nocapture` parameter attributes, cold-arm branch weights,
+and `fastcc` on internal functions. Added `--target-cpu` / `--target-features`.
+
+## [0.5.0] - 2026-07-12
+
+The function-value milestone. Additive.
 
 ### Added
-- `axle` compiler driver and `axle-lsp` language server, distributed
-  together as a `.deb` (Linux x86_64, GPG-signed) and an `.msi`
-  (Windows x86_64, unsigned).
-- GitLab CI pipeline (`.gitlab-ci.yml` + `.gitlab/ci/*.yml`) producing
-  both formats on `v*.*.*` tags. Windows binaries are cross-compiled
-  from a Linux runner via `cargo-xwin` and a prebuilt LLVM 21
-  Windows static archive baked into the CI image.
-- FHS-aware runtime library lookup: `axle` installed at `/usr/bin/axle`
-  finds `libaxle_stdlib.a` / `libaxle_runtime.a` under `/usr/lib/axle/`
-  automatically (4th relocatable lookup path
-  `<exe_dir>/../lib/axle/{lib_name}`).
+- First-class functions: non-capturing lambdas, function values, fn-typed
+  fields, and indirect calls, carried through a uniform fat-pointer ABI.
+- Closures: by-value scalar capture, and `Shared<T>` capture by co-ownership
+  balanced by escape analysis and drop insertion.
+- Diagnostics E0700–E0734 gating the capture / spawn / await rules.
+
+## [0.4.4] - 2026-07-10
+
+Performance; language unchanged, 0.4.3 sources carry fewer runtime checks.
+
+### Added
+- **A value-range (integer interval) analysis.** Sema tracks the range each
+  integer expression can hold — narrowed by loop guards, preserved across
+  provably-fitting narrowing casts, confined to two's-complement width. From it:
+  bounds checks proven in-bounds are elided, the signed div/mod UB guard is
+  dropped on a provably-positive divisor, signed `/2ⁿ` and `%2ⁿ`
+  strength-reduce to shifts, and `x ?? const` lowers to a branchless select.
+- Wider auto-vectorisation: lane count chosen from the target's real
+  capabilities, main-loop interleaving, multiply-add → FMA contraction.
+
+## [0.4.3] - 2026-07-09
+
+Performance; language unchanged, 0.4.2 sources allocate less.
 
 ### Changed
-- Release profile tuned for size: `opt-level = "z"`, `panic = "abort"`,
-  `strip = "symbols"`. Combined effect: `axle-lsp` 5.3 MB → 2.2 MB.
-  `axle.exe` stays around 81 MB (LLVM static link is the dominant cost).
-- `find_axle_lib` search order is now distribution-friendly:
-  `<exe_dir>/`, `<exe_dir>/lib/`, `<exe_dir>/../`, `<exe_dir>/../lib/axle/`,
-  `AXLE_STDLIB` / `AXLE_RUNTIME` env, `AXLE_LIB_DIR` env. No build-time
-  absolute path is baked into shipped binaries.
+- A non-escaping owned object graph and its owned children are now stack-resident
+  (they were being placed in the arena, the wrong tier). `arena_micro` drops from
+  ~73 ms to 7.8 ms across `-O0`–`-O3` — the hot loop becomes pure arithmetic with
+  zero allocations.
+
+### Fixed
+- A latent double-free at teardown of a mixed-tier owned graph whose container's
+  constructor was inlined at the `let` site.
+
+## [0.4.2] - 2026-07-09
+
+Performance; the default `-O0` build stops sacrificing speed, and the arena
+matures into a real composable tier. Two opt-in floating-point annotations added.
+
+### Changed
+- `-O0` now runs a real canonicalisation pipeline (always-inline, mem2reg, SROA,
+  simplifycfg, mergefunc + ICF) and applies the codegen attribute/metadata
+  campaign, so a default build honours `alwaysinline` and small non-recursive
+  functions actually inline.
+
+### Fixed
+- **A silent use-after-free in nested arena use.** An arena-using callee used to
+  free-all on exit, reclaiming arena objects its caller still held. Each frame
+  now snapshots and rewinds to exactly the bump position it inherited, so one
+  arena function can call another.
+
+## [0.4.1] - 2026-07-08
+
+Closes a whole class of memory leaks; language unchanged.
+
+### Fixed
+- **Overwriting an owned heap slot now frees the value it displaces.** Every
+  `self.buf = grow()` / `s = malloc(...)` reallocation used to leak its old
+  buffer. The reclaim is done end to end — field reassignment, local
+  reassignment (including in tail position), and field-alias promotion (the
+  pattern stdlib `HashMap` uses to grow: RSS 382 MB → 1.9 MB). On any doubt the
+  compiler declines the reclaim (a bounded, safe leak) rather than emit a wrong
+  free, so double-free / use-after-free stays impossible by construction.
+
+## [0.4.0] - 2026-07-07
+
+A surface-language refonte plus a capability jump: structs and enums become full
+method carriers that can implement traits, and a heterogeneous `dyn Trait[]`
+becomes expressible.
+
+### Breaking
+- **`this` → `self`.** The receiver keyword is now `self`.
+- **Explicit method receiver with a mutability modifier** — `fn f(self)` (borrow,
+  read-only), `fn f(mut self)`, `fn f(own self)`. Writing a field through a plain
+  `self`, or calling a `mut`/`own` method on it, is rejected with **E0283**.
+  Constructors and destructors carry an implicitly mutable receiver.
+- **`extends` / `implements` removed.** A class, struct, enum, or exception
+  declares its supertypes in one unified `: A, B, …` clause.
+
+### Changed
+- `exception` is now a first-class HIR variant rooted at `Throwable` (no longer
+  desugared to a `class extends Exception`), with its own catch-matching circuit.
+
+## [0.3.2] - 2026-07-05
+
+Soundness consolidation; no surface break. A large batch of double-free /
+use-after-free fixes in ownership analysis (container-owned field aliases,
+stack-dtor realias, per-iteration arena escape), destructors that chain
+derived-before-base, three const-eval miscompiles closed, and
+`axle run <target> -- args...` now forwards argv and inherits stdio.
+
+## [0.3.1] - 2026-07-04
+
+Consolidation; no surface break. Introduces the **L0 kernel layer**
+(`axle_sema_kernel`, `axle_codegen_kernel`) that all codegen IR plumbing now
+routes through, plus a batch of memory-safety fixes (arena-promotion UAF through
+enum / array-repeat / cast, owned-string teardown on the await-unwind edge, the
+`Shared` tail-result co-ownership double-free, E0501 move-into-slot).
+
+## [0.3.0] - 2026-07-01
+
+A full type-system rework.
+
+### Breaking
+- **`interface` is dropped in favour of real `trait`s.** The `abstract` construct
+  is removed.
+
+### Added
+- **Monomorphised generics** backed by an instantiation cache, including
+  user-side monomorphisation of generic stdlib classes (no more per-`(K,V)`
+  collection factories) and generic free functions.
+- Structural trait conformance, `<T: A + B>` bounds (E0601), trait default
+  bodies, per-trait `@derive`, a compile-time `match type <T>` switch, and
+  turbofish `f<T>()`.
+- Enum payloads can own a heap object, freed exactly once at scope exit.
+
+## [0.2.x] - 2026-05-16 → 2026-06-29
+
+The language grew from a working core into a batteries-included system. Rather
+than list 22 point releases, the landmarks:
+
+### Added
+- **The standard library, written in Axle** over a thin `#[axle_native]` FFI
+  layer (v0.2.0, completed through v0.2.10): `collections` (`ArrayList`,
+  `HashMap`, `HashSet`), `io`, `text`, `numeric`, `time`, `concurrent`, `net`
+  (sockets + HTTP client), `system`.
+- **Concurrency** (v0.2.15): OS threads (`spawn` → `Task<T>`) and `async`/`await`
+  on cooperative coroutines (`Future<T>`), sharing one handle space.
+- **SIMD** (v0.2.5): explicit vector types and builtins lowering to real vector
+  instructions.
+- **Multi-crate workspaces, full enums, and abstract classes** (v0.2.16); a
+  Cargo-shaped project + dependency system (v0.2.11).
+- **A new error model and interface dispatch** (v0.2.17); message-carrying
+  exceptions (v0.2.8); nullable values with `>>>` (v0.2.21).
+- **Editor tooling** (v0.2.22): a project-aware LSP, a faithful source formatter,
+  and the VS Code extension.
+
+### Changed
+- HashDoS-resistant maps, `unsafe`-gated raw-pointer memory safety, O(1) strings,
+  and a broad `-O0` / scalar-transform optimisation pass.
+
+## [0.1.x] - 2026-04-27 → 2026-05-10
+
+First packaged release and the initial capability build-out.
+
+### Added
+- The `axle` compiler driver and `axle-lsp` language server, distributed as a
+  `.deb` (Linux x86-64, GPG-signed) and an `.msi` (Windows x86-64).
+- Language features landed across the series: pattern-matching extensions
+  (v0.1.25), end-to-end nullable types + RTTI + composite `spawn` (v0.1.36),
+  loop-unroll auto-hints (v0.1.47), and a monotonic-flag → `break` transform
+  (v0.1.56).
+- Memory / performance: a HIR-level optimisation pass — inlining, const-fold,
+  for-of phi, load caching, noalias (v0.1.28); a huge-page-aware allocator
+  (v0.1.48–v0.1.52); stack-alloca for small byte-replicable arrays (v0.1.54).
+
+### Fixed
+- A segfault on return from `main` (v0.1.8); a per-block cache-rotation
+  correctness bug (v0.1.30).
+
+_(The bulk of the 0.1.x patch releases were Debian/apt packaging and CI
+iteration and are not itemised here.)_

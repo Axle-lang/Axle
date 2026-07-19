@@ -4,7 +4,7 @@
 // `a[2]`'s guard is evaluated first (left-to-right) and covers the later
 // constant reads `a[0]` and `a[1]` (`0, 1 <= 2`, both `>= 0`), so two of the
 // three guards fold away. The IR-text guard is
-// `crates/axle_cli/tests/integration/bounds_redundancy_ir.rs`; the sibling
+// `crates/6-tools/axle_cli/tests/integration/bounds_redundancy_ir.rs`; the sibling
 // `bounds_redundancy_uncovered.axle` is the negative control.
 fn sweep(a : i32[]) : i32 {
     return a[2] + a[0] + a[1];

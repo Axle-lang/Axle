@@ -64,7 +64,7 @@ pub struct VectorShape {
 ## Parser rule
 
 ```rust
-// crates/axle_sema/src/hir_builder/types/mod.rs
+// crates/2-sema/axle_sema/src/hir_builder/types/mod.rs
 pub(crate) fn parse_simd_vec_name(name: &str) -> Option<HirType>
 ```
 

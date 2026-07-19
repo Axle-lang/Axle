@@ -1,6 +1,6 @@
 # Project model — `axle_project`
 
-Multi-file projects are resolved by the `crates/axle_project` crate
+Multi-file projects are resolved by the `crates/6-tools/axle_project` crate
 (L3 front-end support; depends only on `axle_diagnostics` /
 `axle_ast` / `axle_hir` / `axle_lexer` / `axle_parser`, so the CLI and
 the LSP share it with no L4→L4 edge). Diagnostics are returned as data
@@ -83,7 +83,7 @@ list of files (with their roles), which `analyze_project` lexes and
 parses per file so every diagnostic and navigation target keeps its
 own `SourceId` and real spans.
 
-Tests: `crates/axle_lsp/tests/project.rs` (LSP side), plus the crate's
+Tests: `crates/6-tools/axle_lsp/tests/project.rs` (LSP side), plus the crate's
 own unit tests.
 
 ## See also

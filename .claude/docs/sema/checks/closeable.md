@@ -24,5 +24,5 @@ The check is structural — it does not prove that `close()` runs on every contr
 
 ## See also
 
-- `crates/axle_sema/src/hir_checks/closeable_check.rs`
+- `crates/2-sema/axle_sema/src/hir_checks/closeable_check.rs`
 - [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0511 detail
