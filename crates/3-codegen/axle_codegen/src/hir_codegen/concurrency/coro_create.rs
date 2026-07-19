@@ -12,9 +12,12 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_common::abi::{symbol, ASYNC_STATE_START};
-use axle_hir::HirCoroCreate;
-use inkwell::values::BasicValueEnum;
+use axle_common::abi::{
+    symbol, ASYNC_RESULT_DROP_NONE, ASYNC_RESULT_DROP_OWNED, ASYNC_RESULT_DROP_SHARED,
+    ASYNC_RESULT_DROP_STRING, ASYNC_STATE_START,
+};
+use axle_hir::{HirCoroCreate, HirType};
+use inkwell::values::{BasicValueEnum, PointerValue};
 use inkwell::AddressSpace;
 
 pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
@@ -65,16 +68,25 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
         .get(cc.resume.0 as usize)
         .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
     let owned_str_fields = hir_fn.async_owned_string_fields.clone();
-    // A `Future<string>` (or `Future<string | null>`) coroutine returns an
-    // owned `AxleString` pointer as its result; the async fn's logical element
-    // type (`return_type`, kept distinct from the `i64` resume ABI in
-    // `effective_return_type`) is the stamped source of truth. `peel_nullable`
-    // strips the `T | null` layer so a resolved-non-null `Future<string|null>`
-    // result is still freed on `cancel` (`axle_string_free` is null-safe, so a
-    // resolved-null result frees harmlessly) instead of leaking. The runtime
-    // frees it on `cancel` of a resolved future (a normal `await` consumes it)
-    // — see `axle_future_cancel`.
-    let result_owns_string = matches!(hir_fn.return_type.peel_nullable(), axle_hir::HirType::String);
+    // Cloned (not borrowed) so `hir_fn`'s borrow of `cg.hir` ends here —
+    // `result_drop_descriptor` below needs `cg` mutably (to resolve a class
+    // destructor), which a still-live `&hir_fn.return_type` would conflict
+    // with.
+    let return_ty = hir_fn.return_type.clone();
+    // A `Future<string>` (or `Future<Shared<T>>` / plain-class `Future<T>`)
+    // coroutine's *result* — the `i64` its resume fn returns on completion —
+    // is never touched by the in-body `drop_insertion` cleanup (that
+    // machinery only ever sees the *frame*, not the boxed return value
+    // handed to the runtime); its sole release paths are a normal `await`
+    // (ownership transfers to the caller) or `axle_future_cancel` discarding
+    // it. The async fn's logical element type (`return_type`, kept distinct
+    // from the `i64` resume ABI in `effective_return_type`) is the stamped
+    // source of truth `result_drop_descriptor` classifies; `peel_nullable`
+    // strips a `T | null` layer so a resolved-non-null result under a
+    // `Future<T | null>` signature is still released on `cancel` — the
+    // runtime's release primitives are all null-safe, so a resolved-null
+    // result releases harmlessly instead of leaking.
+    let (result_kind, result_dtor_ptr) = result_drop_descriptor(cg, &return_ty, ptr_ty)?;
     let null_ptr = ptr_ty.const_null();
     for &idx in &owned_str_fields {
         let gep = cg
@@ -101,7 +113,8 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
         owned_string_offsets_global(cg, frame_st, cc.resume, &owned_str_fields)?;
 
     // Register the machine:
-    // axle_coro_create(resume, frame, size, owned_str_offsets, n, res_owns_str).
+    // axle_coro_create(resume, frame, size, owned_str_offsets, n,
+    //                   result_kind, result_dtor).
     let resume_fn = cg
         .mcg
         .functions
@@ -116,6 +129,7 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
             ptr_ty.into(),
             i64_ty.into(),
             i64_ty.into(),
+            ptr_ty.into(),
         ],
         false,
     );
@@ -129,11 +143,50 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
             size.into(),
             offsets_ptr.into(),
             offsets_len.into(),
-            i64_ty.const_int(result_owns_string as u64, false).into(),
+            i64_ty.const_int(result_kind as u64, false).into(),
+            result_dtor_ptr.into(),
         ],
         labels::LL_CORO_CREATE_CALL,
     )?;
     cg.call_basic_value(call, "axle_coro_create must return an i64")
+}
+
+/// Classify the async fn's **result** teardown (see the call-site comment
+/// above) into the `(result_kind, result_dtor)` pair `axle_coro_create`
+/// passes to the runtime: the discriminant `axle_future_cancel` switches on
+/// (`ASYNC_RESULT_DROP_*`), plus the class destructor's `FunctionValue`
+/// pointer for the `SHARED` / `OWNED` kinds — `ptr_ty.const_null()` when the
+/// class has none (or the kind doesn't use one). Reads the class id straight
+/// off the type (`peel_class_id`) and the destructor off
+/// `cg.indices.destructors` — the same registry `stmt/cleanup.rs`'s
+/// `lower_stack_dtor` and `alloc/refcount`'s `emit_refcount_dec_with_drop`
+/// already consult for the identical "does this class have a dtor" question,
+/// so this classification cannot disagree with the normal scope-exit
+/// teardown of the same shape.
+///
+/// Only `String` / `Shared<T>` / `HeapOwned<T>` are covered — an array or
+/// other composite `Future<T>` result classifies as `ASYNC_RESULT_DROP_NONE`
+/// (a leak on cancel, never a double-free) until it gets the same treatment.
+fn result_drop_descriptor<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    return_ty: &HirType,
+    ptr_ty: inkwell::types::PointerType<'ctx>,
+) -> Result<(i64, PointerValue<'ctx>), CodegenError> {
+    let peeled = return_ty.peel_nullable();
+    let (kind, class_id) = match peeled {
+        HirType::String => (ASYNC_RESULT_DROP_STRING, None),
+        HirType::HeapShared(_) => (ASYNC_RESULT_DROP_SHARED, peeled.peel_class_id()),
+        HirType::HeapOwned(_) => (ASYNC_RESULT_DROP_OWNED, peeled.peel_class_id()),
+        _ => (ASYNC_RESULT_DROP_NONE, None),
+    };
+    let dtor_ptr = match class_id.and_then(|cid| cg.indices.destructors.get(&cid).copied()) {
+        Some(dtor_fid) => cg
+            .resolve_function(dtor_fid)?
+            .as_global_value()
+            .as_pointer_value(),
+        None => ptr_ty.const_null(),
+    };
+    Ok((kind, dtor_ptr))
 }
 
 /// Materialise (or reuse) the static `[i64 x N]` of byte offsets of the

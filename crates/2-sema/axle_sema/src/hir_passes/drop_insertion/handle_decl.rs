@@ -215,10 +215,19 @@ impl Walker<'_> {
                 .and_then(peel_to_local)
                 .is_some_and(|src| self.owned_weak_locals.contains(&src))
                 || init.is_some_and(init_reads_projection);
-            if !is_alias {
+            // A weak local moved into a container slot (`arr[i] = w`, or a
+            // generic `list.add(w)`) surrenders its weak reference to that slot,
+            // whose teardown emits the matching `WeakDec` (the array-element
+            // `ArrayElementCleanup::WeakDec` path). Keeping this binding's own
+            // scope-exit `WeakDec` too would decrement one `downgrade` twice →
+            // weak underflow / double-free. Skip on `moved_out` exactly like the
+            // owned-array / enum / owned-object branches above.
+            let moved_or_freed =
+                self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
+            if !is_alias && !moved_or_freed {
                 self.owned_weak_locals.insert(decl.local);
                 self.register_cleanup(decl.local);
-            } else if init.is_some_and(init_reads_projection) {
+            } else if init.is_some_and(init_reads_projection) && !moved_or_freed {
                 // Claim the slot (no dec) so a downstream `let w3 = w2`
                 // re-bind collapses onto it instead of re-registering.
                 self.owned_weak_locals.insert(decl.local);

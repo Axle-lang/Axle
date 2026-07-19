@@ -90,6 +90,12 @@ const _: () = assert!(byte_at::STATIC_LEN_TAG == axle_common::limits::STRING_STA
 mod char_count;
 pub use char_count::axle_string_char_count_prefix;
 
+// `axle_string_concat_n` — the O(N) variadic join backing a `+`-chain /
+// interpolation. Builds on `AxleString`'s single-allocation `build`, so it
+// needs no header constants of its own.
+mod string_concat;
+pub use string_concat::axle_string_concat_n;
+
 /// Byte size of the length header that precedes every string payload.
 const HEADER: usize = axle_common::limits::STRING_HEADER_SIZE as usize;
 

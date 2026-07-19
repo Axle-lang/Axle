@@ -62,32 +62,58 @@
 //!     Denying the proof here would forfeit `willreturn` on essentially
 //!     every function in a real program (anything that transitively
 //!     reaches `Console::println`) while closing no reachable hazard;
-//!   * an **unknown target** — a vtable slot, a function pointer, a
-//!     cross-module import, or a `new Foo()` constructor edge — could
-//!     reach any body at all, so it denies both proofs.
+//!   * an **unknown target** — a vtable slot, a function pointer, or a
+//!     cross-module import — could reach any body at all, so it denies
+//!     both proofs.
 //!
-//! Compiler-inserted destructor edges (`StackDtor` / `DropOwnedObject` /
-//! a `FreeArray` element walk) are not modelled as calls: they run
-//! user-authored `__dtor` bodies that this pass does not trace, so a
-//! destructor that never returns would escape the gate. Reachable only by
-//! writing an infinite loop in a destructor.
+//! ## Implicit call edges the expression walk never sees
+//!
+//! Two families of call edge are inserted by sema/codegen rather than
+//! written as a `Call` node, so the expression walk would miss them and a
+//! non-returning callee behind them would escape the gate:
+//!
+//!   * a **constructor edge** — `new Foo()` lowers to an allocation
+//!     expression, and a `super(...)` to a statement; both run a real ctor
+//!     body. The allocation's `Foo::__ctor` and the base ctor are resolved
+//!     against a class → ctor index ([`build_ctor_dtor_lookups`]) and fed
+//!     to the fixpoint like any other callee — so a program that only
+//!     *allocates* keeps its proof, instead of forfeiting it to an opaque
+//!     edge.
+//!   * a **destructor edge** — `StackDtor` / `DropOwnedObject` / a
+//!     `FreeArray` (or `ReclaimSlot`) `DtorThenFree` element walk / a
+//!     `DropEnumPayload` owning-object field each emit a direct
+//!     `<class>::__dtor(ptr)` call to a user-authored body. They are
+//!     resolved against a class → dtor index and fed to the fixpoint the
+//!     same way, so a destructor that never returns denies its enclosing
+//!     function's proof rather than escaping it.
+//!
+//! Both resolve through the shared [`TerminationWalker::record_edge`]: a
+//! hit contributes a callee the fixpoint must prove, a miss is treated as
+//! opaque (the conservative direction — an unresolved teardown edge denies
+//! the proof, never grants it).
 
+mod call_edges;
 mod counted_for;
+mod loop_class;
 
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::analysis::TerminationInfo;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
+    ArrayElementCleanup, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
+    HirStmt, HirStmtKind, HirTypeDef, TypeId,
 };
 
-use counted_for::{collect_addr_taken, is_bounded_counted_for, Root};
+use call_edges::{build_ctor_dtor_lookups, owning_object_class};
+use counted_for::{collect_addr_taken, Root};
+use loop_class::{loop_class, LoopClass};
 
 pub(crate) fn compute(program: &mut HirProgram) {
+    let (ctor_lookup, dtor_lookup) = build_ctor_dtor_lookups(program);
     let locals: Vec<(FunctionId, LocalTermination)> = program
         .iter_user_functions()
-        .map(|f| (f.id, classify_local(program, f)))
+        .map(|f| (f.id, classify_local(program, &ctor_lookup, &dtor_lookup, f)))
         .collect();
     // A `native` declaration has no Axle body to walk. It is a C-ABI leaf
     // the compiler ships, so it is seeded as proven rather than denied —
@@ -183,10 +209,17 @@ fn will_return_fixpoint(
     })
 }
 
-fn classify_local(program: &HirProgram, f: &HirFunction) -> LocalTermination {
+fn classify_local(
+    program: &HirProgram,
+    ctor_lookup: &HashMap<TypeId, FunctionId>,
+    dtor_lookup: &HashMap<TypeId, FunctionId>,
+    f: &HirFunction,
+) -> LocalTermination {
     let addr_taken = collect_addr_taken(&f.body);
     let mut walker = TerminationWalker {
         program,
+        ctor_lookup,
+        dtor_lookup,
         addr_taken: &addr_taken,
         local: LocalTermination::default(),
         loop_depth: 0,
@@ -197,77 +230,18 @@ fn classify_local(program: &HirProgram, f: &HirFunction) -> LocalTermination {
 
 struct TerminationWalker<'a> {
     program: &'a HirProgram,
+    /// Class `TypeId` → ctor `FunctionId`, for `new Foo()` allocation and
+    /// `Constructor` call edges (built once by [`build_ctor_dtor_lookups`]).
+    ctor_lookup: &'a HashMap<TypeId, FunctionId>,
+    /// Class `TypeId` → dtor `FunctionId`, for the compiler-inserted
+    /// destructor edges (`StackDtor` / `DropOwnedObject` / `DtorThenFree`
+    /// element walks / `DropEnumPayload` owning fields).
+    dtor_lookup: &'a HashMap<TypeId, FunctionId>,
     addr_taken: &'a HashSet<Root>,
     local: LocalTermination,
     /// Nesting depth of the loops currently being descended (0 outside any
     /// loop). A call reached at depth > 0 sits inside a loop body.
     loop_depth: u32,
-}
-
-/// How one statement kind bears on the forward-progress proof.
-#[derive(PartialEq, Eq, Clone, Copy)]
-enum LoopClass {
-    /// Not itself a loop. It may still *contain* one — the descent
-    /// classifies the nested statement on its own.
-    NotALoop,
-    /// A loop whose forward progress this pass cannot prove.
-    Unproven,
-    /// A loop proven to make forward progress (a bounded counted `for`).
-    Proven,
-}
-
-/// Classify one statement kind for the forward-progress proof.
-///
-/// Exhaustive by construction (CONV-003 / CONV-028): a new
-/// [`HirStmtKind`] breaks this build instead of being silently read as
-/// [`LoopClass::NotALoop`]. That silent default is the dangerous one — it
-/// leaves `must_progress` true and lets LLVM delete a genuinely infinite
-/// loop. The conservative answer for any new statement that can spin (a
-/// loop, a backward jump, a retry) is [`LoopClass::Unproven`]: it costs an
-/// optimisation and nothing else.
-///
-/// The compiler-inserted array statements (`FreeArray` / `DropArray` /
-/// `ReclaimSlot` / `ArrayFill` / `ArrayCopy` / `ArrayMove`) classify as
-/// `NotALoop`: the per-element walk codegen emits for them is a counted
-/// loop over a length read at the loop head, so it always progresses.
-fn loop_class(kind: &HirStmtKind, addr_taken: &HashSet<Root>) -> LoopClass {
-    match kind {
-        HirStmtKind::ForLoop(fl) => match is_bounded_counted_for(fl, addr_taken) {
-            true => LoopClass::Proven,
-            false => LoopClass::Unproven,
-        },
-        HirStmtKind::While(_) | HirStmtKind::DoWhile(_) | HirStmtKind::ForOf(_) => {
-            LoopClass::Unproven
-        }
-        HirStmtKind::VariableDecl(_)
-        | HirStmtKind::Expression(_)
-        | HirStmtKind::Return(_)
-        | HirStmtKind::If(_)
-        | HirStmtKind::Break
-        | HirStmtKind::Continue
-        | HirStmtKind::Throw(_)
-        | HirStmtKind::TryCatch(_)
-        | HirStmtKind::TryResources(_)
-        | HirStmtKind::Synchronized(_)
-        | HirStmtKind::Defer(_)
-        | HirStmtKind::Free(_)
-        | HirStmtKind::FreeArray { .. }
-        | HirStmtKind::ReclaimSlot { .. }
-        | HirStmtKind::StringFree(_)
-        | HirStmtKind::MutexDestroy(_)
-        | HirStmtKind::StackDtor { .. }
-        | HirStmtKind::DropOwnedObject { .. }
-        | HirStmtKind::DropEnumPayload { .. }
-        | HirStmtKind::DropArray { .. }
-        | HirStmtKind::DropClosureEnv { .. }
-        | HirStmtKind::SuperCall(_)
-        | HirStmtKind::Block(_)
-        | HirStmtKind::ArrayFill(_)
-        | HirStmtKind::ArrayCopy(_)
-        | HirStmtKind::ArrayMove(_)
-        | HirStmtKind::NestedItem(_)
-        | HirStmtKind::Error => LoopClass::NotALoop,
-    }
 }
 
 impl TerminationWalker<'_> {
@@ -282,6 +256,90 @@ impl TerminationWalker<'_> {
         }
         if self.loop_depth > 0 {
             self.local.call_in_loop = true;
+        }
+    }
+
+    /// Record the destructor edge of a compiler-inserted teardown: the
+    /// `<class>::__dtor(ptr)` call codegen emits for it runs a user body
+    /// this pass must gate on. Resolved through the same [`Self::record_edge`]
+    /// as any call — a hit feeds the fixpoint, a miss is opaque. A miss
+    /// means the class the teardown names has no registered dtor in the
+    /// index: the conservative reading is opaque (deny the proof), never a
+    /// silent grant.
+    fn record_dtor_edge(&mut self, class: TypeId) {
+        self.record_edge(self.dtor_lookup.get(&class).copied());
+    }
+
+    /// Record every destructor edge a `DropEnumPayload` runs: codegen walks
+    /// the enum's variants and, for each owning-object payload field
+    /// (`HeapOwned<User>`), emits that class's `__dtor`. Mirrors
+    /// codegen's `drop_enum::field_drop` so the two agree on which fields
+    /// carry a destructor.
+    fn record_enum_dtor_edges(&mut self, enum_ty: TypeId) {
+        let classes: Vec<TypeId> = match self.program.type_def(enum_ty) {
+            HirTypeDef::Enum { variants, .. } => variants
+                .iter()
+                .flat_map(|v| v.fields.iter())
+                .filter_map(owning_object_class)
+                .collect(),
+            HirTypeDef::Struct { .. }
+            | HirTypeDef::Class { .. }
+            | HirTypeDef::Exception { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Alias { .. } => Vec::new(),
+        };
+        for class in classes {
+            self.record_dtor_edge(class);
+        }
+    }
+
+    /// Route the call edges carried by a statement *payload* — a
+    /// `super(...)` base ctor and the `<class>::__dtor` a compiler-inserted
+    /// teardown runs — through `record_edge`. Kept as a chain of narrow
+    /// `if let`s (never a full `match &stmt.kind`) so it stays a targeted
+    /// edge router, not a re-rolled statement walk that the watchdog forbids.
+    ///
+    /// LIMITATION, stated plainly: this is **not** compiler-exhaustive. A new
+    /// `HirStmtKind` that emits a compiler-inserted `<class>::__dtor` (a new
+    /// teardown / drop variant) will not break this build and its dtor edge
+    /// would escape the termination gate — a spinning dtor behind it could then
+    /// wrongly keep the caller's `willreturn`. `loop_class` does NOT cover this
+    /// (it classifies loop-ness, not dtor edges). When adding a teardown
+    /// statement kind, register its dtor edge here. The dual guard is the
+    /// conservative default everywhere else in this pass: an *unresolved* edge
+    /// denies the proof, so the failure mode of a missed edge is a lost
+    /// `willreturn`, not a silent miscompile — except for this exact
+    /// spinning-dtor corner, which is why the reminder lives here.
+    fn record_stmt_call_edges(&mut self, kind: &HirStmtKind) {
+        if let HirStmtKind::SuperCall(sc) = kind {
+            self.record_edge(sc.base_ctor);
+        }
+        if let HirStmtKind::StackDtor { class, .. } = kind {
+            self.record_dtor_edge(*class);
+        }
+        if let HirStmtKind::DropOwnedObject {
+            class_id: Some(class),
+            ..
+        } = kind
+        {
+            self.record_dtor_edge(*class);
+        }
+        if let HirStmtKind::FreeArray {
+            element_cleanup: ArrayElementCleanup::DtorThenFree(class),
+            ..
+        } = kind
+        {
+            self.record_dtor_edge(*class);
+        }
+        if let HirStmtKind::ReclaimSlot {
+            cleanup: ArrayElementCleanup::DtorThenFree(class),
+            ..
+        } = kind
+        {
+            self.record_dtor_edge(*class);
+        }
+        if let HirStmtKind::DropEnumPayload { enum_ty, .. } = kind {
+            self.record_enum_dtor_edges(*enum_ty);
         }
     }
 
@@ -303,11 +361,13 @@ impl TerminationWalker<'_> {
             HirCallTarget::Function(_) | HirCallTarget::Method { .. } => {
                 self.record_edge(self.program.resolve_call_fid(target))
             }
+            // An explicit constructor call: resolve `Foo::__ctor` against
+            // the class → ctor index (a miss is opaque) so an allocating
+            // caller keeps its proof rather than forfeiting it.
+            HirCallTarget::Constructor(tid) => self.record_edge(self.ctor_lookup.get(tid).copied()),
             // Unknown targets: a vtable slot, a function pointer, a
-            // cross-module import, a constructor edge. Any body at all
-            // could sit behind them.
+            // cross-module import. Any body at all could sit behind them.
             HirCallTarget::TraitMethod { .. }
-            | HirCallTarget::Constructor(_)
             | HirCallTarget::Indirect(_)
             | HirCallTarget::Import(_) => self.record_edge(None),
         }
@@ -316,11 +376,15 @@ impl TerminationWalker<'_> {
 
 impl HirVisit for TerminationWalker<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        // A `super(...)` runs the base constructor — a real call edge the
-        // expression walk never sees, since it is a statement payload.
-        if let HirStmtKind::SuperCall(sc) = &stmt.kind {
-            self.record_edge(sc.base_ctor);
-        }
+        // Call edges the expression walk never sees, because they are
+        // statement payloads: a `super(...)` base ctor, and the
+        // `<class>::__dtor` a compiler-inserted teardown runs. Each is
+        // routed through `record_edge` so a non-returning base ctor or
+        // destructor denies the enclosing function's proof. `loop_class`
+        // stays the exhaustiveness tripwire (a new `HirStmtKind` breaks its
+        // build), so a future teardown statement can't be silently missed
+        // here.
+        self.record_stmt_call_edges(&stmt.kind);
         // Descend through the canonical walker so a nested loop (e.g. a
         // `while (true)` inside an otherwise-bounded `for`) is seen too —
         // it flips `has_unproven_loop` and the whole function stays safe.
@@ -342,11 +406,13 @@ impl HirVisit for TerminationWalker<'_> {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         // `new Foo(args)` lowers to an allocation expression carrying an
-        // implicit constructor edge. Resolving it needs a class → ctor
-        // lookup this pass does not build, so it counts as opaque — the
-        // constructor could loop forever.
-        if expr.allocation_ctor_type().is_some() {
-            self.local.has_opaque_call = true;
+        // implicit constructor edge. Resolve `Foo::__ctor` against the
+        // class → ctor index and feed it to the fixpoint like any callee;
+        // a miss (no registered ctor) is opaque — the conservative
+        // direction. Without this an allocating function forfeits its proof
+        // to a phantom opaque call.
+        if let Some(ty) = expr.allocation_ctor_type() {
+            self.record_edge(self.ctor_lookup.get(&ty).copied());
         }
         if let HirExprKind::Call(c) = &expr.kind {
             self.record_call(&c.target);

@@ -220,6 +220,10 @@ pub const LL_SAFE_VAL: &str = "safe.val";
 
 // ── String ───────────────────────────────────────────────────────────────────
 pub const LL_STR_CONCAT: &str = "str.concat";
+/// Variadic string-concat (`axle_string_concat_n`): the `[N x ptr]` parts
+/// array alloca and the runtime call producing the joined owned string.
+pub const LL_STR_CONCAT_N_PARTS: &str = "str.concat.parts";
+pub const LL_STR_CONCAT_N_CALL: &str = "str.concat.n";
 
 // ── Control flow ─────────────────────────────────────────────────────────────
 pub const LL_IF_THEN: &str = "if.then";
@@ -535,6 +539,12 @@ pub fn ll_tuple_field(i: usize) -> String {
 
 pub fn ll_array_elem(i: usize) -> String {
     format!("a.{}", i)
+}
+
+/// Per-slot label for the `i`-th part stored into the variadic string-concat
+/// parts array (`axle_string_concat_n`).
+pub fn ll_str_concat_part(i: usize) -> String {
+    format!("str.concat.part.{}", i)
 }
 
 pub fn ll_field_gep(i: u32) -> String {

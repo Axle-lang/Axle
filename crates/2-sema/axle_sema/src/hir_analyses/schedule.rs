@@ -68,6 +68,19 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         analysis!("cold_fn", cold_fn::run, flips = cold_fn),
         // Per-fn arena usage — drives `emit_arena_reset_if_used`.
         analysis!("arena_usage", arena_usage::compute, flips = arena_usage),
+        // Per-fn call-graph `nofree` — raises `no_free` on every user
+        // function whose transitive callees never free. Reads `purity`'s
+        // native whitelist (a proven-nofree native callee is safe) and
+        // `arena_usage`'s `uses_arena` (an arena reset frees), so it runs
+        // after both. `arena_usage` is a *correctness* dependency (a function
+        // whose `uses_arena` was not stamped would miss its arena-reset free
+        // and be stamped `nofree` → LLVM hoists a load across the reset → UAF),
+        // so it is encoded in `requires` and enforced by `Schedule::try_new` in
+        // every build profile, not left to the pinned-order test alone. No
+        // `AnalysesRun` bit — it only ever *adds* a `nofree` to `purity`, so an
+        // un-run pass leaves the strict body-local classification untouched
+        // (correct, just less hoisting), like `div_guard` / `range`.
+        analysis!("nofree", nofree::run, requires = &["purity", "arena_usage"]),
         // Per-ctor "all fields initialised" — drives the
         // skip-pre-ctor-memset optimisation. (FFI-string ownership runs
         // earlier, before async lowering; see `orchestrate`.)
@@ -266,6 +279,7 @@ mod tests {
         "termination",
         "cold_fn",
         "arena_usage",
+        "nofree",
         "ctor_init",
         "zero_init",
         "loop_shape",

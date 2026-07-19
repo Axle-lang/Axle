@@ -3,7 +3,8 @@
 //! ## Surface
 //!
 //! ```text
-//!   axle_coro_create(resume, frame, size, str_offs, n, res_owns_str) -> i64  register a machine
+//!   axle_coro_create(resume, frame, size, str_offs, n,
+//!                     result_kind, result_dtor)      -> i64  register a machine
 //!   axle_coro_await(handle)                -> i64   drive the loop until done
 //!   axle_future_is_done(handle)            -> bool  non-driving readiness peek
 //!   axle_future_wait_for(handle, ms)       -> bool  drive with a deadline
@@ -59,6 +60,9 @@ pub use consume::{axle_coro_await, axle_future_cancel, axle_future_wait_for};
 
 use crate::task_table::TaskEntry;
 use crate::thread::{next_handle, tasks};
+use axle_common::abi::{
+    ASYNC_RESULT_DROP_OWNED, ASYNC_RESULT_DROP_SHARED, ASYNC_RESULT_DROP_STRING,
+};
 use axle_common::lang::exception_name as exception_class_name;
 use std::time::{Duration, Instant};
 
@@ -66,12 +70,22 @@ use std::time::{Duration, Instant};
 /// until some `await` enters the event loop — once it does, every registered
 /// machine advances.
 ///
+/// `result_kind` is one of the `axle_common::abi::ASYNC_RESULT_DROP_*`
+/// discriminants codegen stamps from the async fn's logical return type
+/// (`coro_create.rs::result_drop_descriptor`); `result_dtor` is the resolved
+/// class destructor for the `SHARED`/`OWNED` kinds (null when the class has
+/// none, or the kind doesn't use one). Together they become the [`ResultDrop`]
+/// [`axle_future_cancel`] runs on a resolved-but-uncancelled result — see
+/// [`crate::coro::types::ResultDrop`].
+///
 /// # Safety
 ///
 /// `resume` must be a valid state-machine function for the lifetime of the
 /// handle; `frame` must point at a [`crate::thread::axle_spawn_args_alloc`]
 /// allocation of `frame_size` bytes whose word 0 is the state field.
-/// Ownership of the frame transfers to the runtime.
+/// Ownership of the frame transfers to the runtime. `result_dtor`, when
+/// non-null, must be a valid `extern "C" fn(*mut u8)` for the process
+/// lifetime — codegen only ever passes a resolved class `__dtor` or null.
 #[no_mangle]
 pub unsafe extern "C" fn axle_coro_create(
     resume: extern "C" fn(*mut u8) -> i64,
@@ -79,7 +93,8 @@ pub unsafe extern "C" fn axle_coro_create(
     frame_size: i64,
     owned_str_offsets: *const i64,
     owned_str_count: i64,
-    result_owns_string: i64,
+    result_kind: i64,
+    result_dtor: Option<extern "C" fn(*mut u8)>,
 ) -> i64 {
     // The scheduler reads word 0 of the frame (`*(frame as *const i64)`,
     // the `__state` field) on every resume. That read is only in-bounds
@@ -95,6 +110,15 @@ pub unsafe extern "C" fn axle_coro_create(
         );
         return 0;
     }
+    let result_drop = if result_kind == ASYNC_RESULT_DROP_STRING {
+        types::ResultDrop::String
+    } else if result_kind == ASYNC_RESULT_DROP_SHARED {
+        types::ResultDrop::Shared(result_dtor)
+    } else if result_kind == ASYNC_RESULT_DROP_OWNED {
+        types::ResultDrop::Owned(result_dtor)
+    } else {
+        types::ResultDrop::None
+    };
     let id = next_handle();
     tasks().lock().insert_coro(
         id,
@@ -104,7 +128,7 @@ pub unsafe extern "C" fn axle_coro_create(
             frame_size,
             owned_str_offsets,
             owned_str_count,
-            result_owns_string: result_owns_string != 0,
+            result_drop,
             running: false,
             blocked_on: None,
         },
@@ -173,6 +197,25 @@ mod tests {
     use super::*;
     use crate::thread::axle_spawn_args_alloc;
     use axle_common::abi::{ASYNC_STATE_DONE, ASYNC_STATE_START};
+    use std::sync::Mutex;
+
+    /// Serialises every test that drives the process-global task table.
+    /// `cargo test` runs a crate's tests in parallel by default, but the
+    /// IO-reactor and the scheduler share one global table (`thread::tasks()`),
+    /// so a concurrent `advance_io_round` in one test can poll a pollable
+    /// registered by another — a low-probability cross-test flake. Each test
+    /// holds this lock for its whole body. A poisoned lock (a panicking test
+    /// still released the table) is recovered so a single failure does not
+    /// cascade into every sibling.
+    static TEST_MUTEX: Mutex<()> = Mutex::new(());
+
+    /// Take the serialisation lock for the duration of a reactor test,
+    /// recovering the guard even if a prior test poisoned it.
+    fn serialize() -> std::sync::MutexGuard<'static, ()> {
+        TEST_MUTEX
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 
     extern "C" fn guarded_resume(frame: *mut u8) -> i64 {
         unsafe {
@@ -212,11 +255,20 @@ mod tests {
 
     #[test]
     fn test_scheduler_interleaves_coroutine_dependency() {
+        let _guard = serialize();
         unsafe {
-            let dep = axle_coro_create(one_state_resume, fresh_frame(1), 8, std::ptr::null(), 0, 0);
+            let dep = axle_coro_create(
+                one_state_resume,
+                fresh_frame(1),
+                8,
+                std::ptr::null(),
+                0,
+                0,
+                None,
+            );
             let frame = fresh_frame(3);
             *(frame as *mut i64).add(2) = dep;
-            let outer = axle_coro_create(guarded_resume, frame, 24, std::ptr::null(), 0, 0);
+            let outer = axle_coro_create(guarded_resume, frame, 24, std::ptr::null(), 0, 0, None);
             assert_eq!(axle_coro_await(outer), 42);
         }
     }
@@ -224,6 +276,7 @@ mod tests {
     #[test]
     fn test_timer_resolves_and_loop_parks_until_deadline() {
         use std::time::Duration;
+        let _guard = serialize();
         unsafe {
             let t = axle_timer_create(15);
             let started = std::time::Instant::now();
@@ -237,6 +290,7 @@ mod tests {
     #[test]
     fn test_many_timers_share_one_thread_concurrently() {
         use std::time::Duration;
+        let _guard = serialize();
         unsafe {
             let started = std::time::Instant::now();
             let handles: Vec<i64> = (0..1000).map(|_| axle_timer_create(20)).collect();
@@ -249,6 +303,7 @@ mod tests {
 
     #[test]
     fn test_wait_for_deadline_then_cancel() {
+        let _guard = serialize();
         unsafe {
             let t = axle_timer_create(10_000);
             assert!(!axle_future_wait_for(t, 10));
@@ -261,6 +316,7 @@ mod tests {
 
     #[test]
     fn test_wait_for_resolves_within_deadline() {
+        let _guard = serialize();
         unsafe {
             let t = axle_timer_create(5);
             assert!(axle_future_wait_for(t, 1000));
@@ -270,6 +326,7 @@ mod tests {
 
     #[test]
     fn test_completed_with_exception_restashes_on_consume() {
+        let _guard = serialize();
         extern "C" fn throwing(frame: *mut u8) -> i64 {
             unsafe {
                 *(frame as *mut i64) = ASYNC_STATE_DONE;
@@ -281,7 +338,7 @@ mod tests {
             0
         }
         unsafe {
-            let h = axle_coro_create(throwing, fresh_frame(1), 8, std::ptr::null(), 0, 0);
+            let h = axle_coro_create(throwing, fresh_frame(1), 8, std::ptr::null(), 0, 0, None);
             assert_eq!(axle_coro_await(h), 0);
             assert!(crate::exception::axle_has_exception());
             crate::exception::axle_take_exception();
@@ -290,6 +347,7 @@ mod tests {
 
     #[test]
     fn test_wrong_verb_both_directions_preserve_the_entry() {
+        let _guard = serialize();
         extern "C" fn worker(_: *mut u8) -> i64 {
             5
         }
@@ -300,7 +358,15 @@ mod tests {
             crate::exception::axle_take_exception();
             assert_eq!(crate::thread::axle_thread_await(t), 5);
 
-            let c = axle_coro_create(one_state_resume, fresh_frame(1), 8, std::ptr::null(), 0, 0);
+            let c = axle_coro_create(
+                one_state_resume,
+                fresh_frame(1),
+                8,
+                std::ptr::null(),
+                0,
+                0,
+                None,
+            );
             assert_eq!(crate::thread::axle_thread_await(c), 0);
             assert!(crate::exception::axle_has_exception());
             crate::exception::axle_take_exception();
@@ -310,8 +376,17 @@ mod tests {
 
     #[test]
     fn test_double_await_raises_illegal_state() {
+        let _guard = serialize();
         unsafe {
-            let c = axle_coro_create(one_state_resume, fresh_frame(1), 8, std::ptr::null(), 0, 0);
+            let c = axle_coro_create(
+                one_state_resume,
+                fresh_frame(1),
+                8,
+                std::ptr::null(),
+                0,
+                0,
+                None,
+            );
             assert_eq!(axle_coro_await(c), 1);
             assert_eq!(axle_coro_await(c), 0);
             assert!(crate::exception::axle_has_exception());
@@ -321,6 +396,7 @@ mod tests {
 
     #[test]
     fn test_io_pollable_completes_through_the_loop() {
+        let _guard = serialize();
         struct TwoStep(u32);
         impl IoPollable for TwoStep {
             fn interest(&self) -> PollInterest {
@@ -347,6 +423,7 @@ mod tests {
 
     #[test]
     fn test_offload_is_awaited_not_joined() {
+        let _guard = serialize();
         unsafe {
             let h = register_offload(|| OffloadOutcome::ok(123));
             assert_eq!(axle_coro_await(h), 123);
@@ -365,11 +442,12 @@ mod tests {
         // scheduler would read word 0 out of bounds on resume. `create`
         // must reject it by raising IllegalState and returning the
         // never-spawned sentinel (0), never registering the machine.
+        let _guard = serialize();
         unsafe {
             let frame = axle_spawn_args_alloc(8);
             // Declare a sub-word frame_size even though the allocation is
             // larger — the descriptor's size is what the scheduler trusts.
-            let h = axle_coro_create(one_state_resume, frame, 4, std::ptr::null(), 0, 0);
+            let h = axle_coro_create(one_state_resume, frame, 4, std::ptr::null(), 0, 0, None);
             assert_eq!(h, 0, "undersized frame must not yield a real handle");
             assert!(crate::exception::axle_has_exception());
             crate::exception::axle_take_exception();
@@ -380,8 +458,17 @@ mod tests {
 
     #[test]
     fn test_is_done_never_drives_a_live_coroutine() {
+        let _guard = serialize();
         unsafe {
-            let h = axle_coro_create(one_state_resume, fresh_frame(1), 8, std::ptr::null(), 0, 0);
+            let h = axle_coro_create(
+                one_state_resume,
+                fresh_frame(1),
+                8,
+                std::ptr::null(),
+                0,
+                0,
+                None,
+            );
             assert!(!axle_future_is_done(h));
             assert_eq!(axle_coro_await(h), 1);
         }
@@ -389,15 +476,18 @@ mod tests {
 
     #[test]
     fn test_cancel_frees_a_resolved_future_string_result() {
+        let _guard = serialize();
         // A resolved `Future<string>` cancelled (not awaited) must free its
         // result buffer, or it leaks. Park a real owned string as a `Done`
-        // with `result_owns_string = true`, cancel it, and confirm the entry
-        // is removed and a second cancel is a harmless no-op (no double-free —
-        // which would abort). A `Done` NOT marked owns-string must NOT touch
-        // its `i64` result (it is a plain value there).
+        // with `ResultDrop::String`, cancel it, and confirm the entry is
+        // removed and a second cancel is a harmless no-op (no double-free —
+        // which would abort). A plain `ResultDrop::None` `Done` must NOT
+        // touch its `i64` result (it is a plain value there).
         let raw = crate::marshal::AxleString::from_rust("cancel me".to_string()).into_raw_i64();
         let id = crate::thread::next_handle();
-        tasks().lock().insert_done(id, raw, None, true);
+        tasks()
+            .lock()
+            .insert_done(id, raw, None, types::ResultDrop::String);
         unsafe { axle_future_cancel(id) };
         assert!(
             tasks().lock().get(&id).is_none(),
@@ -406,10 +496,90 @@ mod tests {
         // Second cancel: entry gone → no free, no double-free.
         unsafe { axle_future_cancel(id) };
 
-        // A plain-i64 Done (owns-string false) is untouched by cancel.
+        // A plain-i64 Done (`ResultDrop::None`) is untouched by cancel.
         let plain = crate::thread::next_handle();
-        tasks().lock().insert_done(plain, 12345, None, false);
+        tasks()
+            .lock()
+            .insert_done(plain, 12345, None, types::ResultDrop::None);
         unsafe { axle_future_cancel(plain) };
         assert!(tasks().lock().get(&plain).is_none());
+    }
+
+    /// A resolved `Future<Shared<T>>` cancelled (not awaited) must release
+    /// its strong reference exactly once, generalising the string case above
+    /// to `ResultDrop::Shared`. Verified without reading freed memory: an
+    /// extra `axle_refcount_increment` before parking the `Done` entry keeps
+    /// the block alive across cancel's single decrement, so the count after
+    /// cancel must read back as "one decrement short of the last drop" (the
+    /// final manual decrement below returns `1`, the last-strong sentinel) —
+    /// which only holds if cancel decremented exactly once. Before this fix
+    /// `axle_future_cancel`'s `Done` branch matched nothing for a
+    /// non-string result and left the count at 2, so the closing assertion
+    /// would see `0` (not last) and fail.
+    #[test]
+    fn test_cancel_frees_a_resolved_future_shared_result() {
+        let _guard = serialize();
+        let ptr = crate::refcount::axle_shared_alloc(8);
+        assert!(!ptr.is_null());
+        crate::refcount::axle_refcount_increment(ptr);
+        let id = crate::thread::next_handle();
+        tasks()
+            .lock()
+            .insert_done(id, ptr as i64, None, types::ResultDrop::Shared(None));
+        unsafe { axle_future_cancel(id) };
+        assert!(
+            tasks().lock().get(&id).is_none(),
+            "cancel must remove the Done entry"
+        );
+        // This thread's own extra strong ref (the `axle_refcount_increment`
+        // above) is released here; `1` proves this is the LAST strong drop —
+        // i.e. cancel's release already consumed the other one.
+        assert_eq!(
+            crate::refcount::axle_refcount_decrement(ptr),
+            1,
+            "cancel must have released exactly one strong reference"
+        );
+        crate::refcount::axle_shared_free(ptr);
+    }
+
+    static OWNED_RESULT_DTOR_CALLED: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+
+    extern "C" fn owned_result_dtor(_ptr: *mut u8) {
+        OWNED_RESULT_DTOR_CALLED.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// A resolved `Future<T>` (a plain owned class, not `Shared<T>`)
+    /// cancelled before being awaited must run the class destructor then
+    /// release the allocation, generalising the string case to
+    /// `ResultDrop::Owned`. A real `libc::malloc` allocation stands in for
+    /// the class instance (the exact shape `ResultDrop::Owned` releases);
+    /// the destructor is a real function pointer that flips a flag, so the
+    /// test observes the release without touching freed memory.
+    #[test]
+    fn test_cancel_frees_a_resolved_future_owned_result_and_runs_dtor() {
+        let _guard = serialize();
+        OWNED_RESULT_DTOR_CALLED.store(false, std::sync::atomic::Ordering::SeqCst);
+        // SAFETY: a plain 8-byte allocation, freed by `ResultDrop::Owned`'s
+        // `libc::free` inside `axle_future_cancel` below — never touched
+        // again after that.
+        let ptr = unsafe { libc::malloc(8) };
+        assert!(!ptr.is_null());
+        let id = crate::thread::next_handle();
+        tasks().lock().insert_done(
+            id,
+            ptr as i64,
+            None,
+            types::ResultDrop::Owned(Some(owned_result_dtor)),
+        );
+        unsafe { axle_future_cancel(id) };
+        assert!(
+            tasks().lock().get(&id).is_none(),
+            "cancel must remove the Done entry"
+        );
+        assert!(
+            OWNED_RESULT_DTOR_CALLED.load(std::sync::atomic::Ordering::SeqCst),
+            "cancel of a resolved Future<T> (owned object) must run the class destructor"
+        );
     }
 }

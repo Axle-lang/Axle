@@ -57,10 +57,12 @@ pub(crate) enum TaskEntry {
     Done {
         result: i64,
         exception: Option<crate::coro::StashedException>,
-        /// `true` when `result` is an owned `AxleString` pointer
-        /// (`Future<string>`). `axle_future_cancel` frees it; a normal
-        /// `await` consumes it. `false` on the exception path (no result).
-        result_owns_string: bool,
+        /// How `result` must be released — see
+        /// [`crate::coro::types::ResultDrop`]. `axle_future_cancel` releases
+        /// it; a normal `await` consumes it instead. `ResultDrop::None` on
+        /// the exception path (no result) and on every kind not yet
+        /// classified this way.
+        result_drop: crate::coro::types::ResultDrop,
     },
     /// Timer future from [`crate::coro::axle_timer_create`] — resolves once
     /// the deadline passes; the event loop parks until the nearest one when
@@ -121,8 +123,8 @@ pub(crate) struct RunnableCoro {
     pub(crate) owned_str_offsets: *const i64,
     pub(crate) owned_str_count: i64,
     /// Carried so the scheduler can stamp it on the completed `Done` entry
-    /// (see [`crate::coro::CoroTask::result_owns_string`]).
-    pub(crate) result_owns_string: bool,
+    /// (see [`crate::coro::types::ResultDrop`]).
+    pub(crate) result_drop: crate::coro::types::ResultDrop,
 }
 
 #[derive(Default)]
@@ -203,14 +205,14 @@ impl TaskTable {
         handle: i64,
         result: i64,
         exception: Option<crate::coro::StashedException>,
-        result_owns_string: bool,
+        result_drop: crate::coro::types::ResultDrop,
     ) {
         self.map.insert(
             handle,
             TaskEntry::Done {
                 result,
                 exception,
-                result_owns_string,
+                result_drop,
             },
         );
         self.wake_waiters(handle);
@@ -273,7 +275,7 @@ impl TaskTable {
                         frame_size: c.frame_size,
                         owned_str_offsets: c.owned_str_offsets,
                         owned_str_count: c.owned_str_count,
-                        result_owns_string: c.result_owns_string,
+                        result_drop: c.result_drop,
                     })
                 }
                 _ => None,

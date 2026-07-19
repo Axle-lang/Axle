@@ -76,6 +76,25 @@ impl SemanticError {
         )
     }
 
+    /// E0035 — a dependency crate declares a `pub` top-level global (a
+    /// `const` or a type-first variable). The cross-crate export table
+    /// carries only functions and types, so a public global has no export
+    /// representation: a dependent's `use dep::<name>` would otherwise
+    /// resolve to "no such item" (the misleading E0027). Named at the
+    /// declaration site so the real limitation — not a phantom typo — is
+    /// what the user reads.
+    pub fn cross_crate_pub_global_unsupported(name: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0035,
+            format!("public global `{name}` cannot be exported across crates"),
+            span,
+            format!(
+                "a public global is not a cross-crate item — expose `{name}` \
+                 through a `pub fn` accessor, or keep it private to this crate"
+            ),
+        )
+    }
+
     def_error!(duplicate_declaration(name: &str) = E0003, "Duplicate declaration: {name}");
     def_error!(
         duplicate_variable_in_scope(name: &str) = E0003,

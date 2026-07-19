@@ -49,17 +49,25 @@ store i64 0, ptr %frame                          ; __state = START (word 0)
 store i32 %arg0, ptr (gep %frame, 1)             ; params → fields 1..=N
 %fut = call i64 @axle_coro_create(ptr @f, ptr %frame, i64 sizeof,
                                   ptr %str_offsets, i64 %str_count,
-                                  i64 %result_owns_string)
+                                  i64 %result_kind, ptr %result_dtor)
 ```
 
 `axle_coro_create(resume, frame, frame_size, owned_str_offsets,
-owned_str_count, result_owns_string)` takes the resume fn, the owned
+owned_str_count, result_kind, result_dtor)` takes the resume fn, the owned
 frame, its byte size, and a `(i64* offsets, i64 count)` table of the
 frame field offsets that hold owned `string` values — the runtime frees
-those at `Done`-cleanup. The trailing `result_owns_string: i64` (set when
-the `async fn`'s return type is `String`) tells the runtime whether a
-resolved-but-cancelled `Future<string>`'s payload must itself be freed on
-teardown.
+those at `Done`-cleanup. The trailing `(result_kind, result_dtor)` pair,
+built by `coro_create.rs::result_drop_descriptor` from the `async fn`'s
+logical return type, tells the runtime how to release a
+resolved-but-cancelled `Future<T>`'s payload on teardown: `result_kind` is
+one of the `axle_common::abi::ASYNC_RESULT_DROP_*` discriminants (`NONE` —
+a plain scalar or a shape not yet covered; `STRING` — `axle_string_free`;
+`SHARED` — `axle_refcount_decrement` then, on the last strong drop, the
+class destructor and `axle_shared_free`; `OWNED` — the class destructor
+then `libc::free`), and `result_dtor` is the resolved class `__dtor`
+function pointer for the `SHARED`/`OWNED` kinds (`ptr_ty.const_null()`
+when the class has none, or the kind doesn't use one). The runtime never
+re-derives the kind — see `axle_runtime::concurrency::coro::types::ResultDrop`.
 The offset table is emitted as a constant global named via
 `labels::ll_frame_owned_str_offsets(resume_fid)`. The frame layout
 (word-0 `__state`, then params, locals, pend slots) is sema's contract

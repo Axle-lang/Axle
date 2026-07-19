@@ -23,7 +23,7 @@ enum ResumeOutcome {
     Done {
         result: i64,
         exception: Option<StashedException>,
-        result_owns_string: bool,
+        result_drop: crate::coro::types::ResultDrop,
     },
     /// The machine yielded without finishing: `park_dep` is the dependency
     /// the re-entry guard found pending (`0` = none, stays runnable).
@@ -78,7 +78,7 @@ pub(crate) fn run_one_round() -> bool {
                 frame_size,
                 owned_str_offsets,
                 owned_str_count,
-                result_owns_string,
+                result_drop,
             } = coro;
             // SAFETY: word 0 of a live frame is the `__state` i64 — the
             // layout contract every resume function upholds.
@@ -131,7 +131,7 @@ pub(crate) fn run_one_round() -> bool {
                     ResumeOutcome::Done {
                         result: 0,
                         exception: Some(exc),
-                        result_owns_string: false,
+                        result_drop: crate::coro::types::ResultDrop::None,
                     },
                 ));
                 progressed = true;
@@ -151,7 +151,7 @@ pub(crate) fn run_one_round() -> bool {
                     ResumeOutcome::Done {
                         result: r,
                         exception: None,
-                        result_owns_string,
+                        result_drop,
                     },
                 ));
                 progressed = true;
@@ -175,9 +175,9 @@ pub(crate) fn run_one_round() -> bool {
                 ResumeOutcome::Done {
                     result,
                     exception,
-                    result_owns_string,
+                    result_drop,
                 } => {
-                    table.insert_done(id, result, exception, result_owns_string);
+                    table.insert_done(id, result, exception, result_drop);
                 }
                 ResumeOutcome::Yielded { park_dep } => {
                     // Park on the dependency the re-entry guard found pending, or

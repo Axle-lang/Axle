@@ -38,8 +38,8 @@ pub(super) fn try_consume(handle: i64) -> Consume {
     match map.get(&handle) {
         Some(TaskEntry::Done { .. }) => {
             // `await` consumes `result` — ownership transfers to the caller,
-            // which frees it. `result_owns_string` only matters on the
-            // *cancel* path (`axle_future_cancel`), so ignore it here.
+            // which frees it. `result_drop` only matters on the *cancel*
+            // path (`axle_future_cancel`), so ignore it here.
             let Some(TaskEntry::Done {
                 result, exception, ..
             }) = map.remove(&handle)
@@ -183,9 +183,9 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
     // Lock released. A removed `Coro` frees its frame here; a dropped `Io`
     // releases its resources through its own `Drop`, a detached offload runs
     // on with nobody to consume it — all handled by `removed` going out of
-    // scope. A `Done` whose result is an owned string (`Future<string>`) is
-    // the one payload with no `Drop`: `await` would have consumed it, but
-    // `cancel` discards it, so free the buffer here or it leaks.
+    // scope. A `Done` result is the one payload with no `Drop`: `await`
+    // would have consumed it, but `cancel` discards it instead, so its
+    // `ResultDrop` releases it here or it leaks.
     match removed {
         Some(TaskEntry::Coro(c)) => crate::thread::teardown_coro_frame(
             c.frame,
@@ -195,16 +195,15 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
         ),
         Some(TaskEntry::Done {
             result,
-            result_owns_string: true,
+            result_drop,
             ..
         }) => {
-            // SAFETY: `result` is the owned `AxleString` pointer the resume
-            // fn returned for a resolved `Future<string>`; `axle_string_free`
-            // is null-safe and header-aware. The entry was removed under the
-            // lock, so this frees exactly once.
-            unsafe {
-                crate::marshal::axle_string_free(result as *const std::os::raw::c_char);
-            }
+            // SAFETY: the entry was removed from the table under the lock
+            // just above, so this is the only call that will ever observe
+            // `result` — no `await` and no second `cancel` can race it.
+            // `ResultDrop::release` no-ops on `ResultDrop::None` (a plain
+            // value, or a result kind not yet classified this way).
+            unsafe { result_drop.release(result) };
         }
         _ => {}
     }
@@ -293,7 +292,9 @@ mod tests {
         // removes it, so a second attempt on the same handle sees Missing
         // — the double-consume detection the awaiter's `catch` depends on.
         let id = next_handle();
-        tasks().lock().insert_done(id, 5, None, false);
+        tasks()
+            .lock()
+            .insert_done(id, 5, None, crate::coro::types::ResultDrop::None);
         assert!(matches!(try_consume(id), Consume::Value(5)));
         assert!(matches!(try_consume(id), Consume::Missing));
     }

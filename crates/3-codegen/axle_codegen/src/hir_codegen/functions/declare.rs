@@ -173,18 +173,22 @@ fn apply_target_attrs<'ctx, 'hir>(
 
 /// Stamp `nofree` / `nosync`, the typed LLVM 18 `memory(...)` summary,
 /// and the termination flags (`willreturn` / `mustprogress`) on the
-/// functions `analysis::purity` classified. The `memory_effect` field
+/// functions `hir_analyses::purity` classified (plus the call-graph
+/// `nofree` `hir_analyses::nofree` raises). The `memory_effect` field
 /// carries `None` / `ReadOnly` / `WriteOnly` / `ArgMem*` — each packed
 /// directly by `add_fn_memory_effect`. Conservatively silent when the
 /// analysis has no entry for this function (default = full read/write).
+///
+/// A **native** (`@link_name`) declaration is stamped only when the purity
+/// pass's per-symbol whitelist vouched for its effects (a catalogued pure
+/// libm op or string reader); every other native has no `purity` entry, so
+/// the `let Some(info) else return` below leaves it with just the
+/// `nounwind` stamped upstream.
 fn apply_purity_attrs<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     llvm_fn: inkwell::values::FunctionValue<'ctx>,
     f: &HirFunction,
 ) {
-    if f.is_native {
-        return;
-    }
     let Some(info) = cg.hir.purity.get(&f.id) else {
         return;
     };

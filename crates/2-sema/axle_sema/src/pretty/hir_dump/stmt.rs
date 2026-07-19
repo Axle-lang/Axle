@@ -115,6 +115,9 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
                         expr_to_str(program, ptr)
                     );
                 }
+                axle_hir::ArrayElementCleanup::WeakDec => {
+                    let _ = writeln!(out, "free_array({}) [weak_dec];", expr_to_str(program, ptr));
+                }
             }
         }
         HirStmtKind::ReclaimSlot { place, cleanup } => {
@@ -124,6 +127,7 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
                 axle_hir::ArrayElementCleanup::RefcountDec(_, _) => "refcount_dec",
                 axle_hir::ArrayElementCleanup::DtorThenFree(_) => "dtor_then_free",
                 axle_hir::ArrayElementCleanup::FreeString => "free_string",
+                axle_hir::ArrayElementCleanup::WeakDec => "weak_dec",
             };
             let _ = writeln!(
                 out,

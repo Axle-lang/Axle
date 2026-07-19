@@ -119,8 +119,9 @@ impl<'a> BodyRefCollector<'a> {
         match cleanup {
             A::RefcountDec(t, _) => self.note_tid_opt(*t),
             A::DtorThenFree(t) => self.note_tid(*t),
-            // `FreeString` references no class id (a bare `string`).
-            A::None | A::FreeString => {}
+            // `FreeString` (a bare `string`) and `WeakDec` (a non-owning weak
+            // decrement) reference no class id.
+            A::None | A::FreeString | A::WeakDec => {}
         }
     }
 
