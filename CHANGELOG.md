@@ -14,19 +14,11 @@ under **Breaking**.
 
 ## [0.6.5] - 2026-07-19
 
-An additive-and-hardening release. It lands two language capabilities —
-concurrent await (`await all` / `Async::all`) and array spread / concatenation —
-on top of a wide correctness pass over the optimiser and the memory-management
-machinery. Sources correct on 0.6.4 stay correct; a cluster that silently
-miscompiled, leaked, or crashed now doesn't, and several constructs that were
-unsound-but-accepted are now rejected with a diagnostic (see **Breaking**).
-
-### Added
-- `await all` / `Async::all` — await a list of futures concurrently and collect
-  their results into an array. The join is a real suspending state machine, and
-  a `Future<T[]>` is now a storable, first-class value.
-- Array spread (`[...a, ...b]`) and concatenation (`a + b`, `a.concat(b)`),
-  building a fresh dynamic array.
+A correctness-and-hardening release: a wide pass over the optimiser and the
+memory-management machinery. Sources correct on 0.6.4 stay correct; a cluster
+that silently miscompiled, leaked, or crashed now doesn't, and several
+constructs that were unsound-but-accepted are now rejected with a diagnostic
+(see **Breaking**).
 
 ### Breaking
 - A constructor that can reach a normal exit with a non-nullable heap field
@@ -63,9 +55,8 @@ unsound-but-accepted are now rejected with a diagnostic (see **Breaking**).
   resolved-but-cancelled coroutine's owned result, are now freed on frame
   teardown / cancel — the async server's per-request reply-body leak (RSS
   growing with load) is closed on the affected paths. A panicking offload job no
-  longer unwinds its worker thread out of the pool; the `await all` join frees
-  its children buffer on the exception path and keeps the caught-exception
-  binding on the frame.
+  longer unwinds its worker thread out of the pool, and an async `catch` keeps
+  its caught-exception binding on the coroutine frame.
 - **Miscompiles.** A mixed-width ternary no longer builds an invalid phi;
   exception class-ids are assigned in a stable order so a cross-module `catch`
   matches the right type; LICM / CSE no longer hoist a trapping load, merge
@@ -74,8 +65,6 @@ unsound-but-accepted are now rejected with a diagnostic (see **Breaking**).
   fill / copy / move idioms are gated on a proven buffer length (no
   out-of-bounds bulk op); and no `!align` metadata is attached to a tagged
   nullable value load.
-- **Leaks / double-frees.** A `Shared<T>` element built directly into a
-  concatenation, and fresh array-spread sources, are released correctly.
 - **Diagnostics.** Three gates corrected (E0511, the E0510 loop-condition case,
   an E0001 error-cascade), and a nullable-`Future<string>` cancel leak plus a
   div-guard / `fpext` edge closed.

@@ -31,8 +31,7 @@ pub enum ExprFamily {
     /// A resolved `Call`.
     Call,
     /// Storage-producing allocation: `StackAlloc`, `ArenaAlloc`, `HeapAlloc`,
-    /// `SharedAlloc`, `MallocArray`, `ArrayRepeat`, `HeapArrayInit`,
-    /// `ArrayConcat`.
+    /// `SharedAlloc`, `MallocArray`, `ArrayRepeat`, `HeapArrayInit`.
     Alloc,
     /// Composite literal: `StructInit`, `ArrayInit`, `TupleInit`, `EnumCtor`.
     Aggregate,

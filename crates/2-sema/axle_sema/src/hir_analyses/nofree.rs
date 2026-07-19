@@ -23,7 +23,7 @@
 //! - a refcount / ownership release **expression** (`RefcountDec` frees at
 //!   zero, `ShareOwned` / `TryUnwrapShared` / `WeakDec` release a heap
 //!   buffer) or a concurrency-driving expression (`Spawn` / `Await` /
-//!   `AsyncBlock` / `AwaitTimeout` / `CoroCreate` / `JoinCreate`) that runs
+//!   `AsyncBlock` / `AwaitTimeout` / `CoroCreate`) that runs
 //!   opaque user code;
 //! - an arena allocation (`uses_arena`) — the function emits
 //!   `axle_arena_reset_to_mark` at every exit, which recycles chunks;
@@ -265,8 +265,7 @@ impl<'a> HirVisit for FreeScanner<'a> {
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_) => {
+            | HirExprKind::CoroCreate(_) => {
                 self.local_free = true;
             }
             HirExprKind::Call(call) => self.record_call_target(&call.target),
@@ -311,7 +310,6 @@ impl<'a> HirVisit for FreeScanner<'a> {
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayRepeat { .. }
-            | HirExprKind::ArrayConcat { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::TupleAccess { .. }
             | HirExprKind::Block(_)
