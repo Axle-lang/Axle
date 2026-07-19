@@ -1,26 +1,26 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/0-base/axle_common",
-    "crates/0-base/axle_diagnostics",
-    "crates/1-frontend/axle_lexer",
-    "crates/1-frontend/axle_parser",
-    "crates/0-base/axle_ast",
-    "crates/0-base/axle_hir",
-    "crates/2-sema/axle_sema_kernel",
-    "crates/2-sema/axle_sema",
-    "crates/6-tools/axle_project",
-    "crates/6-tools/axle_fmt",
-    "crates/3-codegen/axle_codegen_kernel",
-    "crates/3-codegen/axle_codegen",
-    "crates/4-runtime/axle_runtime",
-    "crates/5-stdlib/axle_stdlib",
-    "crates/5-stdlib/axle_stdlib_macros",
-    "crates/6-tools/axle_cli",
-    "crates/6-tools/axle_lsp",
-    "crates/6-tools/axle_bench",
-    "crates/6-tools/axle_doc",
-    "crates/6-tools/axle_mcp",
+    "crates/axle_common",
+    "crates/axle_diagnostics",
+    "crates/axle_lexer",
+    "crates/axle_parser",
+    "crates/axle_ast",
+    "crates/axle_hir",
+    "crates/axle_sema_kernel",
+    "crates/axle_sema",
+    "crates/axle_project",
+    "crates/axle_fmt",
+    "crates/axle_codegen_kernel",
+    "crates/axle_codegen",
+    "crates/axle_runtime",
+    "crates/axle_stdlib",
+    "crates/axle_stdlib_macros",
+    "crates/axle_cli",
+    "crates/axle_lsp",
+    "crates/axle_bench",
+    "crates/axle_doc",
+    "crates/axle_mcp",
 ]
 # Nightly-only cargo-fuzz crate — see crates/axle_fuzz/README.md.
 # Kept outside the workspace so `cargo build --workspace` on stable
@@ -30,7 +30,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.6.5"
+version = "0.6.4"
 edition = "2021"
 authors = ["Axle Contributors"]
 license = "MIT"
@@ -40,23 +40,23 @@ license = "MIT"
 # Single source of truth for path + version. Each crate references
 # them via `{ workspace = true }` so cargo-deny doesn't flag wildcard
 # dependencies and a future version bump only edits this block.
-axle_common        = { path = "crates/0-base/axle_common",        version = "0.6.0" }
-axle_diagnostics   = { path = "crates/0-base/axle_diagnostics",   version = "0.6.0" }
-axle_ast           = { path = "crates/0-base/axle_ast",           version = "0.6.0" }
-axle_hir           = { path = "crates/0-base/axle_hir",           version = "0.6.0" }
-axle_sema_kernel   = { path = "crates/2-sema/axle_sema_kernel",   version = "0.6.0" }
-axle_lexer         = { path = "crates/1-frontend/axle_lexer",         version = "0.6.0" }
-axle_parser        = { path = "crates/1-frontend/axle_parser",        version = "0.6.0" }
-axle_sema          = { path = "crates/2-sema/axle_sema",          version = "0.6.0" }
-axle_project       = { path = "crates/6-tools/axle_project",       version = "0.6.0" }
-axle_fmt           = { path = "crates/6-tools/axle_fmt",           version = "0.6.0" }
-axle_codegen_kernel = { path = "crates/3-codegen/axle_codegen_kernel", version = "0.6.0" }
-axle_codegen       = { path = "crates/3-codegen/axle_codegen",       version = "0.6.0" }
-axle_runtime       = { path = "crates/4-runtime/axle_runtime",       version = "0.6.0" }
-axle_stdlib        = { path = "crates/5-stdlib/axle_stdlib",        version = "0.6.0", default-features = false }
-axle_stdlib_macros = { path = "crates/5-stdlib/axle_stdlib_macros", version = "0.6.0" }
-axle_bench         = { path = "crates/6-tools/axle_bench",         version = "0.6.0" }
-axle_doc           = { path = "crates/6-tools/axle_doc",           version = "0.6.0" }
+axle_common        = { path = "crates/axle_common",        version = "0.6.0" }
+axle_diagnostics   = { path = "crates/axle_diagnostics",   version = "0.6.0" }
+axle_ast           = { path = "crates/axle_ast",           version = "0.6.0" }
+axle_hir           = { path = "crates/axle_hir",           version = "0.6.0" }
+axle_sema_kernel   = { path = "crates/axle_sema_kernel",   version = "0.6.0" }
+axle_lexer         = { path = "crates/axle_lexer",         version = "0.6.0" }
+axle_parser        = { path = "crates/axle_parser",        version = "0.6.0" }
+axle_sema          = { path = "crates/axle_sema",          version = "0.6.0" }
+axle_project       = { path = "crates/axle_project",       version = "0.6.0" }
+axle_fmt           = { path = "crates/axle_fmt",           version = "0.6.0" }
+axle_codegen_kernel = { path = "crates/axle_codegen_kernel", version = "0.6.0" }
+axle_codegen       = { path = "crates/axle_codegen",       version = "0.6.0" }
+axle_runtime       = { path = "crates/axle_runtime",       version = "0.6.0" }
+axle_stdlib        = { path = "crates/axle_stdlib",        version = "0.6.0", default-features = false }
+axle_stdlib_macros = { path = "crates/axle_stdlib_macros", version = "0.6.0" }
+axle_bench         = { path = "crates/axle_bench",         version = "0.6.0" }
+axle_doc           = { path = "crates/axle_doc",           version = "0.6.0" }
 
 # ── Core compiler dependencies ──────────────────────────────────────
 # Axle emits only x86-64 and aarch64 (the two `axle_codegen::target::Arch`

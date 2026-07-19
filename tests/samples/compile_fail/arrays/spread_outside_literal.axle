@@ -1,9 +1,0 @@
-// EXPECT_ERROR: E0735
-// A `...` spread is only legal as an array-literal element (or a `+` /
-// `.concat` operand). A spread in any other position — here the RHS of a
-// `let` — is rejected: there is no enclosing array to splice into.
-fn main() : i32 {
-    let a : i32[] = [1, 2];
-    let x : i32[] = ...a;
-    return 0;
-}

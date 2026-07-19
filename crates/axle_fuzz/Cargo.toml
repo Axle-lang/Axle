@@ -15,13 +15,13 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-axle_lexer = { path = "../1-frontend/axle_lexer" }
-axle_parser = { path = "../1-frontend/axle_parser" }
-axle_sema = { path = "../2-sema/axle_sema" }
-axle_hir = { path = "../0-base/axle_hir" }
-axle_codegen = { path = "../3-codegen/axle_codegen" }
-axle_stdlib = { path = "../5-stdlib/axle_stdlib" }
-axle_runtime = { path = "../4-runtime/axle_runtime" }
+axle_lexer = { path = "../axle_lexer" }
+axle_parser = { path = "../axle_parser" }
+axle_sema = { path = "../axle_sema" }
+axle_hir = { path = "../axle_hir" }
+axle_codegen = { path = "../axle_codegen" }
+axle_stdlib = { path = "../axle_stdlib" }
+axle_runtime = { path = "../axle_runtime" }
 inkwell = { version = "0.9", features = ["llvm21-1"] }
 
 [[bin]]

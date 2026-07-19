@@ -176,9 +176,9 @@ ALGORITHME(S)
   [nom] : in/out, structures, étapes, O(temps)/O(espace), edge cases
 
 DELTA ARBORESCENCE
-  + crates/2-sema/axle_sema/src/hir_analyses/xxx.rs        (~N lignes)
-  ~ crates/3-codegen/axle_codegen/src/hir_codegen/…/xxx.rs    (lit le champ)
-  + crates/0-base/axle_common/src/abi/…                    (symbole)
+  + crates/axle_sema/src/hir_analyses/xxx.rs        (~N lignes)
+  ~ crates/axle_codegen/src/hir_codegen/…/xxx.rs    (lit le champ)
+  + crates/axle_common/src/abi/…                    (symbole)
 
 RISQUES & TRADE-OFFS
   [drift potentiel / couplage / alternative écartée + raison]

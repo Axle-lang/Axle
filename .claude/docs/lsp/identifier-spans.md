@@ -154,6 +154,6 @@ non-breaking for the codegen pipeline.
   the identifier spans
 - [`../sema/lowering/ast-to-hir-contract.md`](../sema/lowering/ast-to-hir-contract.md)
   — sema's full set of HIR guarantees
-- `crates/0-base/axle_hir/src/expr/payloads.rs` — field definitions
-- `crates/0-base/axle_hir/src/program/type_def.rs` — `HirTypeDef` shape
-- `crates/0-base/axle_hir/src/program/queries.rs` — the helpers
+- `crates/axle_hir/src/expr/payloads.rs` — field definitions
+- `crates/axle_hir/src/program/type_def.rs` — `HirTypeDef` shape
+- `crates/axle_hir/src/program/queries.rs` — the helpers

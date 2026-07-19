@@ -116,4 +116,4 @@ means we have no use case today.
 - [`README.md`](README.md) — LSP architecture overview
 - [`semantic-tokens.md`](semantic-tokens.md) — token type catalogue
 - [`completion.md`](completion.md) — context detection details
-- `crates/6-tools/axle_lsp/README.md` — module map
+- `crates/axle_lsp/README.md` — module map

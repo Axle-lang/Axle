@@ -36,4 +36,4 @@ Reuse is intentional: the awaiter contract is identical (`await f` on a `Future<
 
 - [`fat-binary.md`](fat-binary.md) — how kernel blobs are packaged
 - [`phases.md`](phases.md) — phase 1 = PTX/CUDA only
-- `crates/4-runtime/axle_runtime/src/thread.rs` — the existing handle-table pattern this would mirror
+- `crates/axle_runtime/src/thread.rs` — the existing handle-table pattern this would mirror

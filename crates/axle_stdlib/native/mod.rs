@@ -1,0 +1,41 @@
+//! Rust FFI implementations for the Axle standard library.
+//!
+//! Each module group below is the Rust half of a stdlib module
+//! group whose signatures live in `crates/axle_stdlib/axle/<group>/`.
+//! `#[axle_native]` attributes on the public fns are what bind the
+//! Rust side to the Axle side.
+//!
+//! ## Group layout
+//!
+//! - `io`          — `readFileAsync`, `writeFileAsync` (async file I/O)
+//! - `core`        — `util` / `checks` / `bits` / `ascii`
+//! - `text`        — `text`, `encoding`, `escape`, `csv`, `json`,
+//!   `url`, `uuid`, `hashing`, `version`, `checksum`
+//! - `net`         — `net`, `dns`, async HTTP
+//! - `system`      — `system`, `process`, `env`, `cli`, `sysinfo`, `log`
+//! - `time`        — `time`, `datetime`
+//! - `numeric`     — `math`, `random`
+//! - `concurrent`  — `concurrent`
+//!
+//! The `collections` group (`ArrayList<T>` / `HashSet<T>` /
+//! `HashMap<K, V>`) is pure Axle — monomorphised into stdlib bitcode,
+//! so it carries no Rust FFI surface.
+//!
+//! Internal infrastructure (`errors`, `handles`) lives at this
+//! level rather than inside a group — every group depends on it.
+//! The FFI marshalling primitives (`AxleString`, `AxleException`,
+//! `raise`) live in `axle_runtime::marshal` and are imported
+//! directly by each module that needs them.
+
+pub mod diagnostics;
+pub mod errors;
+pub mod handles;
+
+pub mod concurrent;
+pub mod core;
+pub mod io;
+pub mod net;
+pub mod numeric;
+pub mod system;
+pub mod text;
+pub mod time;

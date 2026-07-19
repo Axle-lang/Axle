@@ -2,7 +2,7 @@
 
 > Optimised for LLM reading. Every rule carries a stable `CONV-XXX` id.
 > A rule exists here only if it is backed **either** by an existing
-> `tools/watchdogs/check_*.sh` watchdog **or** by a real pattern found in
+> `tools/check_*.sh` watchdog **or** by a real pattern found in
 > `crates/`. Nothing is invented.
 
 ---
@@ -18,7 +18,7 @@
 |---|---|---|
 | `CLAUDE.md` | *How to navigate / build / test the repo* (commands, LLVM prerequisites, where the specs live) | does not describe how to write the code |
 | `.claude/rules/CONVENTIONS.md` (this file) | *How to write the code* (style, structure, invariants, anti-drift) | does not perform mechanical checks |
-| `tools/watchdogs/check_*.sh` | *Mechanical verification* (CI grep-gates, one invariant per script) | does not carry the prose rationale |
+| `tools/check_*.sh` | *Mechanical verification* (CI grep-gates, one invariant per script) | does not carry the prose rationale |
 
 When a `CONV-XXX` is *hard* (greppable) it points to its watchdog.
 When it is *soft* (judgement) it points to `reviewer` (the review agent).
@@ -45,13 +45,13 @@ stamped by a sema analysis and read off the field.
 diverge silently — the binary stops honouring the verified semantics.
 That is the costliest drift in a compiler (IR corruption with no
 diagnostic).
-**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/gep.rs` reads
+**✅**: `crates/axle_codegen/src/hir_codegen/mem/index/gep.rs` reads
 `i.idx_signedness` (stamped by `hir_analyses::index_signedness`) instead
 of recomputing non-negativity.
 **❌**: `fn loop_has_memset_shape(&HirBlock) -> bool` in codegen — idiom
 recognition lives in `hir_analyses` / `hir_passes::array_idioms`.
-**Enforcement**: watchdogs `tools/watchdogs/check_no_hir_walker_in_codegen.sh` +
-`tools/watchdogs/check_no_hir_visit_in_codegen.sh`.
+**Enforcement**: watchdogs `tools/check_no_hir_walker_in_codegen.sh` +
+`tools/check_no_hir_visit_in_codegen.sh`.
 
 ### CONV-002 — `match &expr.kind` / `match &stmt.kind` is banned outside declared dispatchers
 **Rule**: matching on `HirExprKind` / `HirStmtKind` is allowed only in
@@ -60,12 +60,12 @@ else it is a shape decision that belongs in sema.
 **Why**: a `match &x.kind` buried in a lowerer is an emission decision
 taken by codegen — exactly what the contract forbids. The whitelist
 names the only legitimate routing / addressing points.
-**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/dispatcher.rs`
+**✅**: `crates/axle_codegen/src/hir_codegen/expr/dispatcher.rs`
 `match &expr.kind { … }` — a declared dispatcher: emits no IR, routes
 each variant to a focused lowerer.
 **❌**: a `match &arg.kind` inside an arbitrary lowerer that picks an
 emission shape.
-**Enforcement**: watchdog `tools/watchdogs/check_no_kind_match_outside_dispatcher.sh`.
+**Enforcement**: watchdog `tools/check_no_kind_match_outside_dispatcher.sh`.
 Whitelist: `expr/dispatcher.rs`, `stmt/dispatcher.rs`,
 `assignment/mod.rs`, `concurrency/spawn.rs`, `mem/index/gep.rs`,
 `mem/index/receiver.rs`, `loops/range.rs`, `expr/args.rs` (the last is an
@@ -92,12 +92,12 @@ duplicates a `HirLocal` / `HirParameter` field (`nonneg_locals`,
 `heap_buf_sizes`, `local_slot_classes`, `owned_ffi_string_locals`).
 **Why**: a codegen cache that re-stores HIR data reopens the drift
 channel. The fact is read off `HirLocal` via `cg.current_local(id)`.
-**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/functions/emit_body.rs`
+**✅**: `crates/axle_codegen/src/hir_codegen/functions/emit_body.rs`
 reads `owns_ffi_string` / `static_buf_count` directly off the
 `HirLocal`.
 **❌**: `struct EmitState { nonneg_locals: HashSet<u32>, … }`
 reintroducing a mirror.
-**Enforcement**: watchdog `tools/watchdogs/check_no_state_mirror_in_emit_state.sh`.
+**Enforcement**: watchdog `tools/check_no_state_mirror_in_emit_state.sh`.
 
 ---
 
@@ -114,11 +114,11 @@ side.
 **Why**: a runtime rename must propagate mechanically to codegen. A
 hard-coded literal breaks that — the linker fails, or worse, links the
 wrong symbol.
-**✅**: `crates/3-codegen/axle_codegen/src/abi_resolver.rs` resolves roles via
+**✅**: `crates/axle_codegen/src/abi_resolver.rs` resolves roles via
 `AbiResolver` backed by `axle_common::abi`.
 **❌**: `module.add_function("__axle_arena_allocate", …)` instead of
 importing the `const`.
-**Enforcement**: watchdog `tools/watchdogs/check_no_inline_abi_symbol.sh`.
+**Enforcement**: watchdog `tools/check_no_inline_abi_symbol.sh`.
 
 ### CONV-006 — LLVM labels → `axle_codegen::labels`
 **Rule**: every label / global / intrinsic name handed to inkwell goes
@@ -127,10 +127,10 @@ through a `const LL_*` or an `ll_*(…)` factory in `labels.rs`; no inline
 **Why**: a label naming convention scattered across `format!` calls
 contradicts itself at the first refactor. The central table keeps it
 consistent and dedup-able.
-**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`
+**✅**: `crates/axle_codegen/src/hir_codegen/expr/args.rs`
 `labels::LL_HEAP_PTR_LOAD`.
 **❌**: `builder.build_load(ty, p, &format!("field.gep.{}", idx))`.
-**Enforcement**: watchdog `tools/watchdogs/check_no_inline_ll_label.sh`.
+**Enforcement**: watchdog `tools/check_no_inline_ll_label.sh`.
 
 ### CONV-007 — Shared numeric thresholds → `axle_common::limits`
 **Rule**: every routing threshold sema and codegen must share
@@ -142,7 +142,7 @@ allocates into the wrong tier.
 **✅**: `axle_common::limits::MAX_INHERITANCE_DEPTH` honoured by
 `assignability::is_subclass_of` (sema) AND `expr::rtti` (codegen).
 **❌**: `const STACK_MAX: u64 = 32768;` redefined in a codegen module.
-**Enforcement**: watchdog `tools/watchdogs/check_no_inline_threshold.sh`.
+**Enforcement**: watchdog `tools/check_no_inline_threshold.sh`.
 
 ### CONV-008 — Diagnostic messages are centralised
 **Rule**: every user-facing message lives in a typed factory —
@@ -150,12 +150,12 @@ allocates into the wrong tier.
 the sema side; no multi-line `format!(…)` at the diagnostic site.
 **Why**: an inline duplicated message forces chasing every copy on the
 slightest wording change. The factory is the single point.
-**✅**: `crates/3-codegen/axle_codegen/src/error/msg/*.rs` (factories); call sites:
+**✅**: `crates/axle_codegen/src/error/msg/*.rs` (factories); call sites:
 `Err(unsupported(msg::top_level_global_unsupported(&name)))`.
 **❌**: `Err(CodegenError::Unsupported { message: format!("feature {} not\n supported in {}", f, ctx) })`
 at the site.
-**Enforcement**: watchdogs `tools/watchdogs/check_no_format_in_diag.sh`
-(multi-line) + `tools/watchdogs/check_no_debug_format_in_diag.sh` (forbids
+**Enforcement**: watchdogs `tools/check_no_format_in_diag.sh`
+(multi-line) + `tools/check_no_debug_format_in_diag.sh` (forbids
 `format!("{:?}", *_ty)`, see CONV-009).
 
 ### CONV-009 — No `{:?}` on a type inside a diagnostic
@@ -164,9 +164,9 @@ at the site.
 **Why**: `{:?}` exposes the internal representation
 (`HeapOwned(User(TypeId(3)))`) instead of the source form (`Point*`).
 The diagnostic becomes unreadable.
-**✅**: `crates/2-sema/axle_sema/src/pretty.rs` `pretty_type`.
+**✅**: `crates/axle_sema/src/pretty.rs` `pretty_type`.
 **❌**: `format!("expected {:?}, found {:?}", expected.ty, found.ty)`.
-**Enforcement**: watchdog `tools/watchdogs/check_no_debug_format_in_diag.sh`.
+**Enforcement**: watchdog `tools/check_no_debug_format_in_diag.sh`.
 
 ---
 
@@ -243,7 +243,7 @@ than the LLVM signature expects → assertion or ABI mismatch.
 **✅**: `hir_builder/expr/dispatch/calls/method.rs` dispatches a static
 call via `HirCallTarget::Function(fid)` with exactly the user arguments.
 **❌**: `if is_static { args.insert(0, ctx.make_expr(…, HirExprKind::SelfExpr)); }`.
-**Enforcement**: watchdog `tools/watchdogs/check_static_fn_dispatch.sh`.
+**Enforcement**: watchdog `tools/check_static_fn_dispatch.sh`.
 
 ---
 
@@ -308,8 +308,8 @@ the major splits already landed.
 **✅**: `expr/dispatcher.rs` (~154 lines) — one responsibility, routing.
 **❌**: a file padding past the cap with mixed responsibilities — split
 by language taxonomy instead.
-**Enforcement**: watchdog `tools/watchdogs/check_file_lengths.sh` (hard cap) +
-`tools/watchdogs/report_large_files.sh` (informational). Organic allowlist:
+**Enforcement**: watchdog `tools/check_file_lengths.sh` (hard cap) +
+`tools/report_large_files.sh` (informational). Organic allowlist:
 `abi.rs`, `labels.rs`, `arena.rs`, etc.
 
 ### CONV-018 — 1 file = 1 responsibility; folders by language taxonomy
@@ -354,7 +354,7 @@ makes the error uninterpretable.
 compiler returns its errors as data.
 **✅**: `expr/dispatcher.rs` `.unwrap_or_else(|| ll_unknown_global_label(id.0))`.
 **❌**: `let g = self.hir.globals.get(id).unwrap();`.
-**Enforcement**: watchdog `tools/watchdogs/check_no_unwrap.sh`.
+**Enforcement**: watchdog `tools/check_no_unwrap.sh`.
 
 ### CONV-022 — `.expect("…")` tolerated ONLY when the message IS the invariant
 **Rule**: `.expect(msg)` is allowed only if `msg` states the invariant
@@ -364,7 +364,7 @@ message (`"should work"`) is no better than `unwrap`.
 **✅**: `hir_passes/escape/collector.rs`
 `.expect("FunctionId u32 exceeds usize on this target")`.
 **❌**: `.expect("ok")`.
-**Enforcement**: watchdog `tools/watchdogs/check_no_panic_family.sh` (flags an
+**Enforcement**: watchdog `tools/check_no_panic_family.sh` (flags an
 empty `.expect("")`); message quality is reviewed by `reviewer`.
 
 ### CONV-023 — Zero `panic!` / `unreachable!` / `todo!` / `unimplemented!` in production
@@ -379,7 +379,7 @@ can cross the FFI boundary. Every helper returns `Result` / `Option`.
 `Err(internal_err(msg::HIR_ERROR_REACHED_CODEGEN))` instead of
 `unreachable!`.
 **❌**: `unreachable!("float_bits: …")` in a lowering helper.
-**Enforcement**: watchdog `tools/watchdogs/check_no_panic_family.sh`.
+**Enforcement**: watchdog `tools/check_no_panic_family.sh`.
 
 ### CONV-024 — Real `Span`, never `Span::dummy()` in production
 **Rule**: every diagnostic carries a real typed `Span` (`Span::Source(…)`
@@ -389,7 +389,7 @@ node); `Span::dummy()` is reserved for tests.
 the source.
 **✅**: synthesised codegen nodes → `Span::RuntimeSynth { … }`.
 **❌**: `SemanticError::… { span: Span::dummy(), … }` in production.
-**Enforcement**: watchdog `tools/watchdogs/check_no_dummy_span.sh`.
+**Enforcement**: watchdog `tools/check_no_dummy_span.sh`.
 
 ---
 
@@ -398,7 +398,7 @@ the source.
 ### CONV-025 — No `TypeId::new(0)` outside seeding
 **Rule**: `TypeId(0)` is the "unresolved" sentinel: ids are minted in
 registration order by `HirProgram::push_type`
-(`crates/0-base/axle_hir/src/program/mod.rs`), so index 0 belongs to the first
+(`crates/axle_hir/src/program/mod.rs`), so index 0 belongs to the first
 type sema pre-registers (`hir_builder::passes::preregister_ids`
 `RegisterVisitor::take_type`). No production sema/codegen code
 constructs `TypeId::new(0)`.
@@ -407,7 +407,7 @@ feeding it to codegen silently corrupts GEP / vtable / alignment.
 **✅**: sema resolves the type via the naming table / stdlib metadata
 before constructing the `TypeId`.
 **❌**: `let placeholder = TypeId::new(0);` in a sema lowering.
-**Enforcement**: watchdog `tools/watchdogs/check_no_typeid_zero.sh`.
+**Enforcement**: watchdog `tools/check_no_typeid_zero.sh`.
 
 ### CONV-026 — `HirFunction` via `..Default::default()` for analysis-phase fields
 **Rule**: a `HirFunction { … }` literal never explicitly sets the fields
@@ -418,7 +418,7 @@ absorbs their default via `..Default::default()`.
 field forces updating N sites instead of one.
 **✅**: `HirFunction { id, name, kind, params, return_type, body, …, ..Default::default() }`.
 **❌**: `HirFunction { …, may_throw: false, uses_arena: false, effective_return_type: HirType::Unit, inline_hint: InlineHint::None, … }`.
-**Enforcement**: watchdog `tools/watchdogs/check_no_handwritten_hir_function_literal.sh`.
+**Enforcement**: watchdog `tools/check_no_handwritten_hir_function_literal.sh`.
 
 ### CONV-027 — Function / id table is "write-once", frozen between passes
 **Rule**: an index addressed by `FunctionId.0` / `TypeId.0` is written in
@@ -441,7 +441,7 @@ changes; codegen walking the HIR re-derives what sema should have stamped
 **✅**: escape collector, termination walker, ownership walker in sema
 ride `HirVisit`.
 **❌**: `impl HirVisit for SomeCodegenPass` in `axle_codegen`.
-**Enforcement**: watchdog `tools/watchdogs/check_no_hir_visit_in_codegen.sh` +
+**Enforcement**: watchdog `tools/check_no_hir_visit_in_codegen.sh` +
 compile-time exhaustiveness.
 
 ---
@@ -486,7 +486,7 @@ dated into the code.
 by sema." (current state).
 **❌**: "codegen no longer re-derives X", "previously open-coded in
 codegen", "in this commit …".
-**Enforcement**: watchdog `tools/watchdogs/check_no_temporal_marker.sh` (process /
+**Enforcement**: watchdog `tools/check_no_temporal_marker.sh` (process /
 audit markers) + `reviewer` (historical narration, which collides with
 legitimate present-tense English when grepped mechanically).
 
@@ -507,13 +507,13 @@ the body.
 case; `.unwrap()` / `.expect()` are tolerated *only* in tests.
 **Why**: a test that covers only success lets diagnostic regressions
 through; in a test a panic IS the assertion.
-**✅**: `crates/2-sema/axle_sema/src/tests/core/error_cases.rs` covers the E0xxx.
+**✅**: `crates/axle_sema/src/tests/core/error_cases.rs` covers the E0xxx.
 **❌**: a test module with no `is_err()` case.
 **Enforcement**: `reviewer`.
 
 ### CONV-034 — Samples are the ground truth
 **Rule**: `tests/samples/{compile_pass,compile_fail,pending_features}` and
-`crates/2-sema/axle_sema/tests/invariants.rs` are authoritative on what compiles
+`crates/axle_sema/tests/invariants.rs` are authoritative on what compiles
 / fails; every change must preserve them.
 **Why**: these are the end-to-end contracts; breaking them = breaking the
 language. The 9 cross-pass invariants lock the pass ordering.
@@ -549,21 +549,11 @@ real pipeline + R-01…R-08.
 **❌**: a reference to a file that does not exist at the cited path.
 **Enforcement**: `reviewer` + `coherence`.
 
-### The CHANGELOG is part of a release
-A version bump in the root `Cargo.toml` (which drives the `v$VERSION` tag and
-the release pipeline) lands with a matching [`CHANGELOG.md`](../../CHANGELOG.md)
-entry in the same change — a release with no changelog entry is incomplete. The
-entry is written for people who *use* the language (Added / Breaking / Changed /
-Fixed, in Keep a Changelog form), not for the commit log: internal refactors,
-kernel plumbing, CI/test churn, and test counts stay out. The mechanics and the
-per-heading contract are in [`CLAUDE.md`](../../CLAUDE.md) §"Releasing".
-**Enforcement**: `reviewer`.
-
 ---
 
 ## 11. Enforcement mechanism
 
-Hard rule (greppable) ⇒ a `tools/watchdogs/check_*.sh`. Soft rule (judgement) ⇒ the
+Hard rule (greppable) ⇒ a `tools/check_*.sh`. Soft rule (judgement) ⇒ the
 `reviewer` agent. Mapping:
 
 | CONV | Mode | Tool |
@@ -661,13 +651,13 @@ wrong-block hazard: a body-positioned alloca re-allocates per loop
 iteration and overflows the stack, and only entry allocas are promoted
 by `mem2reg`).
 
-This §11 table is the **authoritative** list of watchdogs; `CLAUDE.md`
-and `.claude/docs/overview/pipeline.md` reference it rather than
-maintaining a divergent subset.
+This §11 table is the **authoritative** list of watchdogs (CONV-045);
+`CLAUDE.md` and `.claude/docs/overview/pipeline.md` reference it rather
+than maintaining a divergent subset.
 
-**A gate is tested or it is decoration.** `tools/watchdogs/test_watchdogs.sh` runs each
+**A gate is tested or it is decoration.** `tools/test_watchdogs.sh` runs each
 covered gate against a fixture that must be **rejected** and one that must be
-**accepted** (`tools/watchdogs/fixtures/<gate>/`). Adding a gate means adding both;
+**accepted** (`tools/fixtures/<gate>/`). Adding a gate means adding both;
 changing a gate's pattern means re-running the harness, because the fixture is
 the only thing that distinguishes "this gate found nothing" from "this gate
 looks for nothing". That distinction is not academic:
@@ -676,11 +666,11 @@ assumed `cg.mcg.builder.build_*` on one line, and rustfmt splits long chains
 across three. A grep gate must be written against the *formatted* shape of what
 it forbids, and the fixture is what proves it was.
 
-Shared helpers: `tools/watchdogs/lib/test_boundary.sh` computes the inline
+Shared helpers: `tools/lib/test_boundary.sh` computes the inline
 test-module boundary for the line-scanning watchdogs — a `#[cfg(test)]`
 counts as the boundary only when immediately followed by a `mod …`
 declaration, so a mid-file `#[cfg(test)] use …;` does not hide the
-production code below it from the scan. `tools/watchdogs/lib/scan.sh`
+production code below it from the scan. `tools/lib/scan.sh`
 (`scan_production_hits` / `filter_production_hits`) is the fast scanner
 those watchdogs ride: one `grep` tree walk per gate, test files
 (`tests.rs`, `*_tests.rs`, `src/tests/`) dropped, and the boundary
@@ -713,38 +703,3 @@ probed lazily only for the files a pattern actually flags.
 | handwritten `HirFunction { may_throw: false, … }` | `..Default::default()` | CONV-026 |
 | `// audit B.7` / `// no longer …` / `// in this commit` | timeless description of the current state | CONV-031 |
 | out-of-sync area doc | update in the same commit | CONV-035 |
-
----
-
-## 13. Generic Rust hygiene
-
-These five hold across the workspace but are not Axle-specific and carry no
-watchdog — they are judgement calls the `reviewer` agent enforces. (Everything
-mechanically gated lives in §1–§12 above.)
-
-### G-1 — Clone with a reason
-Clone only when the value must outlive its source, needs an independent
-mutation, or must cross a thread boundary. A `.clone()` used to dodge the borrow
-checker is a design smell — understand the lifetime instead. A reference is the
-default; `clone()` is the exception you can justify.
-
-### G-2 — Explicit lifetimes when several are in play
-Lifetime elision is fine for the single-input case. When two references of
-different provenance flow through a function or struct, annotate the lifetimes so
-the relationship is documented, not inferred by the reader.
-
-### G-3 — Immutable by default
-`let`, not `let mut`, unless a mutation is genuinely needed. A `mut` binding
-signals "this changes"; using it where it doesn't applies an unwarranted warning
-to the reader.
-
-### G-4 — Iterators over imperative loops
-Prefer `.iter().filter().map().collect()` to a `for` loop that pushes into a
-fresh `mut Vec`, when it reads at least as clearly. Reach for the imperative loop
-only when control flow (early break with side effects, fallible steps) makes it
-genuinely clearer.
-
-### G-5 — `derive(Debug)` on data types; no `Copy` on large types
-Derive `Debug` on data types so they print in diagnostics and tests. Do not
-derive `Copy` on a large struct (e.g. an inline `[u8; N]` buffer): an implicit
-stack copy at every move is a silent cost.

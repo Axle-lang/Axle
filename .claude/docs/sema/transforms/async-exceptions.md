@@ -71,7 +71,7 @@ loop until the handle resolves (→ its value) or the deadline elapses (→
 through the **same** inline post-call poll as any other throw, so a
 `try`/`catch` around `f.timeout(ms)` catches the timeout with no
 second control channel. `TimeoutException` lives in `std/lang`
-(`crates/5-stdlib/axle_stdlib/axle/lang/lang.axle`).
+(`crates/axle_stdlib/axle/lang/lang.axle`).
 
 ## What stays gated
 
@@ -108,7 +108,7 @@ across the suspension.
 - [`async-lowering.md`](async-lowering.md) — the base transform.
 - [`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md)
   — the resume / verb-dispatch codegen half.
-- `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/post_call_check.rs` —
+- `crates/axle_codegen/src/hir_codegen/exceptions/post_call_check.rs` —
   the post-call poll that routes the in-`try` throw to the catch.
-- `crates/4-runtime/axle_runtime/src/coro/consume.rs` — `axle_coro_await` (the
+- `crates/axle_runtime/src/coro/consume.rs` — `axle_coro_await` (the
   inline loop driver) and frame teardown on the uncaught path.

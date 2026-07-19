@@ -154,7 +154,7 @@ Ordre canonique (chaque tâche dépend de la précédente) :
 12. samples + invariant     → compile_pass / compile_fail
 ```
 
-Chaque tâche porte : **sortie attendue**, **fichiers touchés**, **watchdog(s) à faire passer** (`tools/watchdogs/check_*.sh`), **test associé**.
+Chaque tâche porte : **sortie attendue**, **fichiers touchés**, **watchdog(s) à faire passer** (`tools/check_*.sh`), **test associé**.
 
 ---
 

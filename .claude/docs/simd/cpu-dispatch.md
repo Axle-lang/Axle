@@ -9,7 +9,7 @@ kernels, and every non-x86_64 host resolves to the baseline kernel.
 ## Layout
 
 ```
-crates/4-runtime/axle_runtime/src/simd_dispatch/
+crates/axle_runtime/src/simd_dispatch/
 ├── mod.rs            — __axle_simd_init + module re-exports
 ├── cpu_features.rs   — cpuid probe + CpuLevel enum
 ├── fma.rs            — per-(elem, lanes) FMA kernels + trampolines
@@ -297,7 +297,7 @@ same job, but:
 
 ## Sanity tests
 
-`crates/4-runtime/axle_runtime/src/simd_dispatch/{fma,reduce}.rs` carry
+`crates/axle_runtime/src/simd_dispatch/{fma,reduce}.rs` carry
 `#[cfg(test)]` blocks that:
 
 - Verify each baseline kernel against a naive scalar reference

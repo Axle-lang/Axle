@@ -7,7 +7,7 @@ transcribes.
 ## The four HIR variants
 
 ```rust
-// crates/0-base/axle_hir/src/expr/...
+// crates/axle_hir/src/expr/...
 HirExprKind::StackAlloc(_)   // entry-block alloca
 HirExprKind::ArenaAlloc(_)   // axle_arena_allocate
 HirExprKind::SharedAlloc(_)  // axle_shared_alloc (refcount header)
@@ -25,7 +25,7 @@ allocator tier).
 For the **array** allocation sites (`HeapAlloc` / `StackAlloc` /
 `SharedAlloc` / `ArenaAlloc` / `MallocArray` / `ArrayRepeat`), the
 `hir_analyses::alloc_routing` pass (an `impl HirVisitMut` in
-`crates/2-sema/axle_sema/src/hir_analyses/alloc_routing/`) stamps a
+`crates/axle_sema/src/hir_analyses/alloc_routing/`) stamps a
 `HirAllocStrategy` so codegen reads the routing instead of recomputing
 it. The variants are :
 

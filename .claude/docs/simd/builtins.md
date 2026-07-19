@@ -384,5 +384,5 @@ on sema rejecting bad shapes earlier.
 - [`../errors/catalogue.md`](../errors/catalogue.md) §"SIMD vector method dispatch"
 - `tests/samples/compile_pass/simd/{splat_fma_sum,load_store_reduce,dot_product,lane_extract,withlane_roundtrip,instance_reduce}.axle` — working end-to-end fixtures
 
-[`axle_hir::VectorOp`]: ../../../crates/0-base/axle_hir/src/expr/vector_op.rs
+[`axle_hir::VectorOp`]: ../../../crates/axle_hir/src/expr/vector_op.rs
 [`Movemask`]: #movemask--vmovemask

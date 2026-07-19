@@ -4,7 +4,7 @@
 //
 // All six route through a compiler intrinsic (`popcnt_i64` /
 // `ctlz_i64` / `cttz_i64` / `bswap_i64` / `rotl_i64` /
-// `bitreverse_i64` — see `crates/5-stdlib/axle_stdlib/axle/core/bits.axle`),
+// `bitreverse_i64` — see `crates/axle_stdlib/axle/core/bits.axle`),
 // each lowering to the single-instruction `@llvm.ctpop` /
 // `@llvm.ctlz` / `@llvm.cttz` / `@llvm.bswap` / `@llvm.fshl` /
 // `@llvm.bitreverse` form, matching the host intrinsics the `.cpp` /

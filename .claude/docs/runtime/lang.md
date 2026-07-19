@@ -1,6 +1,6 @@
 # `runtime/lang` — root types
 
-**File**: `crates/4-runtime/axle_runtime/axle/lang.axle`.
+**File**: `crates/axle_runtime/axle/lang.axle`.
 **Auto-imported**: yes, via `prelude.toml::[types]` and lazy synthesis at first reference — user code references these roots in `!` effect annotations / `catch` and declares its own `exception MyError { … }` without a `use`.
 
 ## Inheritance status
@@ -61,7 +61,7 @@ so `@derive` and an explicit `: Eq` clause need no `use`.
 | `Clone` | `clone(self) : Clone` | shallow copy `new Class(self.f1, …)` through the positional constructor |
 
 The derivable set is the registry in
-`crates/1-frontend/axle_parser/src/declarations/derive/mod.rs` (`DERIVABLES`);
+`crates/axle_parser/src/declarations/derive/mod.rs` (`DERIVABLES`);
 extending it is one row plus its synthesiser file. A hand-written method
 of the same name is a derive/manual collision (parse error). `@derive` on
 a generic class is rejected. The formatter re-emits an `@derive` class

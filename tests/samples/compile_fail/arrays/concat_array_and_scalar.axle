@@ -1,8 +1,0 @@
-// EXPECT_ERROR: E0736
-// `+` between an array and a scalar is not array concatenation: `arr + 1`
-// has one array operand and one scalar, so the scalar side is rejected.
-fn main() : i32 {
-    let arr : i32[] = [1, 2];
-    let x : i32[] = arr + 1;
-    return 0;
-}

@@ -157,7 +157,7 @@ DIAGNOSTIC (passe manquante)
 FIX (côté sema)
   [1] affiner hir_passes/escape/collector.rs : ne pas marquer échappant un
       argument borrow non retenu.
-  Fichier : crates/2-sema/axle_sema/src/hir_passes/escape/collector.rs
+  Fichier : crates/axle_sema/src/hir_passes/escape/collector.rs
 
 VÉRIFICATION
   --emit=hir : objet désormais slot_class=Stack

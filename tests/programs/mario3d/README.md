@@ -1,4 +1,4 @@
-# mario3d — a 2D platformer in an SDL2 window
+# mario — a 2D platformer in an SDL2 window
 
 A side-scrolling Mario-style platformer written in Axle and drawn into an
 **SDL2** window: the game renders into a CPU framebuffer (filled

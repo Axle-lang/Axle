@@ -5,7 +5,7 @@
 // lines, so the harness cross-checks correctness.
 //
 // `ArrayList<i64>.sort()` dispatches on the element type at compile time
-// (see `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle`, "Sort the
+// (see `crates/axle_stdlib/axle/collections/arraylist.axle`, "Sort the
 // elements..."): for `i64` that is an O(n) LSD radix sort, 8-bit digits,
 // skipping any byte that never varies across the key set. The C++ and Rust
 // siblings hand-roll the same LSD radix sort — same digit width, same

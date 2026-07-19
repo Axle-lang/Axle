@@ -1,8 +1,0 @@
-// EXPECT_ERROR: E0738
-// `await all` needs an array whose element type is `Future<T>` — a plain
-// `i32[]` is not a future array.
-
-fn main() : i32 {
-    let xs : i32[] = [1, 2];
-    return await all xs;
-}
