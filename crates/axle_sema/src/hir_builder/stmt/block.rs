@@ -1,0 +1,160 @@
+//! AST `Block` → HIR `HirBlock`.
+//!
+//! A block is a sequence of statements with its own lexical scope:
+//! push a fresh scope frame, convert each statement, pop.
+//!
+//! If the trailing statement is a `StatementKind::Expression` that
+//! isn't punctuated with a semicolon, we lift it into the block's
+//! `result` slot (invariant I11). This makes block-as-expression
+//! reach the right type — `fn f() : i32 { 1 + 1 }` produces an
+//! `I32`-typed block body instead of a silent `Unit` fall-through.
+
+use super::convert_statement;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
+use axle_ast::statement::{Block as AstBlock, Statement as AstStatement, StatementKind};
+use axle_hir::{HirBlock, HirStmt};
+
+pub(crate) fn convert(ctx: &mut LowerCtx, block: &AstBlock) -> HirBlock {
+    // Split the AST statements into "leading stmts" + optional
+    // "trailing expression" if the last statement is an unpunctuated
+    // expression. Today the AST doesn't carry a "had semicolon" flag,
+    // so we conservatively lift any trailing expression — callers
+    // that want side-effect-only expression statements still get
+    // them via `HirStmtKind::Expression` inside the stmts list (the
+    // last one is just relocated to `result`).
+    let (stmts_in, tail_in) = split_trailing_expr(block);
+
+    let (stmts, result) = ctx.with_scope(|ctx| {
+        let stmts = lower_stmts_with_dead_code_check(ctx, stmts_in);
+        let result = tail_in.map(|e| convert_expression(ctx, e));
+        (stmts, result)
+    });
+
+    match result {
+        Some(r) => HirBlock::with_result(stmts, r, block.span),
+        None => HirBlock::new(stmts, block.span),
+    }
+}
+
+/// Lower each AST statement in order. Once an unconditional
+/// terminator (`return`, `throw`, `break`, `continue`) has fired,
+/// every remaining statement gets an `E0021 unreachable_code`
+/// diagnostic but is still lowered — keeping the lowering live on
+/// the dead tail lets *other* errors (undefined variables, type
+/// mismatches) surface in one compile rather than only after the
+/// user fixes the unreachable warning first.
+fn lower_stmts_with_dead_code_check(
+    ctx: &mut LowerCtx,
+    ast_stmts: &[AstStatement],
+) -> Vec<HirStmt> {
+    let mut out = Vec::with_capacity(ast_stmts.len());
+    let mut terminated = false;
+    for ast_stmt in ast_stmts {
+        if terminated {
+            ctx.err(SemanticError::unreachable_code(ast_stmt.span));
+        }
+        out.push(convert_statement(ctx, ast_stmt));
+        if is_ast_terminator(ast_stmt) {
+            terminated = true;
+        }
+    }
+    out
+}
+
+/// `true` iff `stmt` unconditionally exits its enclosing block —
+/// the same set of shapes the codegen treats as terminators.
+/// Lifted into its own function so a future "and-also-an-`if`-with-
+/// both-branches-terminating" extension can land in one place.
+fn is_ast_terminator(stmt: &AstStatement) -> bool {
+    matches!(
+        stmt.kind,
+        StatementKind::Return(_)
+            | StatementKind::Throw(_)
+            | StatementKind::Break
+            | StatementKind::Continue,
+    )
+}
+
+/// Split a block's statement list into `(leading, trailing_expr)`.
+/// Only peels the last statement when it's an
+/// `Expression(e)` — returns / breaks / declarations stay in the
+/// leading list.
+fn split_trailing_expr(
+    block: &AstBlock,
+) -> (&[axle_ast::Statement], Option<&axle_ast::Expression>) {
+    let stmts = block.statements.as_slice();
+    let Some(last) = stmts.last() else {
+        return (stmts, None);
+    };
+    match &last.kind {
+        StatementKind::Expression(e) => (&stmts[..stmts.len() - 1], Some(e)),
+        _ => (stmts, None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::statement::{Statement, StatementKind};
+    use axle_common::NodeId;
+    use axle_diagnostics::Span;
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    #[test]
+    fn empty_block_converts_to_empty_hir_block() {
+        let mut ctx = LowerCtx::new();
+        let b = AstBlock::empty(sp());
+        let hb = convert(&mut ctx, &b);
+        assert!(hb.stmts.is_empty());
+        assert!(hb.result.is_none());
+    }
+
+    #[test]
+    fn statements_are_converted_in_order() {
+        let mut ctx = LowerCtx::new();
+        let s1 = Statement::new(
+            StatementKind::Expression(Expression::new(
+                ExpressionKind::IntLiteral(1),
+                sp(),
+                NodeId::new(0),
+            )),
+            sp(),
+            NodeId::new(0),
+        );
+        let s2 = Statement::new(StatementKind::Break, sp(), NodeId::new(0));
+        let b = AstBlock::new(vec![s1, s2], sp());
+        let hb = convert(&mut ctx, &b);
+        assert_eq!(hb.stmts.len(), 2);
+    }
+
+    #[test]
+    fn block_pops_its_scope_on_exit() {
+        use crate::hir_builder::stmt::var_decl;
+        use axle_ast::declaration::{Mutability, VariableDecl};
+        let mut ctx = LowerCtx::new();
+        // Simulate a block containing a `let x: i32 = ...` statement.
+        let decl = VariableDecl {
+            name: "x".into(),
+            var_type: Some(axle_ast::types::AxleType::I32),
+            initializer: None,
+            mutability: Mutability::Mutable,
+            is_shared: false,
+            is_atomic: false,
+            is_volatile: false,
+            span: sp(),
+        };
+        ctx.fn_ctx.scope.push();
+        let _ = var_decl::check(&mut ctx, &decl, sp());
+        assert!(ctx.fn_ctx.scope.lookup("x").is_some());
+        ctx.fn_ctx.scope.pop();
+        // After the block's scope is popped, `x` should no longer be
+        // reachable.
+        assert!(ctx.fn_ctx.scope.lookup("x").is_none());
+    }
+}

@@ -32,7 +32,7 @@ divisor `d` — lives in the L0 kernel
 manipulates plain machine integers, references no IR value and no Axle
 type, so the kernel owns the arithmetic while `axle_codegen` owns the
 *decision* to reduce and the LLVM *emission* (R-09). See
-`crates/3-codegen/axle_codegen_kernel/README.md`.
+`crates/axle_codegen_kernel/README.md`.
 
 ## `const_int_div_strength_reduce` — the emitted shapes
 
@@ -127,4 +127,4 @@ for the value-range interval that backs `div_guard`.
 - [`overview.md`](overview.md) — the optimization catalog + pass pipeline
 - [`../lowering/memory.md`](../lowering/memory.md) — the parallel array-bounds guard + `BoundsCheckPolicy` elision
 - [`../pipeline/dispatch.md`](../pipeline/dispatch.md) — the `ArithBinary` routing into `ops::arith`
-- `crates/3-codegen/axle_codegen_kernel/README.md` — `signed_magic_64` (the number theory, R-09)
+- `crates/axle_codegen_kernel/README.md` — `signed_magic_64` (the number theory, R-09)

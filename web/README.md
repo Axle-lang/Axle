@@ -24,7 +24,7 @@ web/
 | Source of truth                                           | Generator       | Output (git-ignored unless noted)                                               |
 | --------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------- |
 | repo `Cargo.toml` version                                 | `gen-version`   | `apps/{landing,docs}/src/lib/version.js` _(committed)_                          |
-| `crates/5-stdlib/axle_stdlib/axle/**` via `axle_doc --format json` | `gen-reference` | `apps/docs/src/content/reference/*.json`                                        |
+| `crates/axle_stdlib/axle/**` via `axle_doc --format json` | `gen-reference` | `apps/docs/src/content/reference/*.json`                                        |
 | `docs/src/SUMMARY.md`                                     | `gen-nav`       | `apps/docs/src/lib/nav.json` _(committed)_                                      |
 | `docs/src/**/*.md` (prose)                                | `gen-docs`      | `apps/docs/src/content/prose/**`                                                |
 | `axle bench --format json`                                | `gen-bench`     | `apps/landing/src/lib/data/benchmarks.json` _(committed; sample until CI runs)_ |

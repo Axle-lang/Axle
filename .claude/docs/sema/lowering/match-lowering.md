@@ -191,7 +191,7 @@ for the `Match` routing (`match_expr.rs` + `match_enum.rs`).
 
 ## See also
 
-- `crates/0-base/axle_hir/README.md` — the HIR node inventory (`HirPattern`,
+- `crates/axle_hir/README.md` — the HIR node inventory (`HirPattern`,
   `HirMatch`).
 - [`type-resolution.md`](type-resolution.md) — how the scrutinee / bound
   local types resolve (`IdTable` + `ScopeEnv`).

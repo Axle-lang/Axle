@@ -6,7 +6,7 @@ re-inspecting the HIR shape. The **decision** lives in sema; codegen
 is a strict transcripteur (`match variant → emit IR`).
 
 The passes are scheduled by `hir_analyses::run_all`
-(`crates/2-sema/axle_sema/src/hir_analyses/mod.rs`) over the ordered table in
+(`crates/axle_sema/src/hir_analyses/mod.rs`) over the ordered table in
 `hir_analyses/schedule.rs`, run in declared order by
 `axle_sema_kernel::pass::Schedule` (the `requires` column names the
 intra-phase data dependencies; `Schedule::try_new` rejects a violated

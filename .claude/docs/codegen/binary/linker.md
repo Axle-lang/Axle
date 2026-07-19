@@ -1,6 +1,6 @@
 # Linker — `lld-link` / `ld.lld` subprocess
 
-`crates/3-codegen/axle_codegen/src/binary/linker.rs` — invokes the linker as a
+`crates/axle_codegen/src/binary/linker.rs` — invokes the linker as a
 subprocess to turn the object file into an executable. The linker is
 selected by **target** (not host), so cross-compiling to Windows uses
 `lld-link.exe` even from a Linux runner.
@@ -117,7 +117,7 @@ finds it first.
 ## After the link
 
 On success, the CLI runs `deploy_link_dlls`
-(`crates/6-tools/axle_cli/src/pipeline/emit.rs`): for each `LinkConfig` lib, the
+(`crates/axle_cli/src/pipeline/emit.rs`): for each `LinkConfig` lib, the
 first `<lib>.dll` found in the `--lib-path` dirs is copied next to the
 output executable (skipped when source and destination canonicalise to
 the same file; a failed copy warns without failing the build). A

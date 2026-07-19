@@ -45,8 +45,8 @@
       changes:
         - "web/**/*"
         - "docs/**/*"
-        - "crates/6-tools/axle_doc/**/*"
-        - "crates/5-stdlib/axle_stdlib/axle/**/*"
+        - "crates/axle_doc/**/*"
+        - "crates/axle_stdlib/axle/**/*"
         - "Cargo.toml"
         - ".gitlab/ci/web.yml"
 
@@ -72,8 +72,8 @@ web:reference:
       changes:
         - "web/**/*"
         - "docs/**/*"
-        - "crates/6-tools/axle_doc/**/*"
-        - "crates/5-stdlib/axle_stdlib/axle/**/*"
+        - "crates/axle_doc/**/*"
+        - "crates/axle_stdlib/axle/**/*"
         - "Cargo.toml"
         - ".gitlab/ci/web.yml"
   cache:
@@ -81,7 +81,7 @@ web:reference:
   script:
     - cargo build --release -p axle_doc
     - ./target/release/axle_doc
-      --root crates/5-stdlib/axle_stdlib/axle
+      --root crates/axle_stdlib/axle
       --out web/apps/docs/src/content/reference
     - sccache --show-stats
   artifacts:

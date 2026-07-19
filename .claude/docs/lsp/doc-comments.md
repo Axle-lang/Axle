@@ -104,8 +104,8 @@ that forgets the mangling will silently find no doc for methods.
   the doc comment after a `---` separator
 - [`completion.md`](completion.md) — completion items carry the rendered
   doc as `documentation`
-- `crates/1-frontend/axle_lexer/src/doc_scan.rs` — the shared recovery primitive
-- `crates/5-stdlib/axle_stdlib/build_modules/doc_index.rs` — build-time stdlib
+- `crates/axle_lexer/src/doc_scan.rs` — the shared recovery primitive
+- `crates/axle_stdlib/build_modules/doc_index.rs` — build-time stdlib
   binding
-- `crates/6-tools/axle_doc/README.md` — the standalone API-reference generator,
+- `crates/axle_doc/README.md` — the standalone API-reference generator,
   the other `scan_doc_blocks` consumer (renders HTML apidoc)

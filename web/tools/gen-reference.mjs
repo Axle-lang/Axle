@@ -14,6 +14,6 @@ const out = 'web/apps/docs/src/content/reference';
 console.log(`axle_doc → ${out}`);
 execFileSync(
   'cargo',
-  ['run', '-q', '-p', 'axle_doc', '--', '--root', 'crates/5-stdlib/axle_stdlib/axle', '--out', out],
+  ['run', '-q', '-p', 'axle_doc', '--', '--root', 'crates/axle_stdlib/axle', '--out', out],
   { cwd: repoRoot, stdio: 'inherit' }
 );

@@ -1,6 +1,6 @@
 # Assignability — coercion + numeric promotion
 
-`crates/2-sema/axle_sema/src/assignability/` — rules for deciding whether `T` is assignable to `U`, and what coercion to apply.
+`crates/axle_sema/src/assignability/` — rules for deciding whether `T` is assignable to `U`, and what coercion to apply.
 
 ## Coercion categories
 

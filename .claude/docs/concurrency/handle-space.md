@@ -76,4 +76,4 @@ silent-collision case is the dangerous one).
 - [`thread-world.md`](thread-world.md) — `TaskEntry::Thread` path
 - [`async-world.md`](async-world.md) — `TaskEntry::Coro/Done/Timer` path
 - [`io-reactor.md`](io-reactor.md) — `TaskEntry::Io/Offload` path
-- `crates/4-runtime/axle_runtime/src/task_table.rs` — implementation
+- `crates/axle_runtime/src/task_table.rs` — implementation

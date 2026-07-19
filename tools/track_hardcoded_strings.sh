@@ -1,0 +1,264 @@
+#!/usr/bin/env bash
+# Track hardcoded string literals across the project. Read-only —
+# never fails the build. Prints a global count + top-N file
+# leaderboard so future commits that introduce string-literal
+# proliferation show up at review time, without flagging the files
+# whose explicit JOB is to hold string constants.
+#
+# Allow-list (skipped entirely): files designed to centralise
+# strings — LLVM labels (`labels.rs`), error / diagnostic messages
+# (`error/msg/`), ABI symbol & path constants (`axle_common::abi`),
+# the runtime's FFI-string surface (`marshal.rs`, `ffi.rs`,
+# `exception.rs`), HIR naming helpers, stdlib-metadata schema
+# definitions, the LSP surface (full of protocol field names), and
+# the CLI entry-point (clap option literals).
+#
+# Also skipped: every `tests/` integration directory, every
+# `#[cfg(test)]` / `mod tests` block inside a production file
+# (counting stops at the first such line), and every `build.rs`
+# build script (one-shot cargo: directives + diagnostic strings).
+#
+# Doc-comments (`///`, `//!`) and bare line comments are excluded
+# by the awk filter — the script only counts lines whose code path
+# contains a `"..."` literal.
+#
+# Usage:
+#   bash tools/track_hardcoded_strings.sh           # repo root summary
+#   bash tools/track_hardcoded_strings.sh -v        # + full per-line listing of top file
+#   bash tools/track_hardcoded_strings.sh <root>    # explicit repo root
+#
+# This is a TRACKING script, not a CI gate. Exits 0 always.
+
+set -euo pipefail
+
+VERBOSE=0
+ROOT=""
+for arg in "$@"; do
+    case "$arg" in
+        -v|--verbose) VERBOSE=1 ;;
+        *) ROOT="$arg" ;;
+    esac
+done
+ROOT="${ROOT:-$(pwd)}"
+
+# Files / path fragments allowed to hold string literals without
+# counting. Anything whose path contains one of these substrings is
+# skipped entirely. Add new entries here when a new module's
+# legitimate role is "centralise strings".
+ALLOW_PATTERNS=(
+    # LLVM label factory — every emitted label string flows through here.
+    'crates/axle_codegen/src/labels.rs'
+
+    # Codegen diagnostic messages.
+    'crates/axle_codegen/src/error/msg/'
+    'crates/axle_codegen/src/error/mod.rs'
+    'crates/axle_codegen/src/error.rs'
+
+    # Sema diagnostic messages + the named error-factory module.
+    'crates/axle_sema/src/error/'
+    'crates/axle_sema/src/error.rs'
+
+    # Parse / lex diagnostics.
+    'crates/axle_parser/src/error/'
+    'crates/axle_parser/src/error.rs'
+    'crates/axle_lexer/src/error.rs'
+
+    # Diagnostic infra (error codes + rendering).
+    'crates/axle_diagnostics/src/'
+
+    # ABI symbol / function / module / printf-spec / runtime-symbol
+    # constants — the single source of truth for every FFI string.
+    'crates/axle_common/src/abi/'
+
+    # HIR naming helpers — exception class names, internal prefixes,
+    # ctor / dtor suffixes.
+    'crates/axle_hir/src/naming.rs'
+
+    # Stdlib metadata schema — class / function / trait export
+    # records that include string fields by definition.
+    'crates/axle_hir/src/stdlib_metadata/'
+
+    # Runtime FFI surface — `extern "C"`, panic strings,
+    # `AxleString` marshal helpers.
+    'crates/axle_runtime/src/marshal.rs'
+    'crates/axle_runtime/src/ffi.rs'
+    'crates/axle_runtime/src/exception.rs'
+    'crates/axle_runtime/src/panic.rs'
+
+    # LSP — Language-Server-Protocol field names + capability
+    # advertisements. Protocol-mandated string content.
+    'crates/axle_lsp/src/'
+
+    # CLI — clap option strings, help text, output formatting.
+    'crates/axle_cli/src/main.rs'
+    'crates/axle_cli/src/commands/'
+    'crates/axle_cli/src/pipeline/errors.rs'
+
+    # Bench harness — table headers, csv columns.
+    'crates/axle_bench/src/'
+
+    # Build scripts (one per crate).
+    'build.rs'
+    'build_modules/'
+
+    # Integration tests.
+    '/tests/'
+    'crates/axle_stdlib_macros/'
+
+    # Token spellings & keyword surface — the lexer's job is to map
+    # source bytes to token kinds, so the file is a string table.
+    'crates/axle_lexer/src/token.rs'
+    'crates/axle_lexer/src/lib.rs'
+    'crates/axle_lexer/src/keyword.rs'
+
+    # Pretty-printers (HIR dump, AST dump, sema diagnostics output).
+    # Each method emits a string fragment per node shape.
+    '/pretty/'
+    '/pretty.rs'
+
+    # Doc generator — produces HTML / markdown, every site is a
+    # template literal.
+    'crates/axle_doc/'
+
+    # Native stdlib shims — env-var names, path separators,
+    # printf format strings, libc-side text.
+    'crates/axle_stdlib/native/'
+
+    # Linker / object emit — `lld` / `link.exe` flag spellings.
+    'crates/axle_codegen/src/binary/'
+
+    # AST type names — `IntLiteral`, `Class`, `Method`, …
+    'crates/axle_ast/src/types.rs'
+
+    # Parser messages module — diagnostic templates.
+    'crates/axle_parser/src/messages.rs'
+
+    # Codegen attribute names (`@inline`, `@noinline`, …).
+    'crates/axle_codegen/src/hir_codegen/ctx/attr/names.rs'
+
+    # Primitive-receiver method-name dispatch table. LHS spellings
+    # (`"length"`, `"byteAt"`, …) are the AST-level method-name
+    # vocabulary — the parser hands them in as borrowed `&str` and
+    # sema matches against the same literal here. Same model as
+    # the lexer's token table : these are language keywords, not
+    # contracts between modules. RHS FFI symbols already live in
+    # `axle_common::abi::stdlib_text`.
+    'crates/axle_sema/src/hir_builder/expr/dispatch/calls/primitives.rs'
+
+    # LLVM metadata labels (TBAA leaves + future `range` / `fpmath`
+    # / scoped-noalias node names). Single-file authoritative ;
+    # not duplicated elsewhere in the codebase.
+    'crates/axle_codegen/src/hir_codegen/optimization/metadata/'
+
+    # Runtime native code carrying `extern "C"`, `#[cfg(target_os
+    # = "linux")]`, panic-message format strings, and libc-side
+    # text. Legitimate Rust attribute + diagnostic surface, not a
+    # cross-module contract.
+    'crates/axle_runtime/src/memory.rs'
+    'crates/axle_runtime/src/refcount.rs'
+    'crates/axle_runtime/src/arena.rs'
+    'crates/axle_runtime/src/mutex.rs'
+    'crates/axle_runtime/src/thread.rs'
+
+    # Target-triple constants (canonical home — every consumer
+    # imports `TARGET_TRIPLE_*` from here) + `cfg!(target_os =
+    # "linux")` host-detection (Rust attribute idiom).
+    'crates/axle_codegen/src/target.rs'
+
+    # HIR invariant-violation diagnostics — every line is a
+    # one-shot `panic!`/`debug_assert!` format string explaining
+    # an internal-consistency check (no two `panic!`s share a
+    # template).
+    'crates/axle_hir/src/program/invariants.rs'
+
+    # Sema's IdTable freeze diagnostics — `assert_unfrozen` format
+    # context per call site. Same shape as invariants.rs.
+    'crates/axle_sema/src/hir_builder/tables.rs'
+
+    # LLVM-attribute API thin wrappers — `debug_assert` messages
+    # naming the attribute that failed to resolve.
+    'crates/axle_codegen/src/hir_codegen/ctx/attr/api.rs'
+
+    # `tests.rs` files — top-level test modules inside src/.
+    'tests.rs'
+    '_tests.rs'
+)
+
+is_allowed() {
+    local f="$1"
+    for pat in "${ALLOW_PATTERNS[@]}"; do
+        if [[ "$f" == *"$pat"* ]]; then return 0; fi
+    done
+    return 1
+}
+
+HITS_FILE=$(mktemp)
+TOP_FILE=""
+trap 'rm -f "$HITS_FILE"' EXIT
+
+TOTAL=0
+FILE_COUNT=0
+
+# Collect the non-allowlisted files first (the allow-list check is a bash
+# builtin — no fork per file).
+scan_files=()
+while IFS= read -r -d '' file; do
+    is_allowed "$file" || scan_files+=("$file")
+done < <(find "$ROOT/crates" -name '*.rs' -type f -print0)
+
+# One awk pass over every non-allowlisted file replaces the per-file
+# `grep|head|cut` boundary probe plus per-file counting awk (~4 forks ×
+# hundreds of files). Per file: count code lines (not pure `//` comments)
+# bearing a `"..."` literal, stopping at the first `#[cfg(test)]` / `mod
+# tests` line (the looser boundary this tracker has always used — NOT the
+# stricter `test_boundary.sh` mod-guarded one). Emits `<count> <path>` when
+# count > 0; state resets on each new file (`FILENAME` change).
+if (( ${#scan_files[@]} > 0 )); then
+    printf '%s\0' "${scan_files[@]}" | xargs -0 awk '
+        function flush() { if (cur != "" && c > 0) printf "%6d %s\n", c, cur }
+        FILENAME != cur { flush(); cur = FILENAME; c = 0; stop = 0 }
+        stop { next }
+        /^[[:space:]]*#\[cfg\(test\)\]/ { stop = 1; next }
+        /^[[:space:]]*mod tests([^A-Za-z0-9_]|$)/ { stop = 1; next }
+        /^[[:space:]]*\/\// { next }
+        /"[^"]*"/ { c++ }
+        END { flush() }
+    ' > "$HITS_FILE"
+fi
+
+if [[ -s "$HITS_FILE" ]]; then
+    while read -r count _; do
+        TOTAL=$((TOTAL + count))
+        FILE_COUNT=$((FILE_COUNT + 1))
+    done < "$HITS_FILE"
+fi
+
+echo "Hardcoded string-literal lines outside the allow-list:"
+echo "  total lines : $TOTAL"
+echo "  files       : $FILE_COUNT"
+echo
+echo "Top 25 offenders:"
+sort -rn "$HITS_FILE" | head -25 | while read -r count path; do
+    rel="${path#$ROOT/}"
+    printf "  %5d  %s\n" "$count" "$rel"
+done
+
+# Stash the worst-offender path for the -v listing below.
+TOP_FILE=$(sort -rn "$HITS_FILE" | head -1 | awk '{ print $2 }')
+
+if (( VERBOSE == 1 )) && [[ -n "$TOP_FILE" ]]; then
+    echo
+    echo "── Verbose: per-line dump of $(basename "$TOP_FILE") ──"
+    test_start=$(grep -nE '^[[:space:]]*#\[cfg\(test\)\]|^[[:space:]]*mod tests\b' "$TOP_FILE" 2>/dev/null | head -1 | cut -d: -f1 || true)
+    [[ -z "$test_start" ]] && test_start=999999
+    awk -v lim="$test_start" '
+        NR >= lim { exit }
+        /^[[:space:]]*\/\// { next }
+        /"[^"]*"/ { printf "  L%d: %s\n", NR, $0 }
+    ' "$TOP_FILE"
+fi
+
+echo
+echo "(This is a tracking script, not a CI gate. Move newly-justified"
+echo " string-bearing files into ALLOW_PATTERNS in $0 when a centralised"
+echo " role lands.)"

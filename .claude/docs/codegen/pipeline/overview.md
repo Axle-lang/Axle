@@ -110,12 +110,12 @@ error. `ProgramCodegen::lower_int` / `lower_ptr` fold the common
 
 `IrError` maps back to `CodegenError` through one `From` impl
 (structural violations render via `error::msg::ir_shape_violation`).
-Three watchdogs pin the boundary: `tools/watchdogs/check_no_burst_builder.sh`
+Three watchdogs pin the boundary: `tools/check_no_burst_builder.sh`
 (no raw `cg.mcg.builder` use — the single exception is the `unsafe`
 general GEP `build_in_bounds_gep`, which the kernel's
 `#![forbid(unsafe_code)]` cannot host, written inline behind a
-`// SAFETY:` note), `tools/watchdogs/check_alloca_in_entry.sh` (no `.alloca(`
-outside `alloc/stack.rs`), and `tools/watchdogs/check_no_into_value_panic.sh`
+`// SAFETY:` note), `tools/check_alloca_in_entry.sh` (no `.alloca(`
+outside `alloc/stack.rs`), and `tools/check_no_into_value_panic.sh`
 (no panicking `into_*_value()` in production).
 
 ## Exhaustiveness — invariant
@@ -138,4 +138,4 @@ is explicit, never silent.
 - [`state-carriers.md`](state-carriers.md) — `ProgramCodegen` / `ModuleCg` / `EmitState`
 - [`dispatch.md`](dispatch.md) — how dispatchers are organised
 - [`../types/type-mapping.md`](../types/type-mapping.md) — Pass 1 detail
-- `crates/3-codegen/axle_codegen_kernel/README.md` — the L0 kernel's own contract (R-09, `tools/watchdogs/check_l0_purity.sh`)
+- `crates/axle_codegen_kernel/README.md` — the L0 kernel's own contract (R-09, `tools/check_l0_purity.sh`)

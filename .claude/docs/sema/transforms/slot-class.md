@@ -13,7 +13,7 @@ tier (stack / arena / shared / heap); the tier is encoded in the
 of the binding's initializer.
 
 ```rust
-// crates/0-base/axle_hir/src/program/binding.rs
+// crates/axle_hir/src/program/binding.rs
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum SlotClass {
     /// Read-only, non-address-taken — keep on the LLVM SSA register.

@@ -1,0 +1,305 @@
+//! The fill/copy shape matcher: turns one `arr[i] = <fill>` or `dst[i] =
+//! src[i]` assignment into the corresponding `HirStmtKind::ArrayFill` /
+//! `HirStmtKind::ArrayCopy`, given the loop's `(induction, range)`
+//! couple already normalised by [`super::for_loop`] (C-style) or read
+//! directly off a `for-of` header.
+//!
+//! Two callers feed [`recognise_assign`]: [`recognise_fill_or_copy`],
+//! for a body that is exactly one statement, and
+//! [`super::fission::try_peel`], for one statement picked out of a
+//! multi-statement body. Both normalise to the same assignment shape
+//! before reaching this matcher, so the recognition rules below apply
+//! identically either way.
+
+use axle_common::limits::MEMCPY_INLINE_MAX_BYTES;
+use axle_diagnostics::Span;
+use axle_hir::{
+    ArrayBulkMode, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirAssignExpr, HirBlock, HirExpr,
+    HirExprKind, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirType, LiteralRef, LocalId,
+    PlaceRef,
+};
+
+use super::alias::{peel_local, AliasMap};
+
+/// The shared body matcher both loop forms feed once they have
+/// normalised to the same `(induction, range)` couple: extracts the
+/// body's single statement, then delegates to [`recognise_assign`].
+pub(super) fn recognise_fill_or_copy(
+    induction: LocalId,
+    range: &HirRangeBinary,
+    body: &HirBlock,
+    span: Span,
+    aliases: &AliasMap,
+) -> Option<HirStmt> {
+    let assign = single_index_assign(body)?;
+    recognise_assign(induction, range, assign, span, aliases)
+}
+
+/// The shared assignment matcher both [`recognise_fill_or_copy`] (a
+/// single-statement body) and [`super::fission::try_peel`] (one
+/// statement picked out of a multi-statement body) feed once they have
+/// identified a candidate `arr[i] = …` assignment over the loop's
+/// `(induction, range)` couple. Recognises a single `arr[i] = <fill>` or
+/// `dst[i] = src[i]` assignment and returns the corresponding
+/// `ArrayFill` / `ArrayCopy`, or `None` when the assignment is any other
+/// shape.
+///
+/// `range` is the (hoistable, unit-ascending) loop range — the for-of
+/// iterable's `RangeBinary`, or the C-style header lowered to one by
+/// [`super::for_loop`]. `span` is the synthesised stmt's span.
+pub(super) fn recognise_assign(
+    induction: LocalId,
+    range: &HirRangeBinary,
+    assign: &HirAssignExpr,
+    span: Span,
+    aliases: &AliasMap,
+) -> Option<HirStmt> {
+    let (receiver, idx) = match &assign.target {
+        HirLValue::Index { receiver, idx, .. } => (receiver.as_ref(), idx.as_ref()),
+        _ => return None,
+    };
+
+    // A same-array affine shift (`a[i + d] = a[i + s]`, `d < s`) does not
+    // require `idx` to sit exactly on the induction variable the way the
+    // fill/copy fast paths below do, so it is tried first; a `d >= s` (or
+    // non-affine) shape simply falls through to them.
+    if let Some(mv) = super::array_move::try_rewrite_array_move(
+        induction,
+        range,
+        receiver,
+        idx,
+        &assign.value,
+        span,
+    ) {
+        return Some(mv);
+    }
+
+    if !is_local_with_id(idx, induction) {
+        return None;
+    }
+    if !receiver.ty.is_pointer_like() {
+        return None;
+    }
+    let elem_ty = receiver.ty.peel_indexable()?.clone();
+
+    // Constant-byte memset fast path.
+    if let Some(byte) = axle_hir::array_fill::extract_fill_byte(&assign.value, &elem_ty) {
+        return Some(make_array_fill(
+            receiver,
+            elem_ty,
+            range,
+            &assign.value,
+            FillByte::Const(byte),
+            span,
+        ));
+    }
+
+    // Runtime single-byte memset path: a non-constant but loop-invariant
+    // value over a one-byte element (`i8` / `bool`). Codegen feeds the
+    // value (evaluated once) as the runtime `i8` memset operand.
+    if runtime_fill_admissible(&assign.value, &elem_ty, induction) {
+        return Some(make_array_fill(
+            receiver,
+            elem_ty,
+            range,
+            &assign.value,
+            FillByte::Runtime((*assign.value).clone()),
+            span,
+        ));
+    }
+
+    if let Some(src_recv) = assign
+        .value
+        .as_place()
+        .and_then(|p| matching_index_load(p, induction))
+    {
+        if !src_recv.ty.is_pointer_like() {
+            return None;
+        }
+        if !same_element_type(&receiver.ty, &src_recv.ty) {
+            return None;
+        }
+        // `@llvm.memcpy` is UB on overlapping operands. An array value
+        // is a pointer, so `dst` and `src` aliasing the same buffer
+        // (`let b = a; for i { b[i] = a[i] }`) would memcpy a buffer
+        // onto itself. Only rewrite when both receivers are bare
+        // locals proven to root at distinct fresh allocations; any
+        // other shape (a field, a parameter, an unproven local) keeps
+        // the safe element-wise loop.
+        if !receivers_provably_distinct(receiver, src_recv, aliases) {
+            return None;
+        }
+        let lower_mode = pick_bulk_mode(range, &elem_ty);
+        return Some(HirStmt::new(
+            HirStmtKind::ArrayCopy(HirArrayCopyStmt {
+                dst: receiver.clone(),
+                src: src_recv.clone(),
+                elem_ty,
+                range: clone_range(range),
+                lower_mode,
+            }),
+            span,
+        ));
+    }
+
+    None
+}
+
+/// Assemble an `ArrayFill` stmt from the matched pieces. `value` keeps
+/// the original assignment RHS (so the HIR walkers descend into it);
+/// `fill_byte` is the settled memset-byte source codegen reads.
+fn make_array_fill(
+    receiver: &HirExpr,
+    elem_ty: HirType,
+    range: &HirRangeBinary,
+    value: &HirExpr,
+    fill_byte: FillByte,
+    span: Span,
+) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::ArrayFill(HirArrayFillStmt {
+            dst: receiver.clone(),
+            elem_ty,
+            range: clone_range(range),
+            value: value.clone(),
+            fill_byte,
+        }),
+        span,
+    )
+}
+
+/// A runtime (non-constant) fill byte is admissible only when
+/// `@llvm.memset` can carry it in a single call: the element must be
+/// one byte wide (`storage_byte_size == 1`, i.e. `i8` / `bool`) and the
+/// value must be loop-invariant, so evaluating it once before the memset
+/// preserves the loop's semantics.
+///
+/// The value is required to be a *pure arithmetic leaf* — a tree of
+/// locals / params / literals / arithmetic (no memory load, call, or
+/// allocation). That rules out per-iteration variation and side effects
+/// in one predicate, and keeps the byte a self-contained scalar codegen
+/// lowers directly (no field / index load whose analysis stamps would
+/// have to travel onto the codegen-only `FillByte::Runtime` copy).
+/// Reading the induction variable is the one remaining way a pure leaf
+/// could vary, so it is excluded explicitly.
+fn runtime_fill_admissible(value: &HirExpr, elem_ty: &HirType, induction: LocalId) -> bool {
+    axle_hir::array_fill::storage_byte_size(elem_ty) == Some(1)
+        && value.is_pure_arith_leaf()
+        && !super::references_local(value, induction)
+}
+
+/// `true` when the `dst` and `src` array receivers are provably
+/// distinct buffers. Conservative: both must be bare local reads
+/// (`Cast`/rebind peeled) whose `AliasMap` roots are different fresh
+/// allocations. A non-local receiver, an unknown origin, or a shared
+/// root all return `false` (assume overlap, keep the loop).
+fn receivers_provably_distinct(dst: &HirExpr, src: &HirExpr, aliases: &AliasMap) -> bool {
+    let (Some(d), Some(s)) = (peel_local(dst), peel_local(src)) else {
+        return false;
+    };
+    aliases.provably_distinct(d.0, s.0)
+}
+
+fn single_index_assign(body: &HirBlock) -> Option<&HirAssignExpr> {
+    if body.stmts.len() != 1 || body.result.is_some() {
+        return None;
+    }
+    let stmt = &body.stmts[0];
+    let expr = match &stmt.kind {
+        HirStmtKind::Expression(e) => e,
+        _ => return None,
+    };
+    match &expr.kind {
+        HirExprKind::Assign(a) => Some(a),
+        _ => None,
+    }
+}
+
+pub(super) fn is_local_with_id(expr: &HirExpr, target: LocalId) -> bool {
+    matches!(&expr.kind, HirExprKind::Local(id) if *id == target)
+}
+
+fn matching_index_load<'a>(place: PlaceRef<'a>, induction: LocalId) -> Option<&'a HirExpr> {
+    match place {
+        PlaceRef::Index(i) if is_local_with_id(&i.idx, induction) => Some(i.receiver.as_ref()),
+        PlaceRef::Local(_)
+        | PlaceRef::Param(_)
+        | PlaceRef::Global(_)
+        | PlaceRef::Field(_)
+        | PlaceRef::SafeField(_)
+        | PlaceRef::Index(_)
+        | PlaceRef::ScopedPath { .. }
+        | PlaceRef::SelfExpr
+        | PlaceRef::TupleAccess { .. } => None,
+    }
+}
+
+pub(super) fn same_element_type(a: &HirType, b: &HirType) -> bool {
+    let Some(ea) = a.peel_indexable() else {
+        return false;
+    };
+    let Some(eb) = b.peel_indexable() else {
+        return false;
+    };
+    ea == eb
+}
+
+pub(super) fn clone_range(r: &HirRangeBinary) -> HirRangeBinary {
+    HirRangeBinary {
+        inclusive: r.inclusive,
+        lo: r.lo.clone(),
+        hi: r.hi.clone(),
+        signedness: r.signedness,
+    }
+}
+
+/// Pick the `ArrayBulkMode` codegen will emit for an `ArrayCopy`.
+/// Returns `Inline { bytes }` when sema can prove a static byte
+/// count of `1..=MEMCPY_INLINE_MAX_BYTES` ; the codegen path then
+/// routes through `@llvm.memcpy.inline`. Falls back to
+/// `RuntimeIntrinsic` for dynamic bounds, zero-byte ranges, oversized
+/// counts, and non-primitive elements whose storage size sema can't
+/// fold here.
+fn pick_bulk_mode(range: &HirRangeBinary, elem_ty: &HirType) -> ArrayBulkMode {
+    let lo = range.lo.as_literal().and_then(const_int);
+    let hi = range.hi.as_literal().and_then(const_int);
+    let (Some(lo), Some(hi)) = (lo, hi) else {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    };
+    // `checked_sub` guards against an `(lo=-1, hi=i64::MAX)` pairing
+    // that overflows i64 in debug builds. Idiomatic Axle ranges are
+    // non-negative and small, but `HirRangeBinary` is permissive
+    // enough at construction that the i64 subtraction could trip
+    // without this guard.
+    let Some(raw_diff) = hi.checked_sub(lo) else {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    };
+    if raw_diff < 0 {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    }
+    let raw_count = raw_diff as u64;
+    let count = if range.inclusive {
+        raw_count.saturating_add(1)
+    } else {
+        raw_count
+    };
+    let Some(elem_bytes) = axle_hir::array_fill::storage_byte_size(elem_ty) else {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    };
+    let Some(total) = (elem_bytes as u64).checked_mul(count) else {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    };
+    if total == 0 || total > MEMCPY_INLINE_MAX_BYTES {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    }
+    ArrayBulkMode::Inline {
+        bytes: total as u32,
+    }
+}
+
+fn const_int(lit: LiteralRef) -> Option<i64> {
+    match lit {
+        LiteralRef::Int(n) => Some(n),
+        _ => None,
+    }
+}

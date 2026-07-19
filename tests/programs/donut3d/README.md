@@ -3,8 +3,8 @@
 Opens an **SDL2** window and software-renders a spinning, shaded 3D torus
 into a GPU texture each frame — rotation, perspective, a z-buffer, and
 Lambert shading, all in Axle. This is the GPU-window counterpart to the
-terminal [`donut-shell`](../donut-shell) demo, and the first program to
-drive a real C library through Axle's project/dependency system.
+terminal [`donut3d`](../donut3d) demo, and the first program to drive a
+real C library through Axle's project/dependency system.
 
 ## Prerequisites
 

@@ -101,29 +101,6 @@ These eight rows are conservative on purpose:
   `axle_arena_reset`, `axle_arena_alloc_slow`) write that state through
   the pointers codegen hands them, so none may inherit this summary.
 
-- **`axle_coro_create` is `memory(argmem: readwrite, inaccessiblemem: readwrite)`**
-  (`MemoryEffect::ArgAndInaccessibleMem`). It reads the frame passed to it,
-  writes the private task table, and runs no user code — so it reaches no
-  `other` memory (no caller global / heap it was not handed), and a load of
-  a caller global stays live across the create. **`axle_coro_await` carries
-  no memory summary at all**: it drives the event loop, resuming coroutines
-  that can read and write any caller-visible global or heap object, so
-  bounding it would let LLVM forward a stale load across a suspension a
-  resumed coroutine mutated — a miscompile. The distinction is test-locked
-  (`coro_create_bounds_memory_await_does_not`).
-- **Native string producers earn their producer attributes through a second
-  gate.** `__stringConcat` is codegen-emitted (declared via
-  `declare_runtime_fn`, so `apply` stamps its full row), but `s.repeat(n)`
-  and the decimal formatter behind `i64ToString`
-  (`__stringRepeat` / `__txtFormatDecimal`) are bodyless *native* stdlib
-  fns: their purity is not analysed, so only `nounwind` is stamped upstream.
-  Their catalog rows carry `native_producer: true`, and
-  `apply_if_native_producer` — the allocating-side counterpart of
-  `apply_if_readonly_query` — stamps their `noalias` / `nofree` /
-  `willreturn` on the native declaration, so a dead `.repeat` / decimal temp
-  can be DSE'd. The gate fires only for producer rows, so no allocator or
-  driving row is ever re-shaped on a foreign binding.
-
 The refcount **increment** runtime body uses a `Relaxed` atomic; the
 catalog stamps only the LLVM function attributes, the ordering lives in
 `axle_runtime` (see

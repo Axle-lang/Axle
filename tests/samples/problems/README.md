@@ -107,7 +107,7 @@ abundant in `[1, 999]` used to be miscounted, not a bulk regression.
 
 ## Pass-floor regression guard
 
-`crates/6-tools/axle_cli/tests/euler.rs` enforces `PASS_FLOOR = 65`. The test
+`crates/axle_cli/tests/euler.rs` enforces `PASS_FLOOR = 65`. The test
 panics if fewer than 65 problems pass — protecting today's full-green
 coverage. Bump `PASS_FLOOR` whenever a new problem lands so the
 regression net stays tight. Set `AXLE_PROBLEMS_STRICT=1` for the

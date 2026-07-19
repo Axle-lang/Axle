@@ -83,7 +83,7 @@ flag is set.
 ## Runtime mutex — `synchronized (lock) { ... }`
 
 `axle_runtime::mutex` backs `synchronized (lock) { … }`
-(`crates/3-codegen/axle_codegen/src/hir_codegen/runtime/synchronized.rs`) with a
+(`crates/axle_codegen/src/hir_codegen/runtime/synchronized.rs`) with a
 per-key **re-entrant** blocking mutex: `axle_mutex_lock(lock_ptr)` /
 `axle_mutex_unlock(lock_ptr)`, keyed by treating `lock_ptr` as an opaque
 `usize`.
@@ -116,4 +116,4 @@ entire lifetime.
 - [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) — thunk IR
 - [`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md) — E0510
 - [`../codegen/runtime-interface/synchronized.md`](../codegen/runtime-interface/synchronized.md) — `synchronized` block lowering
-- `crates/4-runtime/axle_runtime/src/concurrency/mutex.rs` — `axle_mutex_lock`/`_unlock`, the sharded registry
+- `crates/axle_runtime/src/concurrency/mutex.rs` — `axle_mutex_lock`/`_unlock`, the sharded registry

@@ -151,4 +151,4 @@ Pending:
   contract that powers the identifier-only painting
 - [`vscode-extension.md`](vscode-extension.md) — theme
   configuration on the client side
-- `crates/6-tools/axle_lsp/src/semantic_tokens/` — implementation
+- `crates/axle_lsp/src/semantic_tokens/` — implementation

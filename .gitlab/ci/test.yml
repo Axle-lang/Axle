@@ -148,8 +148,8 @@ test:guards:
     # rust-std, which this checkout-only job does not install.
     - |
       failed=0
-      for s in tools/watchdogs/check_*.sh; do
-        [ "$s" = "tools/watchdogs/check_windows_cross.sh" ] && continue
+      for s in tools/check_*.sh; do
+        [ "$s" = "tools/check_windows_cross.sh" ] && continue
         echo "== $s"
         bash "$s" || failed=1
       done

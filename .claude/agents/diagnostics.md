@@ -88,8 +88,8 @@ Vérifie qu'une cause racine ne génère **qu'un** message : si un `E0002` (vari
 
 ```bash
 cargo run -p axle_cli -- check repro.axle           # lire le rendu ariadne réel
-bash tools/watchdogs/check_no_format_in_diag.sh               # zéro format! multi-ligne au site
-bash tools/watchdogs/check_no_debug_format_in_diag.sh         # zéro {:?} sur un type
+bash tools/check_no_format_in_diag.sh               # zéro format! multi-ligne au site
+bash tools/check_no_debug_format_in_diag.sh         # zéro {:?} sur un type
 cargo test --workspace                              # snapshots / compile_fail verts
 ```
 

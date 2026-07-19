@@ -20,7 +20,7 @@
                          via lld (subprocess)
 ```
 
-Orchestrated by [`axle_cli::pipeline`](../../../crates/6-tools/axle_cli/README.md).
+Orchestrated by [`axle_cli::pipeline`](../../../crates/axle_cli/README.md).
 
 ## Key points
 
@@ -31,15 +31,15 @@ Orchestrated by [`axle_cli::pipeline`](../../../crates/6-tools/axle_cli/README.m
 
 ## Stages
 
-1. **Lexer** — `logos`, longest-match, escape sequences, doc-comments preserved. See `crates/1-frontend/axle_lexer/README.md`.
-2. **Parser** — recursive descent for decls/stmts/types, Pratt for expressions. Multi-level error recovery (accumulator + sync + speculation). See `crates/1-frontend/axle_parser/README.md`.
+1. **Lexer** — `logos`, longest-match, escape sequences, doc-comments preserved. See `crates/axle_lexer/README.md`.
+2. **Parser** — recursive descent for decls/stmts/types, Pratt for expressions. Multi-level error recovery (accumulator + sync + speculation). See `crates/axle_parser/README.md`.
 3. **Sema** — driven by `hir_builder::pipeline::SemaPipeline`, the named-stage orchestrator (one method per phase). Stages: synthesis → name registration (preregister ids + signatures) → body lowering → freeze → pre-check transforms → blocking checks → post-check transforms → read-only analyses. The blocking-check order is held as data by the schedule table in `pipeline/checks_schedule.rs`, run by the L0 kernel scheduler `axle_sema_kernel::pass::Schedule`. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
 4. **Codegen** — 3 passes: declare types → declare functions → emit bodies. See [`../codegen/pipeline/overview.md`](../codegen/pipeline/overview.md). Before the optimisation pass runs, `axle_stdlib::STDLIB_BITCODE` + `axle_runtime::RUNTIME_BITCODE` are linked into the user module verbatim, and a handful of hot native (Rust) runtime leaves (`axle_runtime::RUNTIME_NATIVE_IR` — the `Shared<T>` free/downgrade/upgrade trio and the string free/length-read leaves) are imported as `available_externally` so LLVM inlines them at the call site instead of crossing the opaque `libaxle_runtime.a` boundary — see [`../runtime/README.md`](../runtime/README.md) §"Native-IR-leaf fold". This is an IR merge, not link-time optimisation: there is no LTO plugin at the `lld` step.
-5. **Binary emission** — `TargetMachine::write_to_file` then `lld` subprocess. See [`../codegen/binary/`](../codegen/binary/). After a successful link, the CLI's `deploy_link_dlls` (`crates/6-tools/axle_cli/src/pipeline/emit.rs`) copies each `--link-lib` / manifest `[link]` library's `<lib>.dll` found in the `--lib-path` directories next to the produced executable (Windows sidecar deployment); a missing DLL is fine (static / system libs), a failed copy warns without failing the build.
+5. **Binary emission** — `TargetMachine::write_to_file` then `lld` subprocess. See [`../codegen/binary/`](../codegen/binary/). After a successful link, the CLI's `deploy_link_dlls` (`crates/axle_cli/src/pipeline/emit.rs`) copies each `--link-lib` / manifest `[link]` library's `<lib>.dll` found in the `--lib-path` directories next to the produced executable (Windows sidecar deployment); a missing DLL is fine (static / system libs), a failed copy warns without failing the build.
 
 ## Orchestration (axle_cli::pipeline)
 
-The CLI runs a fixed 4-step sequence (`crates/6-tools/axle_cli/src/pipeline/`),
+The CLI runs a fixed 4-step sequence (`crates/axle_cli/src/pipeline/`),
 preceded by **module resolution**: `axle_project::merge` (driven through
 `axle_cli::project`) resolves the entry file's local `use` closure
 (`crate::a::b` → `<root>/a/b.axle`, plus `axle.toml` path dependencies)
@@ -67,7 +67,7 @@ Notes:
 
 The pipeline upholds the following invariants. They are enforced either by tooling or by compile-time exhaustiveness:
 
-- **Layering (R-01 … R-09).** No `use` of `axle_codegen::*` in sema or vice versa; L1 crates never import from L2/L3/L4; the L0 kernel crates reference no Axle domain type. `tools/watchdogs/check_layers.sh` rejects violations.
+- **Layering (R-01 … R-09).** No `use` of `axle_codegen::*` in sema or vice versa; L1 crates never import from L2/L3/L4; the L0 kernel crates reference no Axle domain type. `tools/check_layers.sh` rejects violations.
 - **Centralised string surfaces.** Runtime ABI symbol names live in `axle_common::abi::*`. LLVM label strings (`"entry"`, `"then"`, etc.) live in `axle_codegen::labels::*`. Codegen diagnostic strings live in `axle_codegen::error::msg::*`; sema diagnostic strings live in `SemanticError::*` factories.
 - **Single codegen path.** `axle_codegen` has zero `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` dependency.
 - **Sema owns all checks.** Ownership / exception / type / escape walkers live as sibling top-level modules of `axle_sema` (`hir_checks/`, `hir_passes/escape/`, `hir_analyses/`) and are scheduled by `analyze_with_opts` — there is no separate analyser crate.
@@ -75,7 +75,7 @@ The pipeline upholds the following invariants. They are enforced either by tooli
 
 ### CI watchdog scripts
 
-The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
+The `tools/check_*.sh` family validates each invariant in CI:
 
 | Script | Rule |
 |---|---|
@@ -116,7 +116,7 @@ The authoritative script → rule mapping is the §11 table of
 `report_large_files.sh` and `track_hardcoded_strings.sh` are
 informational (no CI gate).
 
-The line-scanning watchdogs share `tools/watchdogs/lib/test_boundary.sh`, which
+The line-scanning watchdogs share `tools/lib/test_boundary.sh`, which
 treats a `#[cfg(test)]` as the inline-test boundary only when it is
 immediately followed by a `mod …` declaration, so a mid-file
 `#[cfg(test)] use …;` does not hide the production code below it.

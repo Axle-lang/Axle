@@ -1,0 +1,158 @@
+//! Object-orientation diagnostics — the static-access form (`E0027`),
+//! the trait-conformance family (`E0026`, `E0029`, `E0030`), the
+//! handle-class `new shared` rejection (`E0031`), and the inheritance
+//! graph guards (`E0032` cycle, plus the `E0001`
+//! `trait_extends_non_trait` supertype-shape check). A trait contract is
+//! a compile-time obligation: Axle resolves method calls statically, so
+//! a trait-typed receiver may only call methods the contract declares.
+//! These factories turn each way of breaking those contracts into a
+//! span'd, hinted diagnostic routed through the standard
+//! `SemanticError::*` surface (CONV-008).
+
+use crate::error::diag::def_error;
+use crate::error::SemanticError;
+
+impl SemanticError {
+    def_error!(
+        multiple_base_classes(name: &str) = E0033,
+        "class `{name}` lists more than one base class in its `:` supertype list",
+        hint = "A class has at most one base class; the rest of the `:` list must be \
+                traits. Keep one base class and move the others to traits."
+    );
+
+    def_error!(
+        trait_bound_not_satisfied(ty: &str, bound: &str) = E0601,
+        "`{ty}` does not satisfy the trait bound `{bound}`",
+        hint = "Make `{ty}` implement `{bound}` (e.g. `class {ty} : {bound} {{ ... }}`), \
+                or relax the bound on the type parameter."
+    );
+
+    def_error!(
+        relies_on_structural_default(class: &str, trait_name: &str, method: &str) = E0606,
+        "class `{class}` relies on trait `{trait_name}`'s default method \
+         `{method}` through structural conformance",
+        hint = "declare `: {trait_name}` on `{class}` to inherit the \
+                default — a default body is only grafted for an explicit implementor"
+    );
+
+    def_error!(
+        generic_owned_element_unsupported(ty: &str) = E0604,
+        "generic collection element `{ty}` must be a value or primitive type",
+        hint = "storing owned/heap-class elements in a generic collection is not yet \
+                supported — use a value/primitive element type."
+    );
+
+    def_error!(
+        trait_no_implementors(name: &str) = E0605,
+        "trait `{name}` has no implementors and cannot be used as a value type",
+        hint = "add a class that declares `: {name}`, or a primitive `impl Self` for it."
+    );
+
+    def_error!(
+        match_type_unsupported(msg: &str) = E0602,
+        "this `match type` arm is marked unsupported: {msg}",
+        hint = "The selected type has no valid lowering here. Pass a type the \
+                `match type` handles, or add a supported arm for it."
+    );
+
+    def_error!(
+        cannot_infer_type_args(name: &str) = E0603,
+        "cannot infer the type argument(s) of generic function `{name}` from its \
+         arguments",
+        hint = "Supply the type argument explicitly with a turbofish call \
+                `{name}<Type>(…)`, or make each type parameter appear in a \
+                parameter type so it can be inferred from a call argument."
+    );
+
+    def_error!(
+        type_args_on_non_generic(name: &str) = E0608,
+        "function `{name}` is not generic but is called with type arguments",
+        hint = "Remove the `<…>` type arguments — only a generic function \
+                `fn {name}<T>(…)` accepts them."
+    );
+
+    def_error!(
+        static_access_via_dot(receiver: &str, method: &str) = E0027,
+        "static member `{method}` on `{receiver}` must be reached with `::`, \
+         not `.`",
+        hint = "Write `{receiver}::{method}(...)`. The `.` operator is for \
+                instance members; class / utility statics use the `::` path."
+    );
+
+    def_error!(
+        class_missing_trait_method(class: &str, trait_name: &str, method: &str) = E0026,
+        "class `{class}` claims to implement trait `{trait_name}` but does not \
+         provide the method `{method}` that the trait requires",
+        hint = "Add a concrete `fn {method}(...)` to `{class}` matching the \
+                signature declared in trait `{trait_name}`."
+    );
+
+    def_error!(
+        trait_method_signature_mismatch(class: &str, trait_name: &str, method: &str) = E0029,
+        "method `{method}` on class `{class}` does not match the signature \
+         declared by trait `{trait_name}`",
+        hint = "Make the parameter types and return type of `{method}` on \
+                `{class}` match the contract in trait `{trait_name}`."
+    );
+
+    def_error!(
+        impl_throws_beyond_contract(class: &str, trait_name: &str, method: &str) = E0029,
+        "method `{method}` on class `{class}` throws a checked exception not \
+         declared by trait `{trait_name}`'s contract for `{method}`",
+        hint = "An implementer may not throw more checked exceptions than the \
+                trait declares — catch it inside `{method}`, or widen the \
+                trait's `!` throws set for `{method}` to include it."
+    );
+
+    def_error!(
+        throwable_implements_trait(class: &str, trait_name: &str) = E0609,
+        "throwable class `{class}` cannot implement trait `{trait_name}` — an \
+         exception class carries its runtime type tag in a different slot than \
+         trait dispatch reads, so a trait call on it would misread its fields",
+        hint = "Split the behaviour out: put the trait methods on a plain \
+                (non-`Exception`) class, and keep `{class}` as the thrown type."
+    );
+
+    def_error!(
+        method_not_in_trait_contract(trait_name: &str, method: &str) = E0030,
+        "trait `{trait_name}` declares no method `{method}` — a value typed \
+         as `{trait_name}` can only call methods in the trait contract",
+        hint = "Add `{method}` to trait `{trait_name}`, or call it on a \
+                value of the concrete class type instead."
+    );
+
+    def_error!(
+        shared_handle_class_rejected(name: &str) = E0031,
+        "`new shared {name}(...)` is not supported — `{name}` is a stdlib handle \
+         class (an `i64` registry handle), which cannot live inside a refcounted \
+         `Shared<...>` header",
+        hint = "Drop `shared` (`new {name}(...)`), or wrap a user-defined class \
+                in `Shared<...>` instead."
+    );
+
+    def_error!(
+        plain_new_into_shared(name: &str) = E0034,
+        "`new {name}(...)` allocates a plain owned object, but it is assigned to a \
+         `Shared<{name}>` slot — a non-shared allocation carries no reference-count \
+         header, so the runtime would read the strong/weak counts off unrelated \
+         memory and corrupt the heap",
+        hint = "Allocate it shared with `new shared {name}(...)`, or share an \
+                existing value with `Shared::wrap(...)`."
+    );
+
+    def_error!(
+        inheritance_cycle(name: &str) = E0032,
+        "class `{name}` is part of an inheritance cycle — following its base \
+         chain reaches `{name}` again",
+        hint = "A class may not subclass itself, directly or transitively. Break the \
+                cycle so every base chain ends at a root class."
+    );
+
+    def_error!(
+        trait_extends_non_trait(name: &str) = E0001,
+        "trait supertype `{name}` is not a trait — a `trait` may only extend \
+         other traits",
+        hint = "Replace `{name}` with a trait, or model the relationship with \
+                a class (`class … : {name}`) instead."
+    );
+}

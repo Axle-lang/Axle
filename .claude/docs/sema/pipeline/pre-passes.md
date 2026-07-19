@@ -29,11 +29,11 @@ After the freeze — and before any check runs — `synth_dtor::run` appends a s
 
 ## Source
 
-- `crates/2-sema/axle_sema/src/hir_builder/passes/preregister_ids.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/preregister_signatures.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/field_layouts.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/inheritance_check.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/lower_decls.rs`
+- `crates/axle_sema/src/hir_builder/passes/preregister_ids.rs`
+- `crates/axle_sema/src/hir_builder/passes/preregister_signatures.rs`
+- `crates/axle_sema/src/hir_builder/passes/field_layouts.rs`
+- `crates/axle_sema/src/hir_builder/passes/inheritance_check.rs`
+- `crates/axle_sema/src/hir_builder/passes/lower_decls.rs`
 
 ## See also
 
