@@ -584,30 +584,33 @@ mod tests {
 
     #[test]
     fn test_expr_can_break_plain_literal_is_false() {
-        assert!(!expr_can_break(&lit(0)));
+        assert!(!expr_can_break(&lit(0), false));
     }
 
     #[test]
     fn test_expr_can_break_block_with_break_is_true() {
-        assert!(expr_can_break(&block_with_break()));
+        assert!(expr_can_break(&block_with_break(), false));
     }
 
     #[test]
     fn test_expr_can_break_block_without_break_is_false() {
         let block = HirBlock::new(vec![], Span::dummy());
-        assert!(!expr_can_break(&wrap(HirExprKind::Block(Box::new(block)))));
+        assert!(!expr_can_break(
+            &wrap(HirExprKind::Block(Box::new(block))),
+            false
+        ));
     }
 
     #[test]
     fn test_expr_can_break_ternary_then_branch_is_true() {
         let t = conditional(block_with_break(), lit(0));
-        assert!(expr_can_break(&wrap(HirExprKind::Ternary(t))));
+        assert!(expr_can_break(&wrap(HirExprKind::Ternary(t)), false));
     }
 
     #[test]
     fn test_expr_can_break_ternary_else_branch_is_true() {
         let c = conditional(lit(0), block_with_break());
-        assert!(expr_can_break(&wrap(HirExprKind::Ternary(c))));
+        assert!(expr_can_break(&wrap(HirExprKind::Ternary(c)), false));
     }
 
     #[test]
@@ -619,7 +622,7 @@ mod tests {
             then_expr: Box::new(lit(0)),
             else_expr: Box::new(lit(0)),
         };
-        assert!(!expr_can_break(&wrap(HirExprKind::Ternary(c))));
+        assert!(!expr_can_break(&wrap(HirExprKind::Ternary(c)), false));
     }
 
     #[test]
@@ -633,7 +636,7 @@ mod tests {
                 span: Span::dummy(),
             }],
         };
-        assert!(expr_can_break(&wrap(HirExprKind::Match(m))));
+        assert!(expr_can_break(&wrap(HirExprKind::Match(m)), false));
     }
 
     #[test]
@@ -647,7 +650,7 @@ mod tests {
                 span: Span::dummy(),
             }],
         };
-        assert!(expr_can_break(&wrap(HirExprKind::Match(m))));
+        assert!(expr_can_break(&wrap(HirExprKind::Match(m)), false));
     }
 
     // A `break` inside either `??` operand must be seen: `NullCoalesce`
@@ -660,7 +663,7 @@ mod tests {
             rhs: Box::new(lit(0)),
             branchless: false,
         };
-        assert!(expr_can_break(&wrap(HirExprKind::NullCoalesce(nc))));
+        assert!(expr_can_break(&wrap(HirExprKind::NullCoalesce(nc)), false));
     }
 
     #[test]
@@ -670,7 +673,7 @@ mod tests {
             rhs: Box::new(block_with_break()),
             branchless: false,
         };
-        assert!(expr_can_break(&wrap(HirExprKind::NullCoalesce(nc))));
+        assert!(expr_can_break(&wrap(HirExprKind::NullCoalesce(nc)), false));
     }
 
     #[test]
@@ -680,7 +683,7 @@ mod tests {
             rhs: Box::new(lit(2)),
             branchless: false,
         };
-        assert!(!expr_can_break(&wrap(HirExprKind::NullCoalesce(nc))));
+        assert!(!expr_can_break(&wrap(HirExprKind::NullCoalesce(nc)), false));
     }
 
     // Integration through `body_can_break` — the bridge a `while (true)`
