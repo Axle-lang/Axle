@@ -1370,3 +1370,124 @@ fn container_move_consumes_string_element_not_shared() {
          stamping it would break co-ownership and risk a double-dec"
     );
 }
+
+/// Analyse `src` and return its `HirProgram`, panicking on any
+/// lex / parse / sema failure. Used by the array-spread invariants to
+/// inspect the lowered `ArrayConcat` node's stamped fields.
+fn analyze_hir(src: &str) -> axle_hir::HirProgram {
+    let tokens = tokenize(src).expect("lex must succeed");
+    let program = Parser::new(tokens)
+        .parse_program()
+        .expect("parse must succeed");
+    analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+        .expect("must analyze cleanly")
+}
+
+/// Collect every `ArrayConcat` node's `(result type, copy_inc)` from a
+/// program — the two facts the spread/concat invariants lock.
+fn collect_array_concats(
+    hir: &axle_hir::HirProgram,
+) -> Vec<(axle_hir::HirType, Option<axle_hir::TypeId>)> {
+    use axle_hir::visitor::{walk_hir_expr, HirVisit};
+    use axle_hir::{HirExpr, HirExprKind};
+
+    #[derive(Default)]
+    struct Collect {
+        found: Vec<(axle_hir::HirType, Option<axle_hir::TypeId>)>,
+    }
+    impl HirVisit for Collect {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::ArrayConcat { copy_inc, .. } = &expr.kind {
+                self.found.push((expr.ty.clone(), *copy_inc));
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+    let mut c = Collect::default();
+    c.visit_program(hir);
+    c.found
+}
+
+/// **Invariant**: a spread literal / concat lowers to
+/// `HirExprKind::ArrayConcat` typed `Array { size: Dynamic }` (never
+/// `Static`) — a runtime-sized heap `T[]`. The whole spread/concat feature
+/// rests on the result being dynamic (header-bearing, freed once off its
+/// length header); a `Static` result would carry no length header and would
+/// be freed as a stack buffer.
+#[test]
+fn array_spread_lowers_to_dynamic_array_concat() {
+    let src = r#"
+        fn main() : i32 {
+            let a : i32[] = [1, 2];
+            let b : i32[] = [3];
+            let all : i32[] = [ ...a, 9, ...b ];
+            return all[0];
+        }
+    "#;
+    let hir = analyze_hir(src);
+    let concats = collect_array_concats(&hir);
+    assert_eq!(
+        concats.len(),
+        1,
+        "the spread literal must lower to exactly one ArrayConcat"
+    );
+    assert!(
+        matches!(
+            concats[0].0,
+            axle_hir::HirType::Array {
+                size: axle_hir::ArraySize::Dynamic,
+                ..
+            }
+        ),
+        "ArrayConcat must be typed Array {{ Dynamic }}, got {:?}",
+        concats[0].0
+    );
+}
+
+/// **Invariant**: `copy_inc = Some(_)` **iff** the concat element type is
+/// `Shared<U>`. This is the SSOT for the copy-inc ⇄ teardown-dec balance:
+/// codegen emits one `RefcountInc` per copied slot exactly when `copy_inc`
+/// is set, and `drop_insertion` emits the matching per-slot `RefcountDec`
+/// exactly for a `Shared<U>[]` result. A scalar concat carries `None`.
+#[test]
+fn array_concat_copy_inc_iff_shared_element() {
+    // Scalar element → no per-slot inc.
+    let scalar = analyze_hir(
+        r#"
+        fn main() : i32 {
+            let a : i32[] = [1, 2];
+            let all : i32[] = [ ...a, 3 ];
+            return all[0];
+        }
+    "#,
+    );
+    let scalar_concats = collect_array_concats(&scalar);
+    assert_eq!(scalar_concats.len(), 1);
+    assert!(
+        scalar_concats[0].1.is_none(),
+        "a scalar `i32[]` concat must carry copy_inc = None"
+    );
+
+    // `Shared<U>` element → one co-owning inc per copied slot.
+    let shared = analyze_hir(
+        r#"
+        class Node {
+            n : i32;
+            constructor(v : i32) { self.n = v; }
+        }
+        fn main() : i32 {
+            let a : Shared<Node> = new shared Node(1);
+            let src : Shared<Node>[] = malloc<Shared<Node>>(1);
+            src[0] = a;
+            let all : Shared<Node>[] = [ ...src, a ];
+            return all[0].n;
+        }
+    "#,
+    );
+    let shared_concats = collect_array_concats(&shared);
+    assert_eq!(shared_concats.len(), 1);
+    assert!(
+        shared_concats[0].1.is_some(),
+        "a `Shared<Node>[]` concat must carry copy_inc = Some(class)"
+    );
+}

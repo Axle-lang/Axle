@@ -49,6 +49,24 @@ pub(crate) fn method_call(
         }
     }
     let receiver = convert_expression(ctx, object);
+    // `arr.concat(other)` on an array receiver — pure sugar for
+    // `[ ...arr, ...other ]` / `arr + other`, routed through the single
+    // concat lowering. Sits before the primitive / class paths so an
+    // array's `.concat` never falls through to `method_not_found`.
+    if method == "concat"
+        && crate::hir_builder::expr::mem::array_concat::array_source_elem(&receiver.ty).is_some()
+        && args.len() == 1
+    {
+        let other = convert_expression(ctx, &args[0]);
+        return crate::hir_builder::expr::mem::array_concat::build_array_concat(
+            ctx,
+            vec![
+                axle_hir::HirArraySegment::Spread(receiver),
+                axle_hir::HirArraySegment::Spread(other),
+            ],
+            span,
+        );
+    }
     // Task / Future receivers — the two concurrency worlds expose a
     // verb each: a `Task<T>` is joined (`.join()`, one-shot) or
     // peeked (`.isAlive()`); a `Future<T>` is awaited, so `.join()`

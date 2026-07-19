@@ -31,7 +31,8 @@ pub enum ExprFamily {
     /// A resolved `Call`.
     Call,
     /// Storage-producing allocation: `StackAlloc`, `ArenaAlloc`, `HeapAlloc`,
-    /// `SharedAlloc`, `MallocArray`, `ArrayRepeat`, `HeapArrayInit`.
+    /// `SharedAlloc`, `MallocArray`, `ArrayRepeat`, `HeapArrayInit`,
+    /// `ArrayConcat`.
     Alloc,
     /// Composite literal: `StructInit`, `ArrayInit`, `TupleInit`, `EnumCtor`.
     Aggregate,
@@ -48,7 +49,7 @@ pub enum ExprFamily {
     /// `Cast`, `TypeCheck`.
     Cast,
     /// `Spawn`, `AsyncBlock`, `Await`, `TaskIsAlive`, `FutureIsDone`,
-    /// `AwaitTimeout`, `CoroCreate`.
+    /// `AwaitTimeout`, `CoroCreate`, `JoinCreate`.
     Concurrency,
     /// `Lambda`, `FnValue`, `Closure` — function-value expressions.
     Lambda,
@@ -97,7 +98,8 @@ impl HirExprKind {
             | HirExprKind::SharedAlloc(_)
             | HirExprKind::MallocArray(_)
             | HirExprKind::ArrayRepeat { .. }
-            | HirExprKind::HeapArrayInit { .. } => ExprFamily::Alloc,
+            | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayConcat { .. } => ExprFamily::Alloc,
 
             HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
@@ -134,7 +136,8 @@ impl HirExprKind {
             | HirExprKind::TaskIsAlive(_)
             | HirExprKind::FutureIsDone(_)
             | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::CoroCreate(_) => ExprFamily::Concurrency,
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_) => ExprFamily::Concurrency,
 
             HirExprKind::Lambda(_) | HirExprKind::FnValue(_) | HirExprKind::Closure(_) => {
                 ExprFamily::Lambda

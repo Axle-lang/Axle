@@ -319,6 +319,25 @@ pub enum ErrorCode {
     /// A capturing closure flows into `spawn` or is held live across
     /// `await` — its environment could outlive the creating frame.
     E0734,
+    /// A `...expr` spread element appears outside an array literal (not an
+    /// element of `[ … ]`, a `+` operand, or a `.concat` argument). Hint:
+    /// wrap it in `[ … ]`, or drop the `...`.
+    E0735,
+    /// A spread / `+` / `.concat` operand is not an array `T[]`. Hint:
+    /// spread only applies to arrays.
+    E0736,
+    /// An array spread / concat would copy elements whose type owns a
+    /// resource (a class with a destructor or an owned heap field), so a
+    /// copy would create two owners → double free. Hint: wrap the elements
+    /// in `Shared<…>`.
+    E0737,
+    /// `Async::all(x)` / `await all x` where `x` is not a `Future<T>[]` (not
+    /// an array, or an array of a non-`Future` element type). Hint: the
+    /// operand must be an array of futures.
+    E0738,
+    /// `Async::all` called with the wrong number of arguments — it takes
+    /// exactly one (the futures array). Hint: call it as `Async::all(futures)`.
+    E0739,
     /// A constructor may leave a non-nullable heap field (`Shared<T>` /
     /// `Weak<T>` / owned object / array / string) unassigned on a path that
     /// completes construction — the field is then zero-initialised to null,
@@ -369,7 +388,8 @@ error_code_wire!(
     E0505, E0506, E0508, E0509, E0510, E0511, E0512, E0513, E0517, E0518, E0601, E0602, E0603,
     E0604, E0605, E0606, E0608, E0609, E0700, E0701, E0703, E0705, E0707, E0708, E0710, E0711,
     E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724,
-    E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0740, E0741,
+    E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0735, E0736, E0737,
+    E0738, E0739, E0740, E0741,
 );
 
 impl fmt::Display for ErrorCode {

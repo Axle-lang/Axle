@@ -171,6 +171,7 @@ impl HirVisit for SpawnScanner<'_> {
             | K::StructInit(_)
             | K::ArrayInit(_)
             | K::HeapArrayInit { .. }
+            | K::ArrayConcat { .. }
             | K::ArrayRepeat { .. }
             | K::TupleInit(_)
             | K::StringConcat { .. }
@@ -196,6 +197,7 @@ impl HirVisit for SpawnScanner<'_> {
             | K::FutureIsDone(_)
             | K::AwaitTimeout(_)
             | K::CoroCreate(_)
+            | K::JoinCreate(_)
             | K::Lambda(_)
             | K::EnvCapture(_)
             | K::Error => {}

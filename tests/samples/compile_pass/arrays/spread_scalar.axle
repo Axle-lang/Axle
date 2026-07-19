@@ -1,0 +1,14 @@
+// EXPECTED_EXIT: 110
+// A `[ ...a, 3, ...b ]` literal containing spread elements is a runtime-sized
+// heap `T[]` (`ArrayConcat`): its length is `1(per plain) + len(a) + len(b)`,
+// computed at run time, and each spread copies its source's elements in order.
+// `head = [0]`, `tail = [5, 6]`, so `[ ...head, 99, ...tail ] = {0, 99, 5, 6}`.
+// Sum = 0 + 99 + 5 + 6 = 110. The buffer is a header-bearing heap array freed
+// once at scope exit.
+fn main() : i32 {
+    let head : i32[] = [0];
+    let tail : i32[] = [5, 6];
+    let all : i32[] = [ ...head, 99, ...tail ];
+    if (all.length as i32 != 4) { return 1; }
+    return all[0] + all[1] + all[2] + all[3];
+}

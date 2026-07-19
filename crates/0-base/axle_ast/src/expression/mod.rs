@@ -228,6 +228,13 @@ pub enum ExpressionKind {
     /// [expr1, expr2, ...]
     ArrayInit(Vec<Expression>),
 
+    /// `...expr` — a spread element. Only legal as a direct child of an
+    /// array literal's element list (or a `+` / `.concat` operand, which
+    /// sema treats as an implicit spread); anywhere else sema rejects it
+    /// with E0735. `expr` must be an array `T[]`, whose elements are all
+    /// copied into the enclosing literal's fresh runtime-sized buffer.
+    Spread(Box<Expression>),
+
     /// `T[count]` (zero-init) or `T[count](value)` typed-array
     /// constructor. The parser synthesises a default `value` when the
     /// explicit-fill form is omitted, so this variant always carries a
@@ -326,6 +333,12 @@ pub enum ExpressionKind {
     // === Task operations ===
     /// `await future` — block until the future resolves.
     Await(Box<Expression>),
+    /// `await all futures` — join every future in `futures : Future<T>[]`,
+    /// resolving to `T[]` once all have settled. Sugar for
+    /// `await Async::all(futures)`; `all` is a contextual keyword
+    /// recognised only right after `await` (see
+    /// `.claude/docs/concurrency/join-all.md`).
+    AwaitAll(Box<Expression>),
 
     // === Match expression ===
     /// match value { arm1, arm2, ... }

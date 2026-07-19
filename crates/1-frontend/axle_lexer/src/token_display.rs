@@ -138,6 +138,7 @@ impl std::fmt::Display for Token {
             Token::AndAssign => "&&=",
             Token::OrAssign => "||=",
             Token::CoalesceAssign => "??=",
+            Token::DotDotDot => "...",
             Token::DotDotEq => "..=",
             Token::DotDot => "..",
             Token::ColonColon => "::",

@@ -13,7 +13,9 @@ use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::method::{finish_method_call, ReceiverSource};
 use crate::hir_builder::expr::dispatch::calls::resolution::{resolve_method, resolve_overload};
 use crate::hir_builder::expr::dispatch::calls::signature::check_builtin_signature;
-use crate::hir_builder::expr::dispatch::calls::{shared_call, vector_builtins, weak_call};
+use crate::hir_builder::expr::dispatch::calls::{
+    async_call, shared_call, vector_builtins, weak_call,
+};
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirCallTarget, HirExpr, HirType, TypeId};
@@ -58,6 +60,14 @@ pub(crate) fn static_identifier_call(
     // alive (`axle_weak_upgrade`), mirroring the `Shared::*` intrinsics.
     if name == "Weak" {
         if let Some(call) = weak_call::weak_transition_call(ctx, method, args, span) {
+            return Some(call);
+        }
+    }
+    // `Async::all(futures)` — the storable join mint. `Async::sleep(ms)` is
+    // a genuine native (falls through to the ordinary static-method path
+    // below via the user class table); only `all` is intercepted here.
+    if name == "Async" {
+        if let Some(call) = async_call::async_call(ctx, method, args, span) {
             return Some(call);
         }
     }

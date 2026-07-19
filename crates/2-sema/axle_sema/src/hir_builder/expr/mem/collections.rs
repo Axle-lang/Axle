@@ -19,7 +19,9 @@ use crate::hir_builder::expr::dispatch::calls::try_box_coercion;
 use crate::hir_builder::expr::leaves::literals;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{ArraySize, HirExpr, HirExprKind, HirIndexExpr, HirType, HirTypeDef};
+use axle_hir::{
+    ArraySize, HirArraySegment, HirExpr, HirExprKind, HirIndexExpr, HirType, HirTypeDef,
+};
 
 pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
     array_init_with_target(ctx, elements, None, false, span)
@@ -46,6 +48,26 @@ pub(crate) fn array_init_with_target(
     dynamic: bool,
     span: Span,
 ) -> HirExpr {
+    // A literal containing ≥1 `...spread` element is not a fixed-arity
+    // array: its length is only known at run time, so it lowers to an
+    // `ArrayConcat` (always dynamic, heap) rather than `ArrayInit` /
+    // `HeapArrayInit`. Each element becomes a segment (spread or plain).
+    if elements
+        .iter()
+        .any(|e| matches!(e.kind, axle_ast::ExpressionKind::Spread(_)))
+    {
+        let segments = elements
+            .iter()
+            .map(|e| match &e.kind {
+                axle_ast::ExpressionKind::Spread(inner) => {
+                    HirArraySegment::Spread(convert_expression(ctx, inner))
+                }
+                _ => HirArraySegment::One(convert_expression(ctx, e)),
+            })
+            .collect();
+        return super::array_concat::build_array_concat(ctx, segments, span);
+    }
+
     let mut hir_elems: Vec<HirExpr> = elements
         .iter()
         .map(|e| convert_expression(ctx, e))
@@ -79,13 +101,21 @@ pub(crate) fn array_init_with_target(
 
 /// Build the array-literal HIR node. The default is the headerless inline
 /// `ArrayInit` typed `Array { Static(N) }` (stack-promotable). When the literal
-/// **targets a dynamic `T[]` slot** (`dynamic`) and the element type carries no
-/// per-slot cleanup — a scalar or a trait object — it becomes a heap
-/// `HeapArrayInit` typed `Array { Dynamic }` instead: a `[capacity|length]`-
-/// headered buffer that flows into a `T[]` parameter / field and is freed once
-/// off its header at scope exit. An owning element type (a class with a
-/// destructor, `Shared<U>`, an owned `string`) needs a per-element teardown the
-/// heap-literal free does not emit, so it keeps the inline `Static` form.
+/// **targets a dynamic `T[]` slot** (`dynamic`) it must instead carry the
+/// `[capacity|length]` header the slot's teardown / bounds-check assume, in one
+/// of two shapes by element type:
+///
+/// - a scalar or a trait object (no per-slot cleanup) → a heap `HeapArrayInit`
+///   typed `Array { Dynamic }`, freed once off its header at scope exit;
+/// - an owning element (a class with a destructor, `Shared<U>`, an owned
+///   `string`) → a `malloc<T>(N)` buffer filled by per-slot stores (see
+///   [`super::owning_array::desugar_into_dynamic_slot`]), so the slot's
+///   per-element teardown (`FreeArray { RefcountDec / dtor }`) walks a real
+///   header and each referent is owned exactly once.
+///
+/// A headerless inline `Static` array would double-free / read a bogus length
+/// under either teardown, so it is used only for a **non-dynamic** slot (a
+/// fixed `T[N]`), which carries no such header.
 fn finish_array(
     ctx: &mut LowerCtx,
     hir_elems: Vec<HirExpr>,
@@ -107,6 +137,14 @@ fn finish_array(
             },
         );
     }
+    // An owning-element literal (non-heapable: not a scalar, not a trait
+    // object) into a dynamic slot desugars to `malloc<T>(N)` + per-slot
+    // stores so its header matches the slot's free. An empty `[]`
+    // (`Unit` elem) or an already-errored element keeps the inert
+    // `Static` form below — there is nothing to own.
+    if dynamic && !hir_elems.is_empty() && !matches!(elem_ty, HirType::Unit | HirType::Error) {
+        return super::owning_array::desugar_into_dynamic_slot(ctx, hir_elems, elem_ty, span);
+    }
     let ty = HirType::Array {
         elem: Box::new(elem_ty),
         size: ArraySize::Static(hir_elems.len() as u64),
@@ -124,7 +162,12 @@ fn is_heapable_elem(ctx: &LowerCtx, elem: &HirType) -> bool {
 }
 
 /// The scalar (POD) element types — no drop glue, no per-slot cleanup.
-fn is_scalar_elem(elem: &HirType) -> bool {
+/// `Task<T>` / `Future<T>` ride here too: a handle is a plain `i64` in the
+/// shared handle space, consumed by its own `join`/`await`, not a memory
+/// resource the array buffer owns — bulk-copying handles (spread / concat,
+/// `Async::all`'s materialised `Future<T>[]`) is a bare value copy, exactly
+/// like a scalar.
+pub(super) fn is_scalar_elem(elem: &HirType) -> bool {
     matches!(
         elem,
         HirType::I8
@@ -135,6 +178,8 @@ fn is_scalar_elem(elem: &HirType) -> bool {
             | HirType::F64
             | HirType::Bool
             | HirType::Char
+            | HirType::Task(_)
+            | HirType::Future(_)
     )
 }
 
@@ -143,7 +188,7 @@ fn is_scalar_elem(elem: &HirType) -> bool {
 /// definition is [`HirTypeDef::Trait`]; every other shape (a class, a
 /// value type, a primitive) resolves the array through the homogeneous
 /// path.
-fn is_trait_object(ctx: &LowerCtx, ty: &HirType) -> bool {
+pub(super) fn is_trait_object(ctx: &LowerCtx, ty: &HirType) -> bool {
     matches!(ty, HirType::User(id) if matches!(ctx.program.type_def(*id), HirTypeDef::Trait { .. }))
 }
 

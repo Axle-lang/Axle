@@ -133,6 +133,9 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         | ExpressionKind::RefcountDecrement { object } => lower_expr(cx, object),
         ExpressionKind::Spawn(inner) => concat(vec![text("spawn "), sub(cx, inner, 27, false)]),
         ExpressionKind::Await(inner) => concat(vec![text("await "), sub(cx, inner, 27, false)]),
+        ExpressionKind::AwaitAll(futures) => {
+            concat(vec![text("await all "), sub(cx, futures, 27, false)])
+        }
         ExpressionKind::AsyncBlock(block) => concat(vec![text("async "), lower_block(cx, block)]),
         ExpressionKind::Block(block) => lower_block(cx, block),
         ExpressionKind::StructInit { name, fields, .. } => struct_init(cx, name, fields),
@@ -140,6 +143,7 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             let docs: Vec<Doc> = items.iter().map(|it| lower_expr(cx, it)).collect();
             punctuated_with_trailing(cx, docs, "[", "]")
         }
+        ExpressionKind::Spread(inner) => concat(vec![text("..."), sub(cx, inner, 27, false)]),
         ExpressionKind::ArrayRepeat { .. } => array_repeat_doc(cx, e),
         ExpressionKind::TupleInit(items) => {
             let docs: Vec<Doc> = items.iter().map(|it| lower_expr(cx, it)).collect();

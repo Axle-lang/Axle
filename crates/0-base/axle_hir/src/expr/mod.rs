@@ -47,12 +47,12 @@ pub use closure::{
 };
 pub use family::ExprFamily;
 pub use payloads::{
-    AwaitRuntime, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr,
-    HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary,
+    AwaitRuntime, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirArraySegment,
+    HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary,
     HirCompoundExpr, HirConditional, HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr,
-    HirIndexExpr, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirMatchType,
-    HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary, HirStructInit,
-    HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs,
+    HirIndexExpr, HirJoinCreate, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm,
+    HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary,
+    HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs,
 };
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
 pub use signedness::{
@@ -251,6 +251,39 @@ pub enum HirExprKind {
         /// stays headerless (its `HeapOwned<T>` local is freed at `ptr`).
         headered: bool,
     },
+    /// `[a, ...b, c]` / `a + b` / `a.concat(b)` — build a fresh
+    /// runtime-sized heap `T[]` (`Array { size: Dynamic }`) by
+    /// concatenating segments. Total length is computed at run time (each
+    /// [`HirArraySegment::Spread`] contributes its source's header length).
+    /// Codegen allocates via `mem::malloc_array_core` (the same
+    /// header-bearing runtime-count path `malloc<T>(n)` uses), copies each
+    /// segment in order, and returns the user pointer past the header.
+    /// Freed once at scope exit by `drop_insertion` (element cleanup
+    /// classified off the element type).
+    ArrayConcat {
+        segments: Vec<HirArraySegment>,
+        /// Alloc tier, finalised by
+        /// `hir_analyses::alloc_routing::decide_array_concat`. Always a
+        /// header-bearing heap tier; the libc-vs-huge choice is a runtime
+        /// decision inside `malloc_array_core` (total size is not a
+        /// compile-time constant when a spread is present).
+        strategy: crate::HirAllocStrategy,
+        /// `Some(class)` when the element type is `Shared<U>`
+        /// (U = User(class)): codegen emits one `RefcountInc(class)` per
+        /// copied slot (co-own), balanced by the result array's per-element
+        /// `RefcountDec` at teardown. `None` for scalar / borrowed `string`
+        /// / trait-object elements (plain copy). Stamped by `hir_builder` —
+        /// codegen never peels the element type to re-derive it (CONV-001).
+        copy_inc: Option<TypeId>,
+        /// Atomic vs. plain shape of the per-slot `copy_inc` increment.
+        /// Carries the same class-wide fact as [`Self::RefcountInc`]'s field
+        /// and is stamped by the same `hir_analyses::thread_locality` pass,
+        /// so a slot's co-owning inc and the balancing per-element
+        /// `ArrayElementCleanup::RefcountDec` at teardown always emit the
+        /// same shape.
+        #[serde(default)]
+        atomicity: RefcountAtomicity,
+    },
     /// `(a, b)` tuple literal.
     TupleInit(Vec<HirExpr>),
     /// `tuple.N` — read element `index` of a tuple value. `index` is
@@ -382,6 +415,16 @@ pub enum HirExprKind {
     /// `Future<T>`. Minted exclusively by `async_lowering`; the
     /// pre-transform HIR carries a plain `Call`.
     CoroCreate(HirCoroCreate),
+    /// `Async::all(futures)` / `await all futures`'s mint half — register a
+    /// joined-future entry and return its `Future<T[]>` handle without
+    /// suspending. Storable, passable, awaitable later exactly like any
+    /// other `Future` handle (no dedicated consume node: the ordinary
+    /// `Await` / `FutureIsDone` / `AwaitTimeout` nodes consume it, since it
+    /// is a real handle in the shared handle space — see
+    /// `.claude/docs/concurrency/join-all.md`). Minted by sema recognising
+    /// the `Async::all` static method or the `await all` sugar; never
+    /// re-derived by codegen (CONV-001).
+    JoinCreate(HirJoinCreate),
 
     // === Lambdas ===
     /// Lambda body lives on `HirProgram.lambdas[id]`. A non-capturing

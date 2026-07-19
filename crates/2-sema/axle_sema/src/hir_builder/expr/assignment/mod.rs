@@ -71,31 +71,42 @@ pub(crate) fn assign(
 }
 
 /// Lower an assignment RHS, honouring the target slot's storage
-/// contract. The only special case is an inline `T[N]` (AST
-/// `ArrayRepeat`) flowing into a dynamic `T[]` slot
-/// (`Array { size: Dynamic, .. }`): it is routed through the
-/// heap-with-header constructor so the buffer carries the
-/// `[capacity|length]` header the slot's free / bounds-check assume.
+/// contract. The special case is an inline array literal flowing into a
+/// dynamic `T[]` slot (`Array { size: Dynamic, .. }`), whose free /
+/// bounds-check assume a `[capacity|length]` header the headerless inline
+/// forms do not carry:
+///
+/// - `T[N]` / `T[N](v)` (AST `ArrayRepeat`) → the heap-with-header
+///   constructor (`array_repeat_headered`);
+/// - `[e0, …]` (AST `ArrayInit`) → `array_init_with_target` in dynamic
+///   mode, which builds a headered heap buffer for a scalar / trait
+///   element and a `malloc<T>(N)` + per-slot-store desugar for an owning
+///   element (`Shared<U>`, an owned class, an owned `string`).
+///
 /// Every other RHS lowers through the ordinary path.
 fn lower_rhs_for_slot(ctx: &mut LowerCtx, value: &AstExpression, lv_ty: &HirType) -> HirExpr {
-    if let (
-        HirType::Array {
-            size: axle_hir::ArraySize::Dynamic,
-            elem,
-        },
-        axle_ast::expression::ExpressionKind::ArrayRepeat { value: v, count },
-    ) = (lv_ty, &value.kind)
-    {
-        let target_elem = Some(elem.as_ref());
-        return super::mem::collections::array_repeat_headered(
+    use axle_ast::expression::ExpressionKind as AstExprKind;
+    let HirType::Array {
+        size: axle_hir::ArraySize::Dynamic,
+        elem,
+    } = lv_ty
+    else {
+        return convert_expression(ctx, value);
+    };
+    let target_elem = Some(elem.as_ref());
+    match &value.kind {
+        AstExprKind::ArrayRepeat { value: v, count } => {
+            super::mem::collections::array_repeat_headered(ctx, v, count, target_elem, value.span)
+        }
+        AstExprKind::ArrayInit(elems) => super::mem::collections::array_init_with_target(
             ctx,
-            v,
-            count,
+            elems,
             target_elem,
+            true,
             value.span,
-        );
+        ),
+        _ => convert_expression(ctx, value),
     }
-    convert_expression(ctx, value)
 }
 
 /// Single invalidation choke-point every reassigning lowering routes

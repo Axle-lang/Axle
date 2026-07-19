@@ -76,6 +76,18 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         }
 
         ExpressionKind::ArrayInit(elems) => collections::array_init(ctx, elems, expr.span),
+        // A `...spread` reaching the generic dispatcher is misplaced: only
+        // an array literal's element list, a `+` operand, or a `.concat`
+        // argument legitimately consume a spread (they never descend into
+        // it via this dispatcher). Reject with E0735; still lower the inner
+        // expression so its own diagnostics / node ids are minted.
+        ExpressionKind::Spread(inner) => {
+            let _ = convert_expression(ctx, inner);
+            ctx.err(crate::error::SemanticError::spread_outside_array_literal(
+                expr.span,
+            ));
+            ctx.make_error(expr.span, HirType::Error)
+        }
         ExpressionKind::ArrayRepeat { value, count } => {
             collections::array_repeat(ctx, value, count, expr.span)
         }
@@ -156,6 +168,7 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
             access::tuple_access(ctx, object, *index, expr.span)
         }
         ExpressionKind::Await(future) => concurrency::await_expr(ctx, future, expr.span),
+        ExpressionKind::AwaitAll(futures) => concurrency::await_all_expr(ctx, futures, expr.span),
 
         ExpressionKind::FunctionCall {
             callee,
@@ -230,6 +243,7 @@ fn kind_may_run_arbitrary_code(kind: &ExpressionKind) -> bool {
             | ExpressionKind::ArenaAllocate { .. }
             | ExpressionKind::Spawn(_)
             | ExpressionKind::Await(_)
+            | ExpressionKind::AwaitAll(_)
     )
 }
 
@@ -334,19 +348,41 @@ pub(super) fn error_placeholder(ctx: &mut LowerCtx, expr: &AstExpression) -> Hir
     ctx.make_error(expr.span, HirType::Error)
 }
 
-/// Route a `+` whose operands have already been lowered. Either
-/// operand being a `String` selects [`string_concat::concat_two`];
-/// otherwise the operands are numeric and the call lands on
-/// [`arith_binary::check`] for an arith-add. Centralising this here
-/// keeps thematic concerns out of the dispatcher's `match` arm —
-/// adding a new "+" overload (BigInt, Vector, …) only edits this
-/// single function.
+/// Route a `+` whose operands have already been lowered. A `String`
+/// operand selects [`string_concat::concat_two`]; an array operand
+/// selects array concatenation ([`collections::build_array_concat`], the
+/// same lowering as `[ ...lhs, ...rhs ]`); otherwise the operands are
+/// numeric and the call lands on [`arith_binary::check`] for an arith-add.
+/// Centralising this here keeps thematic concerns out of the dispatcher's
+/// `match` arm — adding a new "+" overload only edits this single function.
 fn route_add(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
     if matches!(lhs.ty, HirType::String) || matches!(rhs.ty, HirType::String) {
-        string_concat::concat_two(ctx, lhs, rhs, span)
-    } else {
-        arith_binary::check(ctx, ArithOp::Add, lhs, rhs, span)
+        return string_concat::concat_two(ctx, lhs, rhs, span);
     }
+    let lhs_arr = mem::array_concat::array_source_elem(&lhs.ty).is_some();
+    let rhs_arr = mem::array_concat::array_source_elem(&rhs.ty).is_some();
+    if lhs_arr || rhs_arr {
+        // `T[] + T[]` is `[ ...lhs, ...rhs ]`. Exactly one array operand is
+        // a type error (E0736 on the non-array side) — `+` is not defined
+        // between an array and a scalar.
+        if lhs_arr && rhs_arr {
+            return mem::array_concat::build_array_concat(
+                ctx,
+                vec![
+                    axle_hir::HirArraySegment::Spread(lhs),
+                    axle_hir::HirArraySegment::Spread(rhs),
+                ],
+                span,
+            );
+        }
+        let non_array = if lhs_arr { &rhs.ty } else { &lhs.ty };
+        let found = ctx.pretty_type(non_array);
+        ctx.err(crate::error::SemanticError::spread_operand_not_array(
+            &found, span,
+        ));
+        return ctx.make_error(span, HirType::Error);
+    }
+    arith_binary::check(ctx, ArithOp::Add, lhs, rhs, span)
 }
 
 #[cfg(test)]

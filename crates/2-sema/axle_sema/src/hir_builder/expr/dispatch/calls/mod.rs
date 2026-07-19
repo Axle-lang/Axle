@@ -10,6 +10,7 @@
 //! * [`signature`]          — arity / arg-type checks + implicit widening
 //! * [`return_ty`]          — `resolve_return_type` / `fn_return_type`
 
+pub(crate) mod async_call;
 mod enum_ctor;
 mod free_function;
 mod lambda_args;

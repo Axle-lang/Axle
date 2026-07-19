@@ -400,6 +400,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirExprKind::FutureIsDone(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             | HirExprKind::Closure(_)
@@ -413,6 +414,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirExprKind::EnumCtor { .. }
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayConcat { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::Spawn(_)

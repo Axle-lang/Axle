@@ -96,6 +96,17 @@ impl Parser {
                 let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
                 Ok(self.make_expr(ExpressionKind::PreDecrement(Box::new(e)), start))
             }
+            // Spread in a non-element position. Inside an array literal the
+            // `...` is consumed by `parse_array_element` before this runs, so
+            // reaching here means the spread is misplaced (`let x = ...a;`).
+            // Parse it as an `ExpressionKind::Spread` anyway and let sema
+            // reject it with a pointed E0735, rather than a bare "unexpected
+            // token" parse error.
+            Token::DotDotDot => {
+                self.advance();
+                let e = self.parse_expression()?;
+                Ok(self.make_expr(ExpressionKind::Spread(Box::new(e)), start))
+            }
             // Spawn
             Token::Spawn => {
                 self.advance();
@@ -132,12 +143,43 @@ impl Parser {
         }
     }
 
-    /// Parse `await expr` — block until the future resolves.
+    /// Parse `await expr` — block until the future resolves. Also
+    /// recognises the `await all <expr>` sugar (join every future in
+    /// `<expr>`, see `.claude/docs/concurrency/join-all.md`): `all` is a
+    /// **contextual** keyword, never reserved, recognised only right after
+    /// `await` when it is itself followed by a token that can start an
+    /// expression. The one theoretical collision — a bare `Future`
+    /// variable literally named `all`, written as `await all` with
+    /// nothing after — falls through to the plain-await arm below, since
+    /// `all` is then not followed by an expression.
     pub(super) fn parse_await_expr(&mut self, start: Span) -> Result<Expression, ParseError> {
         self.advance(); // consume 'await'
+        if self.is_contextual_all() {
+            self.advance(); // consume 'all'
+            let futures = Box::new(self.parse_expression_bp(PREFIX_BINDING_POWER)?);
+            let span = start.merge(self.previous_span());
+            return Ok(self.make_expr(ExpressionKind::AwaitAll(futures), span));
+        }
         let future = Box::new(self.parse_expression_bp(PREFIX_BINDING_POWER)?);
         let span = start.merge(self.previous_span());
         Ok(self.make_expr(ExpressionKind::Await(future), span))
+    }
+
+    /// `true` when the parser sits at the contextual `all` keyword: an
+    /// `Identifier("all")` immediately followed by a token that can start
+    /// an expression. A terminator right after (`;`, `)`, `}`, `]`, `,`,
+    /// EOF) means `all` is standing alone as a plain identifier operand.
+    fn is_contextual_all(&self) -> bool {
+        matches!(self.peek(), Token::Identifier(name) if name == "all")
+            && !matches!(
+                self.peek_ahead(1),
+                Token::Semicolon
+                    | Token::RParen
+                    | Token::RBrace
+                    | Token::RBracket
+                    | Token::Comma
+                    | Token::Eof
+            )
     }
 
     /// Parse `async { block }` — an asynchronous block expression.
@@ -233,16 +275,19 @@ impl Parser {
         ))
     }
 
-    /// Parse array literal: `[a, b, c]` (list of elements).
-    /// Bulk initialisers use the typed constructor `T[count]` (or
-    /// `T[count](value)`) — see `parse_typed_array_constructor`.
+    /// Parse array literal: `[a, b, c]` (list of elements). An element may
+    /// be a `...expr` spread (`[a, ...arr, b]`), which is wrapped in
+    /// [`ExpressionKind::Spread`] — sema splices its array source's
+    /// elements into the result. Bulk initialisers use the typed
+    /// constructor `T[count]` (or `T[count](value)`) — see
+    /// `parse_typed_array_constructor`.
     pub(super) fn parse_array_literal(&mut self) -> Result<Expression, ParseError> {
         let start = self.current_span();
         self.expect(Token::LBracket)?;
         let mut elements = vec![];
 
         while !self.check(&Token::RBracket) {
-            elements.push(self.parse_expression()?);
+            elements.push(self.parse_array_element()?);
             if !self.match_token(&Token::Comma) {
                 break;
             }
@@ -250,6 +295,19 @@ impl Parser {
 
         self.expect(Token::RBracket)?;
         Ok(self.make_expr(ExpressionKind::ArrayInit(elements), start))
+    }
+
+    /// Parse one array-literal element: either a `...expr` spread element
+    /// or a plain expression. A leading `...` consumes the token and wraps
+    /// the following expression in [`ExpressionKind::Spread`]; sema rejects
+    /// a spread that reaches any other position (E0735).
+    fn parse_array_element(&mut self) -> Result<Expression, ParseError> {
+        let start = self.current_span();
+        if self.match_token(&Token::DotDotDot) {
+            let inner = self.parse_expression()?;
+            return Ok(self.make_expr(ExpressionKind::Spread(Box::new(inner)), start));
+        }
+        self.parse_expression()
     }
 
     /// Parse a typed array constructor.

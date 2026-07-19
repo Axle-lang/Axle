@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// `await Async::all(list)` — the stdlib-facade spelling — lowers to the
+// exact same `JoinCreate` node as the `await all` language sugar.
+
+async fn worker(x : i32) : i32 {
+    await Async::sleep(1);
+    return x * 2;
+}
+
+async fn run() : i32 {
+    let list : Future<i32>[] = [ worker(3), worker(4), worker(5) ];
+    let results : i32[] = await Async::all(list);
+    return results[0] + results[1] + results[2];
+}
+
+fn main() : i32 {
+    let s : i32 = await run();
+    return s - 24; // (3+4+5)*2 = 24
+}

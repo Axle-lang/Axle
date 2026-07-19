@@ -269,7 +269,25 @@ transform rewrites the body. See
 | E0725 | Arena allocation in an `async fn` body — the arena resets at every exit and a suspension is an exit |
 | E0726 | `async fn` without a suspension point (`await` / `.join()` / `.timeout`) — a one-state machine is a plain function paying coroutine overhead |
 
-## Generics / traits (E0601-E0606, E0608, E0609)
+## Join — `Async::all` / `await all` (E0738-E0739)
+
+`hir_builder::expr::dispatch::calls::async_call` — the storable-join mint
+(`HirExprKind::JoinCreate`). See
+[`../concurrency/join-all.md`](../concurrency/join-all.md).
+
+| Code | Trigger |
+|---|---|
+| E0738 | `Async::all(x)` / `await all x` where `x` is not a `Future<T>[]` — not an array at all, or an array whose element type isn't `Future<T>`. |
+| E0739 | `Async::all` called with the wrong number of arguments — it takes exactly one (the futures array). |
+
+Reused: **E0729** (the joined element type `T` must be handle-portable — the
+same predicate `spawn` / `await` gate on), **E0721/E0722** (an `await all`
+suspension in a loop / protected scope, exactly like a bare `await`),
+**E0510** (double-await on a stored `Future<T[]>` handle — the existing
+linear-use walker already tracks any `Future<_>`-typed local/param
+uniformly, so a joined handle is covered with no dedicated code).
+
+
 
 Monomorphisation-time rejections at the instantiation / call site. E0601 is minted by `stdlib_class/instantiate/bounds.rs`; E0602 by `hir_builder/expr/ctrl/match_type.rs`; E0603 by `stdlib_class/instantiate/free_fn.rs` (at the call site); E0604 by `stdlib_class/instantiate/bounds.rs`; E0605 by `hir_checks/value_trait_use`; E0606 by `stdlib_class/instantiate/bounds.rs`; E0608 by `expr/dispatch/calls/free_function.rs`; E0609 by `hir_checks/trait_conformance`. See [`../sema/typing/traits-and-generics.md`](../sema/typing/traits-and-generics.md).
 
