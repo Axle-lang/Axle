@@ -12,11 +12,73 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-07-19
+
+An additive-and-hardening release. It lands two language capabilities —
+concurrent await (`await all` / `Async::all`) and array spread / concatenation —
+on top of a wide correctness pass over the optimiser and the memory-management
+machinery. Sources correct on 0.6.4 stay correct; a cluster that silently
+miscompiled, leaked, or crashed now doesn't, and several constructs that were
+unsound-but-accepted are now rejected with a diagnostic (see **Breaking**).
+
 ### Added
 - `await all` / `Async::all` — await a list of futures concurrently and collect
   their results into an array. The join is a real suspending state machine, and
   a `Future<T[]>` is now a storable, first-class value.
-- Array spread (`[...a, ...b]`) and concatenation.
+- Array spread (`[...a, ...b]`) and concatenation (`a + b`, `a.concat(b)`),
+  building a fresh dynamic array.
+
+### Breaking
+- A constructor that can reach a normal exit with a non-nullable heap field
+  (`Shared<T>`, owned object, array, string) still unassigned is now rejected
+  (**E0740**). It previously compiled to a zero-initialised (null) field whose
+  teardown dereferenced a null header — a crash. Assign the field on every path
+  (including every `if` / `do-while` branch that can `break` or `continue`), or
+  declare it `T | null`.
+- Brace-initialising a class — `Point { x: 1 }` — is now rejected (**E0741**);
+  it produced an object with no runtime type tag (breaking `is` / trait
+  dispatch) and null non-nullable fields. Construct classes with `new Point(...)`;
+  brace-init stays for plain `struct`s.
+- A dependency crate's `pub` top-level global is no longer resolvable across
+  crates: `use dep::G` reports a clear **E0035** instead of a misleading "no such
+  item" (E0027).
+- `throw`ing a non-exception pointer-like value (e.g. a `Shared<i32>`) is now
+  rejected (**E0001**) instead of stamping a bogus exception tag.
+
+### Changed
+- A flat 3-or-more-part string interpolation compiles to a single variadic
+  concatenation — O(N) instead of the previous O(N²) prefix recopy.
+- Faithful math and string-reader natives now carry accurate LLVM `memory` /
+  `nofree` attributes, unlocking more hoisting and dead-code elimination around
+  them.
+
+### Fixed
+- **A failed turbofish speculation no longer corrupts the token stream.** `a >> b`
+  / `a >= b` after an identifier could be silently re-parsed with the wrong
+  precedence (e.g. `(a > b)`) — a different program with no diagnostic. The
+  split is now undone on rollback.
+- **Deeply-nested source returns a parse error instead of overflowing the
+  stack** (a crash on `axle build` and in the editor).
+- **Async / coroutine memory.** An awaited owned string, and a
+  resolved-but-cancelled coroutine's owned result, are now freed on frame
+  teardown / cancel — the async server's per-request reply-body leak (RSS
+  growing with load) is closed on the affected paths. A panicking offload job no
+  longer unwinds its worker thread out of the pool; the `await all` join frees
+  its children buffer on the exception path and keeps the caught-exception
+  binding on the frame.
+- **Miscompiles.** A mixed-width ternary no longer builds an invalid phi;
+  exception class-ids are assigned in a stable order so a cross-module `catch`
+  matches the right type; LICM / CSE no longer hoist a trapping load, merge
+  across a store, or miss a `&local` taken in an enclosing scope; a
+  constructor-inlining pass no longer skips unrelated constructors; the array
+  fill / copy / move idioms are gated on a proven buffer length (no
+  out-of-bounds bulk op); and no `!align` metadata is attached to a tagged
+  nullable value load.
+- **Leaks / double-frees.** A `Shared<T>` element built directly into a
+  concatenation, and fresh array-spread sources, are released correctly.
+- **Diagnostics.** Three gates corrected (E0511, the E0510 loop-condition case,
+  an E0001 error-cascade), and a nullable-`Future<string>` cancel leak plus a
+  div-guard / `fpext` edge closed.
 
 ## [0.6.4] - 2026-07-17
 
