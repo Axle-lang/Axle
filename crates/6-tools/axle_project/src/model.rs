@@ -272,10 +272,12 @@ mod tests {
         assert_eq!(model.entry, canon(&proj.join("app/src/main.axle")));
         assert_eq!(model.deps.len(), 1);
         assert_eq!(model.deps[0].0, "mathx");
-        // Dependency roots are joined but not canonicalised (`d.join(path)`
-        // keeps the literal `../mathx` segment) — only `root`/`entry` go
-        // through `canon`.
-        assert_eq!(model.deps[0].1, proj.join("app/../mathx/src"));
+        // The dependency root is `d.join(path)/src` — the code does not run
+        // it through `canon`, so its literal form is platform-dependent (a
+        // verbatim base folds the `../mathx` segment, a plain base keeps it).
+        // Assert the resolved identity instead: it must point at the sibling
+        // crate's `src` regardless of how the join spells it.
+        assert_eq!(canon(&model.deps[0].1), canon(&proj.join("mathx/src")));
         assert!(
             model.fmt.max_line_width.is_none(),
             "no [fmt] table ⇒ all-default"
