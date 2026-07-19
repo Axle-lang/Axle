@@ -563,6 +563,36 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // `await all` join family — driving/allocating helpers that never unwind.
+    (
+        sym::JOIN_BEGIN,
+        RuntimeAttrSet {
+            nounwind: true,
+            ..STUB
+        },
+    ),
+    (
+        sym::JOIN_STEP,
+        RuntimeAttrSet {
+            nounwind: true,
+            ..STUB
+        },
+    ),
+    (
+        sym::JOIN_TAKE_RAW,
+        RuntimeAttrSet {
+            nounwind: true,
+            ..STUB
+        },
+    ),
+    (
+        sym::JOIN_FINISH,
+        RuntimeAttrSet {
+            nounwind: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
     // `a + b` → `__stringConcat` allocates a fresh `AxleString` from two
     // read-only inputs: a distinct noalias pointer per call, never unwinds
     // (panic = abort), frees nothing observable, always returns. Declared via
@@ -1046,6 +1076,10 @@ mod tests {
             sym::TASK_IS_ALIVE,
             sym::FUTURE_WAIT_FOR,
             sym::FUTURE_CANCEL,
+            sym::JOIN_BEGIN,
+            sym::JOIN_STEP,
+            sym::JOIN_TAKE_RAW,
+            sym::JOIN_FINISH,
         ] {
             assert!(entry(s).nounwind, "{s} must carry nounwind");
         }

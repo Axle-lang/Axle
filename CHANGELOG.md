@@ -12,6 +12,23 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-07-19
+
+An additive release: two language capabilities land on top of 0.6.5's hardened
+floor. Sources correct on 0.6.5 stay correct.
+
+### Added
+- `await all` / `Async::all` — await a list of futures concurrently and collect
+  their results into an array. The join is a real suspending state machine, and
+  a `Future<T[]>` is now a storable, first-class value. Misuse is caught at
+  compile time (**E0738** operand is not a `Future<T>[]`, **E0739** wrong arity).
+- Array spread (`[...a, ...b]`) and concatenation (`a + b`, `a.concat(b)`),
+  building a fresh dynamic array. Owning elements (`Shared<T>` / owned objects)
+  are refcounted through the copy — no leak, no double-free. Misuse is rejected
+  at compile time: **E0735** (spread outside an array literal), **E0736** (a
+  non-array operand), **E0737** (a resource-owning element that must be wrapped
+  in `Shared<…>`).
+
 ## [0.6.5] - 2026-07-19
 
 A correctness-and-hardening release: a wide pass over the optimiser and the

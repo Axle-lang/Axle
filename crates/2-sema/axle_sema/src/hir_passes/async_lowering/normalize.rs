@@ -193,6 +193,12 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
         HirExprKind::TupleAccess { base, .. } => vec![base],
         HirExprKind::TupleInit(els) | HirExprKind::ArrayInit(els) => els.iter_mut().collect(),
         HirExprKind::HeapArrayInit { elements, .. } => elements.iter_mut().collect(),
+        HirExprKind::ArrayConcat { segments, .. } => segments
+            .iter_mut()
+            .map(|seg| match seg {
+                axle_hir::HirArraySegment::One(e) | axle_hir::HirArraySegment::Spread(e) => e,
+            })
+            .collect(),
         HirExprKind::StructInit(s) => s.fields.iter_mut().map(|f| &mut f.value).collect(),
         HirExprKind::TaskIsAlive(t) => vec![t],
         // `.timeout(ms)` itself stays inline (it is not segmented — see
@@ -268,7 +274,11 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
         | HirExprKind::AsyncBlock(_)
         | HirExprKind::Await(_)
         | HirExprKind::FutureIsDone(_)
-        | HirExprKind::CoroCreate(_) => Vec::new(),
+        | HirExprKind::CoroCreate(_)
+        // The futures buffer is a fresh `ArrayConcat`/array-literal built from
+        // plain `Future<T>`-returning calls — no await can occur inside it —
+        // so, like `CoroCreate`, it is opaque to the hoist descent.
+        | HirExprKind::JoinCreate(_) => Vec::new(),
     }
 }
 

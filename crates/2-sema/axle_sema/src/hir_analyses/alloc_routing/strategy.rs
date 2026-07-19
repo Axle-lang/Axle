@@ -84,8 +84,28 @@ pub(crate) fn classify_array_buffer_init(init: &HirExpr) -> Option<ArrayBufferDr
             init.ty.array_element().and_then(|e| e.storage_size_bytes()),
             true,
         ),
+        // A spread/concat result is a header-bearing libc-heap buffer whose
+        // free base is `ptr - ARRAY_HEADER_SIZE`, exactly like `malloc<T>(n)`.
+        // Its total size is a runtime value (no constant count), so the huge
+        // tier never applies — `buffer_drop` yields a header-bearing
+        // libc-free plan, and per-slot element cleanup (a `Shared<U>[]`'s
+        // `RefcountDec`) is classified off the element type by
+        // `drop_insertion`.
+        HirExprKind::ArrayConcat { strategy, .. } => buffer_drop(*strategy, None, None, true),
         _ => None,
     }
+}
+
+/// Alloc tier for an [`HirExprKind::ArrayConcat`]. A spread/concat total is
+/// never a compile-time constant (each spread contributes a runtime
+/// length), so the huge tier — which sema can only prove for a constant
+/// total — can never apply: always the header-bearing libc-heap path. The
+/// actual libc-vs-huge tier is chosen at run time inside
+/// `malloc_array_core`, and the matching free is tier-agnostic (reads the
+/// capacity header). This keeps a runtime-sized concat from bypassing a
+/// static byte-size threshold (§7).
+pub(super) fn decide_array_concat() -> HirAllocStrategy {
+    HirAllocStrategy::LibcMalloc
 }
 
 fn buffer_drop(

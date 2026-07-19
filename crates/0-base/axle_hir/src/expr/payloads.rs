@@ -13,6 +13,38 @@ use crate::program::{HirAllocStrategy, MallocRuntimeCheck};
 use crate::ty::HirType;
 use axle_diagnostics::Span;
 
+/// One segment of an [`super::HirExprKind::ArrayConcat`]: either a single
+/// plain element, or a spread whose source array's elements are all copied
+/// in. The element type of every segment matches the concat result's
+/// element type (checked by sema before this node is built).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum HirArraySegment {
+    /// A single element `v`, contributing exactly one slot. `v.ty` is the
+    /// array element type (numeric widening already applied by sema).
+    One(HirExpr),
+    /// A spread source `s : T[]` (Static or Dynamic), contributing all of
+    /// its elements. Codegen reads its runtime length and copies each slot.
+    Spread(HirExpr),
+}
+
+impl HirArraySegment {
+    /// The inner expression carried by the segment — a plain element or a
+    /// spread source. Both variants carry one `HirExpr`; walkers descend
+    /// through this accessor instead of re-matching the two arms.
+    pub fn inner(&self) -> &HirExpr {
+        match self {
+            HirArraySegment::One(e) | HirArraySegment::Spread(e) => e,
+        }
+    }
+
+    /// Mutable mirror of [`Self::inner`].
+    pub fn inner_mut(&mut self) -> &mut HirExpr {
+        match self {
+            HirArraySegment::One(e) | HirArraySegment::Spread(e) => e,
+        }
+    }
+}
+
 /// Field-initialiser for a struct literal.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirFieldInit {
@@ -400,6 +432,21 @@ pub struct HirCoroCreate {
     pub resume: crate::ids::FunctionId,
     pub frame_type: crate::ids::TypeId,
     pub args: Vec<HirExpr>,
+}
+
+/// `Async::all(futures)` / the mint half of `await all futures` payload —
+/// registers a joined-future entry (a real `Future<T[]>` handle, fully
+/// storable, passable, awaitable later like any other `Future`) without
+/// suspending. `futures` is a materialised heap `Future<T>[]` buffer
+/// (Phase A's `ArrayConcat` single-spread, §3.3 of `join-all.md`); codegen
+/// snapshots its handles into the join and frees the buffer. `elem_result`
+/// is `T` — stamped by sema so the eventual consume-side codegen (the
+/// ordinary `Await` on this handle) narrows each collected child result
+/// without re-deriving it from `HirExpr.ty` (CONV-001).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirJoinCreate {
+    pub futures: Box<HirExpr>,
+    pub elem_result: HirType,
 }
 
 /// `future.timeout(ms)` payload — drive the event loop until the future

@@ -148,6 +148,7 @@ impl HirExpr {
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayConcat { .. }
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::Block(_)
@@ -173,6 +174,7 @@ impl HirExpr {
             | HirExprKind::FutureIsDone(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             | HirExprKind::Closure(_)
@@ -236,6 +238,7 @@ impl HirExpr {
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayConcat { .. }
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::TupleAccess { .. }
@@ -264,6 +267,7 @@ impl HirExpr {
             | HirExprKind::FutureIsDone(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             | HirExprKind::Closure(_)
@@ -312,6 +316,7 @@ impl HirExpr {
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayConcat { .. }
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::TupleAccess { .. }
@@ -340,6 +345,7 @@ impl HirExpr {
             | HirExprKind::FutureIsDone(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             | HirExprKind::Closure(_)

@@ -17,11 +17,13 @@
 //! * [`fill`]   — fill paths (memset fast path, loop fallback)
 
 mod alloc;
+mod concat;
 mod fill;
 mod heap_init;
 mod init;
 mod repeat;
 
+pub(in crate::hir_codegen) use concat::array_concat;
 pub(in crate::hir_codegen) use heap_init::heap_array_init;
 pub(in crate::hir_codegen) use init::array_init;
 pub(in crate::hir_codegen) use repeat::array_repeat;

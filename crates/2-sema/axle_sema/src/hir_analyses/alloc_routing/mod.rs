@@ -137,6 +137,16 @@ impl HirVisitMut for AllocRouter {
                 // `headered` `ArrayRepeat` tier decision.
                 *strat = HirAllocStrategy::LibcMalloc;
             }
+            HirExprKind::ArrayConcat {
+                strategy: strat, ..
+            } => {
+                // A spread/concat is a runtime-sized header-bearing libc-heap
+                // buffer — its total is never a compile-time constant, so the
+                // huge tier (constant-total only) can never apply. The
+                // runtime libc-vs-huge tier is chosen inside
+                // `malloc_array_core`; the free is tier-agnostic.
+                *strat = strategy::decide_array_concat();
+            }
             // Every non-allocation variant is enumerated rather than
             // folded into a `_` arm, mirroring the exhaustiveness the
             // codegen dispatchers carry: a future `HirExprKind` that
@@ -199,6 +209,7 @@ impl HirVisitMut for AllocRouter {
             | HirExprKind::FutureIsDone(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             | HirExprKind::Closure(_)

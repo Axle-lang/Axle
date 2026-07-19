@@ -264,6 +264,12 @@ pub enum Token {
     OrAssign,
     #[token("??=")]
     CoalesceAssign,
+    /// `...` — the spread operator, splicing an array source's elements
+    /// into an enclosing array literal (`[a, ...arr, b]`). Logos builds a
+    /// longest-match DFA, so `...` wins over `..=` wins over `..`
+    /// independently of declaration order.
+    #[token("...")]
+    DotDotDot,
     #[token("..=")]
     DotDotEq,
     #[token("..")]

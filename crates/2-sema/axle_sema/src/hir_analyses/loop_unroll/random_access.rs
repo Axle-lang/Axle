@@ -215,6 +215,7 @@ fn walk_expr_children<'a>(e: &'a HirExpr, f: &mut dyn FnMut(&'a HirExpr)) {
                 f(a);
             }
         }
+        HirExprKind::JoinCreate(jc) => f(&jc.futures),
         HirExprKind::StringConcat { parts } => {
             for p in parts {
                 f(p);

@@ -77,9 +77,16 @@
 //! * [`await_op`] — `await_expr` (named `await_op` because Rust
 //!                  reserves `await` as a keyword and the file
 //!                  name leaks into the module path).
+//! * [`join_create`] — `Async::all` / `await all`'s mint half: synthesises
+//!                  a per-call-site "join-resume" function and registers it
+//!                  via `axle_coro_create`, exactly like an ordinary async
+//!                  call. No dedicated consume lowering — the resulting
+//!                  handle is awaited through the ordinary `await_op` path.
 
 mod await_op;
 mod coro_create;
+mod join_create;
+mod join_resume;
 mod raw_alloc;
 mod spawn;
 mod spawn_args_layout;
@@ -92,5 +99,6 @@ pub(super) use await_op::await_expr;
 pub(super) use await_op::task_is_alive;
 pub(super) use await_op::{await_timeout, future_is_done};
 pub(super) use coro_create::coro_create;
+pub(super) use join_create::join_create;
 pub(super) use spawn::spawn_expr;
 pub(in crate::hir_codegen) use thunk::widen_value_to_i64;

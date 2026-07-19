@@ -170,6 +170,7 @@ impl HirVisit for ParamCaptureWalk {
             | K::ArrayInit(_)
             | K::HeapArrayInit { .. }
             | K::ArrayRepeat { .. }
+            | K::ArrayConcat { .. }
             | K::TupleInit(_)
             | K::StringConcat { .. }
             | K::Block(_)
@@ -195,7 +196,8 @@ impl HirVisit for ParamCaptureWalk {
             | K::TaskIsAlive(_)
             | K::FutureIsDone(_)
             | K::AwaitTimeout(_)
-            | K::CoroCreate(_) => walk_hir_expr(self, expr),
+            | K::CoroCreate(_)
+            | K::JoinCreate(_) => walk_hir_expr(self, expr),
         }
     }
 

@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0738
+// `Async::all` / `await all` needs a `Future<T>[]` — a scalar is not an
+// array of futures.
+
+fn main() : i32 {
+    return await all 5;
+}

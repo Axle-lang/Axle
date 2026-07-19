@@ -50,7 +50,7 @@ use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmt
 /// `…::await_op::narrow_i64_to_hir_type`. A reviewer adding a portable
 /// type on the codegen side must extend this match in lock-step, or the
 /// program is E0729-clean yet miscompiles on the `into_int_value` narrow.
-fn handle_type_is_portable(ty: &HirType) -> bool {
+pub(crate) fn handle_type_is_portable(ty: &HirType) -> bool {
     match ty {
         HirType::I8
         | HirType::I16
@@ -256,6 +256,7 @@ impl HirVisit for AsyncRules<'_> {
                 | HirExprKind::TaskIsAlive(_)
                 | HirExprKind::FutureIsDone(_)
                 | HirExprKind::CoroCreate(_)
+                | HirExprKind::JoinCreate(_)
                 | HirExprKind::Lambda(_)
                 | HirExprKind::FnValue(_)
                 | HirExprKind::Closure(_)
@@ -268,6 +269,7 @@ impl HirVisit for AsyncRules<'_> {
                 | HirExprKind::EnumCtor { .. }
                 | HirExprKind::ArrayInit(_)
                 | HirExprKind::HeapArrayInit { .. }
+                | HirExprKind::ArrayConcat { .. }
                 | HirExprKind::TupleInit(_)
                 | HirExprKind::ArrayRepeat { .. }
                 | HirExprKind::Assign(_)

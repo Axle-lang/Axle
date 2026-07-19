@@ -148,10 +148,18 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             }
             HirExprKind::RefcountInc { class_id, .. }
             | HirExprKind::RefcountDec { class_id, .. } => self.tid_opt(class_id),
+            // The per-slot copy-inc class id must retarget on
+            // monomorphisation — a stale template id would inc the wrong
+            // class's refcount header (a silent double-free / leak).
+            HirExprKind::ArrayConcat { copy_inc, .. } => self.tid_opt(copy_inc),
             HirExprKind::CoroCreate(cc) => {
                 cc.frame_type = self.tid(cc.frame_type);
                 cc.resume = (self.map_fid)(cc.resume);
             }
+            // The join's element result type can carry a `User` / `TypeParam`
+            // type — a stale template type surviving monomorphisation would
+            // narrow a joined child result against the wrong class.
+            HirExprKind::JoinCreate(jc) => jc.elem_result = self.ty(&jc.elem_result),
             // A function value references a top-level function by id — retarget
             // it when function ids are remapped (a stale id would call the
             // wrong function).

@@ -163,3 +163,15 @@ pub const ASYNC_RESULT_DROP_SHARED: i64 = 2;
 /// pointer (`Future<T>` for a plain class `T`), released via the class
 /// destructor (if any) then `libc::free`.
 pub const ASYNC_RESULT_DROP_OWNED: i64 = 3;
+
+/// Return protocol of `axle_join_step` (see [`symbol::JOIN_STEP`]), shared
+/// between the runtime collector and the codegen-synthesised join-resume
+/// function that switches on it. `PENDING` means the join parked on a child
+/// and must suspend (frame state left at [`ASYNC_STATE_START`] — the join
+/// distinguishes first entry from a resume by its collector pointer being
+/// null, not by a state word); `DONE`/`THREW` are the two terminal outcomes.
+pub const JOIN_STEP_PENDING: i64 = 0;
+/// See [`JOIN_STEP_PENDING`] — every child settled with a value.
+pub const JOIN_STEP_DONE: i64 = 1;
+/// See [`JOIN_STEP_PENDING`] — every child settled, at least one exceptionally.
+pub const JOIN_STEP_THREW: i64 = 2;

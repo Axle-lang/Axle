@@ -138,6 +138,15 @@ impl HirVisit for ExitEscapeCollector<'_> {
                     }
                 }
             }
+            // An `ArrayConcat` (`[...a, b]` / `a + b` / `a.concat(b)`) allocates
+            // a FRESH buffer and COPIES each segment into it — scalars by value,
+            // `Shared<U>` by a per-slot `RefcountInc` (`copy_inc`), a borrowed
+            // `string` by pointer. No operand's storage is aliased by the
+            // result, so no source local escapes through it: pruning the subtree
+            // keeps every spread/element source freeable (else a `return a + b`
+            // or a block-valued concat would leak its source buffers — and their
+            // per-slot `Shared` refs).
+            HirExprKind::ArrayConcat { .. } => {}
             _ => walk_hir_expr(self, expr),
         }
     }
@@ -272,6 +281,7 @@ impl HirVisit for MovedOutCollector<'_> {
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayConcat { .. }
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::TupleAccess { .. }
@@ -301,6 +311,7 @@ impl HirVisit for MovedOutCollector<'_> {
             | HirExprKind::FutureIsDone(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             // A `Closure` literal copies its scalar captures into a fresh
