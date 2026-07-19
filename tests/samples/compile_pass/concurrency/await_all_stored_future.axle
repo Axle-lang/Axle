@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// The storable requirement: `Async::all(...)` mints a real `Future<T[]>`
+// handle that is stored in a variable, passed as an argument, and awaited
+// only later — not restricted to `await`'s direct operand.
+
+async fn worker(x : i32) : i32 {
+    await Async::sleep(1);
+    return x + 1;
+}
+
+async fn sumJoined(f : Future<i32[]>) : i32 {
+    let results : i32[] = await f;
+    return results[0] + results[1];
+}
+
+fn main() : i32 {
+    let futures : Future<i32>[] = [ worker(10), worker(20) ];
+    let f : Future<i32[]> = Async::all(futures); // stored, not awaited yet
+    let s : i32 = await sumJoined(f); // passed to another fn, awaited there
+    return s - 32; // (10+1) + (20+1) = 32
+}

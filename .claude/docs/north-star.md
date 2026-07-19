@@ -24,7 +24,7 @@ shipped one. `language.md` documents the **shipped** surface in detail.
 
 ## Shipped, and documented in detail
 
-- **Non-async closures** (non-capturing function values, Stage 1 by-value-scalar capture, Stage 2 `Shared<T>` capture) — `crates/axle_sema/src/hir_builder/expr/ctrl/lambda.rs` + `crates/axle_codegen/src/hir_codegen/closures/`.
+- **Non-async closures** (non-capturing function values, Stage 1 by-value-scalar capture, Stage 2 `Shared<T>` capture) — `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda.rs` + `crates/3-codegen/axle_codegen/src/hir_codegen/closures/`.
 - **Types / nullable / generics / SIMD** — [`language.md`](language.md) §Types.
 - **Traits, `<T: Trait>` bounds, `when`, `dyn`, `match type`, `@derive`** —
   [`language.md`](language.md) §Traits onward and

@@ -6,7 +6,7 @@
 // `_rotl64`) which lower to single-instruction popcnt / lzcnt /
 // tzcnt / bswap / rol on x86-64. Axle's `std::core::bits` counterparts
 // route through the matching compiler intrinsic too (see
-// `crates/axle_stdlib/axle/core/bits.axle`), so this bench measures
+// `crates/5-stdlib/axle_stdlib/axle/core/bits.axle`), so this bench measures
 // three languages hitting the same native instructions.
 //
 // Compile with:

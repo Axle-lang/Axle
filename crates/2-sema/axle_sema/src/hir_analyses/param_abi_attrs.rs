@@ -1,0 +1,391 @@
+//! Stamp `HirParameter.abi_attrs` for every function parameter.
+//!
+//! `ParamAbiAttrs` is the single ABI-attribute surface a parameter
+//! carries; codegen reads its booleans and applies the matching LLVM
+//! parameter attribute rather than re-inspecting the HIR. The three
+//! fields:
+//!
+//! - `nonnull` — `HeapOwned<T>` / `HeapShared<T>` / `Borrow<T>` /
+//!   `ArenaRef<T>` lower to LLVM pointers Axle's ownership rules
+//!   guarantee non-null; every other type is a non-pointer primitive
+//!   or an explicitly nullable wrapper, so `nonnull` does not apply.
+//! - `noundef` — applies universally: Axle parameters are always fully
+//!   initialised by the caller (no `mem::uninitialized` surface).
+//! - `noalias` — see the dedicated note below.
+//!
+//! ## The `noalias` invariant (the only place it is decided)
+//!
+//! `noalias` promises LLVM that memory reached through the pointer does
+//! not alias any *other* pointer the function accesses. Axle does **not**
+//! reject mutable aliasing: a caller may hand two parameters the same
+//! pointer (`let b = a; f(a, b)` — `a` and `b` alias one buffer). So it
+//! is unsound to stamp every `own<T>` pointer — with both stamped
+//! `noalias`, LLVM may reorder/merge on a false non-aliasing assumption,
+//! a miscompile (`noalias` is the most miscompile-prone attribute).
+//!
+//! Two sound sources, OR-ed:
+//!
+//! - the explicit source `@noalias` annotation (the author takes
+//!   responsibility), carried into `abi_attrs.noalias` at parameter
+//!   lowering;
+//! - the **structural** rule, which needs BOTH conditions:
+//!   1. the parameter is the **lone pointer parameter** of its function —
+//!      no sibling pointer it could alias; and
+//!   2. it is a **provably unique owner** ([`param_is_unique_owner`]) of the
+//!      memory it reaches — a `HeapOwned<T>` moved in, which the escape
+//!      analysis proves has no live sibling reference and which a heap
+//!      object is never interned into a global to alias.
+//!
+//!   The lone-pointer count alone is **not** sufficient: an *aliasable*
+//!   pointer (`Shared` / `Weak` / `ArenaRef` / `Ptr` / `Borrow`, or a
+//!   `Nullable` of one) reaches an object still reachable through a global,
+//!   a return value, or another live reference — so a lone `own s:
+//!   Shared<Node>` must NOT get structural `noalias` (LLVM could reorder or
+//!   drop a load against the aliasing access — a miscompile). Only an
+//!   explicit `@noalias` can grant it. A function with two or more pointer
+//!   parameters likewise gets no structural `noalias` (a per-call-site
+//!   aliasing analysis could recover it on the non-aliased majority — a
+//!   noted optimisation, deliberately omitted here for soundness).
+//!
+//! The "lone pointer parameter" count is computable in this pass because
+//! it has the whole function in hand. The pointer-ness predicate mirrors
+//! codegen's `param_abi_type` lowering (`type_mapper`): a parameter
+//! lowers to an LLVM pointer when its type is pointer-like / `String` /
+//! an `Array` / a raw `Ptr` / a function pointer / a non-handle
+//! `User(class)`. Stdlib handle classes lower to `i64`, not a pointer.
+//!
+//! Centralising every rule here means codegen reads three booleans per
+//! parameter and never re-inspects `HirType` — "codegen reads, sema
+//! decides".
+
+use axle_common::OwnershipKind;
+use axle_hir::{HirProgram, HirType, HirTypeDef, ParamAbiAttrs, TypeId};
+use std::collections::HashSet;
+
+/// Stamp `abi_attrs` on every parameter of every function in
+/// `program`. `nonnull` / `noundef` are type-derived; `noalias`
+/// combines the source `@noalias` annotation with the structural
+/// lone-pointer rule (see the module doc).
+pub(crate) fn run(program: &mut HirProgram) {
+    let handle_ids = program.stdlib_handle_classes.clone();
+    let class_ptr_ids = pointer_class_ids(program, &handle_ids);
+    for f in program.functions.iter_mut() {
+        let pointer_params = f
+            .params
+            .iter()
+            .filter(|p| param_lowers_to_pointer(&p.ty, &class_ptr_ids, &handle_ids))
+            .count();
+        for p in f.params.iter_mut() {
+            let annotated = p.abi_attrs.noalias;
+            // The structural rule needs BOTH: the parameter is the lone
+            // pointer of its function (no sibling pointer to alias) AND it is
+            // a provably *unique* owner of the memory it reaches — a lone
+            // *aliasable* pointer (`Shared`/`Weak`/`ArenaRef`/`Ptr`/`Borrow`)
+            // is still reachable through a global / another live reference, so
+            // "lone parameter" alone does not make it non-aliasing.
+            let structural = pointer_params == 1 && param_is_unique_owner(&p.ty, p.ownership);
+            p.abi_attrs = derive(&p.ty, annotated || structural);
+        }
+    }
+}
+
+/// The set of `User(id)` type ids that lower to an LLVM **pointer** at
+/// the ABI boundary: declared classes that are not stdlib handle
+/// classes (handles lower to `i64`). Mirrors codegen's
+/// `is_pointer_class_param`.
+pub(crate) fn pointer_class_ids(
+    program: &HirProgram,
+    handle_ids: &HashSet<TypeId>,
+) -> HashSet<TypeId> {
+    program
+        .types
+        .iter()
+        .filter_map(|(id, def)| {
+            (matches!(def, HirTypeDef::Class { .. } | HirTypeDef::Exception { .. })
+                && !handle_ids.contains(id))
+            .then_some(*id)
+        })
+        .collect()
+}
+
+/// `true` when a parameter of type `ty` lowers to an LLVM pointer at
+/// the ABI boundary — the mirror of codegen's `param_abi_type`. A
+/// pointer-like / `String` / `Array` / raw `Ptr` / function-pointer
+/// type qualifies, as does a non-handle `User(class)`. A `Heap* /
+/// Borrow / ArenaRef / Nullable` wrapper lowers to `i64` only when it
+/// wraps a stdlib **handle** class; wrapping a real heap struct it
+/// stays a pointer.
+pub(crate) fn param_lowers_to_pointer(
+    ty: &HirType,
+    class_ptr_ids: &HashSet<TypeId>,
+    handle_ids: &HashSet<TypeId>,
+) -> bool {
+    match ty {
+        HirType::String | HirType::Ptr(_) | HirType::Function(_) | HirType::Array { .. } => true,
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::HeapWeak(inner)
+        | HirType::Borrow(inner)
+        | HirType::Nullable(inner) => !wraps_handle_class(inner, handle_ids),
+        HirType::ArenaRef(inner, _) => !wraps_handle_class(inner, handle_ids),
+        HirType::User(id) => class_ptr_ids.contains(id),
+        _ => false,
+    }
+}
+
+/// `true` when a parameter is a **provably unique** owner of the memory its
+/// pointer reaches — the only sound basis for the structural `noalias`.
+///
+/// A `HeapOwned<T>` moved into the function is freshly / uniquely owned: the
+/// escape analysis guarantees no live sibling reference, and a heap object is
+/// never interned into a global, so nothing else the function can reach
+/// aliases it. Every *shared* / *weak* / *borrowed* / *raw* / *arena* pointer
+/// shape (`HeapShared`, `HeapWeak`, `Borrow`, `ArenaRef`, `Ptr`, and a
+/// `Nullable` wrapping any of them) is aliasable — the same object is
+/// reachable through another live reference, a global, or a second arena
+/// handle — so it earns no *structural* `noalias`; only an explicit
+/// `@noalias` (the author taking responsibility) can grant it. `String` /
+/// `Array` by-value also lower to a pointer but may share their buffer (an
+/// interned string literal the function likewise reads through a global, a
+/// co-owned buffer), so they are excluded here too.
+///
+/// Withholding is the memory-safe direction: a missing `noalias` only forgoes
+/// an optimisation, whereas a false one lets LLVM reorder / merge / drop a
+/// load on an aliased pointer — a miscompile (`noalias` is the most
+/// miscompile-prone attribute).
+fn param_is_unique_owner(ty: &HirType, ownership: OwnershipKind) -> bool {
+    matches!(ownership, OwnershipKind::Owned) && matches!(ty, HirType::HeapOwned(_))
+}
+
+/// `true` when `inner` is a `User(id)` of a stdlib **handle** class —
+/// the one shape codegen folds the surrounding `Heap* / Borrow /
+/// ArenaRef / Nullable` wrapper to `i64` instead of an opaque pointer.
+/// Any other `inner` keeps the wrapper a pointer slot.
+fn wraps_handle_class(inner: &HirType, handle_ids: &HashSet<TypeId>) -> bool {
+    matches!(inner, HirType::User(id) if handle_ids.contains(id))
+}
+
+/// Per-type rule for `nonnull` / `noundef`, with the already-decided
+/// `noalias` threaded through. Pulled out as a `pub(super)` fn so unit
+/// tests can inspect a single type without rebuilding a `HirProgram`.
+pub(super) fn derive(ty: &HirType, noalias: bool) -> ParamAbiAttrs {
+    ParamAbiAttrs {
+        nonnull: ty.is_nonnull_pointer(),
+        // Axle guarantees every parameter is initialised at the
+        // call site — `noundef` is safe across the board.
+        noundef: true,
+        noalias,
+        // `readonly` / `nocapture` are decided by the later
+        // `param_ref_attrs` analysis; leave them at their `false`
+        // default here so this pass does not clobber that stamp.
+        ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_hir::{ArenaId, HirType, TypeId};
+
+    #[test]
+    fn nonnull_for_owning_pointers() {
+        for ty in [
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            HirType::HeapShared(Box::new(HirType::I32)),
+            HirType::Borrow(Box::new(HirType::I32)),
+            HirType::ArenaRef(Box::new(HirType::I32), ArenaId::new(0)),
+        ] {
+            let attrs = derive(&ty, false);
+            assert!(attrs.nonnull, "nonnull must hold for {:?}", ty);
+            assert!(attrs.noundef);
+        }
+    }
+
+    #[test]
+    fn nullable_pointer_drops_nonnull() {
+        let ty = HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(HirType::I32))));
+        let attrs = derive(&ty, false);
+        assert!(!attrs.nonnull);
+        assert!(attrs.noundef);
+    }
+
+    #[test]
+    fn primitives_are_noundef_but_not_nonnull() {
+        for ty in [HirType::I32, HirType::Bool, HirType::String] {
+            let attrs = derive(&ty, false);
+            assert!(!attrs.nonnull);
+            assert!(attrs.noundef);
+        }
+    }
+
+    #[test]
+    fn noalias_annotation_is_threaded_through() {
+        // `noalias` is decided by `run`; `derive` only carries it.
+        assert!(derive(&HirType::I32, true).noalias);
+        assert!(!derive(&HirType::I32, false).noalias);
+    }
+
+    #[test]
+    fn user_class_value_is_not_nonnull() {
+        // Bare `User(id)` is the i32-handle form for stdlib classes
+        // — not a pointer at the LLVM level. `nonnull` doesn't apply.
+        let ty = HirType::User(TypeId::new(0));
+        assert!(!derive(&ty, false).nonnull);
+    }
+
+    fn class_set(ids: &[u32]) -> std::collections::HashSet<TypeId> {
+        ids.iter().map(|&i| TypeId::new(i)).collect()
+    }
+
+    #[test]
+    fn pointer_predicate_covers_abi_pointer_shapes() {
+        let classes = class_set(&[7]);
+        let handles = class_set(&[9]);
+        for ty in [
+            HirType::String,
+            HirType::Ptr(None),
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            HirType::Borrow(Box::new(HirType::I32)),
+            HirType::User(TypeId::new(7)),
+        ] {
+            assert!(
+                param_lowers_to_pointer(&ty, &classes, &handles),
+                "{:?} must be a pointer slot",
+                ty
+            );
+        }
+        for ty in [HirType::I32, HirType::Bool, HirType::F64] {
+            assert!(
+                !param_lowers_to_pointer(&ty, &classes, &handles),
+                "{:?} must not be a pointer slot",
+                ty
+            );
+        }
+        // A wrapper around a stdlib handle class folds to `i64` — not a
+        // pointer slot; the same wrapper around a heap struct stays one.
+        assert!(!param_lowers_to_pointer(
+            &HirType::HeapOwned(Box::new(HirType::User(TypeId::new(9)))),
+            &classes,
+            &handles,
+        ));
+        assert!(param_lowers_to_pointer(
+            &HirType::HeapOwned(Box::new(HirType::User(TypeId::new(7)))),
+            &classes,
+            &handles,
+        ));
+    }
+
+    /// A lone `own<T>` pointer parameter is provably unique → the
+    /// structural `noalias` fires.
+    #[test]
+    fn lone_owned_pointer_param_gets_noalias() {
+        let p = own_ptr_param(0);
+        let attrs = stamp_one_function(vec![p]);
+        assert!(
+            attrs[0].noalias,
+            "lone own pointer must get structural noalias"
+        );
+    }
+
+    /// Two pointer parameters could be handed aliasing arguments by the
+    /// caller, so neither `own` pointer is stamped `noalias`.
+    #[test]
+    fn two_owned_pointer_params_get_no_structural_noalias() {
+        let attrs = stamp_one_function(vec![own_ptr_param(0), own_ptr_param(1)]);
+        assert!(
+            !attrs[0].noalias && !attrs[1].noalias,
+            "two pointer params must not get structural noalias (could alias)"
+        );
+    }
+
+    /// An explicit `@noalias` is preserved even when the structural
+    /// rule withholds (two pointer params): the author opted in.
+    #[test]
+    fn annotated_noalias_survives_multi_pointer_function() {
+        let mut a = own_ptr_param(0);
+        a.abi_attrs.noalias = true;
+        let attrs = stamp_one_function(vec![a, own_ptr_param(1)]);
+        assert!(attrs[0].noalias, "explicit @noalias must be preserved");
+        assert!(!attrs[1].noalias, "the un-annotated sibling stays plain");
+    }
+
+    /// A lone pointer parameter passed by *borrow* (not `own`) gets no
+    /// structural `noalias` — the rule is gated on ownership transfer.
+    #[test]
+    fn lone_borrowed_pointer_param_gets_no_structural_noalias() {
+        let mut p = own_ptr_param(0);
+        p.ownership = OwnershipKind::Borrowed;
+        let attrs = stamp_one_function(vec![p]);
+        assert!(!attrs[0].noalias);
+    }
+
+    /// A lone `own s: Shared<T>` is aliasable — the same shared block is
+    /// reachable through a global / return / another live reference — so it
+    /// must NOT receive the structural `noalias`, even though it is the
+    /// function's only pointer parameter. Stamping it would let LLVM reorder
+    /// or drop a load against the aliasing access: a miscompile.
+    #[test]
+    fn lone_shared_owned_pointer_param_gets_no_structural_noalias() {
+        let p = axle_hir::HirParameter {
+            id: axle_hir::ParamId::new(0),
+            ownership: OwnershipKind::Owned,
+            ty: HirType::HeapShared(Box::new(HirType::I32)),
+            ..Default::default()
+        };
+        let attrs = stamp_one_function(vec![p]);
+        assert!(
+            !attrs[0].noalias,
+            "a lone Shared owner is aliasable and must not get structural noalias"
+        );
+    }
+
+    /// The same for the other aliasable owned shapes (`Weak` / `ArenaRef` /
+    /// raw `Ptr`) and a `Nullable` of a shared pointer: each is reachable
+    /// through a second reference, so none earns the structural `noalias`.
+    #[test]
+    fn lone_aliasable_owned_pointer_params_get_no_structural_noalias() {
+        for ty in [
+            HirType::HeapWeak(Box::new(HirType::I32)),
+            HirType::ArenaRef(Box::new(HirType::I32), axle_hir::ArenaId::new(0)),
+            HirType::Ptr(Some(Box::new(HirType::I32))),
+            HirType::Nullable(Box::new(HirType::HeapShared(Box::new(HirType::I32)))),
+        ] {
+            let p = axle_hir::HirParameter {
+                id: axle_hir::ParamId::new(0),
+                ownership: OwnershipKind::Owned,
+                ty: ty.clone(),
+                ..Default::default()
+            };
+            let attrs = stamp_one_function(vec![p]);
+            assert!(
+                !attrs[0].noalias,
+                "an aliasable owned pointer ({:?}) must not get structural noalias",
+                ty
+            );
+        }
+    }
+
+    fn own_ptr_param(id: u32) -> axle_hir::HirParameter {
+        axle_hir::HirParameter {
+            id: axle_hir::ParamId::new(id),
+            ownership: OwnershipKind::Owned,
+            ty: HirType::HeapOwned(Box::new(HirType::I32)),
+            ..Default::default()
+        }
+    }
+
+    fn stamp_one_function(params: Vec<axle_hir::HirParameter>) -> Vec<ParamAbiAttrs> {
+        let mut program = HirProgram::default();
+        let f = axle_hir::HirFunction {
+            params,
+            ..Default::default()
+        };
+        program.functions.push(f);
+        run(&mut program);
+        program.functions[0]
+            .params
+            .iter()
+            .map(|p| p.abi_attrs)
+            .collect()
+    }
+}

@@ -1,6 +1,6 @@
 # `AbiResolver` — internal role → FFI symbol
 
-`crates/axle_codegen/src/abi_resolver.rs::AbiResolver` — resolves
+`crates/3-codegen/axle_codegen/src/abi_resolver.rs::AbiResolver` — resolves
 **internal roles** (`StringConcat`, `SpawnTask`, …) to concrete FFI
 symbols via `StdlibMetadata`.
 
@@ -35,7 +35,7 @@ let symbol = cg.abi().resolve_internal(InternalRole::StringConcat)?;
 ## Internal roles
 
 ```rust
-// crates/axle_hir/src/stdlib_metadata/types.rs
+// crates/0-base/axle_hir/src/stdlib_metadata/types.rs
 pub enum InternalRole {
     StringConcat,
     StringifyAndConcat,
@@ -83,5 +83,5 @@ codegen would need to know stdlib mangling, which would break R-06
 ## See also
 
 - [`runtime-calls.md`](runtime-calls.md) — pure runtime symbols (vs stdlib)
-- `crates/axle_stdlib/README.md` — `StdlibMetadata` shape + generation
-- `crates/axle_hir/src/stdlib_metadata/` — the embedded metadata schema
+- `crates/5-stdlib/axle_stdlib/README.md` — `StdlibMetadata` shape + generation
+- `crates/0-base/axle_hir/src/stdlib_metadata/` — the embedded metadata schema

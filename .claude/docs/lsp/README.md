@@ -18,7 +18,7 @@ impl AxleLanguageServer {
 impl tower_lsp::LanguageServer for AxleLanguageServer { /* ... */ }
 ```
 
-Binary: `axle-lsp` (`crates/axle_lsp/src/bin/axle-lsp.rs`). Speaks
+Binary: `axle-lsp` (`crates/6-tools/axle_lsp/src/bin/axle-lsp.rs`). Speaks
 stdio JSON-RPC via `tower-lsp`. Editors launch the binary; the
 extension in `editors/vscode/` is the reference client.
 
@@ -157,5 +157,5 @@ also used by `axle_cli`. No direct dep on `axle_codegen` or
   `for_lsp()` preset
 - [`../sema/lowering/ast-to-hir-contract.md`](../sema/lowering/ast-to-hir-contract.md)
   — guarantees the LSP relies on (notably identifier spans)
-- `crates/axle_lsp/README.md` — module map
+- `crates/6-tools/axle_lsp/README.md` — module map
 - `editors/vscode/README.md` — reference client

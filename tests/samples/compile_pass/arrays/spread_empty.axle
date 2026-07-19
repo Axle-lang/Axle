@@ -1,0 +1,9 @@
+// EXPECTED_EXIT: 0
+// `[ ...empty ]` over a zero-length source yields a zero-length heap `T[]`:
+// the copy loop runs zero iterations, and the result carries a length-0
+// header. No element is read; the empty buffer is freed once at scope exit.
+fn main() : i32 {
+    let empty : i32[] = malloc<i32>(0);
+    let all : i32[] = [ ...empty ];
+    return all.length as i32;
+}

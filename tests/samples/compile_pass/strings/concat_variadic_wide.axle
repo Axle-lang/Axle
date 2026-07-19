@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// Variadic string concat — a wide flat interpolation (≥ 3 parts) is joined in a
+// single `axle_string_concat_n(parts, count)` call: one allocation, each part
+// copied exactly once (O(N)), instead of the left-folded chain of binary
+// `__string_concat` calls that recopies the growing prefix at every `+` (O(N²)).
+//
+// Exit 0 is the anti-double-free half of the contract (a leak still exits 0 —
+// this sample cannot catch one). The joined result is one owned buffer freed
+// once via `axle_string_free`; the parts are only copied, so the owned
+// temporaries behind the interpolated numbers keep their own per-scope drops.
+// A wrong ownership would abort here (double free) and a wrong join would
+// mismatch the `.equals` checks below.
+
+fn main() : i32 {
+    let a : string = "alpha";
+    let b : string = "beta";
+    let c : string = "gamma";
+    let d : string = "delta";
+
+    // 7 flat parts: 4 borrowed string values + 3 literal separators.
+    let words : string = `${a}-${b}-${c}-${d}`;
+    if (!words.equals("alpha-beta-gamma-delta")) { return 1; }
+
+    // Interpolated numbers become owned stringify temporaries materialised
+    // before the concat; `axle_string_concat_n` copies them and their own
+    // drops free them (so the concat never double-frees a part).
+    let x : i32 = 12;
+    let y : i32 = 34;
+    let z : i32 = 56;
+    let nums : string = `x=${x} y=${y} z=${z}`;
+    if (!nums.equals("x=12 y=34 z=56")) { return 2; }
+
+    // A wide concat folding borrowed and owned parts together.
+    let mixed : string = `${a}#${x}#${b}#${y}`;
+    if (!mixed.equals("alpha#12#beta#34")) { return 3; }
+
+    Console::println(words);
+    Console::println(nums);
+    Console::println(mixed);
+    return 0;
+}

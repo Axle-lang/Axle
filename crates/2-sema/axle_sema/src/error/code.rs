@@ -1,0 +1,439 @@
+//! Numeric error codes — one variant per `Exxxx` slot.
+//!
+//! ## Retired / reserved slots
+//!
+//! - **E0007, E0011, E0012** — retired ; were only produced
+//!   by constructor helpers that no pass called. Slots reservable
+//!   for future re-use without re-numbering existing codes.
+//! - **E0010** — reused for the definite-assignment rule: a read of
+//!   a local that is uninitialised on every path reaching it (a
+//!   `let x : T;` declared without an initialiser, never assigned
+//!   before the read). Minted by `flow::definite_assignment`.
+//! - **E0020** — never minted (gap kept for symmetry with the
+//!   pre-0021 unreachable diagnostic).
+//! - **E0502, E0503, E0507** — reserved for flow-sensitive
+//!   ownership rules not yet landed (lattice expansion gated on
+//!   the loop-fixpoint refinement). The current set is
+//!   E0501/E0504/E0505/E0506/E0508 — see the variants below.
+//! - **E0702** — reserved (not yet assigned). The surrounding
+//!   E0700/E0701/E0703/E0705 codes cover language-feature
+//!   "not yet implemented" diagnostics; E0702 is left open for a
+//!   future addition to that family.
+//! - **E0607** — reserved for the generics / traits family.
+//!   The live codes there are E0601 (unsatisfied bound), E0602
+//!   (`match type` `unsupported` arm selected), E0603 (generic free-function
+//!   type argument uninferable), E0604 (owned/heap element in a generic
+//!   collection), E0605 (trait with no implementors used as a value type),
+//!   E0606 (a class relies on a trait default through structural conformance,
+//!   without an explicit `implements`), E0608 (type arguments on a non-generic
+//!   function) and E0609 (throwable implements a trait). E0607 stays open for a
+//!   future monomorphisation diagnostic (ambiguous / orphan trait impl,
+//!   non-dyn-compatible `dyn Trait`, …) and carries no enum variant until
+//!   minted.
+//!
+//! ## E0001 — generic catch-all
+//!
+//! E0001 is used as a generic "type mismatch / shape mismatch"
+//! catch-all by 25+ named-factory helpers (cf.
+//! `error::msg::*` modules). Splitting into per-shape sub-codes (e.g.
+//! arith mismatch, deref non-pointer) would be a user-observable
+//! change and is intentionally deferred.
+
+use std::fmt;
+
+/// Semantic error code for classification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ErrorCode {
+    E0001, // Type mismatch
+    E0002, // Undefined variable
+    E0003, // Duplicate declaration
+    E0004, // Cannot assign to immutable / access violation
+    E0005, // Unhandled exception
+    E0006, // Wrong number of arguments
+    E0008, // Break outside loop
+    E0009, // Missing return value (bare `return;` in a non-void function)
+    E0010, // Read of a possibly-uninitialized local (definite-assignment)
+    E0013, // Continue outside loop
+    E0014, // Undefined type
+    E0015, // Method not found on type
+    E0016, // Field not found on type
+    E0017, // Undefined namespace
+    E0018, // Callee expression is not callable
+    E0019, // Division by zero (literal RHS)
+    E0021, // Unreachable code after a terminator
+    E0022, // retired — was: instantiate abstract class (the `abstract` keyword was removed)
+    E0023, // retired — was: abstract method in a non-abstract class
+    E0024, // retired — was: non-abstract class leaves an inherited abstract method unimplemented
+    E0025, // retired — was: call statically resolves to an abstract method
+    E0026, // Class implements a trait but is missing one of its methods
+    E0027, // Cross-crate item does not exist in the named dependency
+    E0028, // Cross-crate item exists but is not `pub`
+    E0029, // Class method signature does not match the trait contract
+    E0030, // Method called through a trait is not in its contract
+    E0031, // `new shared` on a stdlib handle class (i64 handle can't be refcounted)
+    E0032, // Inheritance cycle — a class's `extends` chain reaches itself
+    E0033, // Multiple base classes in a `:` supertype list (single inheritance only)
+    E0034, // Plain `new T(...)` (owned, no refcount header) assigned/returned into a `Shared<T>` slot
+    E0035, // Cross-crate public global — a dependency crate's `pub` const/variable is not an exportable item
+
+    // E0280 (own<T> consumed twice, counter-based) is retired in
+    // favour of the branch-aware flow tracker E0501. The retired
+    // alias is preserved in `axle_diagnostics::ErrorCode::legacy_name`
+    // so old snapshot tests and external references keep resolving.
+    E0281, // mut<T> parameter declared but never mutated
+    E0282, // Refcount operation on non-refcounted type
+    /// A read-only `self` receiver is mutated: a field write, or a call
+    /// to a `mut self` / `own self` method, through a receiver declared
+    /// `self` (not `mut self`). Raised by
+    /// `hir_checks::ownership::receiver_mut`.
+    E0283,
+    /// `@vectorize(width: N)` requests a lane width the target CPU
+    /// cannot execute (`N` exceeds the host's / `--target`'s maximum
+    /// lane count). Raised by `vectorize_width_unsupported` in
+    /// `error::msg::simd`.
+    E0292,
+    // ── Bounds checking.
+    /// Index proven out of bounds (literal or static range overflows).
+    E0293,
+    /// Index proven negative.
+    E0294,
+    // E0295 (unprovable index) is unused: sema's `range_check` accepts
+    // silently when the bound can't be proven. The slot is reserved
+    // for a future opt-in strict-mode bounds check.
+    // ── Flow-sensitive ownership diagnostics.
+    /// `own<T>` consumed multiple times along a control-flow path.
+    /// Refines E0280 with branch-awareness.
+    E0501,
+    /// `own<T>` argument transferred from a binding the caller only
+    /// borrowed. The caller can't move what it doesn't own.
+    E0504,
+    /// Conditional consume: one branch consumed the binding, another
+    /// reached past it without consuming, and a later read merges
+    /// them into a `MaybeConsumed` state.
+    E0505,
+    /// Use after free — a binding read after `free(x)` has dropped it.
+    E0506,
+    /// Refcount imbalance — `__retain(x)` calls outnumber
+    /// `__release(x)` calls (or vice versa) on a binding.
+    E0508,
+    /// `spawn fn(&local, …)` — argument captures the address of a
+    /// caller-local. The spawned thread can outlive the caller's
+    /// stack frame, so the borrow would dangle.
+    E0509,
+    /// Double-await on the same handle — a `Task<T>` / `Future<T>`
+    /// handle is a one-shot consumable, drained on the first await.
+    E0510,
+    /// A local of a `Closeable`-implementing class went out of scope
+    /// without a visible `close()` call. The runtime resource (file
+    /// descriptor, socket, mutex guard, …) would leak.
+    E0511,
+    /// Reserved slot — no factory mints it. `malloc<T>(n)` over a
+    /// refcount- or destructor-bearing element type compiles safely:
+    /// the cleanup pass emits the matching per-element walk through
+    /// `HirStmtKind::FreeArray`, so no diagnostic is needed.
+    E0512,
+    /// A `borrowed` / `mut` reference binding escapes the owner that
+    /// lent it — returned from the function, or stored into a field.
+    /// A borrow is a second-class reference: only `own` / `Shared<T>`
+    /// may outlive the call. Closes the dangling-borrow hole without
+    /// region inference (the receiver `self` is exempt — returning
+    /// `self` for method chaining is sound, the caller owns it).
+    E0513,
+    /// `for … of <expr>` iterable is not a `Range<T>` and the
+    /// iterator-protocol lowering for arbitrary iterables (collections,
+    /// strings, …) is not implemented yet.
+    E0517,
+    /// `for … of` over a `Range<T>` whose element type `T` is not an
+    /// integer (e.g. a floating-point range `0.0..2.0`). The loop
+    /// induction steps by 1 and is carried in an integer register, so a
+    /// non-integer range element has no valid lowering — sema rejects it
+    /// here instead of letting codegen panic on `into_int_value`.
+    E0518,
+    // ── Generics / traits / monomorphization (E0601) ─────────────────────────
+    /// A trait bound `<T: Trait>` is not satisfied by the concrete type
+    /// supplied at the call site (`save(socket)` where `Socket` is not
+    /// `Serialize`). The diagnostic points at the argument, not the
+    /// generic definition — the "diagnostics at the call site" model.
+    E0601,
+    /// A `match type` arm marked `unsupported "msg"` is selected — either by a
+    /// concrete scrutinee or at a generic instantiation. Raised in sema so the
+    /// residual `Error` node never reaches codegen (the end-to-end application
+    /// of CONV-001).
+    E0602,
+    /// A generic free function call cannot infer a type parameter from its
+    /// arguments — the parameter appears only in the return type
+    /// (`fn make<T>() : T`) or in no inferable position, so there is nothing
+    /// to monomorphise against. Supply the type argument explicitly with a
+    /// turbofish call `f<Type>(…)`.
+    E0603,
+    /// A generic collection (`ArrayList<T>` / `HashMap<K, V>`, reconstructed
+    /// from a carried Axle body) is instantiated with an owned / heap class
+    /// element that carries a destructor. The per-element cleanup of a
+    /// carried-body collection is frozen to `ArrayElementCleanup::None`, so the
+    /// owned elements leak when the collection is dropped. Rejected at the
+    /// instantiation site until per-element cleanup is reclassified.
+    E0604,
+    /// A trait with no implementors anywhere in the program is used as a value
+    /// type (parameter / field / return / local). Trait dispatch selects the
+    /// concrete body by the receiver's runtime `__type_id`; with no dispatch
+    /// row in `trait_vtables` / `impl_self_methods` / `trait_box_rows` the call
+    /// has nothing to land on and codegen would ICE. Rejected in sema.
+    E0605,
+    /// A class satisfies a trait bound `<T: Trait>` only through *structural*
+    /// conformance (its method shapes match) yet leans on a trait *default* for
+    /// at least one method it omits, without ever declaring `implements Trait`.
+    /// The default body is grafted only for an explicit implementor, so the
+    /// structural class gets no `(Trait, class)` vtable row and a bounded call
+    /// lowered to `HirCallTarget::TraitMethod` would hit the dispatch default
+    /// arm and abort at runtime. Rejected at the bound: declare `implements`.
+    E0606,
+    /// A non-generic free function is called with explicit type arguments
+    /// (`f<i32>()` where `f` declares no type parameters). The turbofish form
+    /// is only meaningful for a generic function, so the type arguments have
+    /// nothing to bind. Rejected at the call site.
+    E0608,
+    /// A throwable class (`extends Exception`, directly or transitively)
+    /// implements a trait. Throwable classes are dispatched by name +
+    /// `subclass_closure` and carry their `__type_id` RTTI tag in a
+    /// *trailing* slot (the fixed `ExceptionPayload` ABI), whereas trait
+    /// dispatch reads the tag from the *leading* header slot — so a
+    /// throwable trait-implementor would have its first user field read as
+    /// the type tag and miscompile. Rejected here in sema.
+    E0609,
+    /// Lambda / closure not yet implemented — sema rejects with a
+    /// span before codegen sees the expression.
+    E0700,
+    /// Async block at expression position not yet implemented.
+    /// `spawn fn(...)` and `future.await()` are supported; `async {
+    /// … }` blocks are not.
+    E0701,
+    /// `try (resource) { body }` (try-with-resources) not yet
+    /// implemented — the RAII-style resource cleanup is queued.
+    E0703,
+    /// Nested type declaration (`class` / `struct` / `trait`
+    /// inside a function body) not yet implemented — only nested
+    /// `fn` is lifted to a top-level item today.
+    E0705,
+    /// Raw-pointer operation outside an `unsafe { … }` block —
+    /// dereference of a `ptr<T>`, or a `i64 ↔ ptr<T>` cast. Confines
+    /// the unchecked surface so it is grep-exhaustive in `unsafe`.
+    E0707,
+    /// `getUnchecked` / `setUnchecked` (a bounds-guard-skipping array
+    /// access) used outside an `unsafe { … }` block. Keeps the
+    /// unchecked-index surface confined to `unsafe`, like E0707.
+    E0708,
+    /// `spawn` cannot schedule a `#[axle_native]` function — the
+    /// Rust-side ABI does not match the spawn thunk's argument
+    /// unpack.
+    E0710,
+    /// `spawn` cannot schedule a method on a stdlib handle class
+    /// (the receiver is an i32 registry handle, not a pointer).
+    E0711,
+    /// `spawn new T(...)` is not supported when `T` is a stdlib
+    /// handle class — the i32-handle constructor ABI doesn't match
+    /// the spawn thunk.
+    E0712,
+    /// `spawn` requires a direct function / method call or
+    /// `new ClassName(...)`. Constructor / builtin / lambda / import
+    /// targets are not lowered.
+    E0713,
+    // ── SIMD vector method dispatch (E0714 .. E0718) ─────────────────────────
+    /// `f32x8.frobnicate()` — method name not in the SIMD builtin
+    /// table for the given vector type.
+    E0714,
+    /// `f32x8.fma(a, b)` — wrong number of arguments for a SIMD
+    /// vector builtin.
+    E0715,
+    /// `f32x8.fma(i32, f32x8, f32x8)` — argument type doesn't match
+    /// the SIMD builtin's expected signature.
+    E0716,
+    /// `f32x8(1.0, 2.0)` — literal-list constructor lane count
+    /// doesn't match the vector type's `lanes`.
+    E0717,
+    /// `i32x4.fma(a, b, c)` — FMA / float-only op invoked on an
+    /// integer-lane vector. (Promotes the codegen-side
+    /// `SIMD_FMA_INTEGER_VECTOR` `internal_err` to a sema-time
+    /// diagnostic.)
+    E0718,
+    /// Wrong consumption verb across the two concurrency worlds:
+    /// `await` on a `Task<T>` (a thread is joined) or `.join()` on a
+    /// `Future<T>` (an async machine is awaited).
+    E0719,
+    /// A top-level global (`const` / `let`) lacks a constant initializer,
+    /// or its initializer is not a constant expression. Top-level
+    /// constants must be initialised by a literal (optionally negated).
+    E0720,
+    // ── async state-machine structural gates (E0721 .. E0725) ────────────────
+    /// `await` inside a loop in an `async fn` body — the flat
+    /// loop+dispatch machine cannot re-enter a structured loop.
+    E0721,
+    /// `await` inside `defer` / `try` / `synchronized` in an
+    /// `async fn` body — the protected scope would fire at every
+    /// suspension.
+    E0722,
+    /// `async fn main` — the entry point cannot be a coroutine.
+    E0723,
+    /// `spawn` of an `async fn` — thread + coroutine composition is
+    /// not lowered.
+    E0724,
+    /// Arena allocation in an `async fn` body — the arena resets at
+    /// every exit and a suspension is an exit.
+    E0725,
+    /// `async fn` without a suspension point — a one-state machine
+    /// is a plain function paying coroutine overhead for nothing.
+    E0726,
+    /// `Tx<L>.movemask(v)` on a vector with more than 32 lanes — the
+    /// result packs one bit per lane into an `i32`, so a lane count
+    /// above 32 cannot be represented and codegen's `zext` to `i32`
+    /// would be invalid.
+    E0727,
+    /// `await` on a non-`Future` operand — `await` peels `Future<T>`
+    /// only, so awaiting an already-resolved value (e.g. the result of
+    /// `fut.timeout(ms)`) or any non-awaitable would emit a coroutine
+    /// resume over a value with no future handle.
+    E0728,
+    /// `spawn` / `await` of a value whose result type cannot ride the
+    /// uniform `i64` task/future handle ABI — the spawn thunk widens the
+    /// target's return to `i64` and `await` narrows it back, so a raw
+    /// pointer, SIMD vector, function value, range, or nullable would
+    /// have no defined round-trip. Gated in sema so codegen never has to
+    /// reject the type with an internal error.
+    E0729,
+    /// A lambda parameter's type cannot be inferred: it is untyped and the
+    /// lambda is not in a position that supplies an expected function type
+    /// (a call argument against a `(T, T) => …` slot, or a typed `let`).
+    /// Distinct from the capturing-closure rejection (E0700). Hint: annotate
+    /// the parameters, or use the lambda where its function type is known.
+    E0730,
+    /// A lambda captures an owning / non-scalar value by value (Stage 1
+    /// captures only by-value scalars). Hint: pass it as a parameter.
+    E0731,
+    /// Reserved (retired). Formerly rejected a lambda capturing a
+    /// `Shared<T>` value; such a capture is now co-owned into the closure
+    /// environment (its refcount balanced by escape / drop-insertion), so
+    /// no diagnostic fires. The wire slot is kept stable.
+    E0732,
+    /// An assignment writes to a captured variable — captures are by value,
+    /// so the write would not be visible outside the lambda.
+    E0733,
+    /// A capturing closure flows into `spawn` or is held live across
+    /// `await` — its environment could outlive the creating frame.
+    E0734,
+    /// A `...expr` spread element appears outside an array literal (not an
+    /// element of `[ … ]`, a `+` operand, or a `.concat` argument). Hint:
+    /// wrap it in `[ … ]`, or drop the `...`.
+    E0735,
+    /// A spread / `+` / `.concat` operand is not an array `T[]`. Hint:
+    /// spread only applies to arrays.
+    E0736,
+    /// An array spread / concat would copy elements whose type owns a
+    /// resource (a class with a destructor or an owned heap field), so a
+    /// copy would create two owners → double free. Hint: wrap the elements
+    /// in `Shared<…>`.
+    E0737,
+    /// `Async::all(x)` / `await all x` where `x` is not a `Future<T>[]` (not
+    /// an array, or an array of a non-`Future` element type). Hint: the
+    /// operand must be an array of futures.
+    E0738,
+    /// `Async::all` called with the wrong number of arguments — it takes
+    /// exactly one (the futures array). Hint: call it as `Async::all(futures)`.
+    E0739,
+    /// A constructor may leave a non-nullable heap field (`Shared<T>` /
+    /// `Weak<T>` / owned object / array / string) unassigned on a path that
+    /// completes construction — the field is then zero-initialised to null,
+    /// violating its non-null type and segfaulting on teardown. Hint: assign
+    /// it on every branch before the constructor returns.
+    E0740,
+    /// `ClassName { field: value, ... }` brace-initialisation applied to a
+    /// class (or exception): a class carries a runtime type tag and a
+    /// constructor that brace-init cannot populate, so the object would lower
+    /// to a tag-0 by-value aggregate (breaking `is` / trait dispatch) with any
+    /// omitted non-nullable pointer field left null. Hint: build it with
+    /// `new ClassName(...)`; brace-init is for plain `struct` value types.
+    E0741,
+}
+
+/// Defines both directions of the stable wire spelling from a single
+/// variant list. `stable_id`'s `match` is exhaustive, so adding an
+/// `ErrorCode` variant without listing it here is a compile error —
+/// the spelling table can't silently fall out of sync with the enum.
+macro_rules! error_code_wire {
+    ($($code:ident),* $(,)?) => {
+        impl ErrorCode {
+            /// Stable wire spelling (`"E0001"`). Source of truth for
+            /// encoding the code across the LSP boundary, decoupled from
+            /// `Debug`/`Display` so a derive change can't shift it.
+            pub fn stable_id(&self) -> &'static str {
+                match self {
+                    $(ErrorCode::$code => stringify!($code),)*
+                }
+            }
+
+            /// Inverse of [`ErrorCode::stable_id`]: parse a wire spelling
+            /// back into a code, or `None` if it names no known slot.
+            pub fn from_stable_id(s: &str) -> Option<Self> {
+                match s {
+                    $(_ if s == stringify!($code) => Some(ErrorCode::$code),)*
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+error_code_wire!(
+    E0001, E0002, E0003, E0004, E0005, E0006, E0008, E0009, E0010, E0013, E0014, E0015, E0016,
+    E0017, E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0026, E0027, E0028, E0029, E0030,
+    E0031, E0032, E0033, E0034, E0035, E0281, E0282, E0283, E0292, E0293, E0294, E0501, E0504,
+    E0505, E0506, E0508, E0509, E0510, E0511, E0512, E0513, E0517, E0518, E0601, E0602, E0603,
+    E0604, E0605, E0606, E0608, E0609, E0700, E0701, E0703, E0705, E0707, E0708, E0710, E0711,
+    E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724,
+    E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0735, E0736, E0737,
+    E0738, E0739, E0740, E0741,
+);
+
+impl fmt::Display for ErrorCode {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}", self.stable_id())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ErrorCode;
+
+    // A representative spread across the families, including the most
+    // recently allocated slots (E0031, E0292) and the async/spawn tail.
+    const SAMPLE: &[ErrorCode] = &[
+        ErrorCode::E0001,
+        ErrorCode::E0022,
+        ErrorCode::E0031,
+        ErrorCode::E0292,
+        ErrorCode::E0294,
+        ErrorCode::E0501,
+        ErrorCode::E0707,
+        ErrorCode::E0719,
+        ErrorCode::E0727,
+    ];
+
+    #[test]
+    fn stable_id_round_trips_through_from_stable_id() {
+        for &c in SAMPLE {
+            assert_eq!(ErrorCode::from_stable_id(c.stable_id()), Some(c), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn display_matches_stable_id() {
+        for &c in SAMPLE {
+            assert_eq!(c.to_string(), c.stable_id(), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn unknown_wire_spelling_is_none() {
+        assert_eq!(ErrorCode::from_stable_id("E9999"), None);
+        assert_eq!(ErrorCode::from_stable_id("nonsense"), None);
+        assert_eq!(ErrorCode::from_stable_id(""), None);
+    }
+}

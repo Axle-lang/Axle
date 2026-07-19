@@ -8,8 +8,8 @@ lattice means, what IR to emit) stays in the L2/L3 consumer. This is
 rule **R-09** (see [`crate-layout.md`](crate-layout.md)): the kernels
 depend only on `axle_common` (`axle_sema_kernel`) or `inkwell`
 (`axle_codegen_kernel`), and reference no Axle domain type
-(`HirProgram`, `HirExpr`, `AxleType`, …). `tools/check_l0_purity.sh`
-greps their sources and manifests; `tools/check_layers.sh` pins the
+(`HirProgram`, `HirExpr`, `AxleType`, …). `tools/watchdogs/check_l0_purity.sh`
+greps their sources and manifests; `tools/watchdogs/check_layers.sh` pins the
 forbidden edges.
 
 Why a kernel at all: the loop, the timing, the convergence, the φ-seal
@@ -204,4 +204,4 @@ assembles the IR it is told to.
 - [`pipeline.md`](pipeline.md) — where the kernels sit in the flow
 - [`../sema/analyses/value-range.md`](../sema/analyses/value-range.md) — the range analysis riding the `interval` domain
 - [`../memory/ownership/flow-lattice.md`](../memory/ownership/flow-lattice.md) — the ownership flow analysis riding `iterate_to_fixpoint`
-- `crates/axle_sema_kernel/README.md`, `crates/axle_codegen_kernel/README.md` — per-crate READMEs
+- `crates/2-sema/axle_sema_kernel/README.md`, `crates/3-codegen/axle_codegen_kernel/README.md` — per-crate READMEs

@@ -1,0 +1,11 @@
+[package]
+name = "axle_parser"
+version.workspace = true
+edition = "2021"
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+axle_lexer.workspace = true
+axle_ast.workspace = true
+axle_common.workspace = true

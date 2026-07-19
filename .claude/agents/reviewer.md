@@ -20,7 +20,7 @@ model: opus
 
 `CONVENTIONS.md` (`CONV-001 … CONV-036`) est la constitution unique du
 dépôt : elle porte le contrat « sema decides, codegen reads », les règles
-SSOT et le mapping vers les `tools/check_*.sh`. C'est la seule source de
+SSOT et le mapping vers les `tools/watchdogs/check_*.sh`. C'est la seule source de
 règles chargée.
 
 ---

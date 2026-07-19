@@ -1,0 +1,282 @@
+//! Storage tier classification shared by sema and codegen.
+//!
+//! The compiler picks one of four storage tiers for every
+//! allocation : stack, arena, heap (owned), or heap (shared,
+//! refcounted). The decision is encoded in two complementary
+//! places of the HIR :
+//!
+//! - **On the producing expression** — each `HirExprKind::*Alloc`
+//!   variant pins the tier of a fresh allocation site
+//!   (`StackAlloc` / `ArenaAlloc` / `HeapAlloc` / `SharedAlloc`).
+//! - **On the carried type** — wrapper variants on `HirType`
+//!   record where an existing value lives once it has crossed
+//!   a binding boundary (`HeapOwned<T>`, `HeapShared<T>`,
+//!   `ArenaRef<T, …>`). `Borrow<T>` is not a storage pin — a
+//!   borrow can point at any of the four tiers — and stays a
+//!   `None` on [`HirType::type_tier`].
+//!
+//! Sharing one enum across both axes lets callers branch on the
+//! tier exhaustively (compiler-enforced) instead of nesting
+//! `match HirExprKind` / `match HirType` arms. Adding a fifth
+//! tier later means one new enum variant and a compile error
+//! at every site that decides on the tier.
+
+use crate::expr::{HirExpr, HirExprKind};
+use crate::ids::TypeId;
+use crate::ty::HirType;
+
+/// Storage tier of a value in the Axle memory model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Tier {
+    /// LLVM `alloca` in the function's entry block. Reclaimed at
+    /// frame pop ; lifetime tied to the surrounding function.
+    Stack,
+    /// Thread-local bump allocator. Reclaimed by
+    /// `axle_arena_reset_to_mark` at function exit, and at a
+    /// per-loop-iteration boundary when sema stamps one.
+    Arena,
+    /// Owned heap allocation (libc `malloc` or
+    /// `__axle_runtime_huge_alloc`). Single-owner ; freed
+    /// explicitly via `libc::free` and the user destructor when
+    /// the binding goes out of scope.
+    Heap,
+    /// Refcounted heap allocation (`axle_shared_alloc` + 16-byte
+    /// header). Freed by `axle_shared_free` once the strong count
+    /// reaches zero.
+    Shared,
+}
+
+impl HirExpr {
+    /// `Some((tier, ctor_type))` when `self` is a `new`-allocation whose
+    /// constructor may run — the fresh allocation's storage tier and its
+    /// allocated type. `None` for every other expression (including
+    /// `MallocArray`, which allocates but runs no constructor).
+    ///
+    /// The single classifier both [`Self::alloc_tier`] and
+    /// [`Self::allocation_ctor_type`] delegate to, so the tier and the
+    /// ctor-type views can never drift apart. Enumerated with **no wildcard**:
+    /// a new allocation `HirExprKind` variant breaks this match at compile
+    /// time — a missed edge would silently swallow a throwing constructor's
+    /// exception in `may_throw`.
+    fn as_allocation(&self) -> Option<(Tier, TypeId)> {
+        match &self.kind {
+            HirExprKind::StackAlloc(a) => Some((Tier::Stack, a.ty)),
+            HirExprKind::ArenaAlloc(a) => Some((Tier::Arena, a.ty)),
+            HirExprKind::HeapAlloc(a) => Some((Tier::Heap, a.ty)),
+            HirExprKind::SharedAlloc(a) => Some((Tier::Shared, a.ty)),
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::SelfExpr
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::Call(_)
+            | HirExprKind::MallocArray(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayConcat { .. }
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::ArrayLen(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Error => None,
+        }
+    }
+
+    /// `Some(tier)` when `self` is an allocation expression — the fresh
+    /// allocation's storage tier. `None` for every other expression kind.
+    pub fn alloc_tier(&self) -> Option<Tier> {
+        self.as_allocation().map(|(tier, _)| tier)
+    }
+
+    /// `Some(ty)` when `self` is a `new`-allocation whose constructor may
+    /// run — the allocated type, across all four storage tiers. `None` for
+    /// every other expression.
+    pub fn allocation_ctor_type(&self) -> Option<TypeId> {
+        self.as_allocation().map(|(_, ty)| ty)
+    }
+}
+
+impl HirType {
+    /// `Some(tier)` for wrapper types that pin storage to a tier
+    /// (`HeapOwned`, `HeapShared`, `ArenaRef`). `None` for every
+    /// other type — including `Borrow<T>`, which is a non-owning
+    /// view that can target any tier.
+    pub fn type_tier(&self) -> Option<Tier> {
+        match self {
+            HirType::HeapOwned(_) => Some(Tier::Heap),
+            HirType::HeapShared(_) => Some(Tier::Shared),
+            HirType::ArenaRef(..) => Some(Tier::Arena),
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::Ptr(_)
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Task(_)
+            | HirType::Future(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::expr::HirAllocation;
+    use crate::{HirNodeId, TypeId};
+    use axle_diagnostics::Span;
+
+    fn dummy_alloc(kind_ctor: impl Fn(HirAllocation) -> HirExprKind) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 0),
+            HirType::Unit,
+            kind_ctor(HirAllocation {
+                ty: TypeId::new(0),
+                args: vec![],
+                strategy: crate::HirAllocStrategy::default(),
+            }),
+        )
+    }
+
+    #[test]
+    fn alloc_tier_matches_variant() {
+        assert_eq!(
+            dummy_alloc(HirExprKind::StackAlloc).alloc_tier(),
+            Some(Tier::Stack)
+        );
+        assert_eq!(
+            dummy_alloc(HirExprKind::HeapAlloc).alloc_tier(),
+            Some(Tier::Heap)
+        );
+        assert_eq!(
+            dummy_alloc(HirExprKind::SharedAlloc).alloc_tier(),
+            Some(Tier::Shared)
+        );
+    }
+
+    #[test]
+    fn non_alloc_expression_has_no_tier() {
+        let e = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 0),
+            HirType::I32,
+            HirExprKind::IntLiteral(7),
+        );
+        assert_eq!(e.alloc_tier(), None);
+    }
+
+    #[test]
+    fn type_tier_pins_wrapper_kinds() {
+        assert_eq!(
+            HirType::HeapOwned(Box::new(HirType::I32)).type_tier(),
+            Some(Tier::Heap)
+        );
+        assert_eq!(
+            HirType::HeapShared(Box::new(HirType::I32)).type_tier(),
+            Some(Tier::Shared)
+        );
+        assert_eq!(HirType::Borrow(Box::new(HirType::I32)).type_tier(), None);
+        assert_eq!(HirType::I32.type_tier(), None);
+    }
+
+    /// Every allocation variant classifies through the shared `as_allocation`,
+    /// so `alloc_tier` and `allocation_ctor_type` agree (both `Some`, same
+    /// tier + ctor type). The exhaustive match (no wildcard) additionally
+    /// forces a new allocation `HirExprKind` variant to break the build here —
+    /// a missed variant would silently swallow a throwing constructor's
+    /// exception in `may_throw`.
+    #[test]
+    fn test_alloc_tier_and_ctor_type_agree_on_every_alloc_variant() {
+        for (ctor, tier) in [
+            (
+                HirExprKind::StackAlloc as fn(HirAllocation) -> HirExprKind,
+                Tier::Stack,
+            ),
+            (HirExprKind::HeapAlloc, Tier::Heap),
+            (HirExprKind::SharedAlloc, Tier::Shared),
+        ] {
+            let e = dummy_alloc(ctor);
+            assert_eq!(e.alloc_tier(), Some(tier));
+            assert_eq!(e.allocation_ctor_type(), Some(TypeId::new(0)));
+        }
+        // The Arena tier carries a distinct `HirArenaAllocation` payload.
+        let arena = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 0),
+            HirType::Unit,
+            HirExprKind::ArenaAlloc(crate::expr::HirArenaAllocation {
+                ty: TypeId::new(0),
+                args: vec![],
+                arena: crate::ids::ArenaId::new(0),
+                strategy: crate::HirAllocStrategy::default(),
+            }),
+        );
+        assert_eq!(arena.alloc_tier(), Some(Tier::Arena));
+        assert_eq!(arena.allocation_ctor_type(), Some(TypeId::new(0)));
+    }
+}

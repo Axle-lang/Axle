@@ -4,7 +4,7 @@ The compiler decides automatically which `new T(...)` can live on the stack inst
 
 ## Where it runs
 
-`crates/axle_sema/src/hir_passes/escape/` — the `promote_stack_allocations` pass runs after `lower_declarations` and before the safety walkers.
+`crates/2-sema/axle_sema/src/hir_passes/escape/` — the `promote_stack_allocations` pass runs after `lower_declarations` and before the safety walkers.
 
 It's a `HirVisit` (read) + `HirVisitMut` (rewrite) pair.
 

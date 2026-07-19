@@ -21,7 +21,7 @@ free(buf);                                // explicit, or auto at scope exit
 ```
 
 `free(arr)` is also inserted automatically by
-[`hir_passes::drop_insertion`](../../../../crates/axle_sema/src/hir_passes/drop_insertion)
+[`hir_passes::drop_insertion`](../../../../crates/2-sema/axle_sema/src/hir_passes/drop_insertion)
 at scope exit for any local typed `HirType::Array { size: Dynamic, .. }`.
 Static-size arrays (`i32[5]`) skip the auto-free — they live on the
 stack and double-freeing a stack address corrupts the allocator.

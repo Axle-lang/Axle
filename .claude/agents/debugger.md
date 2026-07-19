@@ -199,7 +199,7 @@ INVESTIGATION
 
 ROOT CAUSE
   hir_analyses::index_signedness traite le littéral négatif comme non-signé.
-  Fichier : crates/axle_sema/src/hir_analyses/index_signedness.rs:NN
+  Fichier : crates/2-sema/axle_sema/src/hir_analyses/index_signedness.rs:NN
 
 FIX (minimal)
   [diff / description du fix, et POURQUOI il marche]
@@ -209,7 +209,7 @@ VÉRIFICATION
 
 PRÉVENTION
   + tests/samples/compile_pass/index_negative_literal.axle
-  (option) invariant dans crates/axle_sema/tests/invariants.rs
+  (option) invariant dans crates/2-sema/axle_sema/tests/invariants.rs
 
 ═══════════════════════════════════════════════════════════════
 ```

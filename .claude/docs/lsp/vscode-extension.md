@@ -77,7 +77,7 @@ User-declared tasks in `tasks.json` are accepted via `resolveTask`:
 }
 ```
 
-If a new subcommand lands in `crates/axle_cli` (Commands enum),
+If a new subcommand lands in `crates/6-tools/axle_cli` (Commands enum),
 mirror it in `src/tasks.ts` — the source of truth is the CLI.
 
 ## Status bar

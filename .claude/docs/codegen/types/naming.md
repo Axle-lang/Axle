@@ -1,6 +1,6 @@
 # Naming — `qualify` / `ctor_of` / `dtor_of` / `llvm_name`
 
-`axle_hir::naming` (`crates/axle_hir/src/naming.rs`) carries the name
+`axle_hir::naming` (`crates/0-base/axle_hir/src/naming.rs`) carries the name
 mangling helpers shared by sema and codegen. **Never hand-mangled** at
 the call site.
 

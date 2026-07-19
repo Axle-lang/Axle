@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 0
+// `a + b` and `a.concat(b)` are pure sugar for `[ ...a, ...b ]` — the same
+// `ArrayConcat` lowering, one code path. Both produce a fresh `{1, 2, 3, 4}`
+// with identical contents; comparing them slot by slot returns 0.
+fn main() : i32 {
+    let a : i32[] = [1, 2];
+    let b : i32[] = [3, 4];
+    let viaPlus : i32[] = a + b;
+    let viaMethod : i32[] = a.concat(b);
+    if (viaPlus.length as i32 != 4) { return 1; }
+    if (viaMethod.length as i32 != 4) { return 2; }
+    let diff : i32 = 0;
+    for (i of 0..4) {
+        diff = diff + (viaPlus[i] - viaMethod[i]);
+    }
+    return diff;
+}

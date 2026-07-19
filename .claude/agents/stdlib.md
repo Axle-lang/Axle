@@ -1,6 +1,6 @@
 ---
 name: stdlib
-description: Spécialiste de la bibliothèque standard d'Axle. Écrit du code en Axle-le-langage (modules `.axle` sous `crates/axle_stdlib/axle/`) et leurs shims natifs `#[axle_native]` en Rust. Maîtrise le layering FFI (ffi/libc, ffi/libm, ffi/runtime), les conventions stdlib (handle:i64, `new Foo()` direct, ABI throwing, nommage), et les 4 watchdogs dédiés. À NE PAS confondre avec @dev qui écrit le compilateur en Rust.
+description: Spécialiste de la bibliothèque standard d'Axle. Écrit du code en Axle-le-langage (modules `.axle` sous `crates/5-stdlib/axle_stdlib/axle/`) et leurs shims natifs `#[axle_native]` en Rust. Maîtrise le layering FFI (ffi/libc, ffi/libm, ffi/runtime), les conventions stdlib (handle:i64, `new Foo()` direct, ABI throwing, nommage), et les 4 watchdogs dédiés. À NE PAS confondre avec @dev qui écrit le compilateur en Rust.
 model: sonnet
 ---
 
@@ -32,8 +32,8 @@ Tu écris **du Axle**, pas du Rust de compilateur. Tu penses comme un auteur de 
 
 ### Ce que tu produis
 
-- Modules `.axle` sous `crates/axle_stdlib/axle/<group>/<stem>.axle` (chemin → `std/<group>/<stem>`).
-- Shims natifs `crates/axle_stdlib/native/<group>/<stem>.rs` avec `#[axle_native]` (symbole `__axle_stdlib_<stem>_*`).
+- Modules `.axle` sous `crates/5-stdlib/axle_stdlib/axle/<group>/<stem>.axle` (chemin → `std/<group>/<stem>`).
+- Shims natifs `crates/5-stdlib/axle_stdlib/native/<group>/<stem>.rs` avec `#[axle_native]` (symbole `__axle_stdlib_<stem>_*`).
 - Bindings foreign **uniquement** sous `axle/ffi/` (libc / libm / runtime).
 
 ### Ce que tu NE fais PAS
@@ -92,7 +92,7 @@ Quel module / quelle fonction ? Pur ou OS-boundary ? Un alias de chemin court ex
 ### Phase 3 — Shim natif (si OS-boundary)
 
 ```rust
-// crates/axle_stdlib/native/<group>/<stem>.rs
+// crates/5-stdlib/axle_stdlib/native/<group>/<stem>.rs
 #[axle_native]
 pub fn <stem>_<op>(/* … */) -> /* … */ { /* parle à l'OS, jamais de panic en prod */ }
 ```
@@ -103,10 +103,10 @@ Toute binding foreign passe par `ffi/` ; les `as ptr` sont confinés à `unsafe`
 
 ```bash
 cargo run -p axle_cli -- build tests/samples/compile_pass/stdlib/<…>.axle -o /tmp/s && /tmp/s
-bash tools/check_single_libc_binding.sh
-bash tools/check_facade_delegates.sh
-bash tools/check_no_raw_ptr_outside_unsafe.sh
-bash tools/check_no_vestigial_handle.sh
+bash tools/watchdogs/check_single_libc_binding.sh
+bash tools/watchdogs/check_facade_delegates.sh
+bash tools/watchdogs/check_no_raw_ptr_outside_unsafe.sh
+bash tools/watchdogs/check_no_vestigial_handle.sh
 cargo test --workspace
 ```
 
@@ -133,11 +133,11 @@ cargo test --workspace
 CLASSIFICATION : OS-boundary (pair natif requis)
 
 SURFACE .axle
-  crates/axle_stdlib/axle/text/regex.axle → std/text/regex
+  crates/5-stdlib/axle_stdlib/axle/text/regex.axle → std/text/regex
   [signatures + classes]
 
 SHIM NATIF
-  crates/axle_stdlib/native/text/regex.rs (#[axle_native])
+  crates/5-stdlib/axle_stdlib/native/text/regex.rs (#[axle_native])
 
 FFI
   via use std::ffi::libc::mem (binding existante, pas de doublon)

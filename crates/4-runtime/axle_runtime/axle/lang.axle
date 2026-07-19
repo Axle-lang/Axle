@@ -1,0 +1,99 @@
+// runtime/lang — root types of the language : Object, Throwable,
+// Exception, Error. Loaded ahead of `std/lang` so the stdlib
+// exception subclass cascade subclasses `Exception` from here.
+
+// Marker root — every reference type subclasses `Object`. The
+// `handle : i32` field gives the type a layout slot; codegen reads
+// the slot to lay out a real type, the field itself is unused.
+class Object {
+    handle : i32;
+}
+
+// NOTE: `Throwable` / `Exception` / `Error` are the roots of the throwable
+// hierarchy and MUST be plain `class`, not `exception`: the `exception`
+// keyword implicitly derives `Exception` when it names no base
+// (`parse_exception_decl`), so declaring these roots as `exception` forms an
+// inheritance cycle (`Throwable → Exception → Throwable`, E0032). The stdlib
+// exception cascade (`exception RuntimeException : Exception`, …) derives
+// from `Exception` here.
+class Throwable {
+    message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+    fn getMessage(self) : string {
+        return self.message;
+    }
+}
+
+// Canonical `Exception` for the entire compiler. Its single field is
+// the inherited `message`; an exception that needs an integer code
+// declares its own `code` field. A `code` is NOT a base concept.
+//
+// TRIPWIRE: the field layout is mirrored in the Rust runtime as
+// `exception::ExceptionPayload` (`crates/4-runtime/axle_runtime/src/exception.rs`).
+// `axle_native_throw` writes that struct directly, and codegen-emitted
+// `e.message` GEPs read at the same offset. Any change here — inserting
+// a field before `message`, changing its type, … — must be paired with
+// the matching `ExceptionPayload` edit AND the Rust `const offset_of!`
+// asserts there. Otherwise native-thrown exceptions silently corrupt
+// `e.message` reads.
+class Exception : Throwable {
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+class Error : Throwable {
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+// `Closeable` — conventional marker for resources that own an OS
+// handle (file descriptor, socket, mutex guard, …). Implementers
+// promise that `close()` releases the resource and is idempotent.
+//
+// The trait is documentary: there is no runtime dispatch on the
+// trait itself — callers invoke `close()` on the concrete type.
+trait Closeable {
+    fn close(self) : void ! IOException;
+}
+
+// `@derive(...)` capability traits. Each backs one derivable: a class
+// annotated `@derive(Eq)` gains a synthesised `equals` body AND an
+// `: Eq` conformance, so it is a real implementer of the
+// contract rather than a mere structural match. The method signatures
+// here are exactly what the `@derive` synthesisers inject, so the
+// conformance check accepts the generated body.
+//
+// `Self`-positioned types (the `other` parameter of `Eq`/`Ord`, the
+// return of `Clone`) name the trait itself: a contract slot typed as
+// the declaring trait stands for the implementing class.
+
+// Structural equality — `equals` is `true` when every field matches.
+trait Eq {
+    fn equals(self, other : Eq) : bool;
+}
+
+// Total order — `compareTo` returns -1 / 0 / 1 by lexicographic
+// field comparison.
+trait Ord {
+    fn compareTo(self, other : Ord) : i32;
+}
+
+// Hashing — `hashCode` folds the fields into a 64-bit hash.
+trait Hashable {
+    fn hashCode(self) : i64;
+}
+
+// Rendering — `toString` produces a readable `Class(f1, f2, …)` form.
+trait ToString {
+    fn toString(self) : string;
+}
+
+// Shallow copy — `clone` rebuilds the receiver through its constructor.
+trait Clone {
+    fn clone(self) : Clone;
+}

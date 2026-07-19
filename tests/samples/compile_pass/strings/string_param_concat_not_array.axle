@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// S3-005 guard: a `string` value used with `+` and `.concat` must route to
+// STRING concatenation, never array-concat. `array_source_elem` excludes a
+// `string` (bare or pointer-wrapped) so `peel_indexable` can never hand a
+// `Some(String)` element back that mis-routes `+` / `.concat` on a string into
+// reading its bytes as a headered `String[]` (`ptr - 16` on a bufferless value
+// = heap corruption). The operand arrives through a parameter, so the routing
+// is exercised on a non-literal `string`, not just a string literal.
+fn joinBoth(s : string) : string {
+    let viaPlus : string = s + "!";        // route_add → string concat
+    let viaConcat : string = viaPlus.concat("?");  // method → string concat
+    return viaConcat;
+}
+
+fn main() : i32 {
+    let r : string = joinBoth("hi");
+    // "hi" + "!" = "hi!", then .concat("?") = "hi!?"
+    if (r == "hi!?") { return 0; }
+    return 1;
+}

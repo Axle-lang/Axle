@@ -4,7 +4,7 @@ The pass that decides which `new T(...)` can live on the stack.
 
 ## Where
 
-`crates/axle_sema/src/hir_passes/escape/`
+`crates/2-sema/axle_sema/src/hir_passes/escape/`
 - `collector.rs` — `collect_escaped_block` (`EscapeCollector`, HirVisit read-only) for the heap → stack pass
 - `promoter.rs` — `StackPromoter` (HirVisitMut rewrite) for the heap → stack pass
 - `origin.rs` — the shared `OriginMap` alias graph both sub-passes read
