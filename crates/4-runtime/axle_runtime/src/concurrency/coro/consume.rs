@@ -254,6 +254,7 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
         Some(TaskEntry::Done {
             result,
             result_drop,
+            exception,
             ..
         }) => {
             // SAFETY: the entry was removed from the table under the lock
@@ -262,6 +263,14 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
             // `ResultDrop::release` no-ops on `ResultDrop::None` (a plain
             // value, or a result kind not yet classified this way).
             unsafe { result_drop.release(result) };
+            // A resolved-with-exception future that is cancelled instead of
+            // awaited discards its captured throw — no `await` will consume
+            // and free it. Free the object here so it does not leak.
+            if let Some(exc) = exception {
+                // SAFETY: the entry is removed and never re-stashed; this is
+                // the abandoned capture's sole owner.
+                unsafe { exc.discard() };
+            }
         }
         _ => {}
     }

@@ -24,9 +24,13 @@
 //!   `ExceptionPayload` placeholder (`axle_native_throw` for C-ABI
 //!   callers, `throw_native_str` for same-crate callers that already own
 //!   `(class, message)` as `&str`).
+//! - [`free`] — the single owner of a caught / discarded exception object's
+//!   heap allocation (`axle_exception_free` for the codegen catch binding;
+//!   `free_exception` for the runtime discard paths).
 //! - [`panic`] — the terminal abort paths (`axle_unhandled_exception`,
 //!   `axle_panic_msg`, `axle_panic_oob`).
 
+mod free;
 mod native_throw;
 mod panic;
 mod registry;
@@ -35,6 +39,8 @@ mod slot;
 // Public C-ABI surface. The `#[no_mangle]` symbols are exported by the
 // linker regardless of module path; these re-exports keep the
 // `exception::*` Rust paths stable for in-crate callers and tests.
+pub use free::axle_exception_free;
+pub(crate) use free::free_exception;
 pub use native_throw::{axle_native_throw, axle_raise_timeout};
 pub(crate) use native_throw::{restash_native, snapshot_if_native, throw_native_str};
 pub use panic::{axle_panic_msg, axle_panic_oob, axle_unhandled_exception};

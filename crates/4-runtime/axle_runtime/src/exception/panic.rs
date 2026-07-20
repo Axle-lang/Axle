@@ -37,6 +37,14 @@ pub unsafe extern "C" fn axle_unhandled_exception() -> ! {
             ptr, class_id
         )),
     }
+    // The exception object reached `main` uncaught — no catch binding will
+    // ever own it. Free it here (the unhandled handoff) so an uncaught-throw
+    // program is leak-clean under a detector; null and the native placeholder
+    // are skipped. `ptr` was read non-clearing above, so it is still the
+    // pending object.
+    // SAFETY: `ptr` is the pending exception object, consumed exactly once —
+    // the process aborts immediately after, so no other owner can observe it.
+    unsafe { super::free_exception(ptr) };
     // Release the thread-local arena before exiting so leak detectors
     // (valgrind, ASAN, heap-track) don't flag the freelist chunks as
     // still-reachable. The kernel reclaims on exit anyway, but staying

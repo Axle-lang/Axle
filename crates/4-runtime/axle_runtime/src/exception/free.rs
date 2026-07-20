@@ -1,0 +1,112 @@
+//! The single owner of a thrown exception object's heap allocation.
+//!
+//! Entry: a thrown `new X()` object is `libc::malloc`'d by codegen and handed
+//! to [`super::slot::__axle_throw`] (or, for a stdlib native throw, the
+//! per-thread [`super::native_throw`] placeholder is stashed instead). The
+//! runtime never freed either — every `throw` leaked its object, caught or
+//! not. Exit: whoever *consumes* the exception without passing it on owns the
+//! free — a `catch (e)` binding at its normal scope exit (codegen emits
+//! [`axle_exception_free`]), and the runtime discard paths (`Async::all`
+//! non-first child, a cancelled resolved-with-exception future) call
+//! [`free_exception`] directly.
+//!
+//! Single-owner invariant: the free edges (catch normal completion, discard)
+//! are mutually exclusive with the pass-it-on edges (rethrow, frame-by-frame
+//! propagation, the outer-catch handoff), which re-stash the pointer instead
+//! of freeing it. The object is therefore freed exactly once.
+
+use std::os::raw::c_void;
+
+use super::native_throw::placeholder_addr;
+
+/// Free a consumed exception object's heap allocation.
+///
+/// `libc::free` reclaims the whole allocation from the pointer alone, so a
+/// subclass instance whose layout is larger than the base type its `catch`
+/// bound it as is fully reclaimed (roadmap §11.4). Two pointers are *not*
+/// heap allocations and are skipped:
+///
+/// - `null` — a non-class throw, or an already-taken slot.
+/// - this thread's native-throw **placeholder** — a per-thread `static` cell
+///   ([`super::native_throw`]), never a heap object. Its owned message copy
+///   is released by the [`super::native_throw::MsgBuf`] recycling / drop, not
+///   here.
+///
+/// # Safety
+/// `ptr` must be the exact pointer a throw site produced, consumed exactly
+/// once. The caller must be the sole final owner: the rethrow / propagation
+/// edges pass ownership on (re-stash) rather than calling this, so no other
+/// path also frees `ptr`.
+pub(crate) unsafe fn free_exception(ptr: *mut u8) {
+    if ptr.is_null() || std::ptr::eq(ptr as *const u8, placeholder_addr()) {
+        return;
+    }
+    // SAFETY: `ptr` is a `libc::malloc`'d class instance (codegen's
+    // `emit_struct_malloc`) with no length header, freed exactly once under
+    // the single-owner contract documented above.
+    unsafe { libc::free(ptr as *mut c_void) };
+}
+
+/// C-ABI: free the exception object a `catch (e)` binding consumed at its
+/// normal scope exit. Codegen emits one call on the handler's
+/// normal-completion edge; a rethrow (`throw e`) or an abrupt exit
+/// (`return` / `break` / `continue`) terminates the handler block before this
+/// point, so the object is handed to its next owner instead. Null- and
+/// placeholder-safe (see [`free_exception`]).
+///
+/// # Safety
+/// See [`free_exception`].
+#[no_mangle]
+pub unsafe extern "C" fn axle_exception_free(ptr: *mut u8) {
+    // SAFETY: forwards the C-ABI pointer to the guarded free under the same
+    // single-owner contract.
+    unsafe { free_exception(ptr) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::exception::slot;
+
+    /// A heap exception object (a real `libc::malloc` allocation, distinct
+    /// from the placeholder) is freed. Run under a leak detector this is the
+    /// witness that a caught object no longer leaks; here we assert the
+    /// non-placeholder pointer path is taken (no crash / no early return).
+    #[test]
+    fn free_releases_a_heap_exception_object() {
+        unsafe {
+            // A genuine allocation so the free is a real libc free, not UB.
+            let obj = libc::malloc(32) as *mut u8;
+            assert!(!obj.is_null());
+            free_exception(obj);
+            // Reaching here without a double-free/UB is the assertion; a
+            // second free of the same pointer would abort under a hardened
+            // allocator, so we do NOT free it again.
+        }
+    }
+
+    /// A null pointer (non-class throw / empty slot) is a no-op.
+    #[test]
+    fn free_of_null_is_a_noop() {
+        unsafe { free_exception(std::ptr::null_mut()) };
+    }
+
+    /// The per-thread native placeholder is a `static` cell, never heap —
+    /// freeing it would corrupt the runtime. `free_exception` must skip it.
+    #[test]
+    fn free_skips_the_native_placeholder() {
+        unsafe {
+            slot::reset();
+            crate::exception::axle_register_exception_class(c"FreeSkipProbe".as_ptr(), 4242);
+            crate::exception::axle_native_throw(c"FreeSkipProbe".as_ptr(), c"boom".as_ptr());
+            let placeholder = slot::current_exception_ptr();
+            assert!(std::ptr::eq(placeholder as *const u8, placeholder_addr()));
+            // Must NOT free the static placeholder cell.
+            free_exception(placeholder);
+            // The placeholder is still readable (not freed): its class id
+            // survives the guarded no-op.
+            assert_eq!(slot::current_class_id(), 4242);
+            slot::axle_take_exception();
+        }
+    }
+}

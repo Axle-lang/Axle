@@ -118,6 +118,13 @@ pub unsafe extern "C" fn axle_join_step(js: *mut u8) -> i64 {
             ConsumeRaw::Exception(exc) => {
                 if state.first_exc.is_none() {
                     state.first_exc = Some(exc);
+                } else {
+                    // Only the first-by-array-order failure is re-raised on
+                    // `axle_join_finish`; every later child's exception is
+                    // discarded here. Free its object so a non-first throw
+                    // does not leak (the abandoned capture's sole owner).
+                    // SAFETY: this capture is neither re-stashed nor caught.
+                    unsafe { exc.discard() };
                 }
                 state.results.push(0);
                 state.next += 1;
@@ -160,9 +167,14 @@ pub unsafe extern "C" fn axle_join_step(js: *mut u8) -> i64 {
 /// for the failed slot.
 fn record_synthetic_failure(state: &mut JoinState, message: &str) {
     crate::marshal::raise(exception_class_name::ILLEGAL_STATE, message);
-    let captured = capture_pending();
-    if state.first_exc.is_none() {
-        state.first_exc = captured;
+    match capture_pending() {
+        Some(exc) if state.first_exc.is_none() => state.first_exc = Some(exc),
+        // A later synthetic failure is discarded like a later real one. These
+        // are native (placeholder) throws, so `discard` frees nothing — but it
+        // keeps every "not the first failure" edge on one uniform contract.
+        // SAFETY: this capture is neither re-stashed nor caught.
+        Some(exc) => unsafe { exc.discard() },
+        None => {}
     }
     state.results.push(0);
 }
