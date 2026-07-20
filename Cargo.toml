@@ -30,7 +30,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.6.6"
+version = "0.6.7"
 edition = "2021"
 authors = ["Axle Contributors"]
 license = "MIT"
