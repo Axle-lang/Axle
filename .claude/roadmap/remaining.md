@@ -271,128 +271,15 @@ les étapes closes vivent dans `git log`. Ce qui survit est du résiduel ouvert 
 Second fix pass over the 12 `.claude/audit/sprint-11/bugs/` reports. The
 safe, bounded residuals were closed; a few remain deferred with a reason.
 
-**Livré** :
-- **Runtime** : arène OOM-raise hissé hors de `with_state` (`ArenaChunk::new`
-  redevient leaf ; invariante du module de nouveau exacte) ; packing `mark`
-  saturé en release ; `mutex` `UNLOCKS++` déplacé après les gardes d'erreur ;
-  `arena.rs` end-addr en `usize` ; `from_rust`/`from_bytes` renvoient le
-  sentinel null sur NUL interne (plus de clobber d'exception) ; `raise` tronque
-  les NUL internes (classe jamais vidée) ; commentaire `decode_byte_len` honnête.
-- **Project** : garde de slice `blank_uses` (plage inversée) ; snap frontière
-  char UTF-8 avant tout slice ; `canon` repli lexical déterministe (plus de
-  double-merge) ; manifest malformé → `lib.axle` si `main.axle` absent ; clé de
-  dédup d'import canonique (module `use_sig`, plus de `{:?}`).
-- **Stdlib build** : `cargo:warning=` sur un module avalé en prédiscovery ;
-  fallthrough type non-modelé → sentinel `<unmodeled>` (plus de `User("")`) ;
-  `internal_functions` expédié auto-suffisant (14 rôles via `with_defaults`) ;
-  canary `stdlib_metadata_shape_is_pinned_to_schema_version` (garde partielle du
-  drift de shape sous même schéma).
-- **Sema** : `field_access` anti-cascade sur receveur `Error` ; message dédié
-  `qualified_path_unsupported` pour `A::B::C` ; `match_not_exhaustive_nullable`
-  (nomme `null` pour un nullable non-enum) ; choke-point unique d'invalidation de
-  narrowing (compound/inc-dec, behaviour-preserving) ; const-fold ne substitue
-  plus un `Local` sous `AddrOf` ; vecteurs `INDEX_ARG_EXPECTED_TY = "integer"` ;
-  garde build stdlib « enums payload-free » ; détecteur d'ambiguïté enum
-  cross-module (`enum_module_count` + `ambiguous_stdlib_enum`, latent).
-
-**Résolu (2ᵉ continuation)** :
-- **Trait-throws impl-side** — **CORRIGÉ**. Cause racine (runtime `! IOException` →
-  `HirType::Unit`) fermée en capturant les noms de throws de méthode de trait **depuis
-  l'AST** dans `axle_runtime/build.rs` (map `TraitName.method → [noms]` threadée
-  parse→export). Le check impl-side `impl.throws ⊆ contract.throws` **par nom** est
-  ré-activé (`trait_conformance`, E0029, sample `impl_throws_beyond_trait_contract`).
-  Stdlib + corpus verts. **Trou de soundness fermé** (une exception checked ne peut
-  plus s'échapper d'un appel trait-typé via un impl non-conforme).
-- **ACCESS-02** — **CORRIGÉ** : `contains_local_type_id` (vue `local` seule) remplace
-  `contains_type_id` dans `is_field_visible_here` ; un champ privé stdlib n'est plus
-  lisible depuis le code user en build workspace.
-- **RUNTIME S3-1 (leak `Future<string>` cancel)** — **CORRIGÉ** : un descripteur de
-  drop du résultat (`result_kind` + `result_dtor`) est threadé dans l'ABI coroutine
-  — codegen calcule la paire dans `result_drop_descriptor`
-  (`crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/coro_create.rs`), qui
-  stampe `ASYNC_RESULT_DROP_STRING` pour un `Future<string>`, la passe à
-  `axle_coro_create` (champs `result_kind`/`result_dtor` sur `CoroTask` /
-  `RunnableCoro` / `TaskEntry::Done`), et `axle_future_cancel` libère un résultat
-  résolu-puis-annulé via ce descripteur. Pas de champ HIR sérialisé / bump schéma.
-  Garde runtime : `test_cancel_frees_a_resolved_future_string_result`
-  (`crates/4-runtime/axle_runtime/src/concurrency/coro/mod.rs`, + siblings `_shared_result`
-  / `_owned_result_and_runs_dtor`). (Rapport RUNTIME_EXCEPTION clos — S2-2 était déjà
-  non-issue.)
-
-- **Visitor choke-points** — **CORRIGÉ** : chaque walker
-  sûreté (escape stack+arène, break_continue, async_check, double_await,
-  definite_assignment, drop_insertion/handle_stmt) termine désormais son `match
-  &{stmt,expr}.kind` par une **énumération exhaustive** (plus de `_`), donc un nouveau
-  variant HIR casse le build à chaque site et force une décision (boucle / suspension /
-  branche / escape) — l'exhaustivité du compilateur remplace le watchdog grep proposé.
-  Iso-comportement (mêmes bras no-op qu'avant). `handle_stmt.rs` splitté (→ `handle_decl.rs`)
-  pour rester sous le cap. Rapport clos.
-
-- **PATTERN N2 (const-bool exhaustivité)** — **CORRIGÉ** : `FunctionCtx::const_bool_locals`
-  (peuplée en `var_decl` pour un `const b = <bool>`, sound car un `const` n'est jamais
-  réassigné) est lue par l'exhaustivité bool, qui résout un `ConstEq` vers la valeur du const.
-  `match b { YES=>.., NO=>.. }` n'est plus faux-rejeté ; le cas single-const reste non-exhaustif.
-- **GENERICS B1 (fail-loud clone méthode)** — **CORRIGÉ** : `filter_map` (compaction → décalage
-  `MethodId`) → boucle qui propage `SemanticError::generic_method_clone_failed` (E0001) au lieu
-  de corrompre la table. Validé : build stdlib complet + corpus ne le déclenchent jamais.
 
 **Différé (avec raison, chemin scopé)** :
 - **Stdlib metadata F1** : fix complet = `generic_body: Option<HirFunction>` → struct
   export shallow (retire le canal de drift ; le canary n'est que partiel). Massif (miroir
   de tout l'arbre HIR).
-- **VECTOR shuffle-via-variable** — **CORRIGÉ** (@simd). Root cause confirmée : le masque
-  produit par sema pour `v.shuffle(indices)` ne descendait jamais matérialisé. Sema
-  (`hir_builder/.../vector_builtins/mod.rs::dispatch_vec_instance`, bras `Shuffle`) passait
-  le masque brut `i32[lanes]` inchangé ; codegen `lower_shuffle`
-  (`hir_codegen/vector_builtins/blend.rs`) exige un `VectorValue`, sinon `internal_err`
-  (`VECTOR_SHUFFLE_MASK_NOT_VECTOR`). `array_init` lowerise `[a,b,c]` en **agrégat `[N x T]`**
-  (alloca+load), jamais en `<N x T>` — donc un masque **littéral inline** (`v.shuffle([0,1,4,7])`)
-  échouait à la lowering exactement comme un masque **variable** (`v.shuffle(idx)`).
-  Fix (`shape.rs::check_shuffle_indices_arg`) : la fonction retourne désormais
-  `Option<Vec<i64>>` (les valeurs de lane const-foldées) au lieu d'un `bool` ; le masque doit
-  être un `ArrayInit` inline — toute autre forme (`Local`, accès de champ, …) est rejetée avec
-  **E0716** (`vector_shuffle_index_not_const`, réutilisé — pas de nouveau code alloué), ce qui
-  clôt la question « variable » du même geste. Sur succès, le dispatcher
-  (`mod.rs`, bras `Shuffle`) re-matérialise les valeurs foldées en un nœud
-  `VectorBuiltin { shape: i32xL, op: LiteralConstruct }` qui remplace le tableau source avant
-  la construction de l'appel — codegen ne voit donc plus jamais qu'un `VectorBuiltin` en
-  position de masque. `lower_literal_construct` (déjà existant, `splat.rs`) plie sa chaîne
-  `insertelement` sur des opérandes constants en un vrai `ConstantVector` LLVM via le
-  `ConstantFolder` par défaut d'inkwell, donc `lower_shuffle` reçoit un `VectorValue` correct
-  pour `shufflevector`. Zéro changement côté codegen (transcription pure, CONV-001).
-  **Guarde le fix** : `tests/samples/compile_pass/simd/shuffle_literal_mask.axle`
-  (`EXPECTED_EXIT: 0`, permutation complète + broadcast-par-shuffle + identité, vérifiées par
-  extraction de lane — passe par le vrai front-end, build-and-run confirmé) et
-  `tests/samples/compile_fail/simd/vec_gate_shuffle_mask_variable_not_const.axle`
-  (`EXPECT_ERROR: E0716` sur un masque `let`-lié). Le test codegen historique
-  `test_lower_shuffle_const_mask_emits_shufflevector` (`hir_codegen/vector_builtins/blend.rs`)
-  restait un vrai test unitaire de `lower_shuffle` mais était un **false-green de bout en
-  bout** tant qu'aucun sample e2e ne prouvait que sema émettait la forme qu'il construisait à
-  la main — c'est désormais démontré par le sample `compile_pass` ci-dessus, qui exerce le
-  vrai chemin `dispatch_vec_instance` → `check_shuffle_indices_arg` → `make_vec_call` au lieu
-  de construire le HIR à la main. Doc à jour :
-  `.claude/docs/simd/builtins.md` (§ `Shuffle`, table E0716).
 - **GENERICS B2-B5** (noisy-fail `body_remap`) : chemin user-facing, dépend de la complétude
   de la map d'ids (invariant subtil, non-local) ; durcissement erroné casserait des collections
   user hors corpus. Après analyse dédiée, pas en balayage. B6 : non-bug (clé `Debug` injective).
 
-**Vérifiés NON-ISSUE (aucun correctif requis)** :
-- **S2-2 runtime (UAF cross-thread)** — l'escape analysis marque tout objet thrown
-  échappant (`escape/arena/escape.rs:263` `mark_frame` + `collector.rs:166`
-  `mark_if_heap`), donc un objet thrown reste au tier heap (jamais arène), qui
-  survit au worker. Le `Send`/`ptr` du runtime est sound par construction.
-- **ACCESS-03** — `preregister_field_layouts` stocke la layout aplatie base-first,
-  donc le lookup id-exact trouve déjà les champs hérités (asymétrie méthodes/champs
-  bénigne).
-- **Project récursion non bornée** — **CORRIGÉ (complet)** : `parse_file` borné à
-  `MAX_IMPORT_DEPTH` **et** `workspace::visit` à `MAX_DEP_GRAPH_DEPTH`
-  (`ResolveError::ImportTooDeep` / `WorkspaceError::DepGraphTooDeep`). Rapport clos.
-- **Enum discriminant width (S3-2)** — politique i64-puis-fit **documentée**
-  (sound : le discriminant EST la constante gravée). Rapport clos.
-- **SCOPED-04 (type du `ScopedPath` bare pour une const associée)** — l'accès à une
-  constante associée (`Class::CONST`) **n'est pas supporté** : codegen `internal_err`
-  sur un `ScopedPath` non-enum (`aggregates/scoped_path.rs:30`). Seule une variante
-  d'enum atteint ce site (où `User(ns_id)` est correct) → pas de miscompile. Rapport clos.
 
 **Confirmés blocked / disproportionnés (investigués finement, non fixés)** :
 - **VECTOR shuffle-via-variable** + **PATTERN N2 (const-bool)** : les deux exigent de
@@ -972,44 +859,6 @@ reproduced with a minimal program through `axle build` + run):
 ## B. Features ✨
 
 *Capacités langage / stdlib nouvelles. §3 (native→Axle) et §15 (chantiers audit) sont les gros chantiers stratégiques.*
-
-### 3b. Array spread/concat + `await all` — SHIPPED (v0.6.6, closed in `git log`)
-
-Both capabilities landed and shipped in v0.6.6 (CHANGELOG). Kept here as a
-stable reference id; the detail lives in the specs and the guards below.
-
-- **Array spread / concat.** Array literals splice spread elements
-  (`[...a, ...b]`); `T[] + T[]` / `.concat()` build a fresh dynamic (heap
-  runtime-sized) array. `HirExprKind::ArrayConcat` + `HirArraySegment`
-  (`crates/0-base/axle_hir/src/expr/`), `copy_inc` stamped (refcount co-own of
-  each copied `Shared<U>` element), codegen lowerer
-  `aggregates::array::concat` (tier runtime via `malloc_array_core`, never a
-  static threshold a spread could slip past). Diagnostics E0735 (spread outside
-  a literal) / E0736 (non-array operand) / E0737 (resource-owning element must
-  be `Shared<…>`). Spec:
-  [`array-spread-concat.md`](../docs/sema/transforms/array-spread-concat.md).
-  Guards: `tests/samples/compile_pass/arrays/{spread_*,concat_*}.axle` +
-  `tests/samples/compile_fail/arrays/{spread_*,concat_array_and_scalar}.axle`.
-
-- **`await all` / `Async::all`.** `await all <arr>` (contextual keyword `all`)
-  and `Async::all(futures)` both mint `HirExprKind::JoinCreate` (mint-only,
-  like `CoroCreate`): codegen synthesises one join-resume function per call
-  site and registers it via `axle_coro_create`, so the join handle IS an
-  ordinary `Future<T[]>` `TaskEntry::Coro` — `await` / `.timeout` /
-  `FutureIsDone` work on it unchanged and it is fully storable. The join is a
-  genuine **suspending state machine**, not a re-entrant drive: the resume
-  calls `axle_join_begin` on first entry, then `axle_join_step` (one
-  non-driving pass over the children in array order) and parks on the first
-  still-pending child (`PARK_DEP`), settling via `axle_join_take_raw` /
-  `axle_join_finish` — the four-primitive set in
-  `crates/4-runtime/axle_runtime/src/concurrency/coro/join.rs`, re-exported at
-  `coro/mod.rs`. It waits for ALL futures then re-raises the first
-  (array-order) exception, each failure captured as an owned `StashedException`
-  and re-stashed only once every child has settled, so the thread's exception
-  slot stays clean between steps. Diagnostics E0738 (operand not
-  `Future<T>[]`) / E0739 (arity). Spec:
-  [`join-all.md`](../docs/concurrency/join-all.md). Guards:
-  `tests/samples/compile_pass/concurrency/await_all_*.axle`.
 
 ### 3. Native → Axle migration (strategic)
 
