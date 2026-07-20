@@ -103,6 +103,7 @@ pub use query::indices::TypeIndices;
 pub use query::probes::block_contains_arena_alloc;
 pub use query::{
     collect_binding_writes, collect_local_reads, collect_local_writes, record_binding_write,
+    value_escapes_block,
 };
 pub use stmt::{
     ArrayBulkMode, ArrayElementCleanup, ColdArm, FillByte, HirArrayCopyStmt, HirArrayFillStmt,

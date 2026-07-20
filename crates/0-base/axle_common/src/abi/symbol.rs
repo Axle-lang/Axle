@@ -199,6 +199,15 @@ pub const REGISTER_EXCEPTION_CLASS: &str = "axle_register_exception_class";
 /// and hands off to `__axle_throw`.
 pub const NATIVE_THROW: &str = "axle_native_throw";
 
+/// `axle_exception_free(ptr) -> void` — free a consumed exception object.
+/// Codegen emits one call on a `catch (e)` handler's normal-completion edge
+/// (the catch binding is the caught object's single owner); the runtime
+/// discard paths (`Async::all` non-first child, a cancelled future) reach the
+/// same free directly. Null- and native-placeholder-safe, so a non-class
+/// throw or a cross-call stdlib throw is a no-op. Reached directly by this
+/// `symbol::*` constant (no `fn_name` key), so it is not a `runtime_fn` row.
+pub const EXCEPTION_FREE: &str = "axle_exception_free";
+
 // Thread-based spawn/await ABI. Uniform `i64` handle +
 // `i64`-widened return so every target fits the same
 // `i64 (*mut u8) -> i64` thunk signature.

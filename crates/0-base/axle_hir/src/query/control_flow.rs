@@ -105,6 +105,7 @@ pub fn stmt_terminates(stmt: &HirStmt, tail_is_exit: bool) -> bool {
         | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::CloseStdlibHandle { .. }
         | HirStmtKind::StackDtor { .. }
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropEnumPayload { .. }
@@ -183,6 +184,7 @@ fn stmt_leaves_via_jump(stmt: &HirStmt) -> bool {
         | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::CloseStdlibHandle { .. }
         | HirStmtKind::StackDtor { .. }
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropEnumPayload { .. }
@@ -277,6 +279,7 @@ fn stmt_can_break(stmt: &HirStmt, also_continue: bool) -> bool {
         | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::CloseStdlibHandle { .. }
         | HirStmtKind::StackDtor { .. }
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropEnumPayload { .. }
@@ -374,6 +377,7 @@ mod tests {
             body,
             span: Span::dummy(),
             frame_field: None,
+            binding_owned: false,
         }
     }
 
