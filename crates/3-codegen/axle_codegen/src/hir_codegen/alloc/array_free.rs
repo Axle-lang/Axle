@@ -43,9 +43,11 @@ use axle_hir::{ArrayElementCleanup, HirExpr, HirType};
 use inkwell::values::PointerValue;
 use inkwell::IntPredicate;
 
-/// `FreeArray` lowering. The `element_cleanup` tag drives the per-
-/// slot release shape ; the trailing `libc::free(arr_ptr)` is
-/// always emitted.
+/// `FreeArray` lowering from a HIR expression that evaluates to the array
+/// pointer (the `HirStmtKind::FreeArray` scope-exit / field-teardown site).
+/// Lowers the expression to its pointer and delegates to
+/// [`lower_free_array_ptr`], which owns the per-slot walk and the
+/// tier-correct buffer free.
 pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr_expr: &HirExpr,
@@ -53,7 +55,23 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let v = cg.lower_expr(ptr_expr)?;
     let arr_ptr = v.expect_pointer("free_array")?;
+    lower_free_array_ptr(cg, arr_ptr, &ptr_expr.ty, element_cleanup)
+}
 
+/// `FreeArray` lowering from an already-materialised array pointer plus the
+/// array's static `HirType` (an `Array { elem, .. }`). The `element_cleanup`
+/// tag drives the per-slot release shape ; the trailing tier-correct buffer
+/// free is always emitted. Split out from [`lower_free_array`] so a caller
+/// holding the raw union pointer of a `T[]` enum payload
+/// (`stmt::drop_enum`) can reuse the exact per-element walk without an HIR
+/// expression to lower — the pointer is loaded straight out of the variant's
+/// storage slot.
+pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    arr_ptr: PointerValue<'ctx>,
+    arr_ty: &HirType,
+    element_cleanup: &ArrayElementCleanup,
+) -> Result<(), CodegenError> {
     // Null guard: the element walk reads the length header and the base free
     // computes `arr_ptr - 16` — both are UB on a null buffer. A null slot is
     // reachable (a zero-init'd never-set array field, or a reclaim of an
@@ -115,7 +133,7 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
     // capacity header and routes through the tier-dispatching
     // `huge_free(base, n)` (munmap when huge, libc otherwise).
     let base = crate::hir_codegen::mem::dynamic_array_alloc_base(cg, arr_ptr)?;
-    free_dynamic_array_buffer(cg, ptr_expr, arr_ptr, base)?;
+    free_dynamic_array_buffer(cg, arr_ty, arr_ptr, base)?;
     if !cg.current_block_is_terminated() {
         cg.ir().br(done_bb)?;
     }
@@ -137,11 +155,11 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
 /// `T[]`).
 fn free_dynamic_array_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ptr_expr: &HirExpr,
+    arr_ty: &HirType,
     arr_ptr: PointerValue<'ctx>,
     base: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    let elem_ty = match &ptr_expr.ty {
+    let elem_ty = match arr_ty {
         HirType::Array { elem, .. } => cg.mcg.type_mapper.array_elem_storage_type(elem).ok(),
         _ => None,
     };

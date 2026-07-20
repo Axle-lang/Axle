@@ -79,6 +79,9 @@ fn catch_clause(exception_ty: HirType, body: HirBlock) -> HirCatchClause {
         body,
         span: sp(),
         frame_field: None,
+        // Existing IR-shape tests keep the pre-free behaviour; the free-emission
+        // path is exercised by its own dedicated test below.
+        binding_owned: false,
     }
 }
 
@@ -199,6 +202,42 @@ fn test_try_finally_empty_bodies_verify() {
     // `compile_try` already asserts `module.verify()`; reaching here
     // without a panic is the assertion.
     let _ir = compile_try(try_stmt);
+}
+
+/// Catch-binding drop glue: a catch whose binding sema proved does not escape
+/// (`binding_owned = true`) emits an `axle_exception_free` call on the
+/// handler's normal-completion edge — the single owner the exception model had
+/// been missing. A binding that may escape (`binding_owned = false`) emits
+/// none: the object is deliberately leaked rather than dangled. Without the
+/// fix the `true` half fails (no free is ever emitted).
+#[test]
+fn test_catch_owned_binding_frees_object_may_escape_does_not() {
+    fn catch_ir(binding_owned: bool) -> String {
+        let catch = HirCatchClause {
+            exception_types: vec![owned_class_ty(1)],
+            variable: LocalId::new(0),
+            variable_name: "e".into(),
+            body: block(vec![]),
+            span: sp(),
+            frame_field: None,
+            binding_owned,
+        };
+        compile_try(HirTryCatchStmt {
+            try_block: block(vec![]),
+            catches: vec![catch],
+            finally_block: None,
+        })
+    }
+    let owned = catch_ir(true);
+    assert!(
+        owned.contains(symbol::EXCEPTION_FREE),
+        "an owned catch binding must free the caught object — IR:\n{owned}"
+    );
+    let may_escape = catch_ir(false);
+    assert!(
+        !may_escape.contains(symbol::EXCEPTION_FREE),
+        "a may-escape catch binding must NOT free (leak-safe) — IR:\n{may_escape}"
+    );
 }
 
 /// A polled unwind with no enclosing try-scope but an active `finally`

@@ -103,6 +103,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirStmtKind::ReclaimSlot { place, cleanup } => reclaim_slot::lower(cg, place, cleanup),
         HirStmtKind::StringFree(e) => cleanup::lower_string_free(cg, e),
         HirStmtKind::MutexDestroy(e) => cleanup::lower_mutex_destroy(cg, e),
+        HirStmtKind::CloseStdlibHandle { handle, teardown } => {
+            cleanup::lower_close_stdlib_handle(cg, handle, *teardown)
+        }
         HirStmtKind::StackDtor { class, ptr } => cleanup::lower_stack_dtor(cg, *class, ptr),
         HirStmtKind::DropOwnedObject {
             class_id,

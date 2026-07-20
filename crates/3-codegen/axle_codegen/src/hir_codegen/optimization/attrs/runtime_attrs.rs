@@ -208,6 +208,20 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // `axle_exception_free(ptr)` frees a caught exception object on a catch
+    // handler's cold normal-completion edge. It DOES free — `nofree` stays OFF
+    // so LLVM keeps it on the free/alias graph and never assumes the freed
+    // object stays live. Never unwinds (panic = abort), always returns, and
+    // sits on the exception path, so `cold`.
+    (
+        sym::EXCEPTION_FREE,
+        RuntimeAttrSet {
+            nounwind: true,
+            willreturn: true,
+            cold: true,
+            ..STUB
+        },
+    ),
     (
         sym::PANIC_MSG,
         RuntimeAttrSet {
@@ -601,6 +615,30 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
     // neighbours already carry.
     (
         stdlib_text::STRING_CONCAT_MANGLED,
+        RuntimeAttrSet {
+            nounwind: true,
+            returns_noalias: true,
+            nofree: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
+    // A wide string interpolation (`"[${a}|${b}|${c}]"` — a flat `StringConcat`
+    // of at least `limits::STRING_CONCAT_VARIADIC_MIN_PARTS` parts) lowers to a
+    // single `axle_string_concat_n(parts, count)` that allocates one fresh `AxleString`
+    // from the borrowed parts: a distinct noalias pointer per call, never
+    // unwinds (panic = abort), frees nothing observable, always returns — the
+    // exact producer shape of its binary sibling `__stringConcat` above.
+    // Declared through the codegen runtime path (`declare_runtime_fn`), so
+    // `apply` stamps this row. Without it the *more expensive* variadic path
+    // would carry none of those attributes — not even `nounwind` — so a 3-part
+    // concat would be pessimised harder than a 2-part one (an unwind barrier
+    // that forecloses folding the post-call `axle_has_exception` poll, plus an
+    // aliasing-opaque result buffer). Like `__stringConcat` it carries no
+    // `allocsize`: the result size is the sum of the parts' lengths, not a
+    // function of a single argument index.
+    (
+        sym::STRING_CONCAT_N,
         RuntimeAttrSet {
             nounwind: true,
             returns_noalias: true,
@@ -1144,6 +1182,34 @@ mod tests {
         assert!(
             !entry(stdlib_text::STRING_CONCAT_MANGLED).native_producer,
             "concat is codegen-emitted, not a native-path producer"
+        );
+    }
+
+    /// The variadic `axle_string_concat_n` allocator carries the SAME producer
+    /// attributes as its binary sibling `__stringConcat`, so a flat 3+-part
+    /// concat is not pessimised harder than a 2-part one. Locks the parity: a
+    /// future edit that drops one side's `nounwind` / `noalias` / `nofree` /
+    /// `willreturn` fails here. Neither carries an `allocsize` hint (the result
+    /// size is the sum of the parts' lengths, not a single-argument function).
+    #[test]
+    fn variadic_concat_matches_binary_concat_producer_shape() {
+        let n = entry(sym::STRING_CONCAT_N);
+        let binary = entry(stdlib_text::STRING_CONCAT_MANGLED);
+        assert!(
+            n.nounwind && n.returns_noalias && n.nofree && n.willreturn,
+            "concat_n must carry the full producer set"
+        );
+        assert_eq!(n.nounwind, binary.nounwind, "nounwind parity");
+        assert_eq!(n.returns_noalias, binary.returns_noalias, "noalias parity");
+        assert_eq!(n.nofree, binary.nofree, "nofree parity");
+        assert_eq!(n.willreturn, binary.willreturn, "willreturn parity");
+        assert!(
+            n.allocsize_args.is_none(),
+            "concat_n size is a sum, no allocsize"
+        );
+        assert!(
+            binary.allocsize_args.is_none(),
+            "binary concat has no allocsize"
         );
     }
 

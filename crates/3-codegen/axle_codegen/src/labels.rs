@@ -312,6 +312,9 @@ pub const LL_ADDROF_TMP: &str = "addrof.tmp";
 pub const LL_FREE_CALL: &str = "free.call";
 pub const LL_THROW_CALL: &str = "throw.call";
 pub const LL_THROW_MSG: &str = "throw.msg";
+/// Call site freeing a caught exception object at a catch handler's
+/// normal-completion edge (`axle_exception_free`).
+pub const LL_EXCEPTION_FREE_CALL: &str = "exc.free.call";
 
 // ── post-call unwind probe (after a may-throw call returns) ─────────────────
 pub const LL_POST_CALL_UNWIND: &str = "post_call.unwind";
