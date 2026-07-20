@@ -144,6 +144,15 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
             write_indent(out, indent);
             let _ = writeln!(out, "mutex_destroy({});", expr_to_str(program, e));
         }
+        HirStmtKind::CloseStdlibHandle { handle, teardown } => {
+            write_indent(out, indent);
+            let _ = writeln!(
+                out,
+                "close_stdlib_handle[fn#{}]({});",
+                teardown.0,
+                expr_to_str(program, handle)
+            );
+        }
         HirStmtKind::DropOwnedObject {
             class_id,
             ptr,

@@ -184,6 +184,11 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
         );
         block::convert(ctx, &c.body)
     });
+    // Sema decides ownership of the caught exception object: codegen frees it
+    // at the handler's scope exit only when the binding does not escape the
+    // handler (never aliased into storage outliving the catch). A binding that
+    // may escape leaves the object unfreed — a leak, never a dangling alias.
+    let binding_owned = !axle_hir::value_escapes_block(&body, local);
     HirCatchClause {
         exception_types,
         variable: local,
@@ -191,6 +196,7 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
         body,
         span: c.span,
         frame_field: None,
+        binding_owned,
     }
 }
 

@@ -330,11 +330,18 @@ impl<'a> SemaPipeline<'a> {
         });
     }
 
-    /// E0605, gated off the LSP/stdlib paths (cross-unit implementors).
-    /// Needs the analyses' `trait_vtables`; see `hir_checks::value_trait_use`.
+    /// E0605 (a trait with no implementors used as a value type) and E0709 (a
+    /// trait-typed field holding a genuine class implementer, not fully
+    /// lowered) — both gated off the LSP/stdlib paths, where implementors
+    /// legitimately live in another unit and no codegen runs. Both read the
+    /// analyses' `trait_vtables` / `trait_box_rows`, so they run here after
+    /// `run_analyses`. E0605 covers the zero-implementor field; E0709 the
+    /// class-implementer field (a boxed value field, §5.11.5, is left to
+    /// compile). See `hir_checks::{value_trait_use, trait_field_gate}`.
     fn run_value_trait_check(&mut self) {
         if self.ctx.require_main && !self.ctx.is_stdlib_module {
             crate::hir_checks::value_trait_use::check(&self.ctx.program, &mut self.errors);
+            crate::hir_checks::trait_field_gate::check(&self.ctx.program, &mut self.errors);
         }
     }
 

@@ -183,6 +183,7 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         HirStmtKind::FreeArray { ptr, .. }
         | HirStmtKind::StringFree(ptr)
         | HirStmtKind::MutexDestroy(ptr) => walk_expr(t, ptr, state),
+        HirStmtKind::CloseStdlibHandle { handle, .. } => walk_expr(t, handle, state),
         // Compiler-inserted before a mutator store; the reclaimed slot is a
         // field the instance owns, so this is a no-op on the caller lattice —
         // walk `place` for consume diagnostics on its index sub-expressions.

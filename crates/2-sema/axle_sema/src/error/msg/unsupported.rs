@@ -1,12 +1,19 @@
-//! Diagnostics for HIR shapes that codegen doesn't yet lower.
+//! Diagnostics for HIR shapes the parser accepts but codegen cannot
+//! correctly lower yet — the "feature parsed + sema-typed but no LLVM
+//! lowering" family (E0700-E0713).
 //!
-//! Sema's `checks::unsupported_features` walker fires these so the
-//! user sees a span-pointed error at the source location, instead of
-//! a blank `CodegenError::Unsupported` at link time. Codes E0700-
-//! E0705 are reserved for "feature parsed + sema-typed but no LLVM
-//! lowering yet". Codegen treats these variants as
-//! `internal_err(*_LEAKED_PAST_SEMA)`, so a sema-clean compilation
-//! never reaches them.
+//! Most are fired by `checks::unsupported_features` so the user sees a
+//! span-pointed error at the source location instead of a blank
+//! `CodegenError::Unsupported` at link time; for those, codegen treats
+//! the variant as `internal_err(*_LEAKED_PAST_SEMA)`, so a sema-clean
+//! compilation never reaches it. A few ride other checks that need a
+//! later analysis: the `spawn` codes (E0710-E0713) come from the
+//! concurrency checks, and E0709 (trait-typed field) from
+//! `hir_checks::trait_field_gate`, which needs the `trait_vtables`
+//! implementor surface. E0709 differs in kind: a trait-typed field *is*
+//! lowered by codegen (to an object pointer), just without the dropped
+//! ownership / value-box semantics — so it has no `*_LEAKED_PAST_SEMA`
+//! counterpart; sema rejects it before that leak / miscompile ships.
 
 use crate::error::diag::def_error;
 use crate::error::SemanticError;
@@ -79,6 +86,19 @@ impl SemanticError {
         hint = "Move the type to module scope. Only nested `fn` is \
                 lifted to a top-level item today; nested `class` / \
                 `struct` / `trait` / `enum` are queued."
+    );
+
+    def_error!(
+        trait_typed_field_unlowered(field: &str, trait_name: &str) = E0709,
+        "field `{field}` has trait type `{trait_name}`, and a class stored in a \
+         trait-typed field is not fully lowered yet",
+        hint = "A trait-typed field drops its `own` / `shared` qualifier during \
+                lowering, so a class object stored in it would leak (an `own` \
+                field is never freed, a `shared` one never refcounted). Give \
+                the field a concrete class type (`{field} : FileInputStream`), \
+                or a shared handle (`{field} : Shared<SomeClass>`). Boxing a \
+                primitive / value type into a trait field is supported; a class \
+                implementer is queued."
     );
 
     def_error!(

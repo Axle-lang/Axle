@@ -32,6 +32,15 @@
 //! old object leaks (lost referent, no dec) and the new object is
 //! dec'd twice at scope exit (via both `q` and `p`).
 //!
+//! Constructing a `Shared` reference into an enum payload — `Cell::Full(s)`
+//! — is co-ownership too: `collect_enum_ctor_incs` prepends a `RefcountInc`
+//! for each strong-refcounted `EnumCtor` payload the construction aliases,
+//! matched by the enum's scope-exit `DropEnumPayload` `RefcountDec`. The
+//! source keeps its own dec (`drop_insertion::MovedOutCollector` excludes
+//! strong-refcounted enum payloads from the move set), so the pair balances
+//! exactly like a field / array-slot store. A fresh-allocation payload gets
+//! no inc — its count already starts at 1.
+//!
 //! The set of binding types this pass increments is kept exactly equal
 //! to the set of strong-refcount bindings `drop_insertion` decrements:
 //! a strict `HeapShared<T>` and a `Nullable<HeapShared<T>>` (the value
@@ -281,6 +290,44 @@ impl<'a> Walker<'a> {
         }
         pre
     }
+
+    /// Emit a co-ownership `RefcountInc` for every strong-refcounted
+    /// (`Shared` / `Nullable<Shared>`) payload an `EnumCtor` reachable in
+    /// `expr` **aliases** — the enum takes a new strong reference the
+    /// scope-exit `DropEnumPayload` will `RefcountDec`, so the inc balances
+    /// the pair (`MovedOutCollector` excludes strong-refcounted enum
+    /// payloads from the move set, so the source keeps its own dec — co-own,
+    /// not a move). A fresh-allocation payload (`new shared T()` /
+    /// `Shared`-returning call) gets none: its strong count already starts
+    /// at 1 and *is* the enum's ownership, exactly like a fresh
+    /// `SharedAlloc` binding.
+    ///
+    /// Descends through `Cast`, an `Assign` value, and the value-out
+    /// conditional branches (`match` / `?:` / `??` arms — the positions a
+    /// bound enum local can be constructed at through a runtime branch) via
+    /// the shared [`axle_hir::HirExpr::as_control_flow`] projection. It does
+    /// **not** descend into a nested block's statements (re-emitted by the
+    /// statement walk) nor a hoisted-scope body, so no site is counted
+    /// twice.
+    fn collect_enum_ctor_incs(&mut self, expr: &HirExpr, out: &mut Vec<HirStmt>) {
+        if let HirExprKind::EnumCtor { payload, .. } = &expr.kind {
+            for arg in payload {
+                if is_inc_balanced_shared(&arg.ty) {
+                    if let Some(src) = self.aliased_shared_source(arg) {
+                        let inc = self.mk_inc_stmt(src, expr.span);
+                        out.push(inc);
+                    }
+                }
+            }
+        } else if let HirExprKind::Cast(c) = &expr.kind {
+            self.collect_enum_ctor_incs(&c.expr, out);
+        } else if let HirExprKind::Assign(a) = &expr.kind {
+            self.collect_enum_ctor_incs(&a.value, out);
+        } else if let Some(cf) = expr.as_control_flow() {
+            // Value-out conditional branches (`match` / `?:` / `??` arms).
+            cf.for_each_branch(|b| self.collect_enum_ctor_incs(b, out));
+        }
+    }
 }
 
 impl HirStmtRewrite for Walker<'_> {
@@ -291,10 +338,17 @@ impl HirStmtRewrite for Walker<'_> {
         // result, not a statement, so `walk_block_rewrite` (statements only)
         // never balances it. Append its inc to `block.stmts`: statements run
         // before the result, so the inc lands before the co-own store.
-        let tail_pre = match block.result.as_ref().map(|r| (&r.kind, r.span)) {
+        let mut tail_pre = match block.result.as_ref().map(|r| (&r.kind, r.span)) {
             Some((HirExprKind::Assign(a), span)) => self.balance_assign(a, span),
             _ => Vec::new(),
         };
+        // A tail-**result** `EnumCtor` — `fn make() : Cell { Cell::Full(s) }`
+        // lowers the construction to the block result — co-owns its `Shared`
+        // payload; its inc is appended to `stmts` so it runs before the tail
+        // construction, matching the caller-side `DropEnumPayload` dec.
+        if let Some(result) = block.result.as_deref() {
+            self.collect_enum_ctor_incs(result, &mut tail_pre);
+        }
         block.stmts.extend(tail_pre);
         // `walk_block_rewrite` leaves `block.result` untouched; a tail `match`
         // / block expression there still needs its arm-body aliases balanced.
@@ -311,6 +365,14 @@ impl HirStmtRewrite for Walker<'_> {
         // `balance_assign` (shared with the tail-result path in
         // `rewrite_block`). Everything else — nested control-flow descent,
         // verbatim re-emit — is the exhaustive default walk.
+        // Each arm also scans its statement's own leading value expression for
+        // a `Shared` payload constructed into an enum (`let c = V(s)`,
+        // `c = V(s)`, `return V(s)`) via `collect_enum_ctor_incs`, which
+        // co-owns the payload with a `RefcountInc`. Scanning only the leading
+        // value expression keeps it disjoint from the nested-statement walk
+        // below (`walk_stmt_rewrite`) and the value-block walk
+        // (`rewrite_value_blocks`, which also covers a block-result
+        // construction), so no `EnumCtor` is balanced twice.
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             if is_inc_balanced_shared(&decl.ty) {
                 if let Some(init) = &decl.init {
@@ -320,11 +382,17 @@ impl HirStmtRewrite for Walker<'_> {
                     }
                 }
             }
+            if let Some(init) = &decl.init {
+                self.collect_enum_ctor_incs(init, out);
+            }
         } else if let HirStmtKind::Expression(e) = &stmt.kind {
             if let HirExprKind::Assign(a) = &e.kind {
                 let pre = self.balance_assign(a, stmt.span);
                 out.extend(pre);
             }
+            self.collect_enum_ctor_incs(e, out);
+        } else if let HirStmtKind::Return(Some(e)) = &stmt.kind {
+            self.collect_enum_ctor_incs(e, out);
         }
         // Balance shared aliases inside value-position blocks (a `match` arm
         // body `=> { let q = p; q }`) that `walk_stmt_rewrite` does not reach.

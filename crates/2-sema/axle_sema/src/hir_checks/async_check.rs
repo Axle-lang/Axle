@@ -176,6 +176,7 @@ impl HirVisit for AsyncRules<'_> {
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
@@ -442,6 +443,7 @@ mod tests {
             },
             span: sp(),
             frame_field: None,
+            binding_owned: false,
         };
         let body = vec![HirStmt::new(
             HirStmtKind::TryCatch(HirTryCatchStmt {

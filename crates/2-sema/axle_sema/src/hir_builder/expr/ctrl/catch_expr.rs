@@ -107,6 +107,9 @@ pub(crate) fn catch_expr(
         let hb = block::convert(ctx, handler);
         finalize_handler(ctx, hb, tmp, &result_ty, span)
     });
+    // Free the caught object at scope exit only if the binding does not escape
+    // the handler (see `hir_builder::stmt::exceptions::lower_catch`).
+    let binding_owned = !axle_hir::value_escapes_block(&handler_block, exc_local);
     let catch = HirCatchClause {
         exception_types: vec![exc_ty],
         variable: exc_local,
@@ -114,6 +117,7 @@ pub(crate) fn catch_expr(
         body: handler_block,
         span,
         frame_field: None,
+        binding_owned,
     };
 
     // 5. The try/catch statement (no finally).

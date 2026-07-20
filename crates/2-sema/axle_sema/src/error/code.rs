@@ -223,6 +223,19 @@ pub enum ErrorCode {
     /// access) used outside an `unsafe { … }` block. Keeps the
     /// unchecked-index surface confined to `unsafe`, like E0707.
     E0708,
+    /// A trait-typed field (`source : Trait`, incl. `own` / `shared`
+    /// spellings) whose trait has a genuine (non-box) class implementer.
+    /// The field storage lowers to a plain object pointer, but the field's
+    /// ownership qualifier is dropped in lowering (the parser collapses
+    /// `own` / `shared` onto a `StructField.is_shared` bool sema never
+    /// consults), so a class object stored in it would leak — an `own`
+    /// field is never freed, a `shared` one never refcount-balanced. A
+    /// boxed value (a primitive / `struct` / `enum` coerced into the trait,
+    /// §5.11.5) is memory-safe and left to compile; only the class case is
+    /// rejected, before the silent leak ships. Raised by
+    /// `hir_checks::trait_field_gate`; partitioned against E0605 (a trait
+    /// with no implementor at all in a value position).
+    E0709,
     /// `spawn` cannot schedule a `#[axle_native]` function — the
     /// Rust-side ABI does not match the spawn thunk's argument
     /// unpack.
@@ -387,10 +400,10 @@ error_code_wire!(
     E0017, E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0026, E0027, E0028, E0029, E0030,
     E0031, E0032, E0033, E0034, E0035, E0036, E0281, E0282, E0283, E0292, E0293, E0294, E0501,
     E0504, E0505, E0506, E0508, E0509, E0510, E0511, E0512, E0513, E0517, E0518, E0601, E0602,
-    E0603, E0604, E0605, E0606, E0608, E0609, E0700, E0701, E0703, E0705, E0707, E0708, E0710,
-    E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723,
-    E0724, E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0735, E0736,
-    E0737, E0738, E0739, E0740, E0741,
+    E0603, E0604, E0605, E0606, E0608, E0609, E0700, E0701, E0703, E0705, E0707, E0708, E0709,
+    E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722,
+    E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0735,
+    E0736, E0737, E0738, E0739, E0740, E0741,
 );
 
 impl fmt::Display for ErrorCode {
