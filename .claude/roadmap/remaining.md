@@ -49,64 +49,10 @@ non-représentable, et le double-free d'héritage gardé par
 `tests/samples/compile_pass/memory/inherited_owned_field_freed_once.axle`) —
 les étapes closes vivent dans `git log`. Ce qui survit est du résiduel ouvert :
 
-- **ÉTAPE 6 §3** ✅ **CORRIGÉ** — locals possédés non libérés sur AUCUN
-  chemin d'une `async fn` (nominal compris, pas seulement l'unwind). Root
-  cause réelle, plus précise que le diagnostic initial : ce n'est pas un
-  `StackDtor` "jeté" par le frame rewrite — aucun cleanup n'était jamais
-  émis pour un `new T()` resté `HeapAlloc` dans un corps `is_async`.
-  `hir_passes::escape::promote_stack_allocations` saute la promotion
-  stack/arena pour un corps `is_async` en entier (une promotion mourrait à
-  chaque suspend-return) ; mais
-  `drop_insertion::handle_decl::register_owned_object_cleanup` lit un
-  `HeapAlloc` non promu comme "déjà échappé, un autre propriétaire le
-  libère" — une inférence vraie seulement quand la promotion escape a
-  réellement tourné. Pour un corps async, elle ne tourne jamais : le local
-  ne recevait donc AUCUN cleanup, sur aucun chemin. Deux défauts fermés :
-  (a) `handle_decl.rs` porte désormais une branche `self.is_async` qui
-  enregistre le cleanup d'un `HeapAlloc` nu comme le ferait le chemin
-  "factory owns_fresh", via les mêmes gardes `moved_out`/`explicit_freed`
-  (`Walker::is_async`, stampé depuis `f.is_async` dans `rewrite_function`) ;
-  (b) la clé du stamp d'unwind restait orpheline —
-  `async_lowering/segments.rs::emit_suspension` synthétise l'`Await` de
-  ré-entrée via un id frais, perdant l'id d'origine que
-  `drop_insertion::stamp_throwing_calls` a pu utiliser pour clé dans
-  `call_site_unwind_cleanups`. Fixé par un re-key explicite (retire l'entrée
-  sous l'id pré-segmentation, la réinsère sous l'id de l'`Await` de
-  ré-entrée) PLUS — le re-key seul aurait été pire qu'inutile, exactement
-  comme prévenu — une réécriture `Local`/`Param` → champ de frame de CES
-  statements stampés (`async_lowering/rewrite.rs::rewrite_unwind_cleanups`,
-  appelée une fois par fonction async juste après le passage `RefRewriter`
-  sur le corps), scopée aux node ids collectés depuis LE CORPS DE CETTE
-  FONCTION SEULE
-  (`drop_insertion::collect_throwing_site_ids`, exposé via un re-export
-  `pub(crate)`) — un balayage non scopé aurait pu confondre le `LocalId(0)`
-  d'une fonction non liée avec celui de cette frame (`LocalId` est scopé
-  par fonction, pas global) et réécrire son cleanup sur un pointeur de
-  frame étranger. Guards : `tests/samples/compile_pass/memory/
-  owned_local_freed_across_async_completion.axle` (chemin nominal,
-  drop-counter, 5 itérations) et `owned_local_freed_on_async_internal_unwind.axle`
-  (l'`await` interne de la fonction ELLE-MÊME throw, sans `try` l'entourant
-  — l'arête exacte que (b) corrige) ; plus les tests unitaires
-  `test_async_fn_bare_heap_alloc_registers_scope_exit_cleanup` /
-  `test_sync_fn_bare_heap_alloc_gets_no_cleanup_from_the_async_branch`
-  (`drop_insertion/mod.rs`),
-  `test_emit_suspension_rekeys_unwind_cleanup_onto_the_reentry_await`
-  (`async_lowering/segments.rs`), et
-  `test_rewrite_unwind_cleanups_scopes_to_call_site_ids`
-  (`async_lowering/rewrite.rs`, verrouille le garde-fou cross-fonction).
-  Le sample déjà nommé `owned_locals_freed_on_await_unwind.axle` **existe
-  dans l'arbre** (contrairement à ce que disait cette entrée) mais couvre un
-  mécanisme DIFFÉRENT et déjà correct — un `await` synchrone (`main` n'est
-  pas `async`) sur un callee async qui throw ; laissé tel quel, non touché.
-  **Reste ouvert, hors scope de ce fix** : le teardown de frame côté runtime
-  (`teardown_coro_frame`) ne couvre encore que les champs `string`
-  (`owns_ffi_string` / `owned_string_fields`) — un objet / `Shared<T>` /
-  `T[]` possédé encore vivant à l'annulation (`axle_future_cancel`,
-  mi-suspension) fuit toujours ; documenté de longue date dans
-  `concurrency/async-world.md` §"Known limitation — heap-owned frame local
-  leaks on mid-suspend cancel" et nécessiterait un codegen généralisé
-  (`coro_create.rs` + `teardown_coro_frame`), hors du périmètre
-  sema + runtime de ce fix.
+- **Async mid-suspend cancel leaks a heap-owned frame field** 🟡 — `axle_future_cancel`
+  (`teardown_coro_frame`) frees only `string` frame fields; an owned object /
+  `Shared<T>` / `T[]` still live at cancel leaks. Needs generalised codegen
+  (`coro_create.rs` + `teardown_coro_frame`).
 
 - **ÉTAPE 7 — plancher partagé `hir_shared` + kernel L0 grossi** 🟠 (audit archi
   4 agents ; plan `~/.claude/plans/concurrent-plotting-puppy.md`). La moitié
@@ -532,26 +478,6 @@ reproduced with a minimal program through `axle build` + run):
   (`crates/axle_stdlib` au lieu de `crates/5-stdlib/axle_stdlib`, donc
   toujours `unknown`) et donnait des faux positifs sur un `touch`. Reste :
   router `axle-lsp` sur le même `source_drift()`.
-- ✅ **CLOSED** — **An owned local live across a suspension is never dropped
-  in an `async fn` — on any path.** See §0.05 "ÉTAPE 6 §3" for the full
-  diagnosis and the fix: the actual root cause was narrower than first
-  charted (no `StackDtor` was ever "discarded" by the frame rewrite —
-  `drop_insertion` never emitted ANY cleanup for a bare `new T()` inside an
-  `is_async` body, since escape's stack-promotion — the signal that shape
-  normally reads as "escaped" — never runs there), plus an orphaned
-  `call_site_unwind_cleanups` key on the segmenter's re-entry `Await`, fixed
-  by re-keying AND rewriting the stamped statements onto frame fields
-  (scoped per-function so `LocalId`'s per-function reuse cannot leak one
-  function's cleanup onto another's frame). Guards:
-  `tests/samples/compile_pass/memory/owned_local_freed_across_async_completion.axle`
-  (nominal path) and
-  `owned_local_freed_on_async_internal_unwind.axle` (the async fn's own
-  internal await throws with no enclosing try). Still open, narrower and
-  separate: `teardown_coro_frame`'s mid-suspend-cancel path still only
-  covers owned `string` fields, not objects/`Shared<T>`/`T[]` — see
-  `concurrency/async-world.md`'s existing "Known limitation" note; needs a
-  codegen-side generalisation of the frame-teardown descriptor, out of
-  this fix's sema+runtime scope.
 - ✅ **Enum owning payloads — `Shared`/`Weak`/dynamic-array variants —
   CORRIGÉ.** Scalars, `string`, et owning objects (`HeapOwned<User>`)
   étaient déjà couverts ; les trois shapes restantes le sont désormais, le
