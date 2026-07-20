@@ -156,6 +156,19 @@ impl Parser {
                 continue;
             }
 
+            // A postfix `!` following a completed expression is the reserved
+            // capture-into-`Result` surface. The prefix `!` (logical not) is
+            // consumed in `parse_prefix` before this loop, and `!=` lexes as a
+            // single `NotEqual` token, so a `Token::Not` reaching here is always
+            // a trailing `!`. Reject it at the `!` itself with a signposted
+            // diagnostic rather than leaving it to surface as "expected `;`".
+            if matches!(token, Token::Not) {
+                return Err(self.error_hint(
+                    crate::messages::ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED,
+                    crate::messages::HINT_POSTFIX_BANG_CAPTURE,
+                ));
+            }
+
             break;
         }
 

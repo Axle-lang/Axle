@@ -207,6 +207,40 @@ mod tests {
     }
 
     #[test]
+    fn postfix_bang_on_identifier_is_rejected_as_capture() {
+        // A trailing `!` is the reserved capture-into-Result surface; it
+        // must report the signposted message, not a generic parse error.
+        let tokens = tokenize("value!").expect("Lexer failed");
+        let err = Parser::new(tokens)
+            .parse_expression()
+            .expect_err("a trailing `!` has no lowering");
+        assert_eq!(
+            err.message,
+            crate::messages::ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED
+        );
+    }
+
+    #[test]
+    fn postfix_bang_after_a_call_is_rejected() {
+        assert!(parse_expr_is_err("read()!"));
+    }
+
+    #[test]
+    fn prefix_bang_negation_is_unaffected_by_the_postfix_guard() {
+        // The prefix `!` (logical not) is consumed in `parse_prefix` before
+        // the postfix loop, so the guard must not touch it.
+        let expr = parse_expr_ok("!flag");
+        assert!(matches!(expr.kind, ExpressionKind::Unary { .. }));
+    }
+
+    #[test]
+    fn not_equal_operator_is_unaffected_by_the_postfix_guard() {
+        // `!=` lexes as a single `NotEqual` token, never `Not`.
+        let expr = parse_expr_ok("a != b");
+        assert!(matches!(expr.kind, ExpressionKind::Binary { .. }));
+    }
+
+    #[test]
     fn string_interpolation_lex_error_inside_hole_surfaces_real_span() {
         // A byte the lexer rejects (no token starts with it) inside a
         // `${…}` hole must still produce a real, non-dummy `Span` — a

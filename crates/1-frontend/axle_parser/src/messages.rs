@@ -102,6 +102,16 @@ pub const ERR_PUB_ON_USE: &str = "'pub' cannot be applied to a use declaration";
 // === Expression messages ===
 pub const ERR_EXPECTED_LBRACE_AFTER_ASYNC: &str = "Expected '{' after 'async' in expression";
 pub const ERR_UNEXPECTED_POSTFIX: &str = "Unexpected postfix operator";
+// A postfix `!` on an expression is the reserved surface for capturing a
+// fallible expression's outcome into a `Result`-like value. That carrier
+// and its lowering are not built, so a trailing `!` is rejected with a
+// signposted message instead of the generic "expected `;`" a bare `!`
+// would otherwise produce.
+pub const ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED: &str =
+    "capturing a fallible expression's outcome with a postfix `!` is not supported";
+pub const HINT_POSTFIX_BANG_CAPTURE: &str =
+    "handle the failure directly: propagate with `?`, recover with an inline \
+     `catch`, or use a `try` statement";
 pub const ERR_TUPLE_INDEX_TOO_LARGE: &str =
     "tuple element index is too large — must fit in a 32-bit unsigned integer";
 pub const ERR_TUPLE_CHAINED_ACCESS_AMBIGUOUS: &str =
