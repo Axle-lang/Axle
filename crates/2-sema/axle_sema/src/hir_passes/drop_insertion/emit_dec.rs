@@ -61,6 +61,24 @@ impl Walker<'_> {
             );
         }
         let inner = self.build_expr(span, local_ty.clone(), HirExprKind::Local(local));
+        // A stdlib handle-class owner: `close(handle)` exactly once at scope
+        // exit. The teardown `FunctionId` was resolved at registration off
+        // `HirProgram::stdlib_handle_teardowns` (keyed by the class TypeId) and
+        // is copied onto the statement so codegen needs no second lookup —
+        // it lowers `CloseStdlibHandle` to a single `close` FFI call.
+        if self.owned_handle_locals.contains(&local) {
+            if let HirType::User(handle_id) = &local_ty {
+                if let Some(&teardown) = self.handle_teardowns.get(handle_id) {
+                    return HirStmt::new(
+                        HirStmtKind::CloseStdlibHandle {
+                            handle: inner,
+                            teardown,
+                        },
+                        span,
+                    );
+                }
+            }
+        }
         // A heap array buffer local (`T[N](v)` / `malloc<T>(n)`) freed
         // tier-correctly — the plan (header + libc/huge size) was
         // resolved at registration from the init's alloc strategy.
@@ -211,6 +229,7 @@ mod tests {
         returns_owned_fresh: Vec<bool>,
         returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>>,
         unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
+        handle_teardowns: HashMap<TypeId, axle_hir::FunctionId>,
     }
 
     impl Fixture {
@@ -224,6 +243,7 @@ mod tests {
                 returns_owned_fresh: Vec::new(),
                 returns_owned_closure: Vec::new(),
                 unwind_stamps: HashMap::new(),
+                handle_teardowns: HashMap::new(),
             }
         }
 
@@ -238,6 +258,8 @@ mod tests {
                 owned_array_locals: HashSet::new(),
                 field_aliases: HashMap::new(),
                 owned_weak_locals: HashSet::new(),
+                owned_handle_locals: HashSet::new(),
+                handle_teardowns: &self.handle_teardowns,
                 destructors: &self.destructors,
                 stack_dtor_classes: HashMap::new(),
                 dtor_elided_containers: HashSet::new(),
@@ -256,6 +278,7 @@ mod tests {
                 unwind_stamps: &mut self.unwind_stamps,
                 reclaim_locals: HashSet::new(),
                 reclaim_flow_sites: HashSet::new(),
+                is_async: false,
             }
         }
     }

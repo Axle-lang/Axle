@@ -91,11 +91,18 @@ mod returns_fresh;
 mod terminates;
 mod walker_ops;
 
+/// Re-exported for `hir_passes::async_lowering`: the exact node-id
+/// predicate `stamp_throwing_calls` uses to key `call_site_unwind_cleanups`,
+/// needed there to scope a later rewrite of that side table to one
+/// function's own entries (see `walker_ops::collect_throwing_site_ids`).
+pub(crate) use walker_ops::collect_throwing_site_ids;
+
 use std::collections::{HashMap, HashSet};
 
 use collectors::{
-    collect_exit_escaping_locals, collect_explicit_freed, collect_locals, collect_moved_out,
-    collect_owning_enums, collect_transition_consumed, PlaceRoot,
+    collect_exit_escaping_locals, collect_explicit_freed, collect_explicit_handle_closes,
+    collect_locals, collect_moved_out, collect_owning_enums, collect_transition_consumed,
+    PlaceRoot,
 };
 
 use crate::hir_analyses::alloc_routing::{classify_array_buffer_init, ArrayBufferDrop};
@@ -108,7 +115,8 @@ use axle_hir::visitor::{HirStmtRewrite, HirVisit};
 use axle_hir::NodeBuilder;
 use axle_hir::{
     ArraySize, FunctionId, HirBlock, HirExpr, HirFunction, HirFunctionKind, HirNodeId, HirProgram,
-    HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, TypeId, TypeIndices,
+    HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, MethodId, NodeIdAllocator, TypeId,
+    TypeIndices,
 };
 
 /// The environment-teardown layout a caller's `DropClosureEnv` needs: the
@@ -310,6 +318,17 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // heap — read it here (a disjoint field from the `&mut program.functions`
     // loop below) so their destructors are elided.
     let dtor_elided_containers = &program.dtor_elided_containers;
+    // The `close` teardown FunctionId of every handle class — read here
+    // (a disjoint field from the `&mut program.functions` loop below) so a
+    // handle local's scope-exit `CloseStdlibHandle` carries the resolved id.
+    let handle_teardowns = &program.stdlib_handle_teardowns;
+    // The `(class, method)` identity of every handle class's `close`,
+    // resolved once here from `stdlib_handle_teardowns` (a `TypeId → close
+    // FunctionId` map). A user's explicit `h.close()` is a `Method` call, not
+    // a `HirStmtKind::Free`, so `collect_explicit_freed` cannot see it; this
+    // set lets `collect_explicit_handle_closes` mark the receiver so the
+    // scope-exit auto-close is skipped and the handle is `close`d once.
+    let handle_teardown_methods = resolve_handle_teardown_methods(program);
     let tables = ProgramTables {
         destructors: &destructors,
         owning_enums: &owning_enums,
@@ -317,6 +336,8 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         returns_owned_fresh: &returns_owned_fresh,
         returns_owned_closure: &returns_owned_closure,
         dtor_elided_containers,
+        handle_teardowns,
+        handle_teardown_methods: &handle_teardown_methods,
     };
     // Per-call-site owned-local cleanup snapshots, collected across the
     // function loop and handed to the program once the (mutable) loop
@@ -358,6 +379,40 @@ struct ProgramTables<'a> {
     /// was fully promoted off the heap (`hir_passes::escape::owned_stack`);
     /// its destructor is elided.
     dtor_elided_containers: &'a HashSet<(FunctionId, LocalId)>,
+    /// Per handle-class `TypeId` → its native `close` teardown `FunctionId`
+    /// ([`HirProgram::stdlib_handle_teardowns`]). Gates the scope-exit
+    /// `CloseStdlibHandle` a handle local receives.
+    handle_teardowns: &'a HashMap<TypeId, FunctionId>,
+    /// The `(class, method)` identity of every handle class's `close`
+    /// teardown, resolved from [`Self::handle_teardowns`]. Lets
+    /// `collect_explicit_handle_closes` recognise a user's `h.close()`
+    /// method call so the receiver skips its scope-exit auto-close.
+    handle_teardown_methods: &'a HashSet<(TypeId, MethodId)>,
+}
+
+/// Resolve each handle class's `close` teardown `FunctionId`
+/// ([`HirProgram::stdlib_handle_teardowns`]) to its `(class, MethodId)`
+/// identity by locating the method slot that holds that id
+/// (`MethodId.0` indexes `HirTypeDef::Class.methods` directly). A handle
+/// class carries its `close` as a method, so a user-written `h.close()`
+/// surfaces as `HirCallTarget::Method`; this set is what makes that call
+/// recognisable to `collect_explicit_handle_closes`.
+fn resolve_handle_teardown_methods(program: &HirProgram) -> HashSet<(TypeId, MethodId)> {
+    program
+        .stdlib_handle_teardowns
+        .iter()
+        .filter_map(|(&class, &close_fid)| {
+            // Indexed lookup (`MethodId.0` indexes `Class.methods`; `types`
+            // is `TypeId`-indexed) — the fallible form the panicking
+            // `type_def` would abort on for a synthetic class id.
+            let (_, def) = program.types.get(class.0 as usize)?;
+            let HirTypeDef::Class { methods, .. } = def else {
+                return None;
+            };
+            let idx = methods.iter().position(|&fid| fid == close_fid)?;
+            Some((class, MethodId::new(idx as u32)))
+        })
+        .collect()
 }
 
 fn rewrite_function(
@@ -387,6 +442,8 @@ fn rewrite_function(
         owned_array_locals: HashSet::new(),
         field_aliases: HashMap::new(),
         owned_weak_locals: HashSet::new(),
+        owned_handle_locals: HashSet::new(),
+        handle_teardowns: tables.handle_teardowns,
         destructors: tables.destructors,
         owning_enums: tables.owning_enums,
         owned_enum_locals: HashSet::new(),
@@ -397,7 +454,18 @@ fn rewrite_function(
         minter: LocalMinter::for_function(f),
         transition_consumed: collect_transition_consumed(&f.body),
         moved_out: collect_moved_out(&f.body, tables.facts),
-        explicit_freed: collect_explicit_freed(&f.body),
+        // A handle the user `close()`s by hand has already surrendered its
+        // registry slot; fold those locals into `explicit_freed` so the
+        // handle-declaration gate skips its redundant scope-exit auto-close
+        // (a second `handles::release` on the same `i64` is a double-free).
+        explicit_freed: {
+            let mut freed = collect_explicit_freed(&f.body);
+            freed.extend(collect_explicit_handle_closes(
+                &f.body,
+                tables.handle_teardown_methods,
+            ));
+            freed
+        },
         array_drops: HashMap::new(),
         owned_closure_env_locals: HashSet::new(),
         owned_closure_env_drops: HashMap::new(),
@@ -407,6 +475,7 @@ fn rewrite_function(
         unwind_stamps,
         reclaim_locals: local_reclaim::eligible_reassigned_locals(f, tables.facts),
         reclaim_flow_sites: local_reclaim::flow_extra_sites(f, tables.facts),
+        is_async: f.is_async,
     };
     walker.rewrite_block(&mut f.body);
     // Register any return-value temps minted during the walk so codegen
@@ -478,6 +547,21 @@ pub(super) struct Walker<'a> {
     /// local via `peel_to_local`, the single notion both the declaration
     /// alias and the reassignment defuse consult.
     pub(super) owned_weak_locals: HashSet<LocalId>,
+    /// Handle-class locals (`HirType::User(id)`, `id` a key of
+    /// [`Self::handle_teardowns`]) registered for a single scope-exit
+    /// `CloseStdlibHandle`. A handle is a shared scalar `i64`, so — exactly
+    /// like [`Self::owned_weak_locals`] — the collapse is keyed on the
+    /// backing local via `peel_to_local`: `let m2 = m` reuses `m`'s teardown
+    /// (no second `close`), and a reassignment `m = other` between two handle
+    /// owners drops `m`'s teardown, so the shared handle is `close`d exactly
+    /// once (a second `handles::release` on the same `i64` is a double-free).
+    pub(super) owned_handle_locals: HashSet<LocalId>,
+    /// Per handle-class `TypeId` → its native `close` teardown `FunctionId`.
+    /// A `let` of a handle class in this map registers a scope-exit
+    /// `CloseStdlibHandle`; one absent from it is left un-closed (a leak,
+    /// never a double-free). The resolved id is copied onto the emitted
+    /// statement so codegen needs no second lookup.
+    pub(super) handle_teardowns: &'a HashMap<TypeId, FunctionId>,
     /// Class `TypeId`s that own a user destructor. Read at array
     /// cleanup classification time to decide between
     /// `RefcountDec` (for `Shared<U>` elements) and
@@ -572,6 +656,17 @@ pub(super) struct Walker<'a> {
     /// ([`local_reclaim::flow_extra_sites`], solved with the kernel
     /// `forward_dataflow`). Reclaimed like a floor local, keyed per store.
     pub(super) reclaim_flow_sites: HashSet<HirNodeId>,
+    /// `true` while rewriting an `async fn`. `hir_passes::escape`'s
+    /// stack/arena promotion is skipped for the *whole body* of such a
+    /// function (a promotion would die at every suspend-return — see
+    /// `escape::promote_stack_allocations`), so a `new T()` that would
+    /// normally become a non-escaping `StackAlloc` stays a plain `HeapAlloc`
+    /// here regardless of whether it truly escapes. Outside an async body
+    /// that same shape *does* mean "escaped, some other owner frees it"
+    /// (escape always runs there), so this flag is what lets
+    /// `register_owned_object_cleanup` tell the two situations apart instead
+    /// of reading every un-promoted `HeapAlloc` as escaped and leaking it.
+    pub(super) is_async: bool,
 }
 
 impl NodeBuilder for Walker<'_> {
@@ -1202,6 +1297,190 @@ mod tests {
         );
     }
 
+    /// A stdlib handle-class type (`HirType::User`); `TypeId(5)` is
+    /// registered as a handle class with a `close` teardown in the tests
+    /// below, so a `let` of it collapses aliases onto a single owner.
+    fn handle_ty() -> HirType {
+        HirType::User(TypeId::new(5))
+    }
+
+    fn handle_decl(local_id: u32, init: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(local_id),
+                name: format!("h{local_id}"),
+                ty: handle_ty(),
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    fn handle_local_expr(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            handle_ty(),
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn handle_hir_local(id: u32) -> HirLocal {
+        HirLocal {
+            id: LocalId::new(id),
+            name: format!("h{id}"),
+            ty: handle_ty(),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    fn count_close_handles(block: &HirBlock) -> usize {
+        block
+            .stmts
+            .iter()
+            .filter(|s| matches!(s.kind, HirStmtKind::CloseStdlibHandle { .. }))
+            .count()
+    }
+
+    /// Register `TypeId(5)` as a handle class with a `close` teardown so the
+    /// handle branch of `handle_variable_decl` fires for `handle_ty()` locals.
+    fn prog_with_handle_class(f: HirFunction) -> HirProgram {
+        let mut prog = HirProgram::new();
+        prog.add_stdlib_handle_class(TypeId::new(5));
+        prog.add_stdlib_handle_teardown(TypeId::new(5), FunctionId::new(0));
+        prog.push_function(f);
+        prog
+    }
+
+    /// `let h1 = h0;` between two handle-class locals emits exactly one
+    /// `CloseStdlibHandle` — a handle is a shared scalar `i64` registry
+    /// index, so a per-alias `close` would release the same slot twice
+    /// (`handles::release` = `Box::from_raw`, a double-free). `h1`'s init is
+    /// a bare `Local` read of the already-owned `h0`, so `peel_to_local`
+    /// recognises the alias and registers no second teardown. Guards the
+    /// B4 handle-alias double-free (the SIGSEGV family).
+    #[test]
+    fn test_handle_declaration_alias_closed_once() {
+        // `h0` init reads a non-owned local (id 9) so `h0` is registered;
+        // `h1` aliases `h0`.
+        let h0_decl = handle_decl(0, handle_local_expr(9));
+        let h1_decl = handle_decl(1, handle_local_expr(0));
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![h0_decl, h1_decl], sp()),
+            locals: vec![
+                handle_hir_local(0),
+                handle_hir_local(1),
+                handle_hir_local(9),
+            ],
+            span: sp(),
+            ..Default::default()
+        };
+        let mut prog = prog_with_handle_class(f);
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_close_handles(&prog.functions[0].body),
+            1,
+            "a declaration-aliased handle must be closed exactly once, not once per alias"
+        );
+    }
+
+    /// A three-deep chain `let h1 = h0; let h2 = h1;` still collapses to a
+    /// single `CloseStdlibHandle`: every alias claims the backing slot, so
+    /// the chain never re-registers a second close however long it grows.
+    #[test]
+    fn test_handle_alias_chain_closed_once() {
+        let h0_decl = handle_decl(0, handle_local_expr(9));
+        let h1_decl = handle_decl(1, handle_local_expr(0));
+        let h2_decl = handle_decl(2, handle_local_expr(1));
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![h0_decl, h1_decl, h2_decl], sp()),
+            locals: vec![
+                handle_hir_local(0),
+                handle_hir_local(1),
+                handle_hir_local(2),
+                handle_hir_local(9),
+            ],
+            span: sp(),
+            ..Default::default()
+        };
+        let mut prog = prog_with_handle_class(f);
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_close_handles(&prog.functions[0].body),
+            1,
+            "an aliasing chain of handle locals must collapse to one close"
+        );
+    }
+
+    /// Two distinct handles each get their own `CloseStdlibHandle` — the
+    /// collapse must not over-merge unrelated registry slots.
+    #[test]
+    fn test_handle_distinct_slots_each_closed() {
+        let h0_decl = handle_decl(0, handle_local_expr(8));
+        let h1_decl = handle_decl(1, handle_local_expr(9));
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![h0_decl, h1_decl], sp()),
+            locals: vec![
+                handle_hir_local(0),
+                handle_hir_local(1),
+                handle_hir_local(8),
+                handle_hir_local(9),
+            ],
+            span: sp(),
+            ..Default::default()
+        };
+        let mut prog = prog_with_handle_class(f);
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_close_handles(&prog.functions[0].body),
+            2,
+            "two distinct handles must each be closed once"
+        );
+    }
+
+    /// A handle class with NO registered `close` teardown is never
+    /// auto-closed (a leak, the memory-safe direction) — no
+    /// `CloseStdlibHandle` is emitted, so a naive per-local teardown can
+    /// never double-free it.
+    #[test]
+    fn test_handle_without_teardown_is_not_closed() {
+        let h0_decl = handle_decl(0, handle_local_expr(9));
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![h0_decl], sp()),
+            locals: vec![handle_hir_local(0), handle_hir_local(9)],
+            span: sp(),
+            ..Default::default()
+        };
+        // Register the class as a handle class but with NO teardown.
+        let mut prog = HirProgram::new();
+        prog.add_stdlib_handle_class(TypeId::new(5));
+        prog.push_function(f);
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_close_handles(&prog.functions[0].body),
+            0,
+            "a handle class with no close teardown must not be auto-closed"
+        );
+    }
+
     fn box_owned_ty() -> HirType {
         HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))))
     }
@@ -1272,6 +1551,133 @@ mod tests {
         assert!(
             !prog.functions[0].returns_fresh_alloc,
             "a move-through return must not be stamped returns_fresh_alloc"
+        );
+    }
+
+    /// A bare `new T()` local inside an `async fn` never got scope-exit
+    /// cleanup registered before the `is_async` branch in
+    /// `register_owned_object_cleanup`: escape's
+    /// `promote_stack_allocations` skips the whole body of an `is_async`
+    /// function (a promotion would die at every suspend-return), so the
+    /// local NEVER becomes `StackAlloc` — the shape
+    /// `register_owned_object_cleanup` otherwise reads as "already
+    /// escaped, some other owner frees it" (true only when escape's
+    /// promotion actually ran). Proves the async-body branch closes that
+    /// gap: the fall-through gets a `DropOwnedObject`.
+    #[test]
+    fn test_async_fn_bare_heap_alloc_registers_scope_exit_cleanup() {
+        let alloc = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            box_owned_ty(),
+            HirExprKind::HeapAlloc(HirAllocation {
+                ty: TypeId::new(1),
+                args: vec![],
+                strategy: HirAllocStrategy::default(),
+            }),
+        );
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "r".into(),
+                ty: box_owned_ty(),
+                init: Some(alloc),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            is_async: true,
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![decl], sp()),
+            locals: vec![HirLocal {
+                id: LocalId::new(0),
+                name: "r".into(),
+                ty: box_owned_ty(),
+                span: sp(),
+                ..Default::default()
+            }],
+            span: sp(),
+            ..Default::default()
+        };
+        let mut prog = HirProgram::new();
+        prog.push_function(f);
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        let has_drop = prog.functions[0]
+            .body
+            .stmts
+            .iter()
+            .any(|s| matches!(s.kind, HirStmtKind::DropOwnedObject { .. }));
+        assert!(
+            has_drop,
+            "an async fn's bare `new T()` local must get a scope-exit \
+             DropOwnedObject, not silently leak: {:?}",
+            prog.functions[0].body.stmts
+        );
+    }
+
+    /// The same shape OUTSIDE an async fn must NOT be registered by the
+    /// new `is_async` branch (this unit test bypasses real escape
+    /// analysis, so it isolates that one branch's gate): a non-async
+    /// body's escape pass always runs in the real pipeline, so a
+    /// `HeapAlloc` surviving to here already means genuinely escaped —
+    /// registering it too would double-free under its real new owner.
+    #[test]
+    fn test_sync_fn_bare_heap_alloc_gets_no_cleanup_from_the_async_branch() {
+        let alloc = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            box_owned_ty(),
+            HirExprKind::HeapAlloc(HirAllocation {
+                ty: TypeId::new(1),
+                args: vec![],
+                strategy: HirAllocStrategy::default(),
+            }),
+        );
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "r".into(),
+                ty: box_owned_ty(),
+                init: Some(alloc),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            is_async: false,
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![decl], sp()),
+            locals: vec![HirLocal {
+                id: LocalId::new(0),
+                name: "r".into(),
+                ty: box_owned_ty(),
+                span: sp(),
+                ..Default::default()
+            }],
+            span: sp(),
+            ..Default::default()
+        };
+        let mut prog = HirProgram::new();
+        prog.push_function(f);
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        let has_drop = prog.functions[0]
+            .body
+            .stmts
+            .iter()
+            .any(|s| matches!(s.kind, HirStmtKind::DropOwnedObject { .. }));
+        assert!(
+            !has_drop,
+            "a plain (non-async) surviving HeapAlloc is presumed escaped \
+             by every branch except the is_async one; it must stay \
+             unregistered here: {:?}",
+            prog.functions[0].body.stmts
         );
     }
 }

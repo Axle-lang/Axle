@@ -24,8 +24,8 @@ use axle_hir::naming::ASYNC_STATE_FIELD_INDEX;
 use axle_hir::NodeBuilder;
 use axle_hir::{
     AwaitRuntime, CmpOp, HirAssignExpr, HirAwait, HirBlock, HirCmpBinary, HirExpr, HirExprKind,
-    HirIfStmt, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirUnaryExpr, HirWhileStmt,
-    NodeIdAllocator, UnaryOp,
+    HirIfStmt, HirLValue, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirUnaryExpr,
+    HirWhileStmt, NodeIdAllocator, UnaryOp,
 };
 use axle_sema_kernel::graph::cfg::CfgGraph;
 
@@ -172,8 +172,8 @@ impl<'a> Segmenter<'a> {
     fn lower_stmts(&mut self, stmts: Vec<HirStmt>, mut cur: usize, exit: Exit) -> usize {
         for stmt in stmts {
             match try_extract_suspension(stmt) {
-                Ok((slot_assign, fut)) => {
-                    cur = self.emit_suspension(cur, slot_assign, fut);
+                Ok((slot_assign, await_id, fut)) => {
+                    cur = self.emit_suspension(cur, slot_assign, await_id, fut);
                 }
                 Err(stmt) if stmt_contains_await(&stmt) => {
                     cur = self.lower_compound(*stmt, cur);
@@ -193,10 +193,16 @@ impl<'a> Segmenter<'a> {
     /// `frame.<slot> = await <fut>` → pend store + state store +
     /// suspend return in `cur`; the re-entry await lands in a fresh
     /// arm, which becomes the current one.
+    ///
+    /// `await_id` is the pre-segmentation `Await`'s own node id
+    /// (`extract::try_extract_suspension`) — the key a stamped unwind
+    /// cleanup may be filed under; re-keyed below onto the fresh re-entry
+    /// `Await` codegen actually queries.
     fn emit_suspension(
         &mut self,
         cur: usize,
         slot_assign: Option<HirLValue>,
+        await_id: HirNodeId,
         fut: HirExpr,
     ) -> usize {
         let span = self.span;
@@ -287,6 +293,14 @@ impl<'a> Segmenter<'a> {
                 runtime,
             }),
         );
+        // Re-key the unwind-cleanup snapshot (already rewritten onto frame
+        // fields by `rewrite::rewrite_unwind_cleanups`) onto this re-entry
+        // node — the one codegen's post-call unwind check queries.
+        if let Some(stmts) = self.program.call_site_unwind_cleanups.remove(&await_id) {
+            self.program
+                .call_site_unwind_cleanups
+                .insert(awaited.id, stmts);
+        }
         let reentry = match slot_assign {
             Some(target) => HirStmt::new(
                 HirStmtKind::Expression(self.build_expr(
@@ -371,18 +385,12 @@ impl<'a> Segmenter<'a> {
             if body.is_empty() {
                 // Only scratch arms (drained into an inline block) are
                 // legitimately empty; a transition target is always filled.
-                // Skipping a *targeted* empty arm would drop a reachable
-                // `__state == k` and livelock the machine — a segmenter drift
-                // (compiler bug) reported as a diagnostic in every build,
-                // never silently dropped in release. The check is evaluated
-                // for *every* empty arm — including the highest-index one, the
-                // first the reversed walk visits, where `chain` is still `None`
-                // — because that is exactly the transition target the machine
-                // would drop; gating it behind `chain.is_some()` left the last
-                // arm unchecked. The `continue` that skips a legitimately empty
-                // scratch arm stays conditioned on an existing chain, so the
-                // innermost arm still falls through to build the terminal
-                // `else { return }`.
+                // Checked for EVERY empty arm, including the highest-index
+                // one the reversed walk visits first (`chain` still `None`)
+                // — gating this behind `chain.is_some()` would leave that
+                // arm's drop undetected. The `continue` below stays
+                // conditioned on an existing chain, so the innermost arm
+                // still falls through to the terminal `else { return }`.
                 if !self.graph.preds()[k].is_empty() {
                     self.errors.push(SemanticError::pass_schedule_invalid(
                         "async_lowering: a state-transition target arm was left empty",
@@ -396,13 +404,10 @@ impl<'a> Segmenter<'a> {
             let cond = self.state_eq(k as i64, span);
             let else_arm = match chain.take() {
                 Some(s) => Some(axle_hir::HirElse::ElseIf(Box::new(s))),
-                // Innermost arm: `__state` is always one of the enumerated arm
-                // indices, so an unmatched value is a compiler bug. Terminate
-                // with a neutral `return` instead of falling through to the
-                // `while(true)` header — that empty back-edge is a dead
-                // infinite loop, and it also blocks LLVM from proving the
-                // resume function terminates. Consistent with the all-arms-empty
-                // guard-rail below.
+                // Innermost arm: `__state` is always one of the enumerated
+                // indices, so terminate with a neutral `return` rather than
+                // fall through to the `while(true)` header — a dead back-edge
+                // LLVM could not otherwise prove terminates.
                 None => Some(axle_hir::HirElse::Block(HirBlock::new(
                     vec![return_none(span)],
                     span,
@@ -697,5 +702,44 @@ mod tests {
             "an out-of-range edge is reported: {errors:?}"
         );
         assert_eq!(errors[0].code, crate::error::ErrorCode::E0001);
+    }
+
+    /// `emit_suspension` must re-key a `call_site_unwind_cleanups` snapshot
+    /// from the pre-segmentation `await`'s node id onto the freshly minted
+    /// re-entry `Await` — the node codegen's post-call unwind check
+    /// actually queries once the machine is built. `await_stmt` builds its
+    /// inner `Await` at `node()` (`HirNodeId::new(0)`), so a stamp planted
+    /// under that key must be GONE afterward, re-keyed onto whatever fresh
+    /// id the re-entry `Await` got — never left orphaned under the old key
+    /// (which would silently drop the cleanup) and never duplicated under
+    /// both (which would double-free were codegen ever to consult the old
+    /// key by accident). Locks the re-keying half of the "owned local
+    /// across a suspension leaks on every path" fix.
+    #[test]
+    fn test_emit_suspension_rekeys_unwind_cleanup_onto_the_reentry_await() {
+        let mut program = bare_async_program();
+        let mut layout = frame::build_for(&mut program, 0, sp());
+        let mut ids = NodeIdAllocator::new(0);
+        let mut errors = Vec::new();
+
+        let stale_key = HirNodeId::new(0);
+        program
+            .call_site_unwind_cleanups
+            .insert(stale_key, vec![HirStmt::new(HirStmtKind::Break, sp())]);
+
+        let mut seg = Segmenter::new(&mut layout, &mut program, &mut ids, sp(), &mut errors);
+        let stmts = vec![await_stmt(0, 1)];
+        let _ = seg.lower_stmts(stmts, 0, Exit::FunctionEnd);
+
+        assert!(
+            !program.call_site_unwind_cleanups.contains_key(&stale_key),
+            "the pre-segmentation await's stamp must not survive under the old key"
+        );
+        assert_eq!(
+            program.call_site_unwind_cleanups.len(),
+            1,
+            "exactly one entry survives, re-keyed onto the re-entry Await — \
+             neither dropped nor duplicated"
+        );
     }
 }

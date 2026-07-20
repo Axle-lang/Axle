@@ -62,13 +62,24 @@ fn returns_only_fresh_owned(f: &HirFunction) -> bool {
 }
 
 /// `true` when `e` is a freshly-allocated owned object: a `new T()`
-/// (`HeapAlloc`), or a local whose origin is one. A `self` / parameter /
-/// field / any other shape is an alias or a derived value — not fresh.
+/// (`HeapAlloc`), or a local whose origin is one **and which is never
+/// reassigned**. A `self` / parameter / field / any other shape is an alias
+/// or a derived value — not fresh.
+///
+/// The reassignment guard is load-bearing for soundness: a local reassigned
+/// after its `let`-init (`let m = new T(); …; m = other; return m;`) no longer
+/// provably holds the fresh allocation its origin records — `other` may be an
+/// aliased parameter / borrow the caller still owns. Trusting the stale origin
+/// would stamp the function fresh, and drop-insertion would free the caller's
+/// `let x = f()` binding at scope exit → a double-free. Treating a reassigned
+/// local as not-fresh keeps the failure on the safe side (a leak).
 fn is_fresh_owned(e: &HirExpr, origins: &OriginMap) -> bool {
     match &e.kind {
         HirExprKind::HeapAlloc(_) => true,
         HirExprKind::Cast(c) => is_fresh_owned(&c.expr, origins),
-        HirExprKind::Local(id) => origins.lookup_local(id.0).is_some(),
+        HirExprKind::Local(id) => {
+            origins.lookup_local(id.0).is_some() && !origins.local_is_reassigned(id.0)
+        }
         _ => false,
     }
 }
@@ -94,10 +105,11 @@ impl HirVisit for FreshReturnVisitor<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAllocation, HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirNodeId,
-        HirStmt, HirStmtKind, ParamId, TypeId,
+        FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunctionKind,
+        HirLValue, HirNodeId, HirStmt, HirStmtKind, HirVariableDecl, LocalId, ParamId, TypeId,
     };
 
     fn sp() -> Span {
@@ -106,6 +118,49 @@ mod tests {
 
     fn box_ty() -> HirType {
         HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))))
+    }
+
+    /// `let l<id> = <init>;` binding a mutable owned local.
+    fn let_decl(id: u32, init: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(id),
+                name: format!("l{id}"),
+                ty: box_ty(),
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    /// `l<id> = <value>;` reassignment of a local slot.
+    fn reassign(id: u32, value: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                box_ty(),
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(id)),
+                    value: Box::new(value),
+                }),
+            )),
+            sp(),
+        )
+    }
+
+    /// `return l<id>;`
+    fn return_local(id: u32) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                box_ty(),
+                HirExprKind::Local(LocalId::new(id)),
+            ))),
+            sp(),
+        )
     }
 
     /// `new Box()` as a `HeapAlloc` expression — a fresh owned object.
@@ -183,6 +238,31 @@ mod tests {
     #[test]
     fn test_returns_fresh_no_return_is_not_fresh() {
         let f = owned_fn(vec![]);
+        assert!(!returns_only_fresh_owned(&f));
+    }
+
+    /// `let m = new Box(); return m;` — the returned local's origin is a
+    /// fresh `HeapAlloc` and it is never reassigned, so the function is
+    /// "returns only fresh owned". This is the positive control for the
+    /// reassignment guard below.
+    #[test]
+    fn test_returns_fresh_return_unreassigned_local_is_fresh() {
+        let f = owned_fn(vec![let_decl(0, heap_alloc()), return_local(0)]);
+        assert!(returns_only_fresh_owned(&f));
+    }
+
+    /// `let m = new Box(); m = p; return m;` — the returned local was
+    /// reassigned from a parameter alias after its fresh `let`-init, so its
+    /// origin no longer proves freshness. Trusting the stale origin would
+    /// stamp the function fresh and let drop-insertion double-free the
+    /// caller's binding; the reassignment guard must classify it NOT fresh.
+    #[test]
+    fn test_returns_fresh_return_reassigned_local_is_not_fresh() {
+        let f = owned_fn(vec![
+            let_decl(0, heap_alloc()),
+            reassign(0, param_read()),
+            return_local(0),
+        ]);
         assert!(!returns_only_fresh_owned(&f));
     }
 
