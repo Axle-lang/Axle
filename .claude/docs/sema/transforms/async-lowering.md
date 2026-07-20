@@ -56,11 +56,25 @@ spawn-of-async, E0725 arena-in-async, E0726 async-fn-no-suspension).
    (expressions AND assignment lvalues) becomes a frame field access
    through the sole `__frame` parameter; `let x = init` becomes a
    field store; every `return e` is prefixed with the
-   `__state = ASYNC_STATE_DONE` store.
+   `__state = ASYNC_STATE_DONE` store. Immediately after,
+   `rewrite::rewrite_unwind_cleanups` applies the SAME rewrite to this
+   function's own entries of `HirProgram::call_site_unwind_cleanups` — the
+   per-throwing-site cleanup snapshots `drop_insertion::stamp_throwing_calls`
+   took on the pre-lowering body, still holding raw `Local` / `Param` reads.
+   Scoped to the node ids `drop_insertion::collect_throwing_site_ids` finds
+   in THIS function's body: `LocalId` is scoped per function
+   (`LocalMinter::for_function` restarts every counter at 0), so sweeping
+   the whole program-wide table against one frame's layout could
+   misidentify an unrelated function's `LocalId(0)` as its own.
 4. **`segments`** — split the stream at suspensions and assemble
    `while(true) { if (__state == k) {arm k} else if … }`:
    - suspension: `frame.__pend_j = <fut>; __state = next; return;`
-     (the bare return emits `ret i64 0` via the effective-type zero);
+     (the bare return emits `ret i64 0` via the effective-type zero); the
+     pre-lowering `await`'s own node id may key an entry in
+     `call_site_unwind_cleanups` (drop_insertion's throwing-site stamp) —
+     `emit_suspension` re-keys that entry onto the freshly-minted re-entry
+     `Await` below, the node codegen's post-await unwind check actually
+     queries;
    - re-entry arm: a **guard** first —
      `if (!is_done(frame.__pend_j)) { return; }`
      (`HirExprKind::FutureIsDone` → `axle_future_is_done`, a

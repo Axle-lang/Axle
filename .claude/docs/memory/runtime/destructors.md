@@ -188,6 +188,18 @@ the normal-path decs for those same locals are never also reached, and
 the set it re-emits is disjoint from the defer / synchronized / FFI-string
 / arena cleanups handled separately on the same edge.
 
+When the throwing site is a suspension **inside an `async fn`'s own
+machine**, the snapshot needs one more step: `drop_insertion` stamped it
+against the pre-lowering body (raw `Local` / `Param` reads, keyed by the
+pre-segmentation `await`'s node id), but `async_lowering` promotes every
+local onto the frame and the segmenter mints a brand-new re-entry `Await`
+node for the very id codegen ends up querying. `async_lowering::rewrite`
+rewrites those statements onto frame fields and re-keys the entry onto the
+re-entry node — see
+[`../../sema/transforms/async-lowering.md`](../../sema/transforms/async-lowering.md).
+Without both halves the cleanup is either silently orphaned (a leak) or run
+against a stale `LocalId` (a UAF) once the machine resumes.
+
 ## See also
 
 - [`allocator-routing.md`](allocator-routing.md) — `lower_alloc` + invoke_ctor

@@ -130,18 +130,33 @@ On completion, exception or cancel, the scheduler calls
 back to `frame_pool`. This is the SSOT for frame cleanup — it runs on every
 exit path so a string built inside an `async fn` is never leaked.
 
+A heap-owned class local live across a suspension is now freed correctly on
+BOTH the nominal completion path and the throw/unwind path — closed by two
+fixes: `drop_insertion::handle_decl::register_owned_object_cleanup` now
+registers a scope-exit cleanup for a bare `new T()` that stayed `HeapAlloc`
+inside an `is_async` body (escape's stack-promotion, whose absence that
+shape would normally signal as "already escaped", never runs there at all —
+see [`../../sema/transforms/async-lowering.md`](../../sema/transforms/async-lowering.md)),
+and `async_lowering::rewrite::rewrite_unwind_cleanups` +
+`segments::emit_suspension`'s re-key close the matching gap on the stamped
+`call_site_unwind_cleanups` snapshot the throw path re-runs. Guards:
+`tests/samples/compile_pass/memory/owned_local_freed_across_async_completion.axle`
+and `owned_local_freed_on_async_internal_unwind.axle`.
+
 **Known limitation — heap-owned frame local leaks on mid-suspend cancel.**
 The frame teardown descriptor (`async_owned_string_fields`, stamped by
 `async_lowering::frame`) enumerates only the frame's **FFI-string** fields.
 A heap-owned class or array local hoisted onto the frame and live across an
-`await` therefore leaks when the future is cancelled (`axle_future_cancel`,
-e.g. after a `.timeout(ms)` deadline): the frame is a headerless `Struct`
-with no synthesised destructor, and the state-machine arms' drop statements
-never run on a mid-suspend cancel. Normal completion is unaffected (the
-arms' drops run). Closing it needs either a teardown list generalised to
-every heap-owned frame field or an `async_check` gate rejecting such a local
-live across a suspension (which needs a liveness-across-await analysis);
-tracked in [`../../roadmap/remaining.md`](../../roadmap/remaining.md).
+`await` still leaks when the future is cancelled (`axle_future_cancel`, e.g.
+after a `.timeout(ms)` deadline): the frame is a headerless `Struct` with no
+synthesised destructor, and the state-machine arms' drop statements — the
+mechanism the paragraph above fixed for completion and throw — never run at
+all on a mid-suspend cancel (the machine never reaches them). Closing it
+needs either a teardown list generalised to every heap-owned frame field
+(codegen + runtime, `coro_create.rs` / `teardown_coro_frame`) or an
+`async_check` gate rejecting such a local live across a suspension (which
+needs a liveness-across-await analysis); tracked in
+[`../../roadmap/remaining.md`](../../roadmap/remaining.md).
 
 ---
 

@@ -101,7 +101,46 @@ All four are auto-imported via `[builtin_classes]` in `prelude.toml`.
 | `parse(s)` (`"true"` / `"false"`, case-insensitive) | `(string) : bool` | `ParseException` |
 | `toString(v)` | `(bool) : string` | — |
 
-> ❌ Missing: `Float` (f32) / `Char` wrappers (FFI ABI gaps).
+### `class Float`
+
+The `f32` sibling of `F64` — parsing/formatting round-trip through the
+`f64` primitives (narrowing/widening between `f32` and `f64` is a
+lossless-both-ways `as` cast), the special constants are materialised
+from their exact 32-bit patterns via `__f32FromBits`.
+
+| Method | Signature | Throws |
+|---|---|---|
+| `parse(s)` | `(string) : f32` | `ParseException` |
+| `toString(v)` / `isNaN(v)` / `isInfinite(v)` / `isFinite(v)` | `(f32) : string`/`bool` | — |
+| `min` (smallest positive normal) / `max` (largest finite) / `positiveInfinity` / `negativeInfinity` / `notANumber` | `() : f32` | — |
+
+### `class Char`
+
+Bridges `char` (a real 32-bit Unicode scalar value) and the plain
+`i32` codepoint form `string`'s per-character surface (`charAt` /
+`appendChar`) already uses. `toI32`/`fromI32` are a same-width
+pointer-reinterpret (`char` and `i32` are both 4-byte stack slots, and
+a `char`'s storage representation *is* its codepoint — not a lossy
+bit-pattern trick like the IEEE special constants above); every other
+method composes on the existing Unicode-aware `string` primitives
+(case fold, blank test) instead of re-implementing classification.
+
+| Method | Signature | Throws |
+|---|---|---|
+| `toI32(c)` / `fromI32(cp)` | `(char) : i32` / `(i32) : char` | — / `IllegalArgumentException` (invalid scalar value) |
+| `parse(s)` (`s` must hold exactly one character) | `(string) : char` | `ParseException` |
+| `toString(c)` | `(char) : string` | — |
+| `min` (`U+0000`) / `max` (`U+10FFFF`) | `() : char` | — |
+| `isDigit(c)` (ASCII `'0'..'9'`) / `isWhitespace(c)` (Unicode, via `string.isBlank()`) | `(char) : bool` | — |
+| `toUpperCase(c)` / `toLowerCase(c)` (Unicode fold; unchanged when the fold changes the character count, e.g. German `ß`) | `(char) : char` | — |
+
+Both `Float` and `Char` are pure Axle (`axle/text/boxing.axle`), no
+native shim — the "FFI ABI gaps" that previously blocked them turned
+out not to require a compiler-side `char`/`i32` or `f32` FFI boundary
+at all: `f32` already lowers to a real LLVM type with existing
+`as`-cast support, and the `char`↔`i32` bridge is the same
+pointer-reinterpret idiom `F64`'s bit-pattern constants already use
+(no dedicated `char`/`i32` cast rule needed in sema).
 
 ## `std/text/regex`
 
@@ -140,7 +179,9 @@ RFC 4180 single-row parser.
 
 ## `std/text/json`
 
-Recursive-descent validate + escape helpers (no `serde_json` dep).
+Recursive-descent validate + escape helpers, pure Axle (byte indexing,
+no allocation, no FFI) except `jsonF64ToString` — that one stays native
+for exact IEEE-754 shortest round-trip formatting (NaN/∞ → `null`).
 
 | fn | sig |
 |---|---|
