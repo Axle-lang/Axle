@@ -1,6 +1,6 @@
 # Runtime attrs — catalog for runtime fns
 
-`hir_codegen/optimization/attrs/runtime_attrs.rs` — keyed table of pre-defined LLVM attributes for each runtime fn declaration. The table is internal; callers reach it through two entry points: `apply(ctx, symbol, fn_val)` (invoked by `ProgramCodegen::declare_runtime_fn` at declaration time, stamps the full catalog set) and `apply_if_readonly_query(ctx, symbol, fn_val)` (stamps the catalog set onto a native `@link_name` FFI declaration **only** when its row is `memory: Some(MemoryEffect::ReadOnly)` — a pure reader like `axle_string_byte_len` carries none of the allocation-shaping columns, so this lifts the read-purity summary onto the binding without touching the allocator/mutating rows whose `allocsize`/`alloc_family`/return-`noalias` are meaningful only where codegen controls the exact ABI).
+`hir_codegen/optimization/attrs/runtime_attrs.rs` — keyed table of pre-defined LLVM attributes for each runtime fn declaration. The table is internal; callers reach it through three entry points: `apply(ctx, symbol, fn_val)` (invoked by `ProgramCodegen::declare_runtime_fn` at declaration time, stamps the full catalog set), `apply_if_readonly_query(ctx, symbol, fn_val)` (stamps the catalog set onto a native `@link_name` FFI declaration **only** when its row is `memory: Some(MemoryEffect::ReadOnly)` — a pure reader like `axle_string_byte_len` carries none of the allocation-shaping columns, so this lifts the read-purity summary onto the binding without touching the allocator/mutating rows whose `allocsize`/`alloc_family`/return-`noalias` are meaningful only where codegen controls the exact ABI), and `apply_if_native_producer(ctx, symbol, fn_val)` (the allocating-side counterpart, stamping the producer columns return-`noalias` / `nofree` / `willreturn` on a native `native_producer` row like `__stringRepeat` / `__txtFormatDecimal`).
 
 ## Why a separate catalog
 
@@ -25,6 +25,7 @@ struct RuntimeAttrSet {
     alloc_family: Option<&'static str>,
                                     // "malloc" / "axle_shared" / "axle_huge" / "axle_arena"
     memory: Option<MemoryEffect>,   // typed memory(...) summary; None = LLVM default (full r/w)
+    native_producer: bool,          // gates `apply_if_native_producer` (allocating-side rows)
 }
 
 const CATALOG: &[(&str, RuntimeAttrSet)] = &[ /* one row per symbol */ ];
@@ -130,7 +131,7 @@ catalog stamps only the LLVM function attributes, the ordering lives in
 [`../../memory/tiers/shared-refcount.md`](../../memory/tiers/shared-refcount.md)).
 The invariants above are test-locked in `runtime_attrs::tests`.
 
-Memory effects are emitted as the typed `memory(...)` attribute. The catalog's `memory` column is handed straight to `add_fn_memory_effect`, the same `attr::api::add_fn_memory_effect` helper the user-function path uses. `MemoryEffect::ReadOnly` packs to LLVM `memory(read)`; `MemoryEffect::InaccessibleMemRead` to `memory(inaccessiblemem: read)`. The legacy single-bit `readonly` fn-enum and the `argmemonly` / `inaccessiblememonly` enums are rejected by the LLVM verifier from version 16 onwards, so none of them is emitted.
+Memory effects are emitted as the typed `memory(...)` attribute. The catalog's `memory` column is mapped by `attr::api::memory_effect_spec` and stamped via the kernel `apply_fn_memory_effect`, the same helpers the user-function path uses. `MemoryEffect::ReadOnly` packs to LLVM `memory(read)`; `MemoryEffect::InaccessibleMemRead` to `memory(inaccessiblemem: read)`. The legacy single-bit `readonly` fn-enum and the `argmemonly` / `inaccessiblememonly` enums are rejected by the LLVM verifier from version 16 onwards, so none of them is emitted.
 
 ## Benefit
 

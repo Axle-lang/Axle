@@ -144,10 +144,9 @@ type-argument tuple**, not an ABI dimension: `ArrayList<File>` and
 `ArrayList<Socket>` are **distinct instances**, each with its own real
 `type_args` (the value `method_substitution` returns to type generic-method
 returns). Nothing collapses to a shared `_i64` instance, and the return type
-is never frozen across uses — the old "dimension erasure" model (and its
-`(template_id, mono_dims)` key) is gone. FFI mangling still maps each arg to a
+is never frozen across uses. FFI mangling maps each arg to a
 mono dimension *for the symbol name only*; the instance identity is the
-concrete tuple.
+concrete type-argument tuple.
 
 For the **pure-Axle generic stdlib classes** (`HashMap`/`HashSet`/`ArrayList`)
 the cloned methods are not stub signatures linking precompiled `stdlib.bc`

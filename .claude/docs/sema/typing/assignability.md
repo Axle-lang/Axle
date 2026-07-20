@@ -64,7 +64,7 @@ excluded as above) and lets codegen reconcile the representation.
 
 ### Generic instantiation
 - `ArrayList<i32>` vs `ArrayList<i64>`: different `TypeId`, not assignable (invariance)
-- `ArrayList<MyClass>` vs `ArrayList<i32>`: different `TypeId`, not assignable (invariance). Each concrete type-argument tuple monomorphises to its own cached instance (keyed on the argument tuple), so a user class never collapses to a shared dimension — the old `_i64` dimension-erasure model is gone (see [`../lowering/stdlib-class-synthesis.md`](../lowering/stdlib-class-synthesis.md)).
+- `ArrayList<MyClass>` vs `ArrayList<i32>`: different `TypeId`, not assignable (invariance). Each concrete type-argument tuple monomorphises to its own cached instance (keyed on the argument tuple), so a user class never collapses to a shared dimension; there is no `_i64` dimension erasure (see [`../lowering/stdlib-class-synthesis.md`](../lowering/stdlib-class-synthesis.md)).
 
 ## Rules dispatch
 

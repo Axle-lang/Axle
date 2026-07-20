@@ -60,7 +60,7 @@ never routes *above* the stack tier.
 
 ```
 HirExprKind::StackAlloc(...) → AllocKind::Stack → alloca in entry-block
-                                                + emit_memset_zero (unless uninit_ok)
+                                                + emit_memset_zero (unless ctor_inits_all)
                                                 + invoke_ctor
 ```
 

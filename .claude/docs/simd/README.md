@@ -23,7 +23,7 @@ under `docs/src/vectorisation/simd.md` + `docs/src/vectorisation/simd-cpu-dispat
 
 | Capability | Pipeline reach | Status |
 |---|---|---|
-| Type-level `Vec<elem, lanes>` (`HirType::Vec`) — ten elem kinds (signed/unsigned ints + floats) × four bit widths | `parse_simd_vec_name` → `HirType::Vec` → LLVM `<lanes x elem>` via `HirTypeMapper` | ✅ |
+| Type-level `Vec<elem, lanes>` (`HirType::Vec`) — ten lane elem kinds: eight integer (`i8`/`i16`/`i32`/`i64` × signed/unsigned) + two float (`f32`/`f64`) | `parse_simd_vec_name` → `HirType::Vec` → LLVM `<lanes x elem>` via `HirTypeMapper` | ✅ |
 | Method dispatch — value form `v.method(args)` (`dispatch_vec_instance`), index form `v[k]`, static form `Tx<L>.method(args)` → `HirCallTarget::VectorBuiltin { shape, op }` | sema `hir_builder/expr/dispatch/calls/vector_builtins/` → codegen `hir_codegen/vector_builtins/` | ✅ |
 | Surface ops | `splat`, `load`, `store`, `fma`, `sum`, `max`, `min`, `select`, `shuffle`, `eq`, `movemask`, `lane` (`v[k]`), `withLane` + the bare `f32x8(…)` literal constructor | ✅ |
 | Vector arithmetic | `+` / `-` / `*` / `/` / `%` on matching `(elem, lanes)` shapes (no broadcasting, no cross-shape arith) — lowers through the scalar arith path (the shared `build_float_op` / `build_int_op` tables in `ops/arith.rs` accept vector operands via inkwell's `*MathValue` traits); `/` and `%` carry the lane-wise divisor guard | ✅ |
@@ -37,7 +37,9 @@ under `docs/src/vectorisation/simd.md` + `docs/src/vectorisation/simd-cpu-dispat
 > auto-vectoriser** (`hir_passes::auto_vectorize`) is **PARTIAL**: it
 > rewrites affine same-index element-wise loops (map / zip-map / AXPY
 > over `+ - *`, integer negation, and a non-trapping literal-divisor
-> `/`). It does **not** yet cover reductions (`sum`/`dot`), shifted-index
+> `/`) **and** additive accumulator reductions (`acc = acc + <expr over
+> s[i]>` — integer unconditionally, float under `FpMode::Fast`). It does
+> **not** yet cover non-additive `min`/`max` reductions, shifted-index
 > stencils, widening maps, or float negation — those loops fall back to
 > the LLVM-delegated hint path. See [`auto-vectorize.md`](auto-vectorize.md)
 > §"what is *not* yet covered" and

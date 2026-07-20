@@ -9,18 +9,16 @@ fixed type matrix.
 
 The stdlib is precompiled to `stdlib.bc` once, ahead of any user code. A
 pure-Axle generic's body must be monomorphised *at the instantiation site* —
-but that site is in user code, compiled later. The old design forced the
-stdlib build to **pre-instantiate** every supported `(K, V)` pair via
-hand-written factory functions
-(`fn __hashmap_new_i32_i64() { return new HashMap<i32,i64>(); }`, one per
-pair), so the bodies landed in `stdlib.bc` under mangled `__axle_stdlib_*`
-symbols the user side then *called*. That was an O(K×V) hand-maintained
-explosion **and** a hard ceiling — `HashMap<UserClass, i32>` had no symbol and
-was impossible.
+but that site is in user code, compiled later. Pre-instantiating every
+supported `(K, V)` pair in the stdlib build via hand-written factory functions
+(`fn __hashmap_new_i32_i64() { return new HashMap<i32,i64>(); }`, one per pair)
+would land the bodies in `stdlib.bc` under mangled `__axle_stdlib_*` symbols
+the user side calls — an O(K×V) hand-maintained explosion with a hard ceiling
+(`HashMap<UserClass, i32>` has no such symbol and would be impossible).
 
-The fix: carry the generic method **bodies** to the user compilation and
-monomorphise them **locally**, emitting the instantiated methods into the
-user's own module. Any `(K, V)` works; the factories are gone.
+Instead, the generic method **bodies** are carried into the user compilation
+and monomorphised **locally**, emitting the instantiated methods into the
+user's own module. Any `(K, V)` works, and no per-`(K, V)` factory shim exists.
 
 ## The metadata side (build time)
 
@@ -58,7 +56,7 @@ template class from the carried bodies, then monomorphises per concrete arg:
 
 1. **Rebuild the template** — `stdlib_class::generic_template` reconstructs the
    class's methods as real `HirFunction`s from each `generic_body` (a
-   non-native body, not the old `is_native`-stub), rebinding each method's
+   non-native body), rebinding each method's
    `HirFunctionKind` onto the user class through the shared
    `instantiate::rebind_kind_class` helper, and registers them.
 2. **Remap build-relative ids → user program** —

@@ -8,7 +8,7 @@ to an object file (`.o` / `.obj`), assembly, or a full binary via
 
 ```rust
 // Public surface (re-exported from axle_codegen::binary)
-pub fn module_to_binary(module, target, output) -> Result<(), CodegenError>
+pub fn module_to_binary(context, module, target, output) -> Result<(), CodegenError>
 pub fn module_to_binary_with_cpu(module, target, cpu: TargetCpu, opt, reloc, output, link) -> Result<(), CodegenError>
 pub fn module_to_binary_with_machine(module, target, machine, reloc, output, link) -> Result<(), CodegenError>
 pub fn ir_to_binary(ir: &str, target, output) -> Result<(), CodegenError>

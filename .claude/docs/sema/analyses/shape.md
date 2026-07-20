@@ -56,7 +56,7 @@ Codegen consumes the flag in `loops/range.rs`:
   fall-through edge (one fewer BB, friendlier to LLVM).
 
 The richer `LoopShape { Affine, Strided, RandomAccess, Generic }`
-classification proposed in earlier drafts is **not** implemented;
+classification is **not** implemented;
 `axle_hir::analysis::LoopShapeInfo` exists as a placeholder struct
 but is not populated. The vectorize / unroll decision is owned by
 `hir_analyses::loop_unroll` (see [`lowering-stamps.md`](lowering-stamps.md))

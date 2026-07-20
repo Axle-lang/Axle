@@ -30,6 +30,7 @@ pub(crate) struct TransformsToggle {
     // Phase B — allocation & inlining
     pub escape_promote:  bool,
     pub inline_trivial:  bool,
+    pub ctor_inline:     bool,   // splice owned-container ctor at `new C(...)`; pre-check, before escape_promote
 
     // Phase C — elimination & restructuring
     pub dce:             bool,
@@ -50,6 +51,9 @@ pub(crate) struct TransformsToggle {
 
     // for-of monotonic-flag → early break rewrite
     pub monotonic_break: bool,
+
+    // `obj?.field` → `obj.field` on a proven-non-null receiver
+    pub safe_field_narrow: bool,   // post-check, after inline_trivial
 }
 ```
 
@@ -78,6 +82,9 @@ Controls whether warnings are surfaced. LSP / hover paths use
 pub(crate) struct PipelineConfig {
     pub transforms:  TransformsToggle,
     pub diagnostics: DiagnosticToggle,
+    // Target CPU facts threaded to `auto_vectorize`. `None` on the paths
+    // that never asked (tests, LSP) → falls back to the SIMD baseline.
+    pub simd_capabilities: Option<axle_common::SimdCapabilities>,
 }
 ```
 
@@ -87,16 +94,16 @@ The opt level is not stored on the config; it is consumed by the
 
 | Preset | Description |
 |---|---|
-| `PipelineConfig::for_opt_level(0)` | Enables every shipped transform (`const_fold`, `peephole` + `abs_idiom` + `array_idioms`, `ctor_inline`, `escape_promote`, `inline_trivial`, `self_tail_call`, `strength_reduce`, `licm`, `cse`, `dce`, `uninit_alloc`, `monotonic_break`, `auto_vectorize`, `slot_class`). `diagnostics = All`. Default for `axle build`. |
+| `PipelineConfig::for_opt_level(0)` | Enables every shipped transform (`const_fold`, `peephole` + `abs_idiom` + `array_idioms`, `ctor_inline`, `escape_promote`, `inline_trivial`, `self_tail_call`, `safe_field_narrow`, `strength_reduce`, `licm`, `cse`, `dce`, `uninit_alloc`, `monotonic_break`, `auto_vectorize`, `slot_class`). `diagnostics = All`. Default for `axle build`. |
 | `PipelineConfig::for_opt_level(1..=3)` | Identical to `for_opt_level(0)` today; levels above 3 saturate to level 3. The HIR transform set is the same at every level; the LLVM-IR opt level is left to codegen. |
-| `PipelineConfig::for_lsp()` | Starts from `for_opt_level(0)` then disables the nine passes that rewrite or remove user expressions (below) and sets `diagnostics = ErrorsOnly`. |
+| `PipelineConfig::for_lsp()` | Starts from `for_opt_level(0)` then disables the ten passes that rewrite or remove user expressions (below) and sets `diagnostics = ErrorsOnly`. |
 
 ## Why LSP disables some passes
 
 The LSP needs to see expressions **as the user wrote them** for
 hover / signature-help / goto-def. Transforms that rewrite or remove
 user expressions break the `HirNodeId` → source-span mapping, so
-`for_lsp()` turns these nine off:
+`for_lsp()` turns these ten off:
 
 - `ctor_inline` splices a constructor body into the caller at the
   `new C(...)` site; the original allocation shape vanishes from the index.
@@ -110,6 +117,8 @@ user expressions break the `HirNodeId` → source-span mapping, so
 - `licm` moves a `let` out of the loop body, losing its source position.
 - `cse` rewrites repeated subexpressions into synthesised temporaries.
 - `auto_vectorize` rewrites the loop into a SIMD main loop + scalar tail.
+- `safe_field_narrow` rewrites a `SafeField` access node into a plain
+  `Field`; the LSP wants the source-shaped `?.` for hover / semantic tokens.
 
 `diagnostics = ErrorsOnly` suppresses warning-class diagnostics that
 would clutter an editor's "problems" view during incremental edits.

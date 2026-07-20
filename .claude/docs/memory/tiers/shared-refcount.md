@@ -46,7 +46,7 @@ The counts are `u32` (4 billion refs is unreachable before OOM), so adding `Weak
 
 ```
 axle_shared_alloc(size)         → alloc(size + 16); strong = 1, weak = 1, size = size
-axle_refcount_increment(ptr)    → strong.fetch_add(1, Relaxed); saturate-then-abort on overflow
+axle_refcount_increment(ptr)    → strong.fetch_add(1, Relaxed); abort on overflow (prev == u32::MAX, the Arc::clone policy)
 axle_refcount_decrement(ptr)    → strong.fetch_sub(1, Release); returns 1 when strong hit 0
 axle_shared_free(ptr)           → release the implicit weak: weak.fetch_sub(1); dealloc when 0
 axle_shared_downgrade(ptr)      → weak.fetch_add(1); returns the same pointer as a Weak<T>

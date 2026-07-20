@@ -53,6 +53,9 @@ Survives the whole sema run.
 | `next_param_id: IdAllocator<ParamId>` | per-function `ParamId` minter |
 | `current_return_type: Option<HirType>` | declared return type of the body being lowered |
 | `unsafe_depth: u32` | lexical nesting depth of `unsafe { … }` blocks; `> 0` permits raw-pointer ops (deref of `ptr<T>`, `i64 ↔ ptr` casts), else they are rejected with **E0707**. Per-function so a nested `fn` does not inherit the marker |
+| `expected_lambda_sig: Option<FunctionSig>` | expected signature for the next lambda expression lowered; `take()`n by `lambda::check` to type an untyped lambda parameter from context |
+| `const_bool_locals: HashMap<LocalId, bool>` | compile-time `bool` value of each `const` boolean local; read by bool-`match` exhaustiveness (see [`match-lowering.md`](match-lowering.md)) |
+| `lambda_depth: u32` | lexical nesting depth of lambda bodies; `> 0` at a lambda's `check` marks a nested capturing closure, rejected with **E0700** |
 
 ## Nested-function lowering: snapshot / restore
 

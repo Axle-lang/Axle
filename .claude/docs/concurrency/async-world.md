@@ -100,23 +100,27 @@ See [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
 
 ---
 
-## Runtime — event loop (`axle_runtime::coro/`)
+## Runtime — event loop (`axle_runtime::concurrency::coro/`)
 
-Split into five sub-modules:
+Split into six sub-modules:
 
 | Module | Role |
 |---|---|
-| `coro/types.rs` | `CoroTask`, `StashedException`, `RESUMING`/`PARK_DEP` thread-locals |
-| `coro/io.rs` | `IoPollable`, `PollInterest`, `register_io` / `register_io_eager` |
-| `coro/offload.rs` | `OffloadOutcome`, `register_offload` (blocking work on a worker thread) |
+| `coro/types.rs` | `CoroTask`, `StashedException`, `ResultDrop` (payload-release classification of a resolved handle), `RESUMING`/`PARK_DEP` thread-locals, `THREAD_POLL_TICK` |
+| `coro/io.rs` | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io` / `register_io_eager` |
+| `coro/offload.rs` | `OffloadOutcome`, `register_offload` (blocking work on a 4-worker pool) |
 | `coro/consume.rs` | `axle_coro_await`, `axle_future_wait_for`, `axle_future_cancel` |
+| `coro/join.rs` | the `await all` collector (`axle_join_begin` / `_step` / `_take_raw` / `_finish`) — see [`join-all.md`](join-all.md) |
 | `coro/mod.rs` | `axle_coro_create`, `axle_timer_create`, `axle_future_is_done` + tests |
 
-The scheduler (`coro_scheduler.rs`) runs the event loop:
-1. Drain runnable coroutines from the `TaskTable`, resume each.
-2. Attempt all pending IO futures (non-blocking syscall round).
-3. If nothing progressed, park to the nearest timer deadline via `WSAPoll`
-   (Windows) or `poll(2)` (Unix) watching all pending IO fds.
+The event loop is driven from `axle_coro_await` (`coro/consume.rs`), which
+alternates two engines until the awaited handle resolves:
+1. `coro_round::run_one_round` drains the runnable coroutines from the
+   `TaskTable` and resumes each (the coroutine resume engine).
+2. `coro_scheduler.rs` owns the IO reactor and park: it attempts all pending
+   IO futures (non-blocking syscall round via `advance_io_round`) and, if
+   nothing progressed, parks to the nearest timer deadline via `poll_fds` —
+   `WSAPoll` (Windows) or `poll(2)` (Unix) — watching all pending IO fds.
 
 ### Frame teardown
 

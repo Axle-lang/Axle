@@ -766,8 +766,8 @@ of a multi-catch union must derive from `Exception` (E0001).
 
 **Error sets (`!`), propagation (`?`), inline `catch`.** The failure component
 of a function is part of its return type, written `: R ! E1, E2` — `! E` reads
-"returns `R`, or fails with `E`". It is the sole spelling — the old `throws`
-keyword is retired — and feeds the existing exception machinery:
+"returns `R`, or fails with `E`". It is the sole spelling — `throws` is not
+a keyword (it lexes as a plain identifier) — and feeds the exception machinery:
 
 ```axle
 fn read(path : string) : string ! IOException { … }          // fails with IOException

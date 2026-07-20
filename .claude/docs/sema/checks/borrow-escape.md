@@ -59,8 +59,8 @@ fn bad(b : Box) : Box {
    sound: the caller owns the receiver and gets back a reference to its
    own live object. Keyed on the param name `naming::SELF_PARAM_NAME`.
 2. **Only reference-typed borrows are tracked** (`is_escapable_ref`:
-   `HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef` / `User`, and
-   `Nullable` of those). A `borrowed i32`, `string`, `TypeParam`, or raw
+   `HeapOwned` / `HeapShared` / `HeapWeak` / `Borrow` / `ArenaRef` / `User`,
+   and `Nullable` of those). A `borrowed i32`, `string`, `TypeParam`, or raw
    `ptr<T>` is passed by value — returning or storing it copies the value,
    never a dangling pointer. (Excluding `TypeParam` is what keeps generic
    constructors like `Pair<K,V> { constructor(k:K){ self.key = k } }`

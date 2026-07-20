@@ -1,30 +1,53 @@
 # `std/text` + sub-modules
 
-## `std/text` — free functions
+## `std/text` — string operations (internal lowering targets)
+
+The per-`string` operations are the **builtin methods and properties** on the
+`string` type (`s.length`, `s.substring(a, b)`, `s.toUpperCase()`, …) plus the
+`+` concatenation operator. Sema lowers each to a `__`-prefixed free function
+in `axle/text/text.axle`; the canonical symbol names are pinned in
+`axle_common::abi::stdlib_text` (`STRING_LENGTH = "__stringLength"`,
+`STRING_CONCAT = "__stringConcat"`, `STRING_CHAR_AT = "__stringCharAt"`, …).
+These targets are internal — user code reaches them through the method /
+property / operator surface, never by name.
+
+| lowering target | operation | sig | throws |
+|---|---|---|---|
+| `__stringLength` | length | `(string) : i32` | — |
+| `__stringIsEmpty` / `__stringIsBlank` | empty / blank test | `(string) : bool` | — |
+| `__stringSubstring(s, start, end)` | substring | `(string, i32, i32) : string` | `IndexOutOfBoundsException` |
+| `__stringSubstringFrom(s, start)` | substring-from | `(string, i32) : string` | `IndexOutOfBoundsException` |
+| `__stringTrim` / `__stringTrimStart` / `__stringTrimEnd` | trim | `(string) : string` | — |
+| `__stringToLowerCase` / `__stringToUpperCase` | case fold | `(string) : string` | — |
+| `__stringStartsWith` / `__stringEndsWith` / `__stringContains` | prefix / suffix / substring test | `(string, string) : bool` | — |
+| `__stringIndexOf` / `__stringLastIndexOf` | index-of | `(string, string) : i32` | — (-1 if absent) |
+| `__stringReplace(s, from, to)` | replace | `(string, string, string) : string` | — |
+| `__stringConcat(a, b)` / `__stringReverse` | concat (`+`) / reverse | `(string, string) : string` / `(string) : string` | — |
+| `__stringEquals` / `__stringEqualsIgnoreCase` | equality | `(string, string) : bool` | — |
+| `__stringCompare(a, b)` | ordering | `(string, string) : i32` | — |
+| `__stringCharAt(s, i)` (Unicode codepoint; -1 if out of range) | char-at | `(string, i32) : i32` | — |
+| `__stringPadStart(s, len, c)` / `__stringPadEnd(s, len, c)` (pad with codepoint `c`) | pad | `(string, i32, i32) : string` | — |
+| `__stringHashCode(s)` (31-polynomial string hash) | hash | `(string) : i32` | — |
+| `__stringRepeat(s, n)` (`""` when `n <= 0`) | repeat | `(string, i32) : string` | — |
+
+### Public free functions
+
+Called by name in user code:
 
 | fn | sig | throws |
 |---|---|---|
-| `stringLength` | `(string) : i32` | — |
-| `stringIsEmpty` / `stringIsBlank` | `(string) : bool` | — |
-| `stringSubstring(s, start, end)` | `(string, i32, i32) : string` | `IndexOutOfBoundsException` |
-| `stringSubstringFrom(s, start)` | `(string, i32) : string` | `IndexOutOfBoundsException` |
-| `stringTrim` / `stringTrimStart` / `stringTrimEnd` | `(string) : string` | — |
-| `stringToLowerCase` / `stringToUpperCase` | `(string) : string` | — |
-| `stringStartsWith` / `stringEndsWith` / `stringContains` | `(string, string) : bool` | — |
-| `stringIndexOf` / `stringLastIndexOf` | `(string, string) : i32` | — (-1 if absent) |
-| `stringReplace(s, from, to)` | `(string, string, string) : string` | — |
-| `stringConcat(a, b)` / `stringReverse` | `(string, string) : string` / `(string) : string` | — |
-| `stringEquals` / `stringEqualsIgnoreCase` | `(string, string) : bool` | — |
-| `stringCompare(a, b)` | `(string, string) : i32` | — |
-| `stringCharAt(s, i)` (Unicode codepoint; -1 if out of range) | `(string, i32) : i32` | — |
-| `stringPadStart(s, len, c)` / `stringPadEnd(s, len, c)` (pad with codepoint `c`) | `(string, i32, i32) : string` | — |
-| `stringHashCode(s)` (31-polynomial string hash) | `(string) : i32` | — |
 | `parseI32` / `parseI64` / `parseF64` / `parseBool` | `(string) : i32`/`i64`/`f64`/`bool` | `ParseException` |
-| `i32ToString` / `i64ToString` / `f64ToString` / `boolToString` | `(T) : string` | — |
+| `i64ToString` / `f64ToString` | `(i64) : string` / `(f64) : string` | — |
 
-String repetition is an internal helper only: `__stringRepeat(s : string, n : i32) : string` (`""` when `n <= 0`) is `__`-prefixed and not part of the public free-function surface.
+`i32` and `bool` have no public free-function stringifier — use the boxing
+classes `I32.toString(v)` / `Bool.toString(v)` (their internal targets are
+`__i32ToString` / `__boolToString`).
 
-The module also exposes two safe FFI bridges its own string builders use to materialise a `string` from a scratch byte buffer — `bytesToString(buf : i8[], len : i64) : string` and `bufferAddr(buf : i8[]) : i64` — which confine the single `array → ptr` decay to the native `stringFromBytes` inside an `unsafe` block (so call sites carry no raw `ptr` cast).
+The module also exposes two safe FFI bridges its own string builders use to
+materialise a `string` from a scratch byte buffer — `bytesToString(buf : i8[],
+len : i64) : string` and `bufferAddr(buf : i8[]) : i64` — which confine the
+single `array → ptr` decay to the native `stringFromBytes` inside an `unsafe`
+block (so call sites carry no raw `ptr` cast).
 
 ### `class StringBuilder`
 

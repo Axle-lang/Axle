@@ -137,7 +137,7 @@ A single chain fires at every function-exit terminator (`Return` / `Throw` / unw
 flush_pending_defers         (LIFO over defer_stack)
   → emit_pending_cleanups    (synchronized unlocks, MutexDestroy, …)
   → emit_owned_ffi_string_frees
-  → emit_arena_reset_if_used (or reset_to_mark for per-loop scopes)
+  → emit_arena_rewind_if_used (rewinds to the frame's mark via axle_arena_reset_to_mark; per-loop scopes call emit_arena_reset_to_mark directly)
   → terminator               (ret / resume)
 ```
 

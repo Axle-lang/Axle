@@ -110,5 +110,5 @@ across the suspension.
   — the resume / verb-dispatch codegen half.
 - `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/post_call_check.rs` —
   the post-call poll that routes the in-`try` throw to the catch.
-- `crates/4-runtime/axle_runtime/src/coro/consume.rs` — `axle_coro_await` (the
+- `crates/4-runtime/axle_runtime/src/concurrency/coro/consume.rs` — `axle_coro_await` (the
   inline loop driver) and frame teardown on the uncaught path.

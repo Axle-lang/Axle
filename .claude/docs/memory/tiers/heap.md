@@ -12,12 +12,12 @@ A single-object `new T(...)` always lowers to `libc::malloc`. The huge-page allo
 ## Codegen pipeline
 
 ```
-HirExprKind::HeapAlloc(...) → AllocKind::Heap → build_malloc (libc::malloc)
+HirExprKind::HeapAlloc(...) → AllocKind::Heap → emit_struct_malloc (libc::malloc)
                                               + emit_memset_zero (unless ctor_inits_all)
                                               + invoke_ctor
 ```
 
-`lower_alloc` ([`../runtime/allocator-routing.md`](../runtime/allocator-routing.md)) funnels the 4 variants; for Heap it calls `build_malloc(sizeof T)` (`libc::malloc`), unconditionally — single-object class allocations are not routed to the huge-page allocator.
+`lower_alloc` ([`../runtime/allocator-routing.md`](../runtime/allocator-routing.md)) funnels the 4 variants; for Heap it calls `emit_struct_malloc(st)` — the shared `malloc(i64)` choke point, not inkwell's `build_malloc` (which would auto-declare `malloc` with a divergent 32-bit size type colliding with the array path's i64 call) — (`libc::malloc`), unconditionally: single-object class allocations are not routed to the huge-page allocator.
 
 ## `uninit_alloc` — skip the zero-fill
 

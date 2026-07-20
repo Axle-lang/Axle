@@ -16,10 +16,10 @@ backward-compatible imports):
 |---|---|---|
 | `Thread(JoinHandle<ThreadOutcome>)` | `axle_thread_spawn` | `axle_thread_await` (`.join()`) |
 | `Coro(CoroTask)` | `axle_coro_create` | `axle_coro_await` (`await`) |
-| `Done { result, exception }` | scheduler on coro completion | `axle_coro_await` |
+| `Done { result, exception, result_drop }` | scheduler on coro completion | `axle_coro_await` |
 | `Timer { deadline }` | `axle_timer_create` | `axle_coro_await` once expired |
 | `Io(Box<dyn IoPollable>)` | `register_io` / `register_io_eager` | `axle_coro_await` once ready |
-| `Offload(JoinHandle<OffloadOutcome>)` | `register_offload` | `axle_coro_await` once finished |
+| `Offload(Arc<OffloadSlot>)` | `register_offload` | `axle_coro_await` once finished |
 
 Wrong-verb calls (`axle_coro_await` on a `Thread`, `axle_thread_await` on a
 `Coro`) raise `IllegalStateException` and leave the entry intact so the
@@ -51,7 +51,7 @@ would hang. Push on every live transition; never rely on precise removal.
 
 When a re-entry guard at a suspension point returns `PARK_DEP ≠ 0`:
 
-1. `coro_scheduler` calls `table.park(coro_id, dep_id)`.
+1. `coro_round::run_one_round` calls `table.park(coro_id, dep_id)`.
 2. If `dep` is a `Coro` or `Io` (active, no passive readiness signal),
    `coro_id` is pushed into `waiters[dep_id]` and `blocked_on = Some(dep)`.
 3. When `dep` resolves (`insert_done` / `remove`), `wake_waiters(dep_id)`
@@ -76,4 +76,4 @@ silent-collision case is the dangerous one).
 - [`thread-world.md`](thread-world.md) — `TaskEntry::Thread` path
 - [`async-world.md`](async-world.md) — `TaskEntry::Coro/Done/Timer` path
 - [`io-reactor.md`](io-reactor.md) — `TaskEntry::Io/Offload` path
-- `crates/4-runtime/axle_runtime/src/task_table.rs` — implementation
+- `crates/4-runtime/axle_runtime/src/concurrency/task_table.rs` — implementation

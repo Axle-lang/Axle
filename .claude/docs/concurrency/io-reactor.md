@@ -72,7 +72,7 @@ blocking until the nearest timer deadline or any fd becomes ready, and
 records the resulting per-fd readiness into `LAST_POLL_READY` for the next
 round. When no fd is pending (only offload / thread joins), it falls back to
 `thread::sleep(timeout)`. The platform seam lives in
-`crates/4-runtime/axle_runtime/src/coro_scheduler.rs::poll_fds`.
+`crates/4-runtime/axle_runtime/src/concurrency/coro_scheduler.rs::poll_fds`.
 
 ### Platform seam
 
@@ -95,10 +95,13 @@ This seam covers the IP-literal connect bootstrap; a hostname
 pub fn register_offload(work: impl FnOnce() -> OffloadOutcome + Send + 'static) -> i64
 ```
 
-Spawns a fresh OS thread, registers `TaskEntry::Offload(JoinHandle)`.
-The scheduler polls `jh.is_finished()` each round (passive readiness, no fd).
-On completion, `try_consume` joins the handle (returns immediately) and
-raises the error outcome on the consuming thread if `error.is_some()`.
+Dispatches the job to a bounded pool of `OFFLOAD_POOL_SIZE` (4) persistent
+worker threads draining a shared job queue, and registers
+`TaskEntry::Offload(Arc<OffloadSlot>)` — the slot the assigned worker
+publishes the job's `OffloadOutcome` into. The scheduler polls
+`slot.is_finished()` each round (passive readiness, no fd). On completion,
+`try_consume` takes the outcome from the slot and raises the error outcome on
+the consuming thread if `error.is_some()`.
 
 Used for: DNS resolution (`net/dns.rs`), `HttpClient` async get/post
 (`net/http_async.rs`), a **hostname** `Socket.connectAsync` (the
@@ -128,7 +131,7 @@ receives it as a normal `string` value and frees it at scope exit.
 
 - [`async-world.md`](async-world.md) — event loop and scheduler
 - [`handle-space.md`](handle-space.md) — `TaskEntry::Io` and `TaskEntry::Offload`
-- `crates/4-runtime/axle_runtime/src/coro/io.rs` — `IoPollable`, `register_io*`
-- `crates/4-runtime/axle_runtime/src/coro/offload.rs` — `OffloadOutcome`, `register_offload`
+- `crates/4-runtime/axle_runtime/src/concurrency/coro/io.rs` — `IoPollable`, `register_io*`
+- `crates/4-runtime/axle_runtime/src/concurrency/coro/offload.rs` — `OffloadOutcome`, `register_offload`
 - `crates/5-stdlib/axle_stdlib/native/net/async_io_sys.rs` — platform seam
 - `crates/5-stdlib/axle_stdlib/native/net/async_io.rs` — `Socket.readAsync/writeAsync`

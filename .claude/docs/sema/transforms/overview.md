@@ -18,7 +18,7 @@ See [`array-idioms.md`](array-idioms.md) for memset/memcpy recognition.
 
 ## Interleaved with safety walkers
 
-These three are rows of the blocking-check schedule (`hir_builder/pipeline/checks_schedule.rs`), not of the transform tables.
+These four are rows of the blocking-check schedule (`hir_builder/pipeline/checks_schedule.rs`), not of the transform tables.
 
 | Pass | Module | Position | Role |
 |---|---|---|---|
@@ -37,7 +37,7 @@ These three are rows of the blocking-check schedule (`hir_builder/pipeline/check
 | 10 | `peephole_cleanup` | `peephole.rs` | Idem — folds the identities the inliner exposed. |
 | 11 | `safe_field_narrow` | `safe_field_narrow.rs` | `obj?.field` → `obj.field` when the receiver's static type is a non-null pointer wrapper (`HeapOwned`/`HeapShared`/`HeapWeak`/`Borrow`/`ArenaRef`, via `HirType::is_nonnull_pointer`) — the null guard is dead, so codegen emits the flat field load instead of the alloca + three-block null-check. Rewrites only the access node's kind; the `Nullable(inner)` result type is kept (a safe superset). Runs after `inline_trivial` (sees inlined receivers). **Skipped by LSP** |
 | 12 | `licm` | `licm/` | Hoists loop-invariant scalar `let`s into the pre-header — see [`licm.md`](licm.md). **Skipped by LSP** |
-| 13 | `cse` | `cse.rs` | Folds a repeated pure-arithmetic subexpression into one temporary — see [`cse.md`](cse.md). **Skipped by LSP** |
+| 13 | `cse` | `cse/` | Folds a repeated pure-arithmetic subexpression into one temporary — see [`cse.md`](cse.md). **Skipped by LSP** |
 | 14 | `dce` | `dce.rs` | Drops unused `let` bindings + unreachable statements. **Skipped by LSP** |
 | 15 | `uninit_alloc` | `uninit_alloc/` | Skips calloc zero-fill when `let arr = T[N]` is fully overwritten — codegen swaps for `malloc` |
 | 16 | `monotonic_break` | `monotonic_break/` | Rewrites `for { if !flag { … flag = true on cond … } }` as `for { if flag break; … }`, for `for-of` and for a C-style `for` whose header owns its induction — see [`monotonic-break.md`](monotonic-break.md) |

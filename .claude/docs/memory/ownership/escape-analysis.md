@@ -48,9 +48,11 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   `OriginMap` (`escape/origin.rs`) records, at each `VariableDecl`, the
   alloc `HirNodeId` a binding's init ultimately points at — peeling a
   `Cast` / `Local` / `Field` / `SafeField` / `Index` / `Deref` / `AddrOf`
-  chain back to the alloc node (`OriginMap::resolve`). It records that
-  origin only at the `VariableDecl` (`let q = p`), never at a later
-  `Assign`. The stack pass builds it with `OriginVariants::HeapOnly` (only
+  chain back to the alloc node (`OriginMap::resolve`). A `Closure` init is
+  itself an origin (its heap environment escapes exactly like a `HeapAlloc`,
+  so `let f = <closure>; return f` reaches the closure node through the
+  binding). It records that origin only at the `VariableDecl` (`let q = p`),
+  never at a later `Assign`. The stack pass builds it with `OriginVariants::HeapOnly` (only
   `HeapAlloc` is an origin at that stage); the arena pass rebuilds it with
   `OriginVariants::AllFour` (a `HeapAlloc` may already have been rewritten
   to `StackAlloc`). So a value
@@ -60,7 +62,7 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   use-after-reset. The collector records each local-target reassignment
   (target slot + the alloc / alias it may now hold) and reconciles it
   against the set of escaping local slots after the walk (`seal` in
-  `collector.rs`, `seal_reassigns` in `arena/escape.rs`), to a fixpoint
+  `collector/mod.rs`, `seal_reassigns` in `arena/escape.rs`), to a fixpoint
   that also follows alias chains (`q = p; r = q; return r`). Conservative:
   a slot that does not escape leaves its reassigned value free to promote.
 

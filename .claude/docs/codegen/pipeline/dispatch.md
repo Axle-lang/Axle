@@ -51,7 +51,7 @@ points:
 | `Break` / `Continue` | `break_continue::lower_break` / `lower_continue` |
 | `Block(b)` | `lower_block` (recurse) |
 | `ForLoop(fl)` | `loops::lower_for_loop` |
-| `ForOf(…)` (over `Range`) | `loops::for_of_range` |
+| `ForOf(fo)` | `loops::lower_for_of` (matches `HirType` exhaustively; only `Range` is lowered today) |
 | `Throw(t)` | `exceptions::lower_throw` |
 | `Free(e)` | `free_stmt::lower_free` |
 | `FreeArray { … }` | `array_free::lower_free_array` |
@@ -67,7 +67,7 @@ points:
 | `Synchronized(…)` | `synchronized::lower_synchronized` |
 | `Defer(inner)` | pushes onto `state.scopes.defer_stack` (emits no IR) |
 | `SuperCall(sc)` | `super_call::lower_super_call` |
-| `ArrayFill(af)` / `ArrayCopy(ac)` | `loops::lower_array_fill` / `lower_array_copy` |
+| `ArrayFill(af)` / `ArrayCopy(ac)` / `ArrayMove(am)` | `loops::lower_array_fill` / `lower_array_copy` / `lower_array_move` (memset / memcpy / memmove idioms) |
 | `NestedItem(Function)` | no-op (body lifted to top level) |
 | `TryResources(_)` | `internal_err` (sema rejects with E0703) |
 | `NestedItem(Type)` | `internal_err` (sema rejects with E0705) |
@@ -107,7 +107,7 @@ dispatcher stays a strict one-statement-in / one-shape-out transcriber.
 | Null-coalesce | `NullCoalesce` | `control::null_coalesce` |
 | Cast | `Cast(c)` | `casts::lower` (reads `c.kind`) |
 | Tuples | `TupleInit` `TupleAccess` | `aggregates::tuple_init` / `tuple_access` |
-| Arrays | `ArrayInit` `ArrayRepeat` | `aggregates::array_init` / `array_repeat` (reads `strategy`) |
+| Arrays | `ArrayInit` `ArrayRepeat` `ArrayConcat` | `aggregates::array_init` / `array_repeat` / `array_concat` (read `strategy`) |
 | Array length | `ArrayLen(inner)` | `mem::array_len` (dynamic-array length-header load) |
 | Heap array init | `HeapArrayInit { elements, strategy }` | `aggregates::heap_array_init` (reads `strategy`) |
 | First-class fns / closures | `FnValue(fid)` `Closure(c)` `EnvCapture(i)` | `fn_value::lower` / `closures::lower_closure` / `closures::lower_env_capture` |
@@ -122,7 +122,7 @@ dispatcher stays a strict one-statement-in / one-shape-out transcriber.
 | Ownership transitions | `ShareOwned` `TryUnwrapShared` `Downgrade` `UpgradeWeak` `WeakDec` | `transitions::emit_*` |
 | Range value | `RangeBinary(r)` | `range_value::range_binary` (passed `expr.ty`; peels `range_elem()` itself so the dispatcher stays a pure router) |
 | String concat | `StringConcat` | `strings::string_concat` |
-| Concurrency | `Spawn` `Await` `AwaitTimeout` `CoroCreate` `TaskIsAlive` `FutureIsDone` | `concurrency::*` |
+| Concurrency | `Spawn` `Await` `AwaitTimeout` `CoroCreate` `JoinCreate` `TaskIsAlive` `FutureIsDone` | `concurrency::*` |
 | Async block | `AsyncBlock` | `stubs::async_block` (`internal_err`, E0701) |
 | RTTI | `TypeCheck(t)` | `rtti::type_check` (positive `is`; `!is` is the `LogicalNot` of this node; a trait target tests membership in the sema-stamped implementer set) |
 | Match | `Match(m)` | `match_expr::match_expr` |
