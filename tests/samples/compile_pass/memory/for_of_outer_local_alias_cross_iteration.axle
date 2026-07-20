@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 10
+// The `for-of` twin of `loop_outer_local_alias_cross_iteration.axle`.
+//
+// `for-of` over a Range lowers through its own engine (a `ForOf` loop),
+// a separate descent from the `while` this sample's twin exercises. The
+// escape rule guarding both is the same `EscapeCollector::outlives_iteration`:
+// a reassignment `prev = cur` inside the loop writes into `prev`, a slot
+// declared OUTSIDE the loop, so the in-iteration `new Wrap(i + 1)` must
+// stay heap/arena-resident and every iteration gets a distinct address.
+//
+// Had `cur` been stack-promoted to the loop's single reused entry-block
+// alloca, `prev` would alias that slot; the next iteration's
+// `new Wrap(i + 1)` re-initialises it before the read, and `prev.value`
+// would observe the CURRENT object instead of the previous one — `f(5)`
+// returns 14 (0 + 2 + 3 + 4 + 5) instead of 10. Exit 10 proves the
+// cross-iteration read sees the previous object.
+class Wrap {
+    value : i64;
+
+    constructor(v : i64) {
+        self.value = v;
+    }
+}
+
+fn f(n : i64) : i64 {
+    let prev : Wrap = new Wrap(0);
+    let acc : i64 = 0;
+    for (i of 0 as i64..n) {
+        let cur : Wrap = new Wrap(i + 1);
+        // Reads the object the PREVIOUS iteration handed over: the seed
+        // Wrap(0) on the first pass, then Wrap(1)…Wrap(4).
+        acc = acc + prev.value;
+        prev = cur;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    // 0 + 1 + 2 + 3 + 4 = 10.
+    return f(5) as i32;
+}

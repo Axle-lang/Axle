@@ -1,0 +1,32 @@
+// EXPECT_ERROR: E0513
+// Storing a trait-typed value into a class field is not lowered — the field's
+// `own`/`shared` qualifier is dropped, so the stored object would leak. Here
+// `self.source = source` is rejected (E0513). A boxed-value trait field is
+// allowed (see compile_pass/oop/primitive_to_trait_value_escaping.axle).
+trait Reader {
+    fn read(self) : i32;
+}
+
+class Mem : Reader {
+    v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+    fn read(self) : i32 {
+        return self.v;
+    }
+}
+
+class Wrapper {
+    source : Reader;
+
+    constructor(source : Reader) {
+        self.source = source;
+    }
+}
+
+fn main() : i32 {
+    let w : Wrapper = new Wrapper(new Mem(42));
+    return 0;
+}

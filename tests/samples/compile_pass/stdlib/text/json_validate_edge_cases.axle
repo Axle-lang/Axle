@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 0
+// Edge-case coverage for the pure-Axle `jsonValidate` recursive-descent
+// parser (axle/text/json.axle) — mirrors the deleted Rust unit tests
+// (validate_accepts_canonical_json / validate_rejects_garbage) so the
+// migration off native keeps the same accept/reject behaviour.
+use std::text::json::jsonValidate;
+
+fn main() : i32 {
+    // ── Accepts ──────────────────────────────────────────────
+    if (!jsonValidate("null")) { return 1; }
+    if (!jsonValidate("true")) { return 2; }
+    if (!jsonValidate("false")) { return 3; }
+    if (!jsonValidate("42")) { return 4; }
+    if (!jsonValidate("-3.14e2")) { return 5; }
+    if (!jsonValidate("\"hello\"")) { return 6; }
+    if (!jsonValidate("[1, 2, 3]")) { return 7; }
+    if (!jsonValidate("{\"k\": \"v\"}")) { return 8; }
+    if (!jsonValidate("{\"a\": 1, \"b\": [true, null, {\"c\": \"d\"}]}")) { return 9; }
+    if (!jsonValidate("\"line\\nbreak\\tand\\u0041\"")) { return 10; }
+    if (!jsonValidate("  {\"a\" : 1}  ")) { return 11; } // surrounding whitespace
+    if (!jsonValidate("[]")) { return 12; }
+    if (!jsonValidate("{}")) { return 13; }
+    if (!jsonValidate("0")) { return 14; }
+    if (!jsonValidate("-0")) { return 15; }
+    if (!jsonValidate("1E+10")) { return 16; }
+
+    // ── Rejects ──────────────────────────────────────────────
+    if (jsonValidate("")) { return 20; }
+    if (jsonValidate("[1, 2,]")) { return 21; } // trailing comma
+    if (jsonValidate("{\"k\": }")) { return 22; } // missing value
+    if (jsonValidate("01")) { return 23; } // leading zero
+    if (jsonValidate("\"bad\\xescape\"")) { return 24; } // unknown escape
+    if (jsonValidate("not json")) { return 25; }
+    if (jsonValidate("{\"a\": 1")) { return 26; } // unterminated object
+    if (jsonValidate("[1, 2")) { return 27; } // unterminated array
+    if (jsonValidate("\"unterminated")) { return 28; } // unterminated string
+    if (jsonValidate("\"\\u12\"")) { return 29; } // truncated unicode escape
+    if (jsonValidate("{\"a\" 1}")) { return 30; } // missing colon
+    if (jsonValidate("truex")) { return 31; } // trailing garbage after keyword
+    if (jsonValidate("--1")) { return 32; } // double minus
+
+    return 0;
+}

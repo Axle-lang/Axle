@@ -3,20 +3,30 @@
 // accumulator reduction, without `@fast`. Reassociating a float sum is
 // unsound under the default `FpMode::Contract`, so
 // hir_passes::auto_vectorize::reduce leaves this loop scalar — it must
-// still compile, run, and produce the exact same total as the
-// vectorized sibling.
+// still compile, run, and produce the exact same total (136.0) as the
+// vectorized sibling, while the IR-shape guard
+// (crates/6-tools/axle_cli/tests/integration/fast_float_reduction.rs)
+// confirms no vector `fadd`/horizontal-reduce is emitted.
 //
-// The array is seeded from an opaque runtime value (`argc() - 1`, which is
-// 0 under the harness's single-argument invocation) so the element values
-// are not compile-time constants. Without `@fast` LLVM may not reassociate
-// the fold, so it cannot close-form a sum of opaque floats — the scalar
-// reduction loop survives constant-folding at -O3 and the assertion below
-// exercises a real sequential add chain rather than a vacuous empty body.
+// The array elements must be *mutually independent* opaque floats, not an
+// affine function of a single opaque seed: an affine seed (`arr[i] = i +
+// base`) has the closed form `136 + 17·base`, which LLVM 21 evaluates
+// symbolically and folds the whole reduction away at -O3 — the "stays
+// scalar" assertions would then hold on a body that computes nothing.
+//
+// `base` is `argc() - 1` (0 under the single-argument harness invocation),
+// opaque to the optimizer. Each element is built by the non-affine
+// recurrence `arr[i] = i + base * arr[i-1]`: at runtime (`base == 0`) it is
+// exactly `i as f64`, so the sum is 0+1+…+16 = 136.0; symbolically it is a
+// degree-`i` polynomial in `base` that SCEV cannot close-form, so the
+// scalar reduction chain survives constant-folding at -O3 and the assertion
+// exercises a real sequential float-add chain rather than a vacuous body.
 fn main() : i32 {
     let base : i32 = argc() - 1;
     let arr : f64[] = malloc<f64>(17);
-    for (i of 0..17) {
-        arr[i] = (i + base) as f64;
+    arr[0] = base as f64;
+    for (i of 1..17) {
+        arr[i] = (i as f64) + (base as f64) * arr[i - 1];
     }
     let acc : f64 = 0.0;
     for (i of 0..17) {

@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// E-4: variable-divisor div-by-zero guard elision driven by the value-range
+// analysis. `d` is a `1..n` loop induction, so `hir_analyses::range` proves
+// its interval is `[1, n)` (>= 1) and records it in `nonneg_values`. The new
+// `hir_analyses::positive_range` pass reads that proven interval, sees
+// `is_positive()`, and adds the `x / d` node to `div_guard_safe`. Codegen
+// (`ops::arith`) then drops the signed `idiv` guard — the `divisor == 0`
+// divide-by-zero branch AND the `divisor == -1 && dividend == INT_MIN`
+// overflow branch — for that division, unblocking LLVM loop scheduling.
+//
+// In `--emit=llvm` the `x / d` site is a bare `sdiv`/`srem` with no
+// preceding `icmp eq %d, 0` guard block. A literal divisor is normally
+// strength-reduced away, so this variable-divisor `sdiv` is the observable
+// guard-elision site.
+//
+// Soundness is what exit 0 proves: `d` is genuinely never `0`, so eliding
+// the divide-by-zero guard cannot change a single quotient. An unsound proof
+// (a divisor that could reach `0`) would SIGFPE instead of returning, and the
+// exit code would not be 0. The computed sum is deterministic and checked.
+
+fn harmonic_scaled(x : i64, n : i64) : i64 {
+    let total : i64 = 0;
+    // d ranges 1, 2, ..., n-1 — every value is >= 1.
+    for d of 1..n {
+        total = total + (x / d);
+    }
+    return total;
+}
+
+fn main() : i32 {
+    // 1000/1 + 1000/2 + 1000/3 + 1000/4 = 1000 + 500 + 333 + 250 = 2083.
+    let sum : i64 = harmonic_scaled(1000, 5);
+    if (sum != 2083) {
+        return 1;
+    }
+    // A second shape: `% d` with the same `1..n` induction, exercising the
+    // Mod arm of the same guard elision.
+    let acc : i64 = 0;
+    for d of 1..4 {
+        acc = acc + (7 % d);
+    }
+    // 7%1 + 7%2 + 7%3 = 0 + 1 + 1 = 2.
+    if (acc != 2) {
+        return 2;
+    }
+    return 0;
+}

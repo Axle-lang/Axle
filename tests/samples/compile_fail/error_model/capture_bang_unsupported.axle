@@ -1,0 +1,7 @@
+// EXPECT_ERROR: PARSE
+// A postfix `!` on an expression is the reserved capture-into-Result
+// surface; it has no lowering, so the parser rejects a trailing `!`.
+fn main() : void {
+    let n : i32 = 41 + 1;
+    let r : i32 = n!;
+}

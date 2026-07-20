@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// A wide string interpolation — "[${a}|${b}|${c}]" lowers to a single flat
+// StringConcat of 7 parts (>= STRING_CONCAT_VARIADIC_MIN_PARTS = 3) — is
+// emitted as one variadic `axle_string_concat_n(parts, count)` call instead of
+// a left-folded chain of binary `__string_concat` calls (the O(N) join).
+//
+// That variadic allocator now carries the SAME producer attributes as its
+// binary sibling `__stringConcat` — a fresh, distinct `noalias` return, plus
+// `nofree` / `willreturn` / `nounwind` — via the `runtime_attrs` catalog row
+// for STRING_CONCAT_N. Before that row the more expensive variadic path earned
+// none of them: an unwind barrier that foreclosed folding the post-call
+// `axle_has_exception` poll and an aliasing-opaque result buffer.
+//
+// Verifiable IR shape (`axle build --emit=llvm -O2`): the declaration reads
+//   declare noalias ptr @axle_string_concat_n(ptr, i64) #N
+// with `nounwind willreturn nofree ...` in attribute group #N — parity with
+// the binary `__stringConcat` declaration. Correctness guard below: the joined
+// string is byte-exact.
+fn main() : i32 {
+    let a : string = "x";
+    let b : string = "y";
+    let c : string = "z";
+    let joined : string = "[${a}|${b}|${c}]";
+    Console::println(joined);
+    if (!joined.equals("[x|y|z]")) {
+        return 1;
+    }
+    return 0;
+}
