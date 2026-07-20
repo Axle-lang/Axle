@@ -173,6 +173,7 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
         | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::CloseStdlibHandle { .. }
         | HirStmtKind::StackDtor { .. }
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropEnumPayload { .. }

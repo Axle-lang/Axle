@@ -14,8 +14,8 @@ use axle_hir::visitor::{
     HirVisit, HirVisitMut,
 };
 use axle_hir::{
-    BoundsCheckPolicy, HirBlock, HirBoundsPrecheck, HirExpr, HirExprKind, HirLValue, HirStmt,
-    HirStmtKind, LocalId,
+    refresh_subtree_ids, BoundsCheckPolicy, HirBlock, HirBoundsPrecheck, HirExpr, HirExprKind,
+    HirLValue, HirStmt, HirStmtKind, LocalId, NodeIdAllocator,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -24,11 +24,16 @@ use std::collections::{HashMap, HashSet};
 /// `arr[i]` guards to `Elided`, and return one [`HirBoundsPrecheck`] per
 /// safe array (each carrying `bound`), in a deterministic order. Returns an
 /// empty vec — and flips nothing — when no array survives.
+///
+/// Each precheck's `receiver` and `bound` are clones of a body access and the
+/// loop bound, so both are re-stamped from `ids` to keep node ids unique
+/// program-wide (I-SEMA-5).
 pub(super) fn commit_hoist(
     induction: LocalId,
     facts: BodyFacts,
     bound: &HirExpr,
     body: &mut HirBlock,
+    ids: &mut NodeIdAllocator,
 ) -> Vec<HirBoundsPrecheck> {
     let safe: HashSet<ArrayKey> = facts
         .indexed
@@ -59,9 +64,11 @@ pub(super) fn commit_hoist(
     });
     prechecks
         .into_iter()
-        .map(|(_, receiver)| HirBoundsPrecheck {
-            receiver,
-            bound: bound.clone(),
+        .map(|(_, mut receiver)| {
+            let mut bound = bound.clone();
+            refresh_subtree_ids(&mut receiver, ids);
+            refresh_subtree_ids(&mut bound, ids);
+            HirBoundsPrecheck { receiver, bound }
         })
         .collect()
 }

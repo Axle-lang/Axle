@@ -164,6 +164,19 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // conservative guard, so an un-run pass can only lose optimisation
         // (like `range` / `bounds_dom`).
         analysis!("bounds_redundancy", bounds_redundancy::run),
+        // Variable-divisor guard elision — extends `div_guard_safe` with every
+        // signed `Div` / `Mod` whose divisor `range` proved `>= 1`
+        // (`nonneg_values` interval with `lo >= 1`), the sound recovery of the
+        // variable-divisor case `div_guard` documents. Runs after `div_guard`
+        // (which *creates* the set, overwriting it) and `range` (which fills
+        // `nonneg_values`), both named in `requires`. No `AnalysesRun` bit — it
+        // only ever adds a proven-safe node, so an un-run pass keeps the strict
+        // literal-only set (correct, just less elision), like `div_guard`.
+        analysis!(
+            "positive_range",
+            positive_range::run,
+            requires = &["div_guard", "range"]
+        ),
         // Per-fn effective return type (`void main` → `i32 main`).
         analysis!(
             "main_signature",
@@ -304,6 +317,7 @@ mod tests {
         "range",
         "bounds_dom",
         "bounds_redundancy",
+        "positive_range",
         "main_signature",
         "tail_expr",
         "param_abi_attrs",
