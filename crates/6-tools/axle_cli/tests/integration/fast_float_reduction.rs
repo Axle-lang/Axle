@@ -63,6 +63,23 @@ fn is_fast_vector_reduce_call(line: &str) -> bool {
         && (line.contains("fast") || line.contains("reassoc"))
 }
 
+/// `true` when the IR carries a *scalar* float add — a `fadd` on a
+/// non-vector operand (`fadd double`/`fadd float`, no `<N x …>`).
+///
+/// This is the non-vacuity witness for the control sample. The control's
+/// array must be seeded so the summed floats are mutually independent
+/// (`fast_float_reduction_control.axle` uses a non-affine `arr[i] = i +
+/// base*arr[i-1]` recurrence over an opaque `base`): an affine seed like
+/// `arr[i] = i + base` has the closed form `136 + 17·base`, which LLVM 21
+/// folds away entirely at -O3, leaving *no* `fadd` at all — the
+/// "stays scalar" assertions would then hold on a body that computes
+/// nothing. Requiring a surviving scalar `fadd` keeps a future revert to a
+/// foldable seed from silently re-hollowing the control.
+fn has_scalar_fadd(ir: &str) -> bool {
+    ir.lines()
+        .any(|l| l.contains("fadd") && !l.contains('<') && !l.contains("declare"))
+}
+
 /// The `@fast` sample must vectorize: a fast-math vector float add
 /// (per-lane accumulate or flagged horizontal fold), plus the horizontal
 /// reduce (intrinsic or trampoline) that folds the lanes back to a scalar.
@@ -100,5 +117,16 @@ fn fast_float_reduction_control_stays_scalar() {
         !has_vector_fadd_reduce(&ir),
         "the non-@fast control must carry no horizontal float-add \
          reduction (intrinsic or runtime kernel); got IR:\n{ir}"
+    );
+    // Non-vacuity: the control must still *compute* a float sum at -O3.
+    // A foldable seed would erase every `fadd`, making the two negative
+    // assertions above hold on an empty body (the vacuity this sample was
+    // redesigned to defeat).
+    assert!(
+        has_scalar_fadd(&ir),
+        "the control's float reduction folded away at -O3 — no scalar `fadd` \
+         survives, so the scalar-only assertions are vacuous. The array seed \
+         must keep the summed elements mutually independent (non-affine \
+         recurrence over an opaque source); got IR:\n{ir}"
     );
 }

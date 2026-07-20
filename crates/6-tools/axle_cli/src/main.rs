@@ -104,6 +104,7 @@ fn main() {
             target_cpu,
             target_features,
             pie,
+            incremental,
         }) => {
             let emit: EmitKind = emit.into();
             let effective_level = if opt_level > 0 {
@@ -161,7 +162,8 @@ fn main() {
                     target_features,
                     pie,
                 };
-                if let Err(e) = build_project_command(&dir, output, emit, opts, link_lib, lib_path)
+                if let Err(e) =
+                    build_project_command(&dir, output, emit, opts, link_lib, lib_path, incremental)
                 {
                     if !e.is_empty() {
                         eprintln!("{}", format!("error: {}", e).red());
@@ -191,7 +193,7 @@ fn main() {
                     target_features,
                     pie,
                 };
-                if let Err(e) = build_command(&input, &output_name, emit, opts) {
+                if let Err(e) = build_command(&input, &output_name, emit, opts, incremental) {
                     if !e.is_empty() {
                         eprintln!("{}", format!("error: {}", e).red());
                     }
@@ -223,8 +225,18 @@ fn main() {
                     target_features: None,
                     pie,
                 };
-                match build_project_command(&dir, None, EmitKind::Binary, opts, link_lib, lib_path)
-                {
+                // `run` always builds fresh — the incremental cache is a
+                // `build`-only opt-in, so a stale-looking binary is never
+                // executed off a cache hit here.
+                match build_project_command(
+                    &dir,
+                    None,
+                    EmitKind::Binary,
+                    opts,
+                    link_lib,
+                    lib_path,
+                    false,
+                ) {
                     Ok(bin) => {
                         println!("{}", format!("Running {}", bin).cyan());
                         // argv forwarded verbatim; env + stdio inherited.

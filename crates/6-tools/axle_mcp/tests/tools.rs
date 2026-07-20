@@ -565,6 +565,33 @@ fn test_spy_global_scanned_program_wide() {
 }
 
 #[test]
+fn test_doctor_reports_healthy_environment() {
+    // The tests link the same `axle_stdlib` blob they were built from, so
+    // the content-addressed drift check must read `fresh`, never `stale` —
+    // a false stale here would degrade every developer's doctor verdict.
+    let r = axle_mcp::call_tool("axle_doctor", &json!({}));
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let stdlib = r.pointer("/data/stdlib").and_then(Value::as_str);
+    assert!(
+        stdlib == Some("fresh") || stdlib == Some("unknown"),
+        "clean tree must not be stale: {r}"
+    );
+}
+
+#[test]
+fn test_stdlib_freshness_on_clean_tree_is_not_stale() {
+    // Mirrors the CLI's `ensure_fresh_stdlib` clean-tree guard: the shared
+    // `source_drift` mechanism must not flag a build against its own sources.
+    let r = axle_mcp::call_tool("axle_stdlib_freshness", &json!({}));
+    assert_ne!(verdict(&r), "stale", "clean tree reported stale: {r}");
+    let stdlib = r.pointer("/data/stdlib").and_then(Value::as_str);
+    assert!(
+        stdlib == Some("fresh") || stdlib == Some("unknown"),
+        "expected fresh/unknown on a clean tree: {r}"
+    );
+}
+
+#[test]
 fn test_spy_accesses_honor_max() {
     let r = axle_mcp::call_tool(
         "axle_hir",

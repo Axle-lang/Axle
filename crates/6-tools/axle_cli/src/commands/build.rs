@@ -11,6 +11,7 @@ pub(crate) fn build_command(
     output: &str,
     emit: EmitKind,
     opts: PipelineOptions,
+    incremental: bool,
 ) -> Result<(), String> {
     // Resolve local sibling-module imports into one translation unit
     // (a single-file program is returned unchanged). Lex / parse errors
@@ -26,8 +27,27 @@ pub(crate) fn build_command(
     // before emitting, mirroring the project build.
     ensure_output_parent(output)?;
 
+    // The cache key is derived from the fully-resolved source (so a sibling
+    // edit is seen) plus every codegen-affecting option; a cache hit skips
+    // the expensive codegen + link. A miss always rebuilds.
+    let cache_key =
+        incremental.then(|| axle_cli::build_cache::build_key(&source, &path, output, emit, &opts));
+    if let Some(key) = &cache_key {
+        if axle_cli::build_cache::up_to_date(output, key) {
+            use colored::*;
+            println!("{}", "✓ Up to date (cached)".green());
+            return Ok(());
+        }
+    }
+
     pipeline::compile_emit_with_opts(&source, &path, output, emit, opts)
         .map_err(|_| String::new())?;
+
+    if let Some(key) = &cache_key {
+        if let Err(e) = axle_cli::build_cache::record(output, key) {
+            eprintln!("warning: could not write build cache stamp: {e}");
+        }
+    }
 
     use colored::*;
     println!("{}", "✓ Build successful".green());
@@ -84,6 +104,7 @@ pub(crate) fn build_project_command(
     mut opts: PipelineOptions,
     extra_libs: Vec<String>,
     extra_paths: Vec<String>,
+    incremental: bool,
 ) -> Result<String, String> {
     let manifest = Manifest::load(project_dir)?;
 
@@ -120,8 +141,28 @@ pub(crate) fn build_project_command(
         let entry = manifest.entry_path(project_dir);
         let source = axle_cli::project::resolve(&entry).map_err(|_| String::new())?;
         let path = entry.to_string_lossy().to_string();
+
+        // Incremental caching covers the single-crate path (one resolved
+        // source feeds the key). The multi-crate path is not yet wired —
+        // its key would need every crate's merged source folded in.
+        let cache_key = incremental
+            .then(|| axle_cli::build_cache::build_key(&source, &path, &out, emit, &opts));
+        if let Some(key) = &cache_key {
+            if axle_cli::build_cache::up_to_date(&out, key) {
+                use colored::*;
+                println!("{}", "✓ Up to date (cached)".green());
+                return Ok(out);
+            }
+        }
+
         pipeline::compile_emit_with_opts(&source, &path, &out, emit, opts)
             .map_err(|_| String::new())?;
+
+        if let Some(key) = &cache_key {
+            if let Err(e) = axle_cli::build_cache::record(&out, key) {
+                eprintln!("warning: could not write build cache stamp: {e}");
+            }
+        }
     } else {
         // Multi-crate: each crate keeps its own namespace; sema resolves
         // cross-crate `use` and mangles per-crate symbols.

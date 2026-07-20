@@ -36,7 +36,7 @@ the matching lines with line numbers.
 | `axle_expect_fail` | Assert the input fails with the expected `Exxxx` codes (`compile_fail` fixture authoring). |
 | `sandbox_new` / `sandbox_write` / `sandbox_list` / `sandbox_clean` | Disposable workspace under the OS temp dir (`<tmp>/axle-mcp/`). |
 | `axle_doctor` | Is the environment sound? Sema + codegen a canary, fold in stdlib freshness. |
-| `axle_stdlib_freshness` | Are any stdlib `.axle` sources newer than this binary (stale embedded bitcode)? |
+| `axle_stdlib_freshness` | Do the stdlib sources on disk still match this binary's embedded bitcode? Content-addressed (via `axle_stdlib::source_drift`), so a touch/checkout alone is not stale. |
 
 ### Binding spy (`axle_hir { mode: "spy" }`)
 
@@ -123,9 +123,10 @@ Generic `mcpServers` config:
 }
 ```
 
-Run it from the repository root so `axle_stdlib_freshness` can find the
-stdlib sources. The disposable sandbox lives under the OS temp directory,
-never in the working tree.
+Run it from within the source checkout so `axle_stdlib_freshness` can find
+the stdlib sources (`axle_stdlib::STDLIB_SOURCE_DIR`); outside a checkout it
+reports `unknown` rather than a false stale. The disposable sandbox lives
+under the OS temp directory, never in the working tree.
 
 ## Safety
 

@@ -134,6 +134,14 @@ pub(crate) enum Commands {
         /// links non-PIE for smaller, faster relocations.
         #[arg(long)]
         pie: bool,
+
+        /// Skip codegen + link when nothing that determines the output
+        /// changed since the last successful build (a content-addressed
+        /// whole-artefact cache under `.axle-cache/`). Off by default;
+        /// a cache miss always rebuilds, so it can never serve a stale
+        /// artefact.
+        #[arg(long)]
+        incremental: bool,
     },
 
     /// Compile and run an Axle source file or project
