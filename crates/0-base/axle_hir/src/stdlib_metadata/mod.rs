@@ -558,6 +558,63 @@ mod tests {
         assert!(m.find_class_any_module("Ghost").is_none());
     }
 
+    /// The metadata-fuzzer invariant, as a fast unit test: encoding a value,
+    /// decoding it, and re-encoding must produce **identical bytes**. This is
+    /// the exact assertion `fuzz_hir_meta_roundtrip` makes
+    /// (`encode(v) == encode(decode(encode(v)))`).
+    ///
+    /// It fails whenever a serialized field's `(value → bytes → value)` is not
+    /// byte-canonical — the concrete regression being the `HashMap` fields
+    /// (`internal_functions`, `prelude.{free_functions,types,builtin_classes}`),
+    /// which serde emits in `HashMap` iteration order. A `decode` builds a fresh
+    /// `HashMap` with a distinct random seed, so its iteration order — and thus
+    /// its re-encoded bytes — differed from the original before the fields were
+    /// serialized key-sorted (`serialize_map_sorted`).
+    ///
+    /// The maps carry several entries and the decode/encode cycle is repeated so
+    /// a fresh seed is drawn each round: with seed-dependent ordering the odds of
+    /// every round agreeing by chance are negligible, so the test reliably
+    /// catches a regression rather than only flaking on it.
+    #[test]
+    fn stdlib_metadata_roundtrip_bytes_are_canonical() {
+        let mut m = fixture();
+        // Populate every serialized map with enough entries that a
+        // seed-dependent iteration order would reorder the bytes.
+        for name in ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"] {
+            m.prelude
+                .free_functions
+                .insert(name.into(), QualifiedName::new("std/core", name));
+            m.prelude.types.insert(name.into(), "std/core".into());
+            m.prelude
+                .builtin_classes
+                .insert(name.into(), "std/core".into());
+        }
+        for role in [
+            InternalRole::StringConcat,
+            InternalRole::StringifyAndConcat,
+            InternalRole::ArrayIndexGet,
+            InternalRole::ArrayIndexSet,
+            InternalRole::RangeExclusive,
+            InternalRole::RangeInclusive,
+        ] {
+            m.internal_functions
+                .insert(role, QualifiedName::new("std/core", "__intrinsic"));
+        }
+
+        let bytes = m.encode().expect("blob serializes");
+        // Each `decode` yields a fresh `HashMap` (new random seed); the
+        // re-encode must still land on the same bytes every round.
+        for round in 0..16 {
+            let decoded = StdlibMetadata::decode(&bytes).expect("self-produced bytes decode");
+            let re_encoded = decoded.encode().expect("decoded value re-serializes");
+            assert_eq!(
+                bytes, re_encoded,
+                "stdlib metadata bincode roundtrip is not byte-stable at round {round} — \
+                 a serialized map or field is not canonically encoded"
+            );
+        }
+    }
+
     #[test]
     fn internal_roles_are_hashable_as_map_keys() {
         let m = fixture();
