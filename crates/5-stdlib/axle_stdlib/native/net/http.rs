@@ -317,8 +317,9 @@ fn __axle_stdlib_net_HttpResponse_header(handle: i64, name: AxleString) -> AxleS
 
 #[axle_native]
 fn __axle_stdlib_net_HttpResponse_isSuccess(handle: i64) -> bool {
-    handles::with::<HttpResponseHandle, bool>(handle, |r| (200..300).contains(&r.0.status))
-        .unwrap_or(false)
+    handles::with_or_default::<HttpResponseHandle, bool>(handle, false, |r| {
+        (200..300).contains(&r.0.status)
+    })
 }
 
 // ============================================================================

@@ -338,6 +338,25 @@ mod tests {
     }
 
     #[test]
+    fn with_or_default_returns_default_on_null_handle() {
+        // The invariant every `with(...).unwrap_or(d)` → `with_or_default(h, d, f)`
+        // migration relies on: a null handle yields the default, never runs `f`.
+        let got = with_or_default::<String, usize>(0, 42, |s| s.len());
+        assert_eq!(got, 42);
+    }
+
+    #[test]
+    fn with_or_default_matches_with_then_unwrap_or_on_live_handle() {
+        // On a live handle the two forms are observationally identical.
+        let h = register("axle".to_string());
+        let via_default = with_or_default::<String, usize>(h, 99, |s| s.len());
+        let via_unwrap = with::<String, usize>(h, |s| s.len()).unwrap_or(99);
+        assert_eq!(via_default, 4);
+        assert_eq!(via_default, via_unwrap);
+        release::<String>(h);
+    }
+
+    #[test]
     fn with_locked_mutates_in_place() {
         let h = register(parking_lot::Mutex::new(10_i32));
         with_locked::<i32, ()>(h, (), |v| *v += 5);

@@ -17,7 +17,7 @@
 
 use std::ffi::libc::cstr::strByteLen;
 use std::core::bytes::putByte;
-use std::text::{stringFromBytes, i64ToString, parseI32, parseI64, parseF64, parseBool, f64ToString};
+use std::text::{stringFromBytes, i64ToString, parseI32, parseI64, parseF64, parseBool, f64ToString, StringBuilder};
 use std::lang::ParseException;
 
 // ─── Radix formatting helpers (pure Axle) ─────────────────────
@@ -206,6 +206,70 @@ fn __f64FromBits(bits : i64) : f64 {
         let view : ptr<f64> = (&slot) as ptr<f64>;
         return *view;
     }
+}
+
+/**
+ * Reinterpret the 32-bit pattern `bits` as an `f32` — the `f32`
+ * sibling of [`__f64FromBits`], same technique at the narrower width
+ * (`f32` and `i32` are both 4-byte stack slots).
+ *
+ * @param bits     raw 32-bit IEEE-754 pattern to reinterpret as `f32`
+ */
+fn __f32FromBits(bits : i32) : f32 {
+    let slot : i32 = bits;
+    unsafe {
+        let view : ptr<f32> = (&slot) as ptr<f32>;
+        return *view;
+    }
+}
+
+/**
+ * The `i32` codepoint of `c` — a `char` and an `i32` are both 4-byte
+ * stack slots, so reading `c`'s address back as `ptr<i32>` recovers
+ * the exact codepoint with no lossy round trip (unlike the IEEE bit
+ * tricks above, this reinterpret IS the value: a `char`'s storage
+ * representation is its Unicode scalar value).
+ *
+ * @param c    char whose codepoint is read out
+ */
+fn __charToI32(c : char) : i32 {
+    let slot : char = c;
+    unsafe {
+        let view : ptr<i32> = (&slot) as ptr<i32>;
+        return *view;
+    }
+}
+
+/**
+ * The `char` whose codepoint is `cp`, with no scalar-value
+ * validation — private helper for call sites that already proved
+ * `cp` is a valid Unicode scalar value (e.g. read back from a real
+ * `string`'s `charAt`). [`Char::fromI32`] is the validating public
+ * entry point.
+ *
+ * @param cp   codepoint to reinterpret as a `char`
+ */
+fn __i32ToCharUnchecked(cp : i32) : char {
+    let slot : i32 = cp;
+    unsafe {
+        let view : ptr<char> = (&slot) as ptr<char>;
+        return *view;
+    }
+}
+
+/**
+ * `true` when `cp` is a valid Unicode scalar value: in range
+ * `[0, 0x10FFFF]` and not a surrogate (`[0xD800, 0xDFFF]` is reserved
+ * for UTF-16 encoding and never a scalar value on its own). Mirrors
+ * the range check `StringBuilder::appendChar` uses to fall back to
+ * U+FFFD.
+ *
+ * @param cp   candidate codepoint
+ */
+fn __isValidScalarValue(cp : i32) : bool {
+    if (cp < 0 || cp > 1114111) { return false; }
+    if (cp >= 55296 && cp <= 57343) { return false; }
+    return true;
 }
 
 // ─── I32 — i32 conversions ────────────────────────────────────
@@ -462,5 +526,228 @@ class Bool {
     static fn toString(v : bool) : string {
         if (v) { return "true"; }
         return "false";
+    }
+}
+
+// ─── Float — f32 conversions ──────────────────────────────────
+
+/**
+ * Static-utility facade for `f32`, the single-precision sibling of
+ * [`F64`]. Parsing and formatting round-trip through the `f64`
+ * primitives (there is no dedicated single-precision parser /
+ * formatter, and narrowing / widening between `f32` and `f64` is a
+ * lossless-both-ways-representable `as` cast already supported by
+ * every numeric target); the classification predicates are pure IEEE
+ * comparisons and the special constants are materialised from their
+ * exact 32-bit patterns.
+ */
+class Float {
+    /**
+     * IEEE-754 parse, trimming Unicode whitespace. Parses as `f64`
+     * then narrows — a narrowing `f64 as f32` is always accepted (only
+     * the lossy float→int direction is gated).
+     *
+     * @param s    floating-point text to parse
+     */
+    static fn parse(s : string) : f32 ! ParseException {
+        let wide : f64 = parseF64(s);
+        return wide as f32;
+    }
+
+    /**
+     * Shortest round-trip IEEE-754 text of `v`, via the `f64`
+     * formatter (widening `f32 → f64` is exact — every `f32` value is
+     * representable in `f64`).
+     *
+     * @param v    `f32` to render
+     */
+    static fn toString(v : f32) : string {
+        return f64ToString(v as f64);
+    }
+
+    /**
+     * `true` when `v` is NaN — the one value not equal to itself.
+     *
+     * @param v    `f32` to classify
+     */
+    static fn isNaN(v : f32) : bool {
+        return v != v;
+    }
+
+    /**
+     * `true` for ±infinity: not NaN, yet `v - v` is NaN (≠ 0).
+     *
+     * @param v    `f32` to classify
+     */
+    static fn isInfinite(v : f32) : bool {
+        if (v != v) {
+            return false; // exclude NaN
+        }
+        return (v - v) != 0.0;
+    }
+
+    /**
+     * `true` for a finite value: not NaN and `v - v` is exactly 0.
+     *
+     * @param v    `f32` to classify
+     */
+    static fn isFinite(v : f32) : bool {
+        if (v != v) {
+            return false; // NaN is not finite
+        }
+        return (v - v) == 0.0;
+    }
+
+    /** Smallest positive normal `f32`. */
+    static fn min() : f32 {
+        return __f32FromBits(0x00800000);
+    }
+
+    /** Largest finite `f32`. */
+    static fn max() : f32 {
+        return __f32FromBits(0x7F7FFFFF);
+    }
+
+    /** `+∞`. */
+    static fn positiveInfinity() : f32 {
+        return __f32FromBits(0x7F800000);
+    }
+
+    /**
+     * `-∞`. Its pattern `0xFF800000` sets the sign bit, so it can't be
+     * an `i32` hex literal directly — the two's complement of
+     * `0x00800000` is exactly that pattern.
+     */
+    static fn negativeInfinity() : f32 {
+        return __f32FromBits(0 - 0x00800000);
+    }
+
+    /** A quiet NaN. */
+    static fn notANumber() : f32 {
+        return __f32FromBits(0x7FC00000);
+    }
+}
+
+// ─── Char — char conversions ───────────────────────────────────
+
+/**
+ * Static-utility facade for `char` — a `char` is a 32-bit Unicode
+ * scalar value, distinct from the plain `i32` codepoints `string`'s
+ * per-character surface (`charAt` / `appendChar`) uses. `Char` is the
+ * bridge between the two: [`toI32`](Char::toI32) /
+ * [`fromI32`](Char::fromI32) convert to/from that codepoint form, and
+ * every other method composes on top of the existing Unicode-aware
+ * `string` primitives (case fold, blank test) rather than
+ * re-implementing Unicode classification.
+ */
+class Char {
+    /**
+     * The Unicode codepoint of `c`, as a plain `i32` — the same value
+     * `"…".charAt(i)` would report for this character.
+     *
+     * @param c    char to read the codepoint of
+     */
+    static fn toI32(c : char) : i32 {
+        return __charToI32(c);
+    }
+
+    /**
+     * The `char` whose codepoint is `cp`.
+     *
+     * @param cp    Unicode codepoint, must be a valid scalar value
+     */
+    static fn fromI32(cp : i32) : char ! IllegalArgumentException {
+        if (!__isValidScalarValue(cp)) {
+            throw IllegalArgumentException("Char.fromI32: not a valid Unicode scalar value");
+        }
+        return __i32ToCharUnchecked(cp);
+    }
+
+    /**
+     * Parse a single-character `string` into a `char`.
+     *
+     * @param s    text that must hold exactly one character
+     */
+    static fn parse(s : string) : char ! ParseException {
+        if (s.length != 1) {
+            throw ParseException("Char.parse: expected exactly one character");
+        }
+        // `s` holds exactly one already-decoded codepoint, so it is by
+        // construction a valid scalar value — no need to re-validate.
+        return __i32ToCharUnchecked(s.charAt(0));
+    }
+
+    /**
+     * One-character text of `c`.
+     *
+     * @param c    char to render
+     */
+    static fn toString(c : char) : string {
+        let sb : StringBuilder = new StringBuilder();
+        sb.appendChar(__charToI32(c));
+        return sb.toString();
+    }
+
+    /** Smallest `char` (the NUL scalar value, `U+0000`). */
+    static fn min() : char {
+        return __i32ToCharUnchecked(0);
+    }
+
+    /** Largest `char` (the highest Unicode scalar value, `U+10FFFF`). */
+    static fn max() : char {
+        return __i32ToCharUnchecked(1114111);
+    }
+
+    /**
+     * `true` for an ASCII decimal digit (`'0'`..`'9'`).
+     *
+     * @param c    char to classify
+     */
+    static fn isDigit(c : char) : bool {
+        let cp : i32 = __charToI32(c);
+        return cp >= 48 && cp <= 57;
+    }
+
+    /**
+     * `true` for Unicode whitespace — delegates to `string`'s
+     * Unicode-aware blank test rather than re-implementing the
+     * classification table.
+     *
+     * @param c    char to classify
+     */
+    static fn isWhitespace(c : char) : bool {
+        let sb : StringBuilder = new StringBuilder();
+        sb.appendChar(__charToI32(c));
+        return sb.toString().isBlank();
+    }
+
+    /**
+     * Unicode uppercase of `c`, via `string`'s case fold. When the
+     * fold changes the character count (e.g. German `ß` → `"SS"`),
+     * `c` has no single-character uppercase form and is returned
+     * unchanged.
+     *
+     * @param c    char to fold
+     */
+    static fn toUpperCase(c : char) : char {
+        let sb : StringBuilder = new StringBuilder();
+        sb.appendChar(__charToI32(c));
+        let upper : string = sb.toString().toUpperCase();
+        if (upper.length != 1) { return c; }
+        return __i32ToCharUnchecked(upper.charAt(0));
+    }
+
+    /**
+     * Unicode lowercase of `c`, via `string`'s case fold. Returned
+     * unchanged when the fold changes the character count.
+     *
+     * @param c    char to fold
+     */
+    static fn toLowerCase(c : char) : char {
+        let sb : StringBuilder = new StringBuilder();
+        sb.appendChar(__charToI32(c));
+        let lower : string = sb.toString().toLowerCase();
+        if (lower.length != 1) { return c; }
+        return __i32ToCharUnchecked(lower.charAt(0));
     }
 }

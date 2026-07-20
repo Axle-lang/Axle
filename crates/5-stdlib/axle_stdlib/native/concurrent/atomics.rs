@@ -114,22 +114,23 @@ fn __axle_stdlib_concurrent_AtomicI64_set(handle: i64, new_value: i64) {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_AtomicI64_incrementAndGet(handle: i64) -> i64 {
-    handles::with::<AtomicI64, i64>(handle, |a| a.0.fetch_add(1, AtomicOrdering::SeqCst) + 1)
-        .unwrap_or(0)
+    handles::with_or_default::<AtomicI64, i64>(handle, 0, |a| {
+        a.0.fetch_add(1, AtomicOrdering::SeqCst) + 1
+    })
 }
 
 #[axle_native]
 fn __axle_stdlib_concurrent_AtomicI64_decrementAndGet(handle: i64) -> i64 {
-    handles::with::<AtomicI64, i64>(handle, |a| a.0.fetch_sub(1, AtomicOrdering::SeqCst) - 1)
-        .unwrap_or(0)
+    handles::with_or_default::<AtomicI64, i64>(handle, 0, |a| {
+        a.0.fetch_sub(1, AtomicOrdering::SeqCst) - 1
+    })
 }
 
 #[axle_native]
 fn __axle_stdlib_concurrent_AtomicI64_addAndGet(handle: i64, delta: i64) -> i64 {
-    handles::with::<AtomicI64, i64>(handle, |a| {
+    handles::with_or_default::<AtomicI64, i64>(handle, 0, |a| {
         a.0.fetch_add(delta, AtomicOrdering::SeqCst) + delta
     })
-    .unwrap_or(0)
 }
 
 // ============================================================================
@@ -153,8 +154,9 @@ fn __axle_stdlib_concurrent_AtomicBoolean_new(initial: bool) -> i64 {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_AtomicBoolean_get(handle: i64) -> bool {
-    handles::with::<AtomicBoolean, bool>(handle, |a| a.0.load(AtomicOrdering::SeqCst))
-        .unwrap_or(false)
+    handles::with_or_default::<AtomicBoolean, bool>(handle, false, |a| {
+        a.0.load(AtomicOrdering::SeqCst)
+    })
 }
 
 #[axle_native]
@@ -170,7 +172,7 @@ fn __axle_stdlib_concurrent_AtomicBoolean_compareAndSet(
     expected: bool,
     update: bool,
 ) -> bool {
-    handles::with::<AtomicBoolean, bool>(handle, |a| {
+    handles::with_or_default::<AtomicBoolean, bool>(handle, false, |a| {
         a.0.compare_exchange(
             expected,
             update,
@@ -179,7 +181,6 @@ fn __axle_stdlib_concurrent_AtomicBoolean_compareAndSet(
         )
         .is_ok()
     })
-    .unwrap_or(false)
 }
 
 #[cfg(test)]

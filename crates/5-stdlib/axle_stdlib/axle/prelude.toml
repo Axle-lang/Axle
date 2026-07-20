@@ -150,10 +150,12 @@ Process        = "std/system/process"
 # Primitive conversion facades — text ⇄ value for each Axle
 # primitive (`I32::parse`, `F64::toString`, `Bool::parse`, …). Named
 # after the primitive they serve, so they read naturally bare.
-I32  = "std/text/boxing"
-I64  = "std/text/boxing"
-F64  = "std/text/boxing"
-Bool = "std/text/boxing"
+I32   = "std/text/boxing"
+I64   = "std/text/boxing"
+F64   = "std/text/boxing"
+Bool  = "std/text/boxing"
+Float = "std/text/boxing"
+Char  = "std/text/boxing"
 
 [internal]
 "__string_concat"     = "std/text"
