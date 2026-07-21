@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// `spawn` of an `async fn` (thread-per-core): the spawned worker thread drives
+// the coroutine on its OWN event loop (its own thread-local task table +
+// reactor), then hands the result back through the `Task<T>`. async-lowering
+// rewrites the inner async call to `CoroCreate`; codegen's spawn thunk emits
+// `coro_create + axle_coro_await` on the worker. E0724 (spawn-of-async) is
+// retired; the worker awaits a real suspension (a 0 ms timer) so it is a
+// genuine coroutine, not an E0726 no-suspension async fn.
+
+async fn worker(x : i32) : i32 {
+    await Async::sleep(0);
+    return x;
+}
+
+fn main() : i32 {
+    let t : Task<i32> = spawn worker(21);
+    let r : i32 = t.join();
+    if (r != 21) { return 1; }
+    return 0;
+}

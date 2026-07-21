@@ -883,6 +883,9 @@ pub const LL_CORO_FRAME_PTR: &str = "coro.frame.ptr";
 pub const LL_CORO_STATE_GEP: &str = "coro.state.gep";
 pub const LL_CORO_CREATE_CALL: &str = "coro.create";
 pub const LL_CORO_AWAIT_CALL: &str = "coro.await";
+/// `axle_coro_await` inside a `spawn asyncFn()` thunk — the worker thread
+/// drives the coroutine it just created to completion (thread-per-core).
+pub const LL_SPAWN_ASYNC_AWAIT: &str = "spawn.async.await";
 pub const LL_TIMER_MS_SEXT: &str = "timer.ms.sext";
 pub const LL_FUTURE_IS_DONE: &str = "future.is_done";
 pub const LL_FUTURE_WAIT_FOR: &str = "future.wait_for";
