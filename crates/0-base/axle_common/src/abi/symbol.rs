@@ -99,6 +99,16 @@ pub const ARENA_CHUNK_BASE: &str = "axle_arena_chunk_base";
 /// cached so the fast-path bounds check is one load instead of
 /// one load + one add.
 pub const ARENA_CHUNK_END: &str = "axle_arena_chunk_end";
+
+/// `@axle_arena_chunks_len : i64` — live chunk count mirroring the runtime's
+/// `state.chunks.len()`, written by `axle_arena_alloc_slow` /
+/// `axle_arena_reset_to_mark` and read inline by the mark/reset fast paths so
+/// neither pays an FFI call.
+pub const ARENA_CHUNKS_LEN: &str = "axle_arena_chunks_len";
+
+/// `@axle_arena_bigs_len : i64` — live big-allocation count, the
+/// `state.big_allocs.len()` twin of [`ARENA_CHUNKS_LEN`].
+pub const ARENA_BIGS_LEN: &str = "axle_arena_bigs_len";
 /// Arena allocation alignment (in bytes). Matches the runtime's
 /// internal `ALIGN`. Inlined into the fast-path mask.
 pub const ARENA_ALIGN: u64 = 16;

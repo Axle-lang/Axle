@@ -450,11 +450,6 @@ pub fn stack_dtor_no_destructor(class: axle_hir::TypeId) -> String {
 pub const REFCOUNT_DEC_VOID_RETURN: &str =
     "axle_refcount_decrement returned void; expected i32 strong-count signal";
 
-/// `axle_arena_mark` returned `Void` to the RuntimeCall builder,
-/// but its ABI declares an `i64` packed mark value.
-pub const ARENA_MARK_VOID_RETURN: &str =
-    "axle_arena_mark returned void; expected i64 packed mark value";
-
 /// The codegen builder lost its insert block before emitting the
 /// refcount-drop branch.
 pub const REFCOUNT_DEC_NO_INSERT_BLOCK: &str =

@@ -15,11 +15,17 @@ axle_arena_free_all()              → free every chunk (thread shutdown)
 Source: `axle_runtime/src/mem/arena.rs` (the `axle_runtime::arena`
 module path stays flat via a `#[path]` alias in `lib.rs`).
 
-`axle_arena_mark` takes the caller's live bump cursor — the value of the
-codegen-emitted `@axle_arena_cursor` thread-local, loaded at the mark
-site. The runtime cannot read that global itself, so the cursor crosses
-the FFI boundary explicitly and `axle_arena_reset_to_mark` writes it
-back.
+**The mark and the common reset are inlined — no FFI call on the hot
+path** (the win lands at `-O0`). Codegen packs the mark from three
+thread-local globals — `(chunks_len << 48) | (bigs_len << 32) | (cursor &
+0xFFFFFFFF)` — the exact layout the runtime `axle_arena_mark` produces. The
+inlined reset unpacks the marked counts and, when they still equal the live
+`@axle_arena_chunks_len` / `@axle_arena_bigs_len` globals (no chunk swap /
+big alloc since the mark), rewinds with a bare `store` to
+`@axle_arena_cursor`. `axle_arena_reset_to_mark` is entered only on the cold
+edge where chunks/bigs must be popped and freed — it then writes every
+global back, including the two counts. The runtime cannot name these
+globals, so each slow-path call is handed their addresses.
 
 `axle_arena_reset` is a whole-pool release and **codegen never emits
 it**: see the nesting contract below.
@@ -148,11 +154,11 @@ normal `dtor + free` path. Measured on
 
 ## When codegen emits the mark and the rewind
 
-For any function whose body reaches an `HirExprKind::ArenaAlloc`, codegen emits one `call i64 @axle_arena_mark(i64 %cursor)` in the **entry block** — where it dominates every exit — and one `call void @axle_arena_reset_to_mark(...)` per exit point. The decision is made in sema : the `hir_analyses::arena_usage` pass runs a `HirVisit` walker and stamps `HirFunction.uses_arena`. Codegen reads that flag (mirrored onto `current_fn_uses_arena` at `emit_body`) and never re-walks the HIR — arena-free functions pay nothing.
+For any function whose body reaches an `HirExprKind::ArenaAlloc`, codegen emits the **inlined mark** in the **entry block** — where it dominates every exit — and the **inlined reset** at every exit point. Neither is an FFI call on the hot path: the mark packs the count/cursor globals, and the reset restores the cursor with a bare `store` whenever the counts are unchanged, dropping to `axle_arena_reset_to_mark` only when chunks/bigs must be freed. The decision is made in sema : the `hir_analyses::arena_usage` pass runs a `HirVisit` walker and stamps `HirFunction.uses_arena`. Codegen reads that flag (mirrored onto `current_fn_uses_arena` at `emit_body`) and never re-walks the HIR — arena-free functions pay nothing.
 
 Emit order at return:
 1. Flush pending `defer`s (LIFO)
-2. `axle_arena_reset_to_mark(mark, …)`
+2. the inlined reset (fast `store`, or the cold `axle_arena_reset_to_mark`)
 3. `ret`
 
 Unwind exits run the same chain (`ctx::cleanup::unwind_chain::run`), so a `throw` crossing an arena frame rewinds it. The `unreachable` terminator (panic / abort fall-through) emits neither — the chain would itself be unreachable.
@@ -175,8 +181,8 @@ This is **not** a roadmap item to fix — running per-object dtors would defeat 
 - **Per-loop scope.** When sema's `hir_analyses::loop_arena_scope::compute`
   proves a loop body allocates into the arena without leaking refs
   past the iteration boundary, it stamps `arena_per_iteration = true` and
-  codegen wraps the body between `axle_arena_mark(cursor)` and
-  `axle_arena_reset_to_mark(mark)`. Peak arena RSS stays bounded by one
+  codegen wraps the body between the inlined mark and the inlined reset.
+  Peak arena RSS stays bounded by one
   iteration's footprint rather than growing across the loop. The two
   primitives are exposed by the runtime (`axle_runtime/src/mem/arena.rs`).
 
@@ -214,7 +220,7 @@ scoping covers the dominant per-iteration allocation pattern.
 
 ## Chunk layout
 
-A chunk is the full `CHUNK_SIZE` (64 KiB) backing allocation with **no in-band header** — metadata lives out of band in the Rust-side `ArenaChunk { ptr, layout, legacy_cursor }`, so the entire 64 KiB is usable. The inlined fast path tracks its own bump cursor in the codegen-emitted thread-local globals `@axle_arena_cursor` / `@axle_arena_chunk_base` / `@axle_arena_chunk_end`; the legacy `axle_arena_allocate` entry point uses the per-chunk `legacy_cursor`.
+A chunk is the full `CHUNK_SIZE` (64 KiB) backing allocation with **no in-band header** — metadata lives out of band in the Rust-side `ArenaChunk { ptr, layout, legacy_cursor }`, so the entire 64 KiB is usable. The inlined fast path tracks its own bump cursor in the codegen-emitted thread-local globals `@axle_arena_cursor` / `@axle_arena_chunk_base` / `@axle_arena_chunk_end`, plus `@axle_arena_chunks_len` / `@axle_arena_bigs_len` (the live table counts the inlined mark packs and the inlined reset compares); the legacy `axle_arena_allocate` entry point uses the per-chunk `legacy_cursor`.
 
 Chunks are kept in a per-thread freelist; a rewind returns them to it — capped at `MAX_FREELIST_CHUNKS` (8, ≈ 512 KiB resident per thread) rather than to libc, beyond which the chunk's backing alloc is dropped.
 

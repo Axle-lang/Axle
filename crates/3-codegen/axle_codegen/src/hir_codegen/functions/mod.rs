@@ -75,10 +75,13 @@ mod tests {
     }
 
     /// A function that uses `ArenaAlloc` must snapshot the inherited
-    /// bump position with `@axle_arena_mark` and rewind to it with
-    /// `@axle_arena_reset_to_mark` before `ret`. Rewinding — rather
-    /// than releasing the whole chunk pool — is what lets an arena
-    /// callee return without reclaiming its caller's live objects.
+    /// bump position and rewind to it before `ret`. Both the mark and
+    /// the reset are inlined (no `axle_arena_mark` FFI call): the mark
+    /// packs the count globals, and the reset restores the cursor inline,
+    /// dropping to `@axle_arena_reset_to_mark` only on its cold path.
+    /// Rewinding — rather than releasing the whole chunk pool — is what
+    /// lets an arena callee return without reclaiming its caller's live
+    /// objects.
     #[test]
     fn test_emit_body_arena_using_function_marks_then_rewinds() {
         use axle_hir::HirArenaAllocation;
@@ -124,11 +127,20 @@ mod tests {
 
         let module = compile_hir_to_module(&hir, &ctx, "arena_test").expect("must compile");
         let ir = module.print_to_string().to_string();
+        // The inlined mark reads the count globals and packs them — no
+        // `axle_arena_mark` FFI call is emitted.
         assert!(
-            ir.contains("call i64 @axle_arena_mark("),
-            "function with ArenaAlloc must snapshot the arena; IR was:\n{}",
+            !ir.contains("call i64 @axle_arena_mark("),
+            "the arena mark must be inlined, not an FFI call; IR was:\n{}",
             ir
         );
+        assert!(
+            ir.contains("@axle_arena_chunks_len"),
+            "the inlined mark/reset must read the chunk-count global; IR was:\n{}",
+            ir
+        );
+        // The reset is inlined too, but its cold path still calls the
+        // runtime to pop+free chunks pushed since the mark.
         assert!(
             ir.contains("@axle_arena_reset_to_mark"),
             "function with ArenaAlloc must rewind to its mark; IR was:\n{}",
