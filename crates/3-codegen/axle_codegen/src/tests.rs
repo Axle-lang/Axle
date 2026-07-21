@@ -2,8 +2,6 @@
 //! the public API surface (helpers + the `Compiler` re-export) stays
 //! the only thing in the module's namespace at first glance.
 
-#![cfg(test)]
-
 use super::*;
 
 /// Builds a minimal `fn(name) -> i32 { return 0 }` HIR function.
