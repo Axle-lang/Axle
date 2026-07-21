@@ -12,11 +12,73 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-07-21
+
+A performance-and-correctness release. The async I/O runtime is rebuilt around a
+real readiness reactor and made thread-per-core-ready, the arena fast-path drops
+its per-frame FFI calls, and a cluster of ownership / teardown bugs that could
+double-free or leak are fixed. Sources correct on 0.6.6 stay correct, except one
+unsound SIMD shuffle that is now rejected (see **Breaking**).
+
+### Breaking
+- `v.shuffle(indices)` now rejects any index outside the vector's own lanes
+  `[0, lanes)` (**E0716**). An index in `[lanes, 2·lanes)` — e.g. `4` on an
+  `i32x4` — previously compiled but selected an undefined second operand,
+  silently poisoning that result lane. Rewrite masks to reference only
+  `[0, lanes)`.
+- A postfix `!` on an expression (`n!`) is now a reserved parse error — the
+  signposted surface for capturing a fallible expression's outcome, which has no
+  lowering yet.
+
+### Changed
+- **Async I/O scales past the C10K cliff.** The event loop is now a real
+  readiness reactor (epoll on Linux, kqueue on BSD / macOS, event-ports on
+  illumos, IOCP on Windows) instead of an O(n) `poll(2)` scan every tick. An
+  HTTP server that collapsed at concurrency 1000 now sustains it — roughly a 13×
+  throughput jump on the benchmark.
+- **Async is now thread-per-core-ready.** The task table and reactor are
+  thread-local, so each spawned thread drives its own event loop. Async handles
+  (`Task<T>` / `Future<T>`) belong to the thread that created them; passing one
+  to another thread is caught at the boundary (**E0729**).
+- **Arena frames pay no FFI call per invocation.** The entry-block snapshot and
+  the scope-exit rewind are now emitted inline (a bump-pointer compare plus a
+  bare store on the common path), so the win lands at `-O0`, not only under the
+  optimiser.
+- **`spawn asyncFn()` is allowed.** Starting an async function on a new thread
+  composes the thread and coroutine worlds into a `Task<T>` (the previous
+  spawn-of-async rejection is lifted).
+
 ### Fixed
+- **A handle moved into an async function was double-freed.** The coroutine and
+  the caller both closed it; an HTTP server crashed after its first request. The
+  caller no longer closes a handle it moved into an async callee.
+- **Owned locals live across a suspension point are now freed** instead of
+  leaked.
+- **A thrown exception object now has exactly one owner** — the throw path no
+  longer double-frees or leaks it.
+- Corrected teardown on several paths: enum drop, exception-object free, and
+  stdlib-handle release, plus accurate LLVM attributes on `string_concat_n`.
+- A cluster of ownership fixes across collections, handles, and enums, a
+  trait-field initialisation gate, and id-refresh regressions in the optimiser.
+- Soundness fixes in the optimiser: the escape-reassignment guard, the
+  loop-bounds-hoist id refresh, and the positive-range division stamp.
+- **`--emit=bitcode` now writes a valid bitcode stream.** `llvm-dis`,
+  `clang -flto`, and the LTO plugin rejected the old output as "Invalid bitcode
+  signature" — a stray terminator byte left it non-word-aligned. The file is now
+  exactly the stream, so external tooling can read it and feed it to link-time
+  optimisation.
 - A cross-crate `use dep::missing;` reporting "no such item" collided with the
   unrelated **E0027** (static member reached with `.` instead of `::`) — both
   diagnoses shared the same code. The cross-crate case now reports **E0036**;
   E0027 stays the stable code for the static-access diagnostic.
+- Stdlib metadata serialization is canonicalised, keeping the embedded blob
+  reproducible.
+
+### Added
+- Stdlib: a JSON validator written in Axle, `Float` / `Char` boxing, and
+  `with_or_default` accessors.
+- Tooling: an opt-in incremental build cache, an MCP stdlib-freshness check, and
+  LSP hover for `await all`.
 
 ## [0.6.6] - 2026-07-19
 
