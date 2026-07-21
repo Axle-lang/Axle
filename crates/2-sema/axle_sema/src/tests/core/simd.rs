@@ -337,14 +337,16 @@ fn uses_simd_flag_unset_for_non_simd_program() {
 
 #[test]
 fn simd_shuffle_in_range_indices_accepted() {
+    // The index array must be an inline literal: `check_shuffle_indices_arg`
+    // const-folds the elements and deliberately rejects a `let`-bound array
+    // (sema does not trace an array's initializer through reassignment).
     let src = "fn main() : void { \
                    let v : i32x4 = i32x4.splat(0); \
-                   let idx : i32[4] = [0, 1, 4, 7]; \
-                   let r : i32x4 = v.shuffle(idx); \
+                   let r : i32x4 = v.shuffle([0, 1, 4, 7]); \
                }";
     assert!(
         analyze_code(src).is_ok(),
-        "shuffle indices in [0, 8) for i32x4 should be accepted"
+        "inline shuffle indices in [0, 8) for i32x4 should be accepted"
     );
 }
 

@@ -176,7 +176,6 @@ fn describe_stage(stage: &FailStage) -> String {
 fn test_sema_all_samples() {
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_lexer::tokenize;
-    use axle_parser::Parser;
     use axle_sema::{analyze_with_opts, AnalyzeOptions};
 
     let samples = collect_samples();
@@ -230,9 +229,15 @@ fn test_sema_all_samples() {
             }
         };
 
+        // `axle_parser::parse` (the CLI front-end entry) surfaces the
+        // accumulated recovery errors, so a *recoverable* parse rejection —
+        // e.g. the reserved postfix `!` — is seen here too. `parse_program`
+        // alone returns `Ok` for those (it recovers and parks the error for
+        // `take_errors`), which would let a `compile_fail` PARSE sample pass
+        // as "analyzed cleanly".
         let outcome: Result<(), FailStage> = match tokenize(&source) {
             Err(_) => Err(FailStage::Lexer),
-            Ok(tokens) => match Parser::new(tokens).parse_program() {
+            Ok(tokens) => match axle_parser::parse(tokens) {
                 Err(_) => Err(FailStage::Parser),
                 Ok(program) => {
                     match analyze_with_opts(&program, AnalyzeOptions::with_stdlib(&stdlib_meta)) {
