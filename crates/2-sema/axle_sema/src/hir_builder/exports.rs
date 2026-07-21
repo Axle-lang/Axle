@@ -14,7 +14,7 @@ use axle_hir::{CrateId, FunctionId, TypeId};
 /// A crate's exported (and privately-declared) top-level items, indexed
 /// by bare name. `functions` / `types` hold the `pub` items visible to
 /// dependents; `private_*` record the non-`pub` names so cross-crate
-/// resolution can tell "no such item" (E0027) from "item is not `pub`"
+/// resolution can tell "no such item" (E0036) from "item is not `pub`"
 /// (E0028).
 #[derive(Default)]
 pub(crate) struct CrateExports {
@@ -33,7 +33,7 @@ pub(crate) enum CrateItem {
     Type(TypeId),
     /// The name exists in the crate but is not `pub` (→ E0028).
     Private,
-    /// No top-level item of that name in the crate (→ E0027).
+    /// No top-level item of that name in the crate (→ E0036).
     Missing,
 }
 

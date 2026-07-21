@@ -337,14 +337,18 @@ fn uses_simd_flag_unset_for_non_simd_program() {
 
 #[test]
 fn simd_shuffle_in_range_indices_accepted() {
+    // The index array must be an inline literal: `check_shuffle_indices_arg`
+    // const-folds the elements and deliberately rejects a `let`-bound array
+    // (sema does not trace an array's initializer through reassignment).
+    // Indices are the vector's own lanes `[0, lanes)` — `shuffle` is a
+    // mono-vector permute (`shufflevector(v, undef, mask)`).
     let src = "fn main() : void { \
                    let v : i32x4 = i32x4.splat(0); \
-                   let idx : i32[4] = [0, 1, 4, 7]; \
-                   let r : i32x4 = v.shuffle(idx); \
+                   let r : i32x4 = v.shuffle([0, 1, 3, 2]); \
                }";
     assert!(
         analyze_code(src).is_ok(),
-        "shuffle indices in [0, 8) for i32x4 should be accepted"
+        "inline shuffle indices in [0, 4) for i32x4 should be accepted"
     );
 }
 
@@ -357,7 +361,25 @@ fn simd_shuffle_index_out_of_range_is_e0716() {
     let errs = analyze_code(src).err().unwrap_or_default();
     assert!(
         errs.iter().any(|e| format!("{}", e.code) == "E0716"),
-        "shuffle index 99 out of range for i32x4 (valid: [0,8)) must be rejected (E0716), got {errs:?}"
+        "shuffle index 99 out of range for i32x4 (valid: [0,4)) must be rejected (E0716), got {errs:?}"
+    );
+}
+
+/// An index in `[lanes, 2*lanes)` — here `4` for an `i32x4` — used to be
+/// accepted (the range was mistakenly `2*lanes`), but `lower_shuffle` emits
+/// `shufflevector(v, undef, mask)`, so lane 4 selects the `undef` operand and
+/// yields a poison lane. Sema must reject it (E0716) so the accepted range
+/// matches what codegen can soundly emit.
+#[test]
+fn simd_shuffle_index_in_undef_half_is_e0716() {
+    let src = "fn main() : void { \
+                   let v : i32x4 = i32x4.splat(0); \
+                   let r : i32x4 = v.shuffle([0, 4, 0, 0]); \
+               }";
+    let errs = analyze_code(src).err().unwrap_or_default();
+    assert!(
+        errs.iter().any(|e| format!("{}", e.code) == "E0716"),
+        "shuffle index 4 (the undef half for i32x4) must be rejected (E0716), got {errs:?}"
     );
 }
 

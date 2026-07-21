@@ -18,12 +18,13 @@ via `apply_purity_attrs`) — attach LLVM attributes on fn `declare` /
 | `willreturn` | `termination.will_return` | `hir_analyses::termination` |
 | `mustprogress` | `termination.must_progress` | `hir_analyses::termination` |
 | `memory(...)` | `purity.memory_effect` (any non-default variant) | `hir_analyses::purity` |
-| `nofree` | `purity.no_free` | `hir_analyses::purity` |
+| `nofree` | `purity.no_free` | `hir_analyses::purity` (+ the call-graph `hir_analyses::nofree`) |
 | `nosync` | `purity.no_sync` | `hir_analyses::purity` |
 
 `apply_purity_attrs` projects the sema `MemoryEffect` onto LLVM 18's
-**typed** `memory(...)` attribute via
-`attr::api::add_fn_memory_effect`. The legacy single-bit `readnone` /
+**typed** `memory(...)` attribute via `attr::api::memory_effect_spec`
+(mapping the sema effect to the kernel `MemoryEffectSpec`) and the kernel
+`apply_fn_memory_effect`. The legacy single-bit `readnone` /
 `readonly` / `writeonly` fn-level enums are rejected by the LLVM
 verifier from version 16 onwards, so they are never emitted. The pack
 layout mirrors LLVM's `MemoryEffects::toIntValue` (2 bits per location

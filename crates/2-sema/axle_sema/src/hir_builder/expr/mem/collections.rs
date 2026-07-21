@@ -20,7 +20,8 @@ use crate::hir_builder::expr::leaves::literals;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArraySize, HirArraySegment, HirExpr, HirExprKind, HirIndexExpr, HirType, HirTypeDef,
+    refresh_subtree_ids, ArraySize, HirArraySegment, HirExpr, HirExprKind, HirIndexExpr, HirType,
+    HirTypeDef, NodeBuilder,
 };
 
 pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
@@ -333,7 +334,19 @@ fn array_repeat_impl(
                     && total <= STACK_ARRAY_BYTES_THRESHOLD
                     && is_side_effect_free(&hir_value)
                 {
-                    let elements = (0..c).map(|_| hir_value.clone()).collect::<Vec<_>>();
+                    // Each fill element is a fresh clone of the value with its
+                    // own node-id range. A bare `hir_value.clone()` repeated
+                    // `c` times aliases one `HirNodeId` across every element,
+                    // and program-wide node-id uniqueness underpins codegen's
+                    // per-node caches and the identity-keyed sema analyses —
+                    // `refresh_subtree_ids` re-stamps every node of each clone.
+                    let elements = (0..c)
+                        .map(|_| {
+                            let mut e = hir_value.clone();
+                            refresh_subtree_ids(&mut e, ctx.node_ids());
+                            e
+                        })
+                        .collect::<Vec<_>>();
                     return ctx.make_expr(
                         span,
                         HirType::Array {

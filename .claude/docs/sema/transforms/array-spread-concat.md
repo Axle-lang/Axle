@@ -215,6 +215,11 @@ ArrayConcat {
     /// (plain copy). Stamped by `hir_builder` — codegen never peels the
     /// element type to re-derive it (CONV-001).
     copy_inc: Option<TypeId>,
+    /// Atomic vs. plain shape of the per-slot `copy_inc` increment,
+    /// stamped by `hir_analyses::thread_locality` (same fact as
+    /// `RefcountInc`'s atomicity), so the co-owning inc and the balancing
+    /// per-element `RefcountDec` at teardown always agree.
+    atomicity: RefcountAtomicity,
 },
 ```
 

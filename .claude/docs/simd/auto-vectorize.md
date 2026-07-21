@@ -2,19 +2,28 @@
 
 Axle vectorises along two complementary paths:
 
-1. **Sema rewrite (`hir_passes::auto_vectorize`).** An affine
-   same-index element-wise loop —
-   `for i of lo..hi { d[i] = <expr over s_k[i]> }` whose RHS is built
-   from same-index loads, loop-invariant scalar splats, `+ - *`, integer
-   negation, and `/` by a literal divisor that cannot trap (map /
-   zip-map / AXPY) — is rewritten **in sema** into a vectorised main loop
-   plus a scalar tail for the `count % width` remainder. The vector body
-   uses the existing `VectorBuiltin` load/store and the Vec-typed
-   `ArithBinary` path, so codegen learns nothing new. This **guarantees**
-   the SIMD form independent of LLVM's cost model. Sound without an alias
-   analysis: the same-index restriction means each lane reads and writes
-   only its own column, so the lanes are independent even when `d` aliases
-   a source.
+1. **Sema rewrite (`hir_passes::auto_vectorize`).** Two loop shapes are
+   rewritten **in sema** into a vectorised main loop plus a scalar tail
+   for the `count % width` remainder:
+   - the **element-wise store** form
+     `for i of lo..hi { d[i] = <expr over s_k[i]> }` whose RHS is built
+     from same-index loads, loop-invariant scalar splats, `+ - *`, integer
+     negation, and `/` by a literal divisor that cannot trap (map /
+     zip-map / AXPY);
+   - the **accumulator reduction** form
+     `for i of lo..hi { acc = acc + <expr over s_k[i]> }` (`+` only,
+     `auto_vectorize/reduce.rs`) — the addend is vectorised into a lane-wise
+     partial-sum accumulator closed by a horizontal `sum()`. An integer
+     accumulator is rewritten unconditionally; a float accumulator only
+     under `FpMode::Fast` (`@fast`), since splitting an FP sum into per-lane
+     partials reassociates it.
+
+   The vector body uses the existing `VectorBuiltin` load/store and the
+   Vec-typed `ArithBinary` path, so codegen learns nothing new. This
+   **guarantees** the SIMD form independent of LLVM's cost model. Sound
+   without an alias analysis: the same-index restriction means each lane
+   reads and writes only its own column, so the lanes are independent even
+   when `d` aliases a source.
 
    The lane count is the widest register the target executes that the trip
    count actually fills (`legality::select_lanes`): 512-bit on AVX-512F,
@@ -26,8 +35,8 @@ Axle vectorises along two complementary paths:
    on the emitted loop so several vector iterations run in flight.
 
    See [`../../roadmap/remaining.md`](../../roadmap/remaining.md) for what
-   is *not* yet covered (float negation, reductions, shifted-index
-   stencils, widening maps).
+   is *not* yet covered (float negation, non-additive `min`/`max`
+   reductions, shifted-index stencils, widening maps).
 
 2. **LLVM-delegated hints.** Every other loop keeps the previous
    behaviour: sema stamps a `LoopUnrollDirective`

@@ -157,7 +157,7 @@ pub fn list_json() -> Value {
         ),
         tool(
             "axle_stdlib_freshness",
-            "Are any stdlib .axle sources newer than this axle-mcp binary (which embeds the baked bitcode)? Detects the silent-stale scam. Suggests the rebuild command.",
+            "Do the stdlib sources on disk still match the bitcode baked into this axle-mcp binary? Content-addressed (a touch/checkout alone never reports stale). Detects the silent-stale scam. Suggests the rebuild command.",
             json!({}),
         ),
         tool(

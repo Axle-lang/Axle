@@ -8,7 +8,7 @@
 //! [`register_io`] and [`register_io_eager`] are the entry points for the
 //! stdlib to hand a ready-to-schedule IO operation to the task table.
 
-use crate::thread::{next_handle, tasks};
+use crate::thread::{next_handle, with_tasks, TaskEntry};
 
 /// Platform-neutral raw socket handle: a Unix fd or a Windows `SOCKET`.
 /// The reactor is the only consumer — IO futures obtain theirs through the
@@ -42,22 +42,34 @@ pub trait IoPollable: Send {
     fn try_complete(&mut self) -> Option<i64>;
 }
 
-/// Register an IO future and return its `Future<T>` handle. The operation is
-/// not attempted until the event loop's first round — use [`register_io_eager`]
-/// for an already-ready socket.
+/// Register an IO future and return its `Future<T>` handle. The op is not
+/// attempted inline; its fd is armed on the [`crate::io_poller`], so the
+/// event loop's next park wakes when the socket is ready — use
+/// [`register_io_eager`] for an already-ready socket.
 pub fn register_io(io: Box<dyn IoPollable>) -> i64 {
     let id = next_handle();
-    tasks().lock().insert_io(id, io);
+    let interest = io.interest();
+    with_tasks(|t| t.insert_io(id, io));
+    crate::io_poller::arm(id, interest);
     id
 }
 
 /// Like [`register_io`] but attempts the op **once, inline**, before
-/// inserting. An already-ready socket settles to `Done` immediately (no
-/// `poll(2)` round); only a `WouldBlock` falls back to a pending `Io`. This
-/// avoids one round-trip through the scheduler for common fast-path sockets.
+/// registering. An already-ready socket settles to `Done` immediately (no
+/// event-loop round, no poller registration); only a `WouldBlock` falls back
+/// to a pending `Io` whose fd is armed. This avoids one round-trip through the
+/// scheduler for common fast-path sockets.
 pub fn register_io_eager(io: Box<dyn IoPollable>) -> i64 {
     let id = next_handle();
-    let entry = crate::coro_scheduler::settle_io(io);
-    tasks().lock().insert_settled(id, entry);
+    match crate::coro_scheduler::settle_io(io) {
+        // WouldBlock: park it — arm the fd and register as pending.
+        TaskEntry::Io(io) => {
+            let interest = io.interest();
+            with_tasks(|t| t.insert_io(id, io));
+            crate::io_poller::arm(id, interest);
+        }
+        // Already complete: settle inline, nothing to watch.
+        done => with_tasks(|t| t.insert_settled(id, done)),
+    }
     id
 }

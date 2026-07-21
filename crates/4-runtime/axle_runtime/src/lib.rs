@@ -41,6 +41,9 @@ pub(crate) mod coro_round;
 #[path = "concurrency/coro_scheduler.rs"]
 pub(crate) mod coro_scheduler;
 #[allow(unsafe_code)]
+#[path = "concurrency/io_poller.rs"]
+pub(crate) mod io_poller;
+#[allow(unsafe_code)]
 #[path = "concurrency/mutex.rs"]
 pub mod mutex;
 #[path = "concurrency/task_table.rs"]

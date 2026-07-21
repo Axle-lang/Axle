@@ -140,8 +140,9 @@ fn __axle_stdlib_concurrent_ReadWriteLock_tryReadLock(handle: i64) -> bool {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_ReadWriteLock_tryWriteLock(handle: i64) -> bool {
-    handles::with::<ReadWriteLockHandle, bool>(handle, |l| l.0.try_lock_exclusive())
-        .unwrap_or(false)
+    handles::with_or_default::<ReadWriteLockHandle, bool>(handle, false, |l| {
+        l.0.try_lock_exclusive()
+    })
 }
 
 // ============================================================================
@@ -189,7 +190,7 @@ fn __axle_stdlib_concurrent_Semaphore_acquire(handle: i64, _err: *mut AxleExcept
 
 #[axle_native]
 fn __axle_stdlib_concurrent_Semaphore_tryAcquire(handle: i64) -> bool {
-    handles::with::<Semaphore, bool>(handle, |sem| {
+    handles::with_or_default::<Semaphore, bool>(handle, false, |sem| {
         let mut guard = sem.permits.lock();
         if *guard > 0 {
             *guard -= 1;
@@ -198,7 +199,6 @@ fn __axle_stdlib_concurrent_Semaphore_tryAcquire(handle: i64) -> bool {
             false
         }
     })
-    .unwrap_or(false)
 }
 
 #[axle_native]

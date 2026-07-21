@@ -140,6 +140,7 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
         | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::CloseStdlibHandle { .. }
         | HirStmtKind::StackDtor { .. }
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropEnumPayload { .. }
@@ -323,6 +324,7 @@ fn collect_block_decls(stmt: &HirStmt, out: &mut HashSet<LocalId>) {
         | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::CloseStdlibHandle { .. }
         | HirStmtKind::StackDtor { .. }
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropEnumPayload { .. }

@@ -67,9 +67,11 @@ described below.
 All four share a common tail (`alloc/heap.rs::lower_alloc`):
 
 1. Allocate storage
-2. `emit_memset_zero` — skipped when `needs_zero_init` is false, i.e.
-   sema's `ctor_init` analysis proved the constructor writes every
-   field (`HirFunction.ctor_inits_all`). The array-allocation paths
+2. `emit_memset_zero` — skipped when `needs_zero_init` is false. Codegen
+   reads sema's `HirProgram::requires_zero_init` map (keyed by the allocated
+   `TypeId`, stamped by the `hir_analyses::zero_init` pass, which itself
+   consumes each ctor's `HirFunction.ctor_inits_all`); an absent key reads as
+   `true` (memset required). The array-allocation paths
    use a separate `uninit_ok` flag flipped by
    [`hir_passes::uninit_alloc`](../../sema/transforms/overview.md) when a
    following loop overwrites every element.
@@ -123,7 +125,7 @@ See [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md).
 ### Heap
 
 ```
-build_malloc(sizeof T)        ; libc::malloc, unconditional for a class object
+emit_struct_malloc(T)         ; the shared malloc(i64) choke point (NOT inkwell's build_malloc), unconditional for a class object
 ```
 
 A single-object `new T(...)` is never routed to the huge-page

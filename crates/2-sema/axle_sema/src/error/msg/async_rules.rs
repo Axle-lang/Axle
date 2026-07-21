@@ -30,14 +30,6 @@ impl SemanticError {
     );
 
     def_error!(
-        spawn_async_fn() = E0724,
-        "`spawn` cannot schedule an `async fn`",
-        hint = "An async fn is already concurrent on its own terms — call \
-                it and `await` the Future. To force a worker thread, wrap \
-                the await in a regular fn and spawn that."
-    );
-
-    def_error!(
         async_without_await() = E0726,
         "`async fn` without a suspension point — the body never awaits",
         hint = "Either await something inside (`await f(...)`, \

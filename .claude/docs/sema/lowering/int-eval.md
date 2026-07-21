@@ -34,7 +34,7 @@ own:
 - Integer literals (`HirExprKind::IntLiteral`)
 - Unary negation (`-expr`)
 - Arithmetic binary: `+`, `-`, `*`, `/`, `%`
-- Bitwise / shift binary: `&`, `|`, `^`, `<<`, `>>`
+- Bitwise / shift binary: `&`, `|`, `^`, `<<`, `>>`, `>>>`
 
 Each arm uses checked arithmetic; a wrap, a `/` / `%` by zero, or a shift
 amount outside `0..64` propagates `None`.

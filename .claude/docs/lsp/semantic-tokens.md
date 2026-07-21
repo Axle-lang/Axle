@@ -29,11 +29,11 @@ test enforces `ALL[i] as u32 == i`).
 | 13 | `NAMESPACE` | Reserved for `use std::…` path tokens. Not yet emitted — planned. |
 | 14 | `TYPE_PARAMETER` | Reserved for a generic type-parameter name (`T` in `fn id<T>` / `class Box<T>`). Not yet emitted — planned. |
 
-## Modifiers (8, ordered by bit)
+## Modifiers (6, ordered by bit)
 
 `Mod::ALL` in `legend.rs` (bit `i` = `1 << i`), advertised so a client can
 resolve each token's `token_modifiers_bitset`: `declaration`, `definition`,
-`readonly`, `static`, `async`, `abstract`, `deprecated`, `documentation`.
+`readonly`, `static`, `async`, `abstract`.
 
 The legend is the public contract between the server and any client.
 **Re-ordering or removing indices is breaking.** New types append to

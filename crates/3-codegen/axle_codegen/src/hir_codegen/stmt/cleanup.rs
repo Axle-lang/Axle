@@ -50,6 +50,40 @@ pub(in crate::hir_codegen) fn lower_mutex_destroy<'ctx, 'hir>(
     Ok(())
 }
 
+/// `HirStmtKind::CloseStdlibHandle { handle, teardown }` lowering — emit a
+/// single `close(handle)` call to the handle class's native teardown FFI
+/// (`__axle_stdlib_<mod>_<Class>_close`). Reuses the ordinary call path
+/// (`expr::calls::lower_call` on the teardown's `FunctionId`) so the
+/// throwing FFI's exception slot and its post-call poll are handled exactly
+/// as for a user-written `handle.close()` — the poll is dead code here since
+/// `close` never actually throws. The statement is a dedicated cleanup node
+/// (not an `Expression(Call)`), so sema's non-silence exception checker never
+/// sees it, mirroring how a throwing user `~T()` rides [`lower_stack_dtor`].
+pub(in crate::hir_codegen) fn lower_close_stdlib_handle<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    handle: &axle_hir::HirExpr,
+    teardown: axle_hir::FunctionId,
+) -> Result<(), CodegenError> {
+    // Synthesize `close(handle)` and lower it through the ordinary expression
+    // path (`cg.lower_expr`), so the teardown is emitted identically to a
+    // user-written `handle.close()` — same callee resolution, same throwing-FFI
+    // exception-slot ABI, same (dead-here) post-call poll — without this
+    // statement lowering re-deriving any of it.
+    let close_call = axle_hir::HirExpr::new(
+        handle.id,
+        handle.span,
+        axle_hir::HirType::Unit,
+        axle_hir::HirExprKind::Call(axle_hir::HirCallExpr {
+            target: axle_hir::HirCallTarget::Function(teardown),
+            args: vec![handle.clone()],
+            callee_span: handle.span,
+            effect: axle_hir::CallEffect::default(),
+        }),
+    );
+    cg.lower_expr(&close_call)?;
+    Ok(())
+}
+
 /// `HirStmtKind::StackDtor { class, ptr }` lowering — call the user
 /// destructor `<class>::__dtor(ptr)` at frame pop. No `free` follows :
 /// the alloca is reclaimed by the LLVM frame.

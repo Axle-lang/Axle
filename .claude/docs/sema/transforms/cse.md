@@ -1,6 +1,6 @@
 # `cse` — intra-block common-subexpression elimination
 
-`hir_passes/cse.rs`. Within a single block, computes a repeated
+`hir_passes/cse/` (`mod.rs` driver + `key.rs` + `writes.rs`). Within a single block, computes a repeated
 pure-arithmetic subexpression **once** into a temporary and reuses it.
 
 ## Example
@@ -25,7 +25,7 @@ A subexpression is a candidate only when:
   first use never moves a divide-by-zero trap.
 - **Every operand it reads is never written anywhere in the block** — no
   reassignment, compound-assign, `++` / `--`, or address-of (collected up
-  front by `collect_writes`, which descends through nested blocks).
+  front by `WriteWindow::build`, which descends through nested blocks).
 
 Under those rules every textual occurrence evaluates to the same value,
 and the single temporary — inserted just before the statement of the

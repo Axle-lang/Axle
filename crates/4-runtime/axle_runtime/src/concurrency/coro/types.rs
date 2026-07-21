@@ -165,6 +165,32 @@ pub struct StashedException {
     pub(crate) native_message: Option<Vec<u8>>,
 }
 
+impl StashedException {
+    /// Release a **discarded** capture — one that will never be re-stashed or
+    /// handed to a catch binding (an `Async::all` non-first child, a cancelled
+    /// resolved-with-exception future). This is the single final owner, so it
+    /// frees the thrown object exactly once.
+    ///
+    /// A user heap exception (`native_message == None`) owns its `ptr`
+    /// independently and is freed. A native throw's `ptr` aliases the
+    /// per-thread placeholder (never heap) and owns only its `native_message`
+    /// copy, which drops with `self` — nothing to free.
+    ///
+    /// # Safety
+    /// `self` must be genuinely abandoned: not re-stashed
+    /// ([`super::super::consume::restash_exception`]) and not delivered to a
+    /// catch. Calling this on a capture that is also re-stashed would free a
+    /// pointer the live exception slot still owns.
+    pub(crate) unsafe fn discard(self) {
+        if self.native_message.is_none() {
+            // SAFETY: a heap exception object, independently owned; freed once
+            // here as the abandoned capture's sole owner. `free_exception` is
+            // additionally null- and placeholder-guarded.
+            unsafe { crate::exception::free_exception(self.ptr) };
+        }
+    }
+}
+
 // SAFETY: a `StashedException` is moved (never copied) from the throwing
 // machine's completion to its single awaiter, so no two threads hold it at
 // once. `native_message` is an owned `Vec` (independent of any thread-local);

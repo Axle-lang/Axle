@@ -55,7 +55,7 @@ table and is run by this scheduler.
 
 ### `dataflow` — the fixpoint engines
 
-Four language-agnostic loops, over bare `u32` / `usize` node ids and a
+Five language-agnostic loops, over bare `u32` / `usize` node ids and a
 caller lattice:
 
 - **`grow_fixpoint(candidates, admits)`** — least fixpoint of a monotone
@@ -143,14 +143,22 @@ not leak to its siblings or its parent. The consumer wraps it in a domain
 type that renames the operations to its vocabulary (`mark` / `narrowed` /
 `is_non_null` / …); the mechanism lives here once.
 
-### `cfg` — control-flow-graph assembly
+### `graph` — CFG assembly + dominance
 
-`CfgGraph<N>` owns the two parallel arrays every structured-CFG builder
-maintains — the predecessor lists and a per-node payload — and keeps them
-in lock-step (`push` appends both; a loop's back edge is added after the
-body with `add_edge`). Its `preds()` view feeds `forward_dataflow`
-directly, so a flow-sensitive sema analysis assembles its CFG here rather
-than hand-rolling a predecessor graph.
+Two submodules over the same predecessor-list representation:
+
+- **`graph::cfg`** — `CfgGraph<N>` owns the two parallel arrays every
+  structured-CFG builder maintains — the predecessor lists and a per-node
+  payload — and keeps them in lock-step (`push` appends both; a loop's
+  back edge is added after the body with `add_edge`). Its `preds()` view
+  feeds `forward_dataflow` directly, so a flow-sensitive sema analysis
+  assembles its CFG here rather than hand-rolling a predecessor graph.
+- **`graph::dominators`** — `DomTree`, the immediate-dominator tree built
+  from those predecessor lists via Cooper–Harvey–Kennedy (iterate the
+  idom array over reverse-postorder until it settles — simple and correct
+  at single-procedure block counts, no Lengauer–Tarjan). It answers
+  `idom` / `dominates` / `reachable` so a consumer can prove "block A
+  always executes before block B".
 
 ---
 
@@ -175,7 +183,7 @@ reaches it through `ProgramCodegen::ir()`.
   propagates. Two watchdogs enforce the funnel:
   `check_no_burst_builder.sh` (every IR op goes through `cg.ir()`, no raw
   `cg.mcg.builder`) and `check_no_into_value_panic.sh` (no panicking
-  `into_*_value()` in codegen).
+  `into_*_value()` / `into_*_type()` in codegen).
 - **`diamond`** — `Diamond::seal` joins a 2-way control-flow diamond with
   a φ, handling both-live / one-live / both-dead shapes. Decoupled from
   any HIR carrier: the caller lowers each branch (reading the HIR) and

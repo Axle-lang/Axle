@@ -94,12 +94,28 @@ fn lower_one(
     // 3. Local/Param → frame field; `let` → field store; `return e`
     //    → DONE store + return.
     let mut body = std::mem::take(&mut program.functions[idx].body);
+    // Collected BEFORE the ref-rewrite below (though the ids it names —
+    // `Call` / `HeapAlloc` / `Await` / … expression nodes — are untouched by
+    // it either way): the exact set of this function's own throwing sites
+    // `drop_insertion::stamp_throwing_calls` could have keyed in
+    // `call_site_unwind_cleanups`, scoping the next step to this frame's
+    // entries alone (see `rewrite::rewrite_unwind_cleanups`).
+    let call_site_ids = crate::hir_passes::drop_insertion::collect_throwing_site_ids(&body);
     rewrite::RefRewriter {
         layout: &layout,
         ids,
         current_span: span,
     }
     .run(&mut body);
+
+    // 3b. `drop_insertion` snapshotted the scope-exit cleanups active at
+    // every throwing call / ctor-alloc / await into
+    // `HirProgram::call_site_unwind_cleanups`, keyed by that site's node id
+    // — BEFORE this function's locals were promoted onto the frame above.
+    // Rewrite those cloned statements' `Local` / `Param` reads the same way,
+    // or codegen's post-call unwind check would re-run a cleanup against
+    // storage that no longer exists.
+    rewrite::rewrite_unwind_cleanups(program, &layout, ids, span, &call_site_ids);
 
     // 4. Split at the awaits and assemble the dispatch machine.
     let machine = segments::build_machine(span, body.stmts, &mut layout, program, ids, errors);

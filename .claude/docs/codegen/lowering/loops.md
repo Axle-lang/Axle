@@ -8,7 +8,8 @@
 loops/
 ├── mod.rs            — HirLoopBuilder + while / do-while lowering
 ├── range/            — for-of-range specialised
-│   ├── mod.rs        — for_of_range: phi-driven induction, nuw/nsw step
+│   ├── mod.rs        — for_of_range: phi-driven induction (header φ)
+│   ├── latch.rs      — induction step (nsw/nuw), back-edge, !llvm.loop at latch
 │   └── compare.rs    — unpack_range_pattern + emit_range_compare (predicate table)
 ├── precheck.rs       — hoisted bounds prechecks (shared preheader trap)
 ├── idiom.rs          — ArrayFill / ArrayCopy emission (memset / memcpy)

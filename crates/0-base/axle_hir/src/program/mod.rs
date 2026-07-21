@@ -98,6 +98,17 @@ pub struct HirProgram {
     /// can't accidentally smuggle a non-handle TypeId into the
     /// set and break the i32-vs-pointer ABI.
     pub stdlib_handle_classes: std::collections::HashSet<TypeId>,
+    /// Per handle class (a member of [`Self::stdlib_handle_classes`]) →
+    /// the [`FunctionId`] of its native `close` teardown, when it declares
+    /// one. Populated by `axle_sema::stdlib_class::synthesize`. Read by
+    /// `hir_passes::drop_insertion` to stamp a single scope-exit
+    /// [`crate::HirStmtKind::CloseStdlibHandle`] on the sole owner of a
+    /// handle local. A class absent from this map is torn down by no one
+    /// (a leak, never a double-free — the conservative direction, since
+    /// `handles::release` double-frees an aliased `i64`). Keyed by the
+    /// class TypeId; the resolved `FunctionId` is copied onto the emitted
+    /// statement so codegen needs no second lookup.
+    pub stdlib_handle_teardowns: std::collections::HashMap<TypeId, FunctionId>,
     /// TypeIds of the *stdlib-synthesised* exception types (a subset of
     /// all [`HirTypeDef::Exception`] types — user exceptions are excluded).
     /// Throwability itself is the `Exception` variant ([`Self::class_is_throwable`]);
@@ -497,6 +508,21 @@ impl HirProgram {
     /// the source of truth.
     pub fn add_stdlib_handle_class(&mut self, id: TypeId) {
         self.stdlib_handle_classes.insert(id);
+    }
+
+    /// Register `close_fid` as the native-`close` teardown of handle class
+    /// `id`. Only `axle_sema::stdlib_class::synthesize` should call this,
+    /// paired with [`Self::add_stdlib_handle_class`]. Absence means the
+    /// class is never auto-closed at scope exit.
+    pub fn add_stdlib_handle_teardown(&mut self, id: TypeId, close_fid: FunctionId) {
+        self.stdlib_handle_teardowns.insert(id, close_fid);
+    }
+
+    /// The native `close` teardown [`FunctionId`] of handle class `id`, or
+    /// `None` when the class declares no teardown. Read by codegen's
+    /// [`crate::HirStmtKind::CloseStdlibHandle`] lowering.
+    pub fn stdlib_handle_teardown(&self, id: TypeId) -> Option<FunctionId> {
+        self.stdlib_handle_teardowns.get(&id).copied()
     }
 
     /// Mark `id` as a stdlib-synthesised throwable class.

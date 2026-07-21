@@ -6,8 +6,6 @@
 //! sure every cross-id (currently just class → method `FunctionId`)
 //! points at a live entry.
 
-#![cfg(debug_assertions)]
-
 use super::HirProgram;
 use crate::program::HirTypeDef;
 use crate::ty::HirType;

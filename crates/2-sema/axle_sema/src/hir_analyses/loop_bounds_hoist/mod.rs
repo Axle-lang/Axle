@@ -51,7 +51,7 @@ mod scan;
 mod whileloop;
 
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{HirProgram, HirStmt, HirStmtKind, NodeIdAllocator};
 
 /// Stamp loop bounds prechecks across every user function body.
 ///
@@ -70,24 +70,31 @@ use axle_hir::{HirProgram, HirStmt, HirStmtKind};
 /// phase — a leftover `is_async` body carries none of the index loops this
 /// targets.)
 pub(crate) fn run(program: &mut HirProgram) {
+    // `commit_hoist` splices cloned bound / receiver copies into the
+    // prechecks; it re-stamps them from this allocator to keep node ids
+    // unique program-wide (I-SEMA-5).
+    let mut ids = program.take_node_id_allocator();
     for function in program.iter_user_functions_mut() {
         if function.is_async || function.is_template_body {
             continue;
         }
-        let mut hoister = Hoister;
+        let mut hoister = Hoister { ids: &mut ids };
         hoister.visit_block(&mut function.body);
     }
+    program.restore_node_id_allocator(ids);
 }
 
 /// Walks each body; at every counted loop attempts the hoist, then descends
 /// so nested loops are handled too. A `while`'s init lives in the enclosing
 /// block, so the hoister inspects the statement *sequence* (via
 /// [`whileloop::hoist_while_seq`]) rather than the `While` node alone.
-struct Hoister;
+struct Hoister<'a> {
+    ids: &'a mut NodeIdAllocator,
+}
 
-impl HirVisitMut for Hoister {
+impl HirVisitMut for Hoister<'_> {
     fn visit_block(&mut self, block: &mut axle_hir::HirBlock) {
-        whileloop::hoist_while_seq(&mut block.stmts);
+        whileloop::hoist_while_seq(&mut block.stmts, self.ids);
         // Descend into every statement (nested loops / blocks) as usual.
         for stmt in &mut block.stmts {
             self.visit_stmt(stmt);
@@ -99,7 +106,7 @@ impl HirVisitMut for Hoister {
 
     fn visit_stmt(&mut self, stmt: &mut HirStmt) {
         if let HirStmtKind::ForOf(fo) = &mut stmt.kind {
-            forof::hoist_for_of(fo);
+            forof::hoist_for_of(fo, self.ids);
         }
         walk_hir_stmt_mut(self, stmt);
     }

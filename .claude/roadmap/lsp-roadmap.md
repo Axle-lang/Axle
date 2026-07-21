@@ -61,6 +61,30 @@ fallback semantics preserved (see Invariants).
 The resolver covers locals / params / functions cleanly; the
 class-member and type axes are partial.
 
+- [ ] **`await all futures` (the sugar spelling) resolves to `Await`, never
+      to the nested `JoinCreate`.** Verified via
+      `hover.rs::tests::test_hover_at_await_all_sugar_currently_resolves_to_await`.
+      Root cause: `hir_builder::expr::dispatch::concurrency::await_all_expr`
+      threads the sugar's own `expr.span` straight through to both the
+      wrapping `Await` node *and* `calls::async_call::build_join_create`'s
+      `JoinCreate` (plus its internal single-spread `ArrayConcat`) — all
+      three end up with byte-for-byte identical spans.
+      `SpanIndex::smallest_enclosing` breaks a same-span tie in favour of
+      whichever node its DFS recorded first (`visit_expr` records the node
+      itself before descending into children), which is always the
+      outermost one — so `Await` permanently shadows `JoinCreate` for this
+      spelling. Hover (and, transitively, goto / any future semantic-token
+      emission keyed on the node) can never show "join of futures
+      (Async::all)" for `let r = await all xs;`, only for the
+      `Async::all(xs)` / `await Async::all(xs)` facade spellings (their
+      call span is naturally narrower than the wrapping `await`, verified
+      by the two passing sibling tests in the same file). **Not fixable in
+      `axle_lsp` alone** — the span-index tie-break is generic
+      infrastructure other constructs may legitimately rely on; the real
+      fix is sema stamping `JoinCreate` (and its internal `ArrayConcat`)
+      with a span scoped to `all futures` (excluding the leading `await`),
+      distinguishing it from the wrapping `Await`. Escalate to
+      `@architect` / `@dev`.
 - [ ] **`references` for methods, fields, types.** `references.rs` covers
       locals, parameters, free functions across project files. Method /
       field / type references are not yet collected — needs the same

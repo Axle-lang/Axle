@@ -239,10 +239,23 @@ Permute lanes of `v` by a compile-time const `i32[lanes]` index array.
 - **Arity**: 2.
 - **Args**:
   - `v : Vec<elem, lanes>` — **E0716** on shape mismatch.
-  - `indices : i32[lanes]` (static-size array of `i32`). `check_shuffle_indices_arg` verifies the surface type, then range-checks each literal entry: when the argument is an `ArrayInit` literal, every element is const-folded via `int_eval::try_eval` and a value outside `[0, 2·lanes)` is rejected with **E0716** (`vector_shuffle_index_out_of_range`). A non-const element is accepted silently (a const-only restriction is a future constraint).
-- **Sema**: validated inline in `vector_builtins/mod.rs::dispatch_vec_instance` via `shape::check_shuffle_indices_arg`.
+  - `indices : i32[lanes]` (static-size array of `i32`), written as an
+    inline literal (`v.shuffle([0, 1, 3, 2])`). `check_shuffle_indices_arg`
+    verifies the surface type, then requires the argument to be an
+    `ArrayInit` literal — any other expression shape (a variable, a field
+    access, a call) is rejected with **E0716**
+    (`vector_shuffle_index_not_const`), since proving a `let`-bound array
+    constant would need sema to track invalidation on reassignment, which
+    it does not for arrays. Each literal element is then const-folded via
+    `int_eval::try_eval`: a non-const-foldable element is rejected with
+    the same **E0716**, and a value outside `[0, lanes)` is rejected
+    with **E0716** (`vector_shuffle_index_out_of_range`). The range is the
+    vector's own lanes because `lower_shuffle` emits
+    `shufflevector(v, undef, mask)` — a mono-vector permute; an index in
+    `[lanes, 2·lanes)` would select the `undef` operand and poison that lane.
+- **Sema**: validated inline in `vector_builtins/mod.rs::dispatch_vec_instance` via `shape::check_shuffle_indices_arg`, which returns the folded lane values instead of a bare bool. The dispatcher re-wraps those values into a fresh `VectorBuiltin { shape: i32xL, op: LiteralConstruct }` node that replaces the raw source array before the call is built — the mask that reaches codegen is always a `VectorBuiltin` call, never the literal array HIR.
 - **Codegen**: `vector_builtins/blend.rs::lower_shuffle`:
-  - `shufflevector v, undef, <indices>`. LLVM requires the mask operand to be a **constant** `<lanes x i32>` vector; sema is the only line of defence (a non-const reaching codegen would be rejected by LLVM IR verification at link time).
+  - `shufflevector v, undef, <indices>`. LLVM requires the mask operand to be a **constant** `<lanes x i32>` vector. The materialised `LiteralConstruct` mask lowers through `splat::lower_literal_construct`, whose `insertelement` chain over literal operands folds to a genuine LLVM constant vector at build time (inkwell's default `ConstantFolder`); a mask that still reaches codegen as anything other than a `VectorValue` is a sema↔codegen drift, rejected with the typed internal error `VECTOR_SHUFFLE_MASK_NOT_VECTOR`.
 
 ### `Eq` — `a.eq(b)`
 
@@ -326,6 +339,7 @@ unchanged SSA value.
 | **E0716** | `vector_lane_index_out_of_range(vec_type, idx, lanes)` | `v[4]` on an `f64x4` — lane index outside `[0, lanes)` |
 | **E0716** | `vector_lane_index_not_const(vec_type)` | `v[i]` with a non-const `i` — dynamic lane access unsupported |
 | **E0716** | `vector_shuffle_index_out_of_range(vec_type, idx, lanes)` | `v.shuffle([4, …])` with a literal index outside `[0, 2·lanes)` |
+| **E0716** | `vector_shuffle_index_not_const(vec_type)` | `v.shuffle(idx)` with a variable mask, or a literal element that doesn't const-fold — the `shufflevector` mask must be an inline compile-time constant |
 | **E0717** | `vector_literal_lane_mismatch(vec_type, expected, got)` | `f32x8(1.0, 2.0)` — literal-list arity ≠ `lanes` |
 | **E0718** | `vector_op_requires_float(vec_type, op)` | `a.fma(b, c)` on `i32x4` (float-only), or `v.movemask()` on float lanes (integer-only) |
 | **E0727** | `movemask_lanes_exceed_i32(vec_type, lanes)` | `v.movemask()` on a > 32-lane shape (`i8x64`) — the mask can't fit an `i32` |

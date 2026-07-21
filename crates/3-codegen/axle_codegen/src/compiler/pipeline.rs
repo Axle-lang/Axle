@@ -331,7 +331,7 @@ impl Compiler {
 /// onto the linker diagnostic factories, preserving both the
 /// parse-vs-link distinction and the blob's `name` (the kernel carries
 /// the LLVM detail but not the back-end's message wording — CONV-008).
-fn module_link_error(name: &str, e: axle_codegen_kernel::ModuleLinkError) -> String {
+pub(crate) fn module_link_error(name: &str, e: axle_codegen_kernel::ModuleLinkError) -> String {
     match e {
         axle_codegen_kernel::ModuleLinkError::Parse(detail) => {
             crate::error::msg::failed_to_parse_bitcode(name, detail)

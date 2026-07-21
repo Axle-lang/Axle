@@ -36,7 +36,7 @@ instance). The trait surface carries:
   trait is not grafted — the body lives on the AST `TraitDecl`, and only the
   contract (with `has_default`) survives in `stdlib_meta`.
 - **`impl Self` branches** — an `impl Self { Type => body, … }` table
-  inside a trait records, in the `HirProgram::trait_impl_self` side-table,
+  inside a trait records, in the `LowerCtx::trait_impl_self` side-table,
   the concrete types (resolved from each branch's `TypePattern`) that
   satisfy the trait without a `:` supertype clause. Each branch body is an
   expression, a `{ block }`, a bare-name delegation, or `unsupported "msg"`.
@@ -245,7 +245,7 @@ the body's `TraitMethod` target, and the post-pass
 `try_impl_self_method`), since a primitive carries no RTTI row to dispatch on.
 
 An **exception** (the `HirTypeDef::Exception` variant; `HirProgram::class_is_throwable`
-is now the O(1) `matches!(.., Exception)` test, not a base-chain walk) may not
+is the O(1) `matches!(.., Exception)` test) may not
 declare a trait supertype — **E0609**,
 raised by `hir_checks/trait_conformance`. An exception carries its
 `__type_id` RTTI tag in a *trailing* slot (the fixed `ExceptionPayload`
@@ -321,6 +321,38 @@ value-position use** (parameter / field / return / local) of a
 zero-implementor trait with **E0605** (`trait_no_implementors`). Carried
 generic-collection bodies are skipped — their trait-typed signatures resolve
 against an implementor in another unit, not a local dispatch table.
+
+### Trait-typed fields — E0709 gates the class-implementer case
+
+A trait-typed **field** (`source : Trait`, including the `own` / `shared`
+spellings) splits into two cases the field storage cannot distinguish (both
+lower to a guarded opaque pointer — `decl_types` / `types.rs` route
+`User(trait)` through `trait_type_ids`):
+
+- A **boxed value** — a primitive / `struct` / `enum` coerced into the trait
+  at the argument / var-init / return / element boundary (`calls::trait_box`,
+  §5.11.5), stored as a header-carrying box. Reached through a trait-typed
+  field it is *conservatively leaked* (a documented limitation), but it is
+  memory-safe and **compiles**
+  (`compile_pass/oop/primitive_to_trait_value_escaping.axle` stores a boxed
+  `i32` into a `Holder.item : D` field). Not gated.
+- A **class implementer** — where the contract breaks. `type_def::lower_field`
+  **drops** the field's ownership qualifier (the parser collapses `own` /
+  `shared` onto a `StructField.is_shared` bool sema never consults), so an
+  `own` field would leak its object and a `shared` one is never
+  refcount-balanced — the resource silently leaks with no diagnostic.
+
+`hir_checks::trait_field_gate` rejects the second case with **E0709**, run in
+`run_value_trait_check` alongside E0605 and gated off the LSP / stdlib paths.
+It tells a genuine class implementer from a box by `HirProgram::trait_box_rows`
+(`box_class`): a `(trait, class)` row in `trait_vtables` whose class is not a
+recorded box is a real implementer. Partitioned against E0605 (a trait with no
+implementor at all in a value position). The full owned/borrow-field lowering
+(carry a 3-way ownership on the field through the parser/AST, wrap the field
+type by tier in `lower_field`, hook `try_box_coercion` at `assignment::assign`
+mirroring `stmt::return_stmt`, and the `own`-field single-free via the deferred
+owned-trait representation) is tracked in
+[`../../../roadmap/remaining.md`](../../../roadmap/remaining.md).
 
 ### `dyn Trait[]` — heterogeneous trait-object arrays
 

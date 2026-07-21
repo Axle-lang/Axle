@@ -28,6 +28,9 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    synth_dtor::run          — synthesised field-freeing    │
 │                               destructors (fresh ids, post-│
 │                               freeze, before any check)    │
+│    prim_bound_dispatch::run — retarget primitive-receiver  │
+│                               TraitMethod calls to static  │
+│                               impl Self bodies             │
 │    (stamp_crate_symbols     — workspace only: link_name;   │
 │                               runs after synth_dtor so a   │
 │                               dependency-crate dtor is     │
@@ -37,6 +40,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    (hir_passes::transforms_schedule::run_pre_check)        │
 │    const_fold                                              │
 │    → peephole + abs_idiom + array_idioms                   │
+│    → ctor_inline                                           │
 │    → escape::promote_stack_allocations                     │
 │      (which chains escape::promote_arena_allocations)      │
 │    Plus, run directly by orchestrate::run before checks:   │
@@ -44,12 +48,16 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    materialize_temps::run         (hoist owned-str temps)  │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
-│    (hir_builder/pipeline/checks_schedule.rs — 14 schedule  │
-│     rows: 11 read-only checks + 3 mutating transforms,     │
+│    (hir_builder/pipeline/checks_schedule.rs — 18 schedule  │
+│     rows: 13 read-only checks + 5 mutating transforms,     │
 │     run in declared order by the kernel Schedule)          │
 │    ownership::check         — E0281/E0501/E0504/E0505/     │
 │                               E0506/E0508/E0513             │
+│    ⟂ param_rc_convention::run — stamp Shared<T> param      │
+│                                 refcount convention        │
 │    ⟂ refcount_balance::run  — RefcountInc on alias         │
+│    ⟂ field_reclaim::run     — reclaim superseded owned     │
+│                               slot before reassignment     │
 │    ⟂ drop_insertion::run    — emit per-scope cleanup       │
 │                               (RefcountDec / Free /        │
 │                               FreeArray / DropArray /      │
@@ -60,12 +68,14 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    exception_check::check   — E0005 / E0014                │
 │    flow::check              — E0001/E0008/E0009/E0010/     │
 │                               E0013                         │
+│    ctor_field_init::check   — E0740                        │
 │    return_type::check       — E0001                        │
 │    ⟂ return_widening::run   — widen return exprs           │
 │    range_check::check       — E0517 / E0518               │
 │    double_await::check      — E0510                        │
 │    async_check::check       — E0721-E0726 / E0729          │
 │    closeable_check::check   — E0511 / E0014                │
+│    closure_capture::check   — E0734                        │
 │    trait_conformance::check — E0026 / E0029 / E0030        │
 │    unsupported_features::check  — E0700/E0701/E0703/E0705/ │
 │                                   E0710-E0713              │
@@ -81,17 +91,17 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 ├────────────────────────────────────────────────────────────┤
 │ 4b. Post-check transforms (run_post_check)                 │
 │    inline_trivial → self_tail_call → const_fold_cleanup    │
-│    → peephole_cleanup → licm → cse → dce → uninit_alloc    │
-│    → monotonic_break → auto_vectorize → strength_reduce    │
-│    → slot_class                                            │
+│    → peephole_cleanup → safe_field_narrow → licm → cse     │
+│    → dce → uninit_alloc → monotonic_break → auto_vectorize │
+│    → strength_reduce → slot_class                          │
 ├────────────────────────────────────────────────────────────┤
 │ 5. Analyses (hir_analyses::run_all over the                │
 │    hir_analyses/schedule.rs table), in this order          │
 │    may_throw · tail_call · call_effects · purity           │
-│    termination · cold_fn · arena_usage · ctor_init         │
+│    termination · cold_fn · arena_usage · nofree · ctor_init│
 │    zero_init · loop_shape · alloc_routing · loop_arena_scope│
 │    loop_unroll · index_signedness · scalar_signedness      │
-│    div_guard · range · bounds_dom                          │
+│    div_guard · range · bounds_dom · bounds_redundancy      │
 │    main_signature · tail_expr · param_abi_attrs            │
 │    param_ref_attrs · load_abi_attrs                        │
 │    inline_decision · subclass_closure · trait_vtables      │
@@ -124,12 +134,14 @@ Async lowering sits **between** the blocking checks and the post-check transform
 
 ## The blocking-check schedule
 
-The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: fourteen schedule rows — eleven read-only checks plus three interleaved mutating transforms (`refcount_balance`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Schedule`. Each row's `requires` labels encode the ordering invariants; `Schedule::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
+The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: eighteen schedule rows — thirteen read-only checks plus five interleaved mutating transforms (`param_rc_convention`, `refcount_balance`, `field_reclaim`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Schedule`. Each row's `requires` labels encode the ordering invariants; `Schedule::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
 
-The three interleaved transforms sit inside the check block by design :
+The five interleaved transforms sit inside the check block by design :
 
-- `refcount_balance` `requires: ["ownership"]`: runs **after** `ownership::check` (so the walker observes the user-visible binding shape) and **before** `drop_insertion` (so drop_insertion sees the balanced `RefcountInc` / `RefcountDec` pairs).
-- `drop_insertion` `requires: ["refcount_balance"]`: runs **after** `refcount_balance`, so it sees the balanced `RefcountInc` / `RefcountDec` pairs. It is the one transform that also pushes errors.
+- `param_rc_convention` `requires: ["ownership"]`: runs **after** `ownership::check` has settled the moves it reads (own vs borrow, escape shapes) and **before** `refcount_balance`, stamping each `Shared<T>` parameter's refcount calling convention (`Consumes` default / proven `Borrows`) so the balancer can skip the co-ownership inc of a `Borrows` slot.
+- `refcount_balance` `requires: ["param_rc_convention"]`: runs **after** the convention stamp and **before** `field_reclaim` / `drop_insertion` (so they see the balanced `RefcountInc` / `RefcountDec` pairs).
+- `field_reclaim` `requires: ["refcount_balance"]`: reclaims the superseded value of an owned single-owner slot before a reassignment overwrites it — after `ownership` (E0513 single-owner fill established) and `refcount_balance` (refcounted slots left untouched), before `drop_insertion` whose scope-exit / destructor frees release each slot's *final* value (a disjoint set from the superseded values, so nothing is freed twice).
+- `drop_insertion` `requires: ["field_reclaim"]`: runs **after** `field_reclaim`, emitting the per-scope cleanup at every exit edge. It is the one transform that also pushes errors.
 - `exception_check` `requires: ["drop_insertion"]`: runs **after** `drop_insertion`, so the freshly-inserted decrement / free / dtor statements are counted in throw / exception propagation — a synthesised dtor can itself throw, and its cleanup edges must be present before propagation is verified. The edge is mechanical (`Schedule::try_new` rejects any reorder that violates it), not merely a comment on the authored order.
 - `return_widening` `requires: ["return_type"]`: widens return expressions only once the return type has been validated.
 

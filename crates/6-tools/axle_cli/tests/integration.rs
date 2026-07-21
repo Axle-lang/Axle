@@ -25,6 +25,11 @@
 //!   nonneg→unsigned `/`/`%` path (`>= 0` does not imply `!= 0`).
 //! - [`nonneg_div_pow2`] — the nonneg-driven `/`/`%` power-of-two IR guard
 //!   (bare `lshr`/`and` vs. the signed `ashr` sign-correction bias).
+//! - [`hir_well_formed`] — stable-toolchain mirror of the fuzz HIR
+//!   structural oracle (I-SEMA-3 / I-SEMA-5) over the `compile_pass`
+//!   corpus, with planted-violation non-vacuity proofs.
+//! - [`stdlib_meta_roundtrip`] — stable mirror of `fuzz_hir_meta_roundtrip`
+//!   pinning bincode roundtrip stability on the real embedded metadata.
 
 #[path = "integration/support.rs"]
 mod support;
@@ -70,3 +75,9 @@ mod nonneg_div_pow2;
 
 #[path = "integration/nonneg_div_zero_guard.rs"]
 mod nonneg_div_zero_guard;
+
+#[path = "integration/hir_well_formed.rs"]
+mod hir_well_formed;
+
+#[path = "integration/stdlib_meta_roundtrip.rs"]
+mod stdlib_meta_roundtrip;

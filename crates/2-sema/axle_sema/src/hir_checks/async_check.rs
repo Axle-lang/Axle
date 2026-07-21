@@ -19,8 +19,6 @@
 //!   `transforms/async-exceptions.md`).
 //! * **E0723** — `async fn main`: the process entry point cannot be
 //!   a lazily-pumped coroutine.
-//! * **E0724** — `spawn` of an async fn: the spawn thunk calls its
-//!   target directly; composing thread + coroutine is queued.
 //! * **E0725** — arena allocation in an async body: the arena resets
 //!   at every function exit, and a suspension IS an exit — an
 //!   arena-backed value would dangle across the await.
@@ -32,7 +30,7 @@
 use crate::error::SemanticError;
 use axle_common::abi::fn_name::MAIN;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType};
 
 /// Whether a `spawn` result / `await` result type can ride the uniform
 /// `i64` task/future handle ABI. Mirrors the cases the codegen
@@ -91,8 +89,8 @@ pub(crate) fn handle_type_is_portable(ty: &HirType) -> bool {
 /// Walk the program and push an error per violated async rule.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     super::harness::for_each_user_function(program, errors, |f, errors| {
-        // E0724 can appear in ANY body (a sync fn spawning an async
-        // one); the body-shape rules only apply to async bodies.
+        // E0729 (spawn/await of a non-portable handle type) can appear in ANY
+        // body; the body-shape rules only apply to async bodies.
         let mut v = AsyncRules {
             program,
             errors,
@@ -176,6 +174,7 @@ impl HirVisit for AsyncRules<'_> {
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
@@ -282,17 +281,25 @@ impl HirVisit for AsyncRules<'_> {
             }
         }
         if let HirExprKind::Spawn(inner) = &expr.kind {
-            if let HirExprKind::Call(call) = &inner.kind {
-                if self.spawn_target_is_async(&call.target) {
-                    self.errors.push(SemanticError::spawn_async_fn(expr.span));
-                }
-            }
-            // The spawn thunk widens the target's result to the uniform
-            // i64 handle ABI; a non-portable result type has no defined
-            // round-trip (E0729). `inner.ty` is the spawned value's type
-            // (the future's `T` before `Task<T>` wrapping).
-            if !handle_type_is_portable(&inner.ty) {
-                let found = crate::pretty::pretty_type(&self.program.types, &inner.ty);
+            // `spawn asyncFn()` is allowed: the spawned worker thread drives
+            // the coroutine on its own event loop (thread-per-core). The
+            // async-lowering `CallSites` walker rewrites the inner async call
+            // to `CoroCreate` (it descends into `Spawn`), and codegen's spawn
+            // thunk emits `coro_create + axle_coro_await` for it — see
+            // `hir_codegen::concurrency::{spawn,thunk}`. The only guard that
+            // stays is E0729: the spawn thunk widens the target's result to
+            // the uniform i64 handle ABI, and a non-portable result type has
+            // no defined round-trip. The value that rides the `Task` handle is
+            // the resolved result: for a spawned `async fn` the worker DRIVES
+            // the coroutine, so gate the future's `T` (peel one `Future<T>`
+            // layer), not the `Future` wrapper. A sync spawn's `inner.ty` is
+            // already `T`.
+            let result_ty = match &inner.ty {
+                HirType::Future(t) => t.as_ref(),
+                other => other,
+            };
+            if !handle_type_is_portable(result_ty) {
+                let found = crate::pretty::pretty_type(&self.program.types, result_ty);
                 self.errors.push(SemanticError::handle_type_not_portable(
                     "spawn", &found, expr.span,
                 ));
@@ -315,18 +322,6 @@ impl HirVisit for AsyncRules<'_> {
 }
 
 impl AsyncRules<'_> {
-    /// Whether a spawned call target resolves to an `async fn` — the
-    /// `spawn async_fn()` composition E0724 rejects. Covers a free function
-    /// and a method receiver (`spawn obj.asyncMethod()`) alike; a trait
-    /// method cannot be `async` today, so it never matches.
-    fn spawn_target_is_async(&self, target: &HirCallTarget) -> bool {
-        self.program
-            .resolve_call_fid(target)
-            .and_then(|fid| self.program.functions.get(fid.0 as usize))
-            .map(|f| f.is_async)
-            .unwrap_or(false)
-    }
-
     /// Walk `stmt` with `protected` set to `ctx`, restoring the
     /// previous (outer) protected context afterwards.
     fn scoped(&mut self, ctx: &'static str, stmt: &HirStmt) {
@@ -442,6 +437,7 @@ mod tests {
             },
             span: sp(),
             frame_field: None,
+            binding_owned: false,
         };
         let body = vec![HirStmt::new(
             HirStmtKind::TryCatch(HirTryCatchStmt {
@@ -502,10 +498,14 @@ mod tests {
         assert!(errors.iter().any(|e| e.code == ErrorCode::E0723));
     }
 
-    /// `spawn async_fn()` — composing a thread with a coroutine is not
-    /// lowered; the spawn-site fires E0724.
+    /// `spawn async_fn()` is ALLOWED (thread-per-core): the spawned worker
+    /// drives the coroutine on its own event loop. async-lowering rewrites
+    /// the inner async call to `CoroCreate` and codegen emits the
+    /// `coro_create + await` thunk — so no async gate fires here. Only E0729
+    /// (portability of the widened result) still applies; the `i32` result
+    /// below is portable, so the program is clean.
     #[test]
-    fn test_async_check_spawn_async_fn_emits_e0724() {
+    fn test_async_check_spawn_async_fn_is_allowed() {
         use axle_hir::{HirCallExpr, HirCallTarget};
         let mut p = HirProgram::new();
         // The async target, at function index 0.
@@ -554,9 +554,12 @@ mod tests {
         let mut errors = Vec::new();
         check(&p, &mut errors);
         assert!(
-            errors.iter().any(|e| e.code == ErrorCode::E0724),
-            "spawn of an async fn must emit E0724: {:?}",
-            errors
+            !errors.iter().any(|e| e.code == ErrorCode::E0724),
+            "spawn of an async fn is allowed — E0724 is retired: {errors:?}"
+        );
+        assert!(
+            errors.is_empty(),
+            "a portable-result spawn of async is fully clean: {errors:?}"
         );
     }
 

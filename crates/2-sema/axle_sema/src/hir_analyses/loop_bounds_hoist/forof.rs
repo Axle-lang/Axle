@@ -3,12 +3,12 @@
 
 use super::keys::nonneg_literal;
 use super::scan::{bound_is_invariant, commit_hoist, scan_body};
-use axle_hir::{HirExprKind, HirForOfStmt, HirForPattern, LocalId};
+use axle_hir::{HirExprKind, HirForOfStmt, HirForPattern, LocalId, NodeIdAllocator};
 
 /// Try to hoist the per-iteration `arr[i]` guards of a `for (i of L..n)`
 /// loop into a single preheader precheck. A no-op unless the range shape,
 /// the bound, and every candidate array pass the soundness gate.
-pub(super) fn hoist_for_of(fo: &mut HirForOfStmt) {
+pub(super) fn hoist_for_of(fo: &mut HirForOfStmt, ids: &mut NodeIdAllocator) {
     let Some(induction) = hoistable_shape(fo) else {
         return;
     };
@@ -27,7 +27,7 @@ pub(super) fn hoist_for_of(fo: &mut HirForOfStmt) {
     if !bound_is_invariant(&bound, &facts.mutated) {
         return;
     }
-    fo.bounds_prechecks = commit_hoist(induction, facts, &bound, &mut fo.body);
+    fo.bounds_prechecks = commit_hoist(induction, facts, &bound, &mut fo.body, ids);
 }
 
 /// The induction variable of a hoistable `for (i of L..n)`: an identifier

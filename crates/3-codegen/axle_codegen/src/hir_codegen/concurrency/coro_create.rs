@@ -24,14 +24,6 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     cc: &HirCoroCreate,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let frame_st = cg.resolve_struct_type(cc.frame_type)?;
-    let size = frame_st
-        .size_of()
-        .ok_or_else(|| internal_err(msg::SPAWN_ARGS_NO_SIZE))?;
-
-    let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
-
     // Evaluate every argument BEFORE allocating the frame. An argument
     // expression can itself throw — any `may_throw` call plants an unwind
     // branch — and a throw between the allocation and `axle_coro_create`
@@ -45,6 +37,30 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
         .iter()
         .map(|arg| cg.lower_expr(arg))
         .collect::<Result<Vec<_>, CodegenError>>()?;
+    build_coro_frame_and_register(cg, cc.resume, cc.frame_type, &arg_values)
+}
+
+/// Allocate + register a coroutine frame from **pre-evaluated** argument
+/// values, returning the `Future<T>` i64 handle. Shared by two call sites:
+/// the async call site ([`coro_create`], args = the HIR call args, evaluated
+/// in the caller's frame) and the async-spawn thunk
+/// ([`super::thunk`], args = the values unpacked from the spawn args struct
+/// on the worker thread — `spawn asyncFn(...)`, thread-per-core). The caller
+/// evaluates the args first: an arg that throws must unwind with no frame yet
+/// allocated (the frame would leak, being unregistered — see [`coro_create`]).
+pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    resume: axle_hir::FunctionId,
+    frame_type: axle_hir::TypeId,
+    arg_values: &[BasicValueEnum<'ctx>],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let frame_st = cg.resolve_struct_type(frame_type)?;
+    let size = frame_st
+        .size_of()
+        .ok_or_else(|| internal_err(msg::SPAWN_ARGS_NO_SIZE))?;
+
+    let i64_ty = cg.context.i64_type();
+    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
 
     // Frame allocation — same sized 8-aligned heap pair as the spawn
     // args struct; `axle_coro_await` frees it.
@@ -65,7 +81,7 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
     let hir_fn = cg
         .hir
         .functions
-        .get(cc.resume.0 as usize)
+        .get(resume.0 as usize)
         .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
     let owned_str_fields = hir_fn.async_owned_string_fields.clone();
     // Cloned (not borrowed) so `hir_fn`'s borrow of `cg.hir` ends here —
@@ -97,12 +113,12 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
 
     // Move the pre-evaluated args into the parameter fields (1..=N). The
     // frame layout is sema's contract; codegen transcribes the indices.
-    for (i, value) in arg_values.into_iter().enumerate() {
+    for (i, value) in arg_values.iter().enumerate() {
         let idx = (i + 1) as u32;
         let gep = cg
             .ir()
             .struct_gep(frame_st, frame_ptr, idx, &labels::ll_field_gep(idx))?;
-        cg.ir().store(gep, value)?;
+        cg.ir().store(gep, *value)?;
     }
 
     // Owned-string field-offset descriptor: a static `[i64 x N]` of byte
@@ -110,7 +126,7 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
     // teardown (completion / exception / cancel) — see
     // `axle_coro_create`. One global per frame type (deduped by name).
     let (offsets_ptr, offsets_len) =
-        owned_string_offsets_global(cg, frame_st, cc.resume, &owned_str_fields)?;
+        owned_string_offsets_global(cg, frame_st, resume, &owned_str_fields)?;
 
     // Register the machine:
     // axle_coro_create(resume, frame, size, owned_str_offsets, n,
@@ -118,7 +134,7 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
     let resume_fn = cg
         .mcg
         .functions
-        .get(cc.resume.0 as usize)
+        .get(resume.0 as usize)
         .copied()
         .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
     let create_ty = i64_ty.fn_type(

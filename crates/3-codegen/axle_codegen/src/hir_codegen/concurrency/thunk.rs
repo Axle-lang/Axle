@@ -78,90 +78,49 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     // Unpack each argument from the heap struct.
     let unpacked = unpack_args(cg, args_ptr, &args_plan.arg_llvm_tys)?;
 
-    let result: Option<BasicValueEnum<'ctx>> = match kind {
+    let widened: IntValue<'ctx> = match kind {
+        SpawnKind::AsyncCoroutine { resume, frame_type } => {
+            // Build + register the coroutine frame on THIS worker thread (its
+            // own thread-local task table + reactor are lazily created here),
+            // then drive it to completion. `axle_coro_await` returns the
+            // coroutine's already-widened `i64` result — the same widen/narrow
+            // SSOT a `Task<T>` uses — so the `.join()` narrow with the same `T`
+            // round-trips; no `widen_value_to_i64` here. The coroutine *frame*
+            // is a separate allocation `axle_coro_await` frees; the args-struct
+            // shell is freed by the common tail below (its owned-string
+            // contents moved into the frame).
+            let fut = super::coro_create::build_coro_frame_and_register(
+                cg, resume, frame_type, &unpacked,
+            )?;
+            let fut_handle = expect_int(fut, "axle_coro_create returns an i64 Future handle")?;
+            let await_ty = i64_ty.fn_type(&[i64_ty.into()], false);
+            let await_fn = cg.declare_runtime_fn(symbol::CORO_AWAIT, await_ty)?;
+            let site =
+                cg.ir()
+                    .call(await_fn, &[fut_handle.into()], labels::LL_SPAWN_ASYNC_AWAIT)?;
+            expect_int(
+                cg.call_basic_value(site, "axle_coro_await must return an i64")?,
+                "axle_coro_await returns an i64",
+            )?
+        }
         SpawnKind::Function(target) => {
             let call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
                 unpacked.iter().copied().map(|v| v.into()).collect();
             let site = cg
                 .ir()
                 .call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
-            llvm_helpers::call_site_basic(site)
+            let result = llvm_helpers::call_site_basic(site);
+            widen_call_result(cg, thunk, result, &result_ty)?
         }
         SpawnKind::Constructor {
             ctor,
             struct_ty,
             class_id,
-        } => Some(emit_ctor_alloc_call(cg, ctor, struct_ty, &unpacked, class_id)?.into()),
-    };
-
-    // For composite return types (Tuple / User struct / Array), the
-    // normal path boxes the result via `axle_spawn_args_alloc` so it fits in
-    // an `i64`. But when an exception is in flight, the runtime
-    // discards the return value (`return 0` in both `thread.rs` and
-    // `coro/consume.rs`) before `unbox_composite_result` can run on
-    // the consumer side — leaving the box permanently orphaned.
-    //
-    // Guard: poll `axle_has_exception()` *before* boxing. If an
-    // exception is pending, skip the alloc entirely and return `i64 0`
-    // immediately (consistent with what the runtime would have returned
-    // anyway). The args-struct free still runs on the merge path so it
-    // always completes before the thunk exits.
-    //
-    // Non-composite types never allocate a box, so no guard is needed
-    // for them — `widen_value_to_i64` handles them without an alloc.
-    let widened = if matches!(
-        &result_ty,
-        HirType::Tuple(_) | HirType::User(_) | HirType::Array { .. }
-    ) {
-        let bool_ty = cg.context.bool_type();
-        let has_exc_fn_ty = bool_ty.fn_type(&[], false);
-        let has_exc_fn = cg.declare_runtime_fn(symbol::HAS_EXCEPTION, has_exc_fn_ty)?;
-        let has_exc_site = cg.ir().call(has_exc_fn, &[], labels::LL_THUNK_HAS_EXC)?;
-        let has_exc = expect_int(
-            cg.call_basic_value(has_exc_site, "axle_has_exception must return an i1 (bool)")?,
-            "axle_has_exception returns an i1",
-        )?;
-
-        let box_bb = cg.ir().append_in(thunk, labels::LL_THUNK_COMPOSITE_BOX_BB);
-        let throw_bb = cg
-            .ir()
-            .append_in(thunk, labels::LL_THUNK_COMPOSITE_THROW_BB);
-        let merge_bb = cg
-            .ir()
-            .append_in(thunk, labels::LL_THUNK_COMPOSITE_MERGE_BB);
-
-        // exception set → skip boxing, go to throw path
-        cg.ir().cond_br(has_exc, throw_bb, box_bb)?;
-
-        // box path: box the composite value, branch to merge
-        cg.ir().position(box_bb);
-        let composite_val = result.ok_or_else(|| internal_err(msg::SPAWN_COMPOSITE_RESULT_NONE))?;
-        let boxed = box_composite_result(cg, composite_val, &result_ty)?;
-        let box_end = cg
-            .ir()
-            .insert_block()
-            .ok_or_else(|| internal_err(msg::THUNK_COMPOSITE_NO_INSERT_BLOCK))?;
-        cg.ir().br(merge_bb)?;
-
-        // throw path: return i64 0 without allocating the box; the
-        // runtime already returns 0 for an excepted task so this is
-        // consistent with what the consumer side observes.
-        cg.ir().position(throw_bb);
-        let zero = i64_ty.const_zero();
-        let throw_end = cg
-            .ir()
-            .insert_block()
-            .ok_or_else(|| internal_err(msg::THUNK_COMPOSITE_NO_INSERT_BLOCK))?;
-        cg.ir().br(merge_bb)?;
-
-        // merge: pick boxed pointer or 0 via phi
-        cg.ir().position(merge_bb);
-        let mut phi = cg.ir().phi_seal(i64_ty, labels::LL_THUNK_COMPOSITE_PHI)?;
-        phi.add_incoming(&boxed, box_end)
-            .add_incoming(&zero, throw_end);
-        expect_int(phi.seal()?, "spawn thunk composite-return phi is i64")?
-    } else {
-        widen_value_to_i64(cg, result, &result_ty)?
+        } => {
+            let result =
+                Some(emit_ctor_alloc_call(cg, ctor, struct_ty, &unpacked, class_id)?.into());
+            widen_call_result(cg, thunk, result, &result_ty)?
+        }
     };
 
     // Free the args struct before returning so spawn-with-args
@@ -184,6 +143,79 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         cg.ir().position(block);
     }
     Ok(thunk)
+}
+
+/// Coerce a plain-call / ctor thunk `result` into the `i64` handle value. A
+/// composite (`Tuple` / `User` struct / `Array`) is boxed via
+/// `axle_spawn_args_alloc` so it fits in an `i64` — guarded by an in-flight
+/// exception poll: when a throw is pending the runtime discards the return
+/// value (`return 0` in both `thread.rs` and `coro/consume.rs`) before the
+/// consumer can unbox it, so boxing would orphan the allocation; the guard
+/// returns `i64 0` on that path instead (the args-struct free still runs on
+/// the merge path). A scalar / pointer goes straight through
+/// [`widen_value_to_i64`], which needs no box. (`SpawnKind::AsyncCoroutine`
+/// skips this entirely — `axle_coro_await` already returns the widened i64.)
+fn widen_call_result<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    thunk: FunctionValue<'ctx>,
+    result: Option<BasicValueEnum<'ctx>>,
+    result_ty: &HirType,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let i64_ty = cg.context.i64_type();
+    if !matches!(
+        result_ty,
+        HirType::Tuple(_) | HirType::User(_) | HirType::Array { .. }
+    ) {
+        return widen_value_to_i64(cg, result, result_ty);
+    }
+    let bool_ty = cg.context.bool_type();
+    let has_exc_fn_ty = bool_ty.fn_type(&[], false);
+    let has_exc_fn = cg.declare_runtime_fn(symbol::HAS_EXCEPTION, has_exc_fn_ty)?;
+    let has_exc_site = cg.ir().call(has_exc_fn, &[], labels::LL_THUNK_HAS_EXC)?;
+    let has_exc = expect_int(
+        cg.call_basic_value(has_exc_site, "axle_has_exception must return an i1 (bool)")?,
+        "axle_has_exception returns an i1",
+    )?;
+
+    let box_bb = cg.ir().append_in(thunk, labels::LL_THUNK_COMPOSITE_BOX_BB);
+    let throw_bb = cg
+        .ir()
+        .append_in(thunk, labels::LL_THUNK_COMPOSITE_THROW_BB);
+    let merge_bb = cg
+        .ir()
+        .append_in(thunk, labels::LL_THUNK_COMPOSITE_MERGE_BB);
+
+    // exception set → skip boxing, go to throw path
+    cg.ir().cond_br(has_exc, throw_bb, box_bb)?;
+
+    // box path: box the composite value, branch to merge
+    cg.ir().position(box_bb);
+    let composite_val = result.ok_or_else(|| internal_err(msg::SPAWN_COMPOSITE_RESULT_NONE))?;
+    let boxed = box_composite_result(cg, composite_val, result_ty)?;
+    let box_end = cg
+        .ir()
+        .insert_block()
+        .ok_or_else(|| internal_err(msg::THUNK_COMPOSITE_NO_INSERT_BLOCK))?;
+    cg.ir().br(merge_bb)?;
+
+    // throw path: return i64 0 without allocating the box.
+    cg.ir().position(throw_bb);
+    let zero = i64_ty.const_zero();
+    let throw_end = cg
+        .ir()
+        .insert_block()
+        .ok_or_else(|| internal_err(msg::THUNK_COMPOSITE_NO_INSERT_BLOCK))?;
+    cg.ir().br(merge_bb)?;
+
+    // merge: pick boxed pointer or 0 via phi
+    cg.ir().position(merge_bb);
+    let mut phi = cg.ir().phi_seal(i64_ty, labels::LL_THUNK_COMPOSITE_PHI)?;
+    phi.add_incoming(&boxed, box_end)
+        .add_incoming(&zero, throw_end);
+    Ok(expect_int(
+        phi.seal()?,
+        "spawn thunk composite-return phi is i64",
+    )?)
 }
 
 /// Load every arg from the packed heap struct. Empty arg lists skip

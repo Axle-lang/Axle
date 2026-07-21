@@ -99,6 +99,7 @@ fn scan_block(block: &HirBlock, out: &mut std::collections::HashSet<HirNodeId>) 
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropEnumPayload { .. }

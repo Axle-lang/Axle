@@ -334,3 +334,139 @@ fn callable_signature(expr: &HirExpr, hir: &HirProgram) -> Option<String> {
     };
     Some(crate::render::function_signature(hir, f))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::analysis::analyze_once;
+
+    /// Byte offset → LSP `Position`. Every sample below is plain ASCII, so
+    /// a byte offset is also a valid UTF-16 code-unit column within its
+    /// line — no need to route through `column_utf16_to_bytes`.
+    fn position_at(source: &str, offset: usize) -> Position {
+        let before = &source[..offset];
+        let line = before.matches('\n').count() as u32;
+        let line_start = before.rfind('\n').map(|i| i + 1).unwrap_or(0);
+        Position::new(line, (offset - line_start) as u32)
+    }
+
+    fn hover_markdown(hover: &Hover) -> &str {
+        match &hover.contents {
+            HoverContents::Markup(m) => &m.value,
+            _ => panic!("expected a markdown hover payload"),
+        }
+    }
+
+    fn doc_with_analysis(source: &str, path: &str) -> Document {
+        let mut doc = Document::new(source, 1);
+        doc.report = Some(analyze_once(source, path));
+        doc
+    }
+
+    /// `Async::all(futures)`, stored rather than awaited (the storability
+    /// surface — see `await_all_stored_future.axle`), is a bare
+    /// `HirExprKind::JoinCreate` with no wrapping `Await`: hovering it must
+    /// describe it as a join, transcoding `hover::kinds::describe_kind`'s
+    /// `JoinCreate` arm rather than falling through to the array/call hover.
+    #[test]
+    fn test_hover_at_async_all_stored_describes_join_of_futures() {
+        let source = "\
+async fn worker(x : i32) : i32 {
+    await Async::sleep(1);
+    return x + 1;
+}
+
+fn main() : i32 {
+    let futures : Future<i32>[] = [ worker(10), worker(20) ];
+    let f : Future<i32[]> = Async::all(futures);
+    return 0;
+}
+";
+        let doc = doc_with_analysis(source, "async_all_stored.axle");
+        let offset = source
+            .find("Async::all(futures)")
+            .expect("sample must call Async::all")
+            + 1;
+        let hover = hover_at(&doc, position_at(source, offset))
+            .expect("hover must resolve over `Async::all(...)`");
+        let text = hover_markdown(&hover);
+        assert!(
+            text.contains("join of futures"),
+            "expected the JoinCreate role line, got: {text}"
+        );
+    }
+
+    /// `await Async::all(list)` — the facade spelling wrapped in an
+    /// explicit `await` (see `await_all_facade.axle`). Unlike the `await
+    /// all` sugar (see the next test), the inner call's own span is
+    /// strictly narrower than the wrapping `Await`'s, so hovering inside
+    /// `Async::all(list)` reaches the nested `JoinCreate` node.
+    #[test]
+    fn test_hover_at_async_all_facade_awaited_describes_join_of_futures() {
+        let source = "\
+async fn worker(x : i32) : i32 {
+    await Async::sleep(1);
+    return x * 2;
+}
+
+async fn run() : i32 {
+    let list : Future<i32>[] = [ worker(3), worker(4) ];
+    let results : i32[] = await Async::all(list);
+    return results[0] + results[1];
+}
+";
+        let doc = doc_with_analysis(source, "async_all_facade_awaited.axle");
+        let offset = source
+            .find("Async::all(list)")
+            .expect("sample must call Async::all")
+            + 1;
+        let hover = hover_at(&doc, position_at(source, offset))
+            .expect("hover must resolve over `Async::all(...)`");
+        let text = hover_markdown(&hover);
+        assert!(
+            text.contains("join of futures"),
+            "expected the JoinCreate role line, got: {text}"
+        );
+    }
+
+    /// KNOWN GAP (tracked in `.claude/roadmap/lsp-roadmap.md`): `await all
+    /// futures` — the language sugar (see `await_all_basic.axle`) —
+    /// builds its wrapping `Await` and inner `JoinCreate` (plus its
+    /// internal single-spread `ArrayConcat`) from the very same `Span`
+    /// (`hir_builder::expr::dispatch::concurrency::await_all_expr` and
+    /// `calls::async_call::build_join_create` both thread the sugar's own
+    /// `expr.span` straight through). `SpanIndex::smallest_enclosing`
+    /// breaks a same-span tie in favour of whichever node its DFS records
+    /// first, which is always the outer node (`visit_expr` records itself
+    /// before descending into its children) — so hovering anywhere in
+    /// `await all futures` (short of the operand identifier's own span)
+    /// resolves to the outer `Await`, never the nested `JoinCreate`. The
+    /// role line therefore reads the generic `*await*`, not `*join of
+    /// futures (Async::all)*`. This pins the current, verified behaviour;
+    /// fixing it needs sema to stamp `JoinCreate` (and its internal
+    /// `ArrayConcat`) with a span distinguishable from the wrapping
+    /// `Await`'s — a sema change, out of scope for the LSP transcoder.
+    #[test]
+    fn test_hover_at_await_all_sugar_currently_resolves_to_await() {
+        let source = "\
+async fn worker(x : i32) : i32 {
+    await Async::sleep(1);
+    return x * 10;
+}
+
+async fn run() : i32 {
+    let results : i32[] = await all [ worker(1), worker(2) ];
+    return results[0] + results[1];
+}
+";
+        let doc = doc_with_analysis(source, "await_all_sugar.axle");
+        let offset = source.find("all [").expect("sample must use `await all`") + 1;
+        let hover = hover_at(&doc, position_at(source, offset))
+            .expect("hover must resolve somewhere over `await all futures`");
+        let text = hover_markdown(&hover);
+        assert!(
+            text.contains("*await*") && !text.contains("join of futures"),
+            "expected today's same-span tie to still favour the outer `Await`, got: {text}"
+        );
+    }
+}

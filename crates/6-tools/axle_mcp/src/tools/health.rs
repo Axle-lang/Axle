@@ -4,7 +4,13 @@
 //! is *functionally* sound by compiling a known-good snippet to IR;
 //! `stdlib_freshness` catches the silent scam where an edited stdlib
 //! `.axle` predates the running `axle-mcp` binary (which embeds the baked
-//! bitcode), by comparing source mtimes to the executable's mtime.
+//! bitcode).
+//!
+//! Freshness rides the shared, content-addressed detector
+//! [`axle_stdlib::source_drift`] — the same one `axle`'s startup guard
+//! uses — so producer and consumer can never disagree, and a `git
+//! checkout` / `touch` that rewrites mtimes without changing a byte does
+//! not read as stale.
 //!
 //! Entry: `doctor` / `stdlib_freshness`.
 
@@ -12,12 +18,16 @@ use crate::compile::{compile_once, make_compiler};
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use axle_codegen::OptLevel;
+use axle_stdlib::fingerprint::SourceDrift;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 /// A canonical, always-valid program used as the compiler's self-test.
 const CANARY: &str = "fn main() : void { }";
+
+/// Command that rebuilds the embedded stdlib blobs into this binary.
+/// Naming the package rather than the workspace keeps the suggestion to
+/// the one binary the caller is running.
+const REBUILD_COMMAND: &str = "cargo build -p axle_mcp";
 
 /// `axle_restart` — ask the server to exit so the MCP client relaunches it.
 ///
@@ -73,8 +83,8 @@ pub fn doctor(_args: &Value) -> Envelope {
             ));
     }
 
-    let freshness = freshness_state();
-    let stale = matches!(freshness, Freshness::Stale(_));
+    let drift = axle_stdlib::source_drift();
+    let stale = matches!(drift, SourceDrift::Stale { .. });
     let (verdict, summary) = if stale {
         (
             Verdict::Degraded,
@@ -86,109 +96,40 @@ pub fn doctor(_args: &Value) -> Envelope {
     Envelope::new(verdict, summary).with_data(json!({
         "sema": "pass",
         "codegen": "pass",
-        "stdlib": freshness.tag(),
+        "stdlib": drift_tag(&drift),
     }))
 }
 
-/// `axle_stdlib_freshness` — are any stdlib sources newer than this binary?
+/// `axle_stdlib_freshness` — do the stdlib sources on disk still match the
+/// blobs baked into this binary? Content-addressed, so a mtime bump alone
+/// never reports stale.
 pub fn stdlib_freshness(_args: &Value) -> Envelope {
-    match freshness_state() {
-        Freshness::Unknown => Envelope::new(
+    match axle_stdlib::source_drift() {
+        SourceDrift::Unavailable => Envelope::new(
             Verdict::Empty,
             "stdlib source tree not found (running outside the repo)".to_string(),
         )
         .with_data(json!({ "stdlib": "unknown" })),
-        Freshness::Fresh => Envelope::new(Verdict::Fresh, "stdlib up to date".to_string())
-            .with_data(json!({ "stdlib": "fresh", "drifted": [] })),
-        Freshness::Stale(drifted) => Envelope::new(
+        SourceDrift::Fresh => Envelope::new(Verdict::Fresh, "stdlib up to date".to_string())
+            .with_data(json!({ "stdlib": "fresh" })),
+        SourceDrift::Stale { embedded, on_disk } => Envelope::new(
             Verdict::Stale,
-            format!("{} stdlib source(s) changed since the build", drifted.len()),
+            "stdlib sources changed since this binary was built".to_string(),
         )
         .with_data(json!({
             "stdlib": "stale",
-            "drifted": drifted,
-            "rebuild_cmd": "cargo build -p axle_mcp",
+            "embedded": embedded,
+            "on_disk": on_disk,
+            "rebuild_cmd": REBUILD_COMMAND,
         })),
     }
 }
 
-/// Freshness of the embedded stdlib relative to the on-disk sources.
-enum Freshness {
-    /// No stdlib source tree found (running outside the repo).
-    Unknown,
-    /// Every stdlib source predates this binary.
-    Fresh,
-    /// These stdlib sources are newer than the binary.
-    Stale(Vec<String>),
-}
-
-impl Freshness {
-    fn tag(&self) -> &'static str {
-        match self {
-            Freshness::Unknown => "unknown",
-            Freshness::Fresh => "fresh",
-            Freshness::Stale(_) => "stale",
-        }
-    }
-}
-
-/// Locate `crates/5-stdlib/axle_stdlib/axle` by walking up from the working dir.
-fn find_stdlib_dir() -> Option<PathBuf> {
-    let mut dir = std::env::current_dir().ok()?;
-    loop {
-        let candidate = dir.join("crates").join("axle_stdlib").join("axle");
-        if candidate.is_dir() {
-            return Some(candidate);
-        }
-        if !dir.pop() {
-            return None;
-        }
-    }
-}
-
-fn mtime(path: &Path) -> Option<SystemTime> {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
-}
-
-/// Collect `*.axle` files under `dir`, relative to it, whose mtime exceeds
-/// `reference` (the binary's mtime).
-fn collect_drifted(dir: &Path, reference: SystemTime) -> Vec<String> {
-    let mut drifted = Vec::new();
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(current) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&current) else {
-            continue;
-        };
-        for entry in entries.filter_map(Result::ok) {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.extension().is_some_and(|e| e == "axle") {
-                if let Some(m) = mtime(&path) {
-                    if m > reference {
-                        let rel = path.strip_prefix(dir).unwrap_or(&path);
-                        drifted.push(rel.display().to_string());
-                    }
-                }
-            }
-        }
-    }
-    drifted.sort();
-    drifted
-}
-
-fn freshness_state() -> Freshness {
-    let Some(dir) = find_stdlib_dir() else {
-        return Freshness::Unknown;
-    };
-    let exe_mtime = match std::env::current_exe().ok().and_then(|p| mtime(&p)) {
-        Some(t) => t,
-        None => return Freshness::Unknown,
-    };
-    let drifted = collect_drifted(&dir, exe_mtime);
-    if drifted.is_empty() {
-        Freshness::Fresh
-    } else {
-        Freshness::Stale(drifted)
+/// Condense a [`SourceDrift`] to the one-word tag the doctor payload carries.
+fn drift_tag(drift: &SourceDrift) -> &'static str {
+    match drift {
+        SourceDrift::Unavailable => "unknown",
+        SourceDrift::Fresh => "fresh",
+        SourceDrift::Stale { .. } => "stale",
     }
 }

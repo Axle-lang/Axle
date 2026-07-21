@@ -227,6 +227,14 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
         match &mut stmt.kind {
             HirStmtKind::VariableDecl(d) => d.ty = self.ty(&d.ty),
             HirStmtKind::StackDtor { class, .. } => *class = self.tid(*class),
+            // A handle teardown addresses the class's `close` by `FunctionId`;
+            // a monomorphised instance body must retarget it the way
+            // `SuperCall` retargets its base ctor. (drop-insertion runs after
+            // monomorphisation, so this is defensive — the node is not present
+            // in a template body today.)
+            HirStmtKind::CloseStdlibHandle { teardown, .. } => {
+                *teardown = (self.map_fid)(*teardown)
+            }
             HirStmtKind::DropOwnedObject { class_id, .. } => self.tid_opt(class_id),
             HirStmtKind::DropEnumPayload { enum_ty, .. } => *enum_ty = self.tid(*enum_ty),
             HirStmtKind::FreeArray {
@@ -927,6 +935,7 @@ mod tests {
             body: HirBlock::empty(Span::dummy()),
             span: Span::dummy(),
             frame_field: None,
+            binding_owned: false,
         };
         let mut ids = NodeIdAllocator::new(0);
         with_full_rewrite(&mut ids, false, false, true, |rw| {

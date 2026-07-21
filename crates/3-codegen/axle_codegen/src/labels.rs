@@ -21,12 +21,19 @@ pub const LL_HEAP_ALLOC: &str = "heap.alloc";
 pub const LL_STACK_ALLOC: &str = "stack.alloc";
 pub const LL_ARENA_ALLOC: &str = "arena.alloc";
 pub const LL_SHARED_ALLOC: &str = "shared.alloc";
-pub const LL_ARENA_MARK_CALL: &str = "arena.mark";
-/// The `@axle_arena_cursor` load feeding `axle_arena_mark`'s argument.
+/// The `@axle_arena_cursor` load feeding the inlined mark's pack.
 /// Distinct from [`LL_ARENA_CUR_LOAD`] (the bump prologue's own load)
 /// so the two sites stay tellable apart in a dumped module.
 pub const LL_ARENA_MARK_CUR_LOAD: &str = "arena.mark.cur";
+/// The inlined mark pack `(chunks<<48)|(bigs<<32)|(cursor&0xFFFFFFFF)` result.
+pub const LL_ARENA_MARK_PACK: &str = "arena.mark.pack";
 pub const LL_ARENA_RESET_TO_MARK_CALL: &str = "arena.reset.to.mark";
+/// The inlined reset fast-path predicate: current chunk/big counts still equal
+/// the marked ones, so the reset is a bare cursor store (no chunk/big to free).
+pub const LL_ARENA_RESET_UNCHANGED: &str = "arena.reset.unchanged";
+pub const LL_ARENA_RESET_FAST_BB: &str = "arena.reset.fast";
+pub const LL_ARENA_RESET_SLOW_BB: &str = "arena.reset.slow";
+pub const LL_ARENA_RESET_DONE_BB: &str = "arena.reset.done";
 // Basic-block / SSA names emitted by the inlined arena fast-path
 // (`alloc::arena_inline::emit_arena_alloc`). Centralised here so
 // the IR vocabulary stays consistent and grep-able.
@@ -312,6 +319,9 @@ pub const LL_ADDROF_TMP: &str = "addrof.tmp";
 pub const LL_FREE_CALL: &str = "free.call";
 pub const LL_THROW_CALL: &str = "throw.call";
 pub const LL_THROW_MSG: &str = "throw.msg";
+/// Call site freeing a caught exception object at a catch handler's
+/// normal-completion edge (`axle_exception_free`).
+pub const LL_EXCEPTION_FREE_CALL: &str = "exc.free.call";
 
 // ── post-call unwind probe (after a may-throw call returns) ─────────────────
 pub const LL_POST_CALL_UNWIND: &str = "post_call.unwind";
@@ -880,6 +890,9 @@ pub const LL_CORO_FRAME_PTR: &str = "coro.frame.ptr";
 pub const LL_CORO_STATE_GEP: &str = "coro.state.gep";
 pub const LL_CORO_CREATE_CALL: &str = "coro.create";
 pub const LL_CORO_AWAIT_CALL: &str = "coro.await";
+/// `axle_coro_await` inside a `spawn asyncFn()` thunk — the worker thread
+/// drives the coroutine it just created to completion (thread-per-core).
+pub const LL_SPAWN_ASYNC_AWAIT: &str = "spawn.async.await";
 pub const LL_TIMER_MS_SEXT: &str = "timer.ms.sext";
 pub const LL_FUTURE_IS_DONE: &str = "future.is_done";
 pub const LL_FUTURE_WAIT_FOR: &str = "future.wait_for";

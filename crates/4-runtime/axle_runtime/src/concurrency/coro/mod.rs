@@ -62,7 +62,7 @@ pub use consume::{axle_coro_await, axle_future_cancel, axle_future_wait_for};
 pub use join::{axle_join_begin, axle_join_finish, axle_join_step, axle_join_take_raw};
 
 use crate::task_table::TaskEntry;
-use crate::thread::{next_handle, tasks};
+use crate::thread::{next_handle, with_tasks};
 use axle_common::abi::{
     ASYNC_RESULT_DROP_OWNED, ASYNC_RESULT_DROP_SHARED, ASYNC_RESULT_DROP_STRING,
 };
@@ -123,19 +123,21 @@ pub unsafe extern "C" fn axle_coro_create(
         types::ResultDrop::None
     };
     let id = next_handle();
-    tasks().lock().insert_coro(
-        id,
-        CoroTask {
-            resume,
-            frame,
-            frame_size,
-            owned_str_offsets,
-            owned_str_count,
-            result_drop,
-            running: false,
-            blocked_on: None,
-        },
-    );
+    with_tasks(|t| {
+        t.insert_coro(
+            id,
+            CoroTask {
+                resume,
+                frame,
+                frame_size,
+                owned_str_offsets,
+                owned_str_count,
+                result_drop,
+                running: false,
+                blocked_on: None,
+            },
+        )
+    });
     id
 }
 
@@ -149,7 +151,7 @@ pub unsafe extern "C" fn axle_coro_create(
 #[no_mangle]
 pub unsafe extern "C" fn axle_timer_create(ms: i64) -> i64 {
     let id = next_handle();
-    tasks().lock().insert_timer(id, saturating_deadline(ms));
+    with_tasks(|t| t.insert_timer(id, saturating_deadline(ms)));
     id
 }
 
@@ -176,7 +178,7 @@ pub(crate) fn saturating_deadline(ms: i64) -> Instant {
 /// `handle` is read-only here; any `i64` is acceptable input.
 #[no_mangle]
 pub unsafe extern "C" fn axle_future_is_done(handle: i64) -> bool {
-    let done = match tasks().lock().get(&handle) {
+    let done = with_tasks(|t| match t.get(&handle) {
         Some(TaskEntry::Done { .. }) => true,
         Some(TaskEntry::Timer { deadline }) => Instant::now() >= *deadline,
         Some(TaskEntry::Thread(jh)) => jh.is_finished(),
@@ -184,7 +186,7 @@ pub unsafe extern "C" fn axle_future_is_done(handle: i64) -> bool {
         // Io advances in the loop's rounds, Coro in its resumes — a peek
         // never drives either.
         Some(TaskEntry::Io(_)) | Some(TaskEntry::Coro(_)) | None => false,
-    };
+    });
     // A `false` check at a re-entry guard *during a resume* means the machine
     // is about to yield blocked on `handle`. Record it so the scheduler parks
     // the machine on `handle` rather than re-resuming it each round.
@@ -397,20 +399,31 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_io_pollable_completes_through_the_loop() {
         let _guard = serialize();
-        struct TwoStep(u32);
+        // The mock must wrap a *real* fd the reactor's event queue can watch:
+        // a pipe read end kept readable (one byte written, never drained), so
+        // each park's `wait` actually fires on it. `try_complete` returns
+        // `None` once (a spurious/partial readiness) then `Some(99)`, so the op
+        // completes across two loop rounds — the multi-round path. The test
+        // owns the pipe fds; the mock only borrows the read end, so nothing
+        // closes a fd out from under the reactor before it disarms.
+        struct TwoStep {
+            calls: u32,
+            read_fd: std::os::fd::RawFd,
+        }
         impl IoPollable for TwoStep {
             fn interest(&self) -> PollInterest {
                 PollInterest {
-                    socket: 0,
+                    socket: self.read_fd as RawSocketHandle,
                     write: false,
                 }
             }
             fn try_complete(&mut self) -> Option<i64> {
-                self.0 += 1;
-                if self.0 >= 2 {
+                self.calls += 1;
+                if self.calls >= 2 {
                     Some(99)
                 } else {
                     None
@@ -418,9 +431,23 @@ mod tests {
             }
         }
         unsafe {
-            let h = register_io(Box::new(TwoStep(0)));
+            let mut fds = [0 as libc::c_int; 2];
+            assert_eq!(libc::pipe(fds.as_mut_ptr()), 0, "pipe()");
+            // Prime the read end so the reactor keeps waking on it.
+            let byte = [0u8; 1];
+            assert_eq!(
+                libc::write(fds[1], byte.as_ptr().cast(), 1),
+                1,
+                "prime pipe"
+            );
+            let h = register_io(Box::new(TwoStep {
+                calls: 0,
+                read_fd: fds[0],
+            }));
             assert!(!axle_future_is_done(h));
             assert_eq!(axle_coro_await(h), 99);
+            libc::close(fds[0]);
+            libc::close(fds[1]);
         }
     }
 
@@ -488,12 +515,10 @@ mod tests {
         // touch its `i64` result (it is a plain value there).
         let raw = crate::marshal::AxleString::from_rust("cancel me".to_string()).into_raw_i64();
         let id = crate::thread::next_handle();
-        tasks()
-            .lock()
-            .insert_done(id, raw, None, types::ResultDrop::String);
+        with_tasks(|t| t.insert_done(id, raw, None, types::ResultDrop::String));
         unsafe { axle_future_cancel(id) };
         assert!(
-            tasks().lock().get(&id).is_none(),
+            with_tasks(|t| t.get(&id).is_none()),
             "cancel must remove the Done entry"
         );
         // Second cancel: entry gone → no free, no double-free.
@@ -501,11 +526,9 @@ mod tests {
 
         // A plain-i64 Done (`ResultDrop::None`) is untouched by cancel.
         let plain = crate::thread::next_handle();
-        tasks()
-            .lock()
-            .insert_done(plain, 12345, None, types::ResultDrop::None);
+        with_tasks(|t| t.insert_done(plain, 12345, None, types::ResultDrop::None));
         unsafe { axle_future_cancel(plain) };
-        assert!(tasks().lock().get(&plain).is_none());
+        assert!(with_tasks(|t| t.get(&plain).is_none()));
     }
 
     /// A resolved `Future<Shared<T>>` cancelled (not awaited) must release
@@ -526,12 +549,10 @@ mod tests {
         assert!(!ptr.is_null());
         crate::refcount::axle_refcount_increment(ptr);
         let id = crate::thread::next_handle();
-        tasks()
-            .lock()
-            .insert_done(id, ptr as i64, None, types::ResultDrop::Shared(None));
+        with_tasks(|t| t.insert_done(id, ptr as i64, None, types::ResultDrop::Shared(None)));
         unsafe { axle_future_cancel(id) };
         assert!(
-            tasks().lock().get(&id).is_none(),
+            with_tasks(|t| t.get(&id).is_none()),
             "cancel must remove the Done entry"
         );
         // This thread's own extra strong ref (the `axle_refcount_increment`
@@ -569,20 +590,72 @@ mod tests {
         let ptr = unsafe { libc::malloc(8) };
         assert!(!ptr.is_null());
         let id = crate::thread::next_handle();
-        tasks().lock().insert_done(
-            id,
-            ptr as i64,
-            None,
-            types::ResultDrop::Owned(Some(owned_result_dtor)),
-        );
+        with_tasks(|t| {
+            t.insert_done(
+                id,
+                ptr as i64,
+                None,
+                types::ResultDrop::Owned(Some(owned_result_dtor)),
+            )
+        });
         unsafe { axle_future_cancel(id) };
         assert!(
-            tasks().lock().get(&id).is_none(),
+            with_tasks(|t| t.get(&id).is_none()),
             "cancel must remove the Done entry"
         );
         assert!(
             OWNED_RESULT_DTOR_CALLED.load(std::sync::atomic::Ordering::SeqCst),
             "cancel of a resolved Future<T> (owned object) must run the class destructor"
         );
+    }
+
+    /// Thread-per-core core guarantee: a SPAWNED OS thread drives its own
+    /// event loop to completion — its own thread-local task table + reactor,
+    /// lazily created on first async use, independent of the main thread's. If
+    /// either the table or the poller were global, the spawned thread would
+    /// have no independent loop to park/resume on and this would hang or the
+    /// timer would never resolve.
+    #[test]
+    fn test_spawned_thread_drives_its_own_event_loop() {
+        let _guard = serialize();
+        let joined = std::thread::spawn(|| {
+            // This thread has never touched the async runtime; its `TASKS`
+            // table and `POLLER` are created here, independent of main's.
+            // SAFETY: a `Future<void>` timer resolved by this thread's own loop.
+            unsafe {
+                let t = axle_timer_create(5); // resolves after ~5ms
+                axle_coro_await(t) // drives THIS thread's loop to completion
+            }
+        })
+        .join()
+        .expect("the spawned event-loop thread must not panic");
+        assert_eq!(joined, 0, "the timer future resolves to void (0)");
+    }
+
+    /// Handle affinity: a handle minted on one thread lives ONLY in that
+    /// thread's table. A `Done` handle main sees as done is *absent* from
+    /// another thread's table → observed as not-done (unknown), never the wrong
+    /// entry or a data race. This is the runtime backstop behind E0729's
+    /// compile-time ban on a `Task`/`Future` handle crossing a `spawn`.
+    #[test]
+    fn test_future_handle_is_thread_local() {
+        let _guard = serialize();
+        let h = crate::thread::next_handle();
+        with_tasks(|t| t.insert_done(h, 42, None, types::ResultDrop::None));
+        // On THIS (main) thread the handle is present and done.
+        assert!(
+            unsafe { axle_future_is_done(h) },
+            "the Done handle must read done on its owning thread"
+        );
+        // A different thread's table does not contain it → not observable.
+        let seen_on_other = std::thread::spawn(move || unsafe { axle_future_is_done(h) })
+            .join()
+            .expect("peek thread must not panic");
+        assert!(
+            !seen_on_other,
+            "a handle from another thread must be invisible (thread-local table)"
+        );
+        // Consume on the owning thread so the entry does not linger.
+        unsafe { axle_future_cancel(h) };
     }
 }

@@ -41,6 +41,17 @@ pub(super) enum SpawnKind<'ctx> {
         struct_ty: StructType<'ctx>,
         class_id: axle_hir::TypeId,
     },
+    /// `spawn asyncFn(args)` — the spawned worker thread drives the coroutine
+    /// to completion on its OWN event loop (thread-per-core). The inner async
+    /// call was rewritten to `CoroCreate` by async-lowering; the thunk builds
+    /// and registers the coroutine frame from the unpacked args (via
+    /// `super::coro_create::build_coro_frame_and_register`) and drives it with
+    /// `axle_coro_await`, whose already-widened `i64` result becomes the
+    /// `Task<T>` handle value.
+    AsyncCoroutine {
+        resume: axle_hir::FunctionId,
+        frame_type: axle_hir::TypeId,
+    },
 }
 
 /// Layout plan for a spawn site. `arg_exprs` points at the original
@@ -197,6 +208,22 @@ fn resolve_target<'a, 'ctx, 'hir>(
                 inner.ty.clone(),
                 SpawnArgsPlan {
                     arg_exprs: &alloc.args,
+                    arg_llvm_tys,
+                },
+            ))
+        }
+        HirExprKind::CoroCreate(cc) => {
+            // `spawn asyncFn(args)`: async-lowering rewrote the inner async
+            // call to `CoroCreate`. The thunk drives it on the worker thread.
+            let arg_llvm_tys = lower_arg_types(cg, &cc.args)?;
+            Ok((
+                SpawnKind::AsyncCoroutine {
+                    resume: cc.resume,
+                    frame_type: cc.frame_type,
+                },
+                inner.ty.clone(),
+                SpawnArgsPlan {
+                    arg_exprs: &cc.args,
                     arg_llvm_tys,
                 },
             ))

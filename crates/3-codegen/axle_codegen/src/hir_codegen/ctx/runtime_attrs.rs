@@ -11,18 +11,22 @@ use inkwell::context::Context;
 /// exception-state readers + a couple of helpers that the codegen
 /// calls in the hot post-call path.
 ///
-/// The attribute is attached at first declaration only;
+/// The attribute set is attached at first declaration only;
 /// `declare_runtime_fn` short-circuits on subsequent lookups and
 /// returns the already-attributed function. Symbols not in the
-/// purity set keep the LLVM default (pessimistic, conservative).
+/// catalogue keep the LLVM default (pessimistic, conservative).
 ///
-/// LLVM 18 replaced the single-bit `readonly` function attribute
-/// with the richer `memory(read)`, which inkwell 0.9 doesn't expose
-/// via a typed builder. Only `nounwind` is applied here — it lets
-/// LLVM fold the calls across throwing user-fn calls in the same
-/// basic block and avoid emitting unwind-table entries for them.
-/// `memory(read)` is not attached (no typed builder), so the
-/// runtime readers keep the default memory effect.
+/// The full per-symbol set comes from the catalogue: `nounwind`
+/// (fold calls across throwing user-fn calls in the same basic block,
+/// elide unwind-table entries), the typed `memory(...)` summary
+/// (`memory(read)` on the exception-state / string readers,
+/// `memory(inaccessiblemem: read)` on `axle_arena_mark`), and the
+/// allocator-shaping columns (`allocsize` / `allockind` /
+/// `alloc-family` / return-`noalias` / `nofree` / `willreturn`) on the
+/// malloc-shaped rows. The `memory(...)` attribute is emitted through
+/// the kernel's typed `apply_fn_memory_effect` builder (LLVM's
+/// structured replacement for the pre-16 single-bit `readonly` fn
+/// enum), not the legacy enum.
 pub(super) fn apply_runtime_purity_attrs<'ctx>(
     ctx: &'ctx Context,
     symbol: &str,

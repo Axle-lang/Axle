@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// `v.shuffle(indices)` with an inline literal mask end-to-end through the
+// real front-end (not a hand-built codegen unit test). Sema materialises
+// the literal `i32[lanes]` mask into a `VectorBuiltin { op: LiteralConstruct }`
+// node so codegen's `lower_shuffle` gets a genuine `<lanes x i32>` constant
+// vector for LLVM's `shufflevector` — this is the shape that used to fail
+// to lower for BOTH a literal mask and a variable mask (see
+// `.claude/roadmap/remaining.md` §0.05 "VECTOR shuffle-via-variable").
+//
+// exit codes:
+//  1 — full-reverse permutation produced the wrong lanes
+//  2 — a broadcast-by-shuffle (all indices = 2) produced the wrong lanes
+//  3 — an identity permutation changed the vector
+
+fn main() : i32 {
+    let v : i32x4 = i32x4(10, 20, 30, 40);
+
+    // Full reverse: lane i of the result reads lane (3 - i) of v.
+    let reversed : i32x4 = v.shuffle([3, 2, 1, 0]);
+    if (reversed.lane(0) != 40) { return 1; }
+    if (reversed.lane(1) != 30) { return 1; }
+    if (reversed.lane(2) != 20) { return 1; }
+    if (reversed.lane(3) != 10) { return 1; }
+
+    // Broadcast lane 2 (value 30) into every lane.
+    let bcast : i32x4 = v.shuffle([2, 2, 2, 2]);
+    if (bcast.sum() != 120) { return 2; }
+
+    // Identity permutation must leave the vector unchanged.
+    let same : i32x4 = v.shuffle([0, 1, 2, 3]);
+    if (same.lane(0) != 10) { return 3; }
+    if (same.lane(3) != 40) { return 3; }
+
+    return 0;
+}

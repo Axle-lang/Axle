@@ -377,7 +377,7 @@ fn read_output(child: &mut Child, out: &mut ProcessOutput) {
 
 #[axle_native]
 fn __axle_stdlib_process_Process_waitFor(handle: i64) -> i32 {
-    handles::with::<ProcessHandle, i32>(handle, |p| {
+    handles::with_or_default::<ProcessHandle, i32>(handle, -1, |p| {
         let mut child_guard = match p.0.lock() {
             Ok(g) => g,
             Err(_) => return -1,
@@ -398,20 +398,18 @@ fn __axle_stdlib_process_Process_waitFor(handle: i64) -> i32 {
         *child_guard = None;
         code
     })
-    .unwrap_or(-1)
 }
 
 #[axle_native]
 fn __axle_stdlib_process_Process_exitValue(handle: i64) -> i32 {
-    handles::with::<ProcessHandle, i32>(handle, |p| {
+    handles::with_or_default::<ProcessHandle, i32>(handle, -1, |p| {
         p.1.lock().ok().and_then(|o| o.exit_code).unwrap_or(-1)
     })
-    .unwrap_or(-1)
 }
 
 #[axle_native]
 fn __axle_stdlib_process_Process_isAlive(handle: i64) -> bool {
-    handles::with::<ProcessHandle, bool>(handle, |p| {
+    handles::with_or_default::<ProcessHandle, bool>(handle, false, |p| {
         let mut guard = match p.0.lock() {
             Ok(g) => g,
             Err(_) => return false,
@@ -421,7 +419,6 @@ fn __axle_stdlib_process_Process_isAlive(handle: i64) -> bool {
             None => false,
         }
     })
-    .unwrap_or(false)
 }
 
 #[axle_native]
@@ -437,13 +434,12 @@ fn __axle_stdlib_process_Process_destroy(handle: i64) {
 
 #[axle_native]
 fn __axle_stdlib_process_Process_pid(handle: i64) -> i64 {
-    handles::with::<ProcessHandle, i64>(handle, |p| {
+    handles::with_or_default::<ProcessHandle, i64>(handle, -1, |p| {
         p.0.lock()
             .ok()
             .and_then(|g| g.as_ref().map(|c| c.id() as i64))
             .unwrap_or(-1)
     })
-    .unwrap_or(-1)
 }
 
 #[axle_native]

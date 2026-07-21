@@ -1,0 +1,89 @@
+// EXPECTED_EXIT: 0
+// A `Shared<T>` enum payload, freed by the tag-keyed `DropEnumPayload` at
+// scope exit (a strong `RefcountDec`: on the last drop it runs `Guard::drop()`
+// then `axle_shared_free`). `Guard::drop()` bumps a heap cell, so the drop is
+// observable — this is a real drop counter, not a vacuous exit-0 guard. Two
+// independent regression traps:
+//
+//   (A) DEC side — a fresh `new shared Guard(cell)` moved straight into the
+//       enum, no source local. The binding's `DropEnumPayload` is the ONLY
+//       releaser: drop it and the block leaks, the Guard never drops, and the
+//       cell stays 0 (→ return 1).
+//   (B) INC side — an aliased `Shared` kept as its own live local. It is
+//       CO-OWNED, not moved (`MovedOutCollector` excludes strong-refcounted
+//       enum payloads), so the source keeps its own scope-exit dec. Without
+//       the construct-time `RefcountInc` that `refcount_balance` raises at the
+//       `EnumCtor`, the source dec and the enum's dec race one count to zero →
+//       a double-free / abort. With the inc, count 2 → two decs → one drop.
+//
+// After (A) the cell reads 1; after (B) it reads 2.
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+
+    constructor(c : i64) {
+        self.cell = c;
+    }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+enum Held {
+    Full(Shared<Guard>),
+    Empty,
+}
+
+fn peek(h : Held) : i32 {
+    return match h {
+        Held::Full(g) => 1,
+        Held::Empty => 0,
+    };
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    // (A) dec side: a fresh Shared moved straight into the enum.
+    {
+        let h : Held = Held::Full(new shared Guard(cell));
+        let tag : i32 = peek(h);
+        if (tag != 1) { return 3; }
+    }
+    let after_a : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        after_a = *r;
+    }
+    if (after_a == 0) { return 1; } // leaked: DropEnumPayload never dec'd
+    if (after_a != 1) { return 2; } // doubled
+
+    // (B) inc side: an aliased Shared with its own live local.
+    {
+        let g : Shared<Guard> = new shared Guard(cell);
+        let h : Held = Held::Full(g);
+        let tag : i32 = peek(h);
+        if (tag != 1) { return 4; }
+    }
+    let after_b : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        after_b = *r;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+    if (after_b != 2) { return 5; } // leaked or double-counted
+    return 0;
+}

@@ -27,6 +27,7 @@ them as string literals.
 | `symbol::CURRENT_EXCEPTION_CLASS_ID` | `axle_current_exception_class_id` | Read the stashed `class_id` without clearing the slot — feeds the dispatch chain's `i32 == expected_id` compare. |
 | `symbol::UNHANDLED_EXCEPTION` | `axle_unhandled_exception` | Terminal abort: print, free the arena, `exit(1)`. Emitted by `emit_unwind_terminator` in `main`. |
 | `symbol::REGISTER_EXCEPTION_CLASS` | `axle_register_exception_class` | `(class_name_ptr, class_id) → void` — emitted at `main`'s prologue for every user-visible exception class. |
+| `symbol::EXCEPTION_FREE` | `axle_exception_free` | `(ptr) → void` — free a consumed exception object. Emitted on a catch handler's normal-completion edge (the catch binding is the caught object's single owner). Null- and native-placeholder-safe: a non-class throw or a cross-call stdlib (placeholder) catch is a no-op. libc-frees by pointer alone, so a subclass instance larger than the base it was caught as is fully reclaimed (§11.4). |
 
 There is **no** `axle_is_subclass` or `axle_get_exception_class_id`
 runtime helper. The static class id of the thrown value is known to
@@ -184,7 +185,42 @@ try.rethrow:                         ; no catch matched
 Subclass dispatch is wired through the closure: each catch arm
 compares against `HirProgram::catch_closure(expected)` — `expected` plus
 every transitive subclass — so `catch e : Base` matches `Base` and every
-exception whose base chain reaches it. Throws raised inside a nested
+exception whose base chain reaches it.
+
+#### Catch-binding ownership (freeing the caught object)
+
+The thrown object is `libc::malloc`'d at the `throw` site and has exactly one
+owner: the `catch` clause that binds it. On a handler's **normal-completion**
+edge (`dispatch.rs::emit_catch_handlers`) codegen emits
+`axle_exception_free(e)` — the single free the exception model had been
+missing (every `throw` previously leaked its object, caught or not). The free
+is gated on two facts, both read off the HIR (CONV-001):
+
+- `HirCatchClause::binding_owned` — stamped by `hir_builder`'s try/catch
+  lowering via `axle_hir::value_escapes_block`: `true` only when the caught
+  pointer does **not** escape the handler (it is read only to reach its own
+  fields, never aliased into storage that outlives the catch, never captured
+  by a closure/`spawn`). When it may escape, the object is deliberately
+  **leaked** — a leak, never a dangling alias.
+- the handler block is still **live** — a `throw e` rethrow or an abrupt exit
+  (`return` / `break` / `continue`) already terminated it and handed the
+  object to its next owner (the outer catch, the propagation edge), so freeing
+  there would double-free. The `try.rethrow` tail (no arm matched) never
+  frees — the object propagates.
+
+The pointer is reloaded from `value_slot` (sync) or the coroutine-frame field
+(async, where the per-invocation alloca does not survive a suspension), the
+same storage `bind_caught_exception` wrote. `axle_exception_free` skips the
+per-thread native placeholder, so a cross-call stdlib exception (whose
+`value_slot` holds the placeholder, not a heap object) is a no-op.
+
+The un-caught / abandoned cases are freed on the runtime side under the same
+single-owner rule: `Async::all` discards every non-first child exception
+(`coro/join.rs`), a cancelled resolved-with-exception future
+(`axle_future_cancel`), and the unhandled handoff (`axle_unhandled_exception`
+before `exit(1)`) each release the object through `free_exception` /
+`StashedException::discard`, keyed on a native capture vs a heap object so the
+placeholder is never freed and a re-stashed (propagated) exception never is. Throws raised inside a nested
 function call are caught too: the callee stashes the exception in the
 thread-local slot, the post-call `axle_has_exception` poll detects it
 and branches to the enclosing try's dispatch chain, where the same

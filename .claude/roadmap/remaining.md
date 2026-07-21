@@ -38,97 +38,21 @@ D 🔧 Refactor/maintenance · E 🛠️ Tooling/infra · F 📚 Docs · G 📌 
 
 *Tout ce qui crashe, corrompt la mémoire ou miscompile — par sévérité décroissante.*
 
-### 0.0. Sprint-09 refonte kernel L0 — état (audit clôturé, dossier archivé)
+### 0.0. Sprint-09 kernel-L0 refonte — archivé
 
-Refonte « kernel constructeur de langage » (extraction de la mécanique
-générique en couche L0). **Livré et vert** :
+La refonte « mécanique générique en couche L0 » est livrée et verte (le
+scheduler `axle_sema_kernel` + les point-fixes `dataflow`, le
+`axle_codegen_kernel` `FnBuilder`/`Diamond`/`IrError`, la migration
+`cg.mcg.builder.build_*` → `cg.ir().*` verrouillée par
+`check_no_burst_builder.sh`, le `HirIfStmt::else_arm` rendant l'état illégal
+non-représentable, et le double-free d'héritage gardé par
+`tests/samples/compile_pass/memory/inherited_owned_field_freed_once.axle`) —
+les étapes closes vivent dans `git log`. Ce qui survit est du résiduel ouvert :
 
-- **ÉTAPE 0** — nettoyages locaux (`HashSet`, `HirIfStmt::has_else`/`else_branch`,
-  structs de forme, `ProgramCodegen::lower_int`/`lower_ptr`).
-- **ÉTAPE 1** — crate **`axle_sema_kernel`** (`pass::Schedule` + `validate_order`
-  + `on_ran`) ; `run_all` (24 analyses) migré → table `analyses_schedule` ;
-  watchdog `check_l0_purity.sh` + règle R-09.
-- **ÉTAPE 2** — `checks_run.rs` → `checks_schedule.rs`, transforms pipeline →
-  `transforms_schedule.rs` (Schedule ; ordre épinglé par tests ; gate
-  `main_present` + preset `for_lsp` préservés).
-- **ÉTAPE 3 (fondation)** — crate **`axle_codegen_kernel`** (`FnBuilder` +
-  `Diamond::seal` + `IrError`/`From` + `ProgramCodegen::ir()`) ; helper
-  `expr/diamond.rs` découplé comme 1er migrant.
-- **ÉTAPE 4** — `HirIfStmt` `(else_block, else_if)` → `else_arm: Option<HirElse>`
-  (état illégal `(Some, Some)` non-représentable).
-- **ÉTAPE 6 §1** — 🔴→✅ le double-free d'héritage latent (`synth_dtor.rs:237`)
-  est verrouillé par le sample `tests/samples/compile_pass/memory/
-  inherited_owned_field_freed_once.axle` (exit 0 = champ hérité libéré une
-  seule fois). Le code reste sûr *par construction actuelle* (codegen ne
-  chaîne pas les dtors de base) ; le sample rougit si un futur chaînage
-  introduit le double-free sans passer `synth_dtor` en own-fields-only.
-
-**Reste ouvert (dédié, hors session)** :
-
-- **ÉTAPE 3 (volume)** ✅ — migration `cg.mcg.builder.build_*` → `cg.ir().*`
-  **TERMINÉE** (≈155 → 5 appels directs, lots vérifiés contre les pipelines
-  codegen runtime+stdlib + integration à chaque lot). Les ops vectorielles
-  (`int_compare`/`float_compare`/`insert_element`) sont descendues dans le
-  kernel (wrappers génériques `IntMathValue`/`FloatMathValue`) ; les 5 restants
-  **restent obligatoirement** sur le builder brut : les GEP *unsafe*
-  (`in_bounds_gep`/`gep`, arithmétique de pointeur — L0 est
-  `#![forbid(unsafe_code)]`). Le gate `tools/check_no_burst_builder.sh`
-  verrouille l'état (tout usage brut hors GEP = CI rouge).
-- **ÉTAPE 5** ✅ — les **3 vrais** point-fixes ridant le moteur
-  `axle_sema_kernel::dataflow` (pas de crate `axle_sema_dataflow` séparé —
-  le moteur vit dans le kernel existant) : `may_throw` → `propagate`,
-  `returns_owned_string` → `grow_fixpoint`, et **`ownership_flow`** →
-  `iterate_to_fixpoint` (fixpoint borné générique sur un état `PartialEq` +
-  cap ; le `meet` reste verbatim côté sema comme politique, dans la closure
-  `step`). Le boucle-jusqu'à-`state == prev` de `walk_loop_body_fixpoint`
-  (cap 8) est descendu au kernel ; dedup + warning `AXLE_DEBUG_OWNERSHIP_FIXPOINT`
-  inchangés. Iso-sémantique : corpus `compile_fail` rouge au même E0xxx,
-  tests flow (`loop_fixpoint_emits_each_diagnostic_once`, loop-rebind,
-  E0504/05/06/08) verts. Les 4 autres « fixpoints » du rapport 06 sont
-  single-pass/closure et **restent** des walks (les forcer changerait la
-  sémantique) ; `subclass_closure` + les 2 point-fixes escape restent
-  hand-rollés (voir ÉTAPE 9 NOT-CLEAN-FIT). NB : le rapport 06 décrit un
-  crate séparé `axle_sema_dataflow` — périmé, superseded par
-  `axle_sema_kernel::dataflow`.
-- **ÉTAPE 6 §3** ❌ — locals possédés non libérés sur l'unwind d'un `await`.
-  **PAS corrigé** — la mécanique annoncée est bien en place (`CallIdCollector`
-  collecte `Await`/`AwaitTimeout`, `walker_ops.rs:416` ; `await_op.rs:66,176`
-  passent `Some(node_id)` au poll post-appel — les deux vérifiés) mais elle
-  **ne tire jamais**, et le défaut réel est plus large que l'arête d'unwind :
-  un local possédé vivant à travers une suspension n'est détruit **sur aucun
-  chemin** d'une `async fn`. Mesuré au drop-counter : appel sync qui throw
-  `drops=1` ✅ ; `await` qui throw `drops=0` ❌ ; **async sans aucun throw
-  `drops=0`** ❌ — donc la clause « le chemin nominal n'est pas affecté » qui
-  justifiait le report était fausse. Deux défauts indépendants :
-  (a) `drop_insertion` tourne **avant** `lower_async` (`orchestrate.rs:290`,
-  dont le commentaire affirme que les cleanups « travel through the frame
-  rewrite » — ils ne le font pas) : le local devient un champ de frame et son
-  `StackDtor` est jeté ; (b) la clé du stamp est orpheline — `segments.rs:221`
-  synthétise l'`Await` de ré-entrée via `NodeIdAllocator::fresh()`, l'id
-  d'origine est perdu et `async_lowering` ne réécrit pas
-  `call_site_unwind_cleanups` (contrairement à `thread_locality::stamp` qui
-  itère `values_mut()`), donc le `get(&node_id)` de codegen rate toujours.
-  ⚠️ Re-keyer le stamp **seul** serait pire qu'inutile : les statements
-  stampés référencent un `Local` qui n'existe plus après le lowering →
-  dtor contre un `LocalId` périmé → UAF (une fuite bénigne promue en crash).
-  Le fix appartient à `async_lowering/frame.rs` : généraliser le teardown des
-  champs de frame possédés (objets, `Shared<T>`, `T[]`) — aujourd'hui seul le
-  canal `owns_ffi_string` / `owned_string_fields` existe, et il ne couvre que
-  les strings. Le runtime est correct (`coro_round.rs` appelle
-  `teardown_coro_frame` sur `ASYNC_STATE_DONE` **et** sur le chemin exception) :
-  ce qui manque, c'est ce que sema lui déclare. Le teardown de frame doit
-  rester le **propriétaire unique** du free, sinon l'arête d'unwind
-  double-free. Le sample nommé ici en garde de non-régression
-  (`owned_locals_freed_on_await_unwind.axle`) **n'existe pas dans l'arbre** —
-  seules les docs le mentionnent.
-
-- **ÉTAPE 6 §2** ✅ — fuite owned-FFI-string par itération de boucle. **CORRIGÉ**
-  (commit `fix(memory): free owned FFI strings per loop iteration`) : 313 Mo → 1,5 Mo
-  sur 5M itérations. Le back-edge normal libère les strings possédées de
-  l'itération (comme break/continue) ; l'analyse d'échappement `ffi_string_ownership`
-  est durcie pour rester sound — un arg de méthode est conservativement retenu
-  (les collections parkent la clé/valeur), et un move nu vers un autre local
-  (`out = seg`) disqualifie la source. Sample `owned_string_freed_per_loop_iteration`.
+- **Async mid-suspend cancel leaks a heap-owned frame field** 🟡 — `axle_future_cancel`
+  (`teardown_coro_frame`) frees only `string` frame fields; an owned object /
+  `Shared<T>` / `T[]` still live at cancel leaks. Needs generalised codegen
+  (`coro_create.rs` + `teardown_coro_frame`).
 
 - **ÉTAPE 7 — plancher partagé `hir_shared` + kernel L0 grossi** 🟠 (audit archi
   4 agents ; plan `~/.claude/plans/concurrent-plotting-puppy.md`). La moitié
@@ -259,151 +183,49 @@ générique en couche L0). **Livré et vert** :
     type-state/Schedule. Les primitifs (FrozenVec/FrozenMap/IdAllocator/Schedule) restent **corrects et
     valables pour les futurs sites value-transition/uniformes** ; on ne force pas les mauvais fits.
 
-- **Fuite ownership des collections (NOUVEAU, hors sprint-09)** 🟠 — séparée du
-  §2. `HashMap<string,…>`/`HashSet<string>`/`ArrayList<string>` **ne libère
-  jamais ses clés/valeurs string** (mesuré ~64 o/itér : `for { let m=new HashMap;
-  m.put("k"+toString(i),i) }` = 32 Mo/500K ; l'objet aussi : `ArrayList<Node>`
-  en boucle = 68 o/itér). **PAS bloqué architecturalement** — la conception
-  (Étapes 1 et 2+3 livrées, généralisation owned-class restante ci-dessous) a
-  montré que les deux prémisses « bloquantes » étaient **périmées** :
-  1. Libérer un littéral ne crashe PAS : `axle_string_free` no-op sur un littéral
-     via le bit `STRING_STATIC_LEN_TAG` du header de longueur
-     (`runtime/src/marshal.rs:384-399`). Le tag runtime owned-vs-borrowed est
-     déjà là — pas besoin de `Shared` pour ça.
-  2. Le double-free au rehash est **déjà résolu** par la classification move-vs-own
-     qui rend `Shared<U>[]`/`HeapOwned<U>[]` rehash-safe ; un leaf `FreeString`,
-     pair de `RefcountDec` dans `ArrayElementCleanup`, en **hérite verbatim**
-     (même `classify` + même site `FreeArray`).
-  Verdict : **PAS `Shared<string>`** (faisable mais lourd — friction layout,
-  +16 o/élém, memcpy/insert, conversions aux frontières `hash`/`==`/`get`) mais
-  l'option « élément possédé move-in + drop générique move-aware », réalisée
-  **sans tag runtime par élément** : nouveau leaf `ArrayElementCleanup::FreeString`
-  (teardown) + nœud de reclaim-drop move-aware (put-overwrite/remove/clear, qui
-  **unifie** la fermeture de la fuite `Shared<U>`/owned-class déférée
-  `element_ownership.rs:38-40`). Plan en 3 étapes incrémentales :
-  - **Étape 1** ✅ **LIVRÉE** (`feat(memory): free owned collection string
-    elements`) — leaf `ArrayElementCleanup::FreeString` + gate par instance
-    (`HirProgram::owned_string_array_fields` stampé à l'instanciation, lu par
-    `synth_dtor` ; `drop_insertion` et les `string[]` utilisateur restent
-    `Borrowed` → jamais libérés ; buffer moved-from du rehash reste free bare).
-    `zero_data_for` zéro-init les buffers `string` (null-skip valide sur la
-    capacité creuse d'un hashmap). Codegen `array_free.rs` arm `FreeString`.
-    Aucune édition `.axle`, aucun changement runtime. 6 samples RSS-plat /
-    no-SIGSEGV. Le gros de la fuite est fermé.
-  - **Étape 2+3 (périmètre string + Shared)** ✅ **LIVRÉES** (`feat(memory):
-    reclaim displaced owned collection elements + E0501 move-into-slot`) —
-    nœud `HirStmtKind::ReclaimSlot { place, cleanup }` inséré avant le store
-    d'écrasement (put-overwrite / réutilisation de tombstone `remove`) par
-    `instantiate::element_ownership::insert_reclaim_and_mark_moves` (aucune
-    édition `.axle` : réécriture sema sous le même gate public-mutator que les
-    store-incs) ; codegen `hir_codegen::mem::reclaim_slot` dispatch la **même**
-    disposition `ArrayElementCleanup` (`FreeString` libère la string déplacée,
-    `RefcountDec` déc un `Shared<U>` co-possédé — la fuite `Shared<U>` déférée
-    `element_ownership.rs` est fermée par le même mécanisme). Le paramètre
-    string move-in est stampé `ContainerMove::Consumes` → use-after-move rejeté
-    **E0501** (samples `compile_fail/ownership/use_after_{put_into_hashmap,
-    add_into_arraylist,add_into_hashset}.axle` ; RSS-plat
-    `compile_pass/memory/hashmap_string_{put_overwrite,remove_reuse}_freed` +
-    `hashmap_shared_put_overwrite_balanced`).
-  - **Reste ouvert** 🟡 — généralisation owned-class (`HeapOwned<U>[]` :
-    `classify`/`DtorThenFree` déjà génériques, champs pas encore stampés ni
-    consommés) ; retrait du gate d'instance → double-free d'alias
-    non-représentable, `FreeString` généralisable à tout `string[]` possédé.
-  Contrat CONV-001 tenu (disposition stampée par sema, transcrite par codegen).
+- **Fuite ownership des collections — reste : généralisation owned-class** 🟠 —
+  séparée du §2. Le teardown des éléments `string` possédés d'une collection
+  (`HashMap<string,…>` / `HashSet<string>` / `ArrayList<string>`, mesuré ~64
+  o/itér avant fermeture) est en place : leaf `ArrayElementCleanup::FreeString`
+  (release per-slot, no-op sur un littéral via `STRING_STATIC_LEN_TAG`,
+  `runtime/src/marshal.rs`), stamp d'instance `HirProgram::owned_string_array_fields`
+  (backing `T[]` monomorphisé en `string[]`, jamais un `string[]` utilisateur)
+  lu par `synth_dtor`, et nœud `HirStmtKind::ReclaimSlot { place, cleanup }`
+  inséré avant chaque store d'écrasement (put-overwrite / réutilisation de
+  tombstone `remove`) par `element_ownership::insert_reclaim_and_mark_moves`
+  sous le gate public-mutator (jamais un helper rehash/grow). Le même mécanisme
+  ferme la fuite `Shared<U>` overwrite-without-move (disposition `RefcountDec`
+  sur l'élément déplacé) et stampe le paramètre move-in `ContainerMove::Consumes`
+  → use-after-move rejeté `E0501`. Contrat CONV-001 tenu (disposition stampée
+  par sema, transcrite par `hir_codegen::mem::reclaim_slot`).
+
+  **Reste ouvert** 🟡 — généralisation à l'élément owned-class (`HeapOwned<U>[]`).
+  `ArrayElementCleanup::classify` / `DtorThenFree` sont déjà génériques, mais un
+  backing field owned-class n'est ni stampé (pas d'équivalent
+  `owned_string_array_fields`) ni consommé : `store_disposition` classe
+  `HeapOwned<User(_)>` en consume-only **sans reclaim** (une classe sans dtor n'a
+  rien à libérer per-slot ; un `free` non-apparié corromprait). Fermer ça = un
+  stamp de backing owned-class + consommation `synth_dtor`
+  (`DtorThenFree`/`free`) + retrait du gate d'instance. Ce dernier rend le
+  double-free d'alias non-représentable et exige une validation drop-counter sur
+  arbre propre — même machinerie déférée (`field_reclaim` / `synth_dtor` /
+  codegen `array_free`) que le résidu rehash-before-grow du §2(a) : les deux
+  ferment ensemble ou pas du tout.
 
 ### 0.05. Sprint-11 bug residuals — fix pass (état)
 
 Second fix pass over the 12 `.claude/audit/sprint-11/bugs/` reports. The
 safe, bounded residuals were closed; a few remain deferred with a reason.
 
-**Livré** :
-- **Runtime** : arène OOM-raise hissé hors de `with_state` (`ArenaChunk::new`
-  redevient leaf ; invariante du module de nouveau exacte) ; packing `mark`
-  saturé en release ; `mutex` `UNLOCKS++` déplacé après les gardes d'erreur ;
-  `arena.rs` end-addr en `usize` ; `from_rust`/`from_bytes` renvoient le
-  sentinel null sur NUL interne (plus de clobber d'exception) ; `raise` tronque
-  les NUL internes (classe jamais vidée) ; commentaire `decode_byte_len` honnête.
-- **Project** : garde de slice `blank_uses` (plage inversée) ; snap frontière
-  char UTF-8 avant tout slice ; `canon` repli lexical déterministe (plus de
-  double-merge) ; manifest malformé → `lib.axle` si `main.axle` absent ; clé de
-  dédup d'import canonique (module `use_sig`, plus de `{:?}`).
-- **Stdlib build** : `cargo:warning=` sur un module avalé en prédiscovery ;
-  fallthrough type non-modelé → sentinel `<unmodeled>` (plus de `User("")`) ;
-  `internal_functions` expédié auto-suffisant (14 rôles via `with_defaults`) ;
-  canary `stdlib_metadata_shape_is_pinned_to_schema_version` (garde partielle du
-  drift de shape sous même schéma).
-- **Sema** : `field_access` anti-cascade sur receveur `Error` ; message dédié
-  `qualified_path_unsupported` pour `A::B::C` ; `match_not_exhaustive_nullable`
-  (nomme `null` pour un nullable non-enum) ; choke-point unique d'invalidation de
-  narrowing (compound/inc-dec, behaviour-preserving) ; const-fold ne substitue
-  plus un `Local` sous `AddrOf` ; vecteurs `INDEX_ARG_EXPECTED_TY = "integer"` ;
-  garde build stdlib « enums payload-free » ; détecteur d'ambiguïté enum
-  cross-module (`enum_module_count` + `ambiguous_stdlib_enum`, latent).
-
-**Résolu (2ᵉ continuation)** :
-- **Trait-throws impl-side** — **CORRIGÉ**. Cause racine (runtime `! IOException` →
-  `HirType::Unit`) fermée en capturant les noms de throws de méthode de trait **depuis
-  l'AST** dans `axle_runtime/build.rs` (map `TraitName.method → [noms]` threadée
-  parse→export). Le check impl-side `impl.throws ⊆ contract.throws` **par nom** est
-  ré-activé (`trait_conformance`, E0029, sample `impl_throws_beyond_trait_contract`).
-  Stdlib + corpus verts. **Trou de soundness fermé** (une exception checked ne peut
-  plus s'échapper d'un appel trait-typé via un impl non-conforme).
-- **ACCESS-02** — **CORRIGÉ** : `contains_local_type_id` (vue `local` seule) remplace
-  `contains_type_id` dans `is_field_visible_here` ; un champ privé stdlib n'est plus
-  lisible depuis le code user en build workspace.
-- **RUNTIME S3-1 (leak `Future<string>` cancel)** — **CORRIGÉ** : descripteur d'ownership
-  `result_owns_string` threadé dans l'ABI coroutine (codegen stampe depuis le type élément
-  → 6ᵉ arg `axle_coro_create` → `CoroTask`/`RunnableCoro`/`TaskEntry::Done` → `axle_future_cancel`
-  free via `axle_string_free`). Pas de champ HIR sérialisé / bump schéma. Test runtime dédié.
-  (Rapport RUNTIME_EXCEPTION clos — S2-2 était déjà non-issue.)
-
-- **Visitor choke-points** — **CORRIGÉ** : chaque walker
-  sûreté (escape stack+arène, break_continue, async_check, double_await,
-  definite_assignment, drop_insertion/handle_stmt) termine désormais son `match
-  &{stmt,expr}.kind` par une **énumération exhaustive** (plus de `_`), donc un nouveau
-  variant HIR casse le build à chaque site et force une décision (boucle / suspension /
-  branche / escape) — l'exhaustivité du compilateur remplace le watchdog grep proposé.
-  Iso-comportement (mêmes bras no-op qu'avant). `handle_stmt.rs` splitté (→ `handle_decl.rs`)
-  pour rester sous le cap. Rapport clos.
-
-- **PATTERN N2 (const-bool exhaustivité)** — **CORRIGÉ** : `FunctionCtx::const_bool_locals`
-  (peuplée en `var_decl` pour un `const b = <bool>`, sound car un `const` n'est jamais
-  réassigné) est lue par l'exhaustivité bool, qui résout un `ConstEq` vers la valeur du const.
-  `match b { YES=>.., NO=>.. }` n'est plus faux-rejeté ; le cas single-const reste non-exhaustif.
-- **GENERICS B1 (fail-loud clone méthode)** — **CORRIGÉ** : `filter_map` (compaction → décalage
-  `MethodId`) → boucle qui propage `SemanticError::generic_method_clone_failed` (E0001) au lieu
-  de corrompre la table. Validé : build stdlib complet + corpus ne le déclenchent jamais.
 
 **Différé (avec raison, chemin scopé)** :
 - **Stdlib metadata F1** : fix complet = `generic_body: Option<HirFunction>` → struct
   export shallow (retire le canal de drift ; le canary n'est que partiel). Massif (miroir
   de tout l'arbre HIR).
-- **VECTOR shuffle-via-variable** : le masque de la passe `let idx = [..]` est un binding
-  **Mutable** (`let`, pas `const`) ; le valider exige de suivre la const-valeur d'un local
-  mutable avec invalidation-sur-réassignation — la complexité que `var_decl` évite
-  délibérément (cf. commentaire `bounds_scope`). Échec = erreur de compil sûre (IR-verify),
-  pas un miscompile. Non-const `let idx=compute()` reste laxiste.
 - **GENERICS B2-B5** (noisy-fail `body_remap`) : chemin user-facing, dépend de la complétude
   de la map d'ids (invariant subtil, non-local) ; durcissement erroné casserait des collections
   user hors corpus. Après analyse dédiée, pas en balayage. B6 : non-bug (clé `Debug` injective).
 
-**Vérifiés NON-ISSUE (aucun correctif requis)** :
-- **S2-2 runtime (UAF cross-thread)** — l'escape analysis marque tout objet thrown
-  échappant (`escape/arena/escape.rs:263` `mark_frame` + `collector.rs:166`
-  `mark_if_heap`), donc un objet thrown reste au tier heap (jamais arène), qui
-  survit au worker. Le `Send`/`ptr` du runtime est sound par construction.
-- **ACCESS-03** — `preregister_field_layouts` stocke la layout aplatie base-first,
-  donc le lookup id-exact trouve déjà les champs hérités (asymétrie méthodes/champs
-  bénigne).
-- **Project récursion non bornée** — **CORRIGÉ (complet)** : `parse_file` borné à
-  `MAX_IMPORT_DEPTH` **et** `workspace::visit` à `MAX_DEP_GRAPH_DEPTH`
-  (`ResolveError::ImportTooDeep` / `WorkspaceError::DepGraphTooDeep`). Rapport clos.
-- **Enum discriminant width (S3-2)** — politique i64-puis-fit **documentée**
-  (sound : le discriminant EST la constante gravée). Rapport clos.
-- **SCOPED-04 (type du `ScopedPath` bare pour une const associée)** — l'accès à une
-  constante associée (`Class::CONST`) **n'est pas supporté** : codegen `internal_err`
-  sur un `ScopedPath` non-enum (`aggregates/scoped_path.rs:30`). Seule une variante
-  d'enum atteint ce site (où `User(ns_id)` est correct) → pas de miscompile. Rapport clos.
 
 **Confirmés blocked / disproportionnés (investigués finement, non fixés)** :
 - **VECTOR shuffle-via-variable** + **PATTERN N2 (const-bool)** : les deux exigent de
@@ -431,32 +253,48 @@ Sound today but load-bearing on an external invariant, not on the analysis
 itself — none reachable at the current language surface, each deferred with a
 fix sketch (🟡).
 
-- **`returns_fresh` ignores owned-local reassignment** (`escape/origin.rs`
-  `OriginMap` records origin only from a `VariableDecl` init, never an `Assign`).
-  A6's return-`noalias` reads this. Not reachable today: the escape checker
-  rejects returning a reassigned *borrowed* param (E0513), and an *owned*
-  move-through relinquishes the caller's copy (so `noalias` stays sound). Fix
-  when reachable: invalidate a local's origin on any `Assign`/`Compound`/`IncDec`.
-- **`param_ref_attrs` write-through-a-computed-pointer** (A15). `write_base_root`
-  roots only through Field/Index/Deref/Tuple/Cast; a write through pointer
-  arithmetic would be neither `written` nor `captured` → false `readonly`. Sound
-  today only because the type system has no pointer arithmetic (`ptr+off` never
-  typechecks). Fix if raw-pointer arithmetic lands: route `write_base`'s residual
-  through the capture backstop.
-- **`termination` destructor edges are not call edges.** The callee gate
-  (below) models explicit calls, `super(...)`, and `new Foo()`, but not the
-  compiler-inserted `__dtor` runs behind `StackDtor` / `DropOwnedObject` / a
-  `FreeArray` element walk. A destructor whose body never returns would leave
-  its enclosing function stamped `willreturn`. Reachable only by writing an
-  infinite loop in a destructor. Fix: route the dtor edges through the same
-  `record_edge` gate.
-- **`termination` treats `new Foo()` as an opaque call** — a precision, not a
-  soundness, gap: the constructor edge is real but resolving it needs the
-  class → ctor lookup `hir_analyses/call_graph.rs` builds. Every function that
-  allocates therefore forfeits `willreturn` / `mustprogress`. Costs nothing
-  measurable today (such functions are neither `memory(none)` nor, once they
-  contain a call, vectorisable). Fix: reuse `build_ctor_lookup` to resolve the
-  edge instead of denying the proof.
+- ✅ **`returns_fresh` ignores owned-local reassignment — CORRIGÉ.**
+  `escape/origin.rs` `OriginMap` gains a separate `reassigned` set, populated
+  by a `visit_expr` that records the `LocalId` target of any
+  `Assign`/`Compound`/`IncDec`, queried through `local_is_reassigned`.
+  `drop_insertion::returns_fresh::is_fresh_owned` now disqualifies a returned
+  local that is reassigned anywhere in the body (`origins.lookup_local(..).is_some()
+  && !origins.local_is_reassigned(..)`), so a `let m = new T(); m = alias; return m;`
+  is classified NOT-fresh — the caller's `let x = f()` binding is left un-freed
+  (a memory-safe leak) instead of double-freed. The invalidation is kept in a
+  *separate* set on purpose: `resolve`/`lookup_local` still return the origin at
+  every use for the escape passes, which need the origin of a moved-then-reassigned
+  local (`consume(p); p = new U();`) to escape the *first* alloc — removing it
+  there would drop that alloc onto the stack and dangle the callee (a UAF the
+  literal "invalidate the origin" reading would have introduced). Guards:
+  `returns_fresh.rs` unit tests `test_returns_fresh_return_reassigned_local_is_not_fresh`
+  (fails without the guard: the stale origin stamps it fresh) + its positive control
+  `test_returns_fresh_return_unreassigned_local_is_fresh`.
+- ✅ **`param_ref_attrs` write-through-a-computed-pointer — CORRIGÉ** (landed;
+  vérifié dans le code). `RefWalk::write_base` route un base qui ne s'enracine pas
+  sur un unique paramètre (`write_base_root == None` : arithmétique de pointeur,
+  receveur indirect) vers `mark_computed_write_base`, qui marque **tout** paramètre
+  nourrissant la base à la fois `written` (tue `readonly`) et `read` (tue
+  `writeonly`). Miroir écriture du backstop de capture. Latent (le type system
+  rejette `ptr+off`) mais sound si l'arithmétique brute atterrit. Gardes : tests
+  `test_walk_computed_write_base_marks_written_and_read` +
+  `test_walk_computed_write_base_of_self_marks_receiver`.
+- ✅ **`termination` destructor edges are not call edges — CORRIGÉ** (landed;
+  vérifié). `termination/call_edges.rs::build_ctor_dtor_lookups` construit un index
+  classe→dtor ; `TerminationWalker::record_dtor_edge` route les arêtes des teardowns
+  insérés par le compilateur (`StackDtor` / `DropOwnedObject` / `FreeArray` +
+  `ReclaimSlot` `DtorThenFree` / `DropEnumPayload` owning-object) via le même
+  `record_edge`, donc un destructeur qui ne retourne jamais nie la preuve de sa
+  fonction englobante. LIMITE documentée dans le `//!` de `record_stmt_call_edges` :
+  la chaîne d'`if let` n'est PAS compile-exhaustive — un NOUVEAU `HirStmtKind`
+  émettant un `__dtor` échapperait au gate ; `loop_class` reste le tripwire
+  d'exhaustivité pour le reste.
+- ✅ **`termination` treats `new Foo()` as an opaque call — CORRIGÉ** (landed;
+  vérifié). `visit_expr` résout `expr.allocation_ctor_type()` contre `ctor_lookup`
+  (partagé avec `call_graph::build_ctor_lookup`) et nourrit l'arête ctor au
+  fixpoint ; `super(...)` via `sc.base_ctor`. Une fonction qui alloue garde donc
+  sa preuve `willreturn`/`mustprogress` au lieu de la céder à un appel opaque
+  fantôme. Un miss (pas de ctor enregistré) reste opaque (direction conservative).
 - **`termination` assumes a body-less leaf returns.** The callee gate seeds
   its fixpoint with every `native` declaration and treats `Builtin` /
   `VectorBuiltin` intrinsics as returning. Load-bearing on an external
@@ -514,6 +352,31 @@ classes today. Needs a single-owner analysis for `i64` handle locals
 (move semantics or an origin map) + a registered teardown shim. The
 B2 alias machinery (DropArray skip set) is the model.
 
+**B4-fix — handle moved into an async callee was double-closed (LANDED).**
+The B4 scope-exit `CloseStdlibHandle` (landed in `df6385314`) is gated by
+`moved_out` / `explicit_freed`, but `collect_moved_out` decided a move off
+the sync-only `OwnershipFacts::retains_arg`. That reading cannot see that
+`handle(peer)` — an **async** callee — captures `peer` by value into its
+heap coroutine frame (the frame teardown frees only `string` fields, never
+a captured handle). So an owning async fn that accepts a handle in one fn
+(`let peer = await srv.acceptAsync()`) and dispatches it to a *second*
+async fn that closes it emitted a fall-through close on `peer` — a second
+`handles::release` racing the handler's `peer.close()` = double-free /
+SIGSEGV. It first bit the `tests/http_server` benchmark (batch()/handle()
+split): the server double-freed on the first request and stopped accepting.
+The same-function `async_echo_event_loop.axle` could not surface it (its
+`peer.close()` sits in the accepting fn, so `collect_explicit_handle_closes`
+already covered it). **Fix**: `collect_moved_out`'s `Call` arm reads the
+async-aware `retains_arg_async` (the exact reading the escape pass already
+takes — the two must not diverge), with the same strong-refcounted
+co-ownership exception as the `EnumCtor` payload case. **Guard**:
+`tests/samples/compile_pass/concurrency/async_socket_moved_into_handler.axle`
+(reds without the fix — double-free → exit `None`/SIGSEGV). ⚠️ authored but
+NOT yet run in this session; validate it fails-without / passes-with via
+`cargo test -p axle_cli --test integration` before closing. Doc:
+[`sema/transforms/async-lowering.md`](../docs/sema/transforms/async-lowering.md)
+§"Why this position".
+
 **B-S2 open increments** (leak-only, never double-free; the core +
 ctor-throw cases are landed — see
 [`memory/runtime/destructors.md`](../docs/memory/runtime/destructors.md)
@@ -527,88 +390,23 @@ ctor-throw cases are landed — see
 
 ### 2. Open runtime bugs
 
-- 🟡 **The `expect_*` family has no type-level counterpart, and 20 unguarded
-  `into_*_type()` downcasts ride on that.** `axle_codegen_kernel::builder::downcast`
-  turns inkwell's panicking `into_*_value()` into a typed `IrError::Shape` — and
-  `check_no_into_value_panic.sh` enforces its use. Neither covers the *type*
-  side: `crates/axle_codegen/src` holds **21** `into_{vector,int,float,struct,
-  array,pointer}_type()` calls and only **one** is preceded by an `is_*_type()`
-  check (`vector_builtins/mod.rs::vec_llvm_ty`, which returns
-  `VECTOR_BUILTIN_BAD_LANE_TYPE` instead — the shape every other site should
-  have). The remaining 20 abort the process with no diagnostic if a mapped type
-  is ever not the kind the site assumed — the same failure `expect_*` was
-  written to eliminate, against a `TypeEnum` instead of a `BasicValueEnum`.
-  Fix: an `expect_*_type` family mirroring the value one, then convert the 20
-  and widen the watchdog's pattern to `into_*_type()`. Note `vec_llvm_ty`
-  itself stays in codegen — it names `VectorShape` and routes through
-  `HirTypeMapper`, so it is an Axle *decision*, not kernel mechanism (R-09);
-  only the check-then-downcast inside it is the generic part.
-
-- 🟡 **`fast_float_reduction`'s control half is vacuous at `-O3`.** The pair is
-  meant to bracket auto-vectorisation: the `@fast` sample must vectorise with
-  fast-math, the control must stay scalar. But LLVM 21 constant-folds the
-  control's loop away entirely — its `main` is `tail call void @__axle_exit(i32 0)`
-  — so *both* its assertions hold on an empty body and it discriminates
-  nothing. The guard rests entirely on the `@fast` side. Pre-existing and
-  independent of the assertion widening the `@fast` half needed. Fix: make the
-  control's input opaque enough to survive folding (its result must not be a
-  compile-time constant), so the "stays scalar" claim is made about a loop that
-  still exists. Touches `tests/samples/compile_pass/simd/` — language-contract
-  ground truth (CONV-034), hence not done inline.
-
-- 🟡 **A constructor that throws mid-body can leave fields unwritten with no
-  memset behind them.** `ctor_init` proves "every field is written" over the
-  body's shape, not over its *reachability*: for
-  `constructor() { self.a = mayThrow(); self.b = 2; }` both fields count as
-  written, so `ctor_inits_all` is `true` and codegen skips the pre-ctor
-  zero-init — yet if `mayThrow()` raises, neither field was ever stored.
-  Verified not to be exploitable today: on the throw the half-built object is
-  simply abandoned — the unwind edge runs the handler directly, no destructor
-  and no field read touches it (checked on a class with a `string` field, the
-  shape that would turn an uninitialised read into `free(garbage)`). It becomes
-  reachable only if the constructor leaks `self` before the raise, at which
-  point a handler reads uninitialised memory where it previously read zeroes.
-  Restoring the tail-expr scan widened the exposure (the flag now holds for
-  nearly every class rather than a handful), so this is worth closing before
-  something makes half-built objects observable. Fix: treat a field write whose
-  value can throw as not-yet-written for the fields that follow it, or keep the
-  zero-init whenever `may_throw` holds on the constructor.
-
-- 🔴 **The async http server leaks one reply body per request — RSS grows
-  linearly with load.** Measured with the runner's new `peak_rss_mb` column
-  (Windows, `-O3`): at 3000 requests Axle peaks at 18.2 MB against C's 4.2 and
-  Rust's 4.3; at 30000 requests it reaches **135.2 MB** while both references
-  stay flat. Isolated on two independent axes, and the two agree on the same
-  culprit:
-  - *by request count* — 3000 → 18.2 MB, 30000 → 135.2 MB ⇒ ~4.33 KB leaked
-    per request, and the reply body is 4200 bytes;
-  - *by reply size* (3000 requests, `COPIES` 200/400/800 ⇒ bodies of
-    4.2/8.4/16.8 KB) — 17.0 / 29.0 / 52.0 MB peak, i.e. growth above baseline
-    of ~12 / ~24 / ~47 MB against a predicted `body × 3000` of
-    12.6 / 25.2 / 50.4 MB.
-  Exactly one reply body per request is never freed. CPU is *not* implicated:
-  `cpu_ms_per_req` is 1.1615 vs C 1.1510 / Rust 1.1458 — parity. The leak is
-  invisible to throughput/latency, which is why it went unnoticed.
-  The server's handler (`tests/http_server/server.axle:53-60`) is an
-  `async fn` with two owned `string` locals (`req`, and `body` =
-  `(i64ToString(result) + "\n").repeat(copies)`); the measured leak matches
-  `body` alone. The runtime side looks correct — `coro_round.rs` calls
-  `teardown_coro_frame(frame, frame_size, owned_str_offsets, owned_str_count)`
-  on both the `ASYNC_STATE_DONE` and the exception path, and
-  `axle_future_cancel` does the same — so the suspicion falls on what
-  `owned_str_offsets` *contains*: codegen builds it from
-  `hir_fn.async_owned_string_fields` (`concurrency/coro_create.rs:53`), which
-  `async_lowering` fills from the frame locals sema flagged `owns_ffi_string`
-  (`async_lowering/frame.rs:26-29`). And `ffi_string_ownership` only collects
-  the shape `let x : String = <native_call>()` (its own doc, line 198) — a
-  *direct* native call. `body`'s initialiser is a nested
-  `.repeat(...)` over a `+` concat, not a direct call, so it plausibly never
-  becomes a candidate and never enters the teardown list. **Not verified** —
-  the next step is to dump `--emit=hir` for the handler and check whether
-  `body`'s local carries `owns_ffi_string`, then read the
-  `axle.frame.owned_str_offsets.*` global in the emitted IR to see if its
-  offset is listed. Fix once confirmed: make the candidate rule follow the
-  owned-string *value* rather than one syntactic shape.
+- ✅ **`fast_float_reduction`'s control half is no longer vacuous at `-O3`.**
+  The pair brackets auto-vectorisation: the `@fast` sample must vectorise with
+  fast-math, the control must stay scalar. The control previously seeded its
+  array with `arr[i] = i + base` (`base = argc() - 1`), whose sum has the
+  closed form `136 + 17·base`; LLVM 21 folded the whole float reduction away at
+  `-O3`, so the "stays scalar" assertions held on an empty body. Redesigned to a
+  **non-affine recurrence** `arr[i] = i + base * arr[i-1]` over the opaque
+  `base`: at runtime (`base == 0`) it is exactly `i as f64` so the sum is still
+  136.0, but symbolically each element is a degree-`i` polynomial in `base` that
+  SCEV cannot close-form, so a real scalar `fadd`/`fmul` chain survives -O3.
+  The guard that keeps it fixed: `fast_float_reduction_control_stays_scalar`
+  (`crates/6-tools/axle_cli/tests/integration/fast_float_reduction.rs`) now
+  asserts `has_scalar_fadd(&ir)` — the non-vacuity witness that was impossible
+  against the old folding seed — alongside the two scalar-only negatives, so a
+  revert to any foldable seed re-reddens the guard. Sample:
+  `tests/samples/compile_pass/simd/fast_float_reduction_control.axle`
+  (language contract, CONV-034).
 
 - 🟡 **`tests/http_server/README.md` §"What the numbers show" is stale — it
   describes a gap that measurement no longer finds.** It claims Axle is
@@ -622,10 +420,13 @@ ctor-throw cases are landed — see
   825.1; `ITERS=200k COUNT=10000` → 4196.0 rps vs C 4269.0 / Rust 4254.8
   (1.7% off C, not 2–3×). Presumably the eager-fast-path / `repeat`-in-place /
   `writeAsync`-from-string-bytes work already landed the win the section is
-  still asking for. Needs a Linux re-measure before rewriting — the README's
-  figures may predate that work or come from another platform — after which
-  the section should state the measured position and drop the agenda it no
-  longer justifies.
+  still asking for. **Partial:** the README body no longer prints invented
+  figures (it points to running `linux.sh`/`windows.sh` + this §2), and a
+  banner now heads the section flagging that the "remaining gap" agenda (stack
+  reply buffer, pooled coroutine frame) is a hypothesis contradicted by the
+  single Windows parity run and pending a Linux re-measure — no Linux figures
+  were invented (this session cannot run benches). Still needs a Linux
+  re-measure before the agenda paragraphs are rewritten or dropped.
 
 Surface bugs surfaced by the stdlib compile_pass coverage sweep
 that still need investigation or are dependent on bigger fixes:
@@ -633,45 +434,27 @@ that still need investigation or are dependent on bigger fixes:
 Bugs surfaced by the public-book snippet-compilation sweep (each
 reproduced with a minimal program through `axle build` + run):
 
-- 🔴 **Owned `string` from `StringBuilder.toString()` is never freed — a
-  per-call leak in any hot loop.** Each `sb.toString()` (native
-  `stringFromBytes`, `text.axle`) materialises an owned `string` whose
-  drop glue is **not** emitted at the call-site local, so the allocation
-  leaks even when the result is bound to a named local and dropped at
-  scope end. Minimal repro (at `-O2`): a loop that only does
-  `sb.clear(); …append…; let s : string = sb.toString();` (no print, no
-  further use) grows RSS ~16 KB/iter — 400 k iterations climbed from
-  ~0.4 GB to **6.5 GB**. The building side is clean: reusing one
-  `StringBuilder` with `append`/`appendI32`/`clear` (no `toString`) is
-  flat (~4 MB steady state), and writing the builder's bytes straight out
-  with `fwrite(sb.data as ptr, 1, sb.len, stdout)` is leak-free. So the
-  leak is specifically the owned-string return, not the buffer. Likely
-  **broader than `toString`**: any `native fn` with `returns_owned_string`
-  (and possibly `+`-concatenation temporaries) whose result-local drop is
-  skipped — check `drop_insertion` / drop-glue emission for
-  call-result string temporaries and native returns. Impact: any
-  long-running loop calling `toString` / `Console::print(builtString)`
-  per frame leaks (surfaced by `tests/programs/fractal`, worked around
-  there by the `fwrite` path; `snake`/`tetris` leak too but slowly, small
-  frames). Repro lives in the fractal session scratch; fold into a
-  `compile_pass` + RSS-bounded harness when picked up.
-- **Loop-local object smuggled to an outer local via `x = cur` reads a
-  re-zeroed stack slot on the next iteration.** When an in-loop
-  `new Wrap()` is stack-promoted (a single reused entry-block alloca) and
-  reassigned into an outer-scope local (`prev = cur`), that outer local
-  now aliases the reused slot; the body's per-iteration
-  `store zeroinitializer` then wipes it to 0 before the next iteration
-  reads `prev.value`, so a cross-iteration read observes 0 instead of the
-  previous object's value (e.g. an accumulator loop returns 10 instead of
-  20 — a wrong value, not a crash). Root cause is escape/tier: an object
-  that escapes its iteration through a reassigned outer local must not be
-  stack-promoted into a per-iteration-reused slot (it should stay
-  heap/arena, giving each `new` a distinct address). The sample
-  `compile_pass/memory/arena_loop_outer_alias_no_uaf.axle` was reshaped to
-  read the smuggled object *after* the loop (not chained across
-  iterations) so it stays a clean arena-scoping guard and does not depend
-  on this path. Unrelated to the `loop_arena_scope` origin-based fix
-  (which is correct — no arena mark/reset is emitted for this loop).
+- ✅ **Loop-local object smuggled to an outer local via `x = cur` reads a
+  re-zeroed stack slot on the next iteration — CORRIGÉ** (vérifié dans le
+  code). When an in-loop `new Wrap()` is stack-promoted (a single reused
+  entry-block alloca) and reassigned into an outer-scope local (`prev = cur`),
+  that outer local aliases the reused slot; the body's per-iteration
+  `store zeroinitializer` wipes it to 0 before the next iteration reads
+  `prev.value`, so a cross-iteration read observed 0 (a wrong value, not a
+  crash). Root cause was escape/tier: an object escaping its iteration through
+  a reassigned outer local must not be stack-promoted into a per-iteration
+  slot. Fix landed in `escape/collector`: `EscapeCollector::outlives_iteration`
+  marks the allocation escaped when a reassignment `target = rhs` writes into a
+  slot that outlives the loop (`HirLValue::Param`, or a `Local` whose
+  `decl_loop_depth < loop_depth`), so `record_local_reassign` → `mark_if_heap`
+  keeps the `new` heap/arena-resident and every iteration gets a distinct
+  address. `loop_depth` / `decl_loop_depth` are tracked in `collector/walk.rs`
+  (a `ForLoop` init pinned at the enclosing depth first). Regression guard:
+  `compile_pass/memory/loop_outer_local_alias_cross_iteration.axle`
+  (`EXPECTED_EXIT: 10`; returns 14 without the fix). Unrelated to the
+  `loop_arena_scope` origin-based fix (correct — no arena mark/reset is emitted
+  for this loop); `arena_loop_outer_alias_no_uaf.axle` stays a separate clean
+  arena-scoping guard.
 - ✅ **Nested class-field of a heap object read across the `spawn`
   boundary SIGSEGVs.** Closed by `a19250c4` (`fix(sema): escape a
   container when a pointer-bearing field read of it escapes`). The fault
@@ -712,32 +495,54 @@ reproduced with a minimal program through `axle build` + run):
   liste `cargo:rerun-if-changed=` (mêmes 4 racines qu'avant — coût de
   rebuild inchangé), donc le déclencheur cargo et la surveillance du
   garde ne peuvent plus diverger.
-  Reste ouvert (mineur) : `axle-lsp` et `axle-mcp` embarquent le même
-  blob et n'appellent pas `source_drift()` — `axle-mcp` a son propre
-  `stdlib_freshness`, mais basé sur les mtimes (faux positifs sur un
-  `touch`) et opt-in ; les faire passer sur `axle_stdlib::source_drift()`
-  unifierait le mécanisme.
-- 🔴 **An owned local live across a suspension is never dropped in an
-  `async fn` — on any path.** Supersedes the former "`await` on the unwind
-  edge leaks live owned-locals" entry, whose premise was wrong twice over: the
-  prescribed fix is already landed (and inert), and the nominal path leaks too.
-  See §0.05 "ÉTAPE 6 §3" for the full diagnosis — the two independent defects
-  (`drop_insertion` running before `lower_async` so the frame rewrite discards
-  the `StackDtor`; the re-entry `Await` getting a fresh node id that orphans
-  the stamp key), the drop-counter evidence, and why re-keying the stamp alone
-  would turn the leak into a UAF. The fix belongs in `async_lowering/frame.rs`:
-  generalise owned-frame-field teardown beyond the string-only
-  `owns_ffi_string` channel, keeping `teardown_coro_frame` the single owner of
-  the free.
-- **Enum owning payloads — `Shared`/`Weak`/dynamic-array variants still
-  gated.** Scalars, `string`, and owning objects (`HeapOwned<User>`) are
-  done (tag-keyed `DropEnumPayload`, owning set keyed off
-  `HirType::enum_payload_owns_resource`). The remaining gap is **`Shared<T>`
-  / `Weak<T>` / dynamic arrays** as payloads: `Shared` needs an
-  inc-on-construct / dec-on-drop refcount balance (touches `refcount_balance`
-  at the `EnumCtor` site), and arrays need a per-element walk from a raw
-  union pointer (refactor `lower_free_array` to a pointer entry). Rejected
-  with E0001 until then.
+  Reste ouvert (mineur) : `axle-lsp` embarque le même blob et n'appelle
+  pas encore `source_drift()`. ✅ **`axle-mcp` unifié** : `doctor` /
+  `axle_stdlib_freshness` (`tools/health.rs`) lisent désormais
+  `axle_stdlib::source_drift()` (content-addressed) au lieu du walk mtime
+  maison — qui comparait de surcroît contre un chemin faux
+  (`crates/axle_stdlib` au lieu de `crates/5-stdlib/axle_stdlib`, donc
+  toujours `unknown`) et donnait des faux positifs sur un `touch`. Reste :
+  router `axle-lsp` sur le même `source_drift()`.
+- ✅ **Enum owning payloads — `Shared`/`Weak`/dynamic-array variants —
+  CORRIGÉ.** Scalars, `string`, et owning objects (`HeapOwned<User>`)
+  étaient déjà couverts ; les trois shapes restantes le sont désormais, le
+  gate E0001 levé une fois le drop path réel en place :
+  - **SSOT** `HirType::enum_payload_owns_resource` (`ty/classify.rs`) répond
+    maintenant `true` pour `HeapShared` / `HeapWeak` et un `Array` **dynamique**
+    (un `T[N]` statique est inline, reste `false`). Comme le gate
+    `is_supported_payload` (`hir_builder/type_def/enum_.rs`), le collecteur
+    `collect_owning_enums` (drop_insertion) et le `field_drop` de codegen
+    lisent tous ce prédicat, l'étendre lève le gate et arme le drop path aux
+    trois sites en lock-step (l'`debug_assert` de `field_drop` garde le
+    lock-step honnête).
+  - **codegen** `hir_codegen/stmt/drop_enum.rs` : `DropEnumPayload` émet pour
+    chaque variante active un `emit_refcount_dec_with_drop` (`Shared`, dtor +
+    `axle_shared_free` sur le dernier drop, atomicity via `refcount_atomicity`,
+    site node-less), un `emit_weak_dec_slot` (`Weak`), ou le walk par-élément +
+    free tier-correct (`T[]`) via le nouveau `lower_free_array_ptr` —
+    `lower_free_array` refactoré pour accepter un **pointeur brut** (le pointeur
+    d'union du payload) au lieu d'un `&HirExpr` (dispatcher inchangé).
+  - **sema** `hir_passes/refcount_balance` : `collect_enum_ctor_incs` pose un
+    `RefcountInc` co-ownership au site `EnumCtor` pour chaque payload
+    strong-refcounted **aliasé** (fresh alloc → pas d'inc). `MovedOutCollector`
+    (drop_insertion) exclut les payloads strong-refcounted du move set, donc la
+    source garde son propre dec — la paire inc/dec balance exactement comme un
+    store de champ. Ordre : inc **avant** la construction (préfixé au
+    statement), source dec + enum dec à la sortie de scope → jamais de
+    double-free.
+  - **Gardes** (drop-counter, échouent sans le fix — cell=0 fuite / abort
+    double-free) : `compile_pass/memory/enum_payload_shared_drop_balanced.axle`
+    (côté DEC : fresh moved-in ; côté INC : alias co-owned) et
+    `compile_pass/memory/enum_payload_dynamic_array_drop_balanced.axle`
+    (`Shared<Guard>[]` payload, walk par-élément observable). Les deux anciens
+    `compile_fail/enum_payload_*_rejected.axle` sont supprimés (le rejet E0001
+    n'existe plus).
+  - **Limite documentée** : un `EnumCtor` d'un payload `Shared` **aliasé**
+    construit dans une position value-block imbriquée (`let c = { ...; V(s) }`)
+    non atteinte par `rewrite_value_blocks` peut manquer son inc → risque de
+    double-free ; les positions réalistes (init directe, retour, assign,
+    branches `?:`/`match`) sont toutes couvertes. Un payload `Shared` **frais**
+    (le cas courant) n'a jamais besoin d'inc, donc n'est jamais concerné.
 - **Owning collections (`Shared<U>` elements) — one leak, one fragile signal.**
   `ArrayList`/`HashMap`/`HashSet<Shared<U>>` add/get/iterate/grow/rehash/set/
   removeAt are sound (`instantiate::element_ownership` inc + destructor dec,
@@ -820,14 +625,55 @@ reproduced with a minimal program through `axle build` + run):
   the concrete file streams, never on `File` — and the native shims live in
   `git log` (removed from `native/io/` until the runtime path is fixed). The
   `.axle` methods are withheld so no segfaulting API ships.
-- **`own` / `shared` trait-typed fields are parse-only.** A field like
-  `source : own InputStream` parses (commit 98b9f37c) but has no sema/codegen
-  lowering, so storing a trait value in an owned field + dispatching
-  through it SIGSEGVs codegen. This blocks the polymorphic `BufferedInputStream`
-  / `BufferedOutputStream` (wrap any `InputStream` / `OutputStream`); `std/io`
-  ships file-only text wrappers (`BufferedReader` / `BufferedWriter` /
-  `PrintWriter` over a `FileInputStream` / `FileOutputStream`, handle-steal) as
-  the stopgap.
+- **Trait-typed fields — class-implementer case gated with E0709; boxed-value
+  field works; full owning lowering specced.** A field like
+  `source : own InputStream` parses (commit 98b9f37c) but the ownership
+  qualifier is dropped in lowering (`type_def::lower_field` reads neither
+  `own` nor `shared` — the parser collapses both onto a `StructField.is_shared`
+  bool sema never consults). The field *storage* lowers to a **guarded** opaque
+  pointer (`decl_types` / `types.rs` route `User(trait)` through
+  `trait_type_ids`), so the historical "SIGSEGVs codegen" claim appears **stale
+  post-guard-seeding**: a **boxed value** field (primitive / `struct` / `enum`
+  coerced into the trait, §5.11.5) demonstrably compiles + runs, memory-safe,
+  conservatively leaked — `compile_pass/oop/primitive_to_trait_value_escaping.axle`
+  stores a boxed `i32` into `Holder.item : D`. The genuine open defect is the
+  **class-implementer** field: a class object stored in a trait field leaks
+  (its `own`/`shared` qualifier dropped → never freed / never refcounted).
+  ⚠️ Whether the class path also *still segfaults* (vs. leaks only) is
+  **unverified this pass** (no build); a class→trait-field repro
+  (`class C : Trait; class W { f : Trait; ctor(own c : Trait){ self.f = c; }
+  fn m(self){ return self.f.method(); } }`, drop-counter / exit-code) should
+  settle it — @debugger / @tests.
+  **Landed (this pass — needs `cargo build -p axle_sema` + corpus verification,
+  I could not build):** `hir_checks::trait_field_gate` rejects a trait field
+  whose trait has a genuine **non-box class implementer** with **E0709**,
+  telling a real implementer from a §5.11.5 box via `trait_box_rows.box_class`
+  (a `(trait, class)` `trait_vtables` key whose class is not a box). Run in
+  `run_value_trait_check` alongside E0605, gated off LSP/stdlib. Partition:
+  zero-implementor field → E0605, class-implementer field → E0709,
+  boxed-only-value field → **allowed** (so the escaping sample stays green —
+  the load-bearing regression guard for the box-exclusion predicate). Sample
+  `compile_fail/oop/trait_typed_field.axle` (E0709). New code: `error/code.rs`
+  E0709, `error/msg/unsupported.rs` factory, `hir_checks/trait_field_gate.rs`,
+  wired in `hir_checks/mod.rs` + `pipeline/orchestrate.rs`. *A trait field that
+  silently drops a class's ownership can no longer ship past sema.*
+  **Specced (the rest — @architect / @dev, needs build verification):** the
+  bounded owned/borrow-field slice that unblocks `BufferedInputStream` —
+  (1) AST/parser: carry a 3-way ownership on the field (`own` vs plain-borrow
+  vs `shared`); today the parser loses the `own`-vs-borrow distinction (both →
+  `is_shared=false`); (2) sema `lower_field`: wrap the field type by tier
+  (`own`→`HeapOwned(User(trait))`, `shared`→`HeapShared(...)`,
+  plain→`Borrow(...)`), so the existing pointer-field / refcount / drop
+  machinery transcribes it; (3) hook `calls::trait_box::try_box_coercion` at
+  the field-store site (`expr/assignment/mod.rs::assign`, between the rhs
+  lowering and `check_assignable`, mirroring `var_decl.rs`); (4) `own`-field
+  single-free needs the deferred **owned-trait representation** (freeing a
+  `HeapOwned(User(trait))` field requires an RTTI-dispatched destructor — the
+  same gap §5.11.5 defers), so the borrow-view slice (leak-accepted, memory-
+  safe) lands first and the owning slice follows the owned-trait rep.
+  Meanwhile `std/io` keeps its file-only text wrappers (`BufferedReader` /
+  `BufferedWriter` / `PrintWriter` over a `FileInputStream` /
+  `FileOutputStream`, handle-steal) as the stopgap.
 - **Enum modernization — remaining blockers.** The `enum as <int>` cast +
   facade pattern (shipped for `LogLevel`) modernizes a native-fn module
   cleanly, but two cases are still blocked:
@@ -965,46 +811,6 @@ reproduced with a minimal program through `axle build` + run):
 
 *Capacités langage / stdlib nouvelles. §3 (native→Axle) et §15 (chantiers audit) sont les gros chantiers stratégiques.*
 
-### 3b. Array spread/concat + `await all` (branche `feat/async-all`)
-
-- **Phase A — LANDED.** Literals `[...]` enrichis (éléments spread `...arr`),
-  concaténation `T[] + T[]` / `.concat()`, arrays dynamiques (heap
-  runtime-sized). `HirExprKind::ArrayConcat` + `HirArraySegment`, `copy_inc`
-  stampé (refcount co-own par élément `Shared<U>` copié), E0735/E0736/E0737,
-  lowerer codegen `aggregates::array::concat` (tier runtime via
-  `malloc_array_core`, jamais un seuil statique qu'un spread contournerait).
-  Samples `tests/samples/{compile_pass,compile_fail}/arrays/spread_*` +
-  `concat_plus`. Spec :
-  [`.claude/docs/sema/transforms/array-spread-concat.md`](../docs/sema/transforms/array-spread-concat.md).
-- **Phase B — LANDED**, avec un design différent de celui esquissé ici : le
-  mint est séparé de la consommation plutôt que d'ajouter un variant de
-  consommation dédié. `await all <arr>` (mot-clé contextuel `all`) et la
-  facade `Async::all(futures)` convergent sur `HirExprKind::JoinCreate`
-  (mint-only, comme `CoroCreate`) : codegen synthétise une fonction
-  join-resume par site d'appel et l'enregistre via `axle_coro_create`, donc
-  le handle de join EST un `Future<T[]>` `TaskEntry::Coro` ordinaire —
-  `await` / `.timeout` / `FutureIsDone` marchent dessus sans changement et le
-  handle est pleinement stockable (pas de restriction await-only). La
-  fonction join-resume appelle l'unique primitive runtime
-  `axle_join_drive_and_collect` (pilote chaque enfant dans l'ordre du
-  tableau en réutilisant `run_one_round` / `park_idle`, narrow chaque
-  résultat brut vers `T`, reconstruit un vrai `T[]`). Elle settle en un seul
-  resume, donc `TaskTable::park` reste intact et le modèle mono-thread
-  coopératif est inchangé. Attend TOUTES les futures puis relance la
-  PREMIÈRE exception (ordre tableau) : chaque échec est capturé en
-  `StashedException` possédée et le restash est différé jusqu'à ce que tous
-  les enfants aient settle, pour que le slot d'exception du thread reste
-  propre pendant les tours de pilotage. E0738 réassigné (« l'opérande n'est
-  pas un `Future<T>[]` »). Bâti sur Phase A. Spec :
-  [`.claude/docs/concurrency/join-all.md`](../docs/concurrency/join-all.md).
-  Samples `tests/samples/compile_pass/concurrency/await_all_*`.
-
-Les deux points de vigilance Phase B initiaux sont sans objet dans ce
-design : il n'y a pas de généralisation d'`emit_suspension` à faire (le join
-ride le chemin `CoroCreate` existant, un seul pend slot par construction), et
-le re-stash de la première exception vit dans `coro::join`, pas dans un
-`axle_future_all_collect`.
-
 ### 3. Native → Axle migration (strategic)
 
 The runtime-stability review framed the right line of partition:
@@ -1094,9 +900,14 @@ exercises it end-to-end. The blocker for Axle-pur collections is
 The "no language extension needed" tranche is fully migrated:
 `core/{ascii,bits,bytes,checks,util}`, `text/{checksum,version,escape,
 hashing,encoding}`, `io/path` (over the `axle_rt_*` fs shims) are pure
-`.axle`; `native/core/` holds only its `mod.rs`. `native/io/` was gone
-until async landed — it now holds `io/async_io.rs` for `readFileAsync` /
-`writeFileAsync` (offload workers, no readiness fd).
+`.axle`; `native/core/` and `native/io/` each hold only their `mod.rs` —
+`std/io` is pure Axle over `std/ffi/libc/fs` plus the `axle_libc_stdin`
+runtime shim, declaring no `#[axle_native]` symbols of its own. Async
+socket IO (`Socket.connectAsync/readAsync/writeAsync`, `ServerSocket.
+acceptAsync`) lives in `native/net/async_io.rs`; there is no async
+*file* IO (`readFileAsync` / `writeFileAsync` are not implemented —
+correct any doc that claims otherwise: `native/mod.rs`'s group-layout
+comment was one such stale claim, fixed in this pass).
 Remaining native surface (~292 exports across 35 files) and why:
 
 - `native/concurrent/` (threads, locks, channels, atomics, latches) —
@@ -1107,9 +918,25 @@ Remaining native surface (~292 exports across 35 files) and why:
 - `native/time/` (time, datetime) — clock syscalls + tz database.
 - `native/numeric/` (math shims, random) — libm transcendentals ride
   `ffi/libm.axle`; the RNG stream is native state.
-- `native/text/` (json, regex, text, uuid) — regex/json engines are
-  the next candidates once dynamic raw alloc + generics land (§3.2);
-  uuid needs the random stream.
+- `native/text/` (regex, text, uuid) — `json`'s validator migrated to
+  pure Axle (`__jsonParse*` recursive descent over byte indexing in
+  `axle/text/json.axle`; only `jsonF64ToString` stays native for exact
+  IEEE-754 formatting) — proof that a pure-algorithm parser needs
+  neither dynamic alloc nor generics, just recursion (already
+  supported, `functions/edge_mutual_recursion_even_odd.axle`). `regex`
+  is **not** a parallel case and is permanent-native by design (matches
+  §15.6's verdict — an earlier draft of this entry called it "the next
+  candidate once dynamic raw alloc + generics land", which overstated
+  the gap and is corrected here): `native/text/regex.rs` wraps the Rust
+  `regex` crate's full Thompson-NFA engine plus its Unicode
+  property/case-folding tables — re-implementing that in Axle is not a
+  bounded-buffer recursive-descent problem like JSON's validator, it is
+  a second production regex engine, and dynamic alloc + generics alone
+  would not make Unicode-correct character classes (`\p{L}`, case-fold
+  matching) any less of a from-scratch undertaking. `text`'s remaining
+  native primitives are Unicode/IEEE boundaries kept on purpose (see
+  §3.3's stdlib-native-to-axle-migration recipe); uuid needs the random
+  stream.
 - `handles.rs`, `errors.rs` — the handle registry + exception plumbing
   every handle class shares.
 
@@ -1233,24 +1060,34 @@ follow-ups remain:
   natural second consumer of `forward_dataflow` — migrating it consolidates
   sema's dataflow on the one kernel engine.
 
-#### 5.5 Type-test narrowing (`is T` pattern)
+#### 5.5 Type-test narrowing (`is T` pattern) 🟢
 
 Source (folded) : sprint-01 sema checks audit, item A6.
 
-Extend the existing `null_scope` narrowing from `x != null` to
-`x is T`. Requires the runtime RTTI tag (already emitted by
-codegen for heap classes) and a sema-side `type_test_state` keyed
-by `LocalId`. Unlocks ergonomic catch handlers and pattern
-guards that currently force a cast.
+Shipped. `x is T` narrows a class binding to the proven subclass the same
+way `null_scope` narrows `x != null`: `type_propagate::propagate_from_condition`
+reads the `is` type-check at an `if` / `while` branch entry and marks a
+per-binding `TypeScope` (`hir_builder::type_scope`, keyed by
+`TypeKey::Local`/`Param`); an identifier read consults it
+(`expr::leaves::identifier::narrowed_read_type`) and carries the narrowed
+type when the proof is a strict subclass, so `if (b is Dirt) { b.surface() }`
+resolves against `Dirt` and a proven `b as Dirt` collapses to an identity
+reinterpret. A reassignment clears the proof. Residual (deliberate non-goal):
+a field / call-result receiver (`obj.f is T`) is not narrowed — it has no
+stable identity across two reads without a purity proof on `f`, so only
+`Local` / `Param` bindings are tracked.
 
 #### 5.6 Match exhaustiveness beyond `bool`
 
 Source (folded) : sprint-01 sema checks audit, item C9.
 
-The exhaustiveness checker handles `Bool` only ; extend to enums
-(once enums-with-data land — PROP-045) and to sealed class
-hierarchies for exhaustive catch arms. Gated on RTTI dispatch +
-enum support.
+The exhaustiveness checker covers `Bool` and plain enums: a match on an
+enum scrutinee names each uncovered variant (`match_not_exhaustive_enum`),
+and a `Nullable<Enum>` scrutinee counts `null` as an extra obligation
+(`match_expr::missing_enum_variants`). Residual: **enums-with-data**
+(gated on PROP-045 — patterns would bind payloads) and **sealed class
+hierarchies** for exhaustive catch arms (gated on RTTI dispatch + a
+sealed-set closure analysis).
 
 #### 5.7 Loose-numeric `Return` / `CallArgument` (design discussion)
 
@@ -1350,11 +1187,19 @@ SEH funclets) is blocked on inkwell exposing `build_catch_pad` /
 ship, or when codegen is willing to call `LLVMBuildCatchPad` /
 `LLVMBuildCatchSwitch` directly via `llvm-sys`.
 
-Polling follow-up still open:
+Polling follow-up:
 
-- `readonly` / `memory(read)` attribute on `axle_has_exception`
-  to let LLVM hoist the load out of loops (blocked on inkwell
-  0.6 exposing the typed `memory(read)` builder).
+- ✅ **`memory(read)` on `axle_has_exception` — LANDED.** The former
+  "blocked on inkwell exposing a typed `memory(read)` builder" note is
+  stale: the effect is emitted through the kernel's typed
+  `apply_fn_memory_effect` (LLVM's structured replacement for the pre-16
+  single-bit `readonly` fn enum), not the legacy enum. The
+  `runtime_attrs` catalog stamps `axle_has_exception` (and
+  `axle_current_exception_class_id`) `nounwind` / `nofree` / `nosync` /
+  `willreturn` / `memory(read)`, so LLVM can CSE and hoist the poll out
+  of loops. Guard: `runtime_attrs::tests::exception_pollers_are_readonly`.
+  (LLVM-EH stricte above remains blocked on inkwell funclets — an
+  independent, external gate.)
 
 ### 8. SIMD — shipped surface + follow-ups
 
@@ -1401,31 +1246,58 @@ Open follow-ups:
 
 #### 11.2 Stdlib modules outstanding
 
-- **IO complet** — `trait InputStream` / `OutputStream` /
-  `Reader` / `Writer` + concretes (`FileInputStream`,
-  `FileOutputStream`, `ByteArrayInputStream`,
-  `ByteArrayOutputStream`, `Scanner`). Gated on trait
-  dispatch.
-- **Net layer** — `class InetAddress` (déjà partiel),
-  `class HttpRequest` / `HttpResponse` builders + `HttpClient.send(req)`,
-  `enum HttpMethod` (gated on enums).
-- **Concurrent** — `class Executors` factory,
-  `trait ExecutorService` + `class ThreadPoolExecutor` (bridge
-  avec `Future<T>`), `trait Condition`, `AtomicReference<T>`
-  (gated on generics), real `Thread.start(Runnable)` (gated on
-  closures).
-- **Date / time** — `class LocalDateTime` (year/month/day wrappers
-  + `plusDays` / `format`), `class ZonedDateTime` (timezone, gros).
-- **Process spawn** — `class ProcessBuilder` (command, args, env,
-  redirect stdin/stdout/stderr), `class Process`
-  (`waitFor`/`exitValue`/`destroy`/streams).
-- **Boxing wrappers** — `class String`, `class StringBuilder`,
-  `class Integer` / `Long` / `Double` / `Float` / `Boolean` /
-  `Char` avec `MIN_VALUE` / `MAX_VALUE` + `parseX` static
-  overloads. Gated on overload resolution FFI.
-- **Modules à venir** (non démarrés) — `std/crypto`, `std/db`,
-  `std/json` (validate seulement aujourd'hui, pas de modèle de
-  type).
+*Re-audited against the current tree — most bullets below predate the
+actual shipped surface. Corrected per-module:*
+
+- **IO — shipped, one gap remains.** `trait InputStream` / `OutputStream`
+  (`axle/io/io.axle`) + concretes `File` / `FileInputStream` /
+  `FileOutputStream` / `ByteArrayInputStream` / `ByteArrayOutputStream` /
+  `BufferedReader` / `BufferedWriter` / `PrintWriter` / `Scanner` all ship;
+  a `fn drain(s : InputStream)` dispatches polymorphically against any
+  concrete stream today (trait dispatch on a *by-value trait parameter*
+  works — the outstanding gap is narrower: **`BufferedInputStream` /
+  `BufferedOutputStream`** (wrapping *any* `InputStream`/`OutputStream`,
+  not just a file) need a trait-typed `own`/`shared` *field*, blocked per
+  the entry above (§2 "`own`/`shared` trait-typed fields are parse-only").
+- **Net layer — shipped except the enum.** `class InetAddress`,
+  `HttpRequest`/`HttpResponse` builders + `HttpClient.send(req)` all ship
+  (`axle/net/net.axle`). `HttpRequest.setMethod` still takes a free-form
+  `string`, not `enum HttpMethod` — blocked per the "Enum modernization"
+  entry above (native-handle-class declaration-side lowering).
+- **Concurrent — partially shipped.** `ThreadPoolExecutor` / `Executor`
+  trait / `ReentrantLock` / `Condition` / `AtomicI32` / `AtomicI64` /
+  `AtomicBoolean` / `CountDownLatch` ship (`axle/concurrent/concurrent.axle`).
+  Still missing: `Executors` factory, `AtomicReference<T>` (gated on
+  generics + a reference-typed atomic slot), real `Thread.start(Runnable)`
+  (gated on closures, §3.5).
+- **Date / time — `LocalDateTime` shipped, `ZonedDateTime` not started.**
+  `LocalDateTime`-equivalent formatting/component/arithmetic functions over
+  `i64` millis ship (`axle/time/datetime.axle`, Hinnant's algorithm, no
+  chrono dep) — `DayOfWeek` stays deferred (§2, low value vs the 7-branch
+  facade boilerplate). `ZonedDateTime` (timezone-aware) not started.
+- **Process spawn — shipped.** `class ProcessBuilder` (command/args/env/
+  redirect) + `class Process` (`waitFor`/`exitValue`/`destroy`/streams,
+  `Closeable`) both ship in `axle/system/process.axle`.
+- **Boxing wrappers — shipped, all six, named after Axle's primitives
+  not Java's.** `class I32` / `I64` / `F64` / `Bool` (`axle/text/boxing.axle`)
+  ship with `MIN`/`MAX` bounds + `parse`/`parseWithBase` static overloads
+  (overload resolution on a stdlib class already works — that gate is
+  closed). `String`/`StringBuilder` ship in `axle/text/text.axle`. `Float`
+  (f32) and `Char` now ship too (`axle/text/boxing.axle`) — the "FFI ABI
+  gaps" framing that previously blocked them was stale: `f32` already
+  lowers to a real LLVM type with unconditional `as f32`/`as f64` cast
+  support (no native f32 FFI boundary needed), and `char`↔`i32` reuses the
+  same same-width pointer-reinterpret idiom `F64`'s bit-pattern constants
+  already exercise (`&slot as ptr<i32>` — `char` and `i32` are both 4-byte
+  slots) rather than a dedicated compiler cast rule. Both are pure Axle, no
+  native shim; see `stdlib/text.md` for the shipped surface. Guard:
+  `tests/samples/compile_pass/stdlib/text/boxing_float_char.axle`.
+- **`std/json` — validate is now pure Axle** (migrated off native,
+  `axle/text/json.axle` `__jsonParse*` recursive descent over byte
+  indexing; only `jsonF64ToString` stays native for exact IEEE-754
+  formatting). Still no value/type model (validate-only) — a `JsonValue`
+  tree needs the same dynamic-alloc + generics enablers as §3.2.
+- **Modules à venir** (non démarrés) — `std/crypto`, `std/db`.
 - **`Result<T, E>`** Rust-like — pas urgent (`T?` couvre 80%).
 
 ### 19. Multi-crate / workspaces — follow-ups
@@ -1438,7 +1310,7 @@ Rust-style multi-crate landed: `axle.toml` `[workspace] members` +
 `base`/`local` split, `ExportTable` for `pub` visibility, cross-crate
 `use dep::Item` + qualified `dep::item(..)`, crate-symbol mangling
 `__axle_crate_<crate>_<item>` for non-root crates), `axle build` workspace
-path, `axle new --lib`. Two crates may declare the same bare name; E0027
+path, `axle new --lib`. Two crates may declare the same bare name; E0036
 (item not found) / E0028 (item not `pub`) gate cross-crate references.
 
 Open follow-ups (none blocking):
@@ -1468,6 +1340,16 @@ Open follow-ups (none blocking):
   still parse (mapped to the same `Visibility`); migrate samples to `pub`
   and eventually drop the Java keywords.
 
+> Ownership note (for the next pass): of the follow-ups above, the
+> resolution gaps — qualified cross-crate *type* without `use`, the
+> retired E0026, workspace-global stdlib `use` aliases — are **sema**
+> work (`axle_sema::types::resolve_named` / the IdTable `base`/`local`
+> split), not `axle_project`. The genuinely `axle_project`-side items are
+> the two design-heavy ones: `git`/registry `Dependency` sources (needs a
+> fetcher + SemVer resolver, not a bounded patch) and the Java-visibility
+> deprecation (parser + sample migration). No bounded `axle_project`-only
+> fix was outstanding in this pass.
+
 ---
 
 ### 15. Audit-driven strategic chantiers
@@ -1481,16 +1363,107 @@ when starting one for the full algorithmic plan.
 
 #### 15.1 Exception capture `!` postfix + `Result<T, E>` / `Option<T>`
 
-Source : `.claude/audit/exceptions/AXLE_CAPTURE_README.md`. ~9 days.
+Source (retired) : `.claude/audit/exceptions/AXLE_CAPTURE_README.md`. ~9 days.
 
 Add `expr!` postfix that captures a throwing expression into
-`Result<T, E>`, with `E` inferred from the inner `throws` clause
-(consumes the clause, so callers don't need their own `throws`).
+`Result<T, E>`, with `E` inferred from the inner `!` error set
+(consumes the set, so callers don't need their own `!` clause).
 Adds `HirExprKind::Capture(Box<HirExpr>)`, `HirType::Result(T, E)`,
 `HirType::Option(T)`, plus stdlib `result.axle` / `option.axle`,
 plus codegen landing-pad reuse of the polling try/catch machinery.
 Gated on PROP-045 (enums with data) and PROP-047 (sub-patterns)
 from the syntax-coherence sweep.
+
+**⚠ Design decision required before any HIR/codegen work — this
+chantier contradicts the shipped language model.** `docs/language.md`
+(Philosophy + the Exceptions section) now states the settled position:
+`Option` is `T | null` and `Result` is `T ! E`, both **surface
+spellings over the polling exception machinery, not first-class value
+types** — "no `Result<T, E>` / `Option<T>` types are synthesised by
+sema". `expr!`-capture requires the opposite: a real `Result`/`Option`
+*value* the outcome is stored into, i.e. new `HirType` value-type
+variants. So the chantier is a language-design reversal, not a pure
+addition. It must not be implemented until someone re-decides that Axle
+grows value-level `Result`/`Option`; if the settled "spellings only"
+position holds, this chantier is closed as *won't-do* and the `expr!`
+surface stays reserved-and-rejected (below).
+
+**Groundwork landed (parser reserves the surface).** The `expr!`
+postfix is now recognised and rejected with a signposted diagnostic
+instead of the generic "expected `;`" a bare trailing `!` produced.
+Prefix `!` (logical not, consumed in `parse_prefix`) and `!=` (a single
+`NotEqual` token) are untouched; a `Token::Not` reaching the postfix
+loop is always a trailing `!`.
+- `crates/1-frontend/axle_parser/src/expressions/mod.rs` — postfix-loop
+  guard on `Token::Not` → `error_hint(ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED,
+  HINT_POSTFIX_BANG_CAPTURE)`, span on the `!`.
+- `crates/1-frontend/axle_parser/src/messages.rs` — the two message
+  constants.
+- `tests/samples/compile_fail/error_model/capture_bang_unsupported.axle`
+  (`// EXPECT_ERROR: PARSE`) + four parser unit tests in
+  `expressions/tests.rs`.
+
+Confirmed no `.axle` sample or stdlib file uses a postfix `!` on an
+expression, so the reservation regresses nothing.
+
+**Full implementation trace (when/if the design reversal is approved).**
+
+1. **Lexer** — no change. `!`→`Token::Not`, `?`→`Token::Question` already
+   exist; `expr!` is a parser-level postfix, not a new token.
+2. **Parser** — replace the reservation with real production: in the
+   `parse_expression_bp_inner` postfix loop, on a trailing `Token::Not`
+   emit `ExpressionKind::Capture(Box<Expression>)` (new AST variant in
+   `axle_ast::expression::mod.rs`, next to `TryPropagate`/`CatchExpr`).
+   Binding power: postfix-tight (like `?`), tighter than any infix, so
+   `f()! + 1` captures `f()` only. Reject a `Capture` whose inner cannot
+   throw at sema, not parse (the parser cannot know the error set).
+3. **HIR data** — add `HirExprKind::Capture(Box<HirExpr>)`
+   (`axle_hir::expr::mod.rs`) and the two value types
+   `HirType::Result(Box<HirType>, Box<HirType>)`,
+   `HirType::Option(Box<HirType>)` (`axle_hir::ty::mod.rs`). Each new
+   `HirType` variant must be threaded through the exhaustive siblings:
+   `ty/classify.rs`, `ty/dimension.rs` (layout: a `Result` is a tagged
+   `{ i1 tag, union<T,E> }`; an `Option` reuses the `Nullable` layout or
+   a `{ i1, T }` tag), `ty/peel.rs`, `ty/tier.rs`, the `HirVisit*`
+   walkers, `build/type_id_rewrite.rs`, and — schema-breaking — the
+   `stdlib_metadata::HirTypeRef` mirror (append variants at the end,
+   bump `CURRENT_SCHEMA_VERSION`, add the `HirType↔HirTypeRef`
+   conversions).
+4. **Sema** — a new `hir_builder/expr/ctrl/capture.rs` lowerer for
+   `ExpressionKind::Capture`: (a) lower the inner expr; (b) read its
+   effective error set (the callee's `HirFunction.throws`, or a direct
+   `throw`'s class) — reuse the `may_throw` / `throws` plumbing already on
+   `HirFunction`; (c) if empty, E-code "capture of an infallible
+   expression" (nothing to capture); (d) stamp `expr.ty =
+   HirType::Result(inner_ty, error_ty)` where `error_ty` is the join of
+   the error set (single family → that class; several → a common
+   supertype or a synthesised sum, which is where PROP-045 enums-with-data
+   is needed). The capture **consumes** the error set: the enclosing
+   function no longer needs those families in its own `!` clause, so the
+   E0005 non-silence check (`hir_checks/exception_check.rs`) must treat a
+   `Capture` as a catch-scope boundary for its inner families (push the
+   captured set, pop after). This is the one shared file with the
+   exception-ownership world — coordinate.
+5. **Codegen** — `HirExprKind::Capture` gains a dispatcher arm
+   (`hir_codegen/expr/dispatcher.rs`, exhaustive) routing to a new
+   lowerer that reuses the try/catch landing-pad machinery
+   (`hir_codegen/exceptions/**`, owned by another agent): emit the inner
+   call under a poll/landing-pad, on the ok-path store `{ tag=Ok, value }`
+   into the `Result` slot, on the caught-path store `{ tag=Err, exc }`.
+   No re-derivation — the error set and result type are read off the
+   stamped `expr.ty` (CONV-001).
+6. **Stdlib** — `axle/core/result.axle` + `axle/core/option.axle` giving
+   `isOk`/`isErr`/`unwrap`/`map`/…; these need `match` sub-patterns
+   (PROP-047) to destructure the tag safely.
+7. **Tests** — promote the `compile_fail` reservation sample to
+   `compile_pass` capture samples (ok-path value, err-path capture, error
+   set consumed so the enclosing fn needs no `!`), a `compile_fail` for
+   `Capture` of an infallible expr, and a cross-pass invariant that a
+   captured error set no longer triggers E0005.
+
+Overlap: step 4 (E0005 catch-scope) and step 5 (landing-pad) touch the
+exception machinery owned by the exception-ownership agent — the shared
+files are `hir_checks/exception_check.rs` and `hir_codegen/exceptions/**`.
 
 #### 15.4 Async follow-ups — reactor, scheduler, lifted gates
 
@@ -1499,14 +1472,24 @@ The two-world surface is shipped: `spawn` → `Task<T>` (`.join()` /
 state machines (`hir_passes/async_lowering`, runtime pump in
 `coro/`). Remaining, in rough order of value:
 
-- ~~Reactor / event loop + non-blocking IO~~ — SHIPPED: `poll(2)`
-  reactor (`TaskEntry::Io` + `IoPollable`) for sockets, worker
-  offload (`TaskEntry::Offload`) for files / DNS / HTTP, re-entry
-  guards in the machines. Remaining refinements: epoll/kqueue for
-  >1024 fds (poll(2) scales linearly), a bounded offload pool
-  (thread-per-call today), Windows reactor (offload fallback today),
-  and readiness-result reuse (the park's poll result is discarded;
-  rounds re-attempt every op).
+- ~~Reactor / event loop + non-blocking IO~~ — SHIPPED, and the
+  `poll(2)` O(n) scan is now retired: the reactor waits on the OS
+  event queue via the `polling` crate (epoll / kqueue / event ports /
+  IOCP behind one API — `concurrency/io_poller.rs`), so a park wakes on
+  only the fds that fired and `advance_io_round` attempts only those —
+  **O(ready)**, not O(pending). This closed the C10K collapse the
+  `poll(2)` reactor hit: `tests/http_server` at concurrency 1000 went
+  1 800 → 24 750 rps (×13.4, ITERS=1000 sweep), neutral below. The old
+  per-round drain-all + per-park pollfd rebuild + readiness discard are
+  all gone (persistent oneshot registration: arm on register, re-arm on
+  `WouldBlock`, disarm on settle/cancel). Windows is now a real IOCP
+  reactor (was a `WSAPoll`/offload fallback). Guard: async corpus +
+  `axle_runtime` unit tests green; `strace` shows `epoll_pwait`/`_ctl`,
+  no `poll`. Remaining refinements: the offload pool is fixed at 4
+  workers (`OFFLOAD_POOL_SIZE`) — size to `available_parallelism()`;
+  and the single event-loop thread caps CPU-bound throughput at one
+  core — a multi-loop model (thread-local `TaskTable` + per-thread
+  reactor, N loops over `SO_REUSEPORT`) is the next lever, see §15.4b.
 - **Lift the MVP structural gates** as the machine grows: E0721
   awaits-in-loops (needs CFG-level state conversion), E0722
   await-in-try/defer/synchronized (needs suspension-aware cleanup
@@ -1688,11 +1671,22 @@ Three high-value annotations missing from codegen's emission path:
   alias scope on distinct `calloc` / `arena_alloc` results so LLVM
   can vectorise loops over independent buffers without falling
   back to runtime checks. Expected +1–3% on matmul / GEMV.
-- **`nofree` on user functions provably non-freeing** (B-7). New
-  sema analysis : a function is `nofree` iff its transitive callee
-  set contains no `axle_arena_reset`, no `axle_shared_free`, no
-  `axle_string_free`, no `axle_mutex_destroy`. Major LICM /
-  hoisting unlock once shipped.
+  Open, gated on infrastructure: a wrongly-emitted `!noalias` is a
+  miscompile `module.verify` does not catch, so this needs a real
+  per-pointer alias oracle (the missing intra-fn provenance analysis)
+  before any scope is stamped — not a metadata-only change. Return-
+  position `noalias` (the fact the ownership system already proves)
+  is the shipped subset; the scoped-load version waits on the oracle.
+- **`nofree` on user functions provably non-freeing** (B-7).
+  **Landed.** `hir_analyses::nofree` raises `PurityInfo::no_free` on
+  every user function whose transitive callee set contains no
+  `axle_arena_reset` / `axle_shared_free` / `axle_string_free` /
+  `axle_mutex_destroy`; it runs after `purity` + `arena_usage` (both
+  named in `requires`) and reads their whitelists. Codegen stamps the
+  `nofree` LLVM attribute in
+  `functions/declare.rs::apply_purity_attrs` (`info.no_free`). The
+  call-graph propagation and the `arena_usage` correctness dependency
+  are documented on the schedule row.
 - **`memory(...)` / `willreturn` on pure native decls.** The
   purity pass (`hir_analyses/purity`) only classifies user
   functions (it needs a body), and `declare.rs::apply_purity_attrs`
@@ -1816,11 +1810,39 @@ behaviour change.
   Add `has_dynamic_dispatch: bool` to `HirTypeDef::Class`, set by
   a sema scan ; codegen elides the type-id store at the alloc
   site when false. Saves 8 B per instance for value-only classes.
+  Open, soundness-critical: the "never downcast" scan must also
+  clear every class the exception machinery type-matches on
+  (`catch (e : T)` reads the stored type-id), so the scan spans the
+  exception-dispatch surface — do it with that owner, not in
+  isolation. The read is at the object-init/alloc site, not an
+  attribute.
+- **A "≥ 1" range set feeding divisor-nonzero** (E-4, divisor
+  half). **Landed.** `hir_analyses::positive_range` runs after
+  `div_guard` + `range` (both in `requires`), reads the divisor's
+  converged interval from `HirProgram::nonneg_values`, and — when it
+  `is_positive()` (`lo >= 1`, so both `0` and `-1` are excluded, the
+  two signed-`idiv` trap inputs) — adds the `Div`/`Mod` node to
+  `div_guard_safe`. This is the sound recovery of the variable-divisor
+  case `div_guard`'s doc names (the range engine confines the interval
+  to the divisor's two's-complement range, so no wrap can slip a `0` /
+  `-1` past the elided guard). Codegen is unchanged: `ops::arith`
+  already reads `div_guard_safe`. Sample:
+  `optimize/div_guard_positive_divisor.axle`. Coverage note: a divisor
+  is only in `nonneg_values` when the range engine also proved the
+  *dividend* non-negative at that site (its `mark_nonneg` couples the
+  operands); a positive divisor with a possibly-negative dividend is a
+  further, sound extension (mark the divisor independently in
+  `range/eval.rs`).
 - **Skip `malloc_array` count<=0 guard when provably positive**
-  (E-4). Today `count_is_provably_positive` only short-circuits
-  on `IntLiteral(n) if n > 0`. Extend once sema range analysis
-  provides a per-binding "≥ 1" set (today's `nonneg_locals` is
-  `≥ 0`, not strong enough).
+  (E-4, malloc half — open). The guard codegen now emits is
+  `count >= 0` (a `count == 0` empty allocation is valid), so the
+  `≥ 0` `nonneg` fact already suffices; the gap is that
+  `decide_malloc_array` only elides on a literal count
+  (`count.as_int_literal()`), never on a `Local` the range analysis
+  proved `>= 0`. Wiring the proven interval into `decide_malloc_array`
+  (as `positive_range` now does for `div_guard_safe`) closes it. A
+  real `-O0` win — LLVM does not const-fold the surviving branch at
+  `-O0`.
 
 #### 5.8 Scalar-optimisation transform follow-ups
 
@@ -1971,24 +1993,86 @@ residuals stay open as opportunistic pickup :
 
 ---
 
-#### 4.2 Migration `handles::with(...)` → `with_or_*` (~125 sites)
+#### 4.2 Migration `handles::with(...)` → `with_or_*`
 
 The mechanical follow-up to the ReadWriteLock / CountDownLatch
-migration in `8c713994`. Three remaining shapes:
+migration in `8c713994`. **The old "~125 sites / 3 shapes" estimate was
+wrong**: the tree carries ~46 remaining `handles::with(` call
+expressions, and only one of the three proposed shapes is a
+behaviour-preserving fit for its helper.
 
-- **~70 sites** : `handles::with(...).unwrap_or(default)` →
-  `handles::with_or_default` (gain marginal, mostly cosmetic).
-- **~30 sites** : `match handles::with(...) { Some(Ok)/Some(Err)/None }`
-  → `with_or_raise`. Concentrated in `concurrent/{atomics,locks}.rs`.
-- **~25 sites** : typed `Option<T>` → raise on `None` →
-  `with_some_or_raise`.
+- ✅ **`handles::with::<T,R>(h, f).unwrap_or(LITERAL)` →
+  `with_or_default::<T,R>(h, LITERAL, f)` — DONE (16 sites).**
+  `with_or_default` *is* `with(...).unwrap_or(default)` (same no-lock
+  deref, no new bound), so the substitution is provably identical.
+  Migrated: `concurrent/atomics.rs` (incrementAndGet / decrementAndGet /
+  addAndGet i64, AtomicBoolean get / compareAndSet),
+  `concurrent/locks.rs` (tryWriteLock, Semaphore.tryAcquire),
+  `net/http.rs` (HttpResponse.isSuccess), `text/regex.rs`
+  (Pattern.matches, Matcher.groupCount / start / end),
+  `system/process.rs` (waitFor / exitValue / isAlive / pid). Guarded by
+  `handles::tests::with_or_default_matches_with_then_unwrap_or_on_live_handle`
+  (+ `_returns_default_on_null_handle`).
 
-Tracked as a single mechanical commit; not blocking.
+Residual shapes that do **not** migrate cleanly (each would change
+behaviour or has no helper — keep `with`):
+
+- **`.unwrap_or_default()` (12 sites, all `R = String`)** — expressible
+  as `with_or_default(h, String::new(), f)`, but the extra positional
+  forces rustfmt into a vertical multi-arg block that is *longer and
+  uglier* than the 2-line `.unwrap_or_default()` original; §4.2 targets
+  the `.unwrap_or(LITERAL)` shape, not this. Left as-is (cosmetic-only,
+  no net gain). Sites in `net/http.rs`, `net/inet.rs`, `text/regex.rs`,
+  `system/process.rs`.
+- **`with_or_raise` — NOT a fit for the 2 socket-close sites.** The
+  `net/socket.rs` close shape is `let res = with(..); release(..); if
+  let Some(Err(e)) = res { raise }` — the **null path is silent** and a
+  `release` runs between. `with_or_raise` raises on *both* `None` and
+  `Err` and never releases, so migrating would newly raise on a null
+  handle (behaviour change).
+- **`with_some_or_raise` — NOT a fit for the 2 nested-Option sites.**
+  `system/process.rs:ProcessBuilder.start` and
+  `net/async_io.rs:acceptAsync` both collapse the inner `None`
+  (poisoned lock / not-listening) into the *same* class as the null
+  handle (`IOException`), whereas `with_some_or_raise` raises
+  `NoSuchElementException` on `Some(None)` — different exception class.
+- **`.unwrap_or_else` / `.flatten()` / `let _ =` discard / bare-stmt /
+  single-level `let … else` raise / nested `with`** — no matching
+  helper (`with_or_else` does not exist), or the closure returns `()`
+  and the call is a fire-and-forget statement. All correct on `with`.
+
+**The migration is behaviour-preserving DRY, NOT a concurrency fix.**
+`with_or_default` takes no lock — it is literally `with(...).unwrap_or(default)`,
+an unsynchronised `*const T` deref. The "closure read while another thread
+`release`s the handle" hazard is inherent to the raw-pointer-handle design
+(a handle is a bare `Box<T>` address widened to `i64`, per
+`native/handles.rs`), and no `with_or_*` variant addresses it. Closing it
+needs a real lifetime/liveness guard on the handle itself (deterministic
+scope-end `close()` emission is the planned structural guard, per the
+`handles.rs` safety model doc) — out of scope for this mechanical pass.
+Not blocking.
 
 #### 6.6 Other open codegen items
 
-- `string_concat` is O(N²). Add runtime variadic
-  `__axle_stdlib_io___string_concat_n(parts, count)`.
+- ✅ **`string_concat` O(N²) — CLOSED.** A flat `StringConcat` of ≥
+  `limits::STRING_CONCAT_VARIADIC_MIN_PARTS` (= 3) parts — the wide-interpolation
+  shape `"[${a}|${b}|${c}]"` — lowers to a single variadic
+  `axle_string_concat_n(parts, count)` (`abi::symbol::STRING_CONCAT_N`,
+  `expr/strings.rs::concat_variadic`): one allocation, each part copied once
+  (O(N)), replacing the left-folded chain of N−1 binary `__string_concat` calls
+  and their O(N²) prefix recopy. The `runtime_attrs` catalog now stamps the same
+  producer attributes on `axle_string_concat_n` as on its binary sibling
+  `__stringConcat` (return `noalias` / `nofree` / `willreturn` / `nounwind`), so
+  the more-expensive variadic path is no longer pessimised harder than a 2-part
+  `a + b` (it was earning *no* attributes, not even `nounwind`). Guards:
+  `runtime_attrs::tests::variadic_concat_matches_binary_concat_producer_shape`
+  (row parity) + `expr::strings::tests::wide_string_concat_declaration_carries_return_noalias`
+  (the return `noalias` on the emitted declaration, fails without the row) +
+  sample `compile_pass/optimize/wide_interp_concat_producer_attrs.axle`.
+  Residual (open, larger): a sema-side flattening of a left-folded `a + b + c`
+  binary `+`-chain into one flat `StringConcat` so the O(N) variadic path fires
+  for chained `+` too, not only for interpolation — `materialize_temps` splits
+  the chain into nested 2-part concats today.
 - `inkwell::types::BasicTypeEnum::ScalableVectorType` match arms
   — silent dependency on ARM SVE LLVM types. Wait for inkwell to
   gate behind a feature, or add an
@@ -2028,6 +2112,17 @@ code_action, …}.rs` with a stable internal contract, so the future
 Salsa layer (§7) can plug in per-handler. Low priority — no convention
 violation outstanding.
 
+Re-assessed (v0.6.6 LSP pass): still deliberately deferred. The reorg
+would touch every one of the crate's ~37 top-level modules (`lib.rs`'s
+`pub mod` list plus every `crate::hover::` / `crate::completion::` / …
+call site) for a directory rename with no behavioural payoff — no
+`tools/check_*.sh` flags the current flat layout, and CONV-017 (≤450
+production lines) is already satisfied everywhere. Blind, uncompilable
+churn across that many files is a worse trade than leaving it queued
+for whoever actually wires the Salsa per-handler plug-in point (§7) —
+that work will touch the same files anyway and is the natural moment to
+fold them.
+
 #### 15.8 Sema↔codegen contract P0 violations
 
 Source : sprint-02 hir_builder ↔ codegen audit (git history).
@@ -2042,6 +2137,38 @@ survivor of this chantier is scoped `!alias.scope`/`!noalias` (§6.3, A-2),
 which needs an intra-fn aliasing analysis before it can stamp an
 `AliasScope` on the access nodes.
 
+A codegen-wide re-sweep of the contract (CONV-001…004) confirms
+`axle_codegen` is free of HIR-shape fact re-derivation: no
+`fn(&HirExpr | &HirStmt | &HirBlock) -> bool/Option/int/String`
+predicate exists, and every consumed fact (index/range signedness,
+bounds policy, tail-position, slot class, refcount atomicity,
+`static_buf_count`, zero-init, may-throw, return-unit-ness) reads a
+sema-stamped field. Two contract follow-ups remain, each blocked on a
+stamp sema does not yet emit — both cross-crate, not codegen-local:
+
+- **`Borrows` refcount skip** (`alloc/refcount/mod.rs`
+  `refcount_inc`/`refcount_dec`): the "skip the net-zero count bump"
+  decision reads the sema-stamped `param_is_borrows`, but keys it on
+  `if let HirExprKind::Param(pid) = &inner.kind` — an emission-shape
+  choice gated on the operand's `.kind`. Contract-pure fix: stamp the
+  net-zero skip on the `RefcountInc`/`RefcountDec` HIR node (axle_hir +
+  sema `refcount_balance`) so codegen reads a bool and drops the `.kind`
+  unpack. Note this `if let` form is invisible to
+  `check_no_kind_match_outside_dispatcher.sh`, whose pattern matches
+  only `match &x.kind` / `matches!(&x.kind`, never
+  `if let … = &x.kind` — a mechanical-enforcement gap: a future
+  fact-deriving `if let … = &e.kind` would evade the gate. Hardening the
+  gate to the `if let` form (with fixtures, per §"a gate is tested or it
+  is decoration") + whitelisting this legit variant-unpacker is the
+  tooling-side companion.
+- **RTTI class-descendant closure**: `x is Class` computes the accept
+  set in codegen (`expr/rtti.rs::collect_descendants` / `reaches`,
+  walking `cg.indices.class_bases`), while the sibling `x is Trait` path
+  reads sema's stamped `trait_impl_closure`. Asymmetric — the
+  class-descendant closure could be sema-stamped for parity. Low
+  priority: it traverses a resolved inheritance index, not HIR expr
+  shape.
+
 ## E. Tooling & infrastructure 🛠️
 
 *Outillage compilateur, LSP, CLI, tests d'infrastructure, benchmarks.*
@@ -2054,6 +2181,23 @@ ancillary polish (VSCode extension, formatter, find-impl). See
 [`lsp-roadmap.md`](lsp-roadmap.md).
 
 Scope: 1-2 weeks. Not blocked on anything external.
+
+**v0.6.6 surface (`await all` / `Async::all`, array spread/concat)
+verified.** `hover::kinds::describe_kind` and the HIR walkers
+(`walk_hir_expr{,_mut}`, `SpanIndex`'s collector) already handle
+`JoinCreate` / `ArrayConcat` exhaustively — no missing hover or
+semantic-token-descent case; the semantic-token colourer's own
+`ArrayConcat`/`JoinCreate` wildcard is intentional (no identifier span
+of their own to paint beyond what recursion into their children already
+colours). Added `completion/snippets.rs` entries (`awaitall`, `spread`)
+and three `hover.rs` tests locking in the exact coverage — two green
+(`Async::all(...)` stored and `await Async::all(...)` both resolve
+`JoinCreate` correctly) and one pinning a real, verified gap: `await all
+futures` (the sugar spelling) can never resolve to `JoinCreate` because
+sema stamps it with the exact same span as its wrapping `Await`. Not
+fixable inside `axle_lsp`; tracked with the root cause in
+[`lsp-roadmap.md`](lsp-roadmap.md) §"P1 — Navigation completeness" for
+`@architect`/`@dev`.
 
 #### 7.1 Editor distributions
 
@@ -2073,15 +2217,31 @@ Client-side editor packagings, distinct from the server-side LSP work
 
 ### 9. CLI / tooling
 
+> Scoping note: the flags below (`--sanitize`, `-g` DWARF, `--no-strip`,
+> the valgrind memcheck hook, the musl lib-list) all bottom out in
+> **`axle_codegen`** — the linker invocation (`binary/linker.rs`
+> `configure_unix_linker`) and the instrumentation / debug-info emitters —
+> not in `axle_cli`. They are CLI-*surfaced* but codegen-*owned*, so a
+> pure-CLI pass cannot land them without a matching codegen change (add
+> the flag to `PipelineOptions`, thread it through `make_compiler`, and
+> implement the behaviour in the codegen linker/emitter). Tracked here as
+> the driver-side entry points; the mechanism is a codegen item.
+>
+> ✅ **`axle build --incremental` shipped** (opt-in whole-artefact cache,
+> `axle_cli::build_cache`) — see §15.2 for the full contract and the
+> remaining incremental-build work.
+
 #### Sanitizers
 
-- [ ] `--sanitize=address` / `=undefined` / `=thread`.
+- [ ] `--sanitize=address` / `=undefined` / `=thread`. (codegen: pass
+      `-fsanitize` instrumentation + link the sanitizer runtime.)
 
 #### Debug info & assertions
 
 - [ ] `-g` / `--debug-info` — émettre DWARF (via
-      `inkwell::debug_info::DebugInfoBuilder`).
+      `inkwell::debug_info::DebugInfoBuilder`). (codegen emitter.)
 - [ ] `--no-strip` — ne pas strip les symboles du binaire final.
+      (codegen: the strip decision is in `binary/linker.rs`, not the CLI.)
 - [ ] Macro `debug_log(msg)` ou `@Debug` annotation no-op en release.
 - [ ] Syntaxe `assert(cond, msg)` native.
 - [ ] Hook `cg::memcheck::freelike_block(ptr, 0)` lors de
@@ -2104,7 +2264,7 @@ Client-side editor packagings, distinct from the server-side LSP work
 #### Workflow
 
 - The cross-pass invariants suite (23 tests) in
-  `crates/axle_sema/tests/invariants.rs`. Add more as new pass
+  `crates/2-sema/axle_sema/tests/invariants.rs`. Add more as new pass
   orderings ship.
 
 #### Compiler observability + profiling tooling
@@ -2164,6 +2324,13 @@ See §15.3 — fuzz/ is its own workspace but the regression promotion
 path lands tests in this main workspace's `tests/regression/`.
 Once fuzz lands, this section becomes the home for cross-referencing.
 
+The first stable-toolchain bridges are in place: `axle_cli` integration
+`hir_well_formed` (I-SEMA-3/5 oracle over `compile_pass` + committed
+`fuzz_sema` regression seeds, with planted-violation non-vacuity proofs)
+and `stdlib_meta_roundtrip` (bincode roundtrip on the real embedded
+metadata). Both run under a plain `cargo test --workspace`, so a
+fuzz-class regression no longer waits for a scheduled nightly run.
+
 ---
 
 #### 15.2 Incremental build / function-level cache
@@ -2175,10 +2342,40 @@ Query system + fingerprinting that lets a re-compile after a
 body-only edit skip parse/sema/codegen for unchanged functions.
 Architecture target : §2 of the audit (Salsa-style queries,
 content-hash inputs, per-FunctionId memoization). Phase 0 design
-is done on paper ; phase 1 is `cargo run -p axle_cli -- build` with
-a `.axle-cache/` next to the binary. Distinct from LSP Phase 5
+is done on paper. Distinct from LSP Phase 5
 (LSP has its own Salsa layer §7) — this is for the batch
 compiler.
+
+✅ **First slice landed (coarse, whole-artefact).** `axle build
+--incremental` (opt-in, off by default) skips codegen + link when a
+content-addressed key is unchanged since the last successful build.
+`axle_cli::build_cache` computes the key from the fully-resolved source
++ every codegen-affecting option (opt level, target triple / cpu /
+features, PIE, link libs + paths) + the embedded-stdlib fingerprint
+(`STDLIB_SOURCE_FINGERPRINT`) + the compiler exe's own mtime (so any
+relinked `axle` invalidates the cache). Stamp lives under
+`.axle-cache/<artefact>.stamp` beside the output. Correctness contract:
+a miss / missing stamp / missing artefact / any read failure always
+rebuilds — it can only ever cause an unnecessary rebuild, never a stale
+artefact. Unit-tested key derivation (source / opt / emit / target /
+list-framing sensitivity) + a record→hit→miss roundtrip. Wired on the
+single-file and single-crate project paths; `run` deliberately never
+caches.
+
+**Reste (le vrai chantier §15.2)** :
+- **Multi-crate caching** — `build_project_command`'s ≥2-crate branch is
+  not wired; its key needs every crate's merged source folded in (and
+  ideally per-crate, so editing one crate rebuilds only it).
+- **Skip parse/sema too** — the first slice still runs `resolve()`
+  (lex+parse of every module) before the key check; only codegen+link
+  are skipped. A pre-resolve input-fingerprint (raw file bytes + import
+  graph) would skip the front-end as well.
+- **Per-`FunctionId` memoization** — the real Salsa-style target: a
+  body-only edit recompiles one function, not the whole unit. Needs the
+  query/fingerprint layer from the audit's §2, unbuilt.
+- **Cache eviction / GC** — `.axle-cache/` grows one stamp per distinct
+  output name; no pruning of stale stamps yet (cheap — a few bytes each —
+  but unbounded over a project's lifetime).
 
 #### 15.3 Fuzzing infrastructure (libFuzzer + sanitizers matrix)
 
@@ -2199,16 +2396,38 @@ are all fixed. Remaining, genuinely unbuilt:
 - **`fuzz_roundtrip_source`** — O0-vs-O3 self-differential miscompile
   harness.
 - **Triage tooling** (`triage.sh`, `classify.sh`, `update_regression.sh`)
-  + auto-promotion of minimised crashes to `tests/regression/`.
+  + auto-promotion of minimised crashes to `tests/regression/`. *Partial:* the
+  committed regression home now exists — `crates/axle_fuzz/regression/<target>/`
+  (version-controlled, unlike the gitignored `corpus/`), re-seeded into the live
+  corpus by `seed_corpus.sh` on every run and replayed on the stable toolchain
+  (see the mirrors below). `regression/README.md` documents the
+  `tmin` → commit → re-seed promotion flow. The two live crashes
+  (`fuzz_sema` I-SEMA-5 dup, `fuzz_hir_meta_roundtrip` unstable roundtrip) have
+  reserved slots + drop instructions but **no committed seed yet**: minting one
+  requires a fuzz run to reproduce and minimise (an unverified seed is
+  decoration — repo doctrine). The auto-`classify.sh` scripts are still unbuilt.
+- **Stable-toolchain oracle mirrors (new).** The fuzz oracle only runs under
+  nightly; two `axle_cli` integration mirrors now enforce the same contracts on
+  every `cargo test --workspace`:
+  - `hir_well_formed` — runs the I-SEMA-3 / I-SEMA-5 checks over the whole
+    `compile_pass` corpus **and** any committed `regression/fuzz_sema/*.axle`;
+    non-vacuity proved by two planted-violation tests (`oracle_flags_*`) that
+    corrupt a real analysed HIR and assert the checker fires.
+  - `stdlib_meta_roundtrip` — pins bincode roundtrip stability on the real
+    embedded `STDLIB_METADATA` / `RUNTIME_METADATA` blobs (the production
+    mirror of `fuzz_hir_meta_roundtrip`).
 - **Fuller oracle coverage** — only I-SEMA-3/5 and I-CG-3 are enforced
   today; the rest of the §5 invariant catalogue is aspirational.
 
 ### 18. Multi-language benchmark infrastructure
 
-Phase C (the benchmark runner) is shipped in-tree as `crates/axle_bench/`
+Phase C (the benchmark runner) is shipped in-tree as `crates/6-tools/axle_bench/`
 (`axle bench --compare cpp,rust`, `axle profile`), and a multi-language
 corpus already lives under `tests/bench/` (`mandelbrot`, `nucleotides`,
-`http_server`, `arena_micro`, `simd_sort`, …). The standalone phased plan
+`arena_micro`, `simd_sort`, …) — `http_server` is a separate, dedicated
+cross-language harness under `tests/http_server/` (its own driver +
+runners), not part of this per-language-adapter corpus. The standalone
+phased plan
 was retired: Phases A and D–G assumed a 3-repo **GitLab** topology
 (`axle-dev` / `axle-benchmarks` / `axle-website`) that was not adopted —
 this repo ships the runner in-tree and uses GitHub Actions. The only live
@@ -2218,6 +2437,14 @@ backlog is **Phase B's named comparable suite** (`matmul_128`,
 not yet exist under those names. The greenfield sister-repo / website
 phases below are kept only as the original sketch — treat the GitLab/CI
 specifics as obsolete.
+
+Each Phase-B entry is a three-language triple (`<name>.axle` + `.rs` +
+`.cpp` under `tests/bench/<category>/<name>/`) plus a `manifest.json`
+blurb, and is only landable once all three compile and agree on output —
+so it belongs to a session that can build and run, not a no-build infra
+pass. Do not commit a bench triple that has not been compiled and shown to
+produce identical results across languages (a broken bench is worse than a
+missing one: the runner reports it as a language-speed reading).
 
 #### 18.1 Phase A — `axle-benchmarks` repository init
 
@@ -2287,8 +2514,10 @@ every area). Open items:
   + `legacy_name`, W-codes never emitted) coexists with
   `axle_sema::error::code::ErrorCode` (the E0xxx scheme the catalogue
   documents). Worth a consolidation decision.
-- `language.md` Error-handling section to be authored when `!`
-  capture lands (§15.1).
+- `language.md` documents the shipped hybrid error model (the "Hybrid error
+  model" bullet — `! E` return sets, `?` propagation, inline `catch`, E0005 non-
+  silence) and the E-code catalogue covers the diagnostics. The pending doc work
+  is a dedicated `expr!`-capture-into-`Result` subsection, gated on §15.1.
 - `simd/auto-vectorize.md` defers its not-covered list here — keep it
   in sync with `hir_passes::auto_vectorize` when the pass grows.
 
@@ -2301,7 +2530,7 @@ every area). Open items:
 ### 1. Context & ground rules
 
 The pipeline is HIR-first: `AST → HIR (axle_sema) → LLVM IR
-(axle_codegen) → binary`. Architecture and layering rules (R-01…R-08)
+(axle_codegen) → binary`. Architecture and layering rules (R-01…R-09)
 live in `.claude/docs/overview/pipeline.md` +
 `.claude/docs/overview/crate-layout.md`.
 
@@ -2312,13 +2541,13 @@ Hard contracts that must not regress:
 - **Errors sorted deterministically.** `analyze_with_opts` returns
   errors sorted by `(span.start, code)`.
 - **cross-pass invariants suite (23 tests) passes** —
-  `crates/axle_sema/tests/invariants.rs`.
+  `crates/2-sema/axle_sema/tests/invariants.rs`.
 - **Stdlib metadata is load-bearing.** `stdlib_metadata()` panics
   on bad deserialisation; the `prelude.toml` → `stdlib_meta.bin`
   path is authoritative.
 
-API surface lives in the source: `crates/axle_stdlib/axle/*.axle`
-+ `crates/axle_runtime/axle/*.axle` are the user-visible
+API surface lives in the source: `crates/5-stdlib/axle_stdlib/axle/*.axle`
++ `crates/4-runtime/axle_runtime/axle/*.axle` are the user-visible
 declarations. Rust-side bindings sit next door under
 `native/*.rs` / `src/`. No external inventory doc — read the
 code.
@@ -2342,10 +2571,11 @@ code.
   lists, `remove(arg)` sur sets/maps, `from(s)` pour les
   factories string (`of` reserved).
 - Sema enforcement : `throw X(...)` requires `X` descendant
-  de `Exception`. Checked exceptions
-  (`IOException` / `ParseException` / `InterruptedException` /
-  `TimeoutException` families) require enclosing `throws` clause
-  or `catch`.
+  de `Exception`. In user code every thrown / propagated exception —
+  checked *or* unchecked — must be declared in the enclosing `! E`
+  return set or caught (E0005, total non-silence); stdlib code is
+  lenient. The `throws` keyword was retired — the error set lives in
+  the return type (`: R ! E1, E2`).
 
 #### 11.3 Open API decisions
 
@@ -2353,7 +2583,7 @@ code.
 |---|---|---|
 | 1 | `Process.argv()` inclut-il `argv[0]` ? | Garder les deux : `args()` (Java, sans binary name) + `argv()` (TS/Node, avec). Formaliser quand les arrays côté stdlib seront wired. |
 | 2 | Optional vs `T?` ? | Coexistence. `T?` favori pour signatures ; `Optional<T>` pour pipelines fonctionnels une fois les lambdas dispo. |
-| 3 | `Result<T, E>` ? | Pas urgent. `throws` couvre la majorité. |
+| 3 | `Result<T, E>` ? | Pas urgent. Le set d'erreurs `! E` couvre la majorité. |
 | 4 | Boxing wrappers ? | Attendre overload resolution FFI. |
 | 5 | `BigInteger` / `BigDecimal` ? | Hors scope tant que primitifs 64-bit suffisent. Dépendance `num` côté FFI si demandé. |
 
@@ -2371,8 +2601,8 @@ code.
 
 - [ ] `cargo test --workspace` green. Baseline: ≈1174 tests
       across the suites including the 23 cross-pass invariants in
-      `crates/axle_sema/tests/invariants.rs` and 1 visitor
-      post-order regression in `crates/axle_hir/src/visitor.rs`.
+      `crates/2-sema/axle_sema/tests/invariants.rs` and 1 visitor
+      post-order regression in `crates/0-base/axle_hir/src/visitor/`.
 - [ ] `cargo build --workspace` zero warnings.
 - [ ] `cargo clippy --workspace -- -D warnings` clean.
 - [ ] Smoke test: `cargo run -p axle_cli -- build
@@ -2389,11 +2619,12 @@ code.
 - **Stdlib metadata is load-bearing.** `stdlib_metadata()` panics
   on bad deserialisation.
 - **Builtin registry is centralised.** `axle_hir::builtins`
-  `BUILTIN_NAMES` is the single source of truth.
+  `BUILTINS` (one declarative `BuiltinSpec` per builtin — name, arity,
+  return type, memory/ownership effect) is the single source of truth.
 - **All HIR walkers ride `HirVisit`.** Adding a new variant must
   fail to compile in every consumer until they update.
 - **No production-code `TypeId::new(0)` sentinels.** The grep
-  invariant: matches in `crates/axle_sema/src/hir_builder/` are
+  invariant: matches in `crates/2-sema/axle_sema/src/hir_builder/` are
   inside `#[cfg(test)]` only.
 - **`use path::X;` is the only module-import shape.** `import` /
   `export` / `from` are no longer reserved keywords.
@@ -2504,10 +2735,9 @@ compound assigns `??=` / `&&=` / `||=`, clôt PROP-048 — sont landés.)
 ### Helpers / factories disponibles (référence)
 
 ```rust
-// crates/axle_stdlib/native/handles.rs
-pub mod diag {
-    pub fn invalid_handle_for(class: &str) -> String;
-}
+// crates/5-stdlib/axle_stdlib/native/handles.rs
+// crates/5-stdlib/axle_stdlib/native/diagnostics.rs
+pub fn invalid_handle_for(class: &str) -> String;
 pub fn register<T: Send + Sync + 'static>(value: T) -> i64;
 pub fn with<T: 'static, R>(id: i64, f: impl FnOnce(&T) -> R) -> Option<R>;
 pub fn with_or_default<T, R>(id: i64, default: R, f: impl FnOnce(&T) -> R) -> R;
@@ -2524,7 +2754,7 @@ HandleRaise::no_such_element("Map")   // NoSuchElementException
 HandleRaise::parse("Pattern")         // ParseException
 HandleRaise::index_out_of_bounds("X") // IndexOutOfBoundsException
 
-// crates/axle_runtime/src/marshal.rs
+// crates/4-runtime/axle_runtime/src/ffi/marshal/{mod,exception}.rs
 impl AxleString {
     pub fn empty() -> Self;
     pub fn from_rust(s: String) -> Self;
@@ -2602,8 +2832,7 @@ blocks are pruned. Each line is `severity · file:construct · why deferred`.
   free/length leaves folding in as `available_externally` via
   `axle_codegen_kernel::NativeIrRegistry`) is landed.
 - 🟠 S2 · `codegen/hir_codegen/control.rs:39-60` (`null_coalesce`) + `.../loops/match_expr.rs:104` — mixed-width `match`-arm / branch phi coercion; blocked on the sema policy for arm/branch width unification (question for @architect/sema).
-- ✅ LANDED · `codegen/hir_codegen/alloc/{array_free,free}.rs` — the S1 array-teardown blockers are fixed: buffer-free is the single tier-aware `tier_resolver::emit_buffer_free(base, free_size)` (libc vs huge on the stamped `free_size`), the `FreeArray` loop counter is an entry-block alloca, and the huge base/size are reconciled. Residual: the huge×element-bearing *composition* on `FreeArray` (below).
-- 🟠 S2 (architectural) · `codegen/alloc` S2-001 residual — letting `FreeArray` carry a *huge* `free_size` so element cleanup **and** huge-tier release compose on one path (today sema keeps huge owning-arrays on `DropArray`, so the matrix hole is closed by routing, not a composing emitter); needs sema-routing + `FreeArray`-variant + runtime coordination. No active bug.
+- 🟠 S2 (architectural) · `codegen/alloc` S2-001 residual — letting `FreeArray` carry a *huge* `free_size` so element cleanup **and** huge-tier release compose on one path (today sema keeps huge owning-arrays on `DropArray`, so the matrix hole is closed by routing, not a composing emitter); needs sema-routing + `FreeArray`-variant + runtime coordination. No active bug. (The S1 array-teardown blockers this residual sits on top of are fixed: buffer-free is the single tier-aware `codegen/hir_codegen/alloc/tier_resolver.rs::emit_buffer_free(base, free_size)`, the `FreeArray` loop counter is an entry-block alloca, and the huge base/size are reconciled in `codegen/hir_codegen/alloc/{array_free,free}.rs`.)
 - 🟡 S3 (CONV-001, field-surface) · `codegen/alloc/heap.rs` `invoke_ctor` S3-002 — codegen walks the base-class chain to resolve a subclass's inherited ctor; stamping `effective_ctor: Option<FunctionId>` needs a new field on `HirTypeDef::Class` (~100+ construction sites) + a sema pass ordered after the ctor registry. Borderline (reads type-table fields, not `match &kind`), low risk today; deferred.
 - 🟡 S3 (design-contraindicated) · `codegen/alloc/free.rs` `lower_free` S3-003 — the audit's proposed E07xx rejection of `free(arr)` on an ownership-bearing array collides with the documented `E0512`-reserved design (owned arrays are *rewritten* to `FreeArray`, no diagnostic). Open question is whether an *explicit* user `free(arr)` correctly routes to `FreeArray` or slips through as a leak — needs a sema drop-insertion/free routing trace, not a diagnostic. Do not add a rejecting E07xx.
 - 🟠 S2 (unsound-as-framed) · `codegen/mem/index/gep.rs` S2-002 — `Checked` bounds policy is dropped for a const-count buffer passed as a `HeapOwned<T>` param. The framed fix (`HirParameter.static_buf_count` mirroring `HirLocal`) is **unsound**: a param has no single compile-time count (one callee, many call sites with different N). Sound alternative = sema stamps `Elided` where codegen can't recover the length (bounds-policy pass, no user-visible gain). Not a live memory bug — the GEP shape is correct, the check merely unenforced.

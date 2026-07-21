@@ -54,7 +54,7 @@ chain) appearing in `axle_hir::naming::CHECKED_EXCEPTION_NAMES`
 the `is_checked` helper); the `RuntimeException` / `Error` families
 propagate freely. Coverage is **polymorphic**: catching (or declaring)
 a parent covers every descendant, because the check walks the thrown
-class's `base` id-chain (`thrown_id_chain`) and matches any `TypeId` in
+class's `base` id-chain (`thrown_chains`) and matches any `TypeId` in
 the active catch frames or the function's own error set
 (`is_covered_chain`). A non-class / non-throwable thrown or caught value
 is rejected with **E0001** (`throw_non_exception` / `catch_non_throwable`,
@@ -62,7 +62,7 @@ gated by `class_is_throwable`).
 
 > **Invariant — id-based coverage ≡ id-based catch.** This check decides
 > coverage by **`TypeId`** (the thrown class's `base` id-chain via
-> `thrown_id_chain` / `is_covered_chain`), aligned with codegen's *capture*
+> `thrown_chains` / `is_covered_chain`), aligned with codegen's *capture*
 > by **TypeId** (`HirProgram::catch_closure`, see
 > [`codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md)).
 > Keying coverage on the id rather than the simple class name closes the

@@ -316,6 +316,30 @@ pub enum HirStmtKind {
     /// per-key registry never grows past the live lock set.
     MutexDestroy(HirExpr),
 
+    /// Compiler-inserted release of a stdlib **handle-class** instance
+    /// (an `i64` registry index — `HirType::User(id)` with
+    /// `id ∈ stdlib_handle_classes`) at its owning scope-exit. `handle`
+    /// reads the owning local; `teardown` is the class's native `close`
+    /// FFI [`crate::ids::FunctionId`], resolved once by
+    /// `axle_sema::hir_passes::drop_insertion` off
+    /// [`crate::HirProgram::stdlib_handle_teardowns`] and copied here so
+    /// codegen needs no second lookup. Codegen lowers it to a single
+    /// `close(handle)` call: the throwing FFI's exception slot and its
+    /// (never-taken) post-call poll ride the ordinary call path, yet the
+    /// statement is invisible to the non-silence exception checker —
+    /// exactly like [`Self::StackDtor`] carrying a throwing user `~T()`.
+    ///
+    /// Emitted for a **single owner** only. A `let m2 = m` alias copies the
+    /// scalar `i64`, so drop-insertion collapses the alias onto the backing
+    /// local (registering NO second teardown) the way it collapses a
+    /// `Weak<T>` slot — otherwise the shared handle would be released twice
+    /// (`handles::release` reconstructs a `Box`, so a double call is a
+    /// double-free / SIGSEGV, never a silent no-op).
+    CloseStdlibHandle {
+        handle: HirExpr,
+        teardown: crate::ids::FunctionId,
+    },
+
     /// Compiler-inserted destructor call for a stack-promoted user
     /// class instance at frame pop. Emits `<class>::__dtor(ptr)`
     /// without an accompanying `free` — the alloca is reclaimed by

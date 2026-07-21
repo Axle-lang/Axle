@@ -103,6 +103,16 @@ const SNIPPETS: &[(&str, &str, &str)] = &[
         "Spawn a worker + await the result.",
     ),
     (
+        "awaitall",
+        "let ${1:results} : ${2:i32}[] = await all ${3:futures};$0",
+        "Join a `Future<T>[]` into one storable `Future<T[]>`, awaited now.",
+    ),
+    (
+        "spread",
+        "let ${1:merged} : ${2:i32}[] = [ ...${3:a}, ...${4:b} ];$0",
+        "Concatenate two arrays via a spread literal.",
+    ),
+    (
         "sync",
         "synchronized (${1:lock}) {\n\t$0\n}",
         "Synchronized block.",

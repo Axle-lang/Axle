@@ -137,7 +137,7 @@ A single chain fires at every function-exit terminator (`Return` / `Throw` / unw
 flush_pending_defers         (LIFO over defer_stack)
   → emit_pending_cleanups    (synchronized unlocks, MutexDestroy, …)
   → emit_owned_ffi_string_frees
-  → emit_arena_reset_if_used (or reset_to_mark for per-loop scopes)
+  → emit_arena_rewind_if_used (rewinds to the frame's mark via axle_arena_reset_to_mark; per-loop scopes call emit_arena_reset_to_mark directly)
   → terminator               (ret / resume)
 ```
 
@@ -187,6 +187,18 @@ Sound against double-free: this edge propagates **out of** the frame, so
 the normal-path decs for those same locals are never also reached, and
 the set it re-emits is disjoint from the defer / synchronized / FFI-string
 / arena cleanups handled separately on the same edge.
+
+When the throwing site is a suspension **inside an `async fn`'s own
+machine**, the snapshot needs one more step: `drop_insertion` stamped it
+against the pre-lowering body (raw `Local` / `Param` reads, keyed by the
+pre-segmentation `await`'s node id), but `async_lowering` promotes every
+local onto the frame and the segmenter mints a brand-new re-entry `Await`
+node for the very id codegen ends up querying. `async_lowering::rewrite`
+rewrites those statements onto frame fields and re-keys the entry onto the
+re-entry node — see
+[`../../sema/transforms/async-lowering.md`](../../sema/transforms/async-lowering.md).
+Without both halves the cleanup is either silently orphaned (a leak) or run
+against a stale `LocalId` (a UAF) once the machine resumes.
 
 ## See also
 

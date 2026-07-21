@@ -8,6 +8,39 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+/// Serialize a `HashMap` in **canonical key-sorted order** so the bincode
+/// wire bytes are a pure function of the map's *contents*, not of the
+/// per-instance seed a `std::collections::HashMap` draws from `RandomState`.
+///
+/// A `HashMap`'s `.iter()` order varies between two structurally-equal
+/// instances (each gets a distinct random seed), and serde serializes a map
+/// in iteration order. Encoding the same logical map from two different
+/// instances — the original blob and a fresh `decode` of it — would otherwise
+/// emit the entries in different orders, i.e. different bytes for the same
+/// value. That breaks the `stdlib_meta.bin` roundtrip-stability invariant
+/// (`encode(v) == encode(decode(encode(v)))`) the metadata fuzzer guards.
+///
+/// Sorting by key removes the seed dependence. No companion
+/// `deserialize_with` is needed: the wire shape is an ordinary bincode map
+/// (length-prefixed entries), which `Deserialize` reads back into a
+/// `HashMap` regardless of order — so existing blobs stay decodable and the
+/// schema version is unchanged.
+fn serialize_map_sorted<S, K, V>(map: &HashMap<K, V>, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+    K: Serialize + Ord,
+    V: Serialize,
+{
+    use serde::ser::SerializeMap;
+    let mut entries: Vec<(&K, &V)> = map.iter().collect();
+    entries.sort_by(|a, b| a.0.cmp(b.0));
+    let mut map_ser = serializer.serialize_map(Some(entries.len()))?;
+    for (k, v) in entries {
+        map_ser.serialize_entry(k, v)?;
+    }
+    map_ser.end()
+}
+
 /// Current on-disk schema version. Increment on any breaking
 /// change to the shapes below — including a layout change of any
 /// serialized HIR payload (e.g. the loop payloads carrying their
@@ -58,6 +91,11 @@ pub struct StdlibMetadata {
     pub prelude: PreludeSpec,
     /// Compiler-lowered intrinsics by role (e.g.
     /// `InternalRole::StringConcat` → `"std/text::__string_concat"`).
+    ///
+    /// Serialized key-sorted (`serialize_map_sorted`) so the blob bytes are
+    /// deterministic regardless of the map's per-instance hash seed — a
+    /// prerequisite of the `stdlib_meta.bin` roundtrip-stability invariant.
+    #[serde(serialize_with = "serialize_map_sorted")]
     pub internal_functions: HashMap<InternalRole, QualifiedName>,
     /// Lazy O(1) class lookup index, built on first call to
     /// [`StdlibMetadata::find_class_any_module`]. A plain per-`use`
@@ -479,8 +517,16 @@ pub enum HirTypeRef {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PreludeSpec {
     /// Free function name → where it comes from.
+    ///
+    /// Serialized key-sorted (`serialize_map_sorted`) for deterministic blob
+    /// bytes — see [`serialize_map_sorted`].
+    #[serde(serialize_with = "serialize_map_sorted")]
     pub free_functions: HashMap<String, QualifiedName>,
     /// Type name → module that declares it.
+    ///
+    /// Serialized key-sorted (`serialize_map_sorted`) for deterministic blob
+    /// bytes — see [`serialize_map_sorted`].
+    #[serde(serialize_with = "serialize_map_sorted")]
     pub types: HashMap<String, String>,
     /// Class name → module path of every "builtin class".
     /// Sema autoloads each entry (no `use` required) and routes
@@ -489,7 +535,10 @@ pub struct PreludeSpec {
     /// per-type FFI symbols. Side effect : those builtin names
     /// are hidden from bare-name resolution so the only path to
     /// e.g. `println(x)` is `Console.println(x)`.
-    #[serde(default)]
+    ///
+    /// Serialized key-sorted (`serialize_map_sorted`) for deterministic blob
+    /// bytes — see [`serialize_map_sorted`].
+    #[serde(default, serialize_with = "serialize_map_sorted")]
     pub builtin_classes: HashMap<String, String>,
 }
 
@@ -520,7 +569,11 @@ impl QualifiedName {
 /// positional). Appending a variant or reordering is a breaking schema
 /// change — bump [`CURRENT_SCHEMA_VERSION`] so `decode_checked` rejects
 /// blobs built before the change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+///
+/// `Ord` (by declaration order) makes the enum a stable sort key for
+/// [`serialize_map_sorted`], which canonicalises `internal_functions`'
+/// on-disk order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum InternalRole {
     StringConcat,
     StringifyAndConcat,

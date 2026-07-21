@@ -140,16 +140,18 @@ re-emitting each comment ahead of the nearest following item or
 statement.
 
 **Granularity (current state):** leading and standalone comments are
-preserved at item / statement granularity. Blank-line spacing between
-items is preserved up to `max_blank_lines`, counted from the run of
-whitespace immediately before each node (robust to a compound
-statement's AST span under-covering its trailing block).
+preserved at item / statement granularity, and same-line **trailing**
+comments (`x = 1; // note`) are kept on their node's own line
+(`Trivia::take_trailing`), with a run of consecutive trailing comments
+aligned to a common column (`lower_seq`'s two-phase pass: capture each
+node's flat width, then `align_columns` picks the shared column, bounded by
+`ALIGN_MAX_SPREAD`). Blank-line spacing between items is preserved up to
+`max_blank_lines`, counted from the run of whitespace immediately before
+each node (robust to a compound statement's AST span under-covering its
+trailing block).
 
 **Known limitations (tracked, not yet implemented):**
 
-- Same-line **trailing** comments (`x = 1; // note`) are reattached to the
-  following node rather than kept on the line — full inline fidelity is a
-  follow-up.
 - `@vectorize` / `@unroll` **loop decorators** are parsed into a
   `vectorize_hint` (not a comment or annotation node) and are not yet
   re-emitted.

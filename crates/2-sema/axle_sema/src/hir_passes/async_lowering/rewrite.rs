@@ -7,6 +7,8 @@
 //! drop_insertion all carry `HirExpr` operands, so this uniform
 //! expression rewrite transports them onto the frame for free.
 
+use std::collections::HashSet;
+
 use axle_common::abi::ASYNC_STATE_DONE;
 use axle_diagnostics::Span;
 use axle_hir::naming::ASYNC_STATE_FIELD_INDEX;
@@ -16,7 +18,7 @@ use axle_hir::visitor::{
 };
 use axle_hir::{
     HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirFieldExpr, HirLValue,
-    HirStmt, HirStmtKind, HirType, NodeIdAllocator,
+    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, NodeIdAllocator,
 };
 
 use crate::hir_passes::async_lowering::frame::FrameLayout;
@@ -208,6 +210,64 @@ impl HirVisitMut for RefRewriter<'_> {
     }
 }
 
+/// Rewrite every `Local` / `Param` reference living inside this function's
+/// own entries of the program-wide `HirProgram::call_site_unwind_cleanups`
+/// snapshots against `layout`, in place.
+///
+/// `drop_insertion::stamp_throwing_calls` populates that side table BEFORE
+/// async lowering runs — it clones the scope-exit cleanups active at every
+/// throwing call / ctor-alloc / `Await` / `AwaitTimeout` site, keyed by that
+/// site's `HirNodeId`. Those cloned statements still read the *original*
+/// `Local` / `Param` bindings; once this pass promotes a live local onto the
+/// frame, a stale `Local` reference in a stamped statement names storage
+/// that no longer exists (the decl dissolved into an empty block — see
+/// `RefRewriter::rewrite_stmt`), so codegen resolving it against a reused
+/// `LocalId` would tear down the wrong value. Precedent:
+/// `thread_locality::stamp::stamp_atomicity`, which walks the same side
+/// table's `values_mut()` to keep a different per-node fact in sync — but
+/// that pass stamps a scalar `atomicity` flag, keyed off a resolved
+/// `TypeId` (globally unique), so it is sound to sweep the whole table
+/// unconditionally.
+///
+/// This rewrite is NOT safe to run unconditionally against the whole
+/// table: `HirNodeId` is unique program-wide, but `LocalId` is scoped
+/// **per function** (`LocalMinter::for_function` seeds every function's
+/// counter back at 0), so `layout.locals` / `layout.params` can hold a
+/// `LocalId` that also names a completely unrelated local in some OTHER
+/// function's own stamped cleanup. Sweeping the whole table against one
+/// function's `layout` would then misidentify that other function's local
+/// as this frame's and rewrite its cleanup onto a foreign frame pointer.
+/// `call_site_ids` — the throwing-site node ids collected from THIS
+/// function's own body (`drop_insertion::collect_throwing_site_ids`, the
+/// exact predicate `stamp_throwing_calls` keys by) — scopes the sweep to
+/// entries that can only ever belong to this function.
+///
+/// Node ids that are re-keyed after this runs (the segmenter's fresh
+/// re-entry `Await`, `segments::emit_suspension`) still get the correctly
+/// rewritten statements, since re-keying only moves the already-rewritten
+/// `Vec<HirStmt>` to its new key.
+pub(super) fn rewrite_unwind_cleanups(
+    program: &mut HirProgram,
+    layout: &FrameLayout,
+    ids: &mut NodeIdAllocator,
+    span: Span,
+    call_site_ids: &HashSet<HirNodeId>,
+) {
+    let mut rw = RefRewriter {
+        layout,
+        ids,
+        current_span: span,
+    };
+    for (call_id, stmts) in program.call_site_unwind_cleanups.iter_mut() {
+        if !call_site_ids.contains(call_id) {
+            continue;
+        }
+        for stmt in stmts.iter_mut() {
+            rw.visit_stmt(stmt);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -318,5 +378,86 @@ mod tests {
             panic!("the stored value must be the state literal");
         };
         assert_eq!(v, ASYNC_STATE_DONE, "the DONE state is written verbatim");
+    }
+
+    /// A minimal async fn with one local (`LocalId(0)`), plus its
+    /// synthesised frame layout — for `rewrite_unwind_cleanups`'s tests.
+    fn async_frame_with_one_local() -> (HirProgram, FrameLayout) {
+        let mut p = HirProgram::new();
+        p.push_function(HirFunction {
+            name: "f".to_string(),
+            is_async: true,
+            locals: vec![axle_hir::HirLocal {
+                id: axle_hir::LocalId::new(0),
+                name: "r".to_string(),
+                ty: HirType::I32,
+                span: sp(),
+                ..Default::default()
+            }],
+            body: HirBlock::new(Vec::new(), sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        let layout = build_for(&mut p, 0, sp());
+        (p, layout)
+    }
+
+    fn local_read_stmt(id: u32, local: axle_hir::LocalId) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(id),
+                sp(),
+                HirType::I32,
+                HirExprKind::Local(local),
+            )),
+            sp(),
+        )
+    }
+
+    /// `rewrite_unwind_cleanups` must rewrite a `Local` read inside a
+    /// stamped cleanup that belongs to THIS function's own throwing sites
+    /// (`call_site_ids`), and must NOT touch an entry outside that set —
+    /// even when it names the exact same `LocalId` value, as another
+    /// function's own (unrelated) local would (`LocalId` is scoped per
+    /// function, not globally unique, per `LocalMinter::for_function`).
+    /// Locks the cross-function-corruption guard the function documents:
+    /// without the `call_site_ids` filter, the foreign entry below would be
+    /// misread as this frame's own `LocalId(0)` and rewritten onto a frame
+    /// pointer that has nothing to do with it.
+    #[test]
+    fn test_rewrite_unwind_cleanups_scopes_to_call_site_ids() {
+        let (mut p, layout) = async_frame_with_one_local();
+        let local = axle_hir::LocalId::new(0);
+        let owned_call = HirNodeId::new(100);
+        let foreign_call = HirNodeId::new(200);
+        p.call_site_unwind_cleanups
+            .insert(owned_call, vec![local_read_stmt(1, local)]);
+        p.call_site_unwind_cleanups
+            .insert(foreign_call, vec![local_read_stmt(2, local)]);
+
+        let mut ids = NodeIdAllocator::new(1000);
+        let scope: HashSet<HirNodeId> = [owned_call].into_iter().collect();
+        rewrite_unwind_cleanups(&mut p, &layout, &mut ids, sp(), &scope);
+
+        let owned_stmt = &p.call_site_unwind_cleanups[&owned_call][0];
+        let HirStmtKind::Expression(e) = &owned_stmt.kind else {
+            panic!("expected an Expression statement");
+        };
+        assert!(
+            matches!(e.kind, HirExprKind::Field(_)),
+            "the in-scope entry's Local must become a frame-field read: {:?}",
+            e.kind
+        );
+
+        let foreign_stmt = &p.call_site_unwind_cleanups[&foreign_call][0];
+        let HirStmtKind::Expression(e) = &foreign_stmt.kind else {
+            panic!("expected an Expression statement");
+        };
+        assert!(
+            matches!(e.kind, HirExprKind::Local(id) if id == local),
+            "an out-of-scope entry (a foreign function's own LocalId(0)) \
+             must be left untouched: {:?}",
+            e.kind
+        );
     }
 }

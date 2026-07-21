@@ -18,12 +18,13 @@ build:linux-x64:
     # Stable key — one reused volume, not one per Cargo.lock (which minted
     # a fresh multi-GB volume every release, never evicted). cargo
     # reconciles the restored `target/` against the current Cargo.lock.
+    # Dependency sources only — `target/` is not cached (it grows unbounded
+    # under a static key; the sccache below is the bounded compile cache).
     - key: linux-x64
       paths:
         - .cargo/registry/index
         - .cargo/registry/cache
         - .cargo/git/db
-        - target/
       policy: pull-push
     # Reuse the workspace-wide sccache populated by test:clippy /
     # test:unit. Release-mode `.o` keyed differently from debug, so

@@ -94,9 +94,12 @@ variables:
       - crates/axle_fuzz/artifacts/
     expire_in: 30 days
   # Hard backstop in case libfuzzer mis-counts its own budget or the
-  # corpus seed grows too large; tuned to ~3× FUZZ_MAX_TOTAL_TIME +
-  # nightly install overhead on a cold cache.
-  timeout: 20 minutes
+  # corpus seed grows too large. Budget = the coverage-instrumented
+  # workspace build (~15 min on a cold sccache) + the nightly/cargo-fuzz
+  # install fallback + FUZZ_MAX_TOTAL_TIME (180s) + margin. A 20-minute
+  # cap left no room past the build, so libfuzzer was killed mid-run
+  # (exit 72) before its own time budget elapsed.
+  timeout: 35 minutes
 
 fuzz:lexer:
   extends: .fuzz-base

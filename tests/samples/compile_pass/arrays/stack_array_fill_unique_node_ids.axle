@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// A small side-effect-free `i32[N](v)` constructor routes through the
+// stack `HirExprKind::ArrayInit` path, which materialises the N fill
+// elements at HIR-build time. Each element must own a fresh node-id
+// range: a bare clone repeated N times would alias one HirNodeId across
+// all 64 elements (I-SEMA-5), which the corpus HIR well-formedness oracle
+// and `fuzz_sema` reject. The pre-fill with a non-zero constant then a
+// `for i { arr[i] = 0 }` memset loop, followed by a verification loop,
+// keeps the program's runtime result observable (exit 0 iff every byte
+// really is zero after the fill).
+fn main() : i32 {
+    let arr : i32[64] = i32[64](42); // pre-fill non-zero
+    for (i of 0..64) {
+        arr[i] = 0;
+    }
+    for (i of 0..64) {
+        if (arr[i] != 0) { return 1; }
+    }
+    return 0;
+}

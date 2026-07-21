@@ -159,7 +159,13 @@ pub(super) fn emit_hir(
             let bytes = prof.time(CODEGEN, 0, || {
                 make_compiler(path, opts).compile_hir_to_bitcode(hir)
             });
-            consume_codegen(bytes, sources, |bytes| write_artifact(output, bytes))
+            // Strip inkwell's trailing nul terminator so the `.bc` file is a
+            // clean bitcode stream a strict reader (llvm-dis, `clang -flto`)
+            // accepts — the in-memory blobs keep the nul for inkwell's own
+            // round-trip.
+            consume_codegen(bytes, sources, |bytes| {
+                write_artifact(output, axle_codegen::bitcode_bytes_for_file(&bytes))
+            })
         }
         EmitKind::Hir => write_artifact(output, axle_sema::pretty::pretty_hir(hir)),
         EmitKind::Asm => {

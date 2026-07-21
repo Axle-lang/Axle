@@ -18,7 +18,7 @@ use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirTypeDef, LocalId, TypeId,
+    HirTypeDef, LocalId, MethodId, TypeId,
 };
 use std::collections::HashSet;
 
@@ -116,6 +116,52 @@ pub(super) fn collect_explicit_freed(body: &HirBlock) -> HashSet<LocalId> {
     v.freed
 }
 
+/// Collect every handle-class local whose own `close` teardown method is
+/// invoked explicitly in the body (`h.close()`). Such a call already hands
+/// back the handle's single `i64` registry slot, so registering a scope-exit
+/// `CloseStdlibHandle` for the same local double-releases it (`handles::release`
+/// reconstructs a `Box` — a double-free / SIGSEGV, not a silent no-op). The
+/// declaration gate already skips a `moved_out` / `explicit_freed` handle for
+/// exactly this reason; this is the method-call teardown shape that gate could
+/// not see (`collect_explicit_freed` only recognises `HirStmtKind::Free`).
+/// `handle_teardown_methods` is the `(class, method)` identity of each handle
+/// class's `close`, resolved once in `run` from `stdlib_handle_teardowns`.
+pub(super) fn collect_explicit_handle_closes(
+    body: &HirBlock,
+    handle_teardown_methods: &HashSet<(TypeId, MethodId)>,
+) -> HashSet<LocalId> {
+    let mut v = ExplicitHandleCloseCollector {
+        teardowns: handle_teardown_methods,
+        closed: HashSet::new(),
+    };
+    v.visit_block(body);
+    v.closed
+}
+
+struct ExplicitHandleCloseCollector<'a> {
+    teardowns: &'a HashSet<(TypeId, MethodId)>,
+    closed: HashSet<LocalId>,
+}
+
+impl HirVisit for ExplicitHandleCloseCollector<'_> {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        // A handle method call carries its receiver as the first argument
+        // (`h.close()` → `Method{class, method}` with `args = [Local(h)]`).
+        if let HirExprKind::Call(c) = &expr.kind {
+            if let HirCallTarget::Method { class, method } = c.target {
+                if self.teardowns.contains(&(class, method)) {
+                    if let Some(recv) = c.args.first() {
+                        if let HirExprKind::Local(id) = recv.kind {
+                            self.closed.insert(id);
+                        }
+                    }
+                }
+            }
+        }
+        walk_hir_expr(self, expr);
+    }
+}
+
 struct ExitEscapeCollector<'a> {
     locals: HashSet<LocalId>,
     facts: &'a OwnershipFacts,
@@ -192,12 +238,22 @@ impl HirVisit for MovedOutCollector<'_> {
     fn visit_expr_post(&mut self, expr: &HirExpr) {
         match &expr.kind {
             HirExprKind::Call(c) => {
-                // An argument is moved only when the callee keeps it (an
-                // `own` param); a borrowed param / method receiver does not
-                // move it. The resolution is shared with the escape passes.
+                // Moved when the callee keeps the argument past the call: a
+                // sync `own` param, or ANY param of an `async` callee (captured
+                // by value into the coroutine frame the `Future` owns, past the
+                // dispatch — the reading the escape pass takes via
+                // `retains_arg_async`, which drop_insertion must not diverge
+                // from). A strong-refcounted argument is co-owned, not moved
+                // (rides `refcount_balance`'s inc-per-alias, like the `EnumCtor`
+                // payload below), so only a sync `own` move consumes it.
                 for (i, a) in c.args.iter().enumerate() {
                     if let HirExprKind::Local(id) = a.kind {
-                        if self.facts.retains_arg(&c.target, i) {
+                        let moved = if a.ty.is_strong_refcounted() {
+                            self.facts.retains_arg(&c.target, i)
+                        } else {
+                            self.facts.retains_arg_async(&c.target, i)
+                        };
+                        if moved {
                             self.moved.insert(id);
                         }
                     }
@@ -215,10 +271,21 @@ impl HirVisit for MovedOutCollector<'_> {
             // `EnumCtor` payload args), so the enum owns it; a scope-exit
             // free of the source local too would double-free that object /
             // string. Mirrors the `own`-arg and store-into-place moves.
+            //
+            // Exception — a strong-refcounted (`Shared` / `Nullable<Shared>`)
+            // payload is CO-OWNED, not moved: `refcount_balance` raises a
+            // `RefcountInc` at this `EnumCtor` and the source keeps its own
+            // scope-exit `RefcountDec`, balanced one-for-one against the enum's
+            // `DropEnumPayload` dec (the same inc-per-alias policy as a field /
+            // array-slot store). Marking it moved here would suppress the
+            // source dec and leak the block. Every other payload (owning
+            // object, `string`, dynamic array, `Weak`) stays a genuine move.
             HirExprKind::EnumCtor { payload, .. } => {
                 for arg in payload {
                     if let HirExprKind::Local(id) = arg.kind {
-                        self.moved.insert(id);
+                        if !arg.ty.is_strong_refcounted() {
+                            self.moved.insert(id);
+                        }
                     }
                 }
             }

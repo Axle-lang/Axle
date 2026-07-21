@@ -26,11 +26,11 @@ use super::scan::{bound_is_invariant, commit_hoist, scan_body};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{
     ArithOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirWhileStmt,
-    IncDecOp, LocalId,
+    IncDecOp, LocalId, NodeIdAllocator,
 };
 
 /// Try to hoist each counted `while` in a statement sequence.
-pub(super) fn hoist_while_seq(stmts: &mut [HirStmt]) {
+pub(super) fn hoist_while_seq(stmts: &mut [HirStmt], ids: &mut NodeIdAllocator) {
     for idx in 1..stmts.len() {
         // The init must be the immediately-preceding statement.
         let Some(i) = nonneg_literal_init(&stmts[idx - 1]) else {
@@ -52,7 +52,7 @@ pub(super) fn hoist_while_seq(stmts: &mut [HirStmt]) {
         if facts.has_call || !bound_is_invariant(&bound, &facts.mutated) {
             continue;
         }
-        w.bounds_prechecks = commit_hoist(i, facts, &bound, &mut w.body);
+        w.bounds_prechecks = commit_hoist(i, facts, &bound, &mut w.body, ids);
     }
 }
 

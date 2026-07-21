@@ -421,6 +421,17 @@ pub struct HirCatchClause {
     /// resume across a suspension would not preserve.
     #[serde(default)]
     pub frame_field: Option<u32>,
+    /// `true` when sema proved the caught exception pointer does **not**
+    /// escape the handler — the binding is only read to reach its fields
+    /// (`e.message`) and is never aliased into storage that outlives the
+    /// catch, so the handler is the caught object's single owner and
+    /// codegen frees it at the handler's normal-completion edge
+    /// (`hir_codegen::exceptions::dispatch`). `false` (the conservative
+    /// default) leaves the object unfreed — a leak, but never a dangling
+    /// alias — when the binding may escape or the fact was not analysed.
+    /// Stamped by `hir_builder`'s try/catch lowering.
+    #[serde(default)]
+    pub binding_owned: bool,
 }
 
 /// One resource binding inside a `try(…) { … }`.

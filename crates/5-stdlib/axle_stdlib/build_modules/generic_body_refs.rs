@@ -309,6 +309,7 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
             | S::ReclaimSlot { .. }
             | S::StringFree(_)
             | S::MutexDestroy(_)
+            | S::CloseStdlibHandle { .. }
             | S::DropArray { .. }
             // Inserted only at instantiation; a template body never carries it.
             | S::DropClosureEnv { .. }

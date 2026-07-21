@@ -15,4 +15,5 @@ pub mod span_index;
 
 pub use local_collect::{
     collect_binding_writes, collect_local_reads, collect_local_writes, record_binding_write,
+    value_escapes_block,
 };

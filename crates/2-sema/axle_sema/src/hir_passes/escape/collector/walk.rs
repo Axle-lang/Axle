@@ -78,6 +78,7 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }

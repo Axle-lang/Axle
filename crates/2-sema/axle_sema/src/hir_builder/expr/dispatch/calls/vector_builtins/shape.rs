@@ -85,26 +85,36 @@ pub(super) fn check_integer_index_arg(
     true
 }
 
-/// Validate the `indices` argument of `Tx<L>.shuffle(v, indices)`.
-/// Returns `true` only when the mask is admissible; a `false` result
-/// gates HIR construction so an out-of-range or non-constant mask never
-/// reaches the `shufflevector` in codegen, whose mask is required to be
-/// a compile-time constant.
+/// Validate the `indices` argument of `Tx<L>.shuffle(v, indices)` and
+/// fold it to the constant lane values the mask needs.
+///
+/// Returns `Some(values)` (one per lane, in order) only when the mask is
+/// admissible; `None` means a diagnostic was already emitted and the
+/// caller must recover with an `Error` node. `values` is what the caller
+/// re-wraps into a `VectorBuiltin { op: LiteralConstruct }` mask so
+/// codegen's `lower_shuffle` receives a genuine `<lanes x i32>` constant
+/// instead of the raw source array (LLVM's `shufflevector` mask operand
+/// must itself be a constant vector — see `axle_codegen::vector_builtins::blend`).
 ///
 /// Two-stage check:
 /// 1. Surface type: must be `i32[lanes]` (a static array of the correct
 ///    length). Any other type is rejected with E0716.
-/// 2. Value range: when the argument is an `ArrayInit` literal, each
-///    element is const-folded via `int_eval::try_eval`; a value outside
-///    `[0, 2 * lanes)` is rejected with E0716, and an element that does
-///    not const-fold is rejected as non-constant (E0716) — a
-///    `shufflevector` mask is fixed at compile time.
+/// 2. Constant-ness + range: the argument must be an inline `ArrayInit`
+///    literal — a variable mask (`let idx = [..]; v.shuffle(idx)`) is
+///    rejected with E0716 (`vector_shuffle_index_not_const`) since
+///    proving a `let`-bound array constant would require following its
+///    initializer through reassignment, which sema does not track for
+///    arrays. Each literal element is const-folded via
+///    `int_eval::try_eval`; a value outside `[0, lanes)` is rejected
+///    with E0716 (`vector_shuffle_index_out_of_range`), and a
+///    non-const-foldable element is rejected the same way
+///    (`vector_shuffle_index_not_const`).
 pub(super) fn check_shuffle_indices_arg(
     ctx: &mut LowerCtx,
     arg: &HirExpr,
     shape: VectorShape,
     span: Span,
-) -> bool {
+) -> Option<Vec<i64>> {
     let type_ok = matches!(
         &arg.ty,
         HirType::Array {
@@ -121,38 +131,51 @@ pub(super) fn check_shuffle_indices_arg(
             &ctx.pretty_type(&arg.ty),
             span,
         ));
-        return false;
+        return None;
     }
-    // Type is correct: every element must const-fold to an in-range value.
+    // The mask must be an inline array literal: only that shape lets us
+    // const-fold every lane here and materialise the constant vector
+    // codegen's `shufflevector` requires. A variable of the right array
+    // type reaches here as any other `HirExprKind` (`Local`, a field
+    // access, …) — reject it with the same "must be constant" diagnostic
+    // used for a non-foldable literal element.
+    let Some(elems) = (match &arg.kind {
+        HirExprKind::ArrayInit(elems) => Some(elems),
+        _ => None,
+    }) else {
+        ctx.err(SemanticError::vector_shuffle_index_not_const(
+            &shape.name(),
+            span,
+        ));
+        return None;
+    };
+    // `lower_shuffle` emits `shufflevector(v, undef, mask)` — a mono-vector
+    // lane permute, so the only sound indices are `v`'s own lanes `[0, lanes)`.
+    // An index in `[lanes, 2*lanes)` would select the `undef` second operand
+    // and silently yield a poison lane.
+    let valid_hi = shape.lanes as i64;
     let mut all_ok = true;
-    if let HirExprKind::ArrayInit(elems) = &arg.kind {
-        let valid_hi = 2 * shape.lanes as i64;
-        for elem in elems {
-            match int_eval::try_eval(elem) {
-                Some(v) if v < 0 || v >= valid_hi => {
-                    ctx.err(SemanticError::vector_shuffle_index_out_of_range(
-                        &shape.name(),
-                        v,
-                        shape.lanes,
-                        span,
-                    ));
-                    all_ok = false;
-                }
-                Some(_) => {}
-                None => {
-                    ctx.err(SemanticError::vector_shuffle_index_not_const(
-                        &shape.name(),
-                        span,
-                    ));
-                    all_ok = false;
-                }
+    let mut values = Vec::with_capacity(elems.len());
+    for elem in elems {
+        match int_eval::try_eval(elem) {
+            Some(v) if v < 0 || v >= valid_hi => {
+                ctx.err(SemanticError::vector_shuffle_index_out_of_range(
+                    &shape.name(),
+                    v,
+                    shape.lanes,
+                    span,
+                ));
+                all_ok = false;
+            }
+            Some(v) => values.push(v),
+            None => {
+                ctx.err(SemanticError::vector_shuffle_index_not_const(
+                    &shape.name(),
+                    span,
+                ));
+                all_ok = false;
             }
         }
     }
-    // A non-`ArrayInit` mask (a variable `i32[lanes]`) currently skips the
-    // element-value / const-ness validation above. Closing that soundly
-    // requires const-evaluating the variable's known value (a blanket
-    // rejection over-rejects a const-initialised local that codegen does
-    // handle) — tracked as a residual in `.claude/roadmap/remaining.md`.
-    all_ok
+    all_ok.then_some(values)
 }

@@ -32,11 +32,12 @@
 # dependency change.
 .workspace-cache-key: &workspace-cache-key
   key: workspace
+  # Dependency sources only — `target/` is not cached (it grows unbounded under
+  # a static key; the content-addressed sccache is the bounded compile cache).
   paths:
     - .cargo/registry/index
     - .cargo/registry/cache
     - .cargo/git/db
-    - target/
 
 # Same shape as the top-level `.sccache-cache` anchor. Re-declared
 # here because YAML anchors don't cross `include:` boundaries.

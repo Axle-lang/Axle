@@ -38,7 +38,8 @@ optimization/
     ├── assume.rs            # @llvm.assume(i1 cond)
     ├── fast_math.rs         # nnan/ninf/nsz/arcp/contract/afn/reassoc flags
     ├── lifetime.rs          # @llvm.lifetime.{start,end}
-    └── memcpy_inline.rs     # @llvm.memcpy.inline for small const-size copies (≤ 64 B)
+    ├── memcpy_inline.rs     # @llvm.memcpy.inline for small const-size copies (≤ 64 B)
+    └── memset_inline.rs     # @llvm.memset.inline for small const-size fills
 ```
 
 Rule of thumb:
@@ -122,9 +123,8 @@ cannot inline them by default: `axle_shared_free`, `axle_shared_downgrade`,
 `axle_weak_upgrade` (the `Shared<T>`/`Weak<T>` lifecycle, minus one
 deliberate exception below), `axle_string_free` (every owned-`string` drop),
 `axle_string_byte_len` (the O(1) length-header read every `HashMap<string>`
-probe issues), `axle_string_byte_at` (the bounds-checked byte read behind
-`String.byteAt`), and `axle_string_char_count_prefix` (the UTF-8 codepoint
-scan behind the `String.length` property). (The *hottest*
+probe issues), and `axle_string_byte_at` (the bounds-checked byte read behind
+`String.byteAt`). (The *hottest*
 primitives don't need this — `RefcountInc`/`Dec` and `ArenaAlloc` are already
 lowered inline as IR by `hir_codegen/alloc/{refcount,arena_inline}.rs` — and
 the stdlib collections inline through the merged `STDLIB_BITCODE`;
@@ -132,7 +132,7 @@ measurement picks the targets, not principle.)
 
 For each such leaf, `axle_runtime`'s `build.rs` compiles a **self-contained**
 module (`src/mem/shared_obj.rs`,
-`src/ffi/marshal/{string_free,string_len,byte_at,char_count}.rs`)
+`src/ffi/marshal/{string_free,string_len,byte_at}.rs`)
 to **textual** LLVM IR (textual because inkwell's `parseIR` rejects rustc's
 *bitcode* encoding even at a matching LLVM version), and generates the
 `RUNTIME_NATIVE_IR: &[(&str, &[u8])]` array (`src/lib.rs` `include!`s it)

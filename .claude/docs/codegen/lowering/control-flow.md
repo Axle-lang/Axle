@@ -118,8 +118,8 @@ rest:
 
 ## `termination` / `exit`
 
-- `termination.rs` — emits `unreachable` / `ret void` / `ret value` per
-  context (centralised helper). It also owns
+- `termination.rs` — the block-termination probes (`branch_if_live` —
+  a guarded fall-through `br` — and `current_function()`). It owns
   `current_block_is_terminated()` — the kernel `FnBuilder`'s
   insert-block terminator probe, read through `cg.ir()` — the guard
   every exit / cleanup site checks before emitting more IR.
@@ -128,7 +128,10 @@ rest:
   post-call check, the defer flush, the finally emission, and the
   function-exit chain bail rather than append an instruction past the
   block's terminator.
-- `exit.rs` — emits the `__main` wrapper that calls `main` and returns the exit code to the OS
+- `exit.rs` — the canonical function-exit chain (`emit_function_exit`):
+  active `finally` bodies → defer flush → `synchronized` unlocks → owned-FFI-string
+  frees → arena rewind → alloca-lifetime close → terminator. For `main` the
+  terminator is `__axle_exit(code)` (bypassing the C-runtime exit sequence), not a `ret`.
 
 ## See also
 

@@ -227,4 +227,54 @@ mod tests {
         );
         module.verify().unwrap();
     }
+
+    /// The variadic `axle_string_concat_n` allocator must earn the same
+    /// producer attributes as its binary sibling `__stringConcat`: its
+    /// declaration carries a return-position `noalias` (a fresh, distinct
+    /// buffer per call). Checkable in the printed IR on the `declare` line —
+    /// before the `runtime_attrs` catalog row for `STRING_CONCAT_N` existed,
+    /// the declaration carried no attributes at all and this assertion failed,
+    /// so a wide interpolation was pessimised harder than a 2-part `a + b`.
+    #[test]
+    fn wide_string_concat_declaration_carries_return_noalias() {
+        use axle_common::abi::symbol;
+
+        let ctx = Context::create();
+        let concat = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::StringConcat {
+                parts: vec![
+                    str_literal(0),
+                    str_literal(1),
+                    str_literal(2),
+                    str_literal(3),
+                ],
+            },
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::String,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(concat)),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.strings = vec!["a".into(), "b".into(), "c".into(), "d".into()];
+        hir.push_function(f);
+
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains(&format!("noalias ptr @{}", symbol::STRING_CONCAT_N)),
+            "the variadic concat declaration must carry return `noalias`; IR was:\n{ir}"
+        );
+        module.verify().unwrap();
+    }
 }

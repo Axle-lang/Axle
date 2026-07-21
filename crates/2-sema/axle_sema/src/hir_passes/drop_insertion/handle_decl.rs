@@ -128,6 +128,46 @@ impl Walker<'_> {
                 return;
             }
         }
+        // A stdlib handle-class local (`HirType::User(id)`, `id` a key of
+        // `handle_teardowns`) is a shared scalar `i64` registry index. A
+        // `let m2 = m` copies the handle, so two locals name one registry
+        // slot; a naive per-local `close` releases it twice
+        // (`handles::release` reconstructs a `Box` — a double-free / SIGSEGV,
+        // never a silent no-op). Collapse it like a `Weak<T>` slot, keyed on
+        // the backing local via `peel_to_local` + `owned_handle_locals`, so
+        // the handle is `close`d exactly once:
+        //   - a bare `let m2 = m` re-bind of an already-owned handle, or
+        //   - a projection `let m2 = obj.handleField` reading a
+        //     container-owned handle,
+        // registers NO second teardown. Plus the `moved_out` / `explicit_freed`
+        // skips: a handle passed to an `own` param / stored / returned
+        // surrenders ownership to its new holder, so a scope-exit `close` here
+        // too could double-release it — leave it to the new owner (a leak at
+        // worst, the memory-safe direction). Only handle classes that declare
+        // a `close` teardown are tracked; the rest are never auto-closed.
+        if let HirType::User(handle_id) = &decl.ty {
+            if self.handle_teardowns.contains_key(handle_id) {
+                let init = decl.init.as_ref();
+                let is_alias = init
+                    .and_then(peel_to_local)
+                    .is_some_and(|src| self.owned_handle_locals.contains(&src))
+                    || init.is_some_and(init_reads_projection);
+                let moved_or_freed = self.moved_out.contains(&decl.local)
+                    || self.explicit_freed.contains(&decl.local);
+                if !is_alias && !moved_or_freed {
+                    self.owned_handle_locals.insert(decl.local);
+                    self.register_cleanup(decl.local);
+                } else if !moved_or_freed {
+                    // Any alias (a bare re-bind OR a container-field
+                    // projection) claims the slot WITHOUT a teardown, so a
+                    // deeper `let m3 = m2` chain collapses onto it too — the
+                    // handle is `close`d exactly once however long the chain.
+                    self.owned_handle_locals.insert(decl.local);
+                }
+                out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+                return;
+            }
+        }
         // A `HeapShared<T>` and a `Nullable<Shared<T>>` (the value
         // `Weak.upgrade` recovers) each need a null-safe strong refcount
         // dec, balanced one-for-one by `refcount_balance`'s `RefcountInc`
@@ -305,6 +345,30 @@ impl Walker<'_> {
             // return-referenced skip fires at the `Return` site. The
             // fresh-return gate excludes a returned alias (`return this`),
             // so this never double-frees.
+            let skip =
+                self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
+            if !skip {
+                self.register_cleanup(decl.local);
+            }
+        } else if self.is_async
+            && decl
+                .init
+                .as_ref()
+                .is_some_and(|init| matches!(init.kind, HirExprKind::HeapAlloc(_)))
+        {
+            // A bare `new T()` that stayed `HeapAlloc`. Outside an async
+            // body that shape means "escaped" (escape's
+            // `promote_stack_allocations` always runs there, so a
+            // non-escaping `new T()` would already have become a
+            // `StackAlloc` and taken the `stack_alloc_class_with_dtor`
+            // branch above). `promote_stack_allocations` skips an
+            // `is_async` body wholesale — a promotion would die at every
+            // suspend-return — so a `HeapAlloc` here carries no such
+            // proof: this scope may still be its sole owner. Registering
+            // the same scope-exit release a non-async factory-return local
+            // gets closes the leak measured on every path of an `async fn`
+            // (nominal completion and the post-await unwind edge alike),
+            // via the ordinary `moved_out` / `explicit_freed` skips.
             let skip =
                 self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
             if !skip {

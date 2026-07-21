@@ -103,6 +103,12 @@ impl Compiler {
         // verifies through the same shared helper directly.
         super::pipeline::verify_module(&module)?;
         blob.run_passes(&module, blob.pass_target_machine()?.as_ref())?;
+        // `as_slice()` includes inkwell's trailing nul terminator — that is
+        // the byte layout `MemoryBuffer::create_from_memory_range` expects
+        // back (it strips the nul via `len - 1`). Keep it: these bytes are
+        // fed straight back into inkwell (stdlib fold, `merge_bitcodes`).
+        // The strict-reader trim (for a `--emit=bitcode` file) happens at the
+        // CLI write boundary, not here.
         Ok(module.write_bitcode_to_memory().as_slice().to_vec())
     }
 

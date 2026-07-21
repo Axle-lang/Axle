@@ -67,13 +67,16 @@ pub fn detect() -> CpuLevel {
     // without probing. SSE3 (ECX bit 0) ships everywhere since Prescott
     // and is not gated separately.
     // SAFETY: cpuid leaf 1 is universally supported on x86_64.
-    let leaf1 = __cpuid(1);
+    let leaf1 = unsafe { __cpuid(1) };
     if leaf1.ecx & V2_MASK != V2_MASK {
         return CpuLevel::Baseline;
     }
 
     let has_avx_and_fma = (leaf1.ecx & (ECX_AVX | ECX_FMA)) == (ECX_AVX | ECX_FMA);
-    let leaf7 = __cpuid(7);
+    // SAFETY: cpuid leaf 7 (sub-leaf 0) is supported on every x86_64 that
+    // reports leaf 1 above — always the case here (this line is reached only
+    // past the leaf-1 read).
+    let leaf7 = unsafe { __cpuid(7) };
     let v3_ebx_mask = EBX_AVX2 | EBX_BMI1 | EBX_BMI2;
     if !has_avx_and_fma || leaf7.ebx & v3_ebx_mask != v3_ebx_mask {
         return CpuLevel::V2;

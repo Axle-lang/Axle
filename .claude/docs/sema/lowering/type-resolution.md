@@ -22,8 +22,7 @@ exit.
 1. Check local scope env (locals, params)
 2. Else, check `IdTable` (top-level types / fns)
 3. Else, check builtin classes via [`stdlib-class-synthesis.md`](stdlib-class-synthesis.md)
-4. Else, emit `E0014` — except in stdlib context, where an unresolved `Named { "X" }` is tolerated and lowered to `Unit` so stdlib template bitcode still emits. Once user-defined generics monomorphise per call site, this fallback collapses into a hard `E0014` and the proper `HirType::TypeParam` carries the binding.
-
+4. Else, emit `E0014` — except in stdlib context, where an unresolved `Named { "X" }` is tolerated and lowered to `Unit` so stdlib template bitcode still emits.
 ## Method-call dispatch & overload resolution
 
 `hir_builder/expr/dispatch/calls/{method,resolution}.rs` — lowers
@@ -70,7 +69,8 @@ overload accepts the args the caller falls back to the name-only
 `hir_builder/types/` is a stateless resolver — `resolve(ctx, ty)` walks
 each `AxleType` to its `HirType` with no per-type cache. The one
 memoization is `LowerCtx::generic_instances`, a
-`HashMap<(template_id, mono_dims), TypeId>` that collapses repeated
+`HashMap<(TypeId, String), TypeId>` keyed on the template id and the
+concrete type-argument identity, that collapses repeated
 generic instantiations (`ArrayList<i32>` referenced twice resolves to a
 single instantiated `TypeId`) — see
 [`stdlib-class-synthesis.md`](stdlib-class-synthesis.md). It survives the

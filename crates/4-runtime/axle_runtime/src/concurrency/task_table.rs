@@ -1,11 +1,14 @@
 //! The async task registry + its scheduling indices, behind one lock.
 //!
-//! The event loop must answer three questions every round — *which
-//! coroutines are runnable*, *which IO futures need attempting*, *when is
-//! the nearest timer*. A server built on awaited recursion holds many
-//! suspended machines at once, so each answer must cost O(active), not
-//! O(total registered handles). [`TaskTable`] keeps the `HashMap` plus a
-//! secondary index per question so none of them scans the whole table.
+//! The event loop must answer two questions from this table every round —
+//! *which coroutines are runnable* and *when is the nearest timer*. A server
+//! built on awaited recursion holds many suspended machines at once, so each
+//! answer must cost O(active), not O(total registered handles). [`TaskTable`]
+//! keeps the `HashMap` plus a secondary index per question so neither scans
+//! the whole table. (IO readiness — *which fds fired* — is answered out of
+//! band by the OS event queue in [`crate::io_poller`], not by a table index:
+//! a pending IO's `Io` entry simply waits in the map until the reactor takes
+//! it by the handle the poller reports ready.)
 //!
 //! ## Safety model — over-complete, validated on use
 //!
@@ -14,11 +17,10 @@
 //! map and skips anything that no longer matches, so a stale entry only
 //! costs a wasted check, never a crash or a wrong resume. What the indices
 //! must never do is **miss** a live entry — a runnable coroutine absent
-//! from `runnable`, or a pending IO absent from `io_ids`, would hang. So
-//! the maintenance rule is one-directional: *push on every transition that
-//! could make something live; never rely on precise removal.* This makes
-//! the structure robust against the drift that a precise dual-bookkeeping
-//! scheme would risk.
+//! from `runnable` would hang. So the maintenance rule is one-directional:
+//! *push on every transition that could make something live; never rely on
+//! precise removal.* This makes the structure robust against the drift that
+//! a precise dual-bookkeeping scheme would risk.
 //!
 //! Reads (`get`, `len`, `iter`, …) go through `Deref` to the inner map so
 //! call sites are unchanged; only the mutating + draining operations are
@@ -68,9 +70,10 @@ pub(crate) enum TaskEntry {
     /// the deadline passes; the event loop parks until the nearest one when
     /// idle.
     Timer { deadline: Instant },
-    /// Readiness-driven IO future (non-blocking socket op). The event loop
-    /// attempts it every round and `poll(2)`s its fd while parked. Built by
-    /// the stdlib's async natives through [`crate::coro::register_io`].
+    /// Readiness-driven IO future (non-blocking socket op). Its fd is armed on
+    /// the OS event queue ([`crate::io_poller`]); the event loop attempts it
+    /// only when the poller reports that fd ready. Built by the stdlib's async
+    /// natives through [`crate::coro::register_io`].
     Io(Box<dyn crate::coro::IoPollable>),
     /// Blocking work offloaded onto the runtime's bounded worker pool (file
     /// reads, DNS, HTTP — the libuv-style pool side). Unlike a user
@@ -133,9 +136,6 @@ pub(crate) struct TaskTable {
     /// Coroutine handles that may be ready to resume. Over-complete:
     /// `take_runnable_tasks` validates each against the map.
     runnable: VecDeque<i64>,
-    /// Handles inserted as `Io`. Over-complete: an entry that has since
-    /// transitioned or been consumed lingers until `drain_io` filters it.
-    io_ids: Vec<i64>,
     /// Pending timer deadlines → the handles waiting on them. Over-complete
     /// (a consumed timer's deadline may linger → at worst one early poll
     /// wake-up). Sorted, so the nearest is `keys().next()`.
@@ -166,10 +166,23 @@ impl TaskTable {
         self.runnable.push_back(handle);
     }
 
-    /// Register a pending IO future.
+    /// Register a pending IO future. Its fd is armed on the
+    /// [`crate::io_poller`] by the caller (`register_io` / the reactor's
+    /// re-arm), which is what the driver's park waits on.
     pub(crate) fn insert_io(&mut self, handle: i64, io: Box<dyn crate::coro::IoPollable>) {
         self.map.insert(handle, TaskEntry::Io(io));
-        self.io_ids.push(handle);
+    }
+
+    /// Take the pending IO future `handle` out of the table for a lock-free
+    /// attempt (a non-`Io` or absent entry yields `None`). The reactor
+    /// reinserts it via [`insert_settled`] once attempted.
+    pub(crate) fn remove_io(&mut self, handle: i64) -> Option<Box<dyn crate::coro::IoPollable>> {
+        if matches!(self.map.get(&handle), Some(TaskEntry::Io(_))) {
+            if let Some(TaskEntry::Io(io)) = self.map.remove(&handle) {
+                return Some(io);
+            }
+        }
+        None
     }
 
     /// Register a timer future awaited at `deadline`.
@@ -283,21 +296,6 @@ impl TaskTable {
             .collect()
     }
 
-    /// Drain the pending IO handles, removing each from the map for its
-    /// lock-free attempt. Stale ids (already gone) are skipped. Pending
-    /// ones are re-registered by the caller via [`insert_settled`] in a
-    /// single subsequent lock acquisition.
-    pub(crate) fn drain_io(&mut self) -> Vec<(i64, Box<dyn crate::coro::IoPollable>)> {
-        // Single-pass: drain io_ids + remove from map in one iterator.
-        std::mem::take(&mut self.io_ids)
-            .into_iter()
-            .filter_map(|id| match self.map.remove(&id) {
-                Some(TaskEntry::Io(io)) => Some((id, io)),
-                _ => None,
-            })
-            .collect()
-    }
-
     /// The nearest live timer deadline, dropping any whose handle has
     /// already been consumed (the lingering-deadline case).
     pub(crate) fn nearest_timer(&mut self) -> Option<Instant> {
@@ -313,18 +311,6 @@ impl TaskTable {
             if !handles.is_empty() {
                 self.timers.insert(deadline, handles);
                 return Some(deadline);
-            }
-        }
-    }
-
-    /// Run `f` on every live pending-IO entry (for the park interest set),
-    /// passing each one's handle alongside it so a caller can correlate a
-    /// readiness result back to the right handle (see
-    /// `coro_scheduler::pending_io_interests`).
-    pub(crate) fn for_each_io<F: FnMut(i64, &TaskEntry)>(&self, mut f: F) {
-        for &id in &self.io_ids {
-            if let Some(e @ TaskEntry::Io(_)) = self.map.get(&id) {
-                f(id, e);
             }
         }
     }

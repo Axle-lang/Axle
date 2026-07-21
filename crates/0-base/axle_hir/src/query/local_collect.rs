@@ -7,8 +7,168 @@
 //! usable by any HIR consumer.
 
 use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use crate::{HirBlock, HirExpr, HirExprKind, HirLValue, LocalId, ParamId};
+use crate::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, LocalId, ParamId};
 use std::collections::HashSet;
+
+/// Tracks whether a specific local binding escapes the block being walked.
+struct Escape {
+    binding: LocalId,
+    escapes: bool,
+}
+/// Where a read of the tracked binding sits inside one expression node.
+/// A **total, infallible** classification: [`Escape::classify`] maps every
+/// `HirExprKind` to exactly one variant and cannot panic, so the walker
+/// reasons over these four cases instead of the whole HIR surface.
+enum BoundRead<'a> {
+    /// A bare whole-value read of the binding (`binding`) — it escapes.
+    Whole,
+    /// A contained field read (`binding.f` / `binding?.f`): the receiver
+    /// is not itself an escaping read and a field access has no other
+    /// child expressions, so the walk stops here.
+    Field,
+    /// A contained element read (`binding[i]`): the receiver is contained,
+    /// but the index expression may still read the binding and is visited.
+    Indexed(&'a HirExpr),
+    /// Not a direct read of the binding — descend into the children, one
+    /// of which may read it.
+    Descend,
+}
+impl Escape {
+    fn is_binding(&self, expr: &HirExpr) -> bool {
+        matches!(&expr.kind, HirExprKind::Local(id) if *id == self.binding)
+    }
+    /// Classify `expr` against the tracked binding. Total and infallible —
+    /// enumerated with no `_`, so a new `HirExprKind` must be classified
+    /// here rather than silently defaulting (CONV-003/028).
+    fn classify<'a>(&self, expr: &'a HirExpr) -> BoundRead<'a> {
+        match &expr.kind {
+            HirExprKind::Local(id) if *id == self.binding => BoundRead::Whole,
+            HirExprKind::Field(f) | HirExprKind::SafeField(f) if self.is_binding(&f.receiver) => {
+                BoundRead::Field
+            }
+            HirExprKind::Index(ix) if self.is_binding(&ix.receiver) => {
+                BoundRead::Indexed(ix.idx.as_ref())
+            }
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ArrayLen(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::SelfExpr
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::Call(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::MallocArray(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::ArrayConcat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Error => BoundRead::Descend,
+        }
+    }
+}
+impl HirVisit for Escape {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        // `escapes` moves false → true monotonically, so continuing the
+        // walk after it is set only re-confirms it — the final value is
+        // the same with or without an early-out.
+        match self.classify(expr) {
+            BoundRead::Whole => self.escapes = true,
+            BoundRead::Field => {}
+            BoundRead::Indexed(idx) => self.visit_expr(idx),
+            BoundRead::Descend => walk_hir_expr(self, expr),
+        }
+    }
+    fn visit_capture_source(&mut self, source: &CaptureSource) {
+        // A closure / `spawn` that captures the binding can outlive the
+        // block — the plain expression walk never surfaces the captured
+        // local as a `Local` read, so this hook is where it is caught.
+        match source {
+            CaptureSource::Local(id) if *id == self.binding => self.escapes = true,
+            CaptureSource::Local(_) | CaptureSource::Param(_) | CaptureSource::SelfRecv => {}
+        }
+    }
+}
+/// Does `local` escape `block` **as a whole value** — i.e. is its pointer read
+/// anywhere the reference could outlive `block`, rather than only to reach one
+/// of its own fields/elements?
+///
+/// Conservative and sound: a read of `local` counts as an escape **unless** it
+/// is the immediate receiver of a field (`local.f`), safe-field (`local?.f`),
+/// or index (`local[i]`) access — those extract a separate value, leaving the
+/// object pointer contained. Every other occurrence — a bare read fed to a
+/// call / return / throw / store / aggregate / `&local`, or a capture into a
+/// closure / `spawn` — is treated as an escape. The walker only ever *widens*
+/// the escaping set (an unrecognised position is reached through
+/// [`walk_hir_expr`] and its bare read flagged), so the answer errs toward
+/// `true`: a false positive keeps a resource live (a benign leak), never frees
+/// one still reachable.
+///
+/// The sole consumer is the catch-binding ownership stamp
+/// (`hir_builder`'s try/catch lowering → `HirCatchClause::binding_owned`): the
+/// caught exception object may be freed at the handler's scope exit only when
+/// its binding does not escape the handler.
+pub fn value_escapes_block(block: &HirBlock, local: LocalId) -> bool {
+    let mut e = Escape {
+        binding: local,
+        escapes: false,
+    };
+    walk_hir_block(&mut e, block);
+    e.escapes
+}
 
 /// Every `LocalId` that appears as a read (a `Local(id)` expression)
 /// anywhere in `expr`'s subtree. Write targets are *not* included — a
@@ -132,5 +292,54 @@ mod tests {
     fn a_non_local_leaf_collects_nothing() {
         let lit = expr(1, HirExprKind::IntLiteral(0));
         assert!(collect_local_reads(&lit).is_empty());
+    }
+
+    fn block_with(e: HirExpr) -> HirBlock {
+        HirBlock {
+            stmts: vec![crate::HirStmt::new(
+                crate::HirStmtKind::Expression(e),
+                Span::dummy(),
+            )],
+            result: None,
+            span: Span::dummy(),
+        }
+    }
+
+    #[test]
+    fn value_escapes_block_empty_body_does_not_escape() {
+        let empty = HirBlock {
+            stmts: vec![],
+            result: None,
+            span: Span::dummy(),
+        };
+        assert!(!value_escapes_block(&empty, LocalId::new(7)));
+    }
+
+    #[test]
+    fn value_escapes_block_bare_whole_value_read_escapes() {
+        // The binding read as a whole value escapes.
+        let body = block_with(expr(1, HirExprKind::Local(LocalId::new(7))));
+        assert!(value_escapes_block(&body, LocalId::new(7)));
+    }
+
+    #[test]
+    fn value_escapes_block_field_read_of_binding_does_not_escape() {
+        // `binding.f` extracts a field value; the object pointer is contained.
+        let field = expr(
+            2,
+            HirExprKind::Field(crate::expr::HirFieldExpr::new(
+                Box::new(expr(1, HirExprKind::Local(LocalId::new(7)))),
+                0,
+                crate::ids::TypeId::new(1),
+            )),
+        );
+        let body = block_with(field);
+        assert!(!value_escapes_block(&body, LocalId::new(7)));
+    }
+
+    #[test]
+    fn value_escapes_block_unrelated_local_does_not_escape() {
+        let body = block_with(expr(1, HirExprKind::Local(LocalId::new(9))));
+        assert!(!value_escapes_block(&body, LocalId::new(7)));
     }
 }

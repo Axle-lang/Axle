@@ -77,7 +77,7 @@ sema         — type-check, async_lowering transform (async fn → state machin
   ↓           async_check gates (E0721-E0726), double-await check (E0510)
 HIR          — HirType::Task / Future, HirExprKind::Spawn / CoroCreate /
   ↓             Await / AwaitTimeout / TaskIsAlive / FutureIsDone /
-  ↓             AsyncBlock (sema-rejected stub, E0701)
+  ↓             JoinCreate (await all) / AsyncBlock (sema-rejected stub, E0701)
 codegen      — spawn thunk + axle_thread_spawn (thread world)
   ↓             axle_coro_create + resume fn (async world)
 runtime      — axle_runtime::thread, coro/, task_table, frame_pool
@@ -95,5 +95,7 @@ runtime      — axle_runtime::thread, coro/, task_table, frame_pool
 | E0724 | `spawn` of an `async fn` |
 | E0725 | Arena allocation in an `async fn` body |
 | E0726 | `async fn` with no suspension point |
+| E0728 | `await` of a non-`Future` operand |
+| E0729 | `spawn` / `await` of a result type that cannot ride the `i64` handle ABI |
 | E0719 | Wrong consumption verb across worlds (`await` on `Task<T>`, `.join()` on `Future<T>`) |
 | E0510 | Double-join / double-await (linear-use analysis) |

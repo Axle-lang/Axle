@@ -75,6 +75,19 @@ expect_gate pass check_no_burst_builder.sh \
     "${FIXTURES}/no_burst_builder/good" \
     "the unsafe GEP exception and cg.ir() calls are accepted"
 
+# check_no_into_value_panic — both the value-side (the original hazard) and
+# the type-side into_*_type() the pattern was widened to cover must be caught,
+# and the fallible expect_*/expect_*_type family must be accepted.
+expect_gate fail check_no_into_value_panic.sh \
+    "${FIXTURES}/no_into_value_panic/bad_value" \
+    "panicking into_int_value() is rejected"
+expect_gate fail check_no_into_value_panic.sh \
+    "${FIXTURES}/no_into_value_panic/bad_type" \
+    "panicking into_int_type() is rejected (the widened type-side coverage)"
+expect_gate pass check_no_into_value_panic.sh \
+    "${FIXTURES}/no_into_value_panic/good" \
+    "the fallible expect_int / expect_int_type family is accepted"
+
 echo
 echo "== watchdog self-test: ${pass} passed, ${fail} failed =="
 [[ $fail -eq 0 ]]

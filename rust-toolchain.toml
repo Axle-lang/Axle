@@ -1,3 +1,9 @@
 [toolchain]
-channel = "stable"
+# Pinned to the Rust release whose bundled LLVM matches Axle's own LLVM (21),
+# so `axle_runtime`'s LTO bitcode is version-compatible with the inkwell/lld-21
+# final link — the prerequisite for clean cross-language LTO of the runtime
+# into user code. 1.92.0 bundles LLVM 21.1.3 (vs stable's newer LLVM). Bump
+# this and the CI image's `RUST_VERSION` together, and only to a release that
+# still ships LLVM 21.
+channel = "1.92.0"
 components = ["rustfmt", "clippy"]

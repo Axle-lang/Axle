@@ -19,6 +19,9 @@ test-mirror = []
 [dependencies]
 libc.workspace = true
 parking_lot.workspace = true
+# Portable IO readiness poller (epoll/kqueue/event-ports/IOCP) behind one
+# API — the async reactor's O(ready) wait, replacing the O(n) `poll(2)` scan.
+polling.workspace = true
 # `#[axle_native]` proc-macro for the runtime's lang shims
 # (Object / Throwable / Exception methods).
 axle_stdlib_macros.workspace = true

@@ -422,6 +422,28 @@ impl HirVisit for CallIdCollector {
     }
 }
 
+/// The node ids of every throwing site in `block` that
+/// [`Walker::stamp_throwing_calls`] may have keyed in
+/// `HirProgram::call_site_unwind_cleanups` — the exact same predicate
+/// [`CallIdCollector`] applies, exposed read-only for a later pass that
+/// must scope its own rewrite of that side table to **this function's**
+/// entries alone.
+///
+/// `HirNodeId` is unique program-wide, but `LocalId` is scoped per
+/// function (each function's locals start again from 0), so a stamped
+/// cleanup statement's `Local` references are only meaningful against the
+/// function that originally owned the call site. A caller that walked
+/// the WHOLE `call_site_unwind_cleanups` table against one function's
+/// frame layout could misidentify an unrelated function's `LocalId(0)`
+/// as its own and rewrite that function's cleanup onto its own frame — a
+/// cross-function corruption. Filtering to this set first keeps the
+/// rewrite scoped to the ids that can actually appear.
+pub(crate) fn collect_throwing_site_ids(block: &HirBlock) -> HashSet<HirNodeId> {
+    let mut collector = CallIdCollector { ids: Vec::new() };
+    collector.visit_block(block);
+    collector.ids.into_iter().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -514,6 +536,21 @@ mod tests {
         assert!(c.ids.contains(&HirNodeId::new(9)));
     }
 
+    /// `collect_throwing_site_ids` — the read-only driver
+    /// `async_lowering` reuses to scope its own rewrite of
+    /// `call_site_unwind_cleanups` — must return exactly the same node ids
+    /// `CallIdCollector` finds, over a real statement/block shape (not just
+    /// a bare expression).
+    #[test]
+    fn test_collect_throwing_site_ids_matches_call_id_collector() {
+        let stmt = HirStmt::new(HirStmtKind::Expression(await_expr(4, call_expr(9))), sp());
+        let block = HirBlock::new(vec![stmt], sp());
+        let ids = collect_throwing_site_ids(&block);
+        assert_eq!(ids.len(), 2, "both the await and the nested call sites");
+        assert!(ids.contains(&HirNodeId::new(4)));
+        assert!(ids.contains(&HirNodeId::new(9)));
+    }
+
     /// An expression with no may-throw site (a bare local read, a
     /// literal) collects nothing — no spurious unwind stamp key.
     #[test]
@@ -551,6 +588,7 @@ mod tests {
         returns_owned_fresh: Vec<bool>,
         returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>>,
         unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
+        handle_teardowns: HashMap<axle_hir::TypeId, axle_hir::FunctionId>,
     }
 
     impl Fixture {
@@ -564,6 +602,7 @@ mod tests {
                 returns_owned_fresh: Vec::new(),
                 returns_owned_closure: Vec::new(),
                 unwind_stamps: HashMap::new(),
+                handle_teardowns: HashMap::new(),
             }
         }
 
@@ -582,6 +621,8 @@ mod tests {
                 owned_array_locals: HashSet::new(),
                 field_aliases: HashMap::new(),
                 owned_weak_locals: HashSet::new(),
+                owned_handle_locals: HashSet::new(),
+                handle_teardowns: &self.handle_teardowns,
                 destructors: &self.destructors,
                 stack_dtor_classes: HashMap::new(),
                 dtor_elided_containers: HashSet::new(),
@@ -600,6 +641,7 @@ mod tests {
                 unwind_stamps: &mut self.unwind_stamps,
                 reclaim_locals: HashSet::new(),
                 reclaim_flow_sites: HashSet::new(),
+                is_async: false,
             }
         }
     }

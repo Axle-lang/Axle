@@ -43,6 +43,14 @@ pub(crate) struct ArenaGlobals<'ctx> {
     pub chunk_base: GlobalValue<'ctx>,
     /// `@axle_arena_chunk_end : i64` — `chunk_base + CHUNK_SIZE`.
     pub chunk_end: GlobalValue<'ctx>,
+    /// `@axle_arena_chunks_len : i64` — live chunk count, kept in sync with
+    /// the runtime's `state.chunks.len()` by `axle_arena_alloc_slow` /
+    /// `axle_arena_reset_to_mark`. Read inline by the mark/reset fast paths so
+    /// they need no FFI call (the mark packs it; reset compares it).
+    pub chunks_len: GlobalValue<'ctx>,
+    /// `@axle_arena_bigs_len : i64` — live big-allocation count, the
+    /// `big_allocs.len()` twin of `chunks_len`.
+    pub bigs_len: GlobalValue<'ctx>,
 }
 
 /// LLVM resources mutated during emission. Bundled together so the

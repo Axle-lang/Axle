@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// Regression guard: an owned object local declared INSIDE an `async fn`'s
+// own body, live across ITS OWN internal `await`, must be freed on the
+// nominal (no-throw) completion path. A drop-counter proof, not merely
+// "doesn't crash" — a leak never crashes, so an exit-0-only sample cannot
+// tell "freed exactly once" apart from "never freed".
+//
+// Before the fix, `drop_insertion::register_owned_object_cleanup` read a
+// bare `new Res(...)` that stayed `HeapAlloc` as "already escaped, some
+// other owner frees it" — a signal that is only true when escape's
+// stack/arena promotion actually ran. `hir_passes::escape` skips that
+// promotion for the WHOLE body of an `is_async` function (a promotion
+// would die at every suspend-return), so `r` below never became a
+// `StackAlloc` and got NO scope-exit cleanup at all — on ANY path, not
+// only the unwind edge. The cell would read 0 instead of 5.
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Res {
+    cell : i64;
+
+    constructor(c : i64) {
+        self.cell = c;
+    }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+async fn once(cell : i64) : i32 {
+    let r = new Res(cell);   // owned local, hoisted onto the coroutine frame
+    await Async::sleep(1);   // suspends the machine; `r` lives across it
+    return 1;                // completion arm: `r` must be freed here
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    let iters : i32 = 0;
+    let total : i32 = 0;
+    while (iters < 5) {
+        total = total + (await once(cell));
+        iters = iters + 1;
+    }
+
+    let seen : i32 = 0;
+    unsafe {
+        let read : ptr<i32> = cell as ptr<i32>;
+        seen = *read;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+
+    if (total != 5) { return 3; }
+    if (seen == 0) { return 1; }  // never dropped — the pre-fix leak
+    if (seen != 5) { return 2; }  // dropped the wrong number of times
+    return 0;
+}

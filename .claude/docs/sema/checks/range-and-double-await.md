@@ -8,7 +8,7 @@
 - **E0517** — the iterable's HIR type is not `Range<T>`. Standalone
   `a..b` / `a..=b` expressions DO lower (to a
   `{ T start, T end, i1 inclusive }` struct value via
-  `axle_codegen::hir_codegen::stubs::range_binary`), so the only remaining
+  `axle_codegen::hir_codegen::expr::range_value::range_binary`), so the only remaining
   sema-time gate is the iterable shape.
 - **E0518** — the iterable *is* a `Range<T>` but the element `T` is not an
   integer (e.g. a floating-point range `0.0..2.0`). The induction steps by

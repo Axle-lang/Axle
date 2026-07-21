@@ -58,6 +58,12 @@ fuzz_target!(|data: &[u8]| {
                             &mut cursor,
                             &mut base,
                             &mut end,
+                            // This harness snapshots via `axle_arena_mark`
+                            // (which reads the live counts off the state), so
+                            // it doesn't drive the inlined count globals — skip
+                            // the writeback.
+                            std::ptr::null_mut(),
+                            std::ptr::null_mut(),
                         );
                     }
                 }

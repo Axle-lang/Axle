@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0716
+// A `shufflevector` mask must be an inline compile-time constant array —
+// LLVM's `shufflevector` mask operand is itself required to be a constant
+// vector. Binding the index array to a `let` first and passing the
+// variable is rejected: proving a `let`-bound array constant would need
+// sema to track invalidation on reassignment, which it deliberately does
+// not do for arrays (see `vector_shuffle_index_not_const`). This is the
+// "shuffle-via-variable" gap tracked in
+// `.claude/roadmap/remaining.md` §0.05.
+
+fn main() : i32 {
+    let v : i32x4 = i32x4.splat(0);
+    let idx : i32[4] = [3, 2, 1, 0];
+    let r : i32x4 = v.shuffle(idx);
+    return 0;
+}

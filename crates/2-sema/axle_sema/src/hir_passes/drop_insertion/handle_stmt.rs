@@ -43,6 +43,7 @@ impl Walker<'_> {
         self.stack_dtor_classes.remove(&local);
         self.owned_array_locals.remove(&local);
         self.owned_weak_locals.remove(&local);
+        self.owned_handle_locals.remove(&local);
         self.owned_enum_locals.remove(&local);
         self.owned_closure_env_locals.remove(&local);
     }
@@ -80,6 +81,16 @@ impl Walker<'_> {
             // A `Weak<T>` slot: both `WeakDec`s would decrement the same
             // weak count (no `WeakInc` to balance an alias).
             if self.owned_weak_locals.contains(&target) && self.owned_weak_locals.contains(&src) {
+                self.deregister_cleanup(target);
+            }
+            // A stdlib handle: both `close`s would release the same `i64`
+            // registry slot (`handles::release` reconstructs a `Box`, so a
+            // second call double-frees). Collapse onto the canonical owner
+            // `src` so the handle is `close`d exactly once; `target`'s prior
+            // handle leaks (memory-safe, inherent to overwriting a single
+            // owner without a reclaim).
+            if self.owned_handle_locals.contains(&target) && self.owned_handle_locals.contains(&src)
+            {
                 self.deregister_cleanup(target);
             }
             // A stack-promoted class value with a synthesized destructor:
@@ -349,6 +360,7 @@ impl Walker<'_> {
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
@@ -399,6 +411,7 @@ mod tests {
         let returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>> =
             Vec::new();
         let mut unwind_stamps = HashMap::new();
+        let handle_teardowns: HashMap<axle_hir::TypeId, axle_hir::FunctionId> = HashMap::new();
         let mut walker = Walker {
             ids: &mut ids,
             scopes: Vec::new(),
@@ -409,6 +422,8 @@ mod tests {
             owned_array_locals: HashSet::new(),
             field_aliases: std::collections::HashMap::new(),
             owned_weak_locals: HashSet::new(),
+            owned_handle_locals: HashSet::new(),
+            handle_teardowns: &handle_teardowns,
             destructors: &destructors,
             stack_dtor_classes: HashMap::new(),
             dtor_elided_containers: HashSet::new(),
@@ -427,6 +442,7 @@ mod tests {
             unwind_stamps: &mut unwind_stamps,
             reclaim_locals: HashSet::new(),
             reclaim_flow_sites: HashSet::new(),
+            is_async: false,
         };
         // No scope pushed: the stack is empty.
         walker.register_cleanup(LocalId::new(0));

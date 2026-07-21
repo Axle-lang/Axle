@@ -79,12 +79,20 @@ pub(crate) fn spawn(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> 
     }
     let inner = convert_expression(ctx, operand);
     check_spawn_borrow_capture(ctx, &inner);
-    // The non-portable-result gate (E0729) and the spawn-of-async-fn gate
-    // (E0724) live in `hir_checks::async_check`, which runs after lowering
-    // with the resolved program types — so a result type that cannot ride
-    // the uniform `i64` task handle is rejected there with the source span,
-    // never as a codegen `internal_err`.
-    let ty = HirType::Task(Box::new(inner.ty.clone()));
+    // The non-portable-result gate (E0729) lives in `hir_checks::async_check`,
+    // which runs after lowering with the resolved program types — so a result
+    // type that cannot ride the uniform `i64` task handle is rejected there
+    // with the source span, never as a codegen `internal_err`.
+    //
+    // `spawn` of an `async fn` is allowed (thread-per-core): the worker DRIVES
+    // the coroutine to completion on its own loop, so the `Task` yields the
+    // future's resolved value, not the `Future` handle. Peel one `Future<T>`
+    // layer so `spawn asyncFn() : Task<T>`, matching `spawn syncFn() : Task<T>`.
+    let result_ty = match &inner.ty {
+        HirType::Future(t) => (**t).clone(),
+        other => other.clone(),
+    };
+    let ty = HirType::Task(Box::new(result_ty));
     ctx.make_expr(span, ty, HirExprKind::Spawn(Box::new(inner)))
 }
 

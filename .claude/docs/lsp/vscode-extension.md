@@ -15,7 +15,7 @@ LSP's wire surface into a useful editor experience.
 | `contributes.configurationDefaults` | Ships `editor.semanticTokenColorCustomizations` defaults for the built-in Dark+ and Light+ themes, distinguishing classes / traits / enums / enum members / namespaces from the generic type colour. |
 | `contributes.taskDefinitions` | Declares the `axle` task type with `command` / `args` / `file` properties. |
 | `contributes.configuration` | 11 settings (see below). |
-| `contributes.commands` | `axle.restartServer`, `axle.showServerLog`. |
+| `contributes.commands` | `axle.restartServer`, `axle.showServerLog`, `axle.rename`, `axle.findReferences`, `axle.formatDocument`, `axle.toggleCodeLens`. |
 
 ## Settings
 

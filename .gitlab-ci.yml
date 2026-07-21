@@ -88,11 +88,18 @@ variables:
     # Stable key — one reused volume, not one per Cargo.lock change (which
     # piled up unbounded on the local-cache runner). Canonical template.
     key: cargo-workspace
+    # Dependency sources only. `target/` is deliberately NOT cached: cargo
+    # never garbage-collects it, so under a static key + pull-push the single
+    # archive is restored, appended to, and re-pushed every pipeline with no
+    # eviction — stale artifacts (dropped dep versions, old test binaries,
+    # build-script outputs, fingerprints) accumulate without bound and fill the
+    # runner volume. The content-addressed sccache (LRU-bounded at
+    # SCCACHE_CACHE_SIZE) is the cross-pipeline compile cache, so dropping
+    # `target/` keeps builds fast while the on-disk footprint stabilises.
     paths:
       - .cargo/registry/index
       - .cargo/registry/cache
       - .cargo/git/db
-      - target/
     policy: pull-push
 
 # Shared sccache directory. Every Rust job opts into this via

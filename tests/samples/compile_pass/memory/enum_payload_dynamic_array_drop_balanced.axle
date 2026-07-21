@@ -1,0 +1,76 @@
+// EXPECTED_EXIT: 0
+// A dynamic-array enum payload, freed by the tag-keyed `DropEnumPayload` at
+// scope exit. Codegen walks the buffer straight from the raw union pointer
+// (`lower_free_array_ptr`, refactored to a pointer entry), running the same
+// per-element cleanup + tier-correct buffer free a scope-exit `FreeArray`
+// emits. The element type is `Shared<Guard>`, so the walk decrements each live
+// slot and, on the last strong drop, runs `Guard::drop()` — which bumps a heap
+// cell, making the array teardown observable (a real drop counter, not a
+// vacuous exit-0 guard).
+//
+// The array is moved into the enum (`Bag::Items(arr)`): `MovedOutCollector`
+// marks the array local moved, so its own scope-exit `FreeArray` is
+// suppressed and the enum's `DropEnumPayload` is the sole releaser. Drop the
+// enum's array walk and the buffer leaks — the element is never dec'd, the
+// Guard never drops, and the cell stays 0 (→ return 1). A double walk (the
+// suppressed source free racing the enum free) would double-free (→ abort).
+//
+// After the inner scope the cell must read exactly 1.
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+
+    constructor(c : i64) {
+        self.cell = c;
+    }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+enum Bag {
+    Items(Shared<Guard>[]),
+    Empty,
+}
+
+fn peek(b : Bag) : i32 {
+    return match b {
+        Bag::Items(a) => 1,
+        Bag::Empty => 0,
+    };
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    {
+        let arr : Shared<Guard>[] = malloc<Shared<Guard>>(1);
+        arr[0] = new shared Guard(cell); // fresh element, count 1
+        let b : Bag = Bag::Items(arr);   // array moved into the enum
+        let tag : i32 = peek(b);
+        if (tag != 1) { return 3; }
+    }
+
+    let seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+    if (seen == 0) { return 1; } // buffer leaked: element never dec'd/dropped
+    if (seen != 1) { return 2; } // double-freed / double-walked
+    return 0;
+}

@@ -54,11 +54,11 @@ impl SemanticError {
         })
     }
 
-    /// E0027 — a cross-crate reference names an item the dependency does
+    /// E0036 — a cross-crate reference names an item the dependency does
     /// not declare.
     pub fn crate_item_not_found(dep: &str, item: &str, span: Span) -> Self {
         Self::with_hint(
-            ErrorCode::E0027,
+            ErrorCode::E0036,
             format!("crate `{dep}` has no item named `{item}`"),
             span,
             format!("check the spelling, or that `{item}` is declared in `{dep}`"),
@@ -80,7 +80,7 @@ impl SemanticError {
     /// `const` or a type-first variable). The cross-crate export table
     /// carries only functions and types, so a public global has no export
     /// representation: a dependent's `use dep::<name>` would otherwise
-    /// resolve to "no such item" (the misleading E0027). Named at the
+    /// resolve to "no such item" (the misleading E0036). Named at the
     /// declaration site so the real limitation — not a phantom typo — is
     /// what the user reads.
     pub fn cross_crate_pub_global_unsupported(name: &str, span: Span) -> Self {

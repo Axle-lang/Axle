@@ -23,6 +23,10 @@ const OBJ_FILE_UNIX: &str = "module.o";
 
 const BUILD_DIR_PREFIX: &str = "build_";
 
+/// LLVM diagnostic label for the buffer wrapping an IR-text input in
+/// [`ir_to_binary`].
+const IR_TEXT_BUFFER_LABEL: &str = "module";
+
 const GENERIC_CPU: &str = "generic";
 
 /// Which CPU to target when emitting object code. `Generic` favours
@@ -171,7 +175,7 @@ impl Drop for TempBuildDir {
 /// building a `Module` directly (tests, replays).
 pub fn ir_to_binary(ir: &str, target: &TargetSpec, output: &Path) -> Result<(), CodegenError> {
     let context = Context::create();
-    let memory_buffer = MemoryBuffer::create_from_memory_range(ir.as_bytes(), "module");
+    let memory_buffer = MemoryBuffer::create_from_memory_range(ir.as_bytes(), IR_TEXT_BUFFER_LABEL);
     let module = context
         .create_module_from_ir(memory_buffer)
         .map_err(|e| emit_err(crate::error::msg::parse_llvm_ir_failed(e)))?;

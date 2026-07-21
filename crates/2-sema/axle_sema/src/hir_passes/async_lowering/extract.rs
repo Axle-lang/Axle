@@ -4,7 +4,7 @@
 //! dispatch builder stays focused on the state machine itself.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
+use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
 
 /// A bare `return;` node. The suspend yield, the re-entry guard's early
 /// yield, the machine's fall-off terminator, and the dispatch fallback
@@ -16,9 +16,17 @@ pub(super) fn return_none(span: Span) -> HirStmt {
 /// Try to consume `stmt` as the uniform suspension shape
 /// (`<lvalue> = await <fut>` or bare `await <fut>`); give the
 /// statement back untouched when it isn't one.
+///
+/// Returns the ORIGINAL `Await` expression's own `HirNodeId` alongside the
+/// unwrapped future. `drop_insertion::stamp_throwing_calls` (which runs
+/// before this pass) may have keyed a `call_site_unwind_cleanups` snapshot
+/// under exactly that id — the segmenter mints a brand-new `Await` node for
+/// the re-entry suspension point, so without this id the snapshot would be
+/// orphaned under a key codegen never queries, and the owned locals it names
+/// would leak on the post-await unwind edge.
 pub(super) fn try_extract_suspension(
     stmt: HirStmt,
-) -> Result<(Option<HirLValue>, HirExpr), Box<HirStmt>> {
+) -> Result<(Option<HirLValue>, HirNodeId, HirExpr), Box<HirStmt>> {
     let span = stmt.span;
     match stmt.kind {
         HirStmtKind::Expression(e) => {
@@ -29,7 +37,7 @@ pub(super) fn try_extract_suspension(
                 kind,
             } = e;
             match kind {
-                HirExprKind::Await(aw) => Ok((None, *aw.future)),
+                HirExprKind::Await(aw) => Ok((None, id, *aw.future)),
                 HirExprKind::Assign(a) => {
                     let HirAssignExpr { target, value } = a;
                     let HirExpr {
@@ -39,7 +47,7 @@ pub(super) fn try_extract_suspension(
                         kind: v_kind,
                     } = *value;
                     match v_kind {
-                        HirExprKind::Await(aw) => Ok((Some(target), *aw.future)),
+                        HirExprKind::Await(aw) => Ok((Some(target), v_id, *aw.future)),
                         other => Err(Box::new(HirStmt::new(
                             HirStmtKind::Expression(HirExpr::new(
                                 id,
@@ -130,9 +138,14 @@ mod tests {
 
     #[test]
     fn test_try_extract_suspension_bare_await_has_no_target() {
-        let (target, fut) = try_extract_suspension(expr_stmt(await_of(future_call())))
+        let (target, await_id, fut) = try_extract_suspension(expr_stmt(await_of(future_call())))
             .expect("a bare `await f;` is the uniform suspension shape");
         assert!(target.is_none(), "a bare await has no assignment target");
+        assert_eq!(
+            await_id,
+            node(),
+            "the Await expression's own node id survives extraction"
+        );
         assert!(
             matches!(fut.ty, HirType::Future(_)),
             "the future expression is unwrapped from the await"
@@ -150,11 +163,16 @@ mod tests {
                 value: Box::new(await_of(future_call())),
             }),
         );
-        let (target, fut) =
+        let (target, await_id, fut) =
             try_extract_suspension(expr_stmt(assign)).expect("`x = await f;` is a suspension");
         assert!(
             matches!(target, Some(HirLValue::Local(_))),
             "the store target survives to become the re-entry assignment"
+        );
+        assert_eq!(
+            await_id,
+            node(),
+            "the Await expression's own node id (the assign's value) survives extraction"
         );
         assert!(matches!(fut.ty, HirType::Future(_)));
     }

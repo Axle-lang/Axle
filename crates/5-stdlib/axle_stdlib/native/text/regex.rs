@@ -64,7 +64,7 @@ fn __axle_stdlib_regex_Pattern_pattern(handle: i64) -> AxleString {
 
 #[axle_native]
 fn __axle_stdlib_regex_Pattern_matches(handle: i64, input: AxleString) -> bool {
-    handles::with::<PatternHandle, bool>(handle, |p| {
+    handles::with_or_default::<PatternHandle, bool>(handle, false, |p| {
         // `Pattern.matches` requires the regex to match the
         // entire input. The Rust crate's default is unanchored, so
         // we wrap with `^...$` at the boundary.
@@ -74,7 +74,6 @@ fn __axle_stdlib_regex_Pattern_matches(handle: i64, input: AxleString) -> bool {
             Err(_) => false,
         }
     })
-    .unwrap_or(false)
 }
 
 #[axle_native]
@@ -268,7 +267,7 @@ fn __axle_stdlib_regex_Matcher_groupAt(handle: i64, index: i32) -> AxleString {
 
 #[axle_native]
 fn __axle_stdlib_regex_Matcher_groupCount(handle: i64) -> i32 {
-    handles::with::<MatcherHandle, i32>(handle, |m| {
+    handles::with_or_default::<MatcherHandle, i32>(handle, 0, |m| {
         // `groupCount` returns the number of capture groups
         // **excluding** group 0 — same convention.
         let state = m.0.lock();
@@ -278,31 +277,28 @@ fn __axle_stdlib_regex_Matcher_groupCount(handle: i64) -> i32 {
             .saturating_sub(1)
             .min(i32::MAX as usize) as i32
     })
-    .unwrap_or(0)
 }
 
 #[axle_native]
 fn __axle_stdlib_regex_Matcher_start(handle: i64) -> i32 {
-    handles::with::<MatcherHandle, i32>(handle, |m| {
+    handles::with_or_default::<MatcherHandle, i32>(handle, -1, |m| {
         let state = m.0.lock();
         state
             .last_match
             .map(|(s, _)| s.min(i32::MAX as usize) as i32)
             .unwrap_or(-1)
     })
-    .unwrap_or(-1)
 }
 
 #[axle_native]
 fn __axle_stdlib_regex_Matcher_end(handle: i64) -> i32 {
-    handles::with::<MatcherHandle, i32>(handle, |m| {
+    handles::with_or_default::<MatcherHandle, i32>(handle, -1, |m| {
         let state = m.0.lock();
         state
             .last_match
             .map(|(_, e)| e.min(i32::MAX as usize) as i32)
             .unwrap_or(-1)
     })
-    .unwrap_or(-1)
 }
 
 #[axle_native]

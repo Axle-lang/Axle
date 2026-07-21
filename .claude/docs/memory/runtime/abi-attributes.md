@@ -56,18 +56,20 @@ On the HTTP-handler microbench, stamping `noalias` on an `own req: Request` para
 
 ## Codegen consumption
 
-Three codegen appliers under `axle_codegen::hir_codegen::optimization::attrs::param_attrs` read each `HirParameter.abi_attrs` and stamp each true field through the shared `attr::api::add_param_enum(context, llvm_fn, i, attr::names::PARAM_*)` helper (never `Function::add_attribute` directly): `nullness` (`nonnull` / `noundef`), `annotated` (`noalias`), and `ref_attrs` (`readonly` / `writeonly` / `nocapture`, on pointer slots only, `readonly`/`writeonly` mutually exclusive). Each contains **no derivation logic** — a pure projection of sema's decision.
+Three codegen appliers under `axle_codegen::hir_codegen::optimization::attrs::param_attrs` read each `HirParameter.abi_attrs` and stamp each true field through the shared `axle_codegen_kernel::apply_param_attr(context, llvm_fn, AttrKind::*, i)` helper (never `Function::add_attribute` directly): `nullness` (`nonnull` / `noundef`), `annotated` (`noalias`), and `ref_attrs` (`readonly` / `writeonly` / `nocapture`, on pointer slots only, `readonly`/`writeonly` mutually exclusive). Each contains **no derivation logic** — a pure projection of sema's decision.
 
 ```rust
-// nullness.rs — each attr is a named enum from attr::names, applied by index
-if param.abi_attrs.nonnull  { add_param_enum(context, llvm_fn, i, PARAM_NONNULL); }
-if param.abi_attrs.noundef  { add_param_enum(context, llvm_fn, i, PARAM_NOUNDEF); }
-// annotated.rs:
-if param.abi_attrs.noalias  { add_param_enum(context, llvm_fn, i, PARAM_NOALIAS); }
-// ref_attrs.rs — pointer-slot only:
-if param.abi_attrs.readonly  { add_param_enum(context, llvm_fn, i, PARAM_READONLY); }
-if param.abi_attrs.writeonly { add_param_enum(context, llvm_fn, i, PARAM_WRITEONLY); }
-if param.abi_attrs.nocapture { add_param_enum(context, llvm_fn, i, PARAM_NOCAPTURE); }
+// nullness.rs — reads the stamp, applies the LLVM enum attr by slot index.
+// `nonnull` lands on a pointer slot only; `noundef` applies to any slot.
+if is_ptr && p.abi_attrs.nonnull { apply_param_attr(context, llvm_fn, AttrKind::Nonnull, i); }
+if p.abi_attrs.noundef           { apply_param_attr(context, llvm_fn, AttrKind::Noundef, i); }
+// annotated.rs — pointer slot only:
+if p.abi_attrs.noalias           { apply_param_attr(context, llvm_fn, AttrKind::Noalias, i); }
+// ref_attrs.rs — pointer slot only:
+if p.abi_attrs.readonly          { apply_param_attr(context, llvm_fn, AttrKind::ReadonlyParam, i); }
+if p.abi_attrs.writeonly         { apply_param_attr(context, llvm_fn, AttrKind::WriteonlyParam, i); }
+if p.abi_attrs.nocapture         { apply_param_attr(context, llvm_fn, AttrKind::CapturesNone, i); }
+// AttrKind::CapturesNone is LLVM 21's `captures(none)` — the retired standalone `nocapture`.
 ```
 
 ## Invariant — single source of truth

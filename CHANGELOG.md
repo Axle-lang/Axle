@@ -12,6 +12,12 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+- A cross-crate `use dep::missing;` reporting "no such item" collided with the
+  unrelated **E0027** (static member reached with `.` instead of `::`) — both
+  diagnoses shared the same code. The cross-crate case now reports **E0036**;
+  E0027 stays the stable code for the static-access diagnostic.
+
 ## [0.6.6] - 2026-07-19
 
 An additive release: two language capabilities land on top of 0.6.5's hardened

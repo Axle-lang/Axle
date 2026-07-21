@@ -101,6 +101,10 @@ pub fn link_bitcode_module<'ctx>(
     bitcode: &[u8],
     name: &str,
 ) -> Result<(), ModuleLinkError> {
+    // `bitcode` is inkwell's own `write_bitcode_to_memory` output — it carries
+    // the trailing nul terminator `create_from_memory_range` requires and
+    // strips via `len - 1`. (A `--emit=bitcode` *file* has that nul trimmed
+    // off for strict external readers; this in-memory path keeps it.)
     let buf = MemoryBuffer::create_from_memory_range(bitcode, name);
     let extra = Module::parse_bitcode_from_buffer(&buf, ctx)
         .map_err(|e| ModuleLinkError::Parse(e.to_string()))?;

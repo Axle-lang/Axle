@@ -47,6 +47,18 @@ for target in fuzz_lexer fuzz_parse fuzz_sema fuzz_codegen; do
         cp "$src" "$corpus/$name"
         count=$((count + 1))
     done < <(find "${sample_dirs[@]}" -name '*.axle' -print0)
+
+    # Committed regression seeds (minimised past crashes) live under
+    # regression/<target>/ and must survive every re-seed so a fixed
+    # crash can never fall out of the corpus. `.gitkeep` placeholders
+    # are skipped.
+    reg="regression/$target"
+    if [[ -d "$reg" ]]; then
+        while IFS= read -r -d '' src; do
+            cp "$src" "$corpus/regression_$(basename "$src")"
+            count=$((count + 1))
+        done < <(find "$reg" -type f ! -name '.gitkeep' -print0)
+    fi
     echo "$target: seeded $count file(s) into $corpus/"
 done
 
@@ -67,9 +79,19 @@ if [[ -d "$build_root" ]]; then
         meta_count=$((meta_count + 1))
     done < <(find "$build_root" -name '*_meta.bin' -print0 2>/dev/null)
 fi
+# Committed regression blobs (minimised past roundtrip crashes) always
+# seed, independent of a local build having produced any *_meta.bin.
+reg_meta="regression/fuzz_hir_meta_roundtrip"
+if [[ -d "$reg_meta" ]]; then
+    while IFS= read -r -d '' bin; do
+        cp "$bin" "$meta_corpus/regression_$(basename "$bin")"
+        meta_count=$((meta_count + 1))
+    done < <(find "$reg_meta" -type f ! -name '.gitkeep' -print0)
+fi
 if [[ "$meta_count" -eq 0 ]]; then
-    echo "fuzz_hir_meta_roundtrip: no *_meta.bin found under target/ —" \
-         "run \`cargo build --workspace\` once, then rerun this script" >&2
+    echo "fuzz_hir_meta_roundtrip: no *_meta.bin found under target/ and no" \
+         "committed regression blobs — run \`cargo build --workspace\` once," \
+         "then rerun this script" >&2
 else
     echo "fuzz_hir_meta_roundtrip: seeded $meta_count file(s) into $meta_corpus/"
 fi

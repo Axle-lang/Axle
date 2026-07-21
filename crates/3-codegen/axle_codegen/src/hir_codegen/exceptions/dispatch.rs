@@ -5,12 +5,14 @@ use super::try_layout::TryCatchLayout;
 use super::unwind::rethrow_exception;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::TryScope;
+use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::slot::LocalSlot;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr};
+use axle_common::abi::symbol;
 use axle_hir::{HirBlock, HirCatchClause, TypeId};
-use inkwell::values::IntValue;
+use inkwell::values::{IntValue, PointerValue};
 use inkwell::IntPredicate;
 
 /// Phase 2 — push the try-scope, lower the body, pop, and bridge
@@ -179,10 +181,62 @@ pub(super) fn emit_catch_handlers<'ctx, 'hir>(
             .load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
         bind_caught_exception(cg, catch, bound)?;
         crate::hir_codegen::dispatch_stmt::lower_block(cg, &catch.body)?;
+        // Catch-binding drop glue: the handler is the single owner of the
+        // caught exception object. Free it here under two conditions, both
+        // read off sema-stamped / structural facts (CONV-001):
+        //  * `binding_owned` — sema proved the caught pointer does not escape
+        //    the handler (it is never aliased into storage that outlives the
+        //    catch). When it can escape, freeing here would dangle that alias,
+        //    so the object is deliberately leaked (safe) instead.
+        //  * the block is still live — a `throw e` rethrow or an abrupt exit
+        //    (`return` / `break` / `continue`) already terminated it and handed
+        //    the object to its next owner (the outer catch / propagation edge),
+        //    so freeing there would double-free.
+        if catch.binding_owned && !cg.current_block_is_terminated() {
+            emit_caught_exception_free(cg, catch, layout.value_slot)?;
+        }
         // A catch that completes normally routes through `finally_bb`
         // (run the finally, then branch to `exit_bb`) when present.
         cg.branch_if_live(layout.finally_bb.unwrap_or(layout.exit_bb))?;
     }
+    Ok(())
+}
+
+/// Free the caught exception object at a handler's normal-completion edge —
+/// the catch binding is its single owner (see [`emit_catch_handlers`]). Reads
+/// the canonical exception pointer from the **same storage the binding lives
+/// in** (mirroring [`bind_caught_exception`]): a sync handler's `value_slot`
+/// alloca, or an async handler's coroutine-frame field — the per-invocation
+/// `value_slot` alloca does not survive a suspension inside the handler, so an
+/// async catch that awaited must reload from the frame. The pointer is handed
+/// to the runtime `axle_exception_free`, which is null- and
+/// native-placeholder-safe, so a non-class throw or a cross-call stdlib
+/// (native-placeholder) catch frees nothing.
+fn emit_caught_exception_free<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    catch: &HirCatchClause,
+    value_slot: PointerValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let ptr_ty = cg.opaque_ptr_type();
+    let raw = match catch.frame_field {
+        Some(field_idx) => {
+            let (frame_ty, frame_ptr) = cg.current_async_frame()?;
+            let slot = cg.ir().struct_gep(
+                frame_ty,
+                frame_ptr,
+                field_idx,
+                &labels::ll_field_gep(field_idx),
+            )?;
+            cg.ir().load(ptr_ty, slot, labels::LL_TRY_VALUE_LOAD)?
+        }
+        None => cg
+            .ir()
+            .load(ptr_ty, value_slot, labels::LL_TRY_VALUE_LOAD)?,
+    };
+    let obj = expect_ptr(raw, "caught exception value loads as a pointer")?;
+    RuntimeCall::new(cg, symbol::EXCEPTION_FREE, RuntimeReturn::Void)
+        .arg_ptr(obj)
+        .build(labels::LL_EXCEPTION_FREE_CALL)?;
     Ok(())
 }
 

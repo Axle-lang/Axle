@@ -56,7 +56,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirCallTarget, HirExpr, HirType, VectorOp, VectorShape};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType, VectorElem, VectorOp, VectorShape};
 
 /// Detect `f32x8.method(args)` where the receiver name parses as a
 /// vector type. Returns `Some` with the lowered call, or `None`
@@ -330,17 +330,36 @@ pub(crate) fn dispatch_vec_instance(
             a.extend(extra);
             a
         }
-        // v.shuffle(indices) — receiver + i32[lanes]
+        // v.shuffle(indices) — receiver + a materialised i32[lanes] mask
+        // vector. `check_shuffle_indices_arg` folds the source array to
+        // its constant lane values; we re-wrap those into a
+        // `VectorBuiltin { op: LiteralConstruct }` node of the matching
+        // integer-mask shape so codegen's `lower_shuffle` receives a
+        // genuine `<lanes x i32>` vector (LLVM's `shufflevector` mask
+        // operand must itself be a constant) instead of the raw source
+        // array, which lowers as an aggregate, never a vector.
         VectorOp::Shuffle => {
             if !expect_arity(ctx, shape, op, &extra, 1, span) {
                 return ctx.make_error(span, shape.vec());
             }
-            if !shape::check_shuffle_indices_arg(ctx, &extra[0], shape, span) {
+            let mask_span = extra[0].span;
+            let Some(mask_values) = shape::check_shuffle_indices_arg(ctx, &extra[0], shape, span)
+            else {
                 return ctx.make_error(span, shape.vec());
-            }
-            let mut a = vec![recv];
-            a.extend(extra);
-            a
+            };
+            let mask_shape = VectorShape::new(VectorElem::I32, shape.lanes);
+            let mask_args: Vec<HirExpr> = mask_values
+                .into_iter()
+                .map(|v| ctx.make_expr(mask_span, HirType::I32, HirExprKind::IntLiteral(v)))
+                .collect();
+            let mask = make_vec_call(
+                ctx,
+                mask_shape,
+                VectorOp::LiteralConstruct,
+                mask_args,
+                mask_span,
+            );
+            vec![recv, mask]
         }
         // v.store(buf, i) — codegen reads [buf, idx, v]; receiver goes LAST
         VectorOp::Store => {

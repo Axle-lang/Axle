@@ -4,7 +4,7 @@ Three analyses computing function effects. Results are stamped on
 `HirProgram` (most as maps keyed by `FunctionId`) and consumed by
 codegen to attach LLVM attributes.
 
-## `analyses/may_throw.rs`
+## `hir_analyses/may_throw.rs`
 
 Computes for each `HirFunction` whether it **can** throw (directly or
 via a transitive callee) via a worklist fixpoint over the call graph —
@@ -36,7 +36,7 @@ Codegen uses it to:
 - Skip the `axle_has_exception()` post-call poll when `may_throw == false` (zero hot-path cost)
 - Attach `nounwind` on the LLVM declaration when `may_throw == false`
 
-## `analyses/purity.rs`
+## `hir_analyses/purity.rs`
 
 Computes a per-function **memory effect** summary plus side-effect
 flags. Stored on `HirProgram::purity: HashMap<FunctionId, PurityInfo>`.
@@ -49,6 +49,8 @@ pub enum MemoryEffect {
     ArgMemRead,      // memory(argmem: read) — reads only via parameters
     ArgMemWrite,     // memory(argmem: write)
     InaccessibleMem, // memory(inaccessiblemem: rw) — runtime / syscalls
+    InaccessibleMemRead,   // memory(inaccessiblemem: read) — observes only runtime-private state
+    ArgAndInaccessibleMem, // memory(argmem: rw, inaccessiblemem: rw) — args + runtime-private, no `other`
     Unknown,         // default — conservative full r/w
 }
 
@@ -79,9 +81,13 @@ allocates, throws, or branches falls back to `Unknown`:
   / allocates / throws.
 
 `WriteOnly` / `ArgMemWrite` / `InaccessibleMem` remain reserved for the
-deeper write-through / escape walker.
+deeper write-through / escape walker. `InaccessibleMemRead` and
+`ArgAndInaccessibleMem` are not produced by this classifier: they are the
+runtime-registrar shapes stamped codegen-side on runtime FFI declarations
+(`optimization/attrs/runtime_attrs.rs`), carried on the same `MemoryEffect`
+enum.
 
-## `analyses/termination/`
+## `hir_analyses/termination/`
 
 A **whole-program** analysis — a caller returns only if its callees do —
 split into the driver + call-graph fixpoint (`mod.rs`) and the
@@ -140,7 +146,7 @@ loop's redundant back-edge and to hoist loop-invariant work; a false
 `mustprogress` on a genuinely infinite side-effect-free loop would let it
 delete the loop entirely, which is why the counted proof is strict.
 
-## `analyses/cold_fn.rs`
+## `hir_analyses/cold_fn.rs`
 
 Computes two advisory layout facts.
 
@@ -170,10 +176,13 @@ affects correctness.
 ## Codegen projection
 
 `functions/declare.rs::apply_purity_attrs` hands the sema-stamped
-`MemoryEffect` to `attr::api::add_fn_memory_effect`, which packs the
-per-location access bits exactly like LLVM's `MemoryEffects::toIntValue`
-(`argmem | (inaccessible << 2) | (other << 4)`) and attaches a single
-typed `memory(...)` attribute:
+`MemoryEffect` to `attr::api::memory_effect_spec`, which maps it onto the
+L0 kernel's position-independent `MemoryEffectSpec` (or `None` for the
+variants equal to LLVM's implicit default). `MemoryEffectSpec::pack` then
+encodes the per-location access bits exactly like LLVM's
+`MemoryEffects::toIntValue` (`argmem | (inaccessible << 2) | (other << 4)`)
+and `axle_codegen_kernel::apply_fn_memory_effect` attaches a single typed
+`memory(...)` attribute:
 
 | Variant | LLVM attribute |
 |---|---|
@@ -182,13 +191,15 @@ typed `memory(...)` attribute:
 | `WriteOnly` | `memory(write)` |
 | `ArgMemRead` | `memory(argmem: read)` |
 | `ArgMemWrite` | `memory(argmem: write)` |
+| `InaccessibleMemRead` | `memory(inaccessiblemem: read)` |
+| `ArgAndInaccessibleMem` | `memory(argmem: readwrite, inaccessiblemem: readwrite)` |
 | `InaccessibleMem` / `Unknown` | none (LLVM treats absent attr as full r/w) |
 
 The `argmem`-scoped forms are the sharper claim — LLVM may assume the
 function touches no global / captured / heap-rooted state — so sema
 only emits them when every access is provably parameter-rooted.
 
-## `analyses/returns_owned_string.rs`
+## `hir_analyses/returns_owned_string.rs`
 
 Classifies which user functions transfer ownership of a freshly-built
 `String` buffer to their caller, stamped as
@@ -203,7 +214,7 @@ method are treated identically). `ffi_string_ownership` reads the same
 shared predicate, keeping "who owns this string" in lock-step between
 the two passes.
 
-## `analyses/ffi_string_ownership.rs`
+## `hir_analyses/ffi_string_ownership/`
 
 Marks every `AxleString` value returned by a `#[axle_native]` shim (or by a `returns_owned_string` user function) as owned-by-caller, stamped per binding as `HirLocal::owns_ffi_string`. Codegen reads the flag off the local at the binding's scope exit and emits `axle_string_free(ptr)` (ABI `symbol::STRING_FREE`) so the Rust-side `Vec<u8>` buffer is released without the user typing the call. Strings borrowed at the FFI surface (constant pointer, no `_owned` suffix on the shim) are flagged `false` and skip the free.
 

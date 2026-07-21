@@ -99,6 +99,16 @@ pub const ARENA_CHUNK_BASE: &str = "axle_arena_chunk_base";
 /// cached so the fast-path bounds check is one load instead of
 /// one load + one add.
 pub const ARENA_CHUNK_END: &str = "axle_arena_chunk_end";
+
+/// `@axle_arena_chunks_len : i64` — live chunk count mirroring the runtime's
+/// `state.chunks.len()`, written by `axle_arena_alloc_slow` /
+/// `axle_arena_reset_to_mark` and read inline by the mark/reset fast paths so
+/// neither pays an FFI call.
+pub const ARENA_CHUNKS_LEN: &str = "axle_arena_chunks_len";
+
+/// `@axle_arena_bigs_len : i64` — live big-allocation count, the
+/// `state.big_allocs.len()` twin of [`ARENA_CHUNKS_LEN`].
+pub const ARENA_BIGS_LEN: &str = "axle_arena_bigs_len";
 /// Arena allocation alignment (in bytes). Matches the runtime's
 /// internal `ALIGN`. Inlined into the fast-path mask.
 pub const ARENA_ALIGN: u64 = 16;
@@ -198,6 +208,15 @@ pub const REGISTER_EXCEPTION_CLASS: &str = "axle_register_exception_class";
 /// the class id from the registry, allocates a placeholder,
 /// and hands off to `__axle_throw`.
 pub const NATIVE_THROW: &str = "axle_native_throw";
+
+/// `axle_exception_free(ptr) -> void` — free a consumed exception object.
+/// Codegen emits one call on a `catch (e)` handler's normal-completion edge
+/// (the catch binding is the caught object's single owner); the runtime
+/// discard paths (`Async::all` non-first child, a cancelled future) reach the
+/// same free directly. Null- and native-placeholder-safe, so a non-class
+/// throw or a cross-call stdlib throw is a no-op. Reached directly by this
+/// `symbol::*` constant (no `fn_name` key), so it is not a `runtime_fn` row.
+pub const EXCEPTION_FREE: &str = "axle_exception_free";
 
 // Thread-based spawn/await ABI. Uniform `i64` handle +
 // `i64`-widened return so every target fits the same

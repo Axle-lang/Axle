@@ -49,6 +49,11 @@ ORGANIC_ALLOWLIST=(
     'crates/0-base/axle_hir/src/visitor/visit.rs'  # the HIR visitor descent skeleton — one arm per HirExprKind/HirStmtKind, the exhaustiveness contract lives in one match, no cohesion split
     'crates/0-base/axle_hir/src/visitor/visit_mut.rs'  # the mutable twin of visit.rs — same one-arm-per-kind exhaustive descent skeleton, the CONV-028 contract lives in one match, no cohesion split
     'crates/2-sema/axle_sema/src/hir_analyses/param_ref_attrs.rs'  # per-variant reference-attribute walker — flat HirExprKind enumeration, no natural split (sibling of escape/arena/escape.rs)
+    'crates/0-base/axle_hir/src/stmt/mod.rs'  # the HirStmtKind variant set — one documented variant per statement construct; a Rust enum cannot be split across files and the exhaustiveness contract IS that enum (sibling of expr/mod.rs)
+    'crates/0-base/axle_hir/src/stmt/payloads.rs'  # the HirStmt per-variant payload struct/enum definitions — one cohesive data-shape set, no natural split (sibling of expr/payloads.rs)
+    'crates/2-sema/axle_sema/src/hir_passes/drop_insertion/collectors.rs'  # the drop-insertion collector visitors (moved-out / transition-consumed / explicit-freed / handle-close / owning-enum), each a flat exhaustive HirVisit carrying its soundness rationale inline; the pass logic is already split across mod / handle_stmt / handle_decl / emit_dec / walker_ops (sibling of escape/collector.rs)
+    'crates/2-sema/axle_sema/src/hir_builder/expr/mem/collections.rs'  # collection-construct lowering (list / map / set literals + element ops) — one cohesive per-construct dispatch, the overage is the flat construct enumeration
+    'crates/2-sema/axle_sema/src/hir_passes/async_lowering/segments.rs'  # the async state-machine segmentation — one cohesive suspension-point split walk, no natural cohesion boundary within a single machine's segmenter
 )
 
 # One awk pass over every crate `.rs` file emits `<boundary> <total> <path>`

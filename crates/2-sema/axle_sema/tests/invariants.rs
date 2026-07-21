@@ -1491,3 +1491,120 @@ fn array_concat_copy_inc_iff_shared_element() {
         "a `Shared<Node>[]` concat must carry copy_inc = Some(class)"
     );
 }
+
+/// **Invariant** (I-SEMA-5): every `HirExpr` node carries a program-wide
+/// unique `HirNodeId`. Codegen's per-node caches, the `SpanIndex`, and the
+/// unwind-cleanup stamps all key on the node id, so a duplicate silently
+/// aliases unrelated nodes.
+///
+/// Regression for the stack-array fill lowering: a small side-effect-free
+/// `T[N](v)` constructor is routed to `HirExprKind::ArrayInit` by
+/// `array_repeat_impl`, which materialised the `N` fill elements as
+/// `hir_value.clone()` repeated `N` times — every element aliasing the one
+/// value node's id. A 64-element `i32[64](42)` therefore stamped 64 nodes
+/// with a single `HirNodeId`, which `fuzz_sema` caught as a duplicate. The
+/// fix re-stamps each clone via `refresh_subtree_ids`; this test analyses
+/// the exact shape and asserts uniqueness without waiting for a fuzz run.
+#[test]
+fn stack_array_fill_nodes_have_unique_ids() {
+    use axle_hir::visitor::{walk_hir_expr, HirVisit};
+    use axle_hir::HirExpr;
+    use std::collections::HashSet;
+
+    let hir = analyze_hir(
+        r#"
+        fn main() : i32 {
+            let arr : i32[64] = i32[64](42);
+            for (i of 0..64) {
+                arr[i] = 0;
+            }
+            for (i of 0..64) {
+                if (arr[i] != 0) { return 1; }
+            }
+            return 0;
+        }
+    "#,
+    );
+
+    struct UniqueIds {
+        seen: HashSet<u32>,
+        dup: Option<u32>,
+    }
+    impl HirVisit for UniqueIds {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if !self.seen.insert(expr.id.0) {
+                self.dup.get_or_insert(expr.id.0);
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+
+    let mut w = UniqueIds {
+        seen: HashSet::new(),
+        dup: None,
+    };
+    w.visit_program(&hir);
+    assert!(
+        w.dup.is_none(),
+        "I-SEMA-5: duplicate HirNodeId {:?} — a fill element reused the value node's id",
+        w.dup
+    );
+}
+
+/// **Invariant** (I-SEMA-5): the loop bounds-check hoist re-stamps the bound
+/// and receiver copies it splices into `HirForOfStmt::bounds_prechecks`, so
+/// they carry unique node ids rather than reusing the originals'.
+///
+/// The per-access `arr[i]` guard on a **dynamic** array cannot be elided
+/// statically, so the hoist fires and clones the `0..4` bound and each
+/// receiver once per prechecked array. A static `i32[64]` has its guard
+/// elided by `range` before the hoist, so the dynamic `a + b` / `a.concat(b)`
+/// shape is load-bearing (mirrors `arrays/concat_plus.axle`).
+#[test]
+fn loop_bounds_hoist_prechecks_have_unique_ids() {
+    use axle_hir::visitor::{walk_hir_expr, HirVisit};
+    use axle_hir::HirExpr;
+    use std::collections::HashSet;
+
+    let hir = analyze_hir(
+        r#"
+        fn main() : i32 {
+            let a : i32[] = [1, 2];
+            let b : i32[] = [3, 4];
+            let viaPlus : i32[] = a + b;
+            let viaMethod : i32[] = a.concat(b);
+            if (viaPlus.length as i32 != 4) { return 1; }
+            if (viaMethod.length as i32 != 4) { return 2; }
+            let diff : i32 = 0;
+            for (i of 0..4) {
+                diff = diff + (viaPlus[i] - viaMethod[i]);
+            }
+            return diff;
+        }
+    "#,
+    );
+
+    struct UniqueIds {
+        seen: HashSet<u32>,
+        dup: Option<u32>,
+    }
+    impl HirVisit for UniqueIds {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if !self.seen.insert(expr.id.0) {
+                self.dup.get_or_insert(expr.id.0);
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+
+    let mut w = UniqueIds {
+        seen: HashSet::new(),
+        dup: None,
+    };
+    w.visit_program(&hir);
+    assert!(
+        w.dup.is_none(),
+        "I-SEMA-5: duplicate HirNodeId {:?} — a hoisted precheck reused a bound / receiver node id",
+        w.dup
+    );
+}

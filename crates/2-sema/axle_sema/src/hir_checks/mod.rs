@@ -36,6 +36,7 @@ pub mod ownership;
 pub mod range_check;
 pub mod return_type;
 pub mod trait_conformance;
+pub mod trait_field_gate;
 pub mod unsupported_features;
 pub mod value_trait_use;
 

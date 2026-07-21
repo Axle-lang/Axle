@@ -119,7 +119,7 @@ fn test_workspace_non_pub_item_is_rejected() {
 
 #[test]
 fn test_workspace_missing_cross_crate_item_is_rejected() {
-    // `mathx` exposes no `nope` item (E0027).
+    // `mathx` exposes no `nope` item (E0036).
     let lib = crate_input(
         0,
         "mathx",
@@ -134,8 +134,8 @@ fn test_workspace_missing_cross_crate_item_is_rejected() {
     );
     let errs = analyze(vec![lib, app]).expect_err("importing a missing item must fail");
     assert!(
-        errs.iter().any(|e| e.code == ErrorCode::E0027),
-        "expected E0027 (item not found), got {:?}",
+        errs.iter().any(|e| e.code == ErrorCode::E0036),
+        "expected E0036 (item not found), got {:?}",
         errs.iter().map(|e| e.code).collect::<Vec<_>>()
     );
 }

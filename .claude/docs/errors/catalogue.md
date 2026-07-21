@@ -52,14 +52,15 @@ Enforced by `hir_checks::trait_conformance` (the trait contract lowers to the sh
 | E0029 | A class method's signature does not match the trait contract (parameter / return types differ) |
 | E0030 | A method called through a trait-typed receiver is not in the trait's contract |
 
-## Cross-crate resolution (E0027-E0028)
+## Cross-crate resolution (E0028, E0035, E0036)
 
 Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reaches into a declared dependency.
 
 | Code | Trigger |
 |---|---|
-| E0027 | The named item does not exist in the referenced dependency |
+| E0036 | The named item does not exist in the referenced dependency |
 | E0028 | The item exists in the dependency but is not `pub` |
+| E0035 | The item is a `pub` top-level global (`const` / type-first variable) — `CrateExports` carries only functions and types, so a public global has no cross-crate export slot; named at the declaration site instead of surfacing the misleading "no such item" (E0036) |
 
 ## Shared allocation & construction (E0031, E0034)
 
@@ -67,6 +68,16 @@ Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reac
 |---|---|
 | E0031 | `new shared T(…)` where `T` is a stdlib handle class (an `i64` registry handle, not a heap struct) — a refcounted `Shared<…>` header can't carry the handle, so methods read back a stale copy and abort cross-thread. Rejected in the `new` lowering (`expr::mem::allocation`); `Shared<UserClass>` stays valid. |
 | E0034 | A plain `new T(…)` (an owned allocation with no `{strong, weak}` refcount header, typed `HeapOwned<T>`) is **assigned or returned into a `Shared<T>` slot**. The pointer-peeling assignability rules would otherwise wave the promotion through — a function's signature return type keeps a redundant owning layer (`Shared<T*>` = `HeapShared<HeapOwned<..>>`), so `return new T(…)` matches the `T → Shared<T>` widening arm — and at runtime the shared inc/dec/free would read the counts off unrelated memory and corrupt the heap (a segfault, not a diagnostic). Detected by `assignability::plain_new_into_shared` (a `HirExprKind::HeapAlloc` value into a `HeapShared` target) and rejected at the two construction sites: the return check (`hir_checks::return_type`) and the `let`-binding check (`hir_builder::stmt::var_decl`). Hint: construct it shared (`new shared T(…)`) or share an existing value (`Shared::wrap(…)`). The valid forms — `new shared T(…)` (`SharedAlloc`), `Shared::wrap(x)` (a `Call`), and aliasing / returning an existing `Shared<T>` (a `HeapShared` value) — are never `HeapAlloc`, so none is caught. |
+
+## Member access & class construction (E0027, E0740, E0741)
+
+Raised in `error::msg::oop` / `error::msg::flow` when a class member is reached the wrong way or a class is constructed like a struct.
+
+| Code | Trigger |
+|---|---|
+| E0027 | A static (class / utility) member is reached with `.` instead of `::` (`Foo.staticMethod()`) — `.` is the instance-member operator, statics use the `::` path. Hint rewrites it to `receiver::method(...)`. |
+| E0740 | A constructor may leave a non-nullable heap field unassigned on a path that completes construction — the field is zero-initialised to null and its teardown dereferences that null. Checked by `hir_checks/ctor_field_init.rs`; hint: assign the field on every branch, or declare it `T | null`. |
+| E0741 | `ClassName { field: … }` brace-initialisation applied to a `class` / `exception` — a class carries a runtime type tag and (for a subclass) an inherited layout that brace-init cannot populate. Hint: build it with `new ClassName(...)`; brace-init is only for plain `struct` value types. |
 
 ## Inheritance graph (E0001 subclasses-Exception, E0032 cycle, E0033 multiple bases)
 
@@ -175,6 +186,7 @@ These are sema-side rejections with a precise span for shapes the parser accepts
 | E0705 | Nested type declaration (nested `class` / `struct` / `trait` — only nested `fn` is lifted today) | SPEC ONLY |
 | E0707 | Raw-pointer operation outside `unsafe` — dereference of a `ptr<T>` or an `i64 ↔ ptr<T>` cast performed outside an `unsafe { … }` block | ENFORCED |
 | E0708 | `getUnchecked(arr, i)` / `setUnchecked(arr, i, v)` used outside an `unsafe { … }` block | ENFORCED |
+| E0709 | A **trait-typed field** (`source : Trait`, incl. the `own` / `shared` spellings) whose trait has a genuine (non-box) **class implementer**. The field storage lowers to a plain object pointer, but the ownership qualifier is dropped in lowering (the parser collapses `own` / `shared` onto a `StructField.is_shared` bool sema never reads), so a class object stored in it would **leak** — an `own` field is never freed, a `shared` one never refcount-balanced. A **boxed value** field (a primitive / `struct` / `enum` coerced into the trait, §5.11.5) is memory-safe (conservatively leaked) and **compiles** — only the class case is rejected, before the silent resource leak ships. Raised by `hir_checks::trait_field_gate`, gated off the LSP / stdlib paths. Told apart from a box by `HirProgram::trait_box_rows` (`box_class`). Partitioned against **E0605** (a trait with no implementor at all in a value position). Hint: hold a concrete class type, or a `Shared<SomeClass>`. | ENFORCED |
 
 E0707 and E0708 are not unimplemented-feature placeholders: they are the
 active memory-safety gates that confine the unchecked-access surface to
@@ -268,6 +280,16 @@ transform rewrites the body. See
 | E0724 | `spawn` of an `async fn` — thread + coroutine composition is not lowered |
 | E0725 | Arena allocation in an `async fn` body — the arena resets at every exit and a suspension is an exit |
 | E0726 | `async fn` without a suspension point (`await` / `.join()` / `.timeout`) — a one-state machine is a plain function paying coroutine overhead |
+
+## Array spread & concat (E0735-E0737)
+
+Raised in `error::msg::types` at the spread / `+` / `.concat` lowering site.
+
+| Code | Trigger |
+|---|---|
+| E0735 | A `...` spread appears outside an array literal `[ … ]` — spread is only meaningful when splicing into an array literal. Hint: wrap it (`[ ...arr ]`) or drop the `...`. |
+| E0736 | A spread / `+` / `.concat` operand is not an array `T[]` — these apply only to arrays. |
+| E0737 | An array spread / concat copies a `T[]` whose elements own a resource (destructor / owned heap field) — a copy would create two owners and double-free at scope exit. Hint: wrap the elements in `Shared<…>` so a copy co-owns the referent. |
 
 ## Join — `Async::all` / `await all` (E0738-E0739)
 

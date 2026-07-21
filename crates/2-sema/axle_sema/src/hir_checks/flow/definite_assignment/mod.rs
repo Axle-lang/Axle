@@ -289,6 +289,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }

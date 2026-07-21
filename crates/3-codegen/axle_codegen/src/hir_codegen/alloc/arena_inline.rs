@@ -1,49 +1,37 @@
-//! Inlined arena fast-path.
+//! Inlined arena fast-path — allocation, mark, and reset.
 //!
-//! Replaces the per-`ArenaAlloc` FFI call to `axle_arena_allocate`
-//! with bump-pointer instructions emitted directly into the
-//! caller's IR. The Rust runtime only sees a call when the active
-//! chunk is full (slow path = chunk swap + freelist pop).
+//! `ArenaAlloc`, the entry-block `mark`, and the scope-exit `reset` all
+//! lower to bump-pointer / bit-twiddling instructions emitted directly
+//! into the caller's IR. The Rust runtime is called only on cold edges:
+//! the active chunk being full (allocation), or a chunk/big having been
+//! pushed since the mark (reset). The common paths never cross the FFI
+//! boundary — the win lands at `-O0`, before any inliner runs.
 //!
-//! ## State (three thread-local module globals, lazily created)
-//!
-//! ```text
-//! @axle_arena_cursor     : i64    bytes used in the active chunk
-//! @axle_arena_chunk_base : ptr    start of the active chunk
-//! @axle_arena_chunk_end  : i64    chunk_base + CHUNK_SIZE
-//! ```
-//!
-//! Each `ArenaAlloc(T)` lowers to:
+//! ## State (five thread-local module globals, lazily created)
 //!
 //! ```text
-//! %cur     = load i64, ptr @axle_arena_cursor
-//! %aligned = and i64 (add i64 %cur, ALIGN-1), -ALIGN
-//! %new_cur = add i64 %aligned, sizeof(T)
-//! %end     = load i64, ptr @axle_arena_chunk_end
-//! %fits    = icmp ule i64 %new_cur, %end
-//! br i1 %fits, label %arena.fast, label %arena.slow
-//!
-//! arena.fast:
-//!   %base = load ptr, ptr @axle_arena_chunk_base
-//!   store i64 %new_cur, ptr @axle_arena_cursor
-//!   %ptr  = getelementptr i8, ptr %base, i64 %aligned
-//!   br label %arena.done
-//!
-//! arena.slow:
-//!   %ptr2 = call ptr @axle_arena_alloc_slow(
-//!                 i64 sizeof(T),
-//!                 ptr @axle_arena_cursor,
-//!                 ptr @axle_arena_chunk_base,
-//!                 ptr @axle_arena_chunk_end)
-//!   br label %arena.done
-//!
-//! arena.done:
-//!   %alloc = phi ptr [ %ptr, %arena.fast ], [ %ptr2, %arena.slow ]
+//! @axle_arena_cursor     : i64   byte offset used in the active chunk
+//! @axle_arena_chunk_base : ptr   start of the active chunk
+//! @axle_arena_chunk_end  : i64   CHUNK_SIZE (offset cap, not an address)
+//! @axle_arena_chunks_len : i64   live chunk count     (== state.chunks.len())
+//! @axle_arena_bigs_len   : i64   live big-alloc count (== state.big_allocs.len())
 //! ```
 //!
-//! At codegen time `sizeof(T)` is a compile-time constant, so the
-//! fast path stays inside basic-block-local SSA / mem2reg territory
-//! when the surrounding allocations alias the same struct type.
+//! The runtime cannot name these globals (internal linkage), so every
+//! slow-path FFI call is handed their addresses and writes them back —
+//! that is how the counts stay in lock-step with the Rust chunk table.
+//!
+//! - **Allocation** (`emit_arena_alloc`): bump `@axle_arena_cursor`; on
+//!   `!fits` call `axle_arena_alloc_slow(size, &cursor, &base, &end,
+//!   &chunks_len, &bigs_len)`, which swaps a chunk and writes all five back.
+//! - **Mark** (`emit_arena_mark`): pure arithmetic, no call — pack
+//!   `(chunks << 48) | (bigs << 32) | (cursor & 0xFFFFFFFF)`, the exact
+//!   layout the runtime's `axle_arena_mark` produces / `reset_to_mark`
+//!   unpacks.
+//! - **Reset** (`emit_arena_reset_to_mark`): unpack the marked counts; when
+//!   they still equal the live count globals the rewind is a bare `store` to
+//!   `@axle_arena_cursor`. Only a count mismatch drops to the runtime
+//!   `axle_arena_reset_to_mark`, which pops + frees the excess.
 
 use axle_common::abi::symbol;
 use inkwell::basic_block::BasicBlock;
@@ -65,18 +53,7 @@ use axle_codegen_kernel::{define_tls_global, expect_int, expect_ptr};
 // Module-level lazy state
 // ─────────────────────────────────────────────────────────────────
 
-/// Return the arena fast-path globals if they have already been
-/// created by an `arena_alloc` emission earlier in the module.
-/// `None` when no `ArenaAlloc` IR has been lowered yet — the
-/// `axle_arena_reset_to_mark` emission then passes null pointers
-/// so the runtime skips the in/out write half.
-pub(in crate::hir_codegen) fn arena_globals_if_present<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-) -> Option<ArenaGlobals<'ctx>> {
-    cg.mcg.arena_globals
-}
-
-/// Lazily create-or-fetch the three arena fast-path globals.
+/// Lazily create-or-fetch the arena fast-path globals.
 /// Idempotent across allocation sites: every `arena_alloc`
 /// emission reuses the same `@axle_arena_cursor` etc.
 ///
@@ -103,24 +80,44 @@ fn arena_globals<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>) -> ArenaGlobal
     let chunk_end = define_tls_global(module, symbol::ARENA_CHUNK_END, i64_ty);
     chunk_end.set_initializer(&cg.context.i64_type().const_zero());
 
+    // Chunk / big-alloc counts — the mirror the mark packs and the reset fast
+    // path compares, so neither needs an FFI call. Init 0: before the first
+    // `ArenaAlloc` the arena holds no chunks / bigs, matching the runtime.
+    let chunks_len = define_tls_global(module, symbol::ARENA_CHUNKS_LEN, i64_ty);
+    chunks_len.set_initializer(&cg.context.i64_type().const_zero());
+
+    let bigs_len = define_tls_global(module, symbol::ARENA_BIGS_LEN, i64_ty);
+    bigs_len.set_initializer(&cg.context.i64_type().const_zero());
+
     let g = ArenaGlobals {
         cursor,
         chunk_base,
         chunk_end,
+        chunks_len,
+        bigs_len,
     };
     cg.mcg.arena_globals = Some(g);
     g
 }
 
 /// Declare-or-fetch the `axle_arena_alloc_slow` external function.
-/// Signature: `ptr (i64 size, ptr cursor, ptr base, ptr end)`.
+/// Signature: `ptr (i64 size, ptr cursor, ptr base, ptr end,
+/// ptr chunks_len, ptr bigs_len)` — the last two are written back with the
+/// live counts so the inlined mark/reset read them without a call.
 fn slow_path_fn<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.opaque_ptr_type();
     let fn_ty = ptr_ty.fn_type(
-        &[i64_ty.into(), ptr_ty.into(), ptr_ty.into(), ptr_ty.into()],
+        &[
+            i64_ty.into(),
+            ptr_ty.into(),
+            ptr_ty.into(),
+            ptr_ty.into(),
+            ptr_ty.into(),
+            ptr_ty.into(),
+        ],
         false,
     );
     cg.declare_runtime_fn(symbol::ARENA_ALLOC_SLOW, fn_ty)
@@ -140,64 +137,134 @@ struct AllocSites<'ctx> {
     done: BasicBlock<'ctx>,
 }
 
-/// Emit a `%mark = call i64 @axle_arena_mark(i64 %cursor)` snapshot of
-/// the arena's current state. Paired with [`emit_arena_reset_to_mark`]
-/// at every exit edge of the scope being marked — a function body
-/// (`HirFunction::uses_arena`) or a per-iteration-arena-scoped loop
-/// body (`HirLoopMeta::arena_per_iteration`).
+/// Emit the inlined arena mark: `mark = (chunks << 48) | (bigs << 32) |
+/// (cursor & 0xFFFFFFFF)`, packed from the three globals with no FFI call.
+/// Paired with [`emit_arena_reset_to_mark`] at every exit edge of the scope
+/// being marked — a function body (`HirFunction::uses_arena`) or a
+/// per-iteration-arena-scoped loop body (`HirLoopMeta::arena_per_iteration`).
 ///
-/// The live bump position is `@axle_arena_cursor`, which only this
-/// module's inlined fast path advances. The runtime cannot read that
-/// global, so the mark site loads it and passes it across the FFI
-/// boundary; `reset_to_mark` writes it back. Creating the globals here
-/// rather than probing for them is load-bearing: a mark that precedes
-/// the module's first `ArenaAlloc` would otherwise find no globals and
-/// bake a constant `0` into the mark, rewinding the enclosing scope.
+/// The packed layout is the exact contract the runtime's `axle_arena_mark`
+/// produces and `axle_arena_reset_to_mark` unpacks. Creating the globals
+/// here rather than probing for them is load-bearing: a mark that precedes
+/// the module's first `ArenaAlloc` would otherwise find no globals and bake
+/// constant `0`s into the mark, rewinding the enclosing scope.
 pub(in crate::hir_codegen) fn emit_arena_mark<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let cursor_ptr = arena_globals(cg).cursor.as_pointer_value();
+    let g = arena_globals(cg);
     let cursor = expect_int(
-        cg.ir()
-            .load(i64_ty, cursor_ptr, labels::LL_ARENA_MARK_CUR_LOAD)?,
+        cg.ir().load(
+            i64_ty,
+            g.cursor.as_pointer_value(),
+            labels::LL_ARENA_MARK_CUR_LOAD,
+        )?,
         "arena cursor global is an i64",
     )?;
-    let ret = RuntimeCall::new(
-        cg,
-        symbol::ARENA_MARK,
-        RuntimeReturn::Basic(i64_ty.as_basic_type_enum()),
-    )
-    .arg_int(cursor)
-    .build(labels::LL_ARENA_MARK_CALL)?
-    .ok_or_else(|| internal_err(msg::ARENA_MARK_VOID_RETURN))?;
-    Ok(expect_int(ret, "axle_arena_mark returns i64")?)
+    let chunks = expect_int(
+        cg.ir()
+            .load(i64_ty, g.chunks_len.as_pointer_value(), labels::LL_NOOP)?,
+        "arena chunks_len global is an i64",
+    )?;
+    let bigs = expect_int(
+        cg.ir()
+            .load(i64_ty, g.bigs_len.as_pointer_value(), labels::LL_NOOP)?,
+        "arena bigs_len global is an i64",
+    )?;
+    // mark = (chunks << 48) | (bigs << 32) | (cursor & 0xFFFFFFFF).
+    // The runtime's `axle_arena_reset_to_mark` unpacks the same layout; the
+    // packing/unpacking constants are the two halves of one contract.
+    let sh48 = i64_ty.const_int(48, false);
+    let sh32 = i64_ty.const_int(32, false);
+    let lo_mask = i64_ty.const_int(0xFFFF_FFFF, false);
+    let chunks_hi = cg.ir().left_shift(chunks, sh48, labels::LL_NOOP)?;
+    let bigs_mid = cg.ir().left_shift(bigs, sh32, labels::LL_NOOP)?;
+    let cursor_lo = cg.ir().and(cursor, lo_mask, labels::LL_NOOP)?;
+    let hi = cg.ir().or(chunks_hi, bigs_mid, labels::LL_NOOP)?;
+    let mark = cg.ir().or(hi, cursor_lo, labels::LL_ARENA_MARK_PACK)?;
+    Ok(mark)
 }
 
-/// Emit `call void @axle_arena_reset_to_mark(i64 mark, ptr cursor,
-/// ptr base, ptr end)`. The cursor / base / end addresses come
-/// from the lazily-created module globals ; if no `ArenaAlloc` was
-/// lowered yet the globals don't exist and we pass null pointers
-/// so the runtime skips the writeback.
+/// Emit the inlined reset-to-mark.
+///
+/// The common case — the arena scope allocated only within the chunk that was
+/// active at the mark — is a bare cursor rewind with no FFI call: unpack the
+/// marked `(chunks, bigs, cursor)`, and if the live chunk / big counts still
+/// equal the marked ones, `store marked_cursor → @axle_arena_cursor`. Only when
+/// a chunk swap or a big allocation happened since the mark (counts differ) does
+/// the cold path call `axle_arena_reset_to_mark(mark, cursor, base, end,
+/// chunks_len, bigs_len)`, which pops + frees the excess and writes every global
+/// (cursor/base/end and the two counts) back to the marked state.
 pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     mark: IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    let null = cg.opaque_ptr_type().const_null();
-    let (cursor_ptr, base_ptr, end_ptr) =
-        arena_globals_if_present(cg).map_or((null, null, null), |g| {
-            (
-                g.cursor.as_pointer_value(),
-                g.chunk_base.as_pointer_value(),
-                g.chunk_end.as_pointer_value(),
-            )
-        });
+    let i64_ty = cg.context.i64_type();
+    let g = arena_globals(cg);
+
+    // Unpack the marked state — the exact inverse of the pack in
+    // `emit_arena_mark` / the runtime's slow reset.
+    let sh48 = i64_ty.const_int(48, false);
+    let sh32 = i64_ty.const_int(32, false);
+    let bigs_mask = i64_ty.const_int(0xFFFF, false);
+    let lo_mask = i64_ty.const_int(0xFFFF_FFFF, false);
+    let marked_chunks = cg.ir().right_shift(mark, sh48, false, labels::LL_NOOP)?;
+    let bigs_shifted = cg.ir().right_shift(mark, sh32, false, labels::LL_NOOP)?;
+    let marked_bigs = cg.ir().and(bigs_shifted, bigs_mask, labels::LL_NOOP)?;
+    let marked_cursor = cg.ir().and(mark, lo_mask, labels::LL_NOOP)?;
+
+    let cur_chunks = expect_int(
+        cg.ir()
+            .load(i64_ty, g.chunks_len.as_pointer_value(), labels::LL_NOOP)?,
+        "arena chunks_len global is an i64",
+    )?;
+    let cur_bigs = expect_int(
+        cg.ir()
+            .load(i64_ty, g.bigs_len.as_pointer_value(), labels::LL_NOOP)?,
+        "arena bigs_len global is an i64",
+    )?;
+    let chunks_eq =
+        cg.ir()
+            .int_compare(IntPredicate::EQ, cur_chunks, marked_chunks, labels::LL_NOOP)?;
+    let bigs_eq = cg
+        .ir()
+        .int_compare(IntPredicate::EQ, cur_bigs, marked_bigs, labels::LL_NOOP)?;
+    let unchanged = cg
+        .ir()
+        .and(chunks_eq, bigs_eq, labels::LL_ARENA_RESET_UNCHANGED)?;
+
+    let parent_fn = cg
+        .ir()
+        .insert_block()
+        .and_then(|bb| bb.get_parent())
+        .ok_or_else(|| internal_err(msg::ARENA_INLINE_NO_INSERT_BLOCK))?;
+    let fast = cg.ir().append_in(parent_fn, labels::LL_ARENA_RESET_FAST_BB);
+    let slow = cg.ir().append_in(parent_fn, labels::LL_ARENA_RESET_SLOW_BB);
+    let done = cg.ir().append_in(parent_fn, labels::LL_ARENA_RESET_DONE_BB);
+    let br = cg.ir().cond_br(unchanged, fast, slow)?;
+    // `unchanged` true is the hot rewind; the cold free path lands on the
+    // false edge — same inverted shape as the alloc's `fits` branch.
+    branch_weights::attach_flipped(cg.context, br, BranchProfile::ArenaChunkExhausted)?;
+
+    // Fast: bare cursor rewind.
+    cg.ir().position(fast);
+    cg.ir().store(g.cursor.as_pointer_value(), marked_cursor)?;
+    cg.ir().br(done)?;
+
+    // Slow: hand the whole reset to the runtime, which frees the excess
+    // chunks/bigs and writes every global back — including the two counts.
+    cg.ir().position(slow);
     RuntimeCall::new(cg, symbol::ARENA_RESET_TO_MARK, RuntimeReturn::Void)
         .arg_int(mark)
-        .arg_ptr(cursor_ptr)
-        .arg_ptr(base_ptr)
-        .arg_ptr(end_ptr)
+        .arg_ptr(g.cursor.as_pointer_value())
+        .arg_ptr(g.chunk_base.as_pointer_value())
+        .arg_ptr(g.chunk_end.as_pointer_value())
+        .arg_ptr(g.chunks_len.as_pointer_value())
+        .arg_ptr(g.bigs_len.as_pointer_value())
         .build(labels::LL_ARENA_RESET_TO_MARK_CALL)?;
+    cg.ir().br(done)?;
+
+    cg.ir().position(done);
     Ok(())
 }
 
@@ -342,6 +409,8 @@ fn emit_slow_path<'ctx, 'hir>(
             globals.cursor.as_pointer_value().into(),
             globals.chunk_base.as_pointer_value().into(),
             globals.chunk_end.as_pointer_value().into(),
+            globals.chunks_len.as_pointer_value().into(),
+            globals.bigs_len.as_pointer_value().into(),
         ],
         labels::LL_ARENA_SLOW_PTR,
     )?;

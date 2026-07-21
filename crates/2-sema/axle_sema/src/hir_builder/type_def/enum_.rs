@@ -52,12 +52,14 @@ pub(in crate::hir_builder) fn enum_def(
             .iter()
             .map(|t| resolve_type(ctx, t, v.span))
             .collect();
-        // Scalar payloads (no drop glue), `string`, and an owning object
-        // pointer (`HeapOwned<User>`) are lowered: a resource-owning field
-        // is freed by a tag-keyed `DropEnumPayload` at scope exit (string →
-        // `axle_string_free`, object → dtor-then-free). Shared/weak refs and
-        // dynamic arrays still need a refcount-decrement / per-element walk
-        // the drop lowering does not emit, so they remain gated.
+        // Scalar payloads (no drop glue) plus every resource-owning field a
+        // tag-keyed `DropEnumPayload` releases at scope exit are lowered:
+        // `string` → `axle_string_free`, an owning object `HeapOwned<User>` →
+        // dtor-then-free, a `Shared<T>` → a strong `RefcountDec` (balanced by
+        // the `refcount_balance` inc at the `EnumCtor`), a `Weak<T>` →
+        // `axle_weak_decrement`, and a dynamic `T[]` → the per-element walk +
+        // tier-correct buffer free. An unsupported shape (a static `T[N]`, a
+        // tuple / vector / nested aggregate) is rejected with E0001.
         for ft in &fields {
             if !is_supported_payload(ft) {
                 let pretty = ctx.pretty_type(ft);
@@ -165,10 +167,11 @@ fn build_enum_method_table(
 
 /// A payload field type the enum lowering supports: scalars (no drop glue),
 /// plus the resource-owning fields the tag-keyed `DropEnumPayload` can
-/// release — `string` and an owning object pointer (`HeapOwned<User>`),
-/// recognised by [`HirType::enum_payload_owns_resource`]. Shared/weak refs,
-/// dynamic arrays, and aggregates are not yet accepted (they would need a
-/// refcount / per-element teardown the drop lowering does not emit).
+/// release — `string`, an owning object pointer (`HeapOwned<User>`), a
+/// `Shared<T>` / `Weak<T>` reference, and a dynamic `T[]` buffer — recognised
+/// by the single [`HirType::enum_payload_owns_resource`] predicate the drop
+/// path also keys off. A static `T[N]` and aggregate shapes (tuple / vector /
+/// nested enum) are not accepted (no drop lowering emits their teardown).
 fn is_supported_payload(ty: &HirType) -> bool {
     let is_scalar = matches!(
         ty,

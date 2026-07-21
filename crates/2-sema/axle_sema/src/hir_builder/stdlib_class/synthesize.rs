@@ -276,6 +276,28 @@ pub(in crate::hir_builder) fn synthesize(
         remap_template_method_slots(ctx, type_id, &class_export.method_slots);
     }
 
+    // A handle class that declares a `close` teardown (the `Closeable`
+    // contract — `native fn close(self) : void ! IOException`) registers its
+    // `close` FunctionId so `hir_passes::drop_insertion` can stamp a single
+    // scope-exit `CloseStdlibHandle` on the sole owner of a handle local.
+    // Handle classes without a `close` are left un-torn-down (a leak, never
+    // a double-free — a handle is a shared `i64`, so a naive per-local free
+    // double-frees). Read name-keyed off `method_tables` so a
+    // metadata-skipped overload never shifts the wrong FunctionId in.
+    if ctx.program.stdlib_handle_classes.contains(&type_id) {
+        if let Some(close_fid) = ctx
+            .naming
+            .sigs
+            .method_tables
+            .get(&type_id)
+            .and_then(|table| table.get("close"))
+            .and_then(|entries| entries.first())
+            .map(|entry| entry.function)
+        {
+            ctx.program.add_stdlib_handle_teardown(type_id, close_fid);
+        }
+    }
+
     Some(type_id)
 }
 
