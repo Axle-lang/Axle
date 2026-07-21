@@ -5,7 +5,7 @@ the event-loop thread:
 
 | Class | Backed by | Registration |
 |---|---|---|
-| **Reactor IO** | non-blocking socket + `poll(2)` / `WSAPoll` | `register_io` / `register_io_eager` |
+| **Reactor IO** | non-blocking socket + OS event queue (epoll / kqueue / IOCP) | `register_io` / `register_io_eager` |
 | **Offload workers** | blocking syscall on a dedicated thread | `register_offload` |
 
 Both produce an awaitable `Future<T>` handle and raise errors on the
@@ -23,56 +23,54 @@ pub trait IoPollable: Send {
 }
 ```
 
+### The persistent poller (`io_poller`)
+
+Readiness comes from the OS event queue via the `polling` crate (epoll on
+Linux, kqueue on BSD/macOS, event ports on illumos, IOCP on Windows — one
+API, no per-OS reactor code). `io_poller` holds one persistent `Poller` and
+an `ARMED` count of live registrations. An IO future's fd is registered
+**oneshot**, keyed by the future's `i64` handle:
+
+- **`arm(id, interest)`** — `poller.add(fd, {read|write}(id))` when the op
+  first parks (a fd already registered degrades to `rearm`, never an error).
+- **`rearm(id, interest)`** — `poller.modify(...)` after a oneshot fired on
+  an op that did not complete (`WouldBlock`), so it fires again.
+- **`disarm(socket)`** — `poller.delete(fd)` once the op settles (`Done`) or
+  is cancelled (`axle_future_cancel`).
+- **`wait_ready(timeout, out)`** — `poller.wait` → appends only the handles
+  the OS reports **ready**. O(ready), never a rescan of every pending fd.
+
 ### Registration
 
-- **`register_io(io)`** — insert as `TaskEntry::Io`; the scheduler attempts
-  it on the next round.
-- **`register_io_eager(io)`** — attempt once **inline** before inserting;
-  an already-ready socket becomes `Done` immediately (zero scheduler rounds).
-  Uses `coro_scheduler::settle_io` for the attempt + transition.
+- **`register_io(io)`** — insert as `TaskEntry::Io` and `arm` its fd; the
+  reactor attempts it once the poller reports it ready.
+- **`register_io_eager(io)`** — attempt once **inline** before registering;
+  an already-ready socket becomes `Done` immediately (zero scheduler rounds,
+  no poller registration). Only a `WouldBlock` falls back to an armed `Io`.
 
 ### Scheduler round
 
-Each round, `coro_scheduler::advance_io_round`:
-1. Drains `io_ids` from the table (one lock, then lock-free attempts).
-2. Calls `try_complete` on each IO future outside the lock — **except** an fd
-   the previous park's `poll(2)`/`WSAPoll` on this thread positively marked
-   not-ready (see *Readiness correlation* below), which is skipped and left
-   pending: the syscall would only return `WouldBlock` again.
-3. Re-inserts the result via `table.insert_settled`:
-   - `Some(result)` → `Done { result }` (wakes waiters).
-   - `None` → re-registered as `Io` (back in `io_ids`).
+Each round, `coro_scheduler::advance_io_round` drains the thread-local `READY`
+set the last park filled (empty ⇒ no-op, the common case during a progress
+burst) and, for each ready handle:
+1. `remove_io(id)` from the table (one lock; a stale id — settled/cancelled
+   since the park — is skipped).
+2. `try_complete` lock-free, then:
+   - `Some(result)` → `disarm(fd)`, settle to `Done` (wakes waiters);
+   - `None` (spurious / partial) → `rearm(fd)`, reinsert as `Io`.
 
-### Readiness correlation
-
-`poll_fds` no longer discards `poll(2)`'s `revents`: it correlates each fd's
-readiness back to its handle (via `for_each_io`, which now yields the handle
-alongside the entry) into a `HashMap<i64, bool>` and stashes it in a
-thread-local `LAST_POLL_READY`. The next `advance_io_round` on the same
-thread consumes that map (single-use) and skips the `try_complete` of any
-handle the poll explicitly excluded. This is a strict skip of
-*known-not-ready* work only — the fallback is always correct:
-
-- **no fresh poll data** (`None`, e.g. the no-fd sleep path) → attempt every
-  pending IO, exactly the pre-correlation behaviour;
-- **handle absent from the map** (registered after the poll started) →
-  always attempted;
-- **exceptional fd** (`POLLERR`/`POLLHUP`/`POLLNVAL`) → marked ready and
-  handed to `try_complete`, whose syscall is the authoritative error source.
-
-Level-triggered semantics are preserved: a still-ready fd is re-signalled on
-the next poll, and a partial recv re-signals until drained. The eager inline
-attempt path (`register_io_eager`) is unchanged — it never consults the map.
+No drain-all, no per-round rescan: the round touches only the fds that fired.
 
 ### Park (idle)
 
-When a full round makes no progress, `park_idle` / `park_idle_until` calls
-`poll(2)` (Unix) or `WSAPoll` (Windows) on the union of all pending IO fds,
-blocking until the nearest timer deadline or any fd becomes ready, and
-records the resulting per-fd readiness into `LAST_POLL_READY` for the next
-round. When no fd is pending (only offload / thread joins), it falls back to
-`thread::sleep(timeout)`. The platform seam lives in
-`crates/4-runtime/axle_runtime/src/concurrency/coro_scheduler.rs::poll_fds`.
+When a full round makes no progress, `park_idle` / `park_idle_until` computes
+the timeout (nearest timer, capped by `MAX_PARK`) and, when `io_poller::
+has_armed()`, calls `io_poller::wait_ready` — one `epoll_pwait`/`kevent`/
+`GetQueuedCompletionStatus` that returns only the ready handles into `READY`.
+When no fd is armed (only offload / thread joins), it blocks on the offload
+completion notify or `thread::sleep(timeout)`. The reactor logic is
+OS-agnostic; the only per-OS line is the raw-handle borrow in
+`concurrency/io_poller.rs` (a Unix `RawFd` vs a Windows `RawSocket`).
 
 ### Platform seam
 

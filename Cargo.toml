@@ -81,6 +81,10 @@ paste = "1"
 
 # ── Stdlib runtime backends ─────────────────────────────────────────
 libc = "0.2"
+# Portable event-queue: epoll (Linux) / kqueue (BSD, macOS) / event ports
+# (illumos) / IOCP (Windows), one API, no per-OS reactor code. Backs the
+# async runtime's IO readiness poller (`concurrency::io_poller`).
+polling = "3.11"
 crossbeam-channel = "0.5"
 regex = "1"
 # OS CSPRNG used to seed the global RNG once at startup. The same

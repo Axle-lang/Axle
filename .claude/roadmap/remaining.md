@@ -1472,14 +1472,24 @@ The two-world surface is shipped: `spawn` → `Task<T>` (`.join()` /
 state machines (`hir_passes/async_lowering`, runtime pump in
 `coro/`). Remaining, in rough order of value:
 
-- ~~Reactor / event loop + non-blocking IO~~ — SHIPPED: `poll(2)`
-  reactor (`TaskEntry::Io` + `IoPollable`) for sockets, worker
-  offload (`TaskEntry::Offload`) for files / DNS / HTTP, re-entry
-  guards in the machines. Remaining refinements: epoll/kqueue for
-  >1024 fds (poll(2) scales linearly), a bounded offload pool
-  (thread-per-call today), Windows reactor (offload fallback today),
-  and readiness-result reuse (the park's poll result is discarded;
-  rounds re-attempt every op).
+- ~~Reactor / event loop + non-blocking IO~~ — SHIPPED, and the
+  `poll(2)` O(n) scan is now retired: the reactor waits on the OS
+  event queue via the `polling` crate (epoll / kqueue / event ports /
+  IOCP behind one API — `concurrency/io_poller.rs`), so a park wakes on
+  only the fds that fired and `advance_io_round` attempts only those —
+  **O(ready)**, not O(pending). This closed the C10K collapse the
+  `poll(2)` reactor hit: `tests/http_server` at concurrency 1000 went
+  1 800 → 24 750 rps (×13.4, ITERS=1000 sweep), neutral below. The old
+  per-round drain-all + per-park pollfd rebuild + readiness discard are
+  all gone (persistent oneshot registration: arm on register, re-arm on
+  `WouldBlock`, disarm on settle/cancel). Windows is now a real IOCP
+  reactor (was a `WSAPoll`/offload fallback). Guard: async corpus +
+  `axle_runtime` unit tests green; `strace` shows `epoll_pwait`/`_ctl`,
+  no `poll`. Remaining refinements: the offload pool is fixed at 4
+  workers (`OFFLOAD_POOL_SIZE`) — size to `available_parallelism()`;
+  and the single event-loop thread caps CPU-bound throughput at one
+  core — a multi-loop model (thread-local `TaskTable` + per-thread
+  reactor, N loops over `SO_REUSEPORT`) is the next lever, see §15.4b.
 - **Lift the MVP structural gates** as the machine grows: E0721
   awaits-in-loops (needs CFG-level state conversion), E0722
   await-in-try/defer/synchronized (needs suspension-aware cleanup

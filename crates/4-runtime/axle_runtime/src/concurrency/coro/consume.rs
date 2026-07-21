@@ -272,6 +272,13 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
                 unsafe { exc.discard() };
             }
         }
+        Some(TaskEntry::Io(io)) => {
+            // A pending IO op is cancelled: drop its poller registration
+            // before the `IoPollable` box drops, so the fd is disarmed (and a
+            // later reuse of that fd number re-arms cleanly). The box's own
+            // `Drop` then releases the op's resources.
+            crate::io_poller::disarm(io.interest().socket);
+        }
         _ => {}
     }
 }

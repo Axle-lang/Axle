@@ -397,20 +397,31 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_io_pollable_completes_through_the_loop() {
         let _guard = serialize();
-        struct TwoStep(u32);
+        // The mock must wrap a *real* fd the reactor's event queue can watch:
+        // a pipe read end kept readable (one byte written, never drained), so
+        // each park's `wait` actually fires on it. `try_complete` returns
+        // `None` once (a spurious/partial readiness) then `Some(99)`, so the op
+        // completes across two loop rounds — the multi-round path. The test
+        // owns the pipe fds; the mock only borrows the read end, so nothing
+        // closes a fd out from under the reactor before it disarms.
+        struct TwoStep {
+            calls: u32,
+            read_fd: std::os::fd::RawFd,
+        }
         impl IoPollable for TwoStep {
             fn interest(&self) -> PollInterest {
                 PollInterest {
-                    socket: 0,
+                    socket: self.read_fd as RawSocketHandle,
                     write: false,
                 }
             }
             fn try_complete(&mut self) -> Option<i64> {
-                self.0 += 1;
-                if self.0 >= 2 {
+                self.calls += 1;
+                if self.calls >= 2 {
                     Some(99)
                 } else {
                     None
@@ -418,9 +429,23 @@ mod tests {
             }
         }
         unsafe {
-            let h = register_io(Box::new(TwoStep(0)));
+            let mut fds = [0 as libc::c_int; 2];
+            assert_eq!(libc::pipe(fds.as_mut_ptr()), 0, "pipe()");
+            // Prime the read end so the reactor keeps waking on it.
+            let byte = [0u8; 1];
+            assert_eq!(
+                libc::write(fds[1], byte.as_ptr().cast(), 1),
+                1,
+                "prime pipe"
+            );
+            let h = register_io(Box::new(TwoStep {
+                calls: 0,
+                read_fd: fds[0],
+            }));
             assert!(!axle_future_is_done(h));
             assert_eq!(axle_coro_await(h), 99);
+            libc::close(fds[0]);
+            libc::close(fds[1]);
         }
     }
 
