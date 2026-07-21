@@ -42,11 +42,6 @@ pub fn failed_to_write_file(path: impl std::fmt::Display, err: impl std::fmt::Di
     format!("failed to write {}: {}", path, err)
 }
 
-/// `failed to parse stdlib bitcode: <err>` — invalid `stdlib.bc`.
-pub fn failed_to_parse_stdlib_bitcode(err: impl std::fmt::Display) -> String {
-    format!("failed to parse stdlib bitcode: {}", err)
-}
-
 /// `module failed LLVM verification: <errors>` — a freshly-emitted
 /// module is malformed (e.g. a return type that disagrees with its
 /// `ret` operand). Caught at its source module instead of as an opaque
@@ -65,14 +60,8 @@ pub fn failed_to_parse_bitcode(
     format!("failed to parse {}: {}", name, err)
 }
 
-/// `llvm-link failed: <err>` — `Module::link_in_module` rejected
-/// the user / stdlib pair.
-pub fn llvm_link_failed(err: impl std::fmt::Display) -> String {
-    format!("llvm-link failed: {}", err)
-}
-
-/// `llvm-link of <name> failed: <err>` — same shape, but for
-/// `merge_bitcodes` where each input has a name.
+/// `llvm-link of <name> failed: <err>` — the linker rejected a named
+/// bitcode input (`merge_bitcodes`, stdlib fold).
 pub fn llvm_link_of_failed(name: impl std::fmt::Display, err: impl std::fmt::Display) -> String {
     format!("llvm-link of {} failed: {}", name, err)
 }
@@ -232,14 +221,6 @@ mod tests {
     }
 
     #[test]
-    fn test_failed_to_parse_stdlib_bitcode_embeds_err() {
-        assert_eq!(
-            failed_to_parse_stdlib_bitcode("bad magic"),
-            "failed to parse stdlib bitcode: bad magic"
-        );
-    }
-
-    #[test]
     fn test_module_verify_failed_embeds_multiline_errors() {
         assert_eq!(
             module_verify_failed("line 1\nline 2"),
@@ -247,38 +228,22 @@ mod tests {
         );
     }
 
-    /// `failed_to_parse_bitcode` (named, generic) and
-    /// `failed_to_parse_stdlib_bitcode` (dedicated) must stay
-    /// distinguishable text so a diagnostic clearly names which bitcode
-    /// buffer failed to parse.
+    /// `failed_to_parse_bitcode` names the buffer then the error, so a
+    /// diagnostic clearly says which bitcode input failed to parse.
     #[test]
     fn test_failed_to_parse_bitcode_orders_name_then_err() {
         assert_eq!(
             failed_to_parse_bitcode("user.bc", "truncated"),
             "failed to parse user.bc: truncated"
         );
-        assert_ne!(
-            failed_to_parse_bitcode("stdlib", "truncated"),
-            failed_to_parse_stdlib_bitcode("truncated")
-        );
     }
 
-    /// [`llvm_link_failed`] (no name) and [`llvm_link_of_failed`] (named
-    /// input) are easy to confuse at a call site with only one obvious
-    /// argument — lock both shapes and that they stay distinct.
+    /// [`llvm_link_of_failed`] names the input and embeds the linker error.
     #[test]
-    fn test_llvm_link_failed_and_llvm_link_of_failed_are_distinct_shapes() {
-        assert_eq!(
-            llvm_link_failed("bad module"),
-            "llvm-link failed: bad module"
-        );
+    fn test_llvm_link_of_failed_names_input_and_err() {
         assert_eq!(
             llvm_link_of_failed("stdlib.bc", "bad module"),
             "llvm-link of stdlib.bc failed: bad module"
-        );
-        assert_ne!(
-            llvm_link_failed("bad module"),
-            llvm_link_of_failed("x", "bad module")
         );
     }
 

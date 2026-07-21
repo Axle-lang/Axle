@@ -17,6 +17,8 @@
 mod emit;
 mod pipeline;
 
+pub(crate) use pipeline::module_link_error;
+
 use crate::config::OptLevel;
 use crate::target::TargetSpec;
 use axle_hir::stdlib_metadata::StdlibMetadata;

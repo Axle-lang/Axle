@@ -35,8 +35,13 @@
 
 use inkwell::context::Context;
 
-use crate::compiler::Compiler;
+use crate::compiler::{module_link_error, Compiler};
 use crate::error::{llvm_err_vec as codegen_err_vec, CodegenError};
+
+/// Buffer label for the embedded stdlib blob folded by [`Compiler::link_with_stdlib`].
+const STDLIB_BLOB_LABEL: &str = "stdlib.bc";
+/// Buffer-label prefix for the Nth input of [`Compiler::merge_bitcodes`].
+const MERGE_INPUT_PREFIX: &str = "merge-input";
 
 impl Compiler {
     /// Compile `user_hir` to a fresh LLVM module, then link the
@@ -52,18 +57,13 @@ impl Compiler {
         let context = Context::create();
         let user_module = self.compile_module(user_hir, &context)?;
 
-        let stdlib_mem = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range(
+        axle_codegen_kernel::link_bitcode_module(
+            &user_module,
+            &context,
             stdlib_bitcode,
-            "stdlib.bc",
-        );
-        let stdlib_module =
-            inkwell::module::Module::parse_bitcode_from_buffer(&stdlib_mem, &context).map_err(
-                |e| codegen_err_vec(crate::error::msg::failed_to_parse_stdlib_bitcode(e)),
-            )?;
-
-        user_module
-            .link_in_module(stdlib_module)
-            .map_err(|e| codegen_err_vec(crate::error::msg::llvm_link_failed(e)))?;
+            STDLIB_BLOB_LABEL,
+        )
+        .map_err(|e| codegen_err_vec(module_link_error(STDLIB_BLOB_LABEL, e)))?;
 
         // Run the IR pass pipeline AFTER linking so cross-module
         // inlining / inter-procedural opts can fire on the unified
@@ -88,15 +88,9 @@ impl Compiler {
         let accumulator = context.create_module(&self.module_name);
 
         for (idx, bc) in bitcodes.iter().enumerate() {
-            let name = format!("merge-input-{}", idx);
-            let buf = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range(bc, &name);
-            let module = inkwell::module::Module::parse_bitcode_from_buffer(&buf, &context)
-                .map_err(|e| {
-                    codegen_err_vec(crate::error::msg::failed_to_parse_bitcode(&name, e))
-                })?;
-            accumulator
-                .link_in_module(module)
-                .map_err(|e| codegen_err_vec(crate::error::msg::llvm_link_of_failed(&name, e)))?;
+            let name = format!("{MERGE_INPUT_PREFIX}-{idx}");
+            axle_codegen_kernel::link_bitcode_module(&accumulator, &context, bc, &name)
+                .map_err(|e| codegen_err_vec(module_link_error(&name, e)))?;
         }
 
         self.run_passes(&accumulator, self.pass_target_machine()?.as_ref())?;
