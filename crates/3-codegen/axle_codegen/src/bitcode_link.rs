@@ -104,3 +104,20 @@ impl Compiler {
         Ok(accumulator.write_bitcode_to_memory().as_slice().to_vec())
     }
 }
+
+/// Strip inkwell's trailing nul terminator from bitcode bytes destined for a
+/// **file read by a strict external tool** (`llvm-dis`, `clang -flto`, the
+/// LTO plugin).
+///
+/// `Module::write_bitcode_to_memory().as_slice()` returns the bitcode stream
+/// **plus one** trailing nul byte — the byte layout inkwell's own
+/// `create_from_memory_range` expects back (it strips the nul via `len - 1`).
+/// That in-memory round-trip must keep the nul, but a bitcode *file* must be
+/// exactly the stream: a bitcode stream is a whole number of 32-bit words, so
+/// the stray odd byte trips strict readers with "Invalid bitcode signature" /
+/// "not a multiple of 4 bytes". Rounding the length down to the word boundary
+/// drops the terminator (never a real byte, since the true length is already
+/// word-aligned).
+pub fn bitcode_bytes_for_file(bytes: &[u8]) -> &[u8] {
+    &bytes[..bytes.len() & !3]
+}

@@ -41,6 +41,7 @@ mod post_link;
 pub mod target;
 
 pub use binary::{ir_to_binary, module_to_binary};
+pub use bitcode_link::bitcode_bytes_for_file;
 pub use compiler::Compiler;
 pub use config::OptLevel;
 pub use error::CodegenError;
