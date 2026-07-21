@@ -105,7 +105,7 @@ pub(super) fn check_integer_index_arg(
 ///    proving a `let`-bound array constant would require following its
 ///    initializer through reassignment, which sema does not track for
 ///    arrays. Each literal element is const-folded via
-///    `int_eval::try_eval`; a value outside `[0, 2 * lanes)` is rejected
+///    `int_eval::try_eval`; a value outside `[0, lanes)` is rejected
 ///    with E0716 (`vector_shuffle_index_out_of_range`), and a
 ///    non-const-foldable element is rejected the same way
 ///    (`vector_shuffle_index_not_const`).
@@ -149,7 +149,11 @@ pub(super) fn check_shuffle_indices_arg(
         ));
         return None;
     };
-    let valid_hi = 2 * shape.lanes as i64;
+    // `lower_shuffle` emits `shufflevector(v, undef, mask)` — a mono-vector
+    // lane permute, so the only sound indices are `v`'s own lanes `[0, lanes)`.
+    // An index in `[lanes, 2*lanes)` would select the `undef` second operand
+    // and silently yield a poison lane.
+    let valid_hi = shape.lanes as i64;
     let mut all_ok = true;
     let mut values = Vec::with_capacity(elems.len());
     for elem in elems {

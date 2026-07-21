@@ -60,7 +60,7 @@ impl SemanticError {
         hint = "A `shufflevector` mask is fixed at compile time; every entry must be an integer literal.",
     );
 
-    /// E0716 — A shuffle index array contains a value outside `[0, 2 * lanes)`.
+    /// E0716 — A shuffle index array contains a value outside `[0, lanes)`.
     pub fn vector_shuffle_index_out_of_range(
         vec_type: &str,
         idx: i64,
@@ -71,14 +71,12 @@ impl SemanticError {
             ErrorCode::E0716,
             format!(
                 "Shuffle index {idx} is out of range for `{vec_type}` \
-                 (valid indices: 0..{})",
-                2 * lanes
+                 (valid indices: 0..{lanes})"
             ),
             span,
             format!(
-                "Each entry in the shuffle index array must be in [0, {}). \
-                 Use a literal in-range value.",
-                2 * lanes
+                "`shuffle` permutes the vector's own lanes; each entry must be \
+                 in [0, {lanes})."
             ),
         )
     }
