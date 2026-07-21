@@ -15,6 +15,19 @@ HIR) and whenever a blocking check errored.
   A frame that runs to completion has already released everything its
   body owned, so frame disposal is a raw `axle_spawn_args_free` — no
   frame destructor exists.
+- The **caller** of an async fn surrenders every argument to the
+  callee's coroutine frame (fields `1..=P`, *moved in* by `CoroCreate`,
+  outliving the synchronous dispatch and owned by the returned
+  `Future`). So `drop_insertion` must treat each argument local as
+  moved-out and emit **no** scope-exit teardown for it — the awaiting
+  callee owns it now. This is the async reading `OwnershipFacts::
+  retains_arg_async` encodes; the escape pass and
+  `drop_insertion::collect_moved_out` both take it, so the two never
+  diverge. The failure it prevents: a handle-class local passed to an
+  async handler (`handle(peer)`) that closes it would be closed a
+  **second** time by the caller's fall-through `CloseStdlibHandle` — a
+  double `handles::release` (double-free), since the frame teardown
+  frees only owned *strings*, never a captured handle.
 - `run_post_check` (incl. `slot_class`, last) annotates the **final
   machine shape**; `run_analyses` (`may_throw`, …) computes over it.
 

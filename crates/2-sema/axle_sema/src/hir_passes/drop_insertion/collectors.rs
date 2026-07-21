@@ -238,12 +238,22 @@ impl HirVisit for MovedOutCollector<'_> {
     fn visit_expr_post(&mut self, expr: &HirExpr) {
         match &expr.kind {
             HirExprKind::Call(c) => {
-                // An argument is moved only when the callee keeps it (an
-                // `own` param); a borrowed param / method receiver does not
-                // move it. The resolution is shared with the escape passes.
+                // Moved when the callee keeps the argument past the call: a
+                // sync `own` param, or ANY param of an `async` callee (captured
+                // by value into the coroutine frame the `Future` owns, past the
+                // dispatch — the reading the escape pass takes via
+                // `retains_arg_async`, which drop_insertion must not diverge
+                // from). A strong-refcounted argument is co-owned, not moved
+                // (rides `refcount_balance`'s inc-per-alias, like the `EnumCtor`
+                // payload below), so only a sync `own` move consumes it.
                 for (i, a) in c.args.iter().enumerate() {
                     if let HirExprKind::Local(id) = a.kind {
-                        if self.facts.retains_arg(&c.target, i) {
+                        let moved = if a.ty.is_strong_refcounted() {
+                            self.facts.retains_arg(&c.target, i)
+                        } else {
+                            self.facts.retains_arg_async(&c.target, i)
+                        };
+                        if moved {
                             self.moved.insert(id);
                         }
                     }

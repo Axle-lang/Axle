@@ -352,6 +352,31 @@ classes today. Needs a single-owner analysis for `i64` handle locals
 (move semantics or an origin map) + a registered teardown shim. The
 B2 alias machinery (DropArray skip set) is the model.
 
+**B4-fix — handle moved into an async callee was double-closed (LANDED).**
+The B4 scope-exit `CloseStdlibHandle` (landed in `df6385314`) is gated by
+`moved_out` / `explicit_freed`, but `collect_moved_out` decided a move off
+the sync-only `OwnershipFacts::retains_arg`. That reading cannot see that
+`handle(peer)` — an **async** callee — captures `peer` by value into its
+heap coroutine frame (the frame teardown frees only `string` fields, never
+a captured handle). So an owning async fn that accepts a handle in one fn
+(`let peer = await srv.acceptAsync()`) and dispatches it to a *second*
+async fn that closes it emitted a fall-through close on `peer` — a second
+`handles::release` racing the handler's `peer.close()` = double-free /
+SIGSEGV. It first bit the `tests/http_server` benchmark (batch()/handle()
+split): the server double-freed on the first request and stopped accepting.
+The same-function `async_echo_event_loop.axle` could not surface it (its
+`peer.close()` sits in the accepting fn, so `collect_explicit_handle_closes`
+already covered it). **Fix**: `collect_moved_out`'s `Call` arm reads the
+async-aware `retains_arg_async` (the exact reading the escape pass already
+takes — the two must not diverge), with the same strong-refcounted
+co-ownership exception as the `EnumCtor` payload case. **Guard**:
+`tests/samples/compile_pass/concurrency/async_socket_moved_into_handler.axle`
+(reds without the fix — double-free → exit `None`/SIGSEGV). ⚠️ authored but
+NOT yet run in this session; validate it fails-without / passes-with via
+`cargo test -p axle_cli --test integration` before closing. Doc:
+[`sema/transforms/async-lowering.md`](../docs/sema/transforms/async-lowering.md)
+§"Why this position".
+
 **B-S2 open increments** (leak-only, never double-free; the core +
 ctor-throw cases are landed — see
 [`memory/runtime/destructors.md`](../docs/memory/runtime/destructors.md)

@@ -1,0 +1,74 @@
+// EXPECTED_EXIT: 0
+// Regression — a handle-class local (`Socket peer`) accepted in one async
+// fn but MOVED INTO a second async fn that owns and closes it. The
+// accepting fn must emit NO scope-exit close for `peer`: once the Future
+// captures it into the callee's coroutine frame, the handler owns it.
+//
+// The failure this pins: drop_insertion's `moved_out` set decided a move
+// off the sync-only `retains_arg`, which cannot see that `handle(peer)` —
+// an async callee — captures `peer` into its heap coroutine frame. So the
+// acceptor emitted a fall-through `CloseStdlibHandle` on `peer`, a second
+// `handles::release` racing the handler's explicit `peer.close()` — a
+// double-free / SIGSEGV. The fix reads the async-aware `retains_arg_async`
+// (the same reading the escape pass takes), so the acceptor relinquishes
+// `peer`. Mirrors the http_server benchmark's batch()/handle() split,
+// which the same-function `async_echo_event_loop.axle` cannot exercise.
+//
+// exit codes:
+//  1 — client received the wrong echo
+//  2 — server reported failure
+//  3 — an IOException escaped
+
+use std::net::ServerSocket;
+use std::net::Socket;
+
+// Owns the connection lifecycle: reads, echoes, and CLOSES peer. This is
+// the sole owner of `peer` once the acceptor dispatches it.
+async fn handle(peer : Socket) : i32 ! IOException {
+    let msg : string = await peer.readAsync(64);
+    await peer.writeAsync("echo:" + msg);
+    peer.close();
+    return 1;
+}
+
+// Accepts `peer` (an owned `let`), dispatches `handle(peer)` as an
+// un-awaited Future — `peer` is moved into that coroutine frame — then
+// suspends on the collect await. It must emit NO close for `peer`.
+async fn acceptOne(srv : ServerSocket) : i32 ! IOException {
+    let peer : Socket = await srv.acceptAsync();
+    let h : Future<i32> = handle(peer);
+    return await h;
+}
+
+async fn client(port : i32) : string ! IOException {
+    let s : Socket = new Socket("127.0.0.1", port);
+    await s.connectAsync();
+    await s.writeAsync("ping");
+    let reply : string = await s.readAsync(64);
+    s.close();
+    return reply;
+}
+
+fn main() : i32 {
+    try {
+        let srv : ServerSocket = new ServerSocket(0);
+        srv.bind();
+        let port : i32 = srv.getLocalPort();
+
+        // Both coroutines exist before either runs; the event loop
+        // interleaves them on one thread.
+        let server : Future<i32> = acceptOne(srv);
+        let echoed : Future<string> = client(port);
+
+        let reply : string = await echoed;
+        let served : i32 = await server;
+        srv.close();
+
+        if (!reply.equals("echo:ping")) { return 1; }
+        if (served != 1) { return 2; }
+        return 0;
+    } catch e : IOException {
+        Console::println(e.message);
+        return 3;
+    }
+}
