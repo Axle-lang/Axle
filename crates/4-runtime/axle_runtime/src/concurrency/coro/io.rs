@@ -8,7 +8,7 @@
 //! [`register_io`] and [`register_io_eager`] are the entry points for the
 //! stdlib to hand a ready-to-schedule IO operation to the task table.
 
-use crate::thread::{next_handle, tasks, TaskEntry};
+use crate::thread::{next_handle, with_tasks, TaskEntry};
 
 /// Platform-neutral raw socket handle: a Unix fd or a Windows `SOCKET`.
 /// The reactor is the only consumer — IO futures obtain theirs through the
@@ -49,7 +49,7 @@ pub trait IoPollable: Send {
 pub fn register_io(io: Box<dyn IoPollable>) -> i64 {
     let id = next_handle();
     let interest = io.interest();
-    tasks().lock().insert_io(id, io);
+    with_tasks(|t| t.insert_io(id, io));
     crate::io_poller::arm(id, interest);
     id
 }
@@ -65,11 +65,11 @@ pub fn register_io_eager(io: Box<dyn IoPollable>) -> i64 {
         // WouldBlock: park it — arm the fd and register as pending.
         TaskEntry::Io(io) => {
             let interest = io.interest();
-            tasks().lock().insert_io(id, io);
+            with_tasks(|t| t.insert_io(id, io));
             crate::io_poller::arm(id, interest);
         }
         // Already complete: settle inline, nothing to watch.
-        done => tasks().lock().insert_settled(id, done),
+        done => with_tasks(|t| t.insert_settled(id, done)),
     }
     id
 }

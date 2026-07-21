@@ -9,12 +9,12 @@
 //! reactor attempts just those, re-arms a still-blocked one ([`rearm`]) and
 //! disarms a settled or cancelled one ([`disarm`]).
 //!
-//! One global poller: the task table it serves is a single global
-//! ([`crate::thread::tasks`]) and every arm/rearm/disarm/wait runs on the
-//! event-loop thread that drives `axle_coro_await`. `polling::Poller` is
-//! `Sync`, so the `OnceLock` needs no extra lock. `ARMED` counts live
-//! registrations so the driver's park can tell "IO pending" (wait) from
-//! "nothing to watch" (sleep / offload-wait) without scanning the table.
+//! One poller **per event-loop thread** (`thread_local`): each thread runs an
+//! independent loop over its own task table ([`crate::thread::with_tasks`]) and
+//! its own reactor, so the N loops of a thread-per-core server never contend —
+//! no dispatcher, no lock between loops. `ARMED` (a thread-local count) lets the
+//! driver's park tell "IO pending" (wait on the queue) from "nothing to watch"
+//! (sleep / offload-wait) without scanning the table.
 //!
 //! Invariant: at most one pending IO future watches a given fd at a time — the
 //! cooperative coroutine model awaits a socket's ops sequentially (a handler
@@ -22,26 +22,27 @@
 //! second arm on a live fd is absorbed by falling back to [`rearm`] rather than
 //! erroring, so the invariant's violation degrades to a re-arm, never a panic.
 
-use std::cell::RefCell;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::OnceLock;
+use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
 use polling::{Event, Events, Poller};
 
 use crate::coro::{PollInterest, RawSocketHandle};
 
-static POLLER: OnceLock<Poller> = OnceLock::new();
-static ARMED: AtomicUsize = AtomicUsize::new(0);
-
 thread_local! {
+    /// THIS thread's IO event queue — one poller per event-loop thread. In the
+    /// thread-per-core model each loop waits on only its own connections' fds,
+    /// so reactors never contend. `Poller::new` can fail (fd exhaustion); a
+    /// worker whose reactor cannot start surfaces it as a `JoinHandle::Err →
+    /// IllegalStateException` at its `.join()`.
+    static POLLER: Poller = Poller::new().expect("async runtime: create IO event poller");
+    /// Live registrations on THIS thread's poller. Thread-local `Cell` (no
+    /// atomics — a single loop owns it): the park reads it to tell "IO pending"
+    /// (wait on the queue) from "nothing to watch" (sleep / offload-wait).
+    static ARMED: Cell<usize> = const { Cell::new(0) };
     /// Reusable event buffer for [`wait_ready`] — cleared and refilled each
     /// wait, never scanning more than the OS reports ready.
     static EVENTS: RefCell<Events> = RefCell::new(Events::new());
-}
-
-fn poller() -> &'static Poller {
-    POLLER.get_or_init(|| Poller::new().expect("async runtime: create IO event poller"))
 }
 
 /// The `polling` interest for a future's direction, tagged with its handle so
@@ -63,11 +64,9 @@ pub(crate) fn arm(id: i64, interest: PollInterest) {
     // SAFETY: the fd is owned by the stdlib `Socket`/`ServerSocket` handle and
     // stays open until its IO future settles — which [`disarm`]s first — so the
     // registration never outlives the fd. `add` borrows it only to register.
-    let res = unsafe { add_raw(interest.socket, ev) };
+    let res = POLLER.with(|p| unsafe { add_raw(p, interest.socket, ev) });
     match res {
-        Ok(()) => {
-            ARMED.fetch_add(1, Ordering::Relaxed);
-        }
+        Ok(()) => ARMED.with(|a| a.set(a.get() + 1)),
         // Already registered (invariant momentarily broken, or a stale
         // registration a prior disarm missed): re-point it, no count change.
         Err(_) => rearm(id, interest),
@@ -78,21 +77,22 @@ pub(crate) fn arm(id: i64, interest: PollInterest) {
 /// (`WouldBlock`), so it fires again when the fd is next ready.
 pub(crate) fn rearm(id: i64, interest: PollInterest) {
     let ev = event_of(id, interest);
-    let _ = modify_raw(interest.socket, ev);
+    let _ = POLLER.with(|p| modify_raw(p, interest.socket, ev));
 }
 
 /// Drop `socket`'s registration — the op settled (`Done`) or was cancelled.
 /// Idempotent: deleting an already-absent fd is ignored.
 pub(crate) fn disarm(socket: RawSocketHandle) {
-    if delete_raw(socket).is_ok() {
-        ARMED.fetch_sub(1, Ordering::Relaxed);
+    if POLLER.with(|p| delete_raw(p, socket)).is_ok() {
+        ARMED.with(|a| a.set(a.get().saturating_sub(1)));
     }
 }
 
-/// `true` when at least one IO future is registered — the driver waits on the
-/// poller only then; otherwise it sleeps (timers) or blocks on an offload.
+/// `true` when at least one IO future is registered on THIS thread's poller —
+/// the driver waits on the queue only then; otherwise it sleeps (timers) or
+/// blocks on an offload.
 pub(crate) fn has_armed() -> bool {
-    ARMED.load(Ordering::Relaxed) != 0
+    ARMED.with(|a| a.get()) != 0
 }
 
 /// Block up to `timeout` for registered IO to become ready, appending each
@@ -105,7 +105,7 @@ pub(crate) fn wait_ready(timeout: Duration, out: &mut Vec<i64>) {
         // `wait` retries `EINTR` internally; a genuine error leaves `out`
         // unchanged, so the driver simply re-parks — no lost wakeup, the
         // registrations persist.
-        if poller().wait(&mut events, Some(timeout)).is_ok() {
+        if POLLER.with(|p| p.wait(&mut events, Some(timeout))).is_ok() {
             out.extend(events.iter().map(|e| e.key as i64));
         }
     });
@@ -117,31 +117,31 @@ pub(crate) fn wait_ready(timeout: Duration, out: &mut Vec<i64>) {
 // queue, so this is the single per-OS line, not a per-OS reactor.
 
 #[cfg(unix)]
-unsafe fn add_raw(sock: RawSocketHandle, ev: Event) -> std::io::Result<()> {
-    poller().add(sock as std::os::fd::RawFd, ev)
+unsafe fn add_raw(poller: &Poller, sock: RawSocketHandle, ev: Event) -> std::io::Result<()> {
+    poller.add(sock as std::os::fd::RawFd, ev)
 }
 #[cfg(unix)]
-fn modify_raw(sock: RawSocketHandle, ev: Event) -> std::io::Result<()> {
+fn modify_raw(poller: &Poller, sock: RawSocketHandle, ev: Event) -> std::io::Result<()> {
     // SAFETY: `sock` is a live fd owned by its stdlib handle (see `arm`).
-    poller().modify(
+    poller.modify(
         unsafe { std::os::fd::BorrowedFd::borrow_raw(sock as std::os::fd::RawFd) },
         ev,
     )
 }
 #[cfg(unix)]
-fn delete_raw(sock: RawSocketHandle) -> std::io::Result<()> {
+fn delete_raw(poller: &Poller, sock: RawSocketHandle) -> std::io::Result<()> {
     // SAFETY: as `modify_raw`.
-    poller().delete(unsafe { std::os::fd::BorrowedFd::borrow_raw(sock as std::os::fd::RawFd) })
+    poller.delete(unsafe { std::os::fd::BorrowedFd::borrow_raw(sock as std::os::fd::RawFd) })
 }
 
 #[cfg(windows)]
-unsafe fn add_raw(sock: RawSocketHandle, ev: Event) -> std::io::Result<()> {
-    poller().add(sock as std::os::windows::io::RawSocket, ev)
+unsafe fn add_raw(poller: &Poller, sock: RawSocketHandle, ev: Event) -> std::io::Result<()> {
+    poller.add(sock as std::os::windows::io::RawSocket, ev)
 }
 #[cfg(windows)]
-fn modify_raw(sock: RawSocketHandle, ev: Event) -> std::io::Result<()> {
+fn modify_raw(poller: &Poller, sock: RawSocketHandle, ev: Event) -> std::io::Result<()> {
     // SAFETY: `sock` is a live SOCKET owned by its stdlib handle (see `arm`).
-    poller().modify(
+    poller.modify(
         unsafe {
             std::os::windows::io::BorrowedSocket::borrow_raw(
                 sock as std::os::windows::io::RawSocket,
@@ -151,9 +151,9 @@ fn modify_raw(sock: RawSocketHandle, ev: Event) -> std::io::Result<()> {
     )
 }
 #[cfg(windows)]
-fn delete_raw(sock: RawSocketHandle) -> std::io::Result<()> {
+fn delete_raw(poller: &Poller, sock: RawSocketHandle) -> std::io::Result<()> {
     // SAFETY: as `modify_raw`.
-    poller().delete(unsafe {
+    poller.delete(unsafe {
         std::os::windows::io::BorrowedSocket::borrow_raw(sock as std::os::windows::io::RawSocket)
     })
 }

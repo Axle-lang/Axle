@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use crate::coro::offload;
 use crate::coro::{StashedException, THREAD_POLL_TICK};
-use crate::thread::{next_handle, tasks, TaskEntry};
+use crate::thread::{next_handle, with_tasks, TaskEntry};
 
 thread_local! {
     /// The IO handles this thread's most recent [`park_with_cap`] found
@@ -41,13 +41,12 @@ pub(crate) fn advance_io_round() -> bool {
     }
     // Acquire #1: take each ready IO out of the table (a stale id — already
     // settled or cancelled since the park — is skipped).
-    let taken: Vec<(i64, Box<dyn crate::coro::IoPollable>)> = {
-        let mut table = tasks().lock();
+    let taken: Vec<(i64, Box<dyn crate::coro::IoPollable>)> = with_tasks(|table| {
         ready
             .into_iter()
             .filter_map(|id| table.remove_io(id).map(|io| (id, io)))
             .collect()
-    };
+    });
     // Attempt each lock-free (the completion syscall AND the epoll_ctl
     // re-arm/disarm must not be serialised behind the task-table lock), then
     // reinsert all outcomes under a single second acquisition.
@@ -72,10 +71,11 @@ pub(crate) fn advance_io_round() -> bool {
         })
         .collect();
     // Acquire #2: reinsert / settle all at once (waking waiters).
-    let mut table = tasks().lock();
-    for (id, entry) in outcomes {
-        table.insert_settled(id, entry);
-    }
+    with_tasks(|table| {
+        for (id, entry) in outcomes {
+            table.insert_settled(id, entry);
+        }
+    });
     progressed
 }
 
@@ -165,7 +165,7 @@ pub(crate) fn settle_value(result: i64) -> TaskEntry {
 pub fn register_ready(result: i64) -> i64 {
     let id = next_handle();
     let entry = settle_value(result);
-    tasks().lock().insert_settled(id, entry);
+    with_tasks(|t| t.insert_settled(id, entry));
     id
 }
 
@@ -233,5 +233,5 @@ fn park_with_cap(cap: Option<Instant>) {
 }
 
 fn nearest_timer_deadline() -> Option<Instant> {
-    tasks().lock().nearest_timer()
+    with_tasks(|t| t.nearest_timer())
 }

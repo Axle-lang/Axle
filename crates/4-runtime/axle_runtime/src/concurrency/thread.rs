@@ -34,9 +34,7 @@
 //! `std::thread::Result::Err` surfaces as an `IllegalStateException` raised
 //! at the join.
 
-use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::OnceLock;
 use std::thread;
 
 /// Re-export so all existing import sites (`coro.rs`, `coro_scheduler.rs`)
@@ -110,20 +108,39 @@ pub(crate) mod test_override {
     }
 }
 
-/// Process-wide task registry. Populated by [`axle_thread_spawn`] /
-/// `axle_coro_create`, drained by the matching consumption verb. The
-/// entry is removed on the first successful consumption; a second one
-/// sees an absent key and raises `IllegalStateException` (covers both
-/// "unknown handle" and "double-consume" dynamically).
-static TASKS: OnceLock<Mutex<crate::task_table::TaskTable>> = OnceLock::new();
+thread_local! {
+    /// This thread's async task registry. Populated by [`axle_thread_spawn`] /
+    /// `axle_coro_create` on THIS thread, drained by the matching consumption
+    /// verb. The entry is removed on the first successful consumption; a second
+    /// one sees an absent key and raises `IllegalStateException` (covers both
+    /// "unknown handle" and "double-consume" dynamically).
+    ///
+    /// **Thread-local, not global** — each thread runs an independent event
+    /// loop (its own reactor in [`crate::io_poller`], its own runnable queue),
+    /// so handles never cross threads: a handle minted on thread A is absent
+    /// from thread B's table → a clean throw, never a data race or aliasing
+    /// (the global monotonic [`next_handle`] guarantees no two threads mint the
+    /// same id). This is what makes the thread-per-core model lock-free between
+    /// loops. `E0729` already forbids a `Task`/`Future` handle from crossing a
+    /// `spawn` boundary at compile time; the runtime miss is the backstop.
+    static TASKS: std::cell::RefCell<crate::task_table::TaskTable> =
+        std::cell::RefCell::new(crate::task_table::TaskTable::default());
+}
 
-/// Monotonic handle allocator. Starts at `1` — `0` is a sentinel
-/// for "never spawned" so callers can distinguish genuine task
-/// failures from uninitialised handles.
+/// Monotonic handle allocator — **global** across all threads. Starts at `1`
+/// (`0` is the "never spawned" sentinel). Global so no two per-thread tables
+/// can mint the same handle: a wrong-thread use is a clean absent-key throw,
+/// never an aliasing corruption.
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 
-pub(crate) fn tasks() -> &'static Mutex<crate::task_table::TaskTable> {
-    TASKS.get_or_init(|| Mutex::new(crate::task_table::TaskTable::default()))
+/// Run `f` with exclusive access to THIS thread's task table. Per-thread, so
+/// no lock is taken — a plain `RefCell` borrow. The closure must not re-enter
+/// [`with_tasks`] (a syscall, a native callback, or a coroutine `resume` — all
+/// of which may touch the table — must run with the borrow released; every
+/// call site already drops its lock before such a call, the invariant the
+/// former non-reentrant `Mutex` also required).
+pub(crate) fn with_tasks<R>(f: impl FnOnce(&mut crate::task_table::TaskTable) -> R) -> R {
+    TASKS.with(|t| f(&mut t.borrow_mut()))
 }
 
 /// Allocate a fresh task handle. Shared by thread spawn and coroutine
@@ -179,7 +196,7 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
         let exception = crate::coro_scheduler::capture_pending();
         (result, exception)
     });
-    tasks().lock().insert_plain(id, TaskEntry::Thread(jh));
+    with_tasks(|t| t.insert_plain(id, TaskEntry::Thread(jh)));
     id
 }
 
@@ -194,7 +211,7 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
 /// `handle` is read-only here; any i64 is acceptable input.
 #[no_mangle]
 pub unsafe extern "C" fn axle_task_is_alive(handle: i64) -> bool {
-    match tasks().lock().get(&handle) {
+    with_tasks(|t| match t.get(&handle) {
         Some(TaskEntry::Thread(jh)) => !jh.is_finished(),
         // A coroutine isn't an OS thread — nothing is "running" until
         // the event loop advances it. The Task surface (`.isAlive()`)
@@ -205,7 +222,7 @@ pub unsafe extern "C" fn axle_task_is_alive(handle: i64) -> bool {
         | Some(TaskEntry::Io(_))
         | Some(TaskEntry::Offload(_))
         | None => false,
-    }
+    })
 }
 
 /// Wait for the task identified by `handle` to finish and return
@@ -219,38 +236,39 @@ pub unsafe extern "C" fn axle_task_is_alive(handle: i64) -> bool {
 #[no_mangle]
 pub unsafe extern "C" fn axle_thread_await(handle: i64) -> i64 {
     use axle_common::lang::exception_name as exception_class_name;
-    let jh = {
-        let mut map = tasks().lock();
-        match map.get(&handle) {
-            Some(TaskEntry::Thread(_)) => match map.remove(&handle) {
-                Some(TaskEntry::Thread(j)) => j,
-                // The entry was just observed as Thread under the same
-                // lock; reaching here is impossible.
-                _ => return 0,
-            },
-            // Wrong verb: a coroutine future is awaited, not joined.
-            // Leave the entry in place — the handle is not consumed by
-            // a failed consumption attempt.
-            Some(TaskEntry::Coro(_))
-            | Some(TaskEntry::Done { .. })
-            | Some(TaskEntry::Timer { .. })
-            | Some(TaskEntry::Io(_))
-            | Some(TaskEntry::Offload(_)) => {
-                drop(map);
-                crate::marshal::raise(
-                    exception_class_name::ILLEGAL_STATE,
-                    "axle_thread_await: handle is an async Future — use `await`, not `.join()`",
-                );
-                return 0;
-            }
-            None => {
-                drop(map);
-                crate::marshal::raise(
-                    exception_class_name::ILLEGAL_STATE,
-                    "axle_thread_await: unknown or already-joined handle",
-                );
-                return 0;
-            }
+    // Decide + remove under the borrow; raise/join happen after it is
+    // released (the borrow must not be held across a `raise` or a `join`).
+    enum Consumed {
+        Join(std::thread::JoinHandle<crate::task_table::ThreadOutcome>),
+        WrongVerb,
+        Unknown,
+    }
+    let consumed = with_tasks(|map| match map.get(&handle) {
+        Some(TaskEntry::Thread(_)) => match map.remove(&handle) {
+            Some(TaskEntry::Thread(j)) => Consumed::Join(j),
+            // Just observed as Thread under the same borrow — unreachable.
+            _ => Consumed::Unknown,
+        },
+        // Wrong verb: a coroutine future is awaited, not joined. Leave the
+        // entry in place — a failed consumption attempt does not consume it.
+        Some(_) => Consumed::WrongVerb,
+        None => Consumed::Unknown,
+    });
+    let jh = match consumed {
+        Consumed::Join(j) => j,
+        Consumed::WrongVerb => {
+            crate::marshal::raise(
+                exception_class_name::ILLEGAL_STATE,
+                "axle_thread_await: handle is an async Future — use `await`, not `.join()`",
+            );
+            return 0;
+        }
+        Consumed::Unknown => {
+            crate::marshal::raise(
+                exception_class_name::ILLEGAL_STATE,
+                "axle_thread_await: unknown or already-joined handle",
+            );
+            return 0;
         }
     };
     match jh.join() {
@@ -287,7 +305,7 @@ pub unsafe extern "C" fn axle_thread_await(handle: i64) -> i64 {
 /// Exposed for tests.
 #[doc(hidden)]
 pub fn live_task_count() -> usize {
-    tasks().lock().len()
+    with_tasks(|t| t.len())
 }
 
 /// 8-byte-aligned raw heap allocation used by the codegen to ferry

@@ -10,7 +10,7 @@ use axle_common::abi::ASYNC_STATE_DONE;
 use crate::coro::StashedException;
 use crate::coro_scheduler::{advance_io_round, capture_pending};
 use crate::task_table::RunnableCoro;
-use crate::thread::{tasks, teardown_coro_frame, TaskEntry};
+use crate::thread::{teardown_coro_frame, with_tasks, TaskEntry};
 
 /// One resumed coroutine's settlement, computed lock-free during the resume
 /// loop and applied to the task table once the whole pass is drained. The
@@ -64,7 +64,7 @@ enum ResumeOutcome {
 pub(crate) fn run_one_round() -> bool {
     let mut progressed = advance_io_round();
     loop {
-        let runnable = tasks().lock().take_runnable_tasks();
+        let runnable = with_tasks(|t| t.take_runnable_tasks());
         if runnable.is_empty() {
             break;
         }
@@ -170,33 +170,33 @@ pub(crate) fn run_one_round() -> bool {
         // *later* pass's dependency check exactly as before — only a
         // same-pass awaiter processed earlier sees the deferred completion,
         // handled by the extra pass described in the fn doc.
-        let mut table = tasks().lock();
-        for (id, outcome) in outcomes {
-            match outcome {
-                ResumeOutcome::Done {
-                    result,
-                    exception,
-                    result_drop,
-                } => {
-                    table.insert_done(id, result, exception, result_drop);
-                }
-                ResumeOutcome::Yielded { park_dep } => {
-                    // Park on the dependency the re-entry guard found pending, or
-                    // re-queue as runnable when the machine advanced its state.
-                    let blocked_on = if park_dep != 0 {
-                        table.park(id, park_dep)
-                    } else {
-                        table.mark_runnable(id);
-                        None
-                    };
-                    if let Some(TaskEntry::Coro(c)) = table.get_mut(&id) {
-                        c.running = false;
-                        c.blocked_on = blocked_on;
+        with_tasks(|table| {
+            for (id, outcome) in outcomes {
+                match outcome {
+                    ResumeOutcome::Done {
+                        result,
+                        exception,
+                        result_drop,
+                    } => {
+                        table.insert_done(id, result, exception, result_drop);
+                    }
+                    ResumeOutcome::Yielded { park_dep } => {
+                        // Park on the dependency the re-entry guard found pending,
+                        // or re-queue as runnable when the machine advanced.
+                        let blocked_on = if park_dep != 0 {
+                            table.park(id, park_dep)
+                        } else {
+                            table.mark_runnable(id);
+                            None
+                        };
+                        if let Some(TaskEntry::Coro(c)) = table.get_mut(&id) {
+                            c.running = false;
+                            c.blocked_on = blocked_on;
+                        }
                     }
                 }
             }
-        }
-        drop(table);
+        });
         // A full pass that advanced nothing means the remaining runnable
         // machines are all re-checking unready passive deps — defer them to
         // the next round so the caller can sleep to a deadline instead of

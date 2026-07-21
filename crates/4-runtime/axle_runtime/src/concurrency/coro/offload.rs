@@ -31,7 +31,7 @@
 //! shutdown without touching that shared singleton.
 
 use crate::task_table::TaskEntry;
-use crate::thread::{next_handle, tasks};
+use crate::thread::{next_handle, with_tasks};
 use axle_common::lang::exception_name as exception_class_name;
 use parking_lot::{Condvar, Mutex};
 use std::collections::VecDeque;
@@ -296,7 +296,7 @@ pub fn register_offload(work: impl FnOnce() -> OffloadOutcome + Send + 'static) 
     let id = next_handle();
     let slot = Arc::new(OffloadSlot::new());
     pool().submit(Box::new(work), slot.clone());
-    tasks().lock().insert_plain(id, TaskEntry::Offload(slot));
+    with_tasks(|t| t.insert_plain(id, TaskEntry::Offload(slot)));
     id
 }
 
@@ -329,9 +329,8 @@ mod tests {
     fn await_slot(handle: i64) -> OffloadOutcome {
         let start = std::time::Instant::now();
         loop {
-            let done = matches!(
-                tasks().lock().get(&handle),
-                Some(TaskEntry::Offload(slot)) if slot.is_finished()
+            let done = with_tasks(
+                |t| matches!(t.get(&handle), Some(TaskEntry::Offload(slot)) if slot.is_finished()),
             );
             if done {
                 break;
@@ -342,7 +341,7 @@ mod tests {
             );
             thread::yield_now();
         }
-        let Some(TaskEntry::Offload(slot)) = tasks().lock().remove(&handle) else {
+        let Some(TaskEntry::Offload(slot)) = with_tasks(|t| t.remove(&handle)) else {
             panic!("handle must still be an Offload entry");
         };
         slot.take().expect("slot observed finished above")

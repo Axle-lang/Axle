@@ -17,7 +17,7 @@ use std::time::Instant;
 use crate::coro_round::run_one_round;
 use crate::coro_scheduler::{capture_pending, park_idle, park_idle_until};
 use crate::task_table::TaskEntry;
-use crate::thread::tasks;
+use crate::thread::with_tasks;
 
 /// Outcome of one consumption attempt on a handle.
 #[derive(Debug)]
@@ -46,8 +46,14 @@ pub(super) enum ConsumeRaw {
 /// Non-blocking, non-restashing consumption attempt — the shared core
 /// [`try_consume`] and the join collector (`join.rs`) both drive.
 pub(super) fn try_consume_raw(handle: i64) -> ConsumeRaw {
-    let mut map = tasks().lock();
-    match map.get(&handle) {
+    // A ready offload is drained OUTSIDE the table borrow: `slot.take()` +
+    // `raise` + `capture_pending` must not run while the table is held. So the
+    // table work returns either a final answer or the removed offload slot.
+    enum Step {
+        Answer(ConsumeRaw),
+        OffloadReady(std::sync::Arc<crate::coro::OffloadSlot>),
+    }
+    let step = with_tasks(|map| match map.get(&handle) {
         Some(TaskEntry::Done { .. }) => {
             // `await` consumes `result` — ownership transfers to the caller,
             // which frees it. `result_drop` only matters on the *cancel*
@@ -56,60 +62,59 @@ pub(super) fn try_consume_raw(handle: i64) -> ConsumeRaw {
                 result, exception, ..
             }) = map.remove(&handle)
             else {
-                return ConsumeRaw::Missing;
+                return Step::Answer(ConsumeRaw::Missing);
             };
-            drop(map);
-            match exception {
+            Step::Answer(match exception {
                 Some(exc) => ConsumeRaw::Exception(exc),
                 None => ConsumeRaw::Value(result),
-            }
+            })
         }
         Some(TaskEntry::Timer { deadline }) => {
             if Instant::now() >= *deadline {
                 map.remove(&handle);
-                ConsumeRaw::Value(0)
+                Step::Answer(ConsumeRaw::Value(0))
             } else {
-                ConsumeRaw::Pending
+                Step::Answer(ConsumeRaw::Pending)
             }
         }
         Some(TaskEntry::Offload(slot)) => {
             if !slot.is_finished() {
-                return ConsumeRaw::Pending;
+                return Step::Answer(ConsumeRaw::Pending);
             }
             let Some(TaskEntry::Offload(slot)) = map.remove(&handle) else {
-                return ConsumeRaw::Missing;
+                return Step::Answer(ConsumeRaw::Missing);
             };
-            drop(map);
-            let Some(outcome) = slot.take() else {
-                // `is_finished()` was observed true under the same map lock
-                // just above, and a slot is published at most once (see
-                // `crate::coro::OffloadSlot`) — unreachable in practice.
-                // Answer like a vanished handle rather than panicking.
-                return ConsumeRaw::Missing;
-            };
-            if let Some((class, message)) = outcome.error {
-                // `marshal::raise` arms this thread's exception slot;
-                // `capture_pending` immediately snapshots it into an owned
-                // `StashedException` — the same capture the scheduler uses for
-                // a coroutine's own throw, so the deferred-restash contract
-                // stays uniform across entry kinds.
-                crate::marshal::raise(&class, &message);
-                return match capture_pending() {
-                    Some(exc) => ConsumeRaw::Exception(exc),
-                    // `raise` arms the slot only for a class the codegen
-                    // registry knows; an offload closure that named an
-                    // unregistered class leaves it un-armed. Surface the raw
-                    // result rather than panic across the `extern "C"` await
-                    // boundary (CONV-023).
-                    None => ConsumeRaw::Value(outcome.result),
-                };
-            }
-            ConsumeRaw::Value(outcome.result)
+            Step::OffloadReady(slot)
         }
-        Some(TaskEntry::Io(_)) | Some(TaskEntry::Coro(_)) => ConsumeRaw::Pending,
-        Some(TaskEntry::Thread(_)) => ConsumeRaw::WrongVerb,
-        None => ConsumeRaw::Missing,
+        Some(TaskEntry::Io(_)) | Some(TaskEntry::Coro(_)) => Step::Answer(ConsumeRaw::Pending),
+        Some(TaskEntry::Thread(_)) => Step::Answer(ConsumeRaw::WrongVerb),
+        None => Step::Answer(ConsumeRaw::Missing),
+    });
+    let slot = match step {
+        Step::Answer(c) => return c,
+        Step::OffloadReady(slot) => slot,
+    };
+    let Some(outcome) = slot.take() else {
+        // `is_finished()` was observed true under the same borrow just above,
+        // and a slot is published at most once (see `crate::coro::OffloadSlot`)
+        // — unreachable in practice. Answer like a vanished handle.
+        return ConsumeRaw::Missing;
+    };
+    if let Some((class, message)) = outcome.error {
+        // `marshal::raise` arms this thread's exception slot; `capture_pending`
+        // immediately snapshots it into an owned `StashedException` — the same
+        // capture the scheduler uses for a coroutine's own throw.
+        crate::marshal::raise(&class, &message);
+        return match capture_pending() {
+            Some(exc) => ConsumeRaw::Exception(exc),
+            // `raise` arms the slot only for a class the codegen registry
+            // knows; an offload closure that named an unregistered class leaves
+            // it un-armed. Surface the raw result rather than panic across the
+            // `extern "C"` await boundary (CONV-023).
+            None => ConsumeRaw::Value(outcome.result),
+        };
     }
+    ConsumeRaw::Value(outcome.result)
 }
 
 /// Restash a captured exception onto the calling thread's live slot — the
@@ -230,14 +235,14 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
     // frame for the duration of that resume — leave it so the scheduler, not
     // the cancel, frees it exactly once. A thread cannot be cancelled — leave
     // it untouched.
-    let removed = {
-        let mut table = tasks().lock();
-        match table.get(&handle) {
-            Some(TaskEntry::Coro(c)) if c.running => return,
-            Some(TaskEntry::Thread(_)) => return,
-            _ => table.remove(&handle),
-        }
-    };
+    let removed = with_tasks(|table| match table.get(&handle) {
+        // A coroutine being resumed owns its frame for that resume; a thread
+        // cannot be cancelled. Leave either in place (remove nothing) — the
+        // `None` flows to the no-op arm below, same as the former early return.
+        Some(TaskEntry::Coro(c)) if c.running => None,
+        Some(TaskEntry::Thread(_)) => None,
+        _ => table.remove(&handle),
+    });
     // Lock released. A removed `Coro` frees its frame here; a dropped `Io`
     // releases its resources through its own `Drop`, a detached offload runs
     // on with nobody to consume it — all handled by `removed` going out of
@@ -366,9 +371,7 @@ mod tests {
         // removes it, so a second attempt on the same handle sees Missing
         // — the double-consume detection the awaiter's `catch` depends on.
         let id = next_handle();
-        tasks()
-            .lock()
-            .insert_done(id, 5, None, crate::coro::types::ResultDrop::None);
+        with_tasks(|t| t.insert_done(id, 5, None, crate::coro::types::ResultDrop::None));
         assert!(matches!(try_consume(id), Consume::Value(5)));
         assert!(matches!(try_consume(id), Consume::Missing));
     }
