@@ -70,11 +70,13 @@ ENV LLVM_SYS_211_PREFIX=/usr/lib/llvm-21
 # `--profile minimal` on the nightly side keeps the layer small;
 # `--component rust-src` would only be needed for `-Zbuild-std`, which
 # we don't use.
-# NOTE: llvm-sys 211 / inkwell `llvm21-1` may raise the minimum rustc
-# above 1.89.0. Left pinned at 1.89.0 pending confirmation of their MSRV;
-# bump this (and `rust-toolchain.toml`) if the LLVM 21 crates fail to
-# build with "requires rustc <newer> or newer".
-ARG RUST_VERSION=1.89.0
+# Pinned to the Rust release whose bundled LLVM matches Axle's own LLVM 21
+# (1.92.0 → LLVM 21.1.3), so `axle_runtime`'s LTO bitcode is version-compatible
+# with the inkwell/lld-21 final link (cross-language LTO of the runtime into
+# user code). MUST stay in lock-step with `rust-toolchain.toml`, and only move
+# to a release still shipping LLVM 21 — a newer LLVM (rustc ≥ 1.94 → LLVM 22)
+# would emit bitcode the LLVM-21 linker cannot read.
+ARG RUST_VERSION=1.92.0
 ARG NIGHTLY_TOOLCHAIN=nightly-2026-01-15
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
       | sh -s -- -y --default-toolchain ${RUST_VERSION} --profile minimal \
