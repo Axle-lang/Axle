@@ -124,6 +124,44 @@ pub extern "C" fn axle_shared_free(user_ptr: *mut u8) {
     unsafe { release_weak(user_ptr) }
 }
 
+/// Release a shared block **directly**, without touching the weak count —
+/// the last-strong-drop free for a program with no `Weak<T>` anywhere.
+///
+/// Sound only when the whole program is provably `Weak`-free
+/// (`HirProgram::program_weak_free`, which codegen reads to pick this over
+/// [`axle_shared_free`]): with no `Weak<T>` ever created the weak count is
+/// always exactly `1`, so the last strong reference owns the block outright
+/// and can return it without the atomic `weak.fetch_sub` + `Acquire` fence
+/// [`release_weak`] performs to coordinate with a concurrent `Weak` drop that
+/// here cannot exist. The destructor has already run (codegen emits it before
+/// this call), so this only returns the storage. No-op if `user_ptr` is null.
+///
+/// Co-located in this leaf (like [`axle_shared_free`]) so it inlines to a bare
+/// `size` load + `dealloc` at the drop site, folding away the weak diamond.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+#[no_mangle]
+pub extern "C" fn axle_shared_dealloc(user_ptr: *mut u8) {
+    if user_ptr.is_null() {
+        return;
+    }
+    debug_assert!(
+        (user_ptr as usize).is_multiple_of(ALIGN),
+        "axle_shared_dealloc: user_ptr {:p} not {}-byte aligned",
+        user_ptr,
+        ALIGN,
+    );
+    // SAFETY: `user_ptr` originated from `axle_shared_alloc`, so the
+    // `HEADER_SIZE` header (carrying `size`) precedes it and the block is a
+    // single `layout_for(size)` allocation.
+    unsafe {
+        let header = user_ptr.sub(HEADER_SIZE) as *const Header;
+        let size = (*header).size as usize;
+        if let Some(layout) = layout_for(size) {
+            dealloc(user_ptr.sub(HEADER_SIZE), layout);
+        }
+    }
+}
+
 /// `Shared<T>::downgrade()` — create a `Weak<T>` from a live shared handle.
 /// Bumps the weak count and returns the same pointer (a `Weak` aliases the
 /// block). Caller guarantees the strong count is non-zero (a `Weak` is only

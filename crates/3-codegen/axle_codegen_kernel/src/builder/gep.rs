@@ -22,6 +22,7 @@
 // make this `allow` expressible — no other module may repeat it.
 #![allow(unsafe_code)]
 
+use axle_common::limits::{SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET};
 use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
 use inkwell::values::{IntValue, PointerValue};
 
@@ -155,6 +156,58 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         // SAFETY: the caller's in-allocation obligation, propagated by this fn
         // being `unsafe`; `gep_in_bounds` performs the position guard.
         unsafe { self.gep_in_bounds(i8_ty, ptr, &[offset], name) }
+    }
+
+    /// Pointer to the `u32` **strong** count of the `Shared<T>` object whose
+    /// payload is `user_ptr` (refcount-header offset 0). See
+    /// [`Self::shared_header_field`] for why these are safe.
+    pub fn shared_strong_field(
+        &self,
+        user_ptr: PointerValue<'ctx>,
+        name: &str,
+    ) -> IrResult<PointerValue<'ctx>> {
+        self.shared_header_field(user_ptr, SHARED_STRONG_OFFSET, name)
+    }
+
+    /// Pointer to the `u32` **weak** count of the `Shared<T>` object whose
+    /// payload is `user_ptr` (refcount-header offset 4).
+    pub fn shared_weak_field(
+        &self,
+        user_ptr: PointerValue<'ctx>,
+        name: &str,
+    ) -> IrResult<PointerValue<'ctx>> {
+        self.shared_header_field(user_ptr, SHARED_WEAK_OFFSET, name)
+    }
+
+    /// Pointer to the `u64` payload-**size** field of the `Shared<T>` object
+    /// whose payload is `user_ptr` (refcount-header offset 8), read on dealloc.
+    pub fn shared_size_field(
+        &self,
+        user_ptr: PointerValue<'ctx>,
+        name: &str,
+    ) -> IrResult<PointerValue<'ctx>> {
+        self.shared_header_field(user_ptr, SHARED_SIZE_OFFSET, name)
+    }
+
+    /// The one place a `Shared<T>` refcount-header offset is materialised into
+    /// a GEP. Unlike the general `unsafe` GEP family, these accessors are
+    /// **safe**: the offset is a compile-time constant from
+    /// [`axle_common::limits`] and the in-allocation obligation is discharged
+    /// by the shared-alloc invariant — `user_ptr` always carries a
+    /// `SHARED_HEADER_SIZE`-byte header before it, so offsets 0/4/8 within that
+    /// header stay inside the allocation. Centralising the three field offsets
+    /// here keeps codegen from hand-writing `-16` / `-12` / `-8` and from
+    /// drifting off the runtime that allocates and frees the block.
+    fn shared_header_field(
+        &self,
+        user_ptr: PointerValue<'ctx>,
+        offset: i64,
+        name: &str,
+    ) -> IrResult<PointerValue<'ctx>> {
+        let off = self.const_i64(offset);
+        // SAFETY: discharged by the shared-alloc header invariant documented
+        // above — the constant offset lands inside `user_ptr`'s allocation.
+        unsafe { self.byte_gep(user_ptr, off, name) }
     }
 
     /// `getelementptr inbounds` to the `idx`-th element of an indexable

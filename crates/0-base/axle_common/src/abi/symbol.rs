@@ -116,6 +116,8 @@ pub const REFCOUNT_INCREMENT: &str = "axle_refcount_increment";
 pub const REFCOUNT_DECREMENT: &str = "axle_refcount_decrement";
 pub const SHARED_ALLOC: &str = "axle_shared_alloc";
 pub const SHARED_FREE: &str = "axle_shared_free";
+/// Weak-free last-strong-drop free: dealloc without the weak decrement.
+pub const SHARED_DEALLOC: &str = "axle_shared_dealloc";
 /// `Shared<T>::downgrade()` — bump the weak count, return a `Weak<T>`.
 pub const SHARED_DOWNGRADE: &str = "axle_shared_downgrade";
 /// `Weak<T>` drop — release a weak ref, free the block when it was last.

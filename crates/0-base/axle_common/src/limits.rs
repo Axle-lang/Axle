@@ -118,6 +118,31 @@ pub const SHARED_HEADER_SIZE: usize = 16;
 /// header guarantees. Paired with [`SHARED_HEADER_SIZE`].
 pub const SHARED_ALLOC_ALIGN: usize = 16;
 
+// The `Shared<T>` refcount header field layout, as **byte offsets from the
+// user-visible payload pointer** (all negative — the header sits *before*
+// the payload). `[ strong: u32 @0 | weak: u32 @4 | size: u64 @8 ]` inside the
+// 16-byte header, so from the user pointer they are at `-16 / -12 / -8`.
+// This is the single numeric source both the runtime (`shared_obj::Header`,
+// asserted field-by-field with `offset_of!`) and codegen (the kernel's
+// `SharedHeader` accessors) read — a divergence would address the wrong
+// counter and silently corrupt refcounting, so neither side hand-writes an
+// offset.
+
+/// Byte offset from a `Shared<T>` user pointer to its `u32` **strong** count
+/// (the first header field, at header offset 0).
+pub const SHARED_STRONG_OFFSET: i64 = -(SHARED_HEADER_SIZE as i64);
+/// Byte offset from a `Shared<T>` user pointer to its `u32` **weak** count
+/// (header offset 4).
+pub const SHARED_WEAK_OFFSET: i64 = SHARED_STRONG_OFFSET + 4;
+/// Byte offset from a `Shared<T>` user pointer to its `u64` payload-**size**
+/// field (header offset 8), read on dealloc to rebuild the free `Layout`.
+pub const SHARED_SIZE_OFFSET: i64 = SHARED_STRONG_OFFSET + 8;
+
+// The three fields tile the header exactly: strong(4) + weak(4) + size(8) = 16.
+const _: () = assert!(SHARED_WEAK_OFFSET - SHARED_STRONG_OFFSET == 4);
+const _: () = assert!(SHARED_SIZE_OFFSET - SHARED_STRONG_OFFSET == 8);
+const _: () = assert!((SHARED_SIZE_OFFSET + 8) - SHARED_STRONG_OFFSET == SHARED_HEADER_SIZE as i64);
+
 /// Byte offset from the user-visible dynamic-array pointer to its `i64`
 /// length slot — the count of live elements, read by the dynamic
 /// bounds guard and the `FreeArray` element-cleanup walk.

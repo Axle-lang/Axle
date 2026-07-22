@@ -45,8 +45,8 @@ fn count_calls(ir: &str, sym: &str) -> usize {
 }
 
 /// The native leaves must fold in and inline at `-O3`: the trivial header-read
-/// (`axle_string_byte_len`) and the `Shared` drop (`axle_shared_free`) vanish
-/// entirely, and the owned-string drop (`axle_string_free`) is demonstrably
+/// (`axle_string_byte_len`) and the `Shared` drop vanish entirely, and the
+/// owned-string drop (`axle_string_free`) is demonstrably
 /// reduced (`available_externally` is an inliner hint, so a cold site may
 /// remain — but the count must strictly drop, proving the fold is active). If
 /// the leaf blob were empty or the fold gate broken, every count would be
@@ -59,19 +59,22 @@ fn native_hot_leaves_inline_at_o3() {
 
     // Sanity: at O0 (fold gated off) the calls are genuinely emitted, so the
     // O3 comparison below is meaningful rather than vacuous.
+    // This sample creates no `Weak<T>`, so `program_weak_free` routes its
+    // `Shared` drop through the `axle_shared_dealloc` leaf (not the weak-aware
+    // `axle_shared_free`); both are `shared_obj` leaves that fold the same way.
     assert!(
         count_calls(&o0, "axle_string_byte_len") > 0
-            && count_calls(&o0, "axle_shared_free") > 0
+            && count_calls(&o0, "axle_shared_dealloc") > 0
             && count_calls(&o0, "axle_string_free") > 0,
         "expected the leaf calls to be present at O0 (fold gated off); got \
-         byte_len={}, shared_free={}, string_free={}",
+         byte_len={}, shared_dealloc={}, string_free={}",
         count_calls(&o0, "axle_string_byte_len"),
-        count_calls(&o0, "axle_shared_free"),
+        count_calls(&o0, "axle_shared_dealloc"),
         count_calls(&o0, "axle_string_free"),
     );
 
     let byte_len_o3 = count_calls(&o3, "axle_string_byte_len");
-    let shared_free_o3 = count_calls(&o3, "axle_shared_free");
+    let shared_dealloc_o3 = count_calls(&o3, "axle_shared_dealloc");
     let string_free_o0 = count_calls(&o0, "axle_string_free");
     let string_free_o3 = count_calls(&o3, "axle_string_free");
 
@@ -81,9 +84,9 @@ fn native_hot_leaves_inline_at_o3() {
          got {byte_len_o3} residual calls — the native-IR fold is broken"
     );
     assert_eq!(
-        shared_free_o3, 0,
-        "axle_shared_free must fully inline at O3 for this sample; got \
-         {shared_free_o3} residual calls — the native-IR fold is broken"
+        shared_dealloc_o3, 0,
+        "axle_shared_dealloc must fully inline at O3 for this sample; got \
+         {shared_dealloc_o3} residual calls — the native-IR fold is broken"
     );
     assert!(
         string_free_o3 < string_free_o0,

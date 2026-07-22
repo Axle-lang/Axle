@@ -64,6 +64,22 @@ use std::sync::atomic::{fence, Ordering};
 const _: () = assert!(HEADER_SIZE == axle_common::limits::SHARED_HEADER_SIZE);
 const _: () = assert!(ALIGN == axle_common::limits::SHARED_ALLOC_ALIGN);
 
+// The `Header` field layout is the same convention codegen addresses through
+// `axle_common::limits::SHARED_{STRONG,WEAK,SIZE}_OFFSET` (user-pointer-relative,
+// so subtract the strong offset to get the header-relative one). Tie the Rust
+// struct's field offsets to those constants field-by-field: reordering a
+// `Header` field, or changing the codegen offset, fails the build here instead
+// of silently addressing the wrong counter.
+const _: () = {
+    use axle_common::limits::{SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET};
+    // `strong` is the first field, so its header-relative offset is 0 — the
+    // `SHARED_STRONG_OFFSET` datum is exactly `-HEADER_SIZE` (user-pointer
+    // relative), the anchor the other two are measured against.
+    assert!(std::mem::offset_of!(Header, strong) == 0);
+    assert!(std::mem::offset_of!(Header, weak) as i64 == SHARED_WEAK_OFFSET - SHARED_STRONG_OFFSET);
+    assert!(std::mem::offset_of!(Header, size) as i64 == SHARED_SIZE_OFFSET - SHARED_STRONG_OFFSET);
+};
+
 // Re-exported so `axle_runtime::refcount::axle_shared_free` /
 // `axle_shared_downgrade` / `axle_weak_upgrade` keep resolving: every caller
 // still names them here, but each body is single-sourced next door in
@@ -73,7 +89,9 @@ const _: () = assert!(ALIGN == axle_common::limits::SHARED_ALLOC_ALIGN);
 // file instead — see `shared_obj`'s module doc for why it deliberately
 // stays out of that leaf (a `mergefunc`/`available_externally` alias
 // collision with `axle_shared_free` at `-O ≥ 2`).
-pub use crate::shared_obj::{axle_shared_downgrade, axle_shared_free, axle_weak_upgrade};
+pub use crate::shared_obj::{
+    axle_shared_dealloc, axle_shared_downgrade, axle_shared_free, axle_weak_upgrade,
+};
 
 /// Allocate `size` bytes for a shared object.
 ///

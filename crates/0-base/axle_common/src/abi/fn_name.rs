@@ -175,6 +175,9 @@ pub const REFCOUNT_INCREMENT: &str = "refcount_increment";
 pub const REFCOUNT_DECREMENT: &str = "refcount_decrement";
 pub const SHARED_ALLOC: &str = "shared_alloc";
 pub const SHARED_FREE: &str = "shared_free";
+/// Direct last-strong-drop free that skips the weak count — selected over
+/// [`SHARED_FREE`] when the program is provably `Weak`-free.
+pub const SHARED_DEALLOC: &str = "shared_dealloc";
 pub const SHARED_DOWNGRADE: &str = "shared_downgrade";
 pub const WEAK_DECREMENT: &str = "weak_decrement";
 pub const WEAK_UPGRADE: &str = "weak_upgrade";

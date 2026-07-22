@@ -319,6 +319,27 @@ layout. Codegen reads it only through `ProgramCodegen::class_has_rtti_header`
 / `class_carries_tag` (`rtti_tag`), which gate the slot, the field-index
 shift, and the tag stamp together.
 
+## `shared_weak_usage`
+
+Whole-program proof that no `Weak<T>` can exist, unlocking the direct
+last-strong-drop free.
+
+| Stamps onto | Field |
+|---|---|
+| `HirProgram` | `program_weak_free: bool` |
+
+`true` iff no `HirExprKind::Downgrade` node and no `HeapWeak` type appear
+anywhere in the program. A `Weak` only comes from `Shared::downgrade`, and the
+stdlib is itself `Weak`-free, so a program with neither can never hold a weak
+reference: every shared object's weak count is invariably `1`. Codegen's
+last-strong drop (`alloc::refcount::emit_refcount_dec_with_drop`) then releases
+the block through `axle_shared_dealloc` (a bare `dealloc`) instead of
+`axle_shared_free` (an atomic weak decrement + `Acquire` fence) — the codegen
+`Acquire` fence guarding the cross-thread strong hand-off is unchanged, so only
+*which* free runs differs, never the synchronisation. Conservative and stored
+positively, so an un-run analysis leaves it `false` (the full weak-aware free —
+the safe default).
+
 ## `ffi_string_ownership`
 
 Per-function flag on every `HirLocal` that holds an owned `AxleString`

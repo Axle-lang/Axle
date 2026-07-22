@@ -350,6 +350,17 @@ pub struct HirProgram {
     /// code, off for the stdlib (lenient: only checked families).
     pub strict_error_model: bool,
 
+    /// `true` when the whole program provably creates **no** `Weak<T>` — no
+    /// `HirExprKind::Downgrade` node and no `HeapWeak` type anywhere (and the
+    /// stdlib is itself `Weak`-free, so nothing downgrades behind the FFI).
+    /// Every shared object's weak count is then invariably `1`, so codegen's
+    /// last-strong drop releases the block through `axle_shared_dealloc`
+    /// (a bare `dealloc`) instead of `axle_shared_free` (an atomic weak
+    /// decrement + `Acquire` fence). The **safe default is `false`** — an
+    /// un-run analysis keeps the full weak-aware free. Sole writer: sema's
+    /// `hir_analyses::shared_weak_usage`.
+    pub program_weak_free: bool,
+
     /// `true` while compiling the stdlib itself into the embedded
     /// `stdlib.bc` (the module carries the `is_stdlib_module` flag). The
     /// stdlib's class layouts are frozen by this build and reproduced by
