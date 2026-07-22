@@ -335,7 +335,7 @@ mod tests {
     use super::*;
     use inkwell::context::Context;
     use inkwell::module::Module;
-    use inkwell::values::FunctionValue;
+    use inkwell::values::{AnyValue, FunctionValue};
     use inkwell::AddressSpace;
 
     /// A `void(ptr, ptr)` function so param-position attributes are legal.
@@ -469,5 +469,323 @@ mod tests {
         assert_eq!(f.get_call_conventions(), FASTCC);
         let ir = module.print_to_string().to_string();
         assert!(ir.contains("fastcc"), "fastcc must appear; got:\n{ir}");
+    }
+
+    /// A `void(ptr)` DEFINITION (one param, a body) so param-position
+    /// attributes print against a named `%0`.
+    fn defined_one_ptr_fn<'ctx>(module: &Module<'ctx>, name: &str) -> FunctionValue<'ctx> {
+        let ctx = module.get_context();
+        let ptr = ctx.ptr_type(AddressSpace::default());
+        let f = module.add_function(name, ctx.void_type().fn_type(&[ptr.into()], false), None);
+        let builder = ctx.create_builder();
+        builder.position_at_end(ctx.append_basic_block(f, "entry"));
+        builder.build_return(None).expect("ret void");
+        f
+    }
+
+    /// EVERY function-position [`AttrKind`] resolves to a non-zero LLVM kind id
+    /// and round-trips into the printed IR. This is the standing proof the
+    /// module docstring promises: a spelling that failed to resolve would
+    /// attach `create_enum_attribute(0, …)` — nothing — and its text would be
+    /// absent here. Each attr lands on its OWN function so no illegal
+    /// combination (e.g. `noreturn` + `willreturn`) is ever formed.
+    #[test]
+    fn test_every_function_position_attr_kind_round_trips_in_ir() {
+        let cases = [
+            (AttrKind::Nounwind, "nounwind"),
+            (AttrKind::Noreturn, "noreturn"),
+            (AttrKind::Nofree, "nofree"),
+            (AttrKind::Nosync, "nosync"),
+            (AttrKind::Willreturn, "willreturn"),
+            (AttrKind::Mustprogress, "mustprogress"),
+            (AttrKind::Inlinehint, "inlinehint"),
+            (AttrKind::Alwaysinline, "alwaysinline"),
+            (AttrKind::Cold, "cold"),
+        ];
+        let context = Context::create();
+        let module = context.create_module("t");
+        for (i, (kind, spelling)) in cases.iter().enumerate() {
+            let f = two_ptr_fn(&module, &format!("fn_attr_{i}"));
+            apply_fn_attr(&context, f, *kind);
+            let ir = f.print_to_string().to_string();
+            assert!(
+                ir.contains(spelling),
+                "{spelling} must resolve and attach; got:\n{ir}"
+            );
+        }
+    }
+
+    /// EVERY parameter-position [`AttrKind`] resolves and round-trips on a
+    /// pointer parameter — including `CapturesNone`, whose LLVM 21 spelling is
+    /// `captures(none)` (the retired standalone `nocapture`). Each on its own
+    /// function so `readonly` + `writeonly` never collide on one param.
+    #[test]
+    fn test_every_param_position_attr_kind_round_trips_in_ir() {
+        let cases = [
+            (AttrKind::Nonnull, "nonnull"),
+            (AttrKind::Noundef, "noundef"),
+            (AttrKind::Noalias, "noalias"),
+            (AttrKind::ReadonlyParam, "readonly"),
+            (AttrKind::WriteonlyParam, "writeonly"),
+            (AttrKind::CapturesNone, "captures(none)"),
+        ];
+        let context = Context::create();
+        let module = context.create_module("t");
+        for (i, (kind, spelling)) in cases.iter().enumerate() {
+            let f = defined_one_ptr_fn(&module, &format!("param_attr_{i}"));
+            apply_param_attr(&context, f, *kind, 0);
+            let ir = f.print_to_string().to_string();
+            assert!(
+                ir.contains(spelling),
+                "{spelling} must resolve and attach on the param; got:\n{ir}"
+            );
+        }
+    }
+
+    /// `allocsize(elt)` — the single-argument `malloc` shape: `num_elts` packs
+    /// to `0xFFFFFFFF` ("no count arg"), so only the element index prints.
+    #[test]
+    fn test_apply_fn_allocsize_malloc_shape_prints_single_index() {
+        let context = Context::create();
+        let module = context.create_module("t");
+        let ptr = context.ptr_type(AddressSpace::default());
+        let i64_ty = context.i64_type();
+        let f = module.add_function("m", ptr.fn_type(&[i64_ty.into()], false), None);
+        apply_fn_allocsize(&context, f, 0, None);
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("allocsize(0)"),
+            "malloc-shape allocsize prints one index; got:\n{ir}"
+        );
+        assert!(
+            !ir.contains("allocsize(0, "),
+            "no phantom second index; got:\n{ir}"
+        );
+    }
+
+    /// `allocsize(elt, num)` — the two-argument `calloc` shape (`total =
+    /// arg[num] * arg[elt]`). Locks the operand packing `(elt << 32) | num`
+    /// by reading the printed indices back.
+    #[test]
+    fn test_apply_fn_allocsize_calloc_shape_prints_two_indices() {
+        let context = Context::create();
+        let module = context.create_module("t");
+        let ptr = context.ptr_type(AddressSpace::default());
+        let i64_ty = context.i64_type();
+        let f = module.add_function(
+            "c",
+            ptr.fn_type(&[i64_ty.into(), i64_ty.into()], false),
+            None,
+        );
+        apply_fn_allocsize(&context, f, 1, Some(0));
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("allocsize(1,0)"),
+            "calloc-shape allocsize prints (elt, num); got:\n{ir}"
+        );
+    }
+
+    /// An arbitrary index pair round-trips exactly — a further guard that the
+    /// `(elt << 32) | num` packing is not accidentally swapped or truncated.
+    #[test]
+    fn test_apply_fn_allocsize_arbitrary_indices_round_trip() {
+        let context = Context::create();
+        let module = context.create_module("t");
+        let ptr = context.ptr_type(AddressSpace::default());
+        let i64_ty = context.i64_type();
+        let params = [i64_ty.into(); 6];
+        let f = module.add_function("a", ptr.fn_type(&params, false), None);
+        apply_fn_allocsize(&context, f, 3, Some(5));
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("allocsize(3,5)"),
+            "indices must round-trip as (3, 5); got:\n{ir}"
+        );
+    }
+
+    /// `dereferenceable(n)` attaches on the requested parameter with its exact
+    /// byte count.
+    #[test]
+    fn test_apply_param_dereferenceable_prints_exact_byte_count() {
+        let context = Context::create();
+        let module = context.create_module("t");
+        let f = defined_one_ptr_fn(&module, "d");
+        apply_param_dereferenceable(&context, f, 16, 0);
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("dereferenceable(16)"),
+            "dereferenceable(16) must attach; got:\n{ir}"
+        );
+    }
+
+    /// `align(n)` attaches on the requested parameter with its exact alignment.
+    #[test]
+    fn test_apply_param_align_prints_exact_alignment() {
+        let context = Context::create();
+        let module = context.create_module("t");
+        let f = defined_one_ptr_fn(&module, "al");
+        apply_param_align(&context, f, 16, 0);
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("align 16"),
+            "align 16 must attach on the param; got:\n{ir}"
+        );
+    }
+
+    /// The return-position enum attributes (`nonnull`, `noundef`) attach on the
+    /// return slot of a pointer-returning function.
+    #[test]
+    fn test_apply_return_attr_nonnull_and_noundef_attach() {
+        let context = Context::create();
+        let module = context.create_module("t");
+        let ptr = context.ptr_type(AddressSpace::default());
+        let f = module.add_function("r", ptr.fn_type(&[], false), None);
+        apply_return_attr(&context, f, AttrKind::Nonnull);
+        apply_return_attr(&context, f, AttrKind::Noundef);
+        let ir = module.print_to_string().to_string();
+        assert!(ir.contains("nonnull"), "return nonnull; got:\n{ir}");
+        assert!(ir.contains("noundef"), "return noundef; got:\n{ir}");
+    }
+
+    /// A call-site parameter attribute (`align`) attaches on the call operand,
+    /// not the callee declaration — the shape the inline memcpy / memset
+    /// lowerings rely on. `set_call_site_conv` likewise round-trips.
+    #[test]
+    fn test_call_site_param_align_and_conv_round_trip() {
+        const FASTCC: u32 = 8;
+        let context = Context::create();
+        let module = context.create_module("t");
+        let ptr = context.ptr_type(AddressSpace::default());
+        let void = context.void_type();
+        let callee = module.add_function("g", void.fn_type(&[ptr.into()], false), None);
+        let caller = module.add_function("f", void.fn_type(&[ptr.into()], false), None);
+        let builder = context.create_builder();
+        builder.position_at_end(context.append_basic_block(caller, "entry"));
+        let arg = caller
+            .get_nth_param(0)
+            .expect("caller has one param")
+            .into_pointer_value();
+        let site = builder
+            .build_call(callee, &[arg.into()], "c")
+            .expect("build call");
+        apply_call_param_align(&context, site, 16, 0);
+        set_call_site_conv(site, FASTCC);
+        builder.build_return(None).expect("ret void");
+        assert_eq!(site.get_call_convention(), FASTCC, "call conv round-trips");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("align 16"),
+            "call-site align 16 must attach on the operand; got:\n{ir}"
+        );
+    }
+
+    /// A call-site enum parameter attribute (`nonnull`) attaches on the call
+    /// operand via [`apply_call_param_attr`].
+    #[test]
+    fn test_apply_call_param_attr_enum_attaches_on_operand() {
+        let context = Context::create();
+        let module = context.create_module("t");
+        let ptr = context.ptr_type(AddressSpace::default());
+        let void = context.void_type();
+        let callee = module.add_function("g", void.fn_type(&[ptr.into()], false), None);
+        let caller = module.add_function("f", void.fn_type(&[ptr.into()], false), None);
+        let builder = context.create_builder();
+        builder.position_at_end(context.append_basic_block(caller, "entry"));
+        let arg = caller
+            .get_nth_param(0)
+            .expect("caller has one param")
+            .into_pointer_value();
+        let site = builder
+            .build_call(callee, &[arg.into()], "c")
+            .expect("build call");
+        apply_call_param_attr(&context, site, AttrKind::Nonnull, 0);
+        builder.build_return(None).expect("ret void");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("nonnull"),
+            "call-site nonnull must attach on the operand; got:\n{ir}"
+        );
+    }
+
+    /// The `MemoryEffectSpec` packing is exact for every corner of the
+    /// three-location / four-access grid — the operand LLVM reads to derive
+    /// `memory(…)`. A wrong shift or bit here silently mis-summarises every
+    /// runtime helper's memory effect.
+    #[test]
+    fn test_memory_effect_pack_covers_the_grid() {
+        let pack = |a, i, o| {
+            MemoryEffectSpec {
+                argmem: a,
+                inaccessible: i,
+                other: o,
+            }
+            .pack()
+        };
+        // Empty: touches nothing.
+        assert_eq!(pack(Access::None, Access::None, Access::None), 0);
+        // Each location in isolation, read then write (bits 1 and 2).
+        assert_eq!(pack(Access::Read, Access::None, Access::None), 1);
+        assert_eq!(pack(Access::Write, Access::None, Access::None), 2);
+        assert_eq!(pack(Access::None, Access::Read, Access::None), 1 << 2);
+        assert_eq!(pack(Access::None, Access::Write, Access::None), 2 << 2);
+        assert_eq!(pack(Access::None, Access::None, Access::Read), 1 << 4);
+        assert_eq!(pack(Access::None, Access::None, Access::Write), 2 << 4);
+        // ReadWrite everywhere: 3 | (3<<2) | (3<<4) = 63 (the all-ones grid).
+        assert_eq!(
+            pack(Access::ReadWrite, Access::ReadWrite, Access::ReadWrite),
+            63
+        );
+        // The registrar shape (argmem+inaccessible read-write, other none).
+        assert_eq!(pack(Access::ReadWrite, Access::ReadWrite, Access::None), 15);
+    }
+
+    /// The `memory(…)` operand preserves the per-location access axis into the
+    /// printed IR: an all-read spec lists each location read, while an
+    /// argmem-only read lists only `argmem` — the two are distinguishable, which
+    /// is the whole point of the located summary (a keeps-globals-live
+    /// `inaccessiblemem: read` must not read as a clobber-everything default).
+    ///
+    /// (LLVM 21 packs four locations — `argmem` / `inaccessiblemem` /
+    /// `errnomem` / the implicit default — so the kernel's three-slot pack maps
+    /// its `other` bits onto `errnomem`; this test locks the actual printed
+    /// shape rather than a collapsed spelling.)
+    #[test]
+    fn test_apply_fn_memory_effect_preserves_the_location_axis() {
+        let context = Context::create();
+        let module = context.create_module("t");
+        let f_all = two_ptr_fn(&module, "all");
+        apply_fn_memory_effect(
+            &context,
+            f_all,
+            MemoryEffectSpec {
+                argmem: Access::Read,
+                inaccessible: Access::Read,
+                other: Access::Read,
+            },
+        );
+        let all_ir = f_all.print_to_string().to_string();
+        assert!(
+            all_ir.contains("argmem: read") && all_ir.contains("inaccessiblemem: read"),
+            "all-read lists each location read; got:\n{all_ir}"
+        );
+        let f_arg = two_ptr_fn(&module, "arg");
+        apply_fn_memory_effect(
+            &context,
+            f_arg,
+            MemoryEffectSpec {
+                argmem: Access::Read,
+                inaccessible: Access::None,
+                other: Access::None,
+            },
+        );
+        let arg_ir = f_arg.print_to_string().to_string();
+        assert!(
+            arg_ir.contains("memory(argmem: read)"),
+            "argmem-only read lists only argmem; got:\n{arg_ir}"
+        );
+        assert!(
+            !arg_ir.contains("inaccessiblemem: read"),
+            "argmem-only must not claim inaccessible read; got:\n{arg_ir}"
+        );
     }
 }

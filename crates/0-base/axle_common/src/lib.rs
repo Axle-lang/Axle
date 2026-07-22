@@ -25,6 +25,13 @@ pub mod profiling;
 pub mod target_features;
 pub mod vectorize;
 
+/// Cross-crate ABI / layout contract tests — runtime-checked companions to the
+/// compile-time `const _: () = assert!(...)` guards in [`limits`], locking the
+/// *relationships* between the centralized constants (header tiling, allocation
+/// tiers, the arena-mark bit layout, the runtime-symbol table).
+#[cfg(test)]
+mod contract_tests;
+
 pub use abi::resolve_symbol;
 pub use lang::{Mutability, OwnershipKind};
 pub use node_id::NodeId;

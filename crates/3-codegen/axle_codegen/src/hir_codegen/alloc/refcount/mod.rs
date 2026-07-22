@@ -59,9 +59,11 @@ pub(in crate::hir_codegen) use nullability::PointerNullability;
 /// Strong count the last-drop compares against — i.e. the **pre-decrement**
 /// value when the caller held the **last** strong reference and now owns the
 /// drop (the subtraction returns the value before it ran, so `1` means the
-/// count just reached zero). The `shared-refcount.md` contract lives here as
-/// one named sentinel rather than a bare `1` compared at several drop sites.
-pub(in crate::hir_codegen) const REFCOUNT_LAST_DROP: u64 = 1;
+/// count just reached zero). Sourced from the cross-crate protocol constant
+/// (`axle_common::limits`) the runtime's `axle_refcount_decrement` return
+/// encodes, so the drop sentinel cannot drift between the two.
+pub(in crate::hir_codegen) const REFCOUNT_LAST_DROP: u64 =
+    axle_common::limits::REFCOUNT_LAST_DROP as u64;
 
 /// GEP to the `i32` strong-count field of a `shared<T>` header. Delegates to
 /// the kernel's [`FnBuilder::shared_strong_field`](axle_codegen_kernel), the

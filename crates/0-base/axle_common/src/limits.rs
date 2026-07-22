@@ -143,6 +143,41 @@ const _: () = assert!(SHARED_WEAK_OFFSET - SHARED_STRONG_OFFSET == 4);
 const _: () = assert!(SHARED_SIZE_OFFSET - SHARED_STRONG_OFFSET == 8);
 const _: () = assert!((SHARED_SIZE_OFFSET + 8) - SHARED_STRONG_OFFSET == SHARED_HEADER_SIZE as i64);
 
+// The `Shared<T>` refcount **count protocol** — the numeric values on which
+// "is this the last reference? free the block now?" hinges. Shared between the
+// runtime (`axle_runtime::mem::refcount`, which lays out and mutates the
+// counters) and codegen (`hir_codegen::alloc::refcount`, which inlines the same
+// increment / decrement / last-drop diamond). Both sides embody the identical
+// numbers; centralising them keeps the inlined fast path and the linked
+// staticlib body from drifting on the exact value that decides whether a block
+// is freed — a divergence there is a silent use-after-free / leak with no
+// diagnostic.
+
+/// Strong count a fresh `Shared<T>` block is initialised to: one owner holds
+/// the sole strong reference. Written by `axle_shared_alloc`.
+pub const REFCOUNT_INITIAL_STRONG: u32 = 1;
+
+/// Weak count a fresh block starts at. The strong references collectively hold
+/// **one** implicit weak reference (the `std::sync::Arc`/`Weak` model), so the
+/// backing block is freed only once the weak count reaches 0. Written by
+/// `axle_shared_alloc`; centralised so the "implicit weak == 1" invariant has
+/// one home.
+pub const REFCOUNT_INITIAL_WEAK: u32 = 1;
+
+/// The **pre-decrement** strong count that means "the caller just dropped the
+/// last strong reference and now owns the teardown". `axle_refcount_decrement`
+/// returns this sentinel (as its `i32` result) on the last drop, and codegen's
+/// inlined decrement compares the pre-decrement value against it to branch to
+/// the destructor + free. The one named source for the bare `1` that both the
+/// runtime return and the codegen `prev == REFCOUNT_LAST_DROP` predicate
+/// encode.
+pub const REFCOUNT_LAST_DROP: u32 = 1;
+
+// The last strong drop happens exactly when the single remaining owner (the
+// `REFCOUNT_INITIAL_STRONG` state) decrements — so the last-drop sentinel *is*
+// that initial single-owner count. Tie them so a change to one flags the other.
+const _: () = assert!(REFCOUNT_LAST_DROP == REFCOUNT_INITIAL_STRONG);
+
 /// Byte offset from the user-visible dynamic-array pointer to its `i64`
 /// length slot — the count of live elements, read by the dynamic
 /// bounds guard and the `FreeArray` element-cleanup walk.
@@ -240,6 +275,55 @@ pub const SMALL_TRIP_MAX: i64 = 8;
 /// (shape in codegen but not in runtime) or a silent perf loss (shape
 /// in runtime but not in codegen, so the kernel is never called).
 pub const SIMD_DISPATCH_SHAPES: &[(&str, u32)] = &[("f32", 4), ("f32", 8), ("f64", 2), ("f64", 4)];
+
+// ── Arena mark bit-packing ────────────────────────────────────────────────
+//
+// The arena `mark` snapshots the allocator state into a single opaque `u64`
+// that a later `reset_to_mark` rewinds to. The pack / unpack happens in TWO
+// places that MUST agree bit-for-bit, or a rewind restores a fabricated state
+// (freeing a live object, or leaking):
+//   - the runtime `axle_arena_mark` / `axle_arena_reset_to_mark`
+//     (`axle_runtime::mem::arena`), and
+//   - the codegen-inlined fast path `emit_arena_mark` /
+//     `emit_arena_reset_to_mark` (`axle_codegen::hir_codegen::alloc::arena_inline`),
+//     which packs / unpacks the same layout in LLVM IR with no FFI call on the
+//     hot path.
+//
+// Layout of the packed `u64`:
+//   bits 48..64 — `chunks.len()`     (in-use chunk count, 16-bit field)
+//   bits 32..48 — `big_allocs.len()` (16-bit field)
+//   bits  0..32 — the bump cursor within the active chunk (32-bit field)
+//
+// The three fields tile the `u64` exactly (16 + 16 + 32 = 64), so a count that
+// overflows its 16-bit field is saturated (the runtime clamps with
+// `ARENA_MARK_COUNT_MASK`) rather than shifting bits into a neighbour.
+
+/// Left-shift of the `chunks.len()` field in a packed arena mark (its low bit
+/// sits at bit 48). Read by both the runtime pack/unpack and the codegen
+/// inline pack/unpack.
+pub const ARENA_MARK_CHUNKS_SHIFT: u32 = 48;
+/// Left-shift of the `big_allocs.len()` field in a packed arena mark (low bit
+/// at bit 32) — i.e. the width of the cursor field below it.
+pub const ARENA_MARK_BIGS_SHIFT: u32 = 32;
+/// Mask of one packed count field once shifted down to bit 0 (16 bits). Both
+/// the `chunks` and `bigs` counts occupy a 16-bit field; the runtime also uses
+/// it to saturate an over-large count so a pathological thread cannot shift
+/// bits past its field into a neighbour.
+pub const ARENA_MARK_COUNT_MASK: u64 = 0xFFFF;
+/// Mask of the packed cursor field (the low 32 bits of the mark).
+pub const ARENA_MARK_CURSOR_MASK: u64 = 0xFFFF_FFFF;
+
+// The cursor field is [0, 32), the bigs field [32, 48), the chunks field
+// [48, 64): they tile the u64 with no gap and no overlap. Anchoring each shift
+// / mask to the others fails the build if one is edited in isolation.
+const _: () = assert!(ARENA_MARK_CURSOR_MASK == (1u64 << 32) - 1);
+const _: () = assert!(ARENA_MARK_COUNT_MASK == (1u64 << 16) - 1);
+// The bigs field starts exactly where the cursor field ends (32 bits wide).
+const _: () = assert!(ARENA_MARK_BIGS_SHIFT == 32);
+// The chunks field starts exactly where the 16-bit bigs field ends.
+const _: () = assert!(ARENA_MARK_CHUNKS_SHIFT == ARENA_MARK_BIGS_SHIFT + 16);
+// The chunks field is the top 16 bits: its shift plus its width fills the u64.
+const _: () = assert!(ARENA_MARK_CHUNKS_SHIFT + 16 == 64);
 
 // Cross-module contracts (CONV-007 SSOT), enforced at compile time. The
 // values themselves are arbitrary, but the *relationships* between them

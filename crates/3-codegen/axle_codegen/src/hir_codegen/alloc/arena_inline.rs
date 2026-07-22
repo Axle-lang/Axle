@@ -36,6 +36,9 @@
 //!   `axle_arena_reset_to_mark`, which pops + frees the excess.
 
 use axle_common::abi::symbol;
+use axle_common::limits::{
+    ARENA_MARK_BIGS_SHIFT, ARENA_MARK_CHUNKS_SHIFT, ARENA_MARK_COUNT_MASK, ARENA_MARK_CURSOR_MASK,
+};
 use inkwell::types::BasicType;
 use inkwell::values::{IntValue, PointerValue};
 use inkwell::IntPredicate;
@@ -140,9 +143,9 @@ pub(in crate::hir_codegen) fn emit_arena_mark<'ctx, 'hir>(
     // mark = (chunks << 48) | (bigs << 32) | (cursor & 0xFFFFFFFF).
     // The runtime's `axle_arena_reset_to_mark` unpacks the same layout; the
     // packing/unpacking constants are the two halves of one contract.
-    let sh48 = i64_ty.const_int(48, false);
-    let sh32 = i64_ty.const_int(32, false);
-    let lo_mask = i64_ty.const_int(0xFFFF_FFFF, false);
+    let sh48 = i64_ty.const_int(ARENA_MARK_CHUNKS_SHIFT as u64, false);
+    let sh32 = i64_ty.const_int(ARENA_MARK_BIGS_SHIFT as u64, false);
+    let lo_mask = i64_ty.const_int(ARENA_MARK_CURSOR_MASK, false);
     let chunks_hi = cg.ir().left_shift(chunks, sh48, labels::LL_NOOP)?;
     let bigs_mid = cg.ir().left_shift(bigs, sh32, labels::LL_NOOP)?;
     let cursor_lo = cg.ir().and(cursor, lo_mask, labels::LL_NOOP)?;
@@ -234,10 +237,10 @@ pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
 
     // Unpack the marked state — the exact inverse of the pack in
     // `emit_arena_mark` / the runtime's slow reset.
-    let sh48 = i64_ty.const_int(48, false);
-    let sh32 = i64_ty.const_int(32, false);
-    let bigs_mask = i64_ty.const_int(0xFFFF, false);
-    let lo_mask = i64_ty.const_int(0xFFFF_FFFF, false);
+    let sh48 = i64_ty.const_int(ARENA_MARK_CHUNKS_SHIFT as u64, false);
+    let sh32 = i64_ty.const_int(ARENA_MARK_BIGS_SHIFT as u64, false);
+    let bigs_mask = i64_ty.const_int(ARENA_MARK_COUNT_MASK, false);
+    let lo_mask = i64_ty.const_int(ARENA_MARK_CURSOR_MASK, false);
     let marked_chunks = cg.ir().right_shift(mark, sh48, false, labels::LL_NOOP)?;
     let bigs_shifted = cg.ir().right_shift(mark, sh32, false, labels::LL_NOOP)?;
     let marked_bigs = cg.ir().and(bigs_shifted, bigs_mask, labels::LL_NOOP)?;

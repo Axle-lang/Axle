@@ -52,6 +52,7 @@
 //! originated from `axle_shared_alloc`.
 
 use crate::shared_obj::{layout_for, release_weak, Header, ALIGN, HEADER_SIZE};
+use axle_common::limits::{REFCOUNT_INITIAL_STRONG, REFCOUNT_INITIAL_WEAK, REFCOUNT_LAST_DROP};
 use std::alloc::alloc;
 use std::sync::atomic::{fence, Ordering};
 
@@ -130,8 +131,8 @@ pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
         // that publishing store carries its own release/acquire edge. A
         // `Release` here would order writes against observers that provably
         // cannot exist yet, emitting a barrier for no added guarantee.
-        (*header).strong.store(1, Ordering::Relaxed);
-        (*header).weak.store(1, Ordering::Relaxed);
+        (*header).strong.store(REFCOUNT_INITIAL_STRONG, Ordering::Relaxed);
+        (*header).weak.store(REFCOUNT_INITIAL_WEAK, Ordering::Relaxed);
         // Stash the user-payload size so the dealloc rebuilds the
         // matching `Layout` without a caller-supplied argument.
         (*header).size = size as u64;
@@ -221,9 +222,9 @@ pub extern "C" fn axle_refcount_decrement(user_ptr: *mut u8) -> i32 {
         if prev == 0 {
             std::process::abort();
         }
-        if prev == 1 {
+        if prev == REFCOUNT_LAST_DROP {
             fence(Ordering::Acquire);
-            1
+            REFCOUNT_LAST_DROP as i32
         } else {
             0
         }
