@@ -121,16 +121,11 @@ fn lower_alloc<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let st = cg.resolve_struct_type(ty)?;
     let ptr = allocate_storage(cg, kind, st)?;
-    // `axle_shared_alloc` surfaces OOM as a catchable Axle exception and
-    // returns null; poll for it before zero-init / ctor dereference the
-    // slot, so the exception propagates (or is caught) instead of a
-    // null write. The other tiers either abort the process (libc malloc
-    // returns null but raises nothing here) or cannot fail (alloca /
-    // arena bump), so only the shared tier needs the poll. On the
-    // success path no exception is pending and the check folds away.
-    if matches!(kind, AllocKind::Shared) {
-        exceptions::emit_post_call_unwind_check(cg, Some(unwind_id))?;
-    }
+    // No post-alloc OOM poll on any tier: `axle_shared_alloc` aborts on
+    // out-of-memory (`handle_alloc_error`, like `Box`/`Rc` and the arena
+    // big-alloc path), so the allocation can no longer throw — which also
+    // lets it fold in and inline as a native-IR leaf. A throwing *ctor* is
+    // still polled after `invoke_ctor` below.
     if needs_zero_init(cg, ty) {
         cg.emit_memset_zero(ptr, st)?;
     }

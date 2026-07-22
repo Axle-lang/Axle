@@ -69,7 +69,7 @@ fully-published block. This is exactly `std::sync::Arc<T>`'s ordering
 (Relaxed clone, Release drop, Acquire fence), no extra indirection; the
 weaker increment drops a needless barrier on AArch64.
 
-OOM in `axle_shared_alloc` raises `IllegalStateException` through the runtime exception bridge and returns null rather than aborting the process.
+**OOM in `axle_shared_alloc` aborts the process** (`handle_alloc_error`, the same policy as `Box::new` / `Rc::new`), rather than raising a catchable exception. `new shared T()` is therefore non-throwing on the allocation itself (a throwing *ctor* is still polled), so codegen emits no post-alloc `axle_has_exception` check — and `axle_shared_alloc` folds in as a self-contained native-IR leaf (`shared_obj.rs`), **inlining** every allocation. This is what closes the gap to `new`/`Rc::new`: no per-alloc PLT call, no poll. A `new shared` OOM is unrecoverable by construction, matching the libc-malloc heap tier and the arena big-alloc path.
 
 ## Codegen integration
 

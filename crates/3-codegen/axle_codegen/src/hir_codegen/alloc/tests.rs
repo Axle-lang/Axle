@@ -1,14 +1,13 @@
-//! IR-structural tests for the shared-allocation OOM guard.
+//! IR-structural tests for the shared-allocation path.
 //!
-//! `axle_shared_alloc` turns out-of-memory into a *catchable* Axle
-//! exception and returns null. Codegen must poll `axle_has_exception()`
-//! after every `axle_shared_alloc` so the exception propagates / is
-//! caught instead of the subsequent zero-init / ctor / memcpy
-//! dereferencing the null slot. These tests drive
-//! `compile_hir_to_module` on a minimal `HirProgram` and assert the
-//! poll is present and ordered before the dereference, locking the S2
-//! fix structurally (a sample alone cannot deterministically trigger
-//! OOM, so the IR shape is the regression guard).
+//! `axle_shared_alloc` **aborts** on out-of-memory (`handle_alloc_error`,
+//! like `Box`/`Rc` and the arena big-alloc path), so the allocation can
+//! never throw and never returns null for a live request. Codegen emits
+//! **no** post-alloc `axle_has_exception` poll — the alloc folds in and
+//! inlines as a native-IR leaf. A throwing *ctor* is still polled after
+//! `invoke_ctor`. These tests drive `compile_hir_to_module` on a minimal
+//! `HirProgram` and assert the OOM poll is absent, locking the abort-on-OOM
+//! contract structurally.
 
 use crate::hir_codegen::compile_hir_to_module;
 use axle_common::abi::symbol;
@@ -141,11 +140,11 @@ fn add_cell_class(hir: &mut HirProgram) -> axle_hir::TypeId {
     })
 }
 
-/// `new shared Cell(...)` lowers to `axle_shared_alloc` followed by a
-/// post-allocation `axle_has_exception` poll — the OOM guard — before
-/// any use of the returned slot.
+/// `new shared Cell(...)` (a throw-free ctor) lowers to `axle_shared_alloc`
+/// with **no** post-allocation `axle_has_exception` poll: the alloc aborts on
+/// OOM rather than raising a catchable exception, so it cannot throw.
 #[test]
-fn test_shared_alloc_emits_oom_exception_poll() {
+fn test_shared_alloc_emits_no_oom_poll() {
     let mut hir = HirProgram::new();
     let cell = add_cell_class(&mut hir);
 
@@ -176,15 +175,15 @@ fn test_shared_alloc_emits_oom_exception_poll() {
     module.verify().expect("module verifies");
     let ir = module.print_to_string().to_string();
 
-    let alloc_pos = ir
-        .find(symbol::SHARED_ALLOC)
-        .expect("IR must call axle_shared_alloc");
-    let poll_pos = ir
-        .find(symbol::HAS_EXCEPTION)
-        .expect("IR must poll axle_has_exception after the shared allocation");
     assert!(
-        poll_pos > alloc_pos,
-        "the OOM poll must come AFTER axle_shared_alloc — IR was:\n{}",
+        ir.contains(symbol::SHARED_ALLOC),
+        "IR must still allocate via axle_shared_alloc — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        !ir.contains(symbol::HAS_EXCEPTION),
+        "a shared allocation with a throw-free ctor must not poll \
+         axle_has_exception (OOM aborts) — IR was:\n{}",
         ir,
     );
 }

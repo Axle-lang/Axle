@@ -1,17 +1,11 @@
 // EXPECTED_EXIT: 42
-// Guards the OOM-poll added after `axle_shared_alloc`. The runtime turns
-// an allocation failure into a CATCHABLE exception (returning null), so
-// codegen now polls `axle_has_exception()` after every `axle_shared_alloc`
-// — both the `new shared T()` site and the `Shared::wrap(own)` transition
-// — before dereferencing the returned slot. On the success path no
-// exception is pending, so the poll folds to a single cold-branch no-op
-// and control flows straight through.
-//
-// This sample exercises both shared-alloc sites INSIDE a try-scope: the
-// new poll's unwind edge must route into the enclosing catch without
-// disturbing the nominal path. Reading `42` back proves the inserted
-// check is observationally transparent when memory is available (no
-// spurious catch, no payload corruption, no double-free).
+// Exercises both `axle_shared_alloc` sites — the `new shared T()` site and
+// the `Shared::wrap(own)` transition — INSIDE a try-scope. `axle_shared_alloc`
+// aborts on out-of-memory (it never returns null for a live request), so there
+// is no post-alloc poll and the allocation cannot throw; the enclosing catch
+// exists only for a throwing ctor (none here). Reading `42` back proves the
+// shared alloc + wrap + try_unwrap round-trip is correct inside a try-scope
+// (no payload corruption, no double-free, no spurious catch).
 //
 // exit codes: 42 — both shared allocations succeeded and the payload
 //                  round-tripped through wrap/try_unwrap;

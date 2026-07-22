@@ -149,9 +149,9 @@ const _: () = assert!((SHARED_SIZE_OFFSET + 8) - SHARED_STRONG_OFFSET == SHARED_
 /// the runtime `axle_refcount_decrement` returns it (as its `i32` result) on
 /// the last drop, and codegen's inlined decrement compares the pre-decrement
 /// value against it (`prev == REFCOUNT_LAST_DROP`) to branch to the destructor
-/// + free. Centralising it keeps the inlined fast path and the linked staticlib
-/// body from drifting on the exact value that decides whether a block is freed
-/// — a divergence there is a silent use-after-free / leak with no diagnostic.
+/// and free. Centralising it keeps the inlined fast path and the linked
+/// staticlib body from drifting on the exact value that decides whether a block
+/// is freed: a divergence there is a silent use-after-free / leak, no diagnostic.
 ///
 /// The *initial* strong / weak counts are **not** here: only the runtime writes
 /// them (`axle_shared_alloc`), codegen never observes them, so they live as
@@ -176,8 +176,8 @@ pub const ARRAY_CAP_OFFSET: i64 = -16;
 /// allocation `axle_string_free` releases. The payload stays
 /// NUL-terminated for C interop. This makes `length` / `byteAt` O(1)
 /// without widening the FFI representation (a `string` is still a single
-/// pointer, so the Windows x64 by-value aggregate ABI is never triggered
-/// — see `axle_runtime::marshal`).
+/// pointer, so the Windows x64 by-value aggregate ABI is never triggered;
+/// see `axle_runtime::marshal`).
 pub const STRING_HEADER_SIZE: u64 = 8;
 
 /// High bit of a `string`'s `i64` length header, set on a **static**

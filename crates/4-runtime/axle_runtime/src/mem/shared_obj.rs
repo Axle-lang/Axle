@@ -34,7 +34,7 @@
 //! standalone); `refcount.rs` ties them back to `axle_common::limits` with a
 //! `const` assertion so a divergence fails the build.
 
-use std::alloc::{dealloc, Layout};
+use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
 use std::sync::atomic::{fence, AtomicU32, Ordering};
 
 /// Header size preceding a `Shared<T>` payload, in bytes. Tied to
@@ -44,6 +44,18 @@ pub(crate) const HEADER_SIZE: usize = 16;
 /// Payload alignment `axle_shared_alloc` guarantees. Tied to
 /// `axle_common::limits::SHARED_ALLOC_ALIGN` by an assertion in `refcount.rs`.
 pub(crate) const ALIGN: usize = 16;
+
+/// Strong count a fresh `Shared<T>` block is initialised to: one owner holds
+/// the sole strong reference. A bare literal here (not `axle_common`): this
+/// module is the self-contained native-IR leaf, and only the runtime writes an
+/// initial count — codegen never observes it. `refcount.rs` ties it to the
+/// cross-crate last-drop sentinel with an assertion.
+pub(crate) const REFCOUNT_INITIAL_STRONG: u32 = 1;
+
+/// Weak count a fresh block starts at — the implicit weak the strong refs hold
+/// collectively (`std::sync::Arc`/`Weak` model); the block is freed only once
+/// it reaches 0.
+pub(crate) const REFCOUNT_INITIAL_WEAK: u32 = 1;
 
 /// The 16-byte header preceding every shared-object payload:
 /// `[ strong: AtomicU32 | weak: AtomicU32 | size: u64 ]`, then the payload.
@@ -66,6 +78,50 @@ pub(crate) struct Header {
 pub(crate) fn layout_for(user_size: usize) -> Option<Layout> {
     let total = HEADER_SIZE.checked_add(user_size)?;
     Layout::from_size_align(total, ALIGN).ok()
+}
+
+/// Allocate a `Shared<T>` block: `[ strong=1 | weak=1 | size ]` header + a
+/// `size`-byte payload, returning the **payload** pointer (`base + HEADER_SIZE`).
+///
+/// **Out-of-memory aborts the process** (`handle_alloc_error`, the same OOM
+/// policy as `Box::new` / `Rc::new`), rather than raising a catchable Axle
+/// exception. That is what keeps this a self-contained native-IR leaf (no
+/// `marshal::raise` dependency): the whole body reduces to `alloc` + three
+/// stores on the hot path, so `axle_codegen` folds it in as
+/// `available_externally` and **inlines** every `new shared T()` allocation,
+/// and the call site emits no post-alloc `axle_has_exception` poll (the alloc
+/// can no longer throw). A `new shared` OOM is unrecoverable by construction —
+/// aborting matches the arena's big-alloc failure and the libc-malloc heap
+/// tier, and is the price of the inlined fast path.
+#[no_mangle]
+pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
+    if size == 0 {
+        return std::ptr::null_mut();
+    }
+    let Some(layout) = layout_for(size) else {
+        // `HEADER_SIZE + size` overflowed `usize` — a request no allocator can
+        // satisfy. Treat it as OOM (the caller asked for ~usize::MAX bytes).
+        handle_alloc_error(Layout::new::<Header>());
+    };
+    // SAFETY: layout is non-zero and well-aligned.
+    let mem = unsafe { alloc(layout) };
+    if mem.is_null() {
+        handle_alloc_error(layout);
+    }
+    // SAFETY: `mem` points to `HEADER_SIZE + size` bytes just allocated.
+    unsafe {
+        let header = mem as *mut Header;
+        // `Relaxed`, exactly like `Arc::new`: the object is not yet published,
+        // so no other thread can observe these counters before the caller
+        // stores the returned pointer somewhere reachable — and that publishing
+        // store carries its own release/acquire edge.
+        (*header).strong.store(REFCOUNT_INITIAL_STRONG, Ordering::Relaxed);
+        (*header).weak.store(REFCOUNT_INITIAL_WEAK, Ordering::Relaxed);
+        // Stash the user-payload size so the dealloc rebuilds the matching
+        // `Layout` without a caller-supplied argument.
+        (*header).size = size as u64;
+        mem.add(HEADER_SIZE)
+    }
 }
 
 /// Release one weak reference and free the block when it was the last.
