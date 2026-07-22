@@ -115,8 +115,12 @@ pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
         // so no other thread can observe these counters before the caller
         // stores the returned pointer somewhere reachable — and that publishing
         // store carries its own release/acquire edge.
-        (*header).strong.store(REFCOUNT_INITIAL_STRONG, Ordering::Relaxed);
-        (*header).weak.store(REFCOUNT_INITIAL_WEAK, Ordering::Relaxed);
+        (*header)
+            .strong
+            .store(REFCOUNT_INITIAL_STRONG, Ordering::Relaxed);
+        (*header)
+            .weak
+            .store(REFCOUNT_INITIAL_WEAK, Ordering::Relaxed);
         // Stash the user-payload size so the dealloc rebuilds the matching
         // `Layout` without a caller-supplied argument.
         (*header).size = size as u64;

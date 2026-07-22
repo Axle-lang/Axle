@@ -735,7 +735,8 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
             // the rewind. Clamping keeps the targets within the table so a
             // bogus mark rewinds to (at most) the current top instead of
             // restoring a fabricated count.
-            let target_chunks = ((mark >> ARENA_MARK_CHUNKS_SHIFT) as usize).min(state.chunks.len());
+            let target_chunks =
+                ((mark >> ARENA_MARK_CHUNKS_SHIFT) as usize).min(state.chunks.len());
             let target_bigs = (((mark >> ARENA_MARK_BIGS_SHIFT) & ARENA_MARK_COUNT_MASK) as usize)
                 .min(state.big_allocs.len());
             let target_cursor = (mark & ARENA_MARK_CURSOR_MASK) as usize;

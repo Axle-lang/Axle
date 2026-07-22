@@ -140,27 +140,44 @@ impl Access {
     }
 }
 
-/// The three memory locations LLVM's `memory(…)` attribute distinguishes,
-/// each with its own [`Access`]. Packs to the operand of the `memory`
-/// enum attribute; a back-end maps its semantic effect onto this and
-/// decides itself whether an attach is worthwhile (LLVM's implicit
-/// default is full read-write everywhere).
+/// The **four** memory locations LLVM's `memory(…)` attribute distinguishes,
+/// each with its own [`Access`]. Packs to the operand of the `memory` enum
+/// attribute; a back-end maps its semantic effect onto this and decides itself
+/// whether an attach is worthwhile (LLVM's implicit default is full read-write
+/// everywhere).
+///
+/// **The field order and the pack shifts are LLVM's location numbering
+/// (`llvm/Support/ModRef.h`): `ArgMem=0`, `InaccessibleMem=1`, `ErrnoMem=2`,
+/// `Other=3`, each a 2-bit field at bit `2*loc`.** `Other` (bit 6) is globals /
+/// module state / captured pointers — the location an under-claim of which is a
+/// silent miscompile (LLVM hoisting a store to a global across the call), so it
+/// is a distinct field, never conflated with `errno`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MemoryEffectSpec {
-    /// Access to memory reachable through the function's pointer arguments.
+    /// Access to memory reachable through the function's pointer arguments
+    /// (`ArgMem`, location 0).
     pub argmem: Access,
-    /// Access to memory not accessible through any IR value (e.g. errno,
-    /// runtime-internal state).
+    /// Access to memory not accessible through any IR value — runtime-internal
+    /// state, thread-locals (`InaccessibleMem`, location 1).
     pub inaccessible: Access,
-    /// Access to any other memory (globals, captured pointers, …).
+    /// Access to `errno` (`ErrnoMem`, location 2). Distinct from `Other`: a
+    /// libm call touches `errno` but no caller global.
+    pub errno: Access,
+    /// Access to any **other** memory — globals, module state, captured
+    /// pointers (`Other`, location 3). An under-claim here lets LLVM reorder a
+    /// global store across the call: a silent miscompile.
     pub other: Access,
 }
 
 impl MemoryEffectSpec {
-    /// LLVM `MemoryEffects::toIntValue` encoding — each location's 2-bit
-    /// access kind packed into `argmem | (inaccessible << 2) | (other << 4)`.
+    /// LLVM `MemoryEffects::toIntValue` encoding — each location's 2-bit access
+    /// kind at bit `2*loc`:
+    /// `argmem | (inaccessible << 2) | (errno << 4) | (other << 6)`.
     pub fn pack(self) -> u64 {
-        self.argmem.bits() | (self.inaccessible.bits() << 2) | (self.other.bits() << 4)
+        self.argmem.bits()
+            | (self.inaccessible.bits() << 2)
+            | (self.errno.bits() << 4)
+            | (self.other.bits() << 6)
     }
 }
 
@@ -378,21 +395,40 @@ mod tests {
 
     #[test]
     fn test_memory_effect_pack_readonly_matches_expected_bits() {
-        // ReadOnly everywhere: Read (=1) in all three 2-bit slots →
-        // 1 | (1<<2) | (1<<4) = 1 | 4 | 16 = 21.
+        // ReadOnly everywhere: Read (=1) in all FOUR 2-bit slots →
+        // 1 | (1<<2) | (1<<4) | (1<<6) = 1 | 4 | 16 | 64 = 85 (LLVM's
+        // `memory(read)`). `other` (globals) at bit 6 must be set.
         let spec = MemoryEffectSpec {
             argmem: Access::Read,
             inaccessible: Access::Read,
+            errno: Access::Read,
             other: Access::Read,
         };
-        assert_eq!(spec.pack(), 21);
+        assert_eq!(spec.pack(), 85);
         // ArgMem-write only: Write (=2) in argmem, NoAccess elsewhere → 2.
         let arg_write = MemoryEffectSpec {
             argmem: Access::Write,
             inaccessible: Access::None,
+            errno: Access::None,
             other: Access::None,
         };
         assert_eq!(arg_write.pack(), 2);
+        // `other` (globals) sits at bit 6, NOT bit 4 (errnomem): an
+        // other-only Read is 64, distinct from an errno-only Read (16).
+        let other_only = MemoryEffectSpec {
+            argmem: Access::None,
+            inaccessible: Access::None,
+            errno: Access::None,
+            other: Access::Read,
+        };
+        assert_eq!(other_only.pack(), 64);
+        let errno_only = MemoryEffectSpec {
+            argmem: Access::None,
+            inaccessible: Access::None,
+            errno: Access::Read,
+            other: Access::None,
+        };
+        assert_eq!(errno_only.pack(), 16);
     }
 
     #[test]
@@ -406,6 +442,7 @@ mod tests {
             MemoryEffectSpec {
                 argmem: Access::Read,
                 inaccessible: Access::None,
+                errno: Access::None,
                 other: Access::None,
             },
         );
@@ -708,47 +745,53 @@ mod tests {
     }
 
     /// The `MemoryEffectSpec` packing is exact for every corner of the
-    /// three-location / four-access grid — the operand LLVM reads to derive
-    /// `memory(…)`. A wrong shift or bit here silently mis-summarises every
-    /// runtime helper's memory effect.
+    /// four-location / four-access grid (`argmem`=0, `inaccessible`=1,
+    /// `errno`=2, `other`=3, each at bit `2*loc`) — the operand LLVM reads to
+    /// derive `memory(…)`. A wrong shift here silently mis-summarises every
+    /// runtime helper's memory effect (the `other`↔`errno` conflation this
+    /// grid now pins was exactly such a bug).
     #[test]
     fn test_memory_effect_pack_covers_the_grid() {
-        let pack = |a, i, o| {
+        let pack = |a, i, e, o| {
             MemoryEffectSpec {
                 argmem: a,
                 inaccessible: i,
+                errno: e,
                 other: o,
             }
             .pack()
         };
+        let n = Access::None;
         // Empty: touches nothing.
-        assert_eq!(pack(Access::None, Access::None, Access::None), 0);
-        // Each location in isolation, read then write (bits 1 and 2).
-        assert_eq!(pack(Access::Read, Access::None, Access::None), 1);
-        assert_eq!(pack(Access::Write, Access::None, Access::None), 2);
-        assert_eq!(pack(Access::None, Access::Read, Access::None), 1 << 2);
-        assert_eq!(pack(Access::None, Access::Write, Access::None), 2 << 2);
-        assert_eq!(pack(Access::None, Access::None, Access::Read), 1 << 4);
-        assert_eq!(pack(Access::None, Access::None, Access::Write), 2 << 4);
-        // ReadWrite everywhere: 3 | (3<<2) | (3<<4) = 63 (the all-ones grid).
-        assert_eq!(
-            pack(Access::ReadWrite, Access::ReadWrite, Access::ReadWrite),
-            63
-        );
-        // The registrar shape (argmem+inaccessible read-write, other none).
-        assert_eq!(pack(Access::ReadWrite, Access::ReadWrite, Access::None), 15);
+        assert_eq!(pack(n, n, n, n), 0);
+        // Each location in isolation, read then write (access bits 1 and 2),
+        // at bit 2*loc — argmem@0, inaccessible@2, errno@4, other@6.
+        assert_eq!(pack(Access::Read, n, n, n), 1);
+        assert_eq!(pack(Access::Write, n, n, n), 2);
+        assert_eq!(pack(n, Access::Read, n, n), 1 << 2);
+        assert_eq!(pack(n, Access::Write, n, n), 2 << 2);
+        assert_eq!(pack(n, n, Access::Read, n), 1 << 4);
+        assert_eq!(pack(n, n, Access::Write, n), 2 << 4);
+        assert_eq!(pack(n, n, n, Access::Read), 1 << 6);
+        assert_eq!(pack(n, n, n, Access::Write), 2 << 6);
+        // ReadWrite everywhere: 3 | (3<<2) | (3<<4) | (3<<6) = 255 (all ones).
+        let rw = Access::ReadWrite;
+        assert_eq!(pack(rw, rw, rw, rw), 255);
+        // The registrar shape (argmem+inaccessible read-write, errno/other none).
+        assert_eq!(pack(rw, rw, n, n), 15);
+        // `other` (globals) must NOT collide with `errno`: an other-only Read
+        // (64) and an errno-only Read (16) are distinct — the bug that let a
+        // ReadOnly callee under-claim globals.
+        assert_ne!(pack(n, n, n, Access::Read), pack(n, n, Access::Read, n));
     }
 
     /// The `memory(…)` operand preserves the per-location access axis into the
-    /// printed IR: an all-read spec lists each location read, while an
-    /// argmem-only read lists only `argmem` — the two are distinguishable, which
-    /// is the whole point of the located summary (a keeps-globals-live
-    /// `inaccessiblemem: read` must not read as a clobber-everything default).
-    ///
-    /// (LLVM 21 packs four locations — `argmem` / `inaccessiblemem` /
-    /// `errnomem` / the implicit default — so the kernel's three-slot pack maps
-    /// its `other` bits onto `errnomem`; this test locks the actual printed
-    /// shape rather than a collapsed spelling.)
+    /// printed IR: a whole-memory read spec (all four locations, INCLUDING
+    /// `other`/globals) collapses to LLVM's `memory(read)`, while an
+    /// argmem-only read lists only `argmem` — the two are distinguishable, and
+    /// crucially the whole-memory read is NOT mis-encoded as
+    /// `memory(argmem: read, inaccessiblemem: read, errnomem: read)` (globals
+    /// none) — the `other`→`errnomem` conflation bug this locks against.
     #[test]
     fn test_apply_fn_memory_effect_preserves_the_location_axis() {
         let context = Context::create();
@@ -760,13 +803,23 @@ mod tests {
             MemoryEffectSpec {
                 argmem: Access::Read,
                 inaccessible: Access::Read,
+                errno: Access::Read,
                 other: Access::Read,
             },
         );
         let all_ir = f_all.print_to_string().to_string();
+        // All four locations read → LLVM's whole-memory `memory(read)`, which
+        // DOES cover globals. The buggy 3-slot pack printed
+        // `memory(argmem: read, inaccessiblemem: read, errnomem: read)` (globals
+        // omitted = none) — assert we do NOT emit that shape.
         assert!(
-            all_ir.contains("argmem: read") && all_ir.contains("inaccessiblemem: read"),
-            "all-read lists each location read; got:\n{all_ir}"
+            all_ir.contains("memory(read)"),
+            "whole-memory read must collapse to memory(read) (globals covered); got:\n{all_ir}"
+        );
+        assert!(
+            !all_ir.contains("errnomem: read"),
+            "whole-memory read must not degrade to a per-location list omitting globals; \
+             got:\n{all_ir}"
         );
         let f_arg = two_ptr_fn(&module, "arg");
         apply_fn_memory_effect(
@@ -775,6 +828,7 @@ mod tests {
             MemoryEffectSpec {
                 argmem: Access::Read,
                 inaccessible: Access::None,
+                errno: Access::None,
                 other: Access::None,
             },
         );

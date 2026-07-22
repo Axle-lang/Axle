@@ -56,7 +56,10 @@ mod shared_header {
     /// payload that follows it.
     #[test]
     fn test_shared_header_covers_simd_payload_alignment() {
-        assert!(limits::SHARED_ALLOC_ALIGN >= 16, "i8x16 needs 16-byte align");
+        assert!(
+            limits::SHARED_ALLOC_ALIGN >= 16,
+            "i8x16 needs 16-byte align"
+        );
         assert!(is_pow2_u64(limits::SHARED_ALLOC_ALIGN as u64));
         assert_eq!(limits::SHARED_HEADER_SIZE % limits::SHARED_ALLOC_ALIGN, 0);
     }
@@ -94,7 +97,10 @@ mod shared_header {
             limits::SHARED_WEAK_OFFSET,
             limits::SHARED_SIZE_OFFSET,
         ] {
-            assert!(off < 0, "offset {off} must be negative (header precedes payload)");
+            assert!(
+                off < 0,
+                "offset {off} must be negative (header precedes payload)"
+            );
             assert!(off >= lo, "offset {off} must be within the header");
         }
     }
@@ -146,7 +152,10 @@ mod array_header {
     #[test]
     fn test_array_header_size_equals_capacity_offset_distance() {
         // The header runs from the capacity slot up to the user pointer.
-        assert_eq!(limits::ARRAY_HEADER_SIZE, (-limits::ARRAY_CAP_OFFSET) as u64);
+        assert_eq!(
+            limits::ARRAY_HEADER_SIZE,
+            (-limits::ARRAY_CAP_OFFSET) as u64
+        );
     }
 
     #[test]
@@ -285,7 +294,10 @@ mod depth_and_inline {
     /// overflows the smallest shipped stack — a small, bounded value.
     #[test]
     fn test_parse_depth_is_conservatively_small() {
-        assert!(limits::MAX_PARSE_DEPTH <= 64, "parse depth must stay well under stack limits");
+        assert!(
+            limits::MAX_PARSE_DEPTH <= 64,
+            "parse depth must stay well under stack limits"
+        );
     }
 
     /// The soft top-level `Hint` budget is strictly below the recursive
@@ -362,8 +374,14 @@ mod simd {
         assert!(!limits::SIMD_DISPATCH_SHAPES.is_empty());
         for (elem, lanes) in limits::SIMD_DISPATCH_SHAPES {
             assert!(!elem.is_empty(), "elem tag must be non-empty");
-            assert!(is_pow2_u32(*lanes), "lane count {lanes} must be a power of two");
-            assert!(*elem == "f32" || *elem == "f64", "unexpected elem tag {elem}");
+            assert!(
+                is_pow2_u32(*lanes),
+                "lane count {lanes} must be a power of two"
+            );
+            assert!(
+                *elem == "f32" || *elem == "f64",
+                "unexpected elem tag {elem}"
+            );
         }
     }
 
@@ -375,7 +393,10 @@ mod simd {
         for (elem, lanes) in limits::SIMD_DISPATCH_SHAPES {
             let elem_bits = if *elem == "f32" { 32 } else { 64 };
             let total = elem_bits * lanes;
-            assert!(is_pow2_u32(total), "shape {elem}x{lanes} width {total} not a power of two");
+            assert!(
+                is_pow2_u32(total),
+                "shape {elem}x{lanes} width {total} not a power of two"
+            );
             assert!(
                 total <= limits::SIMD_AVX512_LANE_BITS,
                 "shape {elem}x{lanes} exceeds the widest supported register"
@@ -430,7 +451,11 @@ mod arena_mark {
         assert_eq!(cursor & bigs, 0, "cursor/bigs fields overlap");
         assert_eq!(cursor & chunks, 0, "cursor/chunks fields overlap");
         assert_eq!(bigs & chunks, 0, "bigs/chunks fields overlap");
-        assert_eq!(cursor | bigs | chunks, u64::MAX, "fields do not cover the u64");
+        assert_eq!(
+            cursor | bigs | chunks,
+            u64::MAX,
+            "fields do not cover the u64"
+        );
     }
 
     /// Pack a sample `(chunks, bigs, cursor)` with the centralized shifts /
@@ -443,7 +468,12 @@ mod arena_mark {
                 | (bigs << limits::ARENA_MARK_BIGS_SHIFT)
                 | (cursor & limits::ARENA_MARK_CURSOR_MASK)
         };
-        for (chunks, bigs, cursor) in [(0u64, 0u64, 0u64), (1, 0, 4096), (7, 3, 65535), (0xFFFF, 0xFFFF, 0xFFFF_FFFF)] {
+        for (chunks, bigs, cursor) in [
+            (0u64, 0u64, 0u64),
+            (1, 0, 4096),
+            (7, 3, 65535),
+            (0xFFFF, 0xFFFF, 0xFFFF_FFFF),
+        ] {
             let m = pack(chunks, bigs, cursor);
             assert_eq!(m >> limits::ARENA_MARK_CHUNKS_SHIFT, chunks, "chunks field");
             assert_eq!(
@@ -489,7 +519,11 @@ mod runtime_fn_table {
     fn test_axle_names_are_unique() {
         let mut seen = HashSet::new();
         for def in abi::RUNTIME_FUNCTIONS {
-            assert!(seen.insert(def.axle_name), "duplicate axle_name {}", def.axle_name);
+            assert!(
+                seen.insert(def.axle_name),
+                "duplicate axle_name {}",
+                def.axle_name
+            );
         }
     }
 
@@ -497,7 +531,11 @@ mod runtime_fn_table {
     fn test_llvm_symbols_are_unique() {
         let mut seen = HashSet::new();
         for def in abi::RUNTIME_FUNCTIONS {
-            assert!(seen.insert(def.llvm_symbol), "duplicate llvm_symbol {}", def.llvm_symbol);
+            assert!(
+                seen.insert(def.llvm_symbol),
+                "duplicate llvm_symbol {}",
+                def.llvm_symbol
+            );
         }
     }
 
@@ -568,9 +606,18 @@ mod runtime_fn_table {
     fn test_memory_rows_wire_fn_name_to_symbol() {
         assert_eq!(abi::resolve_symbol(fn_name::MALLOC), Some(symbol::MALLOC));
         assert_eq!(abi::resolve_symbol(fn_name::FREE), Some(symbol::FREE));
-        assert_eq!(abi::resolve_symbol(fn_name::SHARED_ALLOC), Some(symbol::SHARED_ALLOC));
-        assert_eq!(abi::resolve_symbol(fn_name::SHARED_FREE), Some(symbol::SHARED_FREE));
-        assert_eq!(abi::resolve_symbol(fn_name::SHARED_DEALLOC), Some(symbol::SHARED_DEALLOC));
+        assert_eq!(
+            abi::resolve_symbol(fn_name::SHARED_ALLOC),
+            Some(symbol::SHARED_ALLOC)
+        );
+        assert_eq!(
+            abi::resolve_symbol(fn_name::SHARED_FREE),
+            Some(symbol::SHARED_FREE)
+        );
+        assert_eq!(
+            abi::resolve_symbol(fn_name::SHARED_DEALLOC),
+            Some(symbol::SHARED_DEALLOC)
+        );
         assert_eq!(abi::resolve_symbol(fn_name::THROW), Some(symbol::THROW));
     }
 
@@ -605,7 +652,10 @@ mod symbol_builders {
     fn test_indexed_builders_are_injective() {
         let mut seen = HashSet::new();
         for i in 0..64u32 {
-            assert!(seen.insert(symbol::spawn_thunk_name(i)), "spawn thunk collision at {i}");
+            assert!(
+                seen.insert(symbol::spawn_thunk_name(i)),
+                "spawn thunk collision at {i}"
+            );
         }
     }
 
@@ -633,7 +683,10 @@ mod symbol_builders {
             symbol::JOIN_RESUME_PREFIX,
             symbol::FNVAL_ADAPTER_PREFIX,
         ] {
-            assert!(p.starts_with("__axle_"), "prefix {p} lacks the runtime marker");
+            assert!(
+                p.starts_with("__axle_"),
+                "prefix {p} lacks the runtime marker"
+            );
         }
     }
 }
@@ -693,7 +746,11 @@ mod protocol_sentinels {
 
     #[test]
     fn test_join_step_outcomes_are_distinct() {
-        let outcomes = [abi::JOIN_STEP_PENDING, abi::JOIN_STEP_DONE, abi::JOIN_STEP_THREW];
+        let outcomes = [
+            abi::JOIN_STEP_PENDING,
+            abi::JOIN_STEP_DONE,
+            abi::JOIN_STEP_THREW,
+        ];
         assert_eq!(outcomes, [0, 1, 2]);
         for (i, a) in outcomes.iter().enumerate() {
             for b in &outcomes[i + 1..] {

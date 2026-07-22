@@ -161,7 +161,10 @@ mod tests {
             HirExprKind::Downgrade(Box::new(shared)),
         );
         let body = HirBlock::new(
-            vec![HirStmt::new(HirStmtKind::Expression(downgrade), Span::dummy())],
+            vec![HirStmt::new(
+                HirStmtKind::Expression(downgrade),
+                Span::dummy(),
+            )],
             Span::dummy(),
         );
         p.push_function(empty_fn(body));

@@ -85,10 +85,7 @@ fn collect_polymorphic(program: &HirProgram) -> HashSet<TypeId> {
     // Inheritance edges: a class with a base is upcast-able, and its base
     // is the static type a base-typed reference reads the tag through.
     for (id, def) in program.types.iter() {
-        if let HirTypeDef::Class {
-            base, traits, ..
-        } = def
-        {
+        if let HirTypeDef::Class { base, traits, .. } = def {
             if let Some(b) = base {
                 needs.insert(*id);
                 needs.insert(*b);
