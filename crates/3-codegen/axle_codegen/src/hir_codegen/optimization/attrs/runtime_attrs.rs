@@ -313,11 +313,14 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // `axle_shared_alloc` — refcounted-heap counterpart of malloc.
-    // Returns a fresh, noalias user pointer (the runtime allocates
-    // header + payload via std::alloc::alloc and hands back the
-    // payload offset, so two distinct calls never alias). Never
-    // unwinds; never frees caller-visible memory.
+    // `axle_shared_alloc` — refcounted-heap allocator. `returns_noalias`
+    // only: it hands back the **payload** (16 bytes into the real block, the
+    // refcount header at `user_ptr - 16`), so the allocator-model attributes
+    // (`allocsize`/`allockind`/`alloc_family` — all assuming the return IS the
+    // allocation base) are a lie. With them, LLVM's O2 allocator passes elide
+    // the "dead" allocation and drop the ctor's init store → uninitialised
+    // read, a miscompile of every refcounted program at `-O ≥ 2`. (`malloc` /
+    // `huge_alloc` keep the full set — they return the block base.)
     (
         sym::SHARED_ALLOC,
         RuntimeAttrSet {
@@ -325,10 +328,6 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             returns_noalias: true,
             nofree: true,
             willreturn: true,
-            // `axle_shared_alloc(size)` — single size arg.
-            allocsize_args: Some((0, None)),
-            allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
-            alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_SHARED),
             ..STUB
         },
     ),
@@ -842,6 +841,26 @@ mod tests {
         assert!(c.returns_noalias);
     }
 
+    // `axle_shared_alloc` returns the payload (16 bytes into the block), so
+    // the allocator-model attributes are unsound — with them LLVM's O2
+    // allocator passes drop the ctor init store (miscompile). It keeps only
+    // `returns_noalias`. Re-adding any of the three fails here.
+    #[test]
+    fn shared_alloc_has_no_allocator_model_attrs() {
+        let s = CATALOG
+            .iter()
+            .find(|(s, _)| *s == sym::SHARED_ALLOC)
+            .map(|(_, a)| *a)
+            .expect("shared_alloc in catalog");
+        assert!(s.returns_noalias, "shared_alloc must keep returns_noalias");
+        assert!(s.allockind.is_none(), "shared_alloc must not carry allockind");
+        assert!(s.alloc_family.is_none(), "shared_alloc must not carry alloc_family");
+        assert!(
+            s.allocsize_args.is_none(),
+            "shared_alloc must not carry allocsize (payload offset ≠ block base)"
+        );
+    }
+
     #[test]
     fn unhandled_is_noreturn() {
         let u = CATALOG
@@ -865,7 +884,8 @@ mod tests {
             (sym::CALLOC, (1, Some(0))),
             (sym::HUGE_ALLOC, (0, None)),
             (sym::HUGE_CALLOC, (1, Some(0))),
-            (sym::SHARED_ALLOC, (0, None)),
+            // SHARED_ALLOC intentionally omitted — payload-offset return, no
+            // allocator-model attrs (shared_alloc_has_no_allocator_model_attrs).
             (sym::ARENA_ALLOC_SLOW, (0, None)),
         ];
         for (name, expected) in allocators {
@@ -884,13 +904,11 @@ mod tests {
         }
     }
 
-    /// `alloc-family` partitions the allocator graph so LLVM
-    /// knows e.g. `axle_shared_alloc` returns can't be freed
-    /// through `free`, and `__axle_runtime_huge_alloc` returns
-    /// can't be `axle_shared_free`'d. Lock the partition here so
-    /// a future allocator added to the wrong family fails the
-    /// test instead of producing silently-incorrect aliasing
-    /// assumptions downstream.
+    /// `alloc-family` partitions the allocator graph so LLVM knows e.g. a
+    /// `__axle_runtime_huge_alloc` return can't be `free`'d. Only base-pointer
+    /// allocators carry it — `axle_shared_alloc` returns a payload offset and
+    /// so carries none (see `shared_alloc_has_no_allocator_model_attrs`). Lock
+    /// the partition here so a future allocator in the wrong family fails.
     #[test]
     fn allocators_carry_alloc_family() {
         let by_family = [
@@ -898,7 +916,6 @@ mod tests {
             (attr::names::ALLOC_FAMILY_MALLOC, sym::CALLOC),
             (attr::names::ALLOC_FAMILY_AXLE_HUGE, sym::HUGE_ALLOC),
             (attr::names::ALLOC_FAMILY_AXLE_HUGE, sym::HUGE_CALLOC),
-            (attr::names::ALLOC_FAMILY_AXLE_SHARED, sym::SHARED_ALLOC),
             (attr::names::ALLOC_FAMILY_AXLE_ARENA, sym::ARENA_ALLOC_SLOW),
         ];
         for (family, name) in by_family {
