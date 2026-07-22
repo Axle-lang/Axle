@@ -143,40 +143,21 @@ const _: () = assert!(SHARED_WEAK_OFFSET - SHARED_STRONG_OFFSET == 4);
 const _: () = assert!(SHARED_SIZE_OFFSET - SHARED_STRONG_OFFSET == 8);
 const _: () = assert!((SHARED_SIZE_OFFSET + 8) - SHARED_STRONG_OFFSET == SHARED_HEADER_SIZE as i64);
 
-// The `Shared<T>` refcount **count protocol** — the numeric values on which
-// "is this the last reference? free the block now?" hinges. Shared between the
-// runtime (`axle_runtime::mem::refcount`, which lays out and mutates the
-// counters) and codegen (`hir_codegen::alloc::refcount`, which inlines the same
-// increment / decrement / last-drop diamond). Both sides embody the identical
-// numbers; centralising them keeps the inlined fast path and the linked
-// staticlib body from drifting on the exact value that decides whether a block
-// is freed — a divergence there is a silent use-after-free / leak with no
-// diagnostic.
-
-/// Strong count a fresh `Shared<T>` block is initialised to: one owner holds
-/// the sole strong reference. Written by `axle_shared_alloc`.
-pub const REFCOUNT_INITIAL_STRONG: u32 = 1;
-
-/// Weak count a fresh block starts at. The strong references collectively hold
-/// **one** implicit weak reference (the `std::sync::Arc`/`Weak` model), so the
-/// backing block is freed only once the weak count reaches 0. Written by
-/// `axle_shared_alloc`; centralised so the "implicit weak == 1" invariant has
-/// one home.
-pub const REFCOUNT_INITIAL_WEAK: u32 = 1;
-
 /// The **pre-decrement** strong count that means "the caller just dropped the
-/// last strong reference and now owns the teardown". `axle_refcount_decrement`
-/// returns this sentinel (as its `i32` result) on the last drop, and codegen's
-/// inlined decrement compares the pre-decrement value against it to branch to
-/// the destructor + free. The one named source for the bare `1` that both the
-/// runtime return and the codegen `prev == REFCOUNT_LAST_DROP` predicate
-/// encode.
+/// last strong reference and now owns the teardown". The one value in the
+/// refcount protocol that is genuinely **shared** across the crate boundary:
+/// the runtime `axle_refcount_decrement` returns it (as its `i32` result) on
+/// the last drop, and codegen's inlined decrement compares the pre-decrement
+/// value against it (`prev == REFCOUNT_LAST_DROP`) to branch to the destructor
+/// + free. Centralising it keeps the inlined fast path and the linked staticlib
+/// body from drifting on the exact value that decides whether a block is freed
+/// — a divergence there is a silent use-after-free / leak with no diagnostic.
+///
+/// The *initial* strong / weak counts are **not** here: only the runtime writes
+/// them (`axle_shared_alloc`), codegen never observes them, so they live as
+/// runtime-local consts (`axle_runtime::mem::refcount`) rather than as a
+/// cross-crate contract (CONV-007).
 pub const REFCOUNT_LAST_DROP: u32 = 1;
-
-// The last strong drop happens exactly when the single remaining owner (the
-// `REFCOUNT_INITIAL_STRONG` state) decrements — so the last-drop sentinel *is*
-// that initial single-owner count. Tie them so a change to one flags the other.
-const _: () = assert!(REFCOUNT_LAST_DROP == REFCOUNT_INITIAL_STRONG);
 
 /// Byte offset from the user-visible dynamic-array pointer to its `i64`
 /// length slot — the count of live elements, read by the dynamic

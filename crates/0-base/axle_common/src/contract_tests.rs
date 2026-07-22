@@ -204,26 +204,21 @@ mod string_header {
 mod refcount {
     use super::*;
 
+    /// `REFCOUNT_LAST_DROP` is the sole cross-crate refcount value (runtime
+    /// last-drop return ↔ codegen last-drop predicate); it is the pre-decrement
+    /// count of the single remaining owner, i.e. `1`. The *initial* counts are
+    /// runtime-local (codegen never reads them) and so are asserted in the
+    /// runtime, not here.
     #[test]
-    fn test_initial_counts_are_a_single_strong_and_the_implicit_weak() {
-        assert_eq!(limits::REFCOUNT_INITIAL_STRONG, 1);
-        assert_eq!(limits::REFCOUNT_INITIAL_WEAK, 1);
-    }
-
-    /// The last-drop sentinel is the pre-decrement value when the single
-    /// remaining owner drops — i.e. the initial single-owner strong count.
-    #[test]
-    fn test_last_drop_sentinel_equals_the_single_owner_count() {
+    fn test_last_drop_sentinel_is_the_single_owner_count() {
         assert_eq!(limits::REFCOUNT_LAST_DROP, 1);
-        assert_eq!(limits::REFCOUNT_LAST_DROP, limits::REFCOUNT_INITIAL_STRONG);
     }
 
     /// The overflow guard both crates spell as `u32::MAX` bounds the counts:
-    /// the initial / last-drop sentinels sit far below it, so the guard fires
-    /// only on a genuine wrap, never on a legitimate count.
+    /// the last-drop sentinel sits far below it, so the guard fires only on a
+    /// genuine wrap, never on a legitimate count.
     #[test]
-    fn test_count_sentinels_sit_below_the_overflow_guard() {
-        assert!(limits::REFCOUNT_INITIAL_STRONG < u32::MAX);
+    fn test_last_drop_sentinel_sits_below_the_overflow_guard() {
         assert!(limits::REFCOUNT_LAST_DROP < u32::MAX);
     }
 }

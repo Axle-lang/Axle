@@ -52,9 +52,28 @@
 //! originated from `axle_shared_alloc`.
 
 use crate::shared_obj::{layout_for, release_weak, Header, ALIGN, HEADER_SIZE};
-use axle_common::limits::{REFCOUNT_INITIAL_STRONG, REFCOUNT_INITIAL_WEAK, REFCOUNT_LAST_DROP};
+use axle_common::limits::REFCOUNT_LAST_DROP;
 use std::alloc::alloc;
 use std::sync::atomic::{fence, Ordering};
+
+/// Strong count a fresh `Shared<T>` block is initialised to: one owner holds
+/// the sole strong reference. Runtime-local (only `axle_shared_alloc` writes an
+/// initial count; codegen never observes it), so it is not a cross-crate
+/// contract in `axle_common` — unlike [`REFCOUNT_LAST_DROP`], which codegen
+/// does read.
+const REFCOUNT_INITIAL_STRONG: u32 = 1;
+
+/// Weak count a fresh block starts at. The strong references collectively hold
+/// **one** implicit weak reference (the `std::sync::Arc`/`Weak` model), so the
+/// backing block is freed only once the weak count reaches 0. Runtime-local for
+/// the same reason as [`REFCOUNT_INITIAL_STRONG`].
+const REFCOUNT_INITIAL_WEAK: u32 = 1;
+
+// The last strong drop happens exactly when the single remaining owner (the
+// `REFCOUNT_INITIAL_STRONG` state) decrements — so the shared last-drop sentinel
+// *is* that initial single-owner count. Tie them so a change to either flags the
+// other, across the crate boundary.
+const _: () = assert!(REFCOUNT_LAST_DROP == REFCOUNT_INITIAL_STRONG);
 
 // `Header` / `layout_for` / `release_weak` / `axle_shared_free` and two of
 // the three `Weak<T>` lifecycle fns live in `shared_obj` so one body serves
