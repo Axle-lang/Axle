@@ -374,6 +374,99 @@ mod tests {
         );
     }
 
+    /// The load-bearing reuse invariant: a block returned to the thread-local
+    /// cache and handed back by the next same-size `axle_shared_alloc` must come
+    /// back with a **fresh** header (`strong = 1`, `weak = 1`) and its stashed
+    /// `size`, not the stale counts the cache scribbled its intrusive next-ptr
+    /// over. A missing re-init would resurrect a dead object's counters — the
+    /// exact bug routing through the cache could introduce. Run on a dedicated
+    /// thread so the per-thread cache starts empty and the recycle is
+    /// deterministic.
+    #[test]
+    fn test_freed_block_recycled_with_fresh_header() {
+        std::thread::spawn(|| {
+            let p1 = axle_shared_alloc(32);
+            assert_eq!(unsafe { counts(p1) }, (1, 1));
+            // Last strong drop → free → the block is pushed onto the cache.
+            assert_eq!(axle_refcount_decrement(p1), 1);
+            axle_shared_free(p1);
+            // Same-size alloc must pop that very block back...
+            let p2 = axle_shared_alloc(32);
+            assert_eq!(p2, p1, "same-size alloc must recycle the freed block");
+            // ...with a header re-initialised from scratch, not the stale
+            // (0-strong, cache-next-ptr) bytes the free left behind.
+            assert_eq!(
+                unsafe { counts(p2) },
+                (1, 1),
+                "a recycled block must be handed back with a fresh strong/weak header"
+            );
+            assert_eq!(axle_refcount_decrement(p2), 1);
+            axle_shared_free(p2);
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// Churn integrity through the public API: many alloc → write payload →
+    /// read-back → free cycles, each with a distinct value. Because the cache
+    /// recycles the same storage, a stale-block or cross-write bug would surface
+    /// as a read that does not match the value just written. The payload lives
+    /// past the 16-byte header, disjoint from the strong/weak/size fields and
+    /// from the first-word next-ptr the cache stashes, so every read must equal
+    /// its write. Run on a dedicated thread for a clean starting cache.
+    #[test]
+    fn test_shared_alloc_free_churn_keeps_payload_intact() {
+        std::thread::spawn(|| {
+            for i in 0..10_000u64 {
+                // 8-byte payload; the user pointer addresses it directly.
+                let p = axle_shared_alloc(8);
+                assert!(!p.is_null());
+                let payload = p as *mut u64;
+                let value = i.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                // SAFETY: `p` owns an 8-byte, 16-aligned payload.
+                unsafe { payload.write(value) };
+                assert_eq!(
+                    unsafe { payload.read() },
+                    value,
+                    "recycled block payload must hold exactly what was just written"
+                );
+                assert_eq!(unsafe { counts(p) }, (1, 1));
+                assert_eq!(axle_refcount_decrement(p), 1);
+                axle_shared_free(p);
+            }
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// Interleaved multi-size churn: two size classes allocated and freed in
+    /// lock-step through the public API must never cross — each read-back
+    /// matches its own class's write, proving a class-A alloc never pops a
+    /// class-B block (which would under- or over-lay the payload).
+    #[test]
+    fn test_shared_two_sizes_interleaved_no_cross_class() {
+        std::thread::spawn(|| {
+            for i in 0..5_000u64 {
+                let small = axle_shared_alloc(8); // total 24 → class 32
+                let big = axle_shared_alloc(56); // total 72 → class 80
+                assert_ne!(small, big, "distinct live allocations");
+                let sv = i | 0x1000_0000_0000_0000;
+                let bv = i | 0x2000_0000_0000_0000;
+                // SAFETY: both own >= 8-byte payloads.
+                unsafe { (small as *mut u64).write(sv) };
+                unsafe { (big as *mut u64).write(bv) };
+                assert_eq!(unsafe { (small as *mut u64).read() }, sv);
+                assert_eq!(unsafe { (big as *mut u64).read() }, bv);
+                assert_eq!(axle_refcount_decrement(small), 1);
+                axle_shared_free(small);
+                assert_eq!(axle_refcount_decrement(big), 1);
+                axle_shared_free(big);
+            }
+        })
+        .join()
+        .unwrap();
+    }
+
     #[test]
     fn null_ptr_is_safe() {
         axle_refcount_increment(std::ptr::null_mut());

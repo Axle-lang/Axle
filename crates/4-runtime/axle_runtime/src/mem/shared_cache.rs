@@ -352,4 +352,133 @@ mod tests {
         .join()
         .unwrap();
     }
+
+    /// The churn steady state: an alloc-then-free loop settles onto a single
+    /// recycled block after the first iteration warms the class — the exact
+    /// pattern the refcount bench hits, and the whole reason the cache exists.
+    #[test]
+    fn test_churn_steady_state_reuses_one_block() {
+        std::thread::spawn(|| {
+            let first = unsafe { axle_shared_cache_alloc(24) };
+            unsafe { axle_shared_cache_free(first, 24) };
+            // Every subsequent alloc/free turn must hand back the same block:
+            // the free pushed it, the next alloc pops it.
+            for _ in 0..1000 {
+                let p = unsafe { axle_shared_cache_alloc(24) };
+                assert_eq!(p, first, "steady-state churn must recycle one block");
+                unsafe { axle_shared_cache_free(p, 24) };
+            }
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// Three distinct size classes churned together each recycle from their own
+    /// free-list — a class never serves another class's block, and the three
+    /// pools stay independent under interleaving.
+    #[test]
+    fn test_three_classes_reuse_independently() {
+        std::thread::spawn(|| {
+            // Totals 24/40/64 → classes 32/48/64, three separate buckets.
+            let a0 = unsafe { axle_shared_cache_alloc(24) };
+            let b0 = unsafe { axle_shared_cache_alloc(40) };
+            let c0 = unsafe { axle_shared_cache_alloc(64) };
+            unsafe { axle_shared_cache_free(a0, 24) };
+            unsafe { axle_shared_cache_free(b0, 40) };
+            unsafe { axle_shared_cache_free(c0, 64) };
+            for _ in 0..500 {
+                let a = unsafe { axle_shared_cache_alloc(24) };
+                let b = unsafe { axle_shared_cache_alloc(40) };
+                let c = unsafe { axle_shared_cache_alloc(64) };
+                assert_eq!(a, a0, "class 32 recycles its own block");
+                assert_eq!(b, b0, "class 48 recycles its own block");
+                assert_eq!(c, c0, "class 64 recycles its own block");
+                // The three live blocks are mutually distinct storage.
+                assert_ne!(a, b);
+                assert_ne!(b, c);
+                assert_ne!(a, c);
+                unsafe { axle_shared_cache_free(a, 24) };
+                unsafe { axle_shared_cache_free(b, 40) };
+                unsafe { axle_shared_cache_free(c, 64) };
+            }
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// Exactly `DEPTH_CAP` blocks are pooled: freeing `cap + k` distinct blocks
+    /// retains exactly `cap`, and the excess `k` were returned to the allocator
+    /// (so the retained head chain is precisely `cap` deep).
+    #[test]
+    fn test_exactly_cap_blocks_pooled() {
+        std::thread::spawn(|| {
+            let cap = DEPTH_CAP as usize;
+            let extra = 5;
+            let mut blocks: Vec<*mut u8> = (0..cap + extra)
+                .map(|_| unsafe { axle_shared_cache_alloc(64) })
+                .collect();
+            for b in &blocks {
+                unsafe { axle_shared_cache_free(*b, 64) };
+            }
+            let idx = class_index(class_bytes(64)).unwrap();
+            let depth = CACHE.with(|c| unsafe { (*c.get()).depth[idx] });
+            assert_eq!(depth, DEPTH_CAP, "exactly the cap must be retained");
+            // Drain the pool for real so the thread leaves no cached blocks.
+            let layout = class_layout(class_bytes(64)).unwrap();
+            blocks.clear();
+            for _ in 0..depth {
+                let p = unsafe { axle_shared_cache_alloc(64) };
+                unsafe { dealloc(p, layout) };
+            }
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// The class-boundary totals round-trip: the minimum total (header only),
+    /// the largest pooled total, and the first un-pooled total each allocate,
+    /// stay `ALIGN`-aligned, and free without crashing.
+    #[test]
+    fn test_min_max_and_first_unpooled_round_trip() {
+        std::thread::spawn(|| {
+            for total in [CLASS_STEP, MAX_CACHED_BYTES, MAX_CACHED_BYTES + 1] {
+                let p = unsafe { axle_shared_cache_alloc(total) };
+                assert!(!p.is_null());
+                assert_eq!(p as usize % ALIGN, 0, "total {total} must stay aligned");
+                unsafe { axle_shared_cache_free(p, total) };
+            }
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// A recycled block is fully writable across its whole class span: write a
+    /// byte pattern over the rounded `class_bytes`, free, pop the same block
+    /// back, and overwrite it — no bounds surprise from the intrusive next-ptr
+    /// living in the first word (the reuse invariant at the raw-memory level).
+    #[test]
+    fn test_recycled_block_writable_over_full_class() {
+        std::thread::spawn(|| {
+            let total = 40; // class 48
+            let span = class_bytes(total);
+            let p = unsafe { axle_shared_cache_alloc(total) };
+            // SAFETY: `p` owns `span` (>= 48) bytes.
+            unsafe { ptr::write_bytes(p, 0xAB, span) };
+            unsafe { axle_shared_cache_free(p, total) };
+            let q = unsafe { axle_shared_cache_alloc(total) };
+            assert_eq!(q, p, "same class pops the freed block");
+            // Overwriting the full span (including the word the push scribbled)
+            // must be sound — the caller owns every byte once popped.
+            // SAFETY: `q` owns `span` bytes.
+            unsafe { ptr::write_bytes(q, 0xCD, span) };
+            assert_eq!(unsafe { *q }, 0xCD);
+            assert_eq!(unsafe { *q.add(span - 1) }, 0xCD);
+            unsafe { axle_shared_cache_free(q, total) };
+            // Drain so the thread's cache holds nothing at exit.
+            let drained = unsafe { axle_shared_cache_alloc(total) };
+            unsafe { dealloc(drained, class_layout(span).unwrap()) };
+        })
+        .join()
+        .unwrap();
+    }
 }
