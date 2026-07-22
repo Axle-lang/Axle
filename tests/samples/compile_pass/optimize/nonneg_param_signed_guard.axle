@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// Soundness floor of the interprocedural non-negativity stamp: a parameter is
+// seeded ONLY when EVERY visible call site passes a proven-non-negative
+// argument. `half` is called once with `-8`, so its parameter is NOT seeded,
+// its `v / 2` keeps the signed lowering, and `half(-8)` yields `-4` (truncated
+// toward zero) — not the enormous positive value an unsound `udiv` would give.
+//
+// If `nonneg_params` wrongly stamped `half` from the non-negative sites alone,
+// `half(-8)` would compute `(2^64 - 8) / 2`, `b` would not equal `-4`, and the
+// program would exit `2`. The test therefore fails loudly on an over-eager
+// stamp — the miscompile it is built to catch.
+fn half(v : i64) : i64 {
+    return v / 2;
+}
+
+fn main() : i32 {
+    let a : i64 = half(10);
+    let b : i64 = half(-8);
+    let c : i64 = half(100);
+    if (a != 5) {
+        return 1;
+    }
+    if (b != -4) {
+        return 2;
+    }
+    if (c != 50) {
+        return 3;
+    }
+    return 0;
+}

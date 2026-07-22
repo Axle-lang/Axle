@@ -43,6 +43,7 @@ pub mod loop_unroll;
 pub mod main_signature;
 pub mod may_throw;
 pub mod nofree;
+pub mod nonneg_params;
 pub mod param_abi_attrs;
 pub mod param_ref_attrs;
 pub mod positive_range;

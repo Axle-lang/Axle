@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// Interprocedural non-negative parameter → unsigned division.
+//
+// `isqrt`'s parameter `n` is a separate function: `hir_analyses::range` sees it
+// as unconstrained on its own, so every internal `/2` and `n/x` would stay
+// signed. But `isqrt` is a plain free function, not address-taken, and every
+// call passes a non-negative, bounded argument (`i` in `[0, 9999]`), so
+// `hir_analyses::nonneg_params` seeds `n` with the join of those call-site
+// intervals and re-runs `range` on the body — proving `n >= 0`, hence
+// `x >= 0`, hence `(x + n/x)/2 >= 0`. Codegen then lowers the entry `(x+1)/2`
+// and the loop-carried `(x + n/x)/2` to `lshr` and `n/x` to `udiv`.
+//
+// Unsigned and signed division coincide on non-negative operands, so the
+// computed roots must satisfy `r*r <= i < (r+1)*(r+1)` for every `i` — a wrong
+// stamp (unsigned applied to a negative) would corrupt them. The check runs
+// identically at -O0 and -O3; a regression that mis-stamped would flip `bad`.
+fn isqrt(n : i64) : i64 {
+    if (n < 2) {
+        return n;
+    }
+    let x : i64 = n;
+    let y : i64 = (x + 1) / 2;
+    while (y < x) {
+        x = y;
+        y = (x + n / x) / 2;
+    }
+    return x;
+}
+
+fn main() : i32 {
+    let i : i64 = 0;
+    let bad : i64 = 0;
+    while (i < 10000) {
+        let r : i64 = isqrt(i);
+        if (r * r > i) {
+            bad = bad + 1;
+        }
+        if ((r + 1) * (r + 1) <= i) {
+            bad = bad + 1;
+        }
+        i = i + 1;
+    }
+    if (bad == 0) {
+        return 0;
+    }
+    return 1;
+}

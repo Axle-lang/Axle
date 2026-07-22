@@ -374,6 +374,7 @@ mod tests {
             buf_counts: HashMap::new(),
             local_ranges: HashMap::new(),
             widen_thresholds,
+            param_ranges: HashMap::new(),
             nonneg: RefCell::new(HashMap::new()),
         }
     }

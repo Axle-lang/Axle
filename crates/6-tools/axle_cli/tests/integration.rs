@@ -76,6 +76,9 @@ mod nonneg_div_pow2;
 #[path = "integration/nonneg_div_zero_guard.rs"]
 mod nonneg_div_zero_guard;
 
+#[path = "integration/nonneg_param_interproc.rs"]
+mod nonneg_param_interproc;
+
 #[path = "integration/hir_well_formed.rs"]
 mod hir_well_formed;
 
