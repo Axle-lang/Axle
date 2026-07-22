@@ -34,8 +34,23 @@
 //! standalone); `refcount.rs` ties them back to `axle_common::limits` with a
 //! `const` assertion so a divergence fails the build.
 
-use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
+use std::alloc::{handle_alloc_error, Layout};
 use std::sync::atomic::{fence, AtomicU32, Ordering};
+
+// The thread-local block cache, referenced by stable `#[no_mangle]` name so
+// this standalone-compiled leaf can call it across the crate boundary exactly
+// the way it references `__rust_alloc` — the definitions live in
+// `axle_runtime::mem::shared_cache`, linked from the staticlib. Routing the
+// raw `alloc`/`dealloc` through them recycles same-size blocks (a per-thread
+// free-list pop/push) instead of paying the global allocator on every churn.
+extern "C" {
+    /// Allocate a `total`-byte block base pointer from the thread-local cache
+    /// (or the global allocator on a miss); aborts on OOM.
+    fn axle_shared_cache_alloc(total: usize) -> *mut u8;
+    /// Return a `total`-byte block to the thread-local cache (or the global
+    /// allocator when the class is full / un-pooled). No-op on null.
+    fn axle_shared_cache_free(base: *mut u8, total: usize);
+}
 
 /// Header size preceding a `Shared<T>` payload, in bytes. Tied to
 /// `axle_common::limits::SHARED_HEADER_SIZE` by an assertion in `refcount.rs`.
@@ -103,12 +118,19 @@ pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
         // satisfy. Treat it as OOM (the caller asked for ~usize::MAX bytes).
         handle_alloc_error(Layout::new::<Header>());
     };
-    // SAFETY: layout is non-zero and well-aligned.
-    let mem = unsafe { alloc(layout) };
-    if mem.is_null() {
-        handle_alloc_error(layout);
-    }
-    // SAFETY: `mem` points to `HEADER_SIZE + size` bytes just allocated.
+    // The full backing size (header + payload); the cache keys its size class
+    // and its eventual `dealloc` layout off exactly this value, so the free
+    // side must reconstruct the same `total` (see `release_weak`).
+    let total = layout.size();
+    // Serve from the thread-local block cache — a free-list pop on a hit, else
+    // the global allocator. It aborts on OOM (the same policy `alloc` +
+    // `handle_alloc_error` gave here), so the result is never null on the
+    // non-zero-size path and the inlined leaf still emits no post-alloc
+    // exception poll.
+    // SAFETY: `total > 0`; the cache returns an `ALIGN`-aligned block of at
+    // least `total` bytes.
+    let mem = unsafe { axle_shared_cache_alloc(total) };
+    // SAFETY: `mem` points to at least `HEADER_SIZE + size` bytes just served.
     unsafe {
         let header = mem as *mut Header;
         // `Relaxed`, exactly like `Arc::new`: the object is not yet published,
@@ -155,9 +177,11 @@ pub(crate) unsafe fn release_weak(user_ptr: *mut u8) {
     if prev == 1 {
         fence(Ordering::Acquire);
         let size = (*header).size as usize;
-        if let Some(layout) = layout_for(size) {
-            dealloc(user_ptr.sub(HEADER_SIZE), layout);
-        }
+        // Reconstruct the same `total` the allocation used (`size` was stashed
+        // by `axle_shared_alloc` from a non-overflowing `layout_for`, so the
+        // add cannot overflow) and hand the block back to the thread-local
+        // cache — a free-list push, or a `dealloc` when the class is full.
+        axle_shared_cache_free(user_ptr.sub(HEADER_SIZE), HEADER_SIZE + size);
     }
 }
 
@@ -216,9 +240,9 @@ pub extern "C" fn axle_shared_dealloc(user_ptr: *mut u8) {
     unsafe {
         let header = user_ptr.sub(HEADER_SIZE) as *const Header;
         let size = (*header).size as usize;
-        if let Some(layout) = layout_for(size) {
-            dealloc(user_ptr.sub(HEADER_SIZE), layout);
-        }
+        // Same class reconstruction as `release_weak`: hand the block to the
+        // thread-local cache (free-list push, or `dealloc` when full).
+        axle_shared_cache_free(user_ptr.sub(HEADER_SIZE), HEADER_SIZE + size);
     }
 }
 

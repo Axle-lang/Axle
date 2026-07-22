@@ -26,6 +26,12 @@ pub mod memory;
 #[allow(unsafe_code)]
 #[path = "mem/refcount.rs"]
 pub mod refcount;
+/// Thread-local size-classed free-list cache the `shared_obj` alloc/free
+/// leaves route through, recycling same-size blocks instead of paying
+/// `malloc`/`free` on every `Shared<T>` churn.
+#[allow(unsafe_code)]
+#[path = "mem/shared_cache.rs"]
+pub mod shared_cache;
 /// Shared-object header + free/weak leaves, single-sourced here and folded
 /// into user code as inlinable bitcode (see `RUNTIME_NATIVE_IR`).
 #[allow(unsafe_code)]

@@ -12,6 +12,17 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Changed
+- **`Shared<T>` allocation churn is ~4× cheaper.** The reference-counted heap
+  now recycles freed blocks through a thread-local, size-classed free-list
+  instead of returning each one to the system allocator: a loop that allocates a
+  `shared` object per iteration and drops the previous pays the allocator once to
+  warm a size class, then reuses the same storage with an unlocked free-list
+  pop/push. A refcount micro-benchmark drops from ~96 ms to ~22 ms with no change
+  in peak memory. Correctness is unchanged — over-large objects and full classes
+  fall straight through to the system allocator, and a cross-thread free is
+  recycled safely on the freeing thread.
+
 ## [0.6.7] - 2026-07-21
 
 A performance-and-correctness release. The async I/O runtime is rebuilt around a
