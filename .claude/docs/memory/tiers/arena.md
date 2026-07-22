@@ -68,7 +68,12 @@ Sema runs two escape passes back-to-back inside
 
 1. **Stack promotion** ([`promoter::StackPromoter`]) — rewrites any
    `HeapAlloc` whose `HirNodeId` does **not** appear in any escape
-   position to `StackAlloc`.
+   position to `StackAlloc`. A `new Class(..)` **constructor argument**
+   only counts as an escape when the constructor *retains* it (an `own`
+   parameter stored into a field): a `borrow` read-through argument is a
+   frame-local temporary and stays stack-promotable, mirroring the arena
+   pass's `place_ctor_arg` and the plain-call retention check
+   (`collector::mark_retained_ctor_args`, gated on `ctor_retains_arg`).
 2. **Arena promotion** ([`arena::promote_arena_allocations`]) — for
    every `HeapAlloc` that survived the stack pass (so it escapes
    *somewhere*), computes a **frame-escape** fixpoint over the alloc
@@ -79,33 +84,37 @@ Sema runs two escape passes back-to-back inside
    — is rewritten to `ArenaAlloc`. Classes carrying **any** destructor,
    and stdlib handle classes, are skipped.
 
-The pattern that fires the promotion — the child is a **borrowed**
-constructor argument (the default), and the container carries no
-destructor:
+A **borrow read-through** constructor argument (the container reads its
+fields and stores no reference) is NOT an arena trigger — it stack-promotes,
+because the temporary never outlives the frame:
 
 ```axle
 class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
-
-// `Pair` reads scalars out of its arguments and stores no reference,
-// so it owns nothing and gets no destructor.
 class Pair {
     n : i64;
     constructor(a : Wrap, b : Wrap) { self.n = a.value + b.value; }
 }
 
 fn work(k : i64) : i64 {
-    // Pair → StackAlloc (no escape). Both `new Wrap(...)` escape the
-    // block via the ctor args but not the frame → ArenaAlloc.
     let p : Pair = new Pair(new Wrap(k), new Wrap(k + 1));
     return p.n;
 }
 ```
 
-Post-`escape_promote` HIR:
+Post-`escape_promote` HIR — all three stack, so LLVM SROA dissolves them to
+registers (the same elision C++/Rust perform on such temporaries):
 
 ```
-let p : Pair* = stack Pair(arena Wrap(param#0), arena Wrap((param#0 + 1)));
+let p : Pair* = stack Pair(stack Wrap(param#0), stack Wrap((param#0 + 1)));
 ```
+
+The arena fires instead for an object that genuinely **escapes its lexical
+block but not the frame** — e.g. its reference is stored into a frame-local
+aggregate (an array / struct field / enum payload) that itself does not
+`return`, `throw`, or otherwise leave the frame. Those storage arms
+(`StructInit`, `ArrayInit`, `EnumCtor`) mark the child as escaped, it
+survives the stack pass, and the arena pass's frame-escape fixpoint proves it
+scope-only → `ArenaAlloc`.
 
 ### The owned object graph — the child's tier follows the container's
 
