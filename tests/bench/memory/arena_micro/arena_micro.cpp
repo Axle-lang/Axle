@@ -1,10 +1,13 @@
-// Mirror of arena_micro.axle — per-call nested allocation.
+// Mirror of arena_micro.axle — a real per-iteration allocation.
 //
-// `one_step` allocates two `Wrap`s, combines their values into a `Pair`,
-// then frees both `Wrap`s. C++ has no arena tier, so this is the
-// baseline paired `new` / `delete` per call that the Axle sibling's
-// `axle_arena_allocate` / `axle_arena_reset_to_mark` bump-allocator pair
-// is measured against — same two allocations, same per-call lifetime.
+// Each iteration allocates a `Node` and publishes it to `prev`, read back
+// the next iteration through `prev->value`. The cross-iteration alias means
+// the object's address is observed a step later, so the compiler cannot
+// elide the `new` — this is genuine allocation, the baseline the Axle
+// sibling's arena bump-allocator is measured against. `prev` is freed as
+// the alias drops it, so live memory stays O(1) (paired `new`/`delete` per
+// iteration) — the arena sibling instead bumps without a per-object free
+// and reclaims the whole run at scope exit.
 //
 // Compile with:
 //   clang++ -O3 -std=c++17 -o arena_micro_cpp_o3 arena_micro.cpp
@@ -12,20 +15,14 @@
 #include <stdio.h>
 #include <stdint.h>
 
-struct Wrap {
+struct Node {
     int64_t value;
-    explicit Wrap(int64_t v) : value(v) {}
-};
-
-struct Pair {
-    Wrap* a;
-    Wrap* b;
-    Pair(Wrap* x, Wrap* y) : a(x), b(y) {}
+    explicit Node(int64_t v) : value(v) {}
 };
 
 // `__declspec(noinline)` on MSVC / `__attribute__((noinline))` on
-// clang+gcc — prevents the optimiser from folding `one_step` into
-// `main`'s loop and trivially eliding both allocations.
+// clang+gcc — prevents the optimiser from folding `run` into `main` and
+// reasoning the allocations away.
 #if defined(__clang__) || defined(__GNUC__)
 #  define NOINLINE __attribute__((noinline))
 #elif defined(_MSC_VER)
@@ -34,26 +31,22 @@ struct Pair {
 #  define NOINLINE
 #endif
 
-NOINLINE static int64_t one_step(int64_t seed, int64_t acc) {
-    int64_t r1 = seed * 6364136223846793005LL + 1442695040888963407LL;
-    int64_t r2 = r1   * 6364136223846793005LL + 1442695040888963407LL;
-    Wrap* w1 = new Wrap(r1);
-    Wrap* w2 = new Wrap(r2);
-    Pair  p(w1, w2);
-    int64_t out = acc + p.a->value + p.b->value;
-    delete w2;
-    delete w1;
-    return out;
+NOINLINE static int64_t run(int64_t n) {
+    Node* prev = new Node(0);
+    int64_t acc = 0;
+    int64_t state = 88172645463325252LL;
+    for (int64_t i = 1; i <= n; ++i) {
+        state = state * 6364136223846793005LL + 1442695040888963407LL;
+        Node* cur = new Node(state);
+        acc += prev->value;
+        delete prev;
+        prev = cur;
+    }
+    delete prev;
+    return acc;
 }
 
 int main(int argc, char**) {
-    int64_t n = 5000000 + (int64_t)argc;
-    int64_t total = 0;
-    int64_t state = 88172645463325252LL;
-    for (int64_t i = 0; i < n; ++i) {
-        state = state * 6364136223846793005LL + 1442695040888963407LL;
-        total = one_step(state, total);
-    }
-    printf("%lld\n", (long long)total);
+    printf("%lld\n", (long long)run(5000000 + (int64_t)argc));
     return 0;
 }
