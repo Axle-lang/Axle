@@ -1,0 +1,155 @@
+//! IR + exit-code guard for the interprocedural parameter non-negativity stamp
+//! (`hir_analyses::nonneg_params`).
+//!
+//! `range` analyses each function in isolation, so a helper's parameter is
+//! unconstrained on its own and every internal `/` / `%` stays signed.
+//! `nonneg_params` seeds a fully-visible free function's integer parameters
+//! with the join of their proven call-site argument intervals and re-runs
+//! `range`, so a division non-negative *only through the parameter* lowers
+//! unsigned. Because unsigned and signed division coincide on non-negative
+//! operands, a regression is invisible to the run-only corpus (both exit 0).
+//! This asserts on the emitted IR instead.
+//!
+//! - `nonneg_param_isqrt`: every division in the (LLVM-inlined) `isqrt` kernel
+//!   must be unsigned at -O0 — the two `/2` as bare `lshr`, `n / x` as `udiv`,
+//!   with no `sdiv` and no `ashr ..., 63` sign-correction anywhere. Without the
+//!   pass they would all be signed, so the assertion fails without the fix.
+//! - `nonneg_param_ir_probe`: two structurally identical `v / 2` helpers, one
+//!   fed only non-negative runtime values (stamped → `lshr`), one fed a value
+//!   ranging negative (unstamped → signed `ashr ..., 63`). The unstamped half
+//!   is the non-vacuity control: it stays signed with or without the fix, while
+//!   the stamped half flips.
+
+use super::support::{emit_ir, workspace_root};
+use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
+use axle_codegen::OptLevel;
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+fn count(ir: &str, needle: &str) -> usize {
+    ir.matches(needle).count()
+}
+
+/// A bare unsigned `/2` (single `lshr`) — the shape the sign-correcting signed
+/// sequence (`ashr ..., 63; lshr ..., 63; add; ashr ..., 1`) never produces.
+fn lshr_by_one(ir: &str) -> usize {
+    ir.lines()
+        .filter(|l| l.contains("lshr i64") && l.trim_end().ends_with(", 1"))
+        .count()
+}
+
+/// The signed-`/2` sign-correction shift (`ashr ..., 63`) — present only when
+/// the divisor's operand was lowered signed.
+fn ashr_by_63(ir: &str) -> usize {
+    ir.lines()
+        .filter(|l| l.contains("ashr i64") && l.trim_end().ends_with(", 63"))
+        .count()
+}
+
+#[test]
+fn isqrt_param_divisions_lower_unsigned_at_o0() {
+    let sample =
+        workspace_root().join("tests/samples/compile_pass/optimize/nonneg_param_isqrt.axle");
+    let o0 = emit_ir(&sample, OptLevel::O0).expect("O0 emit");
+
+    // The interprocedural seed of `n` proves every isqrt division non-negative.
+    assert!(
+        count(&o0, "udiv i64") >= 1,
+        "the loop `n / x` must be `udiv` once `n` is seeded non-negative:\n{o0}"
+    );
+    assert_eq!(
+        count(&o0, "sdiv i64"),
+        0,
+        "no isqrt division may stay `sdiv` after the interprocedural stamp:\n{o0}"
+    );
+    assert_eq!(
+        ashr_by_63(&o0),
+        0,
+        "the two `/2` must be bare `lshr`, with no signed sign-correction:\n{o0}"
+    );
+    assert!(
+        lshr_by_one(&o0) >= 2,
+        "both the entry `(x+1)/2` and the loop-carried `(x+n/x)/2` must be `lshr`:\n{o0}"
+    );
+}
+
+#[test]
+fn unstamped_param_division_stays_signed_at_o0() {
+    let sample =
+        workspace_root().join("tests/samples/compile_pass/optimize/nonneg_param_ir_probe.axle");
+    let o0 = emit_ir(&sample, OptLevel::O0).expect("O0 emit");
+
+    // `pos` (non-negative call sites) is stamped → one bare `lshr` `/2`.
+    // `mix` (a call site ranging negative) is NOT stamped → one signed `/2`
+    // carrying the `ashr ..., 63` sign-correction. The second is the
+    // non-vacuity control: it must stay signed, proving the guard does not
+    // over-stamp; the first must be unsigned, proving the stamp fires.
+    assert_eq!(
+        lshr_by_one(&o0),
+        1,
+        "exactly the stamped `pos` division must be a bare `lshr`:\n{o0}"
+    );
+    assert_eq!(
+        ashr_by_63(&o0),
+        1,
+        "exactly the unstamped `mix` division must keep the signed sequence:\n{o0}"
+    );
+}
+
+/// Build `source` to a fresh exe at `opt` and return its path.
+fn build_at(name: &str, source: &str, source_path: &str, opt: OptLevel) -> std::path::PathBuf {
+    let out_dir = std::env::temp_dir().join("axle_nonneg_param_exec");
+    let _ = fs::create_dir_all(&out_dir);
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let ext = if cfg!(windows) { ".exe" } else { "" };
+    let exe = out_dir.join(format!(
+        "{name}_{opt:?}_{}_{nonce}{ext}",
+        std::process::id()
+    ));
+    let opts = PipelineOptions {
+        opt_level: opt,
+        ..Default::default()
+    };
+    compile_to_binary_with_opts(source, source_path, &exe.to_string_lossy(), opts)
+        .unwrap_or_else(|()| panic!("build {name} at {opt:?} failed"));
+    exe
+}
+
+/// Every sample must exit 0 at BOTH -O0 and -O3 — value-equivalence of the
+/// unsigned lowering (isqrt / ir_probe `pos`), correctness of the retained
+/// signed lowering on a negative argument (signed-guard, ir_probe `mix`), and
+/// the address-taken exclusion (indirect) all hold at every optimisation level.
+#[test]
+fn nonneg_param_samples_run_zero_at_o0_and_o3() {
+    for name in [
+        "nonneg_param_isqrt",
+        "nonneg_param_signed_guard",
+        "nonneg_param_indirect",
+        "nonneg_param_ir_probe",
+    ] {
+        let path =
+            workspace_root().join(format!("tests/samples/compile_pass/optimize/{name}.axle"));
+        let source = fs::read_to_string(&path).expect("read sample");
+        let source_path = path.to_string_lossy().to_string();
+        for opt in [OptLevel::O0, OptLevel::O3] {
+            let exe = build_at(name, &source, &source_path, opt);
+            let status = run_exe(&exe);
+            assert_eq!(
+                status,
+                Some(0),
+                "{name} must exit 0 at {opt:?} (value-equivalence / soundness of the stamp)"
+            );
+        }
+    }
+}
+
+fn run_exe(exe: &Path) -> Option<i32> {
+    Command::new(exe)
+        .status()
+        .unwrap_or_else(|e| panic!("run {}: {e}", exe.display()))
+        .code()
+}

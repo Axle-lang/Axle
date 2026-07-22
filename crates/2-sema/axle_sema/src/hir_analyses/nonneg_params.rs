@@ -1,0 +1,419 @@
+//! Interprocedural parameter non-negativity — seed a free function's integer
+//! parameters with the join of their proven call-site argument intervals, then
+//! re-run the `range` interpretation on its body so an internal `/` / `%`
+//! whose operands are non-negative *only because the parameter is* lowers
+//! unsigned (`udiv` / `urem`, and the constant-power-of-two `lshr`).
+//!
+//! # Pipeline role
+//!
+//! Runs at the tail of the analyses schedule. Entry: a whole [`HirProgram`]
+//! after [`super::range`] filled [`HirProgram::nonneg_values`] with every
+//! non-negative call argument's proven interval, and after
+//! [`super::address_taken`] filled [`HirProgram::address_taken`]. Exit:
+//! additional `HirNodeId → Interval` entries unioned into `nonneg_values` for
+//! the internal division operands of every stamped function — codegen's
+//! `ops::arith` then reads them exactly as it reads an intraprocedural
+//! non-negative operand (CONV-001: codegen re-derives nothing).
+//!
+//! # Soundness (paramount)
+//!
+//! The default is "parameter NOT seeded" → the signed lowering stays →
+//! always correct. A wrongly-seeded parameter would let codegen pick `udiv` /
+//! `lshr` on a value that is negative at run time — a silent miscompile — so a
+//! seed is applied **only on proof**, never on the absence of evidence:
+//!
+//!   * The function is a plain **free** function (`kind == Free`), so its call
+//!     arguments map 1:1 to its parameters with no implicit `self` to shift;
+//!     it is non-native, not `main`, carries no `@link_name`, and is neither a
+//!     generic template nor a carried / async body.
+//!   * It is **not** [`HirProgram::address_taken`]. That set captures every
+//!     reference other than a direct call (vtable slot, `spawn` thunk, async
+//!     resume, function value), so its absence proves the only references are
+//!     the direct `Call(Function)` sites this pass enumerates — no hidden
+//!     caller can pass a negative through a fat pointer.
+//!   * The whole compilation is a final binary carrying a `main` entry, and is
+//!     not the stdlib blob. A final binary stamps LLVM-internal linkage on
+//!     every non-`main` user function (`functions/declare.rs`), so no
+//!     separately-compiled unit can call it; the stdlib blob keeps external
+//!     linkage and is excluded outright.
+//!
+//! The seed is the **join of the callers' proven intervals**
+//! (`nonneg_values` — a sound over-approximation of each argument's runtime
+//! value) or a non-negative literal; a single site that is unproven, or passes
+//! too few arguments, drops the whole parameter. Non-negativity is never
+//! inferred from an argument's *shape*: `a * a` is not treated as non-negative
+//! because it is a square (it wraps negative for large `a`) — its
+//! non-negativity, when real, arrives through `range`'s interval on the
+//! argument, which actually bounds `a`.
+//!
+//! # Fixpoint depth
+//!
+//! One tour: seeds are computed from the seed-independent `range` facts of the
+//! first pass and applied once. This is monotone-safe — no seed is ever
+//! assumed optimistically, so a recursive or mutually-recursive call whose
+//! argument the first pass did not prove non-negative simply leaves the
+//! parameter unseeded (correct, unoptimised). A second tour could only seed
+//! *more*, never invalidate a first-tour seed; the euler-class kernels this
+//! targets converge in one.
+
+use crate::hir_analyses::range;
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+use axle_hir::{
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId,
+    HirProgram, ParamId,
+};
+use axle_sema_kernel::interval::Interval;
+use std::collections::HashMap;
+
+/// Seed the integer parameters of every fully-visible free function and merge
+/// the resulting internal non-negativity marks into
+/// [`HirProgram::nonneg_values`]. A no-op for a non-binary / stdlib-blob
+/// compilation, or a program with no stampable parameter.
+pub(crate) fn run(program: &mut HirProgram) {
+    if program.is_stdlib_build || !is_final_binary(program) {
+        return;
+    }
+    let seeds = compute_param_seeds(program);
+    if seeds.is_empty() {
+        return;
+    }
+    // Compute the seeds fully (an immutable borrow) before touching bodies, so
+    // the per-function re-interpretation can take `&mut` on each function in
+    // turn. Node-ids are program-globally unique, so unioning the per-function
+    // marks is a flat merge.
+    let mut new_marks: HashMap<HirNodeId, Interval> = HashMap::new();
+    for (fid, param_seeds) in &seeds {
+        if let Some(f) = program.functions.get_mut(fid.0 as usize) {
+            new_marks.extend(range::interpret_with_param_seeds(f, param_seeds.clone()));
+        }
+    }
+    program.nonneg_values.extend(new_marks);
+}
+
+/// `true` when this compilation produces a final binary — it carries a
+/// non-native `main`. Only then does codegen stamp LLVM-internal linkage on
+/// every other user function, which is what makes "all callers are the visible
+/// direct calls" a sound premise (see the module soundness note).
+fn is_final_binary(program: &HirProgram) -> bool {
+    program
+        .functions
+        .iter()
+        .any(|f| f.name == axle_common::abi::fn_name::MAIN && !f.is_native)
+}
+
+/// For each stampable free function, the seed interval of each integer
+/// parameter proven non-negative at **every** visible call site. A parameter
+/// with even one unproven site is absent; a function with no stampable
+/// parameter is absent.
+fn compute_param_seeds(program: &HirProgram) -> HashMap<FunctionId, HashMap<ParamId, Interval>> {
+    let sites = collect_call_sites(program);
+    let mut out: HashMap<FunctionId, HashMap<ParamId, Interval>> = HashMap::new();
+    for f in &program.functions {
+        if !is_stampable(program, f) {
+            continue;
+        }
+        let calls = match sites.get(&f.id) {
+            Some(calls) if !calls.is_empty() => calls,
+            // No visible direct call site: nothing to prove a parameter from,
+            // and a function reached only by an unmodelled edge must not be
+            // stamped. Skip.
+            _ => continue,
+        };
+        let mut param_seeds: HashMap<ParamId, Interval> = HashMap::new();
+        for (idx, p) in f.params.iter().enumerate() {
+            if !p.ty.is_integer() {
+                continue;
+            }
+            if let Some(iv) = joined_arg_interval(calls, idx) {
+                param_seeds.insert(p.id, iv);
+            }
+        }
+        if !param_seeds.is_empty() {
+            out.insert(f.id, param_seeds);
+        }
+    }
+    out
+}
+
+/// Whether `f`'s parameters may be seeded — the full visibility / shape gate
+/// from the module soundness note.
+fn is_stampable(program: &HirProgram, f: &HirFunction) -> bool {
+    matches!(f.kind, HirFunctionKind::Free)
+        && !f.is_native
+        && !f.is_async
+        && f.async_frame.is_none()
+        && f.link_name.is_none()
+        && f.type_params.is_empty()
+        && !f.carried_body
+        && !f.is_template_body
+        && f.name != axle_common::abi::fn_name::MAIN
+        && !program.address_taken.contains(&f.id)
+}
+
+/// The join of argument `idx`'s proven interval across every call in `calls`,
+/// or `None` when any call leaves it unproven (absent argument, or an argument
+/// `range` did not prove non-negative). The join of non-negative intervals is
+/// non-negative, and carries a finite upper bound whenever every site does.
+fn joined_arg_interval(calls: &[Vec<Option<Interval>>], idx: usize) -> Option<Interval> {
+    let mut acc: Option<Interval> = None;
+    for call in calls {
+        let iv = (*call.get(idx)?)?;
+        acc = Some(match acc {
+            Some(a) => a.join(iv),
+            None => iv,
+        });
+    }
+    acc
+}
+
+/// Per direct-call target, one row per call site listing each positional
+/// argument's proven non-negative interval (`None` when unproven). Only
+/// `Call(Function)` targets are recorded — the direct free-function edge whose
+/// arguments align 1:1 with the callee's parameters.
+fn collect_call_sites(program: &HirProgram) -> HashMap<FunctionId, Vec<Vec<Option<Interval>>>> {
+    let mut collector = SiteCollector {
+        program,
+        sites: HashMap::new(),
+    };
+    // The block walker descends into every statement expression, so a call
+    // nested anywhere in a body is seen.
+    for f in &program.functions {
+        walk_hir_block(&mut collector, &f.body);
+    }
+    collector.sites
+}
+
+struct SiteCollector<'a> {
+    program: &'a HirProgram,
+    sites: HashMap<FunctionId, Vec<Vec<Option<Interval>>>>,
+}
+
+impl HirVisit for SiteCollector<'_> {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Call(call) = &expr.kind {
+            if let HirCallTarget::Function(fid) = &call.target {
+                let facts: Vec<Option<Interval>> = call
+                    .args
+                    .iter()
+                    .map(|a| arg_nonneg_interval(self.program, a))
+                    .collect();
+                self.sites.entry(*fid).or_default().push(facts);
+            }
+        }
+        walk_hir_expr(self, expr);
+    }
+}
+
+/// The proven non-negative interval of a call argument: its `range`-recorded
+/// interval when present, or the singleton of a non-negative integer literal.
+/// `None` when unproven — the argument's value could be negative, so the
+/// parameter it feeds must not be seeded from this site.
+fn arg_nonneg_interval(program: &HirProgram, arg: &HirExpr) -> Option<Interval> {
+    if let Some(iv) = program.nonneg_values.get(&arg.id) {
+        return Some(*iv);
+    }
+    if let HirExprKind::IntLiteral(n) = &arg.kind {
+        if *n >= 0 {
+            return Some(Interval::constant(*n as i128));
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_common::OwnershipKind;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirBlock, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter,
+        HirProgram, HirStmt, HirStmtKind, HirType,
+    };
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    /// A free function `name` with one `i64` parameter and an empty body.
+    fn free_fn_one_i64_param(id: u32, name: &str) -> HirFunction {
+        HirFunction {
+            id: FunctionId::new(id),
+            name: name.into(),
+            params: vec![HirParameter::new(
+                ParamId::new(0),
+                "n".into(),
+                HirType::I64,
+                OwnershipKind::Borrowed,
+                sp(),
+            )],
+            return_type: HirType::I64,
+            body: HirBlock::new(vec![], sp()),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    /// A `main` that calls `callee(arg)` once, where `arg` is `arg_id`-noded.
+    fn main_calling(callee: u32, arg: HirExpr) -> HirFunction {
+        let call = HirExpr::new(
+            HirNodeId::new(500),
+            sp(),
+            HirType::I64,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(callee)),
+                args: vec![arg],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        HirFunction {
+            id: FunctionId::new(0),
+            name: "main".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Expression(call), sp())],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    fn int_lit(id: u32, n: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(id),
+            sp(),
+            HirType::I64,
+            HirExprKind::IntLiteral(n),
+        )
+    }
+
+    /// A single non-negative-literal call site seeds the parameter with the
+    /// literal's singleton interval.
+    #[test]
+    fn test_compute_param_seeds_nonneg_literal_site_seeds_the_param() {
+        let mut p = HirProgram::new();
+        p.push_function(main_calling(1, int_lit(600, 42)));
+        p.push_function(free_fn_one_i64_param(1, "helper"));
+        let seeds = compute_param_seeds(&p);
+        let helper = seeds
+            .get(&FunctionId::new(1))
+            .expect("helper's param must be seeded from its one non-negative site");
+        assert_eq!(
+            helper.get(&ParamId::new(0)).copied(),
+            Some(Interval::constant(42))
+        );
+    }
+
+    /// A negative-literal site leaves the parameter unseeded — the soundness
+    /// floor a wrong `udiv` would violate.
+    #[test]
+    fn test_compute_param_seeds_negative_literal_site_leaves_param_unseeded() {
+        let mut p = HirProgram::new();
+        p.push_function(main_calling(1, int_lit(600, -7)));
+        p.push_function(free_fn_one_i64_param(1, "helper"));
+        let seeds = compute_param_seeds(&p);
+        assert!(
+            !seeds.contains_key(&FunctionId::new(1)),
+            "a negative argument must not seed the parameter"
+        );
+    }
+
+    /// An address-taken function is never seeded, even when its one visible
+    /// direct call passes a non-negative argument — an invisible indirect
+    /// caller could pass a negative.
+    #[test]
+    fn test_compute_param_seeds_address_taken_function_is_not_seeded() {
+        let mut p = HirProgram::new();
+        p.push_function(main_calling(1, int_lit(600, 42)));
+        p.push_function(free_fn_one_i64_param(1, "helper"));
+        p.address_taken.insert(FunctionId::new(1));
+        let seeds = compute_param_seeds(&p);
+        assert!(
+            !seeds.contains_key(&FunctionId::new(1)),
+            "an address-taken function must not be seeded"
+        );
+    }
+
+    /// A function with no visible call site is not seeded — nothing proves its
+    /// parameter, and it may be an entry reached by an unmodelled edge.
+    #[test]
+    fn test_compute_param_seeds_uncalled_function_is_not_seeded() {
+        let mut p = HirProgram::new();
+        // main calls nobody (arg-less body via a bare literal statement).
+        p.push_function(HirFunction {
+            id: FunctionId::new(0),
+            name: "main".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![], sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        p.push_function(free_fn_one_i64_param(1, "helper"));
+        let seeds = compute_param_seeds(&p);
+        assert!(!seeds.contains_key(&FunctionId::new(1)));
+    }
+
+    /// Two sites join to the covering interval — the parameter's seed is the
+    /// hull of both proven arguments.
+    #[test]
+    fn test_compute_param_seeds_two_sites_join_the_intervals() {
+        let mut p = HirProgram::new();
+        // Two calls to helper: one passing 10, one passing 40.
+        let call_a = HirExpr::new(
+            HirNodeId::new(500),
+            sp(),
+            HirType::I64,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(1)),
+                args: vec![int_lit(600, 10)],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let call_b = HirExpr::new(
+            HirNodeId::new(501),
+            sp(),
+            HirType::I64,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(1)),
+                args: vec![int_lit(601, 40)],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        p.push_function(HirFunction {
+            id: FunctionId::new(0),
+            name: "main".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![
+                    HirStmt::new(HirStmtKind::Expression(call_a), sp()),
+                    HirStmt::new(HirStmtKind::Expression(call_b), sp()),
+                ],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+        p.push_function(free_fn_one_i64_param(1, "helper"));
+        let seeds = compute_param_seeds(&p);
+        assert_eq!(
+            seeds
+                .get(&FunctionId::new(1))
+                .and_then(|m| m.get(&ParamId::new(0)))
+                .copied(),
+            Some(Interval::range(10, 40))
+        );
+    }
+
+    /// A library compilation (no `main`) seeds nothing — external callers are
+    /// invisible, so `run` bails before computing seeds.
+    #[test]
+    fn test_run_library_without_main_seeds_nothing() {
+        let mut p = HirProgram::new();
+        p.push_function(free_fn_one_i64_param(0, "helper"));
+        run(&mut p);
+        assert!(p.nonneg_values.is_empty());
+    }
+}

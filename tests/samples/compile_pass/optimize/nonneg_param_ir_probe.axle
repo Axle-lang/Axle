@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// IR probe + value-equivalence check for the interprocedural non-negativity
+// stamp. Two structurally identical `v / 2` free functions:
+//   * `pos` is called only with non-negative runtime values (`i * 2`), so
+//     `nonneg_params` seeds its parameter and codegen lowers `v / 2` to a bare
+//     `lshr` (no sign-correction). Verified exactly: `(i*2)/2 == i`.
+//   * `mix` is called with a value that ranges negative (`i - 50`), so its
+//     parameter is NOT seeded and `v / 2` keeps the signed lowering
+//     (`ashr ..., 63; lshr ..., 63; add; ashr ..., 1`). Its result is merely
+//     consumed into `sink` so the division survives DCE as the IR non-vacuity
+//     control — its runtime value is pinned separately by the negative
+//     argument in `nonneg_param_signed_guard`.
+// `main` performs NO division of its own, so the only `/2` sites in the module
+// are the two helpers' — one `lshr`, one signed — which the integration test
+// counts. The two-statement bodies keep the helpers out of `inline_trivial`
+// (which folds a single-statement `return v/2;` into the caller before `range`
+// runs, hiding the parameter), so the division is lowered on the real function
+// where the interprocedural seed applies. Exits 0 at -O0 and -O3.
+fn pos(v : i64) : i64 {
+    let q : i64 = v / 2;
+    return q;
+}
+
+fn mix(v : i64) : i64 {
+    let q : i64 = v / 2;
+    return q;
+}
+
+fn main() : i32 {
+    let bad : i64 = 0;
+    let sink : i64 = 0;
+    let i : i64 = 0;
+    while (i < 100) {
+        if (pos(i * 2) != i) {
+            bad = bad + 1;
+        }
+        sink = sink + mix(i - 50);
+        i = i + 1;
+    }
+    if (bad != 0) {
+        return 1;
+    }
+    // A trivial dependence keeps `mix`'s division from being dead-code
+    // eliminated (the branch is never taken — `sink` is not 999999).
+    if (sink == 999999) {
+        return 2;
+    }
+    return 0;
+}

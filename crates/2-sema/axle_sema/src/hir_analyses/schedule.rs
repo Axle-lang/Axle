@@ -305,6 +305,23 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             requires = &["trait_vtables"],
             flips = address_taken
         ),
+        // Interprocedural parameter non-negativity — seeds each fully-visible
+        // free function's integer parameters with the join of their proven
+        // call-site argument intervals and re-runs `range` on its body, so a
+        // `/` / `%` non-negative only through the parameter lowers unsigned.
+        // Runs after `range` (which fills the call-argument intervals it reads
+        // via `nonneg_values`) and `address_taken` (the visibility witness it
+        // relies on to prove all callers are visible direct calls). Both are
+        // named in `requires` so `Schedule::try_new` enforces the order in
+        // every build profile. No `AnalysesRun` bit — it only ever *adds*
+        // proven-non-negative operands to `nonneg_values`, so an un-run pass
+        // keeps the signed form (correct, just unoptimised), like `range` /
+        // `div_guard`.
+        analysis!(
+            "nonneg_params",
+            nonneg_params::run,
+            requires = &["range", "address_taken"]
+        ),
     ])
 }
 
@@ -354,6 +371,7 @@ mod tests {
         "loop_bounds_hoist",
         "intrinsic_lowering",
         "address_taken",
+        "nonneg_params",
     ];
 
     #[test]

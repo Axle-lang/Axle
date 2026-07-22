@@ -39,7 +39,9 @@ mod interp;
 mod tyrange;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirProgram, LocalId};
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, LocalId, ParamId,
+};
 use axle_sema_kernel::interval::Interval;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -53,6 +55,13 @@ pub(crate) struct RangeCtx {
     buf_counts: HashMap<LocalId, u64>,
     local_ranges: HashMap<LocalId, Interval>,
     widen_thresholds: Vec<i128>,
+    /// Seed intervals for this function's parameter reads, set only by the
+    /// interprocedural `hir_analyses::nonneg_params` re-interpretation — the
+    /// join of a parameter's proven call-site argument intervals. Empty on the
+    /// intraprocedural `run` pass, where a `Param` read is ⊤. Never widened
+    /// past the seed, which soundly over-approximates every value the parameter
+    /// can take (all call sites are statically visible when a seed exists).
+    param_ranges: HashMap<ParamId, Interval>,
     /// Node-ids proven `>= 0` on the converged stamping pass, each keyed to
     /// its full proven [`Interval`] — drained into
     /// [`HirProgram::nonneg_values`]. Interior-mutable because `eval` records
@@ -81,6 +90,19 @@ impl RangeCtx {
     /// the type is unsound as a bound and collapses to ⊤ (see `env::env_set`).
     fn local_range(&self, id: LocalId) -> Option<Interval> {
         self.local_ranges.get(&id).copied()
+    }
+
+    /// The seeded interval of parameter `id` — the interprocedural
+    /// non-negativity join set by `nonneg_params` — or ⊤ when unseeded. The
+    /// intraprocedural `run` pass seeds no parameter, so every `Param` read is
+    /// ⊤ there (its historical value); only the `nonneg_params`
+    /// re-interpretation supplies a seed, and only for a parameter proven
+    /// non-negative at every visible call site.
+    fn param_range(&self, id: ParamId) -> Interval {
+        self.param_ranges
+            .get(&id)
+            .copied()
+            .unwrap_or(Interval::top())
     }
 
     /// The loop-widening threshold ladder for this function: the `C-1` /
@@ -113,6 +135,7 @@ impl RangeCtx {
             buf_counts,
             local_ranges: HashMap::new(),
             widen_thresholds: Vec::new(),
+            param_ranges: HashMap::new(),
             nonneg: RefCell::new(HashMap::new()),
         }
     }
@@ -129,6 +152,7 @@ impl RangeCtx {
             buf_counts: HashMap::new(),
             local_ranges,
             widen_thresholds: Vec::new(),
+            param_ranges: HashMap::new(),
             nonneg: RefCell::new(HashMap::new()),
         }
     }
@@ -150,29 +174,63 @@ pub(crate) fn run(program: &mut HirProgram) {
         if f.is_async || f.carried_body {
             continue;
         }
-        let buf_counts: HashMap<LocalId, u64> = f
-            .locals
-            .iter()
-            .filter_map(|l| l.static_buf_count.map(|n| (l.id, n)))
-            .collect();
-        let local_ranges: HashMap<LocalId, Interval> = f
-            .locals
-            .iter()
-            .filter_map(|l| tyrange::int_type_range(&l.ty).map(|iv| (l.id, iv)))
-            .collect();
-        let poisoned = collect_poisoned(&f.body);
-        let widen_thresholds = collect_widen_thresholds(&f.body);
-        let ctx = RangeCtx {
-            poisoned,
-            buf_counts,
-            local_ranges,
-            widen_thresholds,
-            nonneg: RefCell::new(HashMap::new()),
-        };
-        let _ = interp::exec_block(&ctx, &mut f.body, env::Env::new(), true);
-        nonneg_all.extend(ctx.nonneg.into_inner());
+        // The intraprocedural pass seeds no parameter: a `Param` read is ⊤,
+        // so nothing is proven from a parameter's value. `nonneg_params`
+        // supplies the interprocedural seeds in a later re-interpretation.
+        nonneg_all.extend(interpret_function(f, HashMap::new()));
     }
     program.nonneg_values = nonneg_all;
+}
+
+/// Re-interpret a single stamped function with `param_seeds` initialising its
+/// parameter reads, returning the additional non-negativity marks its body
+/// proves. Skips the bodies [`run`] skips (async frame / carried generic body):
+/// an async frame is a coroutine machine whose parameter is the frame pointer,
+/// and a carried body already froze its decisions at stdlib-build time. Called
+/// by [`super::nonneg_params`] once the interprocedural seed of a fully-visible
+/// free function is known; the caller unions the marks into
+/// [`HirProgram::nonneg_values`].
+pub(crate) fn interpret_with_param_seeds(
+    f: &mut HirFunction,
+    param_seeds: HashMap<ParamId, Interval>,
+) -> HashMap<HirNodeId, Interval> {
+    if f.is_async || f.carried_body {
+        return HashMap::new();
+    }
+    interpret_function(f, param_seeds)
+}
+
+/// Interpret one function body to the range fixpoint under `param_ranges`
+/// (empty for the intraprocedural pass), stamping `BoundsCheckPolicy::Elided`
+/// on its provably-in-bounds indices and returning the `HirNodeId → Interval`
+/// non-negativity marks recorded at the positions codegen reads (a `Call`
+/// argument, a `Div` / `Mod` operand).
+fn interpret_function(
+    f: &mut HirFunction,
+    param_ranges: HashMap<ParamId, Interval>,
+) -> HashMap<HirNodeId, Interval> {
+    let buf_counts: HashMap<LocalId, u64> = f
+        .locals
+        .iter()
+        .filter_map(|l| l.static_buf_count.map(|n| (l.id, n)))
+        .collect();
+    let local_ranges: HashMap<LocalId, Interval> = f
+        .locals
+        .iter()
+        .filter_map(|l| tyrange::int_type_range(&l.ty).map(|iv| (l.id, iv)))
+        .collect();
+    let poisoned = collect_poisoned(&f.body);
+    let widen_thresholds = collect_widen_thresholds(&f.body);
+    let ctx = RangeCtx {
+        poisoned,
+        buf_counts,
+        local_ranges,
+        widen_thresholds,
+        param_ranges,
+        nonneg: RefCell::new(HashMap::new()),
+    };
+    let _ = interp::exec_block(&ctx, &mut f.body, env::Env::new(), true);
+    ctx.nonneg.into_inner()
 }
 
 /// The set of locals whose address is taken anywhere in `body`. A `&local`

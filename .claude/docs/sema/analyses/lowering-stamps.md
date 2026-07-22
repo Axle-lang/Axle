@@ -485,6 +485,55 @@ are invoked through direct paths outside the call lowerer); a function in
 `address_taken` stays `ccc` on both sides. An empty set (un-run pass)
 keeps every function `ccc` — correct, merely unoptimised.
 
+## `nonneg_params`
+
+Interprocedural extension of `range`'s `HirProgram::nonneg_values` stamp
+(`HashMap<HirNodeId, Interval>`). `range` analyses each function in
+isolation, so a helper's parameter reads as ⊤ and every internal `/` /
+`%` whose non-negativity flows *through the parameter* stays signed
+(`sdiv` / `srem`, and the sign-correcting power-of-two `/2` sequence
+`ashr ..., 63; lshr ..., 63; add; ashr ..., 1`). `nonneg_params` seeds a
+fully-visible free function's integer parameters with the join of their
+proven call-site argument intervals, then re-runs the `range`
+interpretation on the callee body — proving the internal operands
+non-negative, so codegen's `ops::arith` picks `udiv` / `urem` (and the
+bare `lshr` for a `/2`), exactly as for an intraprocedural non-negative
+operand. Runs last, after `range` (which fills the call-argument
+intervals it reads) and `address_taken` (its visibility witness).
+
+| Stamps onto | Field | Effect |
+|---|---|---|
+| a callee's internal `Div` / `Mod` operand nodes | added `HirNodeId → Interval` entries in `HirProgram::nonneg_values` | codegen picks `udiv` / `urem` / `lshr` |
+
+**Soundness.** The default is "parameter not seeded" → signed lowering
+stays → always correct; a wrong seed is a silent miscompile (`udiv` on a
+negative). A parameter is seeded ONLY on proof that no caller can pass a
+negative:
+
+- the function is a plain **free** function (call args map 1:1 to
+  params), non-native, not `main`, no `@link_name`, not a generic
+  template / carried / async body;
+- it is **not** `address_taken` — that set captures every non-direct-call
+  reference (vtable slot, `spawn` thunk, async resume, function value), so
+  its absence proves the only references are the enumerated direct
+  `Call(Function)` sites;
+- the compilation is a final binary carrying a `main` entry (so every
+  other user function has LLVM-internal linkage — no separately-compiled
+  unit can call it) and is not the stdlib blob.
+
+The seed is the **join of the callers' proven `nonneg_values` intervals**
+(a sound over-approximation of each argument's runtime value) or a
+non-negative literal; a single unproven site drops the whole parameter.
+Non-negativity is never inferred from an argument's *shape* — `a * a` is
+not treated as non-negative (it wraps negative for large `a`); its
+non-negativity, when real, arrives through `range`'s interval on the
+argument, which actually bounds `a`. Scope is signedness only
+(`sdiv`↔`udiv`, the signed `/2` sequence ↔ `lshr`) — value-equivalent on
+non-negative operands; the divide-by-zero guard is untouched (`>= 0` does
+not imply `!= 0`). No `AnalysesRun` bit — an un-run pass keeps the signed
+form, like `range` / `div_guard`. Single tour (pessimistic start, seed
+only on proof), so recursion / mutual calls are handled soundly.
+
 ## See also
 
 - [`value-range.md`](value-range.md) — the guard-elision siblings

@@ -14,7 +14,7 @@
 
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, receiver_static_len, Env};
 use crate::hir_analyses::range::interp::exec_block;
-use crate::hir_analyses::range::tyrange::{fit_or_top, int_type_range};
+use crate::hir_analyses::range::tyrange::{fit_or_top, int_type_range, nonneg_div_bound};
 use crate::hir_analyses::range::RangeCtx;
 use axle_hir::{
     ArithOp, BitOp, BoundsCheckPolicy, CastKind, CompoundOp, HirExpr, HirExprKind, HirLValue,
@@ -34,6 +34,8 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
     match &mut expr.kind {
         HirExprKind::IntLiteral(n) => Interval::constant(*n as i128),
         HirExprKind::Local(id) => env_get(env, ctx, *id),
+        // A parameter read carries its `nonneg_params` seed (see `param_range`).
+        HirExprKind::Param(id) => ctx.param_range(*id),
 
         HirExprKind::Index(i) => {
             eval(ctx, env, &mut i.receiver, stamp);
@@ -49,8 +51,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             let r = eval(ctx, env, &mut b.rhs, stamp);
             // Both operands of a `Div`/`Mod` proven `>= 0` ⇒ codegen may pick
             // `udiv`/`urem` (shorter than the signed magic sequence). Needs
-            // *both* non-negative for value-equivalence: `seed % 100000` fires
-            // (literal divisor), `seed % size64` does not (divisor unproven).
+            // *both* non-negative for value-equivalence.
             if stamp
                 && matches!(b.op, ArithOp::Div | ArithOp::Mod)
                 && l.is_nonneg()
@@ -71,7 +72,9 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
                 // literal (tighter `[0, |d|-1]`) or a variable like `size64`
                 // (`[0, hi_x]`, the fact that unlocks the LCG read loop).
                 ArithOp::Mod => l.rem_by(r),
-                ArithOp::Div => Interval::top(),
+                // `x / d`, both operands `>= 0` ⇒ `>= 0` (see `nonneg_div_bound`):
+                // closes the domain under non-negativity for `(x + n/x) / 2`.
+                ArithOp::Div => nonneg_div_bound(l, r),
             }
         }
 
@@ -397,7 +400,6 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         | HirExprKind::CharLiteral(_)
         | HirExprKind::StringLiteral(_)
         | HirExprKind::NullLiteral
-        | HirExprKind::Param(_)
         | HirExprKind::Global(_)
         | HirExprKind::SelfExpr
         | HirExprKind::ScopedPath { .. }

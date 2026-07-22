@@ -12,6 +12,73 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Breaking
+- **`new shared T()` out-of-memory now aborts the process** instead of raising a
+  catchable `IllegalStateException` — the same policy as `Box::new` / `Rc::new`
+  and the arena / heap allocator tiers. A `try`/`catch` can no longer recover a
+  `new shared` allocation failure; every other exception, including a throwing
+  constructor, stays fully catchable. Only the allocation-failure path changed —
+  and that is what lets the allocation inline (see **Changed**).
+
+### Changed
+- **Integer division by a non-negative helper parameter now lowers unsigned.**
+  When a function's integer parameter is proven `>= 0` at every call site, its
+  internal `/` and `%` (and the constant `/2`, `/4`, … power-of-two divides)
+  emit the shorter unsigned form — a bare shift instead of the signed
+  sign-correction sequence, and `udiv`/`urem` with a lighter guard — value-
+  equivalent because the operands are non-negative. A Newton integer-square-root
+  kernel (Project-Euler #9) drops ~32% at `-O0` (143→97 ms) and ~26% at `-O3`
+  (142→104 ms); the loop-carried `/2` that previously stayed signed even at `-O3`
+  is now a single shift. The divide-by-zero guard is unchanged (`>= 0` does not
+  imply `!= 0`), and a parameter that any call site could pass negative keeps the
+  signed lowering.
+- **`Shared<T>` allocation churn is ~4× cheaper.** The reference-counted heap
+  now recycles freed blocks through a thread-local, size-classed free-list
+  instead of returning each one to the system allocator: a loop that allocates a
+  `shared` object per iteration and drops the previous pays the allocator once to
+  warm a size class, then reuses the same storage with an unlocked free-list
+  pop/push. A refcount micro-benchmark drops from ~96 ms to ~22 ms with no change
+  in peak memory. Correctness is unchanged — over-large objects and full classes
+  fall straight through to the system allocator, and a cross-thread free is
+  recycled safely on the freeing thread.
+- **`new shared` allocation now inlines.** With out-of-memory aborting (see
+  **Breaking**), the allocation no longer calls into the exception runtime, so it
+  folds into the caller as a self-contained leaf with no per-allocation
+  out-of-line call and no post-allocation exception poll. On its own this drops a
+  refcount micro-benchmark from 84 ms to 66 ms (before the free-list cache above).
+- **Monomorphic classes carry no RTTI header.** A class whose runtime type tag is
+  never read — no base, no subclass, no trait, never an `is` / trait-dispatch
+  receiver — drops its leading `__type_id` word, so a `{ tag, value }` leaf
+  becomes `{ value }`. The arena fast path now bump-aligns to each object's own
+  alignment instead of a blanket 16 bytes, so the halved leaf packs at its
+  natural stride — roughly halving that tier's memory traffic. Stdlib class
+  layouts are unaffected (frozen for cross-crate agreement).
+- **A `Shared<T>` drop skips the weak-count bookkeeping when the whole program
+  creates no `Weak<T>`.** With no `downgrade` anywhere the weak count is always 1,
+  so the last strong drop frees the block directly instead of paying an atomic
+  weak decrement plus an acquire fence.
+- **Borrow read-through constructor arguments are stack-resident.** A `new C(tmp)`
+  argument the constructor only reads (storing no reference) is a frame-local
+  temporary; it now lands on the stack — where SROA dissolves it to registers —
+  instead of the arena. `arena_micro` drops from ~80 ms to ~0 ms at `-O3`, the
+  allocations eliding entirely, matching C++ / Rust.
+
+### Fixed
+- **Refcounted programs miscompiled at `-O2`.** `axle_shared_alloc` returns a
+  pointer 16 bytes into its allocation (past the refcount header), yet carried
+  allocator attributes (`allocsize` / `allockind`) that assert the returned
+  pointer *is* the allocation base. LLVM's `-O2` allocator passes then treated the
+  block as an eliminable object, dropped the constructor's initialising stores as
+  unobserved, and read uninitialised memory — a miscompile of essentially every
+  refcounted program at `-O ≥ 2` (`-O0` / `-O1` were unaffected). The
+  allocator-model attributes are removed; `malloc` / `huge_alloc`, which do return
+  the block base, keep them.
+- **Corrected the `memory()` attribute encoding** so a read-only function is no
+  longer told it may ignore globals. The four attribute locations were packed into
+  three, silently emitting "does not read globals" on read-only natives — a latent
+  `-O2` / `-O3` reordering miscompile the instant a mutable global or reachable
+  module state exists. Not reachable in current sources; fixed pre-emptively.
+
 ## [0.6.7] - 2026-07-21
 
 A performance-and-correctness release. The async I/O runtime is rebuilt around a

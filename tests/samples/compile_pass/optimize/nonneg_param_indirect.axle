@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// Address-taken functions are never seeded. `shifted` is materialised as a
+// first-class function value (`let f = shifted;`) and called indirectly, so it
+// sits in `HirProgram::address_taken`. An indirect caller is invisible to the
+// call-site enumeration, so `nonneg_params` must not seed `shifted`'s parameter
+// even though the one direct-looking use passes a non-negative literal — an
+// invisible caller could pass a negative.
+//
+// The program exercises the value-equivalent path (all arguments here happen to
+// be non-negative) purely to confirm the guard does not break a correct
+// program; the *soundness* of the exclusion is pinned by the unit test
+// `test_compute_param_seeds_address_taken_function_is_not_seeded`.
+fn shifted(v : i64) : i64 {
+    return v / 2 + v / 4;
+}
+
+fn apply(f : (i64) => i64, x : i64) : i64 {
+    return f(x);
+}
+
+fn main() : i32 {
+    // `shifted` flows into a fat function pointer → address-taken.
+    let g : (i64) => i64 = shifted;
+    if (g(24) != 18) {
+        return 1;
+    }
+    if (apply(shifted, 100) != 75) {
+        return 2;
+    }
+    return 0;
+}
