@@ -25,6 +25,12 @@ pub const LL_SHARED_ALLOC: &str = "shared.alloc";
 /// Distinct from [`LL_ARENA_CUR_LOAD`] (the bump prologue's own load)
 /// so the two sites stay tellable apart in a dumped module.
 pub const LL_ARENA_MARK_CUR_LOAD: &str = "arena.mark.cur";
+/// The entry `alloca` holding the bump cursor (mem2reg-promoted); the fast
+/// path bumps it instead of the `@axle_arena_cursor` thread-local.
+pub const LL_ARENA_CURSOR_SLOT: &str = "arena.cursor.slot";
+/// Cold scratch alloca for `axle_arena_alloc_slow`'s cursor out-param, copied
+/// into the slot with a plain store so the slot's address never escapes.
+pub const LL_ARENA_SLOW_CUR: &str = "arena.slow.cur";
 /// The inlined mark pack `(chunks<<48)|(bigs<<32)|(cursor&0xFFFFFFFF)` result.
 pub const LL_ARENA_MARK_PACK: &str = "arena.mark.pack";
 pub const LL_ARENA_RESET_TO_MARK_CALL: &str = "arena.reset.to.mark";

@@ -150,6 +150,10 @@ pub(in crate::hir_builder) fn synthesize(
         }
     };
     let type_id = ctx.program.push_type(type_def);
+    // Record every stdlib class: its layout is frozen in the embedded
+    // `stdlib.bc`, so a per-program layout optimisation must leave it
+    // untouched (see `HirProgram::stdlib_classes`).
+    ctx.program.stdlib_classes.insert(type_id);
     ctx.naming.ids.insert_type(class_name.to_string(), type_id);
     // A heap-lowered throwable stores the exception ref into the
     // catch-variable alloca (vs. a native `i64` handle class). `is_exception_heap`

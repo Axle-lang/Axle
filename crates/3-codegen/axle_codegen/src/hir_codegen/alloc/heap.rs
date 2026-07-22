@@ -23,7 +23,7 @@
 //! [`stdlib_handle_new`].
 
 use super::ProgramCodegen;
-use super::{arena_inline, exceptions};
+use super::{arena_alloc, exceptions};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::args;
 use crate::labels;
@@ -175,7 +175,12 @@ fn emit_arena_alloc<'ctx, 'hir>(
     st: StructType<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let size_i64 = struct_size_i64(cg, st)?;
-    arena_inline::emit_arena_alloc(cg, size_i64)
+    // Bump-align to the object's own ABI alignment, not a blanket 16: a
+    // `{ i64 }` leaf packs at 8-byte stride, halving the arena's memory
+    // traffic. `arena_inline` clamps to `ARENA_ALIGN`, the maximum the
+    // chunk base guarantees.
+    let align = cg.abi_layout().abi_alignment(&st.as_basic_type_enum());
+    arena_alloc::emit_arena_alloc(cg, size_i64, align)
 }
 
 /// `call ptr @axle_shared_alloc(i64 sizeof(T))` — refcount header

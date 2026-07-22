@@ -10,6 +10,7 @@
 use super::ProgramCodegen;
 use super::{allocation, args, builtins, exceptions};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::alloc::arena_inline;
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::labels::{LL_CALL, LL_FNVAL_CODE, LL_FNVAL_ENV};
 use axle_codegen_kernel::expect_struct;
@@ -155,6 +156,10 @@ fn lower_llvm_call<'ctx, 'hir>(
     expr_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let lowered = args::lower_args(cg, args)?;
+    // The callee marks `@axle_arena_cursor` at its entry; the fast path bumps a
+    // local slot, so flush it to the global first or the callee would allocate
+    // over this frame's live arena objects. No-op outside an arena scope.
+    arena_inline::sync_arena_cursor(cg)?;
     let site = cg.ir().call(fn_val, &lowered, LL_CALL)?;
     // Stamp the LLVM `tail` qualifier on call sites sema proved
     // are eligible (tail-position Return + by-value-scalar args).

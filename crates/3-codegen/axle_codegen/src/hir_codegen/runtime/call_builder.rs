@@ -21,6 +21,7 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::alloc::arena_inline;
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::optimization::intrinsics::assume;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
@@ -139,6 +140,10 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
             RuntimeReturn::Basic(b) => b.fn_type(&arg_tys, false),
         };
         let fn_val: FunctionValue<'ctx> = cg.declare_runtime_fn(symbol, fn_ty)?;
+        // A runtime call may run a user callback (comparator, spawn thunk) that
+        // allocates arena and marks `@axle_arena_cursor`; flush the local bump
+        // slot to the global first. No-op outside an arena scope.
+        arena_inline::sync_arena_cursor(cg)?;
         let site = cg.ir().call(fn_val, &arg_vals, label)?;
         Ok(llvm_helpers::call_site_basic(site))
     }

@@ -98,6 +98,15 @@ pub struct HirProgram {
     /// can't accidentally smuggle a non-handle TypeId into the
     /// set and break the i32-vs-pointer ABI.
     pub stdlib_handle_classes: std::collections::HashSet<TypeId>,
+    /// Every class `TypeId` synthesised from stdlib metadata (handle,
+    /// value, or namespace). Their ctor/method bodies are compiled once
+    /// into the embedded `stdlib.bc` with a **frozen** struct layout, so
+    /// codegen must reproduce that exact layout in the user unit — a
+    /// per-program layout optimisation (e.g. `tagless_classes`) would
+    /// diverge from the baked offsets and misread fields across the crate
+    /// boundary. `rtti_layout` reads this to keep every stdlib class's
+    /// RTTI header. Populated by `axle_sema::hir_builder::stdlib_class`.
+    pub stdlib_classes: std::collections::HashSet<TypeId>,
     /// Per handle class (a member of [`Self::stdlib_handle_classes`]) →
     /// the [`FunctionId`] of its native `close` teardown, when it declares
     /// one. Populated by `axle_sema::stdlib_class::synthesize`. Read by
@@ -276,6 +285,18 @@ pub struct HirProgram {
     /// `hir_analyses::trait_impl_closure`, run after `trait_box_synth`.
     pub trait_impl_closure: std::collections::HashMap<TypeId, Vec<TypeId>>,
 
+    /// Classes proven **monomorphic** — never observed through their
+    /// runtime `__type_id` tag (no base, no subclass, no trait, never the
+    /// receiver of an `is` check or trait dispatch). Codegen drops the
+    /// leading RTTI header slot for these, halving the width of a small
+    /// leaf object (e.g. a `{ i32 tag, i64 value }` `Node` becomes
+    /// `{ i64 value }`) and eliding its dead tag store. Stored as the
+    /// **negative** set so the default (empty, analysis un-run) keeps the
+    /// header on every class — the safe, current behaviour. Sole writer:
+    /// sema's `hir_analyses::rtti_layout`; read only through
+    /// `ProgramCodegen::class_has_rtti_header`.
+    pub tagless_classes: std::collections::HashSet<TypeId>,
+
     /// For each class `TypeId`, whether a fresh allocation of it needs
     /// a pre-ctor `memset(self, 0)`. `true` (the conservative value,
     /// also returned for any absent key) when the type has no
@@ -328,6 +349,14 @@ pub struct HirProgram {
     /// set or caught, else E0005 (no unchecked exemption). On for user
     /// code, off for the stdlib (lenient: only checked families).
     pub strict_error_model: bool,
+
+    /// `true` while compiling the stdlib itself into the embedded
+    /// `stdlib.bc` (the module carries the `is_stdlib_module` flag). The
+    /// stdlib's class layouts are frozen by this build and reproduced by
+    /// every user compilation, so a per-program layout optimisation
+    /// (`rtti_layout`) must be a no-op here — otherwise `stdlib.bc` and the
+    /// user unit would disagree on a shared class's field offsets.
+    pub is_stdlib_build: bool,
 
     /// Trait `impl Self` method bodies lowered to free functions, one per
     /// branch of a single-method trait. Method-call resolution reads it to

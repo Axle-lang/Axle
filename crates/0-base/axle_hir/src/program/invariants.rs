@@ -133,6 +133,7 @@ impl HirProgram {
             r.trait_impl_closure,
             "analysis::trait_impl_closure did not run"
         );
+        assert!(r.rtti_layout, "analysis::rtti_layout did not run");
         assert!(r.template_body, "analysis::template_body did not run");
         assert!(
             r.intrinsic_lowering,

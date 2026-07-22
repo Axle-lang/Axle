@@ -259,6 +259,17 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             requires = &["trait_box_synth"],
             flips = trait_impl_closure
         ),
+        // Per-class "may drop the `__type_id` RTTI header" set. Reads the
+        // finalised trait dispatch tables (`trait_vtables` implementers +
+        // `trait_impl_closure` boxes) to keep every tag-read class, so it
+        // must run after `trait_impl_closure`. Stores the negative set, so
+        // an un-run pass keeps every header (safe default).
+        analysis!(
+            "rtti_layout",
+            rtti_layout::run,
+            requires = &["trait_impl_closure"],
+            flips = rtti_layout
+        ),
         // Per-fn "is a generic-template body" stamp.
         analysis!("template_body", template_body::run, flips = template_body),
         // Loop bounds-check hoisting — replaces a counted loop's per-iteration
@@ -329,6 +340,7 @@ mod tests {
         "thread_locality",
         "trait_box_synth",
         "trait_impl_closure",
+        "rtti_layout",
         "template_body",
         "loop_bounds_hoist",
         "intrinsic_lowering",
