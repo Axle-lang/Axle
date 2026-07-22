@@ -1,18 +1,27 @@
 // EXPECTED_EXIT: 0
-// Shared<Node> refcount microbench — per-call alloc + alias + drop.
+// Shared<Node> refcount microbench — a REAL per-iteration retain/release
+// the optimiser cannot elide, so it measures the refcount + allocator,
+// not dead-code removal.
 //
-// `Node`'s `Shared<Node>` handle never crosses a `spawn` anywhere in this
-// program, so `axle_sema::hir_analyses::thread_locality` proves the class
-// thread-local: every `RefcountInc` / `RefcountDec` on it lowers to a plain
-// load/add-or-sub/store instead of an `atomicrmw`, and the last-strong-drop
-// skips the `fence(Acquire)` (see `.claude/docs/memory/tiers/shared-refcount.md`).
+// Each iteration allocates a fresh `shared Node`, aliases it once
+// (a retain — strong 1→2), reads both the alias and the outer-scope
+// `prev` handle the PREVIOUS iteration published, then hands the new node
+// to `prev`. That reassignment releases the previous node (its last strong
+// drop → free) and the intra-iteration alias drops at scope exit (a second
+// release). The cross-iteration `prev` is the whole point: the handle
+// escapes the loop body — a step later its value is still observed — so
+// sema cannot stack-promote the node and elide its refcount, exactly as
+// the C++ / Rust siblings cannot elide `new`/`Rc::new` whose address is
+// observed a step later.
 //
-// The C++ and Rust siblings match that shape: C++ hand-rolls a small
-// intrusive, non-atomic smart pointer (a plain `int` count, `++` / `--`,
-// no atomics), and Rust uses `Rc<T>`, its own non-atomic shared pointer.
-// All three therefore measure the identical thing — non-atomic refcount
-// churn under alloc + alias + drop — rather than a non-atomic-vs-atomic
-// mismatch.
+// `Node`'s `Shared<Node>` never crosses a `spawn`, so
+// `axle_sema::hir_analyses::thread_locality` proves the class thread-local:
+// every retain / release lowers to a plain load/add-or-sub/store instead of
+// an `atomicrmw`, and the last-strong drop skips the `fence(Acquire)`
+// (see `.claude/docs/memory/tiers/shared-refcount.md`). The C++ sibling
+// hand-rolls a non-atomic intrusive count and Rust uses `Rc<T>`, its own
+// non-atomic shared pointer, so all three measure the identical thing:
+// non-atomic retain/release churn under a genuine per-step allocation.
 use std::system::process::argc;
 
 class Node {
@@ -23,26 +32,26 @@ class Node {
     }
 }
 
-// Allocate a fresh `Shared<Node>`, alias it once (RefcountInc), read the
-// value back through the alias, and let both handles drop at scope exit
-// (two RefcountDec — the second one the last-strong drop).
-fn one_step(seed : i64, acc : i64) : i64 {
-    let n = new shared Node(seed);
-    let alias = n;
-    let v = alias.value;
-    return acc + v;
+// Per-iteration alloc + retain + release, with the node aliased one step
+// forward through `prev` so it is a real (non-elidable) shared allocation.
+fn run(n : i64) : i64 {
+    let prev = new shared Node(0);
+    let acc : i64 = 0;
+    let i : i64 = 1;
+    let state : i64 = 88172645463325252;
+    while (i <= n) {
+        state = state * 6364136223846793005 + 1442695040888963407;
+        let cur = new shared Node(state);
+        let alias = cur;
+        acc = acc + prev.value + alias.value;
+        prev = cur;
+        i = i + 1;
+    }
+    return acc;
 }
 
 fn main() : i32 {
     let n : i64 = 5000000 + (argc() as i64);
-    let total : i64 = 0;
-    let i : i64 = 0;
-    let state : i64 = 88172645463325252;
-    while (i < n) {
-        state = state * 6364136223846793005 + 1442695040888963407;
-        total = one_step(state, total);
-        i = i + 1;
-    }
-    Console::println(total);
+    Console::println(run(n));
     return 0;
 }

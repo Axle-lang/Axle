@@ -206,6 +206,7 @@ impl<'a> SemaPipeline<'a> {
         // opt-in can still force it on (used by focused tests).
         self.ctx.program.strict_error_model =
             self.ctx.strict_error_model || !self.ctx.is_stdlib_module;
+        self.ctx.program.is_stdlib_build = self.ctx.is_stdlib_module;
         self.run_blocking_checks();
         // FFI-string ownership MUST run before async lowering: it matches
         // `let x : String = <native call>`, but lowering rewrites that into a

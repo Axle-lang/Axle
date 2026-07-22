@@ -208,6 +208,16 @@ pub(crate) struct BindingState<'ctx> {
     /// carries it. Emitting it in the entry block is what makes it
     /// dominate every exit, so no stack slot is needed.
     pub(crate) current_fn_arena_mark: Option<IntValue<'ctx>>,
+    /// Entry-block `alloca` holding the arena bump **cursor** for this
+    /// function's arena scope. The fast path bumps this slot instead of the
+    /// `@axle_arena_cursor` thread-local, and the slow path
+    /// (`axle_arena_alloc_slow`) writes it too, so `mem2reg` promotes the
+    /// cursor to a register / φ across the whole loop and no thread-local
+    /// store/reload lands on the hot path. The global is refreshed from the
+    /// slot only where another frame observes it — before a call
+    /// (`ProgramCodegen::sync_arena_cursor`) and at the scope-exit rewind.
+    /// `None` until the mark creates it.
+    pub(crate) arena_cursor_slot: Option<PointerValue<'ctx>>,
     /// `true` while the program-entry function is being lowered.
     /// Sourced from the HIR (`name == fn_name::MAIN`) at `emit_body`
     /// entry so the unwind terminator doesn't depend on LLVM-side

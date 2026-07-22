@@ -1,9 +1,9 @@
 //! The hidden `__type_id : i32` RTTI slot of a class struct.
 //!
-//! A class's tag placement follows its **dispatch mechanism**, giving two
-//! layout families:
+//! A class's tag placement follows its **dispatch mechanism**, giving
+//! three layout families:
 //!
-//! * **Normal class** — dispatched polymorphically by its runtime tag
+//! * **Polymorphic normal class** — dispatched by its runtime tag
 //!   (`x is T`, trait calls). The tag is the **leading** header field
 //!   at index 0, a position every such class shares regardless of field
 //!   count, so a receiver of unknown concrete class (trait-typed or
@@ -15,6 +15,12 @@
 //!   type_id@8 }` ABI (`axle_runtime::exception::native_throw`). Its tag
 //!   stays **trailing**, one past the user fields, so `message` keeps
 //!   offset 0 and the layout mirrors the runtime struct exactly.
+//! * **Monomorphic class** (`HirProgram::tagless_classes`, stamped by
+//!   sema's `hir_analyses::rtti_layout`) — proven never observed through
+//!   its tag: no base, no subclass, no trait, never an `is`/dispatch
+//!   receiver, and not a frozen-layout stdlib class. It carries **no**
+//!   slot at all, so `class_carries_tag` is false and its allocation
+//!   skips the stamp; fields map 1:1.
 //!
 //! This module is the single owner of **where** the slot lives and **how**
 //! user fields shift around it, so the write sites
@@ -36,11 +42,25 @@ pub(in crate::hir_codegen) const CLASS_HEADER_SLOTS: u32 = 1;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `true` iff `ty` is a class that carries the leading `__type_id`
-    /// RTTI header (index 0). Normal classes do; throwable classes keep
-    /// the trailing-tag runtime ABI and structs/enums carry no tag, so
-    /// both return `false`.
+    /// RTTI header (index 0). A normal, polymorphically-observed class
+    /// does; throwable classes keep the trailing-tag runtime ABI,
+    /// structs/enums carry no tag, and a class sema proved monomorphic
+    /// (`tagless_classes`) drops the header entirely — all return `false`.
     pub(in crate::hir_codegen) fn class_has_rtti_header(&self, ty: TypeId) -> bool {
-        self.class_def(ty).is_some() && !self.hir.class_is_throwable(ty)
+        self.class_def(ty).is_some()
+            && !self.hir.class_is_throwable(ty)
+            && !self.hir.tagless_classes.contains(&ty)
+    }
+
+    /// `true` iff `ty`'s layout reserves a `__type_id` slot at all —
+    /// leading for a polymorphic normal class, trailing for a throwable
+    /// class. A monomorphic class carries none, so its allocation must
+    /// **not** stamp a tag. The single gate the write sites
+    /// (`alloc::heap`, `concurrency::thunk`) share so a stamp never GEPs
+    /// a slot the layout omitted.
+    pub(in crate::hir_codegen) fn class_carries_tag(&self, ty: TypeId) -> bool {
+        self.class_has_rtti_header(ty)
+            || (self.class_def(ty).is_some() && self.hir.class_is_throwable(ty))
     }
 
     /// Number of user fields on `ty`, or 0 if it is not a class. Used to
@@ -68,9 +88,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Physical LLVM field index for a user field's logical (source)
     /// index on `ty`. A header class prepends the `__type_id` tag, so its
     /// fields shift by [`CLASS_HEADER_SLOTS`]; throwable classes (trailing
-    /// tag) and structs map 1:1. The single translation point between the
-    /// source-level field order sema stamps on `HirFieldExpr.index` and
-    /// the LLVM struct layout.
+    /// tag), monomorphic classes (no tag), and structs map 1:1. The single
+    /// translation point between the source-level field order sema stamps
+    /// on `HirFieldExpr.index` and the LLVM struct layout.
     pub(in crate::hir_codegen) fn phys_field_index(&self, ty: TypeId, logical: u32) -> u32 {
         if self.class_has_rtti_header(ty) {
             logical + CLASS_HEADER_SLOTS
@@ -102,6 +122,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         ptr: PointerValue<'ctx>,
         ty: TypeId,
     ) -> Result<(), CodegenError> {
+        // A monomorphic class reserves no tag slot; stamping one would GEP
+        // past its fields. The layout owns the decision — skip the write
+        // to match it.
+        if !self.class_carries_tag(ty) {
+            return Ok(());
+        }
         let tag_ptr = self.tag_slot_ptr(st, ptr, ty)?;
         let i32_ty = self.context.i32_type();
         self.ir()

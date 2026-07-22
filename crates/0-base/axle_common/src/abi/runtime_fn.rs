@@ -266,6 +266,14 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
+    RuntimeFnDef {
+        // Weak-free direct dealloc: same `void(ptr)` ABI as SHARED_FREE
+        // (size recovered from the header), minus the weak decrement.
+        axle_name: fn_name::SHARED_DEALLOC,
+        llvm_symbol: symbol::SHARED_DEALLOC,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
     // --- FFI string ownership ---
     RuntimeFnDef {
         axle_name: fn_name::STRING_FREE,

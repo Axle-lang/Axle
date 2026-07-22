@@ -23,7 +23,7 @@
 //! [`stdlib_handle_new`].
 
 use super::ProgramCodegen;
-use super::{arena_inline, exceptions};
+use super::{arena_alloc, exceptions};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::args;
 use crate::labels;
@@ -121,16 +121,11 @@ fn lower_alloc<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let st = cg.resolve_struct_type(ty)?;
     let ptr = allocate_storage(cg, kind, st)?;
-    // `axle_shared_alloc` surfaces OOM as a catchable Axle exception and
-    // returns null; poll for it before zero-init / ctor dereference the
-    // slot, so the exception propagates (or is caught) instead of a
-    // null write. The other tiers either abort the process (libc malloc
-    // returns null but raises nothing here) or cannot fail (alloca /
-    // arena bump), so only the shared tier needs the poll. On the
-    // success path no exception is pending and the check folds away.
-    if matches!(kind, AllocKind::Shared) {
-        exceptions::emit_post_call_unwind_check(cg, Some(unwind_id))?;
-    }
+    // No post-alloc OOM poll on any tier: `axle_shared_alloc` aborts on
+    // out-of-memory (`handle_alloc_error`, like `Box`/`Rc` and the arena
+    // big-alloc path), so the allocation can no longer throw — which also
+    // lets it fold in and inline as a native-IR leaf. A throwing *ctor* is
+    // still polled after `invoke_ctor` below.
     if needs_zero_init(cg, ty) {
         cg.emit_memset_zero(ptr, st)?;
     }
@@ -175,7 +170,12 @@ fn emit_arena_alloc<'ctx, 'hir>(
     st: StructType<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let size_i64 = struct_size_i64(cg, st)?;
-    arena_inline::emit_arena_alloc(cg, size_i64)
+    // Bump-align to the object's own ABI alignment, not a blanket 16: a
+    // `{ i64 }` leaf packs at 8-byte stride, halving the arena's memory
+    // traffic. `arena_inline` clamps to `ARENA_ALIGN`, the maximum the
+    // chunk base guarantees.
+    let align = cg.abi_layout().abi_alignment(&st.as_basic_type_enum());
+    arena_alloc::emit_arena_alloc(cg, size_i64, align)
 }
 
 /// `call ptr @axle_shared_alloc(i64 sizeof(T))` — refcount header

@@ -178,6 +178,128 @@ fn call_arg_to_borrowed_param_promotes_to_stack() {
     );
 }
 
+/// Build `fn f() { new Pair(new Wrap()); }` where `Pair`'s constructor
+/// takes its `Wrap` argument with ownership `arg_own`. `Pair` is registered
+/// as a class + its constructor as a `HirFunction` so `ctor_retains_arg`
+/// (via `OwnershipFacts::ctor_ownership`) sees the param ownership.
+fn pair_wrap_prog(arg_own: axle_common::OwnershipKind) -> HirProgram {
+    use axle_common::OwnershipKind;
+    use axle_hir::{HirFunctionKind, HirParameter, HirTypeDef, ParamId};
+    let empty_class = |name: &str, methods: Vec<FunctionId>| HirTypeDef::Class {
+        name: name.into(),
+        base: None,
+        traits: vec![],
+        fields: vec![],
+        methods,
+        type_params: vec![],
+        type_args: vec![],
+        template_id: None,
+        span: sp(),
+    };
+    let mut prog = HirProgram::new();
+    let wrap = prog.push_type(empty_class("Wrap", vec![]));
+    let pair = prog.push_type(empty_class("Pair", vec![FunctionId::new(1)]));
+
+    // `fn f()` — the allocation site: `new Pair(new Wrap())` as a stmt-expr.
+    let inner = heap_node(2, wrap);
+    let outer = HirExpr::new(
+        HirNodeId::new(3),
+        sp(),
+        HirType::HeapOwned(Box::new(HirType::User(pair))),
+        HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+            ty: pair,
+            args: vec![inner],
+            strategy: axle_hir::HirAllocStrategy::default(),
+        }),
+    );
+    let body = HirBlock::new(
+        vec![HirStmt::new(HirStmtKind::Expression(outer), sp())],
+        sp(),
+    );
+    prog.push_function(HirFunction {
+        kind: HirFunctionKind::Free,
+        id: FunctionId::new(0),
+        name: "f".into(),
+        body,
+        span: sp(),
+        ..Default::default()
+    });
+    // `Pair`'s constructor: params `[self: Pair (Mutable), a: Wrap (arg_own)]`.
+    prog.push_function(HirFunction {
+        kind: HirFunctionKind::Constructor {
+            class: pair,
+            self_param: ParamId::new(0),
+        },
+        id: FunctionId::new(1),
+        name: "Pair::__ctor".into(),
+        params: vec![
+            HirParameter {
+                id: ParamId::new(0),
+                name: "self".into(),
+                ty: HirType::User(pair),
+                ownership: OwnershipKind::Mutable,
+                span: sp(),
+                ..Default::default()
+            },
+            HirParameter {
+                id: ParamId::new(1),
+                name: "a".into(),
+                ty: HirType::User(wrap),
+                ownership: arg_own,
+                span: sp(),
+                ..Default::default()
+            },
+        ],
+        body: HirBlock::new(vec![], sp()),
+        span: sp(),
+        ..Default::default()
+    });
+    prog
+}
+
+/// The `Wrap` argument's tier after promotion (its alloc kind).
+fn ctor_arg0_kind(prog: &HirProgram) -> &HirExprKind {
+    let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
+        panic!("expected Expression stmt");
+    };
+    let (HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a)) = &e.kind else {
+        panic!("expected the Pair allocation, got {:?}", e.kind);
+    };
+    &a.args[0].kind
+}
+
+/// A `borrow` (read-through) constructor argument is a frame-local
+/// temporary and MUST stack-promote — the whole point of consulting
+/// `ctor_retains_arg`. Without the consult the `Wrap` stayed a `HeapAlloc`
+/// and fell through to the (opaque) arena tier instead of the stack.
+#[test]
+fn borrow_ctor_arg_becomes_stack_alloc() {
+    let mut prog = pair_wrap_prog(axle_common::OwnershipKind::Borrowed);
+    promote_stack_allocations(&mut prog);
+    let kind = ctor_arg0_kind(&prog);
+    assert!(
+        matches!(kind, HirExprKind::StackAlloc(_)),
+        "borrow read-through ctor arg must promote to StackAlloc; got {:?}",
+        kind
+    );
+}
+
+/// The negative guard (fails the day someone drops the retention consult):
+/// an `own` constructor argument is stored into a field the container owns
+/// and later frees, so stack-promoting it would dangle a frame pointer once
+/// the container escapes. It MUST stay `HeapAlloc`.
+#[test]
+fn own_ctor_arg_stays_heap_alloc() {
+    let mut prog = pair_wrap_prog(axle_common::OwnershipKind::Owned);
+    promote_stack_allocations(&mut prog);
+    let kind = ctor_arg0_kind(&prog);
+    assert!(
+        matches!(kind, HirExprKind::HeapAlloc(_)),
+        "own (retained) ctor arg must stay HeapAlloc; got {:?}",
+        kind
+    );
+}
+
 /// F1 regression: a `HeapAlloc` passed to an `async` callee whose
 /// param is `Borrowed` must stay `HeapAlloc`. Escape promotion runs
 /// before async lowering, so the call is still a plain `Call`; the

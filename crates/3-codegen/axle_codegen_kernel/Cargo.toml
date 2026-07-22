@@ -7,3 +7,4 @@ authors.workspace = true
 
 [dependencies]
 inkwell.workspace = true
+axle_common.workspace = true

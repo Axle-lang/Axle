@@ -347,6 +347,9 @@ fn try_instantiate_inner(
         template_id: Some(template_id),
         span,
     });
+    // A stdlib generic instantiation shares the frozen-layout contract of
+    // its template (see `HirProgram::stdlib_classes`): keep its header.
+    ctx.program.stdlib_classes.insert(instance_id);
 
     // Clone methods per-instantiation with substituted sigs + mangled
     // FFI symbols. Keep a `template_fid → instance_fid` map for the

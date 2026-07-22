@@ -110,6 +110,28 @@ impl<'a> EscapeCollector<'a> {
         }
     }
 
+    /// Escape only the `new Class(..)` arguments the class RETAINS — an
+    /// `own` parameter stored into a field the container owns and later
+    /// frees. A `borrow` read-through argument (the ctor reads its fields
+    /// and keeps no reference) is a frame-local temporary and stays
+    /// stack-promotable. A closure argument is always escaped: the callee
+    /// may store it past this frame (at worst a leak, never a dangle).
+    ///
+    /// This mirrors the arena pass's `place_ctor_arg` and the plain-`Call`
+    /// arm's retention consult — the shared rule across the `HeapAlloc` /
+    /// `StackAlloc` / `SharedAlloc` / `ArenaAlloc` nodes, whose payload
+    /// structs differ but both carry `(ty, args)`.
+    fn mark_retained_ctor_args(&mut self, class: axle_hir::TypeId, args: &[HirExpr]) {
+        for (i, arg) in args.iter().enumerate() {
+            if self.facts.ctor_retains_arg(class.0, i) {
+                self.mark_if_heap(arg);
+            }
+            if matches!(arg.ty, axle_hir::HirType::Function(_)) {
+                self.mark_if_heap(arg);
+            }
+        }
+    }
+
     /// Record a reassignment `target = rhs` to a local slot. The RHS's
     /// heap origin (or its alias source local) is remembered so `seal`
     /// can let escape flow from an escaping `target` back to the alloc it

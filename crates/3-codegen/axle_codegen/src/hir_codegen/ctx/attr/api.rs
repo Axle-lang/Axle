@@ -18,23 +18,34 @@ use axle_hir::analysis::MemoryEffect;
 /// read-write) and are better expressed by not attaching the attribute
 /// at all.
 ///
-/// The per-location encoding matches LLVM's `MemoryEffects::toIntValue`
-/// (`argmem | (inaccessible << 2) | (other << 4)`, each location a 2-bit
-/// access kind), so the operand [`MemoryEffectSpec::pack`] produces is
-/// byte-identical to the previous open-coded pack.
+/// The per-location encoding matches LLVM's `MemoryEffects::toIntValue` — the
+/// four locations `argmem | (inaccessible << 2) | (errno << 4) | (other << 6)`,
+/// each a 2-bit access kind (see [`MemoryEffectSpec`]). `other` (globals /
+/// module state) is its own location: a whole-memory effect (`ReadOnly` /
+/// `WriteOnly`) must set it, or LLVM would treat the function as not touching
+/// globals and reorder a global store across the call.
 pub(in crate::hir_codegen) fn memory_effect_spec(effect: MemoryEffect) -> Option<MemoryEffectSpec> {
     use MemoryEffect as M;
-    let (argmem, inaccessible, other) = match effect {
-        M::None => (Access::None, Access::None, Access::None),
-        M::ReadOnly => (Access::Read, Access::Read, Access::Read),
-        M::WriteOnly => (Access::Write, Access::Write, Access::Write),
-        M::ArgMemRead => (Access::Read, Access::None, Access::None),
-        M::ArgMemWrite => (Access::Write, Access::None, Access::None),
-        M::InaccessibleMemRead => (Access::None, Access::Read, Access::None),
-        // argmem + inaccessible read-write, `other` untouched — the
+    // (argmem, inaccessible, errno, other)
+    let (argmem, inaccessible, errno, other) = match effect {
+        M::None => (Access::None, Access::None, Access::None, Access::None),
+        // Whole-memory read / write — LLVM's `memory(read)` / `memory(write)`:
+        // every location, INCLUDING `other` (globals), so a `ReadOnly` callee
+        // is correctly modelled as reading global state.
+        M::ReadOnly => (Access::Read, Access::Read, Access::Read, Access::Read),
+        M::WriteOnly => (Access::Write, Access::Write, Access::Write, Access::Write),
+        M::ArgMemRead => (Access::Read, Access::None, Access::None, Access::None),
+        M::ArgMemWrite => (Access::Write, Access::None, Access::None, Access::None),
+        M::InaccessibleMemRead => (Access::None, Access::Read, Access::None, Access::None),
+        // argmem + inaccessible read-write, errno/other untouched — the
         // registrar shape (`axle_coro_create`): reads its frame argument,
         // writes the private task table, reaches no caller global/heap.
-        M::ArgAndInaccessibleMem => (Access::ReadWrite, Access::ReadWrite, Access::None),
+        M::ArgAndInaccessibleMem => (
+            Access::ReadWrite,
+            Access::ReadWrite,
+            Access::None,
+            Access::None,
+        ),
         // Full read-write everywhere is LLVM's implicit default — attach
         // nothing so the verifier keeps the conservative shape.
         M::InaccessibleMem | M::Unknown => return None,
@@ -42,6 +53,7 @@ pub(in crate::hir_codegen) fn memory_effect_spec(effect: MemoryEffect) -> Option
     Some(MemoryEffectSpec {
         argmem,
         inaccessible,
+        errno,
         other,
     })
 }
@@ -50,12 +62,17 @@ pub(in crate::hir_codegen) fn memory_effect_spec(effect: MemoryEffect) -> Option
 mod tests {
     use super::*;
 
-    /// `ReadOnly` maps to Read in all three locations — `1 | (1<<2) |
-    /// (1<<4) = 21`, the operand the runtime pollers rely on.
+    /// `ReadOnly` reads all FOUR locations — `1 | (1<<2) | (1<<4) | (1<<6) =
+    /// 85` — LLVM's `memory(read)`. Critically this includes `other` (bit 6,
+    /// globals): a `ReadOnly` callee is modelled as reading global state, so a
+    /// global store is never reordered across it.
     #[test]
     fn read_only_packs_to_all_locations_read() {
         let spec = memory_effect_spec(MemoryEffect::ReadOnly).expect("ReadOnly maps to a spec");
-        assert_eq!(spec.pack(), 21);
+        assert_eq!(spec.pack(), 85);
+        // The `other` (globals) location must be Read, not None — the bug this
+        // encoding fixes was `other` landing on errnomem, leaving globals none.
+        assert_eq!(spec.other, Access::Read);
     }
 
     /// `InaccessibleMemRead` touches only inaccessible memory —

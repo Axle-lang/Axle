@@ -56,7 +56,9 @@ axle_weak_upgrade(ptr)          → CAS-bump strong iff non-zero; returns ptr (S
 
 `axle_shared_free` takes the pointer only — the original allocation size is recovered from the header, so codegen can't pass a stale size and trigger a `Layout` mismatch.
 
-Source: `axle_runtime/src/refcount.rs`.
+**One layout, three owners kept in lock-step.** The header field offsets are the single sensitive datum shared across the FFI boundary, so they live once in `axle_common::limits` as `SHARED_STRONG_OFFSET` (`-16`, header offset 0), `SHARED_WEAK_OFFSET` (`-12`, offset 4), `SHARED_SIZE_OFFSET` (`-8`, offset 8) — all user-pointer-relative. The runtime `shared_obj::Header` struct is tied to them field-by-field with `offset_of!` asserts (`refcount.rs`), and codegen addresses every header field through the kernel's guarded `FnBuilder::shared_{strong,weak,size}_field` accessors (`axle_codegen_kernel::builder::gep`) — never a hand-written `-16` / `-12` / `-8`. A divergence on any side fails the build (the `offset_of!` asserts) rather than silently addressing the wrong counter.
+
+Source: `axle_runtime/src/refcount.rs`, `axle_common/src/limits.rs`.
 
 Inc uses `Relaxed`: the caller already holds a live strong reference, so
 the block can't be freed under it, and the increment publishes nothing
@@ -67,7 +69,7 @@ fully-published block. This is exactly `std::sync::Arc<T>`'s ordering
 (Relaxed clone, Release drop, Acquire fence), no extra indirection; the
 weaker increment drops a needless barrier on AArch64.
 
-OOM in `axle_shared_alloc` raises `IllegalStateException` through the runtime exception bridge and returns null rather than aborting the process.
+**OOM in `axle_shared_alloc` aborts the process** (`handle_alloc_error`, the same policy as `Box::new` / `Rc::new`), rather than raising a catchable exception. `new shared T()` is therefore non-throwing on the allocation itself (a throwing *ctor* is still polled), so codegen emits no post-alloc `axle_has_exception` check — and `axle_shared_alloc` folds in as a self-contained native-IR leaf (`shared_obj.rs`), **inlining** every allocation. This is what closes the gap to `new`/`Rc::new`: no per-alloc PLT call, no poll. A `new shared` OOM is unrecoverable by construction, matching the libc-malloc heap tier and the arena big-alloc path.
 
 ## Codegen integration
 
@@ -77,7 +79,7 @@ Refcount HIR variants:
 |---|---|
 | `HirExprKind::SharedAlloc(...)` | `axle_shared_alloc(sizeof T)` + ctor + RTTI stamp |
 | `HirExprKind::RefcountInc(inner)` | inline increment on the `strong` field (`user_ptr - SHARED_HEADER_SIZE`), `u32::MAX` overflow-abort — `atomicrmw add ptr, i32 1 monotonic`, or a plain `load`+`add`+`store` when the node's `atomicity` is `Plain` (see [below](#thread-local-promotion)) |
-| `HirExprKind::RefcountDec(inner)` | inline decrement on the `strong` field (`== 0` underflow-abort) — `atomicrmw sub ptr, i32 1 release`, or a plain `load`+`sub`+`store` when `Plain` — then branch on pre-dec `i32 == 1` → `drop_bb { fence acquire (skipped when `Plain`) + dtor? + axle_shared_free } / end_bb` |
+| `HirExprKind::RefcountDec(inner)` | inline decrement on the `strong` field (`== 0` underflow-abort) — `atomicrmw sub ptr, i32 1 release`, or a plain `load`+`sub`+`store` when `Plain` — then branch on pre-dec `i32 == 1` → `drop_bb { fence acquire (skipped when `Plain`) + dtor? + free } / end_bb`. The `free` is `axle_shared_free` (atomic weak decrement + dealloc), or **`axle_shared_dealloc`** (a bare dealloc, no weak touch) when `HirProgram::program_weak_free` — a whole-program proof that no `Weak<T>` exists, so the weak count is always 1 (see `shared_weak_usage` in [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md)). The `Acquire` fence is unchanged either way, so the choice never affects synchronisation. |
 | `HirExprKind::Downgrade(inner)` | `axle_shared_downgrade(ptr)` — weak++, returns the same pointer typed `Weak<T>` |
 | `HirExprKind::UpgradeWeak(inner)` | `axle_weak_upgrade(ptr)` — CAS-bump strong iff non-zero; returns `Nullable<Shared<T>>` (ptr or null) |
 | `HirExprKind::WeakDec(inner)` | `axle_weak_decrement(ptr)` — `Weak<T>` drop: weak--, dealloc the block when 0 |

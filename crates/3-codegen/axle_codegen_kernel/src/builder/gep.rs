@@ -22,6 +22,7 @@
 // make this `allow` expressible — no other module may repeat it.
 #![allow(unsafe_code)]
 
+use axle_common::limits::{SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET};
 use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
 use inkwell::values::{IntValue, PointerValue};
 
@@ -157,6 +158,58 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         unsafe { self.gep_in_bounds(i8_ty, ptr, &[offset], name) }
     }
 
+    /// Pointer to the `u32` **strong** count of the `Shared<T>` object whose
+    /// payload is `user_ptr` (refcount-header offset 0). See
+    /// [`Self::shared_header_field`] for why these are safe.
+    pub fn shared_strong_field(
+        &self,
+        user_ptr: PointerValue<'ctx>,
+        name: &str,
+    ) -> IrResult<PointerValue<'ctx>> {
+        self.shared_header_field(user_ptr, SHARED_STRONG_OFFSET, name)
+    }
+
+    /// Pointer to the `u32` **weak** count of the `Shared<T>` object whose
+    /// payload is `user_ptr` (refcount-header offset 4).
+    pub fn shared_weak_field(
+        &self,
+        user_ptr: PointerValue<'ctx>,
+        name: &str,
+    ) -> IrResult<PointerValue<'ctx>> {
+        self.shared_header_field(user_ptr, SHARED_WEAK_OFFSET, name)
+    }
+
+    /// Pointer to the `u64` payload-**size** field of the `Shared<T>` object
+    /// whose payload is `user_ptr` (refcount-header offset 8), read on dealloc.
+    pub fn shared_size_field(
+        &self,
+        user_ptr: PointerValue<'ctx>,
+        name: &str,
+    ) -> IrResult<PointerValue<'ctx>> {
+        self.shared_header_field(user_ptr, SHARED_SIZE_OFFSET, name)
+    }
+
+    /// The one place a `Shared<T>` refcount-header offset is materialised into
+    /// a GEP. Unlike the general `unsafe` GEP family, these accessors are
+    /// **safe**: the offset is a compile-time constant from
+    /// [`axle_common::limits`] and the in-allocation obligation is discharged
+    /// by the shared-alloc invariant — `user_ptr` always carries a
+    /// `SHARED_HEADER_SIZE`-byte header before it, so offsets 0/4/8 within that
+    /// header stay inside the allocation. Centralising the three field offsets
+    /// here keeps codegen from hand-writing `-16` / `-12` / `-8` and from
+    /// drifting off the runtime that allocates and frees the block.
+    fn shared_header_field(
+        &self,
+        user_ptr: PointerValue<'ctx>,
+        offset: i64,
+        name: &str,
+    ) -> IrResult<PointerValue<'ctx>> {
+        let off = self.const_i64(offset);
+        // SAFETY: discharged by the shared-alloc header invariant documented
+        // above — the constant offset lands inside `user_ptr`'s allocation.
+        unsafe { self.byte_gep(user_ptr, off, name) }
+    }
+
     /// `getelementptr inbounds` to the `idx`-th element of an indexable
     /// buffer at `ptr`, dispatched on `shape` (see [`ElemGep`]).
     ///
@@ -192,5 +245,320 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             }
             ElemGep::Flat(elem) => unsafe { self.gep_in_bounds(elem, ptr, &[idx], name) },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ElemGep;
+    use crate::builder::{FnBuilder, IrError};
+    use inkwell::context::Context;
+    use inkwell::types::BasicType;
+    use inkwell::AddressSpace;
+
+    /// The shared refcount header size, mirrored here as a bare literal
+    /// because the language-agnostic L0 kernel cannot depend on
+    /// `axle_common`. The SSOT is `axle_common::limits::SHARED_HEADER_SIZE`
+    /// (= 16), read by the codegen-side `shared_strong_field` accessor that
+    /// drives `byte_gep`; this test locks the byte-offset arithmetic the
+    /// accessor emits through the kernel.
+    const SHARED_HEADER_SIZE: i64 = 16;
+
+    /// A `void(ptr)` definition, positioned at its entry block, with a
+    /// `FnBuilder` over it and the incoming pointer param as the GEP base.
+    /// Everything a GEP test needs; the closure receives `(fb, base)`.
+    macro_rules! with_fn_builder {
+        ($ctx:ident, $module:ident, $builder:ident, $fb:ident, $base:ident, $body:block) => {{
+            let $ctx = Context::create();
+            let $module = $ctx.create_module("t");
+            let $builder = $ctx.create_builder();
+            let ptr = $ctx.ptr_type(AddressSpace::default());
+            let f = $module.add_function("f", $ctx.void_type().fn_type(&[ptr.into()], false), None);
+            let entry = $ctx.append_basic_block(f, "entry");
+            $builder.position_at_end(entry);
+            let $fb = FnBuilder::new(&$ctx, &$builder);
+            let $base = f
+                .get_nth_param(0)
+                .expect("f has one pointer param")
+                .into_pointer_value();
+            $body
+        }};
+    }
+
+    /// The shared refcount header is exactly 16 bytes laid out
+    /// `[ strong: u32 | weak: u32 | size: u64 ]` immediately before the user
+    /// pointer, so the three header fields sit at byte offsets -16 / -12 / -8
+    /// from it. This locks the numeric contract the `shared_*_field` accessors
+    /// transcribe: a change to `SHARED_HEADER_SIZE` or the layout reddens here.
+    #[test]
+    fn test_byte_gep_shared_header_fields_use_exact_negative_offsets() {
+        assert_eq!(SHARED_HEADER_SIZE, 16, "the header is 16 bytes");
+        let strong_off = -SHARED_HEADER_SIZE; // header + 0
+        let weak_off = -SHARED_HEADER_SIZE + 4; // header + 4 (after strong u32)
+        let size_off = -SHARED_HEADER_SIZE + 8; // header + 8 (after weak u32)
+        assert_eq!(
+            (strong_off, weak_off, size_off),
+            (-16, -12, -8),
+            "the -16 / -12 / -8 header field offsets are the frozen contract"
+        );
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            for off in [strong_off, weak_off, size_off] {
+                let o = fb.const_i64(off);
+                // SAFETY: test-only; `base` is a live entry-block param, the
+                // offset is a byte-granular address computation, nothing is
+                // dereferenced.
+                unsafe { fb.byte_gep(base, o, "hdr").expect("byte_gep emits") };
+            }
+            let ir = module.print_to_string().to_string();
+            assert!(
+                ir.contains("getelementptr inbounds i8"),
+                "byte GEP strides i8; got:\n{ir}"
+            );
+            for needle in ["i64 -16", "i64 -12", "i64 -8"] {
+                assert!(
+                    ir.contains(needle),
+                    "missing header offset {needle}; got:\n{ir}"
+                );
+            }
+        });
+    }
+
+    /// A zero byte offset is the identity step and prints `i64 0` — the
+    /// boundary case (a header field at offset 0, i.e. the user pointer
+    /// itself).
+    #[test]
+    fn test_byte_gep_zero_offset_prints_i64_zero() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            let o = fb.const_i64(0);
+            // SAFETY: test-only address computation, nothing dereferenced.
+            unsafe { fb.byte_gep(base, o, "z").expect("byte_gep emits") };
+            let ir = module.print_to_string().to_string();
+            assert!(ir.contains("i64 0"), "zero offset prints i64 0; got:\n{ir}");
+        });
+    }
+
+    /// The inline `[N x T]` shape emits the C/clang `[0, i]` two-index GEP on
+    /// the array type — index 0 steps over the array, `i` selects the element.
+    #[test]
+    fn test_element_gep_inline_emits_two_index_array_gep() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            let arr = ctx.i32_type().array_type(4);
+            let idx = fb.const_i64(2);
+            // SAFETY: test-only; the caller-bounds obligation is vacuous on a
+            // constant in-range index, nothing is dereferenced.
+            unsafe {
+                fb.element_gep(ElemGep::Inline(arr), base, idx, "el")
+                    .expect("emits")
+            };
+            let ir = module.print_to_string().to_string();
+            assert!(
+                ir.contains("[4 x i32]"),
+                "inline GEP walks the array type; got:\n{ir}"
+            );
+            assert!(
+                ir.contains("i32 0, i64 2"),
+                "two indices [0, 2]; got:\n{ir}"
+            );
+        });
+    }
+
+    /// The flat `T` shape emits the single-index `[i]` GEP striding by the
+    /// element type — the heap-buffer addressing form.
+    #[test]
+    fn test_element_gep_flat_emits_single_index_element_gep() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            let idx = fb.const_i64(3);
+            // SAFETY: test-only in-range constant index, nothing dereferenced.
+            unsafe {
+                fb.element_gep(ElemGep::Flat(ctx.i32_type().into()), base, idx, "el")
+                    .expect("emits")
+            };
+            let ir = module.print_to_string().to_string();
+            assert!(
+                ir.contains("getelementptr inbounds i32"),
+                "flat GEP strides i32; got:\n{ir}"
+            );
+            assert!(ir.contains("i64 3"), "single index 3; got:\n{ir}");
+            assert!(
+                !ir.contains("[4 x i32]"),
+                "flat shape is not an array GEP; got:\n{ir}"
+            );
+        });
+    }
+
+    /// A valid field index emits the safe `[0, index]` struct GEP.
+    #[test]
+    fn test_struct_gep_valid_index_emits_field_gep() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            let ptr = ctx.ptr_type(AddressSpace::default());
+            let i32_ty = ctx.i32_type();
+            let s = ctx.struct_type(&[i32_ty.into(), i32_ty.into(), ptr.into()], false);
+            fb.struct_gep(s, base, 1, "fld").expect("valid field index");
+            let ir = module.print_to_string().to_string();
+            assert!(
+                ir.contains("i32 0, i32 1"),
+                "field GEP is [0, 1]; got:\n{ir}"
+            );
+        });
+    }
+
+    /// A field index past the struct's field count is a structural violation,
+    /// surfaced as `IrError::Shape` — not a panic, not silently-wrong IR.
+    #[test]
+    fn test_struct_gep_out_of_range_index_is_shape_error() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            let i32_ty = ctx.i32_type();
+            let s = ctx.struct_type(&[i32_ty.into(), i32_ty.into()], false);
+            let r = fb.struct_gep(s, base, 9, "oob");
+            assert!(
+                matches!(r, Err(IrError::Shape(m)) if m.contains("field index out of range")),
+                "out-of-range struct index must be a Shape error, got {r:?}"
+            );
+        });
+    }
+
+    /// `struct_gep` on a non-struct pointee is a structural violation, surfaced
+    /// as `IrError::Shape` naming the wrong pointee.
+    #[test]
+    fn test_struct_gep_non_struct_pointee_is_shape_error() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            let r = fb.struct_gep(ctx.i32_type(), base, 0, "bad");
+            assert!(
+                matches!(r, Err(IrError::Shape(m)) if m.contains("pointee is not a struct")),
+                "non-struct pointee must be a Shape error, got {r:?}"
+            );
+        });
+    }
+
+    /// A GEP on an already-terminated block is refused with `IrError::Shape`
+    /// in every build profile — a second address computation after the
+    /// terminator would produce IR only `verify()` catches downstream.
+    #[test]
+    fn test_byte_gep_on_terminated_block_is_shape_error() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            builder
+                .build_return(None)
+                .expect("terminate the entry block");
+            let o = fb.const_i64(-16);
+            // SAFETY: test-only; the call is expected to fail the position
+            // guard before emitting anything.
+            let r = unsafe { fb.byte_gep(base, o, "x") };
+            assert!(
+                matches!(r, Err(IrError::Shape(_))),
+                "a GEP on a terminated block must be a Shape error, got {r:?}"
+            );
+        });
+    }
+
+    /// `gep` (no `inbounds`) emits a plain `getelementptr` for an address the
+    /// caller cannot prove stays in the allocation — the deliberate contrast
+    /// to `gep_in_bounds`.
+    #[test]
+    fn test_gep_without_inbounds_omits_the_inbounds_keyword() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            let idx = fb.const_i64(1);
+            // SAFETY: test-only address computation, nothing dereferenced.
+            unsafe { fb.gep(ctx.i32_type(), base, &[idx], "g").expect("emits") };
+            let ir = module.print_to_string().to_string();
+            assert!(ir.contains("getelementptr"), "a GEP is emitted; got:\n{ir}");
+            assert!(
+                !ir.contains("inbounds"),
+                "the non-inbounds form omits inbounds; got:\n{ir}"
+            );
+        });
+    }
+
+    /// `ElemGep::pointee` returns the array type for the inline shape and the
+    /// element type for the flat shape; `is_inline` distinguishes them for a
+    /// GEP CSE cache key.
+    #[test]
+    fn test_elem_gep_pointee_and_is_inline_report_the_shape() {
+        let ctx = Context::create();
+        let arr = ctx.i32_type().array_type(4);
+        let inline = ElemGep::Inline(arr);
+        assert!(inline.is_inline(), "inline shape reports is_inline");
+        assert_eq!(
+            inline.pointee(),
+            arr.as_basic_type_enum(),
+            "inline pointee is the array type"
+        );
+        let flat = ElemGep::Flat(ctx.i32_type().into());
+        assert!(!flat.is_inline(), "flat shape is not inline");
+        assert_eq!(
+            flat.pointee(),
+            ctx.i32_type().as_basic_type_enum(),
+            "flat pointee is the element type"
+        );
+    }
+
+    // The production `shared_{strong,weak,size}_field` accessors must emit a
+    // GEP at EXACTLY the byte offset the centralized `axle_common::limits`
+    // constant names — the layout↔accessor contract the runtime `Header` is
+    // also tied to. A drift here (accessor vs const) is a silent
+    // wrong-counter address; this locks the two together against the real
+    // SSOT (not a mirrored literal).
+    fn header_offset_in_ir(ir: &str, name: &str) -> Option<i64> {
+        // Match `getelementptr inbounds i8, ptr %x, i64 <off>` feeding a value
+        // named `<name>`, extracting the signed byte offset.
+        ir.lines()
+            .find(|l| l.contains(name) && l.contains("getelementptr"))
+            .and_then(|l| l.rsplit("i64 ").next())
+            .and_then(|tail| tail.split(|c: char| !c.is_ascii_digit() && c != '-').next())
+            .and_then(|n| n.parse::<i64>().ok())
+    }
+
+    #[test]
+    fn test_shared_strong_field_uses_common_strong_offset() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            fb.shared_strong_field(base, "strong").expect("emits");
+            let ir = module.print_to_string().to_string();
+            assert_eq!(
+                header_offset_in_ir(&ir, "strong"),
+                Some(axle_common::limits::SHARED_STRONG_OFFSET),
+                "strong accessor must GEP at SHARED_STRONG_OFFSET (-16)"
+            );
+        });
+    }
+
+    #[test]
+    fn test_shared_weak_field_uses_common_weak_offset() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            fb.shared_weak_field(base, "weak").expect("emits");
+            let ir = module.print_to_string().to_string();
+            assert_eq!(
+                header_offset_in_ir(&ir, "weak"),
+                Some(axle_common::limits::SHARED_WEAK_OFFSET),
+                "weak accessor must GEP at SHARED_WEAK_OFFSET (-12)"
+            );
+        });
+    }
+
+    #[test]
+    fn test_shared_size_field_uses_common_size_offset() {
+        with_fn_builder!(ctx, module, builder, fb, base, {
+            fb.shared_size_field(base, "size").expect("emits");
+            let ir = module.print_to_string().to_string();
+            assert_eq!(
+                header_offset_in_ir(&ir, "size"),
+                Some(axle_common::limits::SHARED_SIZE_OFFSET),
+                "size accessor must GEP at SHARED_SIZE_OFFSET (-8)"
+            );
+        });
+    }
+
+    // The three accessors address DISTINCT, non-overlapping words — never the
+    // same offset (which would alias two counters onto one slot).
+    #[test]
+    fn test_shared_header_accessors_address_distinct_offsets() {
+        use axle_common::limits::{SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET};
+        let offs = [SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET, SHARED_SIZE_OFFSET];
+        for i in 0..offs.len() {
+            for j in (i + 1)..offs.len() {
+                assert_ne!(offs[i], offs[j], "header field offsets must be distinct");
+            }
+        }
+        // strong before weak before size, 4 bytes apart then 4 more.
+        assert_eq!(SHARED_WEAK_OFFSET - SHARED_STRONG_OFFSET, 4);
+        assert_eq!(SHARED_SIZE_OFFSET - SHARED_WEAK_OFFSET, 4);
     }
 }

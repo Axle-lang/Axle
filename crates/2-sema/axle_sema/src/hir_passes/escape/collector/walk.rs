@@ -154,17 +154,18 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                     }
                 }
             }
+            // A `new Class(..)` argument only outlives this frame when the
+            // constructor RETAINS it (see `mark_retained_ctor_args`). A
+            // `borrow` read-through arg is a frame-local temporary left
+            // stack-promotable — without this it was marked unconditionally
+            // and fell through to the arena tier (opaque, no SROA).
             HirExprKind::HeapAlloc(a)
             | HirExprKind::StackAlloc(a)
             | HirExprKind::SharedAlloc(a) => {
-                for arg in &a.args {
-                    self.mark_if_heap(arg);
-                }
+                self.mark_retained_ctor_args(a.ty, &a.args);
             }
             HirExprKind::ArenaAlloc(a) => {
-                for arg in &a.args {
-                    self.mark_if_heap(arg);
-                }
+                self.mark_retained_ctor_args(a.ty, &a.args);
             }
             HirExprKind::StructInit(s) => {
                 for f in &s.fields {

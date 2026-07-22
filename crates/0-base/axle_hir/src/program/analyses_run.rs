@@ -33,6 +33,8 @@ pub struct AnalysesRun {
     pub subclass_closure: bool,
     pub trait_vtables: bool,
     pub trait_impl_closure: bool,
+    pub rtti_layout: bool,
+    pub shared_weak_usage: bool,
     pub template_body: bool,
     pub intrinsic_lowering: bool,
     pub address_taken: bool,

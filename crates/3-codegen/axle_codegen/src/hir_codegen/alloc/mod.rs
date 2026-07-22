@@ -5,6 +5,7 @@
 //! names drop the `alloc` prefix the path already conveys: `stack`
 //! (alloca), `heap` (allocation), `free`.
 
+pub mod arena_alloc;
 pub mod arena_inline;
 pub mod array_free;
 pub mod free;

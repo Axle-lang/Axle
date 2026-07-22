@@ -1,23 +1,28 @@
 // EXPECTED_EXIT: 0
-// Arena-allocation microbench — per-call nested allocation, matching
-// C++'s paired `new`/`delete` and Rust's `Box::new`/drop siblings.
+// Arena-allocation microbench — a REAL per-iteration allocation the
+// optimiser cannot elide, so it measures the allocator, not dead-code
+// removal.
 //
-// `one_step` allocates two `Wrap`s and combines them into a `Pair` that
-// reads their scalars into its own field rather than storing the `Wrap`s
-// themselves — `Pair` owns nothing and gets no destructor. Both
-// `new Wrap(...)` escape `one_step`'s block via the constructor arguments
-// but not the frame, so the escape pass promotes them to the **arena**
-// tier (see `.claude/docs/memory/tiers/arena.md`, "When sema picks the
-// arena"): each call is a real `axle_arena_allocate` bump-pointer
-// allocation followed by an `axle_arena_reset_to_mark` at exit, the
-// allocation work the arena tier exists to make cheap. `Pair` itself has
-// no escaping references to promote and is a non-escaping local, so it
-// stack-promotes on top — matching a hand-written C++/Rust struct that
-// holds only the combined scalar.
+// Each iteration allocates a fresh `Node` and publishes it to `prev`, an
+// outer-scope local the NEXT iteration reads back through `prev.value`.
+// That cross-iteration alias is the whole point: a stack slot would be
+// reused across iterations (every `new Node` re-initialising the one slot
+// `prev` aliases), so sema cannot stack-promote it — the escape pass keeps
+// it heap-resident and the arena pass, proving it never leaves the frame,
+// routes it to the **arena** tier (`arena Node(...)`, a bump-pointer
+// allocation). C++ and Rust cannot elide their siblings for the same
+// reason: each object's address is observed a step later, so a genuine
+// `new` / `Box::new` fires every iteration.
+//
+// This is the allocator comparison the arena tier exists for: Axle bumps a
+// thread-local cursor (no per-object free — the whole run is reclaimed by
+// the function's scope-exit rewind), against C++/Rust paying `new`/`delete`
+// per iteration. `run` marks the arena once on entry and rewinds once on
+// return, so the hot loop is 5M bumps.
 
 use std::system::process::argc;
 
-class Wrap {
+class Node {
     value : i64;
 
     constructor(v : i64) {
@@ -25,36 +30,25 @@ class Wrap {
     }
 }
 
-class Pair {
-    n : i64;
-
-    // Reads the scalars out of its arguments and stores no reference, so
-    // `Pair` owns nothing and gets no destructor — the two `Wrap`
-    // allocations above are what the arena promoter tracks per call.
-    constructor(a : Wrap, b : Wrap) {
-        self.n = a.value + b.value;
+// Per-iteration allocation, aliased one step forward so the object is a
+// real (non-elidable) allocation the arena serves by bumping.
+fn run(n : i64) : i64 {
+    let prev : Node = new Node(0);
+    let acc : i64 = 0;
+    let i : i64 = 1;
+    let state : i64 = 88172645463325252;
+    while (i <= n) {
+        state = state * 6364136223846793005 + 1442695040888963407;
+        let cur : Node = new Node(state);
+        acc = acc + prev.value;
+        prev = cur;
+        i = i + 1;
     }
-}
-
-// Per-call helper — the arena mark/rewind pair fires at exit, so the
-// chunk stays at ~64 KiB regardless of how often we call `one_step`.
-fn one_step(seed : i64, acc : i64) : i64 {
-    let r1 : i64 = seed * 6364136223846793005 + 1442695040888963407;
-    let r2 : i64 = r1 * 6364136223846793005 + 1442695040888963407;
-    let p : Pair = new Pair(new Wrap(r1), new Wrap(r2));
-    return acc + p.n;
+    return acc;
 }
 
 fn main() : i32 {
     let n : i64 = 5000000 + (argc() as i64);
-    let total : i64 = 0;
-    let i : i64 = 0;
-    let state : i64 = 88172645463325252;
-    while (i < n) {
-        state = state * 6364136223846793005 + 1442695040888963407;
-        total = one_step(state, total);
-        i = i + 1;
-    }
-    Console::println(total);
+    Console::println(run(n));
     return 0;
 }

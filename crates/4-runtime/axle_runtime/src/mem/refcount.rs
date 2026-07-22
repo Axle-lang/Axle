@@ -51,9 +51,15 @@
 //! `user_ptr - HEADER_SIZE` arithmetic is sound as long as the pointer
 //! originated from `axle_shared_alloc`.
 
-use crate::shared_obj::{layout_for, release_weak, Header, ALIGN, HEADER_SIZE};
-use std::alloc::alloc;
+use crate::shared_obj::{release_weak, Header, ALIGN, HEADER_SIZE, REFCOUNT_INITIAL_STRONG};
+use axle_common::limits::REFCOUNT_LAST_DROP;
 use std::sync::atomic::{fence, Ordering};
+
+// The last strong drop happens exactly when the single remaining owner (the
+// `REFCOUNT_INITIAL_STRONG` state) decrements — so the shared last-drop sentinel
+// *is* that initial single-owner count. Tie them so a change to either flags the
+// other, across the crate boundary.
+const _: () = assert!(REFCOUNT_LAST_DROP == REFCOUNT_INITIAL_STRONG);
 
 // `Header` / `layout_for` / `release_weak` / `axle_shared_free` and two of
 // the three `Weak<T>` lifecycle fns live in `shared_obj` so one body serves
@@ -64,62 +70,36 @@ use std::sync::atomic::{fence, Ordering};
 const _: () = assert!(HEADER_SIZE == axle_common::limits::SHARED_HEADER_SIZE);
 const _: () = assert!(ALIGN == axle_common::limits::SHARED_ALLOC_ALIGN);
 
-// Re-exported so `axle_runtime::refcount::axle_shared_free` /
+// The `Header` field layout is the same convention codegen addresses through
+// `axle_common::limits::SHARED_{STRONG,WEAK,SIZE}_OFFSET` (user-pointer-relative,
+// so subtract the strong offset to get the header-relative one). Tie the Rust
+// struct's field offsets to those constants field-by-field: reordering a
+// `Header` field, or changing the codegen offset, fails the build here instead
+// of silently addressing the wrong counter.
+const _: () = {
+    use axle_common::limits::{SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET};
+    // `strong` is the first field, so its header-relative offset is 0 — the
+    // `SHARED_STRONG_OFFSET` datum is exactly `-HEADER_SIZE` (user-pointer
+    // relative), the anchor the other two are measured against.
+    assert!(std::mem::offset_of!(Header, strong) == 0);
+    assert!(std::mem::offset_of!(Header, weak) as i64 == SHARED_WEAK_OFFSET - SHARED_STRONG_OFFSET);
+    assert!(std::mem::offset_of!(Header, size) as i64 == SHARED_SIZE_OFFSET - SHARED_STRONG_OFFSET);
+};
+
+// Re-exported so `axle_runtime::refcount::axle_shared_{alloc,free}` /
 // `axle_shared_downgrade` / `axle_weak_upgrade` keep resolving: every caller
 // still names them here, but each body is single-sourced next door in
 // `shared_obj` so it rides the same self-contained IR leaf `build.rs`
 // compiles to `runtime_native_alloc.ll` for `axle_codegen`'s
-// `available_externally` fold. `axle_weak_decrement` is defined in this
-// file instead — see `shared_obj`'s module doc for why it deliberately
-// stays out of that leaf (a `mergefunc`/`available_externally` alias
-// collision with `axle_shared_free` at `-O ≥ 2`).
-pub use crate::shared_obj::{axle_shared_downgrade, axle_shared_free, axle_weak_upgrade};
-
-/// Allocate `size` bytes for a shared object.
-///
-/// The returned pointer points to the **user data** area (header hidden
-/// before it). The strong count is initialised to 1, the weak count to 1
-/// (the implicit weak held by the strong refs). Returns null if
-/// `size == 0`.
-#[no_mangle]
-pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
-    if size == 0 {
-        return std::ptr::null_mut();
-    }
-    let Some(layout) = layout_for(size) else {
-        // `HEADER_SIZE + size` wrapped — caller asked for ~usize::MAX bytes.
-        // Treat as OOM so the call site sees null instead of garbage.
-        return std::ptr::null_mut();
-    };
-    // SAFETY: layout is non-zero and well-aligned.
-    let mem = unsafe { alloc(layout) };
-    if mem.is_null() {
-        // Surface OOM as a catchable Axle exception (matching the
-        // graceful path in `marshal::AxleString::from_rust` and the
-        // arena allocator) rather than aborting the process.
-        crate::marshal::raise(
-            axle_common::lang::exception_name::ILLEGAL_STATE,
-            "shared_alloc: out of memory",
-        );
-        return std::ptr::null_mut();
-    }
-    // SAFETY: `mem` points to `HEADER_SIZE + size` bytes just allocated.
-    unsafe {
-        let header = mem as *mut Header;
-        // `Relaxed`, exactly like `Arc::new`: the object is not yet
-        // published, so no other thread can observe these counters before
-        // the caller stores the returned pointer somewhere reachable — and
-        // that publishing store carries its own release/acquire edge. A
-        // `Release` here would order writes against observers that provably
-        // cannot exist yet, emitting a barrier for no added guarantee.
-        (*header).strong.store(1, Ordering::Relaxed);
-        (*header).weak.store(1, Ordering::Relaxed);
-        // Stash the user-payload size so the dealloc rebuilds the
-        // matching `Layout` without a caller-supplied argument.
-        (*header).size = size as u64;
-        mem.add(HEADER_SIZE)
-    }
-}
+// `available_externally` fold — so `new shared T()` inlines its allocation.
+// `axle_weak_decrement` is defined in this file instead — see `shared_obj`'s
+// module doc for why it deliberately stays out of that leaf (a
+// `mergefunc`/`available_externally` alias collision with `axle_shared_free`
+// at `-O ≥ 2`).
+pub use crate::shared_obj::{
+    axle_shared_alloc, axle_shared_dealloc, axle_shared_downgrade, axle_shared_free,
+    axle_weak_upgrade,
+};
 
 /// Increment the strong reference count for a shared object.
 ///
@@ -203,9 +183,9 @@ pub extern "C" fn axle_refcount_decrement(user_ptr: *mut u8) -> i32 {
         if prev == 0 {
             std::process::abort();
         }
-        if prev == 1 {
+        if prev == REFCOUNT_LAST_DROP {
             fence(Ordering::Acquire);
-            1
+            REFCOUNT_LAST_DROP as i32
         } else {
             0
         }

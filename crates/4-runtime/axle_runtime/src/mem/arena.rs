@@ -80,6 +80,9 @@
 //! allocation. The `UnsafeCell` access is sound because TLS
 //! guarantees a single mutator per thread.
 
+use axle_common::limits::{
+    ARENA_MARK_BIGS_SHIFT, ARENA_MARK_CHUNKS_SHIFT, ARENA_MARK_COUNT_MASK, ARENA_MARK_CURSOR_MASK,
+};
 use std::alloc::{alloc, dealloc, Layout};
 use std::cell::UnsafeCell;
 use std::ptr;
@@ -660,9 +663,11 @@ pub extern "C" fn axle_arena_mark(cursor: i64) -> u64 {
             // saturated count over-counts, which `reset_to_mark` clamps to
             // the live lengths — so the mark stays a safe no-op rather than
             // a fabricated out-of-table state.
-            let chunks_len = (state.chunks.len() as u64).min(0xFFFF);
-            let bigs_len = (state.big_allocs.len() as u64).min(0xFFFF);
-            (chunks_len << 48) | (bigs_len << 32) | ((cursor as u64) & 0xFFFF_FFFF)
+            let chunks_len = (state.chunks.len() as u64).min(ARENA_MARK_COUNT_MASK);
+            let bigs_len = (state.big_allocs.len() as u64).min(ARENA_MARK_COUNT_MASK);
+            (chunks_len << ARENA_MARK_CHUNKS_SHIFT)
+                | (bigs_len << ARENA_MARK_BIGS_SHIFT)
+                | ((cursor as u64) & ARENA_MARK_CURSOR_MASK)
         })
     }
 }
@@ -712,7 +717,7 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
     // is a byte offset into a `CHUNK_SIZE` chunk, so a value above
     // `CHUNK_SIZE` cannot be valid — reject the whole reset rather than
     // restore an out-of-range state.
-    if (mark & 0xFFFF_FFFF) as usize > CHUNK_SIZE {
+    if (mark & ARENA_MARK_CURSOR_MASK) as usize > CHUNK_SIZE {
         return;
     }
     // SAFETY: top-level entry, no reentrancy.
@@ -730,9 +735,11 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
             // the rewind. Clamping keeps the targets within the table so a
             // bogus mark rewinds to (at most) the current top instead of
             // restoring a fabricated count.
-            let target_chunks = ((mark >> 48) as usize).min(state.chunks.len());
-            let target_bigs = (((mark >> 32) & 0xFFFF) as usize).min(state.big_allocs.len());
-            let target_cursor = (mark & 0xFFFF_FFFF) as usize;
+            let target_chunks =
+                ((mark >> ARENA_MARK_CHUNKS_SHIFT) as usize).min(state.chunks.len());
+            let target_bigs = (((mark >> ARENA_MARK_BIGS_SHIFT) & ARENA_MARK_COUNT_MASK) as usize)
+                .min(state.big_allocs.len());
+            let target_cursor = (mark & ARENA_MARK_CURSOR_MASK) as usize;
 
             // Pop chunks pushed past the mark. Recycle into the
             // freelist (subject to the freelist cap) or drop on the
@@ -781,7 +788,7 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
         // efficiency (the runtime would otherwise need to recompute
         // them).
         if !out_cursor.is_null() {
-            *out_cursor = (mark & 0xFFFF_FFFF) as i64;
+            *out_cursor = (mark & ARENA_MARK_CURSOR_MASK) as i64;
         }
         if !out_base.is_null() {
             *out_base = base;

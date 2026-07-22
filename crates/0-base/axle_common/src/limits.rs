@@ -118,6 +118,47 @@ pub const SHARED_HEADER_SIZE: usize = 16;
 /// header guarantees. Paired with [`SHARED_HEADER_SIZE`].
 pub const SHARED_ALLOC_ALIGN: usize = 16;
 
+// The `Shared<T>` refcount header field layout, as **byte offsets from the
+// user-visible payload pointer** (all negative — the header sits *before*
+// the payload). `[ strong: u32 @0 | weak: u32 @4 | size: u64 @8 ]` inside the
+// 16-byte header, so from the user pointer they are at `-16 / -12 / -8`.
+// This is the single numeric source both the runtime (`shared_obj::Header`,
+// asserted field-by-field with `offset_of!`) and codegen (the kernel's
+// `SharedHeader` accessors) read — a divergence would address the wrong
+// counter and silently corrupt refcounting, so neither side hand-writes an
+// offset.
+
+/// Byte offset from a `Shared<T>` user pointer to its `u32` **strong** count
+/// (the first header field, at header offset 0).
+pub const SHARED_STRONG_OFFSET: i64 = -(SHARED_HEADER_SIZE as i64);
+/// Byte offset from a `Shared<T>` user pointer to its `u32` **weak** count
+/// (header offset 4).
+pub const SHARED_WEAK_OFFSET: i64 = SHARED_STRONG_OFFSET + 4;
+/// Byte offset from a `Shared<T>` user pointer to its `u64` payload-**size**
+/// field (header offset 8), read on dealloc to rebuild the free `Layout`.
+pub const SHARED_SIZE_OFFSET: i64 = SHARED_STRONG_OFFSET + 8;
+
+// The three fields tile the header exactly: strong(4) + weak(4) + size(8) = 16.
+const _: () = assert!(SHARED_WEAK_OFFSET - SHARED_STRONG_OFFSET == 4);
+const _: () = assert!(SHARED_SIZE_OFFSET - SHARED_STRONG_OFFSET == 8);
+const _: () = assert!((SHARED_SIZE_OFFSET + 8) - SHARED_STRONG_OFFSET == SHARED_HEADER_SIZE as i64);
+
+/// The **pre-decrement** strong count that means "the caller just dropped the
+/// last strong reference and now owns the teardown". The one value in the
+/// refcount protocol that is genuinely **shared** across the crate boundary:
+/// the runtime `axle_refcount_decrement` returns it (as its `i32` result) on
+/// the last drop, and codegen's inlined decrement compares the pre-decrement
+/// value against it (`prev == REFCOUNT_LAST_DROP`) to branch to the destructor
+/// and free. Centralising it keeps the inlined fast path and the linked
+/// staticlib body from drifting on the exact value that decides whether a block
+/// is freed: a divergence there is a silent use-after-free / leak, no diagnostic.
+///
+/// The *initial* strong / weak counts are **not** here: only the runtime writes
+/// them (`axle_shared_alloc`), codegen never observes them, so they live as
+/// runtime-local consts (`axle_runtime::mem::refcount`) rather than as a
+/// cross-crate contract (CONV-007).
+pub const REFCOUNT_LAST_DROP: u32 = 1;
+
 /// Byte offset from the user-visible dynamic-array pointer to its `i64`
 /// length slot — the count of live elements, read by the dynamic
 /// bounds guard and the `FreeArray` element-cleanup walk.
@@ -135,8 +176,8 @@ pub const ARRAY_CAP_OFFSET: i64 = -16;
 /// allocation `axle_string_free` releases. The payload stays
 /// NUL-terminated for C interop. This makes `length` / `byteAt` O(1)
 /// without widening the FFI representation (a `string` is still a single
-/// pointer, so the Windows x64 by-value aggregate ABI is never triggered
-/// — see `axle_runtime::marshal`).
+/// pointer, so the Windows x64 by-value aggregate ABI is never triggered;
+/// see `axle_runtime::marshal`).
 pub const STRING_HEADER_SIZE: u64 = 8;
 
 /// High bit of a `string`'s `i64` length header, set on a **static**
@@ -215,6 +256,55 @@ pub const SMALL_TRIP_MAX: i64 = 8;
 /// (shape in codegen but not in runtime) or a silent perf loss (shape
 /// in runtime but not in codegen, so the kernel is never called).
 pub const SIMD_DISPATCH_SHAPES: &[(&str, u32)] = &[("f32", 4), ("f32", 8), ("f64", 2), ("f64", 4)];
+
+// ── Arena mark bit-packing ────────────────────────────────────────────────
+//
+// The arena `mark` snapshots the allocator state into a single opaque `u64`
+// that a later `reset_to_mark` rewinds to. The pack / unpack happens in TWO
+// places that MUST agree bit-for-bit, or a rewind restores a fabricated state
+// (freeing a live object, or leaking):
+//   - the runtime `axle_arena_mark` / `axle_arena_reset_to_mark`
+//     (`axle_runtime::mem::arena`), and
+//   - the codegen-inlined fast path `emit_arena_mark` /
+//     `emit_arena_reset_to_mark` (`axle_codegen::hir_codegen::alloc::arena_inline`),
+//     which packs / unpacks the same layout in LLVM IR with no FFI call on the
+//     hot path.
+//
+// Layout of the packed `u64`:
+//   bits 48..64 — `chunks.len()`     (in-use chunk count, 16-bit field)
+//   bits 32..48 — `big_allocs.len()` (16-bit field)
+//   bits  0..32 — the bump cursor within the active chunk (32-bit field)
+//
+// The three fields tile the `u64` exactly (16 + 16 + 32 = 64), so a count that
+// overflows its 16-bit field is saturated (the runtime clamps with
+// `ARENA_MARK_COUNT_MASK`) rather than shifting bits into a neighbour.
+
+/// Left-shift of the `chunks.len()` field in a packed arena mark (its low bit
+/// sits at bit 48). Read by both the runtime pack/unpack and the codegen
+/// inline pack/unpack.
+pub const ARENA_MARK_CHUNKS_SHIFT: u32 = 48;
+/// Left-shift of the `big_allocs.len()` field in a packed arena mark (low bit
+/// at bit 32) — i.e. the width of the cursor field below it.
+pub const ARENA_MARK_BIGS_SHIFT: u32 = 32;
+/// Mask of one packed count field once shifted down to bit 0 (16 bits). Both
+/// the `chunks` and `bigs` counts occupy a 16-bit field; the runtime also uses
+/// it to saturate an over-large count so a pathological thread cannot shift
+/// bits past its field into a neighbour.
+pub const ARENA_MARK_COUNT_MASK: u64 = 0xFFFF;
+/// Mask of the packed cursor field (the low 32 bits of the mark).
+pub const ARENA_MARK_CURSOR_MASK: u64 = 0xFFFF_FFFF;
+
+// The cursor field is [0, 32), the bigs field [32, 48), the chunks field
+// [48, 64): they tile the u64 with no gap and no overlap. Anchoring each shift
+// / mask to the others fails the build if one is edited in isolation.
+const _: () = assert!(ARENA_MARK_CURSOR_MASK == (1u64 << 32) - 1);
+const _: () = assert!(ARENA_MARK_COUNT_MASK == (1u64 << 16) - 1);
+// The bigs field starts exactly where the cursor field ends (32 bits wide).
+const _: () = assert!(ARENA_MARK_BIGS_SHIFT == 32);
+// The chunks field starts exactly where the 16-bit bigs field ends.
+const _: () = assert!(ARENA_MARK_CHUNKS_SHIFT == ARENA_MARK_BIGS_SHIFT + 16);
+// The chunks field is the top 16 bits: its shift plus its width fills the u64.
+const _: () = assert!(ARENA_MARK_CHUNKS_SHIFT + 16 == 64);
 
 // Cross-module contracts (CONV-007 SSOT), enforced at compile time. The
 // values themselves are arbitrary, but the *relationships* between them

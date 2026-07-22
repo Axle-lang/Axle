@@ -49,7 +49,6 @@ use crate::labels;
 use axle_codegen_kernel::expect_int;
 use axle_common::abi::fn_name;
 use axle_common::abi::{REFCOUNT_DEC_UNDERFLOW_MSG, REFCOUNT_INC_OVERFLOW_MSG};
-use axle_common::limits::SHARED_HEADER_SIZE;
 use axle_hir::{HirExpr, HirExprKind, RefcountAtomicity, TypeId};
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
@@ -60,31 +59,22 @@ pub(in crate::hir_codegen) use nullability::PointerNullability;
 /// Strong count the last-drop compares against — i.e. the **pre-decrement**
 /// value when the caller held the **last** strong reference and now owns the
 /// drop (the subtraction returns the value before it ran, so `1` means the
-/// count just reached zero). The `shared-refcount.md` contract lives here as
-/// one named sentinel rather than a bare `1` compared at several drop sites.
-pub(in crate::hir_codegen) const REFCOUNT_LAST_DROP: u64 = 1;
+/// count just reached zero). Sourced from the cross-crate protocol constant
+/// (`axle_common::limits`) the runtime's `axle_refcount_decrement` return
+/// encodes, so the drop sentinel cannot drift between the two.
+pub(in crate::hir_codegen) const REFCOUNT_LAST_DROP: u64 =
+    axle_common::limits::REFCOUNT_LAST_DROP as u64;
 
-/// GEP to the `i32` strong-count field of a `shared<T>` header. The `strong`
-/// count is the first header field (offset 0), so the header pointer
-/// `user_ptr - SHARED_HEADER_SIZE` **is** the strong-field pointer. The
-/// single place the header offset is applied, driven by
-/// [`SHARED_HEADER_SIZE`](axle_common::limits::SHARED_HEADER_SIZE) — never a
-/// hand-typed `16`.
+/// GEP to the `i32` strong-count field of a `shared<T>` header. Delegates to
+/// the kernel's [`FnBuilder::shared_strong_field`](axle_codegen_kernel), the
+/// single owner of the refcount-header field offsets — codegen never
+/// hand-writes the header arithmetic.
 fn shared_strong_field<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     user_ptr: PointerValue<'ctx>,
     label: &str,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let offset: i64 = -(SHARED_HEADER_SIZE as i64);
-    let off = cg.ir().const_i64(offset);
-    // SAFETY: `user_ptr` originates from `axle_shared_alloc`, which places a
-    // `SHARED_HEADER_SIZE`-byte header immediately before it; the `strong`
-    // AtomicU32 is the first header field (offset 0), so
-    // `user_ptr - SHARED_HEADER_SIZE` addresses the strong count and stays
-    // within the allocation — the `inbounds` obligation `byte_gep` carries.
-    // `byte_gep` is `unsafe` only as an inkwell API boundary; it emits a
-    // non-dereferencing byte-granular address computation.
-    Ok(unsafe { cg.ir().byte_gep(user_ptr, off, label)? })
+    Ok(cg.ir().shared_strong_field(user_ptr, label)?)
 }
 
 /// `atomicrmw add … monotonic` — the cross-thread-safe increment, a
@@ -390,7 +380,20 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     nullability: PointerNullability,
 ) -> Result<(), CodegenError> {
     let is_last = emit_dec_is_last(cg, ptr, atomicity, nullability)?;
-    let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
+    // A program that creates no `Weak<T>` (`program_weak_free`, proven by
+    // `hir_analyses::shared_weak_usage`) has an always-`1` weak count, so the
+    // last strong drop owns the block and releases it with a bare
+    // `axle_shared_dealloc` — no atomic weak decrement, no runtime fence. The
+    // codegen `Acquire` fence below (Atomic only) still guards the cross-thread
+    // strong hand-off, so this changes only *which* free runs, never the
+    // synchronisation. Falls back to the weak-aware `axle_shared_free`
+    // otherwise (and whenever the analysis is un-run — the safe default).
+    let free_role = if cg.hir.program_weak_free {
+        fn_name::SHARED_DEALLOC
+    } else {
+        fn_name::SHARED_FREE
+    };
+    let free_sym = cg.abi().resolve_runtime(free_role)?;
 
     let parent_fn = cg
         .ir()

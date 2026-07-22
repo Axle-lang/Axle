@@ -37,7 +37,8 @@ pub const ALLOCKIND_ZEROED: &str = "alloc,zeroed";
 /// runtime allocator gets its own tag.
 pub const ALLOC_FAMILY_MALLOC: &str = "malloc";
 pub const ALLOC_FAMILY_AXLE_HUGE: &str = "axle_huge";
-pub const ALLOC_FAMILY_AXLE_SHARED: &str = "axle_shared";
+// No `axle_shared` family: `axle_shared_alloc` returns a payload offset, not
+// the block base, so it carries no allocator-model attribute (`runtime_attrs`).
 pub const ALLOC_FAMILY_AXLE_ARENA: &str = "axle_arena";
 /// Coroutine-frame allocator family (`axle_spawn_args_alloc` /
 /// `axle_spawn_args_free`) — distinct from every heap family so LLVM never

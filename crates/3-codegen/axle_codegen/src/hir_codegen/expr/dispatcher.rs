@@ -129,9 +129,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             atomicity,
             inner,
         } => refcount::refcount_dec(cg, *class_id, *atomicity, inner),
-        HirExprKind::ShareOwned(inner) => {
-            transitions::emit_share_owned(cg, inner, &expr.ty, expr.id)
-        }
+        HirExprKind::ShareOwned(inner) => transitions::emit_share_owned(cg, inner, &expr.ty),
         HirExprKind::TryUnwrapShared(inner) => transitions::emit_try_unwrap(cg, inner, &expr.ty),
         HirExprKind::Downgrade(inner) => transitions::emit_downgrade(cg, inner),
         HirExprKind::UpgradeWeak(inner) => transitions::emit_upgrade(cg, inner),

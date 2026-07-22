@@ -71,13 +71,16 @@ fn body_field_types<'ctx>(
             let tag = cg.context.i32_type().as_basic_type_enum();
             let mut tys = map_field_types(cg, fields)?;
             if cg.class_has_rtti_header(id) {
-                // Normal class: leading `__type_id` header at index 0.
+                // Polymorphic normal class: leading `__type_id` header at
+                // index 0, readable through any base/trait-typed receiver.
                 tys.insert(0, tag);
-            } else {
-                // Exception (and any non-tag-dispatched class): trailing tag,
-                // preserving `message@0` for the runtime `ExceptionPayload` ABI.
+            } else if cg.hir.class_is_throwable(id) {
+                // Throwable class: trailing tag, preserving `message@0` for
+                // the runtime `ExceptionPayload` ABI.
                 tys.push(tag);
             }
+            // Otherwise a monomorphic class (`tagless_classes`): its tag is
+            // never read, so it carries no slot — fields map 1:1.
             tys
         }
         HirTypeDef::Enum {
