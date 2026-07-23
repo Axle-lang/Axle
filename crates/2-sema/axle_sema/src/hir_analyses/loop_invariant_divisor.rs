@@ -24,8 +24,8 @@
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ArithOp, CastKind, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirType, LocalId, ParamId,
+    ArithOp, CastKind, HirBlock, HirExpr, HirExprKind, HirForPattern, HirLValue, HirProgram,
+    HirStmt, HirStmtKind, HirType, LocalId, ParamId,
 };
 use std::collections::HashSet;
 
@@ -75,13 +75,27 @@ impl HirVisit for AddrCollector {
     }
 }
 
-/// Every `LocalId` assigned (`=` or compound `+=`) anywhere in `block`,
-/// including nested loops — the "modified in this loop" set.
+/// Every `LocalId` a loop modifies per iteration — the set a divisor local
+/// must avoid to be invariant. Collected recursively over `block` (nested
+/// loops included): a local reassigned (`=` / `+=` / `++`) **or freshly
+/// declared** (`let` — a new value each iteration) counts. The caller unions
+/// in the loop-level writes `block` cannot see: a C-`for`'s `update` clause
+/// and a `for-of`'s pattern binding.
 fn assigned_locals(block: &HirBlock) -> HashSet<LocalId> {
     let mut c = AssignCollector {
         locals: HashSet::new(),
     };
     walk_hir_block(&mut c, block);
+    c.locals
+}
+
+/// The `LocalId`s written by the reassignments inside a single expression —
+/// used for a C-`for`'s `update` clause, which lives outside the loop body.
+fn assigned_in_expr(expr: &HirExpr) -> HashSet<LocalId> {
+    let mut c = AssignCollector {
+        locals: HashSet::new(),
+    };
+    c.visit_expr(expr);
     c.locals
 }
 
@@ -102,6 +116,15 @@ impl HirVisit for AssignCollector {
         }
         walk_hir_expr(self, expr);
     }
+
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        // A `let` inside the loop binds a *fresh* value each iteration, so its
+        // local is loop-modified — a divisor read from it is never invariant.
+        if let HirStmtKind::VariableDecl(d) = &stmt.kind {
+            self.locals.insert(d.local);
+        }
+        walk_hir_stmt(self, stmt);
+    }
 }
 
 /// Descent carrying the enclosing-loop context; stamps the qualifying nodes.
@@ -121,19 +144,38 @@ struct Ctx<'a> {
 
 impl HirVisit for Ctx<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        // On entering a loop, snapshot the locals it modifies (recursively,
-        // nested loops included) and keep it on the stack while its body — which
-        // `walk_hir_stmt` descends into — is visited.
-        let loop_body = match &stmt.kind {
-            HirStmtKind::While(w) => Some(&w.body),
-            HirStmtKind::DoWhile(dw) => Some(&dw.body),
-            HirStmtKind::ForLoop(fl) => Some(&fl.body),
-            HirStmtKind::ForOf(fo) => Some(&fo.body),
+        // On entering a loop, snapshot every local it modifies per iteration —
+        // the body's writes (recursively, nested loops included) UNION the
+        // loop-level writes the body cannot see: a C-`for`'s `update` clause
+        // (the induction step, a sibling of `body`) and a `for-of`'s pattern
+        // binding (rebound each iteration). Missing any of these would leave a
+        // genuinely loop-*variant* divisor looking invariant → stamped → a
+        // per-iteration call to the magic prep, far slower than the `idiv`.
+        let modified = match &stmt.kind {
+            HirStmtKind::While(w) => Some(assigned_locals(&w.body)),
+            HirStmtKind::DoWhile(dw) => Some(assigned_locals(&dw.body)),
+            HirStmtKind::ForLoop(fl) => {
+                let mut m = assigned_locals(&fl.body);
+                if let Some(update) = &fl.update {
+                    m.extend(assigned_in_expr(update));
+                }
+                Some(m)
+            }
+            HirStmtKind::ForOf(fo) => {
+                let mut m = assigned_locals(&fo.body);
+                match &fo.pattern {
+                    HirForPattern::Identifier(id) => {
+                        m.insert(*id);
+                    }
+                    HirForPattern::Destructure(ids) => m.extend(ids.iter().copied()),
+                }
+                Some(m)
+            }
             _ => None,
         };
-        match loop_body {
-            Some(body) => {
-                self.loop_assigned.push(assigned_locals(body));
+        match modified {
+            Some(m) => {
+                self.loop_assigned.push(m);
                 walk_hir_stmt(self, stmt);
                 self.loop_assigned.pop();
             }

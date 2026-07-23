@@ -54,8 +54,12 @@ use inkwell::IntPredicate;
 /// * divisor is *not* a compile-time constant (a constant lowers better, at
 ///   every opt level, through `const_int_div_strength_reduce`);
 /// * dividend is not proven `>= 0` (that array-index case prefers the
-///   `udiv`/`urem` path with its guard elision); and
-/// * opt level hoists the pure magic prep (`wants_runtime_div_magic`).
+///   `udiv`/`urem` path with its guard elision);
+/// * opt level hoists the pure magic prep (`wants_runtime_div_magic`); and
+/// * the target both folds the leaf and returns `{i64,i64}` in registers
+///   (`CodegenOptions::runtime_div_magic_ok` — host, non-Win64). Elsewhere the
+///   call would pull the monolithic `libaxle_runtime.a` (cross) or hit an
+///   `sret` ABI mismatch (Win64); keep the hardware `idiv` there.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::hir_codegen) fn try_lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -70,6 +74,7 @@ pub(in crate::hir_codegen) fn try_lower<'ctx, 'hir>(
     let eligible = matches!(op, ArithOp::Div | ArithOp::Mod)
         && matches!(result_ty, HirType::I64)
         && signedness.is_signed()
+        && cg.opts.runtime_div_magic_ok
         && !cg.hir.nonneg_values.contains_key(&lhs.id)
         && cg.opts.opt_level.wants_runtime_div_magic()
         && cg.hir.loop_invariant_divisors.contains(&node_id)

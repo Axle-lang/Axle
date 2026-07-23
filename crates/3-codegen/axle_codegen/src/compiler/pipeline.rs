@@ -52,6 +52,11 @@ impl Compiler {
                 target_cpu,
                 target_features,
                 opt_level: self.opt_level,
+                // The magic-divisor leaf call is safe only where the leaf is
+                // folded (host) AND the `{i64,i64}` return matches the target
+                // ABI (SysV / AAPCS return it in registers; Win64 uses `sret`).
+                runtime_div_magic_ok: self.effective_target() == crate::TargetSpec::host()
+                    && !self.effective_target().is_windows(),
             },
         )
     }

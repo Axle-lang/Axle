@@ -122,6 +122,22 @@ pub struct CodegenOptions {
     /// Defaults to `O0`, so those transforms stay off unless explicitly
     /// enabled.
     pub opt_level: crate::config::OptLevel,
+    /// True when it is safe to emit a call to the `axle_sdiv_magic` linkonce
+    /// native-IR leaf (the loop-invariant divisor magic-multiply). Two
+    /// conditions, both required:
+    /// - **host target** — `import_native_ir` folds the leaf only on a host
+    ///   target; a cross target would leave the call to pull the monolithic
+    ///   `libaxle_runtime.a` object and clash with the folded `runtime.bc`.
+    /// - **not Win64** — the leaf returns `{ i64, i64 }`, which SysV (Linux)
+    ///   and AAPCS (AArch64) return in two GP registers, matching codegen's IR
+    ///   return type; the x86-64 Windows C ABI returns a 16-byte struct via a
+    ///   hidden `sret` pointer, so `rustc`'s leaf definition and codegen's
+    ///   `{i64,i64}` call would disagree — a miscompile. Codegen has no `sret`
+    ///   path, so the magic is confined to the register-pair-return targets.
+    ///
+    /// Defaults to `false`, so a caller that does not set it keeps those calls
+    /// off.
+    pub runtime_div_magic_ok: bool,
 }
 
 /// Compile an HIR program into a fresh LLVM module (empty stdlib metadata).
