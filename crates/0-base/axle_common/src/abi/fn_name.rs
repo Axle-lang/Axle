@@ -174,6 +174,8 @@ pub const ARENA_RESET_TO_MARK: &str = "arena_reset_to_mark";
 pub const REFCOUNT_INCREMENT: &str = "refcount_increment";
 pub const REFCOUNT_DECREMENT: &str = "refcount_decrement";
 pub const SHARED_ALLOC: &str = "shared_alloc";
+/// Loop-invariant signed-division magic-multiply prep.
+pub const SDIV_MAGIC: &str = "sdiv_magic";
 pub const SHARED_FREE: &str = "shared_free";
 /// Direct last-strong-drop free that skips the weak count — selected over
 /// [`SHARED_FREE`] when the program is provably `Weak`-free.

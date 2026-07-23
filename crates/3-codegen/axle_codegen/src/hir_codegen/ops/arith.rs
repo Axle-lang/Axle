@@ -7,6 +7,7 @@ use super::vector_div_guard::emit_vector_div_guard;
 use crate::error::CodegenError;
 use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::ops::const_div;
+use crate::hir_codegen::ops::magic_div;
 use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -73,6 +74,15 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
         let ri = expect_int(r, "non-float arithmetic coerces the RHS to an int")?;
         if let Some(hit) = lookup_int_arith_cache(cg, op, li, ri) {
             return Ok(hit);
+        }
+        // Loop-invariant runtime divisor → a hoistable magic-multiply instead
+        // of the in-loop hardware `idiv` (the eligibility rules and their
+        // rationale live in `magic_div::try_lower`; `None` = keep the `idiv`).
+        if let Some(out) =
+            magic_div::try_lower(cg, op, lhs, result_ty, signedness, node_id, li, ri)?
+        {
+            record_int_arith_cache(cg, op, li, ri, out.into());
+            return Ok(out.into());
         }
         // Read sema's `div_guard` stamp for this node: `Elide` when the
         // divisor is proven `>= 1` (dead guard), else `Emit`.

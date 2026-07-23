@@ -71,9 +71,19 @@ pub enum AttrKind {
     Inlinehint,
     /// `alwaysinline` — the inliner must inline every call.
     Alwaysinline,
+    /// `noinline` — the inliner must never inline this function. Keeps a
+    /// helper out-of-line so a loop-invariant call to it can be hoisted as a
+    /// single call (rather than inlined into the loop, dragging its body's
+    /// own control flow with it).
+    Noinline,
     /// `cold` — rarely executed (throw / panic / abort path); drives
     /// cold-block layout and discourages inlining.
     Cold,
+    /// `speculatable` — the function has no side effects and can be
+    /// safely executed unconditionally (even on a path that would not
+    /// otherwise call it). Lets LICM hoist a loop-invariant call out of a
+    /// conditionally-executed block into the preheader.
+    Speculatable,
     /// `nonnull` — the pointer (param or return) is never null.
     Nonnull,
     /// `noundef` — the value is never `undef` / `poison`.
@@ -103,7 +113,9 @@ impl AttrKind {
             AttrKind::Mustprogress => "mustprogress",
             AttrKind::Inlinehint => "inlinehint",
             AttrKind::Alwaysinline => "alwaysinline",
+            AttrKind::Noinline => "noinline",
             AttrKind::Cold => "cold",
+            AttrKind::Speculatable => "speculatable",
             AttrKind::Nonnull => "nonnull",
             AttrKind::Noundef => "noundef",
             AttrKind::Noalias => "noalias",

@@ -112,6 +112,42 @@ pub fn link_bitcode_module<'ctx>(
         .map_err(|e| ModuleLinkError::Link(e.to_string()))
 }
 
+/// Parse a **textual** LLVM-IR blob and fold it into `dest` with every
+/// definition re-tagged `linkonce_odr` (host-CPU tuning stripped), so it is
+/// **emitted as its own real symbol** in `dest` yet still merges with any
+/// duplicate and is discarded by `globaldce` when unreferenced.
+///
+/// Unlike [`import_ir_as_available_externally`], this suits a leaf that must
+/// stay **out-of-line**: `available_externally` requires the call to inline
+/// (or it falls back to an external symbol resolved from the staticlib),
+/// whereas a `linkonce_odr` definition satisfies the reference in-module. The
+/// caller pairs it with `#[inline(never)]` on the body when the whole point is
+/// a single hoistable call (e.g. a loop-invariant magic-division prep LICM
+/// lifts to the preheader), so the definition is never dragged inline.
+///
+/// `dest`'s triple / data layout are copied onto the parsed module before
+/// linking, exactly as in [`import_ir_as_available_externally`].
+///
+/// # Errors
+/// [`ModuleLinkError::Parse`] when the IR does not parse;
+/// [`ModuleLinkError::Link`] when `link_in_module` rejects it.
+pub fn import_ir_as_linkonce_odr<'ctx>(
+    dest: &Module<'ctx>,
+    ctx: &'ctx Context,
+    ir_text: &[u8],
+    name: &str,
+) -> Result<(), ModuleLinkError> {
+    let buf = MemoryBuffer::create_from_memory_range_copy(ir_text, name);
+    let extra = ctx
+        .create_module_from_ir(buf)
+        .map_err(|e| ModuleLinkError::Parse(e.to_string()))?;
+    extra.set_triple(&dest.get_triple());
+    extra.set_data_layout(&dest.get_data_layout());
+    relabel_defs_as_linkonce_odr(&extra);
+    dest.link_in_module(extra)
+        .map_err(|e| ModuleLinkError::Link(e.to_string()))
+}
+
 /// Re-tag every **defined** function in `module` as `available_externally`
 /// and drop its `target-cpu` / `target-features` string attributes.
 ///
@@ -126,6 +162,23 @@ fn relabel_defs_as_available_externally(module: &Module<'_>) {
             continue;
         }
         f.set_linkage(Linkage::AvailableExternally);
+        f.remove_string_attribute(AttributeLoc::Function, LL_ATTR_TARGET_CPU);
+        f.remove_string_attribute(AttributeLoc::Function, LL_ATTR_TARGET_FEATURES);
+    }
+}
+
+/// Re-tag every **defined** function in `module` as `linkonce_odr`, stripping
+/// host-CPU tuning (same subset reasoning as
+/// [`relabel_defs_as_available_externally`]). The definition is emitted,
+/// binds any external reference to it in the destination, merges with a
+/// duplicate, and is dropped by `globaldce` when unused. Declarations
+/// (zero blocks) are left alone.
+fn relabel_defs_as_linkonce_odr(module: &Module<'_>) {
+    for f in module.get_functions() {
+        if f.count_basic_blocks() == 0 {
+            continue;
+        }
+        f.set_linkage(Linkage::LinkOnceODR);
         f.remove_string_attribute(AttributeLoc::Function, LL_ATTR_TARGET_CPU);
         f.remove_string_attribute(AttributeLoc::Function, LL_ATTR_TARGET_FEATURES);
     }

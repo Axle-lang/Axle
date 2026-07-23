@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// The negative of `loop_invariant_divisor.axle`: three divisors that CHANGE
+// every iteration must NOT be stamped for the magic-multiply. Stamping one
+// would replace its `idiv` with a per-iteration out-of-line call to the magic
+// prep (a ~64-step recurrence) — far slower — because LLVM cannot hoist a
+// call whose argument varies. The `loop_variant_divisor_stays_idiv` IR guard
+// asserts no `axle_sdiv_magic` reaches the -O2 build of this file.
+
+fn c_for_counter(n : i64, x : i64) : i64 {
+    let sum : i64 = 0;
+    // divisor `i` is the induction variable — mutated by the update clause,
+    // which lives outside the loop body.
+    for (let i : i64 = 1; i <= n; i = i + 1) {
+        sum = sum + (x / i) + (x % i);
+    }
+    return sum;
+}
+
+fn for_of_var(n : i64, x : i64) : i64 {
+    let total : i64 = 0;
+    // divisor `d` is the for-of binding — rebound each iteration.
+    for (d of 2..n) {
+        total = total + (x / d);
+    }
+    return total;
+}
+
+fn in_loop_let(n : i64, arr : i64[16], x : i64) : i64 {
+    let sum : i64 = 0;
+    let i : i64 = 0;
+    while (i < n) {
+        // divisor `d` is a fresh binding each iteration.
+        let d : i64 = (arr[i & 15]) | 1;
+        sum = sum + (x / d);
+        i = i + 1;
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    if (c_for_counter(4000, 999) < 0) { return 1; }
+    if (for_of_var(4000, 999) < 0) { return 2; }
+    let a : i64[16] = i64[16];
+    a[0] = 7;
+    if (in_loop_let(4000, a, 50) < 0) { return 3; }
+    return 0;
+}

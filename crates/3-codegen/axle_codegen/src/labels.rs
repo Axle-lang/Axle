@@ -787,6 +787,30 @@ pub const LL_UREM: &str = "urem";
 /// SSA name for the `@llvm.abs.iN` call site (the `abs` builtin).
 pub const LL_ABS: &str = "abs";
 
+// ── Magic-multiply division (`ops::const_div` + `ops::magic_div`) ─────────────
+/// The `mulhiₛ(l, M)` high-multiply result feeding a magic-division quotient.
+pub const LL_MAGIC_MULHI: &str = "magic.mulhi";
+/// The magic quotient after correction + shift + sign-bit fold.
+pub const LL_MAGIC_Q: &str = "magic.q";
+/// The `shift` amount unpacked from `axle_sdiv_magic`'s `aux` word.
+pub const LL_MAGIC_SHIFT: &str = "magic.shift";
+/// The numerator-correction addend (`add ∈ {−1, 0, 1}`) unpacked from `aux`.
+pub const LL_MAGIC_ADD: &str = "magic.add";
+/// The `add · l` numerator correction term.
+pub const LL_MAGIC_CORR: &str = "magic.corr";
+/// `magic ≠ 0` predicate selecting the magic path over the guarded `idiv`.
+pub const LL_MAGIC_ELIGIBLE: &str = "magic.eligible";
+/// The `axle_sdiv_magic(d)` aggregate return, and its unpacked fields.
+pub const LL_MAGIC_CALL: &str = "magic.call";
+pub const LL_MAGIC_M: &str = "magic.m";
+pub const LL_MAGIC_AUX: &str = "magic.aux";
+/// Basic-block labels for the runtime magic / small-divisor unswitch.
+pub const LL_MAGIC_BB: &str = "sdiv.magic";
+pub const LL_MAGIC_SMALL_BB: &str = "sdiv.small";
+pub const LL_MAGIC_MERGE_BB: &str = "sdiv.merge";
+/// The merged quotient/remainder φ at the unswitch join.
+pub const LL_MAGIC_RESULT: &str = "magic.result";
+
 // ── Arithmetic — float ───────────────────────────────────────────────────────
 pub const LL_FADD: &str = "fadd";
 pub const LL_FSUB: &str = "fsub";

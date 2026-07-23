@@ -19,7 +19,7 @@ use inkwell::values::{
     BasicValue, BasicValueEnum, FloatMathValue, FloatValue, IntMathValue, IntValue, PointerValue,
 };
 
-use super::{FnBuilder, IrResult};
+use super::{FnBuilder, IrError, IrResult};
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Integer `lhs + rhs` (two's-complement wrapping), scalar or vector.
@@ -186,6 +186,37 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         Ok(self
             .builder
             .build_right_shift(lhs, rhs, sign_extend, name)?)
+    }
+
+    /// Signed high-multiply: the high 64 bits of the 128-bit signed product
+    /// `l * m`, i.e. `mulhiₛ(l, m) = (sext₁₂₈(l) * sext₁₂₈(m)) >>ₛ 64`
+    /// truncated back to `i64`. The kernel primitive behind every magic-
+    /// multiply division lowering (both the compile-time constant-divisor
+    /// path and the loop-invariant runtime-divisor path), so the one shape
+    /// LLVM recognises as a single `imul`-and-take-high lives in exactly one
+    /// place. Both operands must be `i64`.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] if either operand is not `i64`; otherwise
+    /// propagates an inkwell [`BuilderError`].
+    pub fn mulhi_signed(
+        &self,
+        l: IntValue<'ctx>,
+        m: IntValue<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        if l.get_type().get_bit_width() != 64 || m.get_type().get_bit_width() != 64 {
+            return Err(IrError::Shape("mulhi_signed requires i64 operands"));
+        }
+        let wide = self.ctx.i128_type();
+        let l128 = self.builder.build_int_s_extend(l, wide, "mulhi.l128")?;
+        let m128 = self.builder.build_int_s_extend(m, wide, "mulhi.m128")?;
+        let prod = self.builder.build_int_mul(l128, m128, "mulhi.prod")?;
+        let sh = wide.const_int(64, false);
+        let hi = self.builder.build_right_shift(prod, sh, true, "mulhi.hi")?;
+        Ok(self
+            .builder
+            .build_int_truncate(hi, self.ctx.i64_type(), name)?)
     }
 
     /// `cond ? then : els` as an SSA `select` (no branch, both arms already

@@ -1,10 +1,15 @@
-# Constant-divisor strength reduction + division-guard elision
+# Divisor strength reduction + division-guard elision
 
-Two related lowerings that keep integer `/` `%` fast and UB-free:
+Three related lowerings that keep integer `/` `%` fast and UB-free:
 
-- **Strength reduction** (`hir_codegen/ops/const_div.rs`) — a constant
-  divisor becomes a multiply/shift sequence instead of a hardware
-  `idiv`.
+- **Constant strength reduction** (`hir_codegen/ops/const_div.rs`) — a
+  constant divisor becomes a multiply/shift sequence instead of a
+  hardware `idiv`.
+- **Loop-invariant runtime magic** (`hir_codegen/ops/magic_div.rs`) — a
+  *runtime* divisor that a sema pass proved invariant in its loop becomes
+  a magic-multiply whose `(M, shift)` prep LLVM's LICM hoists out of the
+  loop. Fills the gap LLVM never closes on its own (it strength-reduces
+  only *constant* divisors).
 - **Guard elision** (`hir_codegen/ops/arith.rs`) — the signed
   `divisor == 0` / `INT_MIN / −1` UB guard is dropped when sema (or a
   constant fold) proves it dead.
@@ -27,12 +32,19 @@ off at `-O0`. At `-O ≥ 1` the emitted sequence is what LLVM would have
 produced anyway, so there is no pessimisation.
 
 The number theory — the Hacker's-Delight magic constant `(M, s)` for a
-divisor `d` — lives in the L0 kernel
-(`axle_codegen_kernel::signed_magic_64`, `strength_reduce.rs`): it
-manipulates plain machine integers, references no IR value and no Axle
-type, so the kernel owns the arithmetic while `axle_codegen` owns the
-*decision* to reduce and the LLVM *emission* (R-09). See
-`crates/3-codegen/axle_codegen_kernel/README.md`.
+divisor `d` — lives in L0 as `axle_common::strength_reduce::signed_magic_64`:
+it manipulates plain machine integers, references no IR value and no Axle
+type, so L0 owns the arithmetic while `axle_codegen` owns the *decision* to
+reduce and the LLVM *emission* (R-09). `axle_codegen_kernel::signed_magic_64`
+re-exports it so the kernel API is unchanged; the runtime
+(`axle_runtime::strength_reduce`, below) keeps a self-contained copy pinned to
+it by a test, since its native-IR-leaf compile may reference no other crate.
+
+The one shared *IR* primitive — `mulhiₛ(l, M)`, the high 64 bits of the
+signed 128-bit product — is `FnBuilder::mulhi_signed` in the kernel, driven by
+both the constant path (`const_div.rs`) and the runtime path (`magic_div.rs`),
+so the shape LLVM recognises as a single `imul`-and-take-high lives in exactly
+one place.
 
 ## `const_int_div_strength_reduce` — the emitted shapes
 
@@ -70,6 +82,60 @@ fall through (`None`). Every intermediate goes through the guarded
 `cg.ir()` builder with `labels::LL_*` opcodes (`LL_ASHR`, `LL_LSHR`,
 `LL_AND`, `LL_SEXT`, `LL_MUL`, `LL_TRUNC`, …) — no inline label literal
 (CONV-006).
+
+## Loop-invariant runtime-divisor magic
+
+LLVM strength-reduces only *constant* divisors; a runtime divisor stays a
+hardware `idiv` even at `-O3`. When that divisor is **loop-invariant**, the
+magic prep can be computed once and hoisted, turning a ~40–90-cycle `idiv` per
+iteration into a few-cycle multiply. `magic_div.rs` does exactly this.
+
+**Sema decides** (`hir_analyses::loop_invariant_divisor`): it stamps
+`HirProgram::loop_invariant_divisors` with each signed `i64` `/` `%` inside a
+loop whose divisor reads a parameter (immutable) or a local that is neither
+address-taken nor assigned in any enclosing loop. A division whose result is
+truncated to a narrower int (the `arr.get((v % len) as i32)` index idiom) is
+*not* stamped — that case belongs to the `range` non-negativity path, whose
+`assume(idx ≥ 0)` guard-elision the magic branch would break. This is purely a
+profitability gate: the magic is a pure function of the divisor, so an
+un-stamped node keeps the `idiv` and a mis-stamped one only loses hoisting,
+never miscompiles.
+
+**Codegen transcribes** (`magic_div::try_lower`, read by `ops::arith::arith`):
+for a stamped, non-constant, negative-capable-dividend, signed `i64` node at
+`OptLevel::wants_runtime_div_magic()` (`-O1`..`-O3`), it emits a divisor-value
+unswitch —
+
+```text
+if |d| ≥ 2  → q = magic sequence over axle_sdiv_magic(d)   (UB-guard-free)
+else        → the ordinary guarded hardware idiv           (handles 0 / ±1)
+```
+
+`axle_sdiv_magic(d)` (the pure `axle_runtime::strength_reduce` helper) returns
+`{ magic, aux }` — `aux` packs the shift in byte 0 and `add + 1 ∈ {0,1,2}` in
+byte 1. Codegen unpacks `(M, shift, add)` and runs the shared
+`const_div::{mulhi via `mulhi_signed`, shift_and_signbit, magic_remainder}`
+sequence with `add · l` for the numerator correction (the const path uses a
+compile-time `± l` instead, to stay lean at `-O0`).
+
+`axle_sdiv_magic` is `memory(none) speculatable willreturn noinline`: pure and
+total, so LICM lifts the whole call past the eligibility branch into the
+preheader; `noinline` keeps it out-of-line (its body carries its own bounded
+loop — inlining it into the caller's loop would sink that loop inside,
+unhoistable). It reaches the user module as an inlinable-but-out-of-line
+`linkonce_odr` native-IR leaf (`RUNTIME_LINKONCE_IR`, folded by
+`import_native_ir` at `-O ≥ 1` on host): a real in-module symbol so the
+monolithic `libaxle_runtime.a` object is never pulled (which would clash with
+the folded `runtime.bc`), dropped by `globaldce` when unused. `build.rs`
+rewrites `rustc`'s conservative `memory(inaccessiblemem: write)` on the leaf to
+the truth (`memory(none) speculatable willreturn`).
+
+Gated off at `-O0`: the pipeline runs no LICM there, so the prep would be a
+per-iteration division-bearing call — a net loss. `axle_runtime`'s
+`test_axle_sdiv_magic_reproduces_hardware_div_rem` pins the packed
+`(magic, shift, add)` to hardware `/`/`%` bit-for-bit, and the `lcg_nonneg` /
+`loop_invariant_divisor` integration IR guards lock the interaction and the
+`-O2`-fires-`-O0`-doesn't gate.
 
 ## Division-guard elision
 
@@ -113,6 +179,8 @@ the float `f / 0.0` guard is `emit_float_div_guard`, both in
 |---|---|---|
 | Divisor proven `≥ 1` → drop signed guard | `HirProgram::div_guard_safe` (`HirNodeId` set) | `hir_analyses::div_guard` |
 | Signed vs unsigned `div`/`rem` | `ScalarSignedness` on the arith node | `hir_analyses::scalar_signedness` |
+| Divisor loop-invariant → magic-multiply | `HirProgram::loop_invariant_divisors` (`HirNodeId` set) | `hir_analyses::loop_invariant_divisor` |
+| Dividend / operands proven `≥ 0` → `udiv`/`urem` | `HirProgram::nonneg_values` | `hir_analyses::range` |
 
 Codegen never inspects the operand range or re-classifies signedness at
 the emission site; it reads the stamped fact and emits the matching

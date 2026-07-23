@@ -61,6 +61,7 @@ ALLOWLIST=(
     "crates/2-sema/axle_sema/src/hir_checks/flow/bool_condition.rs"  # E0001 fires only on condition-bearing statements; rest delegates
     "crates/2-sema/axle_sema/src/hir_analyses/loop_arena_scope/checker.rs"  # arena-escape marks only loop/return/throw shapes; rest delegates
     "crates/2-sema/axle_sema/src/hir_analyses/loop_unroll/mod.rs"    # unroll directive stamps only loop statements; rest delegates
+    "crates/2-sema/axle_sema/src/hir_analyses/loop_invariant_divisor.rs"  # pushes loop context on loop statements only; rest delegates to walk_hir_stmt
 )
 
 found=0

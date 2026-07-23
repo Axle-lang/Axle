@@ -177,6 +177,14 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             positive_range::run,
             requires = &["div_guard", "range"]
         ),
+        // Loop-invariant divisor selection — stamps `loop_invariant_divisors`
+        // with the signed `i64` Div/Mod nodes whose divisor is loop-invariant,
+        // so codegen replaces the in-loop `idiv` by a magic-multiply whose
+        // `(M, shift)` prep (`axle_sdiv_magic`, `memory(none)`) LICM hoists out.
+        // Purely a profitability gate: the magic is a pure function of the
+        // divisor, so an un-stamped node keeps the hardware `idiv` and a
+        // wrongly-stamped one can only lose hoisting, never miscompile.
+        analysis!("loop_invariant_divisor", loop_invariant_divisor::run),
         // Per-fn effective return type (`void main` → `i32 main`).
         analysis!(
             "main_signature",
@@ -354,6 +362,7 @@ mod tests {
         "bounds_dom",
         "bounds_redundancy",
         "positive_range",
+        "loop_invariant_divisor",
         "main_signature",
         "tail_expr",
         "param_abi_attrs",

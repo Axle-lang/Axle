@@ -52,6 +52,19 @@ struct RuntimeAttrSet {
     /// `noreturn` — a cold helper that returns (e.g. the polling
     /// `axle_native_throw`) still benefits.
     cold: bool,
+    /// `speculatable` — no side effects and safe to execute
+    /// unconditionally. Lets LICM hoist a loop-invariant call out of a
+    /// conditionally-executed loop block into the preheader (the whole win
+    /// of `axle_sdiv_magic`: its magic prep is lifted above the loop even
+    /// though the divisor-eligibility branch guards it). Stronger than
+    /// `memory(none)` alone, which does not by itself license speculation
+    /// past a guard.
+    speculatable: bool,
+    /// `noinline` — the inliner must never fold this body into the caller.
+    /// Load-bearing for `axle_sdiv_magic`: its body carries its own loop, so
+    /// inlining it into a hot loop would sink that loop inside — unhoistable.
+    /// Kept out-of-line, the whole call is a single LICM-hoistable unit.
+    noinline: bool,
     /// `allocsize(elt_size_arg [, num_elts_arg])` — tells LLVM the
     /// allocation size at the call site is computed from the given
     /// argument indices. `Some((i, None))` is the `malloc`-shape
@@ -101,6 +114,29 @@ struct RuntimeAttrSet {
 /// runtime symbol name passed to [`apply`]. Symbols absent from the
 /// catalogue keep the LLVM default (pessimistic).
 const CATALOG: &[(&str, RuntimeAttrSet)] = &[
+    // Loop-invariant division magic prep: a pure integer transform —
+    // `memory(none)` (reads/writes nothing) plus nounwind/nofree/nosync/
+    // willreturn — so LLVM's LICM hoists the call out of a loop with a
+    // loop-invariant divisor, leaving only the cheap multiply in the body.
+    (
+        sym::SDIV_MAGIC,
+        RuntimeAttrSet {
+            nounwind: true,
+            nofree: true,
+            nosync: true,
+            willreturn: true,
+            // Total and side-effect-free (it returns unused zeros for the
+            // `d ∈ {−1,0,1}` the divisor-eligibility branch guards it behind),
+            // so LICM may hoist the call past that guard to the preheader.
+            speculatable: true,
+            // Its body has its own loop; inlining it into the caller's hot loop
+            // would sink that loop inside — unhoistable. Out-of-line, the whole
+            // call hoists as one unit.
+            noinline: true,
+            memory: Some(MemoryEffect::None),
+            ..STUB
+        },
+    ),
     // Exception state polling — never throws / always returns /
     // doesn't free anything observable.
     (
@@ -697,6 +733,8 @@ const STUB: RuntimeAttrSet = RuntimeAttrSet {
     nosync: false,
     willreturn: false,
     cold: false,
+    speculatable: false,
+    noinline: false,
     allocsize_args: None,
     allockind: None,
     alloc_family: None,
@@ -800,6 +838,12 @@ fn apply_set<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, set: Run
     }
     if set.cold {
         apply_fn_attr(context, fn_val, AttrKind::Cold);
+    }
+    if set.speculatable {
+        apply_fn_attr(context, fn_val, AttrKind::Speculatable);
+    }
+    if set.noinline {
+        apply_fn_attr(context, fn_val, AttrKind::Noinline);
     }
     if let Some((elt, num)) = set.allocsize_args {
         apply_fn_allocsize(context, fn_val, elt, num);
@@ -1295,8 +1339,22 @@ mod tests {
         let fam_frame = attr::names::ALLOC_FAMILY_AXLE_FRAME;
         let ro = Some(MemoryEffect::ReadOnly);
         let inacc = Some(MemoryEffect::InaccessibleMemRead);
+        let readnone = Some(MemoryEffect::None);
 
         let golden: &[(&str, RuntimeAttrSet)] = &[
+            // Loop-invariant division magic prep — a pure integer transform
+            // (`memory(none)`), hoisted by LICM.
+            (
+                sym::SDIV_MAGIC,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    nofree: true,
+                    nosync: true,
+                    willreturn: true,
+                    memory: readnone,
+                    ..STUB
+                },
+            ),
             // Exception-state pollers — pure reads of the TLS slot.
             (
                 sym::HAS_EXCEPTION,
@@ -1934,12 +1992,15 @@ mod tests {
         }
     }
 
-    /// `nosync` is stamped on EXACTLY the two exception-state pollers (the
-    /// only helpers that touch no atomic / observable synchronised state).
+    /// `nosync` is stamped on EXACTLY the helpers that touch no atomic /
+    /// observable synchronised state: the two exception-state pollers and the
+    /// pure `sdiv_magic` transform.
     #[test]
-    fn nosync_is_carried_by_exactly_the_exception_pollers() {
+    fn nosync_is_carried_by_exactly_the_pure_and_polling_helpers() {
         for (name, set) in CATALOG {
-            let expected = *name == sym::HAS_EXCEPTION || *name == sym::CURRENT_EXCEPTION_CLASS_ID;
+            let expected = *name == sym::HAS_EXCEPTION
+                || *name == sym::CURRENT_EXCEPTION_CLASS_ID
+                || *name == sym::SDIV_MAGIC;
             assert_eq!(set.nosync, expected, "{name}: nosync");
         }
     }
@@ -2046,6 +2107,9 @@ mod tests {
                 Some(MemoryEffect::InaccessibleMemRead)
             } else if *name == sym::CORO_CREATE {
                 Some(MemoryEffect::ArgAndInaccessibleMem)
+            } else if *name == sym::SDIV_MAGIC {
+                // Pure integer transform — reads/writes nothing.
+                Some(MemoryEffect::None)
             } else {
                 None
             };

@@ -51,6 +51,12 @@ impl Compiler {
                 internal_linkage_default: self.internal_linkage_default,
                 target_cpu,
                 target_features,
+                opt_level: self.opt_level,
+                // The magic-divisor leaf call is safe only where the leaf is
+                // folded (host) AND the `{i64,i64}` return matches the target
+                // ABI (SysV / AAPCS return it in registers; Win64 uses `sret`).
+                runtime_div_magic_ok: self.effective_target() == crate::TargetSpec::host()
+                    && !self.effective_target().is_windows(),
             },
         )
     }
@@ -193,15 +199,23 @@ impl Compiler {
         // `NativeIrRegistry`. The gate below is the Axle decision (only
         // `-O ≥ 1` runs the inliner; the IR carries the host layout/triple)
         // and stays here.
-        if self.native_ir.is_empty()
-            || !self.opt_level.enables_passes()
-            || self.effective_target() != crate::TargetSpec::host()
+        if !self.opt_level.enables_passes() || self.effective_target() != crate::TargetSpec::host()
         {
             return Ok(());
         }
-        self.native_ir
-            .fold_into(module, context)
-            .map_err(|e| codegen_err_vec(module_link_error(e.leaf_name, e.source)))
+        if !self.native_ir.is_empty() {
+            self.native_ir
+                .fold_into(module, context)
+                .map_err(|e| codegen_err_vec(module_link_error(e.leaf_name, e.source)))?;
+        }
+        // Out-of-line leaves (`linkonce_odr`): a real in-module symbol LICM can
+        // hoist the call to, never inlined into the caller (see `linkonce_ir`).
+        if !self.linkonce_ir.is_empty() {
+            self.linkonce_ir
+                .fold_into_linkonce(module, context)
+                .map_err(|e| codegen_err_vec(module_link_error(e.leaf_name, e.source)))?;
+        }
+        Ok(())
     }
 
     /// Fold every `extra_bitcodes` blob into `module` so passes see

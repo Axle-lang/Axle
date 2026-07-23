@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// Loop-invariant runtime divisor → magic-multiply (`hir_analyses::
+// loop_invariant_divisor` + `ops::magic_div`). `d` is a local assigned once
+// before the loop and never inside it, so the `/` `%` by it are stamped and,
+// at `-O ≥ 1`, lowered to a magic sequence whose prep LLVM's LICM hoists.
+// `hot` must stay bit-identical to `reference` (whose divisor the optimiser
+// cannot treat as invariant — it is recomputed each iteration), for a spread
+// of divisor kinds: small, large, negative, power-of-two, and the `{−1, 1}`
+// the magic path routes to the guarded hardware `idiv`.
+
+fn reference(n : i64, d : i64) : i64 {
+    let acc : i64 = 0;
+    let i : i64 = -50;
+    while (i < n) {
+        acc = acc + (i / d) + (i % d);
+        i = i + 1;
+    }
+    return acc;
+}
+
+fn hot(n : i64, d0 : i64) : i64 {
+    let d : i64 = d0;
+    let acc : i64 = 0;
+    let i : i64 = -50;
+    while (i < n) {
+        acc = acc + (i / d) + (i % d);
+        i = i + 1;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    if (hot(5000, 7) != reference(5000, 7)) { return 1; }
+    if (hot(5000, 1000003) != reference(5000, 1000003)) { return 2; }
+    if (hot(5000, -13) != reference(5000, -13)) { return 3; }
+    if (hot(5000, 64) != reference(5000, 64)) { return 4; }
+    if (hot(200, 1) != reference(200, 1)) { return 5; }
+    if (hot(200, -1) != reference(200, -1)) { return 6; }
+    return 0;
+}

@@ -55,6 +55,9 @@ mod native_ir_inline;
 #[path = "integration/lcg_nonneg.rs"]
 mod lcg_nonneg;
 
+#[path = "integration/loop_invariant_divisor.rs"]
+mod loop_invariant_divisor;
+
 #[path = "integration/nonneg_upper_bound.rs"]
 mod nonneg_upper_bound;
 
