@@ -10,7 +10,7 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
-## [Unreleased]
+## [0.6.8] - 2026-07-23
 
 ### Breaking
 - **`new shared T()` out-of-memory now aborts the process** instead of raising a
