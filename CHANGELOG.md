@@ -10,7 +10,7 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
-## [Unreleased]
+## [0.6.9] - 2026-07-23
 
 ### Changed
 - **Dividing by a loop-invariant runtime value is now several times faster.**
