@@ -152,26 +152,61 @@ fn emit_native_ir_leaves() {
 }
 
 /// Rewrite a pure leaf's `.ll` in place so its function attributes advertise
-/// the purity LLVM's LICM / GVN need: replace `rustc`'s `memory(...)` summary
-/// with `memory(none) speculatable willreturn`. A no-op (leaving the file
-/// untouched) when the file is empty (leaf compile skipped) or carries no
-/// `memory(` attribute — never a build failure. The NUL terminator
-/// [`emit_one_native_ir`] appended is preserved.
+/// the purity LLVM's LICM / GVN need: replace `rustc`'s conservative
+/// `memory(inaccessiblemem: …)` summary with `memory(none) speculatable
+/// willreturn`. A no-op (leaving the file untouched) when the file is empty
+/// (leaf compile skipped). The NUL terminator [`emit_one_native_ir`] appended
+/// is preserved.
+///
+/// Load-bearing and rustc-version-sensitive: if this replacement silently
+/// stopped matching (a future `rustc` phrasing the effect differently), the
+/// folded leaf definition would keep its impure summary, LLVM would refuse to
+/// hoist the loop-invariant `axle_sdiv_magic` call, and **every** affected
+/// division would silently become a per-iteration out-of-line call to the
+/// magic recurrence — far slower than the `idiv` it replaced, and invisible to
+/// the `-O2`-emits-the-call IR guard (the call is present either way). So this
+/// matches the `memory(inaccessiblemem:` *prefix* (any access kind) rather
+/// than one exact string, and `cargo:warning`s loudly if a non-empty leaf
+/// yields nothing to purify — the signal to re-check the leaf's real effects.
 fn purify_pure_leaf_ir(path: &PathBuf) {
     let Ok(text) = std::fs::read_to_string(path) else {
         return;
     };
-    // `rustc` stamps `memory(inaccessiblemem: write)` on every function in this
-    // leaf (its conservative default / stack-probe effect). Every function here
-    // is pure arithmetic, so rewriting each occurrence to the truth is sound and
-    // gives LLVM what it needs to hoist / CSE the loop-invariant call. Targeting
-    // the exact impure string (not any `memory(...)`) leaves `memory(none)`
-    // groups untouched and is stable against attribute-group reordering.
-    let purified = text.replace(
-        "memory(inaccessiblemem: write)",
-        "memory(none) speculatable willreturn",
-    );
-    let _ = std::fs::write(path, purified);
+    // `rustc` stamps a `memory(inaccessiblemem: <access>)` summary (its
+    // conservative default / stack-probe effect) on every function in this
+    // leaf. Every function here is pure arithmetic, so rewriting each to the
+    // truth is sound. Rewrite each `memory(inaccessiblemem: …)` up to its `)`;
+    // leave any already-`memory(none)` group untouched.
+    let needle = "memory(inaccessiblemem:";
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut rest = text.as_str();
+    let mut replaced = 0usize;
+    while let Some(pos) = rest.find(needle) {
+        out.push_str(&rest[..pos]);
+        let after = &rest[pos..];
+        match after.find(')') {
+            Some(end) => {
+                out.push_str("memory(none) speculatable willreturn");
+                rest = &after[end + 1..];
+                replaced += 1;
+            }
+            // No closing paren (malformed) — leave verbatim and stop.
+            None => {
+                out.push_str(after);
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    if !text.trim().is_empty() && replaced == 0 {
+        println!(
+            "cargo:warning=purify_pure_leaf_ir found no `memory(inaccessiblemem:` in {} — \
+             the loop-invariant-divisor magic call will NOT hoist (silent pessimisation). \
+             A rustc bump likely changed the effect summary; re-check the leaf's purity.",
+            path.display()
+        );
+    }
+    let _ = std::fs::write(path, out);
 }
 
 /// Generate the `RUNTIME_NATIVE_IR: &[(&str, &[u8])]` array `src/lib.rs`
