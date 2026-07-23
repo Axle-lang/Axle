@@ -115,6 +115,13 @@ pub struct CodegenOptions {
     pub target_cpu: Option<String>,
     /// `"target-features"` string attribute. Paired with `target_cpu`.
     pub target_features: Option<String>,
+    /// The requested optimisation level, propagated so IR emission can
+    /// gate transforms whose payoff depends on the LLVM pass pipeline
+    /// (e.g. the loop-invariant divisor magic-multiply, which only wins
+    /// once LICM hoists its prep — see `OptLevel::wants_runtime_div_magic`).
+    /// Defaults to `O0`, so those transforms stay off unless explicitly
+    /// enabled.
+    pub opt_level: crate::config::OptLevel,
 }
 
 /// Compile an HIR program into a fresh LLVM module (empty stdlib metadata).

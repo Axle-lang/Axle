@@ -16,7 +16,7 @@
 use inkwell::context::Context;
 use inkwell::module::Module;
 
-use crate::link::{import_ir_as_available_externally, ModuleLinkError};
+use crate::link::{import_ir_as_available_externally, import_ir_as_linkonce_odr, ModuleLinkError};
 
 /// One named blob of self-contained textual LLVM IR to fold into a
 /// module as `available_externally`. `ir` may be empty — e.g. the
@@ -97,6 +97,30 @@ impl NativeIrRegistry {
     ) -> Result<(), NativeIrFoldError> {
         for leaf in &self.leaves {
             import_ir_as_available_externally(dest, ctx, leaf.ir, leaf.name).map_err(|source| {
+                NativeIrFoldError {
+                    leaf_name: leaf.name,
+                    source,
+                }
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Fold every registered leaf into `dest` as `linkonce_odr` (see
+    /// [`import_ir_as_linkonce_odr`]), in registration order — for leaves
+    /// that must stay **out-of-line** (a real, discardable in-module symbol)
+    /// rather than inline at the call site.
+    ///
+    /// # Errors
+    /// The first leaf that fails to parse or link, as a
+    /// [`NativeIrFoldError`] naming it.
+    pub fn fold_into_linkonce<'ctx>(
+        &self,
+        dest: &Module<'ctx>,
+        ctx: &'ctx Context,
+    ) -> Result<(), NativeIrFoldError> {
+        for leaf in &self.leaves {
+            import_ir_as_linkonce_odr(dest, ctx, leaf.ir, leaf.name).map_err(|source| {
                 NativeIrFoldError {
                     leaf_name: leaf.name,
                     source,

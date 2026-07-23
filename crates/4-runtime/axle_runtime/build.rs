@@ -49,6 +49,22 @@ const NATIVE_IR_LEAVES: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// Self-contained native leaves compiled to LLVM IR that must be folded
+/// **out-of-line** (`linkonce_odr`, not `available_externally`) — a real,
+/// discardable in-module symbol rather than an inline-only body. Same
+/// `(source, output, name)` shape and same standalone-compile constraints as
+/// [`NATIVE_IR_LEAVES`], surfaced through `RUNTIME_LINKONCE_IR` in
+/// `src/lib.rs`. `strength_reduce` lives here (not in `NATIVE_IR_LEAVES`)
+/// because its whole value is a single LICM-hoistable call: `#[inline(never)]`
+/// keeps its bounded loop out of the caller's hot loop, and `linkonce_odr`
+/// satisfies the reference in-module so the monolithic `libaxle_runtime.a`
+/// object is never pulled (which would clash with the folded `runtime.bc`).
+const LINKONCE_IR_LEAVES: &[(&str, &str, &str)] = &[(
+    "src/strength_reduce.rs",
+    "runtime_native_sdiv_magic.ll",
+    "runtime-native-sdiv-magic",
+)];
+
 /// File name (relative to `$OUT_DIR`) of the generated
 /// `RUNTIME_NATIVE_IR` array `src/lib.rs` `include!`s.
 const NATIVE_IR_REGISTRY_FILE: &str = "native_ir_registry.rs";
@@ -78,7 +94,7 @@ fn main() {
     println!("cargo:rerun-if-changed=axle/");
     println!("cargo:rerun-if-changed=native/");
     println!("cargo:rerun-if-changed=build.rs");
-    for (src, _, _) in NATIVE_IR_LEAVES {
+    for (src, _, _) in NATIVE_IR_LEAVES.iter().chain(LINKONCE_IR_LEAVES) {
         println!("cargo:rerun-if-changed={}", src);
     }
 
@@ -119,6 +135,43 @@ fn emit_native_ir_leaves() {
         let out = PathBuf::from(&out_dir).join(out_file);
         emit_one_native_ir(&rustc, &target, &src, &out);
     }
+    // Linkonce leaves are pure, out-of-line, LICM-hoistable helpers by
+    // contract, but `rustc` stamps every function `memory(inaccessiblemem:
+    // write)` (its conservative default / stack-probe effect) — which would
+    // make LLVM treat the call as impure and refuse to hoist or CSE it. Rewrite
+    // the shipped IR's memory summary to the truth (`memory(none)`) and add the
+    // `speculatable` / `willreturn` LICM needs to lift the call past its
+    // divisor-eligibility guard into the loop preheader. Sound: the body is
+    // pure arithmetic with a bounded loop and no observable effect.
+    for (src_rel, out_file, _name) in LINKONCE_IR_LEAVES {
+        let src = PathBuf::from(&manifest_dir).join(src_rel);
+        let out = PathBuf::from(&out_dir).join(out_file);
+        emit_one_native_ir(&rustc, &target, &src, &out);
+        purify_pure_leaf_ir(&out);
+    }
+}
+
+/// Rewrite a pure leaf's `.ll` in place so its function attributes advertise
+/// the purity LLVM's LICM / GVN need: replace `rustc`'s `memory(...)` summary
+/// with `memory(none) speculatable willreturn`. A no-op (leaving the file
+/// untouched) when the file is empty (leaf compile skipped) or carries no
+/// `memory(` attribute — never a build failure. The NUL terminator
+/// [`emit_one_native_ir`] appended is preserved.
+fn purify_pure_leaf_ir(path: &PathBuf) {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return;
+    };
+    // `rustc` stamps `memory(inaccessiblemem: write)` on every function in this
+    // leaf (its conservative default / stack-probe effect). Every function here
+    // is pure arithmetic, so rewriting each occurrence to the truth is sound and
+    // gives LLVM what it needs to hoist / CSE the loop-invariant call. Targeting
+    // the exact impure string (not any `memory(...)`) leaves `memory(none)`
+    // groups untouched and is stable against attribute-group reordering.
+    let purified = text.replace(
+        "memory(inaccessiblemem: write)",
+        "memory(none) speculatable willreturn",
+    );
+    let _ = std::fs::write(path, purified);
 }
 
 /// Generate the `RUNTIME_NATIVE_IR: &[(&str, &[u8])]` array `src/lib.rs`
@@ -139,6 +192,19 @@ fn generate_native_ir_registry() -> Result<(), String> {
          pub static RUNTIME_NATIVE_IR: &[(&str, &[u8])] = &[\n",
     );
     for (_, out_file, name) in NATIVE_IR_LEAVES {
+        src.push_str(&format!(
+            "    ({name:?}, include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{out_file}\"))),\n"
+        ));
+    }
+    src.push_str("];\n\n");
+
+    src.push_str(
+        "/// Named native-IR leaves folded **out-of-line** (`linkonce_odr`), generated\n\
+         /// by `build.rs` from `LINKONCE_IR_LEAVES`. Same empty-bytes-is-a-no-op\n\
+         /// contract as `RUNTIME_NATIVE_IR`.\n\
+         pub static RUNTIME_LINKONCE_IR: &[(&str, &[u8])] = &[\n",
+    );
+    for (_, out_file, name) in LINKONCE_IR_LEAVES {
         src.push_str(&format!(
             "    ({name:?}, include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{out_file}\"))),\n"
         ));
@@ -208,7 +274,7 @@ fn run_pipeline() -> Result<(), String> {
     // Stable paths for the generated `RUNTIME_NATIVE_IR` `include_bytes!`s;
     // overwritten with real LLVM IR by `emit_native_ir_leaves` after this
     // pipeline.
-    for (_, out_file, _) in NATIVE_IR_LEAVES {
+    for (_, out_file, _) in NATIVE_IR_LEAVES.iter().chain(LINKONCE_IR_LEAVES) {
         let native_ir_path = out_dir.join(out_file);
         fs::write(&native_ir_path, b"")
             .map_err(|e| format!("write {}: {}", native_ir_path.display(), e))?;

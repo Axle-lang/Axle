@@ -76,6 +76,7 @@ pub(crate) mod diag;
 pub mod exception;
 #[allow(unsafe_code)]
 pub mod simd_dispatch;
+pub mod strength_reduce;
 
 /// `#[axle_native]` shims for the root types declared in
 /// `runtime/lang.axle` (`Object` / `Throwable` / `Exception`).

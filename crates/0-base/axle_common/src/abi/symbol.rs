@@ -115,6 +115,9 @@ pub const ARENA_ALIGN: u64 = 16;
 pub const REFCOUNT_INCREMENT: &str = "axle_refcount_increment";
 pub const REFCOUNT_DECREMENT: &str = "axle_refcount_decrement";
 pub const SHARED_ALLOC: &str = "axle_shared_alloc";
+/// Loop-invariant signed-division magic-multiply prep (`strength_reduce`).
+/// Pure (`memory(none)`) so LLVM's LICM hoists it out of the loop.
+pub const SDIV_MAGIC: &str = "axle_sdiv_magic";
 pub const SHARED_FREE: &str = "axle_shared_free";
 /// Weak-free last-strong-drop free: dealloc without the weak decrement.
 pub const SHARED_DEALLOC: &str = "axle_shared_dealloc";

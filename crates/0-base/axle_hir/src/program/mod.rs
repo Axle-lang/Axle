@@ -227,6 +227,17 @@ pub struct HirProgram {
     /// correct, just unoptimised. Rebuilt every compile; not serialised.
     pub div_guard_safe: std::collections::HashSet<HirNodeId>,
 
+    /// Signed integer `Div` / `Mod` nodes whose **divisor is loop-invariant**
+    /// (a parameter, or a local neither assigned nor address-taken inside any
+    /// enclosing loop) and which sit **inside a loop**. Codegen replaces the
+    /// per-iteration hardware `idiv` with a magic-multiply sequence whose
+    /// `(M, shift)` are computed once — `axle_sdiv_magic(divisor)`, hoisted out
+    /// of the loop by LLVM's LICM (the call is `memory(none)`) — leaving only a
+    /// multiply in the body. Sema's `hir_analyses::loop_invariant_divisor` is
+    /// the sole writer; an empty set (the default / un-run pass) keeps the
+    /// hardware `idiv` — correct, just unoptimised. Rebuilt every compile.
+    pub loop_invariant_divisors: std::collections::HashSet<HirNodeId>,
+
     /// The full proven [`Interval`] of every integer expression the `range`
     /// analysis proved `>= 0` — loop-carried LCG values, non-negative-dividend
     /// remainders (`seed % size64`), and `for`-of induction variables — keyed

@@ -22,6 +22,7 @@ pub mod lang;
 pub mod limits;
 pub mod node_id;
 pub mod profiling;
+pub mod strength_reduce;
 pub mod target_features;
 pub mod vectorize;
 

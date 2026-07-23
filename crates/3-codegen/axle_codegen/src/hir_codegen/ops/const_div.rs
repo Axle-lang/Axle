@@ -3,10 +3,14 @@
 //! profile holds at `-O0`, where the backend runs no strength reduction
 //! and otherwise keeps a ~40-90-cycle hardware `idiv`.
 //!
-//! The number theory (the magic-multiply constants) lives in the L0
-//! kernel [`axle_codegen_kernel::signed_magic_64`]; this module owns only
-//! the LLVM shape it drives and the constant-safety predicate the guard
-//! elision reads. Called from [`crate::hir_codegen::ops::arith::arith_int`].
+//! The number theory (the magic-multiply constants) lives in L0 as
+//! `axle_common::strength_reduce::signed_magic_64`, re-exported through
+//! [`axle_codegen_kernel::signed_magic_64`]; the shared `mulhiₛ` IR shape is
+//! the kernel's `FnBuilder::mulhi_signed`. This module owns only the LLVM
+//! sequence it drives and the constant-safety predicate the guard elision
+//! reads — and shares [`shift_and_signbit`] / [`magic_remainder`] with the
+//! loop-invariant runtime path in [`super::magic_div`]. Called from
+//! [`crate::hir_codegen::ops::arith::arith_int`].
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -131,38 +135,61 @@ fn magic_div_i64<'ctx, 'hir>(
 ) -> Result<Option<IntValue<'ctx>>, CodegenError> {
     let ty = l.get_type();
     let (magic, s) = signed_magic_64(c);
-    // mulhiₛ(l, M): high 64 bits of the signed 128-bit product.
-    let wide = cg.context.i128_type();
-    let l_ext = cg.ir().int_s_extend(l, wide, labels::LL_SEXT)?;
-    let m_ext = wide.const_int(magic as u64, true);
-    let prod = cg.ir().int_mul(l_ext, m_ext, labels::LL_MUL)?;
-    let sh = wide.const_int(64, false);
-    let hi_wide = cg.ir().right_shift(prod, sh, true, labels::LL_ASHR)?;
-    let mut q = cg.ir().int_truncate(hi_wide, ty, labels::LL_TRUNC)?;
+    // mulhiₛ(l, M): the shared kernel primitive.
+    let m = ty.const_int(magic as u64, true);
+    let mut q = cg.ir().mulhi_signed(l, m, labels::LL_MAGIC_MULHI)?;
     // The magic omits a copy of the numerator when its sign disagrees with M.
+    // Selected at compile time from the known `(c, magic)` signs — one `add` /
+    // `sub` / nothing, never a `mul` (the constant path must stay lean at
+    // `-O0`, which folds nothing); the runtime path reads `add` out of `aux`
+    // and emits `add · l` instead.
     if c > 0 && magic < 0 {
         q = cg.ir().int_add(q, l, labels::LL_ADD)?;
     } else if c < 0 && magic > 0 {
         q = cg.ir().int_sub(q, l, labels::LL_SUB)?;
     }
-    if s > 0 {
-        let s_c = ty.const_int(u64::from(s), false);
-        q = cg.ir().right_shift(q, s_c, true, labels::LL_ASHR)?;
-    }
-    // Add the sign bit: `+1` for a negative quotient, `+0` otherwise.
-    let wm1 = ty.const_int(63, false);
-    let sign_bit = cg.ir().right_shift(q, wm1, false, labels::LL_LSHR)?;
-    let quotient = cg.ir().int_add(q, sign_bit, labels::LL_ADD)?;
+    let s_c = ty.const_int(u64::from(s), false);
+    let quotient = shift_and_signbit(cg, q, s_c)?;
     let out = match op {
         ArithOp::Div => quotient,
         ArithOp::Mod => {
             let d_c = ty.const_int(c as u64, true);
-            let q_times_d = cg.ir().int_mul(quotient, d_c, labels::LL_MUL)?;
-            cg.ir().int_sub(l, q_times_d, labels::LL_SUB)?
+            magic_remainder(cg, l, quotient, d_c)?
         }
         _ => return Ok(None),
     };
     Ok(Some(out))
+}
+
+/// The shift + sign-bit tail shared by the constant-divisor and runtime paths:
+/// `q = (q_corrected >>ₛ shift); q + (q >>ᵤ 63)` — the arithmetic shift down by
+/// the magic's `shift`, then a `+1` when the result is negative (`+0`
+/// otherwise), which converts the shift's floor-toward-`−∞` into division's
+/// round-toward-zero. `shift` is an `i64` SSA value: a constant on the const
+/// path, `axle_sdiv_magic`'s unpacked field on the runtime path.
+pub(in crate::hir_codegen) fn shift_and_signbit<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    q_corrected: IntValue<'ctx>,
+    shift: IntValue<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let ty = q_corrected.get_type();
+    let q = cg
+        .ir()
+        .right_shift(q_corrected, shift, true, labels::LL_ASHR)?;
+    let wm1 = ty.const_int(63, false);
+    let sign_bit = cg.ir().right_shift(q, wm1, false, labels::LL_LSHR)?;
+    Ok(cg.ir().int_add(q, sign_bit, labels::LL_MAGIC_Q)?)
+}
+
+/// Remainder from a magic quotient: `l − quotient · d` (`d` the divisor).
+pub(in crate::hir_codegen) fn magic_remainder<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    l: IntValue<'ctx>,
+    quotient: IntValue<'ctx>,
+    d: IntValue<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let q_times_d = cg.ir().int_mul(quotient, d, labels::LL_MUL)?;
+    Ok(cg.ir().int_sub(l, q_times_d, labels::LL_SUB)?)
 }
 
 /// `true` when the constant-folded values of `l` and `r` rule out

@@ -18,6 +18,7 @@ mod cmp;
 mod const_div;
 mod float_intrinsic;
 mod guard_msg;
+mod magic_div;
 mod vector_div_guard;
 
 pub(in crate::hir_codegen) use arith::{

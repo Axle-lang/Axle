@@ -50,6 +50,17 @@ impl OptLevel {
         matches!(self, Self::Os | Self::Oz)
     }
 
+    /// True when codegen should replace a loop-invariant runtime divisor's
+    /// hardware `idiv` with a hoistable magic-multiply (see
+    /// `hir_codegen::ops::magic_div`). Gated to the speed levels: the
+    /// rewrite only pays off once LLVM's LICM lifts the magic-prep call out
+    /// of the loop (never at `-O0`, whose pipeline runs no LICM — there it
+    /// would be a per-iteration division-bearing call, a net loss), and the
+    /// extra code it emits is unwanted at the size levels (`-Os`/`-Oz`).
+    pub fn wants_runtime_div_magic(self) -> bool {
+        matches!(self, Self::O1 | Self::O2 | Self::O3)
+    }
+
     /// Map to LLVM's `OptimizationLevel` for the target machine's
     /// code-generation phase (instruction selection, register allocation,
     /// scheduling). Distinct from the IR-pass pipeline driven by

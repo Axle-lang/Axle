@@ -57,6 +57,16 @@ pub struct Compiler {
     /// `with_native_ir_leaves`) keeps its call out-of-line. Bookkeeping — the
     /// fold mechanism itself — lives in `axle_codegen_kernel::NativeIrRegistry`.
     native_ir: axle_codegen_kernel::NativeIrRegistry,
+    /// Native (Rust) leaves that must be folded **out-of-line** as
+    /// `linkonce_odr` rather than `available_externally` (e.g.
+    /// `axle_runtime::RUNTIME_LINKONCE_IR`'s `axle_sdiv_magic`). Their whole
+    /// value is a single LICM-hoistable call, so `available_externally`
+    /// (which needs the call to *inline*) is wrong: the body carries a bounded
+    /// loop that must stay out of the caller's hot loop. `linkonce_odr` emits
+    /// the definition in-module — satisfying the reference so the monolithic
+    /// `libaxle_runtime.a` object is never pulled — and `globaldce` drops it
+    /// when unused. Folded at the same `-O ≥ 1` host gate as `native_ir`.
+    linkonce_ir: axle_codegen_kernel::NativeIrRegistry,
     /// External libraries (and their search directories) to link
     /// beyond the runtime/system set — filled from the CLI
     /// `--link-lib` / `--lib-path` flags and the project manifest's
@@ -99,6 +109,7 @@ impl Compiler {
             internal_linkage_default: false,
             extra_bitcodes: Vec::new(),
             native_ir: axle_codegen_kernel::NativeIrRegistry::new(),
+            linkonce_ir: axle_codegen_kernel::NativeIrRegistry::new(),
             link_libs: Vec::new(),
             lib_paths: Vec::new(),
             reloc_override: None,
@@ -159,6 +170,20 @@ impl Compiler {
     pub fn with_native_ir_leaves(mut self, leaves: &[(&'static str, &'static [u8])]) -> Self {
         for (name, ir) in leaves {
             self.native_ir
+                .register(axle_codegen_kernel::NativeIrLeaf::new(name, ir));
+        }
+        self
+    }
+
+    /// Register native-IR leaves folded **out-of-line** as `linkonce_odr`
+    /// (e.g. `axle_runtime::RUNTIME_LINKONCE_IR`). Unlike
+    /// [`Self::with_native_ir_leaves`], these keep their call — LLVM's LICM
+    /// hoists it; the body (paired with `#[inline(never)]` in its source) is
+    /// never inlined into the caller's loop. Same `-O ≥ 1` host gate and same
+    /// empty-blob-is-a-no-op contract. See the `linkonce_ir` field doc.
+    pub fn with_linkonce_ir_leaves(mut self, leaves: &[(&'static str, &'static [u8])]) -> Self {
+        for (name, ir) in leaves {
+            self.linkonce_ir
                 .register(axle_codegen_kernel::NativeIrLeaf::new(name, ir));
         }
         self

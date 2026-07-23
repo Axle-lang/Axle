@@ -99,6 +99,7 @@ impl<'a> AbiResolver<'a> {
             fn_name::REFCOUNT_INCREMENT => symbol::REFCOUNT_INCREMENT.to_string(),
             fn_name::REFCOUNT_DECREMENT => symbol::REFCOUNT_DECREMENT.to_string(),
             fn_name::SHARED_ALLOC => symbol::SHARED_ALLOC.to_string(),
+            fn_name::SDIV_MAGIC => symbol::SDIV_MAGIC.to_string(),
             fn_name::SHARED_DOWNGRADE => symbol::SHARED_DOWNGRADE.to_string(),
             fn_name::WEAK_DECREMENT => symbol::WEAK_DECREMENT.to_string(),
             fn_name::WEAK_UPGRADE => symbol::WEAK_UPGRADE.to_string(),

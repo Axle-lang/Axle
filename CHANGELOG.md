@@ -10,6 +10,23 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [Unreleased]
+
+### Changed
+- **Dividing by a loop-invariant runtime value is now several times faster.**
+  When a signed integer `/` or `%` inside a loop divides by a value that does
+  not change across the loop — a parameter, or a local set once before the loop
+  (e.g. a divisor read from input, a grid width, a batch size) — the compiler
+  now replaces the ~40–90-cycle hardware division in the loop body with a
+  multiply-based sequence whose one-time setup is computed once, before the
+  loop, and reused every iteration. LLVM only ever did this for *constant*
+  divisors; a runtime divisor previously paid the full hardware division on
+  every iteration even at `-O3`. A tight loop dividing by such a value drops
+  from ~0.9 s to ~0.2 s (≈4× faster). Results are bit-identical to the hardware
+  division for every divisor, including negatives and `INT_MIN`; the transform
+  is applied only at `-O1` and above, and array-index computations keep their
+  existing (already-optimised) lowering.
+
 ## [0.6.8] - 2026-07-23
 
 ### Breaking
