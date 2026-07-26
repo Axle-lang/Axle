@@ -145,6 +145,12 @@ web:bench:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       when: manual
       allow_failure: true
+  # The corpus is benched three ways (axle + C++ + rust) with a full
+  # release LLVM build in front of it; the whole run does not fit in
+  # GitLab's 1h project default, which kills `step_script` mid-corpus.
+  # The runner's own `maximum_job_timeout` (config.toml on the VPS)
+  # caps this value — it must be >= 4h for the override to take effect.
+  timeout: 4h
   # Full clone: pushing a fresh commit on top of a depth-1 shallow clone
   # is refused by the server ("shallow update not allowed").
   variables:
