@@ -1,0 +1,57 @@
+// Project-Euler #20 generalised — digit sum of N! for a large N.
+//
+// N! is built in a little-endian decimal big-integer: a flat i32 array
+// of one decimal digit per slot, multiplied in place by k = 2, 3, …, N
+// with an explicit carry chain. The kernel is that schoolbook
+// multiply-by-small-int — one multiply plus a `% 10` / `/ 10` carry split
+// per digit, over an array that grows to 35660 digits for N = 10000, so
+// roughly 1.8e8 digit steps in total.
+//
+// Two lines are printed: the number of decimal digits of N!, then the sum
+// of those digits.
+//
+// The digit array is sized 40000 in all three languages — comfortably
+// above the 35660 digits of 10000! — so no language reallocates mid-run.
+//
+// Equivalent to euler20_factorial_digit_sum.{cpp,rs} — same N, same
+// digit-array capacity, same carry loop, same two printed lines.
+
+fn main() : i32 {
+    let N : i32 = 10000;
+
+    // Little-endian decimal digits of the running factorial; starts at 1.
+    let digits : i32[40000] = i32[40000];
+    digits[0] = 1;
+    let len : i32 = 1;
+
+    let k : i32 = 2;
+    while (k <= N) {
+        // digits *= k, propagating the carry across the live prefix.
+        // digits[i] * k + carry peaks at 9 * 10000 + 9999 — well inside i32.
+        let carry : i32 = 0;
+        let i : i32 = 0;
+        while (i < len) {
+            let v : i32 = digits[i] * k + carry;
+            digits[i] = v % 10;
+            carry = v / 10;
+            i = i + 1;
+        }
+        while (carry > 0) {
+            digits[len] = carry % 10;
+            carry = carry / 10;
+            len = len + 1;
+        }
+        k = k + 1;
+    }
+
+    let sum : i64 = 0;
+    let j : i32 = 0;
+    while (j < len) {
+        sum = sum + (digits[j] as i64);
+        j = j + 1;
+    }
+
+    Console::println(len);
+    Console::println(sum);
+    return 0;
+}

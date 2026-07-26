@@ -1,0 +1,186 @@
+// Dijkstra's shortest paths over a weighted sparse digraph, with a binary
+// min-heap built by hand on top of an ArrayList — the routing kernel of
+// every map, network planner and build scheduler.
+//
+// The graph is generated twice from the same LCG (pass 1 counts
+// out-degrees, pass 2 scatters targets and weights into CSR arrays), so no
+// edge list is materialised. Weights are 1..100.
+//
+// The priority queue is deliberately NOT each language's stdlib heap: a
+// `std::priority_queue` and Axle's ArrayList would then be running
+// different sift code. Instead all three implement the same textbook
+// binary heap — sift-up on push, swap-root-with-last then sift-down on
+// pop — over their own growable list type, so the comparison is the list's
+// element access and growth, not two different heap algorithms. Stale
+// entries are dropped lazily (`d > dist[node]` → skip), which is what
+// makes a heap-based Dijkstra practical without a decrease-key.
+//
+// The heap carries its own logical size and never shrinks the underlying
+// list: a pop overwrites the root and drops the count, and a push reuses a
+// retired slot before it appends. All three languages do exactly that — no
+// language gets to call a tail-removal the others lack.
+//
+// The heap entry packs distance above node id (`d * 2^20 + node`), so one
+// i64 compare orders the queue identically everywhere.
+//
+// Two lines are printed: how many nodes were settled, and the sum of their
+// final distances.
+//
+// Equivalent to dijkstra_heap.{cpp,rs} — same graph, same heap, same
+// lazy-skip rule, same two printed lines.
+
+use std::collections::ArrayList;
+
+// Store `value` at logical slot `size` and sift it up. The slot is reused
+// when a previous pop retired it, appended otherwise. The caller owns the
+// logical size and increments it.
+fn heap_push(h : ArrayList<i64>, size : i64, value : i64) : void ! IndexOutOfBoundsException {
+    if (size < (h.size() as i64)) {
+        h.set(size as i32, value);
+    } else {
+        h.add(value);
+    }
+    let i : i64 = size;
+    while (i > 0) {
+        let parent : i64 = (i - 1) / 2;
+        let pv : i64 = h.get(parent as i32) ?? 0;
+        let cv : i64 = h.get(i as i32) ?? 0;
+        if (pv <= cv) {
+            break;
+        }
+        h.set(parent as i32, cv);
+        h.set(i as i32, pv);
+        i = parent;
+    }
+}
+
+// Return the minimum of a heap of logical length `size`, having moved the
+// last element into the root and sifted it down over the remaining
+// `size - 1` slots. The caller owns the logical size and decrements it.
+fn heap_pop(h : ArrayList<i64>, size : i64) : i64 ! IndexOutOfBoundsException {
+    let top : i64 = h.get(0) ?? 0;
+    let n : i64 = size - 1;
+    let last : i64 = h.get(n as i32) ?? 0;
+    if (n > 0) {
+        h.set(0, last);
+        let i : i64 = 0;
+        while (true) {
+            let l : i64 = 2 * i + 1;
+            if (l >= n) {
+                break;
+            }
+            let smallest : i64 = l;
+            let r : i64 = l + 1;
+            if (r < n && (h.get(r as i32) ?? 0) < (h.get(l as i32) ?? 0)) {
+                smallest = r;
+            }
+            let sv : i64 = h.get(smallest as i32) ?? 0;
+            let cv : i64 = h.get(i as i32) ?? 0;
+            if (cv <= sv) {
+                break;
+            }
+            h.set(i as i32, sv);
+            h.set(smallest as i32, cv);
+            i = smallest;
+        }
+    }
+    return top;
+}
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let N : i64 = 500000;
+    let M : i64 = 3000000;
+    let SHIFT : i64 = 1048576;
+    let INF : i64 = 1000000000000000000;
+
+    // Pass 1 — out-degrees.
+    let off : i32[500001] = i32[500001];
+    let seed : i64 = 24681357;
+    let e : i64 = 0;
+    while (e < M) {
+        seed = (seed * 48271) % 2147483647;
+        let u : i64 = seed % N;
+        seed = (seed * 48271) % 2147483647;
+        seed = (seed * 48271) % 2147483647;
+        off[u + 1] = off[u + 1] + 1;
+        e = e + 1;
+    }
+    let i : i64 = 0;
+    while (i < N) {
+        off[i + 1] = off[i + 1] + off[i];
+        i = i + 1;
+    }
+
+    // Pass 2 — replay the LCG, scatter targets and weights.
+    let cursor : i32[500000] = i32[500000];
+    let adj : i32[3000000] = i32[3000000];
+    let wgt : i32[3000000] = i32[3000000];
+    seed = 24681357;
+    e = 0;
+    while (e < M) {
+        seed = (seed * 48271) % 2147483647;
+        let u : i64 = seed % N;
+        seed = (seed * 48271) % 2147483647;
+        let v : i64 = seed % N;
+        seed = (seed * 48271) % 2147483647;
+        let w : i64 = 1 + seed % 100;
+        let slot : i64 = (off[u] as i64) + (cursor[u] as i64);
+        adj[slot] = v as i32;
+        wgt[slot] = w as i32;
+        cursor[u] = cursor[u] + 1;
+        e = e + 1;
+    }
+
+    let dist : i64[500000] = i64[500000];
+    let d : i64 = 0;
+    while (d < N) {
+        dist[d] = INF;
+        d = d + 1;
+    }
+
+    let heap : ArrayList<i64> = new ArrayList<i64>();
+    let hsize : i64 = 0;
+    dist[0] = 0;
+    heap_push(heap, hsize, 0);
+    hsize = hsize + 1;
+
+    let settled : i64 = 0;
+    while (hsize > 0) {
+        let packed : i64 = heap_pop(heap, hsize);
+        hsize = hsize - 1;
+        let node : i64 = packed % SHIFT;
+        let dcur : i64 = packed / SHIFT;
+        if (dcur > dist[node]) {
+            // A shorter route to `node` was already settled — stale entry.
+            continue;
+        }
+        settled = settled + 1;
+
+        let start : i64 = off[node] as i64;
+        let end : i64 = off[node + 1] as i64;
+        let k : i64 = start;
+        while (k < end) {
+            let v : i64 = adj[k] as i64;
+            let nd : i64 = dcur + (wgt[k] as i64);
+            if (nd < dist[v]) {
+                dist[v] = nd;
+                heap_push(heap, hsize, nd * SHIFT + v);
+                hsize = hsize + 1;
+            }
+            k = k + 1;
+        }
+    }
+
+    let total : i64 = 0;
+    let n : i64 = 0;
+    while (n < N) {
+        if (dist[n] < INF) {
+            total = total + dist[n];
+        }
+        n = n + 1;
+    }
+
+    Console::println(settled);
+    Console::println(total);
+    return 0;
+}

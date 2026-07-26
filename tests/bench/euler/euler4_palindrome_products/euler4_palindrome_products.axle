@@ -1,0 +1,58 @@
+// Project-Euler #4 generalised — palindromic products of two 4-digit
+// numbers.
+//
+// Every pair (a, b) with LOW <= a <= b <= HIGH is multiplied and the
+// product tested for being a decimal palindrome by reversing its digits.
+// Unlike the original problem there is no `p > best` pre-filter: the
+// palindrome test runs on all ~40.5M products, so the measured kernel is
+// the reverse-digits loop (repeated division by the constant 10) rather
+// than a branch-predictor lottery. The largest palindrome, how many
+// pairs produce one, and the sum of those products are printed.
+//
+// All arithmetic is i64 so no language has to reason about the i32
+// boundary at 99,980,001.
+//
+// Equivalent to euler4_palindrome_products.{cpp,rs} — same bounds, same
+// pair order, same palindrome test on every product, same three printed
+// lines.
+
+fn reverse_digits(n : i64) : i64 {
+    let r : i64 = 0;
+    let x : i64 = n;
+    while (x > 0) {
+        r = r * 10 + x % 10;
+        x = x / 10;
+    }
+    return r;
+}
+
+fn main() : i32 {
+    let LOW : i64 = 1000;
+    let HIGH : i64 = 9999;
+
+    let best : i64 = 0;
+    let count : i64 = 0;
+    let total : i64 = 0;
+
+    let a : i64 = LOW;
+    while (a <= HIGH) {
+        let b : i64 = a;
+        while (b <= HIGH) {
+            let p : i64 = a * b;
+            if (p == reverse_digits(p)) {
+                count = count + 1;
+                total = total + p;
+                if (p > best) {
+                    best = p;
+                }
+            }
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+
+    Console::println(best);
+    Console::println(count);
+    Console::println(total);
+    return 0;
+}

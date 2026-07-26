@@ -1,0 +1,102 @@
+// Word-frequency counting + top-K extraction — the tally at the bottom of
+// every log analyser, search indexer and tf-idf pipeline.
+//
+// Phase 1 builds a fixed vocabulary of `V` distinct word strings up front,
+// so the measured loop is the map algorithm and not string formatting.
+// Phase 2 streams `T` tokens drawn from that vocabulary by a deterministic
+// LCG, skewed with `idx = u * u / V` so the distribution is Zipf-like
+// (a few very frequent words, a long tail) exactly as real text is.
+// Phase 3 extracts the K most frequent words by repeated max-scan over the
+// first-seen index list.
+//
+// Fair-play notes — all three languages perform the same actions:
+//   * the vocabulary is materialised identically (one owned string per
+//     index) before timing-relevant work starts;
+//   * every token does exactly TWO map probes on the hot path — one to
+//     read the current count, one to write count+1 — and stores the key
+//     only the first time it is seen. No language gets a fused
+//     "increment in place" fast path the others lack;
+//   * each language uses its OWN stdlib hash container (Axle's HashMap,
+//     `std::unordered_map`, Rust's `HashMap`), so the number includes each
+//     one's real hasher — that is the comparison being made, not a
+//     hand-rolled table shared between them;
+//   * the top-K scan walks the first-seen list in insertion order and
+//     breaks ties with a strict `>`, so the winners are identical.
+//
+// Three lines are printed: distinct words, the top word's count, and the
+// summed count of the top K.
+//
+// Equivalent to word_freq_topk.{cpp,rs}.
+
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let V : i64 = 200000;
+    let T : i64 = 3000000;
+    let K : i64 = 10;
+
+    // The vocabulary — one owned string per index, built once.
+    let words : string[] = malloc<string>(200000);
+    let p : i64 = 0;
+    while (p < V) {
+        words[p] = I64::toString(p);
+        p = p + 1;
+    }
+
+    let counts : HashMap<string, i64> = new HashMap<string, i64>();
+
+    // Vocabulary indices in first-seen order — the map cannot be walked,
+    // so the top-K phase needs this list. Every language keeps it.
+    let seen : i64[200000] = i64[200000];
+    let nseen : i64 = 0;
+
+    let seed : i64 = 12345;
+    let t : i64 = 0;
+    while (t < T) {
+        seed = (seed * 48271) % 2147483647;
+        let u : i64 = seed % V;
+        let idx : i64 = (u * u) / V;
+        let w : string = words[idx];
+
+        let c : i64 = counts.getOrDefault(w, 0);
+        if (c == 0) {
+            seen[nseen] = idx;
+            nseen = nseen + 1;
+        }
+        counts.put(w, c + 1);
+        t = t + 1;
+    }
+
+    // Top-K by repeated max-scan; `taken` retires a winner between rounds.
+    let taken : bool[200000] = bool[200000];
+    let top1 : i64 = 0;
+    let top_sum : i64 = 0;
+    let k : i64 = 0;
+    while (k < K) {
+        let best_count : i64 = -1;
+        let best_idx : i64 = 0;
+        let i : i64 = 0;
+        while (i < nseen) {
+            let vi : i64 = seen[i];
+            if (!taken[vi]) {
+                let c : i64 = counts.getOrDefault(words[vi], 0);
+                if (c > best_count) {
+                    best_count = c;
+                    best_idx = vi;
+                }
+            }
+            i = i + 1;
+        }
+        taken[best_idx] = true;
+        if (k == 0) {
+            top1 = best_count;
+        }
+        top_sum = top_sum + best_count;
+        k = k + 1;
+    }
+
+    Console::println(counts.size());
+    Console::println(top1);
+    Console::println(top_sum);
+    return 0;
+}

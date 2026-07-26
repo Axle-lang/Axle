@@ -1,0 +1,71 @@
+// Deduplication + Jaccard similarity of two large id streams — the shape
+// of near-duplicate detection, audience overlap, and "which shingles do
+// these two documents share".
+//
+// Two deterministic LCG streams are deduplicated into HashSets (that is
+// the dedup half: most adds are rejected repeats). The intersection is
+// then counted by probing every member of the second stream's *source*
+// order against set A, guarded by a membership check in B so each distinct
+// element is counted once — no set can be walked in Axle, so all three
+// languages probe from the source stream instead of iterating a set. From
+// |A|, |B| and |A ∩ B| the Jaccard numerator and denominator follow.
+//
+// Four lines are printed: |A|, |B|, |A ∩ B| and |A ∪ B|.
+//
+// Fair-play notes: same streams, same probe order, same probe counts, and
+// each language uses its own stdlib hash set — the hasher is part of what
+// is compared.
+//
+// Equivalent to set_jaccard.{cpp,rs}.
+
+use std::collections::HashSet;
+
+fn main() : i32 {
+    let NA : i64 = 3000000;
+    let NB : i64 = 3000000;
+    let SPACE_A : i64 = 1500000;
+    let SPACE_B : i64 = 1500000;
+    let OFFSET : i64 = 750000;
+
+    let a : HashSet<i64> = new HashSet<i64>();
+    let seed : i64 = 11111;
+    let i : i64 = 0;
+    while (i < NA) {
+        seed = (seed * 48271) % 2147483647;
+        a.add(seed % SPACE_A);
+        i = i + 1;
+    }
+
+    let b : HashSet<i64> = new HashSet<i64>();
+    let seed_b : i64 = 22222;
+    let j : i64 = 0;
+    while (j < NB) {
+        seed_b = (seed_b * 48271) % 2147483647;
+        b.add(OFFSET + seed_b % SPACE_B);
+        j = j + 1;
+    }
+
+    // Replay stream B and count each element of the overlap once. The
+    // `counted` set is what makes "once" precise without iterating B.
+    let counted : HashSet<i64> = new HashSet<i64>();
+    let overlap : i64 = 0;
+    seed_b = 22222;
+    let k : i64 = 0;
+    while (k < NB) {
+        seed_b = (seed_b * 48271) % 2147483647;
+        let v : i64 = OFFSET + seed_b % SPACE_B;
+        if (a.contains(v) && !counted.contains(v)) {
+            counted.add(v);
+            overlap = overlap + 1;
+        }
+        k = k + 1;
+    }
+
+    let union_size : i64 = (a.size() as i64) + (b.size() as i64) - overlap;
+
+    Console::println(a.size());
+    Console::println(b.size());
+    Console::println(overlap);
+    Console::println(union_size);
+    return 0;
+}

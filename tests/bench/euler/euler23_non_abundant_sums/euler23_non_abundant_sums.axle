@@ -1,0 +1,74 @@
+// Project-Euler #23 generalised — integers not expressible as the sum of
+// two abundant numbers, up to a raised limit.
+//
+// Three phases, all measured:
+//   1. a divisor-sum sieve — every i adds itself onto its multiples 2i,
+//      3i, … so divisor_sum[n] ends up as the sum of n's proper divisors;
+//   2. the abundant numbers (divisor_sum[n] > n) are collected densely;
+//   3. every pair (a, b) of abundants with a <= b and a + b <= limit
+//      stamps `reachable[a + b]`, then a linear sweep sums the indices
+//      never stamped.
+//
+// Phase 3 dominates: for limit = 100000 there are ~24700 abundants, so
+// roughly 3e8 pair iterations with a scattered byte write each.
+//
+// The printed total is the P23 answer (4179871) for every limit at or
+// above 28123 — no integer past that bound is unreachable — so the raised
+// limit buys work without changing the expected line.
+//
+// Equivalent to euler23_non_abundant_sums.{cpp,rs} — same limit, same
+// three phases, same pair order, same printed line.
+
+fn main() : i32 {
+    let limit : i32 = 100000;
+
+    let divisor_sum : i32[100001] = i32[100001];
+    let i : i32 = 1;
+    while (i <= limit / 2) {
+        let j : i32 = 2 * i;
+        while (j <= limit) {
+            divisor_sum[j] = divisor_sum[j] + i;
+            j = j + i;
+        }
+        i = i + 1;
+    }
+
+    // Abundants below 100000: 24699 of them, so 26000 slots is ample.
+    let abundant : i32[26000] = i32[26000];
+    let na : i32 = 0;
+    let k : i32 = 12;
+    while (k <= limit) {
+        if (divisor_sum[k] > k) {
+            abundant[na] = k;
+            na = na + 1;
+        }
+        k = k + 1;
+    }
+
+    let reachable : bool[100001] = bool[100001];
+    let a : i32 = 0;
+    while (a < na) {
+        let b : i32 = a;
+        while (b < na) {
+            let sum : i32 = abundant[a] + abundant[b];
+            if (sum > limit) {
+                break;
+            }
+            reachable[sum] = true;
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+
+    let total : i64 = 0;
+    let m : i32 = 1;
+    while (m <= limit) {
+        if (!reachable[m]) {
+            total = total + (m as i64);
+        }
+        m = m + 1;
+    }
+
+    Console::println(total);
+    return 0;
+}

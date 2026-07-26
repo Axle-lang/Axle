@@ -1,0 +1,82 @@
+// LZW compression — the dictionary coder behind GIF, TIFF and `compress`,
+// and the classic "growing hash map keyed by (prefix, symbol)" workload.
+//
+// The input is a synthetic 27-symbol stream: four symbols out of five are
+// copied from LAG positions back, the fifth is fresh LCG noise. That mix
+// is what a dictionary coder actually meets — long recurring runs broken
+// by novelty — and it is what makes the dictionary grow. A pure random
+// stream would keep it near-empty and a purely periodic one would let it
+// saturate after a few thousand entries; neither would measure a hash map.
+// The stream is generated in memory, so the benchmark contains no I/O.
+//
+// The coder is textbook LZW: the dictionary maps
+// `prefix_code * 256 + symbol` → new code, codes 0..255 are implicit, and
+// on a dictionary miss the current prefix is emitted, the extended string
+// is added, and the prefix restarts at the current symbol. The dictionary
+// is never reset, so it grows to ~1M entries — insert pressure and probe
+// depth both matter.
+//
+// Three lines are printed: emitted codes, final dictionary size, and a
+// rolling checksum of the emitted code stream (`h = (h * 31 + code) % p`)
+// which pins the exact output sequence, not just its length.
+//
+// Fair-play notes: same input stream, same dictionary key encoding, same
+// emit rule, one map lookup per symbol and one insert per emitted code in
+// all three languages, each using its own stdlib hash map.
+//
+// Equivalent to lzw_compress.{cpp,rs}.
+
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let L : i64 = 4000000;
+    let ALPHA : i64 = 27;
+    let LAG : i64 = 4096;
+    let MOD : i64 = 1000000007;
+
+    let data : i32[4000000] = i32[4000000];
+    let seed : i64 = 13579;
+    let i : i64 = 0;
+    while (i < L) {
+        seed = (seed * 48271) % 2147483647;
+        if (i < LAG || seed % 5 == 0) {
+            data[i] = (seed % ALPHA) as i32;
+        } else {
+            data[i] = data[i - LAG];
+        }
+        i = i + 1;
+    }
+
+    let dict : HashMap<i64, i64> = new HashMap<i64, i64>();
+    let next_code : i64 = 256;
+
+    let emitted : i64 = 0;
+    let checksum : i64 = 0;
+
+    let cur : i64 = data[0] as i64;
+    let k : i64 = 1;
+    while (k < L) {
+        let sym : i64 = data[k] as i64;
+        let key : i64 = cur * 256 + sym;
+        let found : i64 = dict.getOrDefault(key, 0 - 1);
+        if (found >= 0) {
+            cur = found;
+        } else {
+            emitted = emitted + 1;
+            checksum = (checksum * 31 + cur) % MOD;
+            dict.put(key, next_code);
+            next_code = next_code + 1;
+            cur = sym;
+        }
+        k = k + 1;
+    }
+
+    // Flush the trailing prefix.
+    emitted = emitted + 1;
+    checksum = (checksum * 31 + cur) % MOD;
+
+    Console::println(emitted);
+    Console::println(next_code);
+    Console::println(checksum);
+    return 0;
+}

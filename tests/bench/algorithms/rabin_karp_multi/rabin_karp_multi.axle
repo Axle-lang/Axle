@@ -1,0 +1,95 @@
+// Multi-pattern Rabin–Karp search — one rolling hash over the text against
+// a HashSet of pattern fingerprints. This is how rsync finds matching
+// blocks, how plagiarism and near-duplicate detectors shingle documents,
+// and how a scanner screens thousands of signatures in a single pass.
+//
+// A polynomial hash `h = (h * BASE + symbol) mod P` over a window of W
+// symbols is rolled across the text: the outgoing symbol is subtracted
+// (scaled by BASE^(W-1), precomputed by fast exponentiation) and the
+// incoming one folded in. Every window fingerprint is probed against the
+// set — so the cost is one modular update plus one hash-set probe per text
+// position, which is the real shape of the algorithm.
+//
+// The patterns are windows sampled out of the text itself at LCG-chosen
+// positions, so every one of them is guaranteed to be found: the hit count
+// is a property of the text, not of luck.
+//
+// Two lines are printed: how many distinct fingerprints the pattern set
+// holds, and how many text positions matched one.
+//
+// Fair-play notes: same text, same patterns, same hash constants, same
+// probe per position, each language on its own stdlib hash set.
+//
+// Equivalent to rabin_karp_multi.{cpp,rs}.
+
+use std::collections::HashSet;
+
+fn main() : i32 {
+    let L : i64 = 8000000;
+    let W : i64 = 16;
+    let PATTERNS : i64 = 20000;
+    let BASE : i64 = 257;
+    let P : i64 = 1000000007;
+
+    let text : i32[8000000] = i32[8000000];
+    let seed : i64 = 8675309;
+    let i : i64 = 0;
+    while (i < L) {
+        seed = (seed * 48271) % 2147483647;
+        text[i] = (seed % 256) as i32;
+        i = i + 1;
+    }
+
+    // BASE^(W-1) mod P — the weight of the symbol leaving the window.
+    let power : i64 = 1;
+    let e : i64 = 0;
+    while (e < W - 1) {
+        power = (power * BASE) % P;
+        e = e + 1;
+    }
+
+    // Fingerprints of W-symbol windows sampled from the text itself.
+    let patterns : HashSet<i64> = new HashSet<i64>();
+    let pseed : i64 = 1234567;
+    let p : i64 = 0;
+    while (p < PATTERNS) {
+        pseed = (pseed * 48271) % 2147483647;
+        let start : i64 = pseed % (L - W);
+        let h : i64 = 0;
+        let k : i64 = 0;
+        while (k < W) {
+            h = (h * BASE + (text[start + k] as i64)) % P;
+            k = k + 1;
+        }
+        patterns.add(h);
+        p = p + 1;
+    }
+
+    // Roll one window across the whole text, probing every position.
+    let hash : i64 = 0;
+    let j : i64 = 0;
+    while (j < W) {
+        hash = (hash * BASE + (text[j] as i64)) % P;
+        j = j + 1;
+    }
+
+    let hits : i64 = 0;
+    if (patterns.contains(hash)) {
+        hits = hits + 1;
+    }
+
+    let pos : i64 = W;
+    while (pos < L) {
+        let out : i64 = text[pos - W] as i64;
+        hash = (hash - out * power % P + P) % P;
+        hash = (hash * BASE + (text[pos] as i64)) % P;
+        if (patterns.contains(hash)) {
+            hits = hits + 1;
+        }
+        pos = pos + 1;
+    }
+
+    Console::println(patterns.size());
+    Console::println(hits);
+    return 0;
+}

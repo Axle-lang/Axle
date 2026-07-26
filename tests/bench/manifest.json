@@ -59,6 +59,38 @@
     "category": "Algorithms",
     "blurb": "DNA k-mer frequency counting over a large nucleotide sequence."
   },
+  "word_freq_topk": {
+    "category": "Algorithms",
+    "blurb": "Word-frequency counting plus top-K extraction over a 3M-token Zipf-skewed stream — the tally under every log analyser and tf-idf pipeline. Two map probes per token (read the count, write count+1) with the key stored only on first sight, identical in all three languages; each uses its own stdlib string-keyed map, so its real hasher is part of the number."
+  },
+  "lru_cache": {
+    "category": "Algorithms",
+    "blurb": "LRU cache simulation — a hash map of key→slot over an intrusive doubly-linked recency list in three parallel arrays, driven by a 3M-access skewed trace so the cache earns a real hit rate. Same capacity, same trace, same list surgery, one lookup per access in all three languages."
+  },
+  "lzw_compress": {
+    "category": "Algorithms",
+    "blurb": "LZW dictionary compression (GIF / TIFF / compress) over a 4M-symbol stream of long recurring runs broken by noise, growing the (prefix, symbol) map to ~1.1M live entries. One map lookup per symbol, one insert per emitted code, and a rolling checksum that pins the exact code stream."
+  },
+  "set_jaccard": {
+    "category": "Algorithms",
+    "blurb": "Dedup plus Jaccard similarity of two 3M-element id streams — near-duplicate detection and audience overlap. Two hash sets absorb the repeats, then stream B is replayed against set A to count the overlap exactly once per element (no set is ever iterated, so all three languages probe from the source stream)."
+  },
+  "sliding_window_distinct": {
+    "category": "Algorithms",
+    "blurb": "Longest window with at most K distinct symbols over a 5M-symbol stream — two pointers plus a live multiset of counts. Every symbol enters and leaves the map exactly once, so this is the rare collection bench that hits the insert, update AND delete paths in one loop."
+  },
+  "rabin_karp_multi": {
+    "category": "Algorithms",
+    "blurb": "Multi-pattern Rabin–Karp over an 8M-symbol text against a hash set of 20000 window fingerprints — how rsync matches blocks and scanners screen signatures. One modular rolling-hash update plus one set probe per text position; patterns are sampled from the text itself so every one is guaranteed found."
+  },
+  "graph_bfs_hashset": {
+    "category": "Graphs",
+    "blurb": "Breadth-first search over a 1M-node / 3M-edge sparse digraph, frontier in a growable list and visited set in a hash set. The graph is replayed from one LCG (count degrees, then scatter into CSR) instead of being stored twice, and the BFS depth rides inside the queue entry so the hash set is the only visited bookkeeping — two set probes per discovered neighbour, everywhere."
+  },
+  "dijkstra_heap": {
+    "category": "Graphs",
+    "blurb": "Dijkstra over a 500k-node / 3M-edge weighted digraph with a binary min-heap hand-rolled on each language's own growable list — deliberately NOT std::priority_queue vs BinaryHeap, which would compare two different sift algorithms. Same lazy-stale-skip rule, same packed (distance, node) key, same logical-size heap that never calls a tail-removal the others lack."
+  },
   "append": {
     "category": "Strings",
     "blurb": "StringBuilder append throughput — building one large string."
@@ -106,5 +138,29 @@
   "euler27_quadratic_primes": {
     "category": "Euler",
     "blurb": "Longest consecutive-prime chain over n^2 + a*n + b coefficient pairs — primality by trial division."
+  },
+  "euler4_palindrome_products": {
+    "category": "Euler",
+    "blurb": "Palindromic products of two 4-digit numbers, palindrome-tested on all ~40.5M products with no `p > best` pre-filter — the kernel is the reverse-digits loop, not a branch-predictor lottery."
+  },
+  "euler20_factorial_digit_sum": {
+    "category": "Euler",
+    "blurb": "Digit sum of 10000! held as a little-endian decimal big-integer — ~1.8e8 steps of schoolbook multiply-by-small-int with an explicit carry chain over a 35660-digit array."
+  },
+  "euler23_non_abundant_sums": {
+    "category": "Euler",
+    "blurb": "Integers not expressible as the sum of two abundant numbers, at a raised 100000 limit: divisor-sum sieve, dense abundant list, then every abundant pair stamping a reachability byte array."
+  },
+  "euler26_reciprocal_cycles": {
+    "category": "Euler",
+    "blurb": "Longest recurring cycle of 1/d below 12000 via the multiplicative order of 10 — a serial dependency chain of variable-divisor modulos no compiler can strength-reduce."
+  },
+  "euler31_coin_ways_dp": {
+    "category": "Euler",
+    "blurb": "Coin-change ways to 5 million pence, counted mod 1e9+7 — eight unbounded-knapsack passes over a 40 MB i64 array, so sequential memory bandwidth plus one constant-divisor modulo per step."
+  },
+  "euler34_digit_factorials": {
+    "category": "Euler",
+    "blurb": "Numbers equal to the sum of the factorials of their digits, scanned to 10 million with each digit's factorial recomputed by a multiply loop rather than tabulated — a nested digit loop over the whole range."
   }
 }

@@ -1,0 +1,108 @@
+// LRU cache simulation — the eviction policy in every page cache, CDN
+// edge, ORM identity map and CPU-adjacent software cache.
+//
+// A HashMap maps key → slot, and the recency order is an intrusive
+// doubly-linked list over three parallel slot arrays (key, prev, next).
+// That is the standard O(1) LRU: a hit unlinks its slot and relinks it at
+// the head; a miss on a full cache takes the tail slot, drops that key
+// from the map, and reuses the slot for the new key.
+//
+// The access trace is a deterministic LCG skewed with `k = u * u / KS`, so
+// a small set of hot keys dominates and the cache actually earns its hit
+// rate — a uniform trace would make any LRU look like a random-eviction
+// cache and measure nothing.
+//
+// Three lines are printed: hits, misses, evictions.
+//
+// Fair-play notes: same capacity, same trace, same list surgery, and one
+// map lookup per access plus one `put` per miss and one `remove` per
+// eviction in every language. Each language uses its own stdlib hash map,
+// so its hasher is part of the measurement.
+//
+// Equivalent to lru_cache.{cpp,rs}.
+
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let CAP : i64 = 100000;
+    let TRACE : i64 = 3000000;
+    let KS : i64 = 400000;
+
+    let slot_key : i64[100000] = i64[100000];
+    let prev : i32[100000] = i32[100000];
+    let next : i32[100000] = i32[100000];
+
+    let index : HashMap<i64, i64> = new HashMap<i64, i64>();
+
+    let head : i64 = 0 - 1;
+    let tail : i64 = 0 - 1;
+    let used : i64 = 0;
+
+    let hits : i64 = 0;
+    let misses : i64 = 0;
+    let evictions : i64 = 0;
+
+    let seed : i64 = 20260726;
+    let t : i64 = 0;
+    while (t < TRACE) {
+        seed = (seed * 48271) % 2147483647;
+        let u : i64 = seed % KS;
+        let k : i64 = (u * u) / KS;
+
+        let s : i64 = index.getOrDefault(k, 0 - 1);
+        let relink : bool = false;
+
+        if (s >= 0) {
+            hits = hits + 1;
+            relink = true;
+        } else {
+            misses = misses + 1;
+            if (used < CAP) {
+                s = used;
+                used = used + 1;
+            } else {
+                // Evict the least-recently-used slot and reuse it.
+                s = tail;
+                evictions = evictions + 1;
+                index.remove(slot_key[s]);
+                relink = true;
+            }
+            slot_key[s] = k;
+            index.put(k, s);
+        }
+
+        if (relink) {
+            // Unlink s from wherever it currently sits.
+            let p : i64 = prev[s] as i64;
+            let n : i64 = next[s] as i64;
+            if (p >= 0) {
+                next[p] = n as i32;
+            } else {
+                head = n;
+            }
+            if (n >= 0) {
+                prev[n] = p as i32;
+            } else {
+                tail = p;
+            }
+        }
+
+        // Relink s at the head — the most-recently-used end.
+        prev[s] = 0 - 1;
+        next[s] = head as i32;
+        if (head >= 0) {
+            prev[head] = s as i32;
+        }
+        head = s;
+        if (tail < 0) {
+            tail = s;
+        }
+
+        t = t + 1;
+    }
+
+    Console::println(hits);
+    Console::println(misses);
+    Console::println(evictions);
+    return 0;
+}

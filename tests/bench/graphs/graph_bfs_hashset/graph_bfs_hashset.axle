@@ -1,0 +1,100 @@
+// Breadth-first search over a large sparse digraph, with the frontier in
+// an ArrayList and the visited set in a HashSet — the reachability query
+// behind dependency resolvers, crawlers and "who can see this" checks.
+//
+// The graph is generated, never stored twice: the SAME LCG runs over the
+// edge list once to count out-degrees and a second time to scatter the
+// targets into a CSR array. That is the standard memory-lean CSR build,
+// and it keeps the working set at (N + M) i32 slots instead of holding an
+// edge-pair list.
+//
+// The BFS itself carries the depth inside the queue entry — the frontier
+// stores `depth * 2^20 + node`, so there is no side distance array and the
+// HashSet is genuinely the only visited bookkeeping. Each discovered
+// neighbour costs exactly two set probes (one `contains`, one `add`) in
+// every language.
+//
+// Two lines are printed: how many nodes are reachable from node 0, and the
+// sum of their BFS depths.
+//
+// Fair-play notes: same N, same M, same LCG and edge order, same CSR
+// layout, same two-probe discovery, and each language uses its own stdlib
+// hash set (Axle's HashSet, `std::unordered_set`, Rust's `HashSet`) — the
+// hasher is part of what is being compared.
+//
+// Equivalent to graph_bfs_hashset.{cpp,rs}.
+
+use std::collections::{ArrayList, HashSet};
+
+fn main() : i32 {
+    let N : i64 = 1000000;
+    let M : i64 = 3000000;
+    let SHIFT : i64 = 1048576;
+
+    // Pass 1 — out-degree of every node.
+    let off : i32[1000001] = i32[1000001];
+    let seed : i64 = 987654321;
+    let e : i64 = 0;
+    while (e < M) {
+        seed = (seed * 48271) % 2147483647;
+        let u : i64 = seed % N;
+        seed = (seed * 48271) % 2147483647;
+        off[u + 1] = off[u + 1] + 1;
+        e = e + 1;
+    }
+
+    // Prefix sum — off[v] is now where v's targets begin.
+    let i : i64 = 0;
+    while (i < N) {
+        off[i + 1] = off[i + 1] + off[i];
+        i = i + 1;
+    }
+
+    // Pass 2 — replay the same LCG and scatter the targets.
+    let cursor : i32[1000000] = i32[1000000];
+    let adj : i32[3000000] = i32[3000000];
+    seed = 987654321;
+    e = 0;
+    while (e < M) {
+        seed = (seed * 48271) % 2147483647;
+        let u : i64 = seed % N;
+        seed = (seed * 48271) % 2147483647;
+        let v : i64 = seed % N;
+        let slot : i64 = (off[u] as i64) + (cursor[u] as i64);
+        adj[slot] = v as i32;
+        cursor[u] = cursor[u] + 1;
+        e = e + 1;
+    }
+
+    // BFS from node 0. The queue entry packs the depth above the node id.
+    let visited : HashSet<i64> = new HashSet<i64>();
+    let queue : ArrayList<i64> = new ArrayList<i64>();
+    visited.add(0);
+    queue.add(0);
+
+    let depth_sum : i64 = 0;
+    let head : i64 = 0;
+    while (head < (queue.size() as i64)) {
+        let packed : i64 = queue.get(head as i32) ?? 0;
+        head = head + 1;
+        let node : i64 = packed % SHIFT;
+        let depth : i64 = packed / SHIFT;
+        depth_sum = depth_sum + depth;
+
+        let start : i64 = off[node] as i64;
+        let end : i64 = off[node + 1] as i64;
+        let k : i64 = start;
+        while (k < end) {
+            let nb : i64 = adj[k] as i64;
+            if (!visited.contains(nb)) {
+                visited.add(nb);
+                queue.add((depth + 1) * SHIFT + nb);
+            }
+            k = k + 1;
+        }
+    }
+
+    Console::println(visited.size());
+    Console::println(depth_sum);
+    return 0;
+}

@@ -1,0 +1,57 @@
+// Project-Euler #26 generalised — longest recurring cycle in 1/d.
+//
+// For every d below N the length of the repeating decimal of 1/d is the
+// multiplicative order of 10 modulo d once every factor of 2 and 5 has
+// been stripped (those only delay the cycle, they do not change its
+// length). The order is found the direct way: iterate r = (r * 10) % d
+// until r returns to 1, counting steps. That inner loop is a serial
+// dependency chain of variable-divisor modulos — the divisor is `d`, not
+// a constant, so no language can strength-reduce it and the cost is real
+// hardware division latency, ~3.6e7 of them over the whole sweep.
+//
+// Two lines are printed: the d with the longest cycle, then that length.
+// The comparison is a strict `>`, so the smallest such d wins on ties in
+// all three languages.
+//
+// Equivalent to euler26_reciprocal_cycles.{cpp,rs} — same N, same
+// factor-stripping, same order loop, same tie-break, same two lines.
+
+fn cycle_length(d_orig : i32) : i32 {
+    let d : i32 = d_orig;
+    while (d % 2 == 0) {
+        d = d / 2;
+    }
+    while (d % 5 == 0) {
+        d = d / 5;
+    }
+    if (d == 1) {
+        return 0;
+    }
+    let r : i32 = 10 % d;
+    let k : i32 = 1;
+    while (r != 1) {
+        r = (r * 10) % d;
+        k = k + 1;
+    }
+    return k;
+}
+
+fn main() : i32 {
+    let N : i32 = 12000;
+
+    let best_d : i32 = 0;
+    let best_len : i32 = 0;
+    let d : i32 = 2;
+    while (d < N) {
+        let len : i32 = cycle_length(d);
+        if (len > best_len) {
+            best_len = len;
+            best_d = d;
+        }
+        d = d + 1;
+    }
+
+    Console::println(best_d);
+    Console::println(best_len);
+    return 0;
+}

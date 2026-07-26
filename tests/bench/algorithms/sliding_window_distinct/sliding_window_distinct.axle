@@ -1,0 +1,83 @@
+// Longest window containing at most K distinct symbols — the two-pointer
+// + multiset-count pattern behind rate limiters, session windows, and the
+// "longest substring with at most K distinct characters" family.
+//
+// A HashMap holds the live count of every symbol inside the window. The
+// right edge always advances; whenever the distinct count exceeds K the
+// left edge advances, decrementing counts and erasing the entry that
+// reaches zero. Each symbol therefore enters and leaves the map exactly
+// once, which is what makes the scan linear — and it exercises the map's
+// insert, update AND delete paths in one loop, which insert-only
+// benchmarks never do.
+//
+// The stream is a deterministic LCG over a 4096-symbol alphabet, so the
+// window hovers near its steady-state size instead of degenerating to the
+// whole input.
+//
+// Three lines are printed: the best window length, where it starts, and
+// how many map entries were erased (the delete-path count).
+//
+// Fair-play notes: same stream, same K, same pointer discipline, same
+// per-step probe counts, each language on its own stdlib hash map.
+//
+// Equivalent to sliding_window_distinct.{cpp,rs}.
+
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let T : i64 = 5000000;
+    let ALPHA : i64 = 4096;
+    let K : i64 = 1000;
+
+    let data : i32[5000000] = i32[5000000];
+    let seed : i64 = 31415927;
+    let i : i64 = 0;
+    while (i < T) {
+        seed = (seed * 48271) % 2147483647;
+        data[i] = (seed % ALPHA) as i32;
+        i = i + 1;
+    }
+
+    let counts : HashMap<i64, i64> = new HashMap<i64, i64>();
+    let distinct : i64 = 0;
+    let removals : i64 = 0;
+
+    let best_len : i64 = 0;
+    let best_start : i64 = 0;
+    let left : i64 = 0;
+
+    let right : i64 = 0;
+    while (right < T) {
+        let s : i64 = data[right] as i64;
+        let c : i64 = counts.getOrDefault(s, 0);
+        if (c == 0) {
+            distinct = distinct + 1;
+        }
+        counts.put(s, c + 1);
+
+        while (distinct > K) {
+            let ls : i64 = data[left] as i64;
+            let lc : i64 = counts.getOrDefault(ls, 0);
+            if (lc == 1) {
+                counts.remove(ls);
+                distinct = distinct - 1;
+                removals = removals + 1;
+            } else {
+                counts.put(ls, lc - 1);
+            }
+            left = left + 1;
+        }
+
+        let len : i64 = right - left + 1;
+        if (len > best_len) {
+            best_len = len;
+            best_start = left;
+        }
+        right = right + 1;
+    }
+
+    Console::println(best_len);
+    Console::println(best_start);
+    Console::println(removals);
+    return 0;
+}

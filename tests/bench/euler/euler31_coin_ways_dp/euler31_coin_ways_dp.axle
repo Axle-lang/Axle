@@ -1,0 +1,40 @@
+// Project-Euler #31 generalised — coin-change ways to a very large
+// target, counted modulo 1e9+7.
+//
+// The classic unbounded-knapsack DP: for each of the eight UK
+// denominations, sweep the amount axis upward accumulating
+// ways[amount] += ways[amount - coin]. With a target of 5 million that
+// is 8 passes over a 40 MB i64 array — 4e7 dependent read-modify-writes
+// at unit stride, so the bench reads as sequential memory bandwidth plus
+// one constant-divisor modulo per step.
+//
+// The true count overflows every fixed-width integer long before this
+// target, so each step is reduced modulo 1e9+7. The printed value is a
+// fingerprint of the DP, not the mathematical number of ways — identical
+// in all three languages, which is what the comparison needs.
+//
+// Equivalent to euler31_coin_ways_dp.{cpp,rs} — same target, same coin
+// order, same modulus, same printed line.
+
+fn main() : i32 {
+    let target : i32 = 5000000;
+    let MOD : i64 = 1000000007;
+
+    let coins : i32[8] = [1, 2, 5, 10, 20, 50, 100, 200];
+    let ways : i64[5000001] = i64[5000001];
+    ways[0] = 1;
+
+    let c : i32 = 0;
+    while (c < 8) {
+        let coin : i32 = coins[c];
+        let amount : i32 = coin;
+        while (amount <= target) {
+            ways[amount] = (ways[amount] + ways[amount - coin]) % MOD;
+            amount = amount + 1;
+        }
+        c = c + 1;
+    }
+
+    Console::println(ways[target]);
+    return 0;
+}
