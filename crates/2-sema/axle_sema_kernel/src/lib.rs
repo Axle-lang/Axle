@@ -53,6 +53,7 @@ pub mod dataflow;
 pub mod graph;
 pub mod interval;
 pub mod pass;
+pub mod relational;
 pub mod scope;
 
 pub use dataflow::lattice::{Lattice, MapLattice};
