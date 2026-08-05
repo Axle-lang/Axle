@@ -1,0 +1,231 @@
+// EXPECTED_EXIT: 0
+// THE threading torture — OS threads (`spawn` → `Task<T>`) crossed with the
+// bounds-elision machinery, shared atomics, and a lock-guarded critical section.
+//
+// # Why threading belongs in an elision torture at all
+//
+// Every bound this compiler elides is proven by a *single-threaded* reading of a
+// body. The moment a second thread exists, two questions open that the
+// per-function proof never asked: does a fact proven about a container survive
+// another thread touching it, and does a value carried into a worker keep the
+// bound its caller proved? A worker that reads `a[i]` under a bound its spawner
+// established is exactly the shape where an over-eager interprocedural fact
+// would turn into an out-of-bounds read on a thread the analysis never modelled.
+//
+// So the workers here are deliberately given real work over real buffers, with
+// indices bounded by values that cross the spawn boundary — and every result is
+// checked against a closed form, because a torn read or a wrongly-elided bound
+// shows up as a wrong total, not as a crash.
+//
+// # The two rules, unchanged
+//
+//   * every slot is written before it is read (`malloc<T>` does not zero);
+//   * no explicit `free()` — memory management is compiler-inferred, and an
+//     explicit free is a double free.
+//
+// Determinism is a requirement, not an accident: each worker owns a disjoint
+// slice, or accumulates through an atomic whose final value is order-independent
+// (addition commutes). Nothing here depends on scheduling order, so the exit
+// code is stable run to run.
+//
+// exit codes:
+//   0 — every claim held
+//  10..19 — a single spawned worker returning a computed value
+//  20..29 — several workers over disjoint slices of one array
+//  30..39 — shared AtomicI32 across threads (order-independent total)
+//  40..49 — a lock-guarded critical section
+//  50..59 — workers whose index bound crossed the spawn boundary
+//  60..69 — threads crossed with a container built on the main thread
+use std::collections::ArrayList;
+use std::concurrent::AtomicI32;
+use std::concurrent::ReentrantLock;
+
+// ---------------------------------------------------------------------------
+// A worker over a bounded prefix. `n` is the caller's promise; the callee still
+// clamps, so a wrong interprocedural fact costs an answer, never a buffer.
+// ---------------------------------------------------------------------------
+class Slice {
+    data : i64[];
+    len  : i64;
+
+    constructor(n : i64) {
+        self.len = n;
+        self.data = malloc<i64>(n);
+        let z : i64 = 0;
+        while (z < n) { self.data[z] = z; z = z + 1; }   // every slot written
+    }
+
+    fn size(self) : i64 { return self.len; }
+
+    // Sum of [lo, hi), clamped to the real extent on both ends.
+    fn sumRange(self, lo : i64, hi : i64) : i64 {
+        let t : i64 = 0;
+        let i : i64 = lo;
+        if (i < 0) { i = 0; }
+        while (i < hi && i < self.len) { t = t + self.data[i]; i = i + 1; }
+        return t;
+    }
+}
+
+fn square(n : i64) : i64 {
+    return n * n;
+}
+
+// A worker with a loop whose bound crossed the spawn boundary.
+fn triangle(n : i64) : i64 {
+    let t : i64 = 0;
+    let i : i64 = 0;
+    while (i <= n) { t = t + i; i = i + 1; }
+    return t;
+}
+
+fn bumpAtomic(ai : AtomicI32, times : i32) : void {
+    let i : i32 = 0;
+    while (i < times) { ai.incrementAndGet(); i = i + 1; }
+}
+
+fn lockedBump(lock : ReentrantLock, ai : AtomicI32, times : i32) : void {
+    let i : i32 = 0;
+    while (i < times) {
+        lock.lock();
+        ai.incrementAndGet();
+        lock.unlock();
+        i = i + 1;
+    }
+}
+
+fn sliceWorker(s : Slice, lo : i64, hi : i64) : i64 {
+    return s.sumRange(lo, hi);
+}
+
+fn main() : i32 {
+    // ======================================================================
+    // 10s — one spawned worker returning a computed value
+    // ======================================================================
+    let t1 : Task<i64> = spawn square(12);
+    if (t1.join() != 144) { return 10; }
+
+    let t2 : Task<i64> = spawn triangle(100);
+    if (t2.join() != 5050) { return 11; }            // 100*101/2
+
+    let t3 : Task<i64> = spawn triangle(0);
+    if (t3.join() != 0) { return 12; }
+
+    // ======================================================================
+    // 20s — several workers over DISJOINT slices of one array
+    // Slice(64) holds 0..63; the four quarters must sum to 63*64/2 = 2016.
+    // ======================================================================
+    let s : Slice = new Slice(64);
+    if (s.size() != 64) { return 20; }
+
+    let q0 : Task<i64> = spawn sliceWorker(s, 0, 16);
+    let q1 : Task<i64> = spawn sliceWorker(s, 16, 32);
+    let q2 : Task<i64> = spawn sliceWorker(s, 32, 48);
+    let q3 : Task<i64> = spawn sliceWorker(s, 48, 64);
+    let a0 : i64 = q0.join();
+    let a1 : i64 = q1.join();
+    let a2 : i64 = q2.join();
+    let a3 : i64 = q3.join();
+
+    if (a0 != 120) { return 21; }                    // 0+1+..+15
+    if (a1 != 376) { return 22; }                    // 16+..+31 = 16*16 + 120
+    if (a2 != 632) { return 23; }                    // 32+..+47 = 32*16 + 120
+    if (a3 != 888) { return 24; }                    // 48+..+63 = 48*16 + 120
+    if (a0 + a1 + a2 + a3 != 2016) { return 25; }
+
+    // The same total computed on the main thread must agree.
+    if (s.sumRange(0, 64) != 2016) { return 26; }
+    // An over-long range is clamped by the callee, not read past.
+    if (s.sumRange(0, 1000) != 2016) { return 27; }
+    // A negative lower bound is clamped to 0.
+    if (s.sumRange(-100, 16) != 120) { return 28; }
+
+    // ======================================================================
+    // 30s — shared AtomicI32 across threads. Addition commutes, so the final
+    // value does not depend on interleaving: this is deterministic.
+    // ======================================================================
+    let ai : AtomicI32 = new AtomicI32(0);
+    let b0 : Task<void> = spawn bumpAtomic(ai, 250);
+    let b1 : Task<void> = spawn bumpAtomic(ai, 250);
+    let b2 : Task<void> = spawn bumpAtomic(ai, 250);
+    let b3 : Task<void> = spawn bumpAtomic(ai, 250);
+    b0.join();
+    b1.join();
+    b2.join();
+    b3.join();
+    if (ai.get() != 1000) { return 30; }
+
+    // A second round on the same handle keeps accumulating.
+    let c0 : Task<void> = spawn bumpAtomic(ai, 12);
+    let c1 : Task<void> = spawn bumpAtomic(ai, 8);
+    c0.join();
+    c1.join();
+    if (ai.get() != 1020) { return 31; }
+
+    // ======================================================================
+    // 40s — a lock-guarded critical section. The atomic already serialises the
+    // increment; the lock is here so the lock path itself is exercised under
+    // contention rather than in isolation.
+    // ======================================================================
+    let lock : ReentrantLock = new ReentrantLock();
+    let la : AtomicI32 = new AtomicI32(0);
+    let l0 : Task<void> = spawn lockedBump(lock, la, 100);
+    let l1 : Task<void> = spawn lockedBump(lock, la, 100);
+    let l2 : Task<void> = spawn lockedBump(lock, la, 100);
+    l0.join();
+    l1.join();
+    l2.join();
+    if (la.get() != 300) { return 40; }
+
+    // ======================================================================
+    // 50s — workers whose loop bound crossed the spawn boundary
+    // ======================================================================
+    let w0 : Task<i64> = spawn triangle(10);
+    let w1 : Task<i64> = spawn triangle(20);
+    let w2 : Task<i64> = spawn triangle(30);
+    let r0 : i64 = w0.join();
+    let r1 : i64 = w1.join();
+    let r2 : i64 = w2.join();
+    if (r0 != 55) { return 50; }                     // 10*11/2
+    if (r1 != 210) { return 51; }                    // 20*21/2
+    if (r2 != 465) { return 52; }                    // 30*31/2
+    if (r0 + r1 + r2 != 730) { return 53; }
+
+    // Squares of a spread of magnitudes, each on its own thread.
+    let sq0 : Task<i64> = spawn square(0);
+    let sq1 : Task<i64> = spawn square(-7);
+    let sq2 : Task<i64> = spawn square(100000);
+    if (sq0.join() != 0) { return 54; }
+    if (sq1.join() != 49) { return 55; }
+    if (sq2.join() != 10000000000) { return 56; }    // 1e10 fits in i64
+
+    // ======================================================================
+    // 60s — threads crossed with a container built on the main thread
+    // ======================================================================
+    let buf : ArrayList<i64> = new ArrayList<i64>();
+    let bi : i64 = 0;
+    while (bi < 16) { buf.add(bi * 3); bi = bi + 1; }
+    if (buf.size() != 16) { return 60; }
+    // sum of 3k for k in [0,16) = 3 * 120 = 360
+    let bsum : i64 = 0;
+    let bk : i32 = 0;
+    while (bk < 16) { bsum = bsum + (buf.get(bk) ?? -1); bk = bk + 1; }
+    if (bsum != 360) { return 61; }
+
+    // Spawn work alongside the container, then re-read it: the container's
+    // proven size must survive the threads existing at all.
+    let p0 : Task<i64> = spawn triangle(15);
+    let p1 : Task<i64> = spawn square(9);
+    if (p0.join() != 120) { return 62; }             // 15*16/2
+    if (p1.join() != 81) { return 63; }
+    if (buf.size() != 16) { return 64; }
+    let bsum2 : i64 = 0;
+    let bk2 : i32 = 0;
+    while (bk2 < 16) { bsum2 = bsum2 + (buf.get(bk2) ?? -1); bk2 = bk2 + 1; }
+    if (bsum2 != 360) { return 65; }
+
+    // The slice is still intact after every worker that read it has joined.
+    if (s.sumRange(0, 64) != 2016) { return 66; }
+
+    return 0;
+}

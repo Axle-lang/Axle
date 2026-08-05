@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 1
+// Reassigning a place's field invalidates the seeded class invariant.
+//
+// A `let v = new Ring()` construction seeds `Ring`'s verified invariant
+// `count <= data.length` onto `v`'s place-rooted terms, which alone would
+// let the compiler elide the `v.data[i]` bounds check in the loop below.
+// But `v.count` is then reassigned to an out-of-range value: the seeded
+// relation no longer describes `v`, so `extract::lvalue_binding` must kill
+// the place-rooted `PlaceField(v, count)` term and the elision must be
+// dropped. The runtime guard catches the out-of-bounds read and traps
+// (`axle_panic_oob`, exit 1) rather than reading past the buffer — the
+// soundness contract this sample locks. Without the kill, the stale
+// invariant survives, the check is elided, and the loop reads OOB.
+class Ring {
+    data  : i64[];
+    count : i64;
+    cap   : i64;
+    constructor() { self.cap = 8; self.count = 0; self.data = malloc<i64>(self.cap); }
+    fn add(mut self, v : i64) : void {
+        if (self.count >= self.cap) { return; }
+        self.data[self.count] = v;
+        self.count = self.count + 1;
+    }
+}
+
+fn main() : i32 {
+    let v : Ring = new Ring();
+    v.add(10);
+    v.add(20);
+    v.add(30);
+    v.count = 1000;
+    let s : i64 = 0;
+    let i : i64 = 0;
+    while (i < v.count) {
+        s = s + v.data[i];
+        i = i + 1;
+    }
+    return s as i32;
+}

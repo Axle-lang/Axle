@@ -1,0 +1,22 @@
+// A class writes its own private fields — through `self` and through
+// another instance of the same class (privacy is class-level, not
+// instance-level). Both are inside the owning class, so the field-write
+// visibility check permits them; only writes from *outside* the class
+// are rejected (E0004).
+
+class Counter {
+    n : i64;
+    constructor() { self.n = 0; }
+    fn bump(mut self) : void { self.n = self.n + 1; }
+    fn copyFrom(mut self, other : Counter) : void { self.n = other.n; }
+    fn get(self) : i64 { return self.n; }
+}
+
+fn main() : i32 {
+    let a : Counter = new Counter();
+    a.bump();
+    a.bump();
+    let b : Counter = new Counter();
+    b.copyFrom(a);
+    return b.get() as i32;
+}

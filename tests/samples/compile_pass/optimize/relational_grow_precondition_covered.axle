@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 40
+// The grow-helper precondition tier: `__growTo(newCap)` rebinds `self.cap` from an
+// unconstrained parameter, so the class invariant `len <= cap` (and hence
+// `cap == data.length`) survives the grow only under the precondition
+// `len <= newCap`. That precondition is assumed iff every call site establishes
+// it; the helper is **private** (`__`), so E0519 confines its callers to the class
+// and its one call site `self.__growTo(self.cap * 2)` is the complete, enumerable
+// set — the discharge is sound. The invariant then elides the guarded read
+// `self.data[i]` in `at()` (`i < self.len` composes to `i < data.length`). Paired
+// with `relational_grow_precondition_uncovered`, whose identical helper is
+// **public** and so unverifiable — the same read keeps its check.
+class Vec {
+    data : i64[];
+    len  : i64;
+    cap  : i64;
+    constructor() { self.cap = 4; self.len = 0; self.data = malloc<i64>(4); }
+    fn __growTo(mut self, newCap : i64) : void {
+        let old : i64[] = self.data;
+        self.data = malloc<i64>(newCap);
+        self.cap = newCap;
+        let i : i64 = 0;
+        while (i < self.len) { self.data[i] = old[i]; i = i + 1; }
+    }
+    fn add(mut self, v : i64) : void {
+        if (self.len >= self.cap) { self.__growTo(self.cap * 2); }
+        self.data[self.len] = v;
+        self.len = self.len + 1;
+    }
+    fn at(self, i : i64) : i64 {
+        if (i < 0 || i >= self.len) { return -1; }
+        return self.data[i];
+    }
+}
+fn main() : i32 {
+    let v : Vec = new Vec();
+    v.add(10); v.add(20); v.add(30); v.add(40); v.add(50);   // forces a grow past cap 4
+    return v.at(3) as i32;   // -> 40
+}

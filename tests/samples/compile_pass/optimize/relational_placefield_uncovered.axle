@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 30
+// The control for the place-rooted field elision: identical, but `add` drops the
+// `count < cap` guard, so `count <= cap` is not a verified class invariant and
+// `count <= data.length` cannot be inferred. Nothing bounds `arr.count` by
+// `arr.data.length`, so `arr.data[i]` keeps its check — the elision must ride a
+// real, verified invariant, never the shape alone. Same result (only two adds,
+// so `count = 2 <= cap = 8` and every access is in fact in bounds).
+class Ring {
+    data  : i64[];
+    count : i64;
+    cap   : i64;
+    constructor() { self.cap = 8; self.count = 0; self.data = malloc<i64>(self.cap); }
+    fn add(mut self, v : i64) : void {
+        self.data[self.count] = v;
+        self.count = self.count + 1;
+    }
+}
+
+fn sumOf(arr : Ring) : i64 {
+    let s : i64 = 0;
+    let i : i64 = 0;
+    while (i < arr.count) {
+        s = s + arr.data[i];
+        i = i + 1;
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let r : Ring = new Ring();
+    r.add(10);
+    r.add(20);
+    return sumOf(r) as i32;
+}

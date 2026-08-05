@@ -11,7 +11,7 @@
 use crate::parallel::{parallel_map, worker_count};
 use crate::support::{
     collect_axle_files, compile_sample_to_exe, expected_error_code, expected_exit_code, live_log,
-    outcome_matches_expected, outcome_summary, workspace_root,
+    normalize_exit_code, outcome_matches_expected, outcome_summary, workspace_root,
 };
 use axle_cli::pipeline::{analyze_capturing, run_check_pipeline, AnalysisOutcome};
 use std::fs;
@@ -97,7 +97,11 @@ fn run_exit_sample(t: &ExitTarget) -> ExitOutcome {
         let out = child
             .wait_with_output()
             .unwrap_or_else(|e| panic!("wait_with_output {}: {}", exe.display(), e));
-        (out.status.code(), out.stdout, out.stderr)
+        (
+            normalize_exit_code(out.status.code()),
+            out.stdout,
+            out.stderr,
+        )
     };
     let run_ms = run_started.elapsed().as_millis();
     let _ = fs::remove_file(&exe);

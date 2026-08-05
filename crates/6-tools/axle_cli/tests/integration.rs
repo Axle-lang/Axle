@@ -70,6 +70,15 @@ mod fast_float_reduction;
 #[path = "integration/bounds_redundancy_ir.rs"]
 mod bounds_redundancy_ir;
 
+#[path = "integration/relational_bound_ir.rs"]
+mod relational_bound_ir;
+
+#[path = "integration/interproc_fault_ir.rs"]
+mod interproc_fault_ir;
+
+#[path = "integration/realloc_idiom_ir.rs"]
+mod realloc_idiom_ir;
+
 #[path = "integration/refcount_nullability.rs"]
 mod refcount_nullability;
 

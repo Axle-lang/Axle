@@ -1,0 +1,37 @@
+// The covered half of the positivity visibility gate: the setter is now the
+// `__`-private `__resize`, so E0519 confines its callers to the class and the
+// intra-class scan enumerates the whole call-site set — every one passes a
+// `>= 1` capacity (`self.cap * 2`, and the ctor's `16`). The positivity
+// discharge proves `cap >= 1` ⇒ `mask >= 0`, eliding the `self.buf[slot]`
+// bounds check. Identical to `relational_positivity_public_setter_uncovered`
+// except the setter's visibility — so the pair isolates exactly the stamped
+// `HirFunction::visibility` fact `is_private` reads.
+class Ring {
+    buf : i64[];
+    cap : i64;
+    mask : i64;
+    constructor() {
+        self.cap = 16;
+        self.mask = 15;
+        self.buf = malloc<i64>(16);
+    }
+    fn grow(mut self) : void { self.__resize(self.cap * 2); }
+    fn __resize(mut self, nc : i64) : void {
+        self.cap = nc;
+        self.mask = nc - 1;
+        self.buf = malloc<i64>(nc);
+    }
+    fn insert(mut self, h : i64) : i64 {
+        let pos : i64 = h & self.mask;
+        while (true) {
+            let slot : i64 = pos & self.mask;
+            if (self.buf[slot] == h) { return slot; }
+            pos = pos + 1;
+        }
+        return 0 - 1;
+    }
+}
+fn main() : i32 {
+    let r : Ring = new Ring();
+    return r.insert(3) as i32;
+}

@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 30
+// Transitive relational bound — the COVERED half of the `relational_bound_ir`
+// guard. `i < n` and `n <= a.length` compose to `i < a.length` on a
+// runtime-length array, which the `hir_analyses::relational` difference-bound
+// pass proves and elides. Its control (`relational_transitive_uncovered.axle`)
+// drops the `n <= a.length` link, so its guard survives — the relative
+// `axle_panic_oob` count is the discriminating signal. Returns a[2] = 30.
+fn at(a : i32[], i : i64, n : i64) : i32 ! IndexOutOfBoundsException {
+    if (i >= 0 && i < n && n <= a.length) {
+        return a[i];
+    }
+    return -1;
+}
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let a : i32[] = [10, 20, 30, 40];
+    return at(a, 2, 4);
+}

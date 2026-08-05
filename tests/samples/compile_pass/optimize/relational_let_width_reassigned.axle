@@ -1,0 +1,63 @@
+// EXPECTED_EXIT: 77
+// Control for `relational_let_width_covered.axle`: the mirror width is
+// reassigned on a branch that never runs.
+//
+// This is the soundness half of the `let` propagation. Substituting a literal
+// for a binding the body writes would inject a value the running program may not
+// hold — a wrong constant, which becomes a wrong length relation and then an
+// elided guard on an access that is genuinely out of bounds. So the scan must
+// see the write even though it is dead, and refuse.
+//
+// The runtime behaviour is byte-identical to the covered sample (`c` is 32, the
+// branch is never taken, the exit code is the same 77). Only the *provability*
+// differs, which is exactly what the trap count must reflect.
+class Table {
+    meta   : i8[];
+    cap    : i64;
+
+    constructor(c : i64) {
+        self.cap = c;
+        let mirror : i64 = 16;
+        // Never taken — `c` is 32 — so the program behaves exactly as the
+        // covered sample does. But the binding is *written*, so it may not be
+        // propagated, and without the literal there is no
+        // `meta.length == cap + 16` to bound anything against.
+        if (c < 0) { mirror = 8; }
+        self.meta = malloc<i8>(c + mirror);
+    }
+
+    fn set(mut self, slot : i64, ctrl : i8) : void {
+        if (slot < 0 || slot >= self.cap) { return; }
+        let mirror : i64 = 16;
+        self.meta[slot] = ctrl;
+        if (slot < mirror) {
+            self.meta[slot + self.cap] = ctrl;
+        }
+    }
+
+    fn at(self, i : i64) : i64 {
+        let mirror : i64 = 16;
+        if (i < 0 || i >= self.cap + mirror) { return -1; }
+        return self.meta[i] as i64;
+    }
+}
+
+fn main() : i32 {
+    let seed : i64[] = malloc<i64>(1);
+    seed[0] = 32;
+    let t : Table = new Table(seed[0]);
+
+    t.set(0, 7 as i8);
+    t.set(3, 9 as i8);
+    t.set(20, 11 as i8);
+
+    let a : i64 = t.at(32);
+    let b : i64 = t.at(35);
+    let c : i64 = t.at(20);
+    let d : i64 = t.at(3);
+    if (a != 7)  { return 1; }
+    if (b != 9)  { return 2; }
+    if (c != 11) { return 3; }
+    if (d != 9)  { return 4; }
+    return (a + b + c + d + 41) as i32;
+}

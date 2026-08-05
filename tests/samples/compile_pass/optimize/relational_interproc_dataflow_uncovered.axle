@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 60
+// Control for the dataflow entry-fact tier: the call to `sum_first` is unguarded
+// and passes a length `n = 100` the dataflow cannot prove `<= v.size()` (the
+// three `add`s give `v.size() >= 3`, and `100 <= 3` is false). No entry-fact
+// holds, so `sum_first`'s `h.get(i) ?? 0` keeps its fault and the nullable box
+// survives — the sound outcome, since `i` runs to 99 past the 3-element
+// container. Past-the-end `get` returns null, folding to 0, so the sum stays
+// `10 + 20 + 30 = 60`. A wrong elision would raw-read out of bounds (garbage /
+// SIGSEGV), a different exit. This is the A/B negative for
+// `relational_interproc_dataflow_covered` (a provable `n` elides).
+use std::collections::ArrayList;
+
+fn sum_first(h : ArrayList<i64>, n : i32) : i64 {
+    let total : i64 = 0;
+    let i : i32 = 0;
+    while (i < n) {
+        total = total + (h.get(i) ?? 0);
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let v : ArrayList<i64> = new ArrayList<i64>();
+    v.add(10);
+    v.add(20);
+    v.add(30);
+    let n : i32 = 100;
+    return sum_first(v, n) as i32;
+}

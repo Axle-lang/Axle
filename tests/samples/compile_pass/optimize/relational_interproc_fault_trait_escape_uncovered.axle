@@ -1,0 +1,45 @@
+// Soundness control for the interprocedural conditional-fault entry-fact. The
+// discharge of `n <= h.size()` for `Impl.process` is only sound in a *closed
+// world* — where every call site of `process` is enumerable. `process` is a
+// trait method (`Proc.process`), so besides the enumerable direct call
+// `im.process(h, h.size())` it is reachable through a `dyn Proc` receiver
+// (`p.process(v, 100)`), whose body codegen selects at runtime via the vtable —
+// a call site `collect_call_sites` cannot record. Trusting the entry-fact would
+// discharge `h.get(i) ?? 0`'s fault and retarget it to a raw read, so the trait
+// call with `n = 100` on a size-3 list reads out of bounds. `is_closed_world`
+// must open the world on a `TraitMethod` call (as it already does for
+// `Indirect`), keeping the bounded read's nullable box. Paired with
+// `relational_interproc_fault_covered.axle`, which has no dynamic dispatch and
+// so elides. Analysis-only (no EXPECTED_EXIT): the trait call would fault past
+// the end, which is exactly the read the kept check still guards.
+use std::collections::ArrayList;
+
+trait Proc {
+    fn process(self, h : ArrayList<i64>, n : i32) : i64;
+}
+class Impl : Proc {
+    constructor() {}
+    fn process(self, h : ArrayList<i64>, n : i32) : i64 {
+        let total : i64 = 0;
+        let i : i32 = 0;
+        while (i < n) {
+            total = total + (h.get(i) ?? 0);
+            i = i + 1;
+        }
+        return total;
+    }
+}
+fn direct(im : Impl, h : ArrayList<i64>) : i64 {
+    return im.process(h, h.size());
+}
+fn main() : i32 {
+    let v : ArrayList<i64> = new ArrayList<i64>();
+    v.add(10);
+    v.add(20);
+    v.add(30);
+    let im : Impl = new Impl();
+    let d : i64 = direct(im, v);
+    let p : dyn Proc = im;
+    let e : i64 = p.process(v, 100);
+    return (d + e) as i32;
+}

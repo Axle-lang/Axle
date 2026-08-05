@@ -1,0 +1,36 @@
+// Control for `relational_maskfield_covered.axle`: identical but for the probe
+// guard — the loop is bounded by a constant (`probed < 1000`) instead of
+// `self.cap`, so `cap >= 1` (hence `mask == cap - 1 >= 0`) is unprovable and the
+// masked field-rooted access `self.buf[pos & self.mask]` keeps its bounds check.
+// The soundness boundary: `x & mask` is only bounded when `mask >= 0`.
+class Ring {
+    buf : i64[];
+    cap : i64;
+    mask : i64;
+    constructor() {
+        self.cap = 16;
+        self.mask = 15;
+        self.buf = malloc<i64>(16);
+    }
+    fn regrow(mut self, newCap : i64) : void {
+        self.cap = newCap;
+        self.mask = newCap - 1;
+        self.buf = malloc<i64>(newCap);
+    }
+    fn probe(self, h : i64) : i64 {
+        let probed : i64 = 0;
+        let pos : i64 = h & self.mask;
+        while (probed < 1000) {
+            let slot : i64 = pos & self.mask;
+            if (self.buf[slot] == h) { return slot; }
+            pos = pos + 1;
+            probed = probed + 1;
+        }
+        return 0 - 1;
+    }
+}
+fn main() : i32 {
+    let r : Ring = new Ring();
+    r.regrow(32);
+    return r.probe(3) as i32;
+}

@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 77
+// Control for `relational_shift_cancel_covered.axle`: the mirror write shifts by
+// `self.stride` rather than `self.cap`.
+//
+// `stride` holds the same value at runtime — the program behaves identically and
+// returns 77 the same way — but it is given its own opaque value, so nothing
+// relates it to `cap`. The buffer's length relation is `meta.length == cap + 16`,
+// stated over `cap`, so the shift the index carries is not the shift the length
+// carries: nothing cancels, `slot + stride < meta.length` stays the
+// three-variable constraint a difference-bound domain cannot answer, and the
+// check is correctly kept.
+//
+// This is the discriminating half of the pair. Shifting by a field that *is*
+// related to the length (`stride = c` from the same value) would cancel too, and
+// rightly — the relation genuinely holds there. The control has to withhold the
+// relation, not merely rename the term.
+class Table {
+    meta   : i8[];
+    cap    : i64;
+    // A second field, given its own opaque value. It equals `cap` at runtime,
+    // but nothing in the program says so — so it is a different term.
+    stride : i64;
+
+    constructor(c : i64, s : i64) {
+        self.cap = c;
+        self.stride = s;
+        self.meta = malloc<i8>(c + 16);
+    }
+
+    // Write a control byte, mirroring it into the tail when it lands in the
+    // first group — the shape the cancellation exists for.
+    fn set(mut self, slot : i64, ctrl : i8) : void {
+        if (slot < 0 || slot >= self.cap) { return; }
+        self.meta[slot] = ctrl;
+        if (slot < 16) {
+            self.meta[slot + self.stride] = ctrl;
+        }
+    }
+
+    fn at(self, i : i64) : i64 {
+        if (i < 0 || i >= self.cap + 16) { return -1; }
+        return self.meta[i] as i64;
+    }
+}
+
+fn main() : i32 {
+    let seed : i64[] = malloc<i64>(2);
+    seed[0] = 32;
+    seed[1] = 32;
+    let t : Table = new Table(seed[0], seed[1]);
+
+    // Two writes inside the mirrored group and one outside it.
+    t.set(0, 7 as i8);
+    t.set(3, 9 as i8);
+    t.set(20, 11 as i8);
+
+    // The mirror really has to hold: slots 0 and 3 are readable at `cap + slot`,
+    // slot 20 is not mirrored. A wrong index here is a wrong exit code.
+    let a : i64 = t.at(32);      // mirror of slot 0  → 7
+    let b : i64 = t.at(35);      // mirror of slot 3  → 9
+    let c : i64 = t.at(20);      // the direct write  → 11
+    let d : i64 = t.at(3);       // the direct write  → 9
+    if (a != 7)  { return 1; }
+    if (b != 9)  { return 2; }
+    if (c != 11) { return 3; }
+    if (d != 9)  { return 4; }
+    return (a + b + c + d + 41) as i32;
+}

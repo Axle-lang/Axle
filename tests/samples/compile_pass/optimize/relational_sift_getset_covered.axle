@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 30
+// The dijkstra heap sift-up, faithfully: the outer guard `size < h.size()` bounds
+// the counter, the loop guard `i > 0` bounds it below, and the parent index
+// `parent = (i - 1) / 2` is the quotient rule's motivating shape. The counter is
+// advanced by the rebind `i = parent` (not a linear `i = i - 1`), which severs the
+// transitive `parent -> i -> h.size()` chain at the per-statement CFG granularity.
+// With the `eliminate_key` projection + the generalised merge closure recovering
+// it, `0 <= parent < h.size()` holds at the call, so `h.get(parent) ?? 0` retargets
+// to the raw read and its `{ i1, i64 }` optional box folds. Paired with
+// `relational_sift_getset_uncovered`, where the outer size guard is dropped.
+use std::collections::arraylist::ArrayList;
+
+fn siftSum(h : ArrayList<i64>, size : i32) : i64 ! IndexOutOfBoundsException {
+    let acc : i64 = 0;
+    if (size < h.size() as i32) {
+        let i : i32 = size;
+        while (i > 0) {
+            let parent : i32 = (i - 1) / 2;
+            acc = acc + (h.get(parent) ?? 0);
+            i = parent;
+        }
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    let h : ArrayList<i64> = new ArrayList<i64>();
+    h.add(10); h.add(20); h.add(30); h.add(40);
+    try {
+        return siftSum(h, 3) as i32;   // i=3: get(1)=20; i=1: get(0)=10 -> 30
+    } catch e : IndexOutOfBoundsException {
+        return 1;
+    }
+}

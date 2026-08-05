@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 30
+// Cached length: `let cap = a.length` seeds `cap == a.length`, so a guard
+// against the cache (`i < cap`) still proves `i < a.length` and elides the
+// `a[i]` check on a runtime-length array — the common pattern of hoisting a
+// length load out of a loop. The `hir_analyses::relational` pass carries the
+// equality flow-sensitively (a later `cap = …` would drop it). Returns a[2] = 30.
+fn at(a : i32[], i : i64) : i32 ! IndexOutOfBoundsException {
+    let cap : i64 = a.length;
+    if (i >= 0 && i < cap) {
+        return a[i];
+    }
+    return -1;
+}
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let a : i32[] = [10, 20, 30, 40];
+    return at(a, 2);
+}

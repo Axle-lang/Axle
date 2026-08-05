@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 60
+// Control for the cast dataflow entry-fact: the call to `sum_first` is unguarded
+// and passes a length `n = 100` the dataflow cannot prove `<= v.size()` (the
+// three `add`s give `v.size() >= 3`). No entry-fact holds, so the internal
+// `h.get(i) ?? 0` keeps its box — the sound outcome (`i` runs past the 3-element
+// container; past-the-end `get` folds to 0, so the sum stays `10 + 20 + 30 =
+// 60`). The A/B negative for `relational_interproc_dataflow_cast_covered`, where
+// the `n <= (v.size() as i64)` guard makes the same `n` provable.
+use std::collections::ArrayList;
+
+fn sum_first(h : ArrayList<i64>, n : i64) : i64 {
+    let total : i64 = 0;
+    let i : i64 = 0;
+    while (i < n) {
+        total = total + (h.get(i as i32) ?? 0);
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let v : ArrayList<i64> = new ArrayList<i64>();
+    v.add(10);
+    v.add(20);
+    v.add(30);
+    let n : i64 = 100;
+    return sum_first(v, n) as i32;
+}

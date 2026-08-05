@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 128
+// ANTI-REGRESSION torture (all directions): the interprocedural entry-fact
+// (digest(list, list.size()) → internal get(i<n) elides), a place-rooted class
+// invariant on a Grid parameter (g.cells[i] under i < g.count), a power-of-2
+// masked probe, nested quotient + narrowing-cast reads, AND a data-dependent OOB
+// list.set(bad) (bad = 60 >= size 15) that MUST keep its check → throws → caught.
+// A wrong over-elision returns 200 or corrupts the heap; 128 proves the mix stays sound.
+use std::collections::arraylist::ArrayList;
+
+class Grid { cells : i64[]; count : i64; cap : i64; mask : i64;
+    constructor() { self.cap = 32; self.mask = 31; self.count = 0; self.cells = malloc<i64>(32); }
+    fn put(mut self, v : i64) : void { if (self.count >= self.cap) { return; } self.cells[self.count] = v; self.count = self.count + 1; }
+    fn get(self, i : i64) : i64 { if (i < 0 || i >= self.count) { return 0; } return self.cells[i]; }
+    fn probe(self, h : i64) : i64 { return self.cells[h & self.mask]; }   // masked in [0,31] < 32
+}
+
+// Interproc entry-fact: every call site passes n <= list.size(); internal
+// get(i<n) elides. Nested with a quotient inner loop (narrowing i32 cast).
+fn digest(list : ArrayList<i64>, n : i32) : i64 ! IndexOutOfBoundsException {
+    let acc : i64 = 0;
+    let i : i32 = 0;
+    while (i < n) {
+        acc = acc + (list.get(i) ?? 0);              // i < n <= list.size()
+        let d : i64 = i as i64;
+        while (d > 0) {
+            let p : i64 = (d - 1) / 2;
+            acc = acc + (list.get(p as i32) ?? 0);   // p < d <= i < n <= size, narrowing i32
+            d = d - 1;
+        }
+        i = i + 1;
+    }
+    return acc;
+}
+
+// Place-rooted invariant on a Grid param: g.cells[i] under i < g.count elides.
+fn sumGrid(g : Grid, upTo : i64) : i64 {
+    let acc : i64 = 0;
+    let i : i64 = 0;
+    while (i < upTo && i < g.count) { acc = acc + g.get(i); i = i + 1; }
+    return acc;
+}
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let g : Grid = new Grid();
+    let k : i64 = 0;
+    while (k < 20) { g.put(k * 3 + 1); k = k + 1; }
+
+    let list : ArrayList<i64> = new ArrayList<i64>();
+    let j : i64 = 0;
+    while (j < 15) { list.add(g.get(j)); j = j + 1; }
+
+    let total : i64 = 0;
+    total = total + digest(list, list.size());          // n = list.size() → entry-fact
+    total = total + digest(list, 10);                    // n=10 literal, but 10 <= size 15? not provable → box kept (sound)
+    total = total + sumGrid(g, 12);
+    total = total + g.probe(9876543210);                // masked, in bounds
+
+    // TRIPWIRE: an OOB read that MUST stay checked (throws → caught).
+    let bad : i32 = ((g.count * 3) & 63) as i32;         // 20*3=60 &63 = 60 >= list.size() 15 → OOB
+    try {
+        let x : i64 = list.get(bad) ?? -1;               // get returns null on OOB → -1 (no throw)
+        // force a throwing access: index the list out of bounds via set
+        list.set(bad, 0);                                // MUST throw (bad=60 >= 15)
+        return 200;                                      // WRONG if elided
+    } catch e : IndexOutOfBoundsException {
+        return ((total + 3) % 100) as i32 + 100;
+    }
+}

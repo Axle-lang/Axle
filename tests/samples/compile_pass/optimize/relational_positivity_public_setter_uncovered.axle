@@ -1,0 +1,41 @@
+// Soundness control for the interprocedural `cap >= 1` positivity discharge.
+// Structurally this is `relational_writepath_covered.axle`, but the capacity
+// setter `resize` is PUBLIC (no `__` prefix) and rebinds `self.cap` directly
+// from its parameter. The intra-class discharge only enumerates the internal
+// `grow → resize(self.cap * 2)` call site, but a public method can be called
+// from anywhere (`someRing.resize(0)` in another function) with any argument —
+// call sites the scan never sees. So `cap >= 1` is NOT a sound class invariant,
+// and the masked `self.buf[pos & self.mask]` in the unbounded probe must KEEP
+// its bounds check. `is_private_method` enforces the `__`-privacy (E0519) the
+// discharge assumes; without it `cap == 0`/`mask == -1` would elide an
+// out-of-bounds read. `main` never calls `resize` with a bad argument, so it
+// runs cleanly — the drop is a compile-time consequence of `resize` being public.
+class Ring {
+    buf : i64[];
+    cap : i64;
+    mask : i64;
+    constructor() {
+        self.cap = 16;
+        self.mask = 15;
+        self.buf = malloc<i64>(16);
+    }
+    fn grow(mut self) : void { self.resize(self.cap * 2); }
+    fn resize(mut self, nc : i64) : void {
+        self.cap = nc;
+        self.mask = nc - 1;
+        self.buf = malloc<i64>(nc);
+    }
+    fn insert(mut self, h : i64) : i64 {
+        let pos : i64 = h & self.mask;
+        while (true) {
+            let slot : i64 = pos & self.mask;
+            if (self.buf[slot] == h) { return slot; }
+            pos = pos + 1;
+        }
+        return 0 - 1;
+    }
+}
+fn main() : i32 {
+    let r : Ring = new Ring();
+    return r.insert(3) as i32;
+}

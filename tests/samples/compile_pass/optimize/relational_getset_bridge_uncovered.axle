@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 60
+// Control for the get/set bridge: `size` ranges to `n = 5` but `buf` holds only 3
+// elements and is never grown, so nothing proves `size < buf.size()` — the
+// `buf.get(size) ?? 0` box STAYS (the sound outcome; past-the-end `get` folds to
+// 0, so the sum is 10 + 20 + 30 = 60). A wrong elision would raw-read out of
+// bounds. Same shape as the covered half minus the size-maintaining set/add.
+use std::collections::arraylist::ArrayList;
+
+fn probe(n : i32) : i64 ! IndexOutOfBoundsException {
+    let buf : ArrayList<i64> = new ArrayList<i64>();
+    buf.add(10);
+    buf.add(20);
+    buf.add(30);
+    let size : i32 = 0;
+    let acc : i64 = 0;
+    while (size < n) {
+        acc = acc + (buf.get(size) ?? 0);
+        size = size + 1;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    try {
+        return probe(5) as i32;
+    } catch e : IndexOutOfBoundsException {
+        return 1;
+    }
+}

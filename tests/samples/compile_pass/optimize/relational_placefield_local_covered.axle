@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 60
+// Universality (P2, locals): a LOCAL `let v = new Ring()` is a valid class
+// instance, so its class invariant is seeded at the construction node and
+// persists (a method call on a local is not a self-field barrier). `v.data[i]`
+// then elides from `v.count <= v.data.length`, exactly as `self.data[i]` does.
+class Ring {
+    data  : i64[];
+    count : i64;
+    cap   : i64;
+    constructor() { self.cap = 8; self.count = 0; self.data = malloc<i64>(self.cap); }
+    fn add(mut self, v : i64) : void {
+        if (self.count >= self.cap) { return; }
+        self.data[self.count] = v;
+        self.count = self.count + 1;
+    }
+}
+
+fn main() : i32 {
+    let v : Ring = new Ring();
+    v.add(10);
+    v.add(20);
+    v.add(30);
+    let s : i64 = 0;
+    let i : i64 = 0;
+    while (i < v.count) {
+        s = s + v.data[i];
+        i = i + 1;
+    }
+    return s as i32;
+}

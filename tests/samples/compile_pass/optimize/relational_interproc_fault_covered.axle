@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 60
+// The interprocedural conditional-fault tier: a free function reads
+// `h.get(i) ?? 0` under a local guard `i < n`, and *every* call site passes
+// `v.size()` for `n`. The closed-world entry-fact `n <= h.size()` then composes
+// with `i < n` to `i < h.size()`, discharging the bounded read's fault so the
+// `?? 0` and its nullable box fold away — the read retargets to the raw element.
+use std::collections::ArrayList;
+
+fn sum_first(h : ArrayList<i64>, n : i32) : i64 {
+    let total : i64 = 0;
+    let i : i32 = 0;
+    while (i < n) {
+        total = total + (h.get(i) ?? 0);
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let v : ArrayList<i64> = new ArrayList<i64>();
+    v.add(10);
+    v.add(20);
+    v.add(30);
+    return sum_first(v, v.size()) as i32;
+}

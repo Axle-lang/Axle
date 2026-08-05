@@ -1,0 +1,424 @@
+// EXPECTED_EXIT: 0
+// THE cross-subsystem torture — SIMD, containers, raw memory, unsafe FFI, class
+// invariants and interprocedural bounds, all in one program, each claim checked
+// in-place and each failure carrying its own exit code.
+//
+// # Why one big program rather than many small ones
+//
+// The per-feature samples each prove their feature in isolation, on a body that
+// does nothing else. That is exactly the shape an optimiser finds easy and a
+// miscompile finds hard to survive: nothing else is live, nothing else aliases,
+// nothing competes for the same facts. The interesting failures live in the
+// crossings — a SIMD kernel whose source array is also indexed scalar-wise, a
+// container mutated between two proofs about its size, a raw buffer that shares
+// a function with an owned one. This sample keeps all of them live at once.
+//
+// # The two rules every claim here obeys
+//
+//   * EVERY slot of EVERY buffer is written before it is read. `malloc<T>(n)`
+//     does not zero, and a read of uninitialised heap is indistinguishable from
+//     a miscompile — it is not a test of anything.
+//   * NO explicit `free()`. Memory management is compiler-inferred, so an owned
+//     buffer is reclaimed at end of scope; an explicit free is a DOUBLE free and
+//     aborts with STATUS_HEAP_CORRUPTION.
+//
+// Every expected value is derivable from a closed form stated beside it, never
+// from "whatever the compiler printed last time". An exit code is a byte, so
+// every code here stays under 256.
+//
+// exit codes:
+//   0 — every claim held
+//  10..19 — f64x4: splat / load / fma / sum / lane / vector arithmetic
+//  20..29 — i32x4: construction / arithmetic / shuffle / min / max
+//  30..39 — SIMD agrees with the scalar computation of the same thing
+//  40..49 — static arrays, nested and modulo indexing
+//  50..59 — heap buffers via malloc<T>
+//  60..69 — ArrayList: build, get/set, sift read, sort
+//  70..79 — HashMap: put / probe-back / overwrite / absent key
+//  80..89 — a user container's field invariants (length, capacity, mask)
+//  90..99 — unsafe libc FFI
+// 100..119 — interprocedural + nested bounds
+use std::collections::ArrayList;
+use std::collections::HashMap;
+use std::ffi::libc::mem::libc_calloc;
+use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::mem::libc_memset;
+
+// ---------------------------------------------------------------------------
+// A user container: field-backed array, field length, power-of-two mask.
+// The relational engine must verify, from the constructor and the methods
+// alone, that len <= cap == data.length, that mask == cap - 1, and cap >= 1.
+// ---------------------------------------------------------------------------
+class Ring {
+    data : i64[];
+    len  : i64;
+    cap  : i64;
+    mask : i64;
+
+    constructor() {
+        self.cap = 16;
+        self.mask = 15;
+        self.len = 0;
+        self.data = malloc<i64>(16);
+        // `slot()` reads the whole [0, cap) range through the mask while `push`
+        // only writes [0, len) — so every slot must be defined up front.
+        let z : i64 = 0;
+        while (z < 16) { self.data[z] = 0; z = z + 1; }
+    }
+
+    fn push(mut self, v : i64) : void {
+        if (self.len >= self.cap) { return; }
+        self.data[self.len] = v;          // 0 <= len < cap == data.length
+        self.len = self.len + 1;
+    }
+
+    fn at(self, i : i64) : i64 {
+        if (i < 0 || i >= self.len) { return -1; }
+        return self.data[i];              // elides via len <= cap
+    }
+
+    fn slot(self, h : i64) : i64 {
+        return self.data[h & self.mask];  // masked into [0, mask] < cap
+    }
+
+    fn size(self) : i64 { return self.len; }
+
+    // A prefix sum over a length the CALLER must justify — the interprocedural
+    // entry-precondition path. A method rather than a free function because an
+    // array does not cross a free function's boundary in Axle: neither a
+    // `malloc<T>(n)` buffer (an `i64*`) nor a static `i64[N]` coerces to `i64[]`.
+    fn sumPrefix(self, n : i64) : i64 {
+        let t : i64 = 0;
+        let i : i64 = 0;
+        while (i < n && i < self.len) { t = t + self.data[i]; i = i + 1; }
+        return t;
+    }
+
+    // Every second slot, to exercise a strided read under the same invariant.
+    fn sumStride2(self) : i64 {
+        let t : i64 = 0;
+        let i : i64 = 0;
+        while (i < self.len) { t = t + self.data[i]; i = i + 2; }
+        return t;
+    }
+}
+
+// Nested bounds: j ranges under i, i under n.
+fn upperTriangleCount(n : i64) : i64 {
+    let c : i64 = 0;
+    let i : i64 = 0;
+    while (i < n) {
+        let j : i64 = i + 1;
+        while (j < n) { c = c + 1; j = j + 1; }
+        i = i + 1;
+    }
+    return c;
+}
+
+// A quotient-indexed descent, the sift shape: parent = (i-1)/2 < i.
+fn siftParentSum(n : i64) : i64 {
+    let s : i64 = 0;
+    let i : i64 = n - 1;
+    while (i > 0) {
+        let parent : i64 = (i - 1) / 2;
+        s = s + parent;
+        i = i - 1;
+    }
+    return s;
+}
+
+// A scaled child index, the other half of the heap shape: 2*i + 1.
+fn siftChildSum(n : i64) : i64 {
+    let s : i64 = 0;
+    let i : i64 = 0;
+    while (i < n) {
+        let child : i64 = 2 * i + 1;
+        if (child < n) { s = s + child; }
+        i = i + 1;
+    }
+    return s;
+}
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    // ======================================================================
+    // 10s — f64x4
+    // ======================================================================
+    let fa : f64[8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+    let fb : f64[8] = [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0];
+
+    // splat + sum: 4 lanes of 2.5 sum to 10.0
+    let sp : f64x4 = f64x4.splat(2.5);
+    if (sp.sum() != 10.0) { return 10; }
+    if (sp.lane(0) != 2.5) { return 11; }
+    if (sp[3] != 2.5) { return 12; }
+
+    // load + sum: fa[0..4) = 1+2+3+4 = 10, fa[4..8) = 5+6+7+8 = 26
+    let v0 : f64x4 = f64x4.load(fa, 0);
+    let v1 : f64x4 = f64x4.load(fa, 4);
+    if (v0.sum() != 10.0) { return 13; }
+    if (v1.sum() != 26.0) { return 14; }
+
+    // fma: dot(fa, fb) = (1+2+3+4)*1 + (5+6+7+8)*2 = 10 + 52 = 62
+    let w0 : f64x4 = f64x4.load(fb, 0);
+    let w1 : f64x4 = f64x4.load(fb, 4);
+    let acc0 : f64x4 = f64x4.splat(0.0);
+    let acc1 : f64x4 = v0.fma(w0, acc0);
+    let acc2 : f64x4 = v1.fma(w1, acc1);
+    if (acc2.sum() != 62.0) { return 15; }
+
+    // vector arithmetic: (v0 + splat(1)) sums to 10 + 4 = 14
+    let plus : f64x4 = v0 + f64x4.splat(1.0);
+    if (plus.sum() != 14.0) { return 16; }
+    // (v0 * splat(3)) sums to 30
+    let times : f64x4 = v0 * f64x4.splat(3.0);
+    if (times.sum() != 30.0) { return 17; }
+    // (v1 - v0) is 4 in every lane, so sums to 16
+    let diff : f64x4 = v1 - v0;
+    if (diff.sum() != 16.0) { return 18; }
+
+    // ======================================================================
+    // 20s — i32x4
+    // ======================================================================
+    let ia : i32x4 = i32x4(10, 20, 30, 40);
+    let ib : i32x4 = i32x4(1, 2, 3, 4);
+    if (ia.sum() != 100) { return 20; }
+    if (ib.sum() != 10) { return 21; }
+    if (ia.lane(2) != 30) { return 22; }
+
+    let isum : i32x4 = ia + ib;          // 11, 22, 33, 44 -> 110
+    if (isum.sum() != 110) { return 23; }
+    let iprod : i32x4 = ib * i32x4.splat(3); // 3, 6, 9, 12 -> 30
+    if (iprod.sum() != 30) { return 24; }
+
+    // shuffle: reverse then read lane 0 (was lane 3)
+    let rev : i32x4 = ia.shuffle([3, 2, 1, 0]);
+    if (rev.lane(0) != 40) { return 25; }
+    if (rev.sum() != 100) { return 26; }   // a permutation preserves the sum
+    // broadcast lane 2 to every lane -> 30 * 4 = 120
+    let bcast : i32x4 = ia.shuffle([2, 2, 2, 2]);
+    if (bcast.sum() != 120) { return 27; }
+
+    // min / max are HORIZONTAL reductions (across lanes), not lane-wise ops:
+    // they take no argument and return a scalar.
+    if (ia.min() != 10) { return 28; }
+    if (ia.max() != 40) { return 29; }
+
+    // ======================================================================
+    // 30s — SIMD must agree with the scalar computation of the same thing.
+    // This is the crossing that matters: the same source array read both
+    // vector-wise and scalar-wise, in one body.
+    // ======================================================================
+    let scalarDot : f64 = 0.0;
+    let di : i64 = 0;
+    while (di < 8) { scalarDot = scalarDot + fa[di] * fb[di]; di = di + 1; }
+    if (scalarDot != acc2.sum()) { return 30; }
+
+    let scalarSum : f64 = 0.0;
+    let si : i64 = 0;
+    while (si < 8) { scalarSum = scalarSum + fa[si]; si = si + 1; }
+    if (scalarSum != v0.sum() + v1.sum()) { return 31; }
+    if (scalarSum != 36.0) { return 32; }   // 1+2+..+8
+
+    // ======================================================================
+    // 40s — static arrays: nested and modulo indexing
+    // ======================================================================
+    let raw : i64[32] = i64[32];
+    let w : i64 = 0;
+    while (w < 32) { raw[w] = w; w = w + 1; }       // every slot written
+    // sum 0..31 = 31*32/2 = 496
+    let rs : i64 = 0;
+    let ri : i64 = 0;
+    while (ri < 32) { rs = rs + raw[ri]; ri = ri + 1; }
+    if (rs != 496) { return 40; }
+
+    // modulo index: two full passes = 992
+    let mo : i64 = 0;
+    let mj : i64 = 0;
+    while (mj < 64) { mo = mo + raw[mj % 32]; mj = mj + 1; }
+    if (mo != 992) { return 41; }
+
+    // nested: sum over oi<8 of sum_{ij<=oi} ij = T0..T7 = 0+1+3+6+10+15+21+28
+    let nested : i64 = 0;
+    let oi : i64 = 0;
+    while (oi < 8) {
+        let ij : i64 = 0;
+        while (ij <= oi) { nested = nested + raw[ij]; ij = ij + 1; }
+        oi = oi + 1;
+    }
+    if (nested != 84) { return 42; }
+
+    // strided by 4: raw[0]+raw[4]+..+raw[28] = 4*(0+1+..+7) = 112
+    let strided : i64 = 0;
+    let sk : i64 = 0;
+    while (sk < 32) { strided = strided + raw[sk]; sk = sk + 4; }
+    if (strided != 112) { return 43; }
+
+    // reverse walk, decrementing index (the descending-bound shape)
+    let revsum : i64 = 0;
+    let rk : i64 = 31;
+    while (rk >= 0) { revsum = revsum + raw[rk]; rk = rk - 1; }
+    if (revsum != 496) { return 44; }
+
+    // ======================================================================
+    // 50s — heap buffers via malloc<T> (no explicit free: inferred)
+    // ======================================================================
+    let heap : i64[] = malloc<i64>(24);
+    let hw : i64 = 0;
+    while (hw < 24) { heap[hw] = hw * 2; hw = hw + 1; }
+    let hsum : i64 = 0;
+    let hr : i64 = 0;
+    while (hr < 24) { hsum = hsum + heap[hr]; hr = hr + 1; }
+    if (hsum != 552) { return 50; }                 // 2 * (0+1+..+23) = 2 * 276
+
+    // A second, differently sized buffer live at the same time.
+    let heap2 : i64[] = malloc<i64>(10);
+    let h2w : i64 = 0;
+    while (h2w < 10) { heap2[h2w] = heap[h2w] + 1; h2w = h2w + 1; }
+    let h2sum : i64 = 0;
+    let h2r : i64 = 0;
+    while (h2r < 10) { h2sum = h2sum + heap2[h2r]; h2r = h2r + 1; }
+    // sum of (2k + 1) for k in [0,10) = 2*45 + 10 = 100
+    if (h2sum != 100) { return 51; }
+
+    // Cross-buffer read: both live, indices independent.
+    let cross : i64 = 0;
+    let ck : i64 = 0;
+    while (ck < 10) { cross = cross + heap[ck] * 0 + heap2[ck]; ck = ck + 1; }
+    if (cross != 100) { return 52; }
+
+    // ======================================================================
+    // 60s — ArrayList
+    // ======================================================================
+    let r : Ring = new Ring();
+    let k : i64 = 0;
+    while (k < 12) { r.push(k * 7); k = k + 1; }    // data[0..11] = 0,7,...,77
+
+    let buf : ArrayList<i64> = new ArrayList<i64>();
+    // The `if s < size then set else add` merge is the shape whose `size < cap`
+    // staircase the whole-program fixpoint has to prove.
+    let s : i32 = 0;
+    while (s < 10) {
+        if (s < buf.size()) { buf.set(s, r.at(s as i64)); } else { buf.add(r.at(s as i64)); }
+        s = s + 1;
+    }
+    if (buf.size() != 10) { return 60; }
+    // buf = [0,7,14,...,63]; sum = 7 * (0+1+..+9) = 315
+    let bs : i64 = 0;
+    let bi : i32 = 0;
+    while (bi < 10) { bs = bs + (buf.get(bi) ?? -1); bi = bi + 1; }
+    if (bs != 315) { return 61; }
+    // Out-of-range get must take the `??` default, never garbage.
+    if ((buf.get(10) ?? -1) != -1) { return 62; }
+    if ((buf.get(-1) ?? -1) != -1) { return 63; }
+
+    // Quotient + narrowing-cast sift read: i runs 9..1, parent takes
+    // 4,3,3,2,2,1,1,0,0 -> buf values 28,21,21,14,14,7,7,0,0 = 112.
+    let ps : i64 = 0;
+    let i2 : i64 = (buf.size() as i64) - 1;
+    while (i2 > 0) {
+        let parent : i64 = (i2 - 1) / 2;
+        ps = ps + (buf.get(parent as i32) ?? -1);
+        i2 = i2 - 1;
+    }
+    if (ps != 112) { return 64; }
+
+    // Sorting exercises the stdlib's own elided internals (sift / partition).
+    buf.sort();
+    if ((buf.get(0) ?? -1) != 0) { return 65; }
+    if ((buf.get(9) ?? -1) != 63) { return 66; }
+    // A sort is a permutation: the total is unchanged.
+    let bs2 : i64 = 0;
+    let bj : i32 = 0;
+    while (bj < 10) { bs2 = bs2 + (buf.get(bj) ?? -1); bj = bj + 1; }
+    if (bs2 != 315) { return 67; }
+
+    // ======================================================================
+    // 70s — HashMap
+    // ======================================================================
+    let m : HashMap<i64, i64> = new HashMap<i64, i64>();
+    let hk : i64 = 0;
+    while (hk < 64) { m.put(hk, hk * 3); hk = hk + 1; }
+    if (m.size() != 64) { return 70; }
+    // Probe every key back: sum of 3k for k in [0,64) = 3 * 2016 = 6048.
+    let hs : i64 = 0;
+    let hq : i64 = 0;
+    while (hq < 64) {
+        if (!m.containsKey(hq)) { return 71; }
+        hs = hs + m.getOrDefault(hq, -1);
+        hq = hq + 1;
+    }
+    if (hs != 6048) { return 72; }
+    if (m.containsKey(64)) { return 73; }
+    if (m.getOrDefault(64, -1) != -1) { return 74; }
+
+    // Overwrite one key many times — the slot leaves the map without the map
+    // being destroyed, the one path where a value can be dropped twice.
+    let ov : i64 = 0;
+    while (ov < 100) { m.put(7, ov); ov = ov + 1; }
+    if (m.size() != 64) { return 75; }              // no growth: same key
+    if (m.getOrDefault(7, -1) != 99) { return 76; } // last write wins
+
+    // ======================================================================
+    // 80s — the Ring's own invariants
+    // ======================================================================
+    if (r.size() != 12) { return 80; }
+    if (r.at(0) != 0) { return 81; }
+    if (r.at(11) != 77) { return 82; }
+    if (r.at(-1) != -1) { return 83; }
+    if (r.at(12) != -1) { return 84; }
+    // Push past capacity is refused, so len saturates at cap = 16.
+    let fill : i64 = 12;
+    while (fill < 40) { r.push(1); fill = fill + 1; }
+    if (r.size() != 16) { return 85; }
+
+    // Masked read: 2654435761 = 1 (mod 16), so slot(j * 2654435761) walks slot
+    // j mod 16 — every slot, all written. Sum = (0+7+..+77) + 4 ones = 466.
+    let ms : i64 = 0;
+    let j : i64 = 0;
+    while (j < 16) { ms = ms + r.slot(j * 2654435761); j = j + 1; }
+    if (ms != 466) { return 86; }
+    // Stride 2 over [0,16): slots 0,2,4,...,14 = 0,14,28,42,56,70,1,1 = 212.
+    if (r.sumStride2() != 212) { return 87; }
+
+    // ======================================================================
+    // 90s — unsafe libc FFI
+    // ======================================================================
+    unsafe {
+        // calloc zeroes, so this buffer is defined without an explicit fill.
+        let p : ptr = libc_calloc(16, 8);
+        libc_memset(p, 0, 128);
+        libc_free(p);
+    }
+
+    // ======================================================================
+    // 100s — interprocedural + nested bounds
+    // ======================================================================
+    // The ring now holds [0,7,14,21,28,35,42,49,56,63,70,77,1,1,1,1].
+    if (r.sumPrefix(16) != 466) { return 100; }     // 462 + 4
+    if (r.sumPrefix(8) != 196) { return 101; }      // 7 * (0+1+..+7) = 7 * 28
+    if (r.sumPrefix(0) != 0) { return 102; }
+    // A length past the end is clamped by the callee's own `i < self.len`.
+    if (r.sumPrefix(1000) != 466) { return 103; }
+
+    if (upperTriangleCount(10) != 45) { return 104; }   // 10*9/2
+    if (upperTriangleCount(0) != 0) { return 105; }
+    if (upperTriangleCount(1) != 0) { return 106; }
+
+    // parent sums for n = 10: i runs 9..1 -> 4,3,3,2,2,1,1,0,0 = 16
+    if (siftParentSum(10) != 16) { return 107; }
+    if (siftParentSum(1) != 0) { return 108; }
+    // children 2i+1 < 10 for i in 0..4 -> 1,3,5,7,9 = 25
+    if (siftChildSum(10) != 25) { return 109; }
+    if (siftChildSum(0) != 0) { return 110; }
+
+    // One last crossing: a SIMD lane value feeding a container index. Kept in
+    // the integer domain — an `f64 as i32` cast is rejected outright, since a
+    // float-to-int narrowing has to state its rounding and out-of-range
+    // behaviour rather than inherit one silently.
+    let idx : i32 = ia.lane(0) / 10 - 1;            // 10 / 10 - 1 = 0
+    if ((buf.get(idx) ?? -1) != 0) { return 111; }
+    let idx2 : i32 = ib.sum() - 6;                  // 10 - 6 = 4
+    if ((buf.get(idx2) ?? -1) != 28) { return 112; } // sorted buf[4] = 28
+
+    return 0;
+}

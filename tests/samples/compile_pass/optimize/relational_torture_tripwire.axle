@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 107
+// ANTI-REGRESSION tripwire: correct in-bounds elisions (b.at, get/set loop-carried,
+// quotient) PLUS a data-dependent OOB `buf.set(bad, ...)` (bad = 12 >= size 6) that
+// MUST keep its bounds check. Correct: it throws, the catch returns 107. A wrong
+// over-elision would retarget the set to a raw heap write (returning 200 or
+// corrupting memory), so 107 is the proof the check was kept.
+use std::collections::arraylist::ArrayList;
+class Box { data : i64[]; len : i64; cap : i64;
+    constructor() { self.cap = 8; self.len = 0; self.data = malloc<i64>(8); }
+    fn push(mut self, v : i64) : void { if (self.len >= self.cap) { return; } self.data[self.len] = v; self.len = self.len + 1; }
+    fn at(self, i : i64) : i64 { if (i < 0 || i >= self.len) { return -1; } return self.data[i]; }
+}
+fn main() : i32 ! IndexOutOfBoundsException {
+    let b : Box = new Box();
+    let k : i64 = 0;
+    while (k < 6) { b.push(k * 100); k = k + 1; }
+    let total : i64 = 0;
+    // Correct in-bounds elisions: b.at(i) under i < b.len, quotient + narrowing cast.
+    let i : i64 = 0;
+    while (i < b.len) { total = total + b.at(i); i = i + 1; }
+    let buf : ArrayList<i64> = new ArrayList<i64>();
+    let s : i32 = 0;
+    while (s < 6) { if (s < buf.size()) { buf.set(s, b.at(s as i64)); } else { buf.add(b.at(s as i64)); } total = total + (buf.get(s) ?? 0); s = s + 1; }
+    let d : i64 = (buf.size() as i64) - 1;
+    while (d > 0) { let p : i64 = (d - 1) / 2; total = total + (buf.get(p as i32) ?? 0); d = d - 1; }
+    // TRIPWIRE: a data-dependent OOB set that MUST keep its check (throws → caught).
+    // idx = (b.at(0)=0 ... but we force OOB): buf has size 6, set at 6+ must throw.
+    let bad : i64 = (b.len * 2) & 15;    // 6*2=12, &15 = 12 >= buf.size()=6 → OOB
+    try {
+        buf.set(bad as i32, 999);        // MUST throw IndexOutOfBounds (over-elision → heap write)
+        return 200;                      // WRONG: only reached if the check was elided
+    } catch e : IndexOutOfBoundsException {
+        return ((total + 7) % 100) as i32 + 100;   // correct path
+    }
+}
