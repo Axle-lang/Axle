@@ -128,6 +128,15 @@ impl<N> CfgGraph<N> {
         &self.nodes
     }
 
+    /// Mutable access to the per-node payloads, index-aligned with
+    /// [`preds`](Self::preds). A structured builder discovers a node's
+    /// descriptor while walking the statement it holds — i.e. *after* the node
+    /// has to exist — so it pushes a default payload and fills it here. The
+    /// slice cannot grow, so the payload / predecessor lock-step is preserved.
+    pub fn nodes_mut(&mut self) -> &mut [N] {
+        &mut self.nodes
+    }
+
     /// Consume the graph into its `(preds, payloads)` arrays.
     pub fn into_parts(self) -> (Vec<Vec<usize>>, Vec<N>) {
         (self.preds, self.nodes)
