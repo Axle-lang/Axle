@@ -389,9 +389,14 @@ fn test_owned_param_used_once_ok() {
 
 #[test]
 fn test_resolved_type_populated_on_identifier() {
-    // `b` is read by the return so DCE keeps both decls alive.
-    let tp =
-        analyze_code("fn main() : i32 { let a : i32 = 7; let b : i32 = a; return b; }").unwrap();
+    // The chain is seeded from a **parameter**, not a literal. This invariant is
+    // about a local read carrying its resolved type; a literal-seeded fixture
+    // (`let a = 7; let b = a;`) const-folds to `return 7` and leaves no local
+    // read to inspect, so it would pass or fail on the folder's reach rather
+    // than on type resolution. `b` is read by the return so DCE keeps both
+    // decls alive.
+    let tp = analyze_code("fn f(n : i32) : i32 { let a : i32 = n; let b : i32 = a; return b; }")
+        .unwrap();
     // In HIR, reading a local is `HirExprKind::Local`. Find the one
     // referencing `a` (the read, not the decl).
     let id = find_hir_expr(&tp, &|e| matches!(e.kind, HirExprKind::Local(_)))

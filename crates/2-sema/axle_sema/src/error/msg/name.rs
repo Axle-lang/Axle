@@ -76,13 +76,14 @@ impl SemanticError {
         )
     }
 
-    /// E0035 — a dependency crate declares a `pub` top-level global (a
-    /// `const` or a type-first variable). The cross-crate export table
+    /// E0035 — a `use dep::<name>` imports a dependency crate's `pub` top-level
+    /// global (a `const` / type-first variable). The cross-crate export table
     /// carries only functions and types, so a public global has no export
-    /// representation: a dependent's `use dep::<name>` would otherwise
-    /// resolve to "no such item" (the misleading E0036). Named at the
-    /// declaration site so the real limitation — not a phantom typo — is
-    /// what the user reads.
+    /// representation. Raised at the **import site** (the actual cross-crate
+    /// reference), so an intra-crate `pub const` — used only within its own
+    /// crate — is never flagged; only a real cross-crate import reads this,
+    /// with the clear limitation instead of the misleading E0036 ("no such
+    /// item").
     pub fn cross_crate_pub_global_unsupported(name: &str, span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0035,

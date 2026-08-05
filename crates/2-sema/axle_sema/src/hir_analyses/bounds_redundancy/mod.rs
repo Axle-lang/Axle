@@ -31,7 +31,8 @@
 //!      first — [`DomTree`]).
 //!   4. **`D` covers `A`'s upper bound.** `kD >= kA`, so `v + kA <= v + kD`.
 //!   5. **`A`'s lower bound holds independently.** `kA >= 0` and `v` is
-//!      proven `>= 0` ([`compute_nonneg_locals`]), so `v + kA >= 0`.
+//!      proven `>= 0` ([`axle_hir::HirFunction::nonneg_locals`], stamped by
+//!      `index_signedness`), so `v + kA >= 0`.
 //!
 //! Then, since `D` ran (its guard held, or its own dominator's did) with the
 //! *same* `v` — `v` changes only at a loop latch, and dominance keeps `D` and
@@ -41,7 +42,6 @@
 
 mod scan;
 
-use crate::hir_analyses::index_signedness::compute_nonneg_locals;
 use axle_hir::{collect_binding_writes, HirProgram, LocalId};
 use axle_sema_kernel::graph::dominators::{BlockId, DomTree};
 use scan::{Access, Scan};
@@ -57,7 +57,10 @@ pub(crate) fn run(program: &mut HirProgram) {
         if f.is_async || f.carried_body {
             continue;
         }
-        let nonneg = compute_nonneg_locals(&f.body);
+        // The proof `index_signedness` already established and stamped — read,
+        // not recomputed. Its pass runs earlier in the same schedule, so the
+        // field is fresh here.
+        let nonneg = &f.nonneg_locals;
         let (written_locals, written_params) = collect_binding_writes(&f.body);
 
         let mut scan = Scan::new_build(&written_locals, &written_params);
@@ -67,7 +70,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         }
 
         let dom = DomTree::from_preds(scan.preds(), BlockId(0));
-        let elide = compute_elide(scan.accesses(), &dom, &nonneg);
+        let elide = compute_elide(scan.accesses(), &dom, nonneg);
         if elide.is_empty() {
             continue;
         }

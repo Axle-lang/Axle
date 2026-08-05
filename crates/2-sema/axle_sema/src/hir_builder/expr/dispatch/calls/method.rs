@@ -204,15 +204,18 @@ pub(crate) fn method_call(
     // method, or drops it for a static one (rare on a value receiver — the
     // user wrote `value.staticMethod()`).
     match resolution {
-        Some(resolved) => finish_method_call(
-            ctx,
-            resolved,
-            ReceiverSource::Value(receiver),
-            receiver_class_id,
-            user_hir_args,
-            span,
-            method_span,
-        ),
+        Some(resolved) => {
+            check_private_method_access(ctx, method, resolved.0, method_span);
+            finish_method_call(
+                ctx,
+                resolved,
+                ReceiverSource::Value(receiver),
+                receiver_class_id,
+                user_hir_args,
+                span,
+                method_span,
+            )
+        }
         None => {
             // A function-typed field invoked as a method (`obj.cb(args)` — a
             // callback stored on the object): resolve `method` as a field,
@@ -275,6 +278,11 @@ fn fn_field_call(
     let HirType::Function(sig) = field_ty.clone() else {
         return None;
     };
+    // Invoking a function-typed field (`obj.__cb()`) reads that field — gate it
+    // by the same visibility rule as any field read (`let x = obj.__cb`), which
+    // the plain read path already enforces. Without this, a private fn-field is
+    // callable from outside its class though it is not readable.
+    crate::hir_builder::expr::access::enforce_field_visibility(ctx, id, field, span);
     let field_read = ctx.make_expr(
         span,
         field_ty,
@@ -289,6 +297,27 @@ fn fn_field_call(
         args,
         span,
     ))
+}
+
+/// Reject a call to a private (`__`-prefixed) method from outside its defining
+/// class. A `__` method is an internal implementation helper that may break the
+/// class's invariants (`HashMap.__rehashInto(0)` would set `cap = 0`), so it is
+/// callable only from within that class. Same-class-only — a subclass or a free
+/// function is rejected — so every call site of a `__` method is lexically
+/// inside the class and seen together, which is what lets a bounds analysis
+/// trust the class invariants the method maintains. Emits the diagnostic and
+/// returns; the call is still built for error recovery.
+pub(super) fn check_private_method_access(
+    ctx: &mut LowerCtx,
+    method: &str,
+    defining_class: TypeId,
+    span: Span,
+) {
+    if !method.starts_with("__") || ctx.fn_ctx.current_class == Some(defining_class) {
+        return;
+    }
+    let class = ctx.pretty_type(&HirType::User(defining_class));
+    ctx.err(SemanticError::private_method_call(method, &class, span));
 }
 
 /// Where the receiver value for a resolved method call comes from — the one

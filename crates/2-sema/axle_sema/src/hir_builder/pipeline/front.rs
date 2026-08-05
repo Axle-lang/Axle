@@ -9,7 +9,6 @@
 
 use super::orchestrate::SemaPipeline;
 use super::support::type_decl_name;
-use crate::error::SemanticError;
 use crate::hir_builder::exports::CrateExports;
 use crate::hir_builder::{passes, synthesis};
 use axle_ast::{DeclarationKind, Program, Visibility};
@@ -117,18 +116,17 @@ impl SemaPipeline<'_> {
                 }
                 DeclarationKind::Variable(v) => {
                     // `CrateExports` holds only functions and types, so a
-                    // `pub` top-level global (a `const` or type-first variable)
-                    // has no export slot: a dependent's `use dep::<name>` would
-                    // resolve to Missing and surface the misleading E0036 ("no
-                    // such item"). Name the real limitation at the declaration
-                    // instead. A private global is correctly invisible across
-                    // crates, so only `pub` is flagged.
+                    // `pub` top-level global (a `const` / type-first variable)
+                    // has no cross-crate export slot. Record its name instead of
+                    // flagging the declaration: an intra-crate `pub const` — the
+                    // overwhelmingly common case, and this table is unconsulted
+                    // on the single-crate path — is perfectly legal and must not
+                    // error; only an *actual* `use dep::<name>` resolving to this
+                    // global surfaces E0035 (at the import site, in `xcrate`).
                     if public {
-                        self.ctx
-                            .errors
-                            .push(SemanticError::cross_crate_pub_global_unsupported(
-                                &v.name, v.span,
-                            ));
+                        exports.globals.insert(v.name.clone());
+                    } else {
+                        exports.private_globals.insert(v.name.clone());
                     }
                 }
                 DeclarationKind::Use(_) => {

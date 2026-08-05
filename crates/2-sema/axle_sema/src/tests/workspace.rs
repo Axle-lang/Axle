@@ -139,3 +139,45 @@ fn test_workspace_missing_cross_crate_item_is_rejected() {
         errs.iter().map(|e| e.code).collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn test_workspace_intra_crate_pub_global_is_not_flagged() {
+    // A `pub const` used *within* its own crate is legal — the cross-crate
+    // export limitation (E0035) must not fire on the declaration, only on an
+    // actual cross-crate import. `mathx` declares `pub const SCALE` and uses it
+    // internally; `app` calls a fn, never the global.
+    let lib = crate_input(
+        0,
+        "mathx",
+        &[],
+        "pub const SCALE : i32 = 3;\npub fn triple(x : i32) : i32 { return x * SCALE; }\n",
+    );
+    let app = crate_input(
+        1,
+        "app",
+        &[("mathx", 0)],
+        "use mathx::triple;\nfn run() : i32 { return triple(7); }\n",
+    );
+    let hir = analyze(vec![lib, app]).expect("an intra-crate pub const must not error");
+    assert!(hir.functions.iter().any(|f| f.name == "triple"));
+}
+
+#[test]
+fn test_workspace_cross_crate_global_import_is_rejected() {
+    // Importing a dependency's `pub` global across crates has no export
+    // representation — the actual `use mathx::SCALE` surfaces E0035 (at the
+    // import), not the misleading E0036.
+    let lib = crate_input(0, "mathx", &[], "pub const SCALE : i32 = 3;\n");
+    let app = crate_input(
+        1,
+        "app",
+        &[("mathx", 0)],
+        "use mathx::SCALE;\nfn run() : i32 { return SCALE; }\n",
+    );
+    let errs = analyze(vec![lib, app]).expect_err("cross-crate global import must fail");
+    assert!(
+        errs.iter().any(|e| e.code == ErrorCode::E0035),
+        "expected E0035 (cross-crate global), got {:?}",
+        errs.iter().map(|e| e.code).collect::<Vec<_>>()
+    );
+}

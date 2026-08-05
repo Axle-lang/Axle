@@ -22,6 +22,15 @@ pub(crate) struct CrateExports {
     pub types: HashMap<String, TypeId>,
     pub private_functions: HashSet<String>,
     pub private_types: HashSet<String>,
+    /// `pub` top-level globals (a `const` / type-first variable). The export
+    /// table carries only functions and types, so a global has no cross-crate
+    /// slot — recorded by name so an *actual* `use dep::<global>` surfaces the
+    /// clear E0035 (not the misleading E0036), while an intra-crate `pub const`
+    /// — the common case — is never flagged (this table is unconsulted then).
+    pub globals: HashSet<String>,
+    /// Non-`pub` top-level globals — resolved as `Private` (E0028), like a
+    /// non-`pub` fn / type.
+    pub private_globals: HashSet<String>,
 }
 
 /// The outcome of resolving a `dep::item` reference against a crate's
@@ -31,6 +40,9 @@ pub(crate) struct CrateExports {
 pub(crate) enum CrateItem {
     Function(FunctionId),
     Type(TypeId),
+    /// A `pub` top-level global — has no cross-crate export representation
+    /// (→ E0035). Only reached by an actual cross-crate reference.
+    Global,
     /// The name exists in the crate but is not `pub` (→ E0028).
     Private,
     /// No top-level item of that name in the crate (→ E0036).
@@ -62,7 +74,12 @@ impl ExportTable {
             CrateItem::Function(fid)
         } else if let Some(&tid) = exports.types.get(item) {
             CrateItem::Type(tid)
-        } else if exports.private_functions.contains(item) || exports.private_types.contains(item) {
+        } else if exports.globals.contains(item) {
+            CrateItem::Global
+        } else if exports.private_functions.contains(item)
+            || exports.private_types.contains(item)
+            || exports.private_globals.contains(item)
+        {
             CrateItem::Private
         } else {
             CrateItem::Missing
