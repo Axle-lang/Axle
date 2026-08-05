@@ -44,11 +44,12 @@
 //! out on `lower_holds`, whose two-addend sum is otherwise exactly the inference
 //! a per-value non-negativity analysis must refuse.
 //!
-//! **⊥ is a claim, not an absence.** An empty [`Interval`] on a key asserts that
-//! the query point is unreachable, and discharges every half of every obligation
-//! that mentions the key. A caller meaning *nothing proven* stores
-//! [`Interval::top`] instead — the two sit at opposite ends of the lattice. See
-//! [`Stores::intervals`], which states the precondition in full.
+//! **⊥ proves nothing here.** An empty [`Interval`] on a key sits at the
+//! contradictory end of the lattice, so read literally it would discharge every
+//! obligation naming that key. This module refuses that reading: the elision it
+//! would buy applies only to code that never runs, while a ⊥ reached by accident
+//! — [`Interval::range`] normalises a crossed `lo > hi` to one — would silently
+//! unguard every access on the term. See [`Stores::intervals`].
 
 use crate::interval::{Interval, NEG_INF, POS_INF};
 use crate::relational::{query_diff, Dbc, SENTINEL_KEY};
@@ -121,24 +122,26 @@ pub struct Stores<'a> {
     /// store with no entries at all is legal: the difference store alone then
     /// decides.
     ///
-    /// **Precondition — an [`Interval::Empty`] entry asserts unreachability.**
-    /// ⊥ on a key is read as *no value reaches this program point*, so every
-    /// bound mentioning it collapses to [`NEG_INF`] and every half of every
-    /// obligation mentioning it discharges **vacuously**. On a plain index's
-    /// `base` — the one key both halves ask about — a single ⊥ entry proves the
-    /// whole access with no other fact in either store, here and at every other
-    /// access on that term. [`NEG_INF`] also crosses the two-term sums of a
-    /// shifted index unchanged, since `add` intercepts only [`POS_INF`]; it is
-    /// stopped there only while the co-addend is itself unproven. All of which is
-    /// the right answer in dead code, and a silent elision anywhere else.
+    /// An [`Interval::Empty`] entry proves **nothing here**, the same as an
+    /// absent one. Read as a lattice value ⊥ means *contradictory*, hence
+    /// *unreachable*, and a bound mentioning an unreachable term holds
+    /// vacuously — so the tempting reading is that ⊥ discharges every obligation
+    /// naming the key. This store deliberately refuses that reading.
     ///
-    /// So ⊥ and ⊤ sit at **opposite** ends of this lattice — "contradictory" and
-    /// "unknown" are not neighbours — and only ⊤ is the conservative one. A
-    /// caller with no fact about a key omits it or stores [`Interval::top`];
-    /// it seeds ⊥ only where its own reachability analysis proved the point dead.
-    /// [`Interval::range`] deserves particular care: it normalises a crossed
-    /// `lo > hi` to ⊥, so a floor and a ceiling computed independently and never
-    /// cross-checked arm the trapdoor by accident.
+    /// The reason is asymmetric cost. A vacuous discharge buys an elision only
+    /// in code that never runs, which is worth nothing; but ⊥ can be *arrived
+    /// at* rather than asserted — [`Interval::range`] normalises a crossed
+    /// `lo > hi` to it, so a floor and a ceiling computed independently and
+    /// never cross-checked produce one by accident. A single such entry on a
+    /// plain index's `base` would prove that access and every other access on
+    /// the same term, silently, with no other fact in either store. Trading an
+    /// optimisation worth nothing against a silent unguarded write is not a
+    /// trade, so ⊥ collapses to "unproven" and only a *caller's own*
+    /// reachability analysis may skip an obligation it knows is dead.
+    ///
+    /// A caller with no fact about a key therefore has three spellings that all
+    /// mean the same safe thing — omit it, [`Interval::top`], or ⊥ — and none of
+    /// them can elide a check.
     pub intervals: &'a Intervals,
     /// Difference constraints `hi − lo ≤ c` among the same keys.
     pub diffs: &'a Dbc,
@@ -295,20 +298,18 @@ fn sum_ub(s: Stores<'_>, addends: [u32; 2], lo: u32, max_hops: u32) -> i128 {
 /// `hi − lo ≤ interval_hi(hi) − interval_lo(lo)`. Both are sound upper bounds,
 /// so the tightest is their minimum — and either may be the only finite one.
 ///
-/// [`POS_INF`] is "nothing proven". An ⊥ (empty) interval reports [`NEG_INF`]:
-/// the state is unreachable, so every bound holds vacuously there, matching
-/// [`Interval::fits_index`] and its siblings. **One** ⊥ entry on *either* side
-/// collapses the difference, and [`NEG_INF`] then crosses the sums built on top
-/// of it unchanged — `add` intercepts only [`POS_INF`]. Sound only under the
-/// precondition [`Stores::intervals`] states: ⊥ is an assertion of
-/// unreachability, never a stand-in for "unknown".
+/// [`POS_INF`] is "nothing proven", and an ⊥ (empty) interval reports exactly
+/// that rather than the [`NEG_INF`] its lattice position would suggest — see
+/// [`Stores::intervals`] for why a vacuous discharge is refused here. The
+/// relational store still answers independently, so a ⊥ entry costs nothing it
+/// was carrying: it simply adds no bound of its own.
 fn diff_ub(s: Stores<'_>, hi: u32, lo: u32, max_hops: u32) -> i128 {
     if hi == lo {
         return 0;
     }
     let relational = query_diff(s.diffs, hi, lo, max_hops);
     let from_intervals = match (bound_of(s, hi), bound_of(s, lo)) {
-        (Interval::Empty, _) | (_, Interval::Empty) => NEG_INF,
+        (Interval::Empty, _) | (_, Interval::Empty) => POS_INF,
         (Interval::Range { lo: _, hi: h }, Interval::Range { lo: l, hi: _ }) => {
             if h == POS_INF || l == NEG_INF {
                 POS_INF

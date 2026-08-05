@@ -222,6 +222,16 @@ Unproven dominates every sum, so a tight bound on one addend can never cancel an
 unknown on another. `verdict` reports the two halves apart, because they fail
 for opposite reasons and want opposite fixes.
 
+An empty (⊥) interval on a key is read as **unproven**, not as unreachable.
+Read literally, ⊥ says the query point is contradictory, so every bound naming
+the key holds vacuously and the obligation discharges — one map entry unguarding
+that access and every other access on the term. What makes the literal reading
+untenable is that ⊥ can be *arrived at* rather than asserted: `Interval::range`
+normalises a crossed `lo > hi` to it, so a floor and a ceiling computed
+independently and never cross-checked produce one by accident. Since the elision
+it would buy applies only to code that never runs, the trade is a silent
+unguarded write against nothing, and the store declines it.
+
 ---
 
 ## `axle_codegen_kernel` — the LLVM IR construction kernel

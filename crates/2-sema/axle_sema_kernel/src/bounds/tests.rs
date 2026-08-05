@@ -887,16 +887,13 @@ fn prop_more_hops_only_ever_proves_more() {
 }
 
 #[test]
-fn test_discharge_reads_an_empty_interval_on_any_key_as_unreachable_not_unknown() {
-    // ⊥ is unreachable code: every bound holds there, matching
-    // `Interval::fits_index` and its siblings, which are all vacuously true on
-    // the empty set. A caller that reaches this has already proven the access
-    // does not execute — that precondition is stated on `Stores::intervals`, and
-    // this test is what makes the vacuity a decision rather than an accident.
-    //
-    // The reach is exactly "every half that *mentions* the key", which the three
-    // cases below pin apart — a plain index's `base`, the `len` subtrahend, and
-    // an addend of a shifted index.
+fn test_discharge_reads_an_empty_interval_as_unproven_not_as_unreachable() {
+    // ⊥ sits at the contradictory end of the lattice, so read literally every
+    // bound naming the key holds vacuously and the obligation discharges. This
+    // store refuses that reading, and the three positions below are where the
+    // refusal has to hold: a plain index's `base` (the one key BOTH halves ask
+    // about, so the widest reach), the `len` subtrahend, and an addend of a
+    // shifted index.
     let plain = Obligation {
         index: Index::plain(1),
         bound: Bound::Key(2),
@@ -911,21 +908,29 @@ fn test_discharge_reads_an_empty_interval_on_any_key_as_unreachable_not_unknown(
          assertions below would prove nothing"
     );
 
-    // `base` is the one key BOTH halves ask about, so ⊥ on it proves the whole
-    // access with no other fact in either store. This is the trapdoor at its
-    // widest: one map entry, every check on that index gone.
+    // `base`: one map entry would otherwise have unguarded this access and every
+    // other access on the term.
     let mut empty_base = Intervals::new();
     empty_base.insert(1, Interval::empty());
-    assert!(discharge(
-        &plain,
-        Stores {
-            intervals: &empty_base,
-            diffs: &Dbc::new()
+    assert_eq!(
+        verdict(
+            &plain,
+            Stores {
+                intervals: &empty_base,
+                diffs: &Dbc::new()
+            },
+            HOPS
+        ),
+        Verdict {
+            upper: false,
+            lower: false
         },
-        HOPS
-    ));
-    // …while ⊤ — the *other* end of the lattice, and what "no information"
-    // actually is — proves neither half. Confusing the two inverts the verdict.
+        "⊥ on the index proves neither half"
+    );
+
+    // ⊤ — what "no information" actually is — reaches the same verdict. The two
+    // ends of the lattice are deliberately indistinguishable *here*, because the
+    // only reading that differs is the unsafe one.
     let mut top_base = Intervals::new();
     top_base.insert(1, Interval::top());
     assert_eq!(
@@ -943,8 +948,7 @@ fn test_discharge_reads_an_empty_interval_on_any_key_as_unreachable_not_unknown(
         }
     );
 
-    // `len` appears only in the upper half, so ⊥ on it discharges that half and
-    // no more — the vacuity is per-half, not per-obligation.
+    // `len` appears only in the upper half; ⊥ there must not discharge it.
     let mut empty_len = Intervals::new();
     empty_len.insert(2, Interval::empty());
     assert_eq!(
@@ -957,14 +961,14 @@ fn test_discharge_reads_an_empty_interval_on_any_key_as_unreachable_not_unknown(
             HOPS
         ),
         Verdict {
-            upper: true,
+            upper: false,
             lower: false
         }
     );
 
-    // A shifted index sums two bounds, and `add` intercepts only `POS_INF`, so
-    // `NEG_INF` crosses the sum unchanged — but only once the co-addend is
-    // bounded at all, since unproven still dominates.
+    // A shifted index sums two bounds. Under the vacuous reading `NEG_INF`
+    // crossed the sum unchanged once the co-addend was bounded, which is how a
+    // single ⊥ reached an obligation naming three terms.
     let shifted = Obligation {
         index: Index {
             base: 1,
@@ -975,6 +979,8 @@ fn test_discharge_reads_an_empty_interval_on_any_key_as_unreachable_not_unknown(
     };
     let mut empty_shift = Intervals::new();
     empty_shift.insert(3, Interval::empty());
+    ivl(&mut empty_shift, 1, 0, 1); // base ∈ [0, 1]
+    ivl(&mut empty_shift, 2, 0, POS_INF); // len ≥ 0
     assert!(
         !discharge(
             &shifted,
@@ -984,46 +990,68 @@ fn test_discharge_reads_an_empty_interval_on_any_key_as_unreachable_not_unknown(
             },
             HOPS
         ),
-        "the co-addend is unproven, and POS_INF dominates NEG_INF in a sum"
-    );
-    ivl(&mut empty_shift, 1, 0, 1); // base ∈ [0, 1]
-    ivl(&mut empty_shift, 2, 0, POS_INF); // len ≥ 0
-    assert!(
-        discharge(
-            &shifted,
-            Stores {
-                intervals: &empty_shift,
-                diffs: &Dbc::new()
-            },
-            HOPS
-        ),
-        "with the co-addend bounded, ⊥ on the shift carries through the sum — \
-         and `len ≥ 0` alone would never bound `base + shift` below it"
+        "⊥ on an addend must not carry through the sum — `len ≥ 0` alone never \
+         bounded `base + shift` below it"
     );
 }
 
 #[test]
-fn test_discharge_a_crossed_range_arms_the_vacuity_the_same_way() {
+fn test_a_crossed_range_is_the_accident_the_refusal_protects_against() {
     // `Interval::range` normalises `lo > hi` to ⊥, so a floor and a ceiling
-    // computed independently and never cross-checked reach the unreachability
-    // claim by accident. Pinned here so the hazard the `Stores::intervals`
-    // precondition warns about is a tested behaviour, not a reading of the code.
+    // computed independently and never cross-checked produce one without any
+    // caller ever meaning "unreachable". That is why the vacuous reading is
+    // refused rather than documented as a precondition: the precondition would
+    // be violated by arithmetic, not by intent.
     let crossed = Interval::range(5, 4);
     assert!(crossed.is_empty(), "a crossed range normalises to ⊥");
     let mut intervals = Intervals::new();
     intervals.insert(1, crossed);
-    let o = Obligation {
-        index: Index::plain(1),
-        bound: Bound::Key(2),
-    };
-    assert!(discharge(
-        &o,
+    assert!(!discharge(
+        &Obligation {
+            index: Index::plain(1),
+            bound: Bound::Key(2),
+        },
         Stores {
             intervals: &intervals,
             diffs: &Dbc::new()
         },
         HOPS
     ));
+}
+
+#[test]
+fn test_an_empty_interval_withdraws_no_bound_the_other_store_carries() {
+    // The refusal is not a poison pill: ⊥ adds no bound of its own, and the
+    // difference store still answers. An unrelated ⊥ entry must leave a proven
+    // obligation proven.
+    let mut diffs = Dbc::new();
+    edge(&mut diffs, 1, 2, -1); // i − len ≤ −1
+    edge(&mut diffs, 0, 1, 0); //  κ0 − i ≤ 0
+    let o = Obligation {
+        index: Index::plain(1),
+        bound: Bound::Key(2),
+    };
+    let mut intervals = Intervals::new();
+    assert!(discharge(
+        &o,
+        Stores {
+            intervals: &intervals,
+            diffs: &diffs
+        },
+        HOPS
+    ));
+    intervals.insert(3, Interval::empty());
+    assert!(
+        discharge(
+            &o,
+            Stores {
+                intervals: &intervals,
+                diffs: &diffs
+            },
+            HOPS
+        ),
+        "an unrelated ⊥ entry must not withdraw a proven bound"
+    );
 }
 
 #[test]
