@@ -50,6 +50,7 @@ pub mod param_ref_attrs;
 pub mod positive_range;
 pub mod purity;
 pub mod range;
+pub mod relational;
 pub mod returns_owned_string;
 pub mod rtti_layout;
 pub mod scalar_signedness;

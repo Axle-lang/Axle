@@ -1,0 +1,188 @@
+//! The **canonical interface key space** — the fixed layout every stored
+//! interprocedural fact is written in.
+//!
+//! A procedure summary is a [`Dbc`](axle_sema_kernel::relational::Dbc) over its
+//! *interface* keys — the param-rooted terms a caller can name at a call site by
+//! substituting actuals. Nothing here is size-specific: an interface term is any
+//! parameter, its physical length, or its logical size, plus κ0; **every**
+//! difference relation among them survives into the summary, whether it is
+//! `size < recv.size()`, `i < recv.length`, `off ≤ M`, or anything else. The
+//! kernel's [`summarize`](axle_sema_kernel::relational::summarize) projects a
+//! state onto these keys, and a consumer reads a relation back out by asking for
+//! the key of the term it cares about.
+//!
+//! # The canonical key space
+//!
+//! A summary must outlive the [`KeyMap`] it was computed in: it is stashed on
+//! the `HirProgram` for another function's analysis to read, and that function
+//! interns its own terms in its own order. So the stored form is keyed by the
+//! interface term's **position** in [`interface_terms`] — a layout derived from
+//! the parameter count alone ([`canonical_key`] / [`canonical_term`]), identical
+//! in every function. A stored `Dbc` is therefore self-describing: given the
+//! callee's parameter count, any reader can say which relation an edge states.
+
+use crate::hir_analyses::relational::terms::{Place, Term};
+
+/// How many interface terms each parameter contributes: itself, its physical
+/// `Len`, its logical `ContainerSize`. κ0 occupies the single slot before them.
+const TERMS_PER_PARAM: u32 = 3;
+
+/// A function's interface terms — the param-rooted terms a caller can name at a
+/// call site: each parameter, its physical length `Len`, its logical size
+/// `ContainerSize`, plus κ0 (`Zero`) so non-negativity relations cross the
+/// boundary. General: the summary carries every relation stated over these,
+/// never only a size one. `Len` / `ContainerSize` of a non-container parameter
+/// simply carry no fact, so listing them is harmless.
+///
+/// The order is the **canonical key layout** — index `i` here is the key
+/// `i` in a stored summary (see [`canonical_key`]).
+///
+/// This is the layout's *definition*, kept as the oracle
+/// [`canonical_key`] / [`canonical_term`] are checked against so the arithmetic
+/// and the spec cannot drift. Production computes a key directly rather than
+/// searching this list.
+#[cfg(test)]
+fn interface_terms(param_count: usize) -> Vec<Term> {
+    let mut ts = vec![Term::Zero];
+    for i in 0..param_count as u32 {
+        ts.push(Term::Param(i));
+        ts.push(Term::Len(Place::Param(i)));
+        ts.push(Term::ContainerSize(Place::Param(i)));
+    }
+    ts
+}
+
+/// The canonical key of an interface `term` — its position in
+/// [`interface_terms`], computed directly rather than by search.
+///
+/// [`None`] for a term that is not param-rooted (a local, a self field): those
+/// are *internal*, and a summary that named one would reference something the
+/// caller cannot see. Dropping them is what makes the projection sound.
+pub(super) fn canonical_key(term: Term) -> Option<u32> {
+    match term {
+        Term::Zero => Some(0),
+        Term::Param(i) => Some(1 + TERMS_PER_PARAM * i),
+        Term::Len(Place::Param(i)) => Some(2 + TERMS_PER_PARAM * i),
+        Term::ContainerSize(Place::Param(i)) => Some(3 + TERMS_PER_PARAM * i),
+        _ => None,
+    }
+}
+
+/// Every canonical key rooted at parameter `i` — the parameter itself, its
+/// length, its size. The unit a soundness gate forgets: when a body invalidates
+/// a parameter (reassigns it, takes its address), *nothing* stated about it
+/// survives, so the gate drops the whole group rather than one relation.
+pub(super) fn param_keys(i: u32) -> [u32; TERMS_PER_PARAM as usize] {
+    let base = 1 + TERMS_PER_PARAM * i;
+    [base, base + 1, base + 2]
+}
+
+/// The interface term a canonical `key` denotes — the inverse of
+/// [`canonical_key`], so a reader can interpret a stored summary edge knowing
+/// only the callee's parameter count — which is exactly what the whole-program
+/// fixpoint does when it maps a stored summary edge onto a call site's actuals.
+pub(super) fn canonical_term(key: u32) -> Term {
+    if key == 0 {
+        return Term::Zero;
+    }
+    let i = (key - 1) / TERMS_PER_PARAM;
+    match (key - 1) % TERMS_PER_PARAM {
+        0 => Term::Param(i),
+        1 => Term::Len(Place::Param(i)),
+        _ => Term::ContainerSize(Place::Param(i)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_interface_terms_covers_each_param_size_length_and_zero() {
+        let ts = interface_terms(2);
+        assert!(ts.contains(&Term::Zero));
+        for i in 0..2 {
+            assert!(ts.contains(&Term::Param(i)));
+            assert!(ts.contains(&Term::Len(Place::Param(i))));
+            assert!(ts.contains(&Term::ContainerSize(Place::Param(i))));
+        }
+    }
+
+    #[test]
+    fn test_canonical_key_is_the_position_in_the_interface_term_list() {
+        // The layout contract a stored summary depends on: an edge's key means
+        // the same term in every function, derived from the parameter count
+        // alone. Checked against `interface_terms` rather than restated, so the
+        // two cannot drift.
+        for param_count in 0..4 {
+            for (position, term) in interface_terms(param_count).into_iter().enumerate() {
+                assert_eq!(
+                    canonical_key(term),
+                    Some(position as u32),
+                    "{term:?} at position {position}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_canonical_term_round_trips_every_key() {
+        // A reader interprets a stored summary knowing only the parameter count,
+        // so the inverse must be exact for every key the layout can produce.
+        for param_count in 0..4 {
+            for (position, term) in interface_terms(param_count).into_iter().enumerate() {
+                assert_eq!(canonical_term(position as u32), term);
+            }
+        }
+    }
+
+    #[test]
+    fn test_a_non_param_rooted_term_has_no_canonical_key() {
+        // An internal term is not nameable by the caller, so a summary that
+        // carried one would reference something the call site cannot see.
+        // Dropping them is what makes the projection sound.
+        for internal in [
+            Term::Local(3),
+            Term::Field(1),
+            Term::FieldLen(1),
+            Term::Len(Place::Local(2)),
+            Term::ContainerSize(Place::Local(2)),
+            Term::PlaceField(Place::Local(0), 1),
+        ] {
+            assert_eq!(canonical_key(internal), None, "{internal:?}");
+        }
+    }
+
+    #[test]
+    fn test_param_keys_is_exactly_that_parameter_s_group_and_groups_are_disjoint() {
+        // The unit a soundness gate forgets. It must cover every key rooted at
+        // the parameter (so nothing stated about an invalidated parameter
+        // survives) and touch no other parameter's (so the gate does not drop
+        // facts it has no reason to).
+        for i in 0..3u32 {
+            let group = param_keys(i);
+            for term in [
+                Term::Param(i),
+                Term::Len(Place::Param(i)),
+                Term::ContainerSize(Place::Param(i)),
+            ] {
+                assert!(
+                    group.contains(&canonical_key(term).expect("param-rooted")),
+                    "{term:?} missing from param {i}'s group"
+                );
+            }
+            assert!(
+                !group.contains(&0),
+                "κ0 is shared, never forgotten with a param"
+            );
+            for j in 0..3u32 {
+                if i != j {
+                    assert!(
+                        param_keys(j).iter().all(|k| !group.contains(k)),
+                        "param {i} and {j} groups overlap"
+                    );
+                }
+            }
+        }
+    }
+}

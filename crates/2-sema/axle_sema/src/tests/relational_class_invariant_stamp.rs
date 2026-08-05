@@ -1,0 +1,133 @@
+//! The published class invariants — what a container maintains across every one
+//! of its methods, stamped on the program instead of living inside one analysis.
+//!
+//! A class invariant is the only reason a container's internal `self.data[slot]`
+//! is in bounds: nothing at the access says so, and the fact spans the
+//! constructor, the grow method and the accessor. Deriving it is the most
+//! expensive thing the relational engine does — an assume-guarantee fixpoint
+//! over every method — so it is derived once and published.
+//!
+//! **A wrong edge here is a silent out-of-bounds read.** Every test below that
+//! asserts an invariant is *absent* is therefore an anti-OOB tripwire, not a
+//! missed-optimisation check.
+
+use super::analyze_code;
+use axle_hir::{HirClassInvariant, HirFieldTerm};
+
+/// The canonical container shape: a buffer, a length and a capacity, with the
+/// length never passing the capacity and the capacity never passing the buffer.
+const SOUND_CONTAINER: &str = r#"
+class Buf {
+    data : i64[];
+    len  : i64;
+    cap  : i64;
+    constructor() {
+        self.cap = 8;
+        self.len = 0;
+        self.data = malloc<i64>(8);
+    }
+    fn push(mut self, v : i64) : void {
+        if (self.len < self.cap) {
+            self.data[self.len] = v;
+            self.len = self.len + 1;
+        }
+    }
+}
+
+fn main() : i32 {
+    let b : Buf = new Buf();
+    b.push(1);
+    return 0;
+}
+"#;
+
+/// The same class with a method that pushes `len` past `cap` unconditionally.
+/// `len <= cap` is then simply false, and publishing it would let a consumer
+/// elide a check on a slot the buffer does not have.
+const BROKEN_BY_A_METHOD: &str = r#"
+class Buf {
+    data : i64[];
+    len  : i64;
+    cap  : i64;
+    constructor() {
+        self.cap = 8;
+        self.len = 0;
+        self.data = malloc<i64>(8);
+    }
+    fn bump(mut self) : void {
+        self.len = self.len + 100;
+    }
+}
+
+fn main() : i32 {
+    let b : Buf = new Buf();
+    b.bump();
+    return 0;
+}
+"#;
+
+fn invariants_of(source: &str, class_name: &str) -> Vec<HirClassInvariant> {
+    let program = analyze_code(source).expect("fixture must analyse");
+    assert!(
+        program.analyses_run.class_invariants,
+        "the derivation must have run"
+    );
+    program
+        .types
+        .iter()
+        .find_map(|(id, def)| match def {
+            axle_hir::HirTypeDef::Class { name, .. } if name == class_name => Some(id),
+            _ => None,
+        })
+        .and_then(|id| program.class_invariants.get(id).cloned())
+        .unwrap_or_default()
+}
+
+/// Is `hi - lo <= bound` among the published edges?
+fn holds(edges: &[HirClassInvariant], hi: HirFieldTerm, lo: HirFieldTerm, bound: i128) -> bool {
+    edges
+        .iter()
+        .any(|e| e.hi == hi && e.lo == lo && e.bound <= bound)
+}
+
+#[test]
+fn test_a_sound_container_publishes_its_length_against_its_capacity() {
+    // `len <= cap` — field 1 against field 2, in declaration order. This is the
+    // fact a container's internal bounds proof is built on; without it published,
+    // nothing downstream can reach it.
+    let edges = invariants_of(SOUND_CONTAINER, "Buf");
+    assert!(
+        holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::Field(2), 0),
+        "len <= cap must be published, got {edges:?}"
+    );
+}
+
+#[test]
+fn test_a_published_edge_never_names_a_local_or_a_parameter() {
+    // The published type cannot express a local or a parameter, and this pins
+    // that it stays that way: a class invariant relates a class to itself, and
+    // an edge naming anything else would be true only of one call.
+    for edge in invariants_of(SOUND_CONTAINER, "Buf") {
+        for term in [edge.hi, edge.lo] {
+            assert!(
+                matches!(
+                    term,
+                    HirFieldTerm::Zero | HirFieldTerm::Field(_) | HirFieldTerm::FieldLen(_)
+                ),
+                "a class invariant may only name the class's own fields"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_a_method_that_breaks_the_relation_withdraws_it() {
+    // The tripwire. `bump` drives `len` past `cap`, so `len <= cap` does not
+    // hold across the class and must not be published — a consumer that seeded
+    // it would elide a store past the end of the buffer.
+    let edges = invariants_of(BROKEN_BY_A_METHOD, "Buf");
+    assert!(
+        !holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::Field(2), 0),
+        "an invariant one method breaks must not be published, got {edges:?}"
+    );
+}
