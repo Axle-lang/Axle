@@ -7,6 +7,15 @@
 pub const MALLOC: &str = "malloc";
 pub const CALLOC: &str = "calloc";
 pub const FREE: &str = "free";
+/// libc `realloc` — the allocator entry a stamped
+/// [`axle_hir::HirReallocSource`] allocation routes through, so growing a
+/// buffer can extend the block in place instead of copying it.
+///
+/// Deliberately **only** here and not in `fn_name`: that table is the
+/// Axle-visible name space, and the stdlib already binds `realloc` through
+/// `@link_name`. Naming it twice gives one libc symbol two declaration paths,
+/// which is exactly what `check_single_libc_binding.sh` exists to prevent.
+pub const REALLOC: &str = "realloc";
 pub const MEMCPY: &str = "memcpy";
 pub const MEMSET: &str = "memset";
 

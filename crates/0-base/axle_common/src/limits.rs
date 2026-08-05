@@ -21,6 +21,77 @@ pub const MAX_INHERITANCE_DEPTH: usize = 64;
 /// recursion guard.
 pub const MAX_INSTANTIATE_DEPTH: u32 = 64;
 
+/// Hard cap on the number of distinct terms the relational bounds analysis
+/// (`hir_analyses::relational`) tracks per function. A difference-constraint
+/// query walks the seeded edges, so the cost is bounded by the tracked-key
+/// count; a term minted past this cap is simply untracked, which is
+/// conservative (its accesses keep their bounds check). 64 is well past the
+/// index/length/guard terms a real function's hot loop names, and small enough
+/// that the per-function graph stays negligible against compile time.
+pub const REL_MAX_KEYS: usize = 64;
+
+/// How many composition steps a relational difference query may take —
+/// `hi − x₁ ≤ c₁`, `x₁ − x₂ ≤ c₂`, … The designed chains are short: an index
+/// guard (`i < n`), a length relation (`n ≤ a.length`), and the `≥ 0`
+/// composition through κ0 are three real hops, so 4 leaves margin. A chain
+/// longer than this is left unproven — conservative, and the reason the budget
+/// can stay small: the query is `O(hops · E)` and runs at every stamp site.
+pub const REL_MAX_HOPS: u32 = 4;
+
+/// Composition steps allowed the one relational query that must reach a
+/// **constant** rather than another term: the no-overflow gate on a product
+/// (`hir_analyses::relational::consume::close_products`), which asks how large
+/// its base can get by chaining out to κ0.
+///
+/// That chain is structurally longer than a bounds query's, because it runs the
+/// whole way down the reasoning instead of stopping at the length term: a sift
+/// index reaches its constant through `i ≤ smallest ≤ l < n < size ≤ recv.size()
+/// ≤ i32::MAX`. Cutting it at [`REL_MAX_HOPS`] leaves the product unbounded and
+/// the transfer contributes nothing — silently, and exactly on the shape it
+/// exists for. Affordable at this budget because a product is rare (a handful of
+/// assignments per function) where a bounds query runs at every access.
+pub const REL_PRODUCT_CEILING_HOPS: u32 = 12;
+
+/// Rounds of plain join iteration a relational solve runs **before** it starts
+/// widening at loop headers, over and above the CFG's own node count.
+///
+/// Delayed widening exists so a loop that reaches its precise fixed point does
+/// so *untouched*: within the delay the solve is the exact join fixpoint, and
+/// only a bound still loosening afterwards is forced to ⊤. The delay is
+/// therefore a precision/latency dial — too small and a converging loop gets
+/// widened early (facts lost, checks kept); too large and a non-converging one
+/// burns rounds before the widening rescues it. Scaled per function as
+/// `node_count + REL_WIDEN_DELAY_BASE`.
+pub const REL_WIDEN_DELAY_BASE: u32 = 8;
+
+/// Hard cap on rounds of a relational per-function solve, over and above its
+/// widening delay. Past the delay every widening node's bound climbs a chain of
+/// height at most 2 per key (`finite → ⊤`), so this is reached only by a
+/// pathological CFG — and a solve that reaches it is **discarded** (a
+/// must-analysis trusts nothing from a capped-out fixpoint), so the cap costs
+/// optimisation and never soundness.
+pub const REL_MAX_SOLVE_ROUNDS: u32 = 2 * REL_MAX_KEYS as u32 + 8;
+
+/// Hard cap on how many candidates the whole-program relational fixpoint carries
+/// (`hir_analyses::relational::whole_program`).
+///
+/// A round of that fixpoint re-solves the program, so the cost scales with the
+/// candidate count. The facts it exists to prove are *specific* — a loop
+/// invariant and the callee precondition it rests on — so a handful is the shape
+/// of a real instance; dozens means the proposal filters matched broadly and the
+/// fixpoint is about to spend a large multiple of the whole analysis budget,
+/// almost always to prove nothing. Past this cap the tier runs with no candidates
+/// at all, which keeps every check — the conservative direction, traced so the
+/// drop is never silent.
+pub const REL_MAX_WP_CANDIDATES: usize = 96;
+
+/// Hard cap on rounds of an interprocedural / co-inductive relational fixpoint
+/// (a summary solve, a loop-invariant refinement). Both descend a finite
+/// lattice and settle in at most `candidates + 1` rounds, so this bounds the
+/// *cost* rather than the termination; exceeding it discards the result, which
+/// keeps every check.
+pub const REL_MAX_INTERPROC_ROUNDS: u32 = 16;
+
 /// Hard cap on recursive-descent parser nesting (expressions and types).
 /// Deeply-nested input (`((((…))))`, `----…`, `Vec<Vec<Vec<…>>>`) would
 /// otherwise recurse to the OS stack limit and abort the process — a DoS,
