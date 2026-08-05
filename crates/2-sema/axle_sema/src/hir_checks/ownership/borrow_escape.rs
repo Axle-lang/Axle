@@ -492,6 +492,7 @@ mod tests {
             )),
             idx_signedness: Default::default(),
             check: Default::default(),
+            len_source: axle_hir::HirLenSource::Unknown,
         };
         let f = borrow_fn(vec![assign_stmt(target, read_borrow_param())], None);
         let mut errors = Vec::new();

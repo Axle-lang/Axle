@@ -258,6 +258,7 @@ fn unary_logical_not_over_bool_index_verifies() {
             idx: Box::new(int_lit(0)),
             idx_signedness: axle_hir::IndexSignedness::default(),
             check: axle_hir::BoundsCheckPolicy::Elided,
+            len_source: axle_hir::HirLenSource::Unknown,
         }),
     );
     let not = HirExpr::new(

@@ -3,10 +3,12 @@
 //! function (or lambda) *is*: signature, body, FP precision contract,
 //! analysis-result stamps that codegen consumes verbatim.
 
+use super::accessor::HirAccessor;
 use super::binding;
 use super::binding::HirParameter;
 use crate::expr::ClosureEnvLayout;
 use crate::ids::{CrateId, FunctionId, LambdaId, ParamId, TypeId};
+use crate::stdlib_metadata::Visibility;
 use crate::stmt::HirBlock;
 use crate::ty::HirType;
 use axle_diagnostics::Span;
@@ -205,6 +207,42 @@ pub struct HirFunction {
     /// `Hint`. A source fact (carried from the AST), not an analysis
     /// output — defaults to `false`.
     pub is_inline: bool,
+    /// Source-declared visibility, materialised from the member-naming
+    /// convention (`__`-prefixed simple name ⇒ `Private`, else `Public`)
+    /// at build time by the `HirFunctionBuilder`, mirroring
+    /// [`super::type_def::HirField::visibility`]. Read by [`Self::is_private`]
+    /// so an analysis reasoning about call-site enumeration (the relational
+    /// positivity / grow-precondition discharges) consumes a stamped HIR
+    /// fact instead of re-parsing the name — one derivation, one field.
+    ///
+    /// Defaults to [`Visibility::Public`] (the `#[default]`), the
+    /// **conservative** value for `is_private`'s only use: a method wrongly
+    /// seen as public just keeps its bounds check (a missed elision), while a
+    /// public method wrongly seen as private would elide unsoundly. A
+    /// `HirFunction` built before the stamp (test fixture, synthesised ctor /
+    /// dtor / lambda) is therefore treated as public.
+    #[serde(default)]
+    pub visibility: Visibility,
+    /// The fault-guarded accessor shape this function implements — a container's
+    /// `get` / `set` / `size`, or a user type with the same shapes — recognised
+    /// once by `axle_sema::hir_analyses::relational` and read instead of
+    /// re-walking the body. See [`HirAccessor`] for what each variant claims and
+    /// why the stamp is only fresh between its writer and its reader.
+    ///
+    /// Defaults to `None`, the conservative value: an unrecognised accessor
+    /// keeps its checked call, while a wrongly-stamped one would elide a real
+    /// bounds check. A `HirFunction` built before the pass ran therefore looks
+    /// like an ordinary function.
+    ///
+    /// **Never serialised.** A generic stdlib method travels to a user
+    /// compilation through `stdlib_metadata` as a whole `HirFunction`, and is
+    /// monomorphised there — which renumbers the body's nodes. The payloads here
+    /// are clones of that body, so a carried stamp would describe the numbering
+    /// the body had before the move. It is cheaper and safer to recognise the
+    /// shape again in the compilation that consumes it, so `skip` makes carrying
+    /// it impossible rather than merely discouraged.
+    #[serde(skip)]
+    pub accessor: Option<HirAccessor>,
     /// Locals introduced in the body, addressed by `LocalId`.
     ///
     /// **Not every live `LocalId` appears here.** A `for-of` induction is
@@ -223,6 +261,35 @@ pub struct HirFunction {
     /// max of this and `max(locals) + 1`, so a stale zero is safe.
     #[serde(default)]
     pub next_local_id: u32,
+    /// The locals this body proves **non-negative**: seeded from a literal-`≥ 0`
+    /// initialiser (a `let x = 0`, a `for x of 0..hi` induction) and never
+    /// written afterwards. Stamped by
+    /// `axle_sema::hir_analyses::index_signedness`, the pass that already
+    /// computes the set, and read by every later consumer instead of walking the
+    /// body again — `bounds_redundancy`, `hir_passes::strength_reduce` and the
+    /// relational engine each used to recompute it in full.
+    ///
+    /// **A set, not a bit on [`binding::HirLocal`].** A `for-of` induction has no
+    /// `HirLocal` entry at all (see [`Self::locals`] — the table has holes), so a
+    /// per-binding flag could not carry the very inductions this proof is most
+    /// often about.
+    ///
+    /// Defaults to empty, which is the conservative value: an absent id means
+    /// "not proven", so an un-run pass costs an optimisation and never a bound.
+    /// A consumer wanting a *richer* set still unions its own proof on top — the
+    /// relational engine does exactly that.
+    ///
+    /// **Never serialised**, for two independent reasons. The ids are
+    /// body-scoped, and a generic stdlib method travels through
+    /// `stdlib_metadata` to be monomorphised in the consuming compilation, so a
+    /// carried set would name a numbering that body no longer has. And a
+    /// `HashSet` has no stable iteration order, so encoding one makes
+    /// `stdlib_meta.bin` differ between two encodings of the same value — the
+    /// blob is a build artefact that must be reproducible. Neither costs
+    /// anything: `index_signedness` walks every function in *every* compilation,
+    /// so the stamp is always re-established where it is read.
+    #[serde(skip)]
+    pub nonneg_locals: std::collections::HashSet<crate::ids::LocalId>,
     pub span: Span,
     /// Floating-point precision contract.
     /// Defaults to [`FpMode::Contract`] when no annotation is
@@ -478,6 +545,19 @@ impl HirFunction {
             span,
             ..Default::default()
         }
+    }
+
+    /// `true` when this is a `__`-private member: its stamped
+    /// [`Self::visibility`] is [`Visibility::Private`]. The language's privacy
+    /// convention — a `__`-prefixed method is rejected at any call site outside
+    /// its own class (E0519, `check_private_method_access`) — means the class's
+    /// own methods are the complete set of a private method's call sites, the
+    /// fact analyses reasoning about call-site enumeration (the relational
+    /// positivity / grow-precondition discharges) rely on. The `__`→`Private`
+    /// derivation happens once at build time ([`Visibility::of_member_name`]), so
+    /// this reads a stamped HIR field rather than re-parsing the name at each use.
+    pub fn is_private(&self) -> bool {
+        matches!(self.visibility, Visibility::Private)
     }
 
     /// Iterator over parameters declared `mut<T>`. Used by the

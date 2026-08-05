@@ -120,6 +120,7 @@ fn lower_unchecked_get(
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::Elided,
+            len_source: axle_hir::HirLenSource::Unknown,
         }),
     )
 }
@@ -148,6 +149,9 @@ fn lower_unchecked_set(
         idx: Box::new(idx),
         idx_signedness: IndexSignedness::default(),
         check: BoundsCheckPolicy::Elided,
+        // An `unsafe` unchecked store: the guard is gone by the caller's own
+        // assertion, so there is no length for anything to read.
+        len_source: axle_hir::HirLenSource::Unknown,
     };
     ctx.make_expr(
         span,

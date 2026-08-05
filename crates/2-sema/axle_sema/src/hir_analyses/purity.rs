@@ -388,6 +388,7 @@ mod tests {
             idx: Box::new(i32_expr(HirExprKind::Param(ParamId::new(1)))),
             idx_signedness: Default::default(),
             check: Default::default(),
+            len_source: axle_hir::HirLenSource::Unknown,
         }));
         assert_eq!(classify_return(indexed), MemoryEffect::ArgMemRead);
     }

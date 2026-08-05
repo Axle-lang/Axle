@@ -81,11 +81,19 @@ fn lower_builtin_property(
     span: Span,
 ) -> HirExpr {
     match lowering {
-        PropertyLowering::ArrayLen => ctx.make_expr(
-            span,
-            HirType::I64,
-            HirExprKind::ArrayLen(Box::new(receiver)),
-        ),
+        PropertyLowering::ArrayLen => {
+            // Same classifier the indexed access uses, so `arr.length` and the
+            // guard on `arr[i]` can never mean different lengths.
+            let len_source = crate::hir_builder::bounds::len_source_of(&receiver.ty);
+            ctx.make_expr(
+                span,
+                HirType::I64,
+                HirExprKind::ArrayLen(axle_hir::HirArrayLen {
+                    receiver: Box::new(receiver),
+                    len_source,
+                }),
+            )
+        }
         PropertyLowering::StdlibCall { symbol, ret } => {
             lower_property_call(ctx, receiver, symbol, ret.clone(), span)
                 .unwrap_or_else(|| ctx.make_error(span, ret))
@@ -237,7 +245,12 @@ fn resolve_field_or_error(
 /// this via `ctx.naming.ids.types_by_name`). The last clause
 /// becomes a real cross-module check once sema tracks multi-
 /// module state.
-fn enforce_field_visibility(ctx: &mut LowerCtx, class_id: TypeId, field: &str, span: Span) {
+pub(in crate::hir_builder::expr) fn enforce_field_visibility(
+    ctx: &mut LowerCtx,
+    class_id: TypeId,
+    field: &str,
+    span: Span,
+) {
     let Some(entry) = ctx
         .naming
         .sigs

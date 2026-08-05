@@ -77,15 +77,15 @@ pub use build::{refresh_stmt_ids, refresh_subtree_ids, HirTypeIdRewrite, NodeBui
 pub use expr::{
     AwaitRuntime, BoundsCheckPolicy, CallEffect, Capture, CaptureMode, CaptureSource,
     ClosureEnvLayout, CompoundOp, ControlFlowRef, EnvTier, ExprFamily, HirAllocation,
-    HirArenaAllocation, HirArithBinary, HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout,
-    HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure, HirCmpBinary,
-    HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirExprKind, HirFieldExpr,
-    HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate, HirLValue, HirLogicBinary,
-    HirMallocArray, HirMatch, HirMatchArm, HirMatchType, HirMatchTypeArm, HirMatchTypePattern,
-    HirNullCoalesce, HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp,
-    IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef, OperatorRef, OwnedEnvField, PlaceRef,
-    RangeSignedness, RefcountAtomicity, ScalarSignedness, TailPosition, VectorElem, VectorOp,
-    VectorShape,
+    HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait,
+    HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure,
+    HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirExprKind,
+    HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate, HirLValue,
+    HirLenSource, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirMatchType,
+    HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary, HirReallocSource,
+    HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, IndexSignedness, LiteralRef, LoadAbiAttrs,
+    MutationRef, OperatorRef, OwnedEnvField, PlaceRef, RangeSignedness, RefcountAtomicity,
+    ScalarSignedness, TailPosition, VectorElem, VectorOp, VectorShape,
 };
 pub use ids::{
     ArenaId, BuiltinId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId,
@@ -94,10 +94,11 @@ pub use ids::{
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    ContainerMove, FpMode, HirAllocStrategy, HirConstValue, HirEnumVariant, HirField, HirFunction,
-    HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirParameter, HirProgram, HirTraitMethod,
-    HirTypeDef, ImplSelfMethod, InlineHint, IntrinsicLowering, MallocRuntimeCheck, NodeIdAllocator,
-    ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl, WhenMethod,
+    ContainerMove, FpMode, HirAccessor, HirAllocStrategy, HirClassInvariant, HirConstValue,
+    HirEnumVariant, HirField, HirFieldTerm, HirFunction, HirFunctionKind, HirGlobal, HirLambda,
+    HirLocal, HirParameter, HirProgram, HirTraitMethod, HirTypeDef, ImplSelfMethod, InlineHint,
+    IntrinsicLowering, MallocRuntimeCheck, NodeIdAllocator, ParamAbiAttrs, ParamRcConvention,
+    SlotClass, TraitBoxRow, TraitDefaultImpl, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::block_contains_arena_alloc;
@@ -105,6 +106,7 @@ pub use query::{
     collect_binding_writes, collect_local_reads, collect_local_writes, record_binding_write,
     value_escapes_block,
 };
+pub use stdlib_metadata::Visibility;
 pub use stmt::{
     ArrayBulkMode, ArrayElementCleanup, ColdArm, FillByte, HirArrayCopyStmt, HirArrayFillStmt,
     HirArrayMoveStmt, HirBlock, HirBoundsPrecheck, HirCatchClause, HirDoWhileStmt, HirElse,

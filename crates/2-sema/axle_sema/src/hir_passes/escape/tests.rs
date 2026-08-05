@@ -454,6 +454,7 @@ fn assign_to_index_lvalue_keeps_alloc_on_heap() {
                 idx: Box::new(index_at_zero),
                 idx_signedness: axle_hir::IndexSignedness::default(),
                 check: axle_hir::BoundsCheckPolicy::default(),
+                len_source: axle_hir::HirLenSource::Unknown,
             },
             value: Box::new(alloc),
         }),

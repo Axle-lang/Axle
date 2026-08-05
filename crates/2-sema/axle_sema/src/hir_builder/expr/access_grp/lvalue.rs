@@ -107,6 +107,15 @@ fn field_access_lvalue(
         ));
         return HirLValue::Error;
     };
+    // A write to a private/protected field is gated by the same unit-level
+    // visibility rule as a read (`enforce_field_visibility`): user code cannot
+    // store to a stdlib container's private `cap`/`mask` (a reproduced OOB
+    // otherwise). Soundness of a *user*-class invariant against a same-unit
+    // sibling write is enforced structurally in the relational engine, which
+    // drops any invariant whose fields are written from outside the class —
+    // rather than tightening the language surface (fields are private by
+    // default and are legitimately written cross-object).
+    access::enforce_field_visibility(ctx, id, field, span);
     enforce_field_writable(ctx, id, index, receiver_is_self, field, span);
     HirLValue::Field {
         receiver: Box::new(receiver),
@@ -140,7 +149,7 @@ fn index_access_lvalue(
     // Mirror the rvalue bounds check on the write path so `arr[i] = …`
     // is rejected for the same provable cases and carries the same
     // bounds-guard policy for codegen.
-    let check = crate::hir_builder::bounds::check_index_access(
+    let bounds = crate::hir_builder::bounds::check_index_access(
         &receiver,
         &idx,
         &ctx.fn_ctx.bounds_scope,
@@ -152,7 +161,8 @@ fn index_access_lvalue(
         receiver: Box::new(receiver),
         idx: Box::new(idx),
         idx_signedness: axle_hir::IndexSignedness::default(),
-        check,
+        check: bounds.check,
+        len_source: bounds.len_source,
     }
 }
 

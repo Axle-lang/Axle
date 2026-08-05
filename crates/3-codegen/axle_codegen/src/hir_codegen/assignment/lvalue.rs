@@ -50,6 +50,7 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
             idx,
             idx_signedness,
             check,
+            len_source: _,
         } => index_lvalue_ptr(cg, receiver, idx, *idx_signedness, *check),
         HirLValue::Error => Err(internal_err(msg::HIR_LVALUE_ERROR_REACHED_CODEGEN)),
     }

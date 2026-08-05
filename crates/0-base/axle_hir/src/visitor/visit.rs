@@ -319,7 +319,16 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
                 v.visit_expr(arg);
             }
         }
-        HirExprKind::MallocArray(m) => v.visit_expr(&m.count),
+        HirExprKind::MallocArray(m) => {
+            v.visit_expr(&m.count);
+            // The superseded buffer and the preserved count are ordinary
+            // expressions of this body: a walk that skipped them would leave
+            // an id-remap or a reference validation blind to a live subtree.
+            if let Some(r) = m.supersedes.as_ref() {
+                v.visit_expr(&r.old);
+                v.visit_expr(&r.preserved);
+            }
+        }
         HirExprKind::StructInit(s) => {
             for f in &s.fields {
                 v.visit_field_init(f);
@@ -382,8 +391,8 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
             v.visit_expr(&c.value);
         }
         HirExprKind::IncDec(d) => v.visit_lvalue(&d.target),
+        HirExprKind::ArrayLen(l) => v.visit_expr(&l.receiver),
         HirExprKind::Deref(inner)
-        | HirExprKind::ArrayLen(inner)
         | HirExprKind::AddrOf(inner)
         | HirExprKind::ShareOwned(inner)
         | HirExprKind::TryUnwrapShared(inner)

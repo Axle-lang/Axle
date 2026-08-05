@@ -225,6 +225,7 @@ mod tests {
                         idx: Box::new(local(idx_id, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
                         check: axle_hir::BoundsCheckPolicy::default(),
+                        len_source: axle_hir::HirLenSource::Unknown,
                     },
                     value: Box::new(value),
                 }),
@@ -332,6 +333,7 @@ mod tests {
                             idx: Box::new(local(1, HirType::I64)),
                             idx_signedness: IndexSignedness::default(),
                             check: axle_hir::BoundsCheckPolicy::default(),
+                            len_source: axle_hir::HirLenSource::Unknown,
                         }),
                     )),
                 }),
@@ -396,6 +398,7 @@ mod tests {
                 idx: Box::new(idx_plus_one),
                 idx_signedness: IndexSignedness::default(),
                 check: axle_hir::BoundsCheckPolicy::default(),
+                len_source: axle_hir::HirLenSource::Unknown,
             }),
         );
         let shift = fill_stmt(0, 1, src_load);

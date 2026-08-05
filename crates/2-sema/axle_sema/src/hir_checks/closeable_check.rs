@@ -235,7 +235,7 @@ mod tests {
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirField, HirFunction, HirFunctionKind, HirLocal,
         HirNodeId, HirParameter, HirStmt, HirStmtKind, HirTraitMethod, HirType, HirTypeDef,
-        MethodId, ParamId, TypeId,
+        MethodId, ParamId, TypeId, Visibility,
     };
 
     fn sp() -> Span {
@@ -296,6 +296,7 @@ mod tests {
                 name: "handle".into(),
                 ty: HirType::I32,
                 span: sp(),
+                visibility: Visibility::Public,
             }],
             methods: vec![close_fid],
             type_params: vec![],
@@ -495,6 +496,7 @@ mod tests {
                 name: "handle".into(),
                 ty: HirType::I32,
                 span: sp(),
+                visibility: Visibility::Public,
             }],
             methods: vec![method_fid],
             type_params: vec![],

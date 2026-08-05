@@ -66,8 +66,13 @@ pub(super) fn desugar_into_dynamic_slot(
 
     let mut stmts: Vec<HirStmt> = Vec::with_capacity(n + 1);
     stmts.push(malloc_decl(ctx, buf_id, &elem_ty, &buf_ty, n, span));
+    let buf = BufferSlots {
+        local: buf_id,
+        ty: &buf_ty,
+        count: n as u64,
+    };
     for (i, elem) in hir_elems.into_iter().enumerate() {
-        stmts.push(slot_store(ctx, buf_id, &buf_ty, i, elem, span));
+        stmts.push(slot_store(ctx, &buf, i, elem, span));
     }
 
     let tail = ctx.make_expr(span, buf_ty.clone(), HirExprKind::Local(buf_id));
@@ -103,6 +108,7 @@ fn malloc_decl(
             strategy: HirAllocStrategy::default(),
             runtime_check: MallocRuntimeCheck::default(),
             zero_data: false,
+            supersedes: None,
         }),
     );
     HirStmt::new(
@@ -117,19 +123,39 @@ fn malloc_decl(
     )
 }
 
-/// `__t[i] = e_i;` — a per-slot store. `idx_signedness` / `check` ride
-/// their defaults; the `index_signedness` and `bounds` analyses stamp
-/// them on this synthesised `Index` exactly as for a source-level write.
+/// The synthesised buffer every slot store addresses: the binding it was bound
+/// to, its dynamic-array type, and the element count `malloc<T>(N)` was given.
+/// The three are one description of one buffer and travel together to every
+/// slot, so they are grouped rather than threaded positionally (CONV-014).
+struct BufferSlots<'a> {
+    local: axle_hir::LocalId,
+    ty: &'a HirType,
+    count: u64,
+}
+
+/// `__t[i] = e_i;` — a per-slot store.
+///
+/// The bounds facts are decided here rather than left to their defaults,
+/// because this is the only point that knows them: the buffer is
+/// `malloc<T>(N)` and `i` is a literal in `[0, N)`, so the access is in bounds
+/// by construction — [`BoundsCheckPolicy::Elided`] — and its length is the
+/// compile-time `N` — [`axle_hir::HirLenSource::Const`]. `check_index_access`
+/// runs at lowering over *source* index expressions and never sees this
+/// synthesised one, so a defaulted `Checked` here would be a guard codegen
+/// cannot emit (the count is on neither the receiver's type nor, for this
+/// hand-built decl, the local's `static_buf_count`) — the pairing
+/// [`axle_hir::HirLenSource`] exists to rule out. `idx_signedness` does ride
+/// its default: `index_signedness` is an analysis pass and stamps this literal
+/// index like any other.
 fn slot_store(
     ctx: &mut LowerCtx,
-    buf_id: axle_hir::LocalId,
-    buf_ty: &HirType,
+    buf: &BufferSlots<'_>,
     i: usize,
     elem: HirExpr,
     span: Span,
 ) -> HirStmt {
     let idx = ctx.make_expr(span, HirType::I64, HirExprKind::IntLiteral(i as i64));
-    let receiver = ctx.make_expr(span, buf_ty.clone(), HirExprKind::Local(buf_id));
+    let receiver = ctx.make_expr(span, buf.ty.clone(), HirExprKind::Local(buf.local));
     let store = ctx.make_expr(
         span,
         HirType::Unit,
@@ -138,7 +164,8 @@ fn slot_store(
                 receiver: Box::new(receiver),
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
-                check: BoundsCheckPolicy::default(),
+                check: BoundsCheckPolicy::Elided,
+                len_source: axle_hir::HirLenSource::Const(buf.count),
             },
             value: Box::new(elem),
         }),

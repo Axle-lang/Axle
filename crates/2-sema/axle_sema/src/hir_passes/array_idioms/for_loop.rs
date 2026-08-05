@@ -236,6 +236,7 @@ mod tests {
                         idx: Box::new(local(idx, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
                         check: axle_hir::BoundsCheckPolicy::default(),
+                        len_source: axle_hir::HirLenSource::Unknown,
                     },
                     value: Box::new(value),
                 }),
@@ -428,6 +429,7 @@ mod tests {
                 idx: Box::new(local(1, HirType::I64)),
                 idx_signedness: IndexSignedness::default(),
                 check: axle_hir::BoundsCheckPolicy::default(),
+                len_source: axle_hir::HirLenSource::Unknown,
             }),
             HirType::I8,
         );

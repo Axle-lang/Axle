@@ -176,6 +176,7 @@ fn malloc_array_positive_literal_skips_runtime_check() {
         strategy: HirAllocStrategy::default(),
         runtime_check: MallocRuntimeCheck::default(),
         zero_data: false,
+        supersedes: None,
     };
     let (_, check) = decide_malloc_array(&m);
     assert_eq!(check, MallocRuntimeCheck::None);
@@ -194,6 +195,7 @@ fn malloc_array_dynamic_count_keeps_runtime_check() {
         strategy: HirAllocStrategy::default(),
         runtime_check: MallocRuntimeCheck::default(),
         zero_data: false,
+        supersedes: None,
     };
     let (_, check) = decide_malloc_array(&m);
     assert_eq!(check, MallocRuntimeCheck::RequireNonNegative);
@@ -208,6 +210,7 @@ fn malloc_array_huge_total_routes_huge_alloc() {
         strategy: HirAllocStrategy::default(),
         runtime_check: MallocRuntimeCheck::default(),
         zero_data: false,
+        supersedes: None,
     };
     let (strat, _) = decide_malloc_array(&m);
     assert_eq!(strat, HirAllocStrategy::HugeAlloc);

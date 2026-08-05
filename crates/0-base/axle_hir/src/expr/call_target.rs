@@ -97,6 +97,11 @@ pub enum HirLValue {
         /// policy for the write site, stamped by
         /// `bounds::check_index_access` at lowering.
         check: signedness::BoundsCheckPolicy,
+        /// Mirrors [`super::HirIndexExpr::len_source`] — where this receiver's
+        /// element count comes from, stamped at the same point and for the
+        /// same reason.
+        #[serde(default)]
+        len_source: signedness::HirLenSource,
     },
     Deref(Box<HirExpr>),
     /// Sema emitted a diagnostic; this lvalue is invalid and must not

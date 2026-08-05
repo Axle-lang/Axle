@@ -15,6 +15,7 @@
 //! on even when a subclass re-declares it.
 
 use crate::hir_builder::ctx::FieldLayoutEntry;
+use crate::hir_builder::type_def::ast_visibility_to_hir;
 use axle_diagnostics::Span;
 use axle_hir::HirField;
 use std::collections::HashSet;
@@ -60,6 +61,9 @@ pub(in crate::hir_builder) fn flatten_inherited_layout(
             name: entry.name.clone(),
             ty: entry.ty.clone(),
             span: inherited_span,
+            // An inherited field keeps the visibility it was declared
+            // with on the base class.
+            visibility: ast_visibility_to_hir(entry.visibility),
         });
     }
     fields.extend(own_fields);

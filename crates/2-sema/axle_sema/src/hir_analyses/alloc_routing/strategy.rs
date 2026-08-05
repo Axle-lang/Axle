@@ -420,6 +420,7 @@ mod tests {
             strategy: HirAllocStrategy::LibcMalloc,
             runtime_check: MallocRuntimeCheck::RequireNonNegative,
             zero_data: false,
+            supersedes: None,
         }
     }
 

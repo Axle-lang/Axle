@@ -233,7 +233,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
-        HirNodeId, HirParameter, HirStmt, HirStmtKind, ParamId,
+        HirNodeId, HirParameter, HirStmt, HirStmtKind, ParamId, Visibility,
     };
 
     fn sp() -> Span {
@@ -259,6 +259,7 @@ mod tests {
             name: name.into(),
             ty: HirType::HeapShared(Box::new(HirType::User(class))),
             span: sp(),
+            visibility: Visibility::Public,
         }
     }
 

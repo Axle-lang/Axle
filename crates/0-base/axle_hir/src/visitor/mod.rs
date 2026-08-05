@@ -310,6 +310,7 @@ mod tests {
                 idx: Box::new(leaf(2)),
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
+                len_source: crate::HirLenSource::Unknown,
             }),
         );
         let mut c = IntCounter::default();

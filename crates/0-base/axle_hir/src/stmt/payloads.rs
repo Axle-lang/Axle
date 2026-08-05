@@ -202,6 +202,13 @@ pub struct HirForLoopStmt {
 pub struct HirBoundsPrecheck {
     pub receiver: HirExpr,
     pub bound: HirExpr,
+    /// Where the precheck reads `receiver`'s element count from — copied from
+    /// the very access it subsumes, so the hoisted check and the per-iteration
+    /// guard it replaces can never disagree about which length they mean. A
+    /// precheck that loaded a header the guard would not have loaded reads
+    /// whatever precedes the buffer.
+    #[serde(default)]
+    pub len_source: crate::HirLenSource,
 }
 
 /// `for x of iterable { body }` payload.

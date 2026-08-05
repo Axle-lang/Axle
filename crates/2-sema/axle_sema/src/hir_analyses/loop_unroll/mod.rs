@@ -165,6 +165,7 @@ mod tests {
             idx: Box::new(local(1)),
             idx_signedness: IndexSignedness::Signed,
             check: BoundsCheckPolicy::Checked,
+            len_source: axle_hir::HirLenSource::Unknown,
         }));
         HirBlock::new(
             vec![HirStmt::new(HirStmtKind::Expression(read), Span::dummy())],

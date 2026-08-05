@@ -57,7 +57,7 @@ fn apply_len_bound(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp, scope: &mut BoundsSc
     let (HirExprKind::Local(i), HirExprKind::ArrayLen(recv)) = (&idx.kind, &len_recv.kind) else {
         return;
     };
-    if let Some(key) = len_key_of(recv) {
+    if let Some(key) = len_key_of(&recv.receiver) {
         scope.bind_len_bound(*i, key);
     }
 }

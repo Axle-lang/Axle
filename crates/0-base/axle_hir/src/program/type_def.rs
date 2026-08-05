@@ -5,6 +5,7 @@
 
 use super::binding::HirParameter;
 use crate::ids::{FunctionId, GlobalId, StringId, TypeId};
+use crate::stdlib_metadata::Visibility;
 use crate::ty::HirType;
 use axle_diagnostics::Span;
 
@@ -14,6 +15,15 @@ pub struct HirField {
     pub name: String,
     pub ty: HirType,
     pub span: Span,
+    /// Source-declared visibility (`pub` → `Public`, bare → `Private`).
+    /// Carried onto the field so the stdlib metadata export
+    /// (`export_fields`) records the true visibility instead of
+    /// hard-coding `Public`; the user-compilation field-access /
+    /// field-write checks (`enforce_field_visibility`) then enforce
+    /// `Private`/`Protected` on a container's implementation fields.
+    /// Compiler-synthesised fields default to `Public` — user code
+    /// cannot name them, so the field never gates their access.
+    pub visibility: Visibility,
 }
 
 /// Definition of a user-defined type, addressed by [`TypeId`].

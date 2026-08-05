@@ -75,7 +75,36 @@ where
 /// field on the serialized parameter shape (reached through a class's
 /// `default_body` / `generic_body` `HirFunction`) shifts the bincode wire
 /// format, so a stale v18 blob must be rejected — never read short.
-pub const CURRENT_SCHEMA_VERSION: u32 = 19;
+///
+/// v20: method privacy became a stamped HIR field — `HirFunction::visibility`
+/// (`Visibility`), materialised from the `__`-name convention at build time so
+/// analyses read it instead of re-parsing the name. One more positional field
+/// on the serialized `HirFunction` (a carried `default_body` / `generic_body`)
+/// shifts the bincode wire format, so a stale v19 blob must be rejected — never
+/// read short (which would mis-decode a carried body and, via a dropped
+/// `visibility`, silently flip a private stdlib method to public).
+///
+/// v22: `HirFunction::nonneg_locals` — the proven-non-negative local set,
+/// stamped by `index_signedness` and read by the three passes that used to
+/// rebuild it. Like `accessor` (v21) it is `#[serde(skip)]`, so the *wire*
+/// format is unchanged; the bump follows v21's precedent because the canary in
+/// `axle_stdlib`'s `ffi_symbols` suite watches `size_of` — a deliberately
+/// conservative proxy that cannot tell a skipped field from a carried one, and
+/// a version bump costs a rebuild where a missed one costs a mis-decode.
+///
+/// v23: the length-source stamp added four serialized HIR fields —
+/// `HirIndexExpr::len_source`, `HirLValue::Index`'s `len_source`,
+/// `HirArrayLen::len_source` and `HirBoundsPrecheck::len_source`. Each carries
+/// `#[serde(default)]`, which is **not** a wire-compatibility mechanism here:
+/// bincode is positional and not self-describing, so it never learns a field
+/// was absent — it reads the next bytes as the new field and every field after
+/// it shifts. `serde(default)` only supplies a value when the *format* reports
+/// the field missing, which a self-describing format does and bincode cannot.
+/// A stale v22 blob must therefore be rejected outright rather than
+/// mis-decoded, and mis-decoding here is the expensive kind: `len_source` is
+/// what tells codegen whether an access has a length at all, so a shifted read
+/// turns a guarded index into an unguarded one.
+pub const CURRENT_SCHEMA_VERSION: u32 = 23;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -439,6 +468,22 @@ pub enum Visibility {
     Public,
     Protected,
     Private,
+}
+
+impl Visibility {
+    /// The visibility a member's *name* declares under the language's
+    /// convention: a `__`-prefixed **simple** name (past any `Class.` /
+    /// `Class::` qualifier) is `Private` — rejected at any call site outside its
+    /// own class (E0519) — otherwise `Public`. This is the single derivation of
+    /// method privacy from the name; the `HirFunctionBuilder` calls it once at
+    /// build time to stamp `HirFunction::visibility`, so downstream analyses read
+    /// the stamped field instead of re-parsing the name.
+    pub fn of_member_name(name: &str) -> Self {
+        match name.rsplit(['.', ':']).next() {
+            Some(simple) if simple.starts_with("__") => Visibility::Private,
+            _ => Visibility::Public,
+        }
+    }
 }
 
 /// Shallow reference to an Axle type. Covers every shape that

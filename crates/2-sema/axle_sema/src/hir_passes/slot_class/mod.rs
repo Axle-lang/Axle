@@ -253,6 +253,7 @@ mod tests {
                 idx: Box::new(idx),
                 idx_signedness: axle_hir::IndexSignedness::default(),
                 check: axle_hir::BoundsCheckPolicy::default(),
+                len_source: axle_hir::HirLenSource::Unknown,
             }),
         );
         let addr = HirExpr::new(

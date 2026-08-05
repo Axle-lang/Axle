@@ -428,6 +428,7 @@ mod tests {
                 idx: Box::new(idx),
                 idx_signedness: axle_hir::IndexSignedness::default(),
                 check: BoundsCheckPolicy::Checked,
+                len_source: axle_hir::HirLenSource::Unknown,
             }),
         )
     }
@@ -549,6 +550,7 @@ mod tests {
             idx: Box::new(i()),
             idx_signedness: axle_hir::IndexSignedness::default(),
             check: BoundsCheckPolicy::Checked,
+            len_source: axle_hir::HirLenSource::Unknown,
         };
         let mut e = node(
             static_arr_ty(),

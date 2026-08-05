@@ -14,7 +14,7 @@ use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir::{
     HirAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirNodeId, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirTypeDef,
+    HirStmt, HirStmtKind, HirType, HirTypeDef, Visibility,
 };
 use inkwell::context::Context;
 
@@ -131,6 +131,7 @@ fn add_cell_class(hir: &mut HirProgram) -> axle_hir::TypeId {
             name: "n".into(),
             ty: HirType::I32,
             span: Span::dummy(),
+            visibility: Visibility::Public,
         }],
         methods: vec![],
         type_params: vec![],

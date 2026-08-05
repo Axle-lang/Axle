@@ -11,10 +11,12 @@
 //! re-exported here so the historical
 //! `use axle_hir::program::HirFunction` paths keep working.
 
+mod accessor;
 mod alloc_strategy;
 mod analyses_run;
 mod binding;
 mod call_resolve;
+mod class_invariant;
 mod dispatch_tables;
 mod function;
 mod hierarchy;
@@ -23,11 +25,13 @@ mod invariants;
 mod queries;
 mod type_def;
 
+pub use accessor::HirAccessor;
 pub use alloc_strategy::{HirAllocStrategy, MallocRuntimeCheck};
 pub use analyses_run::AnalysesRun;
 pub use binding::{
     ContainerMove, HirLocal, HirParameter, ParamAbiAttrs, ParamRcConvention, SlotClass,
 };
+pub use class_invariant::{HirClassInvariant, HirFieldTerm};
 pub use dispatch_tables::{ImplSelfMethod, TraitBoxRow, TraitDefaultImpl, WhenMethod};
 pub use function::{
     FpMode, HirFunction, HirFunctionKind, HirLambda, InlineHint, IntrinsicLowering,
@@ -40,6 +44,7 @@ pub use type_def::{
 use crate::analysis::{LoopShapeInfo, PurityInfo, TerminationInfo};
 use crate::ids::{FunctionId, HirNodeId, LambdaId, StringId, TypeId};
 use axle_sema_kernel::interval::Interval;
+use axle_sema_kernel::relational::Dbc;
 
 /// Top-level HIR container. Every item is addressed by id;
 /// references are Copy-cheap indices.
@@ -256,6 +261,82 @@ pub struct HirProgram {
     /// proven. Rebuilt every compile; not serialised (mirrors
     /// [`Self::div_guard_safe`]).
     pub nonneg_values: std::collections::HashMap<HirNodeId, Interval>,
+
+    /// The `HirNodeId` of every call whose **conditional fault** the relational
+    /// engine discharged — a callee that faults (throws, returns null, traps)
+    /// only when a relational guard holds, at a site where that guard is proven
+    /// false.
+    ///
+    /// `recv.get(i) ?? d` and `recv.set(i, v)` are the instances that pay for
+    /// themselves today, but the mechanism is not about containers: any function
+    /// whose fault is predicated on a difference relation qualifies, and proving
+    /// `¬P` at the call kills the box, the poll and the bounds branch together.
+    ///
+    /// This is the bridge from the *dataflow* proof to `fault_lower`, whose
+    /// syntactic dominating-guard walk cannot see a bound established only in
+    /// the flow — a loop-carried invariant, a caller precondition. A node in this
+    /// set is treated exactly as a dominating guard would be, and the call is
+    /// retargeted to the happy path.
+    ///
+    /// `hir_analyses::relational` is the sole writer; an empty set (the default,
+    /// and what an un-run pass leaves) discharges nothing — **fail-closed**, so a
+    /// missing entry costs an optimisation and never a bound. Rebuilt every
+    /// compile; not serialised (mirrors [`Self::nonneg_values`]).
+    pub discharged_faults: std::collections::HashSet<HirNodeId>,
+
+    /// Per class, the field relations its own methods provably maintain — see
+    /// [`HirClassInvariant`]. What a container's internal `self.data[slot]` rests
+    /// on, and the most expensive thing the relational engine derives.
+    ///
+    /// `hir_analyses::relational::invariant` is the sole writer, and it publishes
+    /// only what its assume-guarantee fixpoint **verified**: an absent class
+    /// (the default, and what an un-run pass leaves) claims nothing, so a missing
+    /// entry costs an optimisation and never a bound. Unlike
+    /// [`HirFunction::accessor`] this survives monomorphisation — an edge names
+    /// field indices, and a generic class's instances share its field layout.
+    pub class_invariants: std::collections::HashMap<TypeId, Vec<HirClassInvariant>>,
+
+    /// Per call site (`HirNodeId`), what the caller proves about the **actuals**,
+    /// expressed over the callee's *formal interface* keys — the caller half of
+    /// the interprocedural summary exchange.
+    ///
+    /// The keys are the callee's canonical interface positions (κ0, each
+    /// parameter, its length, its size), so the store is self-describing and
+    /// portable between functions: it carries whatever difference relations hold
+    /// — `i < recv.length`, `off ≤ M`, `size < recv.size()` — and is never a fact
+    /// *about* any one of them. That generality is the point. An earlier
+    /// size-specific encoding (a per-argument-pair boolean "is this a size bound
+    /// on that receiver") could express one relation between one pair of
+    /// container-shaped parameters and nothing else; it was the wrong shape and
+    /// is not what this is.
+    ///
+    /// `hir_analyses::relational` is the sole writer. Rebuilt every compile; not
+    /// serialised.
+    pub call_interface_facts: std::collections::HashMap<HirNodeId, Dbc>,
+
+    /// Per function, the precondition it may **assume at entry**: the
+    /// [`axle_sema_kernel::relational::intersect`] of
+    /// [`Self::call_interface_facts`] over every one of its call sites — what
+    /// *every* caller guarantees, each at its loosest bound.
+    ///
+    /// Sound only under a closed world: an entry absent for a function whose
+    /// callers cannot all be enumerated (an indirect or trait-dispatched call
+    /// reaches it through a vtable, escaping the call-site scan) — the writer
+    /// fails closed by recording nothing there. An empty store assumes nothing.
+    ///
+    /// `hir_analyses::relational` is the sole writer. Rebuilt every compile; not
+    /// serialised.
+    pub fn_entry_facts: std::collections::HashMap<FunctionId, Dbc>,
+
+    /// Per function, its **postcondition**: the
+    /// [`axle_sema_kernel::relational::summarize`] of the state proven at its
+    /// exits, projected onto the same canonical interface keys, so a caller can
+    /// [`axle_sema_kernel::relational::instantiate_into`] it at any call site by
+    /// substituting actuals for formals.
+    ///
+    /// `hir_analyses::relational` is the sole writer. Rebuilt every compile; not
+    /// serialised.
+    pub fn_exit_summaries: std::collections::HashMap<FunctionId, Dbc>,
 
     /// Per `Call` expression (`HirNodeId`), the owned-local scope-exit
     /// cleanups that were active at that call point, in LIFO drop order.

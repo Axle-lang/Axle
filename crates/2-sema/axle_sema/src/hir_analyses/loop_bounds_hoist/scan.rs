@@ -46,7 +46,7 @@ pub(super) fn commit_hoist(
     }
     flip_guards(induction, &safe, body);
 
-    let mut prechecks: Vec<(ArrayKey, HirExpr)> = facts
+    let mut prechecks: Vec<(ArrayKey, Candidate)> = facts
         .indexed
         .into_iter()
         .filter(|(k, _)| safe.contains(k))
@@ -64,20 +64,38 @@ pub(super) fn commit_hoist(
     });
     prechecks
         .into_iter()
-        .map(|(_, mut receiver)| {
+        .map(|(_, candidate)| {
+            let Candidate {
+                mut receiver,
+                len_source,
+            } = candidate;
             let mut bound = bound.clone();
             refresh_subtree_ids(&mut receiver, ids);
             refresh_subtree_ids(&mut bound, ids);
-            HirBoundsPrecheck { receiver, bound }
+            HirBoundsPrecheck {
+                receiver,
+                bound,
+                len_source,
+            }
         })
         .collect()
+}
+
+/// A candidate array: a representative receiver expression for it, plus where
+/// that access read its length from. The length source travels with the
+/// receiver so the hoisted precheck reads the *same* source as the guard it
+/// subsumes — a precheck loading a header the guard would not have loaded reads
+/// whatever precedes the buffer.
+pub(super) struct Candidate {
+    pub(super) receiver: HirExpr,
+    pub(super) len_source: axle_hir::HirLenSource,
 }
 
 /// What a scan of a loop body found: arrays indexed by the induction
 /// variable (with a representative receiver), arrays whose length may have
 /// changed, locals declared in the body, and whether a user call is present.
 pub(super) struct BodyFacts {
-    pub(super) indexed: HashMap<ArrayKey, HirExpr>,
+    pub(super) indexed: HashMap<ArrayKey, Candidate>,
     pub(super) mutated: HashSet<ArrayKey>,
     pub(super) declared_in_body: HashSet<u32>,
     pub(super) has_call: bool,
@@ -134,20 +152,46 @@ struct BodyScan {
 
 impl BodyScan {
     /// Record `arr[idx]` as a candidate when `idx` is exactly the induction
-    /// variable, the receiver is a bare array place, and the guard is still
-    /// `Checked` (an already-elided access needs no precheck).
-    fn note_index(&mut self, receiver: &HirExpr, idx: &HirExpr, check: BoundsCheckPolicy) {
+    /// variable, the receiver is a bare array place, the guard is still
+    /// `Checked` (an already-elided access needs no precheck), and the access
+    /// names a length the precheck can read.
+    ///
+    /// The length-source gate is the precondition of the precheck's own
+    /// emission (`mem::index::stamped_array_len`), asserted where the candidate
+    /// is admitted instead of assumed. Without it the hoist's claim — that it
+    /// only ever moves an access whose length it could read — rests on a
+    /// *different* fact: [`super::keys::array_key`] refusing a non-`Array`
+    /// receiver type, which coincides with the receiver having a stamped length
+    /// only because lowering reads both off the same type at the same moment.
+    /// `check` does not separate them: `check_index_access` stamps the
+    /// conservative `Checked` on a receiver with no length at all, where it is
+    /// harmless precisely because codegen emits nothing for it. Two facts that
+    /// agree by coincidence are one retyping pass away from disagreeing, and
+    /// that disagreement is not a lost optimisation — it is a
+    /// `HOISTED_PRECHECK_LENGTH_UNSTAMPED` internal error, the compiler
+    /// refusing valid user code. Reading the stamp here makes the hoist's
+    /// premise its own.
+    fn note_index(
+        &mut self,
+        receiver: &HirExpr,
+        idx: &HirExpr,
+        check: BoundsCheckPolicy,
+        len_source: axle_hir::HirLenSource,
+    ) {
         if !matches!(check, BoundsCheckPolicy::Checked) {
+            return;
+        }
+        if matches!(len_source, axle_hir::HirLenSource::Unknown) {
             return;
         }
         if !matches!(&idx.kind, HirExprKind::Local(i) if *i == self.induction) {
             return;
         }
         if let Some(key) = array_key(receiver) {
-            self.facts
-                .indexed
-                .entry(key)
-                .or_insert_with(|| receiver.clone());
+            self.facts.indexed.entry(key).or_insert_with(|| Candidate {
+                receiver: receiver.clone(),
+                len_source,
+            });
         }
     }
 }
@@ -162,7 +206,7 @@ impl HirVisit for BodyScan {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
-            HirExprKind::Index(i) => self.note_index(&i.receiver, &i.idx, i.check),
+            HirExprKind::Index(i) => self.note_index(&i.receiver, &i.idx, i.check, i.len_source),
             // A call that runs user code can reach an array through an
             // alias and reallocate it. A pure builtin / SIMD op cannot
             // (it computes over values), so it is not counted — this is
@@ -211,8 +255,9 @@ impl HirVisit for BodyScan {
                 receiver,
                 idx,
                 check,
-                ..
-            } => self.note_index(receiver, idx, *check),
+                idx_signedness: _,
+                len_source,
+            } => self.note_index(receiver, idx, *check, *len_source),
             _ => {}
         }
         walk_hir_lvalue(self, lvalue);
@@ -339,6 +384,92 @@ mod tests {
         )
     }
 
+    /// A dynamic `i32[]` place — the receiver shape [`array_key`] accepts.
+    fn array_local(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: axle_hir::ArraySize::Dynamic,
+            },
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    /// A loop body of one statement: `arr[i]` read, guard `Checked`, with the
+    /// length source under test. `arr` is `Local(0)`, `i` is `Local(1)`.
+    fn body_indexing_by(len_source: axle_hir::HirLenSource) -> HirBlock {
+        let access = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Index(axle_hir::HirIndexExpr {
+                receiver: Box::new(array_local(0)),
+                idx: Box::new(local(1)),
+                idx_signedness: axle_hir::IndexSignedness::default(),
+                check: BoundsCheckPolicy::Checked,
+                len_source,
+            }),
+        );
+        HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(access), Span::dummy())],
+            Span::dummy(),
+        )
+    }
+
+    /// The nominal case: an access whose length codegen can read is a
+    /// precheck candidate.
+    #[test]
+    fn test_note_index_stamped_length_is_a_hoist_candidate() {
+        let facts = scan_body(
+            LocalId::new(1),
+            &body_indexing_by(axle_hir::HirLenSource::Header),
+        );
+        assert_eq!(facts.indexed.len(), 1);
+    }
+
+    /// The gate: an `Unknown` length source is refused even though every other
+    /// clause holds (array-typed receiver, `Checked` guard, index is exactly
+    /// the induction variable). Hoisting it would stamp a precheck codegen can
+    /// only answer with `HOISTED_PRECHECK_LENGTH_UNSTAMPED` — a compiler abort,
+    /// not a missed elision. Without the gate this collects a candidate.
+    #[test]
+    fn test_note_index_unstamped_length_is_not_a_hoist_candidate() {
+        let facts = scan_body(
+            LocalId::new(1),
+            &body_indexing_by(axle_hir::HirLenSource::Unknown),
+        );
+        assert!(facts.indexed.is_empty());
+    }
+
+    /// The same gate on the write path — an element store `arr[i] = v` reaches
+    /// [`BodyScan::note_index`] through `visit_lvalue`, and a precheck stamped
+    /// off it would fail codegen identically.
+    #[test]
+    fn test_note_index_unstamped_length_element_store_is_not_a_candidate() {
+        let store = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Assign(axle_hir::HirAssignExpr {
+                target: HirLValue::Index {
+                    receiver: Box::new(array_local(0)),
+                    idx: Box::new(local(1)),
+                    idx_signedness: axle_hir::IndexSignedness::default(),
+                    check: BoundsCheckPolicy::Checked,
+                    len_source: axle_hir::HirLenSource::Unknown,
+                },
+                value: Box::new(int(7)),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(store), Span::dummy())],
+            Span::dummy(),
+        );
+        assert!(scan_body(LocalId::new(1), &body).indexed.is_empty());
+    }
+
     #[test]
     fn builtin_calls_do_not_disqualify_the_loop() {
         assert!(!runs_user_code(&HirCallTarget::Builtin(BuiltinId::new(0))));
@@ -380,6 +511,7 @@ mod tests {
                 idx: Box::new(int(0)),
                 idx_signedness: Default::default(),
                 check: Default::default(),
+                len_source: axle_hir::HirLenSource::Unknown,
             }),
         );
         // Empty `mutated`: the element store is invisible to it, which is

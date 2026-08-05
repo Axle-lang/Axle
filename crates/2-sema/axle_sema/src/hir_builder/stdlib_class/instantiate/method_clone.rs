@@ -245,11 +245,7 @@ fn substitute_body_types(
             // move-in / co-own store (closing the put-overwrite / slot-reuse
             // leak) and mark a moved-in `string` source parameter consumed so
             // a later user read fires E0501. Same gate — never a rehash helper.
-            super::element_ownership::insert_reclaim_and_mark_moves(
-                new_fn,
-                ids,
-                owned_string_fields,
-            );
+            super::element_reclaim::insert_reclaim_and_mark_moves(new_fn, ids, owned_string_fields);
         }
         failures
     });

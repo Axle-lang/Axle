@@ -254,6 +254,7 @@ pub(crate) fn malloc(
             // Stamped by `alloc_routing` once the concrete element type is
             // known and the dtor set is built.
             zero_data: false,
+            supersedes: None,
         }),
     )
 }

@@ -194,7 +194,7 @@ impl HirVisitMut for AtomicityStamper<'_> {
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirNodeId, HirType};
+    use axle_hir::{HirBlock, HirNodeId, HirType, Visibility};
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -535,6 +535,7 @@ mod tests {
                 name: "child".into(),
                 ty: HirType::HeapShared(Box::new(HirType::User(node))),
                 span: sp(),
+                visibility: Visibility::Public,
             }],
             methods: Vec::new(),
             type_params: Vec::new(),
@@ -573,6 +574,7 @@ mod tests {
                 // Owned, not Shared — no refcount traffic.
                 ty: HirType::HeapOwned(Box::new(HirType::User(node))),
                 span: sp(),
+                visibility: Visibility::Public,
             }],
             methods: Vec::new(),
             type_params: Vec::new(),
@@ -609,6 +611,7 @@ mod tests {
                 name: "parent".into(),
                 ty: HirType::HeapWeak(Box::new(HirType::User(node))),
                 span: sp(),
+                visibility: Visibility::Public,
             }],
             methods: Vec::new(),
             type_params: Vec::new(),

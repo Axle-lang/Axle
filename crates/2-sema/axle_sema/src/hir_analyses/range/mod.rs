@@ -186,10 +186,17 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// parameter reads, returning the additional non-negativity marks its body
 /// proves. Skips the bodies [`run`] skips (async frame / carried generic body):
 /// an async frame is a coroutine machine whose parameter is the frame pointer,
-/// and a carried body already froze its decisions at stdlib-build time. Called
-/// by [`super::nonneg_params`] once the interprocedural seed of a fully-visible
-/// free function is known; the caller unions the marks into
-/// [`HirProgram::nonneg_values`].
+/// and a carried body already froze its decisions at stdlib-build time.
+///
+/// The carried-body half of that skip costs no elision: what a re-interpretation
+/// would prove on a stdlib generic — a masked index, a width-derived length —
+/// the lowering-time mask inference and the const-propagated widths already
+/// prove before this pass sees the body. So the skip keeps the frozen decisions
+/// frozen without giving anything up.
+///
+/// Called by [`crate::hir_analyses::nonneg_params`] once the interprocedural
+/// seed of a fully-visible free function is known; the caller unions the marks
+/// into [`HirProgram::nonneg_values`].
 pub(crate) fn interpret_with_param_seeds(
     f: &mut HirFunction,
     param_seeds: HashMap<ParamId, Interval>,
@@ -346,6 +353,7 @@ mod tests {
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::Signed,
                 check: BoundsCheckPolicy::Checked,
+                len_source: axle_hir::HirLenSource::Unknown,
             }),
         )
     }

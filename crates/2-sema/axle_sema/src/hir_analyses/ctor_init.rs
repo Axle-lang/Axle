@@ -199,6 +199,7 @@ fn mark_self_field_write(expr: &HirExpr, class: axle_hir::TypeId, written: &mut 
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
+    use axle_hir::Visibility;
     use axle_hir::{
         HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirFunctionKind,
         HirIfStmt, HirLValue, HirNodeId, HirParameter, HirStmt, HirStmtKind, HirType, ParamId,
@@ -300,6 +301,7 @@ mod tests {
                 name: format!("f{}", i),
                 ty: HirType::I32,
                 span: sp(),
+                visibility: Visibility::Public,
             })
             .collect();
         prog.add_type(HirTypeDef::Class {
@@ -555,6 +557,7 @@ mod tests {
                 name: "x".into(),
                 ty: HirType::I32,
                 span: sp(),
+                visibility: Visibility::Public,
             }],
             methods: vec![],
             type_params: vec![],
@@ -853,11 +856,13 @@ mod tests {
                     name: "a".into(),
                     ty: HirType::I32,
                     span: sp(),
+                    visibility: Visibility::Public,
                 },
                 HirField {
                     name: "b".into(),
                     ty: HirType::I32,
                     span: sp(),
+                    visibility: Visibility::Public,
                 },
             ],
             implements: vec![],
