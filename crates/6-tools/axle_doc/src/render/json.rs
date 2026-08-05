@@ -183,7 +183,12 @@ fn class_json(class: &Class, factory: Option<&FactoryCtor>) -> ClassJson {
             .map(field_json)
             .collect(),
         constructors,
-        methods: class.methods.iter().map(member_from_fn).collect(),
+        methods: class
+            .methods
+            .iter()
+            .filter(|f| is_published(f))
+            .map(member_from_fn)
+            .collect(),
     }
 }
 
@@ -193,7 +198,12 @@ fn trait_json(iface: &Trait) -> TraitJson {
         generics: iface.generics.clone(),
         header: iface.header.clone(),
         description: inline_md_html(&DocBlock::parse(&iface.doc).description),
-        methods: iface.methods.iter().map(member_from_fn).collect(),
+        methods: iface
+            .methods
+            .iter()
+            .filter(|f| is_published(f))
+            .map(member_from_fn)
+            .collect(),
     }
 }
 
@@ -203,6 +213,23 @@ fn field_json(field: &crate::extract::Field) -> FieldJson {
         ty: field.ty.clone(),
         description: inline_md_html(&DocBlock::parse(&field.doc).description),
     }
+}
+
+/// Whether a method belongs on the published surface.
+///
+/// Axle spells method privacy as a leading `__` — the same convention the
+/// compiler materialises into `HirFunction::visibility` at build time. Fields
+/// are already filtered on their declared [`Visibility`]; methods carry no
+/// modifier to read, so the name is the declaration.
+///
+/// Without this, a container's internals ship as public API: `__insertRaw`,
+/// `__rehashInto` and `__growTo` were rendered into the site's reference
+/// alongside `get` and `put`, inviting callers onto helpers whose preconditions
+/// only the class itself maintains.
+fn is_published(f: &Function) -> bool {
+    !SignatureParts::parse(&f.signature, f.native)
+        .name()
+        .starts_with("__")
 }
 
 fn member_from_fn(f: &Function) -> MemberJson {
@@ -381,5 +408,43 @@ mod tests {
             .as_array()
             .expect("instantiations");
         assert_eq!(instantiations, &["Box<i32>", "Box<string>"]);
+    }
+}
+
+#[cfg(test)]
+mod publish_tests {
+    use super::*;
+
+    fn method(sig: &str) -> Function {
+        Function {
+            doc: Vec::new(),
+            native: false,
+            signature: sig.to_string(),
+        }
+    }
+
+    #[test]
+    fn test_is_published_keeps_an_ordinary_method() {
+        assert!(is_published(&method("fn get(self, i : i32) : T")));
+    }
+
+    #[test]
+    fn test_is_published_drops_a_double_underscore_helper() {
+        // `__growTo` / `__insertRaw` / `__rehashInto` are container internals
+        // whose preconditions only the class maintains. Publishing them invites
+        // a caller to violate an invariant the class never advertised.
+        assert!(!is_published(&method(
+            "fn __growTo(mut self, n : i32) : void"
+        )));
+        assert!(!is_published(&method(
+            "fn __insertRaw(mut self, k : K) : void"
+        )));
+    }
+
+    #[test]
+    fn test_is_published_keeps_a_single_underscore_name() {
+        // Only the doubled prefix is the privacy convention; a single `_` is an
+        // ordinary identifier and must not be swept up with it.
+        assert!(is_published(&method("fn _tick(self) : void")));
     }
 }

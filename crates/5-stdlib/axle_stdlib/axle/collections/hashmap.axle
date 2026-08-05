@@ -59,10 +59,10 @@ class HashMap<K, V> {
      */
     constructor() {
         // 16 = GROUP_WIDTH, the initial slot capacity (one SIMD group).
-        let initialCap : i64 = 16;
+        const initialCap : i64 = 16;
         // META_MIRROR = GROUP_WIDTH trailing mirror bytes appended to
         // the meta array so a wrap-around SIMD load never overruns.
-        let metaMirror : i64 = 16;
+        const metaMirror : i64 = 16;
         // CTRL_EMPTY = 0x80 (-128 as i8): MSB-set sentinel for an
         // empty slot. Splatting it across a fresh meta array marks
         // every slot vacant.
@@ -98,7 +98,7 @@ class HashMap<K, V> {
     /** Reset every slot to empty and drop all entries and tombstones. */
     fn clear(mut self) : void {
         // META_MIRROR trailing mirror bytes; CTRL_EMPTY = 0x80 sentinel.
-        let metaMirror : i64 = 16;
+        const metaMirror : i64 = 16;
         let ctrlEmpty : i8 = -128 as i8;
 
         let metaLen : i64 = self.cap + metaMirror;
@@ -122,8 +122,8 @@ class HashMap<K, V> {
      */
     fn put(mut self, key : K, value : V) : void {
         // GROUP_WIDTH = 16-lane SIMD group; META_MIRROR matches it.
-        let groupWidth : i64 = 16;
-        let metaMirror : i64 = 16;
+        const groupWidth : i64 = 16;
+        const metaMirror : i64 = 16;
         // H2_MASK = 0x7F: low 7 bits of the hash become the h2 tag.
         let h2Mask : i64 = 0x7F;
         // CTRL_EMPTY = 0x80; its i32 form is -128 for the meta compare.
@@ -210,8 +210,8 @@ class HashMap<K, V> {
      */
     fn __insertRaw(mut self, key : K, value : V, h : i64) : void {
         // GROUP_WIDTH = 16; META_MIRROR = 16; H2_MASK = 0x7F.
-        let groupWidth : i64 = 16;
-        let metaMirror : i64 = 16;
+        const groupWidth : i64 = 16;
+        const metaMirror : i64 = 16;
         let h2Mask : i64 = 0x7F;
         // CTRL_EMPTY = 0x80 sentinel for an empty slot.
         let ctrlEmpty : i8 = -128 as i8;
@@ -252,7 +252,7 @@ class HashMap<K, V> {
      */
     fn __rehashInto(mut self, newCap : i64) : void {
         // META_MIRROR = GROUP_WIDTH trailing mirror bytes.
-        let metaMirror : i64 = 16;
+        const metaMirror : i64 = 16;
         // CTRL_EMPTY = 0x80 sentinel splatted across the fresh meta.
         let ctrlEmpty : i8 = -128 as i8;
 
@@ -303,7 +303,7 @@ class HashMap<K, V> {
      */
     fn containsKey(self, key : K) : bool {
         // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
-        let groupWidth : i64 = 16;
+        const groupWidth : i64 = 16;
         let h2Mask : i64 = 0x7F;
         let ctrlEmpty : i8 = -128 as i8;
 
@@ -346,7 +346,7 @@ class HashMap<K, V> {
      */
     fn get(self, key : K) : V | null {
         // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
-        let groupWidth : i64 = 16;
+        const groupWidth : i64 = 16;
         let h2Mask : i64 = 0x7F;
         let ctrlEmpty : i8 = -128 as i8;
 
@@ -394,7 +394,7 @@ class HashMap<K, V> {
      */
     fn getOrDefault(self, key : K, defaultValue : V) : V {
         // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
-        let groupWidth : i64 = 16;
+        const groupWidth : i64 = 16;
         let h2Mask : i64 = 0x7F;
         let ctrlEmpty : i8 = -128 as i8;
 
@@ -438,8 +438,8 @@ class HashMap<K, V> {
      */
     fn remove(mut self, key : K) : bool {
         // GROUP_WIDTH = 16; META_MIRROR = 16; H2_MASK = 0x7F.
-        let groupWidth : i64 = 16;
-        let metaMirror : i64 = 16;
+        const groupWidth : i64 = 16;
+        const metaMirror : i64 = 16;
         let h2Mask : i64 = 0x7F;
         // CTRL_EMPTY = 0x80 (probe terminator); CTRL_TOMBSTONE = 0xFE
         // (-2 as i8) marks a removed-but-walkable slot.
