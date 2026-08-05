@@ -39,6 +39,25 @@
 //!   ([`interval::Interval`]): the `[lo, hi]` lattice (join / meet / widening)
 //!   and the monotone integer-arithmetic transfer functions a range analysis
 //!   rides on top of the [`dataflow`] fixpoint. Pure algebra, no Axle type.
+//! - [`relational`] — the difference-bound domain
+//!   ([`relational::Dbc`]): sparse constraints `hi − lo ≤ c` over opaque keys
+//!   with a hop-capped transitive query ([`relational::query_diff`], and
+//!   [`relational::relax_from`] for a whole row at once), the
+//!   between-variables layer the per-value [`interval`] domain cannot
+//!   express. Beside it live the zone transfers that move a state along a
+//!   program (`tighten` / `forget_keys` / `eliminate_key` / `shifted_edges` /
+//!   `lower_edges` / `pin_pairs`), the interprocedural
+//!   summarize / rename / instantiate trio, and
+//!   [`relational::KeyIntern`] — the term → opaque-key table with a reserved
+//!   sentinel, a hard cap, and deterministic iteration.
+//! - [`bounds`] — the proof obligation an indexed access poses,
+//!   `0 ≤ index < bound` ([`bounds::Obligation`]), discharged
+//!   ([`bounds::discharge`], or [`bounds::verdict`] for the two halves apart)
+//!   from the [`interval`] and [`relational`] stores **together** over one
+//!   shared key space. Each half is decided by the same internal primitive — the
+//!   minimum of what the two stores say about `hi − lo` — so a term bounded
+//!   above by one and below by the other is bounded here, which neither domain
+//!   can conclude alone.
 //! - [`scope`] — the lexically-scoped shadowing key→value stack
 //!   ([`scope::ScopeStack`]): the frame-stack discipline (push/pop a
 //!   nested scope, inner bindings shadow outer, clear-across-all-frames on
@@ -49,6 +68,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod bounds;
 pub mod dataflow;
 pub mod graph;
 pub mod interval;
