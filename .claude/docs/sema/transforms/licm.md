@@ -135,7 +135,7 @@ All four loop kinds are covered:
   `Field` / `Index` receiver) — the search never crosses that boundary
   (see Candidacy), so a deeper invariant nested past it is not reached.
 - Invariant loads out of a body that writes memory (no alias analysis).
-- A `ForIn` loop.
+- A `for-in` loop (`HirStmtKind::ForOf` over a non-`Range` iterable).
 - A C-style `for` whose `init` declares no fresh local (`for (; cond; )`):
   with no known counter local, the header slots cannot be excluded soundly.
 - The loop condition, the `for-of` iterable, and the C-style `for`'s own

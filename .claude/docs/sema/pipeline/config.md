@@ -85,6 +85,11 @@ pub(crate) struct PipelineConfig {
     // Target CPU facts threaded to `auto_vectorize`. `None` on the paths
     // that never asked (tests, LSP) → falls back to the SIMD baseline.
     pub simd_capabilities: Option<axle_common::SimdCapabilities>,
+    // Whether `const_fold` propagates a provably-unwritten `let` the way it
+    // propagates a declared `const` — the two spellings mean the same thing
+    // and should compile to the same facts. Off for the editor, where an
+    // identifier replaced by its literal is one hover can no longer resolve.
+    pub const_propagate_let: bool,
 }
 ```
 
@@ -95,8 +100,8 @@ The opt level is not stored on the config; it is consumed by the
 | Preset | Description |
 |---|---|
 | `PipelineConfig::for_opt_level(0)` | Enables every shipped transform (`const_fold`, `peephole` + `abs_idiom` + `array_idioms`, `ctor_inline`, `escape_promote`, `inline_trivial`, `self_tail_call`, `safe_field_narrow`, `strength_reduce`, `licm`, `cse`, `dce`, `uninit_alloc`, `monotonic_break`, `auto_vectorize`, `slot_class`). `diagnostics = All`. Default for `axle build`. |
-| `PipelineConfig::for_opt_level(1..=3)` | Identical to `for_opt_level(0)` today; levels above 3 saturate to level 3. The HIR transform set is the same at every level; the LLVM-IR opt level is left to codegen. |
-| `PipelineConfig::for_lsp()` | Starts from `for_opt_level(0)` then disables the ten passes that rewrite or remove user expressions (below) and sets `diagnostics = ErrorsOnly`. |
+| `PipelineConfig::for_opt_level(n)`, any `n > 0` | Identical to `for_opt_level(0)`: every level resolves to the same preset (the `_` arm delegates to level 0, so there is no clamp and no distinct level-3 table). The HIR transform set is the same at every level; the LLVM-IR opt level is left to codegen. |
+| `PipelineConfig::for_lsp()` | Starts from `for_opt_level(0)` then disables the ten passes that rewrite or remove user expressions (below), clears `const_propagate_let`, and sets `diagnostics = ErrorsOnly`. |
 
 ## Why LSP disables some passes
 
@@ -119,6 +124,11 @@ user expressions break the `HirNodeId` → source-span mapping, so
 - `auto_vectorize` rewrites the loop into a SIMD main loop + scalar tail.
 - `safe_field_narrow` rewrites a `SafeField` access node into a plain
   `Field`; the LSP wants the source-shaped `?.` for hover / semantic tokens.
+
+Beside the ten, `for_lsp()` also clears `const_propagate_let`, so a `let`
+bound to a literal keeps its identifier in the HIR rather than being replaced
+by the value — the same reason as the ten above, applied to a fold that does
+not have its own toggle row.
 
 `diagnostics = ErrorsOnly` suppresses warning-class diagnostics that
 would clutter an editor's "problems" view during incremental edits.

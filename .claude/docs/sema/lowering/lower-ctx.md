@@ -26,7 +26,7 @@ Survives the whole sema run.
 | `strict_error_model: bool` | force the strict `!`/`?` error model on; OR-ed with `!is_stdlib_module` in the orchestrator, so user code is strict regardless |
 | `simd_capabilities: Option<SimdCapabilities>` | host SIMD features for `@vectorize` validation |
 | `node_ids: NodeIdAllocator` | the `HirNodeId` minter, exposed through the `axle_hir::NodeBuilder` impl — the same allocator type the post-lowering passes use, so both halves of sema share one fresh-id mechanism |
-| `type_param_scope: Vec<String>` | currently-visible generic type params; push/pop balanced via `with_type_param_scope` |
+| `type_param_scope: Vec<String>` | the generic type params in scope at this point in the walk; push/pop balanced via `with_type_param_scope` |
 | `generic_instances: HashMap<(TypeId, String), TypeId>` | memoization of generic class instantiations, keyed `(template, concrete-arg identity)` |
 | `free_fn_instances: HashMap<(FunctionId, String), FunctionId>` | generic free-function monomorphisation cache |
 | `class_param_bounds` / `trait_impl_self` | resolved bounds per generic-class param (E0601) / exact types a trait's `impl Self` table covers |

@@ -401,15 +401,22 @@ fn first_line(path : string) : string ! IOException {
     let fis : FileInputStream = new FileInputStream(path);
     defer { fis.close(); }
     let br : BufferedReader = new BufferedReader(fis);
+    defer { br.close(); }
     return br.readLine();
 }
 ```
 
-`fis.close()` runs on every exit path from the **enclosing
-function** — normal fall-through, early `return`, propagated
-`throw`. A `defer` written inside a nested block still fires at
-function exit, not at the inner block's end. Defers stack LIFO; if
-you have three of them, the last-registered fires first.
+Each `defer` runs on every exit path from the **enclosing function** —
+normal fall-through, early `return`, propagated `throw`. A `defer`
+written inside a nested block still fires at function exit, not at the
+inner block's end. Defers stack LIFO: `br.close()` was registered last,
+so it runs first, releasing the reader before the stream underneath it.
+
+Both resources need their own `defer`. `BufferedReader` and
+`FileInputStream` each satisfy `Closeable` independently, and wrapping
+one in the other does not transfer the obligation — omit the second and
+sema rejects the function with **E0511**, naming the binding it cannot
+see a `close()` for.
 
 ---
 
@@ -446,6 +453,9 @@ you have three of them, the last-registered fires first.
 ## See also
 
 - [Language tour](../language/tour.md) — surface syntax overview.
+- [Memory placement](../optimisations/memory-placement.md) — the
+  same model seen through the optimisation lens: why the heap is the
+  last resort, in the census of everything the compiler optimises.
 - [`Shared<T>` reference counting](./shared.md) — the one opt-in
   memory model.
 - [Conventions → When to use which storage tier](../language/conventions.md#when-to-use-which-storage-tier)

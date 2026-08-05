@@ -68,7 +68,8 @@ emission shape.
 **Enforcement**: watchdog `tools/watchdogs/check_no_kind_match_outside_dispatcher.sh`.
 Whitelist: `expr/dispatcher.rs`, `stmt/dispatcher.rs`,
 `assignment/mod.rs`, `concurrency/spawn.rs`, `mem/index/gep.rs`,
-`mem/index/receiver.rs`, `loops/range.rs`, `expr/args.rs` (the last is an
+`mem/index/receiver.rs`, `loops/range/compare.rs`, `expr/args.rs` (the last
+is an
 addressing unpacker:
 it resolves the backing-storage pointer of a static array argument).
 
@@ -164,7 +165,7 @@ at the site.
 **Why**: `{:?}` exposes the internal representation
 (`HeapOwned(User(TypeId(3)))`) instead of the source form (`Point*`).
 The diagnostic becomes unreadable.
-**✅**: `crates/2-sema/axle_sema/src/pretty.rs` `pretty_type`.
+**✅**: `crates/2-sema/axle_sema/src/pretty/mod.rs` `pretty_type`.
 **❌**: `format!("expected {:?}, found {:?}", expected.ty, found.ty)`.
 **Enforcement**: watchdog `tools/watchdogs/check_no_debug_format_in_diag.sh`.
 
@@ -361,8 +362,9 @@ compiler returns its errors as data.
 that makes the panic unreachable. No vague message.
 **Why**: the message documents why the case cannot happen; a hollow
 message (`"should work"`) is no better than `unwrap`.
-**✅**: `hir_passes/escape/collector.rs`
-`.expect("FunctionId u32 exceeds usize on this target")`.
+**✅**: `hir_passes/drop_insertion/walker_ops.rs`
+`.expect("a call with a live owned binding must be stamped")` — the message
+names the stamp that makes the `None` unreachable, so a reader can check it.
 **❌**: `.expect("ok")`.
 **Enforcement**: watchdog `tools/watchdogs/check_no_panic_family.sh` (flags an
 empty `.expect("")`); message quality is reviewed by `reviewer`.

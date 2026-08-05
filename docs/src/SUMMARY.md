@@ -30,6 +30,15 @@
 - [Annotations reference](./vectorisation/annotations.md)
 - [SIMD CPU dispatch](./vectorisation/simd-cpu-dispatch.md)
 
+# Optimisations
+
+- [Overview](./optimisations/README.md)
+- [Memory placement](./optimisations/memory-placement.md)
+- [Bounds-check elimination](./optimisations/bounds-checks.md)
+- [Arithmetic strength reduction](./optimisations/arithmetic.md)
+- [Inlining, tail calls, and whole-program merge](./optimisations/inlining-and-lto.md)
+- [What the compiler tells LLVM](./optimisations/llvm-attributes.md)
+
 # Concurrency
 
 - [Multithreading and async](./concurrency/multithreading.md)

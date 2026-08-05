@@ -59,7 +59,7 @@ The honesty above cuts both ways — these are real holes the model does
   the job of `Shared<T>`.
 - **Reference-cycle leaks** — `Shared<T>` is a *strong* refcount: a cycle
   whose every edge is strong never reaches zero and leaks, because the
-  compiler does not detect cycles. The tool to break one now exists —
+  compiler does not detect cycles. The tool to break one is
   `Weak<T>` (`shared.downgrade()` / `weak.upgrade()`, a non-owning
   reference that does not keep the payload alive); making one edge of the
   cycle `Weak<T>` lets the block be reclaimed when the strong owners drop

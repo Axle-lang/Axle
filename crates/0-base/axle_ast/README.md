@@ -26,13 +26,13 @@ pub trait VisitorMut { fn visit_*_mut(&mut self, node: &mut T); ... }
 
 | Dir / file     | Role                                                                                 |
 |----------------|--------------------------------------------------------------------------------------|
-| `program.rs`   | `Program` + top-level `Item`                                                         |
-| `declaration/` | `FunctionDecl`, `ClassDecl`, `TraitDecl`, `EnumDecl`, `StructDecl`, `ImportDecl` |
-| `expression/`  | `Expression` variants (literal, binary, call, member, lambda, ternary, …)            |
-| `statement.rs` | `Statement` variants (let, if, while, for, return, throw, try, synchronized, defer)  |
+| `program.rs`   | `Program` — the root, a `Vec<Declaration>` + its `Span`                              |
+| `declaration/` | `Declaration` + `DeclarationKind` — `FunctionDecl`, `VariableDecl`, `StructDecl`, `ClassDecl`, `TraitDecl`, `EnumDecl`, `TypeAliasDecl`, `UseDecl`, plus `Annotation` |
+| `expression/`  | `Expression` + `ExpressionKind` (literal, binary, call, member, lambda, ternary, …)  |
+| `statement.rs` | `Statement` + `StatementKind` (let, if, while, for, return, throw, try, synchronized, defer) |
 | `pattern.rs`   | `Pattern` variants for match arms                                                    |
 | `types.rs`     | `AxleType` — surface type syntax (pre-resolution)                                    |
-| `visitor/`     | `Visitor` + `VisitorMut` traits (default-impl walking)                               |
+| `visitor/`     | the `AstVisitor` trait + its `walk_declarations` / `walk_expressions` default walks  |
 
 ## Invariants
 

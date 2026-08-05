@@ -203,6 +203,13 @@ it has proven redundant, never adds or weakens one. An index it cannot
 bound keeps its guard and its `?? fallback` exactly as written — you lose
 the cost, never the safety.
 
+The interval analysis here bounds **each value on its own** (against
+constants). A second, complementary analysis reasons **between
+variables** — composing `i < n` and `n ≤ len` into `i < len`, and
+carrying such a bound across a function call and out of how a
+container was built. It removes the checks this per-value pass
+cannot; see [Bounds-check elimination](../optimisations/bounds-checks.md).
+
 ## `abs` idiom — absolute-value after modulo
 
 ```axle
@@ -383,6 +390,9 @@ shows up as pure SSA register traffic with no `alloca` in sight.
 
 - [Escape analysis and promotion](../memory/escape-and-promotion.md) — the
   other rewrite that moves allocations off the heap.
+- [Arithmetic strength reduction](../optimisations/arithmetic.md) —
+  the user-facing view of the division and peephole rewrites, in the
+  optimisations census.
 - [Inlining and tail calls](./inlining-and-tail-calls.md) — when
   the compiler stamps `alwaysinline` / `inlinehint` / `tail`.
 - [Compiler internals overview](./README.md) — index of all

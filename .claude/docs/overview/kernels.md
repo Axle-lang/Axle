@@ -31,7 +31,7 @@ contract.
 
 ## `axle_sema_kernel` — the semantic construction kernel
 
-Five modules, each a mechanism `axle_sema` would otherwise hand-roll per
+Seven modules, each a mechanism `axle_sema` would otherwise hand-roll per
 analysis.
 
 ### `pass` — the pass scheduler
@@ -55,7 +55,7 @@ table and is run by this scheduler.
 
 ### `dataflow` — the fixpoint engines
 
-Five language-agnostic loops, over bare `u32` / `usize` node ids and a
+Language-agnostic fixpoint loops over bare `u32` / `usize` node ids and a
 caller lattice:
 
 - **`grow_fixpoint(candidates, admits)`** — least fixpoint of a monotone
@@ -82,6 +82,17 @@ caller lattice:
   supplies the CFG shape, the entry in-state, the branch `meet`, and the
   per-node `transfer`; the kernel owns the solve. A monotone lattice of
   height `h` converges within `h + 1` rounds.
+- **`forward_dataflow_converged` / `forward_dataflow_widened`** — the same
+  solve with the convergence flag surfaced, and the variant that applies a
+  caller-supplied widening at loop headers so a lattice of unbounded height
+  still terminates.
+- **`refine_greatest_fixpoint` / `_batch`** — the dual direction: refine a
+  *candidate* set down to its largest self-consistent subset, dropping any
+  candidate whose own check fails under the others. Consumers: the relational
+  class-invariant verify and the positivity tier.
+- **`assume_verify_loop_invariants`** — guess-and-verify around a loop: assume
+  the candidate at the header, verify it at the back edge, drop what does not
+  survive. Consumer: the relational whole-program tier.
 
 ### `interval` — the integer interval abstract domain
 
@@ -159,6 +170,57 @@ Two submodules over the same predecessor-list representation:
   at single-procedure block counts, no Lengauer–Tarjan). It answers
   `idom` / `dominates` / `reachable` so a consumer can prove "block A
   always executes before block B".
+
+### `relational` — the difference-bound domain
+
+The between-variables layer `interval` cannot express. `Dbc` is a sparse set of
+constraints `hi − lo ≤ c` over opaque `u32` keys — the standard zone
+half-encoding, stored as a `MapLattice<DiffKey, MaxBound>` so the canonical-⊤
+discipline and the deterministic iteration come from the lattice rather than
+from new code. A **weaker** bound is **higher**, so a merge takes the max (only
+what both paths prove survives) and a loosening bound widens straight to ⊤.
+
+The transitive closure is deliberately **not** maintained — a dense zone costs
+`O(V³)` per merge and densifies. Only the seeded edges are stored, and the
+composed bound is computed lazily by a hop-capped Bellman–Ford: `query_diff` for
+one pair, `relax_from` for a whole row at once (the distinction is compile time,
+not precision — a `K × K` closure pair-by-pair costs a factor `K` more). Each
+round reads the *previous* round's distances, so after `k` rounds the answer is
+exactly the tightest bound over walks of ≤ `k` edges; relaxing in place would
+make the result depend on how the caller numbered its keys.
+
+Beside it: the zone transfers that move a state along a program (`tighten`,
+`forget_keys`, `eliminate_key`, `shifted_edges`, `lower_edges`, `pin_pairs`,
+`scale_bound`), the interprocedural `summarize` / `rename` / `instantiate` trio,
+and `KeyIntern` — the term → key table with a reserved sentinel, a hard cap and
+deterministic iteration.
+
+### `bounds` — the access obligation, discharged from both stores
+
+An indexed access poses one question — **is `0 ≤ index < bound`?** — and it is
+stated here once rather than five times, in the vocabulary of each analysis
+that asks it. The cost of five statements is not the duplication but the
+failure to compose: an access whose *upper* half is relational and whose
+*lower* half is a plain per-value fact would be proven by neither, and that is
+the shape of every hot loop over a container.
+
+`Obligation` states it once (`0 ≤ base + shift + off < bound`) and `discharge`
+answers it from the `interval` **and** `relational` stores together, over one
+shared key space. Both halves reduce to a single primitive, `diff_ub(hi, lo)` —
+the tightest bound on `hi − lo`, the *minimum* of what the two stores say — so a
+term ceilinged by one and floored by the other is bounded here.
+
+Two consequences fall out rather than being coded. Key `SENTINEL_KEY` is the
+constant zero, so `Bound::Const(n)` needs no separate machinery (`x − κ0` **is**
+`x`), and a three-term index — a fact the domain cannot *store* — is still
+answered by splitting the sum through κ0. And a caller's non-negativity proof
+stops being a boolean consulted beside the query: it is carried as the ordinary
+interval `[0, +∞)` and composes with everything else.
+
+`false` means *unproven*, never *violated* — the caller keeps its check.
+Unproven dominates every sum, so a tight bound on one addend can never cancel an
+unknown on another. `verdict` reports the two halves apart, because they fail
+for opposite reasons and want opposite fixes.
 
 ---
 

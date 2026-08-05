@@ -127,7 +127,7 @@ Sema **rejects** `try (resource) { … }` with **E0703**
 `TryResources` node reaching codegen is a sema↔codegen drift, surfaced as
 a typed `internal_err(msg::TRY_RESOURCES_LEAKED_PAST_SEMA)` at
 `stmt/dispatcher.rs`, never `CodegenError::Unsupported`. Deterministic
-cleanup is written with plain `try` + `defer` today.
+cleanup is written with plain `try` + `defer`.
 
 ## Cleanup ordering at function exit
 

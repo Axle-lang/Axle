@@ -42,7 +42,7 @@ A binding is **branch-aware** : it can be `Consumed` on one path and readable on
 
 The catch-all is a `debug_assert`-guarded `LiveBorrow` : the only construction-reachable readable-but-distinct pair is `(LiveOwned, LiveBorrow)`, so in release a stray corruption surfaces as E0504 on the next consume rather than an internal panic.
 
-## Codes the walker emits today
+## Codes the walker emits
 
 | Code | Trigger |
 |---|---|
@@ -52,7 +52,7 @@ The catch-all is a `debug_assert`-guarded `LiveBorrow` : the only construction-r
 | E0506 | Use after free — read through a binding after `free(x)` dropped it |
 | E0508 | Refcount imbalance — `__retain(x)` calls outnumber `__release(x)` (or vice versa) on a binding |
 
-**Reserved in the same range, never minted today**: E0502, E0503, E0507. The slots are kept open for lattice expansions gated on the loop-fixpoint refinement. The authoritative source is `axle_sema::error::code::ErrorCode` (mirrored in [`../../errors/catalogue.md`](../../errors/catalogue.md)).
+**Reserved in the same range, never minted**: E0502, E0503, E0507. The slots are kept open for lattice expansions gated on the loop-fixpoint refinement. The authoritative source is `axle_sema::error::code::ErrorCode` (mirrored in [`../../errors/catalogue.md`](../../errors/catalogue.md)).
 
 ## `defer` semantics
 

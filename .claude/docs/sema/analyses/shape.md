@@ -1,6 +1,6 @@
-# Shape analyses — arena_usage + ctor_init + loop_shape + main_signature
+# Shape analyses — arena_usage + ctor_init + loop_shape + main_signature + template_body
 
-Four grouped analyses producing structural facts about a function.
+Five grouped analyses producing structural facts about a function.
 
 ## `arena_usage.rs`
 
@@ -49,7 +49,7 @@ Walks every `for-of` body and stamps a single bool:
 target is this loop, traversing nested `if` / `try` but
 **not** nested loops). Stored on `HirForOfStmt.has_outer_continue`.
 
-Codegen consumes the flag in `loops/range.rs`:
+Codegen consumes the flag in `loops/range/compare.rs`:
 - `has_outer_continue = true`  → emit a dedicated `update_bb` so the
   increment is reachable from a `continue`.
 - `has_outer_continue = false` → fold the increment into the body's

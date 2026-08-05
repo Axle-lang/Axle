@@ -33,7 +33,7 @@ it**: see the nesting contract below.
 ## Hot path: `reset_to_mark`
 
 `axle_arena_reset_to_mark(mark)` rewinds the thread's arena to a
-previously captured position in O(chunks-since-mark), without touching
+captured position in O(chunks-since-mark), without touching
 system malloc. Chunks taken after the mark return to the freelist; the
 memory stays live and is ready for reuse on the next bump. Everything
 allocated *before* the mark is untouched.
@@ -224,7 +224,7 @@ This is **not** a roadmap item to fix — running per-object dtors would defeat 
   detects the flow and either rejects the cross-thread arena
   reference or (planned) auto-promotes.
 
-Nested `arena { … }` user-block syntax is not yet exposed; per-loop
+Nested `arena { … }` user-block syntax is not exposed; per-loop
 scoping covers the dominant per-iteration allocation pattern.
 
 ## Chunk layout

@@ -1762,31 +1762,16 @@ was folded from is retired) :
   vectorisation unlock.
 - **Refcount inc/dec elision** (§C.1). Drop the pair when a local
   is provably unique-owned (no aliasing read). Gain : +2–5%.
-- **Bounds-check elimination** (§D.2). Range-analyse the index ;
-  drop the runtime check when proven in-range. Gain : +2–5%.
-  - **Landed so far.** Static `T[N]`: provable indices `Elided`,
-    else the const-`N` guard (`mem/index/gep.rs`). Dynamic `T[]` /
-    `malloc<T>(n)`: a runtime guard reads the `length` from the
-    `[ capacity | length ]` header at `ptr - 8` (with
-    `!invariant.load` so it hoists out of loops). Const-count
-    buffers (`static_buf_count`) guard against the compile-time `N`
-    (LLVM-elidable). Constant AND-mask indices (`arr[i & 7]`) prove
-    `[0, 8)` via `bounds::infer` regardless of `i`.
-  - **Open: auto-elide the SwissTable hot loop.** The pure-Axle
-    `HashMap` indexes `keys[h & self.mask]` where `self.mask` is a
-    **runtime field** and `len(keys)` is a **runtime header value**;
-    eliding the guard needs to prove `self.mask < len(self.keys)`,
-    i.e. learn and maintain the cross-method **class invariant**
-    `mask == cap - 1 ∧ len(keys) == cap` (established in the ctor /
-    `rehashInto`, consumed in `get` / `put`). This requires
-    symbolic/relational ranges (bounds carry a symbolic upper bound,
-    not just a constant) **plus** class-invariant inference with
-    mutation tracking (every reassignment of `cap`/`mask`/`keys`
-    must preserve the relation, or elision is unsound → silent UB).
-    Staged, soundness-critical, larger than the rest of this series;
-    until it lands the SwissTable keeps the correct hoisted guard.
-    The SIMD meta loads are already `Elided` (intentionally
-    unchecked) and unaffected.
+- **Bounds-check elimination** (§D.2). The static / dynamic / const-mask
+  tiers and the `hir_analyses::relational` engine (difference-bound domain +
+  class-invariant + interprocedural `cap ≥ 1`) are documented in
+  [`../docs/sema/analyses/relational.md`](../docs/sema/analyses/relational.md),
+  together with §9 "Measured limits" — the sweeps that settle which next steps
+  are *not* worth taking (the composition is not the gap; `loop_bounds_hoist` is
+  gated by the call rather than the receiver type; an alias oracle does not pay
+  for its risk against today's consumers; and the allocation relationships the
+  HIR does not carry, with the reason each stays that way). Nothing open here.
+
 #### 6.5 Codegen emission shape
 
 Source (folded) : sprint-01 codegen emission audit.
@@ -2842,7 +2827,6 @@ blocks are pruned. Each line is `severity · file:construct · why deferred`.
 - 🟡 S3 (@tests) · `codegen/ctx/cache_api.rs` S3-002 — the cache-invalidation surface has no unit tests; they need a positioned-builder `ProgramCodegen` harness that does not exist in scope, so authoring blind risks a non-compiling test module. Deferred to a harness pass.
 - 🟢 S3 (optional/CONV-011) · `codegen/ctx/program_codegen.rs` S3-004 — extract the 3-pass `compile` driver + `should_skip_body_emission` to `ctx/compile.rs` as `compile::run(cg, hir)` (transformation-over-carrier reads as a free function). Not a hard violation — judgment; deferred.
 - 🟠 S2 (leak, @concurrency/@architect) · `codegen/concurrency/thunk.rs` `emit_ctor_alloc_call` F-01 — a `spawn new Class()` whose ctor throws leaks the libc-malloc'd `self_ptr`. The result is `HeapOwned(User(id))`, which routes through `widen_value_to_i64` (`build_ptr_to_int`) with **no** exception poll — not the composite `throw_bb` guard the audit first described. A correct fix gates a `symbol::FREE` on `axle_has_exception()` right after the ctor call inside `emit_ctor_alloc_call` (skipping `stamp_tag`): a CFG-diamond change with S1 double-free risk that needs the integration corpus to validate. Deferred.
-- 🟡 S3 (known BUG) · sema `alloc_routing` F6 — `malloc<T>(n)` dynamic-count `count * sizeof` i64 multiply is unchecked; needs an `axle_runtime` checked-size helper (mirrors the "heap-array dynamic-count overflow" issue).
 - 🟡 S2 (contractual) · sema `assignability` F1 — implicit integer narrowing is accepted while `float→int` is rejected (asymmetry); a documented-contract semantic decision to confirm.
 - 🟠 S2 · sema `hir_passes` — `array_idioms` alias map misses sub-expression reassignments (potential memcpy-overlap); LICM/CSE/strength-reduce assume non-trapping integer arithmetic; TRE lets owned-heap body locals ride on `drop_insertion` placement — all à confirmer with repro samples.
 - 🔴 S1 (à confirmer) · sema `drop_insertion` (`peel_to_local`) F1 — a single-owner backing initialised by field/index projection (`let b = obj.buf`) is not recognised as an alias → potential double-free; needs a compile_pass/integration repro to decide reachability.
@@ -2877,4 +2861,3 @@ blocks are pruned. Each line is `severity · file:construct · why deferred`.
 - 🟡 S3 · sema `hir_passes/drop_insertion` (drop audit F8) — a possessing binding declared inside a value-block in a **for-init** (`for (let n = match k {…}; …; …)`) is never passed to `rewrite_value_blocks` (the `ForLoop` arm is a no-op there, and the manual init routing goes straight to `handle_stmt`), so its cleanup is not inserted → rare leak (memory-safe; symmetric with the documented `Synchronized.lock`/`ForOf.iterable` omissions). Fix = rewrite the value-blocks of `s.init` in the `ForLoop` arm of `handle_stmt`, or fold it into the documented omission strategy.
 - 🟢 S4 · sema `hir_passes/escape/collector.rs`/`arena/escape.rs` (escape audit S3-03) — `visit_block` marks the queue-expression of *every* nested block as escaping, not just a function-body tail (conservative, sound; costs perf — an alloc that could be stack/arena stays heap when it is an inner `{ … }` tail). Refine only under a measured bench (→ @perf); needs threading an `is_fn_body_tail` bit.
 - 🟢 S4 · sema `hir_builder/synth_dtor` (ctor/dtor audit S2-001) — an explicit `drop()` owns all its cleanup (the synthesiser appends no per-field free to an explicit dtor, doc realigned). A heap field a user forgets to release in an explicit `drop()` therefore leaks with no diagnostic; an optional warning/E0xxx ("owned heap field not released in explicit `drop()`") needs a code allocation + diagnostics design — @diagnostics.
-- 🟢 S3 · sema hashmap bounds — the real remaining probe tax is the `meta` mirror, NOT the masked index (explored, prototype reverted). A relational masked-index recogniser (`rel_buffer_len` proving `header_len(self.buf) == self.mask + 1`, then eliding `self.buf[x & self.mask]`) was prototyped and shown **sound** — but **reverted as redundant**: on the stdlib HashMap the keys/values probe is ALREADY elided at *lowering* by `hir_builder/bounds/infer.rs` (mask-aware `a & C` range inference + `BoundsScope`), so toggling the analysis leaves the IR byte-identical (keys 6 Elided/1 Checked, values 4/1 — with or without it). Its only net value is user-authored SwissTables (a niche), not worth duplicating the lowering-time inference. **Where the remaining 13 `hashmap_int` -O0 traps actually are**: (a) ~10× on `self.meta[slot]` / `self.meta[slot + self.cap]` — `meta` is `i8[cap+16]` (control + 16-byte mirror), a **different** length relation (`header == cap + 16`, mirror write at offset `slot + cap`), so the mask invariant does not cover it; (b) the put-insert `claimedSlot` path (`slot = claimedSlot`, not `& mask`) stays Checked (correct). The next real perf lever is therefore a **mirror-offset recogniser** — `buf[(x & mask) + cap]` in an `i8[cap + META_MIRROR]`, a distinct relation from the plain mask — plus the **capacity-guard path** for `ArrayList` get/set (`len ≤ cap`, needs guard-narrowing). One safe standalone win from the exploration, **not yet re-applied**: dropping the `carried_body` skip in `range::run` (bounds-stamping is read-only, sound on frozen stdlib generics) took hashmap_int -O0 traps 19→13 by letting the value-range interval pass reach carried bodies — a one-line change worth re-landing.

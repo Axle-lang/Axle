@@ -34,7 +34,7 @@ The matching is intentionally narrow: top-level `local[idx] = expr` inside the c
 - If the type has a destructor (the `drop()` member), it compiles to `ClassName::__dtor(self)` (mangled by `axle_hir::naming::dtor_of`). Auto-invoked before `free` at scope exit (drop elaboration partial — see [`../README.md`](../README.md) §"Known incomplete paths").
 - Otherwise, plain `libc::free(ptr)`.
 - For dynamic arrays (`malloc<T>(n)`), the auto-emitted `free(arr)` is shallow for POD element types ; for `Shared<U>` / dtor-bearing element types `hir_passes::drop_insertion` emits a per-slot cleanup walk before the `free`. The element-type safety matrix lives in [`dynamic-arrays.md`](dynamic-arrays.md).
-- `axle_runtime` also exposes `__axle_runtime_huge_free`; codegen wiring (allocator-origin tracking) is tracked in [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md).
+- Every dynamic-array buffer is released through the one tier-correct emitter `alloc::tier_resolver::emit_buffer_free`, which reads the sema-stamped `free_size`: `Some(n)` → `__axle_runtime_huge_free(base, n)`, `None` → `libc::free(base)`. A deallocator mismatch is impossible by construction — see [`huge-alloc.md`](huge-alloc.md) §"Free path".
 
 ## See also
 

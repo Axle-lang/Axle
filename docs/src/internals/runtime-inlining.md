@@ -95,6 +95,8 @@ your module, optimized together with your code.
 
 ## See also
 
+- [Inlining, tail calls, and whole-program merge](../optimisations/inlining-and-lto.md)
+  — the user-facing view of this merge, in the optimisations census.
 - [Refcount and transitions](../memory/refcount-and-transitions.md) —
   the atomic-vs-plain reference count these leaves sit alongside.
 - [Memory model](../memory/memory.md) — where the arena and `Shared<T>`

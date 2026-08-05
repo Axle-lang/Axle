@@ -193,7 +193,7 @@ The thrown object is `libc::malloc`'d at the `throw` site and has exactly one
 owner: the `catch` clause that binds it. On a handler's **normal-completion**
 edge (`dispatch.rs::emit_catch_handlers`) codegen emits
 `axle_exception_free(e)` — the single free the exception model had been
-missing (every `throw` previously leaked its object, caught or not). The free
+missing (without it every `throw` leaks its object, caught or not). The free
 is gated on two facts, both read off the HIR (CONV-001):
 
 - `HirCatchClause::binding_owned` — stamped by `hir_builder`'s try/catch

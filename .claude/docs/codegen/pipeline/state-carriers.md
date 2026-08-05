@@ -102,7 +102,15 @@ HIR:
   `hir_analyses::index_signedness`); read off the index node, never
   mirrored onto the local or into `EmitState`.
 - static buffer count → `HirLocal::static_buf_count`
-  (stamped at lowering by sema's `stmt::var_decl`).
+  (stamped at lowering by sema's `stmt::var_decl`). Read for the *GEP shape*
+  decision — the typed `[N x T] [0, i]` instead of the flat `T [i]`.
+- bounds-guard length source → the per-node `len_source` on
+  `HirIndexExpr` / `HirLValue::Index` / `HirArrayLen` / `HirBoundsPrecheck`
+  (written at lowering, completed by `hir_analyses::len_source` from the
+  declaring local's `static_buf_count`). Codegen matches the enum for the
+  guard's bound and never re-inspects `receiver.ty` to pick a length; the
+  receiver type is still read, separately, to choose the GEP's addressing
+  shape — a different question.
 - storage class → `HirLocal::slot_class`
   (stamped by sema's `hir_passes::slot_class`).
 - FFI-string ownership → `HirLocal::owns_ffi_string`

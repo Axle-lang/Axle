@@ -1,7 +1,7 @@
 # `AbiResolver` — internal role → FFI symbol
 
 `crates/3-codegen/axle_codegen/src/abi_resolver.rs::AbiResolver` — resolves
-**internal roles** (`StringConcat`, `SpawnTask`, …) to concrete FFI
+**internal roles** (`StringConcat`, `ArrayIndexGet`, …) to concrete FFI
 symbols via `StdlibMetadata`.
 
 ## The need

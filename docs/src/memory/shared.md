@@ -325,7 +325,7 @@ fn build_cache() : Shared<Cache> {
 
 fn main() : i32 {
     let cache = build_cache();      // still refcount = 1
-    use(cache);
+    report(cache);
     return 0;
 }                                    // dec → 0 → drop
 ```

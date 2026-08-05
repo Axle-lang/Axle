@@ -61,6 +61,6 @@ Hand-typed mangling patterns (a literal `"::__ctor"`, an inline `format!("{}::�
 
 ## See also
 
-- [`type-mapping.md`](type-mapping.md) — how User types are declared (Pass 0)
+- [`type-mapping.md`](type-mapping.md) — how User types are declared (Pass 1)
 - [`labels.md`](labels.md) — another centralised constant family
 - [`../runtime-interface/ffi-resolver.md`](../runtime-interface/ffi-resolver.md) — runtime symbol resolution

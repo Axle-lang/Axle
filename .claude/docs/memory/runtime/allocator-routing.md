@@ -9,7 +9,7 @@ transcribes.
 ```rust
 // crates/0-base/axle_hir/src/expr/...
 HirExprKind::StackAlloc(_)   // entry-block alloca
-HirExprKind::ArenaAlloc(_)   // axle_arena_allocate
+HirExprKind::ArenaAlloc(_)   // inlined bump; axle_arena_alloc_slow on exhaustion
 HirExprKind::SharedAlloc(_)  // axle_shared_alloc (refcount header)
 HirExprKind::HeapAlloc(_)    // malloc / huge_alloc
 ```
@@ -60,7 +60,7 @@ described below.
 | HIR variant | Lowering site | Runtime symbol |
 |---|---|---|
 | `StackAlloc` | `alloc/stack.rs` | `alloca` in entry block + `@llvm.lifetime.{start,end}` |
-| `ArenaAlloc` | `alloc/arena_inline.rs` | inlined fast-path against `@axle_arena_cursor` / `@axle_arena_chunk_*`, slow-path `axle_arena_allocate` |
+| `ArenaAlloc` | `alloc/arena_alloc.rs` (the globals plus mark / reset live in the sibling `alloc/arena_inline.rs`) | inlined fast-path against `@axle_arena_cursor` / `@axle_arena_chunk_*`, slow-path `axle_arena_alloc_slow(size, &cursor, &base, &end, &chunks_len, &bigs_len)` — the last two are written back with the live counts so the inlined mark / reset read them without a call |
 | `SharedAlloc` | `alloc/heap.rs` (`lower_alloc(AllocKind::Shared)` → `emit_shared_alloc`) | `axle_shared_alloc` (returns payload ptr; 16 B header is runtime-internal) |
 | `HeapAlloc` | `alloc/heap.rs` | `malloc` (single-object class); large array allocations route to `__axle_runtime_huge_alloc` via the stamped `HirAllocStrategy` — see §"Array allocation strategy" |
 
@@ -104,7 +104,8 @@ inline fast-path:
        store cursor + size → @axle_arena_cursor
        return @axle_arena_chunk_base + cursor
    else:
-       tail-call axle_arena_allocate(size)   ; slow path
+       call axle_arena_alloc_slow(size, &cursor, &base, &end,
+                                  &chunks_len, &bigs_len)   ; slow path
 ```
 
 Reset is implicit at the enclosing function's return — see
