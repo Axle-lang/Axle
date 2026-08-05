@@ -22,18 +22,17 @@ use std::collections::HashSet;
 /// Every local the function **writes**, by any means — the complement of the set
 /// a `let` binding may be propagated from.
 ///
-/// Written is exactly the four forms an lvalue-bearing node takes plus the
-/// address-of escape, which is the same enumeration
-/// `hir_analyses::relational::extract::collect_writes` relies on for its kill
-/// sets. It rides [`HirVisit`], so descent into every statement and
-/// sub-expression is the visitor's and cannot silently stop covering part of a
-/// body; the `HirLValue` match is exhaustive, so a new place kind breaks this
-/// build rather than quietly reading as "not a write".
+/// Which expressions write is [`HirExprKind::write`]'s answer, not this
+/// module's: that match is exhaustive over the expression kinds, so a new one
+/// carrying a place breaks the build instead of reading here as "not a write".
+/// The `HirLValue` match below is exhaustive for the same reason. Descent is
+/// [`HirVisit`]'s, so it cannot silently stop covering part of a body either —
+/// three exhaustiveness obligations, none of them restated as a wildcard.
 ///
 /// **Direction of conservatism.** Over-reporting a write only declines a fold.
 /// *Under*-reporting one substitutes a literal for a value that changes — a
 /// wrong constant, which downstream becomes a wrong bounds proof and then an
-/// out-of-bounds access. Every unclassified shape therefore counts as a write.
+/// out-of-bounds access. That is the asymmetry the exhaustiveness protects.
 ///
 /// A binder other than a `VariableDecl` — a `for-of` induction variable, a
 /// `catch` binding — cannot collide with a recorded local, because those
@@ -59,17 +58,15 @@ pub(crate) fn written_locals(body: &axle_hir::HirBlock) -> HashSet<u32> {
     }
     impl axle_hir::visitor::HirVisit for Scan {
         fn visit_expr(&mut self, e: &HirExpr) {
-            match &e.kind {
-                HirExprKind::Assign(a) => self.note(&a.target),
-                HirExprKind::Compound(c) => self.note(&c.target),
-                HirExprKind::IncDec(d) => self.note(&d.target),
+            match e.kind.write() {
+                Some(axle_hir::ExprWrite::Place(lv)) => self.note(lv),
                 // `&x` hands the address out; anything may write through it.
-                HirExprKind::AddrOf(inner) => {
+                Some(axle_hir::ExprWrite::AddrOf(inner)) => {
                     if let HirExprKind::Local(id) = &inner.kind {
                         self.0.insert(id.0);
                     }
                 }
-                _ => {}
+                None => {}
             }
             axle_hir::visitor::walk_hir_expr(self, e);
         }

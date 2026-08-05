@@ -132,10 +132,21 @@ The re-binding question is answered by the shared
 `hir_shared::local_writes::written_locals` scan — the same one `const_fold`
 consults before propagating an immutable `let` like the constant it means. Both
 readers fail identically (a value substituted, or a length assumed, that the
-running program does not hold), so the scan lives in one place, rides `HirVisit`
-so descent cannot silently stop covering part of a body, and counts every
-unclassified shape as a write. Apart from that downgrade the stamp only ever
-moves towards a constant, so an un-run pass costs precision, never a guard.
+running program does not hold), so the scan lives in one place and rides
+`HirVisit`, whose descent cannot silently stop covering part of a body.
+
+*Which* expressions write is not the scan's own list: it reads
+`HirExprKind::write` (`axle_hir::expr::writes`), a match that names every
+variant with no wildcard arm. The enumeration sits there — rather than being
+restated by each consumer — because the failure it guards against is invisible
+at the point it happens: a per-caller `_ => None` reads as "writes nothing" and
+is believed, so a new expression kind carrying a place would silently un-guard
+whatever rested on the binding. In the shared form, adding that variant stops
+the build instead. The relational engine's kill sets
+(`relational::extract::collect_writes`) ride the same answer.
+
+Apart from that downgrade the stamp only ever moves towards a constant, so an
+un-run pass costs precision, never a guard.
 
 The point is what codegen then does *not* do. Deriving the guard's length in
 `compute_index_gep` takes a four-branch if-chain over `receiver.ty.peel_array()`,

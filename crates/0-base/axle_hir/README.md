@@ -51,7 +51,7 @@ The HIR model, one module per domain:
 | Module              | Role                                                                                        |
 |---------------------|---------------------------------------------------------------------------------------------|
 | `program/`          | `HirProgram` container + `HirFunction`, `HirParameter`, `HirLocal`, `HirField`, `HirTypeDef` |
-| `expr/`             | `HirExpr`, `HirExprKind` and its per-family sub-enums, `HirLValue`, `HirCallTarget`, the stamped-fact enums in `signedness.rs` |
+| `expr/`             | `HirExpr`, `HirExprKind` and its per-family sub-enums, `HirLValue`, `HirCallTarget`, the stamped-fact enums in `signedness.rs`, and `writes.rs` — the exhaustive "what does this expression write" classification every fixed-binding analysis reads |
 | `stmt/`             | `HirStmt`, `HirStmtKind`, `HirBlock`, `HirCatchClause`, `HirResourceDecl`                    |
 | `ty/`               | `HirType` — fully-resolved types (no surface syntax) — plus `ArraySize`, `FunctionSig`, and the `classify` / `peel` / `tier` predicates |
 | `pattern.rs`        | Resolved match patterns                                                                      |

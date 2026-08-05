@@ -76,7 +76,7 @@ pub use tables::{builtin_properties, builtins, primitive_methods};
 pub use build::{refresh_stmt_ids, refresh_subtree_ids, HirTypeIdRewrite, NodeBuilder};
 pub use expr::{
     AwaitRuntime, BoundsCheckPolicy, CallEffect, Capture, CaptureMode, CaptureSource,
-    ClosureEnvLayout, CompoundOp, ControlFlowRef, EnvTier, ExprFamily, HirAllocation,
+    ClosureEnvLayout, CompoundOp, ControlFlowRef, EnvTier, ExprFamily, ExprWrite, HirAllocation,
     HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait,
     HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure,
     HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirExprKind,

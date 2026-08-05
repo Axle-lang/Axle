@@ -371,20 +371,24 @@ pub(super) fn body_has_field_barrier(body: &HirBlock) -> bool {
 /// Collect every written binding (`=`, `op=`, `++`/`--`, `&x`) in an expression
 /// subtree, descending through the exhaustive [`HirVisit`] walk so a nested
 /// write (a call argument, a value block) is still caught.
+///
+/// *Which* expressions write is [`axle_hir::HirExprKind::write`]'s answer — the
+/// same exhaustive enumeration `hir_shared::local_writes` reads. A kill set that
+/// misses a write keeps a stale relation alive, which is how a proven bound
+/// outlives the fact it rested on, so the enumeration is deliberately somewhere
+/// a new expression kind cannot slip past it.
 pub(super) fn collect_writes(expr: &HirExpr, out: &mut Vec<Term>, aliases: &HashSet<u32>) {
     struct WriteWalk<'a>(&'a mut Vec<Term>, &'a HashSet<u32>);
     impl HirVisit for WriteWalk<'_> {
         fn visit_expr(&mut self, expr: &HirExpr) {
-            match &expr.kind {
-                HirExprKind::Assign(a) => lvalue_binding(&a.target, self.0, self.1),
-                HirExprKind::Compound(c) => lvalue_binding(&c.target, self.0, self.1),
-                HirExprKind::IncDec(d) => lvalue_binding(&d.target, self.0, self.1),
-                HirExprKind::AddrOf(inner) => {
+            match expr.kind.write() {
+                Some(axle_hir::ExprWrite::Place(lv)) => lvalue_binding(lv, self.0, self.1),
+                Some(axle_hir::ExprWrite::AddrOf(inner)) => {
                     if let Some(t) = operand_term(inner).and_then(term_binding) {
                         self.0.push(t);
                     }
                 }
-                _ => {}
+                None => {}
             }
             walk_hir_expr(self, expr);
         }

@@ -40,6 +40,7 @@ mod project;
 mod realloc;
 mod signedness;
 mod vector_op;
+mod writes;
 
 pub use call_effect::{CallEffect, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
@@ -62,6 +63,7 @@ pub use signedness::{
     ScalarSignedness,
 };
 pub use vector_op::{VectorElem, VectorOp, VectorShape};
+pub use writes::ExprWrite;
 
 use crate::ids::{FunctionId, GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::ty::HirType;
