@@ -143,6 +143,7 @@ fn array_repeat_headered<'ctx, 'hir>(
         strategy,
         runtime_check,
         zero_data,
+        None,
     )?;
     // `uninit_ok` skips the fill (loop initialises it); a zero fill was
     // already handled by `zero_data`. Only a non-zero fill remains.

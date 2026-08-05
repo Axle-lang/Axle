@@ -135,10 +135,13 @@ pub(in crate::hir_codegen) fn field_receiver_base_ptr<'ctx, 'hir>(
         }
         HirExprKind::Index(i) => compute_index_gep(
             cg,
-            &i.receiver,
-            &i.idx,
-            i.idx_signedness,
-            i.check,
+            super::IndexAccess {
+                receiver: &i.receiver,
+                idx: &i.idx,
+                idx_signedness: i.idx_signedness,
+                check: i.check,
+                len_source: i.len_source,
+            },
             tmp_label,
             labels::LL_LV_IDX,
         ),

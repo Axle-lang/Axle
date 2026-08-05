@@ -103,10 +103,18 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::SafeField(f) => {
             mem::safe_field(cg, &f.receiver, f.index, f.origin, &expr.ty, f.load_attrs)
         }
-        HirExprKind::Index(i) => {
-            mem::index(cg, &i.receiver, &i.idx, i.idx_signedness, i.check, &expr.ty)
-        }
-        HirExprKind::ArrayLen(inner) => mem::array_len(cg, &inner.receiver),
+        HirExprKind::Index(i) => mem::index(
+            cg,
+            mem::IndexAccess {
+                receiver: &i.receiver,
+                idx: &i.idx,
+                idx_signedness: i.idx_signedness,
+                check: i.check,
+                len_source: i.len_source,
+            },
+            &expr.ty,
+        ),
+        HirExprKind::ArrayLen(l) => mem::array_len(cg, l),
         HirExprKind::StructInit(s) => mem::struct_init(cg, s.ty, &s.fields),
         HirExprKind::HeapAlloc(a) => allocation::heap_alloc(cg, a.ty, &a.args, expr.id),
         HirExprKind::StackAlloc(a) => allocation::stack_alloc(cg, a.ty, &a.args, expr.id),
@@ -119,6 +127,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             m.strategy,
             m.runtime_check,
             m.zero_data,
+            m.supersedes.as_ref().map(|r| &*r.old),
         ),
 
         HirExprKind::RefcountInc {

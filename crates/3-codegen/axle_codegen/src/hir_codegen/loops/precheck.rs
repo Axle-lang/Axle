@@ -31,8 +31,9 @@ pub(in crate::hir_codegen) fn emit_bounds_prechecks<'ctx, 'hir>(
         let bound =
             crate::hir_codegen::numeric::coerce_numeric(cg, bound, &axle_hir::HirType::I64)?;
         let bound = expect_int(bound, "loop upper bound is an integer")?;
-        let len = crate::hir_codegen::mem::array_len(cg, &pc.receiver)?;
-        let len = expect_int(len, "array length is an integer")?;
+        // The same length source the per-iteration guard would have read,
+        // stamped on the precheck by the pass that removed that guard.
+        let len = crate::hir_codegen::mem::stamped_array_len(cg, &pc.receiver, pc.len_source)?;
         let bad = cg
             .ir()
             .int_compare(IntPredicate::SGT, bound, len, labels::LL_IDX_BOUNDS_CMP)?;

@@ -20,31 +20,89 @@ use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::HirExpr;
 use inkwell::values::PointerValue;
 
-/// Shared GEP computation for `arr[i]` — used by both the read
-/// path ([`super::read::index`]) and the write path
-/// ([`crate::hir_codegen::assignment::lvalue_ptr`] for
-/// `HirLValue::Index`).
+/// One indexed access and every fact sema stamped on it.
 ///
-/// Dispatches on the HIR receiver type:
+/// The three stamps travel together through the read path, the write path and
+/// the vector builtins, and two of them are same-typed enums whose swap would
+/// be silent, so they are grouped rather than threaded positionally
+/// (CONV-013/014).
+#[derive(Clone, Copy)]
+pub(in crate::hir_codegen) struct IndexAccess<'a> {
+    /// The array place being indexed.
+    pub receiver: &'a HirExpr,
+    /// The index operand.
+    pub idx: &'a HirExpr,
+    /// `zext` vs `sext` for the i32 → i64 widening.
+    pub idx_signedness: axle_hir::IndexSignedness,
+    /// Whether a bounds guard is emitted at all.
+    pub check: axle_hir::BoundsCheckPolicy,
+    /// Where this receiver's element count lives — the one field that decides
+    /// both the length the guard compares against and the GEP source type the
+    /// access is addressed through, so the two cannot name different buffers.
+    pub len_source: axle_hir::HirLenSource,
+}
+
+impl<'a> IndexAccess<'a> {
+    /// An access with no guard — a vector builtin's multi-lane `load` / `store`,
+    /// where a single-element bounds check would be the wrong question and the
+    /// intrinsic is unchecked by contract.
+    ///
+    /// A vector builtin addresses its buffer through a call argument, not an
+    /// [`axle_hir::HirIndexExpr`], so there is no per-access `len_source` stamp
+    /// to read. The one still-authoritative source is the declaring local's
+    /// [`axle_hir::HirLocal::static_buf_count`] — the same sema stamp
+    /// `hir_analyses::len_source` folds into an ordinary access's field, and one
+    /// `hir_analyses::buf_count` has already cleared for every local the body
+    /// re-binds, so a surviving count names a single-assignment buffer. Resolving
+    /// it here keeps [`compute_index_gep`] reading exactly one field for both the
+    /// guard and the GEP shape; `check` is [`axle_hir::BoundsCheckPolicy::Elided`]
+    /// by the builtin's contract, so no guard can disagree with it.
+    pub fn unchecked(cg: &ProgramCodegen<'_, '_>, receiver: &'a HirExpr, idx: &'a HirExpr) -> Self {
+        let len_source = match &receiver.kind {
+            axle_hir::HirExprKind::Local(id) => cg
+                .current_local(*id)
+                .and_then(|l| l.static_buf_count)
+                .map_or(axle_hir::HirLenSource::Unknown, |n| {
+                    axle_hir::HirLenSource::Const(n)
+                }),
+            _ => axle_hir::HirLenSource::Unknown,
+        };
+        IndexAccess {
+            receiver,
+            idx,
+            idx_signedness: axle_hir::IndexSignedness::default(),
+            check: axle_hir::BoundsCheckPolicy::Elided,
+            len_source,
+        }
+    }
+}
+
+/// Shared GEP computation for `arr[i]` — used by both the read path
+/// ([`super::read::index`]) and the write path
+/// ([`crate::hir_codegen::assignment::lvalue_ptr`] for `HirLValue::Index`), so
+/// the write path can't diverge and emit a mismatched `[0, i]` GEP on a
+/// pointer-to-scalar.
 ///
-/// * Receiver peels to `Array<T, N>` → GEP `[0, i]` on source
-///   type `[N x T]`.
-/// * Receiver is any other pointer wrapper (`HeapOwned<T>`,
-///   `HeapShared<T>`, `Borrow<T>`, `Nullable<T>`, `ArenaRef<T>`)
-///   → GEP `[i]` on source type `T`.
+/// Two shapes, picked from the receiver type and the stamped
+/// [`IndexAccess::len_source`]:
 ///
-/// Read and write share this dispatcher so the write path can't
-/// diverge and emit a mismatched `[0, i]` GEP on a pointer-to-
-/// scalar.
+/// * Receiver peels to a static `Array<T, N>`, or its length source is a
+///   constant `N` → GEP `[0, i]` on source type `[N x T]`.
+/// * Any other pointer wrapper (`HeapOwned<T>`, `HeapShared<T>`, `Borrow<T>`,
+///   `Nullable<T>`, `ArenaRef<T>`) → GEP `[i]` on source type `T`.
 pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    receiver: &HirExpr,
-    idx: &HirExpr,
-    idx_signedness: axle_hir::IndexSignedness,
-    check: axle_hir::BoundsCheckPolicy,
+    access: IndexAccess<'_>,
     tmp_label: &str,
     gep_label: &str,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
+    let IndexAccess {
+        receiver,
+        idx,
+        idx_signedness,
+        check,
+        len_source,
+    } = access;
     use inkwell::types::AsTypeRef;
     use inkwell::values::AsValueRef;
     // The index operand is lowered before the receiver base pointer is
@@ -106,22 +164,6 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // SSA identity. The cache key uses raw value-ref / type-ref
     // pointers; keeping any of those alive is the IR builder's
     // responsibility.
-    // Recognise heap-backed arrays whose static element count is
-    // known and emit a typed `[N x T] [0, i]` GEP instead of the flat
-    // `T [i]` shape. Without the typed shape, LLVM's SCEV /
-    // IndVarSimplify keep the loop induction at `i32 + sext` instead
-    // of widening to `i64`, which trips the LoopVectorize cost model
-    // into vectorising strided-store loops as N-way scatter — slower
-    // than scalar on x86-64 even with AVX-512. clang and rustc both
-    // reach the typed shape natively. The size is stamped on
-    // `HirLocal::static_buf_count` by sema's `stmt::var_decl::lower`
-    // when the init is `T[N]` / `T[N](v)` / `malloc<T>(N)` with a
-    // const N; codegen reads the field directly through
-    // `cg.current_local(...)`.
-    let static_buf_count = match &receiver.kind {
-        axle_hir::HirExprKind::Local(id) => cg.current_local(*id).and_then(|l| l.static_buf_count),
-        _ => None,
-    };
     // `peel_array` returns `Some` for both static `T[N]` and dynamic
     // `T[]` shapes. Only STATIC arrays sit inline in their parent
     // storage — they use the typed `[N x T] [0, i]` GEP. Dynamic
@@ -147,24 +189,31 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     //     `malloc<T>(n)` buffer, which always carries the header).
     //   * Any other pointer receiver with no known count (a scalar
     //     `HeapOwned<T>` indexed as a raw pointer) is **deliberately
-    //     left unguarded** — its length is unknown to codegen, and sema
-    //     stamps `Checked` only as a conservative default
-    //     (`check_index_access`). A full dynamic guard for that shape is
-    //     out of scope here; the silence is intentional, not an omission.
+    //     left unguarded** — nothing in the program says how many
+    //     elements it has, so there is no length to compare against.
+    //     Sema stamps `Checked` only as a conservative default
+    //     (`check_index_access`) and pairs it with `HirLenSource::Unknown`,
+    //     which is what says "no length exists here". A full dynamic guard
+    //     for that shape is out of scope here; the silence is intentional,
+    //     not an omission.
     //
     // The guard is emitted before the GEP-CSE lookup below, never after:
     // an `Elided` access could otherwise populate the GEP cache and a
     // later `Checked` access to the same GEP would return early and skip
     // its trap. Trap-then-lookup keeps the guard dominating every reuse.
     if matches!(check, axle_hir::BoundsCheckPolicy::Checked) {
-        let const_len = direct_array
-            .and_then(axle_hir::HirType::static_array_len)
-            .or(static_buf_count);
-        if let Some(n) = const_len {
-            emit_bounds_trap(cg, idx_val, cg.context.i64_type().const_int(n, false))?;
-        } else if receiver.ty.is_dynamic_array() {
-            let len_v = load_dynamic_array_len(cg, ptr)?;
-            emit_bounds_trap(cg, idx_val, len_v)?;
+        match len_source {
+            axle_hir::HirLenSource::Const(n) => {
+                emit_bounds_trap(cg, idx_val, cg.context.i64_type().const_int(n, false))?
+            }
+            axle_hir::HirLenSource::Header => {
+                let len_v = load_dynamic_array_len(cg, ptr)?;
+                emit_bounds_trap(cg, idx_val, len_v)?
+            }
+            // No length exists for this receiver — see the "deliberately left
+            // unguarded" case above. Emitting a header load here would compare
+            // the index against whatever precedes the buffer.
+            axle_hir::HirLenSource::Unknown => {}
         }
     }
     // The addressing shape and the pointee type are one decision, carried in
@@ -173,15 +222,28 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // array — the silent wrong-base corruption this dispatch exists to avoid).
     // `peel_indexable` returns the wrapped element type for `HeapOwned<T>` /
     // `HeapShared<T>` / etc.
+    //
+    // The shape is picked from the SAME `len_source` the guard above reads, not
+    // from a second lookup of the count on `HirLocal`: a `Header` guard paired
+    // with an `[N x elem]` `inbounds` GEP is undefined behaviour rather than a
+    // trap, and two predicates that merely happen to agree are a drift channel
+    // (CONV-001). One field, one decision.
     let shape: ElemGep<'ctx> = if let Some(arr_hir) = direct_array {
         // Static inline `T[N]`: address the whole `[N x T]` with `[0, i]`.
         ElemGep::Inline(expect_array_type(
             cg.mcg.type_mapper.map(arr_hir)?,
             "a static array receiver maps to an [N x T] LLVM type",
         )?)
-    } else if let Some(n) = static_buf_count {
-        // Heap pointer with a sema-stamped static count: synthesise the
-        // `[N x elem]` type so LLVM sees the typed inline shape.
+    } else if let axle_hir::HirLenSource::Const(n) = len_source {
+        // Heap-backed buffer whose element count sema resolved to a constant
+        // (`hir_analyses::len_source` folds in the declaring local's
+        // `static_buf_count` for `T[N]` / `T[N](v)` / `malloc<T>(N)`):
+        // synthesise the `[N x elem]` type so LLVM sees the typed inline shape.
+        // Without it, SCEV / IndVarSimplify keep the loop induction at
+        // `i32 + sext` instead of widening to `i64`, which trips the
+        // LoopVectorize cost model into vectorising strided-store loops as
+        // N-way scatter — slower than scalar on x86-64 even with AVX-512.
+        // clang and rustc both reach the typed shape natively.
         let elem_hir = receiver
             .ty
             .peel_indexable()
@@ -249,19 +311,52 @@ fn load_dynamic_array_len<'ctx, 'hir>(
     )?)
 }
 
-/// Lower `arr.length` ([`axle_hir::HirExprKind::ArrayLen`]) to an `i64`
-/// element count. A static array `T[N]` yields the compile-time constant
-/// `N`; a dynamic array / heap buffer loads its `[cap | length]` header.
+/// Lower `arr.length` ([`axle_hir::HirExprKind::ArrayLen`]) to an `i64` element
+/// count, from the source sema stamped on the node.
+///
+/// A length that is not stamped is loaded from the `[capacity | length]`
+/// header — the shape every heap buffer carries, and what an unstamped node
+/// (a pre-field `stdlib_meta.bin` blob) would have produced before the stamp
+/// existed. The fallback is here and not in the *guard* path because reading a
+/// length is not the same risk as trusting one: `arr.length` on a receiver with
+/// no header is already a malformed program, where a bounds guard reading the
+/// wrong length silently admits an out-of-bounds access.
 pub(in crate::hir_codegen) fn array_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    receiver: &HirExpr,
+    len: &axle_hir::HirArrayLen,
 ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
-    if let Some(n) = receiver.ty.static_array_len() {
+    if let axle_hir::HirLenSource::Const(n) = len.len_source {
         return Ok(cg.context.i64_type().const_int(n, false).into());
     }
-    let base_ptr = receiver::receiver_base_ptr(cg, receiver, labels::LL_IDX_LEN_GEP)?;
-    let len = load_dynamic_array_len(cg, base_ptr)?;
-    Ok(len.into())
+    let base_ptr = receiver::receiver_base_ptr(cg, &len.receiver, labels::LL_IDX_LEN_GEP)?;
+    let loaded = load_dynamic_array_len(cg, base_ptr)?;
+    Ok(loaded.into())
+}
+
+/// The element count of a receiver whose length source sema stamped — the
+/// hoisted-precheck counterpart of the per-access guard above, reading the same
+/// field so the two cannot pick different lengths for the same buffer.
+///
+/// [`HirLenSource::Unknown`] is a typed internal error rather than a fallback:
+/// `loop_bounds_hoist` only ever hoists an access whose length it could read,
+/// so reaching here unstamped means the stamp and the hoist gate have drifted.
+/// Guessing a header load there is the failure mode this signature exists to
+/// make impossible — it reads whatever precedes the buffer.
+pub(in crate::hir_codegen) fn stamped_array_len<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    len_source: axle_hir::HirLenSource,
+) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+    match len_source {
+        axle_hir::HirLenSource::Const(n) => Ok(cg.context.i64_type().const_int(n, false)),
+        axle_hir::HirLenSource::Header => {
+            let base_ptr = receiver::receiver_base_ptr(cg, receiver, labels::LL_IDX_LEN_GEP)?;
+            load_dynamic_array_len(cg, base_ptr)
+        }
+        axle_hir::HirLenSource::Unknown => {
+            Err(internal_err(msg::HOISTED_PRECHECK_LENGTH_UNSTAMPED))
+        }
+    }
 }
 
 /// Emit the array-bounds trap shared by every `arr[i]` guard:

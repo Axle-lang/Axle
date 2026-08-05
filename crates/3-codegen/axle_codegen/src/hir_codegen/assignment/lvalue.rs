@@ -50,8 +50,17 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
             idx,
             idx_signedness,
             check,
-            len_source: _,
-        } => index_lvalue_ptr(cg, receiver, idx, *idx_signedness, *check),
+            len_source,
+        } => index_lvalue_ptr(
+            cg,
+            mem::IndexAccess {
+                receiver,
+                idx,
+                idx_signedness: *idx_signedness,
+                check: *check,
+                len_source: *len_source,
+            },
+        ),
         HirLValue::Error => Err(internal_err(msg::HIR_LVALUE_ERROR_REACHED_CODEGEN)),
     }
 }
@@ -93,18 +102,7 @@ fn field_lvalue_ptr<'ctx, 'hir>(
 /// paths stay in lockstep.
 fn index_lvalue_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    receiver: &HirExpr,
-    idx: &HirExpr,
-    idx_signedness: axle_hir::IndexSignedness,
-    check: axle_hir::BoundsCheckPolicy,
+    access: mem::IndexAccess<'_>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    mem::compute_index_gep(
-        cg,
-        receiver,
-        idx,
-        idx_signedness,
-        check,
-        labels::LL_LV_ARR_TMP,
-        labels::LL_LV_IDX,
-    )
+    mem::compute_index_gep(cg, access, labels::LL_LV_ARR_TMP, labels::LL_LV_IDX)
 }
