@@ -211,6 +211,124 @@ impl<K: Ord + Clone, V: Lattice> MapLattice<K, V> {
     }
 }
 
+impl<K: Ord + Clone, V: Lattice> Lattice for MapLattice<K, V> {
+    /// The empty (all-⊤) map.
+    ///
+    /// This domain has **no representable ⊥**: a true bottom would carry `V`'s
+    /// bottom at every key, and the canonical sparse form stores only non-⊤
+    /// values over the finitely many keys mentioned so far. Returning ⊤ here is
+    /// the safe reading — it claims nothing — and it is never what a
+    /// reachability-sensitive solver wants as its seed. Such a solver wraps this
+    /// in [`Lifted`], which supplies a genuine ⊥ *outside* the map and never
+    /// calls this method.
+    fn bottom() -> Self {
+        Self::new()
+    }
+
+    /// The all-⊤ environment — the empty map (every key unconstrained).
+    fn top() -> Self {
+        Self::new()
+    }
+
+    fn join(&self, other: &Self) -> Self {
+        MapLattice::join(self, other)
+    }
+
+    fn le(&self, other: &Self) -> bool {
+        MapLattice::le(self, other)
+    }
+
+    fn widen(&self, other: &Self) -> Self {
+        MapLattice::widen(self, other)
+    }
+}
+
+/// A lattice `L` **lifted** with a fresh bottom — the reachability state every
+/// flow-sensitive analysis needs and would otherwise hand-roll.
+///
+/// [`Lifted::Unreached`] is a ⊥ *strictly below* `L`'s own bottom: it means "no
+/// path reaches this node yet", not "the facts here are contradictory". That
+/// distinction is what makes it the **identity of the merge** — joining an
+/// unreached predecessor with a reached one must yield the reached one, whereas
+/// joining `L::bottom()` with a state would (correctly, for `L`) yield that
+/// state's own join. Modelling reachability as `L::bottom()` instead conflates a
+/// node no path reaches with a node every path reaches carrying ⊥ facts.
+///
+/// A forward solver seeds every node with `Unreached` and lets the entry state
+/// be the only [`Lifted::Facts`] in round zero; a node stays `Unreached` until a
+/// path actually reaches it. `join` / `widen` are the lifted pointwise
+/// operations, so a caller supplies **no** merge closure of its own.
+///
+/// Language-agnostic (L0, R-09): `L` is a caller generic bounded only by
+/// [`Lattice`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Lifted<L> {
+    /// ⊥ — no path reaches this node. The identity of [`Lattice::join`].
+    Unreached,
+    /// The `L` element proven at this node.
+    Facts(L),
+}
+
+impl<L> Lifted<L> {
+    /// The carried facts, or `None` when unreached — the read every consumer
+    /// makes before querying the domain.
+    pub fn facts(&self) -> Option<&L> {
+        match self {
+            Lifted::Unreached => None,
+            Lifted::Facts(l) => Some(l),
+        }
+    }
+
+    /// `true` when some path reaches this node.
+    pub fn is_reached(&self) -> bool {
+        matches!(self, Lifted::Facts(_))
+    }
+}
+
+impl<L: Lattice> Lattice for Lifted<L> {
+    /// ⊥ — unreached, the seed a forward solve starts every node at.
+    fn bottom() -> Self {
+        Lifted::Unreached
+    }
+
+    /// ⊤ — reached, carrying `L`'s ⊤ (nothing proven).
+    fn top() -> Self {
+        Lifted::Facts(L::top())
+    }
+
+    /// The lifted join: `Unreached` is the identity, two reached states join
+    /// their facts. This is exactly the merge a structured CFG needs at a branch
+    /// whose arms are not all reachable.
+    fn join(&self, other: &Self) -> Self {
+        match (self, other) {
+            (Lifted::Unreached, s) | (s, Lifted::Unreached) => s.clone(),
+            (Lifted::Facts(a), Lifted::Facts(b)) => Lifted::Facts(a.join(b)),
+        }
+    }
+
+    /// `⊥ ⊑ everything`; two reached states compare by their facts. A reached
+    /// state is never below `Unreached` — becoming reachable is a climb.
+    fn le(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Lifted::Unreached, _) => true,
+            (Lifted::Facts(_), Lifted::Unreached) => false,
+            (Lifted::Facts(a), Lifted::Facts(b)) => a.le(b),
+        }
+    }
+
+    /// The lifted widening. First reach takes the new value outright — there is
+    /// no prior state to widen *against*, and widening `Unreached` against the
+    /// first facts would otherwise have to invent one. Past that, `L`'s own
+    /// widening bounds the chain, so the lifted chain has height
+    /// `1 + height(L)` and still stabilises.
+    fn widen(&self, other: &Self) -> Self {
+        match (self, other) {
+            (Lifted::Unreached, s) | (s, Lifted::Unreached) => s.clone(),
+            (Lifted::Facts(a), Lifted::Facts(b)) => Lifted::Facts(a.widen(b)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -478,5 +596,97 @@ mod tests {
         for other in all_maps() {
             assert!(other.le(&m), "{other:?} must be ⊑ the all-⊤ map");
         }
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // `Lifted<L>`: the reachability lift. The property that earns it a
+    // place in the kernel is that `Unreached` is the *identity* of the
+    // merge — the one thing a hand-rolled `enum St` gets wrong by
+    // reaching for `L::bottom()` instead.
+    // ─────────────────────────────────────────────────────────────────
+
+    /// A representative ladder of lifted states over the interval domain.
+    fn all_lifted() -> Vec<Lifted<Interval>> {
+        let mut v = vec![Lifted::Unreached];
+        for iv in [
+            Interval::empty(),
+            Interval::range(0, 0),
+            Interval::range(-2, 3),
+            Interval::range(1, POS_INF),
+            Interval::top(),
+        ] {
+            v.push(Lifted::Facts(iv));
+        }
+        v
+    }
+
+    #[test]
+    fn test_lifted_unreached_is_the_join_identity() {
+        for s in all_lifted() {
+            assert_eq!(Lifted::Unreached.join(&s), s, "⊥ ⊔ s must be s");
+            assert_eq!(s.join(&Lifted::Unreached), s, "s ⊔ ⊥ must be s");
+        }
+    }
+
+    #[test]
+    fn test_lifted_join_is_commutative_associative_and_above_both() {
+        for a in all_lifted() {
+            for b in all_lifted() {
+                let ab = a.join(&b);
+                assert_eq!(ab, b.join(&a), "join must commute: {a:?} {b:?}");
+                assert!(a.le(&ab) && b.le(&ab), "join must dominate both operands");
+                for c in all_lifted() {
+                    assert_eq!(
+                        a.join(&b).join(&c),
+                        a.join(&b.join(&c)),
+                        "join must associate: {a:?} {b:?} {c:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_lifted_unreached_is_strictly_below_a_contradictory_reached_state() {
+        // The distinction the lift exists for: an unreached node is NOT the same
+        // as a node reached with `L`'s own ⊥. Modelling reachability as
+        // `L::bottom()` would make these two equal and break the merge.
+        let bottom_facts = Lifted::Facts(Interval::empty());
+        assert_ne!(Lifted::<Interval>::Unreached, bottom_facts);
+        assert!(Lifted::<Interval>::Unreached.le(&bottom_facts));
+        assert!(!bottom_facts.le(&Lifted::Unreached));
+        assert_eq!(
+            Lifted::<Interval>::Unreached.join(&bottom_facts),
+            bottom_facts,
+            "⊥-lift joined with a contradictory reached state stays reached"
+        );
+    }
+
+    #[test]
+    fn test_lifted_widen_over_approximates_the_join_and_first_reach_takes_the_value() {
+        for a in all_lifted() {
+            for b in all_lifted() {
+                let w = a.widen(&b);
+                assert!(
+                    a.join(&b).le(&w),
+                    "widen must over-approximate join: {a:?} ▽ {b:?}"
+                );
+            }
+        }
+        // First reach adopts the candidate outright — there is no prior state to
+        // widen against.
+        let first = Lifted::Facts(Interval::range(0, 4));
+        assert_eq!(Lifted::Unreached.widen(&first), first);
+    }
+
+    #[test]
+    fn test_lifted_bottom_top_and_accessors() {
+        assert_eq!(Lifted::<Interval>::bottom(), Lifted::Unreached);
+        assert_eq!(Lifted::<Interval>::top(), Lifted::Facts(Interval::top()));
+        assert!(!Lifted::<Interval>::Unreached.is_reached());
+        assert_eq!(Lifted::<Interval>::Unreached.facts(), None);
+        let f = Lifted::Facts(Interval::range(1, 2));
+        assert!(f.is_reached());
+        assert_eq!(f.facts(), Some(&Interval::range(1, 2)));
     }
 }
