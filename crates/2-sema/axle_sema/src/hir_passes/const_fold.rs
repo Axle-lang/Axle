@@ -14,19 +14,37 @@
 //! `--emit=hir` output readable.
 
 use crate::hir_builder::int_eval;
+use crate::hir_shared::local_writes::written_locals;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_function_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Public entry point: fold every literal arithmetic tree in
 /// `program` to a single `IntLiteral`.
-pub(super) fn fold_program(program: &mut HirProgram) {
-    let mut folder = ConstFolder::default();
+/// Fold every literal arithmetic tree in `program` to a single `IntLiteral`.
+///
+/// `propagate_let` widens the local substitution from declared `const` bindings
+/// to any `let` the body provably never writes. Off on the editor path: the two
+/// spellings then behave identically for codegen while an IDE still sees the
+/// identifier the user wrote, which is what hover and go-to-definition resolve
+/// against — the same trade the `dce` / `peephole` / `licm` toggles make.
+pub(super) fn fold_program(program: &mut HirProgram, propagate_let: bool) {
+    let mut folder = ConstFolder {
+        propagate_let,
+        ..Default::default()
+    };
     folder.visit_program(program);
 }
 
 #[derive(Default)]
 struct ConstFolder {
+    /// Whether a provably-unwritten `let` is propagated like a `const`.
+    propagate_let: bool,
+    /// The locals the current body writes — empty and unused when
+    /// [`Self::propagate_let`] is off. Recomputed per function / lambda beside
+    /// [`Self::constants`], so a stale set from a previous body cannot admit a
+    /// binding this one reassigns.
+    written: HashSet<u32>,
     /// Local bindings declared `const x : iN = <const-foldable>`
     /// inside the current function. `Local(id)` references are
     /// substituted with the recorded literal so consumers see the
@@ -38,6 +56,11 @@ struct ConstFolder {
 impl HirVisitMut for ConstFolder {
     fn visit_function(&mut self, function: &mut HirFunction) {
         self.constants.clear();
+        self.written = if self.propagate_let {
+            written_locals(&function.body)
+        } else {
+            HashSet::new()
+        };
         walk_hir_function_mut(self, function);
     }
 
@@ -48,6 +71,13 @@ impl HirVisitMut for ConstFolder {
         // const-bound LocalIds can't leak into a lambda body
         // whose own scope didn't declare them.
         self.constants.clear();
+        // A lambda body is its own scope, and its writes are its own: a capture
+        // the enclosing function never writes may still be written here.
+        self.written = if self.propagate_let {
+            written_locals(&lambda.body)
+        } else {
+            HashSet::new()
+        };
         axle_hir::visitor::walk_hir_lambda_mut(self, lambda);
     }
 
@@ -57,7 +87,8 @@ impl HirVisitMut for ConstFolder {
         // ordering, `const a = 2 + 3; const b = a;` couldn't fold
         // `b` to `5` on the same pass.
         axle_hir::visitor::walk_hir_stmt_mut(self, stmt);
-        record_const_local_binding(stmt, &mut self.constants);
+        let written = self.propagate_let.then_some(&self.written);
+        record_const_local_binding(stmt, written, &mut self.constants);
     }
 
     fn visit_expr(&mut self, expr: &mut HirExpr) {
@@ -90,11 +121,21 @@ impl HirVisitMut for ConstFolder {
 /// applies the same overflow / div-by-zero rules as the fold, and the
 /// value must fit the binding's declared integer type, so the substituted
 /// literal is bit-identical to the value the running program would hold.
-fn record_const_local_binding(stmt: &HirStmt, out: &mut HashMap<u32, i64>) {
+fn record_const_local_binding(
+    stmt: &HirStmt,
+    never_written: Option<&HashSet<u32>>,
+    out: &mut HashMap<u32, i64>,
+) {
     let HirStmtKind::VariableDecl(d) = &stmt.kind else {
         return;
     };
-    if !matches!(d.mutability, axle_common::Mutability::Const) {
+    // A declared `const` qualifies outright — sema rejects a write to it
+    // (E0004), so nothing has to be proved. A `let` qualifies only when the
+    // body is shown never to write it, which is the same guarantee arrived at
+    // by proof instead of by declaration.
+    let declared_const = matches!(d.mutability, axle_common::Mutability::Const);
+    let proven_unwritten = never_written.is_some_and(|w| !w.contains(&d.local.0));
+    if !declared_const && !proven_unwritten {
         return;
     }
     let Some(init) = &d.init else {
@@ -278,7 +319,7 @@ mod tests {
             Span::dummy(),
         );
         let mut map = HashMap::new();
-        record_const_local_binding(&stmt, &mut map);
+        record_const_local_binding(&stmt, None, &mut map);
         assert_eq!(map.get(&3), Some(&16));
     }
 
@@ -319,7 +360,7 @@ mod tests {
             Span::dummy(),
         );
         let mut map = HashMap::new();
-        record_const_local_binding(&stmt, &mut map);
+        record_const_local_binding(&stmt, None, &mut map);
         assert!(!map.contains_key(&5), "out-of-range const must not record");
     }
 
@@ -383,5 +424,137 @@ mod tests {
             "expected IntLiteral(35), got {:?}",
             ret_expr.kind
         );
+    }
+
+    /// `let x = 16;` in a block, plus whatever extra statements `more` adds.
+    fn block(more: Vec<HirStmt>) -> axle_hir::HirBlock {
+        let mut stmts = vec![HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: axle_hir::LocalId::new(0),
+                name: "w".into(),
+                ty: HirType::I64,
+                init: Some(lit(16)),
+                mutability: axle_common::Mutability::Mutable,
+            }),
+            Span::dummy(),
+        )];
+        stmts.extend(more);
+        axle_hir::HirBlock::new(stmts, Span::dummy())
+    }
+
+    fn local_expr(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Local(axle_hir::LocalId::new(id)),
+        )
+    }
+
+    fn stmt_of(e: HirExpr) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(e), Span::dummy())
+    }
+
+    fn assign_to(id: u32) -> HirStmt {
+        stmt_of(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Assign(axle_hir::HirAssignExpr {
+                target: axle_hir::HirLValue::Local(axle_hir::LocalId::new(id)),
+                value: Box::new(lit(8)),
+            }),
+        ))
+    }
+
+    #[test]
+    fn test_written_locals_is_empty_for_a_binding_nothing_touches() {
+        // The admitting case: a `let` read but never written is exactly as
+        // constant as a declared `const`, and must be propagated like one.
+        assert!(written_locals(&block(vec![stmt_of(local_expr(0))])).is_empty());
+    }
+
+    #[test]
+    fn test_written_locals_catches_a_plain_reassignment() {
+        assert!(written_locals(&block(vec![assign_to(0)])).contains(&0));
+    }
+
+    #[test]
+    fn test_written_locals_catches_a_write_nested_under_an_expression() {
+        // The write is buried in a call argument, so a scan that only looked at
+        // statement tails would miss it — descent is the visitor's for exactly
+        // this reason.
+        let nested = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Block(Box::new(axle_hir::HirBlock::new(
+                vec![assign_to(0)],
+                Span::dummy(),
+            ))),
+        );
+        assert!(written_locals(&block(vec![stmt_of(nested)])).contains(&0));
+    }
+
+    #[test]
+    fn test_written_locals_catches_inc_dec_and_compound() {
+        let inc = stmt_of(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+                target: axle_hir::HirLValue::Local(axle_hir::LocalId::new(0)),
+                op: axle_hir::IncDecOp::PostInc,
+            }),
+        ));
+        assert!(written_locals(&block(vec![inc])).contains(&0));
+
+        let compound = stmt_of(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                target: axle_hir::HirLValue::Local(axle_hir::LocalId::new(0)),
+                op: axle_hir::CompoundOp::Arith(ArithOp::Add),
+                value: Box::new(lit(1)),
+            }),
+        ));
+        assert!(written_locals(&block(vec![compound])).contains(&0));
+    }
+
+    #[test]
+    fn test_written_locals_catches_an_address_taken_binding() {
+        // `&w` hands the address out; anything may write through it, so the
+        // binding is no longer knowably constant even with no visible store.
+        let addr = stmt_of(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::AddrOf(Box::new(local_expr(0))),
+        ));
+        assert!(written_locals(&block(vec![addr])).contains(&0));
+    }
+
+    #[test]
+    fn test_record_const_local_binding_admits_a_let_only_when_unwritten() {
+        // The gate itself, both ways round. A `let` is recorded when the scan
+        // says the body never writes it, and refused when it does — refusing is
+        // what keeps a written binding from being replaced by a value the
+        // running program may not hold.
+        let decl = block(vec![]).stmts.remove(0);
+        let unwritten: HashSet<u32> = HashSet::new();
+        let mut out = HashMap::new();
+        record_const_local_binding(&decl, Some(&unwritten), &mut out);
+        assert_eq!(out.get(&0), Some(&16));
+
+        let written: HashSet<u32> = [0].into_iter().collect();
+        let mut out = HashMap::new();
+        record_const_local_binding(&decl, Some(&written), &mut out);
+        assert!(out.is_empty());
+
+        // And with propagation off entirely, a `let` is never recorded.
+        let mut out = HashMap::new();
+        record_const_local_binding(&decl, None, &mut out);
+        assert!(out.is_empty());
     }
 }

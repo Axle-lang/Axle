@@ -34,6 +34,11 @@ pub(crate) struct XformInputs {
     /// What the target CPU executes natively — read by `auto_vectorize`
     /// to pick a lane count.
     pub(crate) simd: SimdCapabilities,
+    /// Whether `const_fold` may propagate a provably-unwritten `let` the way it
+    /// propagates a declared `const`. Off on the editor path, where an
+    /// identifier substituted for its literal is one hover and go-to-definition
+    /// can no longer resolve.
+    pub(crate) const_propagate_let: bool,
 }
 
 type XformEntry = PassEntry<HirProgram, XformInputs, TransformsToggle>;
@@ -79,7 +84,7 @@ fn pre_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsTo
         xform(
             "const_fold",
             |t| t.const_fold,
-            |p, _| const_fold::fold_program(p),
+            |p, i| const_fold::fold_program(p, i.const_propagate_let),
         ),
         // `peephole`, `abs_idiom` and `array_idioms` are sibling
         // canonicalisation passes sharing the `peephole` toggle.
@@ -142,7 +147,7 @@ fn post_check_schedule() -> Result<Schedule<HirProgram, XformInputs, TransformsT
             "const_fold_cleanup",
             &["inline_trivial"],
             |t| t.const_fold,
-            |p, _| const_fold::fold_program(p),
+            |p, i| const_fold::fold_program(p, i.const_propagate_let),
         ),
         xform_req(
             "peephole_cleanup",

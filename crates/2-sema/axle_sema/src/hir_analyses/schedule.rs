@@ -119,6 +119,24 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         ),
         // Per-loop unroll/vectorize directive.
         analysis!("loop_unroll", loop_unroll::run, flips = loop_unroll),
+        // Complete the index length-source stamp with the declaring local's
+        // const buffer count — the second source of a length, which lowering
+        // cannot see from the receiver type. No `AnalysesRun` bit: this pass
+        // only ever moves a stamp towards a constant and never invents one for
+        // a receiver that had none, so an un-run pass leaves every access on
+        // the length lowering already stamped (`Header` for a headered buffer,
+        // `Const` for a static array) — a redundant header load where a
+        // constant was available, never a dropped guard.
+        analysis!("len_source", len_source::run),
+        // Drop `HirLocal::static_buf_count` on any local the body re-binds. It is
+        // stamped from the declaring initialiser and nothing invalidates it, so
+        // a re-bound local otherwise keeps the *first* buffer's count — larger
+        // than the real length when the re-binding shrank it, which un-guards an
+        // overrun rather than adding a redundant check. Runs after `len_source`,
+        // which needs the counts to decide `Const` vs `Header`, and before the
+        // three consumers that read the field directly (`range`, `bounds_dom`,
+        // and codegen's typed `[N x T]` GEP).
+        analysis!("buf_count", buf_count::run, requires = &["len_source"]),
         // Per-expression signedness stamps on index / range exprs.
         analysis!(
             "index_signedness",
@@ -164,6 +182,62 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         // conservative guard, so an un-run pass can only lose optimisation
         // (like `range` / `bounds_dom`).
         analysis!("bounds_redundancy", bounds_redundancy::run),
+        // Per-fn "is a generic-template body" stamp. Placed before **every**
+        // consumer of the flag, not merely before `loop_bounds_hoist`: a freshly
+        // instantiated `Class<T>` method is cloned from its template carrying the
+        // template's `true`, and only this pass corrects it. Read any earlier and
+        // the flag reports every monomorphised stdlib container method as a
+        // template — a stale answer no reader can detect.
+        analysis!("template_body", template_body::run, flips = template_body),
+        // Fold an allocation / copy / free into one stamped `realloc`. Three
+        // orderings pin it here and nowhere else: the free it subsumes is
+        // inserted by `drop_insertion` (already run, in the checks half); the
+        // allocation tier it gates on is decided by `alloc_routing`; and the
+        // template stamp it skips on is `template_body`'s, immediately above.
+        // The last is a *correctness* dependency, not a refinement — on an
+        // un-instantiated template every gate is answered by `TypeParam`
+        // (`ArrayElementCleanup::classify` has no arm for it, so the free reads
+        // block-only and the allocation not-zero-filled for every element type
+        // at once) on a body codegen never emits, so folding there consumes the
+        // very shape each substituted clone is recognised by. Read the flag
+        // before `template_body` and it is the template's own `true`, which
+        // every clone inherits — the pass would then skip everything.
+        analysis!(
+            "realloc_idiom",
+            crate::hir_passes::realloc_idiom::run,
+            requires = &["alloc_routing", "template_body"],
+            flips = realloc_idiom
+        ),
+        // Relational bounds-check elision — stamps `BoundsCheckPolicy::Elided`
+        // on an `arr[i]` whose index a chain of difference relations proves
+        // within `[0, len)` (`if (n <= a.length) { while (i < n) { a[i] } }`, a
+        // grow-capacity staircase merge), where `range`'s per-value intervals
+        // cannot (the length is a runtime `.length`, the bound another
+        // variable). A forward *must* dataflow over the kernel difference-bound
+        // domain, trusted only on convergence; reads `range`'s nonneg proof for
+        // the lower bound (`requires`). No `AnalysesRun` bit — an unproven
+        // access keeps the conservative `Checked`, so an un-run pass can only
+        // lose optimisation, never miscompile (like `range` / `bounds_dom`).
+        analysis!("relational", relational::run, requires = &["range"]),
+        // Conditional-fault elision: retarget a `recv.f(i) ?? d` whose fault the
+        // relational proof discharges (a bounded read proven in bounds) to `f`'s
+        // unchecked happy-path access — dropping the nullable box + the call.
+        // General over the fault-guard shape, not container-specific.
+        // Recognise, once, which functions are container accessors — a bounded
+        // read, a bounded write, a length accessor — and stamp the shape on the
+        // function. Immediately before its only consumer, because the stamp
+        // holds clones of body subtrees: a pass rewriting a body between the two
+        // would leave it describing a body that no longer exists.
+        analysis!(
+            "accessor_shape",
+            relational::stamp_accessor_shapes,
+            requires = &["relational"]
+        ),
+        analysis!(
+            "fault_lower",
+            relational::elide_conditional_faults,
+            requires = &["relational", "accessor_shape"]
+        ),
         // Variable-divisor guard elision — extends `div_guard_safe` with every
         // signed `Div` / `Mod` whose divisor `range` proved `>= 1`
         // (`nonneg_values` interval with `lo >= 1`), the sound recovery of the
@@ -286,8 +360,6 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             shared_weak_usage::run,
             flips = shared_weak_usage
         ),
-        // Per-fn "is a generic-template body" stamp.
-        analysis!("template_body", template_body::run, flips = template_body),
         // Loop bounds-check hoisting — replaces a counted loop's per-iteration
         // `arr[i]` guard with one preheader precheck `n <= arr.length`. Runs
         // AFTER `template_body` so it can skip generic templates by the stamped
@@ -355,12 +427,19 @@ mod tests {
         "alloc_routing",
         "loop_arena_scope",
         "loop_unroll",
+        "len_source",
+        "buf_count",
         "index_signedness",
         "scalar_signedness",
         "div_guard",
         "range",
         "bounds_dom",
         "bounds_redundancy",
+        "template_body",
+        "realloc_idiom",
+        "relational",
+        "accessor_shape",
+        "fault_lower",
         "positive_range",
         "loop_invariant_divisor",
         "main_signature",
@@ -376,7 +455,6 @@ mod tests {
         "trait_impl_closure",
         "rtti_layout",
         "shared_weak_usage",
-        "template_body",
         "loop_bounds_hoist",
         "intrinsic_lowering",
         "address_taken",
