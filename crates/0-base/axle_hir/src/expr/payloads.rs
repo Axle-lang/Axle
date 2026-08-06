@@ -221,6 +221,25 @@ pub struct HirIndexExpr {
     /// `Elided` by `bounds::check_index_access` when `0 ≤ idx < N`
     /// is provable against the live `BoundsScope` at lowering.
     pub check: signedness::BoundsCheckPolicy,
+    /// Where this receiver's element count comes from — see
+    /// [`signedness::HirLenSource`]. Stamped alongside `check`, from the same
+    /// receiver match, because that is the last point the receiver's type still
+    /// distinguishes a static array from a dynamic one.
+    #[serde(default)]
+    pub len_source: signedness::HirLenSource,
+}
+
+/// `receiver.length` payload — the element count of an array place.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirArrayLen {
+    pub receiver: Box<HirExpr>,
+    /// Where the count is read from — see [`signedness::HirLenSource`]. Stamped
+    /// at lowering from the receiver's type, for the same reason the sibling
+    /// stamp on [`HirIndexExpr`] is: that is the last point the type still
+    /// distinguishes a static array from a dynamic one, and codegen must not
+    /// re-derive it (CONV-001).
+    #[serde(default)]
+    pub len_source: signedness::HirLenSource,
 }
 
 /// `lhs ?? rhs` payload. Lowered by codegen with single evaluation
@@ -394,6 +413,30 @@ pub struct HirMallocArray {
     /// no-op. POD-element arrays stay `false` (no per-element walk, no cost).
     #[serde(default)]
     pub zero_data: bool,
+    /// The buffer this allocation **supersedes**, when the surrounding
+    /// malloc / copy / free is one `realloc` written out — see
+    /// [`crate::HirReallocSource`]. Stamped by
+    /// `axle_sema::hir_passes::realloc_idiom`, which also deletes the copy and
+    /// the free it subsumes, so a consumer that ignores this field would emit an
+    /// allocation whose contents are never carried over.
+    ///
+    /// Defaults to `None`, the conservative value: an unrecognised shape stays
+    /// four independent statements and behaves exactly as before.
+    ///
+    /// **Never serialised**, and the recogniser is barred from the stdlib build
+    /// because of it. The payload holds node ids from the body it was recognised
+    /// in, and a generic stdlib method is monomorphised per user compile — a
+    /// carried stamp would name a numbering that no longer exists.
+    ///
+    /// Unlike [`crate::HirFunction::accessor`], which is also skipped, this stamp
+    /// cannot simply be re-derived: recognising it **deletes** the copy and the
+    /// free, so a serialised body that had been rewritten would arrive with the
+    /// shape consumed and the stamp gone — an allocation nothing fills. The two
+    /// halves travel together or not at all, which is why
+    /// `axle_sema::hir_passes::realloc_idiom` returns early on
+    /// `HirProgram::is_stdlib_build`.
+    #[serde(skip)]
+    pub supersedes: Option<Box<crate::expr::HirReallocSource>>,
 }
 
 /// `expr as T` — type cast payload.

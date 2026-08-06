@@ -1,0 +1,392 @@
+//! Class-invariant inference + assume-guarantee verification — **Stage 1**.
+//!
+//! The relational pass proves only *local* index bounds; a stdlib container's
+//! internal `self.keys[slot]` rests on a non-local invariant (`keys.length ==
+//! cap`, `mask == cap - 1`, `cap >= 1`, `len <= cap`) spanning constructor +
+//! grow + accessor. This module derives that invariant, per class, as a set of
+//! **verified** difference edges over self-field terms.
+//!
+//! **Inference** runs the field-term dataflow over the constructor and reads the
+//! field-to-field relations proven at its exit (a candidate set). **Verification**
+//! then gates each candidate by an assume-guarantee fixpoint: a candidate is
+//! kept only if *every* method of the class re-establishes it at *every* exit,
+//! assuming it at entry and re-injecting it after each `mut self` barrier (a
+//! sibling call, inductively assumed to preserve it). Any method that cannot be
+//! modelled, or that fails to re-prove a candidate, drops it — so the whole set
+//! is sound-by-omission.
+//!
+//! # This output is consumed to elide checks
+//! [`crate::hir_analyses::relational::consume`] seeds a method's dataflow with these edges and stamps a
+//! container's field-rooted access (`keys[h & self.mask]`) check-free. A wrong
+//! invariant is therefore a **silent out-of-bounds read** — so every path a
+//! candidate can be broken on (a field-rebinding method the fixpoint cannot
+//! re-verify, an external store, an unverified `async` / `native` mutator) must
+//! drop the edge naming that field.
+
+use std::collections::{HashMap, HashSet};
+
+use axle_hir::{HirFunction, HirFunctionKind, HirProgram, TypeId};
+use axle_sema_kernel::dataflow::refine_greatest_fixpoint_batch;
+
+use crate::hir_analyses::relational::external_write::externally_written_fields;
+use crate::hir_analyses::relational::field_mutation::{address_escaped_fields, rebound_fields};
+use crate::hir_analyses::relational::grow::{GrowHelper, MethodTable};
+use crate::hir_analyses::relational::grow_precondition::precondition_edges;
+use crate::hir_analyses::relational::invariant_solve::{
+    edge_holds_at_exits, exit_state, field_edges, solve_body,
+};
+use crate::hir_analyses::relational::positivity::positivity_invariants;
+use crate::hir_analyses::relational::terms::Term;
+
+/// A class-invariant edge over field terms: `hi - lo <= c`, holding at every
+/// method's entry (and re-established at every exit).
+pub(super) type InvEdge = (Term, Term, i128);
+
+/// Per grow helper, the entry precondition its **own** bounds solve may assume —
+/// the edges [`verify`] already assumes to let it re-establish the class
+/// invariant, recorded so the helper's own accesses can use them too.
+pub(super) type HelperPreconditions = HashMap<axle_hir::FunctionId, Vec<InvEdge>>;
+
+/// The verified invariant edges per class, in the analysis's own vocabulary.
+pub(super) fn class_invariants(
+    program: &HirProgram,
+    helpers: &HashMap<axle_hir::FunctionId, GrowHelper>,
+    table: &MethodTable,
+) -> (HashMap<TypeId, Vec<InvEdge>>, HelperPreconditions) {
+    let mut by_class: HashMap<TypeId, Vec<&HirFunction>> = HashMap::new();
+    for f in program.iter_user_functions() {
+        // Skip async/native and un-instantiated generic **templates**: a
+        // template is never consumed (only its monomorphised instances are), so
+        // verifying its `TypeParam`-field invariant is pure duplicated work — the
+        // `HashMap` template alongside every `HashMap<K, V>` instance.
+        //
+        // `is_template_body`, not `carried_body`. The latter says the body was
+        // reconstructed from a precompiled `generic_body`, so the *mutating*
+        // ownership transforms must leave it alone; it is true of every instance
+        // too. Reading it here excluded exactly the classes this tier exists for
+        // — a stdlib container's own invariant was never derived, so its internal
+        // `self.data[slot]` could never elide. Deriving a relation among fields
+        // is not an ownership transform, so that contract does not apply.
+        //
+        // `external_write` must keep using this same predicate: it decides which
+        // writes count as coming from outside the class, and a method nobody
+        // verifies must not also be invisible as a writer.
+        if f.is_async || f.is_native || f.is_template_body {
+            continue;
+        }
+        if let Some(class) = f.kind.class() {
+            by_class.entry(class).or_default().push(f);
+        }
+    }
+
+    // A generic class's instances share its field layout, and an invariant names
+    // only field indices — so `ArrayList<i64>`'s answer is `ArrayList<string>`'s.
+    // The template itself cannot be the carrier: its constructor is synthesised
+    // per instantiation, so there is nothing for `infer` to read. Derive on the
+    // **first** instance of each template and share with its siblings.
+    let template_of: HashMap<TypeId, TypeId> = program
+        .types
+        .iter()
+        .filter_map(|(id, def)| match def {
+            axle_hir::HirTypeDef::Class {
+                template_id: Some(t),
+                ..
+            } => Some((*id, *t)),
+            _ => None,
+        })
+        .collect();
+
+    let mut out = HashMap::new();
+    let mut preconditions: HelperPreconditions = HashMap::new();
+    let mut derived_for_template: HashMap<TypeId, TypeId> = HashMap::new();
+    let mut classes: Vec<(TypeId, Vec<&HirFunction>)> = by_class.into_iter().collect();
+    classes.sort_by_key(|(c, _)| c.0);
+    for (class, fns) in classes {
+        // A sibling instantiation of a template already derived: share its
+        // answer rather than re-running the same fixpoint over the same bodies.
+        if let Some(t) = template_of.get(&class) {
+            if derived_for_template.contains_key(t) {
+                continue;
+            }
+            derived_for_template.insert(*t, class);
+        }
+        let Some(ctor) = fns
+            .iter()
+            .find(|f| matches!(f.kind, HirFunctionKind::Constructor { .. }))
+        else {
+            continue;
+        };
+        let candidates = infer(ctor, helpers, table);
+        // Positivity (`cap >= 1`) is computed **before** the relational verify and
+        // fed in as a permanent assumption: the `size <= cap` grow transfer needs
+        // `cap >= 1` in the state to prove `cap' = cap * 2 > cap`.
+        let positivity = positivity_invariants(class, &fns, program, &candidates);
+        let mut verified = if candidates.is_empty() {
+            Vec::new()
+        } else {
+            verify(&fns, &candidates, &positivity, helpers, table, class)
+        };
+        verified.extend(positivity);
+        // External-write soundness. Verification assumes the class's own methods
+        // are the only mutators of its fields — but field privacy is *unit*-level
+        // (a no-op between user classes in one file), so a sibling class can
+        // store past the invariant. Drop any edge naming a field written from
+        // **outside** the class. A stdlib container has no such write (user code
+        // cannot store its private fields — E0004), so its invariant is kept; a
+        // user container whose fields a sibling mutates loses it. Structural, not
+        // stdlib-vs-user.
+        let external = externally_written_fields(program, class);
+        if !external.is_empty() {
+            verified.retain(|&e| !edge_names_field(e, &external));
+        }
+        // Address-escape soundness. A same-class method that takes the address of
+        // a participating field (`let p = &self.mask; *p = -1`) opens an opaque
+        // store channel `verify` cannot follow: an `&self.field` reads as a
+        // *barrier*, which the assume-guarantee step re-injects the candidate
+        // across (as if a verified sibling call preserved it) — so the false
+        // invariant survives and its consumer elides an out-of-bounds
+        // `keys[h & mask]` read. `externally_written_fields` catches the escape
+        // only in a *non-modelled* function; a modelled method's `&self.field` is
+        // its blind spot. Drop any edge naming an address-escaped field — the
+        // same "opaque mutation channel ⟹ no invariant" rule, structural.
+        let escaped = address_escaped_fields(&fns);
+        if !escaped.is_empty() {
+            verified.retain(|&e| !edge_names_field(e, &escaped));
+        }
+        if verified.is_empty() {
+            continue;
+        }
+        // The same precondition `verify` assumed to let a grow helper re-prove
+        // the invariant, now recorded so the helper's **own** bounds solve can
+        // assume it too. Without this the helper proves the class invariant for
+        // everyone else and cannot bound its own copy loop — `__growTo` writes
+        // `self.data[i]` under `i < self.len` into a buffer of `newCap` slots,
+        // and `len <= newCap` is exactly what says that is in range.
+        //
+        // No new trust: identical edges, identical gate. A helper must be
+        // `__`-private (E0519 confines its callers to the class, so the
+        // enumerated call sites are the complete set) and *every* one of them
+        // must discharge the precondition, or nothing is recorded.
+        let positivity_fields: HashSet<u32> = verified
+            .iter()
+            .filter_map(|&(hi, lo, c)| match (hi, lo) {
+                (Term::Zero, Term::Field(f)) if c <= -1 => Some(f),
+                _ => None,
+            })
+            .collect();
+        for f in &fns {
+            let (false, Some(helper)) = (
+                matches!(f.kind, HirFunctionKind::Constructor { .. }),
+                helpers.get(&f.id).filter(|_| f.is_private()),
+            ) else {
+                continue;
+            };
+            let edges = precondition_edges(
+                f.id,
+                helper,
+                &verified,
+                &positivity_fields,
+                &fns,
+                class,
+                table,
+            );
+            if !edges.is_empty() {
+                preconditions.insert(f.id, edges);
+            }
+        }
+        out.insert(class, verified);
+    }
+    // The sharing pass: every other instantiation of a derived template.
+    let shared: Vec<(TypeId, Vec<InvEdge>)> = template_of
+        .iter()
+        .filter_map(|(&instance, t)| {
+            let source = derived_for_template.get(t)?;
+            (*source != instance).then(|| out.get(source).map(|e| (instance, e.clone())))?
+        })
+        .collect();
+    out.extend(shared);
+    (out, preconditions)
+}
+
+/// Candidate edges: the field-to-field relations the constructor proves at exit.
+fn infer(
+    ctor: &HirFunction,
+    helpers: &HashMap<axle_hir::FunctionId, GrowHelper>,
+    table: &MethodTable,
+) -> Vec<InvEdge> {
+    let Some((scan, out)) = solve_body(ctor, &[], &[], helpers, table) else {
+        return Vec::new();
+    };
+    let Some(exit) = exit_state(&scan, &out) else {
+        return Vec::new();
+    };
+    field_edges(&scan.keys, &exit)
+}
+
+/// The assume-guarantee fixpoint: keep the edges every method re-proves at every
+/// exit, assuming the current set. Shrinks monotonically to a stable set.
+///
+/// A method that never **rebinds** a field the invariant names (only reads it,
+/// or does element stores `self.keys[slot] = v`) cannot change a
+/// `keys.length == cap` / `mask == cap - 1` relation, so it preserves the
+/// invariant *regardless of its control flow* — such a method is skipped, which
+/// is what lets a container verify despite a `get` / probe loop the CFG builder
+/// cannot model. Only a field-rebinding method (the constructor, `__rehashInto`)
+/// is dataflow-verified; if one of those cannot be modelled, the class gets no
+/// invariant (sound by omission).
+fn verify(
+    fns: &[&HirFunction],
+    candidates: &[InvEdge],
+    positivity: &[InvEdge],
+    helpers: &HashMap<axle_hir::FunctionId, GrowHelper>,
+    table: &MethodTable,
+    class: TypeId,
+) -> Vec<InvEdge> {
+    // The fields the positivity tier proved `>= 1` — a `(Zero, Field(f), _)`
+    // edge. The grow-precondition discharge needs `cap >= 0` for its scaled
+    // `self.cap * k` argument case.
+    let positivity_fields: HashSet<u32> = positivity
+        .iter()
+        .filter_map(|&(hi, lo, _)| (hi == Term::Zero).then(|| field_index(lo)).flatten())
+        .collect();
+    // The kernel drives the descent: start with every candidate assumed, and let
+    // each round drop the ones no longer re-proved. The **batch** form is the
+    // right one here — a round costs one dataflow solve *per method*, shared by
+    // every candidate, where a per-candidate predicate would re-run the same
+    // solve once per edge.
+    let active = refine_greatest_fixpoint_batch(candidates.len(), |assumed_mask| {
+        let current: Vec<InvEdge> = selected(candidates, assumed_mask);
+        let inv_fields = invariant_fields(&current);
+        let mut verdict = assumed_mask.to_vec();
+        for f in fns {
+            let rebound = rebound_fields(&f.body, &inv_fields);
+            if rebound.is_empty() {
+                continue;
+            }
+            // `positivity` (`cap >= 1`) is a separately-verified permanent
+            // assumption that feeds the grow transfer — not a checked candidate.
+            let is_ctor = matches!(f.kind, HirFunctionKind::Constructor { .. });
+            let mut assumed: Vec<InvEdge> = if is_ctor {
+                Vec::new()
+            } else {
+                current.iter().chain(positivity).copied().collect()
+            };
+            // Piece 4: a grow helper (`__growTo`) rebinds `cap` from an
+            // unconstrained param, so it re-proves `X <= cap` at exit only under the
+            // precondition `X <= newCap`, assumed iff every call site discharges it
+            // (`grow_precondition`). That enumeration is complete only for a
+            // **private** helper (E0519 confines callers to the class); a public one
+            // takes an arbitrary `newCap` from outside, so its precondition is
+            // unverifiable — fail closed on `is_private()` (mirrors `positivity.rs`),
+            // else a `list.resize(0)` would falsely prove `len <= cap` (a silent OOB).
+            if let (false, true, Some(helper)) = (is_ctor, f.is_private(), helpers.get(&f.id)) {
+                assumed.extend(precondition_edges(
+                    f.id,
+                    helper,
+                    &current,
+                    &positivity_fields,
+                    fns,
+                    class,
+                    table,
+                ));
+            }
+            match solve_body(f, &assumed, &assumed, helpers, table) {
+                // Modellable: keep only the edges it re-proves at every exit.
+                Some((scan, out)) => {
+                    for (i, &e) in candidates.iter().enumerate() {
+                        verdict[i] &= edge_holds_at_exits(&scan, &out, e);
+                    }
+                }
+                // Unmodellable: it might break any relation naming a field it
+                // rebinds — drop exactly those, keep the rest (which it cannot
+                // touch). A method that rebinds only `len` cannot invalidate
+                // `keys.length == cap`.
+                None => {
+                    for (i, &e) in candidates.iter().enumerate() {
+                        verdict[i] &= !edge_names_field(e, &rebound);
+                    }
+                }
+            }
+        }
+        verdict
+    });
+    selected(candidates, &active)
+}
+
+/// The candidates the mask selects, in order.
+fn selected(candidates: &[InvEdge], mask: &[bool]) -> Vec<InvEdge> {
+    candidates
+        .iter()
+        .zip(mask)
+        .filter(|(_, &keep)| keep)
+        .map(|(&e, _)| e)
+        .collect()
+}
+
+/// `true` when either endpoint of `edge` names a field in `fields`.
+fn edge_names_field(edge: InvEdge, fields: &HashSet<u32>) -> bool {
+    let (hi, lo, _) = edge;
+    [field_index(hi), field_index(lo)]
+        .into_iter()
+        .flatten()
+        .any(|i| fields.contains(&i))
+}
+
+/// The field indices an invariant edge set names.
+fn invariant_fields(edges: &[InvEdge]) -> HashSet<u32> {
+    edges
+        .iter()
+        .flat_map(|&(hi, lo, _)| [field_index(hi), field_index(lo)])
+        .flatten()
+        .collect()
+}
+
+/// The field index a `Field` / `FieldLen` term names.
+fn field_index(t: Term) -> Option<u32> {
+    match t {
+        Term::Field(i) | Term::FieldLen(i) => Some(i),
+        Term::Zero
+        | Term::Local(_)
+        | Term::Param(_)
+        | Term::Len(_)
+        | Term::ContainerSize(_)
+        | Term::PlaceField(_, _)
+        | Term::PlaceFieldLen(_, _) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hir_analyses::relational::invariant_solve::build_dbc;
+    use crate::hir_analyses::relational::terms::KeyMap;
+
+    #[test]
+    fn test_field_edges_extracts_a_transitive_field_relation() {
+        // Intern cap=Field(0), mask=Field(1); relate them transitively through a
+        // constructor argument Param(1): mask == cap − 1.
+        let mut keys = KeyMap::new();
+        let (cap, mask, n) = (Term::Field(0), Term::Field(1), Term::Param(1));
+        let d = build_dbc(
+            &mut keys,
+            &[
+                (cap, n, 0),   // cap − n ≤ 0
+                (n, cap, 0),   // n − cap ≤ 0   (cap == n)
+                (mask, n, -1), // mask − n ≤ −1
+                (n, mask, 1),  // n − mask ≤ 1  (mask == n − 1)
+            ],
+        );
+        let edges = field_edges(&keys, &d);
+        // Only field↔field pairs are kept; the transitive `mask − cap ≤ −1` is
+        // among them (queried, not stored — `n` is not a field term).
+        assert!(
+            edges.contains(&(mask, cap, -1)),
+            "mask == cap − 1 must be extracted transitively: {edges:?}"
+        );
+        // The Param intermediary is never itself an invariant endpoint.
+        assert!(
+            edges.iter().all(|&(hi, lo, _)| hi != n && lo != n),
+            "a non-field term must not appear in an invariant edge"
+        );
+    }
+}

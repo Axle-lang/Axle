@@ -133,7 +133,7 @@ every sema analysis having executed (one bit per pass on
 - **Handle table.** `NEXT_HANDLE` is overflow-checked.
 - **Shared allocator size math.** `axle_shared_alloc` uses `checked_add(HEADER_SIZE, user_size)` so the header offset can never wrap.
 - **Shared free is size-free at the call site.** `axle_shared_free(ptr)` recovers the original allocation size from the header — the codegen call site cannot pass a stale size and trigger a `Layout` mismatch in the `dealloc`.
-- **Allocator OOM is catchable.** `axle_arena_allocate` / `axle_shared_alloc` / `AxleString::from_rust` raise `IllegalStateException` and return null on allocation failure rather than panicking the process.
+- **Allocator OOM.** `axle_arena_allocate` and `AxleString::from_rust` raise `IllegalStateException` and return null on allocation failure rather than panicking the process. `axle_shared_alloc` instead **aborts** (`handle_alloc_error`, the `Box::new` / `Rc::new` policy) — an unrecoverable `new shared`, and the reason it can fold in as an inlinable native-IR leaf with no post-alloc poll.
 - **Unhandled throw.** `axle_unhandled_exception` calls `axle_arena_free_all` before `exit(1)`; no thread-local arena chunks are leaked at abnormal exit.
 - **Zero-byte arena alloc.** `axle_arena_allocate(0)` returns `null`; no header is consumed.
 - **`huge_calloc` fallback.** When the THP-backed path falls back to plain `malloc`, the implementation honours `zeroed: true` itself.
@@ -143,7 +143,7 @@ every sema analysis having executed (one bit per pass on
 The contract is **sema decides, codegen transcribes**.
 
 - The blocking checks (ownership, exception, flow-reachability, type) run before any HIR rewrite that depends on them. The trivial inliner runs *after* the safety walkers, so inlined consume/borrow patterns cannot bypass them.
-- Read-only analyses (`may_throw`, `tail_call`, `purity`, `termination`, `escape`, `thread_locality`) stamp facts on the HIR. Codegen reads those facts to choose function attributes (`readnone` / `readonly` / `writeonly` / `nounwind` / `willreturn` / `mustprogress`), branch-weight hints, allocator routing, and — for `thread_locality` — whether a `Shared<T>` class's strong-count traffic emits an atomic `atomicrmw` or a plain load/add/sub/store — codegen never re-derives them.
+- Read-only analyses (`may_throw`, `tail_call`, `purity`, `termination`, `escape`, `thread_locality`) stamp facts on the HIR. Codegen reads those facts to choose function attributes (the typed `memory(...)` summary, `nounwind`, `willreturn`, `mustprogress`, `nofree`, `nosync` — the single-bit `readnone` / `readonly` / `writeonly` *function* enums are rejected by the LLVM verifier and never emitted), branch-weight hints, allocator routing, and — for `thread_locality` — whether a `Shared<T>` class's strong-count traffic emits an atomic `atomicrmw` or a plain load/add/sub/store — codegen never re-derives them.
 - The exception hierarchy is walked structurally via `is_exception_class()`, not against a name allowlist; user classes that extend `Throwable` are accepted automatically.
 
 ## LLVM emission policies
@@ -152,7 +152,7 @@ Compiler-wide policies attached during emission:
 
 - User functions get `Linkage::Internal` by default; only `main` and FFI exports are external. Dead user functions are dropped by the linker.
 - Global string constants are emitted `private unnamed_addr`, allowing the linker to fold identical literals across translation units.
-- `!range !{i8 0, i8 -1}` is attached to `Char` loads from arrays so the value can stay in an `i8` register without a needless `zext`.
+- `!range` is attached to the two loads whose value set the language fixes: `Bool` (`i8 [0, 2)`) and `Char` (`i32 [0, 0x110000)`, the tightest single-range superset of the Unicode scalar values), so LLVM folds downstream comparisons and drops redundant extensions.
 - `!nonnull` is attached to loads of heap-pointer locals, eliminating the null branch in downstream uses.
 - `!prof !{!"branch_weights", cold, hot}` is attached to runtime guards (overflow, OOM, divide-by-zero, bounds-check) so they stay off the hot path.
 

@@ -94,7 +94,7 @@ impl HirVisit for ParamCaptureWalk {
                 self.read_use(&i.idx);
             }
             K::Deref(inner) => self.read_use(inner),
-            K::ArrayLen(inner) => self.read_use(inner),
+            K::ArrayLen(l) => self.read_use(&l.receiver),
             K::TupleAccess { base, .. } => self.read_use(base),
             K::ArithBinary(b) => {
                 self.read_use(&b.lhs);

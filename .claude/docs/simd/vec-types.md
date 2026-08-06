@@ -114,8 +114,9 @@ mapped type is somehow not a vector type.
 ## Pretty-printing
 
 - Sema `pretty_type` renders `Vec { f32, 8 }` as `"f32x8"`.
-- LSP `hover::format_type` uses the same spelling, so hover-over of a
-  `let v : f32x8 = …` binding shows `f32x8`, not `Vec<f32, 8>`.
+- The LSP's `render::render_type` delegates straight to that `pretty_type`,
+  so hover over a `let v : f32x8 = …` binding shows `f32x8`, not
+  `Vec<f32, 8>` — one spelling, not two that can drift.
 
 ## Errors
 

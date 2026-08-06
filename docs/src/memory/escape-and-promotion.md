@@ -223,6 +223,9 @@ upgrade applied when the analysis can prove the upgrade is safe.
 
 - [Memory model](./memory.md) — the user-facing tier
   rules and `defer`.
+- [Memory placement](../optimisations/memory-placement.md) — the
+  optimisation-lens summary (stack > arena > refcount > heap) in the
+  full census of compiler optimisations.
 - [Loop and idiom rewrites](../internals/loop-and-idiom-rewrites.md) — the
   other rewrite passes that touch allocations.
 - [Refcount and transitions](./refcount-and-transitions.md) — the

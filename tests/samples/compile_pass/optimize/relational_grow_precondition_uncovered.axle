@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 40
+// Soundness control for `relational_grow_precondition_covered`: the grow helper is
+// **public** (`growTo`, no `__`). A public method is reachable from outside the
+// class with an arbitrary `newCap` — `v.growTo(0)` with `len > 0` shrinks the
+// buffer under the live length — so its `len <= newCap` precondition is NOT
+// enumerable from the class's own call sites and must not be assumed. The class
+// invariant `len <= cap` is therefore dropped across the grow, and the guarded
+// read `self.data[i]` in `at()` keeps its bounds check. Without the fail-closed
+// `is_private()` gate the compiler would assume the precondition and elide the
+// read (a silent out-of-bounds load after an external `growTo(0)`) — the
+// fail-without-fix soundness property. Identical to the covered sample but for the
+// helper's visibility, isolating the stamped `HirFunction::visibility` fact the
+// discharge reads.
+class Vec {
+    data : i64[];
+    len  : i64;
+    cap  : i64;
+    constructor() { self.cap = 4; self.len = 0; self.data = malloc<i64>(4); }
+    fn growTo(mut self, newCap : i64) : void {
+        let old : i64[] = self.data;
+        self.data = malloc<i64>(newCap);
+        self.cap = newCap;
+        let i : i64 = 0;
+        while (i < self.len) { self.data[i] = old[i]; i = i + 1; }
+    }
+    fn add(mut self, v : i64) : void {
+        if (self.len >= self.cap) { self.growTo(self.cap * 2); }
+        self.data[self.len] = v;
+        self.len = self.len + 1;
+    }
+    fn at(self, i : i64) : i64 {
+        if (i < 0 || i >= self.len) { return -1; }
+        return self.data[i];
+    }
+}
+fn main() : i32 {
+    let v : Vec = new Vec();
+    v.add(10); v.add(20); v.add(30); v.add(40); v.add(50);
+    return v.at(3) as i32;   // -> 40
+}

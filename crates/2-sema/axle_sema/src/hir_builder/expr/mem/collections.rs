@@ -437,7 +437,7 @@ pub(crate) fn index_access(
     // `bounds::check_index_access` so the lvalue path (`arr[i] = …`)
     // uses the same logic. Its return value is the bounds-guard policy
     // codegen reads (Elided when provably in-bounds, else Checked).
-    let check = crate::hir_builder::bounds::check_index_access(
+    let bounds = crate::hir_builder::bounds::check_index_access(
         &receiver,
         &idx,
         &ctx.fn_ctx.bounds_scope,
@@ -456,7 +456,8 @@ pub(crate) fn index_access(
             receiver: Box::new(receiver),
             idx: Box::new(idx),
             idx_signedness: axle_hir::IndexSignedness::default(),
-            check,
+            check: bounds.check,
+            len_source: bounds.len_source,
         }),
     )
 }
@@ -528,6 +529,7 @@ mod tests {
                 idx: Box::new(idx),
                 idx_signedness: axle_hir::IndexSignedness::default(),
                 check: axle_hir::BoundsCheckPolicy::default(),
+                len_source: axle_hir::HirLenSource::Unknown,
             }),
         );
         assert_eq!(e.ty, HirType::I32);

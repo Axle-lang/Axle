@@ -1,0 +1,158 @@
+//! The byte-size arithmetic behind every heap array allocation.
+//!
+//! One allocation's request is `header + count * sizeof(T)`, and getting it
+//! wrong in the arithmetic — not in the allocator — is what turns a large count
+//! into a heap-corruption primitive: the product wraps, the buffer is sized for
+//! the wrapped total, the header still records the full `count`, and every
+//! indexed write past the wrap runs outside the allocation. So the overflow
+//! policy lives here, in one place, shared by both heap-array paths
+//! ([`super::malloc_array`] and the dynamic `T[]` literal):
+//!
+//! * a statically known count folds to a single literal through
+//!   `checked_mul` / `checked_add` — LLVM rejects `mul` / `add` constant
+//!   *expressions* in bitcode, so a const-count allocation must not emit one;
+//! * a dynamic count emits the checked-arithmetic intrinsics
+//!   (`@llvm.umul.with.overflow.i64` / `@llvm.uadd.with.overflow.i64`) and traps
+//!   at the call site rather than wrapping.
+//!
+//! Entry invariant: the count reaching here is non-negative — the `count >= 0`
+//! guard ([`super::malloc_array`]) runs ahead of it — so reading it
+//! zero-extended is its true value.
+
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::aggregates::array::static_size_bytes;
+use crate::hir_codegen::ProgramCodegen;
+use crate::labels;
+use inkwell::types::BasicType;
+use inkwell::values::IntValue;
+
+/// Sign-extend a `malloc<T>(count)` count to the i64 width used for the
+/// byte-size arithmetic and the `i64` header slots; a no-op when it is
+/// already i64.
+pub(super) fn widen_count_to_i64<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    count: IntValue<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let i64_ty = cg.context.i64_type();
+    if count.get_type() == i64_ty {
+        return Ok(count);
+    }
+    Ok(cg
+        .ir()
+        .int_s_extend(count, i64_ty, labels::LL_ARR_COUNT_I64)?)
+}
+
+/// `header + count * sizeof(elem)`, as an i64 value, where `header` is
+/// the tier's `[capacity|length]` prefix byte count (`resolve_tier`'s
+/// `header_size`).
+///
+/// When both the count and the element storage size are statically
+/// known the whole byte count folds to one literal: LLVM rejects
+/// `mul` / `add` *constant expressions* in bitcode, so a const-count
+/// allocation (the common stdlib case, e.g. the HashMap ctor's
+/// `malloc<i8>(32)`) must not emit a constexpr. A dynamic count emits
+/// real instructions — one operand is a runtime value, so nothing
+/// folds to a constexpr.
+pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    count: IntValue<'ctx>,
+    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    header: u64,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let i64_ty = cg.context.i64_type();
+    let elem_size = static_size_bytes(elem_ty);
+    // A *constant* count reaching here is sema-proven non-negative
+    // (a negative literal carries the runtime guard, which aborts
+    // ahead of this), so reading it zero-extended is the correct
+    // unsigned byte count — a zero count folds to the header size, a
+    // valid empty buffer; `checked_mul`/`checked_add` abort on the
+    // (unreachable) overflow rather than wrap.
+    if let (Some(count_const), Some(sz)) = (count.get_zero_extended_constant(), elem_size) {
+        let bytes = count_const
+            .checked_mul(sz)
+            .and_then(|data| data.checked_add(header))
+            .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_SIZE_OVERFLOW))?;
+        return Ok(i64_ty.const_int(bytes, false));
+    }
+    let size_v = match elem_size {
+        Some(sz) => i64_ty.const_int(sz, false),
+        None => elem_ty
+            .size_of()
+            .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?,
+    };
+    emit_checked_total_bytes(cg, count, size_v, Some(header))
+}
+
+/// Dynamic-count byte size `count * sizeof(T) (+ header)`, computed with
+/// the checked-arithmetic intrinsics (`@llvm.umul.with.overflow.i64` /
+/// `@llvm.uadd.with.overflow.i64`) so a wrapping product aborts at the
+/// call site instead of under-allocating. `header` is the prefix byte
+/// count to add (`Some(ARRAY_HEADER_SIZE)` for the `[cap|len]`-prefixed
+/// `malloc<T>(n)` buffer, `None` for a raw header-less data buffer).
+///
+/// `count` is the non-negative element count (the `count >= 0` guard
+/// runs ahead of this, so its unsigned interpretation is its true
+/// value) and `size_v` the element storage size. Without this guard a
+/// large runtime
+/// `count` wraps the i64 product to a small value, the buffer is sized
+/// for that wrapped total while the header records the full `count`, and
+/// every subsequent indexed write runs past the allocation — silent heap
+/// corruption. The const-count path folds with `checked_mul`/`checked_add`
+/// (above); this is its dynamic-count twin, shared by both heap-array
+/// allocation paths so the overflow policy lives in one place.
+pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    count: IntValue<'ctx>,
+    size_v: IntValue<'ctx>,
+    header: Option<u64>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    use crate::hir_codegen::runtime_call::emit_runtime_guard;
+
+    let i64_ty = cg.context.i64_type();
+    // The `{ i64, i1 }(i64, i64)` signature both intrinsics share. Built by the
+    // kernel so the struct shape is stated once; declaring against it stays here,
+    // since the declaration is module state the `FnBuilder` does not hold.
+    let fn_ty = cg.ir().overflow_intrinsic_type(i64_ty);
+
+    // product = count * sizeof(T), with the overflow bit.
+    let umul = cg.declare_runtime_fn(labels::LL_UMUL_OVF_I64, fn_ty)?;
+    let (product, mul_ovf) = cg.ir().call_overflow_intrinsic(
+        umul,
+        count,
+        size_v,
+        labels::LL_ARR_SIZE_MUL,
+        labels::LL_ARR_SIZE_MUL_VAL,
+        labels::LL_ARR_SIZE_MUL_OVF,
+    )?;
+
+    // total = product + header, with the overflow bit (header-less
+    // buffers skip the add and trap on the multiply alone).
+    let (total, bad) = match header {
+        None => (product, mul_ovf),
+        Some(hdr) => {
+            let header_v = i64_ty.const_int(hdr, false);
+            let uadd = cg.declare_runtime_fn(labels::LL_UADD_OVF_I64, fn_ty)?;
+            let (total, add_ovf) = cg.ir().call_overflow_intrinsic(
+                uadd,
+                product,
+                header_v,
+                labels::LL_ARR_SIZE_ADD,
+                labels::LL_ARR_SIZE_ADD_VAL,
+                labels::LL_ARR_SIZE_ADD_OVF,
+            )?;
+            // Abort if either step overflowed: an under-sized buffer is a
+            // heap-corruption primitive, so it must trap, not wrap.
+            let bad = cg.ir().or(mul_ovf, add_ovf, labels::LL_ARR_SIZE_OVF_OR)?;
+            (total, bad)
+        }
+    };
+    emit_runtime_guard(
+        cg,
+        bad,
+        labels::LL_ARR_SIZE_OVF_PANIC,
+        labels::LL_ARR_SIZE_OVF_OK,
+        labels::LL_ARR_SIZE_OVF_ABORT,
+        axle_common::abi::ARRAY_ALLOC_SIZE_OVERFLOW_MSG,
+    )?;
+    Ok(total)
+}

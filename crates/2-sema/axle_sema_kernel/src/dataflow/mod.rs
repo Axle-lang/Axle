@@ -24,12 +24,30 @@
 //!   the entry state, the branch `meet`, and the per-node transfer. This is
 //!   the reusable foundation a flow-sensitive sema analysis rides instead
 //!   of hand-rolling its own forward walk + branch join + loop fixpoint.
+//! - **Greatest-fixpoint refinement over a candidate set** ([`gfp`]) — the
+//!   *guess-and-verify* driver for facts that are mutually inductive with no
+//!   unconditional base case, which the least-fixpoint families above cannot
+//!   bootstrap. Start with every candidate active and shrink to the largest
+//!   self-consistent subset.
+//! - **Co-inductive loop invariants** ([`loop_invariant`]) — the same
+//!   guess-and-verify shape applied *around a loop*: assume a candidate at the
+//!   header, run the body, keep it only if the back edge re-establishes it.
 //!
 //! Nothing here names an Axle type — node ids are bare `u32` / `usize`, the
 //! lattice state is a caller generic, the predicates / transfers / CFG shape
 //! are the caller's data and closures — so it stays L0 (R-09).
 
+pub mod forward;
+pub mod gfp;
 pub mod lattice;
+pub mod loop_invariant;
+
+pub use forward::{
+    back_edge_targets, forward_dataflow, forward_dataflow_converged, forward_dataflow_widened,
+    in_state, in_state_from, meet_all, EdgeKind,
+};
+pub use gfp::{refine_greatest_fixpoint, refine_greatest_fixpoint_batch};
+pub use loop_invariant::assume_verify_loop_invariants;
 
 use std::collections::{HashSet, VecDeque};
 
@@ -218,73 +236,6 @@ where
         iterations,
         converged,
     }
-}
-
-/// A forward dataflow fixpoint over an explicit control-flow graph given
-/// by its predecessor adjacency. `preds[n]` lists the node indices whose
-/// **out**-state flows into node `n`; `preds.len()` is the node count and
-/// nodes are `0..preds.len()`. Returns the converged **out**-state of every
-/// node (index = node id): `out[n] = transfer(n, in[n])`, where the
-/// in-state is `entry` for a node with no predecessors, else
-/// `meet(&[out[p] for p in preds[n]])`.
-///
-/// The reusable shape for a flow-sensitive analysis: rather than
-/// re-implementing the forward walk, the branch join, and the loop
-/// convergence by hand, the caller expresses its CFG as predecessor lists
-/// and supplies three pieces of policy — the `entry` in-state, the `meet`
-/// that joins several predecessor out-states at a merge, and the per-node
-/// `transfer`. The kernel owns the solve.
-///
-/// # Method
-/// Chaotic (Jacobi) round iteration on top of [`iterate_to_fixpoint`]: each
-/// round recomputes every node's out-state from the *previous* round's
-/// out-states (so the result is independent of node numbering) until a
-/// round changes nothing or `max_iters` rounds elapse. `init` seeds every
-/// node's out-state for round zero — the lattice bottom (the most
-/// optimistic state), so successive rounds only widen toward the fixpoint.
-///
-/// # Contract
-/// `meet` and `transfer` SHOULD be monotone in the lattice for the result
-/// to be well-defined and order-independent, and `init` SHOULD be the
-/// lattice bottom. Termination is *structural* (the round cap), so a
-/// non-monotone caller still returns — merely at a state that depends on
-/// the round count. Hitting `max_iters` without convergence is sound: the
-/// caller receives the last full-round widening (every node consistent with
-/// the prior round), never a half-updated state. `meet` is never called
-/// with an empty slice (a no-predecessor node takes `entry` directly).
-///
-/// A monotone lattice of height `h` converges within `h + 1` rounds, so
-/// `max_iters` need only exceed the lattice height; for a per-key map
-/// lattice over `k` slots each of height `d`, that is `k * d + 1`.
-pub fn forward_dataflow<S, M, T>(
-    preds: &[Vec<usize>],
-    entry: S,
-    init: S,
-    meet: M,
-    transfer: T,
-    max_iters: u32,
-) -> Vec<S>
-where
-    S: Clone + PartialEq,
-    M: Fn(&[S]) -> S,
-    T: Fn(usize, &S) -> S,
-{
-    let n = preds.len();
-    let seed = vec![init; n];
-    let round = |cur: &Vec<S>| -> Vec<S> {
-        (0..n)
-            .map(|node| {
-                let in_state = if preds[node].is_empty() {
-                    entry.clone()
-                } else {
-                    let pred_outs: Vec<S> = preds[node].iter().map(|&p| cur[p].clone()).collect();
-                    meet(&pred_outs)
-                };
-                transfer(node, &in_state)
-            })
-            .collect()
-    };
-    iterate_to_fixpoint(seed, max_iters, round).state
 }
 
 #[cfg(test)]
@@ -547,6 +498,12 @@ mod tests {
         preds.iter().copied().max().unwrap_or(0)
     }
 
+    /// The same merge for the widened solver, which pairs each state with the
+    /// predecessor it arrived from.
+    fn max_meet_edges(_node: usize, preds: &[(usize, u32)]) -> u32 {
+        preds.iter().map(|&(_, s)| s).max().unwrap_or(0)
+    }
+
     #[test]
     fn forward_dataflow_propagates_along_a_linear_chain() {
         // 0→1→2→3, each node adds 1 to its in-state. Entry into node 0 is 0.
@@ -617,6 +574,127 @@ mod tests {
             4,
         );
         assert_eq!(out, vec![0, 2, 2]);
+    }
+
+    #[test]
+    fn forward_dataflow_converged_reports_convergence_and_the_cap() {
+        // A converging clamped chain: `converged == true`, and the state matches
+        // `forward_dataflow`'s. Node 1 saturates at 5, node 2 mirrors it.
+        let preds = vec![vec![], vec![0], vec![1]];
+        let clamp = |n: usize, &i: &u32| match n {
+            1 => (i + 1).min(5),
+            2 => i,
+            _ => i,
+        };
+        let fp = forward_dataflow_converged(&preds, 0u32, 0u32, max_meet, clamp, 32);
+        assert!(fp.converged, "a clamped chain reaches a fixpoint");
+        assert_eq!(
+            fp.state,
+            forward_dataflow(&preds, 0u32, 0u32, max_meet, clamp, 32)
+        );
+        // The same solve capped below the chain height must NOT be trusted.
+        let capped = forward_dataflow_converged(&preds, 0u32, 0u32, max_meet, clamp, 2);
+        assert!(
+            !capped.converged,
+            "a must-analysis reads this flag to discard a capped-out solve"
+        );
+    }
+
+    #[test]
+    fn back_edge_targets_marks_only_the_loop_header() {
+        // Loop 0→1, 1→2, 2→1 (back edge). Node 1 is the only back-edge target
+        // (its predecessor 2 has a higher index); the entry and the latch are not.
+        let preds = vec![vec![], vec![0, 2], vec![1]];
+        assert_eq!(back_edge_targets(&preds), vec![false, true, false]);
+    }
+
+    /// A widen sending any strictly-looser value straight to the ⊤ sentinel
+    /// (`u32::MAX`) — the finite-height discipline a difference bound uses.
+    fn max_widen_at(_node: usize, prev: &u32, cand: &u32) -> u32 {
+        max_widen(prev, cand)
+    }
+
+    fn max_widen(prev: &u32, cand: &u32) -> u32 {
+        if cand > prev {
+            u32::MAX
+        } else {
+            *prev
+        }
+    }
+
+    #[test]
+    fn forward_dataflow_widened_terminates_on_a_loosening_counter() {
+        // The unclamped counter that `forward_dataflow` never converges on (see
+        // `forward_dataflow_hitting_the_cap_returns_the_last_full_round`): node 1
+        // = in + 1 over a back edge climbs forever. With widening at the loop
+        // header it stabilises — the loosening bound jumps to the ⊤ sentinel — so
+        // the solve *converges* under the same round cap that caps the plain one.
+        let preds = vec![vec![], vec![0, 2], vec![1]];
+        let widen_at = back_edge_targets(&preds);
+        let transfer = |n: usize, &i: &u32| match n {
+            1 => i.saturating_add(1),
+            2 => i,
+            _ => i,
+        };
+        // No widening (delay past the cap) behaves like the plain solve — capped.
+        let plain = forward_dataflow_converged(&preds, 0u32, 0u32, max_meet, transfer, 4);
+        assert!(
+            !plain.converged,
+            "the unclamped counter caps out without widening"
+        );
+
+        let fp = forward_dataflow_widened(
+            &preds,
+            0u32,
+            0u32,
+            &widen_at,
+            0,
+            max_meet_edges,
+            max_widen_at,
+            transfer,
+            64,
+        );
+        assert!(
+            fp.converged,
+            "widening forces the loosening chain to stabilise"
+        );
+        assert_eq!(
+            fp.state[1],
+            u32::MAX,
+            "the unbounded counter is widened to the ⊤ sentinel, not left climbing"
+        );
+    }
+
+    #[test]
+    fn forward_dataflow_widened_matches_the_plain_solve_when_nothing_loosens() {
+        // A clamped (converging) chain reaches its precise fixpoint within the
+        // delay, so widening never fires and the widened solve is bit-identical to
+        // the plain one — precision is preserved when nothing needs widening.
+        let preds = vec![vec![], vec![0, 2], vec![1]];
+        let widen_at = back_edge_targets(&preds);
+        let clamp = |n: usize, &i: &u32| match n {
+            1 => (i + 1).min(5),
+            2 => i,
+            _ => i,
+        };
+        let plain = forward_dataflow_converged(&preds, 0u32, 0u32, max_meet, clamp, 64);
+        // The delay (16) exceeds the clamp's precise convergence (~6 rounds), so
+        // widening never fires — the widened solve equals the plain fixpoint. A
+        // delay set below a loop's precise convergence would widen prematurely and
+        // lose precision, which is why the caller sets it past the plain cap.
+        let widened = forward_dataflow_widened(
+            &preds,
+            0u32,
+            0u32,
+            &widen_at,
+            16,
+            max_meet_edges,
+            max_widen_at,
+            clamp,
+            64,
+        );
+        assert!(plain.converged && widened.converged);
+        assert_eq!(widened.state, plain.state);
     }
 
     #[test]

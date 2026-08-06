@@ -39,10 +39,16 @@ pub(crate) use nonneg::compute_nonneg_locals;
 use axle_hir::{HirExpr, HirProgram};
 
 /// Entry point — run the per-function two-pass analysis.
+///
+/// The non-negative-local set is **stamped** on the function
+/// ([`axle_hir::HirFunction::nonneg_locals`]) as well as consumed here: three
+/// later passes need the same proof, and re-walking each body to rebuild it is
+/// the same answer computed four times. Later consumers read the field.
 pub(crate) fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         let nonneg_set = nonneg::compute_nonneg_locals(&f.body);
         stamp::stamp_block(&mut f.body, &nonneg_set);
+        f.nonneg_locals = nonneg_set;
     }
 }
 

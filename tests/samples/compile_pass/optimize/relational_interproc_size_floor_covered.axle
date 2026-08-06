@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 30
+// The container-size floor. This call is **unguarded** — there is no
+// `if (n <= v.size())` — yet `sum_first`'s `h.get(i) ?? 0` still discharges,
+// because the dataflow proves `n <= v.size()` purely from the concrete container
+// growth: a fresh `new ArrayList()` starts at the universal floor
+// `ContainerSize(v) >= 0`, the three `add`s each shift it up (`>= 3`), and the
+// literal `n = 2` composes `n <= κ0-relative-2 <= ContainerSize(v)` through the
+// difference domain — folding the box with no caller guard at all. Fails without
+// the `cs >= 0` floor: a fresh container's size is otherwise unconstrained, so
+// `n <= v.size()` cannot be established and the box stays. Paired with
+// `relational_interproc_dataflow_uncovered` (an unprovable `n = 100` keeps it).
+use std::collections::ArrayList;
+
+fn sum_first(h : ArrayList<i64>, n : i32) : i64 {
+    let total : i64 = 0;
+    let i : i32 = 0;
+    while (i < n) {
+        total = total + (h.get(i) ?? 0);
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let v : ArrayList<i64> = new ArrayList<i64>();
+    v.add(10);
+    v.add(20);
+    v.add(30);
+    let n : i32 = 2;
+    return sum_first(v, n) as i32;
+}

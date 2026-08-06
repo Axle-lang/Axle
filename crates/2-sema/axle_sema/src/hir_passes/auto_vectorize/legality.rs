@@ -450,6 +450,7 @@ mod tests {
                 idx: Box::new(idx),
                 idx_signedness: axle_hir::IndexSignedness::default(),
                 check: axle_hir::BoundsCheckPolicy::Checked,
+                len_source: axle_hir::HirLenSource::Unknown,
             }),
         )
     }

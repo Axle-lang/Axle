@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 30
+// Control for `relational_sift_rebind_covered`: the outer `size < a.length` upper
+// guard is removed, so nothing relates the counter to `a.length` and `a[parent]`
+// is unprovable — the check stays. The runtime is still safe (parent <= i - 1 < i
+// <= size = 3 < a.length = 4), so the sample runs and returns the same value; the
+// discriminating signal is the relative `@axle_panic_oob` trap count, which must
+// be strictly higher here than in the covered sample.
+fn siftSum(a : i32[], size : i64) : i32 ! IndexOutOfBoundsException {
+    let acc : i32 = 0;
+    let i : i64 = size;
+    while (i > 0) {
+        let parent : i64 = (i - 1) / 2;
+        acc = acc + a[parent];
+        i = parent;
+    }
+    return acc;
+}
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let a : i32[] = [10, 20, 30, 40];
+    return siftSum(a, 3);
+}

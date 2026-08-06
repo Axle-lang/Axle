@@ -30,7 +30,7 @@ instance). The trait surface carries:
   through `trait_fallback::try_trait_default_method` → `HirCallTarget::Function`.
   **Dynamic dispatch** (trait-typed receiver) works because the graft fid fills
   the omitted contract slot in `program.trait_vtables`
-  (`hir_analyses::trait_vtables::resolve_default_impl`), so a `TraitMethod` call
+  (`hir_analyses::trait_vtables::build_row`), so a `TraitMethod` call
   finds a non-empty row. Codegen is unchanged (CONV-001). Residual edge
   (`roadmap/remaining.md` §5.11.2): a default body on a **cross-crate / stdlib**
   trait is not grafted — the body lives on the AST `TraitDecl`, and only the
@@ -129,7 +129,7 @@ double-free on the box copy, so it is not boxed.
 The escape analysis chooses storage: a **non-escaping** box demotes to a
 stack slot (no drop); an **escaping** box (stored in a field / returned)
 stays on the heap. Heap boxes are memory-safe (no double-free, no dangling
-read), but a heap box reached through a trait-typed binding is currently
+read), but a heap box reached through a trait-typed binding is
 **conservatively leaked** — a trait-typed binding is a borrow-view in the
 type model, so single-free under escape awaits an owned-trait representation.
 Because the box carries no destructor, **`String` is excluded from

@@ -38,4 +38,17 @@ pub struct AnalysesRun {
     pub template_body: bool,
     pub intrinsic_lowering: bool,
     pub address_taken: bool,
+    /// [`super::HirFunction::accessor`] is stamped and fresh. The stamp holds
+    /// clones of body subtrees, so it is only valid between the pass that writes
+    /// it and the consumer that reads it; this bit is what says so.
+    pub accessor_shape: bool,
+    /// [`super::HirProgram::class_invariants`] is populated. Unlike the accessor
+    /// stamp this does not go stale — an edge names field indices, which no pass
+    /// renumbers — so the bit records only that the derivation ran.
+    pub class_invariants: bool,
+    /// The malloc / copy / free idiom has been folded into stamped
+    /// [`crate::HirMallocArray::supersedes`] allocations. A consumer that emits
+    /// an allocation must honour the field once this is set — the copy and the
+    /// free that carried the old contents are gone.
+    pub realloc_idiom: bool,
 }

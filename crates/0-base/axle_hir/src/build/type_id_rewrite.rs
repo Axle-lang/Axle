@@ -1129,6 +1129,7 @@ mod tests {
                 strategy: crate::HirAllocStrategy::default(),
                 runtime_check: crate::MallocRuntimeCheck::default(),
                 zero_data: false,
+                supersedes: None,
             }),
         );
         let mut ids = NodeIdAllocator::new(0);

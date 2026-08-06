@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 77
+// The same table as `relational_shift_cancel_covered.axle`, with the mirror
+// width written `let` instead of `const`.
+//
+// `const_fold` propagates a local into its uses so a later pass sees the
+// literal, and the difference-bound engine *needs* that literal: `malloc<i8>(c +
+// W)` seeds `meta.length == cap + W` only when one side is a constant. For a
+// long time only a declared `const` was propagated, so these two spellings —
+// which mean the same thing, since nothing writes either binding — compiled to
+// different facts, and `let` lost every bound in the class.
+//
+// The two samples are byte-identical but for that keyword, so this one is the
+// assertion that the cliff is gone: an immutable `let` must fold exactly like
+// the `const` beside it. `relational_let_width_reassigned.axle` is the control —
+// a width the body *does* write, which must not be propagated.
+class Table {
+    meta   : i8[];
+    cap    : i64;
+
+    constructor(c : i64) {
+        self.cap = c;
+        let mirror : i64 = 16;
+        self.meta = malloc<i8>(c + mirror);
+    }
+
+    fn set(mut self, slot : i64, ctrl : i8) : void {
+        if (slot < 0 || slot >= self.cap) { return; }
+        let mirror : i64 = 16;
+        self.meta[slot] = ctrl;
+        if (slot < mirror) {
+            self.meta[slot + self.cap] = ctrl;
+        }
+    }
+
+    fn at(self, i : i64) : i64 {
+        let mirror : i64 = 16;
+        if (i < 0 || i >= self.cap + mirror) { return -1; }
+        return self.meta[i] as i64;
+    }
+}
+
+fn main() : i32 {
+    let seed : i64[] = malloc<i64>(1);
+    seed[0] = 32;
+    let t : Table = new Table(seed[0]);
+
+    t.set(0, 7 as i8);
+    t.set(3, 9 as i8);
+    t.set(20, 11 as i8);
+
+    let a : i64 = t.at(32);
+    let b : i64 = t.at(35);
+    let c : i64 = t.at(20);
+    let d : i64 = t.at(3);
+    if (a != 7)  { return 1; }
+    if (b != 9)  { return 2; }
+    if (c != 11) { return 3; }
+    if (d != 9)  { return 4; }
+    return (a + b + c + d + 41) as i32;
+}

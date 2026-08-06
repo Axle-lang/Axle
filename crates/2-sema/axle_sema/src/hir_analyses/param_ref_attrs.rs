@@ -324,9 +324,9 @@ impl HirVisit for RefWalk {
                 self.mark_read(inner);
                 self.read_use(inner);
             }
-            K::ArrayLen(inner) => {
-                self.mark_read(inner);
-                self.read_use(inner);
+            K::ArrayLen(l) => {
+                self.mark_read(&l.receiver);
+                self.read_use(&l.receiver);
             }
             K::TupleAccess { base, .. } => {
                 self.mark_read(base);
@@ -577,6 +577,7 @@ mod tests {
             idx: Box::new(int(0)),
             idx_signedness: Default::default(),
             check: Default::default(),
+            len_source: axle_hir::HirLenSource::Unknown,
         }
     }
 

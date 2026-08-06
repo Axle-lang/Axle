@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 60
+// The soundness control for the interprocedural fault tier: `sum_first` is
+// identical to the covered sample, but its sole call site passes the literal
+// `100` for `n` instead of `v.size()`. No entry-fact `n <= h.size()` can be
+// proven (100 is unrelated to the container length), so the bounded read keeps
+// its `?? 0` fault — `h.get(i)` for `i >= 3` returns null and folds to 0. The
+// nullable box survives, and no raw out-of-bounds read is emitted.
+use std::collections::ArrayList;
+
+fn sum_first(h : ArrayList<i64>, n : i32) : i64 {
+    let total : i64 = 0;
+    let i : i32 = 0;
+    while (i < n) {
+        total = total + (h.get(i) ?? 0);
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let v : ArrayList<i64> = new ArrayList<i64>();
+    v.add(10);
+    v.add(20);
+    v.add(30);
+    return sum_first(v, 100) as i32;
+}

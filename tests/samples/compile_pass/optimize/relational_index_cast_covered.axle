@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 40
+// Width-gated narrowing index-cast peel. `parent` is an `i64`, but `h.get` takes
+// an `i32` index, so the source is `h.get(parent as i32)` — a NARROWING cast the
+// bridge's operand matcher would drop. Because `ArrayList.size()` returns `i32`,
+// an index proven `0 <= parent < h.size() <= i32::MAX` equals `parent as i32`
+// exactly, so the cast is value-preserving here and the box folds. Paired with
+// `relational_index_cast_uncovered` (an `as i16` cast whose width is below the
+// size accessor's, so the peel is withheld and the box kept).
+use std::collections::arraylist::ArrayList;
+
+fn siftSum(h : ArrayList<i64>, n : i64) : i64 ! IndexOutOfBoundsException {
+    let acc : i64 = 0;
+    let i : i64 = n;
+    while (i > 0 && i < (h.size() as i64)) {
+        let parent : i64 = (i - 1) / 2;         // 0 <= parent < i < h.size()
+        acc = acc + (h.get(parent as i32) ?? 0);
+        i = i - 1;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    let h : ArrayList<i64> = new ArrayList<i64>();
+    h.add(10); h.add(20); h.add(30); h.add(40);
+    try { return siftSum(h, 3) as i32; } catch e : IndexOutOfBoundsException { return 1; }
+}

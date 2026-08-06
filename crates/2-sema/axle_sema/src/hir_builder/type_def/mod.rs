@@ -52,6 +52,22 @@ pub(super) fn lower_field(ctx: &mut LowerCtx, f: &StructField, _span: Span) -> H
         name: f.name.clone(),
         ty: resolve_type(ctx, &f.field_type, f.span),
         span: f.span,
+        visibility: ast_visibility_to_hir(f.visibility),
+    }
+}
+
+/// Carry the source-declared field visibility onto the HIR field, so
+/// the stdlib metadata export records the true value and the field-
+/// access / field-write visibility checks can enforce it. Defined here
+/// (sema depends on both `axle_ast` and `axle_hir`) — the HIR type carries
+/// its own `axle_hir::Visibility` rather than `axle_ast::Visibility`,
+/// keeping the dependency direction one-way (`axle_hir` never depends on
+/// `axle_ast`, though both are base crates).
+pub(crate) fn ast_visibility_to_hir(v: axle_ast::Visibility) -> axle_hir::Visibility {
+    match v {
+        axle_ast::Visibility::Public => axle_hir::Visibility::Public,
+        axle_ast::Visibility::Protected => axle_hir::Visibility::Protected,
+        axle_ast::Visibility::Private => axle_hir::Visibility::Private,
     }
 }
 

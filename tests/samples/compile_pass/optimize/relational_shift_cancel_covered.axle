@@ -1,0 +1,75 @@
+// EXPECTED_EXIT: 77
+// The SwissTable **meta mirror**: an index carrying a variable shift that the
+// buffer's length carries too.
+//
+// A SwissTable keeps one control byte per slot and loads sixteen at a time in
+// SIMD. A probe starting near the end would read past the array, so the buffer
+// is allocated `cap + MIRROR` bytes and the first `MIRROR` control bytes are
+// copied to the tail — the overrunning load then reads the mirror, which holds
+// exactly what wrapping around would have. Hence the twin write below.
+//
+// `slot + cap < meta.length` is a **three-variable** constraint, and a
+// difference-bound domain stores only `x - y <= c`. It is answerable anyway,
+// because the shift stands on both sides:
+//
+//     slot + cap < meta.length
+//     slot + cap < cap + MIRROR     (meta.length == cap + MIRROR)
+//     slot       < MIRROR           (cap cancels)
+//
+// and `slot < MIRROR` is the guard already wrapping the write. The kernel
+// answers it by splitting the sum through κ0 (`query_sum_diff`); no
+// three-variable fact is ever stored.
+//
+// The capacity is read out of a heap buffer, whose contents the engine models no
+// range for, so no constant reaches it and the cancellation is the only thing
+// that can bound the write. `relational_shift_cancel_uncovered.axle` shifts by a
+// *different* field of the same value, where nothing cancels.
+class Table {
+    meta   : i8[];
+    cap    : i64;
+
+    constructor(c : i64) {
+        self.cap = c;
+        // MIRROR = 16, the SIMD group width: the buffer carries that many extra
+        // bytes so a wrap-around group load never overruns.
+        self.meta = malloc<i8>(c + 16);
+    }
+
+    // Write a control byte, mirroring it into the tail when it lands in the
+    // first group — the shape the cancellation exists for.
+    fn set(mut self, slot : i64, ctrl : i8) : void {
+        if (slot < 0 || slot >= self.cap) { return; }
+        self.meta[slot] = ctrl;
+        if (slot < 16) {
+            self.meta[slot + self.cap] = ctrl;
+        }
+    }
+
+    fn at(self, i : i64) : i64 {
+        if (i < 0 || i >= self.cap + 16) { return -1; }
+        return self.meta[i] as i64;
+    }
+}
+
+fn main() : i32 {
+    let seed : i64[] = malloc<i64>(1);
+    seed[0] = 32;
+    let t : Table = new Table(seed[0]);
+
+    // Two writes inside the mirrored group and one outside it.
+    t.set(0, 7 as i8);
+    t.set(3, 9 as i8);
+    t.set(20, 11 as i8);
+
+    // The mirror really has to hold: slots 0 and 3 are readable at `cap + slot`,
+    // slot 20 is not mirrored. A wrong index here is a wrong exit code.
+    let a : i64 = t.at(32);      // mirror of slot 0  → 7
+    let b : i64 = t.at(35);      // mirror of slot 3  → 9
+    let c : i64 = t.at(20);      // the direct write  → 11
+    let d : i64 = t.at(3);       // the direct write  → 9
+    if (a != 7)  { return 1; }
+    if (b != 9)  { return 2; }
+    if (c != 11) { return 3; }
+    if (d != 9)  { return 4; }
+    return (a + b + c + d + 41) as i32;
+}

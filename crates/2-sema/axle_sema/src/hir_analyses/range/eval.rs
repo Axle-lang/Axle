@@ -22,6 +22,14 @@ use axle_hir::{
 };
 use axle_sema_kernel::interval::Interval;
 
+/// Descend into an operand whose *result* the interval domain cannot bound —
+/// a dereference, a handle probe, an `arr.length`. The walk still matters (the
+/// operand's own sub-expressions get stamped), only the answer is ⊤.
+fn descend_opaque(ctx: &RangeCtx, env: &mut Env, inner: &mut HirExpr, stamp: bool) -> Interval {
+    eval(ctx, env, inner, stamp);
+    Interval::top()
+}
+
 /// Abstractly evaluate `expr`, updating `env` for any embedded store and
 /// (when `stamp`) eliding provably-in-bounds index checks. Returns the
 /// expression's abstract value (⊤ when unmodelled).
@@ -351,9 +359,9 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             eval(ctx, env, &mut r.hi, stamp);
             Interval::top()
         }
+        HirExprKind::ArrayLen(l) => descend_opaque(ctx, env, &mut l.receiver, stamp),
         HirExprKind::Deref(inner)
         | HirExprKind::AddrOf(inner)
-        | HirExprKind::ArrayLen(inner)
         | HirExprKind::ShareOwned(inner)
         | HirExprKind::TryUnwrapShared(inner)
         | HirExprKind::Downgrade(inner)
@@ -361,22 +369,12 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         | HirExprKind::WeakDec(inner)
         | HirExprKind::Spawn(inner)
         | HirExprKind::TaskIsAlive(inner)
-        | HirExprKind::FutureIsDone(inner) => {
-            eval(ctx, env, inner, stamp);
-            Interval::top()
-        }
+        | HirExprKind::FutureIsDone(inner) => descend_opaque(ctx, env, inner, stamp),
         HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
-            eval(ctx, env, inner, stamp);
-            Interval::top()
+            descend_opaque(ctx, env, inner, stamp)
         }
-        HirExprKind::TypeCheck(t) => {
-            eval(ctx, env, &mut t.expr, stamp);
-            Interval::top()
-        }
-        HirExprKind::Await(a) => {
-            eval(ctx, env, &mut a.future, stamp);
-            Interval::top()
-        }
+        HirExprKind::TypeCheck(t) => descend_opaque(ctx, env, &mut t.expr, stamp),
+        HirExprKind::Await(a) => descend_opaque(ctx, env, &mut a.future, stamp),
         HirExprKind::AwaitTimeout(at) => {
             eval(ctx, env, &mut at.future, stamp);
             eval(ctx, env, &mut at.millis, stamp);

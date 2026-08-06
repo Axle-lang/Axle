@@ -47,6 +47,231 @@ headerless local.
 Must run **after** the `uninit_alloc` transform so the classifier
 sees the final `ArrayRepeat.uninit_ok`.
 
+## `realloc_idiom`
+
+Folds a hand-written `realloc` — bind the old buffer, allocate a bigger
+one, copy the live prefix, free the old one — into a single stamped
+allocation, and **deletes the copy and the free** it subsumes.
+
+| Stamps onto | Field | Meaning |
+|---|---|---|
+| `HirMallocArray` | `supersedes: Option<Box<HirReallocSource>>` | the buffer replaced (`old`) + the element count the deleted copy preserved (`preserved`, the soundness witness) |
+
+Codegen reads the field in `mem::malloc_array` and grows the block through
+libc `realloc` on the header base; ignoring it emits an allocation nothing
+fills, so this is the one stamp on this page a consumer may not skip. The
+fact recognised is *a buffer copied into another and then released* — growth,
+shrink-to-fit and compaction are instances; it is not keyed on a grow helper.
+
+Every gate defaults to leaving the four statements alone: the old buffer is a
+local bound once to the place the allocation overwrites and read nowhere else
+(the block **tail** counts), the free releases the block only
+(`ArrayElementCleanup::None`), and the tier is `LibcMalloc` with
+`zero_data == false` — no other tier's deallocator pairs with `realloc`, and
+`realloc` cannot honour a zeroing contract on the tail it adds.
+
+Three orderings pin the slot. After `drop_insertion` (which inserts the free
+it subsumes) and `alloc_routing` (which stamps the tier it gates on), both
+above; and after `template_body`, which is a **correctness** dependency: on an
+un-instantiated generic template every gate is answered by `TypeParam` —
+`ArrayElementCleanup::classify` has no arm for it, so the free reads block-only
+and the allocation not-zero-filled for *every* element type at once, including
+the ones whose substituted clone is refused — on a body codegen never emits.
+The pass is also barred from the stdlib build: `supersedes` is `#[serde(skip)]`
+and the rewrite consumes the shape it keys on, so a body folded there would
+reach every user compile with the copy gone and the stamp not.
+
+`realloc_growth.axle` and the `realloc_idiom_ir` integration tests are the
+guard — the sample reads its exit code out of the *grown* buffer, so a fold
+that drops the copy without honouring the stamp is a wrong exit code rather
+than a green IR count.
+
+## `len_source` — where an indexed access reads its element count
+
+Two-stage, because the answer has two sources and only one of them is visible at
+lowering.
+
+| Stamps onto | Field | Variants |
+|---|---|---|
+| `HirIndexExpr`, `HirLValue::Index` | `len_source: HirLenSource` | `Const(n)` / `Header` / `Unknown` |
+
+**Stage 1 — lowering.** `bounds::check_index_access` writes it from the same
+receiver match that decides `BoundsCheckPolicy`: `Array { Static(n) }` →
+`Const(n)`, `Array { Dynamic }` → `Header`, anything else → `Unknown`.
+
+**Stage 2 — the `len_source` analysis.** A heap buffer allocated with a constant
+count (`malloc<T>(16)`, `T[16](v)`) carries that count on the **declaring local**
+(`HirLocal::static_buf_count`), not on its type. The pass folds it in, for a
+receiver that is a bare `Local` — a field / index / call receiver has no
+declaring local to consult and keeps whatever its type said.
+
+Which way it folds turns on a second question: **does the body re-bind that
+local?** `static_buf_count` is written once, from the declaring initialiser, and
+nothing invalidates it, so a local re-bound to a different buffer still carries
+the first one's count. The two answers are not symmetric.
+
+| The declaring local is… | Stamp | Why |
+|---|---|---|
+| single-assignment | `Const(n)` | the count is this buffer's length, and it **wins over `Header`** — the two describe the same buffer and the constant is the more precise description, because a compile-time length lets LLVM's SCEV drop the guard where a loaded one cannot |
+| re-bound anywhere in the body | `Header` | the count belongs to the *first* buffer; only the header load tells the truth about the one the local holds |
+
+Trusting the count on a re-bound local is not conservative in the direction it
+looks. A re-binding may *shrink* the buffer, and the count is then **larger** than
+the real length — the one direction that un-guards an overrun.
+
+The downgrade stopping at `Header` and not at `Unknown` is the point of the
+second row, not a detail of it. Such a buffer types as `HeapOwned<T>`, not `T[]`,
+so its receiver carries no `Array` marker and the lowering stamp was `Unknown` to
+begin with: dropping the count without putting the header in its place would
+leave the access with **no length at all**, and an access that emits no guard is
+worse than one guarded against a stale bound. A `malloc<T>(n)` buffer always
+carries its `[capacity | length]` header, so the true runtime length is always
+obtainable — paid for with a load.
+
+The re-binding question is answered by the shared
+`hir_shared::local_writes::written_locals` scan — the same one `const_fold`
+consults before propagating an immutable `let` like the constant it means. Both
+readers fail identically (a value substituted, or a length assumed, that the
+running program does not hold), so the scan lives in one place and rides
+`HirVisit`, whose descent cannot silently stop covering part of a body.
+
+*Which* expressions write is not the scan's own list: it reads
+`HirExprKind::write` (`axle_hir::expr::writes`), a match that names every
+variant with no wildcard arm. The enumeration sits there — rather than being
+restated by each consumer — because the failure it guards against is invisible
+at the point it happens: a per-caller `_ => None` reads as "writes nothing" and
+is believed, so a new expression kind carrying a place would silently un-guard
+whatever rested on the binding. In the shared form, adding that variant stops
+the build instead. The relational engine's kill sets
+(`relational::extract::collect_writes`) ride the same answer.
+
+Apart from that downgrade the stamp only ever moves towards a constant, so an
+un-run pass costs precision, never a guard.
+
+The point is what codegen then does *not* do. Deriving the guard's length in
+`compute_index_gep` takes a four-branch if-chain over `receiver.ty.peel_array()`,
+`static_array_len()`, a locals-table lookup for `static_buf_count`, and
+`is_dynamic_array()` — four shape decisions taken in codegen, with the precedence
+between them expressed as nothing more than the order of the branches (CONV-001).
+Codegen instead reads one enum:
+
+```rust
+match len_source {
+    Const(n) => trap against the constant,
+    Header   => trap against the `[capacity | length]` load,
+    Unknown  => no length is known; emit no guard,
+}
+```
+
+`Unknown` is conservative in the only direction available: an access whose
+length codegen cannot obtain was already emitted unguarded, and sema stamps
+`Checked` there only as a default. Synthesised accesses (an `unsafe`
+`getUnchecked`, an owning-array init store) carry `Unknown` because no receiver
+match decided anything for them; the reclaim-slot rewrite in
+`stdlib_class/instantiate/element_reclaim.rs` carries the original's value
+through, like `check` and `idx_signedness` beside it, so the `ReclaimSlot` reads
+the identical slot the store wrote.
+
+The same field rides `HirArrayLen` (`arr.length`) and `HirBoundsPrecheck` (the
+hoisted once-per-loop check), written through the one classifier
+`bounds::len_source_of`, so a program cannot guard an access against one length
+while reading another for the same buffer. On the precheck an unstamped source
+is a **typed internal error**, not a fallback: that pass hoists only accesses
+whose length it could read, and the tempting fallback — load the header anyway —
+is exactly the crash a previous attempt produced (`index 13 out of bounds for
+length 0`, a header read off a buffer that carries none).
+
+The access facts travel to codegen as one `IndexAccess` spec rather than five
+positionals, two of which are same-typed enums (CONV-013/014).
+
+**Why the completion stops at the guard.** The pass writes the two index
+surfaces and nothing else: `HirArrayLen` keeps its lowering-time stamp, and no
+declaring local's count is folded into `arr.length`. A guard and a `.length` read
+want different things from the same number — the guard wants the largest index
+the allocation admits, the read wants the value the program observes. Keeping
+them apart means a `.length` that is not already `Const` loads the header (the
+live value) rather than answering with a compile-time description of the
+allocation, so the two can never disagree in a way that silently truncates a loop
+over the array. Codegen's `array_len` mirrors the asymmetry: only `Const(n)`
+short-circuits, every other source loads. Reading a length is not the same risk
+as trusting one — `arr.length` on a receiver carrying no header is already a
+malformed program, whereas a guard reading the wrong length silently admits an
+out-of-bounds access.
+
+Guarded by the stamp's own unit tests: static / dynamic / non-array at lowering;
+and in the completion pass, precedence over `Header`, a non-local receiver, the
+write path, the re-bound downgrade to `Header`, and the negative case where
+re-binding a *different* local leaves this one at `Const`. The codegen switch was
+additionally checked by a whole-corpus IR diff that came back byte-identical —
+moving a decision must decide the same thing, or it is a change wearing a
+refactor's clothes.
+
+Note for anyone tempted to reuse this as a *gate*: it cannot widen
+`loop_bounds_hoist`. Measured over the corpus, there is no access where this
+stamp knows a length the receiver type has lost — see
+[`relational.md` §9](relational.md), which records that sweep and the other
+re-attempts it settles.
+
+## `buf_count` — the same repair, for the readers that have no `Header` to fall back on
+
+`len_source` answers the re-binding question for itself, in the one place it can
+express the answer (downgrade the node to `Header`). Three other readers consult
+`HirLocal::static_buf_count` **directly**, and none of them has that escape
+hatch. `buf_count` therefore repairs the field itself.
+
+| Repairs | Field | Effect |
+|---|---|---|
+| `HirLocal` | `static_buf_count: Option<u64>` | cleared on every local its function writes |
+
+The four consumers and what a stale count does to each:
+
+| Consumer | Reads the count as | Stale-count failure |
+|---|---|---|
+| `len_source` | the node's `HirLenSource` | guards the access against the first buffer's size |
+| `range` (`range/env.rs`) | the receiver's length, to prove `0 ≤ i < N` | proves an index in range that is not |
+| `bounds_dom` | the length a dominating guard covers | treats a guard as covering indices it does not |
+| codegen `mem/index/gep.rs` | the `N` of the typed `[N x elem]` GEP | an `inbounds` GEP past the end — UB rather than a trap |
+
+All four fail the same way and in the same direction. `static_buf_count` is
+stamped by `hir_builder::stmt::var_decl` from the **declaring initialiser**
+(`T[N]` / `T[N](v)` / `malloc<T>(N)` with a constant `N`); nothing else writes it
+and nothing invalidates it, so
+
+```text
+let a : i32[] = malloc<i32>(64);   // static_buf_count = Some(64)
+a = malloc<i32>(4);                // still Some(64)
+```
+
+leaves a count *larger* than the real length. Every one of the four then
+un-guards an access past the end.
+
+**Why the field and not each gate.** A fifth reader would inherit the hazard by
+default — which is how this one reached four. Repairing the field once means the
+invariant is carried by the data: **a surviving `static_buf_count` names a
+single-assignment binding.**
+
+**Direction of conservatism.** Dropping a count that was in fact stable costs a
+compile-time length: the access falls back to the header load it would have used
+anyway, and the GEP to the flat `T [i]` shape. Keeping a stale one un-guards a
+real overrun. So every write form counts, through the same
+`hir_shared::local_writes::written_locals` scan `len_source` and `const_fold`
+use, whose `HirLValue` match is exhaustive — a new place kind breaks the build
+rather than reading as "not a write".
+
+**Ordering.** Runs immediately **after** `len_source` (`requires =
+["len_source"]`), which needs the raw counts in order to decide `Const` vs
+`Header` at all, and **before** the other three consumers — `range` and
+`bounds_dom` come later in the schedule, and codegen reads the field last of all.
+The two passes are adjacent in the asserted `EXPECTED_ORDER`, so an accidental
+reorder reddens there rather than in a miscompile.
+
+This pass carries no `AnalysesRun` bit, and it is the one on this page whose
+absence is not merely a lost optimisation: most stamps here default to the
+conservative answer, whereas skipping this repair restores the stale count and
+every consumer with it. What holds it is the asserted `EXPECTED_ORDER` row and
+its own unit tests, not a runtime bit — so a schedule edit that drops it must be
+read as a correctness change.
+
 ## `index_signedness`
 
 Per-expression signedness stamps used by the i32 → i64 widening

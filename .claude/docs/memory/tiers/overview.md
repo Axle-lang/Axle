@@ -3,7 +3,7 @@
 | Tier | When | Allocator | Cleanup | Header |
 |---|---|---|---|---|
 | **Stack** | Object proven local by escape analysis | LLVM `alloca` | Frame pop | none |
-| **Arena** | Request-scoped, ≥1 lifetime crossing | `axle_arena_allocate(size)` | `axle_arena_reset_to_mark` (O(chunks-since-mark); the whole-pool `axle_arena_reset` is never codegen-emitted) | none |
+| **Arena** | Request-scoped, ≥1 lifetime crossing | inlined bump pointer (`axle_arena_alloc_slow(size, …)` on chunk exhaustion) | `axle_arena_reset_to_mark` (O(chunks-since-mark); the whole-pool `axle_arena_reset` is never codegen-emitted) | none |
 | **Heap (owned)** | `new T(...)` that's neither stack nor arena | `malloc` (single objects; large `T[]` buffers use the huge tier — see [`huge-alloc.md`](huge-alloc.md)) | explicit `free` / dtor | none |
 | **Shared** | Long-lived collections, cross-thread `spawn`, ctor return | `axle_shared_alloc(size)` | atomic refcount → `axle_shared_free(ptr)` | 16 B (strong + weak `AtomicU32` + payload `size`) |
 
@@ -24,7 +24,7 @@ Codegen dispatches via [`allocator-routing.md`](../runtime/allocator-routing.md)
 2. The user writes `let x = new shared Foo()` (sugar) or `let x : Shared<Foo> = new shared Foo()` (annotated) — sema emits `HirExprKind::SharedAlloc` typed `HeapShared<Foo>`.
 3. The [`escape::promote_stack_allocations`](../ownership/escape-analysis.md) pass rewrites `HeapAlloc`s that don't escape into `StackAlloc`.
 4. The compiler emits `HirExprKind::ArenaAlloc` when context (request lifetime, frame) justifies.
-5. *Planned, not yet wired:* long-lived containers auto-promote their elements to `Shared<T>`.
+5. *Not implemented:* long-lived containers auto-promoting their elements to `Shared<T>`. The user opts in with `Shared<T>` or `new shared T(...)`.
 
 ## Per-tier detail
 

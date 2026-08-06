@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 7
+// Kill-tracking soundness tripwire. The loop guard `i < list.size()` holds at the
+// body head, but `i` is reassigned (`i = i + 100`) *before* the `get`, so the
+// guard is stale at the access and must NOT be discharged. The `get(100)` then
+// faults (index out of range), the `?? 7` supplies 7, and the loop exits. If the
+// guard were wrongly trusted past the reassignment the retarget would read
+// `data[100]` out of bounds — a crash or a wrong sum, never exit 7.
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let list : ArrayList<i64> = new ArrayList<i64>();
+    list.add(5);
+    let i : i64 = 0;
+    let total : i64 = 0;
+    while (i < (list.size() as i64)) {
+        i = i + 100;
+        let v : i64 = list.get(i as i32) ?? 7;
+        total = total + v;
+    }
+    return total as i32;
+}

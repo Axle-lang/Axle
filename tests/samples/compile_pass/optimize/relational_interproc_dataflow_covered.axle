@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 30
+// The dataflow tier of the interprocedural entry-fact (2b): the call passes a
+// bare local `n` (neither a literal nor `v.size()`), so the syntactic
+// recognition cannot establish `n <= h.size()`. But the caller *guards* the
+// call with `if (n <= v.size())`, which the relational dataflow reads as
+// `n - ContainerSize(v) <= 0` holding at the call node. That discharges
+// `sum_first`'s internal `h.get(i < n) ?? 0`, folding its nullable box away.
+use std::collections::ArrayList;
+
+fn sum_first(h : ArrayList<i64>, n : i32) : i64 {
+    let total : i64 = 0;
+    let i : i32 = 0;
+    while (i < n) {
+        total = total + (h.get(i) ?? 0);
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let v : ArrayList<i64> = new ArrayList<i64>();
+    v.add(10);
+    v.add(20);
+    v.add(30);
+    let n : i32 = 2;
+    if (n <= v.size()) {
+        return sum_first(v, n) as i32;
+    }
+    return 0;
+}

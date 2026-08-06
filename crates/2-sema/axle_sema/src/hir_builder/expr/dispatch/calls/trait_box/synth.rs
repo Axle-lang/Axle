@@ -14,7 +14,7 @@ use axle_common::id_alloc::IdAllocator;
 use axle_hir::{
     naming, FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
     HirField, HirFieldExpr, HirFunction, HirFunctionKind, HirLValue, HirParameter, HirStmt,
-    HirStmtKind, HirTraitMethod, HirType, HirTypeDef, TraitBoxRow, TypeId,
+    HirStmtKind, HirTraitMethod, HirType, HirTypeDef, TraitBoxRow, TypeId, Visibility,
 };
 
 /// Synthesise the full box machinery for `(trait, boxable)` and return the box
@@ -35,6 +35,7 @@ pub(super) fn synth_box(ctx: &mut LowerCtx, trait_id: TypeId, boxable: &Boxable)
             name: naming::TRAIT_BOX_FIELD.to_string(),
             ty: boxable.field_ty.clone(),
             span,
+            visibility: Visibility::Public,
         }],
         methods: Vec::new(),
         type_params: Vec::new(),

@@ -56,6 +56,26 @@ pub(crate) fn collect_axle_files(dir: &PathBuf) -> Vec<PathBuf> {
 /// carries `// UNIX_ONLY` and the current host is Windows — the
 /// sample then participates in the compile-only pass but is skipped
 /// for execution (path assumptions like `/tmp/` don't hold on Windows).
+/// Normalise a process exit status to the **8-bit POSIX exit code** every
+/// `// EXPECTED_EXIT: N` header is written against.
+///
+/// A `main` returning `589` exits with `589 & 0xFF == 77` on Unix — `wait(2)`
+/// carries the status in one byte and `WEXITSTATUS` masks it — while Windows
+/// preserves the full 32-bit value and reports `589`. Comparing the raw code
+/// therefore makes the *same sample* pass on Linux and fail on Windows, which
+/// is what happened to `relational_torture_combined` (589 vs 77) and
+/// `relational_interproc_fault_shrinking_loop` (2003 vs 211): both were locked
+/// against the masked value, and both are perfectly correct programs.
+///
+/// Masking here rather than rewriting the samples keeps a sample's contract
+/// platform-independent — an exit code IS a byte in the model these samples are
+/// written to, and a sample that means to return more than a byte has no
+/// portable way to say so. `None` (a signal / timeout) passes through unchanged,
+/// since that is "did not exit normally", not a code.
+pub(crate) fn normalize_exit_code(code: Option<i32>) -> Option<i32> {
+    code.map(|c| c & 0xFF)
+}
+
 pub(crate) fn expected_exit_code(source: &str) -> Option<i32> {
     let mut unix_only = false;
     let mut exit_code: Option<i32> = None;

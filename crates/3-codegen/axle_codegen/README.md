@@ -29,7 +29,7 @@ HirProgram
    ▼  hir_codegen::compile_hir_to_module_with_meta
 LLVM Module (inkwell::module::Module)
    │
-   ▼  Compiler::run_ir_passes — New Pass Manager, `default<O…>`
+   ▼  Compiler::run_passes — New Pass Manager, `default<O…>`
 Optimised Module
    │
    ├──► IR text   (Compiler::compile_hir_to_ir_str)
@@ -39,7 +39,7 @@ Optimised Module
            ▼  inkwell::TargetMachine — emit object
         .o file
            │
-           ▼  linker::link_object_with_stdlib (`lld` subprocess)
+           ▼  binary::linker::link_to_executable (`lld` subprocess)
         Native executable
 ```
 
@@ -59,11 +59,12 @@ The HIR walk inside `hir_codegen` runs in two passes:
 
 | Module                          | Role                                                                 |
 |---------------------------------|----------------------------------------------------------------------|
-| `compiler.rs`                   | `Compiler` builder, opt-level wiring, output multiplexing            |
+| `compiler/`                     | `Compiler` builder + opt-level wiring (`mod.rs`), the pass pipeline (`pipeline.rs`), the per-format `compile_hir_to_*` entry points (`emit.rs`) |
 | `config.rs`                     | `OptLevel`                                                           |
 | `target.rs` + `abi_resolver.rs` | Target triple selection, ABI symbol resolution                       |
 | `labels.rs`                     | LLVM label / intrinsic-name formatters (no inline literals anywhere) |
-| `linker.rs`                     | Bitcode-merge driver around `Compiler::merge_bitcodes`               |
+| `bitcode_link.rs`               | Bitcode-merge driver — `Compiler::merge_bitcodes` / `link_with_stdlib` |
+| `post_link.rs`                  | Post-merge internalisation + `globaldce` of the unreferenced stdlib  |
 | `binary/`                       | Object emission, stdlib lookup, `lld` invocation                     |
 | `error/`                        | `CodegenError` + the `msg::*` diagnostic templates                   |
 | `hir_codegen/ctx`               | `ProgramCodegen`, `EmitState`, attr API, cleanup tower               |
@@ -75,7 +76,7 @@ The HIR walk inside `hir_codegen` runs in two passes:
 | `hir_codegen/loops`             | `for`/`while`/`for-of` lowering, idiom recognition                   |
 | `hir_codegen/aggregates`        | Array / scoped-path / fill / repeat lowering                         |
 | `hir_codegen/concurrency`       | `spawn`, futures, mutex bridges                                      |
-| `hir_codegen/simd`              | Vector intrinsics                                                    |
+| `hir_codegen/vector_builtins`   | Vector builtins — splat / fma / reduce / blend / mask / shuffle      |
 | `hir_codegen/optimization`      | Attribute derivers + per-instruction `!md` attachers + FP modes      |
 
 ## This crate chooses shapes; the kernel builds IR
@@ -132,23 +133,23 @@ export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
 
 ## See also
 
-- [`.claude/docs/codegen/`](../../.claude/docs/codegen/) — full design docs
+- [`.claude/docs/codegen/`](../../../.claude/docs/codegen/) — full design docs
   organised by area (`pipeline/`, `lowering/`, `types/`, `optimization/`,
   `runtime-interface/`, `binary/`).
-- [`.claude/docs/overview/pipeline.md`](../../.claude/docs/overview/pipeline.md)
+- [`.claude/docs/overview/pipeline.md`](../../../.claude/docs/overview/pipeline.md)
   — where codegen fits in the AST → HIR → IR → binary pipeline.
 
-[`Compiler`]: src/compiler.rs
+[`Compiler`]: src/compiler/mod.rs
 
-[`Compiler::compile_hir_to_binary`]: src/compiler.rs
+[`Compiler::compile_hir_to_binary`]: src/compiler/emit.rs
 
-[`Compiler::compile_hir_to_ir_str`]: src/compiler.rs
+[`Compiler::compile_hir_to_ir_str`]: src/compiler/emit.rs
 
-[`Compiler::compile_hir_to_bitcode`]: src/compiler.rs
+[`Compiler::compile_hir_to_bitcode`]: src/compiler/emit.rs
 
-[`Compiler::merge_bitcodes`]: src/compiler.rs
+[`Compiler::merge_bitcodes`]: src/bitcode_link.rs
 
-[`Compiler::link_with_stdlib`]: src/linker.rs
+[`Compiler::link_with_stdlib`]: src/bitcode_link.rs
 
 [`host_simd_capabilities`]: src/lib.rs
 

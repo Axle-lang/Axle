@@ -20,6 +20,39 @@ cta:
     of minutes.
   ctaPrimary: Read the guide
   ctaRepo: GitLab
+optimiser:
+  eyebrow: Inside the optimiser
+  title: 'Safety you <span class="mark text-accent">stop paying for</span>.'
+  lead: >-
+    Safe code is supposed to cost you something. A bounds check on every access. An optional
+    wrapped around every <code>get</code>. A length compared a million times inside a loop you
+    already know is fine. Axle reads the guards you wrote — a loop bound, an
+    <code>if (i &lt; len)</code>, a capacity that never moves — follows them through loops and
+    across function calls, and removes what they make redundant. You annotate nothing. You give
+    up nothing.
+  points:
+    - title: One check, three costs
+      body: >-
+        <code>list.get(i) ?? 0</code> looks like one comparison. It is three: the optional the
+        callee wraps its answer in, your unwrap, and the check inside. All of it exists for a case
+        the caller usually rules out — and when it does, all three go. What is left is the load,
+        the same one <code>arr[i]</code> would have emitted.
+    - title: Your containers, not just ours
+      body: >-
+        A program driving the standard library’s <code>ArrayList</code> compiles to
+        <strong>zero</strong> bounds traps — its internal checks fall out of the invariants its
+        own methods already maintain. The <code>RingBuffer</code> you wrote this morning gets the
+        same treatment on the same terms. No blessed list of types, nothing to annotate.
+    - title: And it knows when it can’t
+      body: >-
+        An index read out of another array cannot be proven — nothing in the program says what
+        that value holds. Those keep their check, and your program stays correct. The optimiser
+        never trades a guarantee for a benchmark.
+  note: >-
+    Pre-1.0, and conservative by construction: doubt always resolves to keeping the check. Where
+    the proof isn’t there, your program runs exactly as it did.
+  cta: How the proofs work
+
 bench:
   eyebrow: Benchmarks
   title: Every optimisation level, measured.

@@ -17,12 +17,10 @@ notes:
 ```axle
 use std::net::HttpClient;
 
-fn both(a : string, b : string) : i32 ! IOException {
-    let fa : Future<string> = HttpClient::getAsync(a);
-    let fb : Future<string> = HttpClient::getAsync(b);   // both already in flight
-    let ra : string = await fa;
-    let rb : string = await fb;
-    return ra.length() + rb.length();
+async fn both(a : string, b : string) : i32 ! IOException {
+    // One suspension point, both requests in flight, results in array order.
+    let pages = await all [ HttpClient::getAsync(a), HttpClient::getAsync(b) ];
+    return pages[0].length + pages[1].length;
 }
 ```
 

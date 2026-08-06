@@ -1,0 +1,175 @@
+//! Unit tests for the length-source completion.
+//!
+//! The pass exists to fold a *second* source of truth into the stamp, so what
+//! must be locked is which source wins and which receivers are left alone —
+//! a wrong precedence silently swaps a compile-time length for a header load
+//! (or worse, the reverse) in every guard codegen emits.
+
+use super::*;
+use axle_diagnostics::Span;
+use axle_hir::{BoundsCheckPolicy, HirIndexExpr, HirNodeId, HirType, IndexSignedness};
+
+fn local_expr(id: u32, ty: HirType) -> HirExpr {
+    HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        ty,
+        HirExprKind::Local(LocalId::new(id)),
+    )
+}
+
+/// An `arr[0]` read whose receiver is local `id`, stamped `len`.
+fn index_expr(id: u32, len: HirLenSource) -> HirExpr {
+    HirExpr::new(
+        HirNodeId::new(1),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Index(HirIndexExpr {
+            receiver: Box::new(local_expr(id, HirType::HeapOwned(Box::new(HirType::I32)))),
+            idx: Box::new(HirExpr::new(
+                HirNodeId::new(2),
+                Span::dummy(),
+                HirType::I64,
+                HirExprKind::IntLiteral(0),
+            )),
+            check: BoundsCheckPolicy::Checked,
+            idx_signedness: IndexSignedness::KnownNonNeg,
+            len_source: len,
+        }),
+    )
+}
+
+fn completed(id: u32, len: HirLenSource, counts: &[(u32, u64)]) -> HirLenSource {
+    completed_rebound(id, len, counts, &[])
+}
+
+/// [`completed`] with an explicit set of re-bound locals — the second half of
+/// the decision, and the one whose wrong answer un-guards an overrun.
+fn completed_rebound(
+    id: u32,
+    len: HirLenSource,
+    counts: &[(u32, u64)],
+    rebound: &[u32],
+) -> HirLenSource {
+    let mut pass = Complete {
+        buf_counts: counts.iter().map(|&(l, n)| (LocalId::new(l), n)).collect(),
+        rebound: rebound.iter().copied().collect(),
+    };
+    let mut expr = index_expr(id, len);
+    pass.visit_expr(&mut expr);
+    match &expr.kind {
+        HirExprKind::Index(i) => i.len_source,
+        _ => HirLenSource::Unknown,
+    }
+}
+
+#[test]
+fn test_len_source_unknown_receiver_with_a_const_count_becomes_that_constant() {
+    // The case the pass is for: a `malloc<T>(16)` buffer types as `HeapOwned`,
+    // so lowering could stamp nothing, but the declaring local knows the count.
+    assert_eq!(
+        completed(3, HirLenSource::Unknown, &[(3, 16)]),
+        HirLenSource::Const(16)
+    );
+}
+
+#[test]
+fn test_len_source_header_loses_to_the_declaring_locals_constant() {
+    // Both describe the same buffer, and the constant is the more precise
+    // description — the precedence codegen's if-chain had, now stamped. A
+    // flipped precedence emits a header load where a `[N x T]` guard belongs
+    // and costs every such loop its SCEV proof.
+    assert_eq!(
+        completed(3, HirLenSource::Header, &[(3, 16)]),
+        HirLenSource::Const(16)
+    );
+}
+
+#[test]
+fn test_len_source_untouched_when_the_local_has_no_const_count() {
+    // No second source ⟹ the lowering-time stamp stands, in both directions.
+    assert_eq!(
+        completed(3, HirLenSource::Header, &[(9, 16)]),
+        HirLenSource::Header
+    );
+    assert_eq!(
+        completed(3, HirLenSource::Unknown, &[(9, 16)]),
+        HirLenSource::Unknown
+    );
+}
+
+#[test]
+fn test_len_source_untouched_for_a_non_local_receiver() {
+    // A field / call / index receiver has no declaring local to consult; the
+    // count table must not be applied to it by position or by accident.
+    let pass = Complete {
+        buf_counts: [(LocalId::new(3), 16u64)].into_iter().collect(),
+        rebound: Default::default(),
+    };
+    let receiver = HirExpr::new(
+        HirNodeId::new(9),
+        Span::dummy(),
+        HirType::HeapOwned(Box::new(HirType::I32)),
+        HirExprKind::SelfExpr,
+    );
+    assert_eq!(pass.buffer_len(&receiver), None);
+}
+
+#[test]
+fn test_len_source_completion_reaches_a_write_target() {
+    // `arr[i] = v` is guarded exactly like a read, so the store path must be
+    // completed too — an lvalue left at `Unknown` would emit no guard at all
+    // once codegen reads only the stamp.
+    let mut pass = Complete {
+        buf_counts: [(LocalId::new(3), 8u64)].into_iter().collect(),
+        rebound: Default::default(),
+    };
+    let mut lv = HirLValue::Index {
+        receiver: Box::new(local_expr(3, HirType::HeapOwned(Box::new(HirType::I32)))),
+        idx: Box::new(HirExpr::new(
+            HirNodeId::new(2),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::IntLiteral(0),
+        )),
+        check: BoundsCheckPolicy::Checked,
+        idx_signedness: IndexSignedness::KnownNonNeg,
+        len_source: HirLenSource::Unknown,
+    };
+    pass.visit_lvalue(&mut lv);
+    let stamped = match lv {
+        HirLValue::Index {
+            receiver: _,
+            idx: _,
+            check: _,
+            idx_signedness: _,
+            len_source,
+        } => len_source,
+        _ => HirLenSource::Unknown,
+    };
+    assert_eq!(stamped, HirLenSource::Const(8));
+}
+
+#[test]
+fn test_len_source_rebound_buffer_falls_back_to_the_header() {
+    // The whole point of the two-way completion. A re-bound local's count
+    // belongs to the *first* buffer, so it is not a length — but dropping it
+    // outright would leave `Unknown`, and `Unknown` emits no guard at all.
+    // Such a buffer types as `HeapOwned<T>`, so its lowering stamp is already
+    // `Unknown`: without this downgrade a shrunk buffer is written past its
+    // end with nothing to stop it.
+    assert_eq!(
+        completed_rebound(3, HirLenSource::Unknown, &[(3, 64)], &[3]),
+        HirLenSource::Header
+    );
+}
+
+#[test]
+fn test_len_source_rebinding_another_local_does_not_downgrade_this_one() {
+    // The downgrade is keyed on the receiver's own local — a neighbour's
+    // re-binding must not cost this buffer its compile-time length.
+    assert_eq!(
+        completed_rebound(3, HirLenSource::Unknown, &[(3, 64)], &[9]),
+        HirLenSource::Const(64)
+    );
+}

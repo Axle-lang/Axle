@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 15
+// The relational CFG models `break`: a `while (true) { if (i >= n) break; ... }`
+// loop is analysable (it no longer bails), and the break-guard's fall-through
+// establishes `i < n` in the body. Composed with the dominating `n <= a.length`
+// it proves `i < a.length`, so `a[i]` elides its bounds check — the loop shape
+// the heap's sift routines use.
+fn sum(a : i32[], n : i64) : i64 {
+    let i : i64 = 0;
+    let s : i64 = 0;
+    if (n <= a.length) {
+        while (true) {
+            if (i >= n) {
+                break;
+            }
+            s = s + (a[i] as i64);
+            i = i + 1;
+        }
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let a : i32[] = [0, 1, 2, 3, 4, 5];
+    return sum(a, 6) as i32;
+}

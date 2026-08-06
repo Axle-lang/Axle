@@ -198,7 +198,7 @@ fn bind_induction_range(
     if let axle_hir::HirExprKind::IntLiteral(lo) = &rb.lo.kind {
         if let axle_hir::HirExprKind::ArrayLen(recv) = &rb.hi.kind {
             if !rb.inclusive && *lo >= 0 {
-                if let Some(key) = crate::hir_builder::bounds::len_key_of(recv) {
+                if let Some(key) = crate::hir_builder::bounds::len_key_of(&recv.receiver) {
                     ctx.fn_ctx.bounds_scope.bind_local(
                         *id,
                         IntRange {

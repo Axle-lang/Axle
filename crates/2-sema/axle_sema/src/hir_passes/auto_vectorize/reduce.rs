@@ -447,6 +447,7 @@ mod tests {
                 idx: Box::new(local(induction, HirType::I32)),
                 idx_signedness: IndexSignedness::default(),
                 check: axle_hir::BoundsCheckPolicy::Checked,
+                len_source: axle_hir::HirLenSource::Unknown,
             }),
         )
     }

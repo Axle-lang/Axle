@@ -120,17 +120,27 @@ unsigned shapes never mix implicitly: `u32x4 + i32x4` is rejected
 Either broadcast a single value across every lane :
 
 ```axle
-let zero : f32x8 = f32x8.splat(0.0);
+let zero : f64x4 = f64x4.splat(0.0);
 ```
 
 Or list every lane explicitly :
 
 ```axle
-let v : f32x8 = f32x8(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0);
+let v : f64x4 = f64x4(1.0, 2.0, 3.0, 4.0);
 ```
 
 The literal-list constructor requires exactly `lanes` arguments,
 each of the lane scalar type.
+
+**Feeding an `f32` shape.** A bare `0.0` literal is an `f64`, and there
+is no `f32` literal suffix. In *argument* position nothing narrows it, so
+`f32x8.splat(0.0)` is rejected with `E0716` (`expects f32, got f64`).
+An annotated `let` does narrow, so bind first :
+
+```axle
+let z : f32 = 0.0;
+let zero : f32x8 = f32x8.splat(z);
+```
 
 ### Operations
 
@@ -469,6 +479,10 @@ isn't disrupted.
 
 ## See also
 
+- [Optimisations overview](../optimisations/README.md) — where
+  auto-vectorisation sits in the full census of what the compiler
+  optimises, and [what the compiler tells LLVM](../optimisations/llvm-attributes.md)
+  about aliasing and ranges to unlock vector loops.
 - [Annotations reference](./annotations.md) — every `@…`
   annotation the compiler recognises.
 - [Memory model](../memory/memory.md) — the storage tiers vector

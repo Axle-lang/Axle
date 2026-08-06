@@ -13,6 +13,16 @@ impl SemanticError {
     );
 
     def_error!(
+        private_method_call(method: &str, class: &str) = E0519,
+        "cannot call `{method}` — it is a private (`__`-prefixed) helper of \
+         `{class}`, callable only from within that class",
+        hint = "A `__`-prefixed method is an internal implementation detail that \
+                may break the class's invariants (e.g. resizing a buffer). Use \
+                the class's public API instead; drop the `__` prefix only if the \
+                method is genuinely meant to be public."
+    );
+
+    def_error!(
         field_not_found(type_name: &str, field: &str) = E0016,
         "Field `{field}` not found on type `{type_name}`"
     );

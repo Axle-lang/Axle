@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 35
+// The dataflow→fault bridge: the loop maintains `size <= buf.size()` (init 0<=0;
+// each iter `set` keeps both or `add` grows buf.size() then `size++`), so after
+// the `if (size < buf.size()) set else add` join the dataflow proves
+// `size < buf.size()` (the loop-carried invariant recovered by the pre-meet
+// close-over). `buf.get(size) ?? 0` and `buf.set(size, ...)` then retarget to the
+// raw access — their nullable box / bounds throw fold away — even though there is
+// no syntactic `i < recv.size()` guard dominating them. Paired with
+// `relational_getset_bridge_uncovered` (an unbounded index keeps the box).
+use std::collections::arraylist::ArrayList;
+
+fn probe(n : i32) : i64 ! IndexOutOfBoundsException {
+    let buf : ArrayList<i64> = new ArrayList<i64>();
+    let size : i32 = 0;
+    let acc : i64 = 0;
+    while (size < n) {
+        if (size < buf.size()) {
+            buf.set(size, 7);
+        } else {
+            buf.add(7);
+        }
+        acc = acc + (buf.get(size) ?? 0);
+        size = size + 1;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    try {
+        return probe(5) as i32;
+    } catch e : IndexOutOfBoundsException {
+        return 1;
+    }
+}

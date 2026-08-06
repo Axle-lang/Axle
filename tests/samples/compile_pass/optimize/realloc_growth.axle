@@ -1,0 +1,63 @@
+// EXPECTED_EXIT: 42
+// A container grown by hand: bind the old buffer, allocate a bigger one,
+// carry the live prefix across. The old buffer is auto-freed at scope
+// exit, after the copy has read every live slot out of it.
+//
+// Those statements are one `realloc`, and `hir_passes::realloc_idiom`
+// folds them into a stamped allocation whose contents the allocator
+// carries over itself. The exit code is read back out of the *grown*
+// buffer, so a fold that deletes the copy without honouring the stamp is
+// a wrong exit code, not a green IR count.
+class Buffer {
+    data : i64[];
+    len : i64;
+    cap : i64;
+
+    constructor() {
+        self.cap = 2;
+        self.len = 0;
+        self.data = malloc<i64>(2);
+    }
+
+    fn __growTo(mut self, newCap : i64) : void {
+        let oldData : i64[] = self.data;
+        self.data = malloc<i64>(newCap);
+        self.cap = newCap;
+
+        let i : i64 = 0;
+        while (i < self.len) {
+            self.data[i] = oldData[i];
+            i = i + 1;
+        }
+    }
+
+    fn push(mut self, v : i64) : void {
+        if (self.len >= self.cap) {
+            self.__growTo(self.cap * 2);
+        }
+        self.data[self.len] = v;
+        self.len = self.len + 1;
+    }
+
+    fn at(self, i : i64) : i64 {
+        return self.data[i];
+    }
+}
+
+fn main() : i32 {
+    let b : Buffer = new Buffer();
+    let i : i64 = 0;
+    // Four grows (2 → 4 → 8 → 16 → 32): the prefix is carried across
+    // each one, so element 0 must survive every single move.
+    while (i < 20) {
+        b.push(i * 2);
+        i = i + 1;
+    }
+
+    let k : i64 = 0;
+    while (k < 20) {
+        if (b.at(k) != k * 2) { return 1; }
+        k = k + 1;
+    }
+    return 42;
+}

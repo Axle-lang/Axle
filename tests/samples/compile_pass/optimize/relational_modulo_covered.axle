@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 40
+// Modulo-by-length: `s = hh % a.length` is in `[0, a.length)` when the dividend
+// `hh` is non-negative — the ubiquitous ring-buffer / hash-slot index. The
+// mask `h & 2147483647` makes `hh` non-negative (bit-and with a non-negative
+// literal), the relational pass seeds the upper half `s < a.length` from the
+// modulus, and its `>= 0` lower half rides the non-negativity of `hh`. Its
+// control (relational_modulo_uncovered.axle) drops the mask, leaving the sign
+// of `s` unknown, so its check survives. Returns a[3] = 40 (7 % 4 = 3).
+fn at(a : i32[], h : i64) : i32 ! IndexOutOfBoundsException {
+    let hh : i64 = h & 2147483647;
+    let s : i64 = hh % a.length;
+    return a[s];
+}
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let a : i32[] = [10, 20, 30, 40];
+    return at(a, 7);
+}

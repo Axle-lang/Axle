@@ -51,7 +51,7 @@ points:
 | `Break` / `Continue` | `break_continue::lower_break` / `lower_continue` |
 | `Block(b)` | `lower_block` (recurse) |
 | `ForLoop(fl)` | `loops::lower_for_loop` |
-| `ForOf(fo)` | `loops::lower_for_of` (matches `HirType` exhaustively; only `Range` is lowered today) |
+| `ForOf(fo)` | `loops::lower_for_of` (matches `HirType` exhaustively; `Range` is the one iterable with a lowering, so a new iterable variant breaks the build) |
 | `Throw(t)` | `exceptions::lower_throw` |
 | `Free(e)` | `free_stmt::lower_free` |
 | `FreeArray { … }` | `array_free::lower_free_array` |
@@ -82,7 +82,7 @@ throw/try-catch live in dedicated top-level dirs (`loops/`,
 `exceptions/`), reached through the flat re-exports in `stmt/mod.rs`.
 
 Multi-statement peepholes (e.g. `srem` → `abs`) live in sema's
-`transforms::abs_idiom`: they emit a single `Call(Builtin(abs), …)` HIR
+`hir_passes::abs_idiom`: they emit a single `Call(Builtin(abs), …)` HIR
 that codegen lowers through the standard builtin path, so this
 dispatcher stays a strict one-statement-in / one-shape-out transcriber.
 
@@ -295,7 +295,7 @@ The dispatchers and their lowerers never re-derive a fact from HIR
 shape; sema stamps it and codegen reads the field:
 
 - **Tail position** — `calls::lower_call` reads `HirCallExpr.effect`
-  (`HirCallEffect`, stamped by sema's call-effect analysis) and applies
+  (`CallEffect`, stamped by sema's call-effect analysis) and applies
   the LLVM `tail` qualifier per call site.
 - **Catch closure** — exception dispatch (`exceptions/dispatch.rs`)
   reads `HirProgram::catch_closure(expected) -> Vec<TypeId>` (backed by

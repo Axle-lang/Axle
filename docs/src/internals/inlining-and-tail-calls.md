@@ -245,6 +245,9 @@ gate.
 
 ## See also
 
+- [Inlining, tail calls, and whole-program merge](../optimisations/inlining-and-lto.md)
+  — the user-facing view of this page plus the stdlib/runtime merge,
+  in the optimisations census.
 - [Escape analysis and promotion](../memory/escape-and-promotion.md) —
   inlining sometimes exposes a fresh-then-discarded allocation
   that the promoter can move to the stack.

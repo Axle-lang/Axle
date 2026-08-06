@@ -7,7 +7,7 @@ use crate::hir_codegen::compile_hir_to_module;
 use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, BitOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId,
-    HirProgram, HirStmt, HirStmtKind, HirType, IncDecOp, LocalId,
+    HirProgram, HirStmt, HirStmtKind, HirType, IncDecOp, LocalId, Visibility,
 };
 use inkwell::context::Context;
 
@@ -252,6 +252,7 @@ fn assign_to_field_of_heap_pointer_compiles() {
             name: "x".into(),
             ty: HirType::I32,
             span: Span::dummy(),
+            visibility: Visibility::Public,
         }],
         implements: vec![],
         methods: vec![],
@@ -282,11 +283,13 @@ fn field_write_through_value_struct_local_persists() {
                 name: "x".into(),
                 ty: HirType::I32,
                 span: Span::dummy(),
+                visibility: Visibility::Public,
             },
             HirField {
                 name: "y".into(),
                 ty: HirType::I32,
                 span: Span::dummy(),
+                visibility: Visibility::Public,
             },
         ],
         implements: vec![],
@@ -682,6 +685,7 @@ fn assign_bool_to_array_element_widens_to_i8() {
         idx: Box::new(int(0)),
         idx_signedness: axle_hir::IndexSignedness::default(),
         check: axle_hir::BoundsCheckPolicy::Elided,
+        len_source: axle_hir::HirLenSource::Unknown,
     };
     let body = vec![HirStmt::new(
         HirStmtKind::Expression(HirExpr::new(
@@ -742,6 +746,7 @@ fn compound_add_assign_to_array_element_compiles() {
         idx: Box::new(int(1)),
         idx_signedness: axle_hir::IndexSignedness::default(),
         check: axle_hir::BoundsCheckPolicy::Elided,
+        len_source: axle_hir::HirLenSource::Unknown,
     };
     let body = vec![HirStmt::new(
         HirStmtKind::Expression(HirExpr::new(
@@ -803,6 +808,7 @@ fn post_inc_array_element_compiles() {
         idx: Box::new(int(2)),
         idx_signedness: axle_hir::IndexSignedness::default(),
         check: axle_hir::BoundsCheckPolicy::Elided,
+        len_source: axle_hir::HirLenSource::Unknown,
     };
     let body = vec![HirStmt::new(
         HirStmtKind::Expression(HirExpr::new(

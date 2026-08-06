@@ -1,0 +1,82 @@
+// EXPECTED_EXIT: 42
+// The control for `heap_sift_scaled_index.axle`: the same heap, the same sift,
+// the same reads — with the child index scaled by a **runtime** factor rather
+// than the literal `2`.
+//
+// A literal multiplier is what makes the child an affine scaling of the counter,
+// which is the only form the difference domain can bound: `l = k * i + 1` for an
+// unknown `k` has no bound at all (`k` may be huge, or zero, or negative), so
+// the transfer must refuse and every read here keeps its check. The two samples
+// differ in that one token, so an IR count that does not separate them is
+// measuring something other than the scaling proof.
+//
+// It still computes a correct heap — `arity` is 2 at runtime — so the exit code
+// guards the control exactly as it guards the covered sample.
+use std::collections::ArrayList;
+
+fn sift_down(h : ArrayList<i64>, size : i64, from : i64, arity : i64) : void ! IndexOutOfBoundsException {
+    let i : i64 = from;
+    while (true) {
+        let l : i64 = arity * i + 1;
+        if (l >= size) {
+            break;
+        }
+        let smallest : i64 = l;
+        let r : i64 = l + 1;
+        if (r < size && (h.get(r as i32) ?? 0) < (h.get(l as i32) ?? 0)) {
+            smallest = r;
+        }
+        let sv : i64 = h.get(smallest as i32) ?? 0;
+        let cv : i64 = h.get(i as i32) ?? 0;
+        if (cv <= sv) {
+            break;
+        }
+        h.set(i as i32, sv);
+        h.set(smallest as i32, cv);
+        i = smallest;
+    }
+}
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let h : ArrayList<i64> = new ArrayList<i64>();
+    let seed : i64 = 12345;
+    let n : i64 = 64;
+    let k : i64 = 0;
+    while (k < n) {
+        seed = (seed * 48271) % 2147483647;
+        h.add(seed % 1000);
+        k = k + 1;
+    }
+
+    // Read the arity out of the list itself so nothing can fold it to a literal.
+    let arity : i64 = 2 + ((h.get(0) ?? 0) * 0);
+
+    let start : i64 = n / 2 - 1;
+    while (start >= 0) {
+        sift_down(h, n, start, arity);
+        start = start - 1;
+    }
+
+    let size : i64 = n;
+    while (size > 1) {
+        let top : i64 = h.get(0) ?? 0;
+        let last : i64 = h.get((size - 1) as i32) ?? 0;
+        h.set(0, last);
+        h.set((size - 1) as i32, top);
+        size = size - 1;
+        sift_down(h, size, 0, arity);
+    }
+
+    let prev : i64 = h.get(0) ?? -1;
+    let total : i64 = prev;
+    let j : i64 = 1;
+    while (j < n) {
+        let cur : i64 = h.get(j as i32) ?? -1;
+        if (cur > prev) { return 1; }
+        prev = cur;
+        total = total + cur;
+        j = j + 1;
+    }
+    if (total <= 0) { return 2; }
+    return 42;
+}

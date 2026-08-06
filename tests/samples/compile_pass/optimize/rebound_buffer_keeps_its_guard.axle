@@ -1,0 +1,66 @@
+// A buffer local that is re-bound must be guarded against the buffer it holds
+// NOW, not the one it was declared with.
+//
+// `HirLocal::static_buf_count` is stamped from the *declaring initialiser* and
+// nothing invalidates it, so before this sample every consumer that read it as a
+// length — the range interpreter, the dominated-guard pass, the length-source
+// stamp, and codegen's typed `[N x T]` GEP — kept believing the first buffer's
+// size. A local re-bound to a smaller one therefore indexed past its end with
+// every guard already gone: `a = malloc<i32>(4)` after `malloc<i32>(64)` wrote
+// twenty elements into sixteen bytes, `inbounds`, with no trap emitted at all.
+//
+// Both directions are covered here, because they fail differently. Shrinking is
+// the memory-safety case: the stale count is *larger* than the real length, so
+// the guard that survives is one no overrun can trip. Growing is the
+// missed-optimisation case: the stale count is smaller, and an access the new
+// buffer permits would be rejected — a correct program made to abort.
+//
+// Runs, so a wrong elision is a wrong exit code rather than a green IR count.
+// Every index below is genuinely in range for the buffer live at that point, so
+// a correct compiler completes and returns 33.
+// EXPECTED_EXIT: 33
+
+fn shrink_then_fill() : i32 {
+    let a : i32[] = malloc<i32>(64);
+    a = malloc<i32>(4);
+    let i : i64 = 0;
+    // In range for the 4-element buffer `a` actually holds. A guard built on
+    // the stale 64 would let `i` run to 63 here without complaint.
+    while (i < 4) {
+        a[i] = 3;
+        i = i + 1;
+    }
+    return a[0] + a[3];
+}
+
+fn grow_then_fill() : i32 {
+    let b : i32[] = malloc<i32>(2);
+    b = malloc<i32>(16);
+    let j : i64 = 0;
+    // Past the *declared* 2, inside the 16 `b` now holds. A guard still built
+    // on the stale 2 would abort a correct program at j == 2.
+    while (j < 16) {
+        b[j] = 1;
+        j = j + 1;
+    }
+    return b[15] + b[2];
+}
+
+fn never_rebound() : i32 {
+    // The control: nothing re-binds `c`, so its compile-time count is still a
+    // length and the guard may still fold to a constant compare. If this
+    // regressed alongside the two above, the repair would be a blunt "trust no
+    // count" rather than "trust it while the binding is single-assignment".
+    let c : i32[] = malloc<i32>(8);
+    let k : i64 = 0;
+    while (k < 8) {
+        c[k] = 2;
+        k = k + 1;
+    }
+    return c[7] + c[0];
+}
+
+fn main() : i32 {
+    // 6 + 2 + 4 + 21 = 33
+    return shrink_then_fill() + grow_then_fill() + never_rebound() + 21;
+}

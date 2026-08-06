@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 30
+// The soundness tripwire for the cast peel: a NARROWING cast on the size guard
+// must NOT be peeled, because it can truncate the size. `if (n <= (v.size() as
+// i8))` compares `n` against the low 8 bits of `v.size()` — a size of 200 reads
+// as `-56`, so the guard does not bound `n` by the true `v.size()`. `size_ctx`
+// therefore leaves the cast in place, the call goes unrecognised, and
+// `sum_first`'s `h.get(i) ?? 0` box STAYS — the sound outcome. Identical to
+// `relational_cast_widening_covered` but for the `as i8` (vs `as i64`), so the
+// pair isolates the value-preservation gate: peeling the narrowing cast would
+// wrongly elide (and, for a large container, read out of bounds). Runs in bounds
+// (n = 2 <= 3), so a wrong elision would raw-read garbage / SIGSEGV, not exit 30.
+use std::collections::ArrayList;
+
+fn sum_first(h : ArrayList<i64>, n : i64) : i64 {
+    let total : i64 = 0;
+    let i : i64 = 0;
+    while (i < n) {
+        total = total + (h.get(i as i32) ?? 0);
+        i = i + 1;
+    }
+    return total;
+}
+
+fn outer(v : ArrayList<i64>, n : i64) : i64 {
+    if (n <= (v.size() as i8)) {
+        return sum_first(v, n);
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let w : ArrayList<i64> = new ArrayList<i64>();
+    w.add(10);
+    w.add(20);
+    w.add(30);
+    return outer(w, 2) as i32;
+}

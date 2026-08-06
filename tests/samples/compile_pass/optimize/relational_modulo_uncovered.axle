@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 40
+// UNCOVERED control for modulo-by-length: identical to
+// relational_modulo_covered.axle but WITHOUT the non-negativity mask, so the
+// dividend `h`'s sign is unknown and `s = h % a.length` could be negative
+// (`%` takes the dividend's sign). The lower half is therefore unproven and the
+// `a[s]` check MUST survive — its axle_panic_oob count stays above the masked
+// covered sample. The call keeps `s` in bounds (7 % 4 = 3) so the kept check
+// never fires. Returns a[3] = 40.
+fn at(a : i32[], h : i64) : i32 ! IndexOutOfBoundsException {
+    let s : i64 = h % a.length;
+    return a[s];
+}
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let a : i32[] = [10, 20, 30, 40];
+    return at(a, 7);
+}

@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 211
+// Soundness (runtime): the interprocedural entry-fact `n <= h.size()` holds at
+// `foo`'s entry, but the loop header re-checks `i < n` against the FIXED param
+// `n`, never a live `h.size()`. The body shrinks `h` with `h.clear()`, so from
+// the second iteration `h.size() == 0 < n` — the entry-fact is stale. Retargeting
+// `h.get(i) ?? 999` to a raw read would then read past the cleared end: iter 0
+// reads 5, iters 1..2 read the stale slots 6 and 7 instead of faulting to 999,
+// giving 5+6+7 = 18 instead of the checked 5+999+999 = 2003 (& 255 = 211). The
+// entry-bound must be dropped for a container the body can shrink (its size-effect
+// is not provably non-shrinking), keeping the fault so `?? 999` runs. Without the
+// fix this binary exits 18 — the fail-without-fix property, caught at runtime.
+use std::collections::ArrayList;
+
+fn foo(h : ArrayList<i64>, n : i32) : i64 {
+    let i : i32 = 0;
+    let total : i64 = 0;
+    while (i < n) {
+        total = total + (h.get(i) ?? 999);
+        h.clear();
+        i = i + 1;
+    }
+    return total;
+}
+fn main() : i32 {
+    let v : ArrayList<i64> = new ArrayList<i64>();
+    v.add(5);
+    v.add(6);
+    v.add(7);
+    return foo(v, v.size()) as i32;
+}

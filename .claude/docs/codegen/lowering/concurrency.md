@@ -61,7 +61,7 @@ built by `coro_create.rs::result_drop_descriptor` from the `async fn`'s
 logical return type, tells the runtime how to release a
 resolved-but-cancelled `Future<T>`'s payload on teardown: `result_kind` is
 one of the `axle_common::abi::ASYNC_RESULT_DROP_*` discriminants (`NONE` —
-a plain scalar or a shape not yet covered; `STRING` — `axle_string_free`;
+a plain scalar, or a shape the descriptor does not model; `STRING` — `axle_string_free`;
 `SHARED` — `axle_refcount_decrement` then, on the last strong drop, the
 class destructor and `axle_shared_free`; `OWNED` — the class destructor
 then `libc::free`), and `result_dtor` is the resolved class `__dtor`

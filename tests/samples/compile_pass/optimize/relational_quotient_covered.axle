@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 40
+// The quotient rule `a / k <= a` (for a non-negative dividend, positive divisor).
+// The sift-parent index `parent = (i - 1) / 2` is `< i` and `>= 0` under the loop
+// guard `i > 0`; composed with the same guard's `i < h.size()`, it proves
+// `parent < h.size()`, so `h.get(parent) ?? 0` retargets to the raw read (its box
+// folds). Paired with `relational_quotient_uncovered`, where the bound is a
+// literal unrelated to `h.size()` and the box is kept.
+use std::collections::arraylist::ArrayList;
+
+fn siftSum(h : ArrayList<i64>, n : i32) : i64 ! IndexOutOfBoundsException {
+    let acc : i64 = 0;
+    let i : i32 = n;
+    while (i > 0 && i < h.size()) {
+        let parent : i32 = (i - 1) / 2;       // 0 <= parent <= i-1 < i < h.size()
+        acc = acc + (h.get(parent) ?? 0);
+        i = i - 1;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    let h : ArrayList<i64> = new ArrayList<i64>();
+    h.add(10); h.add(20); h.add(30); h.add(40);
+    try {
+        return siftSum(h, 3) as i32;   // i=3:get(1)=20; i=2:get(0)=10; i=1:get(0)=10 → 40
+    } catch e : IndexOutOfBoundsException {
+        return 1;
+    }
+}

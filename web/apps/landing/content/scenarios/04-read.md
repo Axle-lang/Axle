@@ -15,8 +15,7 @@ notes:
 ---
 
 ```axle
-use std::path::Path;
-use std::lang::IOException;
+use std::io::path::Path;
 
 fn read(path : string) : string ! IOException {
     return Path::from(path).readText();

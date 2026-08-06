@@ -36,6 +36,7 @@
 mod body_subst;
 mod bounds;
 mod element_ownership;
+mod element_reclaim;
 mod free_fn;
 mod match_type_fold;
 mod method_clone;
@@ -325,6 +326,10 @@ fn try_instantiate_inner(
             name: f.name.clone(),
             ty: substitute(&f.ty, &resolved_args),
             span: f.span,
+            // Monomorphisation preserves the template field's declared
+            // visibility — `ArrayList<File>.cap` is as private as
+            // `ArrayList<T>.cap`.
+            visibility: f.visibility,
         })
         .collect();
 

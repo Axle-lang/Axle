@@ -16,7 +16,7 @@ use axle_diagnostics::Span;
 use axle_hir::naming::{
     async_frame_name, async_pend_field_name, ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX,
 };
-use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, LocalId, ParamId, TypeId};
+use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, LocalId, ParamId, TypeId, Visibility};
 
 /// Field-index map for one frame: where each rewritten reference
 /// lands. Pend slots are appended on demand by the segmenter.
@@ -57,6 +57,7 @@ impl FrameLayout {
             name: async_pend_field_name(idx),
             ty: handle_ty,
             span,
+            visibility: Visibility::Public,
         });
         self.next_index += 1;
         Some(idx)
@@ -91,6 +92,7 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
         name: ASYNC_STATE_FIELD.to_string(),
         ty: HirType::I64,
         span,
+        visibility: Visibility::Public,
     });
     let mut params = HashMap::new();
     for p in &f.params {
@@ -99,6 +101,7 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
             name: p.name.clone(),
             ty: p.ty.clone(),
             span,
+            visibility: Visibility::Public,
         });
     }
     let mut locals = HashMap::new();
@@ -113,6 +116,7 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
             name: l.name.clone(),
             ty: l.ty.clone(),
             span,
+            visibility: Visibility::Public,
         });
     }
     let next_index = fields.len() as u32;

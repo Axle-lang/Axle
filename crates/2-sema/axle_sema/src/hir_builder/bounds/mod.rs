@@ -51,14 +51,55 @@ use axle_hir::{HirExpr, HirExprKind, HirType};
 /// lowering rather than in a later analysis pass.
 ///
 /// [`BoundsCheckPolicy`]: axle_hir::BoundsCheckPolicy
+/// The two facts an index access carries away from lowering: whether its
+/// runtime guard is needed, and where the length that guard compares against
+/// lives. They are decided by the same receiver match and travel together to
+/// the same node, so they are returned together (CONV-014).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct IndexAccessFacts {
+    pub(crate) check: axle_hir::BoundsCheckPolicy,
+    pub(crate) len_source: axle_hir::HirLenSource,
+}
+
+/// Where a receiver of this type keeps its element count.
+///
+/// The single classification behind every `HirLenSource` stamp — the indexed
+/// access ([`check_index_access`]) and the `arr.length` read both call it, so a
+/// program cannot end up guarding an access against one length while reading a
+/// different one for the same buffer.
+///
+/// It is only meaningful **at lowering**: afterwards the same buffer's type
+/// reads `HeapOwned(elem)`, with no `Array` marker to tell a static array from a
+/// dynamic one — or from an owned object. That is the whole reason the answer is
+/// stamped rather than asked again later.
+pub(crate) fn len_source_of(ty: &HirType) -> axle_hir::HirLenSource {
+    match ty {
+        HirType::Array {
+            size: axle_hir::ArraySize::Static(n),
+            elem: _,
+        } => axle_hir::HirLenSource::Const(*n),
+        HirType::Array {
+            size: axle_hir::ArraySize::Dynamic,
+            elem: _,
+        } => axle_hir::HirLenSource::Header,
+        _ => axle_hir::HirLenSource::Unknown,
+    }
+}
+
 pub(crate) fn check_index_access(
     receiver: &HirExpr,
     idx: &HirExpr,
     scope: &BoundsScope,
     errors: &mut Vec<SemanticError>,
     span: Span,
-) -> axle_hir::BoundsCheckPolicy {
+) -> IndexAccessFacts {
     use axle_hir::BoundsCheckPolicy;
+    // Where the length lives, read off the same receiver shape the policy is
+    // decided from. This is the last point it is visible: afterwards the same
+    // buffer's type reads `HeapOwned(elem)`, with no `Array` marker to tell a
+    // static array from a dynamic one — or from an owned object.
+    let len_source = len_source_of(&receiver.ty);
+    let facts = |check| IndexAccessFacts { check, len_source };
     // Receiver-shape gating: only `Array<T, ?>` participates. Static
     // sizes get the full upper-bound check; dynamic sizes still get
     // the negative-index check (`arr[-1]` is wrong regardless of the
@@ -67,21 +108,21 @@ pub(crate) fn check_index_access(
     let static_len = match &receiver.ty {
         HirType::Array {
             size: axle_hir::ArraySize::Static(n),
-            ..
+            elem: _,
         } => Some(*n),
         HirType::Array {
             size: axle_hir::ArraySize::Dynamic,
-            ..
+            elem: _,
         } => None,
         // Non-array receiver: codegen never emits the typed `[N x T]`
         // guard for it, so the policy is moot — `Checked` is harmless.
-        _ => return BoundsCheckPolicy::Checked,
+        _ => return facts(BoundsCheckPolicy::Checked),
     };
     // Dynamic array: no static length to compare against, but a symbolic
     // `i < length(arr)` proof (from `0..arr.length` or an `i < arr.length`
     // guard) plus a proven non-negative `i` elides the runtime guard.
     if static_len.is_none() && proves_len_bound(receiver, idx, scope) {
-        return BoundsCheckPolicy::Elided;
+        return facts(BoundsCheckPolicy::Elided);
     }
     // `IntRange` is `[lo, hi)` (exclusive on `hi`), so the in-bounds
     // proof is `lo >= 0 && hi <= n`.
@@ -99,7 +140,7 @@ pub(crate) fn check_index_access(
     match (r.lo, r.hi, static_len) {
         (Some(lo), _, _) if lo < 0 => {
             errors.push(SemanticError::index_negative(span));
-            BoundsCheckPolicy::Checked
+            facts(BoundsCheckPolicy::Checked)
         }
         // Out of bounds when the (exclusive) top `hi` exceeds the length.
         // Tested in the unsigned domain — `hi` is already `>= 0` here (a
@@ -110,14 +151,16 @@ pub(crate) fn check_index_access(
         // `lo < n`.
         (Some(lo), Some(hi), Some(n)) if (hi as u64) > n => {
             errors.push(SemanticError::index_out_of_bounds(lo, hi, n, span));
-            BoundsCheckPolicy::Checked
+            facts(BoundsCheckPolicy::Checked)
         }
         // The mirror: `lo >= 0` (guaranteed above) and `hi <= n` in the
         // same unsigned domain proves every access in range — elide.
-        (Some(lo), Some(hi), Some(n)) if lo >= 0 && (hi as u64) <= n => BoundsCheckPolicy::Elided,
+        (Some(lo), Some(hi), Some(n)) if lo >= 0 && (hi as u64) <= n => {
+            facts(BoundsCheckPolicy::Elided)
+        }
         // Static array with an unprovable index → codegen guards it.
         // Dynamic array → codegen emits the bare GEP today.
-        _ => BoundsCheckPolicy::Checked,
+        _ => facts(BoundsCheckPolicy::Checked),
     }
 }
 
@@ -200,8 +243,50 @@ mod tests {
     /// Run `check_index_access` and return `(policy, error_count)`.
     fn run(recv: &HirType, idx: &HirExpr, scope: &BoundsScope) -> (BoundsCheckPolicy, usize) {
         let mut errs = Vec::new();
-        let p = check_index_access(&recv_of(recv), idx, scope, &mut errs, Span::dummy());
-        (p, errs.len())
+        let f = check_index_access(&recv_of(recv), idx, scope, &mut errs, Span::dummy());
+        (f.check, errs.len())
+    }
+
+    /// The length source stamped for `recv` — the other half of the pair, which
+    /// is decided from the receiver alone. Goes through the whole
+    /// `check_index_access` rather than the classifier directly, so it also
+    /// proves the two travel together off the same call.
+    fn stamped_len_source(recv: &HirType) -> axle_hir::HirLenSource {
+        let mut errs = Vec::new();
+        check_index_access(
+            &recv_of(recv),
+            &lit(0),
+            &BoundsScope::default(),
+            &mut errs,
+            Span::dummy(),
+        )
+        .len_source
+    }
+
+    #[test]
+    fn test_len_source_static_array_is_the_constant_count() {
+        assert_eq!(
+            stamped_len_source(&static_arr(8)),
+            axle_hir::HirLenSource::Const(8)
+        );
+    }
+
+    #[test]
+    fn test_len_source_dynamic_array_is_the_header() {
+        assert_eq!(
+            stamped_len_source(&dyn_arr()),
+            axle_hir::HirLenSource::Header
+        );
+    }
+
+    #[test]
+    fn test_len_source_non_array_receiver_is_unknown() {
+        // The conservative value, and the one that keeps a consumer from
+        // moving a check that reads a length which may not be there.
+        assert_eq!(
+            stamped_len_source(&HirType::I64),
+            axle_hir::HirLenSource::Unknown
+        );
     }
 
     #[test]
@@ -289,7 +374,7 @@ mod tests {
         );
         let mut errs = Vec::new();
         let p = check_index_access(&other, &local(1), &s, &mut errs, Span::dummy());
-        assert_eq!(p, BoundsCheckPolicy::Checked);
+        assert_eq!(p.check, BoundsCheckPolicy::Checked);
     }
 
     #[test]
@@ -354,7 +439,7 @@ mod tests {
         );
         let mut errs = Vec::new();
         let p = check_index_access(&recv, &local(1), &s, &mut errs, Span::dummy());
-        assert_eq!(p, BoundsCheckPolicy::Checked);
+        assert_eq!(p.check, BoundsCheckPolicy::Checked);
     }
 
     #[test]

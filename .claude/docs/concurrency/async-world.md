@@ -136,7 +136,7 @@ fixes: `drop_insertion::handle_decl::register_owned_object_cleanup` now
 registers a scope-exit cleanup for a bare `new T()` that stayed `HeapAlloc`
 inside an `is_async` body (escape's stack-promotion, whose absence that
 shape would normally signal as "already escaped", never runs there at all —
-see [`../../sema/transforms/async-lowering.md`](../../sema/transforms/async-lowering.md)),
+see [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)),
 and `async_lowering::rewrite::rewrite_unwind_cleanups` +
 `segments::emit_suspension`'s re-key close the matching gap on the stamped
 `call_site_unwind_cleanups` snapshot the throw path re-runs. Guards:

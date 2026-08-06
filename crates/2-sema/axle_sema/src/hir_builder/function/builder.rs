@@ -399,6 +399,11 @@ impl<'a> HirFunctionBuilder<'a> {
             }
         };
 
+        // Materialise the `__`-convention privacy onto the HIR now, so the
+        // relational positivity / grow-precondition discharges read a stamped
+        // field rather than re-parsing the name (mirrors `HirField::visibility`).
+        let visibility = axle_hir::Visibility::of_member_name(&name);
+
         HirFunction {
             id: FunctionId::new(0),
             name,
@@ -411,6 +416,7 @@ impl<'a> HirFunctionBuilder<'a> {
             is_async,
             is_native,
             is_inline,
+            visibility,
             locals,
             // Carry the lowering counter forward: it knows the `for-of`
             // induction ids, which never enter `locals`.

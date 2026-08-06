@@ -291,7 +291,26 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // Bump this in lock-step with `CURRENT_SCHEMA_VERSION` whenever the
     // sizes below change — a mismatch here means the on-disk layout moved.
     // v19: `ParamRcConvention` added to `HirParameter` (borrows/consumes).
-    const PINNED_SCHEMA_VERSION: u32 = 19;
+    // v20: `visibility` added to `HirFieldExport` and `HirFunctionExport` —
+    //      the field- and method-privacy facts the relational engine's class
+    //      invariants rest on, so a stdlib container's `cap`/`mask` are as
+    //      private to user code as they are inside their own module.
+    // v21: `accessor` added to `HirFunction` — the container-accessor shape
+    //      (bounded read / bounded write / length accessor) recognised once and
+    //      stamped, so a stdlib container's `get`/`set`/`size` carry what they
+    //      are rather than being re-derived from their bodies each compile.
+    // v22: `nonneg_locals` added to `HirFunction` — the proven-non-negative
+    //      local set, stamped once by `index_signedness` instead of rebuilt by
+    //      each of its three consumers. `#[serde(skip)]`, so the wire format is
+    //      unchanged; the sizes below still move, because this canary watches
+    //      `size_of` as a conservative proxy for serialised drift.
+    // v23: `len_source` added to `HirIndexExpr`, `HirLValue::Index`,
+    //      `HirArrayLen` and `HirBoundsPrecheck` — where an indexed receiver's
+    //      element count comes from, so codegen picks the guard's length and
+    //      the GEP source type from one stamped field instead of re-deriving
+    //      either. All four are serialised positionally, so a v22 blob must be
+    //      rejected rather than read short.
+    const PINNED_SCHEMA_VERSION: u32 = 23;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -330,10 +349,10 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirTypeExportKind", 64),
         ("HirClassExport", 288),
         ("HirTraitExport", 72),
-        ("HirTraitMethodExport", 568),
+        ("HirTraitMethodExport", 640),
         ("HirFieldExport", 72),
-        ("HirFunctionExport", 672),
-        ("HirFunction", 384),
+        ("HirFunctionExport", 744),
+        ("HirFunction", 456),
         ("HirType", 40),
     ];
     assert_eq!(

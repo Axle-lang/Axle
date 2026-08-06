@@ -39,11 +39,15 @@ tells you how to call a symbol before you open its reference page.
 
 - **Handle-backed classes** — a class wrapping a native resource behind
   a single `handle : i64` field: file streams, `Pattern`, `Process`,
-  the `net` sockets. You construct one directly with
-  `new Foo(...)` — there is no factory function and no `Foo::create` —
-  and, because each satisfies the `Closeable` contract, you pair the
-  open with `defer close()` so the handle is released on every exit
-  path (the compiler enforces the close with `E0511`):
+  the `net` sockets. Most are constructed directly with `new Foo(...)`;
+  a few are only ever *handed* to you, either by a static factory
+  (`BufferedReader::open(path)`, `FileInputStream::fromFile(f)`,
+  `ByteArrayInputStream::fromString(s)`, `Path::from(s)`) or by another
+  object (`Process` comes from `ProcessBuilder.start()` and has no
+  constructor at all). Whichever way you obtain one, each satisfies the `Closeable`
+  contract, so you pair the open with `defer close()` and the handle is
+  released on every exit path (the compiler enforces the close with
+  `E0511`):
 
   ```axle
   let p : Pattern = new Pattern("[0-9]+");
@@ -113,7 +117,7 @@ name the same module, pick whichever reads better:
 | [`std/time`](./reference/time.md)         | Time, datetime, sleep                                     | [Numeric and time](../recipes/numeric-time.md) |
 | [`std/system`](./reference/system.md)       | Process / env / sysinfo / log / CLI args                  | [CLI tools and system](../recipes/cli-system.md) |
 | [`std/concurrent`](./reference/concurrent.md)   | Locks (`ReentrantLock`, `ReadWriteLock`), channels, atomics | [Concurrency primitives](../concurrency/concurrency-primitives.md) |
-| [`std/ffi/libc`](./reference/ffi_libm.md) | libc / libm bindings (`sqrt`, `malloc`, `free`, …)        | [FFI](../interop/ffi.md) |
+| [`std/ffi/libc`](./reference/ffi_libm.md) | libc / libm bindings (`libc_malloc`, `libc_free`, `sqrt`, …) | [FFI](../interop/ffi.md) |
 
 ## API reference
 

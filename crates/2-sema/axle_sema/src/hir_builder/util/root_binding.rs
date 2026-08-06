@@ -97,6 +97,7 @@ mod tests {
                 idx: Box::new(local(99)),
                 idx_signedness: axle_hir::IndexSignedness::default(),
                 check: axle_hir::BoundsCheckPolicy::default(),
+                len_source: axle_hir::HirLenSource::Unknown,
             }),
             HirType::I32,
         )
@@ -135,6 +136,7 @@ mod tests {
             idx: Box::new(local(0)),
             idx_signedness: axle_hir::IndexSignedness::default(),
             check: axle_hir::BoundsCheckPolicy::default(),
+            len_source: axle_hir::HirLenSource::Unknown,
         };
         assert_eq!(root_binding_of_lvalue(&lv), Some(RootBinding::Param(2)));
     }

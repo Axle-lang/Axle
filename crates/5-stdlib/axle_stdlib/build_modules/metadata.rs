@@ -381,7 +381,13 @@ fn export_fields(
         .map(|f| axle_hir::stdlib_metadata::HirFieldExport {
             name: f.name.clone(),
             ty: hir_type_to_ref_with_hir(hir, &f.ty),
-            visibility: axle_hir::stdlib_metadata::Visibility::Public,
+            // The true source visibility, carried on the HIR field
+            // (`HirField.visibility`). Recording it — rather than
+            // hard-coding `Public` — is what lets user-compilation sema
+            // enforce `Private`/`Protected` on a container's
+            // implementation fields (`cap`/`mask`/…), so external code
+            // cannot store past an invariant the bounds engine trusts.
+            visibility: f.visibility,
         })
         .collect()
 }

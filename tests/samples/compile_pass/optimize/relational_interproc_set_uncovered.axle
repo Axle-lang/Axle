@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 77
+// Control for the write channel (S4): the call to `fill` is unguarded and passes
+// a length `n = 100` the dataflow cannot prove `<= v.size()` (the three `add`s
+// give `v.size() >= 3`, and `100 <= 3` is false). No entry-fact holds, so `fill`'s
+// `h.set(i, v)` keeps its bounds check + `throw` — the sound outcome, since the
+// store would otherwise run past the 3-element container. At runtime `set` throws
+// at `i = 3`, caught in `main` (exit 77). A wrong elision would raw-store out of
+// bounds and *not* throw (returning `v.get(0) = 101`, a different exit / SIGSEGV).
+// The A/B negative for `relational_interproc_set_covered` (a provable `n`
+// retargets the store).
+class Vec {
+    data : i64[];
+    len  : i64;
+    cap  : i64;
+    constructor() {
+        self.cap = 8;
+        self.len = 0;
+        self.data = malloc<i64>(8);
+    }
+    fn size(self) : i32 {
+        return self.len as i32;
+    }
+    fn add(mut self, v : i64) : void {
+        if (self.len >= self.cap) {
+            return;
+        }
+        self.data[self.len] = v;
+        self.len = self.len + 1;
+    }
+    fn set(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
+        if (i < 0 || (i as i64) >= self.len) {
+            throw IndexOutOfBoundsException("Vec.set: out of bounds");
+        }
+        self.data[i as i64] = v;
+    }
+    fn get(self, i : i32) : i64 | null {
+        if (i < 0 || (i as i64) >= self.len) {
+            return null;
+        }
+        return self.data[i as i64];
+    }
+}
+
+fn fill(h : Vec, n : i32) : void ! IndexOutOfBoundsException {
+    let i : i32 = 0;
+    while (i < n) {
+        h.set(i, (i as i64) + 100);
+        i = i + 1;
+    }
+}
+
+fn main() : i32 {
+    let v : Vec = new Vec();
+    v.add(1);
+    v.add(2);
+    v.add(3);
+    let n : i32 = 100;
+    try {
+        fill(v, n);
+    } catch e : IndexOutOfBoundsException {
+        return 77;
+    }
+    return (v.get(0) ?? 0) as i32;
+}

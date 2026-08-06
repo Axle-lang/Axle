@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 30
+// Universality (P2): elide `arr.data[i]` for a *parameter* `arr` — a field array
+// on a non-self place — from the class invariant instantiated onto that place
+// (`arr.count <= arr.data.length`). The relational engine tracks `PlaceField` /
+// `PlaceFieldLen` off any bare place, and seeds every class invariant onto the
+// parameters of that class, so the same `i < count <= data.length` chain that
+// elides `self.data[i]` now elides `arr.data[i]`.
+class Ring {
+    data  : i64[];
+    count : i64;
+    cap   : i64;
+    constructor() { self.cap = 8; self.count = 0; self.data = malloc<i64>(self.cap); }
+    fn add(mut self, v : i64) : void {
+        if (self.count >= self.cap) { return; }
+        self.data[self.count] = v;
+        self.count = self.count + 1;
+    }
+}
+
+// The access `arr.data[i]` is bounded by `i < arr.count`; the instantiated
+// invariant `arr.count <= arr.data.length` composes to `i < arr.data.length`.
+fn sumOf(arr : Ring) : i64 {
+    let s : i64 = 0;
+    let i : i64 = 0;
+    while (i < arr.count) {
+        s = s + arr.data[i];
+        i = i + 1;
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let r : Ring = new Ring();
+    r.add(10);
+    r.add(20);
+    return sumOf(r) as i32;
+}

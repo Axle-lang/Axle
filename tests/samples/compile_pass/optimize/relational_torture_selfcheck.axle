@@ -1,0 +1,235 @@
+// EXPECTED_EXIT: 0
+// ANTI-REGRESSION torture #2 — every relational elision tier active at once,
+// and every claim CHECKED IN-PROGRAM rather than folded into one opaque total.
+//
+// Why this exists, and why it is shaped this way.
+//
+// Its predecessor (`relational_torture_combined.axle`) locked a single
+// `EXPECTED_EXIT` on `acc % 1000`. That is a weak gate twice over: one wrong
+// elision anywhere shifts the total to *some* other number with nothing to say
+// which access broke, and — as that sample proved by going non-deterministic —
+// a total computed partly from UNINITIALISED memory looks exactly like a total
+// computed correctly. A checksum cannot tell "the compiler is wrong" from "the
+// program was never well-defined".
+//
+// So this sample states its expectations one at a time, against values a reader
+// can verify by hand, and returns the number of the first claim that fails.
+// A miscompile therefore names the invariant it broke. Two standing rules:
+//
+//   * EVERY slot of EVERY buffer is written before it is read — `malloc` does
+//     not zero, and a read of uninitialised heap is not a test of anything.
+//   * every expected value is derivable from a closed form stated in a comment,
+//     never from "whatever the compiler printed last time".
+//
+// exit codes:
+//   0 — every claim held
+//  10..19 — Ring: field-length invariant / masked index / guarded accessor
+//  20..29 — ArrayList: loop-carried get/set build, sift read, sort
+//  30..39 — raw malloc buffer + free-function bounds, unsafe libc path
+//  40..49 — HashMap: probe-back of every key
+//  50..59 — nested / interprocedural bounds with an entry precondition
+use std::collections::ArrayList;
+use std::collections::HashMap;
+use std::ffi::libc::mem::libc_calloc;
+use std::ffi::libc::mem::libc_free;
+
+// ---------------------------------------------------------------------------
+// A user container: field-backed array, field length, power-of-two mask.
+// Invariant the relational engine must verify from the constructor + methods:
+//   len <= cap == data.length, mask == cap - 1, cap >= 1.
+// ---------------------------------------------------------------------------
+class Ring {
+    data : i64[];
+    len  : i64;
+    cap  : i64;
+    mask : i64;
+
+    constructor() {
+        self.cap = 16;
+        self.mask = 15;
+        self.len = 0;
+        self.data = malloc<i64>(16);
+        // Define every slot: `slot()` reads the whole [0, cap) range through the
+        // mask while `push` only writes [0, len).
+        let z : i64 = 0;
+        while (z < 16) { self.data[z] = 0; z = z + 1; }
+    }
+
+    fn push(mut self, v : i64) : void {
+        if (self.len >= self.cap) { return; }
+        self.data[self.len] = v;          // 0 <= len < cap == data.length
+        self.len = self.len + 1;
+    }
+
+    fn at(self, i : i64) : i64 {
+        if (i < 0 || i >= self.len) { return -1; }
+        return self.data[i];              // elides via len <= cap
+    }
+
+    fn slot(self, h : i64) : i64 {
+        return self.data[h & self.mask];  // masked into [0, mask] < cap
+    }
+
+    fn size(self) : i64 { return self.len; }
+
+    // A prefix sum over a length the CALLER must justify — the interprocedural
+    // entry-precondition path (`n <= self.len <= data.length`). Written as a
+    // method because an array does not cross a free function's boundary in
+    // Axle: neither `malloc<T>(n)` (an `i64*`) nor a static `i64[N]` coerces to
+    // an `i64[]` parameter.
+    fn sumPrefix(self, n : i64) : i64 {
+        let t : i64 = 0;
+        let i : i64 = 0;
+        while (i < n && i < self.len) { t = t + self.data[i]; i = i + 1; }
+        return t;
+    }
+}
+
+// Nested bounds: j ranges under i, i under n.
+fn upperTriangleCount(n : i64) : i64 {
+    let c : i64 = 0;
+    let i : i64 = 0;
+    while (i < n) {
+        let j : i64 = i + 1;
+        while (j < n) { c = c + 1; j = j + 1; }
+        i = i + 1;
+    }
+    return c;
+}
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    // ---- 10s: Ring ---------------------------------------------------------
+    let r : Ring = new Ring();
+    let k : i64 = 0;
+    while (k < 12) { r.push(k * 7); k = k + 1; }   // data[0..11] = 0,7,...,77
+
+    if (r.size() != 12) { return 10; }
+    if (r.at(0) != 0) { return 11; }
+    if (r.at(11) != 77) { return 12; }
+    // Guard clause holds at both ends.
+    if (r.at(-1) != -1) { return 13; }
+    if (r.at(12) != -1) { return 14; }
+    // push beyond cap is refused, so len stays 16 once filled.
+    let fill : i64 = 12;
+    while (fill < 40) { r.push(1); fill = fill + 1; }
+    if (r.size() != 16) { return 15; }
+
+    // Masked read: 2654435761 = 1 (mod 16), so slot(j*2654435761) reads slot
+    // j mod 16 — every slot of the ring, all of them now written.
+    // sum over j in [0,16) of data[j] = (0+7+..+77) + 4 ones = 462 + 4 = 466.
+    let ms : i64 = 0;
+    let j : i64 = 0;
+    while (j < 16) { ms = ms + r.slot(j * 2654435761); j = j + 1; }
+    if (ms != 466) { return 16; }
+
+    // ---- 20s: ArrayList ----------------------------------------------------
+    let buf : ArrayList<i64> = new ArrayList<i64>();
+    // Loop-carried get/set build: the `if s < size then set else add` merge is
+    // the shape whose `size < cap` staircase the whole-program fixpoint proves.
+    let s : i32 = 0;
+    while (s < 10) {
+        if (s < buf.size()) { buf.set(s, r.at(s as i64)); } else { buf.add(r.at(s as i64)); }
+        s = s + 1;
+    }
+    if (buf.size() != 10) { return 20; }
+    // buf = [0,7,14,...,63]; sum = 7 * (0+1+..+9) = 7 * 45 = 315.
+    let bs : i64 = 0;
+    let bi : i32 = 0;
+    while (bi < 10) { bs = bs + (buf.get(bi) ?? -1); bi = bi + 1; }
+    if (bs != 315) { return 21; }
+    // A get past the end must yield the `?? ` default, not garbage.
+    if ((buf.get(10) ?? -1) != -1) { return 22; }
+    if ((buf.get(-1) ?? -1) != -1) { return 23; }
+
+    // Quotient + narrowing-cast sift read: parent = (i-1)/2 < i < size.
+    // i runs 9..1, so parent takes 4,3,3,2,2,1,1,0,0 -> buf values
+    // 28,21,21,14,14,7,7,0,0 = 112.
+    let ps : i64 = 0;
+    let i2 : i64 = (buf.size() as i64) - 1;
+    while (i2 > 0) {
+        let parent : i64 = (i2 - 1) / 2;
+        ps = ps + (buf.get(parent as i32) ?? -1);
+        i2 = i2 - 1;
+    }
+    if (ps != 112) { return 24; }
+
+    // Sorting exercises the stdlib's own elided internals (sift/partition).
+    buf.sort();
+    if ((buf.get(0) ?? -1) != 0) { return 25; }
+    if ((buf.get(9) ?? -1) != 63) { return 26; }
+
+    // ---- 30s: raw buffer + free function + unsafe libc ---------------------
+    // A static array, so it can cross a function boundary as `i64[]` (a
+    // `malloc<T>(n)` buffer is an `i64*` and does not coerce).
+    let raw : i64[32] = i64[32];
+    let w : i64 = 0;
+    while (w < 32) { raw[w] = w; w = w + 1; }      // every slot written
+    // Interprocedural prefix sums over the ring, whose 16 slots now hold
+    // [0,7,14,21,28,35,42,49,56,63,70,77,1,1,1,1].
+    if (r.sumPrefix(16) != 466) { return 30; }     // 462 + 4
+    if (r.sumPrefix(8) != 196) { return 31; }      // 7 * (0+1+..+7) = 7 * 28
+    if (r.sumPrefix(0) != 0) { return 32; }
+    // Modulo index over the raw buffer: j % 32 in [0,32).
+    let mo : i64 = 0;
+    let mj : i64 = 0;
+    while (mj < 64) { mo = mo + raw[mj % 32]; mj = mj + 1; }
+    if (mo != 992) { return 33; }                  // two full passes = 2 * 496
+
+    // A heap buffer via `malloc<T>(n)`, filled then read back — the tier the
+    // C allocator owns, distinct from the static array above.
+    let heap : i64[] = malloc<i64>(24);
+    let hw : i64 = 0;
+    while (hw < 24) { heap[hw] = hw * 2; hw = hw + 1; }
+    let hsum : i64 = 0;
+    let hr : i64 = 0;
+    while (hr < 24) { hsum = hsum + heap[hr]; hr = hr + 1; }
+    if (hsum != 552) { return 34; }                // 2 * (0+1+..+23) = 2 * 276
+    // No `free(heap)`: memory management is compiler-inferred, so the owned
+    // buffer is reclaimed at end of scope. An explicit free here is a DOUBLE
+    // free — it aborts the process with STATUS_HEAP_CORRUPTION (0xC0000374),
+    // whose low byte is the 116 this sample used to exit with.
+
+    // libc_calloc zeroes, so this buffer is defined without an explicit fill.
+    unsafe {
+        let p : ptr = libc_calloc(16, 8);
+        libc_free(p);
+    }
+
+    // ---- 40s: HashMap ------------------------------------------------------
+    let m : HashMap<i64, i64> = new HashMap<i64, i64>();
+    let hk : i64 = 0;
+    while (hk < 64) { m.put(hk, hk * 3); hk = hk + 1; }
+    if (m.size() != 64) { return 40; }
+    // Probe every key back; sum of 3k for k in [0,64) = 3 * 2016 = 6048.
+    let hs : i64 = 0;
+    let hq : i64 = 0;
+    while (hq < 64) {
+        if (!m.containsKey(hq)) { return 41; }
+        hs = hs + m.getOrDefault(hq, -1);
+        hq = hq + 1;
+    }
+    if (hs != 6048) { return 42; }
+    if (m.containsKey(64)) { return 43; }
+    if (m.getOrDefault(64, -1) != -1) { return 44; }
+
+    // ---- 50s: nested / interprocedural ------------------------------------
+    // upper triangle of n=10 is 10*9/2 = 45
+    if (upperTriangleCount(10) != 45) { return 50; }
+    if (upperTriangleCount(0) != 0) { return 51; }
+    if (upperTriangleCount(1) != 0) { return 52; }
+
+    // Nested indexing: raw[i] read under an inner loop bounded by an outer one.
+    let nested : i64 = 0;
+    let oi : i64 = 0;
+    while (oi < 8) {
+        let ij : i64 = 0;
+        while (ij <= oi) { nested = nested + raw[ij]; ij = ij + 1; }
+        oi = oi + 1;
+    }
+    // sum over oi in [0,8) of sum_{ij<=oi} ij = sum of triangular numbers
+    // T0..T7 = 0+1+3+6+10+15+21+28 = 84
+    if (nested != 84) { return 53; }
+
+
+    return 0;
+}

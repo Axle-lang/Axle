@@ -27,10 +27,10 @@ Status legend : ✓ implemented, ◐ partial, ☐ planned.
 | Prepare rename                    | ☐ stub returns None                                               | `rename.rs`            |
 | Document symbols                  | ✓                                                                 | `document_symbols.rs`  |
 | Workspace symbols                 | ◐ (open documents only)                                           | `workspace_symbols.rs` |
-| Completion                        | ✓ context-aware (`.` / `::` / `use` / `:` / `new` / bare)         | `completion.rs`        |
-| Signature help                    | ◐ (active_parameter index always points at last arg)              | `signature_help.rs`    |
+| Completion                        | ✓ context-aware (`.` / `::` / `use` / `:` / `new` / bare)         | `completion/`        |
+| Signature help                    | ◐ (active_parameter index always points at last arg)              | `signature_help/`    |
 | Code actions                      | ◐ (E0002 only)                                                    | `code_actions.rs`      |
-| Semantic tokens (full)            | ✓ 14 token types, per-identifier scoping                          | `semantic_tokens.rs`   |
+| Semantic tokens (full)            | ✓ 14 token types, per-identifier scoping                          | `semantic_tokens/`   |
 | Semantic tokens (delta / range)   | ☐                                                                 | —                      |
 | Inlay hints                       | ◐ (let-type only)                                                 | `inlay_hints.rs`       |
 | Type / impl / declaration         | ☐                                                                 | —                      |
@@ -41,7 +41,7 @@ Status legend : ✓ implemented, ◐ partial, ☐ planned.
 | `workspace/didChangeWatchedFiles` | ☐                                                                 | —                      |
 
 Full matrix with rationale in
-[`.claude/docs/lsp/capabilities.md`](../../.claude/docs/lsp/capabilities.md).
+[`.claude/docs/lsp/capabilities.md`](../../../.claude/docs/lsp/capabilities.md).
 
 ## Module map
 
@@ -57,12 +57,12 @@ Full matrix with rationale in
 | `goto.rs`              | `textDocument/definition`                                             |
 | `references.rs`        | `textDocument/references`                                             |
 | `rename.rs`            | `rename` + `prepareRename`                                            |
-| `completion.rs`        | Contextual completion dispatch                                        |
-| `signature_help.rs`    | Enclosing-call resolution + signature rendering                       |
+| `completion/`        | Contextual completion dispatch                                        |
+| `signature_help/`    | Enclosing-call resolution + signature rendering                       |
 | `code_actions.rs`      | Diagnostic-driven quick-fixes                                         |
 | `document_symbols.rs`  | Outline tree from `HirTypeDef.span` + per-child spans                 |
 | `workspace_symbols.rs` | Cross-document substring match                                        |
-| `semantic_tokens.rs`   | HIR → LSP token deltas (callee_span / name_span based)                |
+| `semantic_tokens/`   | HIR → LSP token deltas (callee_span / name_span based)                |
 | `inlay_hints.rs`       | Inferred types on `let`                                               |
 | `stdlib.rs`            | Stdlib metadata loader (OnceLock + bincode)                           |
 | `logging.rs`           | tracing subscriber → stderr                                           |
@@ -76,7 +76,7 @@ Full matrix with rationale in
   goto-def) use `HirCallExpr.callee_span` /
   `HirStructInit.name_span` / `HirTypeDef.span`, never the
   whole-expression `expr.span`. See
-  [`.claude/docs/lsp/identifier-spans.md`](../../.claude/docs/lsp/identifier-spans.md).
+  [`.claude/docs/lsp/identifier-spans.md`](../../../.claude/docs/lsp/identifier-spans.md).
 - **Crashes are non-fatal.** Each handler runs under
   `panic::catch_unwind`; on panic the request returns its fallback
   value and the server keeps serving.
@@ -102,9 +102,9 @@ cargo run -p axle_lsp --bin axle-lsp
 
 ## See also
 
-- [`.claude/docs/lsp/`](../../.claude/docs/lsp/) — protocol-level
+- [`.claude/docs/lsp/`](../../../.claude/docs/lsp/) — protocol-level
   documentation (capabilities, semantic tokens, completion,
   identifier spans, VS Code extension)
-- [`.claude/docs/sema/pipeline/config.md`](../../.claude/docs/sema/pipeline/config.md)
+- [`.claude/docs/sema/pipeline/config.md`](../../../.claude/docs/sema/pipeline/config.md)
   — the `AnalyzeOptions::for_lsp` preset
-- [`editors/vscode/`](../../editors/vscode/) — reference client
+- [`editors/vscode/`](../../../editors/vscode/) — reference client

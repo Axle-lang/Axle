@@ -102,6 +102,15 @@ pub const INDIRECT_CALLEE_NOT_FUNCTION: &str =
     "HirCallTarget::Indirect callee is not `HirType::Function` — sema must type an \
      indirect callee by its function signature";
 
+/// A hoisted loop bounds precheck reached codegen with no length source. The
+/// pass that emitted it only ever hoists an access whose length it could read,
+/// so this means the stamp and the hoist gate have drifted apart — and the
+/// tempting fallback (load the header anyway) reads whatever precedes a buffer
+/// that has none.
+pub const HOISTED_PRECHECK_LENGTH_UNSTAMPED: &str =
+    "internal: a hoisted loop bounds precheck carries no length source — \
+     `loop_bounds_hoist` hoists only accesses whose length it can read";
+
 /// A closure environment was stamped with the `Shared` tier, which Stage 1
 /// never emits (a refcounted environment is a later stage).
 pub const UNSUPPORTED_CLOSURE_SHARED_ENV: &str =
@@ -236,6 +245,10 @@ pub const MALLOC_ARRAY_BUFFER_HUGE_DYNAMIC: &str =
     "malloc_array_buffer: the huge tier reached the dynamic-count fallback, but sema stamps \
      HugeAlloc only for constant counts — freeing a libc-malloc'd buffer with munmap would corrupt \
      the heap, so the mismatch is refused instead of collapsed to libc";
+pub const MALLOC_ARRAY_SUPERSEDED_NOT_A_POINTER: &str =
+    "malloc_array: the superseded buffer of a stamped realloc is the pointer a T[] place holds, \
+     so lowering it must yield a pointer";
+pub const REALLOC_RETURNED_NO_POINTER: &str = "realloc returns the grown block pointer";
 pub const ARENA_INLINE_SLOW_VOID: &str =
     "axle_arena_alloc_slow callsite produced no basic value (signature mismatch in slow-path declaration)";
 pub const ARENA_INLINE_NO_INSERT_BLOCK: &str =

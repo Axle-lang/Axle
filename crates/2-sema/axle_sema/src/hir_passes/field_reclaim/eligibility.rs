@@ -296,7 +296,7 @@ mod tests {
     use axle_hir::{
         ArraySize, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr, HirCallExpr,
         HirCallTarget, HirField, HirFieldExpr, HirFunction, HirNodeId, HirParameter, HirTypeDef,
-        HirVariableDecl, LocalId, MethodId, ParamId,
+        HirVariableDecl, LocalId, MethodId, ParamId, Visibility,
     };
 
     fn sp() -> Span {
@@ -326,6 +326,7 @@ mod tests {
                 name: "data".to_string(),
                 ty: dyn_array_ty(),
                 span: sp(),
+                visibility: Visibility::Public,
             }],
             methods: Vec::new(),
             type_params: Vec::new(),
@@ -597,6 +598,7 @@ mod tests {
                 name: "next".to_string(),
                 ty: HirType::HeapShared(Box::new(HirType::I32)),
                 span: sp(),
+                visibility: Visibility::Public,
             }],
             methods: Vec::new(),
             type_params: Vec::new(),

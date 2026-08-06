@@ -39,7 +39,7 @@ pub(super) use emit_body::emit_body;
 mod tests {
     use crate::hir_codegen::compile_hir_to_module;
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFunction, HirProgram, HirType};
+    use axle_hir::{HirBlock, HirFunction, HirProgram, HirType, Visibility};
     use inkwell::context::Context;
 
     fn bare_fn(name: &str, ret: HirType) -> HirFunction {
@@ -94,6 +94,7 @@ mod tests {
                 name: "x".into(),
                 ty: HirType::I32,
                 span: Span::dummy(),
+                visibility: Visibility::Public,
             }],
             implements: vec![],
             methods: vec![],
@@ -337,6 +338,7 @@ mod tests {
                 name: "handle".into(),
                 ty: HirType::I64,
                 span: Span::dummy(),
+                visibility: Visibility::Public,
             }],
             implements: vec![],
             methods: vec![],

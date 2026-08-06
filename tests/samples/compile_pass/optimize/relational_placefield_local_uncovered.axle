@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 60
+// The control for the local place-rooted elision: `add` drops the `count < cap`
+// guard, so `count <= data.length` is not a verified class invariant. The
+// construction seeds nothing provable, and `v.data[i]` keeps its check. Same
+// result (three adds, `count = 3 <= cap = 8`, every access in fact in bounds).
+class Ring {
+    data  : i64[];
+    count : i64;
+    cap   : i64;
+    constructor() { self.cap = 8; self.count = 0; self.data = malloc<i64>(self.cap); }
+    fn add(mut self, v : i64) : void {
+        self.data[self.count] = v;
+        self.count = self.count + 1;
+    }
+}
+
+fn main() : i32 {
+    let v : Ring = new Ring();
+    v.add(10);
+    v.add(20);
+    v.add(30);
+    let s : i64 = 0;
+    let i : i64 = 0;
+    while (i < v.count) {
+        s = s + v.data[i];
+        i = i + 1;
+    }
+    return s as i32;
+}

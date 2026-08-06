@@ -15,7 +15,7 @@ match strategy {
     HirAllocStrategy::HugeCalloc        => __axle_runtime_huge_calloc(count, sizeof T)
     HirAllocStrategy::LibcMalloc        => malloc(count * sizeof T) (+ optional fill)
     HirAllocStrategy::HugeAlloc         => __axle_runtime_huge_alloc(size)
-    HirAllocStrategy::ArenaBump         => inline bump (alloc/arena_inline.rs)
+    HirAllocStrategy::ArenaBump         => inline bump (alloc/arena_alloc.rs)
                                          → axle_arena_alloc_slow on chunk-exhaustion
     HirAllocStrategy::SharedAlloc       => axle_shared_alloc (16-byte refcount header)
     HirAllocStrategy::StdlibFfiHandle   => __axle_stdlib_<Class>_new(args)
@@ -105,14 +105,44 @@ The single unsigned `uge` covers both bounds — a negative index sext'd
 to i64 becomes a huge unsigned value ≥ N, and a too-large positive index
 is caught directly. `bounds::check_index_access` stamps `Elided` when it
 proves `0 ≤ idx < N` against the live range scope; codegen then emits the
-bare GEP with no guard. The guard length source depends on the receiver
-shape: the compile-time `N` for an inline `T[N]` or a const-count buffer
-(`malloc<T>(N)` / `T[N](v)`, carried on `HirLocal::static_buf_count`), or
-the runtime `length` read from the `[ capacity | length ]` header at
-`ptr - 8` for a dynamic `T[]` — the header load carries `!invariant.load`
-so LLVM may hoist it out of an indexing loop. The trap is built by
-`mem/index/gep.rs::emit_bounds_trap` (shared by both length sources) over
-the `emit_oob_guard` helper.
+bare GEP with no guard.
+
+**Where the guard reads its length is stamped, not derived** (CONV-001).
+`HirLenSource` rides the access beside `check`: `Const(n)` is a compile-time
+count, `Header` the runtime `length` at `ptr - 8`, `Unknown` a receiver whose
+length codegen cannot obtain, which is emitted unguarded.
+Lowering writes it from the receiver type through the one classifier
+`hir_builder::bounds::len_source_of`, and `hir_analyses::len_source` completes
+it with the declaring local's `HirLocal::static_buf_count`, which **wins** over
+`Header`: the two describe the same buffer and a compile-time length is what
+lets SCEV drop the guard where a loaded one cannot. Codegen matches the enum
+rather than deriving the bound from `receiver.ty`; the receiver type remains
+the input to the *addressing-shape* decision below, which is a separate
+question from how long the buffer is. A `Header` load carries
+`!invariant.load` so LLVM may hoist it out of an indexing loop. The trap is
+built by `mem/index/gep.rs::emit_bounds_trap` (shared by every length source)
+over the `emit_oob_guard` helper.
+
+The same field rides `HirArrayLen` (`arr.length`) and `HirBoundsPrecheck` (the
+hoisted once-per-loop check), so a program cannot guard an access against one
+length while reading another for the same buffer. On the precheck an unstamped
+source is a typed internal error rather than a fallback — `loop_bounds_hoist`
+hoists only accesses whose length it could read, and the tempting fallback of
+loading a header anyway would let a precheck read a header off a buffer that
+carries none.
+
+The completion writes the two index surfaces only: `static_buf_count` is **not**
+folded into `arr.length`. A guard wants the largest index the allocation admits;
+a `.length` read wants the value the program observes. Keeping them apart means
+a `.length` that is not already `Const` loads the header — the live value — so
+no divergence between the two can silently truncate a loop over the array.
+
+A count is a length only while the binding is single-assignment. `sema`'s
+`buf_count` pass drops `static_buf_count` on any local its function re-binds,
+and `len_source` downgrades such an access to `Header` rather than `Unknown`,
+because a re-binding may *shrink* the buffer and the stale count is then
+**larger** than the real length — the one direction that un-guards an overrun.
+See [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md).
 
 For dynamic arrays (`T[]`), a header carries size + len. The static
 element count for `T[N]` / `T[N](v)` / `malloc<T>(N)` locals is read

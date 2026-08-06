@@ -68,7 +68,7 @@ convenience wrapper for `RuntimeReturn::Basic` — it folds the
 name in the diagnostic.
 
 The typed shortcuts (`arg_ptr`, `arg_int`) cover the only argument
-shapes the runtime ABI uses today. `arg` is the escape hatch for
+shapes the runtime ABI uses. `arg` is the escape hatch for
 unusual signatures — no `arg_float` / `arg_struct` exists because no
 runtime primitive needs them.
 

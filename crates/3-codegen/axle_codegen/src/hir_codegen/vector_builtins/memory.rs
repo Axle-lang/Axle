@@ -33,7 +33,7 @@ use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_codegen_kernel::expect_vector;
-use axle_hir::{HirExpr, IndexSignedness, VectorShape};
+use axle_hir::{HirExpr, VectorShape};
 use inkwell::values::BasicValueEnum;
 
 /// `Tx<L>.load(buf, i)` — typed `<L x T>` load at `&buf[i]`.
@@ -50,12 +50,10 @@ pub(super) fn lower_load<'ctx, 'hir>(
     // `f32x8.load(buf, i)` reads L lanes from `i`; a single-element
     // bounds guard would be wrong, and the intrinsic is explicitly
     // unchecked. Always elide.
+    let access = crate::hir_codegen::mem::IndexAccess::unchecked(cg, buf, idx);
     let gep = crate::hir_codegen::mem::compute_index_gep(
         cg,
-        buf,
-        idx,
-        IndexSignedness::default(),
-        axle_hir::BoundsCheckPolicy::Elided,
+        access,
         labels::LL_VEC_GEP,
         labels::LL_VEC_GEP,
     )?;
@@ -87,12 +85,10 @@ pub(super) fn lower_store<'ctx, 'hir>(
     let idx = &args[1];
     let val_expr = &args[2];
     // Unchecked: `store(buf, i, v)` writes L lanes from `i` (see load).
+    let access = crate::hir_codegen::mem::IndexAccess::unchecked(cg, buf, idx);
     let gep = crate::hir_codegen::mem::compute_index_gep(
         cg,
-        buf,
-        idx,
-        IndexSignedness::default(),
-        axle_hir::BoundsCheckPolicy::Elided,
+        access,
         labels::LL_VEC_GEP,
         labels::LL_VEC_GEP,
     )?;

@@ -363,6 +363,7 @@ fn lower_fields(
             name: f.name.clone(),
             ty: ty.clone(),
             span,
+            visibility: f.visibility,
         });
         layout.push(FieldLayoutEntry {
             name: f.name.clone(),

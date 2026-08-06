@@ -132,7 +132,7 @@ Codegen sees 4 variants in the HIR and routes each via `alloc/heap.rs::lower_all
 ```
 HirExprKind::HeapAlloc(...)   → AllocKind::Heap   → malloc / huge_alloc
 HirExprKind::StackAlloc(...)  → AllocKind::Stack  → alloca
-HirExprKind::ArenaAlloc(...)  → AllocKind::Arena  → axle_arena_allocate
+HirExprKind::ArenaAlloc(...)  → AllocKind::Arena  → inlined bump / axle_arena_alloc_slow
 HirExprKind::SharedAlloc(...) → AllocKind::Shared → axle_shared_alloc
 ```
 

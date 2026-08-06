@@ -1,0 +1,451 @@
+//! Forward dataflow over an explicit control-flow graph — the flow-sensitive
+//! solver a sema analysis rides instead of hand-rolling its own forward walk,
+//! branch join and loop fixpoint.
+//!
+//! Three shapes, increasing in what the caller must supply:
+//! [`forward_dataflow`] (states only), [`forward_dataflow_converged`] (also the
+//! convergence flag, which a **must**-analysis needs before trusting anything),
+//! and [`forward_dataflow_widened`] (delayed widening, so an infinite-height
+//! lattice terminates by construction).
+//!
+//! Language-agnostic (L0, R-09): the CFG is predecessor lists of bare `usize`,
+//! the state is a caller generic, and the meet / widen / transfer are closures.
+
+use crate::dataflow::lattice::Lattice;
+use crate::dataflow::{iterate_to_fixpoint, Fixpoint};
+
+/// Which predecessor edges an in-state reads — the one place the back-edge
+/// convention is spelled, so no caller re-derives it.
+///
+/// `pred >= node` **is** the back edge in a structurally forward-numbered
+/// reducible CFG (a header is built, hence numbered, before its body), the same
+/// test [`back_edge_targets`] uses to place the widening points. Splitting a
+/// header's in-state along it is what makes a co-inductive proof a proof: the
+/// **base case** reads [`EdgeKind::Entry`] (the loop's entry path, untouched by
+/// any assumption) and the **inductive step** reads [`EdgeKind::Back`] (what the
+/// body re-establishes). Read both together and the base case restates itself.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EdgeKind {
+    /// Every predecessor — the ordinary in-state at a node.
+    All,
+    /// Back edges only (`pred >= node`) — the inductive step.
+    Back,
+    /// Forward edges only (`pred < node`) — the loop's entry path, the base case.
+    Entry,
+}
+
+impl EdgeKind {
+    /// Does an edge from `pred` into `node` belong to this selection?
+    fn admits(self, pred: usize, node: usize) -> bool {
+        match self {
+            EdgeKind::All => true,
+            EdgeKind::Back => pred >= node,
+            EdgeKind::Entry => pred < node,
+        }
+    }
+}
+
+/// The lattice meet of a set of states — [`Lattice::join`] folded from
+/// [`Lattice::bottom`], which is its identity. An empty slice is therefore ⊥,
+/// the correct reading of "no path contributes here".
+pub fn meet_all<S: Lattice>(states: &[S]) -> S {
+    states.iter().fold(S::bottom(), |acc, s| acc.join(s))
+}
+
+/// The state arriving at `node`: the meet of every predecessor's out-state, or
+/// `entry` for a node with no predecessors. [`in_state_from`] with
+/// [`EdgeKind::All`].
+pub fn in_state<S: Lattice>(preds: &[Vec<usize>], out: &[S], entry: &S, node: usize) -> S {
+    in_state_from(preds, out, entry, node, EdgeKind::All)
+}
+
+/// The state arriving at `node` over the `edges` selection only.
+///
+/// # The entry seed is not a uniform fallback, and that asymmetry is load-bearing
+///
+/// * [`EdgeKind::All`] — a node with **no predecessors at all** is the function's
+///   entry, so it takes `entry`.
+/// * [`EdgeKind::Entry`] — an empty forward selection means the entry seed *is*
+///   what arrives on the base-case path, so it takes `entry`.
+/// * [`EdgeKind::Back`] — an empty back-edge selection stays ⊥. A header with no
+///   back edge re-establishes nothing, and handing it `entry` would let the
+///   inductive step read the base case and call it a step.
+///
+/// A predecessor with no out-state recorded contributes nothing rather than
+/// panicking; for a must-analysis that only ever loosens the result (⊥ /
+/// "unreached" is the fail-closed answer downstream).
+pub fn in_state_from<S: Lattice>(
+    preds: &[Vec<usize>],
+    out: &[S],
+    entry: &S,
+    node: usize,
+    edges: EdgeKind,
+) -> S {
+    let ps: &[usize] = preds.get(node).map(Vec::as_slice).unwrap_or(&[]);
+    let selected: Vec<S> = ps
+        .iter()
+        .copied()
+        .filter(|&p| edges.admits(p, node))
+        .filter_map(|p| out.get(p).cloned())
+        .collect();
+    match edges {
+        EdgeKind::All if ps.is_empty() => entry.clone(),
+        EdgeKind::Entry if selected.is_empty() => entry.clone(),
+        _ => meet_all(&selected),
+    }
+}
+
+/// A forward dataflow fixpoint over an explicit control-flow graph given
+/// by its predecessor adjacency. `preds[n]` lists the node indices whose
+/// **out**-state flows into node `n`; `preds.len()` is the node count and
+/// nodes are `0..preds.len()`. Returns the converged **out**-state of every
+/// node (index = node id): `out[n] = transfer(n, in[n])`, where the
+/// in-state is `entry` for a node with no predecessors, else
+/// `meet(&[out[p] for p in preds[n]])`.
+///
+/// The reusable shape for a flow-sensitive analysis: rather than
+/// re-implementing the forward walk, the branch join, and the loop
+/// convergence by hand, the caller expresses its CFG as predecessor lists
+/// and supplies three pieces of policy — the `entry` in-state, the `meet`
+/// that joins several predecessor out-states at a merge, and the per-node
+/// `transfer`. The kernel owns the solve.
+///
+/// # Method
+/// Chaotic (Jacobi) round iteration on top of [`iterate_to_fixpoint`]: each
+/// round recomputes every node's out-state from the *previous* round's
+/// out-states (so the result is independent of node numbering) until a
+/// round changes nothing or `max_iters` rounds elapse. `init` seeds every
+/// node's out-state for round zero — the lattice bottom (the most
+/// optimistic state), so successive rounds only widen toward the fixpoint.
+///
+/// # Contract
+/// `meet` and `transfer` SHOULD be monotone in the lattice for the result
+/// to be well-defined and order-independent, and `init` SHOULD be the
+/// lattice bottom. Termination is *structural* (the round cap), so a
+/// non-monotone caller still returns — merely at a state that depends on
+/// the round count. Hitting `max_iters` without convergence is sound: the
+/// caller receives the last full-round widening (every node consistent with
+/// the prior round), never a half-updated state. `meet` is never called
+/// with an empty slice (a no-predecessor node takes `entry` directly).
+///
+/// A monotone lattice of height `h` converges within `h + 1` rounds, so
+/// `max_iters` need only exceed the lattice height; for a per-key map
+/// lattice over `k` slots each of height `d`, that is `k * d + 1`.
+pub fn forward_dataflow<S, M, T>(
+    preds: &[Vec<usize>],
+    entry: S,
+    init: S,
+    meet: M,
+    transfer: T,
+    max_iters: u32,
+) -> Vec<S>
+where
+    S: Clone + PartialEq,
+    M: Fn(&[S]) -> S,
+    T: Fn(usize, &S) -> S,
+{
+    forward_dataflow_converged(preds, entry, init, meet, transfer, max_iters).state
+}
+
+/// [`forward_dataflow`] retaining the whole [`Fixpoint`] — the per-node out-states
+/// **plus** the `converged` flag and round count. A **must**-analysis (one whose
+/// facts are only sound when the solve reached a fixpoint) reads `converged` to
+/// decide whether to trust the result at all: a solve capped out mid-widening
+/// must be discarded, not consumed. `forward_dataflow` is this with `.state`.
+pub fn forward_dataflow_converged<S, M, T>(
+    preds: &[Vec<usize>],
+    entry: S,
+    init: S,
+    meet: M,
+    transfer: T,
+    max_iters: u32,
+) -> Fixpoint<Vec<S>>
+where
+    S: Clone + PartialEq,
+    M: Fn(&[S]) -> S,
+    T: Fn(usize, &S) -> S,
+{
+    let n = preds.len();
+    let seed = vec![init; n];
+    let round = |cur: &Vec<S>| -> Vec<S> {
+        (0..n)
+            .map(|node| {
+                let in_state = if preds[node].is_empty() {
+                    entry.clone()
+                } else {
+                    let pred_outs: Vec<S> = preds[node].iter().map(|&p| cur[p].clone()).collect();
+                    meet(&pred_outs)
+                };
+                transfer(node, &in_state)
+            })
+            .collect()
+    };
+    iterate_to_fixpoint(seed, max_iters, round)
+}
+
+/// The nodes that are the target of a **back edge** — a predecessor whose index
+/// is `>= n`. In a structurally forward-numbered reducible CFG (a loop header is
+/// built, hence numbered, before its body, so the latch edge runs high → low),
+/// these are exactly the loop headers — the widening points
+/// [`forward_dataflow_widened`] must widen at. A pure structural property of
+/// `preds`, so the widening set is derived, never guessed.
+pub fn back_edge_targets(preds: &[Vec<usize>]) -> Vec<bool> {
+    preds
+        .iter()
+        .enumerate()
+        .map(|(node, ps)| ps.iter().any(|&p| p >= node))
+        .collect()
+}
+
+/// [`forward_dataflow_converged`] with **delayed widening** at the given nodes —
+/// a fixpoint that *terminates by construction* on an infinite-height lattice,
+/// instead of iterating on hope and reporting `converged == false` when a
+/// loosening chain never stabilises.
+///
+/// For the first `widen_delay` rounds the solve is the plain join fixpoint, so a
+/// loop that reaches its precise fixed point quickly (the overwhelming common
+/// case) is left **exactly** as `forward_dataflow_converged` would leave it.
+/// From round `widen_delay` on, each widening node's new out-state is
+/// `widen(prev_out, candidate)` rather than `candidate`: a bound that keeps
+/// loosening is forced up the lattice (a difference bound jumps straight to ⊤,
+/// dropped) so the ascending chain stabilises. `widen` is supplied as a closure
+/// — the kernel names no lattice detail, exactly as `meet` is a closure — and it
+/// MUST over-approximate the join (`join(a,b) ⊑ widen(a,b)`) and have finite
+/// height for the termination guarantee to hold.
+///
+/// `widen_at[node]` selects the widening points (see [`back_edge_targets`]); a
+/// node absent / `false` there never widens. When no state loosens, the result
+/// is bit-identical to the plain solve — widening only ever changes a bound that
+/// would otherwise not converge, and a difference-bound widen only ever *loosens*
+/// (toward ⊤), so a **must**-analysis reading the result stays sound: a widened
+/// bound proves strictly less, never more.
+///
+/// # Widening sees the node too
+///
+/// `widen(node, prev, cand)` receives the node it is widening at. A caller that
+/// injects a *separately verified* fact at a node needs it: widening compares
+/// against the previous round, so a fact the current round introduced is absent
+/// from `prev` and gets discarded — permanently, since widening is never undone.
+/// Knowing the node lets the caller exempt exactly the facts it has discharged
+/// elsewhere, which neither loosens the others nor risks the termination the
+/// widening provides (a re-asserted constant cannot drift).
+///
+/// # The meet sees which edge each state arrived on
+///
+/// `meet(node, &[(pred, state)])` receives the merging node and each incoming
+/// state **paired with the predecessor it came from**, rather than a bare list of
+/// states. A merge is not always edge-blind: proving a loop invariant
+/// co-inductively means assuming it on the **back edge** while leaving the
+/// entry path an independent reading — assume it on both and the base case
+/// becomes a restatement of itself, which proves nothing. The caller can tell the
+/// two apart only if it knows the provenance, and `pred >= node` is exactly the
+/// back-edge test [`back_edge_targets`] already uses. Keeping the pairing in the
+/// kernel means no caller has to reconstruct the adjacency it was built from.
+#[allow(clippy::too_many_arguments)]
+pub fn forward_dataflow_widened<S, M, W, T>(
+    preds: &[Vec<usize>],
+    entry: S,
+    init: S,
+    widen_at: &[bool],
+    widen_delay: u32,
+    meet: M,
+    widen: W,
+    transfer: T,
+    max_iters: u32,
+) -> Fixpoint<Vec<S>>
+where
+    S: Clone + PartialEq,
+    M: Fn(usize, &[(usize, S)]) -> S,
+    W: Fn(usize, &S, &S) -> S,
+    T: Fn(usize, &S) -> S,
+{
+    let n = preds.len();
+    let mut state = vec![init; n];
+    let mut iterations = 0;
+    let mut converged = false;
+    for r in 0..max_iters {
+        iterations += 1;
+        let widening = r >= widen_delay;
+        let mut stable = true;
+        // Ascending node order, updating **in place** (Gauss–Seidel). A node's
+        // forward predecessors have already been recomputed this round, so a
+        // fact crosses a whole straight-line region in ONE round; recomputing
+        // every node from the previous round's snapshot (Jacobi) advances it by
+        // one node per round, which on a per-statement CFG means rounds
+        // proportional to the function's length. Measured on a 100-node body:
+        // 256 rounds Jacobi against a handful here. Only a back edge (`p >= node`)
+        // still reads the previous round — which is exactly the loop-carried
+        // dependency the iteration exists to resolve.
+        //
+        // The fixpoint is unchanged: for a monotone `transfer` / `meet`, chaotic
+        // iteration converges to the same least fixpoint whatever the visit
+        // order, and the order here is fixed (`0..n`), so the result stays
+        // deterministic.
+        for node in 0..n {
+            let in_state = if preds[node].is_empty() {
+                entry.clone()
+            } else {
+                let pred_outs: Vec<(usize, S)> =
+                    preds[node].iter().map(|&p| (p, state[p].clone())).collect();
+                meet(node, &pred_outs)
+            };
+            let cand = transfer(node, &in_state);
+            // Widen against this node's value from the previous round — the
+            // in-place write below is what makes `state[node]` still hold it.
+            let next = if widening && widen_at.get(node).copied().unwrap_or(false) {
+                widen(node, &state[node], &cand)
+            } else {
+                cand
+            };
+            if next != state[node] {
+                stable = false;
+                state[node] = next;
+            }
+        }
+        if stable {
+            converged = true;
+            break;
+        }
+    }
+    Fixpoint {
+        state,
+        iterations,
+        converged,
+    }
+}
+
+#[cfg(test)]
+mod in_state_tests {
+    use super::*;
+    use crate::dataflow::lattice::Lifted;
+    use crate::interval::Interval;
+
+    /// `Lifted<Interval>` — the same reachability-lifted shape a real
+    /// must-analysis rides, with `Unreached` as ⊥.
+    type S = Lifted<Interval>;
+
+    fn facts(c: i128) -> S {
+        Lifted::Facts(Interval::constant(c))
+    }
+
+    /// A loop: node 0 enters, node 1 is the header (preds = entry 0 **and**
+    /// latch 2), node 2 is the body/latch.
+    fn loop_preds() -> Vec<Vec<usize>> {
+        vec![vec![], vec![0, 2], vec![1]]
+    }
+
+    #[test]
+    fn test_meet_all_of_an_empty_slice_is_bottom() {
+        assert_eq!(meet_all::<S>(&[]), Lifted::Unreached);
+    }
+
+    #[test]
+    fn test_meet_all_drops_a_fact_not_proven_on_every_path() {
+        // The must-analysis reading: only what both paths carry survives.
+        let joined = meet_all(&[facts(1), facts(5)]);
+        assert_eq!(
+            joined,
+            Lifted::Facts(Interval::constant(1).join(Interval::constant(5)))
+        );
+        // An unreached path is the identity, not a contradiction.
+        assert_eq!(meet_all(&[facts(1), Lifted::Unreached]), facts(1));
+    }
+
+    #[test]
+    fn test_in_state_of_a_node_with_no_predecessors_is_the_entry_seed() {
+        let preds = loop_preds();
+        let out = vec![facts(9), facts(9), facts(9)];
+        assert_eq!(in_state(&preds, &out, &facts(42), 0), facts(42));
+    }
+
+    #[test]
+    fn test_in_state_meets_every_predecessor() {
+        let preds = loop_preds();
+        let out = vec![facts(0), facts(7), facts(4)];
+        // Header 1 reads both pred 0 (entry, out=0) and pred 2 (latch, out=4).
+        assert_eq!(
+            in_state(&preds, &out, &facts(99), 1),
+            meet_all(&[facts(0), facts(4)])
+        );
+    }
+
+    #[test]
+    fn test_back_and_entry_split_a_header_along_the_back_edge() {
+        // THE property the co-inductive proof rests on: at header 1 the base
+        // case must read ONLY the entry path (pred 0) and the inductive step
+        // ONLY the latch (pred 2 >= 1). Read both together — as a plain
+        // `in_state` does — and the base case restates itself.
+        let preds = loop_preds();
+        let out = vec![facts(0), facts(7), facts(4)];
+        let entry = facts(99);
+        assert_eq!(
+            in_state_from(&preds, &out, &entry, 1, EdgeKind::Entry),
+            facts(0),
+            "base case sees the entry path alone"
+        );
+        assert_eq!(
+            in_state_from(&preds, &out, &entry, 1, EdgeKind::Back),
+            facts(4),
+            "inductive step sees the latch alone"
+        );
+        assert_ne!(
+            in_state_from(&preds, &out, &entry, 1, EdgeKind::Entry),
+            in_state_from(&preds, &out, &entry, 1, EdgeKind::All),
+            "an entry-path reading that equals the full meet proves nothing"
+        );
+    }
+
+    #[test]
+    fn test_a_back_edge_is_pred_greater_or_equal_to_node_not_strictly_greater() {
+        // A self-loop (`pred == node`) IS a back edge — the same boundary
+        // `back_edge_targets` uses to place the widening points. Off-by-one here
+        // and a self-looping header's step reads nothing.
+        let preds = vec![vec![], vec![0, 1]];
+        let out = vec![facts(0), facts(4)];
+        assert_eq!(
+            in_state_from(&preds, &out, &facts(99), 1, EdgeKind::Back),
+            facts(4),
+            "pred == node is a back edge"
+        );
+        assert!(back_edge_targets(&preds)[1], "…and the widening set agrees");
+    }
+
+    #[test]
+    fn test_an_empty_back_selection_stays_bottom_never_the_entry_seed() {
+        // A node with only forward predecessors re-establishes nothing. Handing
+        // it the entry seed would let the inductive step read the base case and
+        // call it a step — so `Back` must NOT fall back the way `Entry` does.
+        let preds = loop_preds();
+        let out = vec![facts(0), facts(7), facts(4)];
+        assert_eq!(
+            in_state_from(&preds, &out, &facts(99), 2, EdgeKind::Back),
+            Lifted::Unreached
+        );
+        assert_eq!(
+            in_state_from(&preds, &out, &facts(99), 2, EdgeKind::Entry),
+            facts(7),
+            "…while the forward selection is read normally"
+        );
+    }
+
+    #[test]
+    fn test_an_empty_entry_selection_falls_back_to_the_entry_seed() {
+        // Header 1's only predecessor is its own latch: nothing arrives on a
+        // forward edge, so the entry seed IS the base-case state.
+        let preds = vec![vec![], vec![1]];
+        let out = vec![facts(0), facts(4)];
+        assert_eq!(
+            in_state_from(&preds, &out, &facts(42), 1, EdgeKind::Entry),
+            facts(42)
+        );
+    }
+
+    #[test]
+    fn test_an_out_of_range_predecessor_contributes_nothing_instead_of_panicking() {
+        let preds = vec![vec![], vec![0, 99]];
+        let out = vec![facts(3), facts(3)];
+        assert_eq!(in_state(&preds, &out, &facts(42), 1), facts(3));
+        // An unknown node reads as having no predecessors at all.
+        assert_eq!(in_state(&preds, &out, &facts(42), 7), facts(42));
+    }
+}

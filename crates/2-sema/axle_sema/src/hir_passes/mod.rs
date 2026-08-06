@@ -24,6 +24,7 @@ pub mod param_rc_convention;
 pub mod peephole;
 pub mod pipeline;
 pub mod prim_bound_dispatch;
+pub mod realloc_idiom;
 pub mod refcount_balance;
 pub mod return_widening;
 pub mod safe_field_narrow;

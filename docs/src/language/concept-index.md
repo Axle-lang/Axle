@@ -160,9 +160,15 @@ feature it backs:
 
 | Optimisation | Where |
 |---|---|
+| The map of what the compiler optimises (and what it won't) | [Optimisations](../optimisations/README.md) |
+| Memory placement — the stack > arena > refcount > heap ladder | [Memory placement](../optimisations/memory-placement.md) |
+| Bounds-check elimination (between-variable + interprocedural) | [Bounds-check elimination](../optimisations/bounds-checks.md) |
 | Escape analysis (stack / arena promotion) | [Escape analysis and promotion](../memory/escape-and-promotion.md) |
-| `memset` / `memcpy` loop recognition, `abs` idiom, peepholes, dead-code elimination | [Loop and idiom rewrites](../internals/loop-and-idiom-rewrites.md) |
-| Inline decisions + tail-call detection | [Inlining and tail calls](../internals/inlining-and-tail-calls.md) |
+| Arithmetic strength reduction — constant/pow2 divide, hoisted divisor, guard elision | [Arithmetic strength reduction](../optimisations/arithmetic.md) |
+| `memset` / `memcpy` loop recognition, per-value range bounds elision, `abs` idiom, peepholes, dead-code elimination | [Loop and idiom rewrites](../internals/loop-and-idiom-rewrites.md) |
+| Inline decisions + tail-call detection | [Inlining and tail calls](../internals/inlining-and-tail-calls.md) · [Inlining, tail calls, and whole-program merge](../optimisations/inlining-and-lto.md) |
+| Whole-program merge (stdlib + hot runtime leaves into your module) | [Runtime and stdlib inlining](../internals/runtime-inlining.md) |
+| LLVM attributes / metadata the compiler stamps (`noalias`, `!tbaa`, `!range`, fast-math) | [What the compiler tells LLVM](../optimisations/llvm-attributes.md) |
 | `Shared<T>` header, atomic ordering, `wrap` / `try_unwrap` | [Refcount and transitions](../memory/refcount-and-transitions.md) |
 | `throw` / `catch` dispatch model | [Exception dispatch](../errors/exception-dispatch.md) |
 | CPU-level multi-versioning for FMA / reductions | [SIMD CPU dispatch](../vectorisation/simd-cpu-dispatch.md) |

@@ -33,8 +33,11 @@ Criterion: constant total byte size **≥ 2 MiB** (`axle_common::limits::HUGE_PA
   `HirAllocStrategy::HugeAlloc` / `HugeCalloc` when the constant
   `N × sizeof(T)` is ≥ 2 MiB ; `aggregates/array/repeat.rs` reads the
   stamped strategy and emits the matching call.
-- **`malloc<T>(N)` arrays** — `aggregates/array/alloc.rs` routes through
-  `__axle_runtime_huge_alloc` when the constant total size is ≥ 2 MiB.
+- **`malloc<T>(N)` arrays** — the same `alloc_routing` stamp decides the tier;
+  `mem/malloc_array.rs` and `aggregates/array/alloc.rs` resolve the allocator
+  symbol from it through the single `alloc::tier_resolver::resolve_tier` table
+  and never recompute the `count × sizeof` product to re-derive huge-vs-libc
+  (CONV-001).
 
 Sub-2-MiB array allocations and all single-object class allocations
 stay on `malloc` / `calloc`.

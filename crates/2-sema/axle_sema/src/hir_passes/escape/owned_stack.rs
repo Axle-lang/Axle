@@ -227,7 +227,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirAllocation, HirAssignExpr, HirExpr, HirField, HirFunction, HirLValue,
-        HirType, HirVariableDecl, ParamId,
+        HirType, HirVariableDecl, ParamId, Visibility,
     };
 
     fn sp() -> Span {
@@ -261,6 +261,7 @@ mod tests {
             name: name.into(),
             ty: wrap_owned_ty(),
             span: sp(),
+            visibility: Visibility::Public,
         }
     }
 

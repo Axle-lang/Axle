@@ -30,7 +30,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.6.9"
+version = "0.7.0"
 edition = "2021"
 authors = ["Axle Contributors"]
 license = "MIT"
@@ -40,23 +40,23 @@ license = "MIT"
 # Single source of truth for path + version. Each crate references
 # them via `{ workspace = true }` so cargo-deny doesn't flag wildcard
 # dependencies and a future version bump only edits this block.
-axle_common        = { path = "crates/0-base/axle_common",        version = "0.6.0" }
-axle_diagnostics   = { path = "crates/0-base/axle_diagnostics",   version = "0.6.0" }
-axle_ast           = { path = "crates/0-base/axle_ast",           version = "0.6.0" }
-axle_hir           = { path = "crates/0-base/axle_hir",           version = "0.6.0" }
-axle_sema_kernel   = { path = "crates/2-sema/axle_sema_kernel",   version = "0.6.0" }
-axle_lexer         = { path = "crates/1-frontend/axle_lexer",         version = "0.6.0" }
-axle_parser        = { path = "crates/1-frontend/axle_parser",        version = "0.6.0" }
-axle_sema          = { path = "crates/2-sema/axle_sema",          version = "0.6.0" }
-axle_project       = { path = "crates/6-tools/axle_project",       version = "0.6.0" }
-axle_fmt           = { path = "crates/6-tools/axle_fmt",           version = "0.6.0" }
-axle_codegen_kernel = { path = "crates/3-codegen/axle_codegen_kernel", version = "0.6.0" }
-axle_codegen       = { path = "crates/3-codegen/axle_codegen",       version = "0.6.0" }
-axle_runtime       = { path = "crates/4-runtime/axle_runtime",       version = "0.6.0" }
-axle_stdlib        = { path = "crates/5-stdlib/axle_stdlib",        version = "0.6.0", default-features = false }
-axle_stdlib_macros = { path = "crates/5-stdlib/axle_stdlib_macros", version = "0.6.0" }
-axle_bench         = { path = "crates/6-tools/axle_bench",         version = "0.6.0" }
-axle_doc           = { path = "crates/6-tools/axle_doc",           version = "0.6.0" }
+axle_common        = { path = "crates/0-base/axle_common",        version = "0.7.0" }
+axle_diagnostics   = { path = "crates/0-base/axle_diagnostics",   version = "0.7.0" }
+axle_ast           = { path = "crates/0-base/axle_ast",           version = "0.7.0" }
+axle_hir           = { path = "crates/0-base/axle_hir",           version = "0.7.0" }
+axle_sema_kernel   = { path = "crates/2-sema/axle_sema_kernel",   version = "0.7.0" }
+axle_lexer         = { path = "crates/1-frontend/axle_lexer",         version = "0.7.0" }
+axle_parser        = { path = "crates/1-frontend/axle_parser",        version = "0.7.0" }
+axle_sema          = { path = "crates/2-sema/axle_sema",          version = "0.7.0" }
+axle_project       = { path = "crates/6-tools/axle_project",       version = "0.7.0" }
+axle_fmt           = { path = "crates/6-tools/axle_fmt",           version = "0.7.0" }
+axle_codegen_kernel = { path = "crates/3-codegen/axle_codegen_kernel", version = "0.7.0" }
+axle_codegen       = { path = "crates/3-codegen/axle_codegen",       version = "0.7.0" }
+axle_runtime       = { path = "crates/4-runtime/axle_runtime",       version = "0.7.0" }
+axle_stdlib        = { path = "crates/5-stdlib/axle_stdlib",        version = "0.7.0", default-features = false }
+axle_stdlib_macros = { path = "crates/5-stdlib/axle_stdlib_macros", version = "0.7.0" }
+axle_bench         = { path = "crates/6-tools/axle_bench",         version = "0.7.0" }
+axle_doc           = { path = "crates/6-tools/axle_doc",           version = "0.7.0" }
 
 # ── Core compiler dependencies ──────────────────────────────────────
 # Axle emits only x86-64 and aarch64 (the two `axle_codegen::target::Arch`
@@ -135,8 +135,18 @@ blondie = { path = "vendor/blondie" }
 # competitive. A single profile for the whole workspace avoids the
 # trap of a future crate silently inheriting a size-tuned profile.
 opt-level = 3
-lto = true
-codegen-units = 1
+# Thin LTO, not fat. The two things this profile must keep fast are the
+# compiler's own throughput and the codegen quality of the user-linked
+# staticlibs, and fat LTO measurably buys neither: `axle.exe` spends its
+# time inside the LLVM C++ libraries, which no Rust-side LTO can inline
+# across, and the staticlibs' hot paths are reached by thin LTO's
+# cross-module summaries just as well. Fat LTO plus a single codegen unit
+# does, however, serialise the whole backend onto one core — the
+# `axle.exe` link alone runs ~4x longer, and `axle_sema`'s codegen ~3x.
+# Thin LTO keeps the cross-crate inlining that matters and lets codegen
+# fan out across cores.
+lto = "thin"
+codegen-units = 16
 # `strip = "symbols"` removes the PE export symbol table on top of the
 # debuginfo strip — backtraces still resolve from the side-car PDB.
 strip = "symbols"
@@ -157,14 +167,6 @@ panic = "abort"
 [profile.release-lsp]
 inherits = "release"
 panic = "unwind"
-# An interactive language server is latency-bound, not throughput-bound:
-# whole-program LTO + a single codegen unit (the `release` defaults) buy
-# it almost nothing at runtime but dominate its build time. Thin LTO keeps
-# the cross-crate inlining that matters and lets codegen run in parallel,
-# so the LSP builds in a fraction of the time at no meaningful runtime
-# cost. The compiler's own `release` keeps full LTO.
-lto = "thin"
-codegen-units = 16
 
 # `[profile.dev]` is the workhorse. Two cuts to the artefact bulk
 # without crippling debugging:
@@ -219,6 +221,20 @@ debug = false
 [profile.test.package.axle_stdlib]
 opt-level = 3
 debug = false
+
+# `libaxle_runtime.a` / `libaxle_stdlib.a` are linked into every program
+# the compiler produces, so they are the one place where the workspace-wide
+# `codegen-units = 16` is not a free win: a single codegen unit gives their
+# hot paths (arena alloc, refcount, collections, println) one whole-crate
+# scope to inline within, independently of what thin LTO recovers later.
+# Both crates cost only a few seconds each, so pinning them costs no
+# meaningful parallelism while removing any doubt about the code every
+# user binary carries. `lto` cannot be overridden per package, which is
+# why the codegen-unit count is the lever here.
+[profile.release.package.axle_runtime]
+codegen-units = 1
+[profile.release.package.axle_stdlib]
+codegen-units = 1
 
 # Workspace-wide lints. Strict on `unsafe` and wildcards (§H2 audit completed).
 [workspace.lints.clippy]

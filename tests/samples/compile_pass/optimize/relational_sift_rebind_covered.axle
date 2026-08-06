@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 30
+// The sift-loop counter rebind `i = parent` (parent = (i - 1) / 2), guarded only
+// by `i > 0` for the lower bound and the outer `size < a.length` for the upper.
+// The rebind severs the transitive `parent -> i -> a.length` chain across the
+// per-statement CFG, so a plain forget of `i` loses the upper bound. The kernel
+// `eliminate_key` projection (composing `parent <= a.length` before the kill) plus
+// the generalised loop-header merge closure (pinning `i - a.length` over every
+// length flavour) recover it, so `a[parent]` elides. Paired with
+// `relational_sift_rebind_uncovered`, which drops the `size < a.length` link so
+// the identical access keeps its check.
+fn siftSum(a : i32[], size : i64) : i32 ! IndexOutOfBoundsException {
+    let acc : i32 = 0;
+    if (size < a.length) {
+        let i : i64 = size;
+        while (i > 0) {
+            let parent : i64 = (i - 1) / 2;   // 0 <= parent <= i - 1 < i <= size < a.length
+            acc = acc + a[parent];
+            i = parent;
+        }
+    }
+    return acc;
+}
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let a : i32[] = [10, 20, 30, 40];
+    return siftSum(a, 3);   // i=3: a[1]=20; i=1: a[0]=10 -> 30
+}

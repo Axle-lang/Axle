@@ -197,6 +197,6 @@ Every synthesised node carries
 - [`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md) —
   the CoroCreate / resume / verb-dispatch codegen half.
 - `crates/4-runtime/axle_runtime/src/concurrency/coro/` — the event loop (`mod.rs` + `consume.rs`)
-  and the task table (`../task_table.rs`).
+  and the task table (`axle_runtime/src/concurrency/task_table.rs`).
 - `tail-call-tre.md` — the structural-rewrite precedent this pass is
   modeled on.

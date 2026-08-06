@@ -267,7 +267,7 @@ mod tests {
     use std::collections::HashSet;
 
     use axle_diagnostics::Span;
-    use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
+    use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId, Visibility};
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -292,6 +292,7 @@ mod tests {
             name: name.into(),
             ty,
             span: sp(),
+            visibility: Visibility::Public,
         }
     }
 

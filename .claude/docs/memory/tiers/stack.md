@@ -64,7 +64,7 @@ HirExprKind::StackAlloc(...) → AllocKind::Stack → alloca in entry-block
                                                 + invoke_ctor
 ```
 
-All allocas live in the function's **entry block** (not in intermediate blocks) — LLVM convention so mem2reg can promote them to registers. `llvm.lifetime.start` is emitted in the entry block right after the alloca, `llvm.lifetime.end` immediately before each function-exit terminator (return / unreachable). Granularity today is **function-scope**, not lexical-scope — LLVM stack-coloring of disjoint bindings is queued (lexical-scope lifetime emission requires per-`BlockCaches` rotation that the lifetime path doesn't do yet).
+All allocas live in the function's **entry block** (not in intermediate blocks) — LLVM convention so mem2reg can promote them to registers. `llvm.lifetime.start` is emitted in the entry block right after the alloca, `llvm.lifetime.end` immediately before each function-exit terminator (return / unreachable). Granularity is **function-scope**, not lexical-scope — LLVM stack-coloring of disjoint bindings is queued (lexical-scope lifetime emission requires per-`BlockCaches` rotation that the lifetime path doesn't do yet).
 
 ## Limits
 

@@ -34,15 +34,21 @@ anything; codegen reads a field and either emits the guard or does not.
   doc's soundness section, and `loops/precheck.rs` for the shared preheader
   emission.
 
-They are scheduled adjacently (`… index_signedness → scalar_signedness →
-div_guard → range → main_signature …`, see
-[`../analyses/lowering-stamps.md`](lowering-stamps.md) for the full
-table). `range` runs last of the three because the sound way to recover
-`div_guard`'s *variable* divisor case is the same interval domain (see
-[§div_guard](#sibling-signed-divmod-guard-elision-div_guard) below).
+- **`positive_range`** (`hir_analyses/positive_range.rs`) — the
+  variable-divisor half of `div_guard`, decided from `range`'s converged
+  interval rather than from surface arithmetic (see
+  [§positive_range](#positive_range--the-sound-recovery-of-the-variable-divisor-case)).
 
-> **STATUS**: SHIPPED. Both stamps are optimisation-only — an un-run pass
-> leaves every guard in place, which is correct, just unoptimised (see
+They are scheduled in the order `… index_signedness → scalar_signedness →
+div_guard → range → bounds_dom → bounds_redundancy …`, with `positive_range`
+following the relational tier and `loop_bounds_hoist` later still; see
+[`lowering-stamps.md`](lowering-stamps.md) for the full table. `div_guard`
+runs before `range` because `range` is what fills the intervals
+`positive_range` then reads to recover the variable divisors `div_guard`
+refused.
+
+> Every stamp on this page is optimisation-only — an un-run pass leaves
+> every guard in place, which is correct, just unoptimised (see
 > [§Soundness](#soundness-the-only-thing-that-matters)).
 
 ---
@@ -81,7 +87,7 @@ exactly the two positions codegen reads:
 | Recorded at | When | Codegen reads it in | Effect |
 |---|---|---|---|
 | a `Call` **argument** | its interval is `>= 0` and its type is integer | `expr/args.rs` | emits `assume(arg >= lo)`, plus `assume(arg <= hi)` when `hi` is finite (not `POS_INF`) |
-| a `Div`/`Mod` **operand** | *both* operands' intervals are `>= 0` | `ops/arith.rs` | picks `udiv`/`urem` over `sdiv`/`srem` (only presence matters — the recorded bounds are the argument-assume path's concern) |
+| a `Div`/`Mod` **operand** | *both* operands' intervals are `>= 0` | `ops/arith.rs` | picks `udiv`/`urem` over `sdiv`/`srem`. The recorded **bounds** are read too, one pass later: `positive_range` consults the divisor entry's interval and drops the signed div/mod UB guard when it proves `>= 1` |
 
 The `assume` is the load-bearing one for a dynamic accessor. Once LLVM
 inlines a body like `ArrayList.get` (which returns `T | null` and guards
@@ -184,11 +190,20 @@ Split across the `range/` submodules:
 
 | Module | Role |
 |---|---|
-| `mod.rs` | Entry `run` + per-function `RangeCtx` (poison set, buffer counts, local type-ranges, widening thresholds) |
+| `mod.rs` | Entry `run` + per-function `RangeCtx`: poison set, buffer counts, local type-ranges, widening thresholds, `param_ranges` (the parameter seeds only the interprocedural `nonneg_params` re-run supplies — empty on the intraprocedural pass, where a `Param` read is ⊤), and the `nonneg` recording map drained into `HirProgram::nonneg_values` |
 | `env.rs` | The abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env` / `receiver_static_len` |
+| `tyrange.rs` | The declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
 | `interp.rs` | Structured statement interpreter (`exec_block` / `exec_stmt`) + the loop fixpoint (`run_loop`) + guard narrowing (`narrow_true`) |
 | `eval.rs` | The expression evaluator (`eval`) — threads embedded writes, stamps index sites |
 | `eval_pure.rs` | Read-only sub-expression evaluator for range bounds / loop-guard RHS (no embedded write) |
+
+`nonneg_params` (`hir_analyses/nonneg_params.rs`) is the interprocedural tier
+built on this interpreter rather than a second one: for a free function whose
+every reference is a direct call it can enumerate, it seeds `param_ranges`
+with the join of the callers' proven argument intervals and re-runs the same
+interpretation over the callee body. See
+[`lowering-stamps.md`](lowering-stamps.md) for its visibility proof — the
+conditions under which "every caller is visible" actually holds.
 
 ### The environment (`env.rs`)
 
@@ -403,17 +418,35 @@ LLVM loop scheduling.
 `>= 1` **only when it is a positive integer literal** (`>= 1`). That is
 the sole shape whose value is fixed at compile time and cannot wrap.
 
-A **variable** divisor proven `>= 1` by arithmetic reasoning is *refused*
-here. Axle integers wrap in two's complement, so a "monotone" local (`let
-d = 1; d += C`) can wrap past `INT_MAX` back to `0` / `-1`, at which point
-the elided guard was the only thing between the program and a `SIGFPE` /
-an `INT_MIN / -1` overflow. This is exactly the wrap trap `range`'s
-`fit_or_top` / `env_set` clamps defend against — so the sound way to
-recover the variable-divisor case is to consult `range`'s interval for
-the divisor (`Interval::is_positive` / `excludes_zero` /
-`excludes_neg_one`) and stamp when it is provably positive. Wiring that
-into this stamp is tracked in the roadmap; until then a variable divisor
-keeps its guard.
+A **variable** divisor proven `>= 1` by *arithmetic reasoning over the
+surface syntax* is refused here. Axle integers wrap in two's complement, so a
+"monotone" local (`let d = 1; d += C`) can wrap past `INT_MAX` back to `0` /
+`-1`, at which point the elided guard was the only thing between the program
+and a `SIGFPE` / an `INT_MIN / -1` overflow. This is exactly the wrap trap
+`range`'s `fit_or_top` / `env_set` clamps defend against.
+
+### `positive_range` — the sound recovery of the variable-divisor case
+
+The variable divisor is recovered by a sibling pass rather than by relaxing
+the rule above. `hir_analyses::positive_range` (`requires = ["div_guard",
+"range"]`) reads the divisor's **converged interval** out of
+`HirProgram::nonneg_values` — which `range` drains there for every `Div` /
+`Mod` site whose operands it proved non-negative — and adds the node to
+`div_guard_safe` when `Interval::is_positive` holds.
+
+The distinction that makes it sound is where the bound comes from. That
+interval is already confined to the divisor's two's-complement value range by
+the range engine's widening and its `fit_or_top` / `env_set` clamps, so an
+interval reporting `lo >= 1` genuinely excludes both `0` and `-1` — the two
+signed-`idiv` trap inputs — where surface arithmetic reasoning does not. A
+positive divisor kills the whole signed guard at once (`divisor == 0` **and**
+`divisor == -1 && dividend == INT_MIN`), so codegen's `ops::arith` drops it
+off the `idiv`'s critical path; the codegen read is the same
+`div_guard_safe.contains(node_id)` test either pass's stamp lands in.
+
+`positive_range` only ever *adds* to the set, so an un-run pass leaves the
+strict literal-divisor classification of `div_guard` untouched — the same
+default-safe direction, and the reason it too carries no `analyses_run` bit.
 
 **Belt-and-braces.** A literal divisor is usually strength-reduced to a
 magic multiply by `codegen::ops::const_div` (no `idiv`, no guard at all),
@@ -426,6 +459,11 @@ carries no `analyses_run` bit.
 
 ## See also
 
+- [`relational.md`](relational.md) — the **relational** bounds engine that
+  runs *after* these passes and closes what they cannot: cross-variable
+  chains (`i < n <= a.length`), variable AND-masks, and container class
+  invariants (`keys[h & self.mask]`). Where `range` bounds against a
+  constant, it reasons between variables.
 - [`lowering-stamps.md`](lowering-stamps.md) — the sibling per-node
   stamps (`index_signedness` feeds the same GEP path; `scalar_signedness`
   the same wrap-aware signedness discipline)

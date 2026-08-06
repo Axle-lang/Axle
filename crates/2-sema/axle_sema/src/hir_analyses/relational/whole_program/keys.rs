@@ -1,0 +1,113 @@
+//! The formal↔actual key correspondence, and the summaries that ride it.
+//!
+//! A summary is stated over the **canonical interface layout** so it outlives the
+//! `KeyMap` it was computed in; a call site binds those canonical keys to the
+//! caller's own. This module owns both directions and nothing else — the
+//! fixpoint above sequences them.
+
+use std::collections::HashMap;
+
+use axle_hir::FunctionId;
+use axle_sema_kernel::dataflow::lattice::Lifted;
+use axle_sema_kernel::relational::{summarize, tighten, Dbc, DiffKey, MaxBound};
+
+use crate::hir_analyses::relational::cfg_types::CallSiteRec;
+use crate::hir_analyses::relational::flow::meet_states;
+use crate::hir_analyses::relational::{interface, terms, St, MAX_HOPS};
+
+use crate::hir_analyses::relational::whole_program::Unit;
+
+/// The caller-local key a call site binds a callee's canonical interface key to,
+/// or `None` when the actual is not something the caller can name.
+///
+/// The whole formal↔actual correspondence: κ0 is shared, a formal parameter maps
+/// to the actual's own term, a formal's size to the actual's size. A formal
+/// *length* is not carried (the site records no key for it), so relations over
+/// one simply do not cross — sound, since a dropped relation proves less.
+pub(super) fn site_key(cs: &CallSiteRec, canonical: u32) -> Option<u32> {
+    if canonical == 0 {
+        return Some(0);
+    }
+    match interface::canonical_term(canonical) {
+        terms::Term::Param(i) => cs.args.get(i as usize)?.own,
+        terms::Term::ContainerSize(terms::Place::Param(i)) => {
+            cs.args.get(i as usize)?.container_size
+        }
+        _ => None,
+    }
+}
+
+/// A unit's own local key for a canonical interface key — how an assumed entry
+/// precondition, stated in the shared layout, is injected into that function's
+/// solve.
+pub(super) fn local_key(unit: &Unit, canonical: u32) -> Option<u32> {
+    if canonical == 0 {
+        return Some(0);
+    }
+    unit.scan.keys.get(interface::canonical_term(canonical))
+}
+
+/// The canonical interface keys a unit actually interned, paired with their local
+/// keys — the projection basis for its exit summary.
+pub(super) fn interface_basis(unit: &Unit) -> Vec<(u32, u32)> {
+    let mut out = vec![(0u32, 0u32)];
+    for i in 0..unit.param_count as u32 {
+        for term in [
+            terms::Term::Param(i),
+            terms::Term::ContainerSize(terms::Place::Param(i)),
+        ] {
+            if let (Some(c), Some(l)) = (interface::canonical_key(term), unit.scan.keys.get(term)) {
+                out.push((c, l));
+            }
+        }
+    }
+    out
+}
+
+/// A unit's **exit summary**: what it guarantees over its interface, projected
+/// from the meet of its exit states onto the canonical layout. The kernel
+/// `summarize` eliminates every internal key, so what comes back names only
+/// terms a caller can substitute.
+pub(super) fn exit_summary(unit: &Unit, out: &[St]) -> Dbc {
+    let basis = interface_basis(unit);
+    let exits: Vec<St> = unit.scan.exits().iter().map(|&e| out[e].clone()).collect();
+    let Lifted::Facts(at_exit) = meet_states(&exits) else {
+        return Dbc::new();
+    };
+    let local: Vec<u32> = basis.iter().map(|&(_, l)| l).collect();
+    let projected = summarize(&at_exit, &local, MAX_HOPS);
+    let to_canonical: HashMap<u32, u32> = basis.iter().map(|&(c, l)| (l, c)).collect();
+    let mut summary = Dbc::new();
+    for (edge, bound) in projected.iter() {
+        let (Some(&hi), Some(&lo)) = (to_canonical.get(&edge.hi), to_canonical.get(&edge.lo))
+        else {
+            continue;
+        };
+        tighten(&mut summary, DiffKey::new(hi, lo), bound.0);
+    }
+    summary
+}
+
+/// Instantiate every callee summary at `unit`'s call sites, as per-node edges in
+/// the caller's own key space.
+pub(super) fn instantiate(
+    unit: &Unit,
+    summaries: &HashMap<FunctionId, Dbc>,
+    node_count: usize,
+) -> Vec<Vec<(DiffKey, MaxBound)>> {
+    let mut out = vec![Vec::new(); node_count];
+    for cs in unit.scan.call_sites() {
+        let Some(summary) = summaries.get(&cs.callee) else {
+            continue;
+        };
+        for (edge, bound) in summary.iter() {
+            let (Some(hi), Some(lo)) = (site_key(cs, edge.hi), site_key(cs, edge.lo)) else {
+                continue;
+            };
+            if hi != lo {
+                out[cs.node].push((DiffKey::new(hi, lo), *bound));
+            }
+        }
+    }
+    out
+}

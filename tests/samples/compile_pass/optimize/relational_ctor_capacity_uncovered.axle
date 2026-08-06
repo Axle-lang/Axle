@@ -1,0 +1,83 @@
+// EXPECTED_EXIT: 55
+// Control for `relational_ctor_capacity_covered.axle`: the identical container
+// with the constructor's capacity clamp removed.
+//
+// The checks that survive here are **correct, not missed**. Nothing establishes
+// `cap >= 1`, so `len <= cap == keys.length` is not an invariant of this class,
+// and the class genuinely reads out of bounds at `new Map(0)`: `put` sees
+// `len >= cap` (`0 >= 0`), grows to `0 * 2 == 0`, and stores into
+// `keys[0]` of a zero-length buffer. The runtime guard catches it — which is
+// the whole point of the guard the covered sample is allowed to drop and this
+// one is not.
+//
+// So this pair does not measure a missing tier. It pins the **boundary**: the
+// engine carries capacity positivity through a constructor parameter when the
+// class states it, and refuses when the class does not.
+class Map {
+    keys : i64[];
+    cap  : i64;
+    len  : i64;
+
+    constructor(c : i64) {
+        // No clamp: nothing here makes `cap >= 1` true, so the class invariant
+        // does not hold and every access below must keep its check.
+        self.cap = c;
+        self.len = 0;
+        self.keys = malloc<i64>(c);
+    }
+
+    // Grow into a fresh buffer, carrying the live entries across. `oldCap` and
+    // `oldKeys` are captured from fields that are both rebound before the copy
+    // loop runs, so each retired term must be projected rather than forgotten.
+    fn __rehash(mut self, newCap : i64) : void {
+        let oldCap : i64 = self.cap;
+        let oldKeys : i64[] = self.keys;
+
+        self.cap = newCap;
+        self.keys = malloc<i64>(newCap);
+
+        let s : i64 = 0;
+        while (s < oldCap) {
+            self.keys[s] = oldKeys[s];
+            s = s + 1;
+        }
+    }
+
+    fn put(mut self, v : i64) : void {
+        if (self.len >= self.cap) {
+            self.__rehash(self.cap * 2);
+        }
+        self.keys[self.len] = v;
+        self.len = self.len + 1;
+    }
+
+    fn at(self, i : i64) : i64 {
+        if (i < 0 || i >= self.len) { return -1; }
+        return self.keys[i];
+    }
+}
+
+fn main() : i32 {
+    let seed : i64[] = malloc<i64>(1);
+    seed[0] = 4;
+    let m : Map = new Map(seed[0]);
+
+    // Five puts over a capacity of 4 forces one rehash, so the copy loop really
+    // runs and every carried slot is read back below.
+    let i : i64 = 0;
+    while (i < 5) {
+        m.put(i * 10);
+        i = i + 1;
+    }
+
+    // Read every entry back out of the rehashed buffer: a wrongly-elided index
+    // is a wrong exit code here, not a missing line of IR.
+    let total : i64 = 0;
+    let j : i64 = 0;
+    while (j < 5) {
+        total = total + m.at(j) / 10;
+        j = j + 1;
+    }
+    // 0 + 1 + 2 + 3 + 4 = 10, plus a marker.
+    return (total + 45) as i32;
+}

@@ -118,6 +118,7 @@ impl HirVisit for WeakScanner {
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
+    use axle_hir::Visibility;
     use axle_hir::{
         FunctionId, HirBlock, HirExpr, HirField, HirFunction, HirNodeId, HirStmt, HirStmtKind,
         TypeId,
@@ -185,6 +186,7 @@ mod tests {
                 name: "w".into(),
                 ty: HirType::HeapWeak(Box::new(HirType::User(TypeId::new(0)))),
                 span: Span::dummy(),
+                visibility: Visibility::Public,
             }],
             methods: Vec::new(),
             type_params: Vec::new(),

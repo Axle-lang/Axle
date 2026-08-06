@@ -14,9 +14,8 @@
  *   }
  *
  * Subclass `catch` dispatch is wired: `catch e : Exception` matches
- * `Exception` plus every exception whose base chain reaches it. Sema's
- * `hir_analyses::subclass_closure` stamps that transitive id-set and
- * codegen reads it, so catching a base type catches every subclass.
+ * `Exception` plus every exception whose base chain reaches it, so
+ * catching a base type catches every subclass.
  *
  * **Field inheritance**: an exception inherits its base's fields and
  * prepends them to its own. So `exception IOException` gets `message`

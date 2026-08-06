@@ -1,0 +1,301 @@
+//! The write channel of conditional-fault elision — the `throw`-guarded
+//! counterpart of the read channel in [`crate::hir_analyses::relational::fault_lower::recognise`] / [`super`].
+//!
+//! A *bounded write* `recv.set(i, v)` faults (`throw`s `IndexOutOfBounds`) on an
+//! out-of-range index and otherwise stores `v` into `self.<data>[i]`. In a
+//! statement context (its result discarded), a call whose fault this pass
+//! discharges (`0 <= i < recv.<F>`) is retargeted to the raw unchecked store —
+//! the same proof the read channel uses, applied to the store instead of the
+//! read. Recognised only when the whole non-fault tail is a single direct
+//! `self.<D>[i] = v` store, so it can be spliced verbatim.
+
+use std::collections::HashMap;
+
+use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::{
+    refresh_subtree_ids, BoundsCheckPolicy, FunctionId, HirAccessor, HirBlock, HirExpr,
+    HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, TypeId,
+};
+
+use crate::hir_analyses::relational::fault_lower::recognise::{
+    int_bits, is_scalar, mentions_local, self_field,
+};
+use crate::hir_analyses::relational::fault_lower::splice::{call_fid, substitute};
+use crate::hir_analyses::relational::fault_lower::{LenGuard, Lower};
+
+/// A recognised *bounded write* accessor — `throw`s on an out-of-range index,
+/// else stores `value` into `self.<data>[index]` and nothing else.
+#[derive(Clone)]
+pub(super) struct BoundedWrite {
+    pub(super) class: TypeId,
+    /// Parameter position of the index argument (call `args[index_param]`).
+    pub(super) index_param: usize,
+    /// The length field `F` the guard bounds against (`index >= self.<F>`).
+    pub(super) bound_field: u32,
+    /// Bit-width of the index parameter type — the `TP` of the width gate.
+    pub(super) index_bits: u32,
+    /// The store `self.<data>[index] = value` (an `Assign` expression), spliced
+    /// at the call site with the actuals substituted and its index-check set to
+    /// `Elided`. References only `self` / parameters.
+    pub(super) store: HirExpr,
+    /// The stored element type is an ownership-free scalar (the retarget gate —
+    /// an unchecked store of an owned value could leak the overwritten element).
+    pub(super) elem_scalar: bool,
+}
+
+/// Index the program's stamped bounded-write accessors by function, adding the
+/// type facts the retarget gates on — the index parameter's width and whether
+/// the stored element is an ownership-free scalar. Both are read off the
+/// function's own parameters rather than carried on the stamp: a fact the node
+/// already holds, copied elsewhere, is a fact that can drift.
+pub(super) fn bounded_writes(program: &HirProgram) -> HashMap<FunctionId, BoundedWrite> {
+    let mut out = HashMap::new();
+    for f in program.iter_user_functions() {
+        let Some(class) = f.kind.class() else {
+            continue;
+        };
+        let Some(HirAccessor::BoundedWrite {
+            index_param,
+            value_param,
+            bound_field,
+            store,
+        }) = &f.accessor
+        else {
+            continue;
+        };
+        let (index_param, value_param) = (*index_param as usize, *value_param as usize);
+        let Some(index_bits) = f.params.get(index_param).and_then(|p| int_bits(&p.ty)) else {
+            continue;
+        };
+        out.insert(
+            f.id,
+            BoundedWrite {
+                class,
+                index_param,
+                bound_field: *bound_field,
+                index_bits,
+                store: (**store).clone(),
+                elem_scalar: f.params.get(value_param).is_some_and(|p| is_scalar(&p.ty)),
+            },
+        );
+    }
+    out
+}
+
+/// When `body`'s non-fault tail performs exactly one store `self.<D>[i] = Param(vp)`
+/// and nothing else observable, the `(store expression, vp)` with every local
+/// substituted away.
+///
+/// # Why the tail is more than one statement
+///
+/// A real container's setter does not read as a single store. `ArrayList.set`
+/// binds the slot, reads the previous element, stores, and returns the previous
+/// value:
+///
+/// ```text
+/// let slot : i64 = index as i64;
+/// unsafe {
+///     let previous : T = getUnchecked(self.data, slot);
+///     setUnchecked(self.data, slot, value);
+///     return previous;
+/// }
+/// ```
+///
+/// Every part of that is still *one store*: `setUnchecked` already lowers to an
+/// `Assign` through an `Elided`-guard index, the bindings are pure reads, and the
+/// returned value is discarded at a statement-context call. Demanding a literally
+/// single statement matched only a hand-written `fn set(…) : void` doing
+/// `self.data[i] = v` — which is why this channel had never fired on a stdlib
+/// container, only on a sample written to its shape.
+///
+/// # What is accepted, and why each part is safe
+///
+/// - **Leading `let` bindings** whose initialiser is pure and names only `self` /
+///   parameters / earlier such bindings. Their definitions are substituted into
+///   the store, so nothing local survives to dangle when the store is spliced at
+///   a call site (`slot` becomes `index as i64`).
+/// - **One plain or `unsafe` block** wrapping the rest.
+/// - **A trailing `return` of a pure expression**, dropped: the write channel
+///   retargets only a *statement-context* call, where the result is discarded.
+///   A `return` of anything effectful would be a second effect and is rejected.
+///
+/// Rejected: two stores, a store whose value is not a bare parameter, a branchy
+/// tail, or any residual local after substitution.
+pub(crate) fn single_index_store(body: &HirBlock) -> Option<(HirExpr, usize)> {
+    let mut lets: HashMap<u32, HirExpr> = HashMap::new();
+    let mut store: Option<HirExpr> = None;
+    walk_tail(
+        body.stmts.get(1..)?,
+        body.result.as_deref(),
+        &mut lets,
+        &mut store,
+    )?;
+    let mut store = store?;
+
+    // Substitute the bindings away, innermost first, so a chain
+    // (`slot = index as i64`, `k = slot`) resolves in one pass.
+    inline_locals(&mut store, &lets);
+
+    let HirExprKind::Assign(a) = &store.kind else {
+        return None;
+    };
+    let HirLValue::Index { receiver, idx, .. } = &a.target else {
+        return None;
+    };
+    // The store target must be `self.<D>[..]`, and after substitution neither the
+    // receiver nor the index may still name a local — one would dangle at the
+    // call site.
+    if self_field(receiver).is_none() || mentions_local(receiver) || mentions_local(idx) {
+        return None;
+    }
+    let HirExprKind::Param(vp) = &a.value.kind else {
+        return None;
+    };
+    Some((store.clone(), vp.0 as usize))
+}
+
+/// Walk a straight-line tail, collecting pure `let` bindings and the single
+/// store. Returns `None` the moment anything else observable appears — a second
+/// store, a branch, an effectful call, a `return` of a non-pure value.
+fn walk_tail(
+    stmts: &[HirStmt],
+    result: Option<&HirExpr>,
+    lets: &mut HashMap<u32, HirExpr>,
+    store: &mut Option<HirExpr>,
+) -> Option<()> {
+    for st in stmts {
+        match &st.kind {
+            HirStmtKind::Block(b) => walk_tail(&b.stmts, b.result.as_deref(), lets, store)?,
+            HirStmtKind::VariableDecl(d) => {
+                let init = d.init.as_ref()?;
+                if !is_pure(init) {
+                    return None;
+                }
+                lets.insert(d.local.0, init.clone());
+            }
+            HirStmtKind::Expression(e) if matches!(&e.kind, HirExprKind::Assign(_)) => {
+                if store.replace(e.clone()).is_some() {
+                    return None; // a second store is a second effect
+                }
+            }
+            // The retarget applies in statement context, where the result is
+            // discarded — so a pure returned value is dead and may be dropped.
+            HirStmtKind::Return(Some(e)) if is_pure(e) => {}
+            HirStmtKind::Return(None) => {}
+            _ => return None,
+        }
+    }
+    if let Some(e) = result {
+        match &e.kind {
+            HirExprKind::Assign(_) => {
+                if store.replace(e.clone()).is_some() {
+                    return None;
+                }
+            }
+            _ if is_pure(e) => {}
+            _ => return None,
+        }
+    }
+    Some(())
+}
+
+/// Replace every `Local(l)` by its recorded definition, repeatedly, so a chain of
+/// bindings collapses. Bounded by the binding count, so it cannot loop even if a
+/// definition were (impossibly) self-referential.
+fn inline_locals(e: &mut HirExpr, lets: &HashMap<u32, HirExpr>) {
+    for _ in 0..=lets.len() {
+        let mut pass = InlineLocals {
+            lets,
+            changed: false,
+        };
+        pass.visit_expr(e);
+        if !pass.changed {
+            return;
+        }
+    }
+}
+
+/// One substitution pass over an expression tree: every `Local(l)` with a
+/// recorded definition becomes that definition, keeping the original node's id
+/// and type so the spliced tree stays well-formed.
+struct InlineLocals<'a> {
+    lets: &'a HashMap<u32, HirExpr>,
+    changed: bool,
+}
+
+impl HirVisitMut for InlineLocals<'_> {
+    fn visit_expr(&mut self, e: &mut HirExpr) {
+        if let HirExprKind::Local(l) = &e.kind {
+            if let Some(def) = self.lets.get(&l.0) {
+                let (id, ty) = (e.id, e.ty.clone());
+                *e = def.clone();
+                e.id = id;
+                e.ty = ty;
+                self.changed = true;
+                // Descend into what was just spliced in, so a chained binding
+                // resolves within this same pass where possible.
+            }
+        }
+        walk_hir_expr_mut(self, e);
+    }
+}
+
+/// A conservative purity test: an expression that reads and computes but neither
+/// writes nor calls anything whose effect this pass cannot see.
+///
+/// Deliberately a whitelist. Dropping a discarded `return` value, or inlining a
+/// binding into the store, is only safe when the expression has no effect of its
+/// own — so an unrecognised node must read as impure, never as pure.
+fn is_pure(e: &HirExpr) -> bool {
+    match &e.kind {
+        HirExprKind::Local(_)
+        | HirExprKind::Param(_)
+        | HirExprKind::SelfExpr
+        | HirExprKind::IntLiteral(_) => true,
+        HirExprKind::Cast(c) => is_pure(&c.expr),
+        HirExprKind::Field(f) => is_pure(&f.receiver),
+        // An `Elided`-guard index read is the `getUnchecked` a container's setter
+        // uses for its previous-value return: a plain load, no fault, no write.
+        HirExprKind::Index(i) => is_pure(&i.receiver) && is_pure(&i.idx),
+        HirExprKind::ArithBinary(b) => is_pure(&b.lhs) && is_pure(&b.rhs),
+        HirExprKind::CmpBinary(b) => is_pure(&b.lhs) && is_pure(&b.rhs),
+        HirExprKind::BitBinary(b) => is_pure(&b.lhs) && is_pure(&b.rhs),
+        _ => false,
+    }
+}
+
+impl Lower<'_> {
+    /// If `e` is a **statement-context** `recv.set(i, v)` call whose out-of-range
+    /// `throw` this proof discharges, return the spliced raw unchecked store
+    /// `recv.<data>[i] = v` (its index-check `Elided`). Only a discarded-result
+    /// set is retargeted — a `let x = recv.set(i, v)` whose result (the previous
+    /// element) is used keeps the call, since the raw store yields no such value.
+    pub(super) fn try_retarget_set(&mut self, e: &HirExpr, guards: &[LenGuard]) -> Option<HirExpr> {
+        let HirExprKind::Call(c) = &e.kind else {
+            return None;
+        };
+        let fid = call_fid(c, self.table)?;
+        let write = self.writes.get(&fid)?;
+        // An owned element store must keep the checked path — an unchecked store
+        // would drop the overwritten element without reclaiming it.
+        if !write.elem_scalar {
+            return None;
+        }
+        let recv = c.args.first()?;
+        let idx = c.args.get(write.index_param)?;
+        if !self.discharged(e.id, recv, idx, &write.bound(), guards) {
+            return None;
+        }
+        // Splice `self.<data>[index] = value` with `self ↦ recv`, `Param(p) ↦
+        // args[p]`, and elide its index bounds-check.
+        let mut store = write.store.clone();
+        substitute(&mut store, recv, &c.args);
+        if let HirExprKind::Assign(a) = &mut store.kind {
+            if let HirLValue::Index { check, .. } = &mut a.target {
+                *check = BoundsCheckPolicy::Elided;
+            }
+        }
+        refresh_subtree_ids(&mut store, self.ids);
+        Some(store)
+    }
+}

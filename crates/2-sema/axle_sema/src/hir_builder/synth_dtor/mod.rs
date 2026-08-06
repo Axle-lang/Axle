@@ -410,7 +410,7 @@ fn base_dtor_chain_stmt(
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{ArrayElementCleanup, ArraySize, HirField, HirFunctionKind};
+    use axle_hir::{ArrayElementCleanup, ArraySize, HirField, HirFunctionKind, Visibility};
 
     fn class_with_fields(name: &str, fields: Vec<(&str, HirType)>) -> HirTypeDef {
         HirTypeDef::Class {
@@ -423,6 +423,7 @@ mod tests {
                     name: n.to_string(),
                     ty,
                     span: Span::dummy(),
+                    visibility: Visibility::Public,
                 })
                 .collect(),
             methods: Vec::new(),

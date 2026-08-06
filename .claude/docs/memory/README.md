@@ -13,7 +13,7 @@ Axle rejects **both** GC and user-facing borrow checker. Instead:
 | Tier | When | Allocator | Cleanup | Header |
 |---|---|---|---|---|
 | **Stack** | Object proven local (doesn't escape) | LLVM `alloca` | Frame pop | none |
-| **Arena** | Request-scoped, ≥1 lifetime crossing | `axle_arena_allocate` | `axle_arena_reset_to_mark` (O(chunks-since-mark); codegen never emits the whole-pool `axle_arena_reset`) | none |
+| **Arena** | Request-scoped, ≥1 lifetime crossing | inlined bump pointer (`axle_arena_alloc_slow` on chunk exhaustion) | `axle_arena_reset_to_mark` (O(chunks-since-mark); codegen never emits the whole-pool `axle_arena_reset`) | none |
 | **Heap (owned)** | `new T(...)` that's neither stack nor arena | `malloc` (single objects; large `T[]` buffers use the huge tier — see [`tiers/huge-alloc.md`](tiers/huge-alloc.md)) | `free` / dtor | none |
 | **Shared** | Long-lived collections, threaded `spawn`, ctor return | `axle_shared_alloc` | refcount → `axle_shared_free(ptr)` | 16 B (strong + weak `AtomicU32` + payload `size`) |
 
@@ -38,7 +38,7 @@ Each statement below is an invariant the memory subsystem upholds end-to-end :
 - **Per-loop arena scope** : loops whose body's `ArenaAlloc`s are provably iteration-local emit `axle_arena_mark` at body entry and `axle_arena_reset_to_mark` at every exit edge of the body. Outer-function `axle_arena_reset` remains the catch-all.
 - **`own ↔ Shared<T>` transitions** : `Shared::wrap(own x)` and `Shared::try_unwrap(s)` are dedicated HIR variants (`ShareOwned` / `TryUnwrapShared`). The flow lattice models **both** as consuming their operand (a later read surfaces E0501), and `drop_insertion` excludes a transition-consumed local from scope-exit cleanup (the lowering reclaims its storage), so the binding is released exactly once. Codegen emits both in `alloc/transitions.rs`.
 - **`StackAlloc` destructors** : a user class with a `drop()` promoted to the stack runs its destructor at frame pop via the `StackDtor` cleanup kind. Codegen emits a direct `<class>::__dtor(ptr)` without `free`.
-- **Enum payload inline union** : a payload-bearing `enum` is a value type — an inline tagged union `{ tag, storage }` sized to the largest variant, never heap-allocated. An owning (`string`) payload field is freed by a tag-keyed `HirStmtKind::DropEnumPayload` at scope exit (switch on the tag, free the active variant's owned fields). Drop-insertion registers the local as a single value-owner (the same origin-collapse that protects `T[]`), so a `let b = a` alias frees the inline string exactly once. Non-`string` owning payloads (objects, shared/weak refs, dynamic arrays) are gated in sema until their per-field drop lands.
+- **Enum payload inline union** : a payload-bearing `enum` is a value type — an inline tagged union `{ tag, storage }` sized to the largest variant, never heap-allocated. An owning (`string`) payload field is freed by a tag-keyed `HirStmtKind::DropEnumPayload` at scope exit (switch on the tag, free the active variant's owned fields). Drop-insertion registers the local as a single value-owner (the same origin-collapse that protects `T[]`), so a `let b = a` alias frees the inline string exactly once. An owning payload field — `string`, `HeapOwned<User>`, `Shared<U>`, `Weak<U>`, or a **dynamic** `T[]` — is routed to its own teardown by that tag switch; the owning set is the single predicate `HirType::enum_payload_owns_resource`.
 - **Mutex registry hygiene** : the runtime mutex registry is self-evicting — each entry carries a `refs` liveness count and the final `axle_mutex_unlock` drops it to zero and evicts the entry, so the registry never grows past the set of locks held **concurrently**. `axle_mutex_destroy` is a defensive, idempotent removal, not synthesised at scope exit.
 - **String FFI ownership** : strings returned from a `#[axle_native]` shim flagged `owns_ffi_string` (stamped by `hir_analyses::ffi_string_ownership`) are released by `axle_string_free` at scope exit and per loop iteration. The flag is conservatively dropped when the buffer moves out — an argument to an `own` parameter, to an unresolvable callee, or to **any method call** (a method may park the argument in a field it owns, with no ownership annotation to say so) ; a dropped flag leaks (memory-safe), never dangles.
 - **Refcounted / dtor-bearing / owned-string array elements** : `T[]` whose element is `Shared<U>` or a user class with a `drop()` walks the elements before `libc::free(arr)` ; refcount headers and destructors fire per slot. A collection's stamped owned `string[]` backing field (`HirProgram::owned_string_array_fields`) walks the same way with an `axle_string_free` per non-null slot (`ArrayElementCleanup::FreeString`); a displaced element (overwrite of a live slot in a mutator) is dropped by a `HirStmtKind::ReclaimSlot` carrying the same disposition.
@@ -50,7 +50,7 @@ Each statement below is an invariant the memory subsystem upholds end-to-end :
 sema.escape → HIR alloc-kind → codegen.lower_alloc → runtime allocator
                    │                                          │
                    ├── StackAlloc  → alloca                  ─→ frame pop
-                   ├── ArenaAlloc  → axle_arena_allocate     ─→ axle_arena_reset_to_mark (per-fn + per-loop rewind) / axle_arena_free_all (process exit, unhandled throw)
+                   ├── ArenaAlloc  → inlined bump            ─→ axle_arena_reset_to_mark (per-fn + per-loop rewind) / axle_arena_free_all (process exit, unhandled throw)
                    ├── HeapAlloc   → malloc                  ─→ free / dtor
                    └── SharedAlloc → axle_shared_alloc (16 B refcount header)        ─→ refcount_dec → axle_shared_free
 ```
@@ -66,14 +66,14 @@ Items intentionally outside the current memory subsystem :
 - **Auto-promotion of long-lived collection elements to `Shared<T>`** — collections that outlive their container's frame would benefit from automatic refcount conversion of their elements. The current contract requires the user to opt in via the `Shared<T>` annotation or `new shared T(...)` constructor.
 - **Per-scope arena pinning** — `arena { … }` nested blocks (sub-arena with its own reset boundary) are not implemented. The granularity is per-function and per-loop only.
 - **Destructors on arena objects** — `axle_arena_reset` is a bulk free by design ; per-object dtors do not run on reset. Classes owning OS resources must use `Shared<T>` or explicit `defer …close()`.
-- **`try-resources`** — sema **rejects** `try (resource) { … }` outright with **E0703** (`hir_checks::unsupported_features`, `SemanticError::try_resources_not_implemented`). A `TryResources` node reaching codegen is therefore a sema↔codegen drift, surfaced as a typed `internal_err(msg::TRY_RESOURCES_LEAKED_PAST_SEMA)` — never `CodegenError::Unsupported`. Resource cleanup is expressed with plain `try` + `defer` today.
+- **`try-resources`** — sema **rejects** `try (resource) { … }` outright with **E0703** (`hir_checks::unsupported_features`, `SemanticError::try_resources_not_implemented`). A `TryResources` node reaching codegen is therefore a sema↔codegen drift, surfaced as a typed `internal_err(msg::TRY_RESOURCES_LEAKED_PAST_SEMA)` — never `CodegenError::Unsupported`. Resource cleanup is expressed with plain `try` + `defer`.
 
 ## Runtime safety guarantees
 
 - **Refcount increment** saturates or aborts on overflow — never silent wrap.
 - **Last refcount drop** emits an `Acquire` fence before the destructor / free, blocking racy reads of soon-to-be-freed memory.
 - **`NEXT_HANDLE`** (the global handle counter) is overflow-checked.
-- **`axle_shared_alloc`** uses `checked_add(HEADER_SIZE, user_size)`; the header offset cannot wrap. OOM raises `IllegalStateException` and returns null instead of aborting.
+- **`axle_shared_alloc`** uses `checked_add(HEADER_SIZE, user_size)`; the header offset cannot wrap. OOM **aborts** the process (`handle_alloc_error`) — the policy `Box::new` / `Rc::new` use — so it never returns a null the caller must test. A `new shared` OOM is unrecoverable by construction, and the abort is what lets the allocation fold in as an inlinable native-IR leaf with no post-alloc exception poll.
 - **`axle_arena_allocate`** surfaces OOM the same way — `raise(IllegalStateException, ...)` then null — so codegen-emitted fast paths see a null cursor and propagate cleanly.
 - **`axle_shared_free(ptr)`** recovers the original allocation size from the header. The codegen call site carries no `size` argument, so it cannot drift from the alloc-time value.
 - **`axle_native_throw`** emits a diagnostic when the exception class is unregistered, rather than entering UB.

@@ -135,7 +135,7 @@ method composes on the existing Unicode-aware `string` primitives
 | `toUpperCase(c)` / `toLowerCase(c)` (Unicode fold; unchanged when the fold changes the character count, e.g. German `ß`) | `(char) : char` | — |
 
 Both `Float` and `Char` are pure Axle (`axle/text/boxing.axle`), no
-native shim — the "FFI ABI gaps" that previously blocked them turned
+native shim — the "FFI ABI gaps" once thought to block them turned
 out not to require a compiler-side `char`/`i32` or `f32` FFI boundary
 at all: `f32` already lowers to a real LLVM type with existing
 `as`-cast support, and the `char`↔`i32` bridge is the same

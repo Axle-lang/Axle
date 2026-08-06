@@ -400,7 +400,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirField, HirLValue,
-        HirNodeId, HirParameter, HirStmt, HirVariableDecl, LocalId, ParamId,
+        HirNodeId, HirParameter, HirStmt, HirVariableDecl, LocalId, ParamId, Visibility,
     };
 
     fn sp() -> Span {
@@ -459,6 +459,7 @@ mod tests {
             name: "f".into(),
             ty: HirType::heap_owned_class(c),
             span: sp(),
+            visibility: Visibility::Public,
         };
         p.types.push((
             wrap,
@@ -470,6 +471,7 @@ mod tests {
                     name: "value".into(),
                     ty: HirType::I64,
                     span: sp(),
+                    visibility: Visibility::Public,
                 }],
                 methods: vec![],
                 type_params: vec![],

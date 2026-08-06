@@ -34,6 +34,52 @@ pub enum BoundsCheckPolicy {
     Elided,
 }
 
+/// Where an indexed receiver's element count comes from.
+///
+/// Stamped by `bounds::check_index_access` at lowering — the last point the
+/// answer is visible. The receiver's type says `Array { Static(n) }` /
+/// `Array { Dynamic }` *there*, and afterwards it does not: the same buffer
+/// reads as `HeapOwned(I32)`, with no `Array` marker, which is
+/// indistinguishable from an owned object. So every later consumer that asked
+/// the type was asking something the type had stopped answering — three of them
+/// did, and one silently saw almost no array at all.
+///
+/// Read by codegen (`mem::index::array_len`) to pick the length it compares
+/// against and the GEP source type it addresses through, and by the analyses
+/// that need to know whether a length is even *readable* at a given program
+/// point.
+///
+/// **Which way [`Unknown`](Self::Unknown) is conservative.** For an *analysis*
+/// it is the safe default: a pass that cannot establish where a length lives
+/// must not move, hoist or elide the check that reads it, and `Unknown` is what
+/// makes it decline. For *codegen's guard* it is the opposite — an `Unknown`
+/// access emits **no** bounds trap at all. That is correct only because
+/// `Unknown` means precisely "no length exists for this receiver": the
+/// receiver is a bare pointer (a scalar `HeapOwned<T>` indexed as a raw
+/// pointer, an `unsafe` `getUnchecked`), so there is no header to load and no
+/// count to compare against. A guard synthesised there would compare the index
+/// against whatever bytes precede the buffer — a worse outcome than no guard.
+///
+/// The invariant that keeps the two readings compatible: **a receiver that does
+/// carry a length never reaches codegen stamped `Unknown`.** A static `T[N]` is
+/// [`Const`](Self::Const), a headered `T[]` / `malloc<T>(n)` buffer is
+/// [`Header`](Self::Header) or [`Const`](Self::Const), and every synthesised
+/// access to such a buffer stamps the source it knows. `Unknown` is a statement
+/// about the receiver, not an admission of ignorance about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum HirLenSource {
+    /// No length exists for this receiver — a bare pointer with no header and
+    /// no count. Codegen emits no guard (there is nothing to compare against)
+    /// and addresses it with the flat `T [i]` GEP; an analysis treats it as
+    /// "unprovable" and moves nothing.
+    #[default]
+    Unknown,
+    /// A compile-time constant: a static `T[N]`.
+    Const(u64),
+    /// The `[capacity | length]` header the buffer carries at `ptr - 8`.
+    Header,
+}
+
 /// Decision for the bounds of a `lo..hi` / `lo..=hi` expression.
 /// Picks ULT/ULE vs SLT/SLE for the loop's bounds compare.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -129,6 +175,24 @@ mod tests {
     #[test]
     fn test_bounds_check_policy_defaults_to_checked() {
         assert_eq!(BoundsCheckPolicy::default(), BoundsCheckPolicy::Checked);
+    }
+
+    // `HirLenSource` is the one stamp whose default is conservative for the
+    // analyses and *permissive* for codegen's guard: `Unknown` emits no bounds
+    // trap. That is correct only while `Unknown` means "this receiver has no
+    // length" — so the default must stay `Unknown` (a receiver nothing stamped
+    // is a receiver nothing knows a length for) and must never become `Header`,
+    // which would send codegen loading a header off a bare pointer.
+    #[test]
+    fn test_len_source_defaults_to_unknown() {
+        assert_eq!(HirLenSource::default(), HirLenSource::Unknown);
+    }
+
+    #[test]
+    fn test_len_source_witnesses_are_distinct() {
+        assert_ne!(HirLenSource::Unknown, HirLenSource::Header);
+        assert_ne!(HirLenSource::Const(0), HirLenSource::Unknown);
+        assert_ne!(HirLenSource::Const(4), HirLenSource::Const(8));
     }
 
     #[test]

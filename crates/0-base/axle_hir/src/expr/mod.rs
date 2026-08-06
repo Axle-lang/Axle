@@ -37,8 +37,10 @@ mod family;
 mod payloads;
 mod predicates;
 mod project;
+mod realloc;
 mod signedness;
 mod vector_op;
+mod writes;
 
 pub use call_effect::{CallEffect, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
@@ -47,18 +49,21 @@ pub use closure::{
 };
 pub use family::ExprFamily;
 pub use payloads::{
-    AwaitRuntime, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirArraySegment,
-    HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary,
-    HirCompoundExpr, HirConditional, HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr,
-    HirIndexExpr, HirJoinCreate, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm,
-    HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary,
-    HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs,
+    AwaitRuntime, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirArrayLen,
+    HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr,
+    HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirFieldExpr,
+    HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate, HirLogicBinary, HirMallocArray,
+    HirMatch, HirMatchArm, HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce,
+    HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs,
 };
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
+pub use realloc::HirReallocSource;
 pub use signedness::{
-    BoundsCheckPolicy, IndexSignedness, RangeSignedness, RefcountAtomicity, ScalarSignedness,
+    BoundsCheckPolicy, HirLenSource, IndexSignedness, RangeSignedness, RefcountAtomicity,
+    ScalarSignedness,
 };
 pub use vector_op::{VectorElem, VectorOp, VectorShape};
+pub use writes::ExprWrite;
 
 use crate::ids::{FunctionId, GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::ty::HirType;
@@ -130,7 +135,7 @@ pub enum HirExprKind {
     /// `T[N]` this is the constant `N`; for a dynamic array `T[]` it loads
     /// the `[cap | length]` header. The bounds analysis reads it to prove
     /// `i < arr.length` and elide a dynamic index guard.
-    ArrayLen(Box<HirExpr>),
+    ArrayLen(HirArrayLen),
     /// `Namespace::name` — enum variant or associated constant.
     ScopedPath {
         namespace: TypeId,

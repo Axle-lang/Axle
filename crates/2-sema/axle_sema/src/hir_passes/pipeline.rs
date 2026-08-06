@@ -145,6 +145,11 @@ pub(crate) struct PipelineConfig {
     /// never asked (tests, LSP) — those fall back to the SIMD baseline,
     /// so a wider host never silently changes their emitted shapes.
     pub simd_capabilities: Option<axle_common::SimdCapabilities>,
+    /// Whether `const_fold` propagates a provably-unwritten `let` like a
+    /// declared `const`. On for codegen — the two spellings mean the same thing
+    /// and should compile to the same facts — and off for the editor, where an
+    /// identifier replaced by its literal is one hover can no longer resolve.
+    pub const_propagate_let: bool,
 }
 
 impl PipelineConfig {
@@ -154,6 +159,7 @@ impl PipelineConfig {
             transforms: TransformsToggle::for_opt_level(level),
             diagnostics: DiagnosticToggle::All,
             simd_capabilities: None,
+            const_propagate_let: true,
         }
     }
 
@@ -163,6 +169,7 @@ impl PipelineConfig {
             simd: self
                 .simd_capabilities
                 .unwrap_or_else(axle_common::SimdCapabilities::baseline),
+            const_propagate_let: self.const_propagate_let,
         }
     }
 
@@ -191,6 +198,11 @@ impl PipelineConfig {
         // LICM moves a `let` out of the loop body; the LSP span index
         // would lose the statement at its source position.
         cfg.transforms.licm = false;
+        // A `let` substituted for its literal is an identifier the span index no
+        // longer holds, so hover / go-to-definition on it would return nothing.
+        // A declared `const` keeps folding — that is long-standing behaviour and
+        // the user asked for a constant by name.
+        cfg.const_propagate_let = false;
         // CSE rewrites user expressions into synthesised temporaries —
         // same span-index hazard as dce / peephole.
         cfg.transforms.cse = false;

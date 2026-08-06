@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 42
+// Kill-tracking soundness tripwire — a *mutating call* between the guard and the
+// access. The guard `i < list.size()` holds when the `if` is entered, but
+// `list.clear()` then resets the length to 0 without reassigning the `list`
+// binding, so the snapshot bound is stale at the `get`. The access must NOT be
+// retargeted: `get(0)` on the now-empty list faults, the `?? 42` supplies 42.
+// If the guard were wrongly trusted past the shrinking call the retarget would
+// splice a raw `list.data[0]` read — an out-of-bounds / stale read that returns
+// the pre-clear element (5), never 42. The exact exit code is the tripwire.
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let list : ArrayList<i64> = new ArrayList<i64>();
+    list.add(5);
+    let i : i64 = 0;
+    if (i < (list.size() as i64)) {
+        list.clear();
+        let v : i64 = list.get(i as i32) ?? 42;
+        return v as i32;
+    }
+    return 99;
+}

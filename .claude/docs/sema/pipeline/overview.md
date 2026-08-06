@@ -100,14 +100,17 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    may_throw · tail_call · call_effects · purity           │
 │    termination · cold_fn · arena_usage · nofree · ctor_init│
 │    zero_init · loop_shape · alloc_routing · loop_arena_scope│
-│    loop_unroll · index_signedness · scalar_signedness      │
-│    div_guard · range · bounds_dom · bounds_redundancy      │
+│    loop_unroll · len_source · buf_count · index_signedness │
+│    scalar_signedness · div_guard · range · bounds_dom      │
+│    bounds_redundancy · template_body · realloc_idiom       │
+│    relational · accessor_shape · fault_lower               │
+│    positive_range · loop_invariant_divisor                 │
 │    main_signature · tail_expr · param_abi_attrs            │
 │    param_ref_attrs · load_abi_attrs                        │
 │    inline_decision · subclass_closure · trait_vtables      │
 │    thread_locality · trait_box_synth · trait_impl_closure  │
-│    template_body · loop_bounds_hoist · intrinsic_lowering  │
-│    address_taken                                            │
+│    rtti_layout · shared_weak_usage · loop_bounds_hoist     │
+│    intrinsic_lowering · address_taken · nonneg_params      │
 ├────────────────────────────────────────────────────────────┤
 │ 6. Debug invariants (assert_invariants, debug builds only) │
 │    program.assert_well_formed / assert_analyses_ran        │

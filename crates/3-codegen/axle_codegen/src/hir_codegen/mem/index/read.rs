@@ -8,7 +8,7 @@ use crate::error::CodegenError;
 use crate::hir_codegen::optimization::range_md;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_hir::{HirExpr, HirType};
+use axle_hir::HirType;
 use inkwell::values::BasicValueEnum;
 
 /// `arr[i]` — pick the GEP shape from `receiver.ty`.
@@ -25,21 +25,10 @@ use inkwell::values::BasicValueEnum;
 /// with the real-load path.
 pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    receiver: &HirExpr,
-    idx: &HirExpr,
-    idx_signedness: axle_hir::IndexSignedness,
-    check: axle_hir::BoundsCheckPolicy,
+    access: gep::IndexAccess<'_>,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let gep = gep::compute_index_gep(
-        cg,
-        receiver,
-        idx,
-        idx_signedness,
-        check,
-        labels::LL_ARR_TMP,
-        labels::LL_INDEX_GEP,
-    )?;
+    let gep = gep::compute_index_gep(cg, access, labels::LL_ARR_TMP, labels::LL_INDEX_GEP)?;
     if let Some(forwarded) = cg.cached_gep_value(gep) {
         return crate::hir_codegen::array_storage::narrow_to_hir(cg, forwarded, result_ty);
     }

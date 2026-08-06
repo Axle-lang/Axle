@@ -25,7 +25,7 @@ carries no `i64 -1`).
 
 ## Granularity
 
-**Function-scope** today: `start` is emitted right after the alloca in the
+**Function-scope**: `start` is emitted right after the alloca in the
 entry block; `end` is emitted only on the **clean-exit** chain
 (`emit_function_exit` → `Return` / `TailExpr`, `exit.rs`). Throw and
 `unreachable` paths **skip** the `end` marker: they are terminators LLVM

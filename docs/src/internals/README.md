@@ -51,6 +51,9 @@ programs sometimes optimise very differently.
 
 ## See also
 
+- [Optimisations](../optimisations/README.md) — the user-facing
+  map of what the compiler optimises, with the honest list of what
+  it can and cannot prove.
 - [Memory model](../memory/memory.md) — the user-facing tier
   rules that escape analysis enforces.
 - [`Shared<T>` reference counting](../memory/shared.md) — the

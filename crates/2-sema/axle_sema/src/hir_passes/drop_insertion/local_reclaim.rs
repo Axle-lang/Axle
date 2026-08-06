@@ -264,6 +264,7 @@ mod tests {
                 strategy: HirAllocStrategy::LibcMalloc,
                 runtime_check: MallocRuntimeCheck::None,
                 zero_data: false,
+                supersedes: None,
             }),
             arr_ty(),
         )

@@ -168,8 +168,8 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             out.push('*');
             write_expr(out, program, inner);
         }
-        HirExprKind::ArrayLen(inner) => {
-            write_expr(out, program, inner);
+        HirExprKind::ArrayLen(l) => {
+            write_expr(out, program, &l.receiver);
             out.push_str(".length");
         }
         HirExprKind::AddrOf(inner) => {
@@ -602,6 +602,7 @@ mod tests {
             idx: Box::new(expr(HirExprKind::IntLiteral(2))),
             idx_signedness: axle_hir::IndexSignedness::Signed,
             check: axle_hir::BoundsCheckPolicy::Checked,
+            len_source: axle_hir::HirLenSource::Unknown,
         };
         write_lvalue(&mut out, &prog(), &lv);
         assert_eq!(out, "local#1[2]");

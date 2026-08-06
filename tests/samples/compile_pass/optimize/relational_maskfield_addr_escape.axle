@@ -1,0 +1,50 @@
+// Soundness guard for the class-invariant address-escape drop. Structurally
+// this is `relational_maskfield_covered.axle` (the `mask == cap - 1`,
+// `buf.length == cap` invariant would elide `self.buf[x & self.mask]`), but the
+// class also exposes a `poison` method that takes the address of `self.mask`
+// and stores through it (`let p = &self.mask; *p = -1`). That is an opaque
+// mutation channel the assume-guarantee verifier cannot follow — its `&self.mask`
+// reads as a barrier the fixpoint re-injects the candidate across — so trusting
+// the `mask` invariant would elide an out-of-bounds `buf[h & mask]` read once
+// `mask` is `-1` (`h & -1 == h`, unbounded). `address_escaped_fields` must drop
+// every edge naming `mask`, keeping the probe's bounds check. Paired with
+// `relational_maskfield_covered.axle`, which has no escape and so still elides.
+class Ring {
+    buf : i64[];
+    cap : i64;
+    mask : i64;
+    constructor() {
+        self.cap = 16;
+        self.mask = 15;
+        self.buf = malloc<i64>(16);
+    }
+    fn regrow(mut self, newCap : i64) : void {
+        self.cap = newCap;
+        self.mask = newCap - 1;
+        self.buf = malloc<i64>(newCap);
+    }
+    fn poison(mut self) : void {
+        let p = &self.mask;
+        *p = 0 - 1;
+    }
+    fn probe(self, h : i64) : i64 {
+        let probed : i64 = 0;
+        let pos : i64 = h & self.mask;
+        while (probed < self.cap) {
+            let slot : i64 = pos & self.mask;
+            if (self.buf[slot] == h) { return slot; }
+            pos = pos + 1;
+            probed = probed + 1;
+        }
+        return 0 - 1;
+    }
+}
+// `poison` need only *exist* on the class for `address_escaped_fields` to drop
+// the `mask` invariant — the drop is a compile-time per-class decision — so
+// `main` keeps `mask` valid and runs cleanly while the check on `probe`'s masked
+// access stays in the emitted IR.
+fn main() : i32 {
+    let r : Ring = new Ring();
+    r.regrow(32);
+    return r.probe(3) as i32;
+}

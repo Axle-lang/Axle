@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 100
+// The write channel (S4): a bounded write `h.set(i, v)` — throws on an
+// out-of-range index, else stores into `self.data[i]` — is retargeted to the
+// raw unchecked store when the same interprocedural proof discharges
+// `0 <= i < h.size()`. The caller guards `if (n <= v.size()) fill(v, n)`, so the
+// entry-fact `n <= h.size()` holds; `fill`'s local `i < n` composes to
+// `i < h.size()`, discharging the set — its bounds check, throw, and exception
+// poll all fold away.
+class Vec {
+    data : i64[];
+    len  : i64;
+    cap  : i64;
+    constructor() {
+        self.cap = 8;
+        self.len = 0;
+        self.data = malloc<i64>(8);
+    }
+    fn size(self) : i32 {
+        return self.len as i32;
+    }
+    fn add(mut self, v : i64) : void {
+        if (self.len >= self.cap) {
+            return;
+        }
+        self.data[self.len] = v;
+        self.len = self.len + 1;
+    }
+    fn set(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
+        if (i < 0 || (i as i64) >= self.len) {
+            throw IndexOutOfBoundsException("Vec.set: out of bounds");
+        }
+        self.data[i as i64] = v;
+    }
+    fn get(self, i : i32) : i64 | null {
+        if (i < 0 || (i as i64) >= self.len) {
+            return null;
+        }
+        return self.data[i as i64];
+    }
+}
+
+fn fill(h : Vec, n : i32) : void ! IndexOutOfBoundsException {
+    let i : i32 = 0;
+    while (i < n) {
+        h.set(i, (i as i64) + 100);
+        i = i + 1;
+    }
+}
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let v : Vec = new Vec();
+    v.add(1);
+    v.add(2);
+    v.add(3);
+    let n : i32 = 2;
+    if (n <= v.size()) {
+        fill(v, n);
+    }
+    return (v.get(0) ?? 0) as i32;
+}
