@@ -25,7 +25,6 @@ THRESHOLD=450
 # short and justified — every entry is technical debt deferred.
 ORGANIC_ALLOWLIST=(
     'crates/0-base/axle_common/src/abi.rs'           # ABI constants table
-    'crates/2-sema/axle_sema/src/hir_analyses/relational/cfg.rs'  # constraint-CFG builder — build + per-node payload recording (incl. interprocedural ContainerSize) are one walk, no natural split
     'crates/3-codegen/axle_codegen/src/labels.rs'       # LL_* string constants
     'crates/4-runtime/axle_runtime/src/mem/arena.rs'    # allocator impl
     'crates/5-stdlib/axle_stdlib/build.rs'             # build pipeline
