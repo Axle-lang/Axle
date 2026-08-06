@@ -98,7 +98,7 @@ fn is_final_binary(program: &HirProgram) -> bool {
     program
         .functions
         .iter()
-        .any(|f| f.name == axle_common::abi::fn_name::MAIN && !f.is_native)
+        .any(|f| f.is_program_entry() && !f.is_native)
 }
 
 /// For each stampable free function, the seed interval of each integer
@@ -146,7 +146,7 @@ fn is_stampable(program: &HirProgram, f: &HirFunction) -> bool {
         && f.type_params.is_empty()
         && !f.carried_body
         && !f.is_template_body
-        && f.name != axle_common::abi::fn_name::MAIN
+        && !f.is_program_entry()
         && !program.address_taken.contains(&f.id)
 }
 

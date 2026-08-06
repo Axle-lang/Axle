@@ -36,7 +36,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::widen_value_to_i64;
 use crate::hir_codegen::optimization::lifetime;
 use crate::hir_codegen::ProgramCodegen;
-use axle_common::abi::{fn_name, symbol};
+use axle_common::abi::symbol;
 use axle_hir::HirType;
 use inkwell::values::BasicValueEnum;
 
@@ -178,7 +178,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .bindings
             .current_fn_id
             .and_then(|fid| self.hir.functions.get(fid.0 as usize))
-            .map(|f| f.name == fn_name::MAIN)
+            .map(|f| f.is_program_entry())
             .unwrap_or(false)
     }
 

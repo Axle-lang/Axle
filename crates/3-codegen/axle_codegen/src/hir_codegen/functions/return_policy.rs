@@ -8,7 +8,6 @@
 use crate::error::CodegenError;
 use crate::hir_codegen::exit::ExitReason;
 use crate::hir_codegen::ProgramCodegen;
-use axle_common::abi::fn_name;
 use axle_hir::{HirFunction, HirType};
 use std::borrow::Cow;
 
@@ -22,7 +21,7 @@ use std::borrow::Cow;
 /// **calls** the canonical promoter; it does not re-implement it.
 pub(in crate::hir_codegen) fn effective_return_type(f: &HirFunction) -> Cow<'_, HirType> {
     let needs_fallback = matches!(f.effective_return_type, HirType::Unit)
-        && (!matches!(f.return_type, HirType::Unit) || f.name == fn_name::MAIN);
+        && (!matches!(f.return_type, HirType::Unit) || f.is_program_entry());
     if needs_fallback {
         // Test fixtures bypass `main_signature::run`; recompute the
         // promoted type from the signature fields alone (no whole-function
@@ -59,7 +58,7 @@ pub(super) fn emit_default_return<'ctx, 'hir>(
     // by comparing the two — no need to re-check `f.name == "main"`
     // separately past that gate.
     let main_promoted = matches!(f.return_type, HirType::Unit)
-        && f.name == fn_name::MAIN
+        && f.is_program_entry()
         && f.effective_return_type != f.return_type;
     if matches!(effective_ret, HirType::Unit) || main_promoted {
         return cg.emit_function_exit(ExitReason::Return { value: None });

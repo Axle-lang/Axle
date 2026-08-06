@@ -39,10 +39,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
             .type_mapper
             .function_type(&effective_return, &param_types)?
     };
-    let linkage = if cg.opts.internal_linkage_default
-        && !f.is_native
-        && f.name != axle_common::abi::fn_name::MAIN
-    {
+    let linkage = if cg.opts.internal_linkage_default && !f.is_native && !f.is_program_entry() {
         Some(inkwell::module::Linkage::Internal)
     } else {
         None

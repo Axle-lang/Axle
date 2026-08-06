@@ -602,13 +602,31 @@ impl HirFunction {
     pub fn promoted_effective_return_type(&self) -> HirType {
         if self.async_frame.is_some() {
             HirType::I64
-        } else if self.name == axle_common::abi::fn_name::MAIN
-            && matches!(self.return_type, HirType::Unit)
-        {
+        } else if self.is_program_entry() && matches!(self.return_type, HirType::Unit) {
             HirType::I32
         } else {
             self.return_type.clone()
         }
+    }
+
+    /// `true` for the program's entry point.
+    ///
+    /// The single place the entry-point naming convention is read. It was
+    /// `f.name == fn_name::MAIN` at five sites across sema and codegen —
+    /// deciding the return-type promotion, the SIMD / class-registry /
+    /// hash-seed prologues, the non-negative-parameter gate and the exit
+    /// policy — with no single point of truth anywhere in the pipeline. A
+    /// change to the convention had to be found at every comparison rather
+    /// than made once, and a site that was missed would simply stop
+    /// recognising the entry point, quietly.
+    ///
+    /// A method rather than a stamped field on purpose: cold paths (a codegen
+    /// test fixture that bypassed sema) ask this before any analysis has run,
+    /// and a field would answer `false` there — which is exactly how
+    /// `promoted_effective_return_type` came to be callable without sema in
+    /// the first place.
+    pub fn is_program_entry(&self) -> bool {
+        self.name == axle_common::abi::fn_name::MAIN
     }
 }
 

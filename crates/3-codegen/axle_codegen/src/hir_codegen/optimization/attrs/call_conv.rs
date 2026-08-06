@@ -27,7 +27,7 @@
 
 use crate::hir_codegen::ProgramCodegen;
 use axle_codegen_kernel::{set_call_conv, set_call_site_conv};
-use axle_common::abi::{fn_name, LLVM_CALLCONV_FAST};
+use axle_common::abi::LLVM_CALLCONV_FAST;
 use axle_hir::{FunctionId, HirFunction, HirFunctionKind};
 use inkwell::values::{CallSiteValue, FunctionValue};
 
@@ -42,7 +42,7 @@ pub(in crate::hir_codegen) fn is_fastcc_eligible(
 ) -> bool {
     cg.opts.internal_linkage_default
         && !f.is_native
-        && f.name != fn_name::MAIN
+        && !f.is_program_entry()
         && matches!(f.kind, HirFunctionKind::Free)
         && !cg.hir.address_taken.contains(&f.id)
 }
