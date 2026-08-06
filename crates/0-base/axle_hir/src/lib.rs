@@ -30,7 +30,7 @@
 //!   `HirField`, `HirTypeDef`, `HirTraitMethod`,
 //!   `HirEnumVariant`.
 //! - [`analysis`] — result shapes for the sema analyses
-//!   (`PurityInfo`, `TerminationInfo`, `LoopShapeInfo`, `MemoryEffect`)
+//!   (`PurityInfo`, `TerminationInfo`, `MemoryEffect`)
 //!   that `HirProgram` carries on typed fields.
 //! - [`naming`] — HIR-internal name conventions (ctor/dtor keys,
 //!   async-frame and temp labels) shared across the sema/codegen
@@ -61,6 +61,7 @@ pub mod ops;
 pub mod pattern;
 pub mod program;
 pub mod query;
+pub mod stamp;
 pub mod stdlib_metadata;
 pub mod stmt;
 pub mod tables;
@@ -106,6 +107,7 @@ pub use query::{
     collect_binding_writes, collect_local_reads, collect_local_writes, record_binding_write,
     value_escapes_block,
 };
+pub use stamp::{PassId, Reason, Stamped};
 pub use stdlib_metadata::Visibility;
 pub use stmt::{
     ArrayBulkMode, ArrayElementCleanup, ColdArm, FillByte, HirArrayCopyStmt, HirArrayFillStmt,
