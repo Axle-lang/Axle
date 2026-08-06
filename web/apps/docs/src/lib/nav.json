@@ -43,6 +43,21 @@
         "indent": false
       },
       {
+        "label": "Enums",
+        "href": "/language/enums",
+        "indent": false
+      },
+      {
+        "label": "Pattern matching",
+        "href": "/language/pattern-matching",
+        "indent": false
+      },
+      {
+        "label": "Generics and traits",
+        "href": "/language/generics-and-traits",
+        "indent": false
+      },
+      {
         "label": "Conventions",
         "href": "/language/conventions",
         "indent": false
@@ -90,6 +105,41 @@
       {
         "label": "SIMD CPU dispatch",
         "href": "/vectorisation/simd-cpu-dispatch",
+        "indent": false
+      }
+    ]
+  },
+  {
+    "title": "Optimisations",
+    "items": [
+      {
+        "label": "Overview",
+        "href": "/optimisations/README",
+        "indent": false
+      },
+      {
+        "label": "Memory placement",
+        "href": "/optimisations/memory-placement",
+        "indent": false
+      },
+      {
+        "label": "Bounds-check elimination",
+        "href": "/optimisations/bounds-checks",
+        "indent": false
+      },
+      {
+        "label": "Arithmetic strength reduction",
+        "href": "/optimisations/arithmetic",
+        "indent": false
+      },
+      {
+        "label": "Inlining, tail calls, and whole-program merge",
+        "href": "/optimisations/inlining-and-lto",
+        "indent": false
+      },
+      {
+        "label": "What the compiler tells LLVM",
+        "href": "/optimisations/llvm-attributes",
         "indent": false
       }
     ]
@@ -200,6 +250,11 @@
       {
         "label": "Inlining and tail calls",
         "href": "/internals/inlining-and-tail-calls",
+        "indent": false
+      },
+      {
+        "label": "Runtime and stdlib inlining",
+        "href": "/internals/runtime-inlining",
         "indent": false
       }
     ]

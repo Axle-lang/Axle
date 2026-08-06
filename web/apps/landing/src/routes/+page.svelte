@@ -20,7 +20,7 @@
   } from '@axle-lang/ui';
   import Shell from '$lib/components/Shell.svelte';
   import { K } from '$lib/messages.js';
-  import { route, version as siteVersion } from '$lib/site.js';
+  import { docsOrigin, route, version as siteVersion } from '$lib/site.js';
   import { t } from 'svelte-i18n';
 
   let { data } = $props();
@@ -92,6 +92,43 @@
 
   <!-- SIDE BY SIDE (interactive — stays a component, fed by data) -->
   <ComparisonPanel scenarios={data.scenarios} />
+
+  <!-- INSIDE THE OPTIMISER — sets up the benchmarks below by saying what the
+       compiler actually proves, and just as plainly where it refuses to. -->
+  <Section bordered>
+    <!-- The heading is hand-rolled rather than <SectionHeading>: that component
+         renders `title` as text, and this one carries an accent span. Same
+         markup and classes as the "Why Axle" heading above. -->
+    <div class="max-w-[700px]">
+      <Eyebrow>{L.optimiser.eyebrow}</Eyebrow>
+      <h2 class="text-[clamp(27px,3.6vw,40px)] font-semibold tracking-[-0.02em] mt-3 leading-[1.1]">
+        {@html L.optimiser.title}
+      </h2>
+      <p class="mt-4 text-[16px] leading-relaxed text-muted">{@html L.optimiser.lead}</p>
+    </div>
+
+    <div
+      class="mt-10 grid gap-px bg-line rounded-2xl overflow-hidden border border-line sm:grid-cols-3"
+    >
+      {#each L.optimiser.points as p}
+        <div class="bg-surface p-6">
+          <h3 class="text-[15px] font-semibold tracking-[-0.01em]">{p.title}</h3>
+          <p class="mt-2 text-[14px] leading-[1.65] text-muted">{@html p.body}</p>
+        </div>
+      {/each}
+    </div>
+
+    <p class="mt-6 max-w-[680px] text-[13px] leading-[1.7] text-faint">
+      {@html L.optimiser.note}
+    </p>
+
+    <div class="mt-6">
+      <Button href={`${docsOrigin}/optimisations/bounds-checks`} variant="secondary">
+        {L.optimiser.cta}
+        <Icon name="arrow" stroke={2} />
+      </Button>
+    </div>
+  </Section>
 
   <!-- BENCHMARKS -->
   <Section bordered>

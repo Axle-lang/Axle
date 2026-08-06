@@ -178,6 +178,61 @@ annotation, and nothing special about it being in the standard
 library. A hand-rolled `RingBuffer` or `Matrix` with the same shape
 drops the same checks.
 
+## One proof, three costs
+
+The check itself is often the smallest thing an elision removes.
+Look again at what a container accessor costs:
+
+```axle
+total = total + (h.get(i) ?? 0);
+```
+
+`get` returns `null` when the index is out of range, so the callee
+builds a nullable box to carry "no value" and the caller unwraps it
+with `?? 0`. A `set` that throws instead pays an exception poll
+after the call. And the accessor still runs its own bounds check
+inside.
+
+All of that machinery hangs off **one branch** — the fault guard
+`if (index < 0 || index >= self.len)`. Prove that guard false at the
+call site and the whole branch is dead, so the box, the unwrapping,
+the throwing status, the poll and the internal trap disappear
+*together*. "Elide null", "elide exception" and "elide bounds" are
+not three optimisations; they are one proof consumed once.
+
+Nothing about this is specific to the standard library's
+containers. The rule is that a fault lives on a branch guarded by a
+relation — so a `Matrix.at(r, c)` that returns `null` when
+`r >= self.rows`, or a `RingBuffer.peek()` that returns `null` when
+`self.count == 0`, is treated identically. The compiler never asks
+what the type is called.
+
+## What it looks like on a real program
+
+Take a Dijkstra shortest-path implementation — a binary heap, a
+CSR adjacency structure, an `ArrayList` of distances, the usual
+shape. Compiled unoptimised, the relational proofs remove **40
+nullable boxes and 13 exception polls** from that one file: every
+one of them a `?? 0` unwrap or a post-call exception check that the
+program was paying for an out-of-range case the caller had already
+ruled out.
+
+The bounds traps that remain in it are instructive, because they
+are the honest ones. `dist[node]` where `node` was read out of the
+frontier array cannot be proven — nothing states the range of a
+value that came out of an `i32[]`. The CSR walk needs a fact about
+the *contents* of the offsets array. Those checks stay, and should.
+
+**What it costs to compile.** The expensive whole-program stage only
+runs where a function offers it something to prove. On that same
+program it takes the analysis from 3.7 ms to 38.5 ms, and the whole
+compile from 0.11 s to 0.14 s. A program that proposes nothing to
+prove pays nothing measurable.
+
+The point is not a headline ratio. It is that the elisions are the
+ones you could have argued for yourself, and the checks that remain
+are the ones you could not.
+
 ## Where it stops — honestly
 
 Some bounds a local, per-function-and-summary analysis cannot
