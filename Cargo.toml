@@ -256,3 +256,8 @@ redundant_clone = "deny"
 
 [workspace.lints.rust]
 unreachable_patterns = "deny"
+# A `#[must_use]` in a kernel is a structural guard, not advice: `PhiSeal`
+# refuses a zero-incoming φ *when sealed*, so the attribute is the only thing
+# standing between "dropped unsealed" and invalid IR that reaches the object
+# file. Denied rather than warned so that guard cannot be lost in build output.
+unused_must_use = "deny"

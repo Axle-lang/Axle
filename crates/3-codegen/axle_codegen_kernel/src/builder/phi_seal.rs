@@ -9,8 +9,15 @@
 //!
 //! `PhiSeal` makes it structural: [`PhiSeal::seal`] consumes the state and
 //! refuses a zero-incoming φ with [`IrError::Shape`], so a caller cannot
-//! extract the joined value without either sealing (checked) or leaving the
-//! binding visibly unused. Names only inkwell types (R-09).
+//! extract the joined value without sealing it. Names only inkwell types (R-09).
+//!
+//! "Cannot" is load-bearing and needs the `#[must_use]` below to be true. The
+//! consuming signature alone leaves one hole: `cg.ir().phi_seal(ty, name)?;` as
+//! a statement builds the φ, drops the state unsealed, and compiles — emitting
+//! the zero-incoming φ this type exists to refuse, with nothing but a
+//! downstream `module.verify()` between it and the object file. `#[must_use]`
+//! is what closes it, and `unused_must_use` is denied workspace-wide so the
+//! hole is a build failure rather than a warning in a wall of output.
 
 use inkwell::basic_block::BasicBlock;
 use inkwell::types::BasicTypeEnum;
@@ -21,6 +28,11 @@ use super::{IrError, IrResult};
 /// A φ node under construction: [`add_incoming`](Self::add_incoming) the
 /// predecessor edges, then [`seal`](Self::seal) to read the joined value
 /// (checked non-empty and type-consistent).
+///
+/// `#[must_use]`: dropping this without sealing leaves a zero-incoming φ in the
+/// emitted IR — the exact shape [`seal`](Self::seal) rejects. The attribute is
+/// what makes the module doc's "cannot" hold.
+#[must_use = "a PhiSeal dropped without `seal()` leaves a zero-incoming φ in the emitted IR"]
 pub struct PhiSeal<'ctx> {
     phi: PhiValue<'ctx>,
     ty: BasicTypeEnum<'ctx>,
