@@ -350,6 +350,15 @@ mod tests {
         // to `StackAlloca` when headerless MUST take the libc-heap-with-header
         // tier, never the stack (the buffer has to outlive the frame and its
         // `FreeArray` releases it via `libc::free`).
+        //
+        // A second pass rests on this one, in a way its own tests cannot see:
+        // `hir_analyses::len_source` downgrades a *re-bound* buffer local from
+        // its stale compile-time count to `HirLenSource::Header`, so codegen's
+        // guard reads the element count from the `[capacity | length]` prefix at
+        // `ptr - 8`. That is truthful only because a re-bindable array slot is
+        // a dynamic `T[]` slot, hence `headered`, hence routed here. Were the
+        // stack tier reachable for this shape, the guard would read a frame slot
+        // as a length and compare the index against whatever it held.
         let strat = decide_array_repeat(&int_lit(0), &int_lit(8), false, true);
         assert_eq!(strat, HirAllocStrategy::LibcMalloc);
     }

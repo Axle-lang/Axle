@@ -1,0 +1,42 @@
+// A re-bound buffer declared from `T[N](v)` — the shape whose length source is
+// downgraded to the runtime header, and whose soundness rests on a premise
+// stated in another pass.
+//
+// `HirLocal::static_buf_count` is stamped for an `ArrayRepeat` initialiser just
+// as it is for a `malloc<T>(N)` one, so a re-bound local declared this way has
+// its length source downgraded from `Const(N)` to `Header` — the guard loads the
+// element count from the `[capacity | length]` prefix at `ptr - 8`.
+//
+// That downgrade is only truthful because such a buffer HAS a header. It does,
+// but not for any reason `len_source` can see: `alloc_routing::decide_array_repeat`
+// routes a `headered` array-repeat to the libc heap and never to `StackAlloca`
+// (pinned by `test_decide_array_repeat_headered_forces_libc_malloc_not_stack`).
+// Were the stack tier reachable here, the guard would read eight bytes below an
+// alloca — a frame slot, not a length — and compare the index against whatever
+// the frame happened to hold.
+//
+// This sample is the end-to-end half of that pair. Every index below is in range
+// for the buffer live at that point, and the indices are opaque (read back from
+// the heap) so no range proof elides the guard: a guard reading a wrong length
+// aborts, and a correct compiler returns 42.
+// EXPECTED_EXIT: 42
+
+fn rebound_repeat(n : i64) : i32 {
+    let a : i32[] = i32[8](0);
+    // In range for the 8-element buffer `a` holds here.
+    a[n] = 7;
+    let first : i32 = a[n];
+
+    // Re-bound to a smaller buffer: from here the stale count of 8 would be a
+    // length no overrun could trip.
+    a = malloc<i32>(4);
+    a[0] = 35;
+    return first + a[0];
+}
+
+fn main() : i32 {
+    // An opaque index the front end cannot fold to a literal.
+    let cell : i64[] = malloc<i64>(1);
+    cell[0] = 5;
+    return rebound_repeat(cell[0]);
+}

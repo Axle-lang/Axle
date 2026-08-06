@@ -26,12 +26,32 @@
 //! exists to avoid. Such a buffer types as `HeapOwned<T>`, not `T[]`, so its
 //! receiver carries no `Array` marker and the lowering stamp is `Unknown` —
 //! with the count gone there would be **no length at all**, and an access that
-//! emits no guard is worse than one guarded against a stale bound. A
-//! `malloc<T>(n)` buffer always carries its `[capacity | length]` header, so a
+//! emits no guard is worse than one guarded against a stale bound. So a
 //! re-bound one is downgraded to [`HirLenSource::Header`]: the true runtime
 //! length, paid for with a load. Codegen then reads one enum instead of
 //! re-deriving a four-way choice from `receiver.ty` plus a locals lookup — the
 //! shape decision moves to sema, where it belongs (CONV-001).
+//!
+//! # The premise the downgrade rests on, and where it is kept
+//!
+//! `Header` is a claim that the buffer *has* one, and this pass cannot check it:
+//! it sees a `LocalId` and a count, not an allocation tier. The claim holds
+//! because of a rule in another pass. `static_buf_count` is stamped for two
+//! initialiser shapes — `malloc<T>(N)`, which always carries the header, and
+//! `T[N](v)`, which does not always. An `ArrayRepeat` initialising a **dynamic
+//! `T[]` slot** is marked `headered`, and `alloc_routing::decide_array_repeat`
+//! routes every `headered` repeat to the libc heap and never to `StackAlloca`.
+//! A slot that can be re-bound at all is a dynamic one, so every local this pass
+//! downgrades is header-carrying.
+//!
+//! The dependency is worth stating because of how it would fail. Nothing here
+//! would change if the stack tier became reachable for a re-bindable repeat;
+//! the stamp would stay `Header` and codegen would read eight bytes below an
+//! alloca — a frame slot — as the element count, and compare the index against
+//! whatever it held. `test_decide_array_repeat_headered_forces_libc_malloc_not_stack`
+//! is the mechanical guard, and
+//! `tests/samples/compile_pass/optimize/rebound_repeat_buffer_reads_its_header.axle`
+//! runs the shape end to end.
 //!
 //! # Entry / exit invariants
 //!
