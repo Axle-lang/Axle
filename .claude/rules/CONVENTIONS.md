@@ -68,10 +68,9 @@ emission shape.
 **Enforcement**: watchdog `tools/watchdogs/check_no_kind_match_outside_dispatcher.sh`.
 Whitelist: `expr/dispatcher.rs`, `stmt/dispatcher.rs`,
 `assignment/mod.rs`, `concurrency/spawn.rs`, `mem/index/gep.rs`,
-`mem/index/receiver.rs`, `loops/range/compare.rs`, `expr/args.rs` (the last
-is an
-addressing unpacker:
-it resolves the backing-storage pointer of a static array argument).
+`mem/index/receiver.rs`, `loops/range/compare.rs`, `expr/args.rs` (the last is
+an addressing unpacker: it resolves the backing-storage pointer of a static
+array argument).
 
 ### CONV-003 — Dispatchers are exhaustive (no premature `_` arm)
 **Rule**: the `HirExprKind` / `HirStmtKind` dispatchers carry no
