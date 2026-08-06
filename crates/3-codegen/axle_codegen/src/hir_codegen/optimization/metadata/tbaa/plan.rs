@@ -6,9 +6,10 @@
 //! (field types + `TargetData` offsets), never an HIR expression shape,
 //! so the offsets it stamps are the same ones the field GEPs use.
 
-use super::class::{field_leaf, FieldDesc, TbaaLeafKey};
+use super::class::FieldDesc;
 use super::tree::FieldTbaaPlan;
 use crate::hir_codegen::ProgramCodegen;
+use axle_hir::AliasClass;
 use axle_hir::{HirTypeDef, TypeId};
 use inkwell::types::StructType;
 
@@ -77,10 +78,10 @@ fn physical_field_descs(
         let is_trailing = trailing_tag && phys == n - 1;
         let leaf = if is_header || is_trailing {
             // The hidden `__type_id` RTTI tag is a real `i32` slot.
-            TbaaLeafKey::I32
+            AliasClass::I32
         } else {
             let logical = (phys - header_slots) as usize;
-            field_leaf(&user_fields.get(logical)?.ty)?
+            user_fields.get(logical)?.ty.single_slot_alias_class()?
         };
         descs.push(FieldDesc { leaf, offset });
     }

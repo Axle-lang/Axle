@@ -25,11 +25,14 @@
 //! - [`peel`]: wrapper-peeling helpers (`peel_pointer`, `peel_array`,
 //!   `peel_indexable`, `peel_to_addressable_root`).
 
+mod alias;
 mod classify;
 mod dimension;
 mod peel;
 mod tier;
 
+pub use alias::AliasClass;
+pub use classify::EnumPayloadDrop;
 pub use dimension::{MONO_DIM_F64, MONO_DIM_I32, MONO_DIM_I64, MONO_DIM_STRING};
 pub use tier::Tier;
 

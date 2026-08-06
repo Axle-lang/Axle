@@ -45,7 +45,8 @@
 //! ## Soundness invariants (a wrong tree miscompiles silently)
 //!
 //! A struct node is built **only** when every one of its physical fields
-//! maps to a single known scalar/pointer slot (`field_leaf`) *and* the
+//! maps to a single known scalar/pointer slot
+//! (`HirType::single_slot_alias_class`) *and* the
 //! LLVM slot count matches the expected `header + fields (+ trailing
 //! tag)` layout — the field offsets come from codegen's authoritative
 //! `TargetData`, the same oracle the GEPs use, so a field tag can never

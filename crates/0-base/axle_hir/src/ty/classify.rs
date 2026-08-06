@@ -12,6 +12,35 @@
 
 use super::HirType;
 use crate::expr::ScalarSignedness;
+use crate::ids::TypeId;
+
+/// How one payload field of a payload-bearing enum is released at scope exit.
+///
+/// The answer to *both* halves of the teardown question — whether the field
+/// owns anything, and by which of the five mechanisms it is released — so the
+/// two cannot be answered separately and disagree. Produced solely by
+/// [`HirType::enum_payload_drop`]; read by the enum-declaration gate, the
+/// `drop_insertion` collector, and codegen's `DropEnumPayload` lowering.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EnumPayloadDrop {
+    /// Owns nothing: a scalar, a borrow, an inline `T[N]`, a boxed non-class
+    /// `HeapOwned`. The variant falls through the teardown `switch`.
+    None,
+    /// A `string` — free its buffer with `axle_string_free`.
+    StringFree,
+    /// An owning object pointer `HeapOwned<User>` — run the class destructor
+    /// (when it has one), then free the allocation. Carries the class so the
+    /// emit site resolves the destructor without re-peeling the type.
+    Object(TypeId),
+    /// A `Shared<T>` — a strong `RefcountDec` (destructor then
+    /// `axle_shared_free` on the last drop).
+    SharedDec,
+    /// A `Weak<T>` — a null-safe `axle_weak_decrement`.
+    WeakDec,
+    /// A dynamic `T[]` — the per-element cleanup walk, then the tier-correct
+    /// buffer free.
+    DynArray,
+}
 
 impl HirType {
     /// The scalar-integer signedness the instruction selection must use
@@ -225,28 +254,66 @@ impl HirType {
     /// predicate, so the three sites can never disagree on which payload
     /// fields carry a resource (a disagreement would leak or double-free).
     ///
-    /// Enumerated (no wildcard) so a future pointer variant must be
-    /// classified here explicitly before it can slip into a payload.
+    /// Derived from [`enum_payload_drop`](Self::enum_payload_drop) rather than
+    /// matching on its own: *which* fields own a resource and *how each is
+    /// released* are the same question asked twice, and answering it twice
+    /// invites the two answers to drift.
     pub fn enum_payload_owns_resource(&self) -> bool {
+        !matches!(self.enum_payload_drop(), EnumPayloadDrop::None)
+    }
+
+    /// How a payload field of this type is released by the enum's tag-keyed
+    /// `DropEnumPayload` at scope exit — the teardown *shape*, not merely
+    /// whether one is needed.
+    ///
+    /// # Why this returns a shape and not a bool
+    ///
+    /// Codegen needs the shape (free a string? run a dtor? decrement a
+    /// refcount? walk an array?) and every other consumer needs only
+    /// "does it own anything". Those were two functions: this classification,
+    /// and a `field_drop` in `axle_codegen` that re-derived the same partition
+    /// with its own `if matches!` chain and a **`debug_assert!`** reminding a
+    /// future reader to keep them in step. A release build asserts nothing, so
+    /// a variant classified as owning here but unmatched there produced a
+    /// `DropEnumPayload` that freed nothing — a silent leak, in the one
+    /// direction no test notices.
+    ///
+    /// One function returning the shape makes the disagreement unrepresentable:
+    /// the predicate above is now a projection of this answer, so a new arm
+    /// necessarily reaches both consumers.
+    ///
+    /// Enumerated with no wildcard, so a future pointer variant must be
+    /// classified here explicitly before it can slip into a payload.
+    pub fn enum_payload_drop(&self) -> EnumPayloadDrop {
         match self {
-            HirType::String => true,
+            HirType::String => EnumPayloadDrop::StringFree,
             // An owning object pointer carries a heap allocation (and a
             // possible destructor); a boxed non-class `HeapOwned` is not a
             // representable payload, so only `HeapOwned<User>` qualifies.
-            HirType::HeapOwned(inner) => matches!(inner.as_ref(), HirType::User(_)),
+            HirType::HeapOwned(inner) => {
+                if let HirType::User(id) = inner.as_ref() {
+                    EnumPayloadDrop::Object(*id)
+                } else {
+                    EnumPayloadDrop::None
+                }
+            }
             // A `Shared<T>` / `Weak<T>` payload owns a reference-count edge the
             // enum's `DropEnumPayload` releases — a strong `RefcountDec`
             // (dtor-then-`axle_shared_free` on the last drop) or a `WeakDec`.
             // The matching construct-time strong inc is raised by
             // `hir_passes::refcount_balance` at the `EnumCtor` site; the source
             // keeps its own scope-exit dec (co-own, not a move).
-            HirType::HeapShared(_) | HirType::HeapWeak(_) => true,
+            HirType::HeapShared(_) => EnumPayloadDrop::SharedDec,
+            HirType::HeapWeak(_) => EnumPayloadDrop::WeakDec,
             // A dynamic `T[]` payload owns its heap buffer (and, for an owning
             // element type, its per-slot resources); the enum's
             // `DropEnumPayload` walks and frees it from the raw union pointer
             // via `lower_free_array_ptr`. A static `T[N]` is inline (no
             // allocation) and owns nothing here.
-            HirType::Array { size, .. } => matches!(size, crate::ty::ArraySize::Dynamic),
+            HirType::Array { size, .. } => match size {
+                crate::ty::ArraySize::Dynamic => EnumPayloadDrop::DynArray,
+                crate::ty::ArraySize::Static(_) => EnumPayloadDrop::None,
+            },
             HirType::I8
             | HirType::I16
             | HirType::I32
@@ -268,7 +335,7 @@ impl HirType {
             | HirType::Vec { .. }
             | HirType::User(_)
             | HirType::TypeParam(_)
-            | HirType::Error => false,
+            | HirType::Error => EnumPayloadDrop::None,
         }
     }
 
@@ -769,6 +836,56 @@ mod tests {
     /// an owning object `HeapOwned<User>`, a `Shared<T>` / `Weak<T>` reference,
     /// and a dynamic `T[]` buffer — and `false` for scalars (own nothing), a
     /// static `T[N]` (inline), and a boxed non-class `HeapOwned`.
+    #[test]
+    fn enum_payload_drop_names_the_release_mechanism_for_each_owning_shape() {
+        // The half a bare predicate cannot express, and the half codegen used to
+        // re-derive: *which* teardown each owning payload gets. A wrong shape
+        // here is a wrong free — a leak, a double-free, or a dtor that never
+        // runs — so each is pinned rather than only "owns something".
+        let class = crate::ids::TypeId::new(3);
+        assert_eq!(
+            HirType::String.enum_payload_drop(),
+            EnumPayloadDrop::StringFree
+        );
+        assert_eq!(
+            HirType::HeapOwned(Box::new(HirType::User(class))).enum_payload_drop(),
+            EnumPayloadDrop::Object(class),
+            "the class travels with the shape so the emit site resolves the dtor without re-peeling"
+        );
+        assert_eq!(
+            HirType::HeapShared(Box::new(HirType::User(class))).enum_payload_drop(),
+            EnumPayloadDrop::SharedDec
+        );
+        assert_eq!(
+            HirType::HeapWeak(Box::new(HirType::User(class))).enum_payload_drop(),
+            EnumPayloadDrop::WeakDec,
+            "a weak payload releases the weak count only — never a strong dtor/free"
+        );
+        assert_eq!(
+            HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: ArraySize::Dynamic,
+            }
+            .enum_payload_drop(),
+            EnumPayloadDrop::DynArray
+        );
+        // A boxed non-class `HeapOwned` is not a representable object payload:
+        // it must classify as owning *nothing*, not as an `Object` with no class.
+        assert_eq!(
+            HirType::HeapOwned(Box::new(HirType::I32)).enum_payload_drop(),
+            EnumPayloadDrop::None
+        );
+        assert_eq!(
+            HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: ArraySize::Static(4),
+            }
+            .enum_payload_drop(),
+            EnumPayloadDrop::None,
+            "a static T[N] is inline — no allocation to release"
+        );
+    }
+
     #[test]
     fn enum_payload_owns_resource_string_object_shared_weak_and_dynamic_array() {
         let owned_obj = HirType::HeapOwned(Box::new(HirType::User(crate::ids::TypeId::new(3))));

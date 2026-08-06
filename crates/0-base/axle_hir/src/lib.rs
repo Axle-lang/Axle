@@ -115,7 +115,7 @@ pub use stmt::{
     HirTripCount, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl, HirWhileStmt,
     LoopUnrollDirective, NestedItemRef, StringElemOwnership,
 };
-pub use ty::{ArraySize, FunctionSig, HirType};
+pub use ty::{AliasClass, ArraySize, EnumPayloadDrop, FunctionSig, HirType};
 
 pub use axle_common::VectorizeHint;
 // Re-exported so `axle_codegen` (which reads `HirProgram::nonneg_values`)
