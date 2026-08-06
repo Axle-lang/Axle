@@ -16,11 +16,7 @@ notes:
 
 ```axle
 fn toInt(s : string) : i32 {
-    try {
-        return I32::parse(s);
-    } catch e : ParseException {
-        return 0;
-    }
+    return I32::parse(s) catch _ { 0; };
 }
 ```
 

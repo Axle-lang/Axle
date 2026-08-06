@@ -15,10 +15,13 @@ notes:
 ---
 
 ```axle
+use std::collections::arraylist::ArrayList;
+use std::collections::hashmap::HashMap;
+
 fn count(words : ArrayList<string>) : HashMap<string, i32> {
-    let counts : HashMap<string, i32> = new HashMap<string, i32>();
+    let counts = new HashMap<string, i32>();
     for (i of 0..words.size()) {
-        let w : string | null = words.get(i);
+        let w = words.get(i);
         if (w != null) {
             counts.put(w, counts.getOrDefault(w, 0) + 1);
         }
