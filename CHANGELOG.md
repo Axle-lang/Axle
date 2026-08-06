@@ -10,6 +10,114 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [0.7.0] - 2026-08-06
+
+### Breaking
+- **Field and method privacy is now enforced.** Three things that previously
+  compiled are now errors:
+  - reading or writing a private field from outside its module (`E0004`);
+  - calling a `__`-prefixed private method from outside its own class (`E0519`);
+  - exposing a private type through a public signature (`E0035`).
+
+  *Migration*: make the member `pub` if it is genuinely part of the type's
+  surface, otherwise route through a public accessor. The diagnostic names the
+  member and the module boundary it crosses.
+
+  This is not only hygiene, and it is why the release is built around it. Every
+  proof in **Changed** below rests on an invariant like "`self.keys.length` equals
+  `self.cap`" or "`self.len <= self.cap`", and such an invariant holds only while
+  the class's own methods are the only writers. Enforcing privacy is what turns
+  "nobody else writes this" from an assumption into a fact, and what makes the
+  set of call sites for a private helper finite and enumerable — the premise the
+  whole-program stage discharges its preconditions against. Without the
+  enforcement, the optimisation would be unsound rather than merely weaker.
+
+### Changed
+- **The compiler now proves relationships *between* values, not just ranges of
+  one.** Until now an index was checked against what was known about it alone —
+  "`i` is in `[0, 8)`". That misses almost every real access, because the useful
+  fact is a *relation*: `i < len`, `mask == cap - 1`, `parent <= i`,
+  `slot <= mask`. The new analysis carries those relations through a function,
+  around its loops, and across calls into other functions, and combines them with
+  the per-value ranges through a single question — *is `0 <= index < bound`?* — so
+  an access whose upper half comes from one source and whose lower half comes from
+  another is now proven, where before neither source could close it alone.
+
+  What that removes, concretely:
+
+  - **Bounds guards.** Across a 110-module corpus the analysis poses 861
+    obligations and discharges 224 of them, removing the runtime compare and the
+    trap branch at each. The shapes it reaches are the ones real code is built
+    from: an index masked by a capacity (`slot = h & self.mask`), a heap's
+    sift-up/sift-down neighbours (`(i - 1) / 2`, `2 * i + 1`), a field-length
+    relation (`self.keys.length == self.cap`), a size floor established by a
+    caller and consumed inside the callee, and a stencil loop's neighbour
+    offsets.
+  - **The fault machinery around accessor calls.** A function that returns `null`
+    or throws *only* when a relation holds — `ArrayList.get` returning `null` when
+    `index` is out of range, `set` throwing — is fault-free once the caller
+    proves that relation false. The nullable box the callee builds, the caller's
+    `?? default` unwrapping, the callee's throwing status, and the exception
+    poll after the call all die together, because they ride the same branch. On
+    the `dijkstra_heap` benchmark at `-O0` that is **40 nullable boxes and 13
+    exception polls** removed from one module. Nothing here is
+    container-specific: the rule is about a fault guarded by a relation, so a
+    user's own `Matrix.at(r, c)` or `RingBuffer.peek()` gets the same treatment.
+
+  **Where it stops, deliberately.** An index read *out of* an array
+  (`dist[node]` where `node` came from an `i32[]`) is not elidable — nothing in
+  the program states its range — and the analysis leaves those checked rather
+  than guessing. Same for an index whose bound needs a fact about an array's
+  *contents* (a CSR prefix sum), or a mask wider than the array it indexes, where
+  eliding would be an out-of-bounds write rather than an optimisation. An
+  unproven access keeps exactly the check it had.
+
+  **Compile time.** The analysis only runs its expensive whole-program stage on
+  functions that give it something to prove: on `dijkstra_heap` that stage goes
+  from 3.7 ms to 38.5 ms, taking the whole compile from 0.11 s to 0.14 s. A
+  program that offers no candidate pays nothing measurable.
+
+- **A hand-written grow-and-copy is compiled as one `realloc`.** The common
+  container-growth idiom — bind the old buffer, allocate a bigger one, copy the
+  live prefix across, free the old — is recognised as a single reallocation and
+  handed to the allocator, which extends the block in place when it can. The copy
+  and the free are *deleted*, not made cheaper: on `dijkstra_heap` at `-O3` the
+  growth path is one `realloc` call with the copy loop gone. Any shape that does
+  not match exactly is left alone — a free that also tears elements down (a
+  `realloc` moves elements, it does not destroy them), a zero-filled allocation
+  (nothing can zero the tail `realloc` adds), an old buffer still read after the
+  free, or an allocation on a tier the C allocator does not own.
+
+- **An immutable `let` now folds like the `const` it means.** A value bound once
+  and never reassigned propagates into the code that reads it, so a `let` used to
+  name a constant no longer costs more than writing the constant. A binding the
+  body writes anywhere — including through `&x` — is left alone.
+
+### Fixed
+- **A re-bound buffer is guarded against the buffer it actually holds.** A
+  buffer's compile-time element count was recorded from its *declaring*
+  initialiser and never invalidated, so after
+
+  ```
+  let a : i32[] = malloc<i32>(64);
+  a = malloc<i32>(4);
+  ```
+
+  every bounds check on `a` still compared against 64. Writing `a[20]` therefore
+  passed the guard and stored four bytes at offset 80 of a sixteen-byte
+  allocation — sixty-four bytes past its end, with no trap and no diagnostic.
+  Silent heap corruption in a program that looks correct. Both the checks and the
+  optimiser's own proofs believed the stale count, so the miscompile survived
+  every downstream pass.
+
+  A re-bound buffer is now guarded against the length of the buffer live at the
+  access, read from the allocation's own header. The mirror case is fixed by the
+  same change: re-binding to a *larger* buffer previously aborted a correct
+  program at the old, smaller bound.
+
+  If you have code that re-binds an array variable, this release is the one that
+  makes its bounds checks mean what they say.
+
 ## [0.6.9] - 2026-07-23
 
 ### Changed
