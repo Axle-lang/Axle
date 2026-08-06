@@ -12,6 +12,7 @@ pub mod indices;
 pub mod local_collect;
 pub mod probes;
 pub mod span_index;
+pub mod trip_count;
 
 pub use local_collect::{
     collect_binding_writes, collect_local_reads, collect_local_writes, record_binding_write,

@@ -76,16 +76,3 @@ pub struct TerminationInfo {
     /// `will_return`.
     pub must_progress: bool,
 }
-
-/// Loop shape hints for the unroller / vectoriser.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct LoopShapeInfo {
-    /// `Some(n)` when the trip count is statically known.
-    pub const_count: Option<u64>,
-    /// `true` when the body only touches strided arrays via
-    /// statically-aligned accesses.
-    pub aligned_accesses: bool,
-    /// `true` when iterations are independent (no loop-carried data
-    /// dependency) → `!llvm.loop.parallel_accesses`.
-    pub parallel: bool,
-}

@@ -42,7 +42,7 @@ pub use type_def::{
     HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
 };
 
-use crate::analysis::{LoopShapeInfo, PurityInfo, TerminationInfo};
+use crate::analysis::{PurityInfo, TerminationInfo};
 use crate::ids::{FunctionId, HirNodeId, LambdaId, StringId, TypeId};
 use axle_sema_kernel::interval::Interval;
 use axle_sema_kernel::relational::Dbc;
@@ -205,10 +205,6 @@ pub struct HirProgram {
     /// `axle_sema::hir_analyses::termination`. Drives `willreturn` /
     /// `mustprogress`.
     pub termination: std::collections::HashMap<FunctionId, TerminationInfo>,
-
-    /// Loop shape hints per loop site. Drives unroll / vectorize /
-    /// `!llvm.loop.parallel_accesses`.
-    pub loop_shape: std::collections::HashMap<HirNodeId, LoopShapeInfo>,
 
     /// `HirNodeId`s of `Call` expressions in tail position.
     /// Codegen consults this set after `build_call` and stamps the

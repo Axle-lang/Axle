@@ -38,27 +38,19 @@ pub(super) fn select_lanes(
     }
 }
 
-/// The one spelling of the span arithmetic, shared with the back-edge
-/// branch-weight stamp (`crate::hir_analyses::trip_count`) so the two
-/// cannot disagree about which loops are short. Re-exported under this
-/// module's name because the profitability test and the tail-emptiness
-/// test below are its original callers.
-pub(super) use crate::hir_shared::trip_count::static_trip_count;
-
 /// Constant trip counts below [`AUTOVEC_MIN_TRIP_COUNT`] are not worth a
 /// vector loop + tail; leave them scalar. A non-constant trip count is
 /// always considered profitable (the tail handles a small remainder).
-///
-/// A `None` from [`static_trip_count`] on a pair of literal bounds means the
-/// span overflowed, so the loop is degenerate — not profitable, left scalar.
 pub(super) fn is_profitable_trip(lo: &HirExpr, hi: &HirExpr, inclusive: bool, lanes: u32) -> bool {
-    let (Some(_), Some(_)) = (as_int_literal(lo), as_int_literal(hi)) else {
+    // The count itself is `axle_hir::const_trip_count`'s: the inclusive `+ 1`
+    // at `i64::MAX`, a reversed range, and a span too wide for `i64` each have
+    // one right answer, and this pass is not the only consumer that needs it.
+    let Some(count) = axle_hir::const_trip_count(lo, hi, inclusive) else {
+        // A runtime trip count is always considered profitable — the tail
+        // handles a small remainder.
         return true;
     };
-    let Some(count) = static_trip_count(lo, hi, inclusive) else {
-        return false;
-    };
-    count >= AUTOVEC_MIN_TRIP_COUNT as i64 && count >= lanes as i64
+    count >= AUTOVEC_MIN_TRIP_COUNT && count >= u64::from(lanes)
 }
 
 /// `true` when the residual loop the rewrite appends after the vector main
@@ -77,10 +69,10 @@ pub(super) fn tail_is_statically_empty(
     inclusive: bool,
     lanes: u32,
 ) -> bool {
-    let Some(count) = static_trip_count(lo, hi, inclusive) else {
+    let Some(count) = axle_hir::const_trip_count(lo, hi, inclusive) else {
         return false;
     };
-    count > 0 && count % i64::from(lanes) == 0
+    count > 0 && count % u64::from(lanes) == 0
 }
 
 /// `true` for a loop bound this pass may duplicate across the main-loop
@@ -412,10 +404,16 @@ mod tests {
     }
 
     #[test]
-    fn test_is_profitable_trip_inclusive_max_does_not_overflow() {
-        // `0..=i64::MAX` would overflow the `+1`; treated as
-        // not-profitable rather than wrapping to a negative count.
-        assert!(!is_profitable_trip(&lit(0), &lit(i64::MAX), true, 4));
+    fn test_is_profitable_trip_inclusive_max_is_profitable_not_refused() {
+        // `0..=i64::MAX` is 2^63 iterations — profitable by any measure. It
+        // used to report *not* profitable, because the count was computed in
+        // `i64` and the inclusive `+ 1` overflowed; refusing was the safe
+        // reaction to arithmetic the pass could not perform, not a judgement
+        // about the loop. Computing in `i128` (`axle_hir::const_trip_count`)
+        // removes the overflow, so the honest answer replaces the defensive
+        // one. Unreachable in practice — no source writes this loop — which is
+        // why the wrong answer survived.
+        assert!(is_profitable_trip(&lit(0), &lit(i64::MAX), true, 4));
     }
 
     #[test]

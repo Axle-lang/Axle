@@ -23,10 +23,6 @@
 //!   and by the length-source completion, both of which are unsound over a
 //!   local the body re-binds.
 //! - [`string_facts`] — the shared owned-`String` producer predicate.
-//! - [`trip_count`] — [`trip_count::static_trip_count`]: the one span
-//!   arithmetic over a literal-bounded range, read by the auto-vectoriser's
-//!   profitability test and by the back-edge branch-weight stamp, which
-//!   must not be able to disagree about which loops are short.
 //! - [`schedule_report`] — the one sink turning a scheduler
 //!   [`OrderError`](axle_sema_kernel::pass::OrderError) into an internal
 //!   diagnostic.
@@ -37,4 +33,3 @@ pub(crate) mod param_capture;
 pub(crate) mod reclaim_facts;
 pub(crate) mod schedule_report;
 pub(crate) mod string_facts;
-pub(crate) mod trip_count;

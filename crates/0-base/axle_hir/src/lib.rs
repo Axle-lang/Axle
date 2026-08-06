@@ -103,6 +103,7 @@ pub use program::{
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::block_contains_arena_alloc;
+pub use query::trip_count::const_trip_count;
 pub use query::{
     collect_binding_writes, collect_local_reads, collect_local_writes, record_binding_write,
     value_escapes_block,
