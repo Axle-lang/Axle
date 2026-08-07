@@ -29,6 +29,34 @@ impl Compiler {
         Ok(module.print_to_string().to_string())
     }
 
+    /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text
+    /// **as this crate emits it** — before `run_passes` touches it.
+    ///
+    /// [`compile_hir_to_ir_str`](Self::compile_hir_to_ir_str) prints the module
+    /// *after* the pass pipeline, which at `-O0` is already
+    /// `always-inline,mem2reg,sroa,simplifycfg`
+    /// ([`OptLevel::pass_pipeline_spec`](crate::config::OptLevel::pass_pipeline_spec)).
+    /// So the only IR previously observable had already had its allocas
+    /// promoted, its trivial callees folded and its control flow simplified —
+    /// which is exactly the work that hides how good the emitted module was to
+    /// begin with.
+    ///
+    /// This is the artefact to measure when the goal is the quality of what
+    /// Axle hands LLVM rather than the quality of what LLVM makes of it: a
+    /// redundant instruction pair visible here and absent there was cleaned up
+    /// by the optimiser, not avoided by the compiler.
+    ///
+    /// `extra_bitcodes` are still folded in, so the module is the same one the
+    /// pipeline would have optimised — only unoptimised.
+    pub fn compile_hir_to_ir_str_raw(
+        &self,
+        hir: &axle_hir::HirProgram,
+    ) -> Result<String, Vec<CodegenError>> {
+        let context = Context::create();
+        let module = self.prepare_user_module(hir, &context)?;
+        Ok(module.print_to_string().to_string())
+    }
+
     /// Compile a [`HirProgram`](axle_hir::HirProgram) directly to a
     /// native binary.
     ///

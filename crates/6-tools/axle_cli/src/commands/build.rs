@@ -66,6 +66,7 @@ fn default_project_output(name: &str, emit: EmitKind) -> String {
             }
         }
         EmitKind::Llvm => format!("{}.ll", name),
+        EmitKind::LlvmRaw => format!("{}.raw.ll", name),
         EmitKind::Bitcode => format!("{}.bc", name),
         EmitKind::Asm => format!("{}.s", name),
         EmitKind::Object => {

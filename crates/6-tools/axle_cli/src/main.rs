@@ -30,6 +30,7 @@ fn default_output_for(input: &Path, emit: EmitKind) -> String {
             }
         }
         EmitKind::Llvm => format!("{}.ll", stem),
+        EmitKind::LlvmRaw => format!("{}.raw.ll", stem),
         EmitKind::Bitcode => format!("{}.bc", stem),
         EmitKind::Asm => format!("{}.s", stem),
         EmitKind::Object => {
