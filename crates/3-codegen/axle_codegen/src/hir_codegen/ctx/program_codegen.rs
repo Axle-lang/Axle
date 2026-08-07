@@ -26,7 +26,7 @@ use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
 use inkwell::context::Context;
 use inkwell::module::Module;
-use inkwell::targets::{InitializationConfig, Target, TargetMachine};
+use inkwell::targets::{InitializationConfig, Target};
 use inkwell::values::GlobalValue;
 use std::collections::HashMap;
 
@@ -210,15 +210,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Target::initialize_native(&InitializationConfig::default())
             .map_err(|e| internal_err(msg::llvm_native_target_init(e)))?;
         let module = context.create_module(module_name);
-        // Pin the triple AND data layout BEFORE any IR is emitted.
-        // LLVM bakes the ABI alignment into each load/store at
-        // instruction-creation time from the module's data layout,
-        // not at print time — overriding the triple/layout later
-        // (`Compiler::compile_hir_to_*`) leaves the already-emitted
-        // instructions stuck with whatever default they captured.
-        // See `crate::pin_module_layout` for the full rationale.
-        let default_triple = TargetMachine::get_default_triple();
-        crate::pin_module_layout(&module, &default_triple.as_str().to_string_lossy());
+        // The triple AND data layout are pinned BEFORE any IR exists, from
+        // the *requested* target rather than the host — see
+        // `super::module_target` for why that ordering is the whole point.
+        super::module_target::pin(&module, &opts.target);
         let builder = context.create_builder();
         let mut type_mapper = types::HirTypeMapper::new(context);
         type_mapper.set_stdlib_handle_classes(&hir.stdlib_handle_classes);

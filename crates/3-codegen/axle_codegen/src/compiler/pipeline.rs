@@ -57,6 +57,10 @@ impl Compiler {
                 // ABI (SysV / AAPCS return it in registers; Win64 uses `sret`).
                 runtime_div_magic_ok: self.effective_target() == crate::TargetSpec::host()
                     && !self.effective_target().is_windows(),
+                // The module's triple and data layout are pinned from this
+                // before the first instruction exists — see
+                // `CodegenOptions::target`.
+                target: Some(self.effective_target()),
             },
         )
     }

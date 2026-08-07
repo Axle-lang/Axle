@@ -82,6 +82,32 @@ Target registration is triple-aware (`ensure_targets_for_triple`):
 native-only init for the host (cheap), full all-targets init only when
 cross-compiling.
 
+### The layout is pinned before the first instruction, from the target
+
+`hir_codegen::ctx::module_target::pin` installs the triple **and** the data
+layout on the empty module, reading `CodegenOptions::target` (filled from
+`Compiler::effective_target`; `None` means the host). That ordering is not
+a preference: LLVM reads the ABI alignment of a load or store from the data
+layout *at the moment the instruction is created*, so a layout installed
+afterwards changes the header and nothing else.
+
+Which is why the pin cannot read the host. It did, and a cross compile
+emitted this — an x86 layout (`f80` is x86's alone, as are the `p270`/`p271`
+address spaces) under an AArch64 triple, with the instructions built to
+match:
+
+```llvm
+target datalayout = "…-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+target triple = "aarch64-unknown-linux-gnu"
+```
+
+`prepare_user_module`'s later `pin_module_layout` call is still there for
+the reloc flags and remains harmless, but it is not what makes the layout
+right. The guard is
+`tests::with_target_sets_matching_data_layout_not_the_host_one`; the
+sibling test that checks only the triple stayed green through the whole
+defect, which is why the layout half had to be asserted separately.
+
 > inkwell 0.9 exposes no `TargetMachine` setter for `function-sections`,
 > so the ELF path emulates it manually: on a Linux target
 > `post_link::apply_section_partitioning` puts every defined **function**
