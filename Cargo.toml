@@ -168,20 +168,23 @@ panic = "abort"
 inherits = "release"
 panic = "unwind"
 
-# `[profile.dev]` is the workhorse. Two cuts to the artefact bulk
-# without crippling debugging:
+# `[profile.dev]` is the workhorse. `debug = "line-tables-only"` keeps
+# file/line for stack traces but drops the type / variable info that no
+# one inspects in this project — a typical 30-60% cut on .pdb / .rlib
+# weight, which is the whole of the debug-artefact budget worth spending.
 #
-# 1. `debug = "line-tables-only"` keeps file/line for stack traces
-#    but drops type / variable info that no one inspects in this
-#    project — typical 30-60% drop on .pdb / .rlib weight.
-# 2. `split-debuginfo = "unpacked"` writes debug info to side-car
-#    files (.pdb on Windows, .dwo on Linux) so the rlibs themselves
-#    stay thin. Both `axle.exe` and `axle.pdb` already follow this
-#    pattern; explicit-ing it makes the build reproducible.
+# `split-debuginfo` is deliberately left at each platform's default:
+# `packed` on Windows-MSVC (the side-car .pdb `axle.exe` already ships)
+# and `off` on Linux, where the trimmed DWARF simply rides inside the
+# objects. Forcing `unpacked` globally looks equivalent but is not — on
+# Linux it emits one `.dwo` side-car *per codegen unit*, and dev builds
+# run 256 CGUs per crate. Since cargo never garbage-collects `target/`,
+# a fortnight of rebuilds left 656k `.dwo` files (99% of everything under
+# `target/debug/deps`) in one directory: the file count, not the bytes,
+# is what turns every subsequent fingerprint scan into an I/O storm.
 [profile.dev]
 opt-level = 0
 debug = "line-tables-only"
-split-debuginfo = "unpacked"
 
 # External dependencies are almost never stepped through — strip their
 # debug info entirely, and bump opt-level to 1 so the resulting code
