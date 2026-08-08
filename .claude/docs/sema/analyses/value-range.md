@@ -12,6 +12,11 @@ anything; codegen reads a field and either emits the guard or does not.
 - **`div_guard`** (`hir_analyses/div_guard.rs`) — a one-shot syntactic
   scan that elides the **signed `div`/`mod` UB guard** on a divisor
   proven `>= 1`.
+- **`bounds_dom`** (`hir_analyses/bounds_dom/`) — elides the bounds check
+  of an `arr[i]` whose *textually identical* guard already ran on every
+  path that reaches it (see
+  [§bounds_dom](#sibling-identical-guard-elision-bounds_dom)). It proves
+  nothing about the index's value; it proves the guard is a repeat.
 - **`loop_bounds_hoist`** (`hir_analyses/loop_bounds_hoist/`) — replaces a
   counted loop's **per-iteration** bounds guard with ONE preheader precheck
   `n <= arr.length`, then elides the in-body guards. Covers both
@@ -109,6 +114,51 @@ the signed form — correct, just unoptimised. The map only ever stores
 what was actually proven — a missed proof, or a proof that only reaches
 the sign, means no entry or an entry with `hi == POS_INF`; codegen never
 widens a recorded bound past what sema handed it.
+
+#### Filter: `assume_utility` — only where a guard reads it
+
+Proving the interval answers half the question. The other half is whether
+the callee can *do* anything with it, and `range` does not ask: it records
+every non-negative integer argument, so `add(list, value)`'s stored
+element gets the same two `assume`s as `get(index)` twenty lines down. For
+a parameter the callee never compares, indexes or divides with, that is
+four instructions per call — two `icmp`s and two `llvm.assume`s — with no
+consumer, and at `-O0` (`always-inline,mem2reg,sroa,simplifycfg`) they
+reach ISel.
+
+`hir_analyses::assume_utility` runs after `nonneg_params` (the last writer
+of `nonneg_values`) and stamps `HirProgram::assume_suppressed`, the
+argument nodes whose fact is inert. Codegen's `assume_nonneg_if_stamped`
+skips those and reads nothing else.
+
+**The fact is about the callee's parameter, not the argument's shape.**
+Two existing recognisers look like they answer this and must not be used
+for it: `relational::fault_summary` only summarises a function whose
+*leading* statement is `if (P) { return null }` / `if (P) { throw … }`,
+and `HirAccessor::BoundedRead` additionally demands the exact
+`i < 0 || i >= self.<field>` shape. The sample that pins these `assume`s
+as load-bearing — `optimize/nonneg_interval_upper_bound.axle` — calls a
+function returning `i32` that faults with `return -1`, tests against a
+literal, and indexes nothing. Neither recogniser sees it, so keying on
+either would delete a fact that demonstrably folds a guard. The criterion
+is the weaker one: the parameter appears in a comparison, an index, or a
+divisor position — directly, or forwarded to a call position that does
+(a fixpoint, because the property composes through a wrapper).
+
+**Which way conservative runs.** The stamp is a *negative* set, and that
+is deliberate. A withheld fact costs a real bounds elision and shows up as
+a slower binary, never as a failure — nothing downstream reports it. So an
+empty set reproduces the emit-everything behaviour exactly, and every
+unresolved callee keeps its `assume`: indirect, trait-dispatched, builtin,
+constructor, or native with no body to read.
+
+Measured over the 41 `tests/bench` programs: **97 → 67** `llvm.assume`
+calls in the raw module, with the `-O3` `axle_panic_oob` count unchanged
+at **137** overall and per file — the check that no real elision was lost.
+Guarded by `optimize/assume_only_where_a_guard_reads_it.axle` plus
+`crates/6-tools/axle_cli/tests/integration/assume_utility_ir.rs`, which
+pins both directions on two calls that differ only in what the callee does
+with the parameter.
 
 ### Sibling stamp source: lowering-time length-bound elision
 
@@ -393,6 +443,62 @@ construction*. Five load-bearing guarantees:
    which proves `i < length(arr)` against the array's own runtime header
    rather than a compile-time `N`. Proving `idx < N` here bounds the very
    allocation the `inbounds` GEP is built against.
+
+---
+
+## Sibling: identical-guard elision (`bounds_dom`)
+
+`hir_analyses/bounds_dom/` writes the same `check: BoundsCheckPolicy` field
+as `range`, from a different kind of proof. `range` proves *what the index
+is*; `bounds_dom` proves *that the guard already ran*. It never reasons
+about a value at all, which is why it reaches indices no interval can bound
+— an element loaded out of another array, a hash, a value read from a
+parameter.
+
+**The rule.** A later access `A` drops its guard when an earlier access `D`
+in the same **region** named the same base place and the same index
+expression. Same expression means codegen would emit the identical
+predicate on the identical value, so `D`'s surviving `icmp uge idx, N` is
+literally `A`'s. That is why no lower-bound premise appears: the guard is
+**unsigned**, so it discharges `idx < 0` and `idx >= N` in one compare.
+(This is the whole difference from its schedule neighbour
+`bounds_redundancy`, whose rule compares *different* offsets `v + kD` /
+`v + kA` and therefore does need an independent `v >= 0` — a premise
+`index_signedness` cannot supply for an index loaded out of an array.)
+
+**The region.** One dominator set of `(base, index)` signatures is threaded
+along a stretch of code that runs unconditionally, in a fixed order, once:
+
+| Construct | Effect on the region |
+|---|---|
+| statement → next statement in a block | continues — *k* runs before *k+1* on every path to *k+1* |
+| an `if` condition → its `then` / `else` body | continues, inside a pushed frame: what the branch proves dies at the join, what preceded it survives |
+| a nested `{ … }` block | continues |
+| `break` / `continue` | neutral — evaluates nothing, only truncates the block |
+| a loop body | fresh region — the latch may move the index before the next iteration, which this forward walk does not model |
+| everything else (`return`, `throw`, `try`, a compiler-inserted release) | clears the set, children re-entered as fresh regions |
+| a call, `&&`, `??`, a ternary, a `match` (inside an expression) | clears the set, each child re-entered fresh |
+
+This is what covers the read-then-write pair a guard clause produces —
+`if (nd < dist[v]) { dist[v] = nd; }` emits one guard, not two.
+
+**What can invalidate a live proof, and does.** A write to a binding, a
+store through a `Field` / `Deref` place, an `&x`, and a `let` rebinding of a
+binding the signature reads. An **element** store (`arr[i] = …`) does not:
+it moves neither the base pointer, the index, nor the compile-time length.
+Every clear sweeps **every** frame of the scope stack, so a write inside a
+branch body kills the proof the enclosing region established and the pop
+cannot bring it back — the asymmetry that makes the pop a sound merge
+rather than a guess.
+
+**Length.** Only a receiver with a compile-time length participates (a
+static array, or a `Local` carrying `static_buf_count`), so the two accesses
+guard against the same `N`. `buf_count` runs earlier and clears the count on
+any re-bound local, so a surviving count names a single-assignment binding.
+A runtime-length `T[]` is left `Checked`.
+
+Like every stamp on this page it only ever writes `Elided`, so an un-run
+pass keeps every guard.
 
 ---
 

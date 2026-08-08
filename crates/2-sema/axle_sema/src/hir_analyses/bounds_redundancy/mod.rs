@@ -33,12 +33,35 @@
 //!   5. **`A`'s lower bound holds independently.** `kA >= 0` and `v` is
 //!      proven `>= 0` ([`axle_hir::HirFunction::nonneg_locals`], stamped by
 //!      `index_signedness`), so `v + kA >= 0`.
+//!   6. **`v` holds the same value at both.** The index variable is never
+//!      reassigned or address-taken in the function
+//!      ([`collect_binding_writes`], the same witness rule 1 applies to the
+//!      base), so the `v` that `D`'s guard validated is the `v` that `A`
+//!      indexes with.
 //!
 //! Then, since `D` ran (its guard held, or its own dominator's did) with the
-//! *same* `v` — `v` changes only at a loop latch, and dominance keeps `D` and
-//! `A` in the same iteration — `0 <= v + kA <= v + kD < len`, so `A`'s guard
-//! is redundant. The pass only ever writes `Elided`; any access it cannot
-//! prove covered keeps the conservative `Checked`.
+//! *same* `v`, `0 <= v + kA <= v + kD < len`, so `A`'s guard is redundant.
+//! The pass only ever writes `Elided`; any access it cannot prove covered
+//! keeps the conservative `Checked`.
+//!
+//! Rule 6 is what makes `a[v + 2]; v = 100000; a[v];` fail, and it is checked
+//! where the access is recorded rather than left to fall out of rule 5.
+//!
+//! **It is redundant today, deliberately.** Rule 5 already rejects that shape:
+//! `nonneg_locals` drops any local the body writes, so a reassigned `v` is not
+//! in it. Measured — removing rule 6 leaves the emitted guard count unchanged.
+//! What it buys is that the coverage argument no longer *depends* on that
+//! coincidence. `nonneg_locals` exists to choose `zext` over `sext` on an
+//! index; a future refinement that admitted a written-but-provably-positive
+//! local would be entirely reasonable for its own purpose and would silently
+//! un-guard an overrun here. A precondition this rule needs is spelled as one
+//! rule of this pass.
+//!
+//! Because it is redundant, the sample
+//! `optimize/bounds_redundancy_rebound_index.axle` pins the *behaviour* (the
+//! second access keeps its guard) and not this line; the line itself is pinned
+//! by `scan`'s `test_affine_of_rejects_a_reassigned_index_variable`, which
+//! fails without it.
 
 mod scan;
 

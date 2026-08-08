@@ -215,11 +215,26 @@ impl<'a> Scan<'a> {
                 self.spine(&mut fs.iterable, h);
                 self.walk_loop_body(&mut fs.body, h)
             }
+            // A jump out of the straight line, evaluating nothing. Both are
+            // terminators within their block, exactly like `Return` above:
+            // nothing after them in that block runs, so an empty exit set is
+            // the honest answer, and neither adds an edge the dominator tree
+            // would have to account for. `break`'s target is past the loop,
+            // which `walk_loop_body` already leaves reachable only from the
+            // header; `continue`'s is the back edge, which is omitted by
+            // construction. `bounds_dom` treats them the same way.
+            //
+            // Bailing on them instead is not conservative in any useful
+            // sense, it is total: a single `continue` anywhere disabled the
+            // pass for the *whole function*. `dijkstra_heap` has one in
+            // `main` and a `break` in each of `heap_push` / `heap_pop`, so
+            // the pass did nothing at all in that file.
+            HirStmtKind::Break | HirStmtKind::Continue => Vec::new(),
             // Any construct whose control flow this pass does not model
-            // (`break` / `continue` / `throw` / `try` / `defer` / a C-style
-            // `for` / `do`-`while` / cleanup statements) makes the function
-            // ineligible: bailing keeps every guard `Checked` rather than
-            // risk an unsound dominance edge.
+            // (`throw` / `try` / `defer` / a C-style `for` / `do`-`while` /
+            // cleanup statements) makes the function ineligible: bailing
+            // keeps every guard `Checked` rather than risk an unsound
+            // dominance edge.
             _ => {
                 self.bailed = true;
                 entry
@@ -314,7 +329,7 @@ impl<'a> Scan<'a> {
         match self.mode {
             Mode::Build => {
                 let entry = base_of(receiver, self.written_locals, self.written_params)
-                    .zip(affine_of(idx))
+                    .zip(affine_of(idx, self.written_locals))
                     .map(|(base, (var, off))| Access {
                         base,
                         var,
@@ -349,22 +364,33 @@ fn base_of(e: &HirExpr, wl: &HashSet<LocalId>, wp: &HashSet<ParamId>) -> Option<
 /// Reduce an index expression to affine form `var + off`, or `None` when it
 /// is not a supported shape. Supported: a literal, a bare local, and
 /// `local ± literal`.
-fn affine_of(e: &HirExpr) -> Option<(Option<LocalId>, i64)> {
-    match &e.kind {
-        HirExprKind::IntLiteral(n) => Some((None, *n)),
-        HirExprKind::Local(v) => Some((Some(*v), 0)),
+///
+/// The variable must be stable across the function (`wl` is the set of locals
+/// the body reassigns or takes the address of): the coverage rule compares two
+/// accesses' offsets against a *shared* `v`, so a `v` that can change between
+/// them makes `kD >= kA` say nothing. `a[v + 2]; v = 100000; a[v];` is the
+/// shape it rejects — see the module doc's rule 6 for why this is checked here
+/// rather than left to fall out of `nonneg_locals`.
+fn affine_of(e: &HirExpr, wl: &HashSet<LocalId>) -> Option<(Option<LocalId>, i64)> {
+    let (var, off) = match &e.kind {
+        HirExprKind::IntLiteral(n) => (None, *n),
+        HirExprKind::Local(v) => (Some(*v), 0),
         HirExprKind::ArithBinary(b) => match b.op {
-            ArithOp::Add => add_affine(&b.lhs, &b.rhs),
+            ArithOp::Add => add_affine(&b.lhs, &b.rhs)?,
             // `local - literal`; a `- INT_MIN` offset overflows and is
             // dropped (conservative).
             ArithOp::Sub => match (as_local(&b.lhs), b.rhs.as_int_literal()) {
-                (Some(v), Some(n)) => n.checked_neg().map(|neg| (Some(v), neg)),
-                _ => None,
+                (Some(v), Some(n)) => (Some(v), n.checked_neg()?),
+                _ => return None,
             },
-            _ => None,
+            _ => return None,
         },
-        _ => None,
+        _ => return None,
+    };
+    if var.is_some_and(|v| wl.contains(&v)) {
+        return None;
     }
+    Some((var, off))
 }
 
 /// `local + literal` or `literal + local` → `(Some(local), literal)`.
@@ -384,5 +410,106 @@ fn as_local(e: &HirExpr) -> Option<LocalId> {
         Some(*id)
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirArithBinary, HirNodeId, HirStmt, HirType};
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), HirType::I64, kind)
+    }
+
+    fn local(id: u32) -> HirExpr {
+        expr(HirExprKind::Local(LocalId::new(id)))
+    }
+
+    fn lit(n: i64) -> HirExpr {
+        expr(HirExprKind::IntLiteral(n))
+    }
+
+    /// `local + literal`.
+    fn plus(v: u32, n: i64) -> HirExpr {
+        expr(HirExprKind::ArithBinary(HirArithBinary {
+            op: ArithOp::Add,
+            lhs: Box::new(local(v)),
+            rhs: Box::new(lit(n)),
+            unified_ty: HirType::I64,
+            signedness: Default::default(),
+        }))
+    }
+
+    #[test]
+    fn test_affine_of_reads_a_stable_local_and_offset() {
+        let stable = HashSet::new();
+        assert_eq!(
+            affine_of(&plus(3, 2), &stable),
+            Some((Some(LocalId::new(3)), 2))
+        );
+        assert_eq!(
+            affine_of(&local(3), &stable),
+            Some((Some(LocalId::new(3)), 0))
+        );
+        assert_eq!(affine_of(&lit(7), &stable), Some((None, 7)));
+    }
+
+    /// The coverage rule compares two offsets against a *shared* `v`, so a `v`
+    /// the body can reassign between the two accesses makes `kD >= kA` prove
+    /// nothing. Rejecting it at the affine step is what rule 6 states.
+    #[test]
+    fn test_affine_of_rejects_a_reassigned_index_variable() {
+        let written: HashSet<LocalId> = [LocalId::new(3)].into_iter().collect();
+        assert_eq!(affine_of(&plus(3, 2), &written), None);
+        assert_eq!(affine_of(&local(3), &written), None);
+        // A constant index has no variable to destabilise.
+        assert_eq!(affine_of(&lit(7), &written), Some((None, 7)));
+    }
+
+    /// A `break` / `continue` must not make the whole function ineligible.
+    /// Both evaluate nothing and jump to a target the dominator construction
+    /// already accounts for, so bailing on them is a blackout rather than
+    /// conservatism — one `continue` anywhere silenced every elision in the
+    /// function, including in loops it never touched.
+    #[test]
+    fn test_scan_does_not_bail_on_break_or_continue() {
+        for kind in [HirStmtKind::Continue, HirStmtKind::Break] {
+            let wl = HashSet::new();
+            let wp = HashSet::new();
+            let mut scan = Scan::new_build(&wl, &wp);
+            let mut body = HirBlock::new(vec![HirStmt::new(kind, sp())], sp());
+            scan.walk(&mut body);
+            assert!(
+                !scan.bailed(),
+                "a jump the pass already models must not disable it"
+            );
+        }
+    }
+
+    /// A construct whose control flow the pass genuinely does not model still
+    /// bails — the arm above must stay narrow.
+    #[test]
+    fn test_scan_still_bails_on_an_unmodelled_statement() {
+        let wl = HashSet::new();
+        let wp = HashSet::new();
+        let mut scan = Scan::new_build(&wl, &wp);
+        let mut body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Throw(axle_hir::HirThrowStmt {
+                    value: lit(1),
+                    thrown_class: None,
+                }),
+                sp(),
+            )],
+            sp(),
+        );
+        scan.walk(&mut body);
+        assert!(scan.bailed(), "an unmodelled statement keeps every guard");
     }
 }
