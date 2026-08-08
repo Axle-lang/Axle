@@ -42,7 +42,7 @@
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, HirProgram};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axle_sema_kernel::interval::Interval;
 
@@ -50,16 +50,22 @@ use axle_sema_kernel::interval::Interval;
 /// whose divisor `range` proved `>= 1`. Reads `program.nonneg_values`
 /// (filled by [`super::range`]); never re-derives an interval.
 pub(crate) fn run(program: &mut HirProgram) {
-    // Collect first (immutable read of `nonneg_values`), then extend the
-    // sibling `div_guard_safe` field — two disjoint borrows of `program`.
-    let mut collector = PositiveDivisorCollector {
-        nonneg_values: &program.nonneg_values,
-        safe: Vec::new(),
+    // Collect under a shared borrow of `nonneg_values`, in a scope that ends
+    // before the node write and the set extension take `program` mutably.
+    let safe: HashSet<HirNodeId> = {
+        let mut collector = PositiveDivisorCollector {
+            nonneg_values: &program.nonneg_values,
+            safe: Vec::new(),
+        };
+        for f in program.iter_user_functions() {
+            collector.visit_block(&f.body);
+        }
+        collector.safe.into_iter().collect()
     };
-    for f in program.iter_user_functions() {
-        collector.visit_block(&f.body);
-    }
-    let safe = collector.safe;
+    // The node carries the same proof, folded into whatever half is already
+    // there rather than assigned: `div_guard` owns the positivity answer for
+    // the literal case, and a later loop-invariance proof must not erase it.
+    super::div_facts::refine(program, &safe, super::div_facts::GuardHalf::ProvenPositive);
     program.div_guard_safe.extend(safe);
 }
 
@@ -198,6 +204,61 @@ mod tests {
         let mut p = program_with_div(add, vec![(12, Interval::range(1, 100))]);
         run(&mut p);
         assert!(!p.div_guard_safe.contains(&HirNodeId::new(10)));
+    }
+
+    /// Every division in the program carries a plan saying exactly what the
+    /// table says about it — the equality that lets a reader drop the table.
+    #[test]
+    fn test_positive_range_node_plan_agrees_with_the_table() {
+        let mut p = program_with_div(div(10, 11, 12), vec![(12, Interval::range(1, 100))]);
+        run(&mut p);
+        assert!(p.div_guard_safe.contains(&HirNodeId::new(10)));
+        assert_eq!(
+            first_div_guard(&p),
+            axle_hir::DivGuard::ProvenPositiveDivisor
+        );
+    }
+
+    /// A divisor `range` bounded at zero proves nothing the guard can be
+    /// dropped on, so the node keeps the fully-guarded default — the same
+    /// silence the table keeps.
+    #[test]
+    fn test_positive_range_unproven_divisor_leaves_the_default_on_the_node() {
+        let mut p = program_with_div(div(10, 11, 12), vec![(12, Interval::range(0, 100))]);
+        run(&mut p);
+        assert!(!p.div_guard_safe.contains(&HirNodeId::new(10)));
+        assert_eq!(first_div_guard(&p), axle_hir::DivGuard::Checked);
+    }
+
+    /// The magic-multiply half survives this pass: a division already proven
+    /// loop-invariant must come out carrying *both* answers, not this one
+    /// alone. An assigning writer would silently drop the hoist.
+    #[test]
+    fn test_positive_range_folds_into_a_loop_invariant_half() {
+        let mut p = program_with_div(div(10, 11, 12), vec![(12, Interval::range(1, 100))]);
+        let invariant: std::collections::HashSet<HirNodeId> =
+            std::iter::once(HirNodeId::new(10)).collect();
+        crate::hir_analyses::div_facts::refine(
+            &mut p,
+            &invariant,
+            crate::hir_analyses::div_facts::GuardHalf::LoopInvariant,
+        );
+        run(&mut p);
+        assert_eq!(
+            first_div_guard(&p),
+            axle_hir::DivGuard::MagicMultiplyProvenPositive
+        );
+    }
+
+    /// The guard plan of the program's first division.
+    fn first_div_guard(p: &HirProgram) -> axle_hir::DivGuard {
+        let HirStmtKind::Expression(e) = &p.functions[0].body.stmts[0].kind else {
+            unreachable!("the fixture body is one expression statement");
+        };
+        let HirExprKind::ArithBinary(a) = &e.kind else {
+            unreachable!("the fixture expression is an arithmetic binary");
+        };
+        *a.div_facts().guard
     }
 
     #[test]

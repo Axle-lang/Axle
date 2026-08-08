@@ -54,10 +54,21 @@
 //! negative cycle is the same contradiction spelled as a walk), so it is refused
 //! on the same terms rather than trusted for being a number. See
 //! [`Stores::intervals`] and [`Stores::diffs`].
+//!
+//! **Deposited, not re-proven.** [`FactStore`] fills the interval half: several
+//! sources deposit what each proved about a term, the store **intersects**, and
+//! [`is_nonneg`] / [`lower_of`] / [`upper_of`] answer off the result. That is
+//! what keeps non-negativity a *lookup* — the same `diff_ub` against κ0 the
+//! obligation's lower half already runs on — instead of an analysis every
+//! consumer writes again, slightly differently, and stamps somewhere else.
 
 use crate::interval::{Interval, NEG_INF, POS_INF};
 use crate::relational::{query_diff_bound, Dbc, DiffBound, SENTINEL_KEY};
 use std::collections::BTreeMap;
+
+mod facts;
+
+pub use facts::{is_nonneg, lower_of, nonneg_proof, upper_of, FactStore, TermFact};
 
 /// The per-term interval store: a key's proven `[lo, hi]`. An absent key is ⊤
 /// (nothing proven). Keyed in the same `u32` space as the [`Dbc`].

@@ -185,16 +185,52 @@ pub enum DiffBound {
 /// witnesses above are free. So this narrows the vacuous reading to what a
 /// single row can see, and does not claim to close it.
 pub fn query_diff_bound(dbc: &Dbc, hi: u32, lo: u32, max_hops: u32) -> DiffBound {
+    query_diff_bound_traced(dbc, hi, lo, max_hops).0
+}
+
+/// What stopped a bounded relaxation.
+///
+/// Read beside a [`DiffBound::Unproven`], this is the difference between "ask
+/// again with more budget" and "no budget helps": an answer the *budget* cut
+/// short may tighten under a larger one, an answer that **converged** cannot.
+/// Both collapse to [`POS_INF`] in the numeric API, which is why a caller that
+/// wants to retry has to be told here.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BudgetUse {
+    /// A round improved nothing, so the row is the exact transitive closure
+    /// from its source: every further hop is a hop with nothing to do.
+    Converged,
+    /// The relaxation stopped because the hop budget ran out while it was
+    /// still improving distances. A zero budget always reads as this — no
+    /// composition was attempted at all.
+    Exhausted,
+}
+
+/// [`query_diff_bound`], also reporting what stopped the walk.
+///
+/// The hot path takes [`query_diff_bound`] and pays nothing for the extra
+/// answer; a caller building a diagnostic — *why* was this check not elided? —
+/// takes this one, and gets [`BudgetUse::Exhausted`] instead of having to guess
+/// whether a wider budget was the missing ingredient.
+///
+/// The degenerate `hi == lo` answer needs no walk, so it converges by
+/// definition.
+pub fn query_diff_bound_traced(
+    dbc: &Dbc,
+    hi: u32,
+    lo: u32,
+    max_hops: u32,
+) -> (DiffBound, BudgetUse) {
     if hi == lo {
-        return DiffBound::Proven(0);
+        return (DiffBound::Proven(0), BudgetUse::Converged);
     }
-    let row = relax_from(dbc, lo, max_hops);
+    let (row, budget) = relax_from_traced(dbc, lo, max_hops);
     if row.values().any(|&d| d == NEG_INF) || row_bound(&row, lo) < 0 {
-        return DiffBound::Infeasible;
+        return (DiffBound::Infeasible, budget);
     }
     match row.get(&hi) {
-        Some(&c) => DiffBound::Proven(c),
-        None => DiffBound::Unproven,
+        Some(&c) => (DiffBound::Proven(c), budget),
+        None => (DiffBound::Unproven, budget),
     }
 }
 
@@ -223,6 +259,16 @@ pub fn query_diff_bound(dbc: &Dbc, hi: u32, lo: u32, max_hops: u32) -> DiffBound
 /// interned. An optimisation that flickers with an unrelated implementation
 /// detail is untestable, so the hop budget is a real budget.
 pub fn relax_from(dbc: &Dbc, lo: u32, max_hops: u32) -> BTreeMap<u32, i128> {
+    relax_from_traced(dbc, lo, max_hops).0
+}
+
+/// [`relax_from`], also reporting whether the row is the exact closure or a
+/// budget-truncated prefix of it — see [`BudgetUse`].
+///
+/// The distinction is free here and unrecoverable afterwards: a row that stops
+/// improving is complete, and one that stopped at the last round is a
+/// *snapshot*, but both are the same `BTreeMap`.
+pub fn relax_from_traced(dbc: &Dbc, lo: u32, max_hops: u32) -> (BTreeMap<u32, i128>, BudgetUse) {
     // `dist[v]` = tightest `v − lo` bound over walks of ≤ (rounds so far) edges.
     // Absent = not reachable within the budget (⊤).
     let mut dist: BTreeMap<u32, i128> = BTreeMap::new();
@@ -235,6 +281,7 @@ pub fn relax_from(dbc: &Dbc, lo: u32, max_hops: u32) -> BTreeMap<u32, i128> {
     // every per-function solve, so a per-round map clone dominates the whole
     // analysis.
     let mut pending: Vec<(u32, i128)> = Vec::new();
+    let mut budget = BudgetUse::Exhausted;
     for _ in 0..max_hops {
         pending.clear();
         for (edge, bound) in dbc.iter() {
@@ -246,6 +293,7 @@ pub fn relax_from(dbc: &Dbc, lo: u32, max_hops: u32) -> BTreeMap<u32, i128> {
             }
         }
         if pending.is_empty() {
+            budget = BudgetUse::Converged;
             break;
         }
         // Several edges may improve the same node in one round; the min wins.
@@ -256,7 +304,7 @@ pub fn relax_from(dbc: &Dbc, lo: u32, max_hops: u32) -> BTreeMap<u32, i128> {
             }
         }
     }
-    dist
+    (dist, budget)
 }
 
 /// Read `hi`'s bound out of a [`relax_from`] row: the stored distance, or

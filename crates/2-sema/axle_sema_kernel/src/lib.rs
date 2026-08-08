@@ -65,7 +65,14 @@
 //!   shared key space. Each half is decided by the same internal primitive — the
 //!   minimum of what the two stores say about `hi − lo` — so a term bounded
 //!   above by one and below by the other is bounded here, which neither domain
-//!   can conclude alone.
+//!   can conclude alone. Beside it, [`bounds::FactStore`] is what *fills* the
+//!   interval half — several sources deposit, the store intersects — so
+//!   [`bounds::is_nonneg`] is a lookup over one arithmetic instead of a proof
+//!   each consumer re-derives.
+//! - [`provenance`] — [`provenance::Why`] and [`provenance::Proven`], the
+//!   justification an engine reports beside its answer, so a caller can tell an
+//!   exhausted hop budget from a fact nothing bounds from a store that
+//!   contradicts itself — three refusals a bare `false` collapses into one.
 //! - [`scope`] — the lexically-scoped shadowing key→value stack
 //!   ([`scope::ScopeStack`]): the frame-stack discipline (push/pop a
 //!   nested scope, inner bindings shadow outer, clear-across-all-frames on
@@ -82,6 +89,7 @@ pub mod error;
 pub mod graph;
 pub mod interval;
 pub mod pass;
+pub mod provenance;
 pub mod relational;
 pub mod scope;
 

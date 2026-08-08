@@ -114,9 +114,9 @@ use axle_diagnostics::Span;
 use axle_hir::visitor::{HirStmtRewrite, HirVisit};
 use axle_hir::NodeBuilder;
 use axle_hir::{
-    ArraySize, FunctionId, HirBlock, HirExpr, HirFunction, HirFunctionKind, HirNodeId, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, MethodId, NodeIdAllocator, TypeId,
-    TypeIndices,
+    ArraySize, FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId,
+    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, MethodId, NodeIdAllocator,
+    TypeId, TypeIndices,
 };
 
 /// The environment-teardown layout a caller's `DropClosureEnv` needs: the
@@ -306,7 +306,19 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // function (positional with `compute`'s output) before the rewrite loop
     // skips destructors / carried bodies.
     for (f, &fresh) in program.functions.iter_mut().zip(returns_owned_fresh.iter()) {
-        f.returns_fresh_alloc = axle_hir::Stamped::conservative(fresh);
+        // A proven `true` carries the rule it was proved under — every return
+        // path yields an allocation made on that path — so a transformation
+        // that re-routes the returns drops the claim instead of inheriting it.
+        // A `false` is the conservative default, which no rule established.
+        f.returns_fresh_alloc = if fresh {
+            axle_hir::Stamped::new(
+                true,
+                axle_hir::PassId::DropInsertion,
+                axle_hir::Reason::EveryReturnPathFreshAlloc,
+            )
+        } else {
+            axle_hir::Stamped::conservative(false)
+        };
     }
     // Enums with a resource-owning payload field (`string` or an owning
     // object `HeapOwned<User>`): a local of one needs a tag-keyed
@@ -360,7 +372,46 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         rewrite_function(f, &mut ids, errors, tables, &mut unwind_stamps);
     }
     program.restore_node_id_allocator(ids);
+    // The same snapshots on the call nodes they were keyed by. Only a `Call`
+    // carries the field; an allocation / `Await` site keeps its entry in the
+    // table alone (see `stamp_call_node_unwind_cleanups`).
+    stamp_call_node_unwind_cleanups(program, &unwind_stamps);
     program.call_site_unwind_cleanups = unwind_stamps;
+}
+
+/// Copy each `Call`-keyed unwind-cleanup snapshot onto the call node itself.
+///
+/// The table is keyed by every throwing *site* — a call, a constructor
+/// allocation, an `Await` / `AwaitTimeout` ([`walker_ops::collect_throwing_site_ids`])
+/// — while the field lives only on [`axle_hir::HirCallExpr`]. The other site
+/// kinds therefore keep their entry in the table and nothing on the node; a
+/// reader of the node alone sees an empty cleanup list for them, which leaks the
+/// frame's owned locals on that unwind edge rather than double-freeing them.
+fn stamp_call_node_unwind_cleanups(
+    program: &mut HirProgram,
+    stamps: &HashMap<HirNodeId, Vec<HirStmt>>,
+) {
+    if stamps.is_empty() {
+        return;
+    }
+    let mut w = UnwindStamper { stamps };
+    for f in &mut program.functions {
+        axle_hir::visitor::walk_hir_block_mut(&mut w, &mut f.body);
+    }
+}
+
+struct UnwindStamper<'a> {
+    stamps: &'a HashMap<HirNodeId, Vec<HirStmt>>,
+}
+
+impl axle_hir::visitor::HirVisitMut for UnwindStamper<'_> {
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        let snapshot = self.stamps.get(&expr.id);
+        if let (Some(stmts), HirExprKind::Call(c)) = (snapshot, &mut expr.kind) {
+            c.effect.site_mut().unwind_cleanups = stmts.clone();
+        }
+        axle_hir::visitor::walk_hir_expr_mut(self, expr);
+    }
 }
 
 /// The read-only, program-level lookup tables every per-function rewrite
@@ -1529,6 +1580,18 @@ mod tests {
             *prog.functions[0].returns_fresh_alloc,
             "a factory returning `new T()` must be stamped returns_fresh_alloc"
         );
+        // The provenance is what decides the invalidation group: a claim
+        // resting on where the returns sit must fall back to `false` when a
+        // transformation re-routes them, and only a named rule does that.
+        assert_eq!(
+            prog.functions[0].returns_fresh_alloc,
+            axle_hir::Stamped::new(
+                true,
+                axle_hir::PassId::DropInsertion,
+                axle_hir::Reason::EveryReturnPathFreshAlloc
+            ),
+            "a proven freshness must name the rule it was proved under"
+        );
     }
 
     /// `fn id(p : own T) : own T { return p; }` — a move-through return
@@ -1561,6 +1624,114 @@ mod tests {
         assert!(
             !*prog.functions[0].returns_fresh_alloc,
             "a move-through return must not be stamped returns_fresh_alloc"
+        );
+        assert_eq!(
+            prog.functions[0].returns_fresh_alloc,
+            axle_hir::Stamped::conservative(false),
+            "an unproven freshness reads as the default, under no rule"
+        );
+    }
+
+    /// A program holding one call (node 10) and one allocation (node 20), each
+    /// a throwing site the table can key.
+    fn program_with_two_throwing_sites() -> HirProgram {
+        let call = HirExpr::new(
+            HirNodeId::new(10),
+            sp(),
+            HirType::I32,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: axle_hir::HirCallTarget::Function(FunctionId::new(0)),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let alloc = HirExpr::new(
+            HirNodeId::new(20),
+            sp(),
+            box_owned_ty(),
+            HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
+                ty: TypeId::new(1),
+                args: vec![],
+                strategy: HirAllocStrategy::default(),
+            }),
+        );
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            body: HirBlock::new(
+                vec![
+                    HirStmt::new(HirStmtKind::Expression(call), sp()),
+                    HirStmt::new(HirStmtKind::Expression(alloc), sp()),
+                ],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+        prog
+    }
+
+    /// A one-statement cleanup list, standing in for a scope-exit release.
+    fn one_cleanup() -> Vec<HirStmt> {
+        vec![HirStmt::new(HirStmtKind::Break, sp())]
+    }
+
+    /// A `Call` node must come out carrying the same list the table holds for
+    /// it — that equality is what lets a reader consult the node alone. An
+    /// unwind edge replaying a different list leaks the frame's owned locals.
+    #[test]
+    fn test_stamp_call_node_unwind_cleanups_copies_the_table_entry() {
+        let mut prog = program_with_two_throwing_sites();
+        let mut stamps: HashMap<HirNodeId, Vec<HirStmt>> = HashMap::new();
+        stamps.insert(HirNodeId::new(10), one_cleanup());
+        stamp_call_node_unwind_cleanups(&mut prog, &stamps);
+        let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
+            unreachable!("the fixture's first statement is the call");
+        };
+        let HirExprKind::Call(c) = &e.kind else {
+            unreachable!("the fixture's first expression is a call");
+        };
+        assert_eq!(c.effect.unwind_cleanups().len(), 1);
+    }
+
+    /// A call the table names nothing for keeps an empty list and allocates no
+    /// site summary — the shape a frame with no live owned local produces.
+    #[test]
+    fn test_stamp_call_node_unwind_cleanups_leaves_an_unnamed_call_empty() {
+        let mut prog = program_with_two_throwing_sites();
+        stamp_call_node_unwind_cleanups(&mut prog, &HashMap::new());
+        let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
+            unreachable!("the fixture's first statement is the call");
+        };
+        let HirExprKind::Call(c) = &e.kind else {
+            unreachable!("the fixture's first expression is a call");
+        };
+        assert!(c.effect.unwind_cleanups().is_empty());
+        assert!(
+            c.effect.site.is_none(),
+            "an unstamped call allocates nothing"
+        );
+    }
+
+    /// The carrier does not cover every key the table holds: a constructor
+    /// allocation is a throwing site the table keys, and `HirAllocation` has
+    /// no cleanup field. Pinned so the gap is a stated fact rather than a
+    /// silent one — a reader that dropped the table would replay no cleanup on
+    /// an allocation's unwind edge and leak the frame.
+    #[test]
+    fn test_stamp_call_node_unwind_cleanups_cannot_reach_an_allocation_site() {
+        let mut prog = program_with_two_throwing_sites();
+        let mut stamps: HashMap<HirNodeId, Vec<HirStmt>> = HashMap::new();
+        stamps.insert(HirNodeId::new(20), one_cleanup());
+        stamp_call_node_unwind_cleanups(&mut prog, &stamps);
+        let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[1].kind else {
+            unreachable!("the fixture's second statement is the allocation");
+        };
+        assert!(
+            matches!(e.kind, HirExprKind::HeapAlloc(_)),
+            "the allocation node is unchanged — it has nowhere to carry the list"
         );
     }
 

@@ -1,7 +1,7 @@
 //! Loop-invariant runtime-divisor `/` `%` strength reduction — replace the
-//! in-loop hardware `idiv` on a divisor sema proved loop-invariant
-//! (`HirProgram::loop_invariant_divisors`, stamped by
-//! `hir_analyses::loop_invariant_divisor`) with a magic-multiply whose
+//! in-loop hardware `idiv` on a divisor sema proved loop-invariant (the node's
+//! own [`axle_hir::DivGuard`], read through
+//! [`axle_hir::DivGuard::uses_magic_multiply`]) with a magic-multiply whose
 //! `(M, shift, add)` are produced **once** by the pure runtime helper
 //! `axle_sdiv_magic(d)` and — being `memory(none)` (see the `SDIV_MAGIC` row
 //! in `optimization::attrs::runtime_attrs`) — lifted out of the loop by LLVM's
@@ -31,58 +31,55 @@
 //! slower, never wrong. Gated to `-O1`+ by the caller: at `-O0` LLVM runs no
 //! LICM, so the prep would be a per-iteration division-bearing call.
 
-use super::arith::{arith_int, SignedDivGuard};
+use super::arith::arith_int;
 use super::const_div::{magic_remainder, shift_and_signbit};
+use super::div_guard::{self, SignedDivGuard};
 use crate::error::CodegenError;
 use crate::hir_codegen::runtime::call_builder::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::expect_struct;
 use axle_common::abi::symbol;
-use axle_hir::{ArithOp, HirExpr, HirNodeId, HirType, ScalarSignedness};
+use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
 use inkwell::values::IntValue;
 use inkwell::IntPredicate;
 
-/// Decide whether the `lhs op rhs` division should lower to the loop-invariant
-/// magic-multiply (`Some(result)`) or keep the hardware `idiv` (`None`). The
-/// magic applies only to a signed `i64` `/` `%` whose:
+/// Decide whether the `b.lhs op b.rhs` division should lower to the
+/// loop-invariant magic-multiply (`Some(result)`) or keep the hardware `idiv`
+/// (`None`). The magic applies only to a signed `i64` `/` `%` whose:
 ///
-/// * node sema stamped `loop_invariant_divisors` (divisor invariant in its
-///   loop) and did **not** suppress as an array-index idiom (a division
-///   truncated to a narrower int — left to the range/nonneg path, whose
-///   `assume(idx >= 0)` guard-elision the magic branch would break);
+/// * node carries a [`axle_hir::DivGuard`] that `uses_magic_multiply` (the
+///   divisor is invariant in its loop);
 /// * divisor is *not* a compile-time constant (a constant lowers better, at
 ///   every opt level, through `const_int_div_strength_reduce`);
 /// * dividend is not proven `>= 0` (that array-index case prefers the
-///   `udiv`/`urem` path with its guard elision);
+///   `udiv`/`urem` path with its guard elision, whose `assume(idx >= 0)` the
+///   magic branch would break);
 /// * opt level hoists the pure magic prep (`wants_runtime_div_magic`); and
 /// * the target both folds the leaf and returns `{i64,i64}` in registers
 ///   (`CodegenOptions::runtime_div_magic_ok` — host, non-Win64). Elsewhere the
 ///   call would pull the monolithic `libaxle_runtime.a` (cross) or hit an
 ///   `sret` ABI mismatch (Win64); keep the hardware `idiv` there.
-#[allow(clippy::too_many_arguments)]
 pub(in crate::hir_codegen) fn try_lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    op: ArithOp,
-    lhs: &HirExpr,
+    b: &HirArithBinary,
     result_ty: &HirType,
-    signedness: ScalarSignedness,
-    node_id: HirNodeId,
     li: IntValue<'ctx>,
     ri: IntValue<'ctx>,
 ) -> Result<Option<IntValue<'ctx>>, CodegenError> {
-    let eligible = matches!(op, ArithOp::Div | ArithOp::Mod)
+    let facts = b.div_facts();
+    let eligible = matches!(b.op, ArithOp::Div | ArithOp::Mod)
         && matches!(result_ty, HirType::I64)
-        && signedness.is_signed()
+        && b.signedness.is_signed()
         && cg.opts.runtime_div_magic_ok
-        && !cg.hir.nonneg_values.contains_key(&lhs.id)
+        && !div_guard::proven_nonneg(*facts.lhs_range)
         && cg.opts.opt_level.wants_runtime_div_magic()
-        && cg.hir.loop_invariant_divisors.contains(&node_id)
+        && (*facts.guard).uses_magic_multiply()
         && ri.get_sign_extended_constant().is_none();
     if !eligible {
         return Ok(None);
     }
-    Ok(Some(runtime_magic_div(cg, op, li, ri)?))
+    Ok(Some(runtime_magic_div(cg, b.op, li, ri)?))
 }
 
 /// Emit a signed `i64` `l op r` where `r` is a loop-invariant divisor, as the

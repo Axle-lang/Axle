@@ -232,6 +232,39 @@ independently and never cross-checked produce one by accident. Since the elision
 it would buy applies only to code that never runs, the trade is a silent
 unguarded write against nothing, and the store declines it.
 
+`FactStore` is what *fills* the interval half. Several sources deposit what each
+proved about a term (`meet_in`), the store **intersects**, and a floor from one
+pass composes with a ceiling from another into a window neither concluded. Two
+things follow. `is_nonneg` / `lower_of` / `upper_of` read the answer off the same
+`diff_ub` against κ0 that the obligation's lower half already runs, so
+"non-negative" and "the lower half discharged" cannot drift apart — they are the
+same call, and a second non-negativity prover has somewhere to *deposit* instead
+of somewhere else to stamp. And the deposit boundary normalises: a crossed
+`Range { lo: 5, hi: 3 }` — the unnormalised spelling of ⊥ that `Interval::range`
+never produces but a caller assembling endpoints separately can — becomes
+`Interval::Empty` on the way in, so the store never holds a range that denotes no
+value while answering as though it denoted one. `contradictions()` reports the
+keys two sources disagreed on, which is never a precision problem and always a
+defect in one of them.
+
+`is_nonneg` differs from `Interval::is_nonneg` on exactly one input, and by
+design: ⊥ is *vacuously* non-negative as a lattice reading and **unproven** as a
+proof, for the reason above.
+
+### `provenance` — the justification an engine computes
+
+`Why` and `Proven<T>`: the reason an answer is what it is, reported beside it
+instead of chosen by hand at the consumer. The proving variants name which store
+decided (`Interval` with the `SourceTag` that deposited, `Relational` with the
+hop budget, `Composed`); the refusing ones name which of three distinct failures
+happened — `Unbounded` (no fact, no budget helps), `HopBudgetExhausted` (the walk
+stopped on its budget, a larger one may reach it), `RefusedVacuous` (the store
+contradicts itself). Those three collapse into one `false`, and into one
+`POS_INF`, in the numeric API; they call for three different reactions.
+`relational::query_diff_bound_traced` / `relax_from_traced` and
+`bounds::nonneg_proof` are the traced entry points — the boolean and numeric
+paths stay the hot ones and pay nothing for the extra answer.
+
 ---
 
 ## `axle_codegen_kernel` — the LLVM IR construction kernel

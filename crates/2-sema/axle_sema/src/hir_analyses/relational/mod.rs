@@ -43,6 +43,7 @@ mod decompose;
 mod external_write;
 mod extract;
 mod fault_lower;
+mod fault_stamp;
 mod fault_summary;
 mod field_mutation;
 mod flow;
@@ -169,7 +170,10 @@ pub(crate) fn run(program: &mut HirProgram) {
         }
     }
     // The dataflow-proven conditional-fault discharges — read by `fault_lower`
-    // to retarget those faults to the happy path.
+    // to retarget those faults to the happy path. Written on each call node as
+    // well, so a discharge travels with the call it describes rather than with
+    // an id a clone will not reproduce.
+    fault_stamp::stamp(program, &discharged_faults);
     program.discharged_faults = discharged_faults;
     // What each caller proves about its actuals, over the callee's canonical
     // interface keys — read by the interprocedural tier, which therefore never

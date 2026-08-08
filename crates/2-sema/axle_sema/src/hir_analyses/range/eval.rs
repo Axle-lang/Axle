@@ -11,7 +11,11 @@
 //! `BoundsCheckPolicy::Elided`, never `Checked` — it can tighten a check
 //! away but never re-introduce one, so an index already proven at lowering
 //! is left untouched.
+//!
+//! The two positions that carry a proven interval — a call argument and a
+//! `Div` / `Mod` operand — write it on the node too, through [`super::carry`].
 
+use crate::hir_analyses::range::carry;
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, receiver_static_len, Env};
 use crate::hir_analyses::range::interp::exec_block;
 use crate::hir_analyses::range::tyrange::{fit_or_top, int_type_range, nonneg_div_bound};
@@ -60,13 +64,13 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             // Both operands of a `Div`/`Mod` proven `>= 0` ⇒ codegen may pick
             // `udiv`/`urem` (shorter than the signed magic sequence). Needs
             // *both* non-negative for value-equivalence.
-            if stamp
-                && matches!(b.op, ArithOp::Div | ArithOp::Mod)
-                && l.is_nonneg()
-                && r.is_nonneg()
-            {
-                ctx.mark_nonneg(b.lhs.id, l);
-                ctx.mark_nonneg(b.rhs.id, r);
+            if stamp && matches!(b.op, ArithOp::Div | ArithOp::Mod) {
+                let proven = (l.is_nonneg() && r.is_nonneg()).then_some((l, r));
+                if proven.is_some() {
+                    ctx.mark_nonneg(b.lhs.id, l);
+                    ctx.mark_nonneg(b.rhs.id, r);
+                }
+                carry::div_operands(b, proven);
             }
             match b.op {
                 // `+ - *` wrap in two's complement, so the math interval is a
@@ -260,19 +264,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
 
         // Containers: descend to reach nested index sites; value is ⊤.
         HirExprKind::Call(c) => {
-            for a in &mut c.args {
-                let iv = eval(ctx, env, a, stamp);
-                // An integer argument proven `>= 0` lets codegen emit
-                // `assume(arg >= lo)` at the call site — plus `assume(arg <=
-                // hi)` when `iv`'s upper bound is finite — so an inlined
-                // accessor's `index < 0` guard (and its upper bounds guard,
-                // when the recorded `hi` is tight enough to discharge it) —
-                // and the `T | null` it feeds — fold away. `self` / pointer
-                // args aren't integers and are skipped.
-                if stamp && iv.is_nonneg() && a.ty.is_integer() {
-                    ctx.mark_nonneg(a.id, iv);
-                }
-            }
+            carry::call_args(ctx, env, c, stamp);
             Interval::top()
         }
         HirExprKind::StackAlloc(a) | HirExprKind::HeapAlloc(a) | HirExprKind::SharedAlloc(a) => {

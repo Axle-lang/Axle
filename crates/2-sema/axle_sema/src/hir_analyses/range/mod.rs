@@ -32,6 +32,7 @@
 //! lowering is untouched, and an un-run pass leaves every guard in place
 //! (correct, just unoptimised).
 
+mod carry;
 mod env;
 mod eval;
 mod eval_pure;
@@ -497,6 +498,162 @@ mod tests {
         );
         let checks = run_and_collect(func(HirBlock::new(vec![for_of], Span::dummy())));
         assert_eq!(checks, vec![BoundsCheckPolicy::Elided]);
+    }
+
+    /// The two positions that carry a `ProvenRange` must agree with the
+    /// recording map, node for node: the interval on the operand slot is the
+    /// one keyed by that operand's id, and nothing else is claimed.
+    #[test]
+    fn test_run_div_operand_ranges_agree_with_the_recorded_intervals() {
+        // `12 / 4` — distinct ids on the two operands, so a writer that put
+        // one operand's interval in the other's slot fails here.
+        let div = div_at(
+            10,
+            node_at(11, HirExprKind::IntLiteral(12)),
+            node_at(12, HirExprKind::IntLiteral(4)),
+        );
+        let mut p = HirProgram::new();
+        p.push_function(func(HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(div), Span::dummy())],
+            Span::dummy(),
+        )));
+        run(&mut p);
+        let (lhs, rhs, lhs_id, rhs_id) = first_div_ranges(&p);
+        assert_eq!(
+            lhs.interval(),
+            p.nonneg_values.get(&lhs_id).copied(),
+            "the dividend slot and its recorded interval disagree"
+        );
+        assert_eq!(
+            rhs.interval(),
+            p.nonneg_values.get(&rhs_id).copied(),
+            "the divisor slot and its recorded interval disagree"
+        );
+        assert!(
+            rhs.interval().is_some_and(|iv| iv.is_positive()),
+            "a literal `4` divisor is bounded below by one"
+        );
+    }
+
+    /// An operand the interpreter cannot bound leaves both slots at the
+    /// default that claims nothing — the same silence the recording map keeps.
+    /// A false bound here licenses arbitrary miscompilation downstream.
+    #[test]
+    fn test_run_unbounded_div_operand_keeps_the_no_claim_default() {
+        // `p / 4` with `p` a parameter — ⊤, so nothing is proven about either
+        // operand and neither slot may claim anything.
+        let div = div_at(
+            10,
+            node_at(11, HirExprKind::Param(axle_hir::ParamId::new(0))),
+            node_at(12, HirExprKind::IntLiteral(4)),
+        );
+        let mut p = HirProgram::new();
+        p.push_function(func(HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(div), Span::dummy())],
+            Span::dummy(),
+        )));
+        run(&mut p);
+        assert!(p.nonneg_values.is_empty());
+        let (lhs, rhs, _, _) = first_div_ranges(&p);
+        assert_eq!(*lhs, axle_hir::ProvenRange::Unknown);
+        assert_eq!(*rhs, axle_hir::ProvenRange::Unknown);
+    }
+
+    /// The other carrying position: a call's argument slots must be positional
+    /// and agree, entry by entry, with the recording map. A non-integer or
+    /// unbounded argument holds a slot that claims nothing rather than shifting
+    /// its neighbour's bound into it.
+    #[test]
+    fn test_run_call_argument_ranges_agree_with_the_recorded_intervals() {
+        let call = HirExpr::new(
+            HirNodeId::new(10),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                args: vec![
+                    node_at(11, HirExprKind::Param(axle_hir::ParamId::new(0))),
+                    node_at(12, HirExprKind::IntLiteral(7)),
+                ],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        );
+        let mut p = HirProgram::new();
+        p.push_function(func(HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(call), Span::dummy())],
+            Span::dummy(),
+        )));
+        run(&mut p);
+        let HirStmtKind::Expression(e) = &p.functions[0].body.stmts[0].kind else {
+            unreachable!("the fixture body is one expression statement");
+        };
+        let HirExprKind::Call(c) = &e.kind else {
+            unreachable!("the fixture expression is a call");
+        };
+        for (k, arg) in c.args.iter().enumerate() {
+            assert_eq!(
+                c.effect.arg_range(k).interval(),
+                p.nonneg_values.get(&arg.id).copied(),
+                "argument {k} and its recorded interval disagree"
+            );
+        }
+        assert_eq!(c.effect.arg_range(0), axle_hir::ProvenRange::Unknown);
+        assert_eq!(
+            c.effect.arg_range(1),
+            axle_hir::ProvenRange::Proven(Interval::constant(7))
+        );
+    }
+
+    /// An `i64` expression node with an explicit id.
+    fn node_at(id: u32, kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(id), Span::dummy(), HirType::I64, kind)
+    }
+
+    /// `lhs / rhs` at node `id`.
+    fn div_at(id: u32, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(id),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                op: ArithOp::Div,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I64,
+                signedness: ScalarSignedness::Signed,
+            }),
+        )
+    }
+
+    /// The first `Div` / `Mod`'s two operand ranges, with the node ids the
+    /// recording map keys them by.
+    fn first_div_ranges(
+        p: &HirProgram,
+    ) -> (
+        axle_hir::Stamped<axle_hir::ProvenRange>,
+        axle_hir::Stamped<axle_hir::ProvenRange>,
+        HirNodeId,
+        HirNodeId,
+    ) {
+        struct C(Option<(axle_hir::DivFacts, HirNodeId, HirNodeId)>);
+        impl HirVisit for C {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if self.0.is_none() {
+                    if let HirExprKind::ArithBinary(a) = &e.kind {
+                        if matches!(a.op, ArithOp::Div | ArithOp::Mod) {
+                            self.0 = Some((a.div_facts(), a.lhs.id, a.rhs.id));
+                        }
+                    }
+                }
+                walk_hir_expr(self, e);
+            }
+        }
+        let mut c = C(None);
+        c.visit_block(&p.functions[0].body);
+        let (facts, l, r) = c.0.expect("the fixture body holds a division");
+        (facts.lhs_range, facts.rhs_range, l, r)
     }
 
     #[test]

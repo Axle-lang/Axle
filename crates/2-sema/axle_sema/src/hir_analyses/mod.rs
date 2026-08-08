@@ -32,6 +32,7 @@ pub mod call_effects;
 mod call_graph;
 pub mod cold_fn;
 pub mod ctor_init;
+mod div_facts;
 pub mod div_guard;
 pub mod ffi_string_ownership;
 pub mod hash_key_usage;

@@ -1,0 +1,92 @@
+// EXPECTED_EXIT: 0
+// The post-call unwind edge must replay the owned-local scope-exit cleanups
+// sema stamped for the throwing call. That edge bypasses the statement list,
+// so a frame whose cleanups are missing there leaks every owned local it
+// holds — and a leak changes no exit code, which is why this sample makes
+// the release *observable* instead of merely running to completion.
+//
+// `Guard` bumps a heap cell from `drop()`. `compute` holds one owned `Guard`
+// that is still live at the call to `risky`, which always throws; the
+// exception leaves `compute` with no enclosing try-scope, so the only thing
+// that can destruct that `Guard` is the unwind edge's cleanup replay. After
+// `main` catches, the cell must read exactly 1.
+//
+// A cleanup list that never reaches codegen — lost in transit, or read from a
+// carrier that does not hold it — reads 0 and returns 2. Reading it twice
+// (the normal-exit decs also running on this edge) would be a double free and
+// crashes rather than returning.
+//
+// exit codes:
+//  1 — the exception never reached the catch clause
+//  2 — the owned local's destructor did not run on the unwind edge
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+exception Boom {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+class Guard {
+    cell : i64;
+    n : i32;
+
+    constructor(c : i64, v : i32) {
+        self.cell = c;
+        self.n = v;
+    }
+
+    drop() {
+        unsafe {
+            let p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn risky(seed : i32) : i32 ! Boom {
+    if (seed > 0) {
+        throw Boom("from risky");
+    }
+    return seed;
+}
+
+// `g` is owned and live at the throwing call — `risky(g.n)` reads it — so
+// drop_insertion stamps this call site with the release of `g`.
+fn compute(cell : i64) : i32 ! Boom {
+    let g : Guard = new Guard(cell, 1);
+    let v : i32 = risky(g.n);
+    return v;
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    let caught : i32 = 0;
+    try {
+        let v : i32 = compute(cell);
+        caught = v;
+    } catch e : Boom {
+        caught = 1;
+    }
+    if (caught != 1) {
+        return 1;
+    }
+
+    let seen : i32 = 0;
+    unsafe {
+        let read : ptr<i32> = cell as ptr<i32>;
+        seen = *read;
+        libc_free(cell as ptr);
+    }
+    if (seen != 1) {
+        return 2;
+    }
+    return 0;
+}

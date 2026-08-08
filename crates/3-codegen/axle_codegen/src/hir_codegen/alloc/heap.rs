@@ -28,13 +28,63 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::args;
 use crate::labels;
 use axle_codegen_kernel::expect_ptr;
-use axle_hir::{HirExpr, HirNodeId, HirTypeDef, TypeId};
+use axle_hir::{CtorDisposition, HirAllocation, HirExpr, HirNodeId, HirTypeDef, TypeId};
 use inkwell::types::{BasicType, StructType};
 use inkwell::values::{BasicValueEnum, PointerValue};
 
 // ─────────────────────────────────────────────────────────────────
 // Public entry points
 // ─────────────────────────────────────────────────────────────────
+
+/// One `new T(args)` site: the class, its constructor arguments, whether
+/// the constructor call is still owed here, and the node id the post-ctor
+/// unwind edge is keyed on.
+///
+/// The four fields travel together through the whole allocation pipeline
+/// (CONV-014), and grouping them keeps `ctor` next to the `args` it governs
+/// instead of trailing as a fifth positional.
+#[derive(Clone, Copy)]
+pub(in crate::hir_codegen) struct AllocSite<'a> {
+    /// The class being constructed.
+    pub ty: TypeId,
+    /// The constructor arguments, in source order.
+    pub args: &'a [HirExpr],
+    /// Whether the constructor still has to be invoked here. Read off
+    /// [`HirAllocation::ctor`] — never re-derived from the shape of the
+    /// statements that follow the allocation.
+    pub ctor: CtorDisposition,
+    /// The node id the post-ctor unwind edge reads its cleanups under.
+    pub unwind_id: HirNodeId,
+}
+
+impl<'a> AllocSite<'a> {
+    /// The site described by an allocation payload, carrying its stamped
+    /// constructor disposition.
+    pub(in crate::hir_codegen) fn new(a: &'a HirAllocation, unwind_id: HirNodeId) -> Self {
+        Self {
+            ty: a.ty,
+            args: &a.args,
+            ctor: a.ctor,
+            unwind_id,
+        }
+    }
+
+    /// A site whose HIR node carries no splice disposition — an arena
+    /// allocation, or a bare `Foo(args)` call expression. Neither is ever
+    /// spliced, so the constructor is invoked.
+    pub(in crate::hir_codegen) fn invoked(
+        ty: TypeId,
+        args: &'a [HirExpr],
+        unwind_id: HirNodeId,
+    ) -> Self {
+        Self {
+            ty,
+            args,
+            ctor: CtorDisposition::Invoked,
+            unwind_id,
+        }
+    }
+}
 
 /// `new Foo(args)` — heap allocation via `@llvm.malloc`.
 ///
@@ -44,24 +94,20 @@ use inkwell::values::{BasicValueEnum, PointerValue};
 /// instance at the LLVM level. No struct is allocated.
 pub(in crate::hir_codegen) fn heap_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ty: TypeId,
-    args: &[HirExpr],
-    unwind_id: HirNodeId,
+    site: AllocSite<'_>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if cg.is_stdlib_handle(ty) {
-        return stdlib_handle_new(cg, ty, args);
+    if cg.is_stdlib_handle(site.ty) {
+        return stdlib_handle_new(cg, site.ty, site.args);
     }
-    lower_alloc(cg, AllocKind::Heap, ty, args, unwind_id)
+    lower_alloc(cg, AllocKind::Heap, site)
 }
 
 /// `stack Foo(args)` — stack slot via LLVM `alloca` in the entry block.
 pub(in crate::hir_codegen) fn stack_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ty: TypeId,
-    args: &[HirExpr],
-    unwind_id: HirNodeId,
+    site: AllocSite<'_>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    lower_alloc(cg, AllocKind::Stack, ty, args, unwind_id)
+    lower_alloc(cg, AllocKind::Stack, site)
 }
 
 /// `arena Foo(args)` — arena-scoped allocation. The fast path
@@ -70,11 +116,9 @@ pub(in crate::hir_codegen) fn stack_alloc<'ctx, 'hir>(
 /// [`super::arena_inline`].
 pub(in crate::hir_codegen) fn arena_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ty: TypeId,
-    args: &[HirExpr],
-    unwind_id: HirNodeId,
+    site: AllocSite<'_>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    lower_alloc(cg, AllocKind::Arena, ty, args, unwind_id)
+    lower_alloc(cg, AllocKind::Arena, site)
 }
 
 /// `shared Foo(args)` — refcounted allocation via
@@ -82,11 +126,9 @@ pub(in crate::hir_codegen) fn arena_alloc<'ctx, 'hir>(
 /// header; the returned pointer is the user-visible payload.
 pub(in crate::hir_codegen) fn shared_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ty: TypeId,
-    args: &[HirExpr],
-    unwind_id: HirNodeId,
+    site: AllocSite<'_>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    lower_alloc(cg, AllocKind::Shared, ty, args, unwind_id)
+    lower_alloc(cg, AllocKind::Shared, site)
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -115,10 +157,9 @@ enum AllocKind {
 fn lower_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     kind: AllocKind,
-    ty: TypeId,
-    args: &[HirExpr],
-    unwind_id: HirNodeId,
+    site: AllocSite<'_>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let ty = site.ty;
     let st = cg.resolve_struct_type(ty)?;
     let ptr = allocate_storage(cg, kind, st)?;
     // No post-alloc OOM poll on any tier: `axle_shared_alloc` aborts on
@@ -134,9 +175,11 @@ fn lower_alloc<'ctx, 'hir>(
     // ctor already runs at the site — re-invoking it here would
     // double-construct. The alloca / zero-init / RTTI stamp still apply;
     // only the ctor call is elided. (`args` is emptied by that pass, so
-    // the skip is also arg-free.)
-    if !cg.hir.inlined_ctor_sites.contains(&unwind_id) {
-        invoke_ctor(cg, ty, ptr, args, unwind_id)?;
+    // the skip is also arg-free.) The disposition rides the allocation
+    // node, so a spliced site that inlining or monomorphisation copies
+    // keeps it instead of constructing the object a second time.
+    if site.ctor.emits_call() {
+        invoke_ctor(cg, ty, ptr, site.args, site.unwind_id)?;
     }
     if is_class(cg, ty) {
         stamp_type_id(cg, ty, ptr, st)?;
@@ -260,7 +303,7 @@ fn invoke_ctor<'ctx, 'hir>(
         };
     };
     let ctor = cg.resolve_function(ctor_fid)?;
-    let lowered = args::lower_args_prepended(cg, ptr.into(), args)?;
+    let lowered = args::lower_args_prepended(cg, ptr.into(), args, args::ArgProofs::None)?;
     cg.ir().call(ctor, &lowered, labels::LL_CTOR_CALL)?;
     if cg.callee_may_throw(ctor_fid) {
         // The allocating expression's node id carries sema's stamped
@@ -268,7 +311,8 @@ fn invoke_ctor<'ctx, 'hir>(
         // records ctor-invoking alloc exprs alongside `Call`s), so a
         // throwing ctor releases the frame's live owned locals on the
         // unwind edge just like a throwing call.
-        exceptions::emit_post_call_unwind_check(cg, Some(unwind_id))?;
+        let cleanups = exceptions::cleanups_for_node(cg, unwind_id);
+        exceptions::emit_post_call_unwind_check(cg, cleanups)?;
     }
     Ok(())
 }
@@ -331,7 +375,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::stdlib_class_no_new_ctor(class_name)))?;
     let fn_val = cg.resolve_function(new_fid)?;
 
-    let lowered = args::lower_args(cg, args)?;
+    let lowered = args::lower_args(cg, args, args::ArgProofs::None)?;
     let site = cg
         .ir()
         .call(fn_val, &lowered, labels::LL_STDLIB_HANDLE_NEW)?;

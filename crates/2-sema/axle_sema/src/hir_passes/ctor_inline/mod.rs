@@ -49,8 +49,9 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue, HirNodeId, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirTypeDef, NodeIdAllocator, ParamId, TypeId,
+    CtorDisposition, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
+    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, NodeIdAllocator, ParamId,
+    TypeId,
 };
 
 use substitute::substitute_ctor_body;
@@ -70,7 +71,8 @@ struct EligibleCtor {
 
 /// Inline every eligible owned-container constructor at its `let`-decl
 /// allocation site. Records each rewritten allocation node in
-/// [`HirProgram::inlined_ctor_sites`] so codegen skips the (now redundant)
+/// [`HirProgram::inlined_ctor_sites`] and, on the allocation itself,
+/// [`CtorDisposition::InlinedAtSite`] — so codegen skips the (now redundant)
 /// ctor call.
 pub(crate) fn run(program: &mut HirProgram) {
     let eligible = compute_eligible(program);
@@ -382,6 +384,10 @@ impl Splicer<'_> {
         }
         let spliced = substitute_ctor_body(&body, self_param, container, &alloc.args, self.ids);
         alloc.args.clear();
+        // The site's own record of what happened to its constructor. Written in
+        // the same step as the splice, so an allocation whose body was inlined
+        // cannot be found claiming it still owes the call.
+        alloc.ctor = CtorDisposition::InlinedAtSite;
         self.sites.insert(init_id);
         Some(spliced)
     }
@@ -582,6 +588,66 @@ mod tests {
                 "spliced statements are field-init assignments"
             );
         }
+    }
+
+    /// The disposition on the allocation and the membership in the site set
+    /// must be the same statement about the same site — that equality is what
+    /// lets a reader consult the allocation alone. Both are checked on the
+    /// container (spliced) and on its two children (not spliced), so a writer
+    /// that stamped every allocation would fail here.
+    #[test]
+    fn test_run_inlined_site_disposition_agrees_with_the_site_set() {
+        let mut p = make_program();
+        run(&mut p);
+        let seen = alloc_dispositions(&p);
+        assert_eq!(
+            seen.len(),
+            3,
+            "the container and its two spliced children are all visited"
+        );
+        for (id, ctor) in seen {
+            let expected = if p.inlined_ctor_sites.contains(&id) {
+                CtorDisposition::InlinedAtSite
+            } else {
+                CtorDisposition::Invoked
+            };
+            assert_eq!(ctor, expected, "allocation {id:?} disagrees with the set");
+        }
+    }
+
+    /// A site the gate refuses keeps the default that emits the call — the
+    /// direction that constructs every object exactly once. A disposition
+    /// written on a refused site would run the constructor over an object no
+    /// splice ever built.
+    #[test]
+    fn test_run_refused_site_keeps_the_invoking_default() {
+        let mut p = make_program();
+        p.synth_dtor_classes.clear();
+        run(&mut p);
+        assert!(p.inlined_ctor_sites.is_empty());
+        for (_, ctor) in alloc_dispositions(&p) {
+            assert_eq!(ctor, CtorDisposition::Invoked);
+        }
+    }
+
+    /// Every allocation node in the program's function bodies, paired with the
+    /// constructor disposition it carries.
+    fn alloc_dispositions(p: &HirProgram) -> Vec<(HirNodeId, CtorDisposition)> {
+        use axle_hir::visitor::{walk_hir_expr, HirVisit};
+        struct C(Vec<(HirNodeId, CtorDisposition)>);
+        impl HirVisit for C {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if let HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) = &e.kind {
+                    self.0.push((e.id, a.ctor));
+                }
+                walk_hir_expr(self, e);
+            }
+        }
+        let mut c = C(Vec::new());
+        // The caller alone: the un-inlined `Pair::__ctor` still holds the
+        // original child allocations, which no site set describes.
+        c.visit_block(&p.functions[1].body);
+        c.0
     }
 
     #[test]

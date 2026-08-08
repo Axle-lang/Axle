@@ -2,7 +2,9 @@
 //!
 //! Entry: a whole [`HirProgram`] with [`HirProgram::nonneg_values`] filled
 //! (`range`, then `nonneg_params`). Exit: [`HirProgram::assume_suppressed`],
-//! the subset of those call-argument nodes whose fact is inert.
+//! the subset of those call-argument nodes whose fact is inert, and the same
+//! verdict on each argument's own stamped range
+//! ([`ProvenRange::ProvenButInert`]).
 //!
 //! # What the fact is
 //!
@@ -49,13 +51,67 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
     ArithOp, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue,
-    HirNodeId, HirProgram,
+    HirNodeId, HirProgram, PassId, ProvenRange, Reason,
 };
 
 /// Fill [`HirProgram::assume_suppressed`].
 pub(crate) fn run(program: &mut HirProgram) {
     let tested = tested_params(program);
-    program.assume_suppressed = inert_arguments(program, &tested);
+    let inert = inert_arguments(program, &tested);
+    // The same verdict on the argument's own stamped range: the bound stays,
+    // the announcement is withheld. Narrowing `Proven` to `ProvenButInert`
+    // keeps a reader able to tell "nothing was proved here" from "a bound was
+    // proved and deliberately not announced", which a second set cannot.
+    narrow_inert_arg_ranges(program, &inert);
+    program.assume_suppressed = inert;
+}
+
+/// Narrow every argument range named by `inert` from `Proven` to
+/// [`ProvenRange::ProvenButInert`] — the bound stays, the announcement is
+/// withheld.
+///
+/// Narrowing only, never restoring: `range` assigns each call's whole
+/// `arg_ranges` list on the run that fills the set this pass filters, so an
+/// argument dropped from `inert` gets its `Proven` back from there, and this
+/// pass never has to reconstruct a reason it did not write.
+fn narrow_inert_arg_ranges(program: &mut HirProgram, inert: &HashSet<HirNodeId>) {
+    if inert.is_empty() {
+        return;
+    }
+    let mut w = InertNarrower { inert };
+    for f in &mut program.functions {
+        axle_hir::visitor::walk_hir_block_mut(&mut w, &mut f.body);
+    }
+}
+
+struct InertNarrower<'a> {
+    inert: &'a HashSet<HirNodeId>,
+}
+
+impl axle_hir::visitor::HirVisitMut for InertNarrower<'_> {
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        if let HirExprKind::Call(call) = &mut expr.kind {
+            // The argument ids are read before the summary is borrowed mutably.
+            // An absent or empty `arg_ranges` means nothing was proved at this
+            // call, and there is nothing to withhold.
+            let ids: Vec<HirNodeId> = call.args.iter().map(|a| a.id).collect();
+            if let Some(site) = call.effect.site.as_mut() {
+                for (arg_id, slot) in ids.iter().zip(site.arg_ranges.iter_mut()) {
+                    if !self.inert.contains(arg_id) {
+                        continue;
+                    }
+                    if let ProvenRange::Proven(iv) = slot.value {
+                        slot.refine(
+                            ProvenRange::ProvenButInert(iv),
+                            PassId::AssumeUtility,
+                            Reason::ProvenBoundIsInert,
+                        );
+                    }
+                }
+            }
+        }
+        axle_hir::visitor::walk_hir_expr_mut(self, expr);
+    }
 }
 
 /// Per function, the parameter positions whose *value* the body can act on:
@@ -448,6 +504,72 @@ mod tests {
     fn suppressed(p: &mut HirProgram) -> bool {
         run(p);
         p.assume_suppressed.contains(&HirNodeId::new(ARG))
+    }
+
+    /// Seed the call's argument range as `range` would, so the narrowing has
+    /// something to withhold.
+    fn seed_arg_range(p: &mut HirProgram) {
+        let HirStmtKind::Expression(e) = &mut p.functions[0].body.stmts[0].kind else {
+            unreachable!("the fixture body is one expression statement");
+        };
+        let HirExprKind::Call(c) = &mut e.kind else {
+            unreachable!("the fixture expression is a call");
+        };
+        c.effect.site_mut().arg_ranges = vec![axle_hir::Stamped::new(
+            ProvenRange::Proven(Interval::range(0, 7)),
+            PassId::Range,
+            Reason::ProvenNonNegativeCount,
+        )];
+    }
+
+    fn arg_range(p: &HirProgram) -> ProvenRange {
+        let HirStmtKind::Expression(e) = &p.functions[0].body.stmts[0].kind else {
+            unreachable!("the fixture body is one expression statement");
+        };
+        let HirExprKind::Call(c) = &e.kind else {
+            unreachable!("the fixture expression is a call");
+        };
+        c.effect.arg_range(0)
+    }
+
+    /// The node and the suppression set must say the same thing: an argument
+    /// named by the set carries the bound *and* withholds the announcement.
+    #[test]
+    fn test_assume_utility_node_range_agrees_with_the_suppressed_set() {
+        let mut p = program_calling(
+            HirCallTarget::Function(FunctionId::new(1)),
+            vec![callee(1, returns_param())],
+        );
+        seed_arg_range(&mut p);
+        assert!(suppressed(&mut p));
+        assert_eq!(
+            arg_range(&p),
+            ProvenRange::ProvenButInert(Interval::range(0, 7)),
+            "the bound survives; only the announcement is withheld"
+        );
+        assert_eq!(
+            arg_range(&p).interval(),
+            Some(Interval::range(0, 7)),
+            "an inert bound is still a proven bound"
+        );
+    }
+
+    /// An argument the callee can act on keeps its announcement — the
+    /// direction that loses no elision. A narrowing that swept every argument
+    /// would fail here and cost a real bounds fold with nothing reporting it.
+    #[test]
+    fn test_assume_utility_actionable_argument_keeps_its_announcement() {
+        let mut p = program_calling(
+            HirCallTarget::Function(FunctionId::new(1)),
+            vec![callee(1, compares_param())],
+        );
+        seed_arg_range(&mut p);
+        assert!(!suppressed(&mut p));
+        assert_eq!(
+            arg_range(&p),
+            ProvenRange::Proven(Interval::range(0, 7)),
+            "a callee that compares the parameter can fold the bound"
+        );
     }
 
     #[test]

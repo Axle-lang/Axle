@@ -169,6 +169,18 @@ impl HirVisitMut for AtomicityStamper<'_> {
             }
             _ => {}
         }
+        // A call node's own unwind-cleanup snapshot holds cloned refcount
+        // statements codegen emits verbatim on the post-call unwind edge. The
+        // ordinary descent does not reach them (they are not arguments), so
+        // without this they keep the conservative `Atomic` default while their
+        // normal-exit twins are `Plain` — two shapes for one class-wide fact.
+        if let HirExprKind::Call(c) = &mut expr.kind {
+            if let Some(site) = c.effect.site.as_mut() {
+                for stmt in &mut site.unwind_cleanups {
+                    self.visit_stmt(stmt);
+                }
+            }
+        }
         walk_hir_expr_mut(self, expr);
     }
 

@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 0
+// `quotient` has the shape `inline_trivial` splices: a single
+// `return <arith leaf>`. Every call site therefore receives a *renumbered
+// copy* of the same division node, and each copy must carry its own answer to
+// "signed or unsigned instruction, guard or no guard".
+//
+// The three sites disagree on that answer, which is what makes the run
+// discriminating: the first two dividends are negative, the third is not. A
+// copy that picked up a neighbour's "both operands proven >= 0" conclusion
+// lowers to `udiv`, which reads -7 as 18446744073709551609 and returns a huge
+// positive quotient instead of -3 — caught here as a wrong value rather than
+// as a crash.
+//
+// The operands are accumulated in a loop rather than written as literals so
+// the divisions survive to run time instead of folding at compile time.
+//
+// exit codes:
+//  1 — negative dividend, positive divisor
+//  2 — negative dividend, negative divisor
+//  3 — positive dividend, positive divisor
+//  4 — the remainder disagrees with the quotient
+
+fn quotient(a : i64, b : i64) : i64 {
+    return a / b;
+}
+
+fn remainder(a : i64, b : i64) : i64 {
+    return a % b;
+}
+
+fn main() : i32 {
+    // neg == -7, pos == 7, two == 2 — built, not spelled.
+    let neg : i64 = 0;
+    let pos : i64 = 0;
+    for (i of 0..7) {
+        neg = neg - 1;
+        pos = pos + 1;
+    }
+    let two : i64 = 0;
+    for (j of 0..2) {
+        two = two + 1;
+    }
+    let minus_two : i64 = 0 - two;
+
+    if (quotient(neg, two) != -3) {
+        return 1;
+    }
+    if (quotient(neg, minus_two) != 3) {
+        return 2;
+    }
+    if (quotient(pos, two) != 3) {
+        return 3;
+    }
+    // Truncation toward zero: -7 == -3 * 2 + (-1).
+    if (remainder(neg, two) != -1) {
+        return 4;
+    }
+    return 0;
+}
