@@ -19,7 +19,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_vector};
 use axle_hir::{HirExpr, VectorShape};
-use inkwell::values::{BasicValueEnum, IntValue};
+use inkwell::values::{BasicValueEnum, IntValue, VectorValue};
 use inkwell::IntPredicate;
 use std::num::NonZeroU32;
 
@@ -42,6 +42,50 @@ pub(super) fn lower_movemask<'ctx, 'hir>(
     let cmp = cg
         .ir()
         .vector_int_compare(IntPredicate::SLT, v, zero, labels::LL_VEC_MOVEMASK)?;
+    pack_lane_bits(cg, shape, cmp)
+}
+
+/// `a.eq(b).movemask()` fused — [`axle_hir::VectorOp::EqMovemask`], built by
+/// `hir_passes::peephole`.
+///
+/// The `icmp eq` already produces the `<lanes x i1>` the pack step wants, so
+/// the pair's two round-trip instructions never exist: no `sext` up to the
+/// lane width for a mask nobody reads as a mask, and no `icmp slt v, 0` to
+/// undo it.
+///
+/// Integer lanes only. A float-lane pair is never fused — the pass builds
+/// this op only over an `Eq` whose shape the [`lower_movemask`] arm would
+/// have accepted — and is rejected here on the same invariant.
+pub(super) fn lower_eq_movemask<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    shape: VectorShape,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if args.len() != 2 {
+        return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
+    }
+    if shape.elem.is_float() {
+        return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
+    }
+    let a = expect_vector(cg.lower_expr(&args[0])?, "eq.movemask: lhs is a vector")?;
+    let b = expect_vector(cg.lower_expr(&args[1])?, "eq.movemask: rhs is a vector")?;
+    let cmp = cg
+        .ir()
+        .vector_int_compare(IntPredicate::EQ, a, b, labels::LL_VEC_EQ_MOVEMASK)?;
+    pack_lane_bits(cg, shape, cmp)
+}
+
+/// Pack a `<lanes x i1>` predicate into the low `lanes` bits of an `i32` —
+/// the half both movemask forms share once they hold the predicate.
+///
+/// LLVM folds `bitcast` + `zext` to the host's native instruction (x86
+/// `pmovmskb` for `i8x16`, the NEON shapes, …) during DAG legalisation, so
+/// the platform intrinsic is never bound by hand.
+fn pack_lane_bits<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    shape: VectorShape,
+    cmp: VectorValue<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // `<lanes x i1>` bitcasts directly to `i<lanes>` (low bit = lane 0).
     // `lanes` is non-zero by `VectorShape` construction; the
     // `NonZeroU32::new` cannot return `None` here, but we route any

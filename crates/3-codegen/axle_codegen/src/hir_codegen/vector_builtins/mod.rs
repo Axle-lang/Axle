@@ -91,6 +91,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         VectorOp::Shuffle => blend::lower_shuffle(cg, shape, args),
         VectorOp::Eq => cmp::lower_eq(cg, shape, args),
         VectorOp::Movemask => mask::lower_movemask(cg, shape, args),
+        VectorOp::EqMovemask => mask::lower_eq_movemask(cg, shape, args),
         VectorOp::Extract => extract::lower_extract(cg, shape, args),
         VectorOp::Insert => insert::lower_insert(cg, shape, args),
     }

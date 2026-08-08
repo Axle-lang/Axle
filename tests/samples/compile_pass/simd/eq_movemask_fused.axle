@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// `a.eq(b).movemask()` is fused by `hir_passes::peephole` into a single
+// `VectorOp::EqMovemask`, which drops the pair's two round-trip steps:
+// `eq`'s `sext` of its `<lanes x i1>` up to the lane width, and
+// `movemask`'s `icmp slt v, 0` back down. The fused node must compute the
+// same bitmask the two-node form did — that is what this pins.
+//
+// The float case is the other half of the guard: a float `eq` reports its
+// mask in the bit-equivalent integer shape, so the pair is deliberately
+// NOT fused there and must keep working through the two-node path.
+//
+// exit codes: 1..4 — an integer-lane bitmask is wrong;
+//             5..6 — the unfused float-lane path is wrong.
+
+fn main() : i32 {
+    // i8x16, the SwissTable control-byte shape: lanes 0 and 3 match.
+    let ctrl : i8x16 = i8x16(7 as i8, 1 as i8, 2 as i8, 7 as i8,
+                             3 as i8, 4 as i8, 5 as i8, 6 as i8,
+                             8 as i8, 9 as i8, 10 as i8, 11 as i8,
+                             12 as i8, 13 as i8, 14 as i8, 15 as i8);
+    let needle : i8x16 = i8x16.splat(7 as i8);
+    // bits 0 and 3 set -> 0b1001 == 9
+    if (ctrl.eq(needle).movemask() != 9) { return 1; }
+
+    // No lane matches -> 0.
+    let absent : i8x16 = i8x16.splat(99 as i8);
+    if (ctrl.eq(absent).movemask() != 0) { return 2; }
+
+    // Every lane matches -> all 16 low bits set == 65535.
+    if (needle.eq(needle).movemask() != 65535) { return 3; }
+
+    // i32x4, a different lane count and width through the same fold.
+    let a : i32x4 = i32x4(5, 6, 5, 8);
+    let b : i32x4 = i32x4.splat(5);
+    // bits 0 and 2 -> 0b0101 == 5
+    if (a.eq(b).movemask() != 5) { return 4; }
+
+    // Float lanes: not fused, still correct. Lanes 1 and 2 match.
+    let f : f32x4 = f32x4(1.0 as f32, 2.0 as f32, 2.0 as f32, 4.0 as f32);
+    let g : f32x4 = f32x4.splat(2.0 as f32);
+    if (f.eq(g).movemask() != 6) { return 5; }
+    if (f.eq(f).movemask() != 15) { return 6; }
+
+    return 0;
+}

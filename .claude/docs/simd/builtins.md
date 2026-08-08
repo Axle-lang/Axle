@@ -277,7 +277,9 @@ emits the matching `sext`, so the two crates agree.
     shape equals the operand shape. The result carries `-1`
     (all-bits-set) in matching lanes and `0` elsewhere.
   - The shape design is deliberate: the `-1 / 0` integer mask feeds
-    directly into [`Movemask`] without an intermediate bitcast.
+    directly into [`Movemask`] without an intermediate bitcast. When the
+    consumer *is* a `Movemask`, the mask is never read as a mask and the
+    two collapse into [`EqMovemask`] below.
 
 ### `Movemask` — `v.movemask()`
 
@@ -293,6 +295,31 @@ post-comparison reducer for SwissTable probing.
   3. `zext i<lanes>` → `i32`.
   - LLVM folds the chain to the host's native bit-mask instruction
     (`pmovmskb` for `i8x16`, NEON `vqmovn` / `vshrn` shapes, etc.).
+
+### `EqMovemask` — no surface spelling
+
+`a.eq(b).movemask()` fused into one node by
+`hir_passes::peephole::vector::fold`. There is no method for it: sema
+builds the `Eq` and the `Movemask` from the surface as usual, and the pass
+rewrites the composition.
+
+The pair round-trips through the lane width for nothing. `Eq` owes its
+consumers a `-1 / 0` mask, so it `sext`s its `<lanes x i1>` up; `Movemask`
+accepts any integer-lane vector, so it recovers a `<lanes x i1>` with
+`icmp slt v, 0`. Against a comparison result both steps are the identity.
+
+- **Args**: the `Eq`'s two operands. **Result**: the `Movemask`'s `i32`.
+- **Integer lanes only.** A float `Eq` reports its mask in the
+  bit-equivalent integer shape, so one node cannot carry both the compare
+  shape and the pack shape; those pairs keep the two-node form.
+- **Codegen**: `vector_builtins/mask.rs::lower_eq_movemask` — `icmp eq`
+  then the shared `pack_lane_bits` (`bitcast` + `zext`). Three
+  instructions where the composition emits five, in the SwissTable probe
+  loop: `hashset_intensive` −14 lines and `hashmap_string` −10 in the
+  pre-LLVM module, with the `-O3` output unchanged.
+- Reaching the surface dispatcher with this op is an invariant breach and
+  surfaces `vector_op_has_no_method_form`, the same internal diagnostic
+  `LiteralConstruct` uses.
 
 ### `Extract` — `v[k]` / `v.lane(k)`
 

@@ -145,13 +145,27 @@ fn dispatch_method(
                 super::return_ty::vector_builtin_return_type(shape, op),
             )
         }
-        // `LiteralConstruct` doesn't have a method form — it's the
-        // bare `f32x8(…)` ctor handled by `try_vector_construct`. The
-        // `method_to_op` lookup never yields it, so reaching here means
-        // that invariant broke: surface it as an internal diagnostic
-        // rather than aborting the process.
+        // Two ops have no method form at all, so `method_to_op` never
+        // yields them and reaching here means that invariant broke:
+        // `LiteralConstruct` is the bare `f32x8(…)` ctor built by
+        // `try_vector_construct`, and `EqMovemask` is the fused pair built
+        // by `hir_passes::peephole` out of an already-lowered `Eq` and
+        // `Movemask`. Surface an internal diagnostic rather than aborting.
         VectorOp::LiteralConstruct => {
-            ctx.err(SemanticError::vector_literal_construct_as_method(span));
+            ctx.err(SemanticError::vector_op_has_no_method_form(
+                "LiteralConstruct",
+                "try_vector_construct",
+                span,
+            ));
+            ctx.walk_args_for_errors(args);
+            ctx.make_error(span, HirType::Unit)
+        }
+        VectorOp::EqMovemask => {
+            ctx.err(SemanticError::vector_op_has_no_method_form(
+                "EqMovemask",
+                "hir_passes::peephole",
+                span,
+            ));
             ctx.walk_args_for_errors(args);
             ctx.make_error(span, HirType::Unit)
         }
@@ -380,13 +394,17 @@ pub(crate) fn dispatch_vec_instance(
         | VectorOp::Select
         | VectorOp::Splat
         | VectorOp::Load
-        | VectorOp::LiteralConstruct => {
+        | VectorOp::LiteralConstruct
+        | VectorOp::EqMovemask => {
             // Exhaustiveness anchor (CONV-003): every op here is already
             // handled earlier (lane ops returned in the match above;
-            // producers + `Select` rejected by the guard near the top), so
-            // a new `VectorOp` breaks the build until routed. If routing
-            // regresses to here, name the real op in an internal-dispatch
-            // diagnostic, not a misleading `method unknown`, and recover.
+            // producers + `Select` rejected by the guard near the top;
+            // `EqMovemask` has no surface spelling at all — it is built by
+            // `hir_passes::peephole` out of an `Eq` and a `Movemask` this
+            // dispatcher already produced), so a new `VectorOp` breaks the
+            // build until routed. If routing regresses to here, name the
+            // real op in an internal-dispatch diagnostic, not a misleading
+            // `method unknown`, and recover.
             internal_dispatch_invariant(ctx, shape, op, span);
             return ctx.make_error(span, HirType::Unit);
         }

@@ -292,6 +292,7 @@ impl VectorElem {
 /// | `LiteralConstruct` | `lanes × elem` scalars | `Vec<elem, lanes>` |
 /// | `Eq` | `(a, b: Vec<elem, lanes>)` | `Vec<elem, lanes>` (`-1` / `0` per lane) |
 /// | `Movemask` | `(v: Vec<elem, lanes>)` | `i32` (low `lanes` bits = lane MSBs) |
+/// | `EqMovemask` | `(a, b: Vec<elem, lanes>)` | `i32` — the fused `Eq`-then-`Movemask` pair, built by `hir_passes::peephole`, not by the surface |
 /// | `Extract` | `(v: Vec<elem, lanes>, k: const int)` | `elem` |
 /// | `Insert` | `(v: Vec<elem, lanes>, k: const int, x: elem)` | `Vec<elem, lanes>` |
 ///
@@ -329,6 +330,22 @@ pub enum VectorOp {
     /// bits of an `i32`. The canonical post-comparison reducer for
     /// SwissTable probing and similar bit-mask scans.
     Movemask,
+    /// `a.eq(b).movemask()` as one node — the pair `hir_passes::peephole`
+    /// fuses. Not spellable in source: sema builds `Eq` then `Movemask`
+    /// from the surface, and the pass rewrites the composition.
+    ///
+    /// The pair is worth a node because it round-trips through the lane
+    /// width for nothing. `Eq` owes its consumers a `-1`/`0` mask, so it
+    /// `sext`s its `<lanes x i1>` up; `Movemask` takes any integer-lane
+    /// vector, so it re-tests the MSB with `icmp slt v, 0` to get an
+    /// `<lanes x i1>` back. Against a comparison result both steps are
+    /// the identity, and the fused form drops them: `icmp eq` → `bitcast`
+    /// → `zext`, three instructions where the composition emits five, in
+    /// the SwissTable probe loop.
+    ///
+    /// Same argument shape as `Eq` (`(a, b)`), same result as `Movemask`
+    /// (`i32`), integer lanes only.
+    EqMovemask,
     /// `v[k]` / `v.lane(k)` — extract the scalar in lane `k`
     /// (`extractelement`). `k` is a const in `[0, lanes)` (sema-checked).
     /// Result is the lane scalar `elem`.
@@ -374,6 +391,10 @@ impl VectorOp {
             VectorOp::LiteralConstruct => "literal",
             VectorOp::Eq => "eq",
             VectorOp::Movemask => "movemask",
+            // Never parsed from source — the pass builds it. The name is
+            // the composition it stands for, so a diagnostic or an
+            // `--emit=hir` dump reads as the code the user wrote.
+            VectorOp::EqMovemask => "eq.movemask",
             VectorOp::Extract => "lane",
             VectorOp::Insert => "withLane",
         }
@@ -398,6 +419,7 @@ impl VectorOp {
             | VectorOp::LiteralConstruct
             | VectorOp::Eq
             | VectorOp::Movemask
+            | VectorOp::EqMovemask
             | VectorOp::Extract
             | VectorOp::Insert => None,
         }
@@ -453,6 +475,7 @@ mod tests {
             VectorOp::LiteralConstruct,
             VectorOp::Eq,
             VectorOp::Movemask,
+            VectorOp::EqMovemask,
             VectorOp::Extract,
             VectorOp::Insert,
         ] {
@@ -514,6 +537,7 @@ mod tests {
             VectorOp::LiteralConstruct,
             VectorOp::Eq,
             VectorOp::Movemask,
+            VectorOp::EqMovemask,
             VectorOp::Extract,
             VectorOp::Insert,
         ] {
@@ -536,6 +560,7 @@ mod tests {
             VectorOp::LiteralConstruct,
             VectorOp::Eq,
             VectorOp::Movemask,
+            VectorOp::EqMovemask,
             VectorOp::Extract,
             VectorOp::Insert,
         ] {

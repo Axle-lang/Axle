@@ -36,6 +36,18 @@
 //!   * `b == false`, `b != true`      → `!b`
 //!   * `b && true`, `b || false`      → `b`
 //!   * `b && false`, `b || true`      → `false` / `true` (when `b` is pure)
+//!   * `a.eq(b).movemask()`           → one `VectorOp::EqMovemask` node
+//!     (integer lanes only — the pair's `sext` up to the lane width and
+//!     the `icmp slt v, 0` back down are both the identity against a
+//!     comparison result; see [`vector`])
+//!   * `(x as N) as M`                → `x as M`  (both hops truncating —
+//!     a truncation keeps low bits and consults no sign, so the pair
+//!     composes exactly; see [`narrow`])
+//!   * `(a as W) <OP> (b as W)`       → `a <OP> b`  (the comparison was
+//!     widened past every operand: each side is a widening of one common
+//!     narrower type, or a literal that type represents, and the widening
+//!     is sign-consistent with the predicate — see [`narrow`] for the full
+//!     seven-part condition)
 //!   * `compare(a, b) <OP> 0`         → `a <OP> b`  (three-way compare
 //!     fold; mirror `0 <OP> compare(a, b)` → `a flip(OP) b`; integer /
 //!     `char` operands only — floats excluded, `compare` imposes a
@@ -58,11 +70,13 @@
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirProgram, HirType, HirUnaryExpr, LogicOp,
-    UnaryOp,
+    ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirProgram, HirType, HirUnaryExpr, UnaryOp,
 };
 
+mod bool_literal;
+mod narrow;
 mod three_way;
+mod vector;
 
 pub(super) fn run(program: &mut HirProgram) {
     let mut p = Peephole;
@@ -80,6 +94,18 @@ impl HirVisitMut for Peephole {
 }
 
 fn try_rewrite_in_place(expr: &mut HirExpr) {
+    // The one lane-wise fold, ahead of every type gate below: it matches a
+    // `Call` node whose type is `i32`, which none of the scalar arms would
+    // look at.
+    if vector::fold(expr) {
+        return;
+    }
+    // The width-narrowing folds, ahead of the type gates for the same
+    // reason: a cast node is typed by its target, and a comparison stays
+    // bool-typed after narrowing, so neither changes the node's type and
+    // both fall through to the catalogue below — a narrowed comparison is
+    // still a `CmpBinary` the reflexive and bool-literal patterns read.
+    narrow::fold(expr);
     // `c ? x : x` → `x`, regardless of result type — handled before the
     // type gates because a ternary carries its branches' type, not bool.
     // Sound only when the branches are the same pure leaf (the value is
@@ -287,7 +313,10 @@ fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
             }
         }
     }
-    if three_way::fold(expr) || fold_bool_literal_compare(expr) || fold_short_circuit(expr) {
+    if three_way::fold(expr)
+        || bool_literal::fold_compare(expr)
+        || bool_literal::fold_short_circuit(expr)
+    {
         return;
     }
     match &expr.kind {
@@ -313,81 +342,6 @@ fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
             expr.kind = HirExprKind::BoolLiteral(folded);
         }
         _ => {}
-    }
-}
-
-/// `b == true` / `b != false` → `b`; `b == false` / `b != true` → `!b`.
-/// Bool operands are exactly `{0, 1}`, so no NaN gate applies. Only the
-/// literal side is erased, so no purity gate applies either. Returns
-/// whether the rewrite fired.
-fn fold_bool_literal_compare(expr: &mut HirExpr) -> bool {
-    let HirExprKind::CmpBinary(cb) = &expr.kind else {
-        return false;
-    };
-    if !matches!(cb.unified_ty, HirType::Bool) {
-        return false;
-    }
-    // Two literals is `const_fold`'s business, not ours.
-    let (literal, other) = match (bool_literal(&cb.lhs), bool_literal(&cb.rhs)) {
-        (Some(_), Some(_)) => return false,
-        (Some(v), None) => (v, &cb.rhs),
-        (None, Some(v)) => (v, &cb.lhs),
-        (None, None) => return false,
-    };
-    // `== true` and `!= false` keep the operand; the other two negate it.
-    let keeps_operand = match cb.op {
-        CmpOp::Eq => literal,
-        CmpOp::NotEq => !literal,
-        // Ordered comparison of bools is never lowered by sema.
-        _ => return false,
-    };
-    let other = (**other).clone();
-    expr.kind = if keeps_operand {
-        other.kind
-    } else {
-        HirExprKind::Unary(HirUnaryExpr {
-            op: UnaryOp::LogicalNot,
-            operand: Box::new(other),
-        })
-    };
-    true
-}
-
-/// `b && true` / `b || false` → `b`, and `b && false` / `b || true` →
-/// the absorbing literal. The absorbing direction erases `b` unevaluated,
-/// so it is gated on `b` being droppable — `&&` / `||` short-circuit, but
-/// the *left* operand always runs. Returns whether the rewrite fired.
-fn fold_short_circuit(expr: &mut HirExpr) -> bool {
-    let HirExprKind::LogicBinary(lb) = &expr.kind else {
-        return false;
-    };
-    // Fold on the right operand only: the left one is always evaluated,
-    // so `true && b` keeps `b` but must not drop the (already-run) left.
-    let Some(rhs) = bool_literal(&lb.rhs) else {
-        return false;
-    };
-    let identity = match lb.op {
-        LogicOp::And => true,
-        LogicOp::Or => false,
-    };
-    if rhs == identity {
-        // `b && true` / `b || false` → `b`
-        *expr = (*lb.lhs).clone();
-        return true;
-    }
-    // `b && false` → `false` / `b || true` → `true`, only when dropping
-    // `b`'s evaluation observes nothing.
-    if is_droppable_arith(&lb.lhs) {
-        expr.kind = HirExprKind::BoolLiteral(rhs);
-        return true;
-    }
-    false
-}
-
-fn bool_literal(expr: &HirExpr) -> Option<bool> {
-    match expr.kind {
-        HirExprKind::BoolLiteral(v) => Some(v),
-        _ => None,
     }
 }
 
@@ -439,7 +393,7 @@ mod tests {
     use super::*;
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirBitBinary, HirCallTarget, HirNodeId, LocalId};
+    use axle_hir::{HirArithBinary, HirBitBinary, HirCallTarget, HirNodeId, LocalId, LogicOp};
 
     fn lit(v: i64) -> HirExpr {
         HirExpr::new(
