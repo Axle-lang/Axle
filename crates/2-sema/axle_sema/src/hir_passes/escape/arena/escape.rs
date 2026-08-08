@@ -3,8 +3,33 @@
 //!
 //! Allocations in that set must stay on the heap; everything else can
 //! be safely promoted to arena by the rewriter in `promote.rs`.
+//!
+//! # Where this walk deliberately differs from the stack walk
+//!
+//! It shares the escape *rules* and the reassignment fixpoint
+//! ([`crate::hir_passes::escape::seal`]) with the stack stage
+//! (`super::super::collector`), because a rule held by only one of them is a
+//! hole in the other. Three differences remain, and each is a difference in
+//! the question, not an omission:
+//!
+//! - **`Closure` is not an escape root here.** The stack stage treats a
+//!   closure node like an allocation because it downgrades an escaping
+//!   closure's heap environment to a stack one. `promote.rs` rewrites
+//!   `HeapAlloc` only, so a closure environment is never arena-promoted and
+//!   there is nothing here for its escape to protect.
+//! - **`outlives_iteration` has no counterpart here.** It exists because
+//!   stack promotion gives a whole loop ONE reused entry-block alloca, so a
+//!   value published to the next iteration would be overwritten. An arena
+//!   bump-allocates, so each iteration's `new` already lands at its own
+//!   address and the rule would forbid nothing real.
+//! - **Only the function body's tail auto-escapes** ([`FrameWalker`]'s
+//!   `is_fn_body_tail`), where the stack stage marks every block tail. A
+//!   nested block's value is peeled by the enclosing escape position instead,
+//!   which is strictly more precise; the stack stage's blanket marking is the
+//!   safe side of the same question and costs it promotions, never soundness.
 
 use super::frame_util::{alias_source_local, is_heap_owned_object};
+use crate::hir_passes::escape::seal::{seal, ReassignSource, SealPlan};
 use crate::hir_passes::escape::{OriginMap, OriginVariants};
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -25,12 +50,12 @@ pub(super) struct FrameWalker<'a> {
     /// Local slots read in a frame-escape position. A value
     /// *reassigned* into one of these (`q = p` / `q = new T()`, which
     /// `local_origins` cannot see — it maps only `VariableDecl` inits)
-    /// escapes too. Reconciled by [`Self::seal_reassigns`].
+    /// escapes too. Reconciled by the shared
+    /// [`seal`](crate::hir_passes::escape::seal::seal).
     escaped_local_slots: HashSet<u32>,
-    /// `target_local → [child_alloc]` collected from reassignments to
-    /// a local slot, plus the alias source locals.
-    reassigned_into: HashMap<u32, Vec<HirNodeId>>,
-    reassign_aliases: Vec<(u32, u32)>,
+    /// `(target_local, source)` for every reassignment to a local slot —
+    /// the allocations its RHS materialises and any alias source local.
+    reassigns: Vec<(u32, ReassignSource)>,
     local_origins: &'a OriginMap,
     facts: &'a OwnershipFacts,
     /// Stack of currently visited alloc nodes — top is the parent
@@ -91,7 +116,7 @@ impl<'a> FrameWalker<'a> {
         Self::collect_alloc_ids(&mut self.direct, expr, self.local_origins);
         // A local read in an escaping position: record the slot so a
         // value reassigned into it (untracked by `local_origins`) is
-        // reconciled to frame-escape in `seal_reassigns`.
+        // reconciled to frame-escape by the shared seal.
         self.record_escaped_slot(expr);
     }
 
@@ -125,50 +150,11 @@ impl<'a> FrameWalker<'a> {
     fn record_local_reassign(&mut self, target: u32, rhs: &HirExpr) {
         let mut allocs = HashSet::new();
         Self::collect_alloc_ids(&mut allocs, rhs, self.local_origins);
-        if !allocs.is_empty() {
-            self.reassigned_into
-                .entry(target)
-                .or_default()
-                .extend(allocs);
+        for a in allocs {
+            self.reassigns.push((target, ReassignSource::Origin(a)));
         }
         if let Some(src) = alias_source_local(rhs) {
-            self.reassign_aliases.push((target, src));
-        }
-    }
-
-    /// Fixpoint reconciliation: if a target slot frame-escapes, every
-    /// alloc reassigned into it frame-escapes, and escape flows through
-    /// alias chains (`q = p; r = q; return r`). Mutates `self.direct`
-    /// and `self.escaped_local_slots` until stable.
-    fn seal_reassigns(&mut self) {
-        loop {
-            let mut changed = false;
-            let aliases = self.reassign_aliases.clone();
-            for (target, src) in aliases {
-                if self.escaped_local_slots.contains(&target)
-                    && self.escaped_local_slots.insert(src)
-                {
-                    changed = true;
-                    if let Some(origin) = self.local_origins.lookup_local(src) {
-                        changed |= self.direct.insert(origin);
-                    }
-                }
-            }
-            let reassigned: Vec<(u32, Vec<HirNodeId>)> = self
-                .reassigned_into
-                .iter()
-                .map(|(k, v)| (*k, v.clone()))
-                .collect();
-            for (target, allocs) in reassigned {
-                if self.escaped_local_slots.contains(&target) {
-                    for a in allocs {
-                        changed |= self.direct.insert(a);
-                    }
-                }
-            }
-            if !changed {
-                break;
-            }
+            self.reassigns.push((target, ReassignSource::Alias(src)));
         }
     }
 
@@ -193,7 +179,14 @@ impl<'a> FrameWalker<'a> {
     /// the destructor also frees (double free). A `borrow` / inline
     /// argument is tied to the container. Mirror of the plain-call path.
     fn place_ctor_arg(&mut self, container: HirNodeId, class: u32, i: usize, arg: &HirExpr) {
-        if self.facts.ctor_retains_arg(class, i) {
+        // A function-valued argument is escaped whatever the constructor's
+        // ownership says: the object may store the closure and call it after
+        // this frame is gone, a relation neither escape walk can see. Same
+        // rule the stack stage applies in `collector::mark_retained_ctor_args`
+        // — escaping it costs an allocation tier, not escaping one that is
+        // stored is a call through a reset arena.
+        if self.facts.ctor_retains_arg(class, i) || matches!(arg.ty, axle_hir::HirType::Function(_))
+        {
             self.mark_frame(arg);
         } else {
             self.add_alloc_dep(container, arg);
@@ -227,7 +220,7 @@ impl<'a> FrameWalker<'a> {
                 // A `let`-init rebind is tracked via `local_origins`,
                 // but a *reassignment* (`q = p` / `q = new T()`) is not —
                 // that map records only `VariableDecl` inits. Record the
-                // reassignment so `seal_reassigns` can frame-escape the
+                // reassignment so the shared seal can frame-escape the
                 // laundered value if the slot turns out to escape; without
                 // it an arena-promoted alloc reached only through `q` would
                 // be reset under a still-live caller pointer.
@@ -380,9 +373,18 @@ impl<'a> HirVisit for FrameWalker<'a> {
                 // every arg, as does an `async` callee (its args move into a
                 // heap coroutine frame outliving the call, so an arena
                 // pointer reaching one dangles after the frame resets).
-                // Resolution shared with the stack-escape pass.
+                // Resolution shared with the stack-escape pass, rule for
+                // rule: an argument the callee *moves into a container* it
+                // owns (`container_move == Consumes`) outlives this frame
+                // inside that container, and a function-valued argument may
+                // be stored and called after the frame is gone. Missing
+                // either lets an arena pointer be read after the frame reset;
+                // adding either costs at most an allocation tier.
                 for (i, arg) in c.args.iter().enumerate() {
-                    if self.facts.retains_arg_async(&c.target, i) {
+                    if self.facts.retains_arg_async(&c.target, i)
+                        || self.facts.moves_into_container(&c.target, i)
+                        || matches!(arg.ty, axle_hir::HirType::Function(_))
+                    {
                         self.mark_frame(arg);
                     }
                 }
@@ -557,8 +559,7 @@ pub(super) fn collect_frame_escape(block: &HirBlock, facts: &OwnershipFacts) -> 
         held_by_alloc: HashMap::new(),
         held_by_local: HashMap::new(),
         escaped_local_slots: HashSet::new(),
-        reassigned_into: HashMap::new(),
-        reassign_aliases: Vec::new(),
+        reassigns: Vec::new(),
         local_origins: &local_origins,
         facts,
         alloc_stack: Vec::new(),
@@ -567,9 +568,18 @@ pub(super) fn collect_frame_escape(block: &HirBlock, facts: &OwnershipFacts) -> 
         is_fn_body_tail: true,
     };
     w.visit_block(block);
-    // Reconcile reassignment-laundered values into `direct` before the
-    // container-edge fixpoint propagates from them.
-    w.seal_reassigns();
+    let held_by_alloc = w.held_by_alloc;
+    let held_by_local = w.held_by_local;
+    // Reconcile reassignment-laundered values into the seed set before the
+    // container-edge fixpoint propagates from them. The rule and the fixpoint
+    // are the stack stage's, shared verbatim — the two stages guard the same
+    // invariant and must not drift apart on it again.
+    let direct = seal(SealPlan {
+        escaped_locals: w.escaped_local_slots,
+        escaped_allocs: w.direct,
+        reassigns: &w.reassigns,
+        origins: &local_origins,
+    });
 
     // Fixpoint: frame-escape reaches through container edges. A frame node's
     // successors are the container children it holds directly (`held_by_alloc`)
@@ -581,14 +591,14 @@ pub(super) fn collect_frame_escape(block: &HirBlock, facts: &OwnershipFacts) -> 
     for (local, origin) in local_origins.iter_locals() {
         origin_to_locals.entry(origin).or_default().push(local);
     }
-    axle_sema_kernel::dataflow::propagate(w.direct.iter().map(|n| n.0), |n| {
+    axle_sema_kernel::dataflow::propagate(direct.iter().map(|n| n.0), |n| {
         let node = HirNodeId::from(n);
         let mut succ: Vec<u32> = Vec::new();
-        if let Some(children) = w.held_by_alloc.get(&node) {
+        if let Some(children) = held_by_alloc.get(&node) {
             succ.extend(children.iter().map(|c| c.0));
         }
         for local in origin_to_locals.get(&node).into_iter().flatten() {
-            if let Some(children) = w.held_by_local.get(local) {
+            if let Some(children) = held_by_local.get(local) {
                 succ.extend(children.iter().map(|c| c.0));
             }
         }

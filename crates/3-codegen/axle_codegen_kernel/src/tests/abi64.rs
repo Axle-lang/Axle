@@ -198,17 +198,17 @@ fn test_abi64_widen_with_a_mismatched_value_kind_is_a_shape_error() {
     let float = ctx.f64_type().const_float(1.0).into();
     assert!(matches!(
         fb.widen_to_abi64(float, Abi64Encoding::SignedInt { bits: 32 }, "bad"),
-        Err(IrError::Shape(_))
+        Err(IrError::Shape { .. })
     ));
 
     let int = ctx.i32_type().const_int(1, false).into();
     assert!(matches!(
         fb.widen_to_abi64(int, Abi64Encoding::FloatBits { bits: 64 }, "bad"),
-        Err(IrError::Shape(_))
+        Err(IrError::Shape { .. })
     ));
     assert!(matches!(
         fb.widen_to_abi64(int, Abi64Encoding::Pointer, "bad"),
-        Err(IrError::Shape(_))
+        Err(IrError::Shape { .. })
     ));
 }
 
@@ -223,7 +223,7 @@ fn test_abi64_widen_with_an_unexpected_int_width_is_a_shape_error() {
 
     let i32_value = ctx.i32_type().const_int(1, false).into();
     match fb.widen_to_abi64(i32_value, Abi64Encoding::SignedInt { bits: 16 }, "bad") {
-        Err(IrError::Shape(msg)) => assert!(
+        Err(IrError::Shape { invariant: msg, .. }) => assert!(
             msg.contains("width"),
             "the refusal must name the width disagreement; got: {msg}"
         ),
@@ -243,7 +243,7 @@ fn test_abi64_narrow_from_a_non_i64_slot_is_a_shape_error() {
     let too_narrow = ctx.i32_type().const_int(1, false);
     assert!(matches!(
         fb.narrow_from_abi64(too_narrow, Abi64Encoding::SignedInt { bits: 32 }, "bad"),
-        Err(IrError::Shape(_))
+        Err(IrError::Shape { .. })
     ));
 }
 
@@ -265,14 +265,14 @@ fn test_abi64_out_of_domain_widths_are_shape_errors_in_both_directions() {
         assert!(
             matches!(
                 fb.narrow_from_abi64(raw, encoding, "bad"),
-                Err(IrError::Shape(_))
+                Err(IrError::Shape { .. })
             ),
             "{encoding:?} must be refused on narrow"
         );
         assert!(
             matches!(
                 fb.widen_to_abi64(value, encoding, "bad"),
-                Err(IrError::Shape(_))
+                Err(IrError::Shape { .. })
             ),
             "{encoding:?} must be refused on widen"
         );

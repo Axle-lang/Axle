@@ -1,78 +1,127 @@
-//! Canonical alias-chain peeler shared by the escape / drop / arena cluster.
+//! The transparent-wrapper peel shared by the drop / escape / reclaim cluster.
 //!
-//! A value can reach the binding or allocation that ultimately backs it
-//! through a chain of `Cast` / `Field` / `SafeField` / `Index` / `Deref` /
-//! `AddrOf` projections over a `Local` / `Param` / allocation leaf. Several
-//! passes need to peel that chain to reason about *what a value aliases*
-//! (single-owner drop insertion, arena frame-escape, FFI-string ownership,
-//! array-idiom overlap). Historically each re-implemented a *different,
-//! narrower* subset of the projection set, and every pass that peeled less
-//! than the reference (`escape::origin::OriginMap::resolve`) opened a memory
-//! hole — a missed alias means a cleanup placed twice (double-free) or a tier
-//! promotion of a value that in fact escapes (use-after-free).
+//! Several passes ask "what place does this expression name?" before deciding
+//! whether a value already has an owner. Each of them spells the same first
+//! step by hand — strip a `Cast` and recurse — and each stops there, so the
+//! *other* wrappers that name the identical place (`&a`, `*p`, a value-position
+//! block whose tail is the place) fall into a `_ =>` arm and the alias goes
+//! unseen. A missed alias in `drop_insertion` registers a **second** cleanup on
+//! one allocation: a double free.
 //!
-//! [`peel_alias_chain`] is the single, complete peeler: it recognises the
-//! **full** projection set the reference `OriginMap::resolve` walks, but
-//! statelessly — it stops at the binding / allocation leaf and hands it back
-//! as an [`AliasRoot`], leaving any `Local`→origin resolution to the caller's
-//! own `OriginMap` (the passes that have one). Extracting the peel here means
-//! a new alias-bearing HIR shape is taught to every consumer in one place.
+//! [`peel_transparent`] is that first step, once. What it deliberately does
+//! **not** peel is a projection (`obj.f`, `arr[i]`): those name a place *inside*
+//! a container and the consumers must be able to tell them apart — that
+//! distinction is exactly what `drop_insertion::collectors::init_reads_projection`
+//! decides on. A caller that wants the container root instead walks
+//! [`escape::origin::OriginMap::resolve`](crate::hir_passes::escape), which
+//! resolves the whole chain against a `let`-init map it owns.
+//!
+//! # Which way peeling more runs
+//!
+//! Peeling a wrapper can only make two spellings *collide* into one place, so
+//! a consumer sees more aliases than before. For every consumer here that
+//! means it declines to register a teardown it would otherwise have
+//! registered: the failure it opens is a leak, and the failure it closes is a
+//! double free. Peeling less is the unsafe direction, which is why the match
+//! below is total — a new wrapper variant has to be classified, not absorbed.
 //!
 //! Entry invariant: the HIR is built. Exit invariant: none (pure classifier,
 //! no mutation, no diagnostics).
 
-use axle_hir::{HirExpr, HirExprKind, HirNodeId, LocalId, ParamId};
+use axle_hir::{HirExpr, HirExprKind};
 
-/// The leaf an alias chain bottoms out on, after peeling every
-/// `Cast` / `Field` / `SafeField` / `Index` / `Deref` / `AddrOf` projection.
+/// Strip every wrapper that names the same place as its operand, and return
+/// the expression underneath.
 ///
-/// `Local` / `Param` are binding leaves; `Alloc` is an allocation site
-/// (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` / `SharedAlloc`); `Other`
-/// carries any value expression (a call, literal, operator, …) that is
-/// neither — the chain reached a computed value with no aliasable root.
-#[allow(dead_code)]
-// Foundation for the escape/alias cluster: borrow_escape
-// consumes `escape::positions`; the alias-chain consumers
-// (drop_insertion, ffi_string_ownership, loop_arena_scope,
-// array_idioms) migrate onto this in Wave-2b.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum AliasRoot<'a> {
-    /// The chain bottoms out on a local binding read (`Local(id)`).
-    Local(LocalId),
-    /// The chain bottoms out on a parameter read (`Param(id)`).
-    Param(ParamId),
-    /// The chain bottoms out on an allocation site — the `HirNodeId` of the
-    /// `HeapAlloc` / `StackAlloc` / `ArenaAlloc` / `SharedAlloc` node.
-    Alloc(HirNodeId),
-    /// The chain bottoms out on a value expression with no aliasable root.
-    Other(&'a HirExpr),
-}
-
-/// Peel the `Cast` / `Field` / `SafeField` / `Index` / `Deref` / `AddrOf`
-/// projection chain of `expr` down to its [`AliasRoot`] leaf.
+/// - `Cast` — a representation change, never a different place.
+/// - `AddrOf` — `&a` names `a`'s storage.
+/// - `Deref` — `*p` names storage `p` leads to. It is the one arm that widens
+///   rather than narrows: `p` is not literally the pointee, but treating them
+///   as one place merges the two spellings, and merging is the direction that
+///   removes a duplicate teardown rather than adding one.
+/// - a value-position `Block` — the block *is* its tail expression.
 ///
-/// This is the stateless twin of `escape::origin::OriginMap::resolve`: it
-/// walks the identical projection set but, having no `OriginMap`, returns the
-/// `Local` / `Param` / allocation leaf verbatim instead of resolving a
-/// `Local` to its `let`-init origin. A caller that holds an `OriginMap` maps
-/// the returned [`AliasRoot::Local`] onward itself.
-#[allow(dead_code)] // See `AliasRoot`: reusable foundation, Wave-2b migrates
-                    // the alias-chain consumers onto this single peeler.
-pub(crate) fn peel_alias_chain(expr: &HirExpr) -> AliasRoot<'_> {
+/// A projection (`Field` / `SafeField` / `Index`) and every leaf are returned
+/// as-is: they are the answer, not a wrapper around it.
+pub(crate) fn peel_transparent(expr: &HirExpr) -> &HirExpr {
     match &expr.kind {
-        HirExprKind::HeapAlloc(_)
+        HirExprKind::Cast(c) => peel_transparent(&c.expr),
+        HirExprKind::AddrOf(inner) | HirExprKind::Deref(inner) => peel_transparent(inner),
+        HirExprKind::Block(b) => match b.result.as_deref() {
+            Some(tail) => peel_transparent(tail),
+            // A block with no tail produces no place; it is its own answer.
+            None => expr,
+        },
+        // Not a wrapper: this node IS the place (or the value) the caller
+        // asked about. Enumerated rather than swallowed by a `_`, because the
+        // default here is the *unsafe* direction — a new wrapper variant left
+        // unpeeled hides an alias, and a hidden alias is a second teardown on
+        // one allocation. A new `HirExprKind` must break this build and be
+        // classified wrapper-or-place by hand.
+        HirExprKind::IntLiteral(_)
+        | HirExprKind::FloatLiteral(_)
+        | HirExprKind::BoolLiteral(_)
+        | HirExprKind::CharLiteral(_)
+        | HirExprKind::StringLiteral(_)
+        | HirExprKind::NullLiteral
+        | HirExprKind::Local(_)
+        | HirExprKind::Param(_)
+        | HirExprKind::Global(_)
+        | HirExprKind::Field(_)
+        | HirExprKind::SafeField(_)
+        | HirExprKind::Index(_)
+        | HirExprKind::ScopedPath { .. }
+        | HirExprKind::SelfExpr
+        | HirExprKind::ArithBinary(_)
+        | HirExprKind::CmpBinary(_)
+        | HirExprKind::LogicBinary(_)
+        | HirExprKind::BitBinary(_)
+        | HirExprKind::RangeBinary(_)
+        | HirExprKind::StringConcat { .. }
+        | HirExprKind::Unary(_)
+        | HirExprKind::MallocArray(_)
+        | HirExprKind::TupleAccess { .. }
+        | HirExprKind::Ternary(_)
+        | HirExprKind::Match(_)
+        | HirExprKind::MatchType(_)
+        | HirExprKind::NullCoalesce(_)
+        | HirExprKind::IncDec(_)
+        | HirExprKind::ArrayLen(_)
+        | HirExprKind::RefcountInc { .. }
+        | HirExprKind::RefcountDec { .. }
+        | HirExprKind::TryUnwrapShared(_)
+        | HirExprKind::Downgrade(_)
+        | HirExprKind::UpgradeWeak(_)
+        | HirExprKind::WeakDec(_)
+        | HirExprKind::TypeCheck(_)
+        | HirExprKind::AsyncBlock(_)
+        | HirExprKind::Await(_)
+        | HirExprKind::TaskIsAlive(_)
+        | HirExprKind::FutureIsDone(_)
+        | HirExprKind::AwaitTimeout(_)
+        | HirExprKind::CoroCreate(_)
+        | HirExprKind::JoinCreate(_)
+        | HirExprKind::Lambda(_)
+        | HirExprKind::FnValue(_)
+        | HirExprKind::Closure(_)
+        | HirExprKind::EnvCapture(_)
+        | HirExprKind::Call(_)
+        | HirExprKind::HeapAlloc(_)
         | HirExprKind::StackAlloc(_)
+        | HirExprKind::SharedAlloc(_)
         | HirExprKind::ArenaAlloc(_)
-        | HirExprKind::SharedAlloc(_) => AliasRoot::Alloc(expr.id),
-        HirExprKind::Cast(c) => peel_alias_chain(&c.expr),
-        HirExprKind::Field(f) | HirExprKind::SafeField(f) => peel_alias_chain(&f.receiver),
-        HirExprKind::Index(i) => peel_alias_chain(&i.receiver),
-        HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => peel_alias_chain(inner),
-        HirExprKind::Local(id) => AliasRoot::Local(*id),
-        HirExprKind::Param(id) => AliasRoot::Param(*id),
-        // Any other leaf is a computed value with no aliasable binding /
-        // allocation root — the caller decides what a non-alias means.
-        _ => AliasRoot::Other(expr),
+        | HirExprKind::StructInit(_)
+        | HirExprKind::EnumCtor { .. }
+        | HirExprKind::ArrayInit(_)
+        | HirExprKind::TupleInit(_)
+        | HirExprKind::HeapArrayInit { .. }
+        | HirExprKind::ArrayConcat { .. }
+        | HirExprKind::ArrayRepeat { .. }
+        | HirExprKind::Assign(_)
+        | HirExprKind::Compound(_)
+        | HirExprKind::ShareOwned(_)
+        | HirExprKind::Spawn(_)
+        | HirExprKind::Error => expr,
     }
 }
 
@@ -80,53 +129,77 @@ pub(crate) fn peel_alias_chain(expr: &HirExpr) -> AliasRoot<'_> {
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirFieldExpr, HirType, TypeId};
+    use axle_hir::{HirBlock, HirFieldExpr, HirNodeId, HirType, LocalId, TypeId};
 
     fn sp() -> Span {
         Span::new(0, 1)
     }
 
-    fn wrap(kind: HirExprKind, ty: HirType) -> HirExpr {
-        HirExpr::new(HirNodeId::new(0), sp(), ty, kind)
+    fn wrap(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), HirType::I32, kind)
     }
 
     fn local(id: u32) -> HirExpr {
-        wrap(HirExprKind::Local(LocalId::new(id)), HirType::I32)
+        wrap(HirExprKind::Local(LocalId::new(id)))
     }
 
-    /// A bare `Local` read is its own alias root.
     #[test]
-    fn test_peel_alias_chain_bare_local_is_local_root() {
-        assert!(matches!(peel_alias_chain(&local(3)), AliasRoot::Local(id) if id.0 == 3));
+    fn test_peel_transparent_bare_local_is_its_own_place() {
+        assert!(matches!(
+            peel_transparent(&local(3)).kind,
+            HirExprKind::Local(id) if id.0 == 3
+        ));
     }
 
-    /// A bare `Param` read is its own alias root.
+    /// `*&a` — the two wrappers the hand-rolled peelers dropped into a `_`,
+    /// and the shape whose missed alias registers a second cleanup on `a`.
     #[test]
-    fn test_peel_alias_chain_bare_param_is_param_root() {
-        let p = wrap(HirExprKind::Param(ParamId::new(2)), HirType::I32);
-        assert!(matches!(peel_alias_chain(&p), AliasRoot::Param(id) if id.0 == 2));
+    fn test_peel_transparent_deref_of_addr_of_a_local_is_the_local() {
+        let chain = wrap(HirExprKind::Deref(Box::new(wrap(HirExprKind::AddrOf(
+            Box::new(local(5)),
+        )))));
+        assert!(matches!(
+            peel_transparent(&chain).kind,
+            HirExprKind::Local(id) if id.0 == 5
+        ));
     }
 
-    /// `local.field` peels through the `Field` projection to the receiver
-    /// local — the exact case `peel_to_local` (Local/Cast only) missed.
     #[test]
-    fn test_peel_alias_chain_field_peels_to_receiver_local() {
-        let field = wrap(
-            HirExprKind::Field(HirFieldExpr {
-                receiver: Box::new(local(5)),
-                index: 0,
-                origin: TypeId::new(1),
-                load_attrs: Default::default(),
-            }),
-            HirType::I32,
-        );
-        assert!(matches!(peel_alias_chain(&field), AliasRoot::Local(id) if id.0 == 5));
+    fn test_peel_transparent_value_block_is_its_tail() {
+        let block = wrap(HirExprKind::Block(Box::new(HirBlock::with_result(
+            Vec::new(),
+            local(9),
+            sp(),
+        ))));
+        assert!(matches!(
+            peel_transparent(&block).kind,
+            HirExprKind::Local(id) if id.0 == 9
+        ));
     }
 
-    /// A value leaf with no aliasable root reports `Other`.
+    /// The error case that keeps the peel honest: a projection is a
+    /// *different* place from its receiver, so it must survive the peel.
+    /// Collapsing it would make a field read look like a whole-binding alias.
     #[test]
-    fn test_peel_alias_chain_value_leaf_is_other() {
-        let lit = wrap(HirExprKind::IntLiteral(7), HirType::I32);
-        assert!(matches!(peel_alias_chain(&lit), AliasRoot::Other(_)));
+    fn test_peel_transparent_keeps_a_field_projection() {
+        let field = wrap(HirExprKind::Field(HirFieldExpr {
+            receiver: Box::new(local(5)),
+            index: 0,
+            origin: TypeId::new(1),
+            load_attrs: Default::default(),
+        }));
+        assert!(matches!(
+            peel_transparent(&field).kind,
+            HirExprKind::Field(_)
+        ));
+    }
+
+    #[test]
+    fn test_peel_transparent_leaves_a_computed_value_alone() {
+        let lit = wrap(HirExprKind::IntLiteral(7));
+        assert!(matches!(
+            peel_transparent(&lit).kind,
+            HirExprKind::IntLiteral(7)
+        ));
     }
 }

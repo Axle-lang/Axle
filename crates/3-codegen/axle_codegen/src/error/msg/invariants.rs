@@ -534,6 +534,15 @@ pub fn ir_shape_violation(what: &str) -> String {
     format!("IR-assembly invariant violated: {what} — sema↔codegen contract breach")
 }
 
+/// [`ir_shape_violation`] plus the datum only the kernel held at the refusal
+/// — *which* symbol drifted, *which* slot exceeded the arity, *which*
+/// predecessor carried the conflicting φ value. The invariant stays the
+/// stable, greppable part of the wording; `detail` is appended in
+/// parentheses so the message reads the same with or without it.
+pub fn ir_shape_violation_detailed(what: &str, detail: &str) -> String {
+    format!("IR-assembly invariant violated: {what} ({detail}) — sema↔codegen contract breach")
+}
+
 // SIMD intrinsic emission diagnostics live in `error::msg::builtin`
 // alongside the rest of the `VECTOR_BUILTIN_*` family — see
 // `VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA` etc.

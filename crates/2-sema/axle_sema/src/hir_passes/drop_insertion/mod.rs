@@ -1160,6 +1160,50 @@ mod tests {
         );
     }
 
+    /// The same aliasing declaration written `let b = *&a`. The two extra
+    /// wrappers name the identical place, and before the shared
+    /// [`crate::hir_passes::alias::peel_transparent`] they fell into
+    /// `peel_to_local`'s `_` arm: `b` read as a fresh owner and the one
+    /// buffer got a second `FreeArray` — a double free.
+    #[test]
+    fn test_free_array_declaration_alias_through_deref_of_addr_of_freed_once() {
+        let a_decl = dyn_array_decl(0, dyn_array_local_expr(9));
+        let addr_of = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            dyn_array_ty(),
+            HirExprKind::AddrOf(Box::new(dyn_array_local_expr(0))),
+        );
+        let deref = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            dyn_array_ty(),
+            HirExprKind::Deref(Box::new(addr_of)),
+        );
+        let b_decl = dyn_array_decl(1, deref);
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![a_decl, b_decl], sp()),
+            locals: vec![
+                dyn_array_hir_local(0),
+                dyn_array_hir_local(1),
+                dyn_array_hir_local(9),
+            ],
+            span: sp(),
+            ..Default::default()
+        });
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_free_arrays(&prog.functions[0].body),
+            1,
+            "`let b = *&a` names one buffer and must free it exactly once"
+        );
+    }
+
     /// Two distinct dynamic `T[]` buffers each get their own `FreeArray`
     /// (the alias collapse must not over-merge unrelated buffers).
     #[test]

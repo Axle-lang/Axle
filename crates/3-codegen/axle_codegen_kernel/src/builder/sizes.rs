@@ -43,7 +43,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// struct), or when the measure is wider than `i64`; otherwise
     /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn type_size_i64<T: BasicType<'ctx>>(&self, ty: T, name: &str) -> IrResult<IntValue<'ctx>> {
-        let size = ty.size_of().ok_or(IrError::Shape(UNSIZED_TYPE))?;
+        let size = ty.size_of().ok_or_else(|| IrError::shape(UNSIZED_TYPE))?;
         self.normalize_measure_to_i64(size, name)
     }
 
@@ -77,7 +77,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             return Ok(measure);
         }
         if width > 64 {
-            return Err(IrError::Shape(WIDER_THAN_I64));
+            return Err(IrError::shape(WIDER_THAN_I64));
         }
         Ok(self
             .builder

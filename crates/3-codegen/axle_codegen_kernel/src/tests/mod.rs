@@ -16,7 +16,9 @@
 //! (the sign-flagged width cast), [`vector`] (the SIMD surface),
 //! [`mulhi`] (the magic-division primitive, checked against an `i128`
 //! reference), [`link`] (module folding and its buffer contract),
-//! [`fat_ptr`], [`layout`], [`globals`].
+//! [`fat_ptr`], [`layout`], [`globals`]. [`position`] pins the
+//! insertion-point contract by asserting instruction *order*, the half a
+//! `verify()` cannot see.
 //!
 //! The property suites pin a law rather than a shape: [`abi64`] (an
 //! encoding and its decoding are inverses), [`int_flags`] (the requested
@@ -60,6 +62,7 @@ mod mulhi;
 mod ops_coverage;
 mod overflow;
 mod phi;
+mod position;
 mod scoped_cache;
 mod sizes;
 mod target;

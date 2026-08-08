@@ -11,7 +11,17 @@
 //! "nothing proven" default wherever this round proved nothing — the recording
 //! map is rebuilt each run, so a bound an earlier HIR shape justified must not
 //! outlive it on the node either.
+//!
+//! Every verdict here is the single reader's
+//! ([`crate::hir_analyses::nonneg_facts`]), so an interval it refuses — ⊥, the
+//! contradiction a guard narrowing leaves behind — is recorded as *nothing
+//! proven* rather than as a bound. That is what lets every downstream consumer
+//! of [`axle_hir::HirProgram::nonneg_values`] read an entry as a proof without
+//! re-deciding whether it is one.
 
+use crate::hir_analyses::nonneg_facts::{
+    interval_proves_nonneg, interval_proves_positive, SRC_RANGE,
+};
 use crate::hir_analyses::range::env::Env;
 use crate::hir_analyses::range::eval::eval;
 use crate::hir_analyses::range::RangeCtx;
@@ -37,7 +47,7 @@ pub(super) fn div_operands(b: &mut HirArithBinary, proven: Option<(Interval, Int
     // The divisor's reason separates the bound that discharges both
     // signed-`idiv` faults from one that merely excludes a negative value:
     // `>= 1` kills the guard, `>= 0` does not.
-    let why = if r.is_positive() {
+    let why = if interval_proves_positive(r, SRC_RANGE) {
         Reason::ProvenPositiveDivisorRange
     } else {
         Reason::ProvenNonNegativeCount
@@ -67,7 +77,7 @@ pub(super) fn call_args(ctx: &RangeCtx, env: &mut Env, c: &mut HirCallExpr, stam
     let mut any = false;
     for a in &mut c.args {
         let iv = eval(ctx, env, a, stamp);
-        let proven = stamp && iv.is_nonneg() && a.ty.is_integer();
+        let proven = stamp && a.ty.is_integer() && interval_proves_nonneg(iv, SRC_RANGE);
         if proven {
             ctx.mark_nonneg(a.id, iv);
             any = true;

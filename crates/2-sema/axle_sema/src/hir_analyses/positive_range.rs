@@ -20,9 +20,16 @@
 //! converged [`Interval`](axle_sema_kernel::interval::Interval) into
 //! [`HirProgram::nonneg_values`] (keyed by the divisor node's id). That
 //! interval is already confined to the divisor's two's-complement value range
-//! by the range engine's widening, so an interval it reports with `lo >= 1`
-//! (`Interval::is_positive`) genuinely excludes both `0` and `-1` — the two
-//! signed-`idiv` trap inputs — and the guard is dead.
+//! by the range engine's widening, so an interval whose floor is proven to be
+//! `>= 1` genuinely excludes both `0` and `-1` — the two signed-`idiv` trap
+//! inputs — and the guard is dead.
+//!
+//! "Proven" is `hir_analyses::nonneg_facts`'s answer, not
+//! [`Interval::is_positive`]'s. The two differ on ⊥, and only there: an empty
+//! interval is *vacuously* bounded below by one, which reads as a proof and is a
+//! statement about a value that cannot exist. Dropping a division's guard on it
+//! turns `x / 0` and `INT_MIN / -1` from a diagnosed trap into undefined
+//! behaviour, so the reader that refuses ⊥ is the one this stamp asks.
 //!
 //! A positive divisor makes the whole signed guard impossible at once
 //! (`divisor == 0` AND `divisor == -1 && dividend == INT_MIN`), so codegen
@@ -45,6 +52,8 @@ use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, HirProgram};
 use std::collections::{HashMap, HashSet};
 
 use axle_sema_kernel::interval::Interval;
+
+use crate::hir_analyses::nonneg_facts::{interval_proves_positive, SRC_RANGE};
 
 /// Entry point — add to `program.div_guard_safe` every `Div` / `Mod` node
 /// whose divisor `range` proved `>= 1`. Reads `program.nonneg_values`
@@ -80,11 +89,15 @@ impl PositiveDivisorCollector<'_> {
     /// `true` when `range` proved the value at `node` is `>= 1` — its recorded
     /// interval excludes both `0` (divide-by-zero) and `-1`
     /// (`INT_MIN / -1` overflow), the two signed-`idiv` trap inputs.
+    ///
+    /// An entry the single reader refuses — an empty interval, which is
+    /// *vacuously* bounded below by one — proves nothing here, exactly like an
+    /// absent one: both leave the guard standing.
     fn divisor_is_positive(&self, node: HirNodeId) -> bool {
         self.nonneg_values
             .get(&node)
             .copied()
-            .is_some_and(Interval::is_positive)
+            .is_some_and(|iv| interval_proves_positive(iv, SRC_RANGE))
     }
 }
 
@@ -259,6 +272,25 @@ mod tests {
             unreachable!("the fixture expression is an arithmetic binary");
         };
         *a.div_facts().guard
+    }
+
+    /// The divergence this stamp turns on. An empty interval is *vacuously*
+    /// bounded below by one, so read as a proof it drops the guard from a
+    /// division whose divisor the analysis believes cannot exist — and a
+    /// producing analysis that is wrong about reachability then hands `x / 0`
+    /// and `INT_MIN / -1` to the hardware. Both halves are asserted on the same
+    /// value, so a reader that answered "unproven" to everything would not pass
+    /// this off as a test of the refusal.
+    #[test]
+    fn test_positive_range_empty_divisor_interval_keeps_the_guard() {
+        assert!(
+            Interval::empty().is_positive(),
+            "the lattice reading of ⊥ is vacuously positive"
+        );
+        let mut p = program_with_div(div(10, 11, 12), vec![(12, Interval::empty())]);
+        run(&mut p);
+        assert!(!p.div_guard_safe.contains(&HirNodeId::new(10)));
+        assert_eq!(first_div_guard(&p), axle_hir::DivGuard::Checked);
     }
 
     #[test]

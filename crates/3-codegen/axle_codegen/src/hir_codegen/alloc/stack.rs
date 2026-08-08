@@ -26,8 +26,8 @@ use inkwell::values::{BasicValueEnum, PointerValue};
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Allocate a slot in the **entry** basic block of the
-    /// current function and restore the builder to its previous
-    /// insertion point.
+    /// current function, leaving the builder's insertion point
+    /// exactly where the caller left it.
     ///
     /// LLVM's canonical idiom: every `alloca` lives in the
     /// function's entry BB so `mem2reg` can promote it to SSA.
@@ -41,36 +41,27 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         name: &str,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
         // The kernel owns the entry-block positioning — a wrong-block alloca
-        // is unreachable through this path — and returns with the builder
-        // restored to the caller's insertion point.
+        // is unreachable through this path — and emits it on a detached
+        // builder, so this builder never moves.
         let alloca = self.ir().alloca_in_entry(ty, name)?;
-        // Emit `llvm.lifetime.start` right next to the alloca (in the entry
-        // block) and remember the slot so the matching `.end` fires on every
-        // clean function-exit. The builder is back at the caller's block, so
-        // re-find the alloca's block and position after it — the same shape
-        // `zero_init_alloca_in_entry` uses. Cheap no-op for an unsized type.
-        let saved = self
-            .ir()
-            .insert_block()
-            .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
         let alloca_inst = alloca
             .as_instruction()
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-        match alloca_inst.get_next_instruction() {
-            Some(next) => self.ir().position_before(&next),
-            None => self
-                .ir()
-                .position(alloca_inst.get_parent().unwrap_or(saved)),
-        }
         // The exact padded allocation size feeds the lifetime marker's
         // `immarg i64` size operand (see `LifetimeSlot::size`). `ty` is the
         // very type handed to `alloca_in_entry`, so `abi_size` is the exact
         // reservation — never under-reported, so stack colouring stays sound.
         let size = self.abi_layout().abi_size(&ty);
         let slot = LifetimeSlot { ptr: alloca, size };
-        lifetime::emit_start(self.context, &self.mcg.module, self.ir(), slot);
+        // `llvm.lifetime.start` goes right next to its alloca, in the entry
+        // block — a scope of its own, so the caller's position is not part of
+        // the bargain. The matching `.end` fires on every clean function-exit
+        // off the remembered slot.
+        self.ir().with_position_after(&alloca_inst, |fb| {
+            lifetime::emit_start(self.context, &self.mcg.module, fb, slot);
+            Ok(())
+        })?;
         self.state.scopes.lifetime_slots.push(slot);
-        self.ir().position(saved);
         Ok(alloca)
     }
 
@@ -83,31 +74,18 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         alloca: PointerValue<'ctx>,
     ) -> Result<(), CodegenError> {
-        let saved = self
-            .ir()
-            .insert_block()
-            .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
         let alloca_inst = alloca
             .as_instruction()
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-        let parent_bb = alloca_inst.get_parent().unwrap_or(saved);
-        // Position right *after* the alloca. Inkwell exposes
-        // `position_at(bb, instr)` (= LLVMPositionBuilder), which
-        // inserts BEFORE `instr` — so calling it with `&alloca_inst`
-        // would land the store BEFORE the alloca and verify would
-        // fire "Instruction does not dominate all uses!" on the
-        // alloca's pointer.
-        // Two valid positions for "after the alloca":
-        //   (a) before the alloca's *next* instruction (if one exists);
-        //   (b) at the end of the parent block (fallback when the
-        //       alloca is currently the last instruction in the BB).
-        match alloca_inst.get_next_instruction() {
-            Some(next) => self.ir().position_before(&next),
-            None => self.ir().position(parent_bb),
-        }
         let null = self.opaque_ptr_type().const_null();
-        self.ir().store(alloca, null)?;
-        self.ir().position(saved);
+        // The store goes right *after* the alloca — placing it before would
+        // make `verify()` fire "Instruction does not dominate all uses!" on
+        // the alloca's own pointer. The scope owns both spellings of "after"
+        // and leaves this builder's insertion point untouched.
+        self.ir().with_position_after(&alloca_inst, |fb| {
+            fb.store(alloca, null)?;
+            Ok(())
+        })?;
         Ok(())
     }
 

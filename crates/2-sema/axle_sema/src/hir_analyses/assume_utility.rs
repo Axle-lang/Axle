@@ -10,7 +10,11 @@
 //!
 //! `range` proves an interval for a call argument and codegen turns it into
 //! `assume(arg >= lo)` — plus `assume(arg <= hi)` for a finite `hi` — right
-//! before the call. After inlining, those dominate the callee's guards and
+//! before the call. Every entry in [`HirProgram::nonneg_values`] is a bound the
+//! single reader (`hir_analyses::nonneg_facts`) accepted at the deposit site in
+//! `range::carry`, never one it refused, so an argument named here carries a
+//! bound about values that can exist: this pass decides whether to *announce* a
+//! proof, and never has to decide whether the entry is one. After inlining, those dominate the callee's guards and
 //! fold them away. That is worth four instructions per call *when the callee
 //! has a guard to fold*. When it has none, the four instructions are the whole
 //! result. In `arraylist_intensive` the same stamp lands on

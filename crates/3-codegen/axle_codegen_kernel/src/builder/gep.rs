@@ -411,7 +411,8 @@ mod tests {
             let s = ctx.struct_type(&[i32_ty.into(), i32_ty.into()], false);
             let r = fb.struct_gep(s, base, 9, "oob");
             assert!(
-                matches!(r, Err(IrError::Shape(m)) if m.contains("field index out of range")),
+                matches!(r, Err(IrError::Shape { invariant: m, .. })
+                    if m.contains("field index out of range")),
                 "out-of-range struct index must be a Shape error, got {r:?}"
             );
         });
@@ -424,7 +425,8 @@ mod tests {
         with_fn_builder!(ctx, module, builder, fb, base, {
             let r = fb.struct_gep(ctx.i32_type(), base, 0, "bad");
             assert!(
-                matches!(r, Err(IrError::Shape(m)) if m.contains("pointee is not a struct")),
+                matches!(r, Err(IrError::Shape { invariant: m, .. })
+                    if m.contains("pointee is not a struct")),
                 "non-struct pointee must be a Shape error, got {r:?}"
             );
         });
@@ -444,7 +446,7 @@ mod tests {
             // guard before emitting anything.
             let r = unsafe { fb.byte_gep(base, o, "x") };
             assert!(
-                matches!(r, Err(IrError::Shape(_))),
+                matches!(r, Err(IrError::Shape { .. })),
                 "a GEP on a terminated block must be a Shape error, got {r:?}"
             );
         });

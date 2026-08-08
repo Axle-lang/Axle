@@ -285,7 +285,20 @@ reaches it through `ProgramCodegen::ir()`.
   `expect_vector` downcasts are the fallible `IrResult` alternative to
   inkwell's panicking `into_*_value()`: the caller states its operand-kind
   invariant and a mismatch surfaces as the named `Shape` error, which `?`
-  propagates. Two watchdogs enforce the funnel:
+  propagates. `IrError::Shape { invariant, detail }` keeps both halves: the
+  `&'static str` invariant is the stable wording the back-end phrases its
+  diagnostic around (CONV-008), and `detail` carries the datum only the
+  kernel held at the refusal — which symbol drifted, which slot exceeded
+  the arity, which predecessor carried the conflicting φ value.
+  **Emitting elsewhere in the function never moves the caller.**
+  `alloca_in_entry` and the `with_position_before` / `with_position_after`
+  scopes run their excursion on a *detached* builder. Nothing saves and
+  restores an insertion point, because inkwell exposes no
+  `get_insert_position`: `get_insert_block` yields the block and loses the
+  position within it, so a save/restore helper silently promotes a
+  mid-block caller to the end of its block. `position_before` — the one
+  operation that can leave a builder mid-block — is therefore crate-private.
+  Two watchdogs enforce the funnel:
   `check_no_burst_builder.sh` (every IR op goes through `cg.ir()`, no raw
   `cg.mcg.builder`) and `check_no_into_value_panic.sh` (no panicking
   `into_*_value()` / `into_*_type()` in codegen).

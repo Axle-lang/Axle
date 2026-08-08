@@ -92,6 +92,39 @@ pub const REL_MAX_WP_CANDIDATES: usize = 96;
 /// keeps every check.
 pub const REL_MAX_INTERPROC_ROUNDS: u32 = 16;
 
+/// Rounds an HIR **rewrite** fixpoint runs before it stops
+/// (`hir_passes::dce`, `hir_passes::inline_trivial`). Both re-run their own
+/// rewrite until a round changes nothing: DCE because dropping one binding can
+/// kill the next, trivial inlining because a substituted body is re-scanned.
+/// Neither can need many rounds — a trivial body is call-free by construction,
+/// and a DCE round that removes nothing is the last one — so three is the shape
+/// of a real program with a margin.
+///
+/// **Which way exhausting it runs.** Every rewrite already performed is
+/// individually sound, and the cap only leaves work *undone*: dead code
+/// survives, a trivial call is not open-coded. It protects against a
+/// pathological input spinning the rewrite loop, and it opens nothing but a
+/// missed optimisation. A capped run is therefore **consumed** — the opposite
+/// of a proof fixpoint ([`REL_MAX_SOLVE_ROUNDS`], [`DROP_FLOW_ROUND_SLACK`]),
+/// whose truncated state over-approximates nothing and must be discarded.
+pub const HIR_REWRITE_FIXPOINT_ROUNDS: u32 = 3;
+
+/// Rounds granted to the flow-sensitive owned-local reclaim solve
+/// (`hir_passes::drop_insertion::local_flow`) **over and above** its CFG node
+/// count plus its candidate-slot count. The per-slot lattice
+/// (`Bottom → Unique → Aliased`) has height two, so `nodes + slots + slack`
+/// covers the propagation diameter of any body that pass models, and the slack
+/// absorbs the confirmation round a Jacobi iteration spends proving stability.
+///
+/// **Which way exhausting it runs.** A truncated ascent is *not* an
+/// over-approximation: a slot can still read `Unique` because the `Aliased` a
+/// back edge carries has not arrived yet, and reclaiming there frees a value
+/// another binding still points at — a use-after-free. The solve is therefore
+/// **discarded** on non-convergence and the pass keeps only its
+/// flow-insensitive floor: the cap costs a legal reclaim, and never admits an
+/// illegal one.
+pub const DROP_FLOW_ROUND_SLACK: u32 = 4;
+
 /// Hard cap on recursive-descent parser nesting (expressions and types).
 /// Deeply-nested input (`((((…))))`, `----…`, `Vec<Vec<Vec<…>>>`) would
 /// otherwise recurse to the OS stack limit and abort the process — a DoS,

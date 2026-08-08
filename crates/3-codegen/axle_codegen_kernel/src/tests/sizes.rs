@@ -99,7 +99,7 @@ fn test_type_size_i64_of_an_opaque_struct_is_a_shape_error() {
     assert!(!opaque.is_sized(), "test setup: the struct must be opaque");
 
     match fb.type_size_i64(opaque, "size") {
-        Err(IrError::Shape(msg)) => assert!(
+        Err(IrError::Shape { invariant: msg, .. }) => assert!(
             msg.contains("statically known size"),
             "the refusal must name the missing size; got: {msg}"
         ),

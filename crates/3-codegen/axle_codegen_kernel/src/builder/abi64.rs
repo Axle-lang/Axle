@@ -116,13 +116,16 @@ impl Abi64Encoding {
         match self {
             Abi64Encoding::SignedInt { bits } | Abi64Encoding::UnsignedInt { bits } => {
                 if bits == 0 || bits > 64 {
-                    return Err(IrError::Shape(BAD_INT_WIDTH));
+                    return Err(IrError::shape_detail(BAD_INT_WIDTH, format!("got {bits}")));
                 }
                 Ok(())
             }
             Abi64Encoding::FloatBits { bits } => {
                 if bits != 32 && bits != 64 {
-                    return Err(IrError::Shape(BAD_FLOAT_WIDTH));
+                    return Err(IrError::shape_detail(
+                        BAD_FLOAT_WIDTH,
+                        format!("got {bits}"),
+                    ));
                 }
                 Ok(())
             }
@@ -204,8 +207,12 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         name: &str,
     ) -> IrResult<BasicValueEnum<'ctx>> {
         encoding.check()?;
-        if raw.get_type().get_bit_width() != 64 {
-            return Err(IrError::Shape(NARROW_NOT_I64));
+        let raw_bits = raw.get_type().get_bit_width();
+        if raw_bits != 64 {
+            return Err(IrError::shape_detail(
+                NARROW_NOT_I64,
+                format!("got i{raw_bits}"),
+            ));
         }
         match encoding {
             Abi64Encoding::Unit => Ok(self.ctx.i64_type().const_zero().into()),
@@ -241,10 +248,10 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// has already bounded the width; this maps LLVM's own refusal onto the
     /// same message rather than assuming the bound a second time.
     fn int_type_of_width(&self, bits: u32) -> IrResult<IntType<'ctx>> {
-        let width = NonZeroU32::new(bits).ok_or(IrError::Shape(BAD_INT_WIDTH))?;
+        let width = NonZeroU32::new(bits).ok_or_else(|| IrError::shape(BAD_INT_WIDTH))?;
         self.ctx
             .custom_width_int_type(width)
-            .map_err(|_| IrError::Shape(BAD_INT_WIDTH))
+            .map_err(|_| IrError::shape(BAD_INT_WIDTH))
     }
 
     /// The integer operand an integer encoding describes, checked against
@@ -253,8 +260,12 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// wider would come back mutilated with nothing to signal it.
     fn encoded_int(&self, value: BasicValueEnum<'ctx>, bits: u32) -> IrResult<IntValue<'ctx>> {
         let v = expect_int(value, WIDEN_INT_KIND)?;
-        if v.get_type().get_bit_width() != bits {
-            return Err(IrError::Shape(WIDEN_INT_WIDTH));
+        let got = v.get_type().get_bit_width();
+        if got != bits {
+            return Err(IrError::shape_detail(
+                WIDEN_INT_WIDTH,
+                format!("encoding declares i{bits}, value is i{got}"),
+            ));
         }
         Ok(v)
     }

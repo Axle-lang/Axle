@@ -109,7 +109,7 @@ pub fn set_metadata<'ctx>(
     node: MdNode<'ctx>,
 ) -> IrResult<()> {
     inst.set_metadata(node.0, kind_id).map_err(|_| {
-        IrError::Shape("set_metadata: LLVM refused the attachment for this instruction/kind")
+        IrError::shape("set_metadata: LLVM refused the attachment for this instruction/kind")
     })
 }
 

@@ -75,7 +75,9 @@ impl Diamond {
 /// A live branch with no exit block is a caller bug (it yielded a value
 /// but the block holding it disappeared). Surface it as a typed error.
 fn require_exit(exit: Option<BasicBlock<'_>>) -> IrResult<BasicBlock<'_>> {
-    exit.ok_or(IrError::Shape(
-        "diamond branch produced a value without a live exit block",
-    ))
+    exit.ok_or_else(|| IrError::shape(NO_LIVE_EXIT))
 }
+
+/// See [`require_exit`]. Worded once so the refusal reads the same wherever
+/// a branch's exit block turns out to be gone.
+const NO_LIVE_EXIT: &str = "diamond branch produced a value without a live exit block";

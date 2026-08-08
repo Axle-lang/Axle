@@ -14,7 +14,11 @@
 //!
 //! The two positions that carry a proven interval — a call argument and a
 //! `Div` / `Mod` operand — write it on the node too, through [`super::carry`].
+//! Every `>= 0` / index-fits verdict is the single reader's
+//! (`hir_analyses::nonneg_facts`): it refuses the ⊥ that a guard contradicting
+//! the converged loop head leaves behind — a reachability claim, not a bound.
 
+use crate::hir_analyses::nonneg_facts::{interval_fits_index, interval_proves_nonneg, SRC_RANGE};
 use crate::hir_analyses::range::carry;
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, receiver_static_len, Env};
 use crate::hir_analyses::range::interp::exec_block;
@@ -61,11 +65,13 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         HirExprKind::ArithBinary(b) => {
             let l = eval(ctx, env, &mut b.lhs, stamp);
             let r = eval(ctx, env, &mut b.rhs, stamp);
-            // Both operands of a `Div`/`Mod` proven `>= 0` ⇒ codegen may pick
-            // `udiv`/`urem` (shorter than the signed magic sequence). Needs
-            // *both* non-negative for value-equivalence.
+            // Both operands proven `>= 0` ⇒ codegen may pick `udiv`/`urem`
+            // (shorter than the signed magic sequence); one side is not enough
+            // for value-equivalence.
             if stamp && matches!(b.op, ArithOp::Div | ArithOp::Mod) {
-                let proven = (l.is_nonneg() && r.is_nonneg()).then_some((l, r));
+                let both_nonneg =
+                    interval_proves_nonneg(l, SRC_RANGE) && interval_proves_nonneg(r, SRC_RANGE);
+                let proven = both_nonneg.then_some((l, r));
                 if proven.is_some() {
                     ctx.mark_nonneg(b.lhs.id, l);
                     ctx.mark_nonneg(b.rhs.id, r);
@@ -430,9 +436,12 @@ pub(crate) fn stamp_lvalue(ctx: &RangeCtx, env: &mut Env, lv: &mut HirLValue, st
 /// Elide the bounds check when `idx` is provably contained in `[0, N)` of
 /// the receiver's static length `N`. Only ever writes `Elided` (never
 /// `Checked`) — a missed proof leaves the conservative default in place.
+/// Discharged as the obligation it is, off `idx` deposited into the single
+/// reader: an empty `idx` sits inside every `[0, N)` as a lattice reading, and a
+/// write unguarded on that reading is not a trade this can take.
 fn maybe_elide(ctx: &RangeCtx, receiver: &HirExpr, idx: Interval, check: &mut BoundsCheckPolicy) {
     if let Some(n) = receiver_static_len(ctx, receiver) {
-        if idx.fits_index(n as i128) {
+        if interval_fits_index(idx, i128::from(n), SRC_RANGE) {
             *check = BoundsCheckPolicy::Elided;
         }
     }
@@ -451,6 +460,123 @@ mod tests {
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
+    }
+
+    /// An `i64` node with an explicit id — the recording map is keyed by id, so
+    /// a test about *which* node was recorded needs them distinct.
+    fn node_at(id: u32, kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(id), Span::dummy(), HirType::I64, kind)
+    }
+
+    /// `local(0) / local(1)` at node 10, its operands at 11 and 12.
+    fn div_of_locals() -> HirExpr {
+        node_at(
+            10,
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                op: ArithOp::Div,
+                lhs: Box::new(node_at(11, HirExprKind::Local(LocalId::new(0)))),
+                rhs: Box::new(node_at(12, HirExprKind::Local(LocalId::new(1)))),
+                unified_ty: HirType::I64,
+                signedness: ScalarSignedness::Signed,
+            }),
+        )
+    }
+
+    /// Evaluate `div_of_locals` with the two locals bound to `lhs` / `rhs`, and
+    /// report what the stamping pass recorded about the divisor node.
+    fn divisor_record(lhs: Interval, rhs: Interval) -> Option<Interval> {
+        let ctx = ctx();
+        let mut env = Env::new();
+        env.set(LocalId::new(0), lhs);
+        env.set(LocalId::new(1), rhs);
+        let mut e = div_of_locals();
+        eval(&ctx, &mut env, &mut e, true);
+        let recorded = ctx.nonneg.borrow();
+        recorded.get(&HirNodeId::new(12)).copied()
+    }
+
+    /// The contradiction a loop guard leaves on a state it cannot reach: a
+    /// divisor narrowed to ⊥. ⊥ is *vacuously* non-negative, so reading it as a
+    /// proof records a bound that `positive_range` then reads as `>= 1` and
+    /// drops the division's guard on — handing `x / 0` and `INT_MIN / -1` to the
+    /// hardware. Nothing may be recorded for it.
+    #[test]
+    fn test_eval_div_empty_divisor_records_nothing() {
+        assert!(
+            Interval::empty().is_nonneg(),
+            "the lattice reading of ⊥ is vacuously non-negative"
+        );
+        assert_eq!(
+            divisor_record(Interval::range(0, 100), Interval::empty()),
+            None
+        );
+    }
+
+    /// The precision half, on the same fixture: a satisfiable non-negative
+    /// divisor is still recorded with its full bound. A refusal that swept every
+    /// interval would pass the test above and fail here.
+    #[test]
+    fn test_eval_div_satisfiable_divisor_still_records_its_bound() {
+        assert_eq!(
+            divisor_record(Interval::range(0, 100), Interval::range(1, 4)),
+            Some(Interval::range(1, 4))
+        );
+    }
+
+    /// Evaluate `arr[i]` on an `i32[8]` receiver with `i` bound to `idx`, and
+    /// report the bounds policy the stamping pass left on the index site.
+    fn index_check(idx: Interval) -> BoundsCheckPolicy {
+        let ctx = ctx();
+        let mut env = Env::new();
+        env.set(LocalId::new(1), idx);
+        let mut e = HirExpr::new(
+            HirNodeId::new(20),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Index(axle_hir::HirIndexExpr {
+                receiver: Box::new(HirExpr::new(
+                    HirNodeId::new(21),
+                    Span::dummy(),
+                    HirType::Array {
+                        elem: Box::new(HirType::I32),
+                        size: axle_hir::ArraySize::Static(8),
+                    },
+                    HirExprKind::Local(LocalId::new(0)),
+                )),
+                idx: Box::new(node_at(22, HirExprKind::Local(LocalId::new(1)))),
+                idx_signedness: axle_hir::IndexSignedness::Signed,
+                check: BoundsCheckPolicy::Checked,
+                len_source: axle_hir::HirLenSource::Unknown,
+            }),
+        );
+        eval(&ctx, &mut env, &mut e, true);
+        let HirExprKind::Index(i) = &e.kind else {
+            unreachable!("the fixture expression is an index");
+        };
+        i.check
+    }
+
+    /// An index narrowed to ⊥ must keep its bounds check: ⊥ is *vacuously*
+    /// inside every `[0, N)`, and an elision taken on that reading unguards a
+    /// store to memory. This pass only ever writes `Elided`, so a wrong answer
+    /// here is not recoverable downstream.
+    #[test]
+    fn test_eval_index_empty_interval_keeps_the_bounds_check() {
+        assert!(
+            Interval::empty().fits_index(8),
+            "the lattice reading of ⊥ is vacuously in bounds"
+        );
+        assert_eq!(index_check(Interval::empty()), BoundsCheckPolicy::Checked);
+    }
+
+    /// The precision half: a proven index into the same array still elides.
+    #[test]
+    fn test_eval_index_satisfiable_interval_still_elides() {
+        assert_eq!(
+            index_check(Interval::range(0, 7)),
+            BoundsCheckPolicy::Elided
+        );
     }
 
     fn int_lit(n: i64) -> HirExpr {

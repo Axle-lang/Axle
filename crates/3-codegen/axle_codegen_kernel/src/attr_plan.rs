@@ -25,9 +25,10 @@ use inkwell::context::Context;
 use inkwell::values::FunctionValue;
 
 use crate::attributes::{
-    apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect, apply_fn_string, apply_param_align,
-    apply_param_attr, apply_param_dereferenceable, apply_return_attr, apply_return_dereferenceable,
-    set_call_conv, AttrKind, MemoryEffectSpec,
+    align_is_representable, apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect,
+    apply_fn_string, apply_param_align, apply_param_attr, apply_param_dereferenceable,
+    apply_return_attr, apply_return_dereferenceable, set_call_conv, AttrKind, MemoryEffectSpec,
+    ERR_ALIGN_DOMAIN,
 };
 use crate::{IrError, IrResult};
 
@@ -131,23 +132,28 @@ impl FnAttrPlan {
 /// Nothing is attached for an empty plan — the default plan is "state
 /// nothing", not "state the defaults".
 ///
+/// **The whole plan is screened before the first attribute is attached.**
+/// The plan is data and it is complete, so every operand LLVM could reject
+/// is knowable up front; checking each one at its own attachment site would
+/// leave a half-attributed function behind on the first refusal, and a
+/// function carrying *some* of a rejected attribute set is a state no caller
+/// can reason about. Validating first makes the operation atomic, which is
+/// what the module doc claims for it.
+///
+/// Slot coherence needs no check: [`FnAttrPlan::param`] is the only way to
+/// reach a [`ParamAttrPlan`], and it merges into the existing entry for a
+/// slot rather than appending a competing one.
+///
 /// # Errors
-/// [`IrError::Shape`] when a parameter slot is past the function's arity,
-/// or when an `align` operand is not a non-zero power of two within LLVM's
-/// range. Both are refused before any attribute of the plan is attached
-/// only insofar as the check precedes its own attachment: a plan that fails
-/// halfway leaves the earlier attributes in place, which is why the caller
-/// treats the error as a compilation failure rather than something to
-/// recover from.
+/// [`IrError::Shape`] when a parameter slot is past the function's arity, or
+/// when an `align` operand is not a non-zero power of two within LLVM's
+/// range. In both cases the function is left exactly as it was found.
 pub fn apply_fn_plan<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     plan: &FnAttrPlan,
 ) -> IrResult<()> {
-    let arity = llvm_fn.count_params();
-    if plan.params.iter().any(|p| p.slot >= arity) {
-        return Err(IrError::Shape(SLOT_PAST_ARITY));
-    }
+    validate(llvm_fn, plan)?;
 
     for kind in &plan.fn_attrs {
         apply_fn_attr(context, llvm_fn, *kind);
@@ -173,6 +179,9 @@ pub fn apply_fn_plan<'ctx>(
             apply_param_dereferenceable(context, llvm_fn, n, param.slot);
         }
         if let Some(n) = param.align {
+            // `validate` has already screened the operand; this re-checks it
+            // rather than assuming the bound a second time, and the `?` is
+            // unreachable by construction.
             apply_param_align(context, llvm_fn, n, param.slot)?;
         }
     }
@@ -182,6 +191,31 @@ pub fn apply_fn_plan<'ctx>(
     }
     if let Some(n) = plan.ret.dereferenceable {
         apply_return_dereferenceable(context, llvm_fn, n);
+    }
+    Ok(())
+}
+
+/// Screen every operand of `plan` LLVM could reject against `llvm_fn`,
+/// attaching nothing. Split out so the read of [`apply_fn_plan`] is
+/// "check, then attach" and neither half can quietly grow into the other.
+fn validate(llvm_fn: FunctionValue<'_>, plan: &FnAttrPlan) -> IrResult<()> {
+    let arity = llvm_fn.count_params();
+    if let Some(bad) = plan.params.iter().find(|p| p.slot >= arity) {
+        return Err(IrError::shape_detail(
+            SLOT_PAST_ARITY,
+            format!("slot {} of a function taking {arity} parameters", bad.slot),
+        ));
+    }
+    if let Some((slot, n)) = plan
+        .params
+        .iter()
+        .filter_map(|p| p.align.map(|n| (p.slot, n)))
+        .find(|(_, n)| !align_is_representable(*n))
+    {
+        return Err(IrError::shape_detail(
+            ERR_ALIGN_DOMAIN,
+            format!("slot {slot} got {n}"),
+        ));
     }
     Ok(())
 }

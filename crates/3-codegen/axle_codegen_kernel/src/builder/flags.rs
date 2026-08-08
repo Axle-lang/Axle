@@ -110,7 +110,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             return Ok(sum);
         };
         if inst.get_opcode() != InstructionOpcode::Add {
-            return Err(IrError::Shape(NOT_AN_ADD));
+            return Err(IrError::shape(NOT_AN_ADD));
         }
         // SAFETY: `sum` is the value this call just built and has not
         // published; the guard above proves it is a live `add` instruction,
@@ -130,5 +130,24 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             }
         }
         Ok(sum)
+    }
+
+    /// `lhs + rhs` with `nsw` alone: signed overflow is poison, so an
+    /// induction variable proven in-range keeps the canonical shape SCEV /
+    /// IndVarSimplify expect.
+    ///
+    /// A projection of [`Self::int_add_flags`], not a second path to the same
+    /// flag: two builders that both attach `nsw` are two places to change
+    /// when the flag's contract does, and one of them will be missed.
+    ///
+    /// # Errors
+    /// See [`Self::int_add_flags`].
+    pub fn int_nsw_add(
+        &self,
+        lhs: IntValue<'ctx>,
+        rhs: IntValue<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        self.int_add_flags(lhs, rhs, IntWrapFlags::NSW, name)
     }
 }

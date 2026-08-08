@@ -143,7 +143,7 @@ fn test_apply_fn_plan_with_a_slot_past_arity_is_a_shape_error() {
         ..Default::default()
     };
     match apply_fn_plan(&ctx, f, &plan) {
-        Err(IrError::Shape(msg)) => assert!(
+        Err(IrError::Shape { invariant: msg, .. }) => assert!(
             msg.contains("arity"),
             "the refusal must name the arity; got: {msg}"
         ),
@@ -174,10 +174,95 @@ fn test_apply_fn_plan_with_a_malformed_align_is_a_shape_error() {
             ..Default::default()
         };
         assert!(
-            matches!(apply_fn_plan(&ctx, f, &plan), Err(IrError::Shape(_))),
+            matches!(apply_fn_plan(&ctx, f, &plan), Err(IrError::Shape { .. })),
             "align({bad}) must be refused"
         );
     }
+}
+
+/// A refused plan attaches **nothing** — including the attributes that sit
+/// *before* the offending one in application order.
+///
+/// The bad operand here is an `align` on a parameter, which is applied last;
+/// the function attribute, the string, the calling convention and the
+/// earlier parameter attributes all precede it. Checking each operand at its
+/// own attachment site leaves every one of those on the function, so a
+/// caller that treats the error as recoverable is looking at a function
+/// carrying part of a rejected attribute set. Validating the plan whole is
+/// what makes the operation atomic.
+#[test]
+fn test_apply_fn_plan_refused_plan_attaches_nothing_at_any_position() {
+    let ctx = Context::create();
+    let (_module, f) = size_and_ptr_params_fn(&ctx);
+    let conv_before = f.get_call_conventions();
+
+    let plan = FnAttrPlan {
+        fn_attrs: vec![AttrKind::Nounwind, AttrKind::Willreturn],
+        memory: None,
+        allocsize: None,
+        strings: vec![("target-cpu".to_string(), "x86-64".to_string())],
+        call_conv: Some(FASTCC),
+        params: vec![ParamAttrPlan {
+            slot: 1,
+            attrs: vec![AttrKind::Nonnull],
+            dereferenceable: Some(16),
+            // Applied after everything above — and not a power of two.
+            align: Some(3),
+        }],
+        ret: ReturnAttrPlan {
+            attrs: vec![AttrKind::Noundef],
+            dereferenceable: Some(32),
+        },
+    };
+    assert!(
+        matches!(apply_fn_plan(&ctx, f, &plan), Err(IrError::Shape { .. })),
+        "align(3) must be refused"
+    );
+
+    for loc in [
+        AttributeLoc::Function,
+        AttributeLoc::Param(0),
+        AttributeLoc::Param(1),
+        AttributeLoc::Return,
+    ] {
+        assert_eq!(
+            f.count_attributes(loc),
+            0,
+            "a refused plan must leave {loc:?} exactly as it was found"
+        );
+    }
+    assert_eq!(
+        f.get_call_conventions(),
+        conv_before,
+        "a refused plan must not have changed the calling convention"
+    );
+}
+
+/// The refusal names *which* slot and *which* operand. "A slot is past the
+/// arity" over a plan with a dozen parameters is a bisect; the datum only
+/// the kernel held travels with the error instead of being dropped at the
+/// boundary.
+#[test]
+fn test_apply_fn_plan_refusal_carries_the_offending_slot() {
+    let ctx = Context::create();
+    let (_module, f) = size_and_ptr_params_fn(&ctx);
+
+    let plan = FnAttrPlan {
+        params: vec![ParamAttrPlan {
+            slot: 7,
+            attrs: vec![AttrKind::Nonnull],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let Err(IrError::Shape { detail, .. }) = apply_fn_plan(&ctx, f, &plan) else {
+        panic!("slot 7 of a 2-parameter function must be refused");
+    };
+    let detail = detail.expect("the offending slot must ride along with the refusal");
+    assert!(
+        detail.contains('7') && detail.contains('2'),
+        "the detail must name the slot and the arity; got {detail:?}"
+    );
 }
 
 /// The derivation side, with no LLVM in sight: several contributors reach

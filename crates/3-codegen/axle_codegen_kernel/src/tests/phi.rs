@@ -74,7 +74,7 @@ fn test_phi_second_incoming_mismatch_is_a_shape_error() {
         ],
         "p",
     );
-    assert!(matches!(r, Err(IrError::Shape(m)) if m == PHI_TYPE_MISMATCH));
+    assert!(matches!(r, Err(IrError::Shape { invariant: m, .. }) if m == PHI_TYPE_MISMATCH));
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn test_phi_same_width_different_kind_incoming_is_a_shape_error() {
         &[(ctx.f64_type().const_zero().into(), entry)],
         "p",
     );
-    assert!(matches!(r, Err(IrError::Shape(_))));
+    assert!(matches!(r, Err(IrError::Shape { .. })));
 }
 
 #[test]
@@ -157,7 +157,9 @@ fn test_phi_seal_second_incoming_mismatch_is_a_shape_error() {
     phi.add_incoming(&i64t.const_zero(), entry)
         .add_incoming(&ctx.i32_type().const_int(1, false), other);
 
-    assert!(matches!(phi.seal(), Err(IrError::Shape(m)) if m == PHI_TYPE_MISMATCH));
+    assert!(
+        matches!(phi.seal(), Err(IrError::Shape { invariant: m, .. }) if m == PHI_TYPE_MISMATCH)
+    );
 }
 
 #[test]
@@ -175,7 +177,7 @@ fn test_phi_seal_mismatch_then_match_still_seals_as_a_shape_error() {
     phi.add_incoming(&ctx.i32_type().const_int(1, false), entry)
         .add_incoming(&i64t.const_zero(), other);
 
-    assert!(matches!(phi.seal(), Err(IrError::Shape(_))));
+    assert!(matches!(phi.seal(), Err(IrError::Shape { .. })));
 }
 
 #[test]
@@ -185,7 +187,7 @@ fn test_phi_seal_zero_incomings_is_a_shape_error() {
     let fb = FnBuilder::new(&ctx, &builder);
 
     let phi = fb.phi_seal(ctx.i64_type(), "empty").unwrap();
-    assert!(matches!(phi.seal(), Err(IrError::Shape(m)) if m == PHI_EMPTY));
+    assert!(matches!(phi.seal(), Err(IrError::Shape { invariant: m, .. }) if m == PHI_EMPTY));
 }
 
 /// Both φ builders must refuse the same malformation with the same words: a
@@ -202,7 +204,7 @@ fn test_phi_and_phi_seal_report_the_empty_case_identically() {
     let two_phase = fb.phi_seal(i64t, "p").unwrap().seal();
 
     match (one_shot, two_phase) {
-        (Err(IrError::Shape(a)), Err(IrError::Shape(b))) => {
+        (Err(IrError::Shape { invariant: a, .. }), Err(IrError::Shape { invariant: b, .. })) => {
             assert_eq!(a, b, "one wording for one invariant");
             assert_eq!(a, PHI_EMPTY);
         }
@@ -231,7 +233,7 @@ fn test_phi_duplicate_predecessor_with_different_values_is_a_shape_error() {
         "dup",
     );
 
-    assert!(matches!(r, Err(IrError::Shape(m)) if m == PHI_DUPLICATE_PRED));
+    assert!(matches!(r, Err(IrError::Shape { invariant: m, .. }) if m == PHI_DUPLICATE_PRED));
 }
 
 /// The same block twice with the *same* value is legal — LLVM wants one
@@ -282,7 +284,9 @@ fn test_phi_seal_duplicate_predecessor_with_different_values_is_a_shape_error() 
     phi.add_incoming(&i64t.const_int(1, false), entry)
         .add_incoming(&i64t.const_int(2, false), entry);
 
-    assert!(matches!(phi.seal(), Err(IrError::Shape(m)) if m == PHI_DUPLICATE_PRED));
+    assert!(
+        matches!(phi.seal(), Err(IrError::Shape { invariant: m, .. }) if m == PHI_DUPLICATE_PRED)
+    );
 }
 
 /// A conflict on one predecessor must not be cleared by a well-formed edge
@@ -301,7 +305,9 @@ fn test_phi_seal_duplicate_then_distinct_predecessor_still_seals_as_an_error() {
         .add_incoming(&i64t.const_int(2, false), entry)
         .add_incoming(&i64t.const_int(3, false), other);
 
-    assert!(matches!(phi.seal(), Err(IrError::Shape(m)) if m == PHI_DUPLICATE_PRED));
+    assert!(
+        matches!(phi.seal(), Err(IrError::Shape { invariant: m, .. }) if m == PHI_DUPLICATE_PRED)
+    );
 }
 
 /// The two-phase builder accepts the legal repeat too: same block, same

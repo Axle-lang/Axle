@@ -48,12 +48,12 @@ pub fn get_or_define_tls_global<'ctx>(
 ) -> IrResult<GlobalValue<'ctx>> {
     if let Some(existing) = module.get_global(name) {
         if existing.get_value_type() != ty.as_any_type_enum() {
-            return Err(IrError::Shape(
+            return Err(IrError::shape(
                 "get_or_define_tls_global: global already created with a different type (drift)",
             ));
         }
         if !existing.is_thread_local() {
-            return Err(IrError::Shape(
+            return Err(IrError::shape(
                 "get_or_define_tls_global: global already created without thread_local storage (drift)",
             ));
         }

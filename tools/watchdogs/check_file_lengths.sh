@@ -25,6 +25,7 @@ THRESHOLD=450
 # short and justified — every entry is technical debt deferred.
 ORGANIC_ALLOWLIST=(
     'crates/0-base/axle_common/src/abi.rs'           # ABI constants table
+    'crates/0-base/axle_common/src/limits.rs'        # the shared-threshold table (CONV-007 requires one module); each constant carries its conservativity direction, so the bulk is doc comment over a flat list
     'crates/3-codegen/axle_codegen/src/labels.rs'       # LL_* string constants
     'crates/4-runtime/axle_runtime/src/mem/arena.rs'    # allocator impl
     'crates/5-stdlib/axle_stdlib/build.rs'             # build pipeline

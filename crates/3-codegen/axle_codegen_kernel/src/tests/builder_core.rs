@@ -14,8 +14,8 @@ fn append_without_a_positioned_function_is_a_shape_error() {
     let builder = ctx.create_builder();
     let fb = FnBuilder::new(&ctx, &builder);
     // No insert block → no enclosing function → Shape error, not a panic.
-    assert!(matches!(fb.append("x"), Err(IrError::Shape(_))));
-    assert!(matches!(fb.current_function(), Err(IrError::Shape(_))));
+    assert!(matches!(fb.append("x"), Err(IrError::Shape { .. })));
+    assert!(matches!(fb.current_function(), Err(IrError::Shape { .. })));
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn phi_with_zero_incomings_is_a_shape_error() {
     // returns instead of panicking.)
     assert!(matches!(
         fb.phi(i64t.into(), &[], "p"),
-        Err(IrError::Shape(_))
+        Err(IrError::Shape { .. })
     ));
 }
 
@@ -64,7 +64,7 @@ fn phi_with_mismatched_incoming_type_is_a_shape_error() {
     // An f64 incoming on an i64 φ is invalid IR only verify() would catch.
     assert!(matches!(
         fb.phi(i64t.into(), &[(f64t.const_zero().into(), entry)], "p"),
-        Err(IrError::Shape(_))
+        Err(IrError::Shape { .. })
     ));
 }
 
@@ -78,20 +78,20 @@ fn terminator_ops_on_a_terminated_block_are_shape_errors() {
     fb.ret(Some(&i64t.const_zero())).unwrap();
     // The block now has a terminator: a second one would be invalid IR,
     // refused as a typed error in every build profile.
-    assert!(matches!(fb.br(other), Err(IrError::Shape(_))));
+    assert!(matches!(fb.br(other), Err(IrError::Shape { .. })));
     let cond = fb.const_bool(true);
     assert!(matches!(
         fb.cond_br(cond, other, other),
-        Err(IrError::Shape(_))
+        Err(IrError::Shape { .. })
     ));
     assert!(matches!(
         fb.ret(Some(&i64t.const_zero())),
-        Err(IrError::Shape(_))
+        Err(IrError::Shape { .. })
     ));
-    assert!(matches!(fb.unreachable(), Err(IrError::Shape(_))));
+    assert!(matches!(fb.unreachable(), Err(IrError::Shape { .. })));
     assert!(matches!(
         fb.switch(i64t.const_zero(), other, &[]),
-        Err(IrError::Shape(_))
+        Err(IrError::Shape { .. })
     ));
     let _keeps_f_alive = f;
 }
@@ -128,13 +128,16 @@ fn struct_gep_out_of_range_is_a_shape_error() {
     // Field 5 on a 1-field struct → out of range → Shape error, not a panic.
     assert!(matches!(
         fb.struct_gep(st, ptr, 5, "oob"),
-        Err(IrError::Shape(_))
+        Err(IrError::Shape { .. })
     ));
     // A non-struct pointee is the other structural misuse, and must not be
     // mislabelled as an out-of-range index.
     assert!(matches!(
         fb.struct_gep(i64t, ptr, 0, "notstruct"),
-        Err(IrError::Shape("struct_gep pointee is not a struct"))
+        Err(IrError::Shape {
+            invariant: "struct_gep pointee is not a struct",
+            ..
+        })
     ));
     // Field 0 is valid.
     assert!(fb.struct_gep(st, ptr, 0, "ok").is_ok());
@@ -236,7 +239,10 @@ fn test_alloca_in_entry_without_a_positioned_block_is_a_shape_error() {
     // not the panic an `.unwrap()` on `insert_block()` would give.
     assert!(matches!(
         fb.alloca_in_entry(ctx.i64_type(), "s"),
-        Err(IrError::Shape("alloca_in_entry: no block is positioned"))
+        Err(IrError::Shape {
+            invariant: "alloca_in_entry: no block is positioned",
+            ..
+        })
     ));
 }
 
@@ -266,10 +272,25 @@ fn downcasts_surface_a_kind_mismatch_as_the_named_invariant() {
     // names the violated expectation instead of aborting the process.
     assert!(matches!(
         expect_int(float, "arith operand must be an int"),
-        Err(IrError::Shape("arith operand must be an int"))
+        Err(IrError::Shape {
+            invariant: "arith operand must be an int",
+            ..
+        })
     ));
-    assert!(matches!(expect_float(int, "f"), Err(IrError::Shape("f"))));
-    assert!(matches!(expect_ptr(int, "p"), Err(IrError::Shape("p"))));
-    assert!(matches!(expect_struct(int, "s"), Err(IrError::Shape("s"))));
-    assert!(matches!(expect_vector(int, "v"), Err(IrError::Shape("v"))));
+    assert!(matches!(
+        expect_float(int, "f"),
+        Err(IrError::Shape { invariant: "f", .. })
+    ));
+    assert!(matches!(
+        expect_ptr(int, "p"),
+        Err(IrError::Shape { invariant: "p", .. })
+    ));
+    assert!(matches!(
+        expect_struct(int, "s"),
+        Err(IrError::Shape { invariant: "s", .. })
+    ));
+    assert!(matches!(
+        expect_vector(int, "v"),
+        Err(IrError::Shape { invariant: "v", .. })
+    ));
 }

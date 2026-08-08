@@ -14,6 +14,7 @@
 //!
 //! Each is a small `HirVisit` pass over the function body.
 
+use crate::hir_passes::alias;
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
@@ -420,13 +421,17 @@ impl HirVisit for MovedOutCollector<'_> {
     }
 }
 
-/// Peel `Cast` / `Local` wrappers to the bound local, when the
-/// expression is ultimately a bare local read (`a = c`, `a = c as T`).
-/// Anything else (an allocation, a call, a field read) returns `None`.
+/// The bound local an expression ultimately reads, when it names one
+/// (`a = c`, `a = c as T`, `a = *&c`, `a = { …; c }`). Anything else — an
+/// allocation, a call, a field read — returns `None`.
+///
+/// The wrapper set is [`alias::peel_transparent`], shared with the two
+/// sibling classifiers below so all three answer over the same notion of
+/// "the same place". Missing a wrapper here makes an aliasing binding look
+/// like a fresh owner and registers a second teardown on one allocation.
 pub(super) fn peel_to_local(expr: &HirExpr) -> Option<LocalId> {
-    match &expr.kind {
+    match &alias::peel_transparent(expr).kind {
         HirExprKind::Local(id) => Some(*id),
-        HirExprKind::Cast(c) => peel_to_local(&c.expr),
         _ => None,
     }
 }
@@ -441,13 +446,15 @@ pub(super) fn peel_to_local(expr: &HirExpr) -> Option<LocalId> {
 /// the double-free `peel_to_local` alone cannot see (it returns `None` for
 /// a projection, so the projection binding was wrongly treated as a fresh
 /// owner). Does NOT peel through `Local`: a bare `let b = a` re-bind is the
-/// `peel_to_local` alias path, handled separately.
+/// `peel_to_local` alias path, handled separately. The transparent wrappers
+/// around the projection (`*&obj.buf`, `{ …; obj.buf }`) are stripped by
+/// [`alias::peel_transparent`] first, so the projection is recognised through
+/// them too.
 pub(super) fn init_reads_projection(expr: &HirExpr) -> bool {
-    match &expr.kind {
-        HirExprKind::Field(_) | HirExprKind::SafeField(_) | HirExprKind::Index(_) => true,
-        HirExprKind::Cast(c) => init_reads_projection(&c.expr),
-        _ => false,
-    }
+    matches!(
+        alias::peel_transparent(expr).kind,
+        HirExprKind::Field(_) | HirExprKind::SafeField(_) | HirExprKind::Index(_)
+    )
 }
 
 /// Root of a simple place expression — enough to match a field READ
@@ -463,11 +470,13 @@ pub(crate) enum PlaceRoot {
     Local(u32),
 }
 
+/// The root of a receiver place, over the same wrapper set as
+/// [`peel_to_local`] — a read key and the store key it must match are both
+/// built from this, so they cannot disagree on what counts as a wrapper.
 fn receiver_root(expr: &HirExpr) -> Option<PlaceRoot> {
-    match &expr.kind {
+    match &alias::peel_transparent(expr).kind {
         HirExprKind::SelfExpr => Some(PlaceRoot::SelfRecv),
         HirExprKind::Local(id) => Some(PlaceRoot::Local(id.0)),
-        HirExprKind::Cast(c) => receiver_root(&c.expr),
         _ => None,
     }
 }
@@ -476,9 +485,8 @@ fn receiver_root(expr: &HirExpr) -> Option<PlaceRoot> {
 /// (`self.f`, `local.f`), peeling casts. `None` for an element projection
 /// (`arr[i]`) or a complex receiver.
 pub(super) fn projection_field_key(init: &HirExpr) -> Option<(PlaceRoot, u32)> {
-    match &init.kind {
+    match &alias::peel_transparent(init).kind {
         HirExprKind::Field(fe) => Some((receiver_root(&fe.receiver)?, fe.index)),
-        HirExprKind::Cast(c) => projection_field_key(&c.expr),
         _ => None,
     }
 }

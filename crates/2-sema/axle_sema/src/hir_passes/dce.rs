@@ -22,17 +22,17 @@
 //!
 //! Transitive elimination (a `let x = …;` whose only read is
 //! itself eliminated by step 1 / 2) is achieved by re-running the
-//! pass to fixed point — capped at three iterations to avoid
-//! pathological inputs (no real program needs more).
+//! pass to fixed point — see [`prune_to_fixpoint`] for the round
+//! budget and which way exhausting it runs.
 
+use axle_common::limits;
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_block_mut, walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit,
     HirVisitMut,
 };
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind};
+use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 use std::collections::HashSet;
-
-const MAX_FIXEDPOINT_ITERATIONS: u32 = 3;
 
 pub(super) fn run(program: &mut HirProgram) {
     let mut pruner = DcePruner;
@@ -59,19 +59,29 @@ impl HirVisitMut for DcePruner {
         // pass suffices. The canonical descent also reaches
         // block-expressions (`let x = { … }`).
         walk_hir_block_mut(self, block);
-        // Fixed point over this block's own statements: a `retain` that
-        // drops a binding can free a later one (transitive death), so
-        // re-scan until the statement count stabilises (capped, like
-        // every other phase, to bound pathological inputs).
-        for _ in 0..MAX_FIXEDPOINT_ITERATIONS {
-            let live = collect_live_locals(block);
-            let before_len = block.stmts.len();
-            block.stmts.retain(|s| !is_dead(s, &live));
-            if block.stmts.len() == before_len {
-                break;
-            }
-        }
+        prune_to_fixpoint(block, limits::HIR_REWRITE_FIXPOINT_ROUNDS);
     }
+}
+
+/// Drop this block's dead statements until a round removes none, or
+/// `max_rounds` elapse. The round is re-run because a `retain` that drops a
+/// binding can kill a later one (transitive death), and the statement count is
+/// the state the kernel engine tests for stability.
+///
+/// Returns whether the fixpoint was reached. **A capped run is kept, not
+/// discarded**: each removal is justified by the liveness of the statements as
+/// they stood, so the truncation only leaves dead code standing — it costs an
+/// optimisation and cannot remove a live binding. That is the opposite
+/// direction from a proof fixpoint, whose capped state must be thrown away
+/// (see [`limits::HIR_REWRITE_FIXPOINT_ROUNDS`]).
+fn prune_to_fixpoint(block: &mut HirBlock, max_rounds: u32) -> bool {
+    let stmt_count = block.stmts.len();
+    iterate_to_fixpoint(stmt_count, max_rounds, |_| {
+        let live = collect_live_locals(block);
+        block.stmts.retain(|s| !is_dead(s, &live));
+        block.stmts.len()
+    })
+    .converged
 }
 
 fn is_dead(stmt: &HirStmt, live: &HashSet<u32>) -> bool {
@@ -218,6 +228,51 @@ mod tests {
             prog.functions[0].body.stmts.len(),
             0,
             "pure unused decl should be eliminated"
+        );
+    }
+
+    fn local_read(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(2),
+            sp(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    /// `let a = 5; let b = a;` — `b` dies on the first round, which is what
+    /// makes `a` dead on the second. Two removals plus the confirmation round
+    /// is exactly the transitive shape the budget is sized for.
+    fn transitive_chain() -> HirBlock {
+        HirBlock::new(
+            vec![decl_stmt(1, int(5)), decl_stmt(2, local_read(1))],
+            sp(),
+        )
+    }
+
+    #[test]
+    fn test_prune_to_fixpoint_converges_and_removes_the_transitive_chain() {
+        let mut block = transitive_chain();
+        assert!(
+            prune_to_fixpoint(&mut block, limits::HIR_REWRITE_FIXPOINT_ROUNDS),
+            "a two-link chain settles within the budget"
+        );
+        assert!(block.stmts.is_empty());
+    }
+
+    #[test]
+    fn test_prune_to_fixpoint_capped_leaves_the_surviving_binding_standing() {
+        // One round only: `b` goes, `a` does not. The capped run reports it,
+        // and what it left behind is *more* code, never a removed live one.
+        let mut block = transitive_chain();
+        assert!(
+            !prune_to_fixpoint(&mut block, 1),
+            "one round cannot reach the fixpoint of a two-link chain"
+        );
+        assert_eq!(
+            block.stmts.len(),
+            1,
+            "exhausting the budget leaves dead code standing, it does not remove live code"
         );
     }
 }

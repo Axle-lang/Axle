@@ -97,16 +97,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         Ok(self.builder.build_int_neg(value, name)?)
     }
 
-    /// Integer `lhs + rhs` with `nsw` (no signed wrap): signed overflow is
-    /// poison, so an induction variable proven in-range keeps the canonical
-    /// shape SCEV / IndVarSimplify expect.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
-    pub fn int_nsw_add<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
-        Ok(self.builder.build_int_nsw_add(lhs, rhs, name)?)
-    }
-
     /// Float `lhs + rhs`. Scalar or vector.
     ///
     /// # Errors
@@ -206,7 +196,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         name: &str,
     ) -> IrResult<IntValue<'ctx>> {
         if l.get_type().get_bit_width() != 64 || m.get_type().get_bit_width() != 64 {
-            return Err(IrError::Shape("mulhi_signed requires i64 operands"));
+            return Err(IrError::shape("mulhi_signed requires i64 operands"));
         }
         let wide = self.ctx.i128_type();
         let l128 = self.builder.build_int_s_extend(l, wide, "mulhi.l128")?;

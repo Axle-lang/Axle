@@ -33,20 +33,17 @@ pub(super) fn node_kills(scan: &Cfg) -> Vec<Vec<u32>> {
     let keys = &scan.keys;
     let field_keys = keys.field_keys();
     let cs_keys = keys.container_size_keys();
-    let cs_barrier = scan.cs_barrier();
     scan.payloads()
         .iter()
-        .enumerate()
-        .zip(scan.has_call())
-        .map(|((node, p), &barrier)| {
+        .map(|p| {
             let mut ks: Vec<u32> = p.writes.iter().flat_map(|&w| keys.kill_keys(w)).collect();
-            if barrier {
+            if p.has_call {
                 ks.extend(field_keys.iter().copied());
             }
             // Any call forgets every `ContainerSize` term (a container may be
             // mutated through an alias); the node's recorded `size_effects`
             // re-assert the refined per-arg ones in the transfer.
-            if cs_barrier.get(node).copied().unwrap_or(false) {
+            if p.cs_barrier {
                 ks.extend(cs_keys.iter().copied());
             }
             ks.sort_unstable();
@@ -148,7 +145,6 @@ pub(super) fn run_dataflow(
     let preds = scan.preds();
     let n = preds.len();
     let payloads = scan.payloads();
-    let barrier = scan.has_call();
     let all_keys = scan.keys.all_keys();
     // The field terms (plus κ0) whose subgraph is closed after each transfer so
     // a field-to-field relation held only *transitively* (via a constructor
@@ -238,7 +234,7 @@ pub(super) fn run_dataflow(
             eliminate_key(&mut d, pk);
         }
         forget_keys(&mut d, &kills[node]);
-        if barrier[node] {
+        if payloads[node].has_call {
             tighten_all(&mut d, reinject);
         }
         tighten_all(&mut d, &payloads[node].assume);

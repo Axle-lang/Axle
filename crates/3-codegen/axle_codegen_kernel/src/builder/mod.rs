@@ -23,9 +23,43 @@ use inkwell::values::{BasicValue, BasicValueEnum, FunctionValue, InstructionValu
 pub enum IrError {
     /// An underlying inkwell builder error.
     Builder(BuilderError),
-    /// A structural invariant the assembly relies on was violated; the
-    /// `&'static str` names it for the codegen-side diagnostic.
-    Shape(&'static str),
+    /// A structural invariant the assembly relies on was violated.
+    Shape {
+        /// The invariant, worded once as a `&'static str` so a matcher can
+        /// compare against the same constant the refusal was built from and
+        /// the wording stays a single source (CONV-008).
+        invariant: &'static str,
+        /// The datum only the kernel held at the refusal — *which* symbol
+        /// drifted, *which* slot exceeded the arity, *which* predecessor
+        /// carried the conflicting φ value. `None` when the invariant is the
+        /// whole story. The back-end owns how (and whether) this is rendered;
+        /// the kernel only refuses to throw it away.
+        detail: Option<String>,
+    },
+}
+
+impl IrError {
+    /// A structural refusal whose invariant is the whole story.
+    pub fn shape(invariant: &'static str) -> Self {
+        IrError::Shape {
+            invariant,
+            detail: None,
+        }
+    }
+
+    /// A structural refusal carrying the dynamic datum the kernel held at
+    /// the refusal site — the one place it is still known.
+    ///
+    /// These are the failures that happen while the *compiler* is being
+    /// developed, where "a signature drifted somewhere" costs a bisect and
+    /// "`llvm.assume` was declared `void(i1)` and requested `void(i32)`"
+    /// costs nothing.
+    pub fn shape_detail(invariant: &'static str, detail: impl Into<String>) -> Self {
+        IrError::Shape {
+            invariant,
+            detail: Some(detail.into()),
+        }
+    }
 }
 
 impl From<BuilderError> for IrError {
@@ -89,6 +123,7 @@ mod gep;
 mod ops;
 mod overflow;
 mod phi_seal;
+mod position;
 mod sizes;
 mod vector;
 
@@ -118,7 +153,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         self.builder
             .get_insert_block()
             .and_then(|b| b.get_parent())
-            .ok_or(IrError::Shape("no enclosing function is positioned"))
+            .ok_or_else(|| IrError::shape("no enclosing function is positioned"))
     }
 
     /// The block the builder is currently positioned at, if any.
@@ -145,7 +180,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// every build profile. `invariant` names the refused op.
     fn require_open_block(&self, invariant: &'static str) -> IrResult<()> {
         if self.is_terminated() {
-            return Err(IrError::Shape(invariant));
+            return Err(IrError::shape(invariant));
         }
         Ok(())
     }
@@ -238,22 +273,33 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         label: &str,
     ) -> IrResult<BasicValueEnum<'ctx>> {
         if incomings.is_empty() {
-            return Err(IrError::Shape(PHI_EMPTY));
+            return Err(IrError::shape(PHI_EMPTY));
         }
-        if incomings.iter().any(|(v, _)| v.get_type() != ty) {
-            return Err(IrError::Shape(PHI_TYPE_MISMATCH));
+        if let Some((i, (v, _))) = incomings
+            .iter()
+            .enumerate()
+            .find(|(_, (v, _))| v.get_type() != ty)
+        {
+            return Err(IrError::shape_detail(
+                PHI_TYPE_MISMATCH,
+                format!("edge {i} carries {}, the φ is {ty}", v.get_type()),
+            ));
         }
         // Quadratic on purpose: a φ carries a handful of edges (two for a
         // diamond, three for a loop with a guard), so the pairwise scan costs
         // less than the set it would take to avoid it. Repeating a block with
         // the *same* value is legal — LLVM requires one entry per predecessor
         // edge — so only a conflicting pair is refused.
-        if incomings.iter().enumerate().any(|(i, (v, bb))| {
+        if let Some(bb) = incomings.iter().enumerate().find_map(|(i, (v, bb))| {
             incomings[..i]
                 .iter()
                 .any(|(prev_v, prev_bb)| prev_bb == bb && prev_v != v)
+                .then_some(bb)
         }) {
-            return Err(IrError::Shape(PHI_DUPLICATE_PRED));
+            return Err(IrError::shape_detail(
+                PHI_DUPLICATE_PRED,
+                format!("predecessor `{}`", bb.get_name().to_string_lossy()),
+            ));
         }
         let phi = self.builder.build_phi(ty, label)?;
         let refs: Vec<(&dyn BasicValue<'ctx>, BasicBlock<'ctx>)> = incomings

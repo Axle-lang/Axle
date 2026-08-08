@@ -68,7 +68,7 @@ impl<'ctx> MdNode<'ctx> {
         // release one). The placeholder above guarantees one operand; this
         // reads the guarantee back rather than assuming it.
         if node.0.get_node_size().filter(|&n| n > 0).is_none() {
-            return Err(IrError::Shape(NOT_A_NODE));
+            return Err(IrError::shape(NOT_A_NODE));
         }
 
         // SAFETY: `node` is the tuple this call just built and has not

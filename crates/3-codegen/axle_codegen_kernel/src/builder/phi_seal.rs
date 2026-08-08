@@ -41,15 +41,17 @@ pub struct PhiSeal<'ctx> {
     /// first: same value is legal, a different one is not. A handful of
     /// entries per φ, so the linear scan costs less than a set would.
     edges: Vec<(BasicBlock<'ctx>, BasicValueEnum<'ctx>)>,
-    /// Set when an `add_incoming` value's type differed from the φ type.
-    /// Surfaced at [`seal`](Self::seal) rather than at `add_incoming` so the
-    /// call stays chainable (`add_incoming` returns `&mut Self`, not a
-    /// `Result` that would break the fluent two-edge idiom).
-    type_mismatch: bool,
-    /// Set when two edges from the same predecessor block carried different
-    /// values. Latched and surfaced at [`seal`](Self::seal) for the same
+    /// The type of the first `add_incoming` value that differed from the φ
+    /// type. Surfaced at [`seal`](Self::seal) rather than at `add_incoming`
+    /// so the call stays chainable (`add_incoming` returns `&mut Self`, not a
+    /// `Result` that would break the fluent two-edge idiom). Holding the
+    /// offending *type* rather than a flag is what lets the refusal say which
+    /// one it was — the seal is the last point where that is known.
+    type_mismatch: Option<BasicTypeEnum<'ctx>>,
+    /// The first predecessor block that carried two different values.
+    /// Latched and surfaced at [`seal`](Self::seal) for the same
     /// chainability reason as `type_mismatch`.
-    duplicate_pred: bool,
+    duplicate_pred: Option<BasicBlock<'ctx>>,
 }
 
 impl<'ctx> PhiSeal<'ctx> {
@@ -61,8 +63,8 @@ impl<'ctx> PhiSeal<'ctx> {
             ty: phi.as_basic_value().get_type(),
             phi,
             edges: Vec::new(),
-            type_mismatch: false,
-            duplicate_pred: false,
+            type_mismatch: None,
+            duplicate_pred: None,
         }
     }
 
@@ -80,15 +82,16 @@ impl<'ctx> PhiSeal<'ctx> {
         block: BasicBlock<'ctx>,
     ) -> &mut Self {
         let v = value.as_basic_value_enum();
-        if v.get_type() != self.ty {
-            self.type_mismatch = true;
+        if v.get_type() != self.ty && self.type_mismatch.is_none() {
+            self.type_mismatch = Some(v.get_type());
         }
-        if self
-            .edges
-            .iter()
-            .any(|(seen_bb, seen_v)| *seen_bb == block && *seen_v != v)
+        if self.duplicate_pred.is_none()
+            && self
+                .edges
+                .iter()
+                .any(|(seen_bb, seen_v)| *seen_bb == block && *seen_v != v)
         {
-            self.duplicate_pred = true;
+            self.duplicate_pred = Some(block);
         }
         self.phi.add_incoming(&[(value, block)]);
         self.edges.push((block, v));
@@ -111,13 +114,19 @@ impl<'ctx> PhiSeal<'ctx> {
     /// only `module.verify()` would reject downstream.
     pub fn seal(self) -> IrResult<BasicValueEnum<'ctx>> {
         if self.edges.is_empty() {
-            return Err(IrError::Shape(PHI_EMPTY));
+            return Err(IrError::shape(PHI_EMPTY));
         }
-        if self.type_mismatch {
-            return Err(IrError::Shape(PHI_TYPE_MISMATCH));
+        if let Some(got) = self.type_mismatch {
+            return Err(IrError::shape_detail(
+                PHI_TYPE_MISMATCH,
+                format!("an edge carries {got}, the φ is {}", self.ty),
+            ));
         }
-        if self.duplicate_pred {
-            return Err(IrError::Shape(PHI_DUPLICATE_PRED));
+        if let Some(bb) = self.duplicate_pred {
+            return Err(IrError::shape_detail(
+                PHI_DUPLICATE_PRED,
+                format!("predecessor `{}`", bb.get_name().to_string_lossy()),
+            ));
         }
         Ok(self.phi.as_basic_value())
     }

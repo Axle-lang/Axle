@@ -10,20 +10,12 @@ use crate::hir_analyses::relational::cfg_types::Payload;
 use crate::hir_analyses::relational::record::Rec;
 
 impl Cfg<'_> {
-    /// Per-node "contains any call" flags — where every `ContainerSize` term is
-    /// forgotten (before the refined re-assertion).
-    pub(in crate::hir_analyses::relational) fn cs_barrier(&self) -> &[bool] {
-        &self.cs_barrier
-    }
-
-    /// Per-node "contains a call" flags (fields killed there).
-    pub(in crate::hir_analyses::relational) fn has_call(&self) -> &[bool] {
-        &self.has_call
-    }
-
-    /// The exit nodes (returns + fallthrough tail).
+    /// The exit nodes (returns / throws + fallthrough tail).
     pub(in crate::hir_analyses::relational) fn exits(&self) -> &[usize] {
-        &self.exits
+        match &self.built {
+            Some(b) => b.exits(),
+            None => &[],
+        }
     }
 
     /// The resolved call sites recorded during the build (empty without a
@@ -47,12 +39,21 @@ impl Cfg<'_> {
         self.bailed
     }
 
+    /// The predecessor lists. Every id in them is in range: the builder minted
+    /// all of them, so there was never a number for the walk to get wrong.
     pub(in crate::hir_analyses::relational) fn preds(&self) -> &[Vec<usize>] {
-        self.graph.preds()
+        match &self.built {
+            Some(b) => b.preds(),
+            None => &[],
+        }
     }
 
+    /// The per-node payloads, index-aligned with [`Self::preds`].
     pub(in crate::hir_analyses::relational) fn payloads(&self) -> &[Payload] {
-        &self.payloads
+        match &self.built {
+            Some(b) => b.nodes(),
+            None => &[],
+        }
     }
 
     /// The bare-binding keys that face a length / size bound — the index /
@@ -76,7 +77,7 @@ impl Cfg<'_> {
         let mut out: HashSet<u32> = HashSet::new();
         // Seed: bindings guarded against a bound term, and every counter that
         // produces / feeds a quotient or a self-shift.
-        for p in &self.payloads {
+        for p in self.payloads() {
             for &(dk, _) in &p.assume {
                 if bound.contains(&dk.lo) && bindings.contains(&dk.hi) {
                     out.insert(dk.hi);
@@ -106,7 +107,7 @@ impl Cfg<'_> {
         // Bounded by the binding count, terminates when no new key is added.
         loop {
             let mut added = false;
-            for p in &self.payloads {
+            for p in self.payloads() {
                 for &(dk, _) in &p.assume {
                     if bindings.contains(&dk.hi) && bindings.contains(&dk.lo) {
                         if out.contains(&dk.hi) && out.insert(dk.lo) {

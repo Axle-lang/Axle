@@ -136,7 +136,7 @@ fn test_get_or_define_tls_global_conflicting_type_is_a_drift_error() {
         .expect_err("a conflicting value type must not be accepted");
 
     assert!(
-        matches!(err, IrError::Shape(_)),
+        matches!(err, IrError::Shape { .. }),
         "type drift must surface as IrError::Shape; got {err:?}"
     );
 }
@@ -156,7 +156,7 @@ fn test_get_or_define_tls_global_non_tls_existing_global_is_a_drift_error() {
         .expect_err("a non-thread-local global must not be adopted as a TLS slot");
 
     assert!(
-        matches!(err, IrError::Shape(_)),
+        matches!(err, IrError::Shape { .. }),
         "storage-class drift must surface as IrError::Shape; got {err:?}"
     );
 }

@@ -89,6 +89,68 @@ d'analyse, index. Découpage `HirProgram { model, config, analyses, indices }`.
 survivantes sont en double écriture le temps que les lecteurs basculent, et
 disparaissent ensuite ; c'est de la dette datée, pas un choix.
 
+## Cause racine à traiter séparément — `range/interp.rs`, bras `Defer`
+
+**Rapporté par l'agent L5-A, pas encore revérifié par la session principale.**
+
+Le bras `Defer` de `range/interp.rs` **jette l'effet d'environnement du corps
+différé**, alors que l'écriture différée s'exécute réellement
+(`defer { d = 0 }` + `continue` ⇒ `d == 0` après la boucle). L'invariant de
+tête de boucle devient donc faux, et la narrowing du garde le transforme en ⊥
+sur un chemin vivant.
+
+C'est ce qui rend ⊥ **atteignable en code réel**, et non un artefact de code
+mort — ce qui change la nature de la faute des trois lecteurs vacueux
+(`is_nonneg`, `is_positive`, `fits_index`) de « élision perdue » à
+« garde supprimée sur un chemin qui s'exécute ».
+
+**Ce que le correctif L5-A ferme, et ce qu'il ne ferme pas** : il ferme
+l'instance où l'intervalle faux est ⊥. Le même trou produit aussi des
+intervalles **faux mais non-⊥** (`d ∈ [5,5]` cru contre `d == 0` réel), qui
+mènent au même trap matériel par une cause distincte. Aucun refus de ⊥ ne les
+attrape.
+
+### Vérification par la session principale — la reproduction n'a PAS été reproduite
+
+Le sample `l5a_contradictory_divisor_keeps_its_guard.axle` **trappe
+correctement** (exit 1, message runtime) avec le correctif : ça, c'est établi
+par exécution directe.
+
+En revanche, **je n'ai pas réussi à le faire rougir sans le correctif**. Deux
+tentatives, en remettant le lecteur vacueux :
+
+- `positive_range::divisor_is_positive` → `Interval::is_positive()` : exit 1 ;
+- `interval_proves_positive` (le point d'étranglement) → `interval.is_positive()`
+  : exit 1.
+
+Donc, dans l'arbre actuel, ce sample **n'est pas la garde de régression qu'il
+prétend être** — quelque chose d'autre l'empêche déjà d'atteindre l'état
+fautif. Deux candidats, non départagés : le refus de ⊥ posé en amont par
+`carry`/`eval` sur d'autres sites, ou le changement de l'agent CFG qui a cessé
+de minter un nœud pour le code mort (celui-ci était *entry-seedé*, donc porteur
+de faits d'entrée sur un chemin non exécuté).
+
+Ce que ça change, et ce que ça ne change pas :
+
+- **Le correctif reste juste** : un prouveur ne doit jamais rendre « prouvé »
+  sur un ensemble vide, indépendamment de l'atteignabilité.
+- **Les codes de sortie annoncés par l'agent** (`0xC0000094`, `2`) n'ont pas
+  été obtenus par `cargo` — il a dit ne pas l'avoir lancé. Ils viennent
+  probablement du serveur MCP, qui exécute le binaire **release** et peut être
+  périmé de plusieurs lots. À ne pas traiter comme mesurés.
+- **Le statut de « miscompile vivant » est donc à considérer comme non
+  établi**, jusqu'à ce que quelqu'un produise un programme qui rougit
+  réellement sur l'arbre courant.
+
+À faire, dans cet ordre :
+1. Reconstruire une reproduction qui rougisse **sur l'arbre courant**, ou
+   conclure que le trou `Defer` est le seul chemin restant et l'attaquer
+   directement.
+2. Corriger le bras `Defer` pour qu'il applique l'effet du corps différé.
+   ⚠️ Ça **élargit la précision partout** — mesurer avant de conclure.
+3. Un sample propre pour l'intervalle faux non-⊥, distinct de
+   `l5a_contradictory_divisor_keeps_its_guard.axle`.
+
 ## Ordre d'exécution retenu
 
 1. Finir les lots en cours (L3b → L7) sans dévier.

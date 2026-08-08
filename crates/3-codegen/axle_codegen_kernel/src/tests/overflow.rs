@@ -177,7 +177,10 @@ fn test_call_overflow_intrinsic_void_callee_is_a_shape_error() {
     let r = fb.call_overflow_intrinsic(void_fn, p, p, "", "v", "o");
     assert!(matches!(
         r,
-        Err(IrError::Shape("overflow intrinsic returned no value"))
+        Err(IrError::Shape {
+            invariant: "overflow intrinsic returned no value",
+            ..
+        })
     ));
 }
 
@@ -202,8 +205,9 @@ fn test_call_overflow_intrinsic_scalar_result_is_a_shape_error() {
     let r = fb.call_overflow_intrinsic(scalar_fn, p, p, "c", "v", "o");
     assert!(matches!(
         r,
-        Err(IrError::Shape(
-            "an overflow intrinsic returns a { iN, i1 } struct"
-        ))
+        Err(IrError::Shape {
+            invariant: "an overflow intrinsic returns a { iN, i1 } struct",
+            ..
+        })
     ));
 }

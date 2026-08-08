@@ -123,7 +123,8 @@ fn test_mulhi_signed_narrow_operand_is_a_shape_error() {
 
     for r in [both_narrow, left_narrow, right_narrow] {
         assert!(
-            matches!(r, Err(IrError::Shape(m)) if m.contains("mulhi_signed requires i64 operands")),
+            matches!(r, Err(IrError::Shape { invariant: m, .. })
+                if m.contains("mulhi_signed requires i64 operands")),
             "a non-i64 operand must be a Shape error, got {r:?}"
         );
     }

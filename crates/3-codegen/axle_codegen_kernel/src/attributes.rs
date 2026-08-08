@@ -216,7 +216,18 @@ const MAX_ALIGN: u64 = 1 << 32;
 
 /// The refusal an out-of-domain `align` operand earns, worded once for the
 /// declaration and call-site forms.
-const ERR_ALIGN_DOMAIN: &str = "align(n): n must be a non-zero power of two, at most 2^32";
+pub(crate) const ERR_ALIGN_DOMAIN: &str =
+    "align(n): n must be a non-zero power of two, at most 2^32";
+
+/// `true` when `n` is an `align` operand LLVM can represent.
+///
+/// The predicate half of [`require_representable_align`], exposed so a
+/// caller holding a whole attribute set as data ([`crate::FnAttrPlan`]) can
+/// screen every operand *before* attaching the first one, instead of
+/// discovering the bad one mid-application.
+pub(crate) fn align_is_representable(n: u64) -> bool {
+    n != 0 && n.is_power_of_two() && n <= MAX_ALIGN
+}
 
 /// Refuse an `align` operand LLVM cannot represent.
 ///
@@ -228,8 +239,8 @@ const ERR_ALIGN_DOMAIN: &str = "align(n): n must be a non-zero power of two, at 
 /// remains the caller's obligation: it is UB at the first misaligned access
 /// and nothing structural can catch it.)
 fn require_representable_align(n: u64) -> IrResult<()> {
-    if n == 0 || !n.is_power_of_two() || n > MAX_ALIGN {
-        return Err(IrError::Shape(ERR_ALIGN_DOMAIN));
+    if !align_is_representable(n) {
+        return Err(IrError::shape_detail(ERR_ALIGN_DOMAIN, format!("got {n}")));
     }
     Ok(())
 }
@@ -747,7 +758,7 @@ mod tests {
         let r = apply_param_align(&context, f, 0, 0);
 
         assert!(
-            matches!(r, Err(IrError::Shape(_))),
+            matches!(r, Err(IrError::Shape { .. })),
             "align 0 must be refused, got {r:?}"
         );
         let ir = module.print_to_string().to_string();
@@ -768,7 +779,7 @@ mod tests {
         let r = apply_param_align(&context, f, 3, 0);
 
         assert!(
-            matches!(r, Err(IrError::Shape(_))),
+            matches!(r, Err(IrError::Shape { .. })),
             "align 3 must be refused, got {r:?}"
         );
     }
@@ -787,7 +798,7 @@ mod tests {
 
         assert!(ok.is_ok(), "2^32 is the largest expressible alignment");
         assert!(
-            matches!(too_big, Err(IrError::Shape(_))),
+            matches!(too_big, Err(IrError::Shape { .. })),
             "an alignment past 2^32 must be refused, got {too_big:?}"
         );
     }
@@ -865,11 +876,11 @@ mod tests {
 
         builder.build_return(None).expect("ret void");
         assert!(
-            matches!(zero, Err(IrError::Shape(_))),
+            matches!(zero, Err(IrError::Shape { .. })),
             "call-site align 0 must be refused, got {zero:?}"
         );
         assert!(
-            matches!(odd, Err(IrError::Shape(_))),
+            matches!(odd, Err(IrError::Shape { .. })),
             "call-site align 12 must be refused, got {odd:?}"
         );
         let ir = module.print_to_string().to_string();
