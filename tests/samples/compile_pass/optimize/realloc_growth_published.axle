@@ -1,0 +1,67 @@
+// EXPECTED_EXIT: 42
+// The other way to write a grow: allocate the bigger buffer into a temp,
+// carry the live prefix into it, then publish it into the field. The old
+// buffer is released by the reclaim the compiler splices in ahead of that
+// store — no binding of the old buffer exists, so nothing in the source
+// names it.
+//
+// Those statements are one `realloc` exactly as the bind-the-old spelling
+// is (`realloc_growth.axle`), and `hir_passes::realloc_idiom` folds them
+// into a stamped allocation. Two things can go wrong here and only a run
+// can tell them apart: the copy deleted without the stamp honoured loses
+// the prefix, and the reclaim left standing frees a block `realloc`
+// already consumed. The exit code is read back out of the grown buffer
+// after four moves, so either one is a wrong exit code or a crash rather
+// than a green IR count.
+class Buffer {
+    data : i64[];
+    len : i64;
+    cap : i64;
+
+    constructor() {
+        self.cap = 2;
+        self.len = 0;
+        self.data = malloc<i64>(2);
+    }
+
+    fn __growTo(mut self, newCap : i64) : void {
+        let i : i64 = 0;
+        let bigger : i64[] = malloc<i64>(newCap);
+        while (i < self.len) {
+            bigger[i] = self.data[i];
+            i = i + 1;
+        }
+        self.data = bigger;
+        self.cap = newCap;
+    }
+
+    fn push(mut self, v : i64) : void {
+        if (self.len >= self.cap) {
+            self.__growTo(self.cap * 2);
+        }
+        self.data[self.len] = v;
+        self.len = self.len + 1;
+    }
+
+    fn at(self, i : i64) : i64 {
+        return self.data[i];
+    }
+}
+
+fn main() : i32 {
+    let b : Buffer = new Buffer();
+    let i : i64 = 0;
+    // Four grows (2 → 4 → 8 → 16 → 32): every element must survive every
+    // single move, so element 0 has been carried across four times.
+    while (i < 20) {
+        b.push(i * 3);
+        i = i + 1;
+    }
+
+    let k : i64 = 0;
+    while (k < 20) {
+        if (b.at(k) != k * 3) { return 1; }
+        k = k + 1;
+    }
+    return 42;
+}

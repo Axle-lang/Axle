@@ -1,0 +1,237 @@
+//! The vocabulary the recogniser reasons in: *which buffer* a statement names,
+//! and *whether* a subtree names it.
+//!
+//! A buffer is addressed here by the place that holds it — a `self` field or a
+//! local — never by the expression spelling it, so the two directions of the
+//! idiom (the old buffer bound to a temp, or the new one bound to a temp) are
+//! the same question asked with the two places swapped.
+//!
+//! Every predicate is total and conservative: an expression this module cannot
+//! reduce to a place answers `None`, and the caller refuses the rewrite.
+
+use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
+use axle_hir::{
+    ArithOp, ArrayElementCleanup, CmpOp, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
+    LocalId,
+};
+
+/// A place expressed as a comparable key — a self field or a local.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub(crate) enum PlaceKey {
+    SelfField(u32),
+    Local(u32),
+}
+
+impl PlaceKey {
+    /// The place a local names, for a caller holding the id rather than the
+    /// read expression.
+    pub(crate) fn of_local(id: LocalId) -> Self {
+        PlaceKey::Local(id.0)
+    }
+}
+
+/// The place an expression *reads*, or `None` when it is not a plain read of
+/// one — which is also the purity gate: a place key is re-read at the
+/// allocation site instead of at the site it was written, so only a read with
+/// no side effect and no intervening evaluation may be keyed.
+pub(crate) fn place_key(e: &HirExpr) -> Option<PlaceKey> {
+    match &e.kind {
+        HirExprKind::Field(f) if is_self(&f.receiver) => Some(PlaceKey::SelfField(f.index)),
+        HirExprKind::Local(id) => Some(PlaceKey::Local(id.0)),
+        _ => None,
+    }
+}
+
+/// The place an assignment *writes*, under the same restriction.
+pub(crate) fn lvalue_key(lv: &HirLValue) -> Option<PlaceKey> {
+    match lv {
+        HirLValue::Field {
+            receiver, index, ..
+        } if is_self(receiver) => Some(PlaceKey::SelfField(*index)),
+        HirLValue::Local(id) => Some(PlaceKey::Local(id.0)),
+        _ => None,
+    }
+}
+
+fn is_self(e: &HirExpr) -> bool {
+    matches!(&e.kind, HirExprKind::SelfExpr)
+        || matches!(&e.kind, HirExprKind::Param(id) if id.0 == 0)
+}
+
+/// Is this expression a read of exactly that local? The loop recogniser's
+/// counter test, where the question is identity rather than which buffer.
+pub(crate) fn is_local(e: &HirExpr, id: LocalId) -> bool {
+    matches!(&e.kind, HirExprKind::Local(l) if *l == id)
+}
+
+/// The prefix `dst[..n] = src[..n]` carried across, whichever way the front
+/// end spells it — the count `n`.
+///
+/// Both spellings occur and only one of them is the obvious one. A bulk
+/// [`HirStmtKind::ArrayCopy`] is what a `memcpy`-shaped copy lowers to; a
+/// container's own grow helper keeps an explicit `while` loop, because the
+/// bulk-copy recogniser does not claim a field-to-local copy. Matching only the
+/// bulk form saw nothing at all on the container this exists for.
+///
+/// Both forms are call-free and branch-free by construction, which is what lets
+/// a caller treat the copy as an inert statement in the window where the old
+/// buffer is stale.
+pub(crate) fn copy_between(st: &HirStmt, dst: &PlaceKey, src: &PlaceKey) -> Option<HirExpr> {
+    match &st.kind {
+        HirStmtKind::ArrayCopy(c) => (place_key(&c.dst)? == *dst && place_key(&c.src)? == *src)
+            .then(|| (*c.range.hi).clone()),
+        HirStmtKind::While(_) => copy_loop(st, dst, src),
+        _ => None,
+    }
+}
+
+/// The counter increment, whichever way the loop body spells it.
+enum Bump<'a> {
+    /// The body's tail expression — `{ …; i = i + 1 }`, which is how a bump
+    /// without a trailing semicolon lowers.
+    Tail(&'a HirExpr),
+    /// A statement — `{ …; i = i + 1; }`.
+    Stmt(&'a HirStmt),
+}
+
+/// `while (i < n) { dst[i] = src[i]; i = i + 1 }` — the count `n`, when the
+/// body does exactly that and nothing more.
+fn copy_loop(st: &HirStmt, dst: &PlaceKey, src: &PlaceKey) -> Option<HirExpr> {
+    let HirStmtKind::While(w) = &st.kind else {
+        return None;
+    };
+    let HirExprKind::CmpBinary(c) = &w.condition.kind else {
+        return None;
+    };
+    if !matches!(c.op, CmpOp::Less) {
+        return None;
+    }
+    let HirExprKind::Local(counter) = &c.lhs.kind else {
+        return None;
+    };
+    let (store, bump) = match (w.body.stmts.as_slice(), w.body.result.as_ref()) {
+        ([s], Some(b)) => (s, Bump::Tail(b)),
+        ([s, b], None) => (s, Bump::Stmt(b)),
+        _ => return None,
+    };
+    // `dst[counter] = src[counter]`.
+    let HirStmtKind::Expression(se) = &store.kind else {
+        return None;
+    };
+    let HirExprKind::Assign(sa) = &se.kind else {
+        return None;
+    };
+    let HirLValue::Index { receiver, idx, .. } = &sa.target else {
+        return None;
+    };
+    if place_key(receiver)? != *dst || !is_local(idx, *counter) {
+        return None;
+    }
+    let HirExprKind::Index(read) = &sa.value.kind else {
+        return None;
+    };
+    if place_key(&read.receiver)? != *src || !is_local(&read.idx, *counter) {
+        return None;
+    }
+    // `counter = counter + 1`.
+    let bump_expr = match bump {
+        Bump::Tail(e) => e,
+        Bump::Stmt(s) => match &s.kind {
+            HirStmtKind::Expression(e) => e,
+            _ => return None,
+        },
+    };
+    let HirExprKind::Assign(ba) = &bump_expr.kind else {
+        return None;
+    };
+    if lvalue_key(&ba.target)? != PlaceKey::of_local(*counter) {
+        return None;
+    }
+    let HirExprKind::ArithBinary(add) = &ba.value.kind else {
+        return None;
+    };
+    (matches!(add.op, ArithOp::Add)
+        && is_local(&add.lhs, *counter)
+        && matches!(add.rhs.kind, HirExprKind::IntLiteral(1)))
+    .then(|| (*c.rhs).clone())
+}
+
+/// The freed pointer expression of a block-only `free_array`.
+///
+/// A free carrying a per-element cleanup is refused here rather than at the
+/// call site, so no caller can forget: `realloc` moves those elements into the
+/// new block instead of destroying them.
+pub(crate) fn freed_ptr(st: &HirStmt) -> Option<&HirExpr> {
+    match &st.kind {
+        HirStmtKind::FreeArray {
+            ptr,
+            element_cleanup: ArrayElementCleanup::None,
+        } => Some(ptr),
+        _ => None,
+    }
+}
+
+/// `free_array(local)` releasing the block and nothing inside it.
+pub(crate) fn freed_local(st: &HirStmt) -> Option<LocalId> {
+    match &freed_ptr(st)?.kind {
+        HirExprKind::Local(id) => Some(*id),
+        _ => None,
+    }
+}
+
+/// The place a block-only `free_array` releases — the buffer-holder form of
+/// [`freed_local`], which a compiler-spliced reclaim addresses at the field
+/// itself rather than through a binding.
+pub(crate) fn freed_place(st: &HirStmt) -> Option<PlaceKey> {
+    place_key(freed_ptr(st)?)
+}
+
+/// A subtree walk that stops at the first mention of one place — a read or a
+/// write, because both make the name denote something the rewrite did not
+/// account for.
+///
+/// The write half is not symmetry for its own sake. The recogniser's proof is
+/// that the old buffer survives *only* in the local it bound, so the freed
+/// pointer and the pointer handed to `realloc` are the same block. A store
+/// `old = <other>` between the two breaks exactly that: the stamp lowers the
+/// place at the allocation site and the deleted free would have released
+/// whatever the store put there — two different blocks, one leaked and one
+/// released twice. A write target is an `HirLValue`, which the expression walk
+/// never reaches, so it has to be caught here.
+struct Mentions(bool, PlaceKey);
+
+impl HirVisit for Mentions {
+    fn visit_expr(&mut self, e: &HirExpr) {
+        if place_key(e) == Some(self.1) {
+            self.0 = true;
+        }
+        if !self.0 {
+            walk_hir_expr(self, e);
+        }
+    }
+
+    fn visit_lvalue(&mut self, lv: &HirLValue) {
+        if lvalue_key(lv) == Some(self.1) {
+            self.0 = true;
+        }
+        if !self.0 {
+            walk_hir_lvalue(self, lv);
+        }
+    }
+}
+
+/// Does `st`'s subtree name the place at all?
+pub(crate) fn mentions_place(st: &HirStmt, place: PlaceKey) -> bool {
+    let mut w = Mentions(false, place);
+    walk_hir_stmt(&mut w, st);
+    w.0
+}
+
+/// Does `e`'s subtree name the place at all? The expression counterpart of
+/// [`mentions_place`] — a block tail and a declaration initialiser are
+/// expressions, not statements, so the statement walk cannot reach them.
+pub(crate) fn expr_mentions_place(e: &HirExpr, place: PlaceKey) -> bool {
+    let mut w = Mentions(false, place);
+    w.visit_expr(e);
+    w.0
+}

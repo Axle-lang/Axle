@@ -160,7 +160,34 @@ fn emit_buffer_realloc<'ctx, 'hir>(
     // The same walk-back the `Free` / `FreeArray` lowerings use — `realloc`
     // releases the old block itself, so it must be handed the exact base
     // `free` would have been, from the one helper that computes it.
-    let old_base = dynamic_array_alloc_base(cg, old_user)?;
+    //
+    // Except on null. The walk-back is `old_user - ARRAY_HEADER_SIZE`, and
+    // on a null pointer that is `0xffff_ffff_ffff_fff0` — handing *that* to
+    // `realloc` is heap corruption, not a no-op. A null buffer is reachable
+    // here: the recogniser accepts a `field_reclaim`-synthesised free of a
+    // field, and such a field is zero-initialised, so the first growth of a
+    // never-allocated buffer arrives with `old_user == null`.
+    //
+    // `realloc(NULL, n)` is defined by the C standard as `malloc(n)`, so the
+    // whole fix is to let the null through unoffset. A `select` rather than a
+    // branch: both arms are already computed and neither can fault.
+    let raw_base = dynamic_array_alloc_base(cg, old_user)?;
+    let ptr_ty_null = cg.opaque_ptr_type();
+    let is_null = cg.ir().ptr_compare(
+        IntPredicate::EQ,
+        old_user,
+        ptr_ty_null.const_null(),
+        labels::LL_REALLOC_OLD_IS_NULL,
+    )?;
+    let old_base = expect_ptr(
+        cg.ir().select(
+            is_null,
+            ptr_ty_null.const_null(),
+            raw_base,
+            labels::LL_REALLOC_OLD_BASE,
+        )?,
+        msg::REALLOC_OLD_BASE_NOT_A_POINTER,
+    )?;
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.opaque_ptr_type();
     let realloc_ty = ptr_ty.fn_type(&[ptr_ty.into(), i64_ty.into()], false);

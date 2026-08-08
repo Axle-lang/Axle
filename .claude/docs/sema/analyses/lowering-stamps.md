@@ -49,9 +49,9 @@ sees the final `ArrayRepeat.uninit_ok`.
 
 ## `realloc_idiom`
 
-Folds a hand-written `realloc` — bind the old buffer, allocate a bigger
-one, copy the live prefix, free the old one — into a single stamped
-allocation, and **deletes the copy and the free** it subsumes.
+Folds a hand-written `realloc` — allocate a bigger buffer, copy the live
+prefix across, release the old one — into a single stamped allocation, and
+**deletes the copy and the free** it subsumes.
 
 | Stamps onto | Field | Meaning |
 |---|---|---|
@@ -63,28 +63,62 @@ fills, so this is the one stamp on this page a consumer may not skip. The
 fact recognised is *a buffer copied into another and then released* — growth,
 shrink-to-fit and compaction are instances; it is not keyed on a grow helper.
 
-Every gate defaults to leaving the four statements alone: the old buffer is a
-local bound once to the place the allocation overwrites and read nowhere else
-(the block **tail** counts), the free releases the block only
-(`ArrayElementCleanup::None`), and the tier is `LibcMalloc` with
-`zero_data == false` — no other tier's deallocator pairs with `realloc`, and
-`realloc` cannot honour a zeroing contract on the tail it adds.
+The place holding the buffer can be re-pointed on either side of the copy, and
+each spelling brings its own proof:
 
-Three orderings pin the slot. After `drop_insertion` (which inserts the free
-it subsumes) and `alloc_routing` (which stamps the tier it gates on), both
-above; and after `template_body`, which is a **correctness** dependency: on an
-un-instantiated generic template every gate is answered by `TypeParam` —
+- **the allocation overwrites the place** (`let old = self.data; self.data =
+  malloc(n); copy; free(old)`) — the old buffer then survives only in `old`, so
+  scanning the block for every other mention of that local is a complete proof
+  that nothing reads it afterwards (a local is not reachable from a callee).
+  The block **tail** counts as a mention;
+- **the allocation is bound to a temp and published afterwards** (`let bigger =
+  malloc(n); copy; free(self.data); self.data = bigger`) — the place keeps
+  naming the old block until the store, and a place hanging off `self` *is*
+  reachable from any callee, so the name-based proof does not hold. The span
+  from the allocation to the store is required to be straight-line and inert
+  instead: copy, free and store adjacent, and only bindings whose initialiser
+  is a pure arithmetic leaf naming nothing of the old buffer between the
+  allocation and the copy. No call can observe the stale place, and no path can
+  leave the block with it unpublished. The free here is typically the one
+  `field_reclaim` splices in ahead of the store, which is the same fact spelled
+  by the compiler rather than by hand.
+
+The remaining gates are shared and each defaults to leaving the statements
+alone: the copy runs source-to-destination at the same offsets, the free
+releases the block only (`ArrayElementCleanup::None`), and the tier is
+`LibcMalloc` with `zero_data == false` — no other tier's deallocator pairs with
+`realloc`, and `realloc` cannot honour a zeroing contract on the tail it adds.
+
+Three orderings pin the slot. After `drop_insertion` / `field_reclaim` (which
+insert the free it subsumes) and `alloc_routing` (which stamps the tier it
+gates on); and after `template_body`, which is a **correctness** dependency: on
+an un-instantiated generic template every gate is answered by `TypeParam` —
 `ArrayElementCleanup::classify` has no arm for it, so the free reads block-only
 and the allocation not-zero-filled for *every* element type at once, including
 the ones whose substituted clone is refused — on a body codegen never emits.
-The pass is also barred from the stdlib build: `supersedes` is `#[serde(skip)]`
-and the rewrite consumes the shape it keys on, so a body folded there would
-reach every user compile with the copy gone and the stamp not.
 
-`realloc_growth.axle` and the `realloc_idiom_ir` integration tests are the
-guard — the sample reads its exit code out of the *grown* buffer, so a fold
-that drops the copy without honouring the stamp is a wrong exit code rather
-than a green IR count.
+**Which compilation may rewrite a body.** The rewrite is destructive and
+one-shot, and `supersedes` is `#[serde(skip)]`, so a body that is lowered here
+*and re-lowered elsewhere* must be left whole: folding it would ship a copy and
+a free that are gone with a stamp that did not travel — an allocation nothing
+fills, and a shape no later run can recognise again. Exactly one class of body
+is re-lowered elsewhere, the one `stdlib_metadata` carries: a generic stdlib
+class's method (as `generic_body`, monomorphised per user compile) and a trait's
+default method. So the gate is per-function, not per-build, and it proves the
+*staying*: in a stdlib build only a **concrete class's method** is rewritten —
+lowered once and reaching user programs as bitcode no later pass reads — while a
+free function, a generic class's method, a generic function and a trait method
+are refused together. A body wrongly thought to stay is the miscompile above; a
+body wrongly thought to travel costs one copy. The carry rule itself lives in
+`axle_stdlib::build_modules::metadata`; widening it means widening this gate.
+In a user compile nothing travels onward and every body is rewritable.
+
+`realloc_growth.axle` (bind-the-old), `realloc_growth_published.axle`
+(publish-the-new) and the `realloc_idiom_ir` integration tests are the guard —
+each sample reads its exit code out of the *grown* buffer, so a fold that drops
+the copy without honouring the stamp, or one that leaves the free standing over
+a block `realloc` already consumed, is a wrong exit code rather than a green IR
+count.
 
 ## `len_source` — where an indexed access reads its element count
 
@@ -340,6 +374,12 @@ Codegen reads the variant at the latch and translates to
 `!llvm.loop.unroll.count` / `!llvm.loop.vectorize.enable` /
 `!llvm.loop.unroll.disable`.
 
+The non-affine-read detector counts a **read-modify-write target** —
+`a[v] += 1`, `a[v]++`, and the `a[v] = a[v] OP x` long-hand sema rebuilds
+into the same node — as one of those reads: the slot is loaded before it is
+stored, which is exactly the cache-missing load the boost exists to cover. A
+*plain* store target (`a[v] = x`) is not: nothing is loaded through it.
+
 ## `loop_arena_scope`
 
 Stamps `meta.arena_per_iteration: bool` (`HirLoopMeta`) on loop variants whose body
@@ -359,6 +399,79 @@ blind to every auto-promoted value (the dominant case). A value is arena when it
 flows from an `ArenaAlloc` node (directly or through a `Cast` / `Local` /
 `Field` / `Index` / `Deref` / `AddrOf` chain), or carries the explicit
 `HirType::ArenaRef` type.
+
+## `trip_count`
+
+Bounds how many times a loop runs, so codegen's back-edge `!prof` weight
+follows a proven fact instead of a fixed guess.
+
+| Stamps onto | Field | Variants |
+|---|---|---|
+| `HirLoopMeta` (all four loop payloads) | `trip_count: HirTripCount` | `Unknown` / `AtMost(NonZeroU32)` |
+
+Two shapes are proven, one per kind of induction.
+
+**Additive** — `for x of lo..hi` / `lo..=hi` with two integer-literal
+bounds, whose iteration count is the span itself: exact, so the weight
+derived from it is exact too. The span arithmetic is not this pass's own:
+it reads `hir_shared::trip_count::static_trip_count`, the single spelling
+shared with the auto-vectoriser's profitability and empty-tail tests, so
+the two cannot disagree about which loops are short. An empty or reversed
+range (`5..0`) stamps `AtMost(1)`: the header is still visited once and
+leaves by the exit edge.
+
+**Multiplicative** — a capacity-doubling `while (cap < need) { cap = cap *
+2 }`, bounded by how many times the entry value can be multiplied inside
+its own integer type (58 from a floor of 16, in `i64`). The reasoning
+lives in `hir_analyses::mul_induction`; the fact that makes it possible is
+**positivity**, and it comes from the floor these loops are written with:
+
+```axle
+if (newcap < 16) { newcap = 16; }     // both paths leave newcap >= 16
+while (newcap < need) { newcap = newcap * 2; }
+```
+
+The negated test is the whole proof — the fall-through reaches the loop
+only because `newcap >= 16` already — so an `else` arm disqualifies the
+shape, and a floor of `0` proves nothing (from `0` the multiplication
+never moves and the loop does not terminate, which would make any bound
+false rather than loose). A positive literal binding is the other accepted
+proof. Two details are load-bearing and both were found by looking at real
+HIR: `strength_reduce` has already rewritten `cap * 2` into `cap << 1` by
+the time this runs, and lowering parks the body's single expression in
+`result` rather than `stmts`.
+
+This bound is **loose, not exact** — 58 against a truth of one or two
+doublings — which is adequate because of the saturation rule below: the
+alternative is 1024.
+
+Everything else stays `Unknown` — `do-while`, C-style `for`, a `for-of`
+over a runtime bound, and any `while` whose growth or positivity is
+unproven. `Unknown` is exactly the weight every loop carried before the
+stamp existed, so a prover that gives up forfeits a refinement and never
+mis-states one.
+
+Codegen turns the bound into a ratio in
+`optimization::metadata::branch_weights` — a loop of `n` iterations
+visits its header `n + 1` times and leaves on the last, so a proven bound
+of `n` weights the back-edge `(n, 1)`; a bound at or above the `Unknown`
+default saturates there, so proving a loop *long* never weights it hotter
+than leaving it unproven. That makes the whole mechanism one-directional:
+every loop is weighted either exactly as before, or strictly less hot
+because a bound was proven. The two attach sites read it through
+`HirLoopBuilder::with_trip_count` and `RangeLoopPlan::trip_count` — the
+literal bounds are in scope at the range-loop compare, and codegen still
+does not read them (CONV-001).
+
+**Ordering.** Sits with the other per-loop stamps, immediately after
+`loop_unroll`, and therefore after the `auto_vectorize` transform: it sees
+the rewritten vector main loop and its residual tail rather than the
+pre-rewrite loop that neither of them is. No `AnalysesRun` bit — the
+metadata is advisory, so an un-run pass forfeits a refinement and cannot
+miscompile (like `range` / `div_guard`). The `while` stamp is applied from
+`visit_block` rather than `visit_stmt`, because the positivity proof lives
+in the **preceding sibling statement**, which a per-statement visit cannot
+see.
 
 ## `param_abi_attrs`
 

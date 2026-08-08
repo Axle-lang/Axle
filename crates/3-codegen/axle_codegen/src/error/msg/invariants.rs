@@ -249,6 +249,10 @@ pub const MALLOC_ARRAY_SUPERSEDED_NOT_A_POINTER: &str =
     "malloc_array: the superseded buffer of a stamped realloc is the pointer a T[] place holds, \
      so lowering it must yield a pointer";
 pub const REALLOC_RETURNED_NO_POINTER: &str = "realloc returns the grown block pointer";
+pub const REALLOC_OLD_BASE_NOT_A_POINTER: &str =
+    "emit_buffer_realloc: the old allocation base is a select between two pointers — the null the \
+     C standard turns into a plain malloc, and the header walk-back — so it is a pointer on both \
+     arms";
 pub const ARENA_INLINE_SLOW_VOID: &str =
     "axle_arena_alloc_slow callsite produced no basic value (signature mismatch in slow-path declaration)";
 pub const ARENA_INLINE_NO_INSERT_BLOCK: &str =
