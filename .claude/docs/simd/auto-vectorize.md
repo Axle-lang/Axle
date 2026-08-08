@@ -4,7 +4,13 @@ Axle vectorises along two complementary paths:
 
 1. **Sema rewrite (`hir_passes::auto_vectorize`).** Two loop shapes are
    rewritten **in sema** into a vectorised main loop plus a scalar tail
-   for the `count % width` remainder:
+   for the `count % width` remainder — or the main loop alone when there
+   provably is no remainder (`legality::tail_is_statically_empty`: both
+   bounds literal and the trip count an exact multiple of the width). The
+   residual is built with `bounds_prechecks: Vec::new()`, so an
+   unreachable one is a live bounds guard plus a live `axle_panic_oob`
+   block that no later pass revisits — three of them in the `nucleotides`
+   benchmark before the test existed. Both forms share the one test:
    - the **element-wise store** form
      `for i of lo..hi { d[i] = <expr over s_k[i]> }` whose RHS is built
      from same-index loads, loop-invariant scalar splats, `+ - *`, integer

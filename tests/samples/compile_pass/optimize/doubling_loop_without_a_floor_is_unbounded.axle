@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// The control half of `doubling_loop_is_trip_bounded.axle`: the same
+// doubling loop with **no positivity floor** in front of it.
+//
+// Nothing here proves the entry value is positive, and from `0` or a
+// negative start `newcap * 2` never grows — the loop would not terminate,
+// so "at most 58 iterations" would be false rather than loose. The pass
+// must leave this loop unclassified, and `mul_induction_ir.rs` checks that
+// its back-edge still carries the unclassified default.
+//
+// Without this half, a pass that stamped every doubling loop regardless of
+// positivity would look exactly as correct as one that proves it.
+fn grow_unproven(need : i64, start : i64) : i64 {
+    let newcap : i64 = start;
+    while (newcap < need) {
+        newcap = newcap * 2;
+    }
+    return newcap;
+}
+
+fn main() : i32 {
+    // Called only with a positive start, so this terminates — the point is
+    // the *weight* the compiler may claim, not the runtime behaviour.
+    if (grow_unproven(1000, 16) != 1024) { return 1; }
+    if (grow_unproven(4, 8) != 8) { return 2; }
+    return 0;
+}

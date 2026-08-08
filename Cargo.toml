@@ -30,7 +30,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.7.1"
 edition = "2021"
 authors = ["Axle Contributors"]
 license = "MIT"
@@ -40,23 +40,23 @@ license = "MIT"
 # Single source of truth for path + version. Each crate references
 # them via `{ workspace = true }` so cargo-deny doesn't flag wildcard
 # dependencies and a future version bump only edits this block.
-axle_common        = { path = "crates/0-base/axle_common",        version = "0.7.0" }
-axle_diagnostics   = { path = "crates/0-base/axle_diagnostics",   version = "0.7.0" }
-axle_ast           = { path = "crates/0-base/axle_ast",           version = "0.7.0" }
-axle_hir           = { path = "crates/0-base/axle_hir",           version = "0.7.0" }
-axle_sema_kernel   = { path = "crates/2-sema/axle_sema_kernel",   version = "0.7.0" }
-axle_lexer         = { path = "crates/1-frontend/axle_lexer",         version = "0.7.0" }
-axle_parser        = { path = "crates/1-frontend/axle_parser",        version = "0.7.0" }
-axle_sema          = { path = "crates/2-sema/axle_sema",          version = "0.7.0" }
-axle_project       = { path = "crates/6-tools/axle_project",       version = "0.7.0" }
-axle_fmt           = { path = "crates/6-tools/axle_fmt",           version = "0.7.0" }
-axle_codegen_kernel = { path = "crates/3-codegen/axle_codegen_kernel", version = "0.7.0" }
-axle_codegen       = { path = "crates/3-codegen/axle_codegen",       version = "0.7.0" }
-axle_runtime       = { path = "crates/4-runtime/axle_runtime",       version = "0.7.0" }
-axle_stdlib        = { path = "crates/5-stdlib/axle_stdlib",        version = "0.7.0", default-features = false }
-axle_stdlib_macros = { path = "crates/5-stdlib/axle_stdlib_macros", version = "0.7.0" }
-axle_bench         = { path = "crates/6-tools/axle_bench",         version = "0.7.0" }
-axle_doc           = { path = "crates/6-tools/axle_doc",           version = "0.7.0" }
+axle_common        = { path = "crates/0-base/axle_common",        version = "0.7.1" }
+axle_diagnostics   = { path = "crates/0-base/axle_diagnostics",   version = "0.7.1" }
+axle_ast           = { path = "crates/0-base/axle_ast",           version = "0.7.1" }
+axle_hir           = { path = "crates/0-base/axle_hir",           version = "0.7.1" }
+axle_sema_kernel   = { path = "crates/2-sema/axle_sema_kernel",   version = "0.7.1" }
+axle_lexer         = { path = "crates/1-frontend/axle_lexer",         version = "0.7.1" }
+axle_parser        = { path = "crates/1-frontend/axle_parser",        version = "0.7.1" }
+axle_sema          = { path = "crates/2-sema/axle_sema",          version = "0.7.1" }
+axle_project       = { path = "crates/6-tools/axle_project",       version = "0.7.1" }
+axle_fmt           = { path = "crates/6-tools/axle_fmt",           version = "0.7.1" }
+axle_codegen_kernel = { path = "crates/3-codegen/axle_codegen_kernel", version = "0.7.1" }
+axle_codegen       = { path = "crates/3-codegen/axle_codegen",       version = "0.7.1" }
+axle_runtime       = { path = "crates/4-runtime/axle_runtime",       version = "0.7.1" }
+axle_stdlib        = { path = "crates/5-stdlib/axle_stdlib",        version = "0.7.1", default-features = false }
+axle_stdlib_macros = { path = "crates/5-stdlib/axle_stdlib_macros", version = "0.7.1" }
+axle_bench         = { path = "crates/6-tools/axle_bench",         version = "0.7.1" }
+axle_doc           = { path = "crates/6-tools/axle_doc",           version = "0.7.1" }
 
 # ── Core compiler dependencies ──────────────────────────────────────
 # Axle emits only x86-64 and aarch64 (the two `axle_codegen::target::Arch`
@@ -168,20 +168,23 @@ panic = "abort"
 inherits = "release"
 panic = "unwind"
 
-# `[profile.dev]` is the workhorse. Two cuts to the artefact bulk
-# without crippling debugging:
+# `[profile.dev]` is the workhorse. `debug = "line-tables-only"` keeps
+# file/line for stack traces but drops the type / variable info that no
+# one inspects in this project — a typical 30-60% cut on .pdb / .rlib
+# weight, which is the whole of the debug-artefact budget worth spending.
 #
-# 1. `debug = "line-tables-only"` keeps file/line for stack traces
-#    but drops type / variable info that no one inspects in this
-#    project — typical 30-60% drop on .pdb / .rlib weight.
-# 2. `split-debuginfo = "unpacked"` writes debug info to side-car
-#    files (.pdb on Windows, .dwo on Linux) so the rlibs themselves
-#    stay thin. Both `axle.exe` and `axle.pdb` already follow this
-#    pattern; explicit-ing it makes the build reproducible.
+# `split-debuginfo` is deliberately left at each platform's default:
+# `packed` on Windows-MSVC (the side-car .pdb `axle.exe` already ships)
+# and `off` on Linux, where the trimmed DWARF simply rides inside the
+# objects. Forcing `unpacked` globally looks equivalent but is not — on
+# Linux it emits one `.dwo` side-car *per codegen unit*, and dev builds
+# run 256 CGUs per crate. Since cargo never garbage-collects `target/`,
+# a fortnight of rebuilds left 656k `.dwo` files (99% of everything under
+# `target/debug/deps`) in one directory: the file count, not the bytes,
+# is what turns every subsequent fingerprint scan into an I/O storm.
 [profile.dev]
 opt-level = 0
 debug = "line-tables-only"
-split-debuginfo = "unpacked"
 
 # External dependencies are almost never stepped through — strip their
 # debug info entirely, and bump opt-level to 1 so the resulting code

@@ -119,6 +119,16 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
         ),
         // Per-loop unroll/vectorize directive.
         analysis!("loop_unroll", loop_unroll::run, flips = loop_unroll),
+        // Per-loop trip-count bound — the fact codegen's back-edge `!prof`
+        // weight reads. Sits with the other per-loop stamps and after the
+        // `auto_vectorize` transform (phase-ordered in `orchestrate`), so it
+        // sees the rewritten main loop and its residual tail rather than the
+        // pre-rewrite loop neither of them is. No `AnalysesRun` bit: an
+        // unproven loop keeps `HirTripCount::Unknown`, which is precisely the
+        // weight every loop carried before the pass existed, so an un-run pass
+        // forfeits a refinement and changes nothing else (like `range` /
+        // `div_guard`).
+        analysis!("trip_count", trip_count::run),
         // Complete the index length-source stamp with the declaring local's
         // const buffer count — the second source of a length, which lowering
         // cannot see from the receiver type. No `AnalysesRun` bit: this pass
@@ -402,6 +412,32 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             nonneg_params::run,
             requires = &["range", "address_taken"]
         ),
+        // Withhold the `llvm.assume` a callee cannot act on — the subset of
+        // `nonneg_values`' call-argument entries whose parameter the callee
+        // never compares, indexes or divides with. Runs after `nonneg_params`,
+        // the last writer of `nonneg_values`, so it filters the final set.
+        // No `AnalysesRun` bit — the stamp is a *negative* set, so an un-run
+        // pass leaves it empty and every assume is emitted, which is the
+        // behaviour it refines. The failure it guards against is a
+        // pessimisation (a withheld fact costs a real bounds elision and
+        // nothing reports it), never a miscompile.
+        analysis!(
+            "assume_utility",
+            assume_utility::run,
+            requires = &["range", "nonneg_params"]
+        ),
+        // Whole-program "a `hash_key` call survives" proof — gates the
+        // process-random seed draw in `main`'s prologue. Last on purpose:
+        // it must observe the *final* bodies, because a call it fails to
+        // see leaves the two seed globals stored-nowhere and every hash
+        // keyed with zero (the HashDoS hole), while a call it sees in
+        // dead code costs one runtime draw. Reads only HIR shape, so it
+        // has no analysis dependency.
+        analysis!(
+            "hash_key_usage",
+            hash_key_usage::run,
+            flips = hash_key_usage
+        ),
     ])
 }
 
@@ -427,6 +463,7 @@ mod tests {
         "alloc_routing",
         "loop_arena_scope",
         "loop_unroll",
+        "trip_count",
         "len_source",
         "buf_count",
         "index_signedness",
@@ -459,6 +496,8 @@ mod tests {
         "intrinsic_lowering",
         "address_taken",
         "nonneg_params",
+        "assume_utility",
+        "hash_key_usage",
     ];
 
     #[test]

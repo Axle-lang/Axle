@@ -1,10 +1,25 @@
-.PHONY: build test check fmt clippy clean doc help all dev release
+.PHONY: build test check fmt clippy clean doc help all dev release corpus sweep
 
 # Colors for output
 BOLD := \033[1m
 GREEN := \033[32m
 YELLOW := \033[33m
 RESET := \033[0m
+
+# Opt-in RAM-backed scratch for the compile-and-run corpus, for hosts
+# whose disk is the bottleneck: `AXLE_RAM_SCRATCH=1 make corpus`.
+#
+# Opt-in, not default, because the shortcut is host-shaped: macOS and
+# Windows have no /dev/shm, and a container's default is 64 MB — small
+# enough for a wide runner to overrun mid-suite. `tools/ram_scratch.sh`
+# vets the directory (exists, writable, exec-capable, large enough for
+# this host's core count) and prints nothing when it is unusable, which
+# leaves TMPDIR alone and the corpus on its normal path.
+#
+# Recursively expanded (`=`), so the probe only runs for the targets that
+# use it — and only when the opt-in is set.
+RAM_SCRATCH = $(if $(AXLE_RAM_SCRATCH),$(shell sh tools/ram_scratch.sh))
+TMPDIR_ENV = $(if $(RAM_SCRATCH),TMPDIR=$(RAM_SCRATCH),)
 
 help:
 	@echo "$(BOLD)Axle Compiler — Common Tasks$(RESET)"
@@ -15,6 +30,8 @@ help:
 	@echo "  make check       Check without building"
 	@echo "  make dev         Build dev version + run tests"
 	@echo "  make release     Build optimized release"
+	@echo "  make corpus      Run the compile-and-run corpus"
+	@echo "                   (AXLE_RAM_SCRATCH=1 keeps its scratch files in RAM)"
 	@echo ""
 	@echo "$(GREEN)Code Quality$(RESET)"
 	@echo "  make fmt         Format code"
@@ -29,6 +46,7 @@ help:
 	@echo ""
 	@echo "$(GREEN)Maintenance$(RESET)"
 	@echo "  make clean       Clean build artifacts"
+	@echo "  make sweep       Drop the incremental caches, keep the built artifacts"
 	@echo "  make help        Show this help message"
 
 all: build test fmt clippy
@@ -75,10 +93,27 @@ codegen:
 	cargo build -p axle_codegen
 	cargo test -p axle_codegen
 
+# The anti-double-free tripwire: it compiles every sample AND runs the
+# binary, so its scratch traffic is the heaviest of the suite. Set
+# `AXLE_RAM_SCRATCH=1` to keep that traffic in RAM where the host allows
+# it; plain `make corpus` is the portable path and behaves like the bare
+# cargo invocation.
+corpus:
+	$(TMPDIR_ENV) cargo test -p axle_cli --test integration
+
 clean:
 	cargo clean
 	rm -rf target/
 	@echo "$(GREEN)✓ Clean complete$(RESET)"
+
+# The incremental caches are pure derived state that cargo never
+# garbage-collects — they grow without bound across rebuilds. Dropping
+# them costs one non-incremental compile and nothing else, so this is the
+# cheap reclaim to reach for before `make clean` throws away every
+# artifact in the tree.
+sweep:
+	rm -rf target/debug/incremental target/release/incremental
+	@echo "$(GREEN)✓ Incremental caches dropped$(RESET)"
 
 # CI-like target
 ci: check test fmt clippy

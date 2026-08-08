@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// `&arr[i]` is the address of the element, not of a copy of it.
+//
+// The only use for an `&elem` is to hand it to something that writes
+// through it — a `memcpy`, an FFI shim. So the assertion is made the way
+// the failure appears in practice: write through the pointer, then read
+// the element back through the array. When the address is the element's,
+// the write is visible; when it is a spilled temporary's, the array stays
+// untouched and nothing diagnoses it.
+//
+// Both spellings are checked because they take different codegen paths:
+// `arr` is a heap `i8[]` (the receiver is the buffer), `buf` is a raw
+// `ptr<i8>` (the receiver is a stack slot holding the buffer address).
+fn main() : i32 {
+    let arr : i8[] = malloc<i8>(8);
+    arr[2] = 0 as i8;
+    arr[5] = 0 as i8;
+    unsafe {
+        let p : ptr<i8> = (&arr[2]) as ptr<i8>;
+        *p = 9 as i8;
+
+        // Through a raw pointer to the same buffer, at a second offset.
+        let buf : ptr<i8> = (&arr[0]) as ptr<i8>;
+        let q : ptr<i8> = (&buf[5]) as ptr<i8>;
+        *q = 7 as i8;
+    }
+    if (arr[2] != 9 as i8) { return 1; }
+    if (arr[5] != 7 as i8) { return 2; }
+    return 0;
+}

@@ -138,6 +138,16 @@ pub struct CodegenOptions {
     /// Defaults to `false`, so a caller that does not set it keeps those calls
     /// off.
     pub runtime_div_magic_ok: bool,
+    /// The target this module is being emitted for, when the caller resolved
+    /// one. `ProgramCodegen::new_with_opts` pins the module's triple and data
+    /// layout from it **before** any IR exists, which is the only moment that
+    /// choice can be made: LLVM bakes the ABI alignment into each load / store
+    /// at instruction-creation time, so a layout installed afterwards leaves
+    /// every already-emitted instruction carrying the earlier one's alignment.
+    ///
+    /// `None` means the host — the right answer for a native build and for
+    /// every caller that never asked for a target.
+    pub target: Option<crate::TargetSpec>,
 }
 
 /// Compile an HIR program into a fresh LLVM module (empty stdlib metadata).

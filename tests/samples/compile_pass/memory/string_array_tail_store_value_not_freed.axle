@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 0
+// The store that is also a *value*: `pool[0] = <producer>` written as a
+// block's tail expression is the block's value, so the caller receives the
+// very payload the slot now holds.
+//
+// Both owners are real. The array owns the slot — it is a locally allocated
+// `string[]` whose every store is a fresh producer, which is exactly the
+// shape whose scope-exit release is upgraded to a per-slot walk. And the
+// caller owns the returned handle. Freeing per slot therefore hands back
+// memory that has already been released: `make` returned a string built from
+// `1234567`, and the churn loop below reuses the block for a `9999999`, so
+// the read comes back `'9'`.
+//
+// The clause that stops it is the qualifier on condition 1 — a store clears
+// it only when its own value is discarded, i.e. in statement position.
+// `string_array_local_elements_freed.axle` is the half that must keep
+// working: there the stores are statements and the elements really are the
+// array's alone.
+//
+// exit 2 — the returned handle read back a payload the array freed
+
+fn make(n : i64) : string {
+    let pool : string[] = malloc<string>(4);
+    // The tail expression, so this assignment's value is `make`'s result.
+    pool[0] = I64::toString(n);
+}
+
+fn main() : i32 {
+    let s : string = make(1234567);
+
+    // Churn the allocator with same-sized strings: if `s`'s block was freed,
+    // one of these lands in it.
+    let i : i64 = 0;
+    while (i < 64) {
+        let t : string = I64::toString(9999999);
+        if (t.byteAt(0) != 57) { return 9; }
+        i = i + 1;
+    }
+
+    if (s.byteAt(0) != 49) { return 2; }
+    if (s.length != 7) { return 3; }
+    return 0;
+}

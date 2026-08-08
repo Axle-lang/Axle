@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 0
+// Overwriting a string key many times leaves exactly one live entry, and
+// every read after it still sees a live key.
+//
+// `concat("")` is what makes each iteration hand over a *fresh* allocation
+// rather than the pooled handle, so the map is handed 1 000 distinct keys of
+// equal content and must keep exactly one.
+//
+// **The 999 displaced allocations leak, by design** (`remaining.md`
+// §A.0.-2). `put` owns the key it is handed and its duplicate path neither
+// stores nor releases it — and it *cannot* release it: the caller's source
+// may be an array slot that still holds the same pointer, which the
+// binding-level ownership transfer does not see. Two fixes for that leak
+// were written and both produced a use-after-free on exactly that shape, so
+// leaking is the safe behaviour and this sample pins the half that must hold
+// regardless: the entry that survives is intact.
+
+use std::collections::HashMap;
+use std::collections::HashSet;
+
+fn main() : i32 {
+    let m : HashMap<string, i64> = new HashMap<string, i64>();
+    let key : string = I64::toString(42);
+
+    // Overwrite the same key many times. Each iteration allocates a fresh
+    // key, so each one displaces the previous allocation.
+    let i : i64 = 0;
+    while (i < 1000) {
+        m.put(key.concat(""), i);
+        i = i + 1;
+    }
+
+    // One entry, and its key must still be readable — a reclaim that freed
+    // the stored key instead of the displaced one would read freed memory
+    // here (or return the wrong value).
+    if (m.size() != 1) { return 1; }
+    let v : i64 | null = m.get(key);
+    if (v == null) { return 2; }
+    if (v != 999) { return 3; }
+
+    // The set path has the same shape: `add` reports "already present" and
+    // must not abandon the element it was handed.
+    let s : HashSet<string> = new HashSet<string>();
+    let j : i64 = 0;
+    while (j < 1000) {
+        s.add(key.concat(""));
+        j = j + 1;
+    }
+    if (s.size() != 1) { return 4; }
+    if (!s.contains(key)) { return 5; }
+
+    return 0;
+}

@@ -126,7 +126,7 @@ fn fail(message : string) : void ! IllegalStateException {
  * @param message   detail appended after the "requireNonEmpty: " prefix
  */
 fn requireNonEmpty(s : string, message : string) : void ! IllegalArgumentException {
-    if (strByteLen(s) == 0) {
+    if (__string_byte_len(s) == 0) {
         throw IllegalArgumentException("requireNonEmpty: " + message);
     }
 }

@@ -415,6 +415,18 @@ pub(crate) fn index_access(
     span: Span,
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
+    // Reading through a raw `ptr<T>` index is unchecked pointer
+    // arithmetic — the same operation `index_access_lvalue` gates on
+    // the write side, and legal only inside `unsafe`. Both directions
+    // must gate: `unsafe` is erased before codegen (an `unsafe` block
+    // lowers to a plain `HirStmtKind::Block`), so this is the only
+    // place the confinement can be enforced at all.
+    if matches!(receiver.ty, HirType::Ptr(_)) && !ctx.in_unsafe() {
+        ctx.err(SemanticError::raw_ptr_op_outside_unsafe(
+            "indexing a `ptr<T>`",
+            span,
+        ));
+    }
 
     // SIMD lane extraction: `v[k]` on a `Vec` receiver lowers to an
     // `extractelement` (VectorBuiltin Extract), not an array GEP. The

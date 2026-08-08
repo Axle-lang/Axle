@@ -116,12 +116,16 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
         if emit.cg.hir.uses_exceptions {
             main_prologue::emit_class_registry(&mut emit)?;
         }
-        // `@axle_hash_seed` is loaded by every inline `hash_key(int)`
-        // site. Gated on sema's `uses_hash_key` (flipped at every
-        // `HirCallTarget::Builtin(HASH_KEY)` emission): when no hash
-        // path is reachable, the seed is dead state — skip the
-        // `__axle_stdlib_random_nextI64` runtime call AND the global
-        // store entirely.
+        // `@axle_hash_seed_lo` / `_hi` are loaded by every `hash_key`
+        // site — the inline integer mix and the seeded string backend
+        // alike. Gated on sema's `uses_hash_key`, which
+        // `hir_analyses::hash_key_usage` derives from the very property
+        // this prologue must match: does a `hash_key` builtin call
+        // survive in the final HIR? When none does, the seed is dead
+        // state — skip the `__axle_stdlib_random_nextI64` runtime call
+        // AND the global store entirely. When one does, the store must
+        // be emitted here or the loads read zero
+        // (`tools/watchdogs/check_hash_seed_before_use.sh`).
         if emit.cg.hir.uses_hash_key {
             crate::hir_codegen::builtins::emit_hash_seed_init(emit.cg)?;
         }

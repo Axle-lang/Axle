@@ -189,7 +189,7 @@ impl<'a> SemaPipeline<'a> {
         // (which frees a local bound to one). Computed on the original
         // HIR — materialising temps never changes a return-path's shape.
         timed(self.prof, "returns-owned-string", 1, || {
-            crate::hir_analyses::returns_owned_string::compute(&mut self.ctx.program)
+            analysis::returns_owned_string::compute(&mut self.ctx.program)
         });
         // Hoist nested owned-string temporaries into named bindings
         // before the cleanup passes run, so the FFI-string ownership
@@ -221,6 +221,7 @@ impl<'a> SemaPipeline<'a> {
         // run only when `self.errors` is empty — a rejected program would
         // waste work at best and trip a debug-assert at worst.
         if self.errors.is_empty() {
+            self.run_owned_string_elems();
             self.lower_async();
             self.run_post_check();
             self.run_analyses();
@@ -303,7 +304,23 @@ impl<'a> SemaPipeline<'a> {
     /// stamped on those natural bodies. The walk is read-only, so running
     /// it on a HIR a blocking check has rejected is safe.
     fn run_ffi_string_ownership(&mut self) {
-        crate::hir_analyses::ffi_string_ownership::compute(&mut self.ctx.program);
+        analysis::ffi_string_ownership::compute(&mut self.ctx.program);
+    }
+
+    /// Upgrade a local `string[]`'s scope-exit release into a per-slot free
+    /// wherever this scope alone owns the payloads (else they leak — the
+    /// array releases the pointer buffer and nothing walks the strings).
+    ///
+    /// Placed here for two reasons at once, and no earlier point satisfies
+    /// both: `drop_insertion` (in the blocking checks) has already emitted
+    /// the release statement this upgrades, and `returns_owned_string` has
+    /// already run, so "is this store a fresh owner" is answerable. Before
+    /// `lower_async` for the same reason the sibling scalar stamp is — an
+    /// `async fn`'s natural body is still intact here, and the coroutine
+    /// rewrite carries the cleanups into the frame teardown. Behind the
+    /// empty-errors gate because it rewrites rather than reads.
+    fn run_owned_string_elems(&mut self) {
+        analysis::ffi_string_ownership::compute_array_elems(&mut self.ctx.program);
     }
 
     /// Phase B (inlining half) + Phase F. Runs after the safety

@@ -103,14 +103,7 @@ fn compute_eligible(program: &HirProgram) -> HashMap<TypeId, EligibleCtor> {
     // Classes carrying any destructor (user or synth). A promotable child
     // must be in neither — a child that itself owns heap would leak its
     // own children once it is arena-allocated and its dtor skipped.
-    let has_dtor: HashSet<TypeId> = program
-        .functions
-        .iter()
-        .filter_map(|f| match f.kind {
-            HirFunctionKind::Destructor { class, .. } => Some(class),
-            _ => None,
-        })
-        .collect();
+    let has_dtor: HashSet<TypeId> = program.destructor_classes();
 
     // class → its constructor function.
     let ctor_by_class: HashMap<TypeId, &HirFunction> = program

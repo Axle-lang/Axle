@@ -59,6 +59,7 @@ fn emit_tag(emit: EmitKind) -> &'static str {
     match emit {
         EmitKind::Binary => "binary",
         EmitKind::Llvm => "llvm",
+        EmitKind::LlvmRaw => "llvm-raw",
         EmitKind::Bitcode => "bitcode",
         EmitKind::Asm => "asm",
         EmitKind::Object => "object",

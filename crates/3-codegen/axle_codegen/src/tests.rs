@@ -382,6 +382,73 @@ fn with_target_sets_llvm_triple_on_emitted_ir() {
     );
 }
 
+/// A cross target's module must carry **that target's** data layout, not
+/// the host's.
+///
+/// The triple alone is not the guarantee: the layout is what LLVM reads
+/// the ABI alignment of every load and store from, at the moment the
+/// instruction is created. A module emitted under the host layout and
+/// re-pinned to the target's afterwards keeps the host's alignments under
+/// a triple that contradicts them — which is exactly what happened until
+/// `CodegenOptions::target` reached `ProgramCodegen::new_with_opts`. The
+/// symptom was visible in the header: an x86 layout (`f80:128`, the
+/// `p270`/`p271` address spaces) beneath `target triple =
+/// "aarch64-unknown-linux-gnu"`.
+///
+/// `f80` is the discriminator because an 80-bit float is x86's alone —
+/// AArch64's layout has no such entry — so its presence under an AArch64
+/// triple is proof the layout came from the wrong machine.
+#[test]
+fn with_target_sets_matching_data_layout_not_the_host_one() {
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
+        HirType,
+    };
+
+    let sp = Span::dummy();
+    let main = HirFunction {
+        name: "main".into(),
+        return_type: HirType::I32,
+        body: HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(HirExpr::new(
+                    HirNodeId::new(0),
+                    sp,
+                    HirType::I32,
+                    HirExprKind::IntLiteral(0),
+                ))),
+                sp,
+            )],
+            sp,
+        ),
+        span: sp,
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(main);
+
+    let ir = Compiler::new("cross_layout")
+        .with_target(TargetSpec::new(Platform::Linux, Arch::Aarch64))
+        .compile_hir_to_ir_str(&hir)
+        .expect("IR emission must succeed for cross target");
+    let layout = ir
+        .lines()
+        .find(|l| l.starts_with("target datalayout"))
+        .expect("the emitted module must declare a data layout");
+
+    assert!(
+        !layout.contains("f80"),
+        "an AArch64 module carries the x86 data layout — the IR was emitted \
+         under the host's alignments: {layout}"
+    );
+    assert!(
+        layout.contains("i8:8:32"),
+        "expected AArch64's own layout (it promotes `i8` / `i16` alignment); \
+         got: {layout}"
+    );
+}
+
 /// `link_with_stdlib` merges user module with precompiled stdlib
 /// bitcode.
 #[test]

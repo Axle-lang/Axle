@@ -1,6 +1,6 @@
 //! Dominance-based bounds-check elision — stamp `BoundsCheckPolicy::Elided`
-//! on an `arr[i]` access whose identical guard already ran earlier on the
-//! same straight-line evaluation path.
+//! on an `arr[i]` access whose identical guard already ran on every path
+//! that reaches it.
 //!
 //! # Pipeline role
 //!
@@ -9,54 +9,95 @@
 //! guard outright, this pass targets the *other* redundancy — two textually
 //! identical `Checked` accesses to the same static-length receiver and the
 //! same index, both of which would re-emit the same `icmp uge idx, N → trap`
-//! (`arr[i] = arr[i] + arr[i-1]`, `a[i] op= a[i]`). Codegen CSEs the GEP but
+//! (`arr[i] = arr[i] + arr[i-1]`, `a[i] op= a[i]`, and the read-then-write
+//! pair `if (nd < dist[v]) { dist[v] = nd; }`). Codegen CSEs the GEP but
 //! re-emits each guard; this pass drops the dominated duplicate's guard by
 //! flipping its `BoundsCheckPolicy` to `Elided`. Codegen then reads the
 //! stamp at `mem/index/gep.rs` exactly as for the interval pass — no codegen
 //! change (CONV-001).
 //!
-//! # Soundness (paramount)
+//! # The region — what "already ran" means
 //!
-//! Eliding a guard that is not actually dominated by an identical one is an
-//! out-of-bounds read. The pass elides a later access **only** when a
-//! *strictly earlier* access on the same unconditional evaluation path has
-//! the same base place, the same index, and no reassignment sits between
-//! them:
+//! The pass carries one *dominator set* of `(base, index)` signatures
+//! (`sig::Sig`) along a **region**: a stretch of code that runs
+//! unconditionally, in a fixed order, once. A region spans statements and
+//! flows into a branch body; it never crosses a loop back-edge, a
+//! short-circuit, or any construct whose evaluation order the walk does not
+//! model.
 //!
+//!   * **Statements chain.** [`DomElision::process_block`] threads the set
+//!     left-to-right through a block's statements and its tail expression:
+//!     statement *k* runs before statement *k+1* on every path that reaches
+//!     *k+1*, so a guard in *k* dominates *k+1*. Only `Expression`,
+//!     `VariableDecl`, a nested `Block` and `If` continue a region; `Break`
+//!     / `Continue` are region-neutral (they evaluate nothing and only make
+//!     what follows unreachable); every other statement kind clears the set
+//!     and re-enters its children as fresh regions.
+//!   * **A branch body is dominated by its condition.** For an `If`, the
+//!     condition is walked in the region, then the `then` body and the else
+//!     arm are each walked inside a pushed frame. A proof established
+//!     *before* the branch is visible inside it (it ran unconditionally); a
+//!     proof established *inside* the body dies at the pop (the body may not
+//!     have run). Any invalidation inside the body sweeps every frame, so
+//!     the join cannot resurrect a proof the body killed. The two together
+//!     make the pop a sound merge, not a guess.
+//!   * **Loops are barriers.** A loop body is entered as a fresh region, so
+//!     a proof from the preheader never covers an access in the body — the
+//!     latch may move the index before the next iteration, which this
+//!     forward walk does not model. Within one iteration the ordinary
+//!     statement chaining still applies, and it applies identically on every
+//!     iteration.
 //!   * **Runtime order = walk order.** The traversal descends children in
 //!     the exact order codegen evaluates them (for an `Assign` / `Compound`
 //!     codegen resolves the target place — and its guard — before the value,
 //!     so the target is walked first). A signature only ever enters the
 //!     dominator set *after* the access it names has been walked, so a set
 //!     member always names an access that runs earlier.
-//!   * **Conditional evaluation is a barrier.** Any node whose children are
-//!     not all evaluated unconditionally in a fixed order (`&&` / `||` /
-//!     `??` / ternary / `match` / call / block / …) clears the dominator set
-//!     and re-enters each child as a fresh region — an access under a
-//!     conditional never dominates code outside it, and vice versa.
-//!   * **Each statement is its own region.** The dominator set is reseeded
-//!     empty at every top-level expression, so nothing carries across a
-//!     statement boundary (where control flow the walk does not model could
-//!     intervene).
+//!   * **Conditional evaluation inside an expression is a barrier.** Any
+//!     node whose children are not all evaluated unconditionally in a fixed
+//!     order (`&&` / `||` / `??` / ternary / `match` / call / block / …)
+//!     clears the set and re-enters each child as a fresh region.
+//!
+//! # Soundness (paramount)
+//!
+//! Eliding a guard that is not actually dominated by an identical one is an
+//! out-of-bounds access with no trap. Two accesses share a signature only
+//! when they name the same base place and the same index expression, so the
+//! guard codegen would emit at the second is *the identical predicate on the
+//! identical value* as the one already emitted at the first. No separate
+//! lower-bound premise is needed: the surviving `icmp uge idx, N` is
+//! **unsigned**, so it discharges `idx < 0` and `idx >= N` at once. What has
+//! to be ruled out is only that the value moved in between:
+//!
 //!   * **Reassignment clears the set.** A write to a binding
 //!     (`Local`/`Param`) or through a `Field`/`Deref` place — or `&x` — can
 //!     change the base pointer or the index value, so it drops every
-//!     dominator. An element store (`arr[i] = …`, an `Index` target) changes
-//!     neither the base pointer, the index, nor the compile-time length, so
-//!     it does not.
+//!     dominator. A `let` rebinding drops every proof that reads the
+//!     declared binding. An element store (`arr[i] = …`, an `Index` target)
+//!     changes neither the base pointer, the index, nor the compile-time
+//!     length, so it does not.
+//!   * **A call clears the set.** Every call is an expression barrier, so a
+//!     callee that writes through a place this walk cannot see can never
+//!     invalidate a surviving proof.
 //!   * **Static length only.** The receiver must carry a compile-time length
 //!     (a static array, or a `Local` `static_buf_count` buffer) — the same
 //!     source codegen guards against — so the length is identical at both
-//!     accesses. A runtime-length `T[]` is left `Checked`.
+//!     accesses. `buf_count` runs earlier in the schedule and drops the
+//!     count on any re-bound local, so a surviving count names a
+//!     single-assignment binding. A runtime-length `T[]` is left `Checked`.
 //!
 //! The pass only ever writes `Elided`, never `Checked`: an un-run pass, or
 //! any access it cannot prove dominated, keeps the conservative guard.
 
-use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{
-    ArithOp, BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, HirProgram, LocalId, UnaryOp,
+mod sig;
+
+use crate::hir_analyses::bounds_dom::sig::{
+    clear_all, drop_proofs_reading, note_index, target_invalidates, Domset,
 };
-use axle_sema_kernel::scope::ScopeStack;
+use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::{
+    HirBlock, HirElse, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, LocalId,
+};
 use std::collections::HashMap;
 
 /// Entry point — stamp `BoundsCheckPolicy::Elided` on every dominated
@@ -86,28 +127,26 @@ struct DomElision {
     buf_counts: HashMap<LocalId, u64>,
 }
 
-/// The dominator set active on the current straight-line evaluation path —
-/// a set of `(base, index)` signatures each proven safe by an earlier
-/// guard. Wraps the kernel's [`ScopeStack`] as a plain set (`V = ()`, its
-/// set-shaped-consumer convention, shared with
-/// [`crate::hir_builder::null_scope::NullScope`]). This pass has no
-/// lexically-nested scope to shadow: a barrier discards every proof
-/// outright rather than restoring an enclosing one, so only the root frame
-/// is ever populated and `push`/`pop` play no role here. A fresh
-/// [`ScopeStack::new`] opens an empty region (a new statement, or a
-/// barrier's subtree re-entering through `visit_expr`); a full
-/// clear-on-barrier is `retain(|_, _| false)` — the same
-/// drop-every-binding idiom
-/// [`crate::hir_builder::bounds::scope::BoundsScope::clear_len_bounds`]
-/// uses, and the one that reaches every frame rather than a single key
-/// ([`ScopeStack::remove_all`]) or the top frame alone.
-type Domset = ScopeStack<Sig, ()>;
-
 impl HirVisitMut for DomElision {
-    /// Every top-level expression starts a fresh region: the default
-    /// `visit_stmt` / `visit_block` descent hands each statement's direct
-    /// expression here, and nothing carries across the boundary. The owned
-    /// [`DomElision::process_expr`] threads the dominator set within the tree.
+    /// A block reached through the canonical walker opens a fresh region:
+    /// it is a loop body, a catch handler, or another subtree a barrier
+    /// deliberately re-entered, and nothing carries into it. The owned
+    /// [`DomElision::process_block`] threads the dominator set once inside.
+    fn visit_block(&mut self, block: &mut HirBlock) {
+        let mut seen = Domset::new();
+        self.process_block(&mut seen, block);
+    }
+
+    /// Likewise for a statement the canonical walker hands back (a `for`
+    /// initialiser, a `defer` body): its own region, seeded empty.
+    fn visit_stmt(&mut self, stmt: &mut HirStmt) {
+        let mut seen = Domset::new();
+        self.process_stmt(&mut seen, stmt);
+    }
+
+    /// Likewise for an expression: a barrier re-enters each child through
+    /// here, and each child is its own region — so an access under one
+    /// child of a barrier never dominates a sibling.
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         let mut seen = Domset::new();
         self.process_expr(&mut seen, expr);
@@ -115,6 +154,82 @@ impl HirVisitMut for DomElision {
 }
 
 impl DomElision {
+    /// Thread `seen` through `block`'s statements in order, then its tail
+    /// expression. Statement *k* runs before statement *k+1* on every path
+    /// that reaches *k+1*, so the set carries across the boundary.
+    fn process_block(&mut self, seen: &mut Domset, block: &mut HirBlock) {
+        for stmt in &mut block.stmts {
+            self.process_stmt(seen, stmt);
+        }
+        if let Some(result) = &mut block.result {
+            self.process_expr(seen, result);
+        }
+    }
+
+    /// Walk one statement, keeping `seen` alive across it when the
+    /// statement runs its expressions unconditionally and exactly once.
+    /// Anything else is a barrier: it clears the set and re-enters its
+    /// children through the canonical walker as fresh regions.
+    fn process_stmt(&mut self, seen: &mut Domset, stmt: &mut HirStmt) {
+        match &mut stmt.kind {
+            // Evaluated in full whenever the statement is reached.
+            HirStmtKind::Expression(e) => {
+                self.process_expr(seen, e);
+                return;
+            }
+            // The initialiser runs in the region; the declaration then
+            // rebinds `d.local`, so every proof reading it stops holding.
+            HirStmtKind::VariableDecl(d) => {
+                if let Some(init) = &mut d.init {
+                    self.process_expr(seen, init);
+                }
+                drop_proofs_reading(seen, d.local);
+                return;
+            }
+            // A nested block is straight-line: its statements continue the
+            // enclosing region, and what they prove still dominates what
+            // follows the block.
+            HirStmtKind::Block(b) => {
+                self.process_block(seen, b);
+                return;
+            }
+            // The condition is evaluated before either arm, so both arms
+            // inherit it; each arm proves only for itself, hence the frame.
+            HirStmtKind::If(i) => {
+                self.process_expr(seen, &mut i.condition);
+                seen.push();
+                self.process_block(seen, &mut i.then_block);
+                seen.pop();
+                match &mut i.else_arm {
+                    Some(HirElse::Block(b)) => {
+                        seen.push();
+                        self.process_block(seen, b);
+                        seen.pop();
+                    }
+                    Some(HirElse::ElseIf(inner)) => {
+                        seen.push();
+                        self.process_stmt(seen, inner);
+                        seen.pop();
+                    }
+                    None => {}
+                }
+                return;
+            }
+            // Neither evaluates anything nor invalidates anything — it only
+            // makes the rest of the block unreachable, which cannot make an
+            // earlier guard stop dominating a later access.
+            HirStmtKind::Break | HirStmtKind::Continue => return,
+            _ => {}
+        }
+        // Barrier: a loop, a `return` / `throw`, a `try`, a compiler-inserted
+        // release — any statement whose control flow this walk does not
+        // model. Drop the dominators and re-enter its children fresh through
+        // the canonical walker, whose exhaustive descent keeps a new
+        // `HirStmtKind` visited (and conservatively treated) by construction.
+        clear_all(seen);
+        walk_hir_stmt_mut(self, stmt);
+    }
+
     /// Walk `expr` in codegen-evaluation order, threading `seen` through the
     /// unconditionally-evaluated spine and stamping a dominated `arr[i]`
     /// guard `Elided`. A node with conditional or unordered children is a
@@ -189,7 +304,7 @@ impl DomElision {
                 self.process_lvalue(seen, &mut a.target);
                 self.process_expr(seen, &mut a.value);
                 if target_invalidates(&a.target) {
-                    seen.retain(|_, _| false);
+                    clear_all(seen);
                 }
                 return;
             }
@@ -197,21 +312,21 @@ impl DomElision {
                 self.process_lvalue(seen, &mut c.target);
                 self.process_expr(seen, &mut c.value);
                 if target_invalidates(&c.target) {
-                    seen.retain(|_, _| false);
+                    clear_all(seen);
                 }
                 return;
             }
             HirExprKind::IncDec(d) => {
                 self.process_lvalue(seen, &mut d.target);
                 if target_invalidates(&d.target) {
-                    seen.retain(|_, _| false);
+                    clear_all(seen);
                 }
                 return;
             }
             // Taking an address opens an invisible write channel.
             HirExprKind::AddrOf(inner) => {
                 self.process_expr(seen, inner);
-                seen.retain(|_, _| false);
+                clear_all(seen);
                 return;
             }
             _ => {}
@@ -221,7 +336,7 @@ impl DomElision {
         // region — drop the dominators and re-enter each child fresh (the
         // default `visit_expr`). `walk_hir_expr_mut` keeps the descent
         // exhaustive, so a new `HirExprKind` still gets visited.
-        seen.retain(|_, _| false);
+        clear_all(seen);
         walk_hir_expr_mut(self, expr);
     }
 
@@ -247,150 +362,14 @@ impl DomElision {
     }
 }
 
-/// Record an `arr[i]` access in the dominator set, or elide its guard when
-/// an identical access already dominates it. Only participates when the
-/// receiver has a compile-time length (so the guard length is the same at
-/// both sites) and both the base place and the index reduce to a stable
-/// signature. A first occurrence is inserted and left as-is; a later
-/// `Checked` duplicate is flipped to `Elided` (an already-`Elided` first
-/// occurrence is a proven-safe dominator and still covers the duplicate).
-fn note_index(
-    buf_counts: &HashMap<LocalId, u64>,
-    seen: &mut Domset,
-    receiver: &HirExpr,
-    idx: &HirExpr,
-    check: &mut BoundsCheckPolicy,
-) {
-    if !receiver_has_const_len(receiver, buf_counts) {
-        return;
-    }
-    let (Some(base), Some(index)) = (base_of(receiver), idx_of(idx)) else {
-        return;
-    };
-    let sig = Sig { base, index };
-    if seen.contains(&sig) {
-        if matches!(*check, BoundsCheckPolicy::Checked) {
-            *check = BoundsCheckPolicy::Elided;
-        }
-    } else {
-        seen.insert(sig, ());
-    }
-}
-
-/// `true` when codegen guards `receiver` against a compile-time length —
-/// mirrors codegen's `compute_index_gep` length source and
-/// `hir_analyses::range::receiver_static_len`: a static-array element count
-/// (peeling pointer wrappers), else a `Local` receiver's const
-/// `static_buf_count`. A runtime-length `T[]` returns `false`.
-fn receiver_has_const_len(receiver: &HirExpr, buf_counts: &HashMap<LocalId, u64>) -> bool {
-    if receiver
-        .ty
-        .peel_array()
-        .filter(|t| t.is_static_array())
-        .is_some()
-    {
-        return true;
-    }
-    matches!(&receiver.kind, HirExprKind::Local(id) if buf_counts.contains_key(id))
-}
-
-/// `true` when a write to `lv` can change a tracked base pointer or index
-/// value. A binding write (`Local`/`Param`) or a store through a
-/// `Field`/`Deref` place invalidates; an `Index` element store does not
-/// (base pointer, index, and const length all unchanged).
-fn target_invalidates(lv: &HirLValue) -> bool {
-    matches!(
-        lv,
-        HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Field { .. } | HirLValue::Deref(_)
-    )
-}
-
-/// A dominated-guard signature: an addressable base place plus a stable
-/// index expression. Two accesses share a signature only when codegen
-/// resolves the same base pointer and the same index value.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct Sig {
-    base: Base,
-    index: Idx,
-}
-
-/// The addressable base of an index receiver — a binding, `self`, or a
-/// field projection of one. `SafeField` is excluded: a null-guarded
-/// receiver need not resolve to the same pointer.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum Base {
-    Local(u32),
-    Param(u32),
-    SelfExpr,
-    Field {
-        origin: u32,
-        index: u32,
-        recv: Box<Base>,
-    },
-}
-
-/// A stable index expression — pure reads and arithmetic over bindings and
-/// literals. Any impure or unmodelled shape (a call, a nested store) yields
-/// `None` and is never tracked, so a signature's value cannot shift between
-/// two accesses that share it (barring a reassignment, which clears the set).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum Idx {
-    Lit(i64),
-    Local(u32),
-    Param(u32),
-    Neg(Box<Idx>),
-    Arith {
-        op: ArithOp,
-        lhs: Box<Idx>,
-        rhs: Box<Idx>,
-    },
-}
-
-/// Reduce an index receiver to its base place, or `None` when it is not a
-/// pure addressable projection.
-fn base_of(e: &HirExpr) -> Option<Base> {
-    match &e.kind {
-        HirExprKind::Local(id) => Some(Base::Local(id.0)),
-        HirExprKind::Param(id) => Some(Base::Param(id.0)),
-        HirExprKind::SelfExpr => Some(Base::SelfExpr),
-        HirExprKind::Field(f) => base_of(&f.receiver).map(|recv| Base::Field {
-            origin: f.origin.0,
-            index: f.index,
-            recv: Box::new(recv),
-        }),
-        _ => None,
-    }
-}
-
-/// Reduce an index expression to a stable signature, or `None` when it
-/// reads through anything the pass cannot prove side-effect-free.
-fn idx_of(e: &HirExpr) -> Option<Idx> {
-    match &e.kind {
-        HirExprKind::IntLiteral(n) => Some(Idx::Lit(*n)),
-        HirExprKind::Local(id) => Some(Idx::Local(id.0)),
-        HirExprKind::Param(id) => Some(Idx::Param(id.0)),
-        HirExprKind::Unary(u) if matches!(u.op, UnaryOp::Neg) => {
-            idx_of(&u.operand).map(|x| Idx::Neg(Box::new(x)))
-        }
-        HirExprKind::ArithBinary(b) => {
-            let lhs = idx_of(&b.lhs)?;
-            let rhs = idx_of(&b.rhs)?;
-            Some(Idx::Arith {
-                op: b.op,
-                lhs: Box::new(lhs),
-                rhs: Box::new(rhs),
-            })
-        }
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, HirArithBinary, HirAssignExpr, HirIndexExpr, HirNodeId, HirType,
+        ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, HirArithBinary, HirAssignExpr, HirCmpBinary,
+        HirIfStmt, HirIndexExpr, HirNodeId, HirType, HirVariableDecl, HirWhileStmt,
         ScalarSignedness,
     };
 
@@ -418,6 +397,10 @@ mod tests {
         node(ty, HirExprKind::Local(LocalId::new(id)))
     }
 
+    fn int(n: i64) -> HirExpr {
+        node(HirType::I32, HirExprKind::IntLiteral(n))
+    }
+
     /// `arr[idx]` with a fresh `Checked` guard.
     fn index(recv: HirExpr, idx: HirExpr) -> HirExpr {
         let elem = HirType::I32;
@@ -429,6 +412,24 @@ mod tests {
                 idx_signedness: axle_hir::IndexSignedness::default(),
                 check: BoundsCheckPolicy::Checked,
                 len_source: axle_hir::HirLenSource::Unknown,
+            }),
+        )
+    }
+
+    /// `arr[idx] = value` as an expression, with a fresh `Checked` guard on
+    /// the write's own target.
+    fn store(recv: HirExpr, idx: HirExpr, value: HirExpr) -> HirExpr {
+        node(
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Index {
+                    receiver: Box::new(recv),
+                    idx: Box::new(idx),
+                    idx_signedness: axle_hir::IndexSignedness::default(),
+                    check: BoundsCheckPolicy::Checked,
+                    len_source: axle_hir::HirLenSource::Unknown,
+                },
+                value: Box::new(value),
             }),
         )
     }
@@ -446,11 +447,74 @@ mod tests {
         )
     }
 
+    fn less(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        node(
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                op: CmpOp::Less,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
+                signedness: ScalarSignedness::Signed,
+            }),
+        )
+    }
+
+    fn stmt(kind: HirStmtKind) -> HirStmt {
+        HirStmt::new(kind, Span::dummy())
+    }
+
+    fn expr_stmt(e: HirExpr) -> HirStmt {
+        stmt(HirStmtKind::Expression(e))
+    }
+
+    fn block(stmts: Vec<HirStmt>) -> HirBlock {
+        HirBlock::new(stmts, Span::dummy())
+    }
+
+    /// `if (cond) { then_stmts }` with no else arm.
+    fn if_stmt(cond: HirExpr, then_stmts: Vec<HirStmt>) -> HirStmt {
+        stmt(HirStmtKind::If(HirIfStmt {
+            condition: cond,
+            then_block: block(then_stmts),
+            else_arm: None,
+        }))
+    }
+
+    /// `let l : i32 = init;`
+    fn let_stmt(l: u32, init: HirExpr) -> HirStmt {
+        stmt(HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(l),
+            name: format!("l{l}"),
+            ty: HirType::I32,
+            init: Some(init),
+            mutability: Mutability::default(),
+        }))
+    }
+
+    /// `l = value;` — a binding write, the invalidating shape.
+    fn assign_local_stmt(l: u32, value: HirExpr) -> HirStmt {
+        expr_stmt(node(
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(l)),
+                value: Box::new(value),
+            }),
+        ))
+    }
+
     fn run_on(expr: &mut HirExpr) {
         let mut pass = DomElision {
             buf_counts: HashMap::new(),
         };
         pass.visit_expr(expr);
+    }
+
+    fn run_on_block(b: &mut HirBlock) {
+        let mut pass = DomElision {
+            buf_counts: HashMap::new(),
+        };
+        pass.visit_block(b);
     }
 
     /// Read the `check` of an `Index` expression (panics in a test if the
@@ -462,58 +526,31 @@ mod tests {
         }
     }
 
-    /// Direct adapter-level lock on the `Domset` = `ScopeStack<Sig, ()>`
-    /// mapping, independent of the full HIR walk: a proof inserted, then
-    /// the barrier's full clear (`retain(|_, _| false)`), must be gone. A
-    /// missed clear here is the out-of-bounds hazard the whole pass exists
-    /// to avoid.
-    #[test]
-    fn test_domset_barrier_clear_drops_established_proof() {
-        let sig = Sig {
-            base: Base::Local(0),
-            index: Idx::Local(1),
+    /// Read the `check` of an `Index` **write target** out of a statement
+    /// built by [`store`].
+    fn store_check_of(s: &HirStmt) -> BoundsCheckPolicy {
+        let HirStmtKind::Expression(e) = &s.kind else {
+            panic!("expected an expression statement");
         };
-        let mut seen = Domset::new();
-        seen.insert(sig.clone(), ());
-        assert!(
-            seen.contains(&sig),
-            "the proof is visible before the barrier"
-        );
-        seen.retain(|_, _| false);
-        assert!(
-            !seen.contains(&sig),
-            "the barrier clear must drop the proof entirely"
-        );
+        let HirExprKind::Assign(a) = &e.kind else {
+            panic!("expected Assign");
+        };
+        let HirLValue::Index { check, .. } = &a.target else {
+            panic!("expected an Index target");
+        };
+        *check
     }
 
-    /// This pass never pushes a nested scope (no lexical nesting to
-    /// shadow — see [`Domset`]), but the clear-on-barrier must stay sound
-    /// even if a frame were ever pushed: `retain` sweeps every frame,
-    /// unlike a top-frame-only clear that would leave a stale outer proof
-    /// live — the exact shape of a missed-invalidation out-of-bounds read.
-    #[test]
-    fn test_domset_barrier_clear_reaches_an_outer_frame_too() {
-        let outer = Sig {
-            base: Base::Local(0),
-            index: Idx::Local(1),
+    /// Read the `check` of a read `arr[i]` sitting as the RHS of the `k`-th
+    /// statement's `less(_, arr[i])` condition — used on `if` statements.
+    fn cond_index_check(s: &HirStmt) -> BoundsCheckPolicy {
+        let HirStmtKind::If(i) = &s.kind else {
+            panic!("expected an if statement");
         };
-        let inner = Sig {
-            base: Base::Local(2),
-            index: Idx::Local(3),
+        let HirExprKind::CmpBinary(c) = &i.condition.kind else {
+            panic!("expected a comparison condition");
         };
-        let mut seen = Domset::new();
-        seen.insert(outer.clone(), ());
-        seen.push();
-        seen.insert(inner.clone(), ());
-        seen.retain(|_, _| false);
-        assert!(
-            !seen.contains(&outer),
-            "an outer-frame proof must not survive the clear"
-        );
-        assert!(
-            !seen.contains(&inner),
-            "the inner-frame proof must not survive the clear either"
-        );
+        check_of(&c.rhs)
     }
 
     #[test]
@@ -545,20 +582,7 @@ mod tests {
         // write keeps its guard.
         let a = || local(0, static_arr_ty());
         let i = || local(1, HirType::I32);
-        let target = HirLValue::Index {
-            receiver: Box::new(a()),
-            idx: Box::new(i()),
-            idx_signedness: axle_hir::IndexSignedness::default(),
-            check: BoundsCheckPolicy::Checked,
-            len_source: axle_hir::HirLenSource::Unknown,
-        };
-        let mut e = node(
-            static_arr_ty(),
-            HirExprKind::Assign(HirAssignExpr {
-                target,
-                value: Box::new(index(a(), i())),
-            }),
-        );
+        let mut e = store(a(), i(), index(a(), i()));
         run_on(&mut e);
         let HirExprKind::Assign(asg) = &e.kind else {
             panic!("expected Assign");
@@ -589,7 +613,7 @@ mod tests {
             HirType::I32,
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Local(LocalId::new(1)),
-                value: Box::new(node(HirType::I32, HirExprKind::IntLiteral(0))),
+                value: Box::new(int(0)),
             }),
         );
         let mut e = add(index(a(), i()), add(reassign_i, index(a(), i())));
@@ -661,7 +685,7 @@ mod tests {
             HirExprKind::Ternary(HirConditional {
                 cond: Box::new(node(HirType::Bool, HirExprKind::BoolLiteral(true))),
                 then_expr: Box::new(index(a(), i())),
-                else_expr: Box::new(node(HirType::I32, HirExprKind::IntLiteral(0))),
+                else_expr: Box::new(int(0)),
             }),
         );
         let mut e = add(ternary, index(a(), i()));
@@ -673,6 +697,180 @@ mod tests {
             check_of(&bin.rhs),
             BoundsCheckPolicy::Checked,
             "a read after a conditional read is not dominated by it"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_across_statements_second_read_is_elided() {
+        // `arr[i]; arr[i];` as two statements of one block — the first runs
+        // on every path to the second, so the second's guard is dropped.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![expr_stmt(index(a(), i())), expr_stmt(index(a(), i()))]);
+        run_on_block(&mut b);
+        let HirStmtKind::Expression(first) = &b.stmts[0].kind else {
+            panic!("expected an expression statement");
+        };
+        let HirStmtKind::Expression(second) = &b.stmts[1].kind else {
+            panic!("expected an expression statement");
+        };
+        assert_eq!(check_of(first), BoundsCheckPolicy::Checked);
+        assert_eq!(
+            check_of(second),
+            BoundsCheckPolicy::Elided,
+            "a guard in an earlier statement dominates a later one"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_if_condition_guard_covers_the_then_body_write() {
+        // `if (0 < arr[i]) { arr[i] = 0; }` — the dijkstra
+        // `if (nd < dist[v]) { dist[v] = nd; }` shape. The condition's read
+        // is guarded on every path into the body, so the write's own guard
+        // is dominated and dropped; the condition's own guard stays.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![if_stmt(
+            less(int(0), index(a(), i())),
+            vec![expr_stmt(store(a(), i(), int(0)))],
+        )]);
+        run_on_block(&mut b);
+        assert_eq!(
+            cond_index_check(&b.stmts[0]),
+            BoundsCheckPolicy::Checked,
+            "the dominating condition read keeps its guard"
+        );
+        let HirStmtKind::If(i_stmt) = &b.stmts[0].kind else {
+            panic!("expected an if statement");
+        };
+        assert_eq!(
+            store_check_of(&i_stmt.then_block.stmts[0]),
+            BoundsCheckPolicy::Elided,
+            "the write inside the body is dominated by the condition's guard"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_branch_body_proof_does_not_escape_the_branch() {
+        // `if (c) { arr[i]; } arr[i];` — the body may not run, so its guard
+        // must NOT cover the read after the join.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            if_stmt(
+                node(HirType::Bool, HirExprKind::BoolLiteral(true)),
+                vec![expr_stmt(index(a(), i()))],
+            ),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        let HirStmtKind::Expression(after) = &b.stmts[1].kind else {
+            panic!("expected an expression statement");
+        };
+        assert_eq!(
+            check_of(after),
+            BoundsCheckPolicy::Checked,
+            "a proof established inside a branch body must not survive the join"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_reassignment_inside_a_branch_kills_the_outer_proof() {
+        // `arr[i]; if (c) { i = 0; } arr[i];` — the branch may reassign the
+        // index, so the outer proof must be dropped even though the write
+        // sits one frame deeper than the proof it invalidates.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            expr_stmt(index(a(), i())),
+            if_stmt(
+                node(HirType::Bool, HirExprKind::BoolLiteral(true)),
+                vec![assign_local_stmt(1, int(0))],
+            ),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        let HirStmtKind::Expression(after) = &b.stmts[2].kind else {
+            panic!("expected an expression statement");
+        };
+        assert_eq!(
+            check_of(after),
+            BoundsCheckPolicy::Checked,
+            "a write inside a branch invalidates the enclosing region's proof"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_loop_body_does_not_inherit_the_preheader_proof() {
+        // `arr[i]; while (c) { arr[i]; }` — the latch may move `i` before
+        // the next iteration, which this forward walk does not model, so the
+        // body's access must keep its guard.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            expr_stmt(index(a(), i())),
+            stmt(HirStmtKind::While(HirWhileStmt {
+                condition: node(HirType::Bool, HirExprKind::BoolLiteral(true)),
+                body: block(vec![expr_stmt(index(a(), i()))]),
+                bounds_prechecks: Vec::new(),
+                meta: axle_hir::HirLoopMeta::default(),
+            })),
+        ]);
+        run_on_block(&mut b);
+        let HirStmtKind::While(w) = &b.stmts[1].kind else {
+            panic!("expected a while statement");
+        };
+        let HirStmtKind::Expression(in_body) = &w.body.stmts[0].kind else {
+            panic!("expected an expression statement");
+        };
+        assert_eq!(
+            check_of(in_body),
+            BoundsCheckPolicy::Checked,
+            "a loop body is a fresh region — the preheader's guard does not carry in"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_index_rebound_by_a_let_stays_checked() {
+        // `arr[i]; let i = 0; arr[i];` — the declaration rebinds the index
+        // binding, so the proof that reads it stops holding.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            expr_stmt(index(a(), i())),
+            let_stmt(1, int(0)),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        let HirStmtKind::Expression(after) = &b.stmts[2].kind else {
+            panic!("expected an expression statement");
+        };
+        assert_eq!(
+            check_of(after),
+            BoundsCheckPolicy::Checked,
+            "a rebinding of the index drops the proof that reads it"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_unrelated_let_between_two_reads_still_elides() {
+        // `arr[i]; let t = 0; arr[i];` — the declaration binds a local no
+        // signature reads, so the proof survives it.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            expr_stmt(index(a(), i())),
+            let_stmt(7, int(0)),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        let HirStmtKind::Expression(after) = &b.stmts[2].kind else {
+            panic!("expected an expression statement");
+        };
+        assert_eq!(
+            check_of(after),
+            BoundsCheckPolicy::Elided,
+            "an unrelated rebinding leaves the proof intact"
         );
     }
 }

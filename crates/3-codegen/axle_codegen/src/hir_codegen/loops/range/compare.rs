@@ -49,6 +49,10 @@ pub(super) struct RangeCompare<'ctx, 'a> {
     pub(super) body_bb: inkwell::basic_block::BasicBlock<'ctx>,
     pub(super) exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
     pub(super) both_bounds_nonneg: bool,
+    /// The sema-stamped bound on this loop's iteration count — the
+    /// back-edge `!prof` weight reads it rather than deriving a count
+    /// from `hi_expr`.
+    pub(super) trip_count: axle_hir::HirTripCount,
 }
 
 pub(super) fn emit_range_compare<'ctx, 'hir, 'a>(
@@ -70,6 +74,10 @@ pub(super) fn emit_range_compare<'ctx, 'hir, 'a>(
         labels::LL_LOOP_IND_CMP,
     )?;
     let br = cg.ir().cond_br(cond, cmp.body_bb, cmp.exit_bb)?;
-    branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation)?;
+    branch_weights::attach(
+        cg.context,
+        br,
+        BranchProfile::LoopContinuation(cmp.trip_count),
+    )?;
     Ok(())
 }

@@ -27,7 +27,7 @@ use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
 // parser's per-byte char widening (1 byte under 128, else the 2-byte
 // U+00xx form), so field extraction stays byte-for-byte identical.
 use std::core::bytes::{putStr, putUtf8};
-use std::text::{bytesToString, bufferAddr};
+use std::text::{bytesToString, bufferPtr};
 use std::lang::IndexOutOfBoundsException;
 
 // The structural CSV bytes, named so the parser reads in characters
@@ -49,7 +49,7 @@ fn csvFieldCount(line : string) : i32 {
     const COMMA_CHAR : i32 = 44; // ','
     const QUOTE_CHAR : i32 = 34; // '"'
 
-    let srcLen : i64 = strByteLen(line);
+    let srcLen : i64 = __string_byte_len(line);
     let count : i32 = 1;
     let inQuotes : bool = false;
     let curEmpty : bool = true;
@@ -103,7 +103,7 @@ fn csvField(line : string, index : i32) : string ! IndexOutOfBoundsException {
     const COMMA_CHAR : i32 = 44; // ','
     const QUOTE_CHAR : i32 = 34; // '"'
 
-    let srcLen : i64 = strByteLen(line);
+    let srcLen : i64 = __string_byte_len(line);
     let count : i32 = csvFieldCount(line);
     if (index < 0 || index >= count) {
         throw IndexOutOfBoundsException("csvField: index out of bounds");
@@ -112,7 +112,7 @@ fn csvField(line : string, index : i32) : string ! IndexOutOfBoundsException {
     // A field's content is at most twice the row length (every byte
     // widened) plus a guard byte so an empty row still allocates.
     let bufferStore : i8[] = malloc<i8>(srcLen * 2 + 1);
-    let buffer : i64 = bufferAddr(bufferStore);
+    let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     let outLen : i64 = 0;
     let fieldIdx : i32 = 0;
@@ -185,7 +185,7 @@ fn csvEncode(field : string) : string {
     const QUOTE_CHAR : i32 = 34;   // '"'
     const NEWLINE_CHAR : i32 = 10; // '\n'
 
-    let srcLen : i64 = strByteLen(field);
+    let srcLen : i64 = __string_byte_len(field);
     if (srcLen == 0) { return ""; }
 
     let needsQuoting : bool = false;
@@ -232,11 +232,11 @@ fn csvEncode(field : string) : string {
 fn csvJoin2(a : string, b : string) : string {
     const COMMA_CHAR : i32 = 44; // ','
 
-    let lenA : i64 = strByteLen(a);
-    let lenB : i64 = strByteLen(b);
+    let lenA : i64 = __string_byte_len(a);
+    let lenB : i64 = __string_byte_len(b);
 
     let bufferStore : i8[] = malloc<i8>(lenA + lenB + 1);
-    let buffer : i64 = bufferAddr(bufferStore);
+    let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     let outLen : i64 = putStr(buffer, 0, a);
     bufferStore[outLen] = COMMA_CHAR as i8;

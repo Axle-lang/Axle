@@ -36,3 +36,19 @@ pub(in crate::hir_codegen) fn run(cg: &mut ProgramCodegen) -> Result<(), Codegen
     cg.emit_arena_rewind_if_used()?;
     Ok(())
 }
+
+/// `true` when [`run`] would emit no instruction at all — one condition per
+/// step, in the same order, each the emptiness test that step already makes
+/// for itself before emitting anything.
+///
+/// Lives beside `run` for the reason `run` itself exists: a fifth step must
+/// land in both, or a caller that skipped the chain on the strength of this
+/// predicate would silently skip that step too. It exists so the post-call
+/// unwind edge can tell "this edge runs cleanup code" from "this edge is a
+/// bare terminator" *before* emitting anything into it.
+pub(in crate::hir_codegen) fn is_empty(cg: &ProgramCodegen) -> bool {
+    cg.current_defer_depth() == 0
+        && cg.current_cleanup_depth() == 0
+        && cg.state.scopes.owned_ffi_strings.is_empty()
+        && cg.state.bindings.current_fn_arena_mark.is_none()
+}

@@ -96,7 +96,7 @@ pub(super) fn vector_builtin_return_type(shape: axle_hir::VectorShape, op: Vecto
             shape.elem.to_hir_type()
         }
         VectorOp::Store => HirType::Unit,
-        VectorOp::Movemask => HirType::I32,
+        VectorOp::Movemask | VectorOp::EqMovemask => HirType::I32,
     }
 }
 

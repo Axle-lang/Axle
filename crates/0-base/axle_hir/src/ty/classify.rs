@@ -543,6 +543,25 @@ impl HirType {
         }
     }
 
+    /// `true` when a binding of this type keeps its **buffer address in
+    /// its own storage slot**, so an indexing GEP must load the slot
+    /// first and walk the loaded pointer.
+    ///
+    /// The distinction is not cosmetic: for an inline `T[N]` the alloca
+    /// *is* the buffer, while for every type here the alloca holds a
+    /// pointer *to* it. GEPing the slot directly in the second case
+    /// walks the stack-resident pointer instead of the buffer, and the
+    /// corruption only shows once an index ≥ 1 is written.
+    ///
+    /// Deliberately wider than [`is_pointer_like`](Self::is_pointer_like),
+    /// which answers a different question — whether the value is an
+    /// owning/borrowing reference for refcount and null purposes, and
+    /// which a raw `ptr<T>` is not. Storage layout and ownership are
+    /// separate facts; one predicate cannot carry both.
+    pub fn slot_holds_buffer_pointer(&self) -> bool {
+        self.is_pointer_like() || self.is_dynamic_array() || matches!(self, HirType::Ptr(Some(_)))
+    }
+
     /// `true` for a static array (`T[N]`) — a fixed-size buffer that
     /// sits inline in its parent storage with no runtime length header.
     /// Twin of [`is_dynamic_array`](Self::is_dynamic_array): read where

@@ -47,6 +47,11 @@ pub enum EmitKind {
     #[default]
     Binary,
     Llvm,
+    /// Textual LLVM IR **as codegen emits it**, before the LLVM pass pipeline
+    /// runs. `Llvm` prints the optimised module — even at `-O0`, where the
+    /// pipeline still promotes allocas and folds trivial callees — so this is
+    /// the one that answers "what did Axle actually produce".
+    LlvmRaw,
     Bitcode,
     /// Native assembly text (`.s`).
     Asm,
@@ -152,6 +157,12 @@ pub(super) fn emit_hir(
         EmitKind::Llvm => {
             let ir = prof.time(CODEGEN, 0, || {
                 make_compiler(path, opts).compile_hir_to_ir_str(hir)
+            });
+            consume_codegen(ir, sources, |ir| write_artifact(output, ir))
+        }
+        EmitKind::LlvmRaw => {
+            let ir = prof.time(CODEGEN, 0, || {
+                make_compiler(path, opts).compile_hir_to_ir_str_raw(hir)
             });
             consume_codegen(ir, sources, |ir| write_artifact(output, ir))
         }

@@ -331,6 +331,49 @@ mod tests {
         assert_eq!(HirType::Bool.peel_indexable(), None);
     }
 
+    /// `p[i]` is `*p` at a stride, so the two peelers must agree on the
+    /// pointee of a `ptr<T>`. When they disagreed, sema typed the index
+    /// forms as `Unit` — silently absorbed on the read side and
+    /// reported as "a slot of type void" on the write side.
+    #[test]
+    fn test_peel_indexable_typed_raw_pointer_matches_peel_pointer() {
+        let typed = HirType::Ptr(Some(Box::new(HirType::I8)));
+        assert_eq!(typed.peel_indexable(), Some(&HirType::I8));
+        assert_eq!(typed.peel_indexable(), typed.peel_pointer());
+        // An opaque `ptr` has no pointee, so an element GEP has no
+        // stride to walk — both peelers refuse it.
+        let opaque = HirType::Ptr(None);
+        assert_eq!(opaque.peel_indexable(), None);
+        assert_eq!(opaque.peel_pointer(), None);
+    }
+
+    /// A typed raw pointer keeps its buffer address in its own storage
+    /// slot, so the index path must load the slot first — while it is
+    /// deliberately *not* `is_pointer_like` (that answers an ownership
+    /// question, and a raw pointer owns nothing). The two facts are
+    /// separate, and only the storage one governs the GEP base.
+    #[test]
+    fn test_slot_holds_buffer_pointer_covers_typed_raw_pointer() {
+        let typed = HirType::Ptr(Some(Box::new(HirType::I8)));
+        assert!(typed.slot_holds_buffer_pointer());
+        assert!(!typed.is_pointer_like());
+
+        let dynamic = HirType::Array {
+            elem: Box::new(HirType::I64),
+            size: ArraySize::Dynamic,
+        };
+        assert!(dynamic.slot_holds_buffer_pointer());
+        assert!(HirType::HeapOwned(Box::new(HirType::I64)).slot_holds_buffer_pointer());
+
+        // An inline `T[N]` *is* the buffer: GEP its slot directly.
+        let inline = HirType::Array {
+            elem: Box::new(HirType::I64),
+            size: ArraySize::Static(4),
+        };
+        assert!(!inline.slot_holds_buffer_pointer());
+        assert!(!HirType::I32.slot_holds_buffer_pointer());
+    }
+
     #[test]
     fn simd_vec_variant_round_trips() {
         let v = HirType::Vec {

@@ -17,6 +17,7 @@ mod analyses_run;
 mod binding;
 mod call_resolve;
 mod class_invariant;
+mod destructors;
 mod dispatch_tables;
 mod function;
 mod hierarchy;
@@ -262,6 +263,38 @@ pub struct HirProgram {
     /// [`Self::div_guard_safe`]).
     pub nonneg_values: std::collections::HashMap<HirNodeId, Interval>,
 
+    /// Call-argument nodes whose proven interval codegen must **not**
+    /// turn into an `llvm.assume`, because nothing in the callee can
+    /// act on it: the parameter the argument feeds is never compared,
+    /// branched on, or used as an index, anywhere the callee's own
+    /// calls can carry it either.
+    ///
+    /// An assume is a fact handed to LLVM, and one it cannot use is
+    /// four instructions per call — the two `icmp`s and the two
+    /// `llvm.assume`s — that survive to ISel at `-O0`. `ArrayList.add`
+    /// is the shape that motivated it: `add(list, value)`'s stored
+    /// element carries a proven range and the callee only writes it to
+    /// a slot, while twenty lines away the identical stamp on
+    /// `get(index)` is what folds the bounds guard away.
+    ///
+    /// # Which way "conservative" runs
+    ///
+    /// The set is **negative**, and that is the whole design. An assume
+    /// removed in error costs a real bounds elision and makes the
+    /// binary slower — a silent pessimisation, not a crash, so nothing
+    /// downstream would report it. So an empty set (the default, and
+    /// what an un-run pass leaves) reproduces the emit-everything
+    /// behaviour exactly: the pass can only ever *withhold* a fact it
+    /// has positively shown to be inert, and a callee it cannot resolve
+    /// — indirect, trait-dispatched, builtin, or native and bodiless —
+    /// keeps its assume.
+    ///
+    /// Keyed by `HirNodeId` like [`Self::nonneg_values`], whose entries
+    /// it filters; a stale or colliding key can only drop an assume,
+    /// never invent one. `hir_analyses::assume_utility` is the sole
+    /// writer. Rebuilt every compile; not serialised.
+    pub assume_suppressed: std::collections::HashSet<HirNodeId>,
+
     /// The `HirNodeId` of every call whose **conditional fault** the relational
     /// engine discharged — a callee that faults (throws, returns null, traps)
     /// only when a relational guard holds, at a site where that guard is proven
@@ -416,14 +449,24 @@ pub struct HirProgram {
     /// flips the flag once); never reset.
     pub uses_simd: bool,
 
-    /// Set by sema whenever a `hash_key` builtin call is emitted (free
-    /// function or method dispatch). Codegen's
-    /// `builtins::emit_hash_seed_init` consults this flag and skips
-    /// the `__axle_stdlib_random_nextI64` prologue + global write for
-    /// programs that never hash. Saves one runtime FFI hop and the
-    /// `@axle_hash_seed` global at startup on the (large) population
-    /// of binaries that never touch a `HashMap` / `HashSet` /
-    /// `__hash_key` call.
+    /// `true` iff a `hash_key` builtin call survives anywhere in the
+    /// final HIR — the exact condition under which codegen's builtin
+    /// dispatcher emits a load of `@axle_hash_seed_lo` / `_hi`.
+    ///
+    /// Codegen's `builtins::emit_hash_seed_init` consults this flag and
+    /// skips the `__axle_stdlib_random_nextI64` prologue + global write
+    /// for programs that never hash, saving one runtime FFI hop at
+    /// startup on the (large) population of binaries that never touch a
+    /// `HashMap` / `HashSet` / `hash_key` call.
+    ///
+    /// Sole writer: sema's `hir_analyses::hash_key_usage`, a whole-program
+    /// scan that runs last. It is a scan and not a lowering-time flip
+    /// because a `hash_key` call also enters the program through generic
+    /// instantiation of a stdlib container template, whose body is cloned
+    /// from `stdlib_meta.bin` and never crosses the AST lowerer — a door
+    /// no lowering-site flip can see. An unset flag on a program that
+    /// hashes leaves both globals stored-nowhere: every hash keys against
+    /// zero and the advertised HashDoS resistance is absent.
     pub uses_hash_key: bool,
 
     /// Set by sema whenever a `throw` / `try` / `catch` block is built.

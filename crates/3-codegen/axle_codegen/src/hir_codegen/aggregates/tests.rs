@@ -561,10 +561,12 @@ fn compile_return_ir(ret_ty: HirType, body: HirExpr) -> String {
     module.print_to_string().to_string()
 }
 
-/// `[a, b, c]` of `i32` must alloca a `[3 x i32]` and store each
-/// element into its `[0, i]` slot. Locks the slot-by-slot init shape.
+/// `[a, b, c]` of constant `i32`s **is** an LLVM constant array: no
+/// alloca, no per-slot store, no load-back. The unrolled form spent a
+/// GEP and a store per element plus an aggregate round trip on a value
+/// LLVM spells in one token.
 #[test]
-fn test_array_init_i32_stores_each_slot() {
+fn test_array_init_all_constant_folds_to_one_constant_array() {
     use axle_hir::ArraySize;
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::I32),
@@ -578,8 +580,74 @@ fn test_array_init_i32_stores_each_slot() {
     );
     let ir = compile_return_ir(arr_ty, arr);
     assert!(
+        ir.contains("[i32 10, i32 20, i32 30]"),
+        "a constant literal must lower to one constant array — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        !ir.contains("alloca [3 x i32]"),
+        "a constant literal needs no construction buffer — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        !ir.contains("store i32 10"),
+        "a constant literal emits no per-slot store — IR was:\n{}",
+        ir,
+    );
+}
+
+/// The other half: one non-constant element and the whole literal falls
+/// back to the alloca + slot-by-slot store + load-back shape. The fold is
+/// an optimisation on the lowered values, never a correctness gate, so a
+/// value it cannot fold must still reach its slot.
+#[test]
+fn test_array_init_with_a_runtime_element_stores_each_slot() {
+    use axle_hir::ArraySize;
+    let arr_ty = HirType::Array {
+        elem: Box::new(HirType::I32),
+        size: ArraySize::Static(3),
+    };
+    // A parameter read is the one leaf no constant folding can reach.
+    // (An `ArithBinary` of two literals would not do: LLVM folds
+    // `add i32 10, 20` at construction and the array stays constant.)
+    use axle_hir::{HirParameter, ParamId};
+    let runtime = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let arr = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        arr_ty.clone(),
+        HirExprKind::ArrayInit(vec![mk_int(10), runtime, mk_int(30)]),
+    );
+    let f = HirFunction {
+        name: "f".into(),
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "p".into(),
+            ty: HirType::I32,
+            ..Default::default()
+        }],
+        return_type: arr_ty,
+        body: HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Return(Some(arr)), Span::dummy())],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    module.verify().unwrap();
+    let ir = module.print_to_string().to_string();
+    assert!(
         ir.contains("alloca [3 x i32]"),
-        "array literal must alloca [N x T] — IR was:\n{}",
+        "a literal with a runtime element must alloca [N x T] — IR was:\n{}",
         ir,
     );
     assert!(
@@ -589,10 +657,11 @@ fn test_array_init_i32_stores_each_slot() {
     );
 }
 
-/// `[true, false]` must widen each `Bool` to its `i8` storage shape:
-/// the alloca is `[2 x i8]` and the stores are `store i8`, not
-/// `store i1`. A regression would store an `i1` into an `i8` slot —
-/// the exact mismatch `widen_to_storage` exists to prevent.
+/// `[true, false]` must widen each `Bool` to its `i8` storage shape
+/// **before** the constant fold sees it, so the folded array is
+/// `[2 x i8]` and never `[2 x i1]`. A regression would put an `i1` where
+/// an `i8` slot is expected — the exact mismatch `widen_to_storage`
+/// exists to prevent, and folding to a constant does not excuse it.
 #[test]
 fn test_array_init_bool_widens_to_i8_storage() {
     use axle_hir::ArraySize;
@@ -616,18 +685,13 @@ fn test_array_init_bool_widens_to_i8_storage() {
     );
     let ir = compile_return_ir(arr_ty, arr);
     assert!(
-        ir.contains("alloca [2 x i8]"),
+        ir.contains("[2 x i8]"),
         "a bool array must use i8 storage slots — IR was:\n{}",
         ir,
     );
     assert!(
-        ir.contains("store i8"),
-        "bool elements must widen to i8 before the store — IR was:\n{}",
-        ir,
-    );
-    assert!(
-        !ir.contains("store i1"),
-        "no i1 store may reach the i8 slot — IR was:\n{}",
+        !ir.contains("[2 x i1]") && !ir.contains("i1 true"),
+        "bool elements must widen to i8 before the fold — IR was:\n{}",
         ir,
     );
 }

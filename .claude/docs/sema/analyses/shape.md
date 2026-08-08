@@ -1,6 +1,7 @@
-# Shape analyses — arena_usage + ctor_init + loop_shape + main_signature + template_body
+# Shape analyses — arena_usage + ctor_init + loop_shape + main_signature + template_body + hash_key_usage
 
-Five grouped analyses producing structural facts about a function.
+Six grouped analyses producing structural facts about a function or, for the
+last one, about the program as a whole.
 
 ## `arena_usage.rs`
 
@@ -89,6 +90,48 @@ shape decision in sema (CONV-001). A fully-instantiated clone has its
 class carrying `type_args`, so it is stamped `false` and emitted normally;
 a free function is never a template body. Runs after the type table is
 finalised (instantiation happens during HIR building).
+
+## `hash_key_usage.rs`
+
+Stamps `HirProgram::uses_hash_key` — `true` iff a `hash_key` builtin call
+survives anywhere in the final HIR. Codegen's `main` prologue reads it and
+emits `builtins::emit_hash_seed_init`, the two
+`__axle_stdlib_random_nextI64` draws that fill `@axle_hash_seed_lo` /
+`@axle_hash_seed_hi` with the process-random 128-bit hash key. Every
+`hash_key` site — the inline SplitMix64 mix for integer / class keys, the
+`hashStringSeeded` call for string keys — loads those two globals.
+
+**Why a whole-program scan and not a flip at the lowering site.** A
+`hash_key` call reaches the program through two disjoint doors:
+
+1. AST lowering of a user source that spells `hash_key(k)`;
+2. instantiation of a stdlib container template (`HashMap<K, V>` /
+   `HashSet<T>`), whose body is cloned from `stdlib_meta.bin` by
+   `stdlib_class::instantiate` and never crosses the AST lowerer (see
+   [`../lowering/stdlib-generic-monomorphisation.md`](../lowering/stdlib-generic-monomorphisation.md)).
+
+A flag flipped at door 1 answers for door 1 only — and door 2 is the one
+every real program uses. The analysis instead keys on the property codegen
+itself dispatches on (a `HirCallTarget::Builtin` naming `hash_key`), so both
+doors, and any future third one, report the same answer.
+
+**Which way conservative runs.** Over-approximating costs one runtime draw
+and two stores in the prologue of a program that never hashes.
+Under-approximating ships a key of zero: every hash degenerates to the
+unkeyed public mix (`hash_key(s)` becomes exactly
+`std::text::hashing::hashString(s)`), the HashDoS resistance the containers
+advertise is gone, and — an `internal` global that is never stored being a
+constant to LLVM — GlobalOpt is free to fold the zero into every use. So the
+analysis runs **last** in the schedule, after every body-rewriting pass, and
+flags a call it sees whether or not that call is reachable. The unset default
+is the unsafe direction, so `assert_analyses_ran` asserts the bit in debug
+builds.
+
+Guards: `tools/watchdogs/check_hash_seed_before_use.sh` keeps the writer a
+whole-program analysis and the analysis scheduled;
+`tests/samples/compile_pass/collections/hashmap_seed_is_process_random.axle`
+asserts on a running binary that the key is non-zero (it exits 5 when it is
+not).
 
 ## See also
 

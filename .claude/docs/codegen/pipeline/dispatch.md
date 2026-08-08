@@ -107,7 +107,7 @@ dispatcher stays a strict one-statement-in / one-shape-out transcriber.
 | Null-coalesce | `NullCoalesce` | `control::null_coalesce` |
 | Cast | `Cast(c)` | `casts::lower` (reads `c.kind`) |
 | Tuples | `TupleInit` `TupleAccess` | `aggregates::tuple_init` / `tuple_access` |
-| Arrays | `ArrayInit` `ArrayRepeat` `ArrayConcat` | `aggregates::array_init` / `array_repeat` / `array_concat` (read `strategy`) |
+| Arrays | `ArrayInit` `ArrayRepeat` `ArrayConcat` | `aggregates::array_init` (one LLVM constant array when every element folds to a constant, else alloca + slot-by-slot store) / `array_repeat` / `array_concat` (read `strategy`) |
 | Array length | `ArrayLen(inner)` | `mem::array_len` (dynamic-array length-header load) |
 | Heap array init | `HeapArrayInit { elements, strategy }` | `aggregates::heap_array_init` (reads `strategy`) |
 | First-class fns / closures | `FnValue(fid)` `Closure(c)` `EnvCapture(i)` | `fn_value::lower` / `closures::lower_closure` / `closures::lower_env_capture` |
@@ -223,9 +223,10 @@ once for an exception any case body may have stashed.
 opaque pointer (`types.rs`), so the array is `[N x ptr]` — one object
 pointer per slot. Sema boxes any struct / enum / primitive element on
 coercion, so every stored value is already a tagged object pointer; the
-`aggregates::array_init` slot-by-slot store and `mem::index` load need no
+`aggregates::array_init` store and `mem::index` load need no
 special case (a ptr element passes through `array_storage::widen_to_storage`
-unchanged). A `arr[i].m(…)` call reaches `trait_dispatch::lower` unchanged —
+unchanged; a `ptr` element is not among the kinds the constant fold covers,
+so such a literal takes the slot-by-slot path). A `arr[i].m(…)` call reaches `trait_dispatch::lower` unchanged —
 the receiver is the loaded slot pointer, its `__type_id` selecting the row
 exactly as for any trait receiver. **Cleanup:** the literal is a stack
 `[N x ptr]` value owning nothing (class elements are dropped via their own

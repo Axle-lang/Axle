@@ -3,18 +3,26 @@
 //! `Block{ vector_main_loop ; scalar_tail }` and rebuilds the scalar RHS
 //! as a `Vec<elem, lanes>` value via [`Vectorizer::build_vec`].
 //!
+//! The residual is dropped — and the rewrite is the bare main loop — when
+//! the trip count is a literal exact multiple of the width
+//! (`legality::tail_is_statically_empty`). It carries no
+//! `bounds_prechecks`, so an unreachable residual is a live guard and a
+//! live panic block that nothing downstream removes.
+//!
 //! Every method mints fresh `HirNodeId`s off the shared allocator and is
 //! `pub(super)` so the classifier in [`super`] can drive it.
 
-use super::{is_local, single_index_assign, VecCtx, VectorPlan, Vectorizer};
+use crate::hir_passes::auto_vectorize::legality;
+use crate::hir_passes::auto_vectorize::{
+    is_local, single_index_assign, VecCtx, VectorPlan, Vectorizer,
+};
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::NodeBuilder;
 use axle_hir::{
-    ArithOp, CmpOp, FpMode, HirArithBinary, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget,
-    HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIndexExpr,
-    HirLValue, HirLocal, HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId,
-    UnaryOp, VectorOp, VectorShape,
+    ArithOp, CmpOp, FpMode, HirArithBinary, HirBlock, HirCmpBinary, HirExpr, HirExprKind,
+    HirForLoopStmt, HirForOfStmt, HirForPattern, HirIndexExpr, HirLocal, HirRangeBinary, HirStmt,
+    HirStmtKind, HirType, HirVariableDecl, LocalId, UnaryOp, VectorOp,
 };
 
 /// Source name given to a synthesised vector-loop local (induction or
@@ -170,7 +178,9 @@ impl Vectorizer<'_> {
     pub(super) fn emit(&mut self, plan: VectorPlan) -> Option<HirStmt> {
         let width = plan.shape.lanes as i64;
         let main = self.emit_vector_main(&plan, width)?;
-        let tail = self.emit_scalar_tail(&plan);
+        let Some(tail) = self.emit_scalar_tail(&plan) else {
+            return Some(main);
+        };
         Some(HirStmt::new(
             HirStmtKind::Block(HirBlock::new(vec![main, tail], plan.span)),
             plan.span,
@@ -271,7 +281,16 @@ impl Vectorizer<'_> {
     /// `for i of n_vec..hi { <original body> }` — the remainder the
     /// vector loop didn't cover, reusing the original scalar body and the
     /// original `for-of` induction.
-    fn emit_scalar_tail(&mut self, plan: &VectorPlan) -> HirStmt {
+    ///
+    /// `None` when [`legality::tail_is_statically_empty`] proves the
+    /// remainder cannot run: the vector loop covers the whole span and the
+    /// residual would be a bounds-guarded, panic-block-carrying loop over
+    /// an empty range.
+    fn emit_scalar_tail(&mut self, plan: &VectorPlan) -> Option<HirStmt> {
+        if legality::tail_is_statically_empty(&plan.lo, &plan.hi, plan.inclusive, plan.shape.lanes)
+        {
+            return None;
+        }
         let span = plan.span;
         let width = plan.shape.lanes as i64;
         let n_vec = self.build_n_vec(&plan.lo, &plan.hi, plan.inclusive, &plan.iv_ty, width, span);
@@ -285,7 +304,7 @@ impl Vectorizer<'_> {
                 signedness: plan.range_signedness,
             }),
         );
-        HirStmt::new(
+        Some(HirStmt::new(
             HirStmtKind::ForOf(HirForOfStmt {
                 pattern: HirForPattern::Identifier(plan.induction),
                 iterable,
@@ -295,7 +314,7 @@ impl Vectorizer<'_> {
                 meta: Default::default(),
             }),
             span,
-        )
+        ))
     }
 
     /// `n_vec = lo + ((hi - lo [+1 if inclusive]) / width) * width` — the
@@ -359,96 +378,14 @@ impl Vectorizer<'_> {
         });
         Some(id)
     }
-
-    fn splat(&mut self, scalar: &HirExpr, shape: VectorShape) -> HirExpr {
-        self.vector_call(shape, VectorOp::Splat, vec![scalar.clone()], scalar.span)
-    }
-
-    /// A `HirCallTarget::VectorBuiltin` call node of the given shape / op.
-    /// The result type follows the op: `Store` yields `Unit`, the
-    /// horizontal reductions (`Sum` / `Max` / `Min`) yield the lane scalar
-    /// `elem`, everything else yields the `Vec<elem, lanes>` value.
-    pub(super) fn vector_call(
-        &mut self,
-        shape: VectorShape,
-        op: VectorOp,
-        args: Vec<HirExpr>,
-        span: Span,
-    ) -> HirExpr {
-        let ty = match op {
-            VectorOp::Store => HirType::Unit,
-            VectorOp::Sum | VectorOp::Max | VectorOp::Min => shape.elem.to_hir_type(),
-            _ => shape.vec(),
-        };
-        self.build_expr(
-            span,
-            ty,
-            HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::VectorBuiltin { shape, op },
-                args,
-                callee_span: span,
-                effect: Default::default(),
-            }),
-        )
-    }
-
-    /// A scalar-or-vector `ArithBinary` node of type `ty` (the codegen
-    /// arith path treats a `Vec`-typed `unified_ty` as lane-wise).
-    pub(super) fn arith(
-        &mut self,
-        op: ArithOp,
-        lhs: HirExpr,
-        rhs: HirExpr,
-        ty: &HirType,
-        span: Span,
-    ) -> HirExpr {
-        self.build_expr(
-            span,
-            ty.clone(),
-            HirExprKind::ArithBinary(HirArithBinary {
-                signedness: axle_hir::ScalarSignedness::default(),
-                op,
-                lhs: Box::new(lhs),
-                rhs: Box::new(rhs),
-                unified_ty: ty.clone(),
-            }),
-        )
-    }
-
-    /// `id = value` as an assignment expression (its value type is `Unit`).
-    pub(super) fn assign_local(&mut self, id: LocalId, value: HirExpr, span: Span) -> HirExpr {
-        self.build_expr(
-            span,
-            HirType::Unit,
-            HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Local(id),
-                value: Box::new(value),
-            }),
-        )
-    }
-
-    /// A `Local(id)` read of type `ty`.
-    pub(super) fn local_ref(&mut self, id: LocalId, ty: &HirType, span: Span) -> HirExpr {
-        self.build_expr(span, ty.clone(), HirExprKind::Local(id))
-    }
-
-    /// An `IntLiteral(v)` of type `ty`.
-    pub(super) fn int_lit(&mut self, v: i64, ty: &HirType, span: Span) -> HirExpr {
-        self.build_expr(span, ty.clone(), HirExprKind::IntLiteral(v))
-    }
-
-    /// A `FloatLiteral(v)` of type `ty` (`ty` must be `F32`/`F64` — codegen
-    /// picks the LLVM float width off it, not off the payload).
-    pub(super) fn float_lit(&mut self, v: f64, ty: &HirType, span: Span) -> HirExpr {
-        self.build_expr(span, ty.clone(), HirExprKind::FloatLiteral(v))
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_hir::{
-        ArraySize, BoundsCheckPolicy, HirNodeId, IndexSignedness, NodeIdAllocator, VectorElem,
+        ArraySize, BoundsCheckPolicy, HirCallTarget, HirNodeId, IndexSignedness, NodeIdAllocator,
+        VectorElem, VectorShape,
     };
 
     fn span() -> Span {

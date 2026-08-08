@@ -103,6 +103,15 @@ fn assume_nonneg_if_stamped<'ctx>(
     arg: &HirExpr,
     v: BasicValueEnum<'ctx>,
 ) -> Result<(), CodegenError> {
+    // Sema proved the interval and then asked the second question: can the
+    // callee act on it? A parameter it never compares, indexes or divides
+    // with cannot be folded against, so the two `icmp`s and two
+    // `llvm.assume`s would be four instructions per call with no consumer.
+    // The set is the stamped answer (`hir_analyses::assume_utility`); codegen
+    // reads it and re-derives nothing (CONV-001).
+    if cg.hir.assume_suppressed.contains(&arg.id) {
+        return Ok(());
+    }
     let Some(interval) = cg.hir.nonneg_values.get(&arg.id).copied() else {
         return Ok(());
     };

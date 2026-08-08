@@ -588,6 +588,22 @@ forms with `_` digit separators. A compound assignment `x op= e` applies
 `op` to `x` and `e` and stores the result back into `x`; the bitwise
 compound forms desugar through the same path as the arithmetic ones.
 
+**A compound assignment evaluates its target exactly once.** In
+`a[f()] += 1` the index expression `f()` runs one time: the target is read
+and written through the same address. This is the defining property of the
+operator, not an optimisation — the arithmetic and bitwise families ride a
+single read-modify-write form all the way to the backend.
+
+The long-hand spelling `a[e] = a[e] + v` is a *plain* assignment, so it
+evaluates `e` twice — `a[f()] = a[f()] + 1` calls `f` twice, and the write
+lands on the first call's index while the read came from the second's. When
+`e` cannot observe being evaluated twice (bindings, literals, field and
+element reads, and the eager operators over them — no call, no store, no
+allocation), the compiler collapses the two evaluations into the
+read-modify-write form, which computes the same value, traps on the same
+inputs, and is indistinguishable from the outside. A `e` that *can* be
+observed keeps both evaluations.
+
 The short-circuit compounds `&&=` / `\|\|=` / `??=` keep their binary
 op's laziness — `e` runs only when the assignment can change the
 target (`&&=`: target true; `\|\|=`: target false; `??=`: target

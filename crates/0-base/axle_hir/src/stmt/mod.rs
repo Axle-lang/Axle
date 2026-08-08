@@ -17,8 +17,10 @@
 
 mod loop_unroll;
 mod payloads;
+mod trip_count;
 
 pub use loop_unroll::LoopUnrollDirective;
+pub use trip_count::HirTripCount;
 
 pub use payloads::{
     ArrayBulkMode, ColdArm, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt,

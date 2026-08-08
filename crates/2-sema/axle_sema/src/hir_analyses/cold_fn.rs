@@ -35,12 +35,14 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ColdArm, FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
-    HirStmtKind,
+    ColdArm, FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirNodeId,
+    HirProgram, HirStmt, HirStmtKind,
 };
 
+use crate::hir_analyses::relational::leading_fault_guard;
+
 #[cfg(test)]
-use axle_hir::{HirIfStmt, HirNodeId, HirThrowStmt, HirType};
+use axle_hir::{HirThrowStmt, HirType};
 
 /// Populate `program.cold_functions` (functions that always throw) and
 /// `program.cold_if_arms` (per-`if` cold-arm branch hints).
@@ -59,9 +61,11 @@ pub(crate) fn run(program: &mut HirProgram) {
     let arms = {
         let mut collector = ColdArmCollector {
             cold: &cold,
+            fault_guard: None,
             arms: HashMap::new(),
         };
         for f in program.iter_user_functions() {
+            collector.fault_guard = leading_fault_guard(f);
             collector.visit_function(f);
         }
         collector.arms
@@ -157,9 +161,24 @@ fn is_cold_call(e: &HirExpr, cold: &HashSet<FunctionId>) -> bool {
 }
 
 /// Classify which arm of `i` is provably always-cold, given the finished
-/// cold-function set. `Neither` when both arms or no arm is cold — a
-/// weight would not help either way.
-fn classify_if(i: &axle_hir::HirIfStmt, cold: &HashSet<FunctionId>) -> ColdArm {
+/// cold-function set and the enclosing function's fault-guard condition (if
+/// it has one). `Neither` when both arms or no arm is cold — a weight would
+/// not help either way.
+///
+/// A fault guard's then-arm is cold **whatever the fault is**. `relational`
+/// already recognises the shape for its elision, on both channels; reading
+/// its verdict here is what stops the weight tracking the *spelling* of the
+/// exit. `ArrayList.set` was weighted and `ArrayList.get` was not, because
+/// one throws and the other returns `null` — the same guard, one of them
+/// free to sit in the hot loop's layout.
+fn classify_if(
+    i: &HirIfStmt,
+    cold: &HashSet<FunctionId>,
+    fault_guard: Option<HirNodeId>,
+) -> ColdArm {
+    if fault_guard == Some(i.condition.id) {
+        return ColdArm::Then;
+    }
     let then_cold = block_cold_exit(&i.then_block, cold) == Some(Exit::Throw);
     let else_cold = match (i.else_block(), i.else_if()) {
         (Some(b), _) => block_cold_exit(b, cold) == Some(Exit::Throw),
@@ -178,13 +197,16 @@ fn classify_if(i: &axle_hir::HirIfStmt, cold: &HashSet<FunctionId>) -> ColdArm {
 /// the condition node id, mirroring `tail_call_sites` / `loop_shape`.
 struct ColdArmCollector<'a> {
     cold: &'a HashSet<FunctionId>,
-    arms: HashMap<axle_hir::HirNodeId, ColdArm>,
+    /// The condition node of the function currently being walked, when its
+    /// body opens with a fault-guard clause. Reset per function by [`run`].
+    fault_guard: Option<HirNodeId>,
+    arms: HashMap<HirNodeId, ColdArm>,
 }
 
 impl HirVisit for ColdArmCollector<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::If(i) = &stmt.kind {
-            let arm = classify_if(i, self.cold);
+            let arm = classify_if(i, self.cold, self.fault_guard);
             if arm != ColdArm::Neither {
                 // Key by the condition node so codegen can recover the hint
                 // at the `if` lowering site without a new HIR field.
@@ -393,7 +415,7 @@ mod tests {
         else {
             unreachable!("if_stmt builds an If");
         };
-        assert_eq!(classify_if(i, &no_cold()), ColdArm::Else);
+        assert_eq!(classify_if(i, &no_cold(), None), ColdArm::Else);
     }
 
     #[test]
@@ -406,7 +428,7 @@ mod tests {
         let HirStmtKind::If(i) = &if_stmt(block_with_tail_call(fid), None).kind else {
             unreachable!("if_stmt builds an If");
         };
-        assert_eq!(classify_if(i, &cold), ColdArm::Then);
+        assert_eq!(classify_if(i, &cold, None), ColdArm::Then);
     }
 
     #[test]
@@ -416,7 +438,7 @@ mod tests {
         else {
             unreachable!("if_stmt builds an If");
         };
-        assert_eq!(classify_if(i, &no_cold()), ColdArm::Neither);
+        assert_eq!(classify_if(i, &no_cold(), None), ColdArm::Neither);
     }
 
     #[test]
@@ -424,6 +446,87 @@ mod tests {
         let HirStmtKind::If(i) = &if_stmt(block(vec![ret()]), Some(block(vec![ret()]))).kind else {
             unreachable!("if_stmt builds an If");
         };
-        assert_eq!(classify_if(i, &no_cold()), ColdArm::Neither);
+        assert_eq!(classify_if(i, &no_cold(), None), ColdArm::Neither);
+    }
+
+    // ── the fault-guard rule ────────────────────────────────────────────
+
+    /// `fn f(…) : T | null { if (P) { return null } … }` — the guard's
+    /// then-arm exits by `return`, so the exit classifier calls it
+    /// `Exit::Other` and would leave it unweighted. It is the function's
+    /// fault path, and a fault path is cold whatever it returns.
+    #[test]
+    fn test_run_weights_a_null_returning_fault_guard_cold() {
+        let guard = if_stmt(
+            block(vec![HirStmt::new(
+                HirStmtKind::Return(Some(HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    HirType::Nullable(Box::new(HirType::I32)),
+                    HirExprKind::NullLiteral,
+                ))),
+                sp(),
+            )]),
+            None,
+        );
+        let HirStmtKind::If(inner) = &guard.kind else {
+            unreachable!("if_stmt builds an If");
+        };
+        let cond_id = inner.condition.id;
+        let f = HirFunction {
+            name: "get".into(),
+            return_type: HirType::Nullable(Box::new(HirType::I32)),
+            body: HirBlock::new(vec![guard, ret()], sp()),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut program = HirProgram::new();
+        program.push_function(f);
+        run(&mut program);
+        assert_eq!(
+            program.cold_if_arms.get(&cond_id),
+            Some(&ColdArm::Then),
+            "a `return null` fault guard is as cold as a throwing one",
+        );
+    }
+
+    /// The bound on the rule: a `return null` that is **not** the leading
+    /// guard clause is an ordinary early return, and stays unweighted.
+    /// Recognising every null-returning branch as cold would weight the
+    /// common `if (x == null) { return null }` propagation in a hot path.
+    #[test]
+    fn test_run_leaves_a_non_leading_null_return_unweighted() {
+        let guard = if_stmt(
+            block(vec![HirStmt::new(
+                HirStmtKind::Return(Some(HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    HirType::Nullable(Box::new(HirType::I32)),
+                    HirExprKind::NullLiteral,
+                ))),
+                sp(),
+            )]),
+            None,
+        );
+        let HirStmtKind::If(inner) = &guard.kind else {
+            unreachable!("if_stmt builds an If");
+        };
+        let cond_id = inner.condition.id;
+        let f = HirFunction {
+            name: "g".into(),
+            return_type: HirType::Nullable(Box::new(HirType::I32)),
+            // `fallthrough()` ahead of it, so the guard is not statement 0.
+            body: HirBlock::new(vec![fallthrough(), guard, ret()], sp()),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut program = HirProgram::new();
+        program.push_function(f);
+        run(&mut program);
+        assert_eq!(
+            program.cold_if_arms.get(&cond_id),
+            None,
+            "only the leading guard clause is the function's fault path",
+        );
     }
 }

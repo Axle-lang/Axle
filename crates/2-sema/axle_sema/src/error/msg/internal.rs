@@ -77,10 +77,10 @@ impl SemanticError {
     );
 
     def_error!(
-        vector_literal_construct_as_method() = E0001,
-        "internal: `LiteralConstruct` reached the vector-method \
-         dispatcher; it has no method form and should only be built by \
-         `try_vector_construct`. This is a compiler bug — please report it"
+        vector_op_has_no_method_form(op: &str, built_by: &str) = E0001,
+        "internal: `{op}` reached the vector-method dispatcher; it has no \
+         method form and should only be built by `{built_by}`. This is a \
+         compiler bug — please report it"
     );
 
     def_error!(

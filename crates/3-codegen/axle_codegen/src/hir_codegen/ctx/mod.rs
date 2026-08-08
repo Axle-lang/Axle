@@ -33,6 +33,7 @@ mod emit_fn_ctx;
 mod emit_state;
 pub(crate) mod llvm_helpers;
 mod local_index;
+mod module_target;
 mod predicates;
 mod program_codegen;
 pub(crate) mod resolve;

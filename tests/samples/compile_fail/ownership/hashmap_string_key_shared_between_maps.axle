@@ -1,0 +1,24 @@
+// EXPECT_ERROR: E0501
+// E0501: a `HashMap<string, V>` key is moved into the map, so the same
+// string cannot be handed to a second one.
+//
+// The map's destructor frees its keys. Two maps holding one string would
+// free it twice, and a double free is not something a later pass can
+// notice — it is a heap corruption at run time. So the move is checked
+// here, where it can still be refused.
+//
+// The companion `compile_pass/collections/hashmap_string_key_is_moved_in`
+// pins the other half: because the map owns the key, the pool the string
+// came from may die first without taking the key with it.
+
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let a : HashMap<string, i64> = new HashMap<string, i64>();
+    let b : HashMap<string, i64> = new HashMap<string, i64>();
+
+    let k : string = I64::toString(4242);
+    a.put(k, 1);
+    b.put(k, 2); // E0501 — `k` was consumed by the first `put`
+    return 0;
+}

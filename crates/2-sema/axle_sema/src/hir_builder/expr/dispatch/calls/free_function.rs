@@ -207,10 +207,7 @@ fn resolve_identifier_target(
     // `LowerCtx::resolve_callable` — a single source of truth, so a new
     // resolution path touches one site instead of every caller.
     match ctx.resolve_callable(name) {
-        CallableResolution::Builtin(id) => {
-            ctx.note_builtin_usage(id);
-            IdentTarget::Target(HirCallTarget::Builtin(id))
-        }
+        CallableResolution::Builtin(id) => IdentTarget::Target(HirCallTarget::Builtin(id)),
         CallableResolution::Function(id) => IdentTarget::Target(HirCallTarget::Function(id)),
         CallableResolution::OpaqueImport => {
             // Sentinel id: every consumer (codegen, LSP, exception_check,

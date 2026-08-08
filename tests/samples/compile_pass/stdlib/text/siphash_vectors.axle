@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// SipHash-1-3 known answers, at key (0, 0) through `hashString`.
+//
+// These lock the exact function, which properties cannot: the previous
+// hasher passed every property test in `hashing.axle` — determinism,
+// distinctness, non-zero — while being a construction whose finaliser
+// contributed nothing against collisions. A known-answer test is the only
+// kind of guard that notices a mixing function quietly becoming a
+// different one.
+//
+// A changed rotation, a changed round count (`c = 1`, `d = 3`), a swapped
+// initialisation constant, a byte read in the wrong endianness, or a
+// missing length byte in the tail word all move these.
+//
+// The tail word is why the last three matter: `hashString("abcdefgh")`
+// exercises one whole 8-byte block plus an empty tail, `"hello world"`
+// exercises a block plus a 3-byte tail, and `""` exercises the tail path
+// alone. A hasher that dropped the `(len & 0xff) << 56` marker would still
+// pass the first two.
+
+use std::text::hashing::hashString;
+
+fn main() : i32 {
+    // Empty message: no block, tail word carries only the length byte.
+    if (hashString("") != (0 - 3315872660926475476)) { return 1; }
+
+    // One byte, entirely in the tail.
+    if (hashString("a") != 4644417185603328019) { return 2; }
+
+    // Exactly one 8-byte block, then an empty tail.
+    if (hashString("abcdefgh") != 4574395652268504554) { return 3; }
+
+    // One block plus a 3-byte tail.
+    if (hashString("hello world") != (0 - 5642461784034726774)) { return 4; }
+
+    if (hashString("axle") != 1443699550893971192) { return 5; }
+
+    // The tail-length check I wanted here is not expressible: it would
+    // need a trailing NUL, and codegen rejects an interior NUL in a
+    // string literal outright ("interior NUL in string literal"). The
+    // vectors above still cover the length byte indirectly — each was
+    // computed with it, so dropping it moves all five.
+    //
+    // What is expressible: two messages sharing a whole first block and
+    // differing only in the tail.
+    if (hashString("abcdefgh") == hashString("abcdefghi")) { return 6; }
+
+    // Determinism within a run, at a fixed key.
+    if (hashString("axle") != hashString("axle")) { return 7; }
+
+    return 0;
+}

@@ -63,13 +63,16 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         let v = numeric::coerce_numeric(cg, v, ty)?;
         let v = crate::hir_codegen::nullable::coerce_nullable_boundary(cg, ty, v)?;
         let store_inst = cg.typed_store(alloca, v, ty)?;
-        // Heap-typed locals (`HeapOwned<T>`, `HeapShared<T>`,
-        // `Borrow<T>`, `ArenaRef<T>`) cache the SSA pointer so the
+        // A local whose slot holds the buffer address rather than the
+        // buffer (`HeapOwned<T>`, `HeapShared<T>`, `Borrow<T>`,
+        // `ArenaRef<T>`, `T[]`, `ptr<T>`) caches the SSA pointer so the
         // first `arr[i]` access doesn't have to re-emit the load
         // to recover the buffer. The decl dominates every later
         // use (sema scoping); use the dominator-stable variant so
-        // the entry survives across BBs.
-        if ty.is_pointer_like() {
+        // the entry survives across BBs. Same predicate the index
+        // path's `cached_heap_pointer_payload` reads, so a type that
+        // needs the load here is never one that skips it there.
+        if ty.slot_holds_buffer_pointer() {
             if let inkwell::values::BasicValueEnum::PointerValue(p) = v {
                 cg.record_heap_ptr_dominator_stable(HeapPtrSlot::Local(local_id), p);
             }

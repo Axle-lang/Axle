@@ -19,6 +19,7 @@ use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
 
 const GROWTH: &str = "tests/samples/compile_pass/optimize/realloc_growth.axle";
+const PUBLISHED: &str = "tests/samples/compile_pass/optimize/realloc_growth_published.axle";
 const ARRAYLIST: &str = "tests/samples/compile_pass/stdlib/collections/arraylist_i64_fill_sum.axle";
 
 /// A hand-written grow must reach the allocator as one `realloc`, with the
@@ -35,6 +36,31 @@ fn realloc_idiom_folds_a_hand_written_grow_into_one_realloc() {
         !ir.contains("call void @free("),
         "the free the fold subsumes must be gone — `realloc` releases the old \
          block itself, so keeping it is a double free:\n{ir}"
+    );
+}
+
+/// The other spelling of a grow: allocate into a temp, carry the prefix, then
+/// publish the temp into the field. No binding of the old buffer exists in the
+/// source — the release is a **reclaim the compiler splices in** ahead of the
+/// field store, so the fold has to subsume a free that nothing in the program
+/// text names. `realloc_growth_published.axle` already guards the run (a
+/// surviving reclaim frees a block `realloc` consumed, a dropped copy loses the
+/// prefix); this pins the emitted shape, which is what distinguishes "the fold
+/// fired" from "the fold was never attempted and the scalar copy is simply
+/// correct".
+#[test]
+fn realloc_idiom_folds_the_publish_a_temp_spelling() {
+    let ir =
+        emit_ir(&workspace_root().join(PUBLISHED), OptLevel::O0).expect("O0 emit published grow");
+
+    assert!(
+        ir.contains("@realloc"),
+        "the publish-a-temp grow must reach the allocator as one `realloc`:\n{ir}"
+    );
+    assert!(
+        !ir.contains("call void @free("),
+        "the spliced reclaim must be gone — `realloc` releases the old block \
+         itself, so keeping it is a double free:\n{ir}"
     );
 }
 

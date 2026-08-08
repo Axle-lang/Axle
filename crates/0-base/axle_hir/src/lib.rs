@@ -112,8 +112,8 @@ pub use stmt::{
     HirArrayMoveStmt, HirBlock, HirBoundsPrecheck, HirCatchClause, HirDoWhileStmt, HirElse,
     HirElseRef, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirLoopMeta,
     HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSynchronizedStmt, HirThrowStmt,
-    HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl, HirWhileStmt, LoopUnrollDirective,
-    NestedItemRef, StringElemOwnership,
+    HirTripCount, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl, HirWhileStmt,
+    LoopUnrollDirective, NestedItemRef, StringElemOwnership,
 };
 pub use ty::{ArraySize, FunctionSig, HirType};
 

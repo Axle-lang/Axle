@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 96
+// A trip count that is an exact multiple of the vector width leaves no
+// remainder, so `auto_vectorize` emits the vector main loop alone — no
+// residual `for i of n_vec..hi`. Locks the arithmetic that decides it:
+// `n_vec == hi` here, so the residual would iterate an empty range, yet it
+// is built with `bounds_prechecks: Vec::new()` and would carry a live
+// bounds guard and a live `axle_panic_oob` block that nothing downstream
+// removes.
+//
+// 32 elements covers every lane count the target may pick — 4 (128-bit),
+// 8 (256-bit) and 16 (512-bit) all divide it, so the tail is dropped on
+// every machine rather than only on the widest.
+//
+// The `0..=31` loop is the same case one spelling over: an inclusive
+// range whose trip count (32) is also exact. Both forms must still compute
+// the values the scalar loop would have.
+//
+// store form:     c[i] = a[i] + b[i] = (i+1) + i = 2i+1
+//                 d[i] = a[i] - b[i] = 1, for all 32 indices
+// reduction form: s = sum(d[i]) over i in [0, 32) = 32
+// exit          = s + c[31] + c[0] = 32 + 63 + 1 = 96
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(32);
+    let b : i32[] = malloc<i32>(32);
+    let c : i32[] = malloc<i32>(32);
+    let d : i32[] = malloc<i32>(32);
+
+    for (i of 0..32) {
+        a[i] = i + 1; // scalar (i used as a value, not an index-only load)
+    }
+    for (i of 0..32) {
+        b[i] = i; // scalar
+    }
+
+    // Element-wise store, exclusive, exact multiple of every lane count.
+    for (i of 0..32) {
+        c[i] = a[i] + b[i];
+    }
+    // Same, inclusive spelling: `0..=31` is 32 iterations.
+    for (i of 0..=31) {
+        d[i] = a[i] - b[i];
+    }
+
+    // Accumulator reduction over an exact span — the seeded residual is
+    // dropped here too, and `acc` must still hold the whole sum.
+    let s : i32 = 0;
+    for (i of 0..32) {
+        s = s + d[i];
+    }
+
+    // d[i] == 1 for every i, so s == 32.
+    if (s != 32) { return 1; }
+    // c[31] == 2*31+1 == 63, c[0] == 1 — the last vector lane and the
+    // first must both be written, which is what a dropped-but-needed
+    // residual would break.
+    if (c[0] != 1) { return 2; }
+    if (c[31] != 63) { return 3; }
+
+    return s + c[31] + c[0]; // 32 + 63 + 1 = 96
+}

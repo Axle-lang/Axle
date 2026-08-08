@@ -38,28 +38,49 @@ pub(super) fn select_lanes(
     }
 }
 
+/// The one spelling of the span arithmetic, shared with the back-edge
+/// branch-weight stamp (`crate::hir_analyses::trip_count`) so the two
+/// cannot disagree about which loops are short. Re-exported under this
+/// module's name because the profitability test and the tail-emptiness
+/// test below are its original callers.
+pub(super) use crate::hir_shared::trip_count::static_trip_count;
+
 /// Constant trip counts below [`AUTOVEC_MIN_TRIP_COUNT`] are not worth a
 /// vector loop + tail; leave them scalar. A non-constant trip count is
 /// always considered profitable (the tail handles a small remainder).
+///
+/// A `None` from [`static_trip_count`] on a pair of literal bounds means the
+/// span overflowed, so the loop is degenerate — not profitable, left scalar.
 pub(super) fn is_profitable_trip(lo: &HirExpr, hi: &HirExpr, inclusive: bool, lanes: u32) -> bool {
-    let (Some(lo), Some(hi)) = (as_int_literal(lo), as_int_literal(hi)) else {
+    let (Some(_), Some(_)) = (as_int_literal(lo), as_int_literal(hi)) else {
         return true;
     };
-    let Some(span) = hi.checked_sub(lo) else {
+    let Some(count) = static_trip_count(lo, hi, inclusive) else {
         return false;
     };
-    // An inclusive `lo..=i64::MAX` would overflow the `+1`, so treat the
-    // degenerate span as not-profitable (left scalar) instead of
-    // wrapping to a negative count.
-    let count = if inclusive {
-        let Some(c) = span.checked_add(1) else {
-            return false;
-        };
-        c
-    } else {
-        span
-    };
     count >= AUTOVEC_MIN_TRIP_COUNT as i64 && count >= lanes as i64
+}
+
+/// `true` when the residual loop the rewrite appends after the vector main
+/// loop provably runs zero times: both bounds are literals and the trip
+/// count is an exact multiple of the vector width, so `n_vec == hi` and
+/// `for i of n_vec..hi` is empty.
+///
+/// Worth testing because the residual is not free. It is emitted with
+/// `bounds_prechecks: Vec::new()`, so every access in the cloned body keeps
+/// its own runtime guard and its own `axle_panic_oob` block, and no later
+/// pass revisits it — three such loops in the `nucleotides` benchmark, none
+/// of which can execute.
+pub(super) fn tail_is_statically_empty(
+    lo: &HirExpr,
+    hi: &HirExpr,
+    inclusive: bool,
+    lanes: u32,
+) -> bool {
+    let Some(count) = static_trip_count(lo, hi, inclusive) else {
+        return false;
+    };
+    count > 0 && count % i64::from(lanes) == 0
 }
 
 /// `true` for a loop bound this pass may duplicate across the main-loop

@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// A capacity-doubling loop, in the shape every growable buffer ends up
+// writing it: the entry value comes from outside the function, a floor
+// makes it positive, and the loop multiplies until it clears `need`.
+//
+// `hir_analyses::mul_induction` bounds the back-edge from that floor —
+// 16 doubled at most 58 times stays inside `i64` — so the loop is weighted
+// as the short loop it is instead of carrying the unclassified default of
+// 1024. `mul_induction_ir.rs` reads the weight off the pre-optimiser
+// module; this half proves the bounded loop still computes the right
+// capacity.
+fn grow(need : i64, start : i64) : i64 {
+    let newcap : i64 = start;
+    if (newcap < 16) { newcap = 16; }
+    while (newcap < need) {
+        newcap = newcap * 2;
+    }
+    return newcap;
+}
+
+fn main() : i32 {
+    // Below the floor: the answer is the floor itself.
+    if (grow(1, 0) != 16) { return 1; }
+    // One doubling past the floor.
+    if (grow(17, 16) != 32) { return 2; }
+    // Several doublings, from a start the floor does not raise.
+    if (grow(1000, 16) != 1024) { return 3; }
+    // A start already past `need` never enters the body.
+    if (grow(64, 4096) != 4096) { return 4; }
+    return 0;
+}

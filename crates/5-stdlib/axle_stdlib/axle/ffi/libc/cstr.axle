@@ -30,6 +30,18 @@ native fn strlen(s : string) : i64;
  * `axle_string_free`); declared here in a low module so every text module
  * reaches it without a dependency cycle. Prefer this over `strlen`.
  *
+ * Null-safe (returns 0 for a null pointer) — the property that costs an
+ * opaque `call` LLVM cannot see through the ABI boundary of. The
+ * `HashMap<string, V>` probe's compare side (`__stringEquals` /
+ * `__stringEqualsIgnoreCase` / `__stringCompare` / `__stringHashCode` in
+ * `std/text/text`) instead reads the same header through the
+ * `__string_byte_len` compiler builtin — no FFI call, and textually
+ * identical to the read `hashStringSeeded` (`std/text/hashing`) already
+ * emits for the same key, so LLVM's CSE collapses the two per probed
+ * slot. That builtin skips the null guard, which is sound only where the
+ * operand is proven non-nullable `string`; everywhere else (an operand
+ * that might be a raw/foreign pointer) stays on `strByteLen`.
+ *
  * @param s    string whose byte length is read
  */
 @link_name("axle_string_byte_len")
@@ -63,8 +75,22 @@ native fn strByteAt(s : string, i : i64) : i32;
 native fn strCharCountPrefix(s : string, byteEnd : i64) : i32;
 
 /**
- * Bulk-copy `n` bytes of a `string`'s payload to `dst` (overlap-safe).
- * The read side of materialising a `string` into a scratch buffer.
+ * Bulk-copy `n` bytes of a `string`'s payload to `dst`, which may **not**
+ * overlap the source. The read side of materialising a `string` into a
+ * scratch buffer.
+ *
+ * The non-overlap is a property of the string representation, not a
+ * promise asked of the caller: a `string`'s payload is either a static
+ * literal global or its own heap allocation. `stringFromBytes` — the one
+ * bridge from raw bytes to a `string` — performs one allocation and one
+ * copy, so a `string` is never a *view* into a scratch buffer, and no
+ * `dst` a caller can name is reachable from `src`. Fabricating a
+ * borrowing `string` would take an `unsafe` pointer cast the surface does
+ * not offer.
+ *
+ * That is what earns `memcpy` over `memmove`: the overlap test is dead
+ * work, and glibc's `memcpy` reaches its ERMS paths where `memmove` does
+ * not.
  */
-@link_name("memmove")
+@link_name("memcpy")
 native fn copyFromString(dst : ptr, src : string, n : i64) : ptr;

@@ -1,0 +1,63 @@
+// EXPECTED_EXIT: 0
+// `hir_analyses::range` proves an interval for both arguments below —
+// each is a `%` of a non-negative seed — and codegen turns a proven
+// interval into `assume(arg >= lo)` plus `assume(arg <= hi)` before the
+// call. That is four instructions per call site, and it pays only when
+// the callee has a guard for them to fold.
+//
+// `store` never looks at `v`: it adds it to a running total. Nothing in
+// the callee can act on a bound, so the four instructions are the whole
+// result and `hir_analyses::assume_utility` withholds them.
+//
+// `guarded` is the discriminating half. It reads `idx` in a comparison,
+// so the bound folds its `idx >= 4096` arm away — and the assumes must
+// survive. The two calls differ in nothing a shape check could see:
+// same argument expression, same proven interval, same call syntax.
+// Only what the callee does with the parameter separates them, which is
+// why the stamp is a fact about the callee rather than about the
+// argument.
+//
+// Guarded in IR by
+// `crates/6-tools/axle_cli/tests/integration/assume_utility_ir.rs`.
+class Sink {
+    total : i64;
+
+    constructor() {
+        self.total = 0;
+    }
+
+    // `v` is stored, never tested — a bound on it is inert.
+    fn store(mut self, v : i64) : void {
+        self.total = self.total + v;
+    }
+
+    // `idx` is tested, so a bound on it discharges the guard.
+    fn guarded(self, idx : i64) : i64 {
+        if (idx < 0 || idx >= 4096) {
+            return -1;
+        }
+        return idx;
+    }
+}
+
+fn main() : i32 {
+    let s : Sink = new Sink();
+    let seed : i64 = 12345;
+    let checked : i64 = 0;
+    let i : i64 = 0;
+    while (i < 64) {
+        seed = (seed * 48271) % 2147483647;
+        s.store(seed % 1000);
+        checked = checked + s.guarded(seed % 4096);
+        i = i + 1;
+    }
+    // Every `guarded` call is in range, so none returns the -1 sentinel
+    // and the accumulated value stays non-negative.
+    if (checked < 0) {
+        return 1;
+    }
+    if (s.total < 0) {
+        return 2;
+    }
+    return 0;
+}

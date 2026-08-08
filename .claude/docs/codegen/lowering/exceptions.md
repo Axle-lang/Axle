@@ -106,12 +106,28 @@ the dispatch chain, never re-walked in the backend.
 ### Unwind-edge cleanups
 
 The unwind branch of the post-call check
-(`exceptions/post_call_check.rs`) takes the exception into SSA *first*
-on **both** shapes (`take_exception_into_ssa` — read `class_id`
-non-clearing, then `take_exception`, which clears both runtime slots)
-so a call inside a `finally` body can't re-observe the pending
-exception via its own poll and spuriously unwind. The two shapes then
-diverge:
+(`exceptions/post_call_check.rs`) has three shapes. The first is the
+**bare edge**: nothing at all runs between the branch and the
+terminator — no try-scope, no active `finally`, no call-site unwind
+cleanup for this site, and an empty `ctx::cleanup::unwind_chain` (no
+defer, no `synchronized` unlock, no owned-FFI-string, no arena mark).
+`is_bare_unwind_edge` tests exactly
+those four, one conjunct per thing the edge can emit, and the block
+collapses to the terminator alone: the exception stays in the runtime
+thread-local where the callee left it, and the caller's own poll
+observes the very slot this frame would otherwise have cleared and
+rewritten. Taking it out and handing it straight back is three opaque
+runtime calls that restore the state they found.
+
+`unwind_chain::is_empty` lives beside `unwind_chain::run` for the
+reason `run` itself exists: a fifth step in the chain must land in
+both, or this edge would silently skip it.
+
+The other two shapes take the exception into SSA *first*
+(`take_exception_into_ssa` — read `class_id` non-clearing, then
+`take_exception`, which clears both runtime slots) so a call inside a
+`finally` body can't re-observe the pending exception via its own poll
+and spuriously unwind. They then diverge:
 
 - **Enclosing try-scope on the stack.** Run the `finally` blocks of
   any construct abandoned between the call and the target try

@@ -32,7 +32,8 @@ stack and double-freeing a stack address corrupts the allocator.
 |--------------------------------------|--------------|-------------|-------|
 | `i8` / `i16` / `i32` / `i64` / `bool` / `char` | safe | safe | POD bytes, no inner ownership |
 | `f32` / `f64`                        | safe | safe | POD bytes |
-| `string` (plain user `string[]`)     | safe | safe | a slot holds the `string` pointer, not the bytes it points at — no refcount; the array is *borrowed*, so no per-slot cleanup |
+| `string` (a local `string[]` this scope allocated and fills with fresh payloads) | safe | walk `axle_string_free`s each non-null slot before `libc::free(arr)` | Upgraded by `ffi_string_ownership::array_elems` when the four conditions below hold; `HirStmtKind::FreeArray { element_cleanup: FreeString }` |
+| `string` (any other plain user `string[]`) | safe | safe **against a double free**, and it leaks the payloads | the array is *borrowed*: its slots may hold literals, borrows, or payloads a container now owns, so no per-slot cleanup |
 | `string` (a collection's stamped backing `string[]`) | safe | walk `axle_string_free`s each non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::FreeString }` ; owned elements freed once, no leak |
 | `Shared<MyClass>` (`HeapShared<T>`)  | `RefcountInc(new)` on every store (co-own); a displaced live referent is not dec'd — a fresh slot is null (`zero_data`), an overwrite in user code conservatively leaks it, and a collection mutator reclaims it via `ReclaimSlot` | walk decrements each non-null slot ; on the last-strong drop it runs U's destructor (when U has one registered) then `axle_shared_free(slot)`, before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec(class) }` ; no leak at teardown |
 | `User<MyClass>` (`new`-allocated, not `shared`) with a `drop()` | copy of the incoming handle; a displaced slot is not dropped at the store (conservative leak, memory-safe) | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }` ; no leak at teardown |
@@ -59,6 +60,32 @@ per-instance stamp (`HirProgram::owned_string_array_fields`) posted at
 generic instantiation for a monomorphised `T[] → string[]` field —
 `hir_builder::stdlib_class::instantiate` sets it, `synth_dtor` reads it.
 
+Say which way *borrowed* runs, because it runs both ways: it protects against
+a double free, and it **leaks** whenever the elements were heap strings nobody
+else owned. That leak is why a third case now sits between the two — a local
+`string[]` **this scope allocated and filled with fresh payloads** does walk
+its slots. `hir_analyses::ffi_string_ownership::array_elems` upgrades its
+release when four things hold: the buffer came from a `malloc<string>(n)` here
+(never an alias — a container's rehash binds `let oldKeys = self.keys` and
+moves the payloads on), every store is a fresh producer or a literal *whose own
+value is discarded*, the array itself is never handed to a callee, and no
+element read reaches a retaining position — *including being bound to a
+`string` local*, which is how a rehash launders its elements before moving
+them. Anything unproven keeps the bare free, so the failure direction stays
+"leaks" rather than "double-frees".
+
+The qualifier on the store is the one that is easy to miss: an assignment is an
+expression, and its value is the pointer it just parked in the slot. Written as
+a block's tail — `fn f() : string { let pool = malloc<string>(4); pool[0] =
+I64::toString(n) }` — that pointer is also the caller's, and the per-slot walk
+frees it out from under them. Only a store in *statement* position, whose value
+goes nowhere, clears the condition.
+
+It was worth 157.9 MB: a function filling a local `string[]` with
+`I64::toString(i)` and abandoning it held 4.8 MB of RSS at 100 x 1 000 strings
+and 157.9 MB at 5 000 x 1 000 (at `-O0`; `-O3` deletes the dead allocation and
+the number vanishes). Both are ~1.8 MB now, flat in the iteration count.
+
 `axle_string_free` is safe on a literal (it no-ops on the static
 length-tag at `ptr - 8`, `axle_runtime::marshal`), so freeing a stored
 literal key is a no-op, not a crash. The SwissTable rehash stays sound
@@ -78,7 +105,7 @@ Index bounds enforcement is split by array kind :
 
 ## Element cleanup walk
 
-For element types that carry ownership (`HeapShared<U>`, a user class with a `drop()`, or an owned collection `string`), the cleanup is a `HirStmtKind::FreeArray { ptr, element_cleanup }`, where `element_cleanup : ArrayElementCleanup` is `RefcountDec(class)`, `DtorThenFree(class)`, `FreeString`, or `None`. A local `T[]`'s scope-exit cleanup is emitted by `hir_passes::drop_insertion`; an owned collection field's cleanup is emitted by the synthesised destructor (`hir_builder::synth_dtor`). The walk reads the element count from the `[ capacity | length ]` header (`length` at `ptr - 8`) and, after the per-slot work, frees the buffer at its base `ptr + ARRAY_CAP_OFFSET` (the header start, not the user pointer). The tier is only known at runtime — an owned `T[]` field/local may hold either a libc or an mmap'd huge buffer — so the free reads the capacity, recomputes the exact allocation byte size (`count * sizeof(T) + header`, the alloc formula), and routes through `__axle_runtime_huge_free(base, n)`, which `munmap`s when `n ≥ HUGE_PAGE_MIN_BYTES` and `libc::free`s otherwise. For the non-`None` shapes codegen lowers a slot-iteration walk before the buffer free :
+For element types that carry ownership (`HeapShared<U>`, a user class with a `drop()`, or an owned collection `string`), the cleanup is a `HirStmtKind::FreeArray { ptr, element_cleanup }`, where `element_cleanup : ArrayElementCleanup` is `RefcountDec(class)`, `DtorThenFree(class)`, `FreeString`, or `None`. A local `T[]`'s scope-exit cleanup is emitted by `hir_passes::drop_insertion`; an owned collection field's cleanup is emitted by the synthesised destructor (`hir_builder::synth_dtor`). The walk reads the element count from the `[ capacity | length ]` header (`length` at `ptr - 8`) and, after the per-slot work, frees the buffer at its base `ptr + ARRAY_CAP_OFFSET` (the header start, not the user pointer). The tier is only known at runtime — an owned `T[]` field/local may hold either a libc or an mmap'd huge buffer — so the free reads the capacity, recomputes the exact allocation byte size (`count * sizeof(T) + header`, the alloc formula), and routes through `__axle_runtime_huge_free(base, n)`, which `munmap`s when `n ≥ HUGE_PAGE_MIN_BYTES` and `libc::free`s otherwise. The capacity slot **is** that base: `limits.rs` pins `ARRAY_HEADER_SIZE == -ARRAY_CAP_OFFSET` with a `const _` assert, so the load reads through `base` under one name rather than re-deriving the same address from the user pointer. For the non-`None` shapes codegen lowers a slot-iteration walk before the buffer free :
 
 ```llvm
 for i in 0..len(arr) {

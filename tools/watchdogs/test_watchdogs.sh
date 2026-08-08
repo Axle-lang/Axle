@@ -88,6 +88,21 @@ expect_gate pass check_no_into_value_panic.sh \
     "${FIXTURES}/no_into_value_panic/good" \
     "the fallible expect_int / expect_int_type family is accepted"
 
+# check_hash_seed_before_use — both ways the seed store goes missing without a
+# single line of the codegen prologue changing: the flag written at a lowering
+# site (blind to the container templates, which is how the seed stayed zero for
+# every HashMap), and the analysis left out of the schedule (never runs, flag
+# keeps its unset default). The whole-program writer must be accepted.
+expect_gate fail check_hash_seed_before_use.sh \
+    "${FIXTURES}/hash_seed_before_use/bad_lowering_writer" \
+    "uses_hash_key flipped from an AST-lowering site is rejected"
+expect_gate fail check_hash_seed_before_use.sh \
+    "${FIXTURES}/hash_seed_before_use/bad_unscheduled" \
+    "the hash_key_usage analysis missing from the schedule is rejected"
+expect_gate pass check_hash_seed_before_use.sh \
+    "${FIXTURES}/hash_seed_before_use/good_analysis_writer" \
+    "the whole-program hir_analyses writer is accepted"
+
 echo
 echo "== watchdog self-test: ${pass} passed, ${fail} failed =="
 [[ $fail -eq 0 ]]

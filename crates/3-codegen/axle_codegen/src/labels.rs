@@ -459,8 +459,11 @@ pub const LL_ARR_FILL_NEXT: &str = "arr.fill.next";
 // type carries an ownership header (refcount) or a destructor.
 pub const LL_ARR_FREE_LEN_GEP: &str = "arr.free.len.gep";
 pub const LL_ARR_FREE_LEN: &str = "arr.free.len";
-pub const LL_ARR_FREE_CAP_GEP: &str = "arr.free.cap.gep";
 pub const LL_ARR_FREE_CAP: &str = "arr.free.cap";
+// `mem::malloc_array::emit_buffer_realloc` — a null old buffer must reach
+// `realloc` unoffset, or the header walk-back turns it into a wild pointer.
+pub const LL_REALLOC_OLD_IS_NULL: &str = "realloc.old.is_null";
+pub const LL_REALLOC_OLD_BASE: &str = "realloc.old.base";
 pub const LL_ARR_FREE_I_SLOT: &str = "arr.free.i.slot";
 pub const LL_ARR_FREE_IV: &str = "arr.free.iv";
 pub const LL_ARR_FREE_IN_RANGE: &str = "arr.free.in_range";
@@ -893,6 +896,7 @@ pub const LL_VEC_SELECT: &str = "vec.select";
 pub const LL_VEC_SHUFFLE: &str = "vec.shuffle";
 pub const LL_VEC_EQ: &str = "vec.eq";
 pub const LL_VEC_MOVEMASK: &str = "vec.movemask";
+pub const LL_VEC_EQ_MOVEMASK: &str = "vec.eq.movemask";
 pub const LL_VEC_MOVEMASK_PACKED: &str = "vec.movemask.packed";
 pub const LL_VEC_EXTRACT: &str = "vec.extract";
 pub const LL_VEC_INSERT: &str = "vec.insert";

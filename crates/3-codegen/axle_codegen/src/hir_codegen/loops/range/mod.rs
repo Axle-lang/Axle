@@ -52,6 +52,13 @@ pub(in crate::hir_codegen) struct RangeLoopPlan<'h> {
     /// asserted `>= hi` once in the preheader so their `arr[i]` guards are
     /// elided in the body (`hir_analyses::loop_bounds_hoist`).
     pub(in crate::hir_codegen) bounds_prechecks: &'h [axle_hir::HirBoundsPrecheck],
+    /// `HirLoopMeta::trip_count` — the bound sema proved on this loop's
+    /// iteration count, which the header's back-edge `!prof` weight is a
+    /// function of (`hir_analyses::trip_count`). The literal bounds are
+    /// right here in `iterable`, and codegen still does not read them:
+    /// deriving the count at this site is exactly the drift CONV-001
+    /// forbids.
+    pub(in crate::hir_codegen) trip_count: axle_hir::HirTripCount,
 }
 
 /// Lower `for x of (lo..hi)` when the iterable
@@ -103,6 +110,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         body_has_outer_continue,
         arena_per_iteration,
         bounds_prechecks,
+        trip_count,
     } = *plan;
     let (local_id, range) = unpack_range_pattern(pattern, iterable)?;
     // The induction phi steps by 1 and is compared / incremented as an
@@ -194,6 +202,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
             body_bb,
             exit_bb,
             both_bounds_nonneg,
+            trip_count,
         },
     )?;
 

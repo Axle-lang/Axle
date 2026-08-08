@@ -339,9 +339,17 @@ impl HirType {
     /// `Heap<T>` both peel to `T` — `malloc<T>(count)` produces the
     /// latter, `T[count]` the former, and indexing wants `T` either
     /// way. Peels through `Nullable` wrappers.
+    ///
+    /// A typed raw pointer `ptr<T>` peels to `T`, the same projection
+    /// [`HirType::peel_pointer`] performs for `*p`: `p[i]` is that
+    /// deref at a stride, so the two must agree on the pointee or
+    /// sema types one of the forms as `Unit` and the shape reaches a
+    /// backend that cannot emit it. Opaque `ptr` (`Ptr(None)`) stays
+    /// `None` — a flat element GEP has no stride without a pointee.
     pub fn peel_indexable(&self) -> Option<&HirType> {
         match self {
             HirType::Array { elem, .. } => Some(elem),
+            HirType::Ptr(Some(inner)) => Some(inner),
             HirType::HeapOwned(inner)
             | HirType::HeapShared(inner)
             | HirType::HeapWeak(inner)
@@ -394,7 +402,7 @@ impl HirType {
             | HirType::Vec { .. }
             | HirType::User(_)
             | HirType::Error
-            | HirType::Ptr(_)
+            | HirType::Ptr(None)
             | HirType::TypeParam(_) => None,
         }
     }

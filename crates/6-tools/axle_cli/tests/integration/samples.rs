@@ -66,13 +66,13 @@ fn run_exit_sample(t: &ExitTarget) -> ExitOutcome {
     let compile_ms = started.elapsed().as_millis();
 
     let run_started = std::time::Instant::now();
-    let mut child = match Command::new(&exe)
+    let mut child = match Command::new(exe.path())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
     {
         Ok(c) => c,
-        Err(e) => panic!("failed to spawn {}: {}", exe.display(), e),
+        Err(e) => panic!("failed to spawn {}: {}", exe.path().display(), e),
     };
     let deadline = run_started + RUN_TIMEOUT;
     let mut timed_out = false;
@@ -88,7 +88,7 @@ fn run_exit_sample(t: &ExitTarget) -> ExitOutcome {
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
-            Err(e) => panic!("wait {}: {}", exe.display(), e),
+            Err(e) => panic!("wait {}: {}", exe.path().display(), e),
         }
     }
     let (actual, stdout, stderr) = if timed_out {
@@ -96,7 +96,7 @@ fn run_exit_sample(t: &ExitTarget) -> ExitOutcome {
     } else {
         let out = child
             .wait_with_output()
-            .unwrap_or_else(|e| panic!("wait_with_output {}: {}", exe.display(), e));
+            .unwrap_or_else(|e| panic!("wait_with_output {}: {}", exe.path().display(), e));
         (
             normalize_exit_code(out.status.code()),
             out.stdout,
@@ -104,7 +104,6 @@ fn run_exit_sample(t: &ExitTarget) -> ExitOutcome {
         )
     };
     let run_ms = run_started.elapsed().as_millis();
-    let _ = fs::remove_file(&exe);
 
     if timed_out {
         ExitOutcome::Timeout { compile_ms, run_ms }

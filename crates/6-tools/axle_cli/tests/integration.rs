@@ -6,6 +6,8 @@
 //! - [`support`] — shared path / header helpers, the single-sample
 //!   compile-to-exe, analysis-outcome matching, and the `live_log`
 //!   console stream.
+//! - [`scratch`] — the RAII owner that removes a compiled test exe on
+//!   every exit path, panics included.
 //! - [`parallel`] — the core-count-derived worker pool, the
 //!   process-wide permit ceiling, and `parallel_map`.
 //! - [`samples`] — the dynamic `tests/samples/{compile_pass,compile_fail}`
@@ -30,9 +32,16 @@
 //!   corpus, with planted-violation non-vacuity proofs.
 //! - [`stdlib_meta_roundtrip`] — stable mirror of `fuzz_hir_meta_roundtrip`
 //!   pinning bincode roundtrip stability on the real embedded metadata.
+//! - [`ptr_index_ir`] — `buf[k]` on a `ptr<T>` emits an element GEP off
+//!   the loaded pointer, with no `inttoptr` provenance round trip.
+//! - [`assume_utility_ir`] — an `llvm.assume` reaches only the call whose
+//!   callee tests the parameter, read off the pre-`run_passes` module.
 
 #[path = "integration/support.rs"]
 mod support;
+
+#[path = "integration/scratch.rs"]
+mod scratch;
 
 #[path = "integration/parallel.rs"]
 mod parallel;
@@ -96,3 +105,21 @@ mod hir_well_formed;
 
 #[path = "integration/stdlib_meta_roundtrip.rs"]
 mod stdlib_meta_roundtrip;
+
+#[path = "integration/rmw_single_eval_ir.rs"]
+mod rmw_single_eval_ir;
+
+#[path = "integration/ptr_index_ir.rs"]
+mod ptr_index_ir;
+
+#[path = "integration/assume_utility_ir.rs"]
+mod assume_utility_ir;
+
+#[path = "integration/mul_induction_ir.rs"]
+mod mul_induction_ir;
+
+#[path = "integration/owned_string_elems_ir.rs"]
+mod owned_string_elems_ir;
+
+#[path = "integration/param_retention_ir.rs"]
+mod param_retention_ir;

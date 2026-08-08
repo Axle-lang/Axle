@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 7
+// Indexing a `ptr<T>` — `buf[k]` — is the deref `*(buf + k)` written at
+// a stride, and lowers to one `getelementptr` rather than the
+// `ptrtoint` / `add` / `inttoptr` round trip the offset spelling needs.
+//
+// The two halves deliberately use *different* access paths: the writes
+// go through the index form, the reads through the offset-cast deref
+// that predates it. Reading back with `buf[k]` instead would prove
+// nothing — a `ptr<T>` local keeps the buffer address in its own stack
+// slot, so an access that GEPs the slot rather than the loaded pointer
+// writes and reads the same wrong place and still sums to 7. Crossing
+// the two paths is what makes the wrong base observable: the deref
+// reads the heap buffer the writes were supposed to reach.
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+fn main() : i32 {
+    let raw : ptr = libc_malloc(4);
+    let sum : i32 = 0;
+    unsafe {
+        let buf : ptr<i8> = raw as ptr<i8>;
+        buf[0] = 1 as i8;
+        buf[1] = 2 as i8;
+        buf[2] = 4 as i8;
+
+        let base : i64 = raw as i64;
+        let q0 : ptr<i8> = base as ptr<i8>;
+        let q1 : ptr<i8> = (base + 1) as ptr<i8>;
+        let q2 : ptr<i8> = (base + 2) as ptr<i8>;
+        sum = (*q0) as i32 + (*q1) as i32 + (*q2) as i32;
+    }
+    libc_free(raw);
+    return sum;
+}

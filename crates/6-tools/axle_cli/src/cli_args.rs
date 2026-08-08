@@ -21,8 +21,11 @@ pub(crate) struct Cli {
 pub(crate) enum CliEmitKind {
     /// Native executable (default).
     Binary,
-    /// Textual LLVM IR (`.ll`).
+    /// Textual LLVM IR (`.ll`), after the LLVM pass pipeline.
     Llvm,
+    /// Textual LLVM IR exactly as codegen emits it, before any LLVM pass —
+    /// what Axle hands the optimiser, rather than what the optimiser made of it.
+    LlvmRaw,
     /// LLVM bitcode (`.bc`).
     Bitcode,
     /// Native assembly text (`.s`).
@@ -40,6 +43,7 @@ impl From<CliEmitKind> for EmitKind {
         match value {
             CliEmitKind::Binary => EmitKind::Binary,
             CliEmitKind::Llvm => EmitKind::Llvm,
+            CliEmitKind::LlvmRaw => EmitKind::LlvmRaw,
             CliEmitKind::Bitcode => EmitKind::Bitcode,
             CliEmitKind::Asm => EmitKind::Asm,
             CliEmitKind::Object => EmitKind::Object,

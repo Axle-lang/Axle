@@ -11,12 +11,31 @@
 //! `NullCheck` encodes "branch tested as `p != null`, true path is
 //! hot". Sites whose physical branch is built on `is_null` (true =
 //! null = cold) attach via [`attach_flipped`].
+//!
+//! Two profiles carry a sema-stamped payload rather than a fixed pair:
+//! `UserColdArm` is selected by `HirProgram::cold_if_arms`, and
+//! `LoopContinuation` is *parameterised* by `HirLoopMeta::trip_count`.
+//! Codegen bounds no loop of its own (CONV-001) — it reads the bound and
+//! turns it into a ratio.
 
 use crate::error::CodegenError;
 use axle_codegen_kernel::{branch_weights_node, kind_id, set_metadata};
 use axle_common::abi::llvm_md;
+use axle_hir::HirTripCount;
 use inkwell::context::Context;
 use inkwell::values::InstructionValue;
+
+/// Back-edge weight for a loop whose iteration count sema could not
+/// bound. It is a **heuristic default, not a claim**: nothing here has
+/// established that the continue path dominates the exit, only that
+/// weighting the back-edge hot is the better guess for an unclassified
+/// loop. A proven-short loop never reaches it — it is weighted by its
+/// own bound (see `loop_backedge_weight`).
+///
+/// Codegen-local, so it is not an `axle_common::limits` entry (CONV-007
+/// covers thresholds sema and codegen must *share*; sema never reads
+/// this one — it stamps the count, not the weight).
+const UNKNOWN_LOOP_BACKEDGE_WEIGHT: u32 = 1024;
 
 /// Per-profile branch weight pair. `(true_taken, false_taken)`
 /// matches the operand order of `build_conditional_branch`.
@@ -29,9 +48,15 @@ pub enum BranchProfile {
     /// `malloc_array` count > 0 — all rare in well-typed code.
     /// (1 / 1000).
     RuntimeErrorGuard,
-    /// `while` / `for` back-edge — the continue path dominates the
-    /// exit on any non-trivial loop body. (1024 / 1).
-    LoopContinuation,
+    /// `while` / `do-while` / `for` back-edge, weighted by what sema
+    /// proved about the loop's iteration count
+    /// (`hir_analyses::trip_count`, stamped on
+    /// `HirLoopMeta::trip_count`). A bounded loop is weighted
+    /// `(bound / 1)` — for a literal-bounded range that ratio is the
+    /// exact profile, since a loop of `n` iterations visits its header
+    /// `n + 1` times and leaves on the last. An unbounded one falls back
+    /// to `UNKNOWN_LOOP_BACKEDGE_WEIGHT`. See `loop_backedge_weight`.
+    LoopContinuation(HirTripCount),
     /// `if (p != null) { … }` after a successful narrowing — the
     /// non-null branch is the common case in idiomatic code.
     /// (256 / 1).
@@ -55,19 +80,50 @@ pub enum BranchProfile {
 }
 
 impl BranchProfile {
-    /// `(taken_when_true, taken_when_false)` weights. The numeric
+    /// `(taken_when_true, taken_when_false)` weights. The tabulated
     /// values are picked to be one-shot informative for the LLVM
     /// branch-prob analysis: ratios well above 1000:1 saturate the
     /// "always cold" classification, which is what we want for
     /// exception/error paths.
+    ///
+    /// `LoopContinuation` is the one profile whose weight is computed
+    /// rather than tabulated — it is a function of the trip-count bound
+    /// sema stamped on the loop (see `loop_backedge_weight`).
     pub const fn weights(self) -> (u32, u32) {
         match self {
             BranchProfile::ExceptionUnwind => (1, 2000),
             BranchProfile::RuntimeErrorGuard => (1, 1000),
-            BranchProfile::LoopContinuation => (1024, 1),
+            BranchProfile::LoopContinuation(trip) => (loop_backedge_weight(trip), 1),
             BranchProfile::NullCheck => (256, 1),
             BranchProfile::UserColdArm => (1, 1000),
             BranchProfile::ArenaChunkExhausted => (1, 1000),
+        }
+    }
+}
+
+/// How hot a loop's back-edge is, against a not-taken weight of 1.
+///
+/// A loop that runs `n` times visits its header `n + 1` times and takes
+/// the exit edge on the last, so `(n, 1)` is that loop's profile. Sema
+/// proves an *upper* bound on `n`, which makes `(n, 1)` an upper bound
+/// on how hot the back-edge can be — the strongest statement the stamp
+/// supports, and never more than it supports.
+///
+/// A bound at or above `UNKNOWN_LOOP_BACKEDGE_WEIGHT` saturates there,
+/// so a proven-long loop is never weighted *hotter* than an unclassified
+/// one. That keeps the whole mechanism a one-directional refinement:
+/// every loop is weighted either exactly as it was before the stamp
+/// existed, or strictly less hot because a bound was proven.
+const fn loop_backedge_weight(trip: HirTripCount) -> u32 {
+    match trip {
+        HirTripCount::Unknown => UNKNOWN_LOOP_BACKEDGE_WEIGHT,
+        HirTripCount::AtMost(n) => {
+            let n = n.get();
+            if n < UNKNOWN_LOOP_BACKEDGE_WEIGHT {
+                n
+            } else {
+                UNKNOWN_LOOP_BACKEDGE_WEIGHT
+            }
         }
     }
 }
@@ -120,10 +176,67 @@ fn stamp<'ctx>(
 mod tests {
     use super::*;
 
+    use std::num::NonZeroU32;
+
+    fn at_most(n: u32) -> HirTripCount {
+        HirTripCount::AtMost(NonZeroU32::new(n).expect("test bounds are non-zero"))
+    }
+
     #[test]
     fn weights_are_directional() {
         assert_eq!(BranchProfile::ExceptionUnwind.weights(), (1, 2000));
-        assert!(BranchProfile::LoopContinuation.weights().0 > 1);
+        assert!(
+            BranchProfile::LoopContinuation(HirTripCount::Unknown)
+                .weights()
+                .0
+                > 1
+        );
+    }
+
+    /// An unclassified loop must come out byte-for-byte as it did before
+    /// the trip-count stamp existed. This is the whole no-regression
+    /// claim of the refinement: if this moves, every unproven loop in the
+    /// program moved with it.
+    #[test]
+    fn test_loop_continuation_unknown_trip_keeps_the_untightened_weight() {
+        assert_eq!(
+            BranchProfile::LoopContinuation(HirTripCount::Unknown).weights(),
+            (UNKNOWN_LOOP_BACKEDGE_WEIGHT, 1)
+        );
+    }
+
+    /// `for i of 0..4`: four body visits, one exit. `(4, 1)` is not an
+    /// approximation of that profile, it is that profile.
+    #[test]
+    fn test_loop_continuation_small_trip_is_weighted_by_its_bound() {
+        assert_eq!(
+            BranchProfile::LoopContinuation(at_most(4)).weights(),
+            (4, 1)
+        );
+        assert_eq!(
+            BranchProfile::LoopContinuation(at_most(1)).weights(),
+            (1, 1)
+        );
+    }
+
+    /// The negative case: a bound at or past the default saturates
+    /// instead of climbing past it, so proving a loop *long* can never
+    /// make it hotter than leaving it unproven would have.
+    #[test]
+    fn test_loop_continuation_large_trip_saturates_at_the_default() {
+        assert_eq!(
+            BranchProfile::LoopContinuation(at_most(UNKNOWN_LOOP_BACKEDGE_WEIGHT)).weights(),
+            (UNKNOWN_LOOP_BACKEDGE_WEIGHT, 1)
+        );
+        assert_eq!(
+            BranchProfile::LoopContinuation(at_most(u32::MAX)).weights(),
+            (UNKNOWN_LOOP_BACKEDGE_WEIGHT, 1)
+        );
+        assert_eq!(
+            BranchProfile::LoopContinuation(at_most(UNKNOWN_LOOP_BACKEDGE_WEIGHT - 1)).weights(),
+            (UNKNOWN_LOOP_BACKEDGE_WEIGHT - 1, 1),
+            "a bound just under the default is still carried exactly"
+        );
     }
 
     #[test]
@@ -137,7 +250,7 @@ mod tests {
 
     #[test]
     fn hot_paths_skewed_toward_taken() {
-        let (taken, not_taken) = BranchProfile::LoopContinuation.weights();
+        let (taken, not_taken) = BranchProfile::LoopContinuation(HirTripCount::Unknown).weights();
         assert!(taken > not_taken * 100, "loop back-edge must be hot");
 
         let (taken, not_taken) = BranchProfile::NullCheck.weights();

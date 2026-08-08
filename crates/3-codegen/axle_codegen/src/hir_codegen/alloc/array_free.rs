@@ -38,7 +38,7 @@ use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::fn_name;
-use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
+use axle_common::limits::{ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
 use axle_hir::{ArrayElementCleanup, HirExpr, HirType};
 use inkwell::values::PointerValue;
 use inkwell::IntPredicate;
@@ -133,7 +133,7 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
     // capacity header and routes through the tier-dispatching
     // `huge_free(base, n)` (munmap when huge, libc otherwise).
     let base = crate::hir_codegen::mem::dynamic_array_alloc_base(cg, arr_ptr)?;
-    free_dynamic_array_buffer(cg, arr_ty, arr_ptr, base)?;
+    free_dynamic_array_buffer(cg, arr_ty, base)?;
     if !cg.current_block_is_terminated() {
         cg.ir().br(done_bb)?;
     }
@@ -156,7 +156,6 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
 fn free_dynamic_array_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     arr_ty: &HirType,
-    arr_ptr: PointerValue<'ctx>,
     base: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
     let elem_ty = match arr_ty {
@@ -166,15 +165,15 @@ fn free_dynamic_array_buffer<'ctx, 'hir>(
     let Some(elem_ty) = elem_ty else {
         return emit_buffer_free(cg, base, None);
     };
-    let cap_ptr = crate::hir_codegen::mem::header_slot(
-        cg,
-        arr_ptr,
-        ARRAY_CAP_OFFSET,
-        labels::LL_ARR_FREE_CAP_GEP,
-    )?;
+    // The capacity slot *is* the allocation base: `base` is `arr_ptr` less
+    // `ARRAY_HEADER_SIZE`, and `limits.rs` pins
+    // `ARRAY_HEADER_SIZE == -ARRAY_CAP_OFFSET` with a `const _` assert. Reading
+    // it through `base` rather than re-deriving `arr_ptr + ARRAY_CAP_OFFSET`
+    // keeps one address under one name — the two GEPs were byte-identical and
+    // differed only in their label.
     let cap = expect_int(
         cg.ir()
-            .load(cg.context.i64_type(), cap_ptr, labels::LL_ARR_FREE_CAP)?,
+            .load(cg.context.i64_type(), base, labels::LL_ARR_FREE_CAP)?,
         "dynamic-array capacity header is i64",
     )?;
     let n = crate::hir_codegen::mem::array_total_bytes(cg, cap, elem_ty, ARRAY_HEADER_SIZE)?;

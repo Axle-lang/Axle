@@ -18,9 +18,9 @@
  */
 
 use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
-use std::core::bytes::{putByte, putStr};
+use std::core::bytes::{putByte, putStr, bytePtrFromAddr};
 use std::core::ascii::{hexLower, isHexDigit};
-use std::text::{bytesToString, stringFromBytes, bufferAddr};
+use std::text::{bytesToString, stringFromBytes, bufferPtr};
 
 // ─── ASCII byte constants ──────────────────────────────────────
 //
@@ -300,8 +300,8 @@ fn jsonValidate(text : string) : bool {
  * @param offset   write position within the buffer to start at
  * @param src      source string whose bytes to JSON-escape
  */
-fn __escapeInto(buffer : i64, offset : i64, src : string) : i64 {
-    let srcLen : i64 = strByteLen(src);
+fn __escapeInto(buffer : ptr<i8>, offset : i64, src : string) : i64 {
+    let srcLen : i64 = __string_byte_len(src);
     let outLen : i64 = offset;
 
     for (pos of (0 as i64)..srcLen) {
@@ -345,12 +345,12 @@ fn __escapeInto(buffer : i64, offset : i64, src : string) : i64 {
  * @param s   string to JSON-escape (no surrounding quotes added)
  */
 fn jsonEscapeString(s : string) : string {
-    let srcLen : i64 = strByteLen(s);
+    let srcLen : i64 = __string_byte_len(s);
     if (srcLen == 0) { return ""; }
 
     // Worst case is a control byte → `\u00XX` (6 bytes).
     let bufferStore : i8[] = malloc<i8>(srcLen * 6);
-    let buffer : i64 = bufferAddr(bufferStore);
+    let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     let outLen : i64 = __escapeInto(buffer, 0, s);
     return bytesToString(bufferStore, outLen);
@@ -362,11 +362,11 @@ fn jsonEscapeString(s : string) : string {
  * @param s   string to escape and wrap in JSON double quotes
  */
 fn jsonQuoteString(s : string) : string {
-    let srcLen : i64 = strByteLen(s);
+    let srcLen : i64 = __string_byte_len(s);
 
     // Two quote bytes plus the worst-case 6× escape expansion.
     let bufferStore : i8[] = malloc<i8>(srcLen * 6 + 2);
-    let buffer : i64 = bufferAddr(bufferStore);
+    let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     let outLen : i64 = 0;
     bufferStore[outLen] = QUOTE_CHAR as i8; // opening "
@@ -395,7 +395,7 @@ fn jsonI64ToString(v : i64) : string {
     // 24-byte stack scratch (held as i32 cells — `i8[N]` miscompiles —
     // byte-addressed through `putByte`); fits any i64 decimal + sign.
     let scratch : i32[6] = i32[6];
-    let buffer : i64 = (&scratch) as i64;
+    let buffer : ptr<i8> = bytePtrFromAddr((&scratch) as i64);
 
     // Emit digits least-significant-first.
     let pos : i64 = 0;
@@ -417,11 +417,9 @@ fn jsonI64ToString(v : i64) : string {
     let hi : i64 = pos - 1;
     while (lo < hi) {
         unsafe {
-            let pl : ptr<i8> = (buffer + lo) as ptr<i8>;
-            let ph : ptr<i8> = (buffer + hi) as ptr<i8>;
-            let tmp : i8 = *pl;
-            *pl = *ph;
-            *ph = tmp;
+            let tmp : i8 = buffer[lo];
+            buffer[lo] = buffer[hi];
+            buffer[hi] = tmp;
         }
         lo = lo + 1;
         hi = hi - 1;

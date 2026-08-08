@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0707
+// Indexing a raw `ptr<T>` is unchecked pointer arithmetic — the read
+// side is gated exactly as the write side (`buf[i] = v`) and the deref
+// (`*p`) are. The gate has to live here, in lowering: an `unsafe` block
+// lowers to a plain block and the marker is gone before codegen, so
+// nothing downstream can re-check it.
+fn readByte(buf : ptr<i8>) : i32 {
+    return (buf[1]) as i32;
+}
+
+fn main() : i32 {
+    return 0;
+}

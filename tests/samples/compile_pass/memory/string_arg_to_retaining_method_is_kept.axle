@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// The control half of `string_arg_to_non_retaining_method_is_freed.axle`:
+// the same shape where the method **stores** its `string` argument into a
+// field. The object owns it from then on, so the caller must *not* release
+// it — and this is the direction that costs more than a leak, because a
+// caller-side free here dangles the field.
+//
+// The proof that clears the sibling sample has to answer "no" here, and the
+// two programs differ by exactly one statement: `self.n = self.n + s.length`
+// against `self.s = v`. `param_retention_ir.rs` reads which release the
+// caller got; this half reads the field back after the loop, so a release
+// the proof wrongly cleared shows up as a wrong length rather than as a
+// number nobody checks.
+class Keeper {
+    pub s : string;
+    pub seen : i64;
+
+    fn new(mut self) {
+        self.s = "";
+        self.seen = 0;
+    }
+
+    fn keep(mut self, v : string) : void {
+        self.s = v;
+        self.seen = self.seen + 1;
+    }
+}
+
+fn main() : i32 {
+    let k : Keeper = new Keeper();
+
+    // Each iteration hands over a fresh 4-byte string ("1000".."1004") and
+    // the field keeps the last one. The displaced values are released by the
+    // field reclaim, not by the caller.
+    let i : i64 = 0;
+    while (i < 5) {
+        let v : string = I64::toString(i + 1000);
+        k.keep(v);
+        i = i + 1;
+    }
+
+    if (k.seen != 5) { return 1; }
+    // The surviving field must still be readable: 4 bytes, and its last
+    // byte is '4' (the fifth string, "1004"). A caller-side release would
+    // have freed this payload before the read.
+    if (k.s.length != 4) { return 2; }
+    if (k.s.byteAt(3) != 52) { return 3; }
+    return 0;
+}

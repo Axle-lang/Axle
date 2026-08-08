@@ -53,12 +53,31 @@ The header's **high bit** (`STRING_STATIC_LEN_TAG` = `1 << 63`) is an
 owned-vs-static discriminator. A **literal** global carries it set; a
 **heap** buffer from `alloc_string` leaves it clear. `axle_string_free`
 reads it and no-ops on a static buffer (`libc::free` on read-only data is
-UB); the length readers (`AxleString::len`, `axle_string_byte_len`) mask
-it off. This is what lets ownership analysis emit a free on **any**
-`string` value uniformly — a value read back from a field / array /
-parameter has lost its static-vs-owned origin, which no compile-time
-analysis recovers, so the distinction lives in the representation. Real
-byte lengths are `< 2^63`, so the bit is always free.
+UB); every length reader masks it off. This is what lets ownership
+analysis emit a free on **any** `string` value uniformly — a value read
+back from a field / array / parameter has lost its static-vs-owned
+origin, which no compile-time analysis recovers, so the distinction lives
+in the representation. Real byte lengths are `< 2^63`, so the bit is
+always free.
+
+Two readers implement the load-bearing `load i64 + and !STRING_STATIC_LEN_TAG`
+sequence: the runtime leaf `AxleString::len` / `axle_string_byte_len`
+(`axle_runtime::ffi::marshal::string_len`, folded `available_externally`
+so it inlines at `-O ≥ 1`, see `hir_codegen::optimization::attrs`) for
+general FFI-facing code, and the codegen builtin
+`hir_codegen::builtins::strings::lower_string_byte_len` (`__string_byte_len`
+in Axle source) for the handful of `std/text` pure-byte hot paths —
+`hashStringSeeded` (`std/text/hashing`) and the `HashMap<string, V>`
+compare side `__stringEquals` / `__stringEqualsIgnoreCase` /
+`__stringCompare` / `__stringHashCode` (`std/text/text`) — that would
+otherwise cross the FFI boundary on every `HashMap` probe. The builtin
+skips `axle_string_byte_len`'s null guard, which is sound only because
+every one of those call sites is typed as a non-nullable `string`
+operand (`cmp_strings` in `hir_codegen::ops::cmp::strings` proves it for
+`==`); both readers must mask with the exact same constant, since routing
+a key's length through the builtin on the hash path and the runtime leaf
+on the equality path (or vice-versa) reintroduces the redundant read this
+uniformity exists to remove — see `.claude/docs/stdlib/text.md`.
 
 The value is a single pointer — never a `{ ptr, len }` struct — so the
 Windows x64 by-value-aggregate ABI is never triggered (that ABI is why a

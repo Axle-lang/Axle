@@ -4,7 +4,10 @@
 //! ([`cached_heap_pointer_payload`]) so repeated indexes into the same
 //! array within a block reuse a single loaded pointer.
 //!
-//! [`HirType::is_pointer_like`] gates the cached-load shortcut.
+//! [`HirType::slot_holds_buffer_pointer`] gates the cached-load
+//! shortcut: it names the types whose binding slot holds the buffer's
+//! *address* rather than the buffer, which is the only question the
+//! GEP base depends on.
 
 use super::{cached_struct_field_gep, compute_index_gep};
 use crate::error::{internal_err, msg, CodegenError};
@@ -175,14 +178,17 @@ fn cached_heap_pointer_payload<'ctx, 'hir>(
     slot_ptr: PointerValue<'ctx>,
     cache_key: HeapPtrSlot,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    // Dynamic-sized arrays (`T[]`) lower to an opaque pointer at the
-    // LLVM level — the local / param alloca holds the heap-buffer
-    // address, not the inline buffer. Treat them the same as the
-    // pointer-like wrappers: load the slot once, GEP through the
-    // loaded buffer. Without this, `local[i]` GEPs into the alloca's
-    // pointer-storage slot instead of the heap buffer, corrupting
-    // memory the moment a write hits an "index ≥ 1" cell.
-    if !receiver_ty.is_pointer_like() && !receiver_ty.is_dynamic_array() {
+    // Dynamic-sized arrays (`T[]`) and typed raw pointers (`ptr<T>`)
+    // lower to an opaque pointer at the LLVM level — the local / param
+    // alloca holds the buffer address, not the inline buffer. Treat
+    // them the same as the pointer-like wrappers: load the slot once,
+    // GEP through the loaded buffer. Without this, `local[i]` GEPs into
+    // the alloca's pointer-storage slot instead of the heap buffer,
+    // corrupting memory the moment a write hits an "index ≥ 1" cell.
+    // Which types those are is `HirType::slot_holds_buffer_pointer`'s
+    // answer, so this site and the load-cache seeding in
+    // `stmt::var_decl` cannot drift apart.
+    if !receiver_ty.slot_holds_buffer_pointer() {
         // Inline arrays / scalars: no load to elide, no cache entry
         // to maintain. Skip the cache machinery.
         return Ok(slot_ptr);
