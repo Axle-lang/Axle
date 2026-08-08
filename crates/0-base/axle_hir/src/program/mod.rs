@@ -23,6 +23,8 @@ mod function;
 mod hierarchy;
 #[cfg(debug_assertions)]
 mod invariants;
+mod node_id_alloc;
+mod node_id_uniqueness;
 mod queries;
 mod type_def;
 
@@ -37,7 +39,9 @@ pub use dispatch_tables::{ImplSelfMethod, TraitBoxRow, TraitDefaultImpl, WhenMet
 pub use function::{
     FpMode, HirFunction, HirFunctionKind, HirLambda, InlineHint, IntrinsicLowering,
 };
-pub use queries::{class_implements, collect_trait_closure, trait_chain_reaches, NodeIdAllocator};
+pub use node_id_alloc::NodeIdAllocator;
+pub use node_id_uniqueness::duplicate_node_ids;
+pub use queries::{class_implements, collect_trait_closure, trait_chain_reaches};
 pub use type_def::{
     HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
 };
@@ -134,12 +138,19 @@ pub struct HirProgram {
     /// raw id, so a `catch` matches across the crate boundary. Populated by
     /// `axle_sema::stdlib_class::synthesize`.
     pub stdlib_exception_classes: std::collections::HashSet<TypeId>,
-    /// Next available `HirNodeId` value. Sema's `LowerCtx` mints ids
-    /// during AST→HIR conversion; this field is the high-water mark
-    /// after lowering finishes, available to Phase 2 passes that
-    /// need to mint additional nodes (e.g. `inline_trivial` cloning
-    /// trivial-fn bodies into call sites — see `alloc_node_id`).
-    pub next_node_id: u32,
+    /// High-water mark of the program-wide [`HirNodeId`] space. Sema's
+    /// `LowerCtx` mints ids during AST→HIR conversion and publishes its mark
+    /// here; Phase 2 passes that introduce nodes afterwards (`inline_trivial`
+    /// cloning a trivial-fn body into a call site) mint on top of it through
+    /// [`Self::alloc_node_id`] / [`Self::take_node_id_allocator`].
+    ///
+    /// Private, and moved only by that minting API: node-id uniqueness is
+    /// what the ten `HirNodeId`-keyed tables above rest on, so a hand-written
+    /// rewind of the counter would re-issue an id already carried by a live
+    /// node and silently merge two nodes' stamped facts. Read it with
+    /// [`Self::node_id_watermark`], publish a producer's own mark with
+    /// [`Self::set_node_id_watermark`].
+    node_ids: node_id_alloc::NodeIdWatermark,
     /// Functions whose body **may** propagate an exception to the
     /// caller — either through a direct `throw` statement, a `throws T`
     /// declaration, or a transitive call to another function in this
@@ -738,9 +749,11 @@ impl HirProgram {
     }
 
     // Read-side accessors (function, type_def, lambda, string,
-    // may_throw_for, alloc_node_id, class_base, method_fn_id) live
-    // in [`queries`]. Debug-only invariants (assert_well_formed,
-    // validate_references) live in [`invariants`].
+    // may_throw_for, class_base, method_fn_id) live in [`queries`];
+    // node-id minting in [`node_id_alloc`], the uniqueness audit over
+    // the ids it hands out in [`node_id_uniqueness`]. Debug-only
+    // invariants (assert_well_formed, validate_references) live in
+    // [`invariants`].
 }
 
 #[cfg(test)]

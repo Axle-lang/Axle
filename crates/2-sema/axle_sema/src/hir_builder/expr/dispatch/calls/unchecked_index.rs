@@ -42,6 +42,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
+use axle_hir::build::NodeBuilder;
 use axle_hir::{
     BoundsCheckPolicy, HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirType,
     IndexSignedness,
@@ -142,7 +143,7 @@ fn lower_unchecked_set(
     {
         ctx.err_argument_mismatch(&value.ty, &elem, value.span);
     } else {
-        wrap_implicit_widening(&mut value, &elem);
+        wrap_implicit_widening(ctx.node_ids(), &mut value, &elem);
     }
     let target = HirLValue::Index {
         receiver: Box::new(receiver),

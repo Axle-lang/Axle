@@ -175,10 +175,19 @@ impl MethodId {
     }
 }
 
-/// Stable identifier for a HIR expression or statement node. Separate
-/// from `NodeId` (which is assigned by the parser on the AST) so that
-/// HIR nodes synthesised by sema (constructors, desugared string
-/// interpolation, …) have their own id space.
+/// Stable identifier for a HIR expression node. Separate from `NodeId`
+/// (which is assigned by the parser on the AST) so that HIR nodes
+/// synthesised by sema (constructors, desugared string interpolation, …)
+/// have their own id space.
+///
+/// **Uniqueness is a contract, not a convenience.** Ten
+/// `HashMap<HirNodeId, _>` / `HashSet<HirNodeId>` tables on
+/// [`crate::HirProgram`] key a proven fact by node identity — a discharged
+/// bounds guard, a suppressed assume, an inlined ctor site, a call's unwind
+/// cleanups. Two live nodes sharing one id make every one of those tables
+/// answer one node's question with the other's fact. `duplicate_node_ids`
+/// ([`crate::duplicate_node_ids`]) is the interrogation that proves the
+/// contract holds on a given program.
 #[derive(
     Debug,
     Default,
@@ -195,6 +204,23 @@ impl MethodId {
 pub struct HirNodeId(pub u32);
 
 impl HirNodeId {
+    /// The id of a node built **outside** lowering — a hand-assembled test
+    /// tree, a transient placeholder swapped in behind a `mem::replace`.
+    ///
+    /// Reserved: no minter ever hands it out ([`Self::FIRST`] is the lowest
+    /// value a program's allocator issues), so it collides with no lowered
+    /// node. It is correspondingly **never a table key**: a synthetic node
+    /// carries no stamped fact, and entering it into an id-keyed table would
+    /// hand that fact to every other synthetic node at once. Equal to
+    /// `HirNodeId::default()`, so a defaulted field lands here rather than on
+    /// a live node.
+    pub const SYNTHETIC: HirNodeId = HirNodeId(0);
+
+    /// The lowest id a node-id minter hands out. Every allocator seeded for a
+    /// program starts here, which is what keeps [`Self::SYNTHETIC`] outside
+    /// the minted space.
+    pub const FIRST: HirNodeId = HirNodeId(1);
+
     pub const fn new(id: u32) -> Self {
         Self(id)
     }
@@ -361,6 +387,16 @@ mod tests {
         assert!(a < b);
         let a2 = a;
         assert_eq!(a, a2);
+    }
+
+    /// The reserved sentinel sits strictly below the first mintable id, and
+    /// a defaulted `HirNodeId` lands on it — the two properties that keep a
+    /// hand-built node from colliding with a lowered one.
+    #[test]
+    fn test_hir_node_id_synthetic_is_below_first_and_is_the_default() {
+        assert_eq!(HirNodeId::SYNTHETIC, HirNodeId::default());
+        assert!(HirNodeId::SYNTHETIC < HirNodeId::FIRST);
+        assert_eq!(HirNodeId::FIRST, HirNodeId::new(1));
     }
 
     #[test]

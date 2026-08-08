@@ -24,18 +24,22 @@
 
 use crate::hir_builder::expr::dispatch::calls::wrap_implicit_widening;
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{HirBlock, HirProgram, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirBlock, HirProgram, HirStmt, HirStmtKind, HirType, NodeIdAllocator};
 
 /// Insert implicit-widening casts on every return path whose value type
 /// differs from the declared return type.
 pub fn run(program: &mut HirProgram) {
+    // Each inserted `Cast` wraps the return value as its child, so both need
+    // their own id; the detached allocator is the mint path available while
+    // `program.functions` is borrowed.
+    let mut ids = program.take_node_id_allocator();
     for f in &mut program.functions {
         // Native FFI shims have no body to rewrite.
         if f.is_native {
             continue;
         }
         let return_ty = f.return_type.clone();
-        widen_returns(&mut f.body, &return_ty);
+        widen_returns(&mut ids, &mut f.body, &return_ty);
     }
     // Lambdas live in their own table (`program.lambdas`) and carry the same
     // declared-return-vs-body-value numeric mismatch. Without this, codegen
@@ -44,33 +48,35 @@ pub fn run(program: &mut HirProgram) {
     // `slot_class`, `prim_bound_dispatch`, …) walk `program.lambdas` too.
     for l in &mut program.lambdas {
         let return_ty = l.return_type.clone();
-        widen_returns(&mut l.body, &return_ty);
+        widen_returns(&mut ids, &mut l.body, &return_ty);
     }
+    program.restore_node_id_allocator(ids);
 }
 
 /// Insert implicit-widening casts on every return path of one body — an
 /// explicit `Return(Some(e))` and a tail-expression `result` — whose value
 /// type differs from `return_ty`. A `Unit` return can't widen, so it is a
 /// no-op.
-fn widen_returns(body: &mut HirBlock, return_ty: &HirType) {
+fn widen_returns(ids: &mut NodeIdAllocator, body: &mut HirBlock, return_ty: &HirType) {
     if matches!(return_ty, HirType::Unit) {
         return;
     }
-    let mut walker = ReturnWidener { return_ty };
+    let mut walker = ReturnWidener { ids, return_ty };
     walker.visit_block(body);
     if let Some(tail) = body.result.as_mut() {
-        wrap_implicit_widening(tail, return_ty);
+        wrap_implicit_widening(ids, tail, return_ty);
     }
 }
 
 struct ReturnWidener<'a> {
+    ids: &'a mut NodeIdAllocator,
     return_ty: &'a HirType,
 }
 
 impl<'a> HirVisitMut for ReturnWidener<'a> {
     fn visit_stmt(&mut self, stmt: &mut HirStmt) {
         if let HirStmtKind::Return(Some(e)) = &mut stmt.kind {
-            wrap_implicit_widening(e, self.return_ty);
+            wrap_implicit_widening(self.ids, e, self.return_ty);
         }
         walk_hir_stmt_mut(self, stmt);
     }

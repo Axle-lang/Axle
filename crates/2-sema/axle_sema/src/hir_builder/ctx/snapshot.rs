@@ -66,7 +66,7 @@ impl LowerCtx {
         let mut ids = NodeIdAllocator::new(self.next_hir_node_id());
         let out = f(&mut ids);
         let next = ids.high_water();
-        self.program.next_node_id = next;
+        self.program.set_node_id_watermark(next);
         self.set_next_hir_node_id(next);
         out
     }

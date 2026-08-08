@@ -5,7 +5,8 @@ use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
-use axle_hir::{CastKind, FunctionId, HirCastExpr, HirExpr, HirExprKind, HirType};
+use axle_hir::build::NodeBuilder;
+use axle_hir::{CastKind, FunctionId, HirCastExpr, HirExpr, HirExprKind, HirType, NodeIdAllocator};
 
 /// Fixed signature table for non-variadic builtins. Variadic ones
 /// (`print`, `println`) are accepted with any arg count/type here.
@@ -134,8 +135,8 @@ pub(crate) fn coerce_call_args(ctx: &mut LowerCtx, params: &[HirType], args: &mu
             ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
             continue;
         }
-        wrap_implicit_widening(arg, pty);
-        wrap_nullable_param(arg, pty);
+        wrap_implicit_widening(ctx.node_ids(), arg, pty);
+        wrap_nullable_param(ctx.node_ids(), arg, pty);
     }
 }
 
@@ -170,13 +171,16 @@ pub(super) fn check_indirect_signature(
 /// nullable type (codegen reads that as an identity). Sema's
 /// assignability has already confirmed the payload matches the inner
 /// type exactly, so the wrap never hides a width mismatch.
-pub(crate) fn wrap_nullable_param(arg: &mut HirExpr, pty: &HirType) {
+pub(crate) fn wrap_nullable_param(ids: &mut NodeIdAllocator, arg: &mut HirExpr, pty: &HirType) {
     if !matches!(pty, HirType::Nullable(_)) || arg.ty == *pty {
         return;
     }
     let placeholder = HirExpr::error(arg.id, arg.span, arg.ty.clone());
     let inner = std::mem::replace(arg, placeholder);
-    let (id, span) = (inner.id, inner.span);
+    // The operand keeps its own id and becomes this node's child, so the
+    // wrapper takes a fresh one: two live nodes sharing one identity would
+    // serve each other's facts to every id-keyed table and per-node cache.
+    let (id, span) = (ids.fresh(), inner.span);
     *arg = HirExpr {
         id,
         span,
@@ -201,7 +205,7 @@ pub(crate) fn wrap_nullable_param(arg: &mut HirExpr, pty: &HirType) {
 /// widening pass (`hir_checks::return_widening`) can share the same
 /// rewriter — without it, codegen would need redundant width
 /// backstops at each of those boundaries.
-pub(crate) fn wrap_implicit_widening(arg: &mut HirExpr, pty: &HirType) {
+pub(crate) fn wrap_implicit_widening(ids: &mut NodeIdAllocator, arg: &mut HirExpr, pty: &HirType) {
     use HirType::*;
     if arg.ty == *pty {
         return;
@@ -230,7 +234,9 @@ pub(crate) fn wrap_implicit_widening(arg: &mut HirExpr, pty: &HirType) {
     let placeholder = HirExpr::error(arg.id, arg.span, arg.ty.clone());
     let inner = std::mem::replace(arg, placeholder);
     let span = inner.span;
-    let id = inner.id;
+    // Fresh id for the wrapper, for the reason spelled out in
+    // `wrap_nullable_param`: the operand survives as this node's child.
+    let id = ids.fresh();
     *arg = HirExpr {
         id,
         span,

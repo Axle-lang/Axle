@@ -146,7 +146,7 @@ impl LowerCtx {
             naming: NamingCache::default(),
             stdlib_meta: StdlibMetadata::empty(),
             simd_capabilities: None,
-            node_ids: NodeIdAllocator::new(0),
+            node_ids: NodeIdAllocator::new(axle_hir::HirNodeId::FIRST.0),
             fn_ctx: FunctionCtx::fresh(),
             type_param_scope: Vec::new(),
             generic_instances: std::collections::HashMap::new(),
@@ -525,8 +525,11 @@ mod tests {
     #[test]
     fn ids_are_monotonic() {
         let mut ctx = LowerCtx::new();
-        assert_eq!(ctx.alloc_hir_node_id().0, 0);
-        assert_eq!(ctx.alloc_hir_node_id().0, 1);
+        // Node ids start above `HirNodeId::SYNTHETIC`, which is reserved for
+        // nodes built outside lowering; local and param ids have no such
+        // sentinel and start at zero.
+        assert_eq!(ctx.alloc_hir_node_id(), axle_hir::HirNodeId::FIRST);
+        assert_eq!(ctx.alloc_hir_node_id().0, axle_hir::HirNodeId::FIRST.0 + 1);
         assert_eq!(ctx.alloc_local_id().0, 0);
         assert_eq!(ctx.alloc_param_id().0, 0);
     }

@@ -16,8 +16,10 @@
 //!     decided to elide.
 //!
 //! Because both phases are the *same* method over the *same* HIR, the `n`-th
-//! access in Stamp is the `n`-th recorded in Build — the sequence number is a
-//! stable identity with no reliance on `HirNodeId` (which is not unique).
+//! access in Stamp is the `n`-th recorded in Build. The sequence number is
+//! therefore identity enough on its own: it is stable across the two walks of
+//! this one pass, which is the only span over which the records must line up,
+//! so no `HirNodeId` is carried through the CFG.
 //!
 //! # Spine discipline (soundness)
 //!
