@@ -140,12 +140,28 @@ pub struct HirLoopMeta {
     /// Final unroll / vectorise directive, decided by sema's
     /// `loop_unroll` analysis.
     pub unroll_directive: LoopUnrollDirective,
+    /// Proven upper bound on this loop's iteration count, decided by
+    /// sema's `trip_count` analysis. Codegen's back-edge `!prof` weight
+    /// is a function of it: `Unknown` keeps the untightened default,
+    /// a proven bound weights the back-edge by the bound itself.
+    ///
+    /// Defaults to [`crate::HirTripCount::Unknown`], which is exactly the
+    /// weighting every loop carried before the analysis existed — so an
+    /// un-run pass costs the refinement and nothing else.
+    ///
+    /// `#[serde(default)]` matches the sibling stamps' spelling; the
+    /// mechanism that actually rejects a stale `stdlib_meta.bin` is the
+    /// `CURRENT_SCHEMA_VERSION` bump, because bincode is positional and
+    /// never learns a field was absent.
+    #[serde(default)]
+    pub trip_count: crate::HirTripCount,
 }
 
 impl HirLoopMeta {
     /// Meta as lowered from source: the `@vectorize` hint carried
     /// verbatim, the analysis-stamped fields at their pre-analysis
-    /// defaults (`loop_arena_scope` / `loop_unroll` fill them later).
+    /// defaults (`loop_arena_scope` / `loop_unroll` / `trip_count` fill
+    /// them later).
     pub fn from_source_hint(vectorize_hint: Option<axle_common::VectorizeHint>) -> Self {
         Self {
             vectorize_hint,

@@ -13,7 +13,7 @@ use super::ProgramCodegen;
 use super::{alloc, dispatch_stmt};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_hir::{HirBlock, HirExpr, HirStmt};
+use axle_hir::{HirBlock, HirExpr, HirStmt, HirTripCount};
 
 /// Which kind of loop is being lowered. Determines where the
 /// condition lives and where `continue` branches.
@@ -41,6 +41,9 @@ pub(super) struct HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
     vectorize_hint: Option<axle_common::VectorizeHint>,
     arena_per_iteration: bool,
     bounds_prechecks: &'r [axle_hir::HirBoundsPrecheck],
+    /// `HirLoopMeta::trip_count` — what sema proved about how many times
+    /// this loop runs. The back-edge `!prof` weight is a function of it.
+    trip_count: HirTripCount,
 }
 
 impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
@@ -54,6 +57,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             vectorize_hint: None,
             arena_per_iteration: false,
             bounds_prechecks: &[],
+            trip_count: HirTripCount::Unknown,
         }
     }
 
@@ -90,6 +94,11 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         self
     }
 
+    pub(super) fn with_trip_count(mut self, trip_count: HirTripCount) -> Self {
+        self.trip_count = trip_count;
+        self
+    }
+
     /// Emit the full loop — BBs, terminators, body, and the break /
     /// continue context — then leave the builder positioned on the
     /// exit block so subsequent statements drop in naturally.
@@ -103,6 +112,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             vectorize_hint,
             arena_per_iteration,
             bounds_prechecks,
+            trip_count,
         } = self;
 
         if let Some(i) = init {
@@ -143,7 +153,11 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
                     None => cg.const_bool(true),
                 };
                 let br = cg.ir().cond_br(cond, body_bb, exit_bb)?;
-                branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation)?;
+                branch_weights::attach(
+                    cg.context,
+                    br,
+                    BranchProfile::LoopContinuation(trip_count),
+                )?;
             }
             LoopShape::DoWhile => {
                 // The header block is the post-body condition. We
@@ -153,7 +167,11 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
                     condition.ok_or_else(|| internal_err(msg::DO_WHILE_NO_CONDITION))?;
                 let cond = cg.lower_int(cond_expr)?;
                 let br = cg.ir().cond_br(cond, body_bb, exit_bb)?;
-                branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation)?;
+                branch_weights::attach(
+                    cg.context,
+                    br,
+                    BranchProfile::LoopContinuation(trip_count),
+                )?;
             }
         }
 
@@ -247,6 +265,7 @@ pub(super) fn lower_while<'ctx, 'hir>(
         .with_vectorize_hint(hint)
         .with_arena_per_iteration(w.meta.arena_per_iteration)
         .with_bounds_prechecks(&w.bounds_prechecks)
+        .with_trip_count(w.meta.trip_count)
         .build(&w.body)
 }
 
@@ -259,6 +278,7 @@ pub(super) fn lower_do_while<'ctx, 'hir>(
         .with_condition(&dw.condition)
         .with_vectorize_hint(hint)
         .with_arena_per_iteration(dw.meta.arena_per_iteration)
+        .with_trip_count(dw.meta.trip_count)
         .build(&dw.body)
 }
 
@@ -286,7 +306,8 @@ pub(super) fn lower_for_loop<'ctx, 'hir>(
     let hint = vectorize_hint_from_directive(fl.meta.unroll_directive);
     let mut b = HirLoopBuilder::new(cg, LoopShape::For)
         .with_vectorize_hint(hint)
-        .with_arena_per_iteration(fl.meta.arena_per_iteration);
+        .with_arena_per_iteration(fl.meta.arena_per_iteration)
+        .with_trip_count(fl.meta.trip_count);
     if let Some(i) = fl.init.as_deref() {
         b = b.with_init(i);
     }
@@ -335,6 +356,7 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
                     body_has_outer_continue: fo.has_outer_continue,
                     arena_per_iteration: fo.meta.arena_per_iteration,
                     bounds_prechecks: &fo.bounds_prechecks,
+                    trip_count: fo.meta.trip_count,
                 },
             )
         }

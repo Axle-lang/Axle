@@ -45,6 +45,7 @@ pub mod loop_shape;
 pub mod loop_unroll;
 pub mod main_signature;
 pub mod may_throw;
+pub mod mul_induction;
 pub mod nofree;
 pub mod nonneg_params;
 pub mod param_abi_attrs;
@@ -66,6 +67,7 @@ pub mod thread_locality;
 pub mod trait_box_synth;
 pub mod trait_impl_closure;
 pub mod trait_vtables;
+pub mod trip_count;
 pub mod zero_init;
 
 mod schedule;

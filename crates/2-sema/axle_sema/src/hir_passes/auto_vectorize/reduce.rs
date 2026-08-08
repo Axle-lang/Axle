@@ -45,11 +45,11 @@
 //! proves every source in bounds), shares [`Vectorizer::build_n_vec`], and
 //! clones only `Local | Param | IntLiteral` bounds and the original body.
 
-use super::emit::AUTOVEC_IV_NAME;
-use super::legality::{
-    collect_index_receivers, index_bounds_proven_safe, is_pure_bound, select_lanes,
+use crate::hir_passes::auto_vectorize::emit::AUTOVEC_IV_NAME;
+use crate::hir_passes::auto_vectorize::legality::{
+    self, collect_index_receivers, index_bounds_proven_safe, is_pure_bound, select_lanes,
 };
-use super::{is_local, single_index_assign, VecCtx, Vectorizer};
+use crate::hir_passes::auto_vectorize::{is_local, single_index_assign, VecCtx, Vectorizer};
 use axle_ast::Mutability;
 use axle_hir::NodeBuilder;
 use axle_hir::{
@@ -223,9 +223,12 @@ impl Vectorizer<'_> {
         let vacc_init = self.reduce_vacc_init(vacc, plan.shape, &vec_ty, span);
         let main = self.reduce_main(&plan, vacc, iv, vec_addend, width);
         let fold = self.reduce_fold(&plan, vacc, &vec_ty);
-        let tail = self.reduce_tail(&plan, width);
+        let mut stmts = vec![vacc_init, main, fold];
+        if let Some(tail) = self.reduce_tail(&plan, width) {
+            stmts.push(tail);
+        }
         Some(HirStmt::new(
-            HirStmtKind::Block(HirBlock::new(vec![vacc_init, main, fold, tail], span)),
+            HirStmtKind::Block(HirBlock::new(stmts, span)),
             span,
         ))
     }
@@ -322,7 +325,17 @@ impl Vectorizer<'_> {
     /// loop didn't cover, reusing the original scalar body and induction.
     /// Seeded: `acc` already holds the vector partial sum, so the tail
     /// continues accumulating from it.
-    fn reduce_tail(&mut self, plan: &ReducePlan, width: i64) -> HirStmt {
+    ///
+    /// `None` when the remainder provably cannot run — same test, same
+    /// reason, as the element-wise store form's
+    /// [`super::emit::Vectorizer::emit_scalar_tail`]. Dropping it here is
+    /// sound for the *seeded* tail too: `fold` has already added the vector
+    /// partials into `acc`, and an empty residual adds nothing more.
+    fn reduce_tail(&mut self, plan: &ReducePlan, width: i64) -> Option<HirStmt> {
+        if legality::tail_is_statically_empty(&plan.lo, &plan.hi, plan.inclusive, plan.shape.lanes)
+        {
+            return None;
+        }
         let span = plan.span;
         let n_vec = self.build_n_vec(&plan.lo, &plan.hi, plan.inclusive, &plan.iv_ty, width, span);
         let iterable = self.build_expr(
@@ -335,7 +348,7 @@ impl Vectorizer<'_> {
                 signedness: plan.range_signedness,
             }),
         );
-        HirStmt::new(
+        Some(HirStmt::new(
             HirStmtKind::ForOf(HirForOfStmt {
                 pattern: HirForPattern::Identifier(plan.induction),
                 iterable,
@@ -345,7 +358,7 @@ impl Vectorizer<'_> {
                 meta: Default::default(),
             }),
             span,
-        )
+        ))
     }
 }
 
@@ -468,7 +481,17 @@ mod tests {
     }
 
     /// `for i of 0..64 { acc = acc <op> arr[i] }` with element type `elem`.
+    /// 64 divides every lane count the pass can pick, so this fixture has
+    /// **no** residual — use [`reduction_loop_to`] when the tail is the
+    /// subject.
     fn reduction_loop(op: ArithOp, elem: HirType) -> HirStmt {
+        reduction_loop_to(op, elem, 64)
+    }
+
+    /// `for i of 0..hi { acc = acc <op> arr[i] }` — `hi` chosen by the
+    /// caller so a test can pick a span the vector width covers exactly
+    /// (no residual) or one that leaves a remainder.
+    fn reduction_loop_to(op: ArithOp, elem: HirType, hi: i64) -> HirStmt {
         let acc = 5;
         let value = arith(
             op,
@@ -501,7 +524,7 @@ mod tests {
                 HirNodeId::new(0),
                 span(),
                 HirType::I32,
-                HirExprKind::IntLiteral(64),
+                HirExprKind::IntLiteral(hi),
             )),
             signedness: RangeSignedness::default(),
         };
@@ -601,12 +624,15 @@ mod tests {
         }
     }
 
+    /// A span the vector width does not cover exactly keeps its seeded
+    /// residual: `0..70` leaves 70 % lanes elements whatever lane count
+    /// the host picks (70 is a multiple of none of 4, 8, 16).
     #[test]
     fn test_emit_reduction_shapes_vector_main_and_seeded_scalar_tail() {
         let mut ids = NodeIdAllocator::new(0);
         let mut locals = vec![];
         let mut v = seeded(&mut ids, &mut locals);
-        let stmt = reduction_loop(ArithOp::Add, HirType::I32);
+        let stmt = reduction_loop_to(ArithOp::Add, HirType::I32, 70);
         let plan = v.analyze_reduction(&stmt).expect("integer reduction");
         let out = v.emit_reduction(plan).expect("reduction emits");
         let HirStmtKind::Block(block) = &out.kind else {
@@ -625,6 +651,31 @@ mod tests {
         assert!(
             matches!(block.stmts[3].kind, HirStmtKind::ForOf(_)),
             "fourth stmt is the seeded scalar tail"
+        );
+    }
+
+    /// The mirror: `0..64` is an exact multiple of every lane count, so the
+    /// residual provably runs zero times and is not emitted at all. It is
+    /// built with `bounds_prechecks: Vec::new()`, so an unreachable one
+    /// would carry a live guard and a live panic block for nothing.
+    #[test]
+    fn test_emit_reduction_omits_the_tail_when_the_span_is_exact() {
+        let mut ids = NodeIdAllocator::new(0);
+        let mut locals = vec![];
+        let mut v = seeded(&mut ids, &mut locals);
+        let stmt = reduction_loop(ArithOp::Add, HirType::I32);
+        let plan = v.analyze_reduction(&stmt).expect("integer reduction");
+        let out = v.emit_reduction(plan).expect("reduction emits");
+        let HirStmtKind::Block(block) = &out.kind else {
+            panic!("expected a Block, got {:?}", out.kind);
+        };
+        assert_eq!(block.stmts.len(), 3, "vacc init + main + fold, no tail");
+        assert!(
+            !block
+                .stmts
+                .iter()
+                .any(|s| matches!(s.kind, HirStmtKind::ForOf(_))),
+            "an exact span emits no residual `for-of`"
         );
     }
 

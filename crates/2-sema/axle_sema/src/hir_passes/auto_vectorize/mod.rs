@@ -88,7 +88,12 @@
 //!
 //! A constant trip count too small to fill even a baseline vector is left
 //! scalar (not worth the tail); a runtime trip count is always rewritten
-//! (the main loop runs zero times for a small `n`).
+//! (the main loop runs zero times for a small `n`). Symmetrically, a
+//! constant trip count that is an exact multiple of the width is rewritten
+//! **without** a residual (`legality::tail_is_statically_empty`): the
+//! vector loop covers the whole span, and the residual is not free — it is
+//! built with `bounds_prechecks: Vec::new()`, so every access in the cloned
+//! body keeps a runtime guard and a panic block no later pass revisits.
 //!
 //! Pipeline placement: `run_post_check`, after `monotonic_break` and
 //! before `slot_class` — `slot_class` then observes the vector loop's
@@ -114,6 +119,7 @@
 
 mod emit;
 mod legality;
+mod node;
 mod reduce;
 
 use axle_common::SimdCapabilities;
