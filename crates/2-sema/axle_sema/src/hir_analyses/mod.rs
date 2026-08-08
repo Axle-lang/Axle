@@ -34,6 +34,7 @@ pub mod cold_fn;
 pub mod ctor_init;
 pub mod div_guard;
 pub mod ffi_string_ownership;
+pub mod hash_key_usage;
 pub mod index_signedness;
 pub mod inline_decision;
 pub mod intrinsic_lowering;

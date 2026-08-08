@@ -42,6 +42,48 @@
 //! Compile-time error: `f64` / `f32` keys are rejected — NaN-
 //! equality and precision-as-identity are footguns this side
 //! intentionally omits.
+//!
+//! # Why the string path is not AES-NI
+//!
+//! `aesenc` is a full diffusion round in about one cycle per 16 bytes, so
+//! an aHash-style hasher built on it would recover the 17% to 27% that
+//! SipHash-1-3 costs on hash-dominated workloads. It is deliberately not
+//! taken, and the reason is a property rather than an effort estimate: the
+//! aHash family has **no proof**; its author states it is DoS-resistant by
+//! construction. Trading an analysed primitive for a fast plausible one is
+//! a defensible choice for a hash table, but it is a choice, and the
+//! hasher this one replaced is the argument for writing it down — its doc
+//! claimed a property it had never argued.
+//!
+//! SipHash-1-3 is what ships: analysed, and at parity with Rust's own
+//! default. The two paths need to be equally good, not equal.
+//!
+//! The route is recorded for whenever that trade is worth revisiting.
+//! [`call_hash_string`] is the single site that turns `hash_key(string)`
+//! into the stdlib call, so the branch belongs there — target has AES-NI,
+//! emit inline; otherwise keep the call. Two constraints shape it:
+//!
+//! - **The AES path cannot live in the stdlib.** The blob is merged whole
+//!   by `link_in_module`, not per referenced symbol, so an `.axle`
+//!   function containing `aesenc` would land in every module including
+//!   non-x86 ones, and the `-O0` pipeline
+//!   (`always-inline,mem2reg,sroa,simplifycfg`) has no `globaldce` to
+//!   remove it — it would reach ISel and fail. It has to be emitted here.
+//! - **AES-NI is not implied by the target.** `CodegenOptions::target`
+//!   now reaches codegen, but a `TargetSpec` names a platform and an
+//!   architecture; AES-NI is orthogonal to both and to the
+//!   `x86-64-v{2,3,4}` levels `simd_dispatch::cpu_features` ranks, so it
+//!   needs its own `cpuid` bit (leaf 1, `ECX` bit 25) plus a CLI override
+//!   for cross compilation. That probe is deliberately **not** added
+//!   until something reads it.
+//!
+//! `hashString(s)` — the content hash documented stable across runs —
+//! calls `hashStringSeeded` directly rather than through this builtin, so
+//! only `hash_key` would ever take an AES path, and its digest is already
+//! process-random. Nothing can depend on its value, so there is no
+//! cross-target stability constraint to satisfy. The verification bar is
+//! the one the SipHash vectors met: known-answer vectors *proven to move*
+//! when a round is dropped or a constant changed.
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

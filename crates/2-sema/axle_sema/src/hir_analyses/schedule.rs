@@ -426,6 +426,18 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             assume_utility::run,
             requires = &["range", "nonneg_params"]
         ),
+        // Whole-program "a `hash_key` call survives" proof — gates the
+        // process-random seed draw in `main`'s prologue. Last on purpose:
+        // it must observe the *final* bodies, because a call it fails to
+        // see leaves the two seed globals stored-nowhere and every hash
+        // keyed with zero (the HashDoS hole), while a call it sees in
+        // dead code costs one runtime draw. Reads only HIR shape, so it
+        // has no analysis dependency.
+        analysis!(
+            "hash_key_usage",
+            hash_key_usage::run,
+            flips = hash_key_usage
+        ),
     ])
 }
 
@@ -485,6 +497,7 @@ mod tests {
         "address_taken",
         "nonneg_params",
         "assume_utility",
+        "hash_key_usage",
     ];
 
     #[test]

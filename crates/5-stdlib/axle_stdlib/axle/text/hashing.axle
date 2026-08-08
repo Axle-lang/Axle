@@ -85,48 +85,175 @@ fn hashCombine(a : i64, b : i64) : i64 {
     return a ^ (b + GOLDEN_RATIO_32 + (a << 6) + (a >> 2));
 }
 
+// ─── SipHash-1-3 — the keyed PRF behind table hashing ─────────
+
+/**
+ * SipHash-1-3 round state. Four 64-bit words, one `SIPROUND` method.
+ *
+ * A class rather than four threaded locals because `SIPROUND` runs five
+ * times per digest (once per message block, once for the tail, three
+ * times to finalise) and Axle has no macro; a stack object is the
+ * readable equivalent, and SROA dissolves it into registers exactly as
+ * it does `StringBuilder`.
+ */
+class SipState {
+    v0 : i64;
+    v1 : i64;
+    v2 : i64;
+    v3 : i64;
+
+    /**
+     * Seed the state from the 128-bit key. The four constants are the
+     * ASCII of "somepseudorandomlygeneratedbytes", split into four
+     * little-endian words, exactly as the specification gives them.
+     *
+     * @param k0   low key word
+     * @param k1   high key word
+     */
+    constructor(k0 : i64, k1 : i64) {
+        self.v0 = k0 ^ 8317987319222330741; // 0x736f6d6570736575
+        self.v1 = k1 ^ 7237128888997146477; // 0x646f72616e646f6d
+        self.v2 = k0 ^ 7816392313619706465; // 0x6c7967656e657261
+        self.v3 = k1 ^ 8387220255154660723; // 0x7465646279746573
+    }
+
+    /**
+     * One `SIPROUND`. Addition is mod 2^64 — Axle's `i64` wraps, which
+     * is bit-for-bit the `u64` addition the specification means — and
+     * every rotate is `(x << n) | (x >>> (64 - n))`, the form `>>>`
+     * exists for: the sign-bit-masked alternative blocks LLVM's
+     * funnel-shift recogniser.
+     */
+    fn round(mut self) : void {
+        self.v0 = self.v0 + self.v1;
+        self.v1 = __rotl64(self.v1, 13);
+        self.v1 = self.v1 ^ self.v0;
+        self.v0 = __rotl64(self.v0, 32);
+        self.v2 = self.v2 + self.v3;
+        self.v3 = __rotl64(self.v3, 16);
+        self.v3 = self.v3 ^ self.v2;
+        self.v0 = self.v0 + self.v3;
+        self.v3 = __rotl64(self.v3, 21);
+        self.v3 = self.v3 ^ self.v0;
+        self.v2 = self.v2 + self.v1;
+        self.v1 = __rotl64(self.v1, 17);
+        self.v1 = self.v1 ^ self.v2;
+        self.v2 = __rotl64(self.v2, 32);
+    }
+
+    /**
+     * Absorb one 64-bit message word: `v3 ^= m`, one compression round
+     * (`c = 1`), `v0 ^= m`.
+     *
+     * @param m   little-endian message word
+     */
+    fn absorb(mut self, m : i64) : void {
+        self.v3 = self.v3 ^ m;
+        self.round();
+        self.v0 = self.v0 ^ m;
+    }
+
+    /** Three finalisation rounds (`d = 3`) after the `0xff` marker. */
+    fn finish(mut self) : i64 {
+        self.v2 = self.v2 ^ 255;
+        self.round();
+        self.round();
+        self.round();
+        return self.v0 ^ self.v1 ^ self.v2 ^ self.v3;
+    }
+}
+
+/**
+ * Rotate `x` left by `n`, `0 < n < 64`. Undefined at `n == 0` — every
+ * call site here passes a literal in `{13, 16, 17, 21, 32}`.
+ *
+ * @param x   value to rotate
+ * @param n   rotation distance, strictly between 0 and 64
+ */
+fn __rotl64(x : i64, n : i64) : i64 {
+    return (x << n) | (x >>> (64 - n));
+}
+
+/**
+ * The little-endian 64-bit word at byte offset `off`. The caller
+ * guarantees `off + 8 <= byteLength(s)`.
+ *
+ * @param s     source string
+ * @param off   byte offset of the word's first byte
+ */
+fn __leWord64(s : string, off : i64) : i64 {
+    let w : i64 = 0;
+    let j : i64 = 0;
+    while (j < 8) {
+        let b : i64 = (__string_byte_at(s, off + j) as i64) & 255;
+        w = w | (b << (j * 8));
+        j = j + 1;
+    }
+    return w;
+}
+
 // ─── Seeded backend — HashDoS-safe table hashing ──────────────
 
 /**
- * SwissTable's `HashMap<string, V>` hash backend — a keyed
- * multiply-mix over the byte buffer, finalised through a keyed
- * SplitMix64 step. The 128-bit key `(k0, k1)` is the process-random
- * `@axle_hash_seed_lo/_hi` (same key the inline integer mix uses),
- * drawn once at `main` prologue from the OS CSPRNG.
+ * SwissTable's `HashMap<string, V>` hash backend — **SipHash-1-3**, a
+ * keyed pseudo-random function, over the 128-bit process-random key
+ * `(k0, k1)` drawn once at `main`'s prologue from the OS CSPRNG
+ * (`@axle_hash_seed_lo/_hi`, the same key the inline integer mix uses).
  *
- * HashDoS-safe : `k0` seeds the basis so an attacker can't pin the
- * starting state, and the trailing non-linear SplitMix64 keyed with
- * `k1` breaks the plain-FNV linearity that made the old basis-XOR
- * keying contournable — the digest can't be inverted back to the key
- * from observed outputs.
+ * ── Why a PRF and not a keyed FNV ──────────────────────────────
+ * HashDoS resistance is a statement about **collisions** under an
+ * unknown key, and a strong finaliser cannot supply it. Under the
+ * previous construction the digest was `F(fnv(k0, s) ^ k1)` with `F` a
+ * bijection, so `hash(s1) == hash(s2)` held exactly when
+ * `fnv(k0, s1) == fnv(k0, s2)`: every one of the finaliser's rounds ran
+ * *after* the state had already collapsed, and contributed nothing an
+ * attacker had to defeat. What it did buy — that an observed digest
+ * cannot be inverted back to the key — is key-recovery resistance, a
+ * different property. The mixing it protected also carried key-
+ * independent structure: bit 0 of the FNV state is exactly
+ * `k0_0 XOR parity(bytes)`, so any two messages of equal byte parity
+ * agree there for *every* key.
  *
- * Routed from `hash_key(string)` in `axle_codegen::builtins::hash`.
+ * SipHash keys every round instead of only the ends, which is what puts
+ * the collision question behind the key. `c = 1` compression round per
+ * 8-byte block and `d = 3` finalisation rounds is the fast variant, and
+ * the one Rust's `RandomState` uses.
+ *
+ * The cost is real and was measured, best-of-12 interleaved runs:
+ * `word_freq_topk` +27%, `hashmap_string` +17%, `strmap_intensive` and
+ * the integer-keyed `hashset_intensive` control both inside a ±2.5%
+ * noise floor. A table that hashes untrusted keys is worth that; a
+ * caller that wants the old speed on trusted input has `fnv1aBytes`.
  *
  * @param s    key bytes to hash
- * @param k0   low key word — seeds the multiply-mix basis
- * @param k1   high key word — keys the SplitMix64 finaliser
+ * @param k0   low key word
+ * @param k1   high key word
  */
 fn hashStringSeeded(s : string, k0 : i64, k1 : i64) : i64 {
-    const FNV_PRIME : i64 = 1099511628211;                    // 0x100000001b3
-    const SPLITMIX_MULTIPLIER_1 : i64 = -4658895280553007687; // 0xbf58476d1ce4e5b9
-    const SPLITMIX_MULTIPLIER_2 : i64 = -7723592293110705685; // 0x94d049bb133111eb
-
-    let h : i64 = k0;
     let length : i64 = __string_byte_len(s);
-    let i : i64 = 0;
+    let state : SipState = new SipState(k0, k1);
 
-    while (i < length) {
-        let byte : i64 = __string_byte_at(s, i) as i64;
-        h = (h ^ byte) * FNV_PRIME;
+    // Whole 64-bit blocks, little-endian.
+    let blocks : i64 = length / 8;
+    let i : i64 = 0;
+    while (i < blocks) {
+        state.absorb(__leWord64(s, i * 8));
         i = i + 1;
     }
 
-    // Keyed SplitMix64 finaliser : avalanches the accumulated state
-    // and ties the digest to the high key word.
-    h = h ^ k1;
-    h = (h ^ (h >> 30)) * SPLITMIX_MULTIPLIER_1;
-    h = (h ^ (h >> 27)) * SPLITMIX_MULTIPLIER_2;
-    return h ^ (h >> 31);
+    // The tail word carries the message length in its top byte, so two
+    // messages differing only by trailing zero bytes cannot collide.
+    let done : i64 = blocks * 8;
+    let b : i64 = (length & 255) << 56;
+    let j : i64 = 0;
+    while (done + j < length) {
+        let byte : i64 = (__string_byte_at(s, done + j) as i64) & 255;
+        b = b | (byte << (j * 8));
+        j = j + 1;
+    }
+    state.absorb(b);
+
+    return state.finish();
 }
 
 // ─── Public entry points — seed-0 deterministic digests ───────
@@ -156,9 +283,11 @@ fn hashString(s : string) : i64 {
 }
 
 /**
- * SplitMix64 finalizer over an `i64` key (seed 0). The two
- * multiplier constants and the shift sequence are the canonical
- * SplitMix64 mix.
+ * SplitMix64 finalizer over an `i64` key (seed 0). The two multiplier
+ * constants and the shift sequence are the canonical SplitMix64 mix —
+ * canonical including the shift *kind*: `>>>` (zero-fill), because the
+ * algorithm is specified over `u64`. Reading them as `>>` would be a
+ * different, unanalysed function.
  *
  * @param v   integer key to finalize through the SplitMix64 mix
  */
@@ -167,7 +296,7 @@ fn hashI64(v : i64) : i64 {
     const SPLITMIX_MULTIPLIER_2 : i64 = -7723592293110705685; // 0x94d049bb133111eb
 
     let h : i64 = v;
-    h = (h ^ (h >> 30)) * SPLITMIX_MULTIPLIER_1;
-    h = (h ^ (h >> 27)) * SPLITMIX_MULTIPLIER_2;
-    return h ^ (h >> 31);
+    h = (h ^ (h >>> 30)) * SPLITMIX_MULTIPLIER_1;
+    h = (h ^ (h >>> 27)) * SPLITMIX_MULTIPLIER_2;
+    return h ^ (h >>> 31);
 }

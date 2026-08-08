@@ -448,14 +448,24 @@ pub struct HirProgram {
     /// flips the flag once); never reset.
     pub uses_simd: bool,
 
-    /// Set by sema whenever a `hash_key` builtin call is emitted (free
-    /// function or method dispatch). Codegen's
-    /// `builtins::emit_hash_seed_init` consults this flag and skips
-    /// the `__axle_stdlib_random_nextI64` prologue + global write for
-    /// programs that never hash. Saves one runtime FFI hop and the
-    /// `@axle_hash_seed` global at startup on the (large) population
-    /// of binaries that never touch a `HashMap` / `HashSet` /
-    /// `__hash_key` call.
+    /// `true` iff a `hash_key` builtin call survives anywhere in the
+    /// final HIR — the exact condition under which codegen's builtin
+    /// dispatcher emits a load of `@axle_hash_seed_lo` / `_hi`.
+    ///
+    /// Codegen's `builtins::emit_hash_seed_init` consults this flag and
+    /// skips the `__axle_stdlib_random_nextI64` prologue + global write
+    /// for programs that never hash, saving one runtime FFI hop at
+    /// startup on the (large) population of binaries that never touch a
+    /// `HashMap` / `HashSet` / `hash_key` call.
+    ///
+    /// Sole writer: sema's `hir_analyses::hash_key_usage`, a whole-program
+    /// scan that runs last. It is a scan and not a lowering-time flip
+    /// because a `hash_key` call also enters the program through generic
+    /// instantiation of a stdlib container template, whose body is cloned
+    /// from `stdlib_meta.bin` and never crosses the AST lowerer — a door
+    /// no lowering-site flip can see. An unset flag on a program that
+    /// hashes leaves both globals stored-nowhere: every hash keys against
+    /// zero and the advertised HashDoS resistance is absent.
     pub uses_hash_key: bool,
 
     /// Set by sema whenever a `throw` / `try` / `catch` block is built.

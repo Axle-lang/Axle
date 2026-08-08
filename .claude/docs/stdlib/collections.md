@@ -34,6 +34,14 @@ can hash (i32 / i64 / string / a class by pointer identity); `f64` keys are
 rejected (NaN-inequality + float-precision-as-equality footguns) — collect
 floats in an `ArrayList<f64>`.
 
+**Keying.** `hash_key` mixes a 128-bit key drawn once per process from the OS
+CSPRNG, so a container's bucket layout differs on every run (HashDoS-safe).
+The containers' own `hash_key` calls arrive by template instantiation and
+never cross the AST lowerer, so the flag that gates the key's draw is
+derived by a whole-program scan of the final HIR
+(`hir_analyses::hash_key_usage`, [`../sema/analyses/shape.md`](../sema/analyses/shape.md)) —
+not at the lowering site, which cannot see them.
+
 **Owned-element teardown.** Element ownership is re-derived per
 monomorphised instance (the carried bodies store an abstract `TypeParam`
 element; `hir_builder::stdlib_class::instantiate` re-classifies once the

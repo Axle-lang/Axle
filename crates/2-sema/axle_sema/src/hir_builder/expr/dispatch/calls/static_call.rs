@@ -82,7 +82,6 @@ pub(crate) fn static_identifier_call(
     // of per-overload FFI symbols.
     if ctx.stdlib_meta.prelude.builtin_classes.contains_key(name) {
         if let Some(id) = axle_hir::builtins::id_for_method(method) {
-            ctx.note_builtin_usage(id);
             let hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
             // Same arity/type guard the free-function path applies to a
             // `HirCallTarget::Builtin` — a builtin reached via a builtin

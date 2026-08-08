@@ -51,4 +51,10 @@ pub struct AnalysesRun {
     /// an allocation must honour the field once this is set — the copy and the
     /// free that carried the old contents are gone.
     pub realloc_idiom: bool,
+    /// [`super::HirProgram::uses_hash_key`] reflects the final HIR. The
+    /// bit is load-bearing because the flag's unset default is the
+    /// *unsafe* direction: codegen skips the process-random seed draw and
+    /// every hash runs against a key of zero (HashDoS-exposed), with no
+    /// diagnostic anywhere.
+    pub hash_key_usage: bool,
 }

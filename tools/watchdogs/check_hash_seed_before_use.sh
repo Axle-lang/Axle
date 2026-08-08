@@ -1,58 +1,102 @@
 #!/usr/bin/env bash
-# Freeze the hash-seed ordering invariant: every `hash_key` lowering
-# reads `@axle_hash_seed_lo/_hi`, which is written exactly once by
-# `emit_hash_seed_init` from `main`'s prologue. Any `hash_key` reached
-# before that store observes key=0 — a fully predictable, HashDoS-
-# vulnerable digest.
+# The hash-seed gate — keep the seed's two halves wired to the same predicate.
 #
-# The invariant holds today by construction: `main` is the sole entry
-# point and Axle emits no pre-main execution. This guard fails the
-# build the moment that stops being true, so the seed-before-use
-# assumption is never silently broken.
+# `@axle_hash_seed_lo` / `_hi` are two module-local `i64` globals carrying the
+# process-random 128-bit hash key. Every `hash_key` site LOADS them; only
+# `main`'s prologue STORES them. Nothing ties the two together but a flag on
+# the HIR, and when that flag answered for the wrong population the globals
+# were loaded six times and stored nowhere: every hash keyed against zero, the
+# HashDoS resistance the containers advertise was absent, and — an `internal`
+# global with no store being a constant to LLVM — one GlobalOpt run would have
+# frozen the zero permanently. No crash, no diagnostic, no wrong answer.
 #
-# Two structural checks (production codegen only):
-#   1. `emit_hash_seed_init` is still invoked from the main-prologue
-#      emitter (`functions/emit_body.rs`). If the call vanishes, the
-#      seed globals stay zero and every keyed hash is predictable.
-#   2. No LLVM static-initialiser mechanism (`llvm.global_ctors` / a
-#      `global_ctors` array) is emitted. Such a constructor runs
-#      BEFORE `main`'s prologue; if it ever reached a `hash_key` it
-#      would hash against key=0. Introducing one demands an explicit
-#      seed re-init hook before this guard may be relaxed.
+# The previous spelling of this gate grepped the prologue emitter for the
+# identifier `emit_hash_seed_init`. The identifier was there the whole time;
+# the call behind it was gated on a flag nothing set. So the checks below are
+# about the predicate, not the identifier:
+#
+#   1. The flag deciding the store is written by a whole-program HIR analysis,
+#      never by an AST-lowering site. A lowering site cannot see a `hash_key`
+#      call inside a stdlib container template, whose body is cloned from
+#      `stdlib_meta.bin` and never crosses the lowerer — that blindness is the
+#      exact shape of the bug this gate exists for.
+#   2. The analysis is registered in the analyses schedule; an unscheduled
+#      analysis leaves the flag on its unset default, the unsafe direction.
+#   3. `main`'s prologue still emits the store.
+#   4. No pre-main static initialiser (`llvm.global_ctors`) can reach a hash
+#      before the prologue runs.
+#
+# What this gate deliberately does NOT do is read emitted IR: every `*.ll` in
+# a work tree is git-ignored `--emit` scratch describing whichever compiler
+# produced it. The "a module that loads the seed also stores it" property is
+# asserted end-to-end, on a running binary, by
+# tests/samples/compile_pass/collections/hashmap_seed_is_process_random.axle —
+# which exits 5 when the key is zero.
 
 set -euo pipefail
 
 ROOT="${1:-$(pwd)}"
+SEMA="${ROOT}/crates/2-sema/axle_sema/src"
 CODEGEN="${ROOT}/crates/3-codegen/axle_codegen/src"
-
-if [[ ! -d "$CODEGEN" ]]; then
-    echo "OK: ${CODEGEN} does not exist (nothing to check)."
-    exit 0
-fi
 
 fail=0
 
-# Check 1: the prologue still seeds the key.
+# ── 1. The flag's writer is an analysis, not a lowering site ──────────
+if [[ -d "${SEMA}/hir_analyses" ]]; then
+    # rustfmt never breaks between an assignment's LHS and its `=`, so this
+    # one-line pattern matches the formatted shape of every write.
+    writers=$(grep -rnE 'uses_hash_key[[:space:]]*=[^=]' "$SEMA" --include='*.rs' || true)
+    if [[ -z "$writers" ]]; then
+        echo "[FORBIDDEN — HirProgram::uses_hash_key has no writer in sema]"
+        echo "  The flag keeps its unset default, so codegen never emits the seed"
+        echo "  store and every hash keys against 0."
+        fail=1
+    fi
+    lowering_writers=$(printf '%s\n' "$writers" | grep -v '/hir_analyses/' || true)
+    if [[ -n "$lowering_writers" ]]; then
+        echo "[FORBIDDEN — uses_hash_key written outside hir_analyses/]"
+        printf '%s\n' "$lowering_writers" | sed "s#${ROOT}/#  #"
+        echo "  A lowering-site flip answers only for a hash_key the user source"
+        echo "  spells. The containers' calls arrive by template instantiation from"
+        echo "  stdlib_meta.bin and never cross the lowerer, so the flag reads false"
+        echo "  for every HashMap in existence. Derive the flag from the final HIR"
+        echo "  in hir_analyses/hash_key_usage.rs instead."
+        fail=1
+    fi
+
+    # ── 2. The analysis is scheduled ──────────────────────────────────
+    schedule="${SEMA}/hir_analyses/schedule.rs"
+    if [[ -f "$schedule" ]] && ! grep -q 'hash_key_usage' "$schedule"; then
+        echo "[FORBIDDEN — hash_key_usage is not in the analyses schedule] ${schedule#"$ROOT/"}"
+        echo "  An unscheduled analysis never writes the flag, which keeps its"
+        echo "  unset default — the direction that ships a zero key."
+        fail=1
+    fi
+fi
+
+# ── 3. main's prologue emits the store ────────────────────────────────
 PROLOGUE="${CODEGEN}/hir_codegen/functions/emit_body.rs"
-if ! grep -q 'emit_hash_seed_init' "$PROLOGUE"; then
+if [[ -f "$PROLOGUE" ]] && ! grep -q 'emit_hash_seed_init' "$PROLOGUE"; then
     echo "[FORBIDDEN — hash seed init dropped from main prologue] ${PROLOGUE#"$ROOT/"}"
     echo "  Every hash_key would read key=0 (predictable, HashDoS-vulnerable)."
     fail=1
 fi
 
-# Check 2: no static-initialiser path that runs before main's prologue.
-ctors=$(grep -rnE 'global_ctors|llvm\.global_ctors' "$CODEGEN" \
-    --include='*.rs' || true)
-if [[ -n "$ctors" ]]; then
-    echo "[FORBIDDEN — static initialiser emitted; runs before the hash seed is set]"
-    echo "$ctors" | sed "s#${ROOT}/#  #"
-    echo "  A pre-main constructor can reach hash_key before @axle_hash_seed_lo/_hi"
-    echo "  is written. Add an explicit seed re-init hook before relaxing this guard."
-    fail=1
+# ── 4. Nothing runs before the prologue ───────────────────────────────
+if [[ -d "$CODEGEN" ]]; then
+    ctors=$(grep -rnE 'global_ctors|llvm\.global_ctors' "$CODEGEN" \
+        --include='*.rs' || true)
+    if [[ -n "$ctors" ]]; then
+        echo "[FORBIDDEN — static initialiser emitted; runs before the hash seed is set]"
+        printf '%s\n' "$ctors" | sed "s#${ROOT}/#  #"
+        echo "  A pre-main constructor can reach hash_key before @axle_hash_seed_lo/_hi"
+        echo "  is written. Add an explicit seed re-init hook before relaxing this guard."
+        fail=1
+    fi
 fi
 
 if (( fail == 1 )); then
     exit 1
 fi
 
-echo "OK: hash seed is written in main's prologue before any hash_key use."
+echo "OK: the hash seed store is driven by a whole-program analysis and emitted in main's prologue."

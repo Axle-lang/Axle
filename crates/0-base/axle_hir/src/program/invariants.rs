@@ -139,6 +139,7 @@ impl HirProgram {
             r.intrinsic_lowering,
             "analysis::intrinsic_lowering did not run"
         );
+        assert!(r.hash_key_usage, "analysis::hash_key_usage did not run");
     }
 
     /// Verify that every `FunctionId` referenced inside type definitions

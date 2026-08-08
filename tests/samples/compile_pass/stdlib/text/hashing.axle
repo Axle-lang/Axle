@@ -25,6 +25,24 @@ fn main() : i32 {
     // hashI64 deterministic, same input → same output.
     if (hashI64(42) != hashI64(42)) { return 5; }
 
+    // Known answers for the SplitMix64 finaliser. These pin the exact
+    // function, not a property: a changed multiplier, a changed shift
+    // amount, or a changed shift *kind* all move them.
+    //
+    // The shift kind is why they are here. SplitMix64 is specified over
+    // `u64`, so its shifts are zero-fill (`>>>`). Read as arithmetic
+    // `>>`, the mix has a fixed point: `-1` is all ones, an arithmetic
+    // shift of it is all ones, the xor is zero, and zero times any
+    // multiplier stays zero — so `hashI64(-1)` collapsed to 0 and
+    // collided with `hashI64(0)`. Two entirely ordinary keys, one slot.
+    if (hashI64(0) != 0) { return 9; }
+    if (hashI64(1) != 6238072747940578789) { return 10; }
+    if (hashI64(42) != (0 - 6387817139659442654)) { return 11; }
+    if (hashI64(0 - 1) != (0 - 5417735806833148549)) { return 12; }
+    if (hashI64(123456789) != (0 - 1000775671988880032)) { return 13; }
+    // The collision the arithmetic shift produced, stated directly.
+    if (hashI64(0 - 1) == hashI64(0)) { return 14; }
+
     // hashString — non-zero (random seed per process).
     if (hashString("test") == 0) { return 6; }
 

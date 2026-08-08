@@ -1,0 +1,74 @@
+// EXPECTED_EXIT: 0
+// CROSSING: the process-random hash key × the `HashMap` probe/rehash walk ×
+// the public seed-0 digest.
+//
+// `hash_key` is documented as HashDoS-safe: it mixes a 128-bit key drawn once
+// from the OS CSPRNG into `@axle_hash_seed_lo/_hi` at `main`'s prologue. That
+// claim is checkable from inside the language, because `std::text::hashing`
+// also publishes the UNKEYED form of the very same mix — `hashString(s)` is
+// `hashStringSeeded(s, 0, 0)`, and `hash_key(s)` is `hashStringSeeded(s, k0,
+// k1)`. So the two agree, byte for byte, exactly when the key is zero.
+//
+// Why the interaction is trapping: the seed lives in two `internal` globals
+// that nothing but the prologue stores. Drop the store and the program still
+// compiles, still round-trips every key, and still passes every functional
+// HashMap sample — it simply hashes against a key of zero, and an `internal`
+// global that is never stored is one GlobalOpt run away from being folded to
+// zero permanently. There is no crash, no diagnostic, and no wrong answer:
+// only the advertised HashDoS resistance quietly gone. This sample turns that
+// silence into an exit code.
+//
+// Four distinct keys are probed and the seed is only declared dead when ALL
+// four digests match their unkeyed twin. Against a live 128-bit key the odds
+// of that are 2^-256; against a zero key it is a certainty, so the test has
+// neither a flaky failure nor a way to pass a dead seed.
+//
+// The map halves run the string and the integer key paths — the two backends
+// that read the seed (`hashStringSeeded` and the inline SplitMix64 mix) — over
+// enough entries to force a rehash, so every probe and every `__rehashInto`
+// slot walk runs against a key that differs on every run rather than the one
+// fixed key every previous sample happened to test.
+//
+// exit codes:
+//  1 — the string-keyed map lost entries across its rehash
+//  2 — the string-keyed map read back a wrong value
+//  3 — the integer-keyed map lost entries across its rehash
+//  4 — the integer-keyed map read back a wrong value
+//  5 — every keyed digest equals its unkeyed twin: the hash key is zero
+
+use std::collections::HashMap;
+use std::text::hashing::hashString;
+use std::text::i64ToString;
+
+fn main() : i32 {
+    // ── String keys: 64 entries force at least one rehash ──────────
+    let byName : HashMap<string, i64> = new HashMap<string, i64>();
+    for (i of 0..64) {
+        byName.put(i64ToString(i as i64), i as i64 * 3);
+    }
+    if (byName.size() != 64) { return 1; }
+    for (i of 0..64) {
+        if (byName.getOrDefault(i64ToString(i as i64), -1) != i as i64 * 3) { return 2; }
+    }
+
+    // ── Integer keys: the inline SplitMix64 backend, same seed ─────
+    let byNumber : HashMap<i64, i64> = new HashMap<i64, i64>();
+    for (i of 0..64) {
+        byNumber.put(i as i64, i as i64 * 7);
+    }
+    if (byNumber.size() != 64) { return 3; }
+    for (i of 0..64) {
+        if (byNumber.getOrDefault(i as i64, -1) != i as i64 * 7) { return 4; }
+    }
+
+    // ── The seed is live ───────────────────────────────────────────
+    // `hash_key(s) == hashString(s)` iff (k0, k1) == (0, 0).
+    let dead : i32 = 0;
+    if (hash_key("alpha") == hashString("alpha")) { dead = dead + 1; }
+    if (hash_key("beta") == hashString("beta")) { dead = dead + 1; }
+    if (hash_key("gamma") == hashString("gamma")) { dead = dead + 1; }
+    if (hash_key("delta") == hashString("delta")) { dead = dead + 1; }
+    if (dead == 4) { return 5; }
+
+    return 0;
+}
