@@ -10,7 +10,7 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
-## [Unreleased]
+## [0.7.1] - 2026-08-08
 
 ### Added
 - **`p[i]` indexes a typed raw pointer**, reading and writing the element at
