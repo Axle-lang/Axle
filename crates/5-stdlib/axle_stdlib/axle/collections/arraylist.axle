@@ -133,6 +133,19 @@ class ArrayList<T> {
      * @param index  zero-based position to read
      */
     fn get(self, index : i32) : T | null {
+        // The widening is spelled twice — here and at the access — and
+        // binding it once above the guard would be wrong, in all three
+        // accessors. The shape is what `hir_analyses::relational`
+        // recognises as a bounded read, on two conditions: the fault
+        // guard is the body's *leading* statement, and the happy path
+        // mentions no local, because that subtree is cloned and spliced
+        // into the caller when the relational proof discharges the
+        // bound. A shared `let slot : i64 = index as i64;` breaks both
+        // at once, and the whole interprocedural elision — the nullable
+        // box, the poll and the bounds branch, gone at every call site
+        // that can prove its index — goes with it, to save one `sext`.
+        // `crates/6-tools/axle_cli/tests/integration/interproc_fault_ir.rs`
+        // is what turns that trade back into a red test.
         if (index < 0 || (index as i64) >= self.len) {
             return null;
         }

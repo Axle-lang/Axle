@@ -15,7 +15,7 @@
 use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
 use std::core::bytes::utf8Valid;
 use std::core::ascii::{hexVal, hexLower, isWhitespace};
-use std::text::{bytesToString, bufferAddr}; // safe string-from-bytes bridges
+use std::text::{bytesToString, bufferPtr}; // safe string-from-bytes bridges
 use std::lang::ParseException;
 
 // ─── Alphabets ────────────────────────────────────────────────
@@ -103,7 +103,7 @@ fn __b64Symbol(ch : i32, urlSafe : bool) : i32 {
  * @param s    text whose raw UTF-8 bytes are hex-encoded
  */
 fn hexEncode(s : string) : string {
-    let srcLen : i64 = strByteLen(s);
+    let srcLen : i64 = __string_byte_len(s);
     if (srcLen == 0) { return ""; }
 
     let buffer : i8[] = malloc<i8>(srcLen * 2);
@@ -125,14 +125,14 @@ fn hexEncode(s : string) : string {
  * @param s    even-length lowercase/uppercase hex text to decode
  */
 fn hexDecode(s : string) : string ! ParseException {
-    let srcLen : i64 = strByteLen(s);
+    let srcLen : i64 = __string_byte_len(s);
     if (srcLen == 0) { return ""; }
     if (srcLen % 2 != 0) {
         throw ParseException("hexDecode: odd length");
     }
 
     let bufferStore : i8[] = malloc<i8>(srcLen / 2);
-    let buffer : i64 = bufferAddr(bufferStore);
+    let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     let pos : i64 = 0;
     let outLen : i64 = 0;
@@ -169,7 +169,7 @@ fn hexDecode(s : string) : string ! ParseException {
 fn __b64Encode(s : string, urlSafe : bool) : string {
     const PADDING_CHAR : i32 = 61; // '='
 
-    let srcLen : i64 = strByteLen(s);
+    let srcLen : i64 = __string_byte_len(s);
     if (srcLen == 0) { return ""; }
 
     // ceil(srcLen / 3) quartets — the padded upper bound is always
@@ -238,7 +238,7 @@ fn __b64Encode(s : string, urlSafe : bool) : string {
 fn __b64Decode(s : string, urlSafe : bool) : string ! ParseException {
     const PADDING_CHAR : i32 = 61; // '='
 
-    let srcLen : i64 = strByteLen(s);
+    let srcLen : i64 = __string_byte_len(s);
     if (srcLen == 0) { return ""; }
 
     // Phase 1 — collect the 6-bit symbol values, skipping ASCII
@@ -264,7 +264,7 @@ fn __b64Decode(s : string, urlSafe : bool) : string ! ParseException {
     // Phase 2 — every 4 symbols → 3 bytes; a 2- or 3-symbol tail → 1
     // or 2 bytes; a lone trailing symbol is malformed.
     let bufferStore : i8[] = malloc<i8>(symbolCount + 3);
-    let buffer : i64 = bufferAddr(bufferStore);
+    let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     let outLen : i64 = 0;
     let symbolPos : i64 = 0;

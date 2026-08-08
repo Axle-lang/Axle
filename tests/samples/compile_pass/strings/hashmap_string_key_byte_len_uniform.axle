@@ -1,0 +1,82 @@
+// EXPECTED_EXIT: 0
+// `HashMap<string, V>` hashes a key through the compiler builtin
+// `__string_byte_len` (`hashStringSeeded` in std/text/hashing) and probes
+// for equality through `__stringEquals` (std/text/text), which now reads
+// both operands' lengths through that SAME builtin instead of the
+// `strByteLen` FFI shim — one Axle-side length read shared by the hash
+// path and the equality path of every SwissTable probe, so LLVM can CSE
+// the two instead of crossing into `libaxle_runtime.a` a second time.
+//
+// The header the builtin reads is an `i64` whose high bit
+// (`STRING_STATIC_LEN_TAG`) is set on a string LITERAL's header (it lives
+// in read-only static data, not the libc heap) and clear on a heap-built
+// string's header (e.g. the result of `+`). A wrong or missing mask on
+// either read path would silently corrupt any comparison that mixes a
+// literal with a heap-built string — this sample forces exactly that mix
+// through `HashMap.put` / `.get` / `.containsKey` (all three route through
+// `hash_key` + `==`, i.e. `hashStringSeeded` + `__stringEquals`), plus a
+// direct `.equals()` check, over an empty string, a plain ASCII string, a
+// multi-byte UTF-8 string, and a key long enough to make the mismatch
+// undeniable if the mask were ever wrong. Every `HashMap` call gets a
+// freshly-evaluated string (a literal or a fresh concatenation) rather
+// than a reused variable, since a `string` key argument is moved into
+// `put` / `containsKey` / `getOrDefault`.
+//
+// exit codes:
+//  1 — empty string key round-trip through the HashMap failed
+//  2 — ASCII literal key not found via a heap-built (tag-bit-clear) probe
+//  3 — multi-byte UTF-8 key not found / wrong value
+//  4 — long literal (tag-bit-set) key not found via a heap-built probe
+//  5 — a distinct (unequal) key was reported present
+//  6 — `.equals()` disagreed with the HashMap `==` outcome that found it
+
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let m : HashMap<string, i32> = new HashMap<string, i32>();
+
+    // Empty string key.
+    m.put("", 1);
+    if (!m.containsKey("")) { return 1; }
+    if (m.getOrDefault("", -1) != 1) { return 1; }
+
+    // ASCII literal key vs. a heap-built (concatenated) content-equal probe.
+    if (!("hel" + "lo").equals("hello")) { return 6; }
+    m.put("hello", 2);
+    if (!m.containsKey("hel" + "lo")) { return 2; }
+    if (m.getOrDefault("hel" + "lo", -1) != 2) { return 2; }
+
+    // Multi-byte UTF-8 key (byte length differs from codepoint count).
+    if (!("h" + "éllo wörld 日本語").equals("héllo wörld 日本語")) { return 6; }
+    m.put("héllo wörld 日本語", 3);
+    if (!m.containsKey("h" + "éllo wörld 日本語")) { return 3; }
+    if (m.getOrDefault("h" + "éllo wörld 日本語", -1) != 3) { return 3; }
+
+    // Long string literal (tag bit set) vs. an equal-content heap-built
+    // string assembled from several pieces, so the heap copy's header
+    // never carries the static tag. The receiver of `.equals()` is not
+    // consumed (unlike a `HashMap` key argument), so `longLit` stays
+    // usable for the `put` right after.
+    let longLit : string = "the quick brown fox jumps over the lazy dog, repeatedly, to build a long key";
+    if (!longLit.equals("the quick brown fox " + "jumps over the lazy dog, " + "repeatedly, to build a long key")) {
+        return 6;
+    }
+    m.put(longLit, 4);
+    if (!m.containsKey("the quick brown fox " + "jumps over the lazy dog, " + "repeatedly, to build a long key")) {
+        return 4;
+    }
+    if (m.getOrDefault("the quick brown fox " + "jumps over the lazy dog, " + "repeatedly, to build a long key", -1) != 4) {
+        return 4;
+    }
+
+    // Distinct (unequal) keys must not be found — including a
+    // case-sensitive near-miss and a one-byte-longer near-miss of the
+    // long key.
+    if (m.containsKey("goodbye")) { return 5; }
+    if (m.containsKey("Hello")) { return 5; }
+    if (m.containsKey("the quick brown fox jumps over the lazy dog, repeatedly, to build a long key!")) {
+        return 5;
+    }
+
+    return 0;
+}

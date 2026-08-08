@@ -10,16 +10,42 @@
  * `csv` / `json` / `encoding` / … . Single-character classification and
  * case / hex-digit conversion live in `std/core/ascii`.
  *
- * Buffers are `libc_malloc` allocations addressed as an `i64`; reads
- * and writes go through `getByte` / `putByte`. A `string`'s bytes are
- * read with the `byteAt` builtin. Nothing here allocates or builds a
- * `string` (that needs `stringFromBytes`, which would couple this
- * module to `std/text`); callers materialise results themselves.
+ * Buffers are `libc_malloc` allocations addressed as a `ptr<i8>`; reads
+ * and writes go through `getByte` / `putByte`, which index it. A
+ * `string`'s bytes are read with the `byteAt` builtin. Nothing here
+ * allocates or builds a `string` (that needs `stringFromBytes`, which
+ * would couple this module to `std/text`); callers materialise results
+ * themselves.
+ *
+ * The buffer travels as a pointer rather than an `i64` so that every
+ * access keeps the provenance of the allocation it came from. Carrying
+ * the address as an integer forces `(buffer + offset) as ptr<i8>` at
+ * each access — three instructions where a `getelementptr` is one, and
+ * an `inttoptr` whose result alias analysis must treat as pointing
+ * anywhere. `text::bufferPtr` is the one place an `i8[]` decays.
  */
 
-use std::ffi::libc::cstr::{strByteLen, copyFromString}; // O(1) byte length + string-typed memmove (for putStr)
+use std::ffi::libc::cstr::{strByteLen, copyFromString}; // O(1) byte length + string-typed memcpy (for putStr)
 
 // ─── Scratch byte buffer access ───────────────────────────────
+
+/**
+ * View a raw address as the byte pointer the accessors below index.
+ *
+ * For the handful of routines whose scratch space is a *stack* array
+ * (`i32[N]`, byte-addressed) rather than a heap `i8[]`: a static array
+ * does not decay to a pointer, so `&scratch` is the only way to name
+ * its address and it arrives as a managed pointer. This is the single
+ * confined `unsafe` that turns one into the raw form; the heap path
+ * (`text::bufferPtr`) never goes through an integer at all.
+ *
+ * @param addr   address of a buffer that outlives every access made through it
+ */
+fn bytePtrFromAddr(addr : i64) : ptr<i8> {
+    unsafe {
+        return addr as ptr<i8>;
+    }
+}
 
 /**
  * Store the low 8 bits of `value` at `buffer + offset`.
@@ -28,10 +54,9 @@ use std::ffi::libc::cstr::{strByteLen, copyFromString}; // O(1) byte length + st
  * @param offset   byte offset from `buffer` of the slot to write
  * @param value    source word; only its low 8 bits are stored
  */
-fn putByte(buffer : i64, offset : i64, value : i32) : void {
+fn putByte(buffer : ptr<i8>, offset : i64, value : i32) : void {
     unsafe {
-        let slot : ptr<i8> = (buffer + offset) as ptr<i8>;
-        *slot = value as i8;
+        buffer[offset] = value as i8;
     }
 }
 
@@ -41,10 +66,9 @@ fn putByte(buffer : i64, offset : i64, value : i32) : void {
  * @param buffer   base address of the source scratch buffer
  * @param offset   byte offset from `buffer` of the slot to read
  */
-fn getByte(buffer : i64, offset : i64) : i32 {
+fn getByte(buffer : ptr<i8>, offset : i64) : i32 {
     unsafe {
-        let slot : ptr<i8> = (buffer + offset) as ptr<i8>;
-        return (*slot) as i32 & 0xFF;
+        return (buffer[offset]) as i32 & 0xFF;
     }
 }
 
@@ -56,12 +80,18 @@ fn getByte(buffer : i64, offset : i64) : i32 {
  * @param offset   byte offset where the first byte of `lit` is written
  * @param lit      source string; its byte-length bytes are copied verbatim
  */
-fn putStr(buffer : i64, offset : i64, lit : string) : i64 {
-    let litLen : i64 = strByteLen(lit);
-    // One `memmove` instead of a per-byte `byteAt` loop (`byteAt` is an
+fn putStr(buffer : ptr<i8>, offset : i64, lit : string) : i64 {
+    let litLen : i64 = __string_byte_len(lit);
+    // One `memcpy` instead of a per-byte `byteAt` loop (`byteAt` is an
     // FFI call that re-walks the source, making the loop O(litLen) per byte).
+    // A `string` payload never views a scratch buffer, so the copy cannot
+    // overlap — see `copyFromString`.
+    //
+    // `&buffer[offset]` is the destination slot itself: the address of an
+    // index is the element's own address, so the copy lands in the buffer
+    // without an integer round trip through the pointer.
     unsafe {
-        copyFromString((buffer + offset) as ptr, lit, litLen);
+        copyFromString((&buffer[offset]) as ptr, lit, litLen);
     }
     return offset + litLen;
 }
@@ -70,9 +100,9 @@ fn putStr(buffer : i64, offset : i64, lit : string) : i64 {
  * Like `putStr` but accepts a pre-computed byte length — avoids a
  * redundant `strByteLen` call when the caller already knows it.
  */
-fn putStrLen(buffer : i64, offset : i64, lit : string, litLen : i64) : i64 {
+fn putStrLen(buffer : ptr<i8>, offset : i64, lit : string, litLen : i64) : i64 {
     unsafe {
-        copyFromString((buffer + offset) as ptr, lit, litLen);
+        copyFromString((&buffer[offset]) as ptr, lit, litLen);
     }
     return offset + litLen;
 }
@@ -225,7 +255,7 @@ fn byteRangeCompare(
  * @param offset      byte offset where the encoded sequence begins
  * @param codepoint   Unicode scalar to encode; must be ≤ U+10FFFF, non-surrogate
  */
-fn putUtf8(buffer : i64, offset : i64, codepoint : i32) : i64 {
+fn putUtf8(buffer : ptr<i8>, offset : i64, codepoint : i32) : i64 {
     // First codepoint needing N bytes.
     const UTF8_1BYTE_MAX : i32 = 0x80;    // < 0x80    → 1 byte (ASCII)
     const UTF8_2BYTE_MAX : i32 = 0x800;   // < 0x800   → 2 bytes
@@ -273,7 +303,7 @@ fn putUtf8(buffer : i64, offset : i64, codepoint : i32) : i64 {
  * @param buffer   base address of the byte run to validate
  * @param len      number of bytes from `buffer` to check
  */
-fn utf8Valid(buffer : i64, len : i64) : bool {
+fn utf8Valid(buffer : ptr<i8>, len : i64) : bool {
     // Lead / continuation byte boundaries.
     const UTF8_CONT_MIN : i32 = 0x80; // continuation bytes are 0x80..0xBF
     const UTF8_CONT_MAX : i32 = 0xBF;

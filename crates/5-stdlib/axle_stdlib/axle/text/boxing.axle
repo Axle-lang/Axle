@@ -16,7 +16,7 @@
  */
 
 use std::ffi::libc::cstr::strByteLen;
-use std::core::bytes::putByte;
+use std::core::bytes::{putByte, bytePtrFromAddr};
 use std::text::{stringFromBytes, i64ToString, parseI32, parseI64, parseF64, parseBool, f64ToString, StringBuilder};
 use std::lang::ParseException;
 
@@ -46,7 +46,7 @@ fn __formatBinary(value : i64, width : i32) : string {
     }
 
     let scratch : i32[32] = i32[32];
-    let base : i64 = (&scratch) as i64;
+    let base : ptr<i8> = bytePtrFromAddr((&scratch) as i64);
 
     let out : i64 = 0;
     let i : i32 = hi;
@@ -77,7 +77,7 @@ fn __formatHex(value : i64, nibbles : i32) : string {
     }
 
     let scratch : i32[32] = i32[32];
-    let base : i64 = (&scratch) as i64;
+    let base : ptr<i8> = bytePtrFromAddr((&scratch) as i64);
 
     let out : i64 = 0;
     let i : i32 = hi;
@@ -112,7 +112,7 @@ fn __formatOctal(value : i64, groups : i32) : string {
     }
 
     let scratch : i32[32] = i32[32];
-    let base : i64 = (&scratch) as i64;
+    let base : ptr<i8> = bytePtrFromAddr((&scratch) as i64);
 
     let out : i64 = 0;
     let i : i32 = hi;
@@ -150,7 +150,7 @@ fn __parseRadix(s : string, base : i32) : i64 ! ParseException {
     if (base < 2 || base > 36) {
         throw ParseException("radix base out of [2, 36]");
     }
-    let len : i64 = strByteLen(s);
+    let len : i64 = __string_byte_len(s);
     if (len == 0) {
         throw ParseException("empty string");
     }

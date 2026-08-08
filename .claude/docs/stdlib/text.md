@@ -30,6 +30,22 @@ property / operator surface, never by name.
 | `__stringHashCode(s)` (31-polynomial string hash) | hash | `(string) : i32` | — |
 | `__stringRepeat(s, n)` (`""` when `n <= 0`) | repeat | `(string, i32) : string` | — |
 
+`__stringHashCode` / `__stringEquals` / `__stringEqualsIgnoreCase` /
+`__stringCompare` read their operands' byte length through the
+`__string_byte_len` compiler builtin (a pure-LLVM `gep -8 + load i64 +
+and` header read, masking off `STRING_STATIC_LEN_TAG`) rather than the
+`strByteLen` FFI shim (`std/ffi/libc/cstr`) the rest of `std/text` calls —
+both operands are non-nullable `string`s at these call sites (the same
+invariant `cmp_strings` enforces before reaching `__stringEquals`), the
+same guarantee `hashStringSeeded` (`std/text/hashing`) already relies on
+for the identical builtin. `__stringEquals` is the compare side of every
+`HashMap<string, V>` probe (`self.keys[slot] == key` in
+`std/collections/hashmap`) and now reads the same key's length the exact
+same way `hashStringSeeded` does a few instructions earlier in the same
+probe, so LLVM's CSE can fold the two reads into one instead of one
+inline read plus a `call @axle_string_byte_len` into `libaxle_runtime.a`
+it cannot see through.
+
 ### Public free functions
 
 Called by name in user code:
@@ -249,6 +265,22 @@ Strict SemVer 2.0.0.
 | `hashString(s)` (key-0 keyed mix; deterministic across runs — not HashDoS-safe) | `(string) : i64` |
 | `hashI64(v)` (SplitMix64, seed 0) | `(i64) : i64` |
 | `hashCombine(a, b)` (Boost-style) | `(i64, i64) : i64` |
+
+`hashStringSeeded(s, k0, k1)` is the internal `HashMap<string, V>` hash
+backend (routed from the `hash_key` compiler builtin, see
+`axle_codegen::builtins::hash`). `(k0, k1)` is the process-random 128-bit
+key held in `@axle_hash_seed_lo` / `_hi`, drawn from the OS CSPRNG at
+`main`'s prologue under the `uses_hash_key` stamp
+([`../sema/analyses/shape.md`](../sema/analyses/shape.md)) — so
+`hash_key(s)` and the key-0 `hashString(s)` agree only when the seed is
+dead, which is exactly what
+`tests/samples/compile_pass/collections/hashmap_seed_is_process_random.axle`
+asserts. Every hash function in this module,
+public or internal, reads `s`'s byte length through the
+`__string_byte_len` compiler builtin, never the `strByteLen` FFI shim.
+See `std/text/text`'s note on `__stringEquals` for why that matters:
+`__stringEquals` reads the compare side of the same probe with the
+identical builtin, so the two length reads of one key CSE into one.
 
 ## `std/text/checksum`
 

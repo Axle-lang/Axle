@@ -13,7 +13,7 @@
  */
 
 use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
-use std::core::bytes::putByte;
+use std::core::bytes::{putByte, bytePtrFromAddr};
 use std::core::ascii::{isHexDigit, toLowerAscii};
 use std::text::stringFromBytes;
 use std::lang::ParseException;
@@ -46,7 +46,7 @@ native fn uuidV4Hex() : string; // 32-char form, no dashes
 fn uuidIsValid(s : string) : bool {
     const DASH_CHAR : i32 = 45; // '-'
 
-    let srcLen : i64 = strByteLen(s);
+    let srcLen : i64 = __string_byte_len(s);
     let count : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
@@ -72,11 +72,11 @@ fn uuidNormalize(s : string) : string ! ParseException {
         throw ParseException("uuidNormalize: invalid UUID");
     }
 
-    let srcLen : i64 = strByteLen(s);
+    let srcLen : i64 = __string_byte_len(s);
     // 32 hex digits fit in a 32-byte stack scratch (held as i32 cells —
     // `i8[N]` miscompiles — byte-addressed through `putByte`).
     let scratch : i32[8] = i32[8];
-    let buffer : i64 = (&scratch) as i64;
+    let buffer : ptr<i8> = bytePtrFromAddr((&scratch) as i64);
 
     let outLen : i64 = 0;
     for (pos of (0 as i64)..srcLen) {

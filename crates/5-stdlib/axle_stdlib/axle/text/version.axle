@@ -23,7 +23,7 @@
 use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
 use std::core::bytes::{findByte, byteRangeCompare};
 use std::core::ascii::{isDigit, isAlphanumeric};
-use std::text::{stringFromBytes, bufferAddr};
+use std::text::{stringFromBytes, bufferPtr};
 use std::lang::ParseException;
 
 // ─── SemVer-specific scanning ─────────────────────────────────
@@ -264,12 +264,11 @@ fn __substr(s : string, start : i64, end : i64) : string {
     if (len <= 0) { return ""; }
 
     let bufferStore : i8[] = malloc<i8>(len);
-    let buffer : i64 = bufferAddr(bufferStore);
+    let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     for (i of (0 as i64)..len) {
         unsafe {
-            let slot : ptr<i8> = (buffer + i) as ptr<i8>;
-            *slot = (s.byteAt(start + i) & BYTE_MASK) as i8;
+            buffer[i] = (s.byteAt(start + i) & BYTE_MASK) as i8;
         }
     }
 
@@ -367,7 +366,7 @@ fn __cmpPreRanges(
  * @param v   SemVer string to extract the major number from
  */
 fn versionMajor(v : string) : i32 ! ParseException {
-    let srcLen : i64 = strByteLen(v);
+    let srcLen : i64 = __string_byte_len(v);
     if (!__semverValid(v, srcLen)) {
         throw ParseException("versionMajor: invalid version");
     }
@@ -380,7 +379,7 @@ fn versionMajor(v : string) : i32 ! ParseException {
  * @param v   SemVer string to extract the minor number from
  */
 fn versionMinor(v : string) : i32 ! ParseException {
-    let srcLen : i64 = strByteLen(v);
+    let srcLen : i64 = __string_byte_len(v);
     if (!__semverValid(v, srcLen)) {
         throw ParseException("versionMinor: invalid version");
     }
@@ -393,7 +392,7 @@ fn versionMinor(v : string) : i32 ! ParseException {
  * @param v   SemVer string to extract the patch number from
  */
 fn versionPatch(v : string) : i32 ! ParseException {
-    let srcLen : i64 = strByteLen(v);
+    let srcLen : i64 = __string_byte_len(v);
     if (!__semverValid(v, srcLen)) {
         throw ParseException("versionPatch: invalid version");
     }
@@ -408,7 +407,7 @@ fn versionPatch(v : string) : i32 ! ParseException {
  */
 fn versionPrerelease(v : string) : string ! ParseException {
     const DASH_CHAR : i32 = 45; // '-'
-    let srcLen : i64 = strByteLen(v);
+    let srcLen : i64 = __string_byte_len(v);
     if (!__semverValid(v, srcLen)) {
         throw ParseException("versionPrerelease: invalid version");
     }
@@ -426,7 +425,7 @@ fn versionPrerelease(v : string) : string ! ParseException {
  */
 fn versionBuild(v : string) : string ! ParseException {
     const PLUS_CHAR : i32 = 43; // '+'
-    let srcLen : i64 = strByteLen(v);
+    let srcLen : i64 = __string_byte_len(v);
     if (!__semverValid(v, srcLen)) {
         throw ParseException("versionBuild: invalid version");
     }
@@ -443,7 +442,7 @@ fn versionBuild(v : string) : string ! ParseException {
  * @param v   candidate string to test for SemVer well-formedness
  */
 fn versionIsValid(v : string) : bool {
-    return __semverValid(v, strByteLen(v));
+    return __semverValid(v, __string_byte_len(v));
 }
 
 /**
@@ -457,8 +456,8 @@ fn versionIsValid(v : string) : bool {
 fn versionCompare(a : string, b : string) : i32 ! ParseException {
     const DASH_CHAR : i32 = 45; // '-'
 
-    let lenA : i64 = strByteLen(a);
-    let lenB : i64 = strByteLen(b);
+    let lenA : i64 = __string_byte_len(a);
+    let lenB : i64 = __string_byte_len(b);
     if (!__semverValid(a, lenA) || !__semverValid(b, lenB)) {
         throw ParseException("versionCompare: invalid version");
     }
