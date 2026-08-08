@@ -10,6 +10,71 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [Unreleased]
+
+### Added
+- **`p[i]` indexes a typed raw pointer**, reading and writing the element at
+  that stride — `*p` at an offset, the same projection `*p` performs. It
+  previously typed as `void`: the read was absorbed silently and the write was
+  rejected as "cannot assign to a slot of type void". Like every other raw
+  pointer operation it is confined to an `unsafe` block.
+
+### Breaking
+- **`hashString` and `hashI64` return different digests.** `hashString` is now
+  SipHash-1-3 (seed 0) rather than a multiply-mix, and `hashI64`'s SplitMix64
+  finaliser uses the zero-filling `>>>` its specification calls for rather than
+  the sign-propagating `>>`. Both remain deterministic and stable across runs,
+  but a digest persisted by an older build — a content-addressed cache key, an
+  on-disk checksum — will not match one computed now.
+- **The byte-buffer helpers in `std/core/bytes` take a `ptr<i8>`**, not an
+  `i64` address: `putByte`, `getByte`, `putStr`, `putStrLen`, `putUtf8` and
+  `utf8Valid`. A caller holding an integer address converts once at the
+  boundary; carrying the buffer as a pointer is what keeps each access a
+  `getelementptr` instead of an `inttoptr` alias analysis cannot see through.
+
+### Changed
+- **`HashMap<string, V>` and `HashSet<string>` hash their keys with
+  SipHash-1-3**, a keyed pseudo-random function, in place of a keyed
+  multiply-mix. HashDoS resistance is a claim about collisions under an unknown
+  key, and the previous construction keyed only the ends of the mix: its
+  finaliser was a bijection over an already-collapsed state, so two keys
+  collided under every key or none. Measured cost on hash-dominated workloads:
+  `word_freq_topk` +27%, `hashmap_string` +17%; integer-keyed tables are
+  unaffected. Code hashing trusted input that wants the old speed can call
+  `fnv1aBytes` directly.
+
+### Fixed
+- **`&arr[i]`, `&obj.field` and `&*p` now yield the address of the element, the
+  field, and the pointee.** They previously evaluated the operand as a value,
+  spilled that value into a hidden stack temporary, and handed out the
+  temporary's address — with no error and no warning. Since the only use for such
+  a pointer is to give it to something that writes through it (a `memcpy`, an FFI
+  shim), the write landed in dead memory and the real target kept its old
+  contents. Any code that passed `&<element>` to a native function was silently
+  writing nowhere; it now writes where it reads. `&42` and other by-value
+  operands keep their previous meaning — a fresh temporary, since they name no
+  storage.
+- **String-keyed tables were hashing against a key of zero.** The seed is drawn
+  from the OS CSPRNG in `main`'s prologue, but the flag deciding whether to draw
+  it only saw a `hash_key` call the user source spelled — and a container's call
+  arrives by instantiation of a stdlib template, which never crosses that path.
+  Every `HashMap` / `HashSet` in existence therefore ran unkeyed, and the
+  HashDoS resistance the containers advertise was absent. There was no crash and
+  no wrong answer; the digests were simply predictable.
+- **A local `string[]` leaked every payload it held.** The scope-exit release
+  freed the pointer buffer and never walked the strings, so a function that
+  filled an array with fresh strings and abandoned it lost all of them: 157.9 MB
+  of RSS at 5 000 × 1 000 strings, now flat at ~1.8 MB. The elements are freed
+  only where this scope provably owns them alone — an array whose elements are
+  moved into a container, handed to a caller, or bound to a name keeps releasing
+  the buffer alone.
+- **`realloc` no longer receives a wild pointer when growing a
+  never-allocated buffer.** The recognised grow idiom hands the old buffer's
+  allocation base to `realloc`, computed as `pointer − 16`; on the first growth
+  of a zero-initialised field that pointer is null, and `−16` from it is not.
+  A null buffer now reaches `realloc` unoffset, where the C standard defines it
+  as `malloc`.
+
 ## [0.7.0] - 2026-08-06
 
 ### Breaking

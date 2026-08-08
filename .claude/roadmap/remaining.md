@@ -24,7 +24,9 @@ D 🔧 Refactor/maintenance · E 🛠️ Tooling/infra · F 📚 Docs · G 📌 
 
 ### Sommaire (numéros = identifiants stables, non séquentiels)
 
-- **A — Bugs & correction** 🐛 : §0 teardown UAF/leak 🔴 · §2 open runtime bugs 🔴→🟡 · §4.1 handles lifecycle
+- **A — Bugs & correction** 🐛 : §0.-3 éléments d'un `string[]` jamais libérés 🔴 ·
+  §0.-2 `put` jette la clé possédée 🔴 · §0.-1 `&GLOBAL` (reliquat) 🟡 ·
+  §0 teardown UAF/leak 🔴 · §2 open runtime bugs 🔴→🟡 · §4.1 handles lifecycle
 - **B — Features** ✨ : §3 native→Axle · §5 sema · §6.1 LLVM-EH · §8 SIMD · §11.2 stdlib modules · §19 multi-crate · §15.1/15.4/15.5/15.6 chantiers stratégiques
 - **C — Perf** ⚡ : §6.2 sema→HIR · §6.3 LLVM metadata · §6.4 codegen perf · §6.5 emission shape · §5.8 scalar-opt · §15.9 perf catalogue
 - **D — Refactor/maintenance** 🔧 : §10 maintenance refactors · §4.2 `with_or_*` · §6.6 other codegen · §6.7 deferred · §15.7 LSP taxonomy · §15.8 sema↔codegen contract
@@ -37,6 +39,169 @@ D 🔧 Refactor/maintenance · E 🛠️ Tooling/infra · F 📚 Docs · G 📌 
 ## A. Bugs & correction 🐛
 
 *Tout ce qui crashe, corrompt la mémoire ou miscompile — par sévérité décroissante.*
+
+### 0.0.5. `println` d'un `string | null` imprime le pointeur 🟡
+
+`Console::println(l.get(0))` sur un `ArrayList<string>` — donc sur un
+`string | null` — affiche une adresse (`60412680`) au lieu de la chaîne ou de
+`null`. Reproduit sans aucun tri ni conteneur exotique : deux `add`, un `get`,
+un `println`. Le nullable n'est pas déballé avant l'impression, et rien ne le
+signale — ni erreur, ni warning.
+
+Trouvé en vérifiant à la main que le tri d'une `ArrayList<string>` ne
+double-free pas (il ne le fait pas : somme de contrôle 3600 exacte). Deux
+issues plausibles : imprimer `null` / la chaîne selon l'état, ou refuser
+`println(T | null)` avec un E0xxx et exiger un `?? ""` ou un guard. La
+seconde est cohérente avec la non-silence du modèle d'erreur.
+
+### 0.-2. `put` / `add` jettent la clé possédée sans la libérer 🔴 — OUVERT, et non corrigeable côté callee
+
+`put(key : K)` / `add(value : T)` prennent possession de leur argument, et les
+chemins doublon retournent sans le stocker **ni** le libérer. Mesuré au `-O2` sur
+un conteneur ne contenant qu'**une** entrée : **17,3 Mo de RSS à 500 000
+écrasements contre 1,8 Mo à 1 000** ; 17,0 Mo pour 500 000 `add` doublons.
+
+**La propriété n'est pas annotée, elle est inférée** : le paramètre est déclaré
+`Borrowed`, et c'est le store du chemin d'insertion qui estampille
+`container_move = Consumes` dessus à l'instanciation ; le site d'appel consomme
+la liaison de l'appelant sur `ownership == Owned || container_move == Consumes`
+(`hir_checks/ownership/flow/diagnostics.rs`). L'inférence est **dirigée par le
+type**, donc `HashSet<i64>.add` ne consomme rien — écrire `own value : T`
+consommerait inconditionnellement et interdirait de réutiliser une clé entière
+après l'appel. L'annotation serait donc un recul, pas un fix.
+
+**Deux tentatives de fix ont été écrites, mesurées, et retirées — les deux
+produisent un use-after-free :**
+
+1. **stocker la clé** sur le chemin doublon (`self.keys[slot] = key`), pour
+   déclencher le reclaim per-slot que le compilateur insère devant un store
+   d'élément possédé ;
+2. **`__release(key)`**, un builtin `__`-préfixé réécrit par sema en la
+   libération que le type concret de `K` impose.
+
+Les deux ferment la fuite (17,3 → 1,7 Mo, plat) et les deux cassent ceci :
+
+```axle
+let a : string = pool[0];  m.put(a, 1);
+let b : string = pool[0];  m.put(b, 2);   // écrasement → libère le pointeur
+pool[0].length                            // ← mémoire libérée
+```
+Sortie 1 avec l'un ou l'autre fix, 0 sans. **`hashmap_string.axle` (bench publié)
+a exactement cette forme** — 500 000 `put` de handles mutualisés sur 200 000 clés,
+donc ~300 000 écrasements — et n'affichait le bon checksum que par chance.
+
+**Cause racine, et elle est structurelle :** `container_move = Consumes` consomme
+une **liaison**, pas une **valeur**. `pool[0]` est un slot de tableau, pas une
+liaison ; E0501 ne le voit pas, et le pointeur y reste après le `put`. Le callee
+**ne peut pas savoir** si la source de l'appelant était aliasée, donc il ne peut
+pas libérer — quelle que soit la primitive qu'on lui donne. Le côté sûr est la
+fuite, et c'est l'état actuel.
+
+Ce qui fermerait vraiment le problème, par ordre de coût croissant :
+
+- **un refcount dans l'en-tête de string.** L'en-tête existe déjà (longueur à
+  `ptr - 8`, et `axle_string_free` y lit un tag de longueur statique pour ne rien
+  faire sur un littéral) — c'est un champ à élargir, pas une structure à
+  concevoir. Le pool tient une ref, la map en tient une, le doublon jeté
+  décrémente : ni fuite ni UAF, sans aucune analyse. Coût : un inc par store, un
+  dec par abandon.
+- **une copie profonde à l'entrée** (`put` copie la clé), ce que Rust impose par
+  le type. Coût : une allocation par insertion — mesuré, c'est le bench
+  `hashmap_string_owned` (269 ms contre 90 ms pour la version qui emprunte).
+- ~~une obligation de drop vérifiée sur le paramètre~~ : rendrait la fuite
+  détectable mais **pas** la libération possible, puisque le callee reste
+  incapable de savoir si la source était aliasée. Insuffisant seul.
+
+### 0.-3. Les éléments d'un `string[]` local — CORRIGÉ
+
+Fermé par `fix(sema): a local string[] that owns its payloads now frees them`.
+`classify_array_element` rendait `StringElemOwnership::Borrowed` pour tout tableau
+local, donc le `FreeArray` de fin de portée libérait le buffer de pointeurs sans
+parcourir les chaînes : **4,8 Mo de RSS à 100 × 1 000 chaînes contre 157,9 Mo à
+5 000 × 1 000** (au `-O0`). Après fix : **~1,8 Mo, plat quel que soit le nombre
+d'itérations**.
+
+La marche sensible à la position que cette entrée annonçait comme « tout le
+travail restant » **existait déjà** : le disqualifieur de
+`hir_analyses::ffi_string_ownership` répond à la même question pour un `string`
+scalaire. Deux propriétés l'ont rendue réutilisable telle quelle —
+`collect_local_reads` remonte déjà le local du tableau à travers une lecture
+d'élément (`m.put(keys[i], v)` nomme `keys`), et la règle « argument local nu »
+du bras `Call` est le seul endroit où les deux sortes de candidats doivent
+différer. La nouvelle passe (`ffi_string_ownership::array_elems`) vit dans la même
+famille de modules et appelle ces helpers directement : pas de seconde copie
+d'une logique d'échappement leak-critique.
+
+Un tableau possède ses payloads quand **quatre** conditions tiennent, et toute
+condition non prouvée laisse le cleanup tel que `drop_insertion` l'a émis — donc
+**fuite**, la direction sûre :
+
+0. **cette portée a alloué le buffer** (`malloc<string>(n)`, jamais un alias,
+   jamais `string[N](v)` dont les slots aliasent un seul payload) ;
+1. chaque store est un producteur frais ou un littéral, **et sa propre valeur
+   est jetée** — donc en position d'instruction. Une affectation est une
+   expression, et sa valeur est le pointeur qu'elle vient de garer dans le
+   slot : `fn f() : string { let pool = malloc<string>(4); pool[0] =
+   I64::toString(n) }` rend à l'appelant le payload même que le walk de fin de
+   portée s'apprête à libérer. Mesuré : la chaîne retournée relit `'9'` après
+   64 allocations de même taille. Garde :
+   `memory/string_array_tail_store_value_not_freed.axle` ;
+2. le tableau lui-même n'est jamais cédé — toute apparition qui n'est pas un
+   receveur d'index ;
+3. aucune lecture d'élément n'atteint une position retenante, **y compris être
+   liée à un local `string`**.
+
+La clause de liaison de (3) n'est pas théorique : sans elle, **7 samples du corpus
+ont crashé**. Le `__rehashInto` d'un conteneur lie `let oldKeys : string[] =
+self.keys`, **déplace** chaque payload vers la nouvelle table via
+`let value : string = oldKeys[i]`, et libère l'ancien buffer nu. Le payload
+blanchi derrière un second nom, une marche qui cherche des lectures de `oldKeys`
+ne voit rien à objecter — et le walk per-slot libérait alors toutes les clés que
+la nouvelle table possédait. C'est le **type de la liaison** qui distingue ça
+d'une lecture ordinaire, donc `let n : i32 = arr[i].length` garde le tableau
+libérable : une règle qui traiterait toute lecture d'élément comme un échappement
+laisserait fuir tous les programmes réels.
+
+Gardes : `owned_string_elems_ir.rs` épingle la décision **sur le HIR**, là où c'en
+est une (dans le module le walk est une
+boucle d'`axle_string_free` indiscernable de celle du destructeur d'un conteneur
+du même programme), avec sa moitié de contrôle
+(`memory/string_array_moved_into_map_not_freed.axle`, deux orthographes du
+déplacement : élément passé directement, et élément blanchi par une liaison).
+Retirer la clause de liaison fait crasher ce sample ; tout disqualifier fait
+rougir la moitié possédante. La condition 0 est de la défense en profondeur —
+aucune forme atteignable aujourd'hui n'échoue sans elle, et le module le dit pour
+que son absence de test ne se lise pas comme « morte ».
+
+### 0.-1. `&arr[i]` rend l'adresse d'une **copie** — CORRIGÉ
+
+Fermé par `sema+codegen: the address of a place is the place, not a copy of it`.
+`assignment::addr_of` ne connaissait que `Local` et `Param` ; les projections
+(`Index`, `Field`, `Deref`) tombaient dans le repli qui évalue l'opérande et
+spille sa *valeur*. Elles passent maintenant par les mêmes résolveurs de place
+que le chemin d'écriture (`mem::compute_index_gep`, le GEP de champ), donc `&p`
+et un store vers `p` nomment un seul emplacement par construction.
+
+Gardes qui le maintiennent fermé (chacune vérifiée rouge sans le fix) :
+`tests/samples/compile_pass/unsafe/addr_of_index_is_the_element.axle` (sortie 1
+avant, sur le receveur `i8[]` **et** sur le receveur `ptr<i8>`),
+`unsafe/addr_of_field_is_the_field.axle` (couvre `&obj.f` et `&*p`), et le
+corpus de run à travers les deux ponts `memcpy` de `core/bytes.axle`, dont le
+contournement est retiré (`putStr` / `putStrLen` écrivent dans
+`&buffer[offset]` ; 14 `inttoptr` + 8 `ptrtoint` → 0 dans le module
+pré-optimiseur d'un programme `jsonEscapeString`).
+
+**Note sur `&GLOBAL`, déposée ici à tort et retirée.** L'entrée annonçait un
+reliquat 🟡 : `&GLOBAL` tomberait dans le repli et rendrait l'adresse d'une copie,
+à fermer en ajoutant une variante `HirLValue::Global` des deux côtés. C'était une
+déduction depuis l'absence de cette variante, sans vérifier ce qu'est un global.
+Le code le dit : `HirGlobal { id, name, ty, init : HirConstValue, span }` — un
+global **est** une constante de compilation, et `expr/leaves/globals.rs::load_global`
+matérialise cette constante *inline* à chaque usage. Il n'y a aucun stockage
+module-level, donc aucune adresse de global à rendre : spiller la valeur dans un
+temporaire est la seule chose que `&GLOBAL` peut signifier, et c'est exactement ce
+que fait `&42` par conception. **Pas un défaut, rien à corriger.** Un diagnostic
+pour `&<constante>` serait une demande de feature distincte, pas ce défaut-ci.
 
 ### 0.0. Sprint-09 kernel-L0 refonte — archivé
 
