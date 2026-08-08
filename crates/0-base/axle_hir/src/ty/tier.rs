@@ -200,6 +200,7 @@ mod tests {
                 ty: TypeId::new(0),
                 args: vec![],
                 strategy: crate::HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         )
     }
@@ -275,6 +276,7 @@ mod tests {
                 args: vec![],
                 arena: crate::ids::ArenaId::new(0),
                 strategy: crate::HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         assert_eq!(arena.alloc_tier(), Some(Tier::Arena));

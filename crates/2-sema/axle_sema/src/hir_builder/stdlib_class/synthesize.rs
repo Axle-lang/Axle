@@ -147,6 +147,7 @@ pub(in crate::hir_builder) fn synthesize(
             type_args: Vec::new(),
             template_id: None,
             span,
+            facts: Default::default(),
         }
     };
     let type_id = ctx.program.push_type(type_def);

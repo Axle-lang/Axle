@@ -325,7 +325,19 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     //      than read shifted. The node-level facts landing in the same change
     //      (`DivFacts`, `CallSiteFacts`) are `#[serde(skip)]` and boxed, so
     //      they move neither the wire format nor the sizes below.
-    const PINNED_SCHEMA_VERSION: u32 = 25;
+    // v26: `self_abi` added to `HirFunction` — how the `self` receiver crosses
+    //      the ABI, declared by the pass that gives a function a receiver
+    //      instead of recovered downstream from the spelling of its name. One
+    //      byte serialised positionally between `params` and `return_type`, so
+    //      a v25 blob must be rejected rather than read one position out: the
+    //      field decides whether the LLVM signature carries the receiver at
+    //      all. The sizes below do not move — `HirFunction`'s field sizes
+    //      already summed to seven bytes under its 8-byte-aligned 464, so the
+    //      new byte lands in that tail padding. The unwind-edge carriers
+    //      landing in the same change sit on `HirExpr` payloads reached through
+    //      `HirBlock`'s `Vec<HirStmt>`, and `ClassFacts` sits on `HirTypeDef`,
+    //      which is not serialised at all; neither is measured here.
+    const PINNED_SCHEMA_VERSION: u32 = 26;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",

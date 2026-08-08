@@ -253,6 +253,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         }
     }
 
@@ -271,6 +272,7 @@ mod tests {
             ty,
             args: vec![],
             strategy: axle_hir::HirAllocStrategy::default(),
+            unwind: Default::default(),
         };
         let kind = if stack {
             HirExprKind::StackAlloc(payload)

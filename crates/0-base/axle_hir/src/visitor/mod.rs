@@ -214,6 +214,7 @@ mod tests {
             HirExprKind::AwaitTimeout(crate::expr::HirAwaitTimeout {
                 future: Box::new(leaf(1)),
                 millis: Box::new(leaf(2)),
+                unwind: Default::default(),
             }),
         );
         // ArrayRepeat(value=3, count=4)
@@ -262,6 +263,7 @@ mod tests {
             HirExprKind::AwaitTimeout(crate::expr::HirAwaitTimeout {
                 future: Box::new(leaf(1)),
                 millis: Box::new(leaf(2)),
+                unwind: Default::default(),
             }),
         );
         let mut c = IntCounter::default();

@@ -478,6 +478,7 @@ mod tests {
                 ty: TypeId::new(1),
                 args: vec![local(0)],
                 strategy: HirAllocStrategy::LibcMalloc,
+                unwind: Default::default(),
             }),
             arr_ty(),
         );

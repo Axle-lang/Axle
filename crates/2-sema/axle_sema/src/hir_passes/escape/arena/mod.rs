@@ -120,6 +120,7 @@ mod tests {
                 ty,
                 args: vec![],
                 strategy: axle_hir::HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         )
     }
@@ -388,6 +389,7 @@ mod tests {
                 type_args: Vec::new(),
                 template_id: None,
                 span: sp(),
+                facts: Default::default(),
             },
         ));
     }
@@ -444,6 +446,7 @@ mod tests {
                 ty: box_ty,
                 args: vec![inner],
                 strategy: Default::default(),
+                unwind: Default::default(),
             }),
         );
         let body = HirBlock::new(
@@ -502,6 +505,7 @@ mod tests {
                 ty: box_ty,
                 args: vec![inner],
                 strategy: Default::default(),
+                unwind: Default::default(),
             }),
         );
         let body = HirBlock::new(

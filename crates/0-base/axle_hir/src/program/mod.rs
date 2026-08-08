@@ -16,6 +16,7 @@ mod alloc_strategy;
 mod analyses_run;
 mod binding;
 mod call_resolve;
+mod class_facts;
 mod class_invariant;
 mod destructors;
 mod dispatch_tables;
@@ -34,6 +35,7 @@ pub use analyses_run::AnalysesRun;
 pub use binding::{
     ContainerMove, HirLocal, HirParameter, ParamAbiAttrs, ParamRcConvention, SlotClass,
 };
+pub use class_facts::ClassFacts;
 pub use class_invariant::{HirClassInvariant, HirFieldTerm};
 pub use dispatch_tables::{ImplSelfMethod, TraitBoxRow, TraitDefaultImpl, WhenMethod};
 pub use function::{

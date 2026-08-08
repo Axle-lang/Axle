@@ -377,6 +377,7 @@ pub(super) fn finish_method_call(
                     ty: cid,
                     args: Vec::new(),
                     strategy: axle_hir::HirAllocStrategy::default(),
+                    unwind: Default::default(),
                 }),
             ),
         };

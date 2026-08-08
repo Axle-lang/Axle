@@ -157,6 +157,7 @@ fn test_widen_narrow_stdlib_handle_class_passes_raw_i64_through() {
         type_args: vec![],
         template_id: None,
         span: Span::dummy(),
+        facts: Default::default(),
     });
     hir.add_stdlib_handle_class(id);
 

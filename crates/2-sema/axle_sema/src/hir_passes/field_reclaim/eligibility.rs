@@ -327,6 +327,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         })
     }
 
@@ -534,6 +535,7 @@ mod tests {
                 ty: wrapper,
                 args: vec![field_read(class)],
                 strategy: HirAllocStrategy::LibcMalloc,
+                unwind: Default::default(),
             }),
         );
         p.push_function(fn_with_body(
@@ -600,6 +602,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         let fresh = expr(
             HirType::heap_owned_class(class),
@@ -608,6 +611,7 @@ mod tests {
                 ty: class,
                 args: Vec::new(),
                 strategy: HirAllocStrategy::LibcMalloc,
+                unwind: Default::default(),
             }),
         );
         p.push_function(fn_with_body("set", vec![store_stmt(class, fresh)]));

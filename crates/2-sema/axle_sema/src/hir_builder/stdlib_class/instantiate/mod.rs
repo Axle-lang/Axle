@@ -351,6 +351,7 @@ fn try_instantiate_inner(
         type_args: resolved_args.clone(),
         template_id: Some(template_id),
         span,
+        facts: Default::default(),
     });
     // A stdlib generic instantiation shares the frozen-layout contract of
     // its template (see `HirProgram::stdlib_classes`): keep its header.

@@ -419,6 +419,7 @@ mod tests {
             HirExprKind::Await(HirAwait {
                 future: Box::new(fut),
                 runtime: axle_hir::AwaitRuntime::Thread,
+                unwind: Default::default(),
             }),
         )
     }

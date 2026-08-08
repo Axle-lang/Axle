@@ -174,6 +174,7 @@ mod tests {
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: Default::default(),
+                unwind: Default::default(),
             }),
         )
     }

@@ -39,6 +39,7 @@ mod predicates;
 mod project;
 mod realloc;
 mod signedness;
+mod unwind_edge;
 mod vector_op;
 mod writes;
 
@@ -62,6 +63,7 @@ pub use signedness::{
     BoundsCheckPolicy, HirLenSource, IndexSignedness, RangeSignedness, RefcountAtomicity,
     ScalarSignedness,
 };
+pub use unwind_edge::{UnwindCleanups, UnwindEdge};
 pub use vector_op::{VectorElem, VectorOp, VectorShape};
 pub use writes::ExprWrite;
 

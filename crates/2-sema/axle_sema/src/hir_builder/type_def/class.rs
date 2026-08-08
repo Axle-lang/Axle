@@ -117,6 +117,7 @@ pub(in crate::hir_builder) fn class_def(
         type_args: Vec::new(),
         template_id: None,
         span,
+        facts: Default::default(),
     }
 }
 

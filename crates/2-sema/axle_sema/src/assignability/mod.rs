@@ -624,6 +624,7 @@ mod tests {
                 ty: class,
                 args: vec![],
                 strategy: axle_hir::HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         )
     }
@@ -657,6 +658,7 @@ mod tests {
                 ty: class,
                 args: vec![],
                 strategy: axle_hir::HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         let shared_slot = HeapShared(Box::new(User(class)));

@@ -128,6 +128,7 @@ mod tests {
             HirExprKind::Await(HirAwait {
                 future: Box::new(fut),
                 runtime: AwaitRuntime::Coro,
+                unwind: Default::default(),
             }),
         )
     }

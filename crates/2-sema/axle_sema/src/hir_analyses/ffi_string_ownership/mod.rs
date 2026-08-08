@@ -545,6 +545,7 @@ mod tests {
                     HirExprKind::StringLiteral(StringId::new(0)),
                 )),
                 runtime: AwaitRuntime::Coro,
+                unwind: Default::default(),
             }),
         )
     }
@@ -900,6 +901,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         }
     }
 

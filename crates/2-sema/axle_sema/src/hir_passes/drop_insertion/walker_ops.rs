@@ -488,6 +488,7 @@ mod tests {
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         )
     }
@@ -500,6 +501,7 @@ mod tests {
             HirExprKind::Await(HirAwait {
                 future: Box::new(future),
                 runtime: AwaitRuntime::Coro,
+                unwind: Default::default(),
             }),
         )
     }

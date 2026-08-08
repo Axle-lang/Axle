@@ -96,7 +96,7 @@ pub use expr::{
     HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary, HirReallocSource,
     HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, IndexSignedness, LiteralRef, LoadAbiAttrs,
     MutationRef, OperatorRef, OwnedEnvField, PlaceRef, RangeSignedness, RefcountAtomicity,
-    ScalarSignedness, TailPosition, VectorElem, VectorOp, VectorShape,
+    ScalarSignedness, TailPosition, UnwindCleanups, UnwindEdge, VectorElem, VectorOp, VectorShape,
 };
 pub use facts::{
     ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan, AsyncResultDrop, CallFaultDisposition,
@@ -110,11 +110,11 @@ pub use ids::{
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    duplicate_node_ids, ContainerMove, FpMode, HirAccessor, HirAllocStrategy, HirClassInvariant,
-    HirConstValue, HirEnumVariant, HirField, HirFieldTerm, HirFunction, HirFunctionKind, HirGlobal,
-    HirLambda, HirLocal, HirParameter, HirProgram, HirTraitMethod, HirTypeDef, ImplSelfMethod,
-    InlineHint, IntrinsicLowering, MallocRuntimeCheck, NodeIdAllocator, ParamAbiAttrs,
-    ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl, WhenMethod,
+    duplicate_node_ids, ClassFacts, ContainerMove, FpMode, HirAccessor, HirAllocStrategy,
+    HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm, HirFunction,
+    HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirParameter, HirProgram, HirTraitMethod,
+    HirTypeDef, ImplSelfMethod, InlineHint, IntrinsicLowering, MallocRuntimeCheck, NodeIdAllocator,
+    ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::block_contains_arena_alloc;

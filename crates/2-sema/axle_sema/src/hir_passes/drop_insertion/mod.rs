@@ -895,6 +895,7 @@ mod tests {
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         let decl = HirStmt::new(
@@ -997,6 +998,7 @@ mod tests {
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         let inner_decl = HirStmt::new(
@@ -1559,6 +1561,7 @@ mod tests {
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         let f = HirFunction {
@@ -1655,6 +1658,7 @@ mod tests {
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         let mut prog = HirProgram::new();
@@ -1756,6 +1760,7 @@ mod tests {
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         let decl = HirStmt::new(
@@ -1818,6 +1823,7 @@ mod tests {
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         let decl = HirStmt::new(

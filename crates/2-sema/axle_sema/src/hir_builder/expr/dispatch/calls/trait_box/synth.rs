@@ -42,6 +42,7 @@ pub(super) fn synth_box(ctx: &mut LowerCtx, trait_id: TypeId, boxable: &Boxable)
         type_args: Vec::new(),
         template_id: None,
         span,
+        facts: Default::default(),
     });
 
     let saved_local = ctx.fn_ctx.next_local_id.high_water();

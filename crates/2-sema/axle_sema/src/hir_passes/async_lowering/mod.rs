@@ -218,6 +218,7 @@ mod tests {
             HirExprKind::Await(HirAwait {
                 future: Box::new(g_call),
                 runtime: axle_hir::AwaitRuntime::Coro,
+                unwind: Default::default(),
             }),
         );
         let decl = HirStmt::new(
@@ -399,6 +400,7 @@ mod tests {
             HirExprKind::Await(HirAwait {
                 future: Box::new(g_call),
                 runtime: axle_hir::AwaitRuntime::Coro,
+                unwind: Default::default(),
             }),
         );
         let assign_await = HirStmt::new(
@@ -594,6 +596,7 @@ fn main() : i32 {
                 HirExprKind::Await(axle_hir::HirAwait {
                     future: Box::new(g_call),
                     runtime: axle_hir::AwaitRuntime::Coro,
+                    unwind: Default::default(),
                 }),
             )
         };
@@ -697,6 +700,7 @@ fn main() : i32 {
             HirExprKind::Await(HirAwait {
                 future: Box::new(g_call),
                 runtime: AwaitRuntime::Thread, // stamped by sema for Task<T>
+                unwind: Default::default(),
             }),
         );
         let decl = HirStmt::new(
@@ -828,6 +832,7 @@ fn main() : i32 {
             HirExprKind::Await(HirAwait {
                 future: Box::new(inner_g),
                 runtime: axle_hir::AwaitRuntime::Coro,
+                unwind: Default::default(),
             }),
         );
         // wrap(inner_await) — wrap is async fn id 2, returns Future<i32>.
@@ -849,6 +854,7 @@ fn main() : i32 {
             HirExprKind::Await(HirAwait {
                 future: Box::new(wrap_call),
                 runtime: axle_hir::AwaitRuntime::Coro,
+                unwind: Default::default(),
             }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(outer_await)), sp());
@@ -977,6 +983,7 @@ fn main() : i32 {
             HirExprKind::Await(HirAwait {
                 future: Box::new(g_call),
                 runtime: axle_hir::AwaitRuntime::Coro,
+                unwind: Default::default(),
             }),
         );
         let decl_r = HirStmt::new(

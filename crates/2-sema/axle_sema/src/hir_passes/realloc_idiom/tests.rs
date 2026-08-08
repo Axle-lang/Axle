@@ -348,6 +348,7 @@ fn concrete_class(program: &mut HirProgram, name: &str, type_params: Vec<String>
         type_args: Vec::new(),
         template_id: None,
         span: sp(),
+        facts: Default::default(),
     })
 }
 

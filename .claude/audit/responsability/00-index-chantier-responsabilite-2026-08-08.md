@@ -31,6 +31,47 @@ par des helpers bien nommés, fichiers courts et rangés par thématique, zéro
 string ou message d'erreur sauvage, matchs exclusifs sans `_`, et des tests qui
 **échouent réellement sans le fix**.
 
+## État d'avancement
+
+| Lot | État | Commit | Porte |
+|---|---|---|---|
+| L0 — identité des `HirNodeId` | ✅ | `78aebf71f` | 5247 → garde vue rouge puis verte |
+| L1 — fautes de sûreté mémoire | ✅ | `81660980a` | 5437 tests, corpus 78/78 |
+| L2 — moteurs infaillibles par typage | ✅ | `b29c6e0c3` | 5576 tests |
+| L3a — porteurs HIR | ✅ | `a781a868f` | 5636 tests, schéma 24→25 |
+| L3b — sema écrit, codegen lit | ✅ | `8485e3df7` | 5708 tests |
+| L4 — codegen arrête de décider | en cours | | |
+| L5 — sema pilote les moteurs | à faire | | |
+| L6 — métadonnées LLVM | à faire | | |
+| L7 — hygiène, portes, watchdogs | à faire | | |
+
+**Trouvailles qui n'étaient pas dans les rapports** (découvertes en exécutant) :
+
+- **L0** — l'unicité des `HirNodeId` était violée, mais pas par le vecteur cherché :
+  `wrap_nullable_param` / `wrap_implicit_widening` donnaient au `Cast` l'id de
+  son propre opérande, qui survivait comme son enfant. Atteignable par tout
+  élargissement numérique implicite. Le voisin `trait_box` mintait un id frais
+  **en documentant pourquoi**.
+- **L1** — E0740 marchait les constructeurs **natifs**, dont le corps vide est
+  une déclaration et non un chemin de construction ; et comptait un `T[N]`
+  statique — du stockage inline — comme un propriétaire de pointeur.
+- **L2** — `Diamond::seal` aurait rejeté ce que `expr/logic.rs` acceptait :
+  une branche vivante sans bloc de sortie vivant n'a pas d'incoming, et le
+  site avait raison contre le moteur.
+- **L3** — **`Interval::is_nonneg` rend `true` sur ⊥**, et sema s'en sert pour
+  élider la garde signée de `Div`/`Mod` (`range/eval.rs:272`,
+  `positive_range.rs:78`). Une garde ponctuelle existe sur **un** site
+  (`eval.rs:231`, « ⊥ vacuously fits any length »), pas sur les deux autres.
+  Le prouveur unique refuse ⊥ ; **la bascule des deux consommateurs est L5**.
+- **L3** — `diff_ub` lit les deux stores côte à côte sans jamais marcher à
+  travers un intervalle : un plancher déposé et une relation ne composaient
+  pas, alors que le contrat du store affirmait l'inverse.
+
+**Dette datée, à solder en L5** : les tables `HashNodeId`-keyées restent en
+double écriture (`div_guard_safe`, `loop_invariant_divisors`, `nonneg_values`,
+`assume_suppressed`, `inlined_ctor_sites`, `discharged_faults`,
+`call_site_unwind_cleanups`) — chacune garde des lecteurs internes à sema.
+
 ## Par où commencer
 
 **`synthese-p0-verifies-et-ordre-de-bataille-2026-08-08.md`** — croisement des

@@ -295,6 +295,7 @@ impl<'a> Segmenter<'a> {
             HirExprKind::Await(HirAwait {
                 future: Box::new(pend_read),
                 runtime,
+                unwind: Default::default(),
             }),
         );
         // Re-key the unwind-cleanup snapshot (already rewritten onto frame
@@ -511,6 +512,7 @@ mod tests {
             HirExprKind::Await(HirAwait {
                 future: Box::new(future_call(fid)),
                 runtime: AwaitRuntime::Coro,
+                unwind: Default::default(),
             }),
         );
         HirStmt::new(

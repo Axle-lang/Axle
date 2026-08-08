@@ -127,6 +127,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         };
         let types = vec![
             (animal_id, class("Animal", None)),
@@ -187,6 +188,7 @@ mod tests {
             ty: report_id,
             args: Vec::new(),
             strategy: axle_hir::HirAllocStrategy::default(),
+            unwind: Default::default(),
         };
         let body = return_stmt(HirExpr::new(
             HirNodeId::new(1),
@@ -218,6 +220,7 @@ mod tests {
             ty: report_id,
             args: Vec::new(),
             strategy: axle_hir::HirAllocStrategy::default(),
+            unwind: Default::default(),
         };
         let body = return_stmt(HirExpr::new(
             HirNodeId::new(1),

@@ -444,6 +444,7 @@ mod tests {
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         )
     }

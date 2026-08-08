@@ -433,6 +433,7 @@ mod tests {
                     HirExprKind::Param(ParamId::new(1)),
                 )],
                 strategy: Default::default(),
+                unwind: Default::default(),
             }),
         );
         HirStmt::new(
@@ -478,6 +479,7 @@ mod tests {
                 type_args: vec![],
                 template_id: None,
                 span: sp(),
+                facts: Default::default(),
             },
         ));
         p.types.push((
@@ -492,6 +494,7 @@ mod tests {
                 type_args: vec![],
                 template_id: None,
                 span: sp(),
+                facts: Default::default(),
             },
         ));
         // Pair ctor: self.a = new Wrap(v1); self.b = new Wrap(v2).
@@ -531,6 +534,7 @@ mod tests {
                     expr(12, HirType::I64, HirExprKind::IntLiteral(2)),
                 ],
                 strategy: Default::default(),
+                unwind: Default::default(),
             }),
         );
         p.push_function(HirFunction {

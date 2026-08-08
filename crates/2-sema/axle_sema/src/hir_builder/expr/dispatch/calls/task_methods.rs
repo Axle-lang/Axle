@@ -46,6 +46,7 @@ pub(super) fn concurrency_method_call(
                 HirExprKind::Await(HirAwait {
                     future: Box::new(receiver),
                     runtime: AwaitRuntime::Thread,
+                    unwind: Default::default(),
                 }),
             )
         }
@@ -71,6 +72,7 @@ pub(super) fn concurrency_method_call(
                 HirExprKind::AwaitTimeout(HirAwaitTimeout {
                     future: Box::new(receiver),
                     millis: Box::new(millis),
+                    unwind: Default::default(),
                 }),
             )
         }

@@ -82,6 +82,15 @@ pub struct HirAllocation {
     /// exactly once.
     #[serde(skip)]
     pub ctor: crate::facts::CtorDisposition,
+    /// The cleanups the frame's unwind edge must replay when this allocation's
+    /// constructor throws — see [`super::UnwindEdge`]. An allocation is a
+    /// raising site because the constructor it invokes is an ordinary call.
+    ///
+    /// Not persisted: the list names the owned locals of one frame in one
+    /// build, and a serialised body is re-lowered into a compilation that never
+    /// saw them. A fresh build starts unstamped, which replays nothing.
+    #[serde(skip)]
+    pub unwind: super::UnwindEdge,
 }
 
 /// Payload for `ArenaAlloc` — like `HirAllocation` plus the arena
@@ -94,6 +103,14 @@ pub struct HirArenaAllocation {
     /// Always [`HirAllocStrategy::ArenaBump`]. The field exists so
     /// codegen reads every allocation variant the same way.
     pub strategy: HirAllocStrategy,
+    /// The cleanups the frame's unwind edge must replay when this allocation's
+    /// constructor throws — see [`super::UnwindEdge`]. Same contract as
+    /// [`HirAllocation::unwind`]: the arena tier changes where the object
+    /// lives, not whether its constructor can raise.
+    ///
+    /// Not persisted, for the same reason.
+    #[serde(skip)]
+    pub unwind: super::UnwindEdge,
 }
 
 /// Eager arithmetic binary operator payload.
@@ -549,6 +566,14 @@ pub struct HirJoinCreate {
 pub struct HirAwaitTimeout {
     pub future: Box<HirExpr>,
     pub millis: Box<HirExpr>,
+    /// The cleanups the frame's unwind edge must replay when the awaited future
+    /// completes exceptionally, or when the deadline throws
+    /// `TimeoutException` — see [`super::UnwindEdge`]. Both exits leave the
+    /// frame without running the statement list.
+    ///
+    /// Not persisted: the list names one frame's owned locals in one build.
+    #[serde(skip)]
+    pub unwind: super::UnwindEdge,
 }
 
 /// Which runtime entry the `await` / `join` should call. Stamped by
@@ -569,6 +594,14 @@ pub struct HirAwait {
     pub future: Box<HirExpr>,
     /// Which runtime entry to call. Stamped by sema; read by codegen.
     pub runtime: AwaitRuntime,
+    /// The cleanups the frame's unwind edge must replay when the awaited
+    /// coroutine or thread completes exceptionally — see [`super::UnwindEdge`].
+    /// The exception surfaces at the `await`, not at the call that minted the
+    /// future, so this is the site that owns the edge.
+    ///
+    /// Not persisted: the list names one frame's owned locals in one build.
+    #[serde(skip)]
+    pub unwind: super::UnwindEdge,
 }
 
 /// One arm of a `match` expression. The `pattern` field uses
@@ -590,4 +623,91 @@ pub enum IncDecOp {
     PreDec,
     PostInc,
     PostDec,
+}
+
+#[cfg(test)]
+mod unwind_carrier_tests {
+    use super::*;
+    use crate::ids::{ArenaId, HirNodeId};
+    use crate::stmt::{HirStmt, HirStmtKind};
+
+    fn a_cleanup() -> HirStmt {
+        HirStmt::new(HirStmtKind::Break, Span::dummy())
+    }
+
+    fn an_expr() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            crate::expr::HirExprKind::IntLiteral(0),
+        )
+    }
+
+    fn an_allocation() -> HirAllocation {
+        HirAllocation {
+            ty: TypeId::new(1),
+            args: Vec::new(),
+            strategy: HirAllocStrategy::default(),
+            ctor: Default::default(),
+            unwind: Default::default(),
+        }
+    }
+
+    #[test]
+    fn test_raising_payload_defaults_replay_no_cleanup() {
+        // The conservative direction on all four: a leak on the throwing path,
+        // never a second release of a binding the normal path already dropped.
+        let arena = HirArenaAllocation {
+            ty: TypeId::new(1),
+            args: Vec::new(),
+            arena: ArenaId::new(0),
+            strategy: HirAllocStrategy::ArenaBump,
+            unwind: Default::default(),
+        };
+        let await_expr = HirAwait {
+            future: Box::new(an_expr()),
+            runtime: AwaitRuntime::Coro,
+            unwind: Default::default(),
+        };
+        let timeout = HirAwaitTimeout {
+            future: Box::new(an_expr()),
+            millis: Box::new(an_expr()),
+            unwind: Default::default(),
+        };
+        assert!(an_allocation().unwind.is_empty());
+        assert!(arena.unwind.is_empty());
+        assert!(await_expr.unwind.is_empty());
+        assert!(timeout.unwind.is_empty());
+    }
+
+    #[test]
+    fn test_unwind_cleanups_travel_with_a_cloned_node() {
+        // The property a `HirNodeId`-keyed table cannot offer, and the reason
+        // these four carry a field: inlining and generic instantiation clone
+        // and renumber the subtrees they copy, so a table entry is orphaned
+        // (the edge replays nothing and every owned local in the frame leaks)
+        // or reissued against an unrelated node.
+        let mut alloc = an_allocation();
+        alloc.unwind.set(vec![a_cleanup()]);
+        let clone = alloc.clone();
+        assert_eq!(clone.unwind.cleanups().len(), 1);
+    }
+
+    #[test]
+    fn test_unwind_cleanups_are_not_carried_across_a_serialisation() {
+        // The mirror property: the list names one frame's owned locals in one
+        // build, so a body re-lowered into another compilation must start at
+        // the conservative default rather than replay a stranger's bindings.
+        let mut alloc = an_allocation();
+        alloc.unwind.set(vec![a_cleanup()]);
+
+        let cfg = bincode::config::standard();
+        let bytes = bincode::serde::encode_to_vec(&alloc, cfg).expect("encode");
+        let (back, _): (HirAllocation, usize) =
+            bincode::serde::decode_from_slice(&bytes, cfg).expect("decode");
+
+        assert_eq!(back.ty, TypeId::new(1));
+        assert!(back.unwind.is_empty());
+    }
 }

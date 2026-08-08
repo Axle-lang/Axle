@@ -399,6 +399,7 @@ fn class_def(name: &str) -> HirTypeDef {
         type_args: vec![],
         template_id: None,
         span: sp(),
+        facts: Default::default(),
     }
 }
 
@@ -410,6 +411,7 @@ fn heap_alloc(ty: TypeId) -> HirExpr {
         ty,
         args: vec![],
         strategy: HirAllocStrategy::default(),
+        unwind: Default::default(),
     }))
 }
 

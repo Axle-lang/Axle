@@ -257,6 +257,7 @@ mod tests {
                 ty: TypeId::new(1),
                 args: vec![ex(12, HirExprKind::Local(LocalId::new(0)))],
                 strategy: HirAllocStrategy::LibcMalloc,
+                unwind: Default::default(),
             }),
         );
         let s = sites(vec![decl(0, fresh(1)), reassign(10, 0, capturing)], &[0]);

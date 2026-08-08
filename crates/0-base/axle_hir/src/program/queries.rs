@@ -427,6 +427,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: Span::dummy(),
+            facts: Default::default(),
         });
         let circle = p.push_type(HirTypeDef::Class {
             name: "Circle".into(),
@@ -438,6 +439,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: Span::dummy(),
+            facts: Default::default(),
         });
         let alias = p.push_type(HirTypeDef::Alias {
             name: "Int".into(),
@@ -660,6 +662,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: Span::dummy(),
+            facts: Default::default(),
         });
         let derived = p.push_type(HirTypeDef::Class {
             name: "FileResource".into(),
@@ -671,6 +674,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: Span::dummy(),
+            facts: Default::default(),
         });
         assert!(p.class_implements(base, iface), "base implements directly");
         assert!(
@@ -697,6 +701,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: Span::dummy(),
+            facts: Default::default(),
         });
         assert!(
             p.class_implements(class, derived),

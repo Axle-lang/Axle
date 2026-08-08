@@ -123,6 +123,7 @@ fn lower_named_alloc(
                     ty: ty_id,
                     args: hir_args,
                     strategy: HirAllocStrategy::default(),
+                    unwind: Default::default(),
                 }),
             )
         }
@@ -147,6 +148,7 @@ fn lower_named_alloc(
                         ty: ty_id,
                         args: hir_args,
                         strategy: HirAllocStrategy::default(),
+                        unwind: Default::default(),
                     }),
                 );
             }
@@ -159,6 +161,7 @@ fn lower_named_alloc(
                     ty: ty_id,
                     args: hir_args,
                     strategy: HirAllocStrategy::default(),
+                    unwind: Default::default(),
                 }),
             )
         }
@@ -170,6 +173,7 @@ fn lower_named_alloc(
                 args: hir_args,
                 arena: ArenaId::new(0),
                 strategy: HirAllocStrategy::ArenaBump,
+                unwind: Default::default(),
             }),
         ),
     }

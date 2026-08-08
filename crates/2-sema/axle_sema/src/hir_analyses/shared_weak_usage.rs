@@ -193,6 +193,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: Span::dummy(),
+            facts: Default::default(),
         });
         run(&mut p);
         assert!(!p.program_weak_free);

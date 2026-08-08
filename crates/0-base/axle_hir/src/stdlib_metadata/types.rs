@@ -140,7 +140,23 @@ where
 /// conclusion drawn against one compilation's node numbering and a serialized
 /// template body is monomorphised into a numbering that conclusion was never
 /// made against.
-pub const CURRENT_SCHEMA_VERSION: u32 = 25;
+/// v26: `HirFunction::self_abi` — how the receiver crosses the ABI, written by
+/// the pass that gives a function a receiver instead of recovered downstream
+/// from the spelling of its name. One byte inserted between `params` and
+/// `return_type`, so every field after it on a serialized `HirFunction` shifts
+/// and a v25 blob must be rejected rather than read one position out. The
+/// mis-decode this closes is an ABI one: a receiver shape read out of position
+/// decides whether a function's LLVM signature carries the `self` pointer at
+/// all, and a declaration whose parameter count disagrees with its call sites
+/// does not survive verification.
+///
+/// The same change added carriers that are **not** part of the wire format and
+/// so do not, by themselves, motivate this bump — the `unwind` edge on
+/// `HirAllocation` / `HirArenaAllocation` / `HirAwait` / `HirAwaitTimeout`
+/// carries `#[serde(skip)]` (a cleanup list names one frame's owned locals in
+/// one build), and `HirTypeDef` is not serialized at all, so the `ClassFacts`
+/// group on its `Class` variant reaches no blob.
+pub const CURRENT_SCHEMA_VERSION: u32 = 26;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.

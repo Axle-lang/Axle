@@ -143,6 +143,7 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
                 type_args: Vec::new(),
                 template_id: None,
                 span: sp(),
+                facts: Default::default(),
             },
         )
     }
@@ -309,6 +310,7 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         },
     );
     let derived_def = (
@@ -325,6 +327,7 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
             type_args: vec![HirType::I32],
             template_id: Some(base_id),
             span: sp(),
+            facts: Default::default(),
         },
     );
 
@@ -398,6 +401,7 @@ fn method_call_static_method_injects_no_receiver() {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         },
     );
 

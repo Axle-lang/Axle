@@ -519,6 +519,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: Span::dummy(),
+            facts: Default::default(),
         });
         p.push_function(dummy_fn(&ctor_of(name), empty_block(), ctor_throws));
         class_id
@@ -536,6 +537,7 @@ mod tests {
                 ty: class,
                 args: vec![],
                 strategy: Default::default(),
+                unwind: Default::default(),
             }),
         );
         let body = HirBlock::new(

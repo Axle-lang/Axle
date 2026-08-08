@@ -125,6 +125,7 @@ fn heap_alloc_invokes_registered_constructor() {
         type_args: vec![],
         template_id: None,
         span: Span::dummy(),
+        facts: Default::default(),
     });
 
     // Ctor `Box::__ctor(self : ptr<Box>, v : i32) { }`.
@@ -171,6 +172,7 @@ fn heap_alloc_invokes_registered_constructor() {
             ty: box_id,
             args: vec![int(7)],
             strategy: axle_hir::HirAllocStrategy::default(),
+            unwind: Default::default(),
         }),
     );
     let make = HirFunction {

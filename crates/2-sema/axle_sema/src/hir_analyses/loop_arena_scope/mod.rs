@@ -448,6 +448,7 @@ mod tests {
                 args: vec![],
                 arena: ArenaId::new(0),
                 strategy: axle_hir::HirAllocStrategy::ArenaBump,
+                unwind: Default::default(),
             }),
             HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
         )
@@ -876,6 +877,7 @@ mod tests {
                 args: vec![],
                 arena: ArenaId::new(0),
                 strategy: axle_hir::HirAllocStrategy::ArenaBump,
+                unwind: Default::default(),
             }),
             heap_ty.clone(),
         );

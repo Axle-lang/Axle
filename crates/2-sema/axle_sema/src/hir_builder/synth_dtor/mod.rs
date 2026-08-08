@@ -431,6 +431,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: Span::dummy(),
+            facts: Default::default(),
         }
     }
 
@@ -648,6 +649,7 @@ mod tests {
                 type_args,
                 template_id,
                 span,
+                facts,
                 ..
             } => HirTypeDef::Class {
                 name,
@@ -659,6 +661,7 @@ mod tests {
                 type_args,
                 template_id,
                 span,
+                facts,
             },
             other => other,
         }

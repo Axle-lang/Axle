@@ -252,6 +252,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         p.push_function(axle_hir::HirFunction {
             id: axle_hir::FunctionId::new(0),
@@ -317,6 +318,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
 
         p.call_site_unwind_cleanups.insert(
@@ -408,6 +410,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         let mut dec = dec_expr(0, node);
         let HirExprKind::RefcountDec {
@@ -455,6 +458,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         let mut dec = dec_expr(0, node);
         let HirExprKind::RefcountDec { atomicity, .. } = &mut dec.kind else {
@@ -496,6 +500,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         let alloc = HirExpr::new(
             HirNodeId::new(0),
@@ -506,6 +511,7 @@ mod tests {
                 ty: node,
                 args: Vec::new(),
                 strategy: axle_hir::HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         p.push_function(axle_hir::HirFunction {
@@ -539,6 +545,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         p.push_type(axle_hir::HirTypeDef::Class {
             name: "Holder".into(),
@@ -555,6 +562,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
 
         assert!(collect_universe(&p).contains(&node));
@@ -577,6 +585,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         p.push_type(axle_hir::HirTypeDef::Class {
             name: "Holder".into(),
@@ -594,6 +603,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
 
         assert!(!collect_universe(&p).contains(&node));
@@ -615,6 +625,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         p.push_type(axle_hir::HirTypeDef::Class {
             name: "Holder".into(),
@@ -631,6 +642,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
 
         assert!(collect_universe(&p).contains(&node));

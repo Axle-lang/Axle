@@ -236,6 +236,7 @@ mod router {
             ty: TypeId::new(1),
             args: vec![],
             strategy: HirAllocStrategy::default(),
+            unwind: Default::default(),
         }
     }
 
@@ -282,6 +283,7 @@ mod router {
             args: vec![],
             arena: ArenaId(0),
             strategy: HirAllocStrategy::default(),
+            unwind: Default::default(),
         }));
         match e.kind {
             HirExprKind::ArenaAlloc(a) => assert_eq!(a.strategy, HirAllocStrategy::ArenaBump),

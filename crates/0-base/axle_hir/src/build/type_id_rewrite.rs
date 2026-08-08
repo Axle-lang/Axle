@@ -1067,6 +1067,7 @@ mod tests {
                 ty: tid(3),
                 args: Vec::new(),
                 strategy: crate::HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         let mut ids = NodeIdAllocator::new(0);
@@ -1089,6 +1090,7 @@ mod tests {
                 args: Vec::new(),
                 arena: crate::ids::ArenaId::new(0),
                 strategy: crate::HirAllocStrategy::ArenaBump,
+                unwind: Default::default(),
             }),
         );
         let mut ids = NodeIdAllocator::new(0);

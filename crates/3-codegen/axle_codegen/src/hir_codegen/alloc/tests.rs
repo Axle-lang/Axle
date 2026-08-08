@@ -138,6 +138,7 @@ fn add_cell_class(hir: &mut HirProgram) -> axle_hir::TypeId {
         type_args: vec![],
         template_id: None,
         span: Span::dummy(),
+        facts: Default::default(),
     })
 }
 
@@ -158,6 +159,7 @@ fn test_shared_alloc_emits_no_oom_poll() {
             ty: cell,
             args: vec![],
             strategy: axle_hir::HirAllocStrategy::default(),
+            unwind: Default::default(),
         }),
     );
     let make = HirFunction {
@@ -207,6 +209,7 @@ fn test_heap_alloc_emits_no_oom_exception_poll() {
             ty: cell,
             args: vec![],
             strategy: axle_hir::HirAllocStrategy::default(),
+            unwind: Default::default(),
         }),
     );
     let make = HirFunction {
