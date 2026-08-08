@@ -10,12 +10,15 @@
 //! - `*p` → the pointee type peeled one level.
 //! - refcount ops preserve the operand type.
 //!
-//! `address_of` accepts a by-value temporary operand (`&42`,
-//! `&(a + b)`): codegen's `assignment::addr_of` deliberately spills
-//! such a non-place operand into a fresh entry-block alloca and returns
-//! its address (the `&literal` path), so no `has_addressable_root`
-//! guard is needed here — taking the address of a temporary is a
-//! supported construct, not a defect to reject at lowering.
+//! `address_of` accepts any operand, place or not, because codegen's
+//! `assignment::addr_of` has an answer for both: a place (`&x`,
+//! `&arr[i]`, `&obj.f`, `&*p`) is addressed through the same resolver
+//! the write path uses, so the pointer names the storage a store to
+//! that place would reach; a by-value temporary (`&42`, `&(a + b)`)
+//! owns no storage, so one is created for it in the entry block. No
+//! `has_addressable_root` guard is needed here — taking the address of
+//! a temporary is a supported construct, not a defect to reject at
+//! lowering.
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -31,6 +34,24 @@ pub(crate) fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span
     // Drop those facts so a subsequent `arr[x]` (or `x[i]`) keeps its
     // runtime guard — the lowering-time mirror of `range`'s address-of
     // poisoning.
+    //
+    // `len_key_of` names a **binding** (`Local` / `Param`) and nothing else,
+    // so `&arr[i]` and `&obj.f` invalidate nothing. That is deliberate, and
+    // it needs saying because those two now hand out the element's and the
+    // field's real address rather than a copy's: what becomes writable is one
+    // *element* or one *field*, and no fact reachable from here is stated
+    // about either. The scope keys lengths on bindings; `range::eval` answers
+    // `Interval::top()` for every `Index` read, so it holds no interval an
+    // element write could falsify; and `bounds_dom`'s signature has no
+    // element leaf (`Base` and `Idx` bottom out at `Local` / `Param` /
+    // literal), which is the same reason its `target_invalidates` lets an
+    // element store through.
+    //
+    // So the silence is sound on today's facts, not on principle. A fact
+    // keyed on an element or a field value — an interval for `arr[i]`, a
+    // length read out of a field — makes this a hole the moment it lands,
+    // and closing it means giving `len_key_of` a key for that shape rather
+    // than adding a case here.
     if let Some(key) = crate::hir_builder::bounds::len_key_of(&inner) {
         ctx.fn_ctx.bounds_scope.invalidate_place_key(key);
     }

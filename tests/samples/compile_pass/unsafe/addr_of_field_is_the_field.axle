@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// `&obj.f` is the address of the field, and `&*p` is `p` — the same
+// element-vs-copy question as `&arr[i]`, on the other two place forms.
+//
+// A field write through the returned pointer must be visible on the
+// object. If the address were a spilled copy of the field's *value*, the
+// store would land in a dead stack slot and the object would keep its old
+// value with no diagnostic.
+class Cell {
+    pub v : i64;
+    pub w : i64;
+
+    fn new(mut self) {
+        self.v = 0;
+        self.w = 0;
+    }
+}
+
+fn main() : i32 {
+    let c : Cell = new Cell();
+    unsafe {
+        let p : ptr<i64> = (&c.v) as ptr<i64>;
+        *p = 11;
+
+        // `&*p` re-addresses what `p` already points at: taking the
+        // address of a dereference must hand back the pointer, not the
+        // address of a temporary holding the loaded value.
+        let again : ptr<i64> = (&*p) as ptr<i64>;
+        *again = 12;
+
+        let q : ptr<i64> = (&c.w) as ptr<i64>;
+        *q = 13;
+    }
+    if (c.v != 12) { return 1; }
+    if (c.w != 13) { return 2; }
+    return 0;
+}

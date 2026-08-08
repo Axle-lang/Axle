@@ -5,6 +5,13 @@
 //! reuse: `assign`'s `Index` lvalue funnels through the same
 //! `compute_index_gep` the read path uses, so a future change to
 //! the GEP shape can't drift between read and write.
+//!
+//! The two projection resolvers are also reachable on their own
+//! ([`field_place_ptr`], [`index_place_ptr`]) because `&<place>`
+//! addresses the very same storage a write to that place would reach.
+//! An `&arr[i]` that computed its own address — or worse, spilled the
+//! element's *value* into a temporary — would hand out a pointer the
+//! write path never agrees with.
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
@@ -44,14 +51,14 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
             receiver,
             index,
             origin,
-        } => field_lvalue_ptr(cg, receiver, *index, origin.0),
+        } => field_place_ptr(cg, receiver, *index, origin.0),
         HirLValue::Index {
             receiver,
             idx,
             idx_signedness,
             check,
             len_source,
-        } => index_lvalue_ptr(
+        } => index_place_ptr(
             cg,
             mem::IndexAccess {
                 receiver,
@@ -79,7 +86,7 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
 /// pointer. Sema rejects field writes on by-value temporaries upstream
 /// (`cannot_mutate_temporary_field`), so the resolver only ever sees a
 /// receiver with real storage here.
-fn field_lvalue_ptr<'ctx, 'hir>(
+pub(super) fn field_place_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     index: u32,
@@ -97,10 +104,12 @@ fn field_lvalue_ptr<'ctx, 'hir>(
     mem::cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_lvalue_gep(index))
 }
 
-/// GEP for `receiver[idx] = …`. Delegates to
-/// [`crate::hir_codegen::mem::compute_index_gep`] so read and write
-/// paths stay in lockstep.
-fn index_lvalue_ptr<'ctx, 'hir>(
+/// GEP for `receiver[idx] = …` (and for `&receiver[idx]`, which
+/// addresses the same element). Delegates to
+/// [`crate::hir_codegen::mem::compute_index_gep`] so read, write and
+/// address-of paths stay in lockstep — including the guard policy and
+/// the length source sema stamped on the access.
+pub(super) fn index_place_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     access: mem::IndexAccess<'_>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
