@@ -306,7 +306,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // function (positional with `compute`'s output) before the rewrite loop
     // skips destructors / carried bodies.
     for (f, &fresh) in program.functions.iter_mut().zip(returns_owned_fresh.iter()) {
-        f.returns_fresh_alloc = fresh;
+        f.returns_fresh_alloc = axle_hir::Stamped::conservative(fresh);
     }
     // Enums with a resource-owning payload field (`string` or an owning
     // object `HeapOwned<User>`): a local of one needs a tag-keyed
@@ -840,6 +840,7 @@ mod tests {
             sp(),
             shared_ty(),
             HirExprKind::SharedAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
@@ -941,6 +942,7 @@ mod tests {
             sp(),
             shared_ty(),
             HirExprKind::SharedAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
@@ -1502,6 +1504,7 @@ mod tests {
             sp(),
             box_owned_ty(),
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
@@ -1523,7 +1526,7 @@ mod tests {
         run(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert!(
-            prog.functions[0].returns_fresh_alloc,
+            *prog.functions[0].returns_fresh_alloc,
             "a factory returning `new T()` must be stamped returns_fresh_alloc"
         );
     }
@@ -1556,7 +1559,7 @@ mod tests {
         run(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert!(
-            !prog.functions[0].returns_fresh_alloc,
+            !*prog.functions[0].returns_fresh_alloc,
             "a move-through return must not be stamped returns_fresh_alloc"
         );
     }
@@ -1578,6 +1581,7 @@ mod tests {
             sp(),
             box_owned_ty(),
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
@@ -1639,6 +1643,7 @@ mod tests {
             sp(),
             box_owned_ty(),
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),

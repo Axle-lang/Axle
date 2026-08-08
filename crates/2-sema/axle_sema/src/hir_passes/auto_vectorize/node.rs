@@ -63,6 +63,7 @@ impl Vectorizer<'_> {
             span,
             ty.clone(),
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 signedness: axle_hir::ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),

@@ -373,6 +373,7 @@ pub(super) fn finish_method_call(
                 span,
                 HirType::User(cid),
                 HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+                    ctor: Default::default(),
                     ty: cid,
                     args: Vec::new(),
                     strategy: axle_hir::HirAllocStrategy::default(),

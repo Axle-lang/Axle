@@ -426,6 +426,7 @@ mod tests {
             Span::new(0, 1),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(a),
@@ -503,6 +504,7 @@ mod tests {
             Span::new(0, 1),
             HirType::F64,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(a),
@@ -846,6 +848,7 @@ mod tests {
             Span::new(0, 1),
             ty.clone(),
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 signedness: ScalarSignedness::default(),
                 op: ArithOp::Mul,
                 lhs: Box::new(a),

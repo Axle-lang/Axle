@@ -202,6 +202,7 @@ mod tests {
         let op = if k >= 0 { ArithOp::Add } else { ArithOp::Sub };
         e(
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 op,
                 lhs: Box::new(local(induction, HirType::I64)),
                 rhs: Box::new(int_lit(k.abs())),

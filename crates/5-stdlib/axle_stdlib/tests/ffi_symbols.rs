@@ -317,7 +317,15 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     //      must be rejected rather than read short. The sizes below do not
     //      move: loop statements sit behind `HirBlock`'s `Vec<HirStmt>`, so
     //      the new field is heap-indirected out of every measured type.
-    const PINNED_SCHEMA_VERSION: u32 = 24;
+    // v25: `returns_fresh_alloc` on `HirFunction` becomes `Stamped<bool>` — the
+    //      fact now carries the pass that proved it and why, because it is what
+    //      grants LLVM `noalias` on a returned pointer and a wrong one is a
+    //      miscompile with no diagnostic. Serialised positionally and one byte
+    //      wider than the bare `bool`, so a v24 blob must be rejected rather
+    //      than read shifted. The node-level facts landing in the same change
+    //      (`DivFacts`, `CallSiteFacts`) are `#[serde(skip)]` and boxed, so
+    //      they move neither the wire format nor the sizes below.
+    const PINNED_SCHEMA_VERSION: u32 = 25;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -356,10 +364,10 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirTypeExportKind", 64),
         ("HirClassExport", 288),
         ("HirTraitExport", 72),
-        ("HirTraitMethodExport", 640),
+        ("HirTraitMethodExport", 648),
         ("HirFieldExport", 72),
-        ("HirFunctionExport", 744),
-        ("HirFunction", 456),
+        ("HirFunctionExport", 752),
+        ("HirFunction", 464),
         ("HirType", 40),
     ];
     assert_eq!(

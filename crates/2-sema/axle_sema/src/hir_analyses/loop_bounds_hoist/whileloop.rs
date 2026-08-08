@@ -238,6 +238,7 @@ mod tests {
     }
     fn add(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         i32expr(HirExprKind::ArithBinary(HirArithBinary {
+            div: Default::default(),
             op: ArithOp::Add,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),

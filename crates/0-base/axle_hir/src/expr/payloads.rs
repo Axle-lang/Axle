@@ -66,6 +66,22 @@ pub struct HirAllocation {
     /// [`HirAllocStrategy::LibcMalloc`] is overridden by sema for
     /// every reachable allocation site.
     pub strategy: HirAllocStrategy,
+    /// Whether this site still owes a constructor call, or had the
+    /// constructor's body spliced into it — see [`crate::CtorDisposition`].
+    ///
+    /// A node field rather than a program-level set of allocation node ids,
+    /// because the set does not survive a clone: inlining and generic
+    /// instantiation renumber the nodes they copy, so a spliced site's clone
+    /// either loses its entry (and invokes the constructor a second time, over
+    /// an object the splice already built) or inherits an entry minted for
+    /// another node (and skips a constructor that never ran).
+    ///
+    /// Not persisted: the splice is performed per compilation, and a serialised
+    /// body carries the shape without the rewrite. A fresh compilation starts at
+    /// [`crate::CtorDisposition::Invoked`], which constructs every object
+    /// exactly once.
+    #[serde(skip)]
+    pub ctor: crate::facts::CtorDisposition,
 }
 
 /// Payload for `ArenaAlloc` — like `HirAllocation` plus the arena
@@ -101,6 +117,38 @@ pub struct HirArithBinary {
     /// `remaining.md` §14), the witness every current scalar carries.
     #[serde(default)]
     pub signedness: signedness::ScalarSignedness,
+    /// What must be emitted around an integer `Div` / `Mod`, and what the
+    /// interval analysis proved about each operand — see [`crate::DivFacts`].
+    /// Inert for every other [`ArithOp`].
+    ///
+    /// Grouped on the node rather than held in program-level node-id sets: a
+    /// side table loses its entries when a subtree is cloned and renumbered,
+    /// and a division whose guard is dropped on the strength of a transplanted
+    /// entry is undefined behaviour with no diagnostic.
+    ///
+    /// Not persisted, matching the sets it supersedes: the proof is rebuilt
+    /// every compilation, and the default keeps every guard.
+    ///
+    /// Boxed and absent by default: only `Div` and `Mod` ever carry it, while
+    /// this payload sits on every `+`, `-` and `*` in the program. `None` and
+    /// "every guard kept, nothing proved" are the same statement, so the
+    /// overwhelmingly common case costs a pointer and no allocation.
+    #[serde(skip)]
+    pub div: Option<Box<crate::facts::DivFacts>>,
+}
+
+impl HirArithBinary {
+    /// The division plan for this operation — the all-conservative default for
+    /// an operation no pass stamped, which is every non-`Div`/`Mod` node.
+    pub fn div_facts(&self) -> crate::facts::DivFacts {
+        self.div.as_deref().copied().unwrap_or_default()
+    }
+
+    /// The division plan, allocating the conservative default on first write.
+    /// The only way a pass stamps a division.
+    pub fn div_mut(&mut self) -> &mut crate::facts::DivFacts {
+        self.div.get_or_insert_with(Box::default)
+    }
 }
 
 /// Comparison binary operator payload.

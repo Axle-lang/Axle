@@ -310,6 +310,7 @@ mod tests {
             sp(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(leaf()),
                 rhs: Box::new(leaf()),

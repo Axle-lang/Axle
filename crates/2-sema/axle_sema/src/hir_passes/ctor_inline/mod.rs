@@ -419,6 +419,7 @@ mod tests {
             200 + index,
             HirType::heap_owned_class(wrap),
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: wrap,
                 args: vec![expr(
                     300 + index,
@@ -517,6 +518,7 @@ mod tests {
             10,
             HirType::heap_owned_class(pair),
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: pair,
                 args: vec![
                     expr(11, HirType::I64, HirExprKind::IntLiteral(1)),

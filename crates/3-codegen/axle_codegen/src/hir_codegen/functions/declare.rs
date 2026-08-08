@@ -98,7 +98,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
             cg.context,
             llvm_fn,
             &effective_return,
-            f.returns_fresh_alloc,
+            *f.returns_fresh_alloc,
             f.may_throw,
         );
     }

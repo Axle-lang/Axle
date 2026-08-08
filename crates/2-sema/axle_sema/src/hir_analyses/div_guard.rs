@@ -99,6 +99,7 @@ mod tests {
             id,
             ty.clone(),
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),

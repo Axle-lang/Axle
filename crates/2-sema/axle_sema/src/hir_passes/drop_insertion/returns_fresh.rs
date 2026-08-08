@@ -170,6 +170,7 @@ mod tests {
             sp(),
             box_ty(),
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: Default::default(),

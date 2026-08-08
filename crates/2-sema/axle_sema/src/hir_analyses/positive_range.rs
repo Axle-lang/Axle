@@ -123,6 +123,7 @@ mod tests {
             node_id,
             HirType::I64,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 op: ArithOp::Div,
                 lhs: Box::new(local_read(0, dividend_node)),
                 rhs: Box::new(local_read(1, divisor_node)),
@@ -186,6 +187,7 @@ mod tests {
             10,
             HirType::I64,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(local_read(0, 11)),
                 rhs: Box::new(local_read(1, 12)),

@@ -364,6 +364,7 @@ mod tests {
 
     fn sub(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         node(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            div: Default::default(),
             op: axle_hir::ArithOp::Sub,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),

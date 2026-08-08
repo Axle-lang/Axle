@@ -471,6 +471,7 @@ mod tests {
             span(),
             ty.clone(),
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),

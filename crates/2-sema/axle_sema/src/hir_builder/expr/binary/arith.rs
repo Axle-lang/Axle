@@ -128,6 +128,7 @@ pub(crate) fn check(
         span,
         ty,
         HirExprKind::ArithBinary(HirArithBinary {
+            div: Default::default(),
             signedness: axle_hir::ScalarSignedness::default(),
             op,
             lhs: Box::new(lhs),

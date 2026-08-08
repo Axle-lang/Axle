@@ -1,0 +1,57 @@
+//! Proven facts, spelled as total enums the HIR node carries.
+//!
+//! # Pipeline role
+//!
+//! Every type here names one decision an `axle_sema` pass makes and
+//! `axle_codegen` transcribes (CONV-001). They live in `axle_hir` because the
+//! HIR is the contract between the two: a classification written on the codegen
+//! side is a fact codegen derived, and a classification written on the sema side
+//! with no carrier is a fact that has to travel in a side table.
+//!
+//! # Why an enum rather than a set of booleans or a side table
+//!
+//! Two failure shapes motivate the shape of this module.
+//!
+//! A **side table keyed by [`crate::HirNodeId`]** does not travel with a cloned
+//! subtree. `inline_trivial` splices a callee body into a call site, generic
+//! instantiation clones a template body per instance, and both renumber the
+//! nodes they copy: the clone gets fresh ids the table has no entry for (the
+//! fact is lost) while the old id may be reissued to an unrelated node (the fact
+//! is transplanted onto it). A field is copied with the node, so neither can
+//! happen.
+//!
+//! **Several orthogonal booleans** make contradictory states representable. Four
+//! independent flags describing one buffer admit sixteen combinations of which
+//! only five mean anything, and nothing rejects the other eleven. An enum admits
+//! exactly the states that exist, and a consumer's `match` over it is total — so
+//! adding a state breaks the consumers at compile time instead of falling into
+//! their `_ =>` arm.
+//!
+//! # Defaults
+//!
+//! Every type whose absence must be survivable carries an explicit, documented
+//! `Default`, and that default is always the **conservative** answer: the one
+//! that keeps a guard, keeps a header, keeps an atomic operation, assumes a
+//! fault can happen. An analysis that has not run therefore costs an
+//! optimisation, never a correctness property. Each `Default` names, in its own
+//! doc, the failure it protects against.
+
+mod abi;
+mod array;
+mod async_result;
+mod call;
+mod class;
+mod ctor;
+mod div;
+mod range;
+mod vector;
+
+pub use abi::{PointerNullability, SelfAbiKind};
+pub use array::{ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan};
+pub use async_result::AsyncResultDrop;
+pub use call::CallFaultDisposition;
+pub use class::{ClassOrigin, DtorOrigin, RttiLayout, ZeroInitPolicy};
+pub use ctor::CtorDisposition;
+pub use div::{DivFacts, DivGuard};
+pub use range::{ProvenRange, RangeEnd};
+pub use vector::VectorDispatch;

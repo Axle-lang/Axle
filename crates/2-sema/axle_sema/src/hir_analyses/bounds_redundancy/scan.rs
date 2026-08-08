@@ -449,6 +449,7 @@ mod tests {
     /// `local + literal`.
     fn plus(v: u32, n: i64) -> HirExpr {
         expr(HirExprKind::ArithBinary(HirArithBinary {
+            div: Default::default(),
             op: ArithOp::Add,
             lhs: Box::new(local(v)),
             rhs: Box::new(lit(n)),

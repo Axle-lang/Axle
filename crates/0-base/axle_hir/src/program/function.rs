@@ -351,8 +351,15 @@ pub struct HirFunction {
     ///
     /// Defaults to `false` — a fresh `HirFunction` built before the pass
     /// ran is conservatively non-fresh, so no `noalias` is asserted.
+    ///
+    /// Carried as a [`crate::Stamped`] because a wrong `true` is a miscompile
+    /// with no diagnostic, and finding one means answering which pass concluded
+    /// it and under which rule. The provenance is what makes that answerable
+    /// from a dump, and what lets a transformation that restructures the return
+    /// paths drop the fact back to its default instead of leaving it standing
+    /// on a proof that no longer holds.
     #[serde(default)]
-    pub returns_fresh_alloc: bool,
+    pub returns_fresh_alloc: crate::Stamped<bool>,
     /// `true` when this function's body contains a reachable
     /// `HirExprKind::ArenaAlloc`. Computed by
     /// [`axle_sema::hir_analyses::arena_usage::compute`]

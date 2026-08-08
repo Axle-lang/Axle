@@ -163,6 +163,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 signedness: axle_hir::ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
@@ -178,6 +179,7 @@ mod tests {
             Span::dummy(),
             ty.clone(),
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 signedness: axle_hir::ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),

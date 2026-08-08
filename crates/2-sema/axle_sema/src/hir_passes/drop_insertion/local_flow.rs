@@ -253,6 +253,7 @@ mod tests {
         let capturing = ex(
             11,
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![ex(12, HirExprKind::Local(LocalId::new(0)))],
                 strategy: HirAllocStrategy::LibcMalloc,

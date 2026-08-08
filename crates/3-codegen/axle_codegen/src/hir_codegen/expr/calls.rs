@@ -22,7 +22,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
     target: &HirCallTarget,
     args: &[HirExpr],
     result_ty: &HirType,
-    effect: CallEffect,
+    effect: &CallEffect,
     expr_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // A call may clobber any local we cached a load for — by writing
@@ -152,7 +152,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     args: &[HirExpr],
     result_ty: &HirType,
     callee_id: Option<axle_hir::FunctionId>,
-    effect: CallEffect,
+    effect: &CallEffect,
     expr_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let lowered = args::lower_args(cg, args)?;

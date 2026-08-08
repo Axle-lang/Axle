@@ -119,6 +119,7 @@ fn lower_named_alloc(
                 span,
                 HirType::HeapShared(Box::new(HirType::User(ty_id))),
                 HirExprKind::SharedAlloc(HirAllocation {
+                    ctor: Default::default(),
                     ty: ty_id,
                     args: hir_args,
                     strategy: HirAllocStrategy::default(),
@@ -142,6 +143,7 @@ fn lower_named_alloc(
                     span,
                     HirType::User(ty_id),
                     HirExprKind::HeapAlloc(HirAllocation {
+                        ctor: Default::default(),
                         ty: ty_id,
                         args: hir_args,
                         strategy: HirAllocStrategy::default(),
@@ -153,6 +155,7 @@ fn lower_named_alloc(
                 span,
                 HirType::HeapOwned(Box::new(HirType::User(ty_id))),
                 HirExprKind::HeapAlloc(HirAllocation {
+                    ctor: Default::default(),
                     ty: ty_id,
                     args: hir_args,
                     strategy: HirAllocStrategy::default(),

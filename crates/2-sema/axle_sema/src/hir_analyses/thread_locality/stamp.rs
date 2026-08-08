@@ -490,6 +490,7 @@ mod tests {
             sp(),
             HirType::HeapShared(Box::new(HirType::User(node))),
             HirExprKind::SharedAlloc(axle_hir::HirAllocation {
+                ctor: Default::default(),
                 ty: node,
                 args: Vec::new(),
                 strategy: axle_hir::HirAllocStrategy::default(),

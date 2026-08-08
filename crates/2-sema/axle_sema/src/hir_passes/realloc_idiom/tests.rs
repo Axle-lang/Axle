@@ -188,6 +188,7 @@ fn bump() -> HirExpr {
             value: Box::new(expr(
                 HirType::I64,
                 HirExprKind::ArithBinary(HirArithBinary {
+                    div: Default::default(),
                     op: ArithOp::Add,
                     lhs: Box::new(counter()),
                     rhs: Box::new(expr(HirType::I64, HirExprKind::IntLiteral(1))),

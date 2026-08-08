@@ -118,6 +118,7 @@ impl Vectorizer<'_> {
                     expr.span,
                     vec_ty.clone(),
                     HirExprKind::ArithBinary(HirArithBinary {
+                        div: Default::default(),
                         signedness: axle_hir::ScalarSignedness::default(),
                         op: ArithOp::Sub,
                         lhs: Box::new(zero_vec),
@@ -157,6 +158,7 @@ impl Vectorizer<'_> {
                     expr.span,
                     vec_ty.clone(),
                     HirExprKind::ArithBinary(HirArithBinary {
+                        div: Default::default(),
                         signedness: axle_hir::ScalarSignedness::default(),
                         op: ab.op,
                         lhs: Box::new(lhs),
@@ -596,6 +598,7 @@ mod tests {
             span(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 signedness: axle_hir::ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(ind_ref),
@@ -672,6 +675,7 @@ mod tests {
             span(),
             HirType::F32,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 signedness: axle_hir::ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
@@ -765,6 +769,7 @@ mod tests {
             span(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 signedness: axle_hir::ScalarSignedness::default(),
                 op: ArithOp::Mul,
                 lhs: Box::new(load),
@@ -777,6 +782,7 @@ mod tests {
             span(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 signedness: axle_hir::ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(product),
@@ -796,6 +802,7 @@ mod tests {
             span(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 signedness: axle_hir::ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
@@ -912,6 +919,7 @@ mod tests {
                 span(),
                 HirType::I32,
                 HirExprKind::ArithBinary(HirArithBinary {
+                    div: Default::default(),
                     signedness: axle_hir::ScalarSignedness::default(),
                     op,
                     lhs: Box::new(load),

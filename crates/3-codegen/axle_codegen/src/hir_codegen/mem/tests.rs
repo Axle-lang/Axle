@@ -167,6 +167,7 @@ fn heap_alloc_invokes_registered_constructor() {
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::User(box_id))),
         HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+            ctor: Default::default(),
             ty: box_id,
             args: vec![int(7)],
             strategy: axle_hir::HirAllocStrategy::default(),
@@ -687,6 +688,7 @@ fn heap_ptr_load_is_cached_within_block() {
         Span::dummy(),
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            div: Default::default(),
             signedness: axle_hir::ScalarSignedness::default(),
             op: axle_hir::ArithOp::Add,
             lhs: Box::new(read(0)),

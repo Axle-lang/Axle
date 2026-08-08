@@ -227,6 +227,7 @@ mod tests {
     fn test_compute_nonneg_arith_init_does_not_seed() {
         use axle_hir::{HirArithBinary, ScalarSignedness};
         let sum = expr(HirExprKind::ArithBinary(HirArithBinary {
+            div: Default::default(),
             op: axle_hir::ArithOp::Add,
             lhs: Box::new(int_lit(0)),
             rhs: Box::new(int_lit(1)),

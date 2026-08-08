@@ -620,6 +620,7 @@ mod tests {
             axle_diagnostics::Span::dummy(),
             HeapOwned(Box::new(User(class))),
             HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+                ctor: Default::default(),
                 ty: class,
                 args: vec![],
                 strategy: axle_hir::HirAllocStrategy::default(),
@@ -652,6 +653,7 @@ mod tests {
             axle_diagnostics::Span::dummy(),
             HeapShared(Box::new(User(class))),
             HirExprKind::SharedAlloc(axle_hir::HirAllocation {
+                ctor: Default::default(),
                 ty: class,
                 args: vec![],
                 strategy: axle_hir::HirAllocStrategy::default(),

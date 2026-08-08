@@ -353,6 +353,7 @@ mod tests {
     #[test]
     fn test_has_non_affine_indexed_read_inside_arith_binary_operand() {
         let plus_one = expr(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            div: Default::default(),
             signedness: axle_hir::ScalarSignedness::default(),
             op: axle_hir::ArithOp::Add,
             lhs: Box::new(index_read(2, local(1))),

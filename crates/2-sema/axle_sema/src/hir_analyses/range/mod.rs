@@ -375,6 +375,7 @@ mod tests {
         node(
             HirType::I64,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -394,6 +395,7 @@ mod tests {
         node(
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),

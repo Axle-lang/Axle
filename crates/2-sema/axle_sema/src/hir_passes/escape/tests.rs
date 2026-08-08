@@ -18,6 +18,7 @@ fn heap_node(id: u32, ty: TypeId) -> HirExpr {
         sp(),
         HirType::HeapOwned(Box::new(HirType::User(ty))),
         HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+            ctor: Default::default(),
             ty,
             args: vec![],
             strategy: axle_hir::HirAllocStrategy::default(),
@@ -207,6 +208,7 @@ fn pair_wrap_prog(arg_own: axle_common::OwnershipKind) -> HirProgram {
         sp(),
         HirType::HeapOwned(Box::new(HirType::User(pair))),
         HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+            ctor: Default::default(),
             ty: pair,
             args: vec![inner],
             strategy: axle_hir::HirAllocStrategy::default(),

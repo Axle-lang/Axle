@@ -154,6 +154,7 @@ fn test_shared_alloc_emits_no_oom_poll() {
         Span::dummy(),
         HirType::HeapShared(Box::new(HirType::User(cell))),
         HirExprKind::SharedAlloc(HirAllocation {
+            ctor: Default::default(),
             ty: cell,
             args: vec![],
             strategy: axle_hir::HirAllocStrategy::default(),
@@ -202,6 +203,7 @@ fn test_heap_alloc_emits_no_oom_exception_poll() {
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::User(cell))),
         HirExprKind::HeapAlloc(HirAllocation {
+            ctor: Default::default(),
             ty: cell,
             args: vec![],
             strategy: axle_hir::HirAllocStrategy::default(),

@@ -123,7 +123,24 @@ where
 ///
 /// Either one alone makes a v23 blob something to reject rather than read
 /// short.
-pub const CURRENT_SCHEMA_VERSION: u32 = 24;
+///
+/// v25: `HirFunction::returns_fresh_alloc` became a
+/// [`crate::Stamped<bool>`](crate::Stamped) — the value plus the pass and rule
+/// that concluded it. Where a bare `bool` was one byte, the stamp writes three,
+/// so every field after it on a serialized `HirFunction` (reached through a
+/// carried `default_body` / `generic_body`) shifts. The mis-decode this rejects
+/// is the expensive kind: the flag is what stamps return-position `noalias`, and
+/// a byte read out of position can assert uniqueness of a pointer that aliases
+/// the caller's own storage.
+///
+/// The same change added several HIR fields that are **not** part of the wire
+/// format and so do not, by themselves, motivate this bump —
+/// `HirArithBinary::div`, `HirAllocation::ctor` and the three per-call-site
+/// facts on `CallEffect` all carry `#[serde(skip)]`, because each is a
+/// conclusion drawn against one compilation's node numbering and a serialized
+/// template body is monomorphised into a numbering that conclusion was never
+/// made against.
+pub const CURRENT_SCHEMA_VERSION: u32 = 25;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.

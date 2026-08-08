@@ -28,6 +28,7 @@ fn arith_add_compiles() {
         Span::dummy(),
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            div: Default::default(),
             signedness: axle_hir::ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(int_lit(2)),
@@ -109,6 +110,7 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
         Span::dummy(),
         HirType::I64,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            div: Default::default(),
             signedness: axle_hir::ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(lhs),
@@ -166,6 +168,7 @@ fn arith_int_plus_float_converts_int_to_float() {
         Span::dummy(),
         HirType::F64,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            div: Default::default(),
             signedness: axle_hir::ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(lhs),
@@ -405,6 +408,7 @@ fn binop_over_two_params_ir(op: ArithOp) -> String {
         Span::dummy(),
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            div: Default::default(),
             signedness: axle_hir::ScalarSignedness::default(),
             op,
             lhs: Box::new(mk_param(0)),
@@ -464,6 +468,7 @@ fn arith_div_const_divisor_elides_guard() {
         Span::dummy(),
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            div: Default::default(),
             signedness: axle_hir::ScalarSignedness::default(),
             op: ArithOp::Div,
             lhs: Box::new(lhs),
@@ -522,6 +527,7 @@ fn arith_vector_unsigned_div_guards_zero_only() {
         Span::dummy(),
         vec_ty.clone(),
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            div: Default::default(),
             signedness: axle_hir::ScalarSignedness::default(),
             op: ArithOp::Div,
             lhs: Box::new(mk_param(0)),
@@ -692,6 +698,7 @@ fn arith_char_add_compiles_as_i32() {
         Span::dummy(),
         HirType::Char,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            div: Default::default(),
             signedness: axle_hir::ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(lhs),

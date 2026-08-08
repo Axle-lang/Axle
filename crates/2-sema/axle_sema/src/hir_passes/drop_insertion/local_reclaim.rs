@@ -474,6 +474,7 @@ mod tests {
         // constructor-argument escape scan excludes `s`.
         let capturing = expr(
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![local(0)],
                 strategy: HirAllocStrategy::LibcMalloc,

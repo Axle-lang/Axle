@@ -116,6 +116,7 @@ mod tests {
             sp(),
             HirType::HeapOwned(Box::new(HirType::User(ty))),
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty,
                 args: vec![],
                 strategy: axle_hir::HirAllocStrategy::default(),
@@ -439,6 +440,7 @@ mod tests {
             sp(),
             HirType::HeapOwned(Box::new(HirType::User(box_ty))),
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: box_ty,
                 args: vec![inner],
                 strategy: Default::default(),
@@ -496,6 +498,7 @@ mod tests {
             sp(),
             HirType::HeapOwned(Box::new(HirType::User(box_ty))),
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: box_ty,
                 args: vec![inner],
                 strategy: Default::default(),

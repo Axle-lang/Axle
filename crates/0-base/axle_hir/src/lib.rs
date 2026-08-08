@@ -32,6 +32,12 @@
 //! - [`analysis`] — result shapes for the sema analyses
 //!   (`PurityInfo`, `TerminationInfo`, `MemoryEffect`)
 //!   that `HirProgram` carries on typed fields.
+//! - [`facts`] — the total enums a node carries for a decision sema makes and
+//!   codegen transcribes (`DivGuard`, `CallFaultDisposition`, `ClassOrigin`,
+//!   `ArrayFreePlan`, …), each with a documented conservative `Default`.
+//! - [`stamp`] — `Stamped<T>`: a fact plus the pass and rule that proved it,
+//!   and `invalidate` / `Invalidates`, the declarative reset a transformation
+//!   calls to drop the facts whose proof it destroyed.
 //! - [`naming`] — HIR-internal name conventions (ctor/dtor keys,
 //!   async-frame and temp labels) shared across the sema/codegen
 //!   boundary.
@@ -55,6 +61,7 @@
 pub mod analysis;
 pub mod build;
 pub mod expr;
+pub mod facts;
 pub mod ids;
 pub mod naming;
 pub mod ops;
@@ -91,6 +98,11 @@ pub use expr::{
     MutationRef, OperatorRef, OwnedEnvField, PlaceRef, RangeSignedness, RefcountAtomicity,
     ScalarSignedness, TailPosition, VectorElem, VectorOp, VectorShape,
 };
+pub use facts::{
+    ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan, AsyncResultDrop, CallFaultDisposition,
+    ClassOrigin, CtorDisposition, DivFacts, DivGuard, DtorOrigin, PointerNullability, ProvenRange,
+    RangeEnd, RttiLayout, SelfAbiKind, VectorDispatch, ZeroInitPolicy,
+};
 pub use ids::{
     ArenaId, BuiltinId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId,
     MethodId, ParamId, StringId, TypeId,
@@ -111,7 +123,7 @@ pub use query::{
     collect_binding_writes, collect_local_reads, collect_local_writes, record_binding_write,
     value_escapes_block,
 };
-pub use stamp::{PassId, Reason, Stamped};
+pub use stamp::{invalidate, Invalidates, PassId, Reason, Stamped};
 pub use stdlib_metadata::Visibility;
 pub use stmt::{
     ArrayBulkMode, ArrayElementCleanup, ColdArm, FillByte, HirArrayCopyStmt, HirArrayFillStmt,

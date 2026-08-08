@@ -475,6 +475,7 @@ mod tests {
             Interval::range(0, axle_sema_kernel::interval::POS_INF),
         );
         let mut e = node(HirExprKind::ArithBinary(HirArithBinary {
+            div: Default::default(),
             op: ArithOp::Mod,
             lhs: Box::new(node(HirExprKind::Local(LocalId::new(0)))),
             rhs: Box::new(int_lit(20000)),

@@ -196,6 +196,7 @@ mod tests {
             Span::new(0, 0),
             HirType::Unit,
             kind_ctor(HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(0),
                 args: vec![],
                 strategy: crate::HirAllocStrategy::default(),

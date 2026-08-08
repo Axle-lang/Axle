@@ -74,6 +74,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::ArithBinary(crate::expr::HirArithBinary {
+                div: Default::default(),
                 signedness: crate::expr::ScalarSignedness::default(),
                 op: crate::ops::ArithOp::Add,
                 lhs: Box::new(one),
@@ -146,6 +147,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::ArithBinary(crate::expr::HirArithBinary {
+                div: Default::default(),
                 signedness: crate::expr::ScalarSignedness::default(),
                 op: crate::ops::ArithOp::Add,
                 lhs: Box::new(one),

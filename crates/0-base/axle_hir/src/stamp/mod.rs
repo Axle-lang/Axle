@@ -28,6 +28,18 @@
 //! rule is a change to a type, so it surfaces at every site that enumerates
 //! reasons rather than silently joining a bucket.
 //!
+//! # Why the reason is what makes invalidation possible
+//!
+//! A fact can outlive its proof. Hoisting an indexed read out of a loop carries
+//! its elided bounds check along while the guard that justified the elision
+//! stays behind — a miscompile nothing reports. The defence is
+//! [`invalidate`]: every [`Reason`] belongs to exactly one
+//! [`Invalidates`] group, so a transformation declares what it destroys and the
+//! facts proved under a destroyed rule fall back to their conservative default.
+//!
+//! Without the reason, invalidation could only be "discard everything", which
+//! is the same as having none, because no pass would pay that price.
+//!
 //! # Cost
 //!
 //! Two bytes beside the value (both enums are `u8`-shaped), and `Default` so a
@@ -36,97 +48,15 @@
 //! source said — is not obliged to wear this; the wrapper is for *derived*
 //! facts, the ones a pass concluded rather than read.
 
+mod invalidation;
+mod pass;
+mod reason;
+
+pub use invalidation::{invalidate, Invalidates};
+pub use pass::PassId;
+pub use reason::Reason;
+
 use serde::{Deserialize, Serialize};
-
-/// The pass that stamped a fact.
-///
-/// One variant per *writer*, not per pass in the schedule: a pass that stamps
-/// nothing has no place here. Kept in the same vocabulary as
-/// `axle_sema::hir_analyses::schedule`'s pass names so a dump line and a
-/// schedule entry read as the same thing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-pub enum PassId {
-    /// Not stamped by an analysis — the value lowering produced, or a default
-    /// no pass has revisited. The conservative origin.
-    #[default]
-    Lowering,
-    /// `hir_analyses::range` — the per-value interval interpreter.
-    Range,
-    /// `hir_analyses::relational` — the difference-bound engine and its tiers.
-    Relational,
-    /// `hir_analyses::len_source` — the length-source completion.
-    LenSource,
-    /// `hir_analyses::buf_count` — the stale-count repair.
-    BufCount,
-    /// `hir_analyses::index_signedness` — index non-negativity and signedness.
-    IndexSignedness,
-    /// `hir_analyses::bounds_dom` — the dominating-guard walk.
-    BoundsDom,
-    /// `hir_analyses::bounds_redundancy` — the redundant-guard elimination.
-    BoundsRedundancy,
-    /// `hir_analyses::loop_bounds_hoist` — the preheader precheck.
-    LoopBoundsHoist,
-    /// `hir_analyses::loop_shape` — trip count, alignment, independence.
-    LoopShape,
-    /// `hir_analyses::alloc_routing` — the allocation tier decision.
-    AllocRouting,
-    /// A codegen-internal contract rather than a proof: an intrinsic whose
-    /// signature is unchecked by construction. Named so a dump distinguishes
-    /// "proven safe" from "unchecked by contract", which are very different
-    /// things to read on an elided check.
-    IntrinsicContract,
-}
-
-/// The rule that produced a fact.
-///
-/// Grouped by fact family. A family gains variants as its analysis gains rules;
-/// the enum stays flat so a dump line is one token and a reader never has to
-/// know which family a reason belongs to in order to read it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-pub enum Reason {
-    /// Nothing was proven; the value is the safe default. The only reason that
-    /// is never interesting, and the reason most facts carry.
-    #[default]
-    Conservative,
-
-    // ── bounds: why a check was elided ────────────────────────────────────
-    /// The index range and the length are both literal, and the range fits.
-    StaticRangeBelowLength,
-    /// A `for (i of 0..arr.length)` or an `i < arr.length` guard, plus a proven
-    /// non-negative index.
-    SymbolicLengthGuard,
-    /// The relational engine discharged both halves of `0 <= i < bound` —
-    /// the upper from a difference relation, the lower from a κ0 edge.
-    RelationalUpperAndLower,
-    /// The bound arrived as an entry fact every call site guarantees.
-    CallerEntryFact,
-    /// A loop invariant assumed at the header and verified on the back edge.
-    LoopInvariantVerified,
-    /// A class invariant (`keys.length == cap`, `mask == cap - 1`) consumed by
-    /// a field-rooted access inside the class's own methods.
-    ClassInvariant,
-    /// A guard dominating this access already proved the same obligation.
-    DominatingGuard,
-    /// A preheader precheck replaced the per-iteration guard.
-    HoistedPrecheck,
-    /// Unchecked by the intrinsic's contract, not by proof — a multi-lane
-    /// vector access, where a single-element bounds check is the wrong
-    /// question. Distinguished from every reason above precisely because it
-    /// proves nothing.
-    IntrinsicUnchecked,
-
-    // ── length source: where an element count came from ───────────────────
-    /// The receiver type still said `T[N]` at lowering.
-    ReceiverTypeStaticArray,
-    /// The receiver type said `T[]` — the count lives in the header.
-    ReceiverTypeDynamicArray,
-    /// The declaring initialiser had a constant count and the binding is
-    /// single-assignment.
-    DeclaringInitConstCount,
-    /// The binding is re-bound, so the declaring count describes a buffer it no
-    /// longer holds; only the header describes the one being indexed.
-    ReboundBufferHeader,
-}
 
 /// A fact, the pass that proved it, and the rule it proved it under.
 ///
@@ -179,6 +109,27 @@ impl<T> Stamped<T> {
             return None;
         }
         Some(format!("[{:?}: {:?}]", self.by, self.why))
+    }
+}
+
+impl<T: Default> Stamped<T> {
+    /// Fall back to the conservative default when `what` destroys the rule this
+    /// fact was proved under. Returns whether the fact was reset.
+    ///
+    /// Two independent ways a fact can be destroyed, and both are checked:
+    /// its [`Reason`] belongs to the group `what` names, or `what` renumbers
+    /// nodes and the [`PassId`] that stamped it reasons over node identity.
+    ///
+    /// A value lowering produced under no rule survives every group:
+    /// [`Reason::Conservative`] belongs to [`Invalidates::Nothing`] and
+    /// [`PassId::Lowering`] survives renumbering, so an unrevisited default is
+    /// never churned.
+    pub fn invalidated_by(&mut self, what: Invalidates) -> bool {
+        if !invalidation::destroys(what, self.by, self.why) {
+            return false;
+        }
+        *self = Stamped::conservative(T::default());
+        true
     }
 }
 
@@ -237,5 +188,36 @@ mod tests {
     fn test_deref_reads_through_to_the_fact() {
         let s = Stamped::new(7u32, PassId::Range, Reason::StaticRangeBelowLength);
         assert_eq!(*s, 7);
+    }
+
+    #[test]
+    fn test_invalidated_by_resets_a_fact_whose_rule_the_group_destroys() {
+        let mut s = Stamped::new(true, PassId::BoundsDom, Reason::DominatingGuard);
+        assert!(s.invalidated_by(Invalidates::ControlFlow));
+        assert_eq!(s, Stamped::conservative(false));
+    }
+
+    #[test]
+    fn test_invalidated_by_leaves_an_unrelated_fact_alone() {
+        // The half that matters: an invalidation that resets more than its group
+        // is indistinguishable from discarding everything.
+        let s0 = Stamped::new(true, PassId::LenSource, Reason::ReceiverTypeStaticArray);
+        let mut s = s0;
+        assert!(!s.invalidated_by(Invalidates::ControlFlow));
+        assert_eq!(s, s0);
+    }
+
+    #[test]
+    fn test_invalidated_by_never_touches_an_unrevisited_default() {
+        let mut s: Stamped<bool> = Stamped::conservative(false);
+        for what in [
+            Invalidates::Nothing,
+            Invalidates::NodeNumbering,
+            Invalidates::ControlFlow,
+            Invalidates::BindingIdentity,
+            Invalidates::Layout,
+        ] {
+            assert!(!s.invalidated_by(what));
+        }
     }
 }

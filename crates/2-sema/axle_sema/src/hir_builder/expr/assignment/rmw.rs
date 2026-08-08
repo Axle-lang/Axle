@@ -271,6 +271,7 @@ mod tests {
         node(
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -351,6 +352,7 @@ mod tests {
         let mut rhs = node(
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 op: ArithOp::Div,
                 lhs: Box::new(index_read(arr(1), local(2, HirType::I32))),
                 rhs: Box::new(int(2)),
