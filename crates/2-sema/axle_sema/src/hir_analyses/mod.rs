@@ -24,6 +24,7 @@
 pub mod address_taken;
 pub mod alloc_routing;
 pub mod arena_usage;
+pub mod assume_utility;
 pub mod bounds_dom;
 pub mod bounds_redundancy;
 pub mod buf_count;

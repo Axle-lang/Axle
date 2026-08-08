@@ -412,6 +412,20 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             nonneg_params::run,
             requires = &["range", "address_taken"]
         ),
+        // Withhold the `llvm.assume` a callee cannot act on — the subset of
+        // `nonneg_values`' call-argument entries whose parameter the callee
+        // never compares, indexes or divides with. Runs after `nonneg_params`,
+        // the last writer of `nonneg_values`, so it filters the final set.
+        // No `AnalysesRun` bit — the stamp is a *negative* set, so an un-run
+        // pass leaves it empty and every assume is emitted, which is the
+        // behaviour it refines. The failure it guards against is a
+        // pessimisation (a withheld fact costs a real bounds elision and
+        // nothing reports it), never a miscompile.
+        analysis!(
+            "assume_utility",
+            assume_utility::run,
+            requires = &["range", "nonneg_params"]
+        ),
     ])
 }
 
@@ -470,6 +484,7 @@ mod tests {
         "intrinsic_lowering",
         "address_taken",
         "nonneg_params",
+        "assume_utility",
     ];
 
     #[test]
