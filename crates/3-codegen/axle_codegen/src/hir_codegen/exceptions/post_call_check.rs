@@ -1,8 +1,9 @@
 //! Post-call exception polling — `axle_has_exception()` check
 //! inserted after every user-function call by `lower_llvm_call`.
 
-use super::unwind::emit_unwind_propagation;
 use crate::error::CodegenError;
+use crate::hir_codegen::ctx::cleanup::unwind_chain;
+use crate::hir_codegen::exceptions::unwind::{emit_unwind_propagation, emit_unwind_terminator};
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::ProgramCodegen;
@@ -18,15 +19,14 @@ use axle_hir::HirNodeId;
 /// thread-locals) or runs the propagation chain (cleanups + return
 /// undef OR `axle_unhandled_exception` for `main`).
 ///
-/// The hot path (no exception) is a single load + zero-branch. LLVM
-/// could coalesce that load across consecutive call sites only if
-/// `axle_has_exception` carried the read-only memory effect
-/// (`memory(read)`), which promises the call mutates no state the
-/// caller can observe. inkwell 0.9 exposes no API to set that
-/// memory-effect attribute, so it is absent and each poll re-loads the
-/// flag. The function does carry `nounwind` (via
-/// `runtime_attrs::apply_runtime_purity_attrs`), which lets LLVM elide
-/// unwind tables around the poll.
+/// The hot path (no exception) is a single load + zero-branch.
+/// `axle_has_exception` carries `memory(read)`, `nounwind`, `nofree`,
+/// `nosync` and `willreturn` from its `runtime_attrs::CATALOG` row, so LLVM
+/// may coalesce the load across consecutive polls and needs no unwind tables
+/// around them.
+///
+/// The unwind arm is emitted only when something has to run on it; see
+/// [`is_bare_unwind_edge`].
 pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     cg: &mut ProgramCodegen,
     call_id: Option<HirNodeId>,
@@ -72,6 +72,19 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
 
     // Unwind path.
     cg.ir().position(unwind_bb);
+    // Nothing runs on this edge before the terminator: no try-scope to
+    // dispatch into, no `finally` body, no call-site cleanup, and an empty
+    // unwind chain. Taking the exception out of the runtime thread-local
+    // only to hand it straight back via `__axle_throw` would be a
+    // round-trip — three opaque runtime calls that restore the state they
+    // found. Leave it armed and terminate: `main` aborts on it,
+    // any other frame returns undef and the caller's own poll observes the
+    // very slot this frame would have rewritten.
+    if is_bare_unwind_edge(cg, call_id) {
+        emit_unwind_terminator(cg)?;
+        cg.ir().position(normal_bb);
+        return Ok(());
+    }
     // Take the exception into SSA *first* on BOTH branches — read
     // class_id (non-clearing) then `take_exception` (clears both
     // slots) — so the runtime thread-local is clear before any
@@ -125,6 +138,32 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     // Continue normal control flow.
     cg.ir().position(normal_bb);
     Ok(())
+}
+
+/// `true` when the post-call unwind edge for `call_id` carries no code at all
+/// between its entry and its terminator, so the exception can stay where the
+/// callee left it.
+///
+/// One conjunct per thing that edge can emit, in the order it emits them:
+///
+/// * a try-scope on the stack routes into its dispatch chain, which consumes
+///   the `(value, class_id)` pair as SSA and so needs the take;
+/// * an active `finally` body is arbitrary user code, and it must not
+///   re-observe the in-flight exception through its own post-call poll —
+///   that is the whole reason the take happens before it;
+/// * a call-site unwind cleanup releases the owned locals live here;
+/// * a non-empty [`unwind_chain`] runs defers, `synchronized` unlocks,
+///   owned-FFI-string frees or the arena rewind.
+///
+/// Any one of them makes the take load-bearing. All four absent, and the take
+/// plus its matching `__axle_throw` cancel out.
+fn is_bare_unwind_edge(cg: &ProgramCodegen, call_id: Option<HirNodeId>) -> bool {
+    cg.state.scopes.try_catch_stack.is_empty()
+        && cg.current_finally_depth() == 0
+        && call_id
+            .and_then(|id| cg.hir.call_site_unwind_cleanups.get(&id))
+            .is_none_or(|stmts| stmts.is_empty())
+        && unwind_chain::is_empty(cg)
 }
 
 /// Take the pending exception out of the runtime thread-local into SSA

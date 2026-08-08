@@ -23,7 +23,6 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
 use crate::hir_codegen::ctx::llvm_helpers;
-use crate::hir_codegen::optimization::intrinsics::assume;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
 use inkwell::AddressSpace;
@@ -254,12 +253,19 @@ pub(in crate::hir_codegen) fn emit_oob_guard<'ctx, 'hir>(
 }
 
 /// Shared skeleton for a runtime guard: `if bad { <fill_panic>;
-/// unreachable } else { assume(!bad); … }`. `fill_panic` emits the
-/// abort body (a panic-msg call or a typed panic call) and the
-/// terminating `unreachable`. Centralises the `RuntimeErrorGuard`
-/// branch-weight profile + the `@llvm.assume(!bad)` so every guard
-/// site (array-size, signed div-by-zero, array-bounds, …) stays
-/// consistent.
+/// unreachable }`, with the builder left on the ok continuation.
+/// `fill_panic` emits the abort body (a panic-msg call or a typed panic call)
+/// and the terminating `unreachable`. Centralises the `RuntimeErrorGuard`
+/// branch-weight profile so every guard site (array-size, signed
+/// div-by-zero, array-bounds, …) stays consistent.
+///
+/// **No `@llvm.assume(!bad)` is emitted here.** The panic arm ends in
+/// `unreachable`, so the branch itself already states that `bad` is false in
+/// every block the ok arm dominates — an assume restating it is a value, an
+/// `xor` and a call carrying no information LLVM did not have from the
+/// terminator. An assume belongs where a check was *elided* and the fact has
+/// no other carrier (`expr::args::assume_nonneg_if_stamped`), not where the
+/// check was taken.
 fn emit_guard_with<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     bad: inkwell::values::IntValue<'ctx>,
@@ -282,17 +288,11 @@ fn emit_guard_with<'ctx, 'hir>(
     branch_weights::attach(cg.context, br, BranchProfile::RuntimeErrorGuard)?;
     cg.ir().position(panic_bb);
     fill_panic(cg)?;
+    // The panic arm ends in `unreachable`, so the branch itself already
+    // states that `bad` is false in every block `ok_bb` dominates — that is
+    // what carries the invariant downstream (a `count <= 0` guard leaves
+    // every later `count` use known-positive), and it needs no restating.
     cg.ir().position(ok_bb);
-    // The guard passed, so `bad` is statically false in every
-    // block dominated by `ok_bb`. `@llvm.assume(!bad)` lets LLVM
-    // propagate that invariant downstream — e.g. a `count <= 0`
-    // guard turns every later `count` use into a known-positive
-    // value (drops redundant null checks on the alloc result,
-    // unlocks loop range narrowing, etc.).
-    let i1_ty = cg.context.bool_type();
-    let one = i1_ty.const_int(1, false);
-    let not_bad = cg.ir().xor(bad, one, crate::labels::LL_NOOP)?;
-    assume::emit_assume(cg, not_bad)?;
     Ok(())
 }
 

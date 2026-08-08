@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 0
+// An exception crosses two intermediate frames that have nothing to run on
+// their unwind edge — no try-scope, no `finally`, no owned local to release,
+// no `defer`, no `synchronized`, no arena. Codegen collapses such an edge to
+// a bare `ret undef`, leaving the exception in the runtime thread-local for
+// the caller's own poll to observe, instead of taking it out
+// (`axle_current_exception_class_id` + `axle_take_exception`) only to hand it
+// straight back with `__axle_throw`.
+//
+// The round-trip restores exactly the state it found, so dropping it must be
+// invisible: `main` still catches. If the collapse were unsound the exception
+// would be lost and `relay_outer` would return normally.
+//
+// `guarded` is the other half of the guard: its `defer` is arbitrary code on
+// the same unwind edge, so the exception MUST still be taken out first —
+// a `defer` body that polled would otherwise re-observe this very exception.
+// Its side effect is the witness field, and skipping it changes the exit code.
+//
+// exit codes: 1 — the exception never reached the catch;
+//             2 — the guarded frame's `defer` did not run.
+
+exception Boom {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+class Witness {
+    hit : i32;
+
+    constructor() {
+        self.hit = 0;
+    }
+}
+
+fn deepest() : i32 ! Boom {
+    throw Boom("from the bottom of the chain");
+}
+
+// Bare frame: the call is the whole body, nothing is live across it.
+fn relay_inner() : i32 ! Boom {
+    return deepest();
+}
+
+// Bare frame again — two of them, so the exception survives more than one
+// collapsed edge.
+fn relay_outer() : i32 ! Boom {
+    return relay_inner();
+}
+
+// NOT a bare frame: the `defer` is code on the unwind edge.
+fn guarded(w : Witness) : i32 ! Boom {
+    defer { w.hit = 1; }
+    return relay_outer();
+}
+
+fn main() : i32 {
+    let w : Witness = new Witness();
+    try {
+        guarded(w);
+        return 1;
+    } catch e : Boom {
+        if (w.hit != 1) { return 2; }
+        return 0;
+    }
+}
