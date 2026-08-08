@@ -26,9 +26,9 @@
 //! - [`dense_map`] — [`dense_map::DenseMap`], the monotone-`u32`-keyed
 //!   id → slot store the back-end's per-function binding state rides
 //!   instead of a `HashMap` (direct indexing for ids minted in order).
-//! - [`globals`] — module-global definition ([`globals::define_tls_global`]),
-//!   the linkage / storage-class plumbing a back-end would otherwise
-//!   open-code against inkwell.
+//! - [`globals`] — module-global definition
+//!   ([`globals::get_or_define_tls_global`]), the linkage / storage-class
+//!   plumbing a back-end would otherwise open-code against inkwell.
 //! - [`link`] — module folding ([`link::import_ir_as_available_externally`],
 //!   [`link::link_bitcode_module`]): parse a buffer into a fresh module and
 //!   `link_in_module` it, with the import path re-tagging definitions
@@ -90,7 +90,7 @@ pub use builder::{
 pub use builtins::{Arity, BuiltinDispatcher};
 pub use dense_map::DenseMap;
 pub use diamond::Diamond;
-pub use globals::define_tls_global;
+pub use globals::get_or_define_tls_global;
 pub use intrinsics::{get_or_create_internal_global, get_or_declare_fn};
 pub use layout::AbiLayout;
 pub use link::{
@@ -101,5 +101,6 @@ pub use metadata::{branch_weights_node, kind_id, md_node, md_string, set_metadat
 pub use native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};
 pub use strength_reduce::signed_magic_64;
 pub use target::{
-    build_machine, MachineCache, MachineKey, TargetMachineError, DEFAULT_CODE_MODEL, DEFAULT_RELOC,
+    build_machine, build_machine_for_key, MachineCache, MachineKey, TargetMachineError,
+    DEFAULT_CODE_MODEL, DEFAULT_RELOC,
 };

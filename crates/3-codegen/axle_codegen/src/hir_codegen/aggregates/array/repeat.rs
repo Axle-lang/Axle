@@ -41,7 +41,11 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     if headered {
         return array_repeat_headered(cg, value, count, uninit_ok, strategy, fill_byte);
     }
-    let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&value.ty)?;
+    // The element type is `value.ty` — the fill value's type *before*
+    // storage widening, which is exactly what sema's `decide_array_repeat`
+    // sized the tier with, so every byte extent below reads the same
+    // `storage_size_bytes` sema routed on (CONV-001).
+    let elem = &value.ty;
     let count_v = cg.lower_int(count)?;
 
     // `uninit_ok` always short-circuits to a raw malloc/huge_alloc: the
@@ -53,7 +57,7 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     // iso-semantic. The tier is the sema-stamped one (`HugeAlloc` ⇒
     // huge, otherwise libc).
     if uninit_ok {
-        let buffer = malloc_array_buffer(cg, elem_storage_ty, count_v, strategy)?;
+        let buffer = malloc_array_buffer(cg, elem, count_v, strategy)?;
         return Ok(buffer.into());
     }
 
@@ -74,7 +78,7 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
             // an internal-invariant guard, never a user-reachable path.
             let byte = fill_byte_v
                 .ok_or_else(|| internal_err(msg::ARRAY_REPEAT_STACK_ALLOCA_NON_REPLICABLE_FILL))?;
-            let buffer = try_stack_alloc_buffer(cg, elem_storage_ty, count_v, byte)?
+            let buffer = try_stack_alloc_buffer(cg, elem, count_v, byte)?
                 .ok_or_else(|| internal_err(msg::ARRAY_REPEAT_STACK_ALLOCA_FAILED))?;
             Ok(buffer.into())
         }
@@ -83,7 +87,7 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
             // re-derived from a recomputed size: a `HugeCalloc` buffer
             // is freed by `__axle_runtime_huge_free`, a `LibcCalloc`
             // buffer by `libc::free`, so the alloc must match (CONV-001).
-            let buffer = try_calloc_buffer(cg, elem_storage_ty, count_v, strategy)?
+            let buffer = try_calloc_buffer(cg, elem, count_v, strategy)?
                 .ok_or_else(|| internal_err(msg::ARRAY_REPEAT_CALLOC_FAILED))?;
             Ok(buffer.into())
         }
@@ -91,8 +95,8 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
             // Same reasoning as the calloc arm: transcribe the stamped
             // malloc tier (`HugeAlloc` ⇒ huge, freed by munmap;
             // `LibcMalloc` ⇒ libc, freed by `libc::free`).
-            let buffer = malloc_array_buffer(cg, elem_storage_ty, count_v, strategy)?;
-            fill_heap_buffer_with(cg, buffer, elem_storage_ty, count_v, v, fill_byte_v)?;
+            let buffer = malloc_array_buffer(cg, elem, count_v, strategy)?;
+            fill_heap_buffer_with(cg, buffer, elem, count_v, v, fill_byte_v)?;
             Ok(buffer.into())
         }
         // ArrayRepeat does not produce SharedAlloc / ArenaBump /
@@ -151,7 +155,6 @@ fn array_repeat_headered<'ctx, 'hir>(
         return Ok(buffer);
     }
     let buffer_ptr = buffer.expect_pointer("array_repeat_headered")?;
-    let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&value.ty)?;
     // Fill exactly the slots `malloc_array` allocated by reading the count
     // back from the buffer's `[capacity|length]` header — never by lowering
     // `count` a second time. `count` may carry a side effect (`[v; getN()]`):
@@ -175,6 +178,6 @@ fn array_repeat_headered<'ctx, 'hir>(
     let v_raw = cg.lower_expr(value)?;
     let v = crate::hir_codegen::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
     let fill_byte_v = fill_byte.map(|b| cg.context.i8_type().const_int(b as u64, false));
-    fill_heap_buffer_with(cg, buffer_ptr, elem_storage_ty, count_v, v, fill_byte_v)?;
+    fill_heap_buffer_with(cg, buffer_ptr, &value.ty, count_v, v, fill_byte_v)?;
     Ok(buffer)
 }

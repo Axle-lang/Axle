@@ -66,7 +66,7 @@ pub(in crate::hir_codegen) fn emit_arena_alloc<'ctx, 'hir>(
     size_const: IntValue<'ctx>,
     align: u32,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let globals = arena_globals(cg);
+    let globals = arena_globals(cg)?;
     let slow_fn = slow_path_fn(cg)?;
     let slot = cursor_slot(cg)?;
     // The chunk base is aligned to `ARENA_ALIGN`, so an offset aligned to

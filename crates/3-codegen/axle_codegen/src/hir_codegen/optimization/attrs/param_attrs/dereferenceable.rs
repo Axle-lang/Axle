@@ -35,6 +35,7 @@
 //! this site only projects it (CONV-001).
 
 use crate::hir_codegen::ProgramCodegen;
+use crate::CodegenError;
 use axle_codegen_kernel::{apply_param_align, apply_param_dereferenceable};
 use axle_hir::{HirParameter, HirType};
 use inkwell::types::BasicTypeEnum;
@@ -48,7 +49,7 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     llvm_fn: FunctionValue<'ctx>,
     params: &[HirParameter],
-) {
+) -> Result<(), CodegenError> {
     let layout = cg.abi_layout();
     for (i, p) in params.iter().enumerate() {
         if !p.abi_attrs.nonnull {
@@ -87,7 +88,8 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
         // default LLVM already assumes.
         let align = u64::from(layout.abi_alignment(&st));
         if align > 1 {
-            apply_param_align(cg.context, llvm_fn, align, i as u32);
+            apply_param_align(cg.context, llvm_fn, align, i as u32)?;
         }
     }
+    Ok(())
 }

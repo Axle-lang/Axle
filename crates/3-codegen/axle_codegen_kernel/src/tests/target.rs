@@ -6,7 +6,8 @@
 //! (CONV-033).
 
 use crate::target::{
-    build_machine, MachineCache, MachineKey, TargetMachineError, DEFAULT_CODE_MODEL, DEFAULT_RELOC,
+    build_machine, build_machine_for_key, MachineCache, MachineKey, TargetMachineError,
+    DEFAULT_CODE_MODEL, DEFAULT_RELOC,
 };
 use inkwell::targets::{InitializationConfig, Target, TargetMachine, TargetTriple};
 use inkwell::OptimizationLevel;
@@ -17,6 +18,21 @@ use std::rc::Rc;
 fn init_native() {
     Target::initialize_native(&InitializationConfig::default())
         .expect("native target must initialise for the machine tests");
+}
+
+/// The host-triple key at the default configuration, tuned for `cpu`.
+fn host_key(cpu: &str) -> MachineKey {
+    MachineKey {
+        triple: TargetMachine::get_default_triple()
+            .as_str()
+            .to_string_lossy()
+            .into_owned(),
+        cpu: cpu.to_string(),
+        features: String::new(),
+        opt: OptimizationLevel::None,
+        reloc: DEFAULT_RELOC,
+        code_model: DEFAULT_CODE_MODEL,
+    }
 }
 
 /// The default (PIC) machine for the host triple must construct — the
@@ -92,28 +108,20 @@ fn test_build_machine_unknown_triple_returns_unknown_triple_error() {
 #[test]
 fn test_machine_cache_second_lookup_reuses_the_cached_allocation() {
     init_native();
-    let triple = TargetMachine::get_default_triple();
-    let key: MachineKey = (
-        triple.as_str().to_string_lossy().into_owned(),
-        OptimizationLevel::None,
-        DEFAULT_RELOC,
-        DEFAULT_CODE_MODEL,
-    );
+    let key = host_key("");
     let mut cache = MachineCache::new();
     let mut builds = 0_u32;
-
-    let build = |k: &MachineKey| build_machine(&TargetTriple::create(&k.0), "", "", k.1, k.2, k.3);
 
     let first = cache
         .get_or_try_build(key.clone(), |k| {
             builds += 1;
-            build(k)
+            build_machine_for_key(k)
         })
         .expect("the host triple must build a generic target machine");
     let second = cache
         .get_or_try_build(key, |k| {
             builds += 1;
-            build(k)
+            build_machine_for_key(k)
         })
         .expect("the cached host-triple machine must resolve");
 
@@ -124,5 +132,83 @@ fn test_machine_cache_second_lookup_reuses_the_cached_allocation() {
     assert_eq!(
         builds, 1,
         "build must run once: the cache hit must not re-invoke it"
+    );
+}
+
+/// Two keys differing **only** in `cpu` are two machines. A key that omitted
+/// the CPU string would serve the first (say, host-tuned) machine to the
+/// second (generic) caller: same triple, silently the wrong subtarget, and
+/// the emitted instructions come from a CPU the caller never asked for.
+#[test]
+fn test_machine_cache_distinct_cpu_builds_a_distinct_machine() {
+    init_native();
+    let mut cache = MachineCache::new();
+    let mut builds = 0_u32;
+
+    let generic = cache
+        .get_or_try_build(host_key(""), |k| {
+            builds += 1;
+            build_machine_for_key(k)
+        })
+        .expect("the untuned host machine must build");
+    let tuned = cache
+        .get_or_try_build(host_key("generic"), |k| {
+            builds += 1;
+            build_machine_for_key(k)
+        })
+        .expect("a cpu-tuned host machine must build");
+
+    assert_eq!(
+        builds, 2,
+        "a different cpu is a different machine: the memo must not answer with the first"
+    );
+    assert!(
+        !Rc::ptr_eq(&generic, &tuned),
+        "the two configurations must not share one TargetMachine allocation"
+    );
+}
+
+/// Same for the feature string — `+avx2` and the defaults are different
+/// machines even at an identical triple, cpu, and optimisation level.
+#[test]
+fn test_machine_cache_distinct_features_build_a_distinct_machine() {
+    init_native();
+    let mut cache = MachineCache::new();
+    let mut builds = 0_u32;
+    let mut featured = host_key("");
+    featured.features = "+fast-unaligned-access".to_string();
+
+    cache
+        .get_or_try_build(host_key(""), |k| {
+            builds += 1;
+            build_machine_for_key(k)
+        })
+        .expect("the default-feature host machine must build");
+    cache
+        .get_or_try_build(featured, |k| {
+            builds += 1;
+            build_machine_for_key(k)
+        })
+        .expect("a feature-tuned host machine must build");
+
+    assert_eq!(
+        builds, 2,
+        "a different feature string is a different machine"
+    );
+}
+
+/// `build_machine_for_key` must read every parameter off the key — the
+/// property that makes an out-of-key capture inexpressible. An unresolvable
+/// triple in the key must therefore surface as `UnknownTriple`.
+#[test]
+fn test_build_machine_for_key_unknown_triple_returns_unknown_triple_error() {
+    let mut key = host_key("");
+    key.triple = "not-a-real-triple-zzz".to_string();
+
+    let result = build_machine_for_key(&key);
+
+    assert!(
+        matches!(result, Err(TargetMachineError::UnknownTriple(_))),
+        "an unresolvable triple in the key must yield UnknownTriple, got {result:?}"
     );
 }

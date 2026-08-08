@@ -134,11 +134,68 @@ pub type Dbc = MapLattice<DiffKey, MaxBound>;
 /// Asking for *many* bounds sharing one `lo` — a summary row, a closure, a
 /// pre-merge pin — should go through [`relax_from`] instead: one relaxation
 /// yields the whole row, where N `query_diff` calls redo the same walk N times.
+/// Asking this question of a **contradictory** store yields a number like any
+/// other — see [`query_diff_bound`], which a caller about to elide a check must
+/// use instead.
 pub fn query_diff(dbc: &Dbc, hi: u32, lo: u32, max_hops: u32) -> i128 {
     if hi == lo {
         return 0;
     }
     row_bound(&relax_from(dbc, lo, max_hops), hi)
+}
+
+/// What the constraint store proves about `hi − lo`, with *nothing proven* and
+/// *the store contradicts itself* told apart.
+///
+/// [`query_diff`] answers the constraint graph literally, which is the right
+/// contract for the graph algebra built on it (a summary projection, a closure,
+/// a pin all want the number the edges give). It is the wrong contract for a
+/// **proof**: an unsatisfiable state entails every bound, so read as a number it
+/// discharges every obligation naming the key — the vacuous reading
+/// [`crate::bounds`] refuses on the interval side and must refuse here too.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DiffBound {
+    /// A sound upper bound on `hi − lo`, from a satisfiable set of constraints.
+    Proven(i128),
+    /// No walk of `≤ max_hops` edges connects `lo` to `hi` — ⊤, keep the check.
+    Unproven,
+    /// The constraints reachable from `lo` are unsatisfiable, so they prove
+    /// nothing at all.
+    Infeasible,
+}
+
+/// [`query_diff`] as a proof rather than a number: the same shortest-path
+/// answer, except that a contradictory store reports
+/// [`DiffBound::Infeasible`] instead of the arbitrarily tight bound it entails.
+///
+/// # What counts as contradictory, and what does not
+///
+/// Two witnesses, both read off the one relaxation this already runs, and both
+/// **exact** — neither can fire on a satisfiable store:
+///
+/// * a distance at ⊥ ([`NEG_INF`]) — a `MaxBound(NEG_INF)` edge composed into
+///   the walk, i.e. `hi − lo ≤ −∞`, satisfiable by nothing;
+/// * the source's own distance below zero — a walk `lo → … → lo` of negative
+///   total weight, which reads `lo − lo ≤ c < 0`, i.e. `0 < 0`.
+///
+/// A negative cycle that the row never routes *through its source* is not
+/// detected: within the hop budget it yields a finite bound, genuinely entailed
+/// by the (unsatisfiable) constraint set. Detecting every one of those is a
+/// whole-store feasibility check, `O(V · E)` at every discharge site; the two
+/// witnesses above are free. So this narrows the vacuous reading to what a
+/// single row can see, and does not claim to close it.
+pub fn query_diff_bound(dbc: &Dbc, hi: u32, lo: u32, max_hops: u32) -> DiffBound {
+    if hi == lo {
+        return DiffBound::Proven(0);
+    }
+    let row = relax_from(dbc, lo, max_hops);
+    if row.values().any(|&d| d == NEG_INF) || row_bound(&row, lo) < 0 {
+        return DiffBound::Infeasible;
+    }
+    match row.get(&hi) {
+        Some(&c) => DiffBound::Proven(c),
+        None => DiffBound::Unproven,
+    }
 }
 
 /// **One** bounded Bellman–Ford from `lo`, yielding the tightest bound on

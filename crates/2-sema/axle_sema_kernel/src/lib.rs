@@ -41,9 +41,11 @@
 //!   rides on top of the [`dataflow`] fixpoint. Pure algebra, no Axle type.
 //! - [`relational`] — the difference-bound domain
 //!   ([`relational::Dbc`]): sparse constraints `hi − lo ≤ c` over opaque keys
-//!   with a hop-capped transitive query ([`relational::query_diff`], and
-//!   [`relational::relax_from`] for a whole row at once), the
-//!   between-variables layer the per-value [`interval`] domain cannot
+//!   with a hop-capped transitive query ([`relational::query_diff`] for the
+//!   number the graph gives, [`relational::query_diff_bound`] for the same
+//!   answer as a *proof* — one that tells an unsatisfiable store apart from a
+//!   very tight one — and [`relational::relax_from`] for a whole row at once),
+//!   the between-variables layer the per-value [`interval`] domain cannot
 //!   express. Beside it live the zone transfers that move a state along a
 //!   program (`tighten` / `forget_keys` / `eliminate_key` / `shifted_edges` /
 //!   `lower_edges` / `pin_pairs`), the interprocedural

@@ -145,9 +145,18 @@ impl<'a> Scan<'a> {
 
     /// Push a CFG node with the given predecessors (Build only); Stamp mode
     /// needs no graph and returns a dummy id the access recorder ignores.
+    /// A refused node means the walk handed the graph a predecessor it never
+    /// pushed — the shape this pass claims to model is wrong. Bail: with no
+    /// elision set, every bounds check survives.
     fn node(&mut self, preds: &[usize]) -> usize {
         match self.mode {
-            Mode::Build => self.cfg.push((), preds),
+            Mode::Build => match self.cfg.push((), preds) {
+                Ok(id) => id,
+                Err(_) => {
+                    self.bailed = true;
+                    0
+                }
+            },
             Mode::Stamp => 0,
         }
     }

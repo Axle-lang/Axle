@@ -22,6 +22,11 @@
 //!   which-locals-does-this-body-write scan, read by the immutable-`let` fold
 //!   and by the length-source completion, both of which are unsound over a
 //!   local the body re-binds.
+//! - [`rc_coownership`] — the one classifier of a strong-refcount
+//!   binding's co-ownership state, so the `RefcountInc`
+//!   (`hir_passes::refcount_balance`) and the scope-exit `RefcountDec`
+//!   (`hir_passes::drop_insertion`) are decided by a single verdict. A dec
+//!   without its inc is a premature free, not a leak.
 //! - [`string_facts`] — the shared owned-`String` producer predicate.
 //! - [`schedule_report`] — the one sink turning a scheduler
 //!   [`OrderError`](axle_sema_kernel::pass::OrderError) into an internal
@@ -30,6 +35,7 @@
 pub(crate) mod local_writes;
 pub(crate) mod ownership_facts;
 pub(crate) mod param_capture;
+pub(crate) mod rc_coownership;
 pub(crate) mod reclaim_facts;
 pub(crate) mod schedule_report;
 pub(crate) mod string_facts;

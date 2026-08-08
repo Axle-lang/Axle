@@ -26,7 +26,7 @@ use axle_common::limits::{SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_
 use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
 use inkwell::values::{IntValue, PointerValue};
 
-use super::{FnBuilder, IrResult};
+use super::{FnBuilder, IrResult, TERMINATED_GEP};
 
 /// How an indexable buffer lays its elements out, and — inseparably — the
 /// LLVM type the element GEP addresses through.
@@ -93,7 +93,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         indices: &[IntValue<'ctx>],
         name: &str,
     ) -> IrResult<PointerValue<'ctx>> {
-        self.require_open_block("gep on an already-terminated block")?;
+        self.require_open_block(TERMINATED_GEP)?;
         // SAFETY: the in-bounds obligation is the caller's, propagated by this
         // fn being `unsafe`. Nothing is dereferenced here — a GEP is an address
         // computation, so the emission itself cannot fault.
@@ -124,7 +124,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         indices: &[IntValue<'ctx>],
         name: &str,
     ) -> IrResult<PointerValue<'ctx>> {
-        self.require_open_block("gep on an already-terminated block")?;
+        self.require_open_block(TERMINATED_GEP)?;
         // SAFETY: as `gep_in_bounds` — the obligation is the caller's and the
         // emitted instruction only computes an address.
         Ok(unsafe { self.builder.build_gep(pointee_ty, ptr, indices, name) }?)

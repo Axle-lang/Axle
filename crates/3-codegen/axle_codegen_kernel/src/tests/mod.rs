@@ -13,7 +13,10 @@
 //! [`phi`] (both φ forms' well-formedness), [`downcasts`] (each `expect_*`
 //! against every value kind), [`gep`] (the `unsafe` pointer-arithmetic
 //! family), [`overflow`] (the `{ iN, i1 }` intrinsic shape), [`casts`]
-//! (the sign-flagged width cast), [`fat_ptr`], [`layout`], [`globals`].
+//! (the sign-flagged width cast), [`vector`] (the SIMD surface),
+//! [`mulhi`] (the magic-division primitive, checked against an `i128`
+//! reference), [`link`] (module folding and its buffer contract),
+//! [`fat_ptr`], [`layout`], [`globals`].
 
 use inkwell::builder::Builder;
 use inkwell::context::Context;
@@ -40,11 +43,14 @@ mod fat_ptr;
 mod gep;
 mod globals;
 mod layout;
+mod link;
+mod mulhi;
 mod ops_coverage;
 mod overflow;
 mod phi;
 mod target;
 mod terminators;
+mod vector;
 
 /// A `fn f(i64) -> i64` fixture with the builder positioned at a fresh
 /// `entry` block — the boilerplate every test repeats.

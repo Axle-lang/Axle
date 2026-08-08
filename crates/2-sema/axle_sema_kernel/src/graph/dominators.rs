@@ -22,9 +22,11 @@
 //! The entry block has no immediate dominator, so [`DomTree::idom`] returns
 //! `None` for it. A block not reachable from entry likewise has
 //! `idom == None`, is reported unreachable by [`DomTree::reachable`], and is
-//! dominated by nothing but itself. Predecessor ids must be `< preds.len()`
-//! (the [`CfgGraph`](crate::graph::cfg::CfgGraph) contract), so no query can index
-//! out of range.
+//! dominated by nothing but itself. Predecessor ids are `< preds.len()` —
+//! [`CfgGraph`](crate::graph::cfg::CfgGraph) validates every id as it enters a
+//! predecessor list — and an adjacency assembled some other way is read the same
+//! way regardless: an id outside the graph names no block, so it contributes no
+//! dominator and no query indexes out of range.
 
 /// A control-flow-graph block id — a newtype over the dense node index a
 /// [`CfgGraph`](crate::graph::cfg::CfgGraph) mints, so a block id can never be
@@ -90,7 +92,12 @@ impl DomTree {
                 }
                 let mut new_idom = UNDEF;
                 for &p in &preds[b] {
-                    if idom[p] == UNDEF {
+                    // An id outside the graph names no block, so it carries no
+                    // dominator — the same edge `invert` drops when it builds
+                    // the successor adjacency. The two readings of `preds` must
+                    // agree, or this loop indexes a block the reverse postorder
+                    // never covered.
+                    if idom.get(p).copied().unwrap_or(UNDEF) == UNDEF {
                         continue;
                     }
                     new_idom = if new_idom == UNDEF {
@@ -288,6 +295,24 @@ mod tests {
             !dom.dominates(b(0), b(2)),
             "the entry does not reach an unreachable block"
         );
+    }
+
+    #[test]
+    fn test_from_preds_out_of_range_predecessor_contributes_nothing_instead_of_panicking() {
+        // `invert` already drops an id outside the graph when it transposes, so
+        // the fixpoint must drop it too: it runs over the reverse postorder that
+        // transpose produced, and reading `preds` more literally than `invert`
+        // did indexes the `idom` array past its end. Block 1 is in the RPO, so
+        // the bogus predecessor is genuinely visited.
+        let preds = vec![vec![], vec![0, 99]];
+        let dom = DomTree::from_preds(&preds, b(0));
+        assert_eq!(
+            dom.idom(b(1)),
+            Some(b(0)),
+            "the in-range predecessor still decides the immediate dominator"
+        );
+        assert!(dom.reachable(b(1)));
+        assert!(dom.dominates(b(0), b(1)));
     }
 
     #[test]

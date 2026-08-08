@@ -266,9 +266,13 @@ reaches it through `ProgramCodegen::ir()`.
 - **`dense_map`** — `DenseMap`, the monotone-`u32`-keyed id → slot store
   the back-end's per-function binding state rides instead of a `HashMap`
   (direct indexing for ids minted in order).
-- **`globals`** — module-global definition (`define_tls_global`), the
-  linkage / storage-class plumbing a back-end would otherwise open-code
-  against inkwell.
+- **`globals`** — module-global definition (`get_or_define_tls_global`),
+  the linkage / storage-class plumbing a back-end would otherwise
+  open-code against inkwell. Get-or-define, like the sibling
+  `get_or_create_internal_global`: a second call for one name returns the
+  first global instead of letting LLVM rename it `name.1` — two
+  thread-local slots where the caller means one is valid IR nothing else
+  would catch.
 - **`strength_reduce`** — the pure integer-division magic-multiply
   constants (`signed_magic_64`); the number theory a back-end substitutes
   for a hardware `idiv`, IR-free.

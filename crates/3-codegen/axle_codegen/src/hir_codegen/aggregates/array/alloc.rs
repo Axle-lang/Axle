@@ -19,6 +19,7 @@
 use inkwell::types::{BasicType, StructType};
 use inkwell::values::{CallSiteValue, IntValue, PointerValue};
 
+use super::layout::{align_for_size, elem_size_bytes, AGGREGATE_ALLOC_ALIGN};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::tier_resolver::resolve_tier;
 use crate::hir_codegen::ProgramCodegen;
@@ -27,7 +28,7 @@ use crate::labels;
 use crate::hir_codegen::ctx::llvm_helpers;
 use axle_codegen_kernel::expect_ptr;
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
-use axle_hir::HirAllocStrategy;
+use axle_hir::{HirAllocStrategy, HirType};
 
 /// LLVM attribute-kind names handed to inkwell's
 /// `Attribute::get_named_enum_kind_id`. Named here so each string appears
@@ -41,9 +42,14 @@ const ATTR_DEREFERENCEABLE_OR_NULL: &str = "dereferenceable_or_null";
 /// it with one `@llvm.memset` of the byte-replicable `fill`.
 /// Returns `None` for dynamic counts, oversize requests, or non-
 /// byte-replicable fills (caller takes the heap path).
+///
+/// The size is [`elem_size_bytes`] — the same width sema's
+/// `decide_array_repeat` measured the request against when it stamped
+/// `StackAlloca`, so the alloca is exactly the buffer that decision was
+/// taken for.
 pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    elem: &HirType,
     count_v: IntValue<'ctx>,
     fill: IntValue<'ctx>,
 ) -> Result<Option<PointerValue<'ctx>>, CodegenError> {
@@ -51,7 +57,7 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
         Some(c) => c,
         None => return Ok(None),
     };
-    let elem_size = match static_size_bytes(elem_ty) {
+    let elem_size = match elem_size_bytes(cg, elem) {
         Some(s) => s,
         None => return Ok(None),
     };
@@ -70,6 +76,8 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
         count_const <= u32::MAX as u64,
         "stack array count exceeds u32"
     );
+    let align = align_for_size(Some(elem_size));
+    let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
     let arr_ty = elem_ty.array_type(count_const as u32);
     let alloca = cg.build_entry_alloca(arr_ty.into(), labels::LL_ARRAY_ALLOCA)?;
 
@@ -78,13 +86,12 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     // `i32[4](-1)` widened to byte 0xFF) takes the same path.
     let i64_ty = cg.context.i64_type();
     let len_const = i64_ty.const_int(total, false);
-    let alignment = elem_size.clamp(1, 16) as u32;
-    cg.ir().memset(alloca, alignment, fill, len_const)?;
+    cg.ir().memset(alloca, align, fill, len_const)?;
     Ok(Some(alloca))
 }
 
-/// Try the `calloc` fast path: when both `count_v` and
-/// `sizeof(elem_ty)` are constants, allocate via
+/// Try the `calloc` fast path: when `count_v` is constant and `elem`
+/// carries a storage size, allocate via
 /// `calloc(count, size)` instead of `malloc(N) + memset(0)`.
 /// Returns `None` if either is dynamic (caller falls back to the
 /// generic malloc path).
@@ -98,7 +105,7 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
 /// `libc::free`, so the alloc must match the stamped tier.
 pub(super) fn try_calloc_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    elem: &HirType,
     count_v: IntValue<'ctx>,
     strategy: HirAllocStrategy,
 ) -> Result<Option<PointerValue<'ctx>>, CodegenError> {
@@ -106,10 +113,11 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
         Some(c) => c,
         None => return Ok(None),
     };
-    let elem_size = match static_size_bytes(elem_ty) {
+    let elem_size = match elem_size_bytes(cg, elem) {
         Some(s) => s,
         None => return Ok(None),
     };
+    let align = align_for_size(Some(elem_size));
     let ops = resolve_tier(strategy)?;
     // `calloc` on x86_64-pc-windows-msvc takes two `size_t` (i64)
     // arguments; `__axle_runtime_huge_calloc` shares that signature.
@@ -126,7 +134,7 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
         &[nmemb.into(), size.into()],
         labels::LL_MALLOC_ARR,
     )?;
-    attach_alloc_align(cg, site, elem_ty);
+    attach_alloc_align(cg, site, align);
     // The payload byte count is known statically here; tell LLVM the
     // returned pointer is `dereferenceable_or_null(total_bytes)` (the
     // libc OOM contract) so loads can be hoisted / vectorised —
@@ -142,20 +150,18 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
 
 /// Attach `align(N)` on the return value of a malloc/calloc call so
 /// LLVM's loads/stores through the buffer pointer get the natural
-/// element alignment. libc allocators on x86-64 guarantee at least
-/// `alignof(max_align_t)` (16 bytes); we cap at 16 because higher
-/// values would be unsound for over-aligned types we don't support.
-/// The element-type alignment is taken as `min(elem_size, 16)` —
-/// matches what clang attaches when lowering `malloc(sizeof(T) * N)`.
+/// element alignment — matching what clang attaches when lowering
+/// `malloc(sizeof(T) * N)`. `align` is the element alignment from
+/// `layout::elem_align_bytes`, never more than the 8 bytes an Axle scalar
+/// reaches, so it stays well inside the `alignof(max_align_t)` (16
+/// bytes) libc allocators guarantee on x86-64.
 pub(in crate::hir_codegen) fn attach_alloc_align<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     site: CallSiteValue<'ctx>,
-    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    align: u32,
 ) {
-    let elem_size = static_size_bytes(elem_ty).unwrap_or(1);
-    let alignment = elem_size.clamp(1, 16);
     let kind = inkwell::attributes::Attribute::get_named_enum_kind_id(ATTR_ALIGN);
-    let attr = cg.context.create_enum_attribute(kind, alignment);
+    let attr = cg.context.create_enum_attribute(kind, u64::from(align));
     site.add_attribute(inkwell::attributes::AttributeLoc::Return, attr);
 }
 
@@ -172,7 +178,7 @@ pub(in crate::hir_codegen) fn attach_dereferenceable<'ctx, 'hir>(
     site.add_attribute(inkwell::attributes::AttributeLoc::Return, attr);
 }
 
-/// Allocate a heap buffer big enough for `count * sizeof(elem_ty)`.
+/// Allocate a heap buffer big enough for `count * sizeof(elem)`.
 ///
 /// Inkwell's `build_array_malloc` always emits the
 /// `getelementptr null` size-of trick:
@@ -183,8 +189,8 @@ pub(in crate::hir_codegen) fn attach_dereferenceable<'ctx, 'hir>(
 /// ```
 ///
 /// LLVM-O2 const-folds it but at -O0 the constant-expression survives
-/// in the binary. When both `count_v` and `sizeof(elem_ty)` are
-/// already constants (the common case — `i32[1024]`,
+/// in the binary. When `count_v` is constant and `elem` carries a
+/// storage size (the common case — `i32[1024]`,
 /// `bool[2500]`, …), compute the byte count on the Rust side and
 /// call `malloc(i32 N)` directly. Falls back to inkwell's helper for
 /// dynamic counts.
@@ -197,15 +203,16 @@ pub(in crate::hir_codegen) fn attach_dereferenceable<'ctx, 'hir>(
 /// (CONV-001).
 pub(super) fn malloc_array_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    elem: &HirType,
     count_v: IntValue<'ctx>,
     strategy: HirAllocStrategy,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let ops = resolve_tier(strategy)?;
-    if let (Some(count_const), Some(elem_size_const)) = (
-        count_v.get_zero_extended_constant(),
-        static_size_bytes(elem_ty),
-    ) {
+    let static_elem_size = elem_size_bytes(cg, elem);
+    let align = align_for_size(static_elem_size);
+    if let (Some(count_const), Some(elem_size_const)) =
+        (count_v.get_zero_extended_constant(), static_elem_size)
+    {
         // `u64::checked_mul` guards against `count * sizeof` exceeding
         // `u64::MAX`. Sema rejects negative / non-literal counts; on
         // overflow fall through to the dynamic emission path and let
@@ -226,7 +233,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                 let site = cg
                     .ir()
                     .call(huge, &[size_const.into()], labels::LL_MALLOC_ARR)?;
-                attach_alloc_align(cg, site, elem_ty);
+                attach_alloc_align(cg, site, align);
                 attach_dereferenceable(cg, site, total);
                 let ptr = expect_ptr(
                     llvm_helpers::call_site_basic(site)
@@ -247,7 +254,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                 let site = cg
                     .ir()
                     .call(malloc, &[size_const.into()], labels::LL_MALLOC_ARR)?;
-                attach_alloc_align(cg, site, elem_ty);
+                attach_alloc_align(cg, site, align);
                 attach_dereferenceable(cg, site, total);
                 let ptr = expect_ptr(
                     llvm_helpers::call_site_basic(site)
@@ -271,11 +278,11 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
     if ops.is_huge() {
         return Err(internal_err(msg::MALLOC_ARRAY_BUFFER_HUGE_DYNAMIC));
     }
-    // The element size is taken as a plain `i64` literal via
-    // `static_size_bytes` rather than `BasicType::size_of()`. The
-    // latter is a symbolic `ptrtoint getelementptr` *constant
+    // The element size is taken as a plain `i64` literal from the HIR
+    // element type's storage size rather than `BasicType::size_of()`.
+    // The latter is a symbolic `ptrtoint getelementptr` *constant
     // expression*; folded against a constant count it yields a
-    // const-expr `mul`, which LLVM 18 rejects when the module is
+    // const-expr `mul`, which LLVM rejects when the module is
     // emitted as bitcode (the stdlib build path). A real runtime
     // `count` keeps the `mul` a genuine instruction either way.
     let i64_ty = cg.context.i64_type();
@@ -289,27 +296,32 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
         cg.ir()
             .int_s_extend(count_v, i64_ty, labels::LL_MALLOC_ARR)?
     };
-    let size_v = match static_size_bytes(elem_ty) {
+    let size_v = match static_elem_size {
         Some(sz) => i64_ty.const_int(sz, false),
-        // Non-primitive element (struct / array / vector): no static
-        // byte size. Reaching here means the count was a runtime value
-        // (the static path handles const-count primitive arrays), so
-        // the `mul` below is a genuine instruction even with the
-        // symbolic `size_of()` operand — no const-expr in the bitcode.
-        None => elem_ty
+        // Composite / user element type: no static byte size, so the
+        // width comes from the LLVM storage type. Reaching here means
+        // the count was a runtime value (the static path handles
+        // const-count sized arrays), so the `mul` below is a genuine
+        // instruction even with the symbolic `size_of()` operand — no
+        // const-expr in the bitcode.
+        None => cg
+            .mcg
+            .type_mapper
+            .array_elem_storage_type(elem)?
             .size_of()
             .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?,
     };
     let total_bytes =
         crate::hir_codegen::mem::emit_checked_total_bytes(cg, count_i64, size_v, None)?;
-    cg.emit_libc_malloc(total_bytes, elem_ty)
+    cg.emit_libc_malloc(total_bytes, align)
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Emit a call to the libc `malloc(i64)` declaration with an `i64`
-    /// byte count, attaching `elem_ty`'s alignment to the result (and
+    /// byte count, attaching `align` (the element alignment from
+    /// `layout::elem_align_bytes`) to the result — plus
     /// `dereferenceable_or_null(N)` when the byte count is a compile-time
-    /// constant). The one choke point for the dynamic-size heap path:
+    /// constant. The one choke point for the dynamic-size heap path:
     /// inkwell's
     /// `build_array_malloc` / `build_malloc` auto-declare `malloc` with
     /// their own (32-bit) size type, which then collides with the
@@ -319,7 +331,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn emit_libc_malloc(
         &mut self,
         size_bytes: IntValue<'ctx>,
-        elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+        align: u32,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
         let i64_ty = self.context.i64_type();
         let malloc_ty = self.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
@@ -327,7 +339,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let site = self
             .ir()
             .call(malloc, &[size_bytes.into()], labels::LL_MALLOC_ARR)?;
-        attach_alloc_align(self, site, elem_ty);
+        attach_alloc_align(self, site, align);
         // A compile-time-constant request size (e.g. the const-count
         // `malloc<T>(N)` buffer routed through here) lets LLVM know the
         // returned pointer is `dereferenceable_or_null(N)` — the libc OOM
@@ -360,62 +372,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             self.context.i64_type(),
             labels::LL_ALLOC_SIZE,
         )?;
-        self.emit_libc_malloc(size_i64, st.as_basic_type_enum())
+        // A whole struct, not an array element: no element width applies,
+        // so the allocation claims only the alignment every allocator
+        // guarantees and lets LLVM widen from the provenance.
+        self.emit_libc_malloc(size_i64, AGGREGATE_ALLOC_ALIGN)
     }
-}
-
-/// Static `sizeof(elem_ty)` in bytes for primitive element types.
-/// Structs / arrays / vectors aren't covered (their layout depends
-/// on the data layout's alignment rules) — the dynamic fallback
-/// path handles them.
-///
-/// Target is `x86_64-pc-windows-msvc` (64-bit), so pointer → 8 bytes.
-/// Adding new targets later means refining this table.
-pub(in crate::hir_codegen) fn static_size_bytes(
-    elem_ty: inkwell::types::BasicTypeEnum<'_>,
-) -> Option<u64> {
-    use inkwell::types::BasicTypeEnum::*;
-    match elem_ty {
-        IntType(t) => {
-            // Round up to whole bytes — `i1` storage is 1 byte, not
-            // a fraction. Mirrors LLVM's storage-size convention.
-            let bits = t.get_bit_width();
-            Some(bits.div_ceil(8) as u64)
-        }
-        FloatType(t) => {
-            // FloatType has no `get_bit_width`; classify by the type
-            // kind. inkwell exposes `print_to_string` only via
-            // Display, but the four backing widths cover every
-            // float Axle uses today.
-            let s = t.print_to_string().to_string();
-            match s.as_str() {
-                "half" => Some(2),
-                "float" => Some(4),
-                "double" => Some(8),
-                "fp128" | "x86_fp80" | "ppc_fp128" => None,
-                _ => None,
-            }
-        }
-        PointerType(_) => Some(8), // 64-bit target
-        ArrayType(_) | StructType(_) | VectorType(_) | ScalableVectorType(_) => None,
-    }
-}
-
-/// Natural memset/memcpy alignment (bytes) of a primitive element,
-/// derived from the single [`static_size_bytes`] size table so the two
-/// can never drift. A primitive scalar's natural alignment equals its
-/// byte size, but the LLVM `memset` / `memcpy` alignment operand must be
-/// a power of two: every Axle scalar (`i1/i8/i16/i32/i64`, `f32/f64`,
-/// pointer) already sizes to `1/2/4/8`, so the power-of-two filter is a
-/// mechanical guard, not a live case — a non-power-of-two width (never
-/// produced today) safely falls back to `1` rather than handing LLVM an
-/// invalid alignment. Aggregates return `1` (LLVM widens from provenance
-/// when it can).
-pub(in crate::hir_codegen) fn scalar_align_bytes(
-    elem_ty: inkwell::types::BasicTypeEnum<'_>,
-) -> u32 {
-    static_size_bytes(elem_ty)
-        .filter(|s| s.is_power_of_two())
-        .map(|s| s as u32)
-        .unwrap_or(1)
 }

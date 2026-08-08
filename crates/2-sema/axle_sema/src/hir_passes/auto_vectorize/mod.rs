@@ -35,9 +35,11 @@
 //! proven ≤ `N`, the scalar access would guard at runtime via
 //! `axle_panic_oob`; vectorising it would silently replace that trap with
 //! a heap over-read/overflow. The `legality::index_bounds_proven_safe`
-//! predicate enforces this over `{dst} ∪ {sources}` (the source receivers
-//! gathered by `legality::collect_index_receivers`): the pass leaves any loop scalar whose
-//! runtime access guard would be dropped.
+//! predicate enforces this over `{dst} ∪ {sources}`, and the sources are
+//! the `index_receivers` the rebuild itself reports (`emit::VecBuild`):
+//! the shapes admitted and the buffers proven come out of one traversal,
+//! so a newly-admitted shape cannot slip past the proof. The pass leaves
+//! any loop scalar whose runtime access guard would be dropped.
 //!
 //! The `n_vec` computation evaluates `hi - lo` in the induction type.
 //! This assumes the bounds fit that type without the subtraction
@@ -74,9 +76,9 @@
 //! - **Element-wise store** (this module + [`emit`]): map
 //!   (`d[i] = s[i] ⊕ c`), zip-map (`d[i] = s1[i] ⊕ s2[i]`) and AXPY
 //!   (`d[i] = a*s1[i] + s2[i]`) — anything built from same-index loads,
-//!   loop-invariant scalar splats, and `+ - * /`. Pure-unary maps
-//!   (`d[i] = -s[i]`) need a vector unary op the HIR has no node for and
-//!   are left scalar.
+//!   loop-invariant scalar splats, and `+ - * /`. Integer negation
+//!   (`d[i] = -s[i]`) rides along as `0 - x`, exact under wraparound;
+//!   float negation stays scalar (`0.0 - x` differs from `-x` at `+0.0`).
 //! - **Accumulator reduction** ([`reduce`]): `acc = acc + <expr in
 //!   s[i]>` over a scalar accumulator local, lowered to a vector
 //!   accumulator plus a `.sum()` horizontal fold and a seeded scalar
@@ -130,7 +132,7 @@ use axle_hir::{
     HirLocal, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, VectorElem,
     VectorShape,
 };
-use legality::{collect_index_receivers, index_bounds_proven_safe, is_pure_bound, select_lanes};
+use legality::{index_bounds_proven_safe, is_pure_bound, select_lanes};
 
 /// Rewrite every vectorisable element-wise loop in the program, choosing
 /// the lane count from what `caps` says the target executes natively.
@@ -204,6 +206,32 @@ struct VecCtx {
     iv_ty: HirType,
     elem_ty: HirType,
     shape: VectorShape,
+}
+
+/// What the vector rebuild produced, together with every buffer the same
+/// walk read through `buf[i]`.
+///
+/// The receivers fall out of the walk that *builds* the vector value, so a
+/// shape [`Vectorizer::build_vec`] admits cannot escape the bounds proof:
+/// there is no second traversal to keep in step with this one. Every
+/// `VectorOp::Load` the rebuild emits is `BoundsCheckPolicy::Elided` by
+/// contract, so a source whose scalar load would have trapped must reach
+/// [`legality::index_bounds_proven_safe`] and keep the loop scalar.
+struct VecBuild<'e> {
+    /// The rebuilt `Vec<elem, lanes>` value.
+    expr: HirExpr,
+    /// Every `Index` receiver read while building [`Self::expr`].
+    index_receivers: Vec<&'e HirExpr>,
+}
+
+impl VecBuild<'_> {
+    /// A rebuilt leaf that reads no buffer (a splat, a literal).
+    fn leaf(expr: HirExpr) -> Self {
+        Self {
+            expr,
+            index_receivers: Vec::new(),
+        }
+    }
 }
 
 /// One vectorisable loop, fully classified: the induction, its bounds,
@@ -282,10 +310,10 @@ impl Vectorizer<'_> {
         let shape = VectorShape::new(elem, lanes);
         // The RHS must vectorise into `Vec<elem, lanes>` form. The check
         // reuses `build_vec` (single source of truth for the pattern);
-        // `iv == induction` here is a placeholder — the result is
-        // discarded, only its `Some`/`None` legality verdict matters. The
-        // discarded nodes advance the id allocator harmlessly (no
-        // uniqueness invariant; see the module-level node-id contract).
+        // `iv == induction` here is a placeholder — the rebuilt nodes are
+        // discarded and only the verdict plus the buffers it read are
+        // kept. The discarded nodes advance the id allocator harmlessly
+        // (no uniqueness invariant; see the module-level node-id contract).
         let iv_ty = idx.ty.clone();
         let check_ctx = VecCtx {
             induction,
@@ -294,7 +322,7 @@ impl Vectorizer<'_> {
             elem_ty: elem_ty.clone(),
             shape,
         };
-        self.build_vec(&assign.value, &check_ctx)?;
+        let build = self.build_vec(&assign.value, &check_ctx)?;
         // Safety precondition: the vector store AND every vector load are
         // `Elided`; only vectorise when each scalar access would also have
         // been `Elided` (i.e. `hi ≤ static_buf_count(buf)` is proven).
@@ -304,9 +332,7 @@ impl Vectorizer<'_> {
         if !index_bounds_proven_safe(dst, &range.hi, range.inclusive, self.locals) {
             return None;
         }
-        let mut sources = Vec::new();
-        collect_index_receivers(&assign.value, &mut sources);
-        for src in sources {
+        for src in build.index_receivers {
             if !index_bounds_proven_safe(src, &range.hi, range.inclusive, self.locals) {
                 return None;
             }

@@ -158,13 +158,15 @@ fn free_dynamic_array_buffer<'ctx, 'hir>(
     arr_ty: &HirType,
     base: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    let elem_ty = match arr_ty {
-        HirType::Array { elem, .. } => cg.mcg.type_mapper.array_elem_storage_type(elem).ok(),
-        _ => None,
-    };
-    let Some(elem_ty) = elem_ty else {
+    // Not a `T[]`, or an element type with no LLVM storage mapping: the
+    // exact byte size the allocation used cannot be recomputed, so release
+    // it as a plain libc buffer rather than guessing a `munmap` length.
+    let Some(elem) = arr_ty.array_element() else {
         return emit_buffer_free(cg, base, None);
     };
+    if cg.mcg.type_mapper.array_elem_storage_type(elem).is_err() {
+        return emit_buffer_free(cg, base, None);
+    }
     // The capacity slot *is* the allocation base: `base` is `arr_ptr` less
     // `ARRAY_HEADER_SIZE`, and `limits.rs` pins
     // `ARRAY_HEADER_SIZE == -ARRAY_CAP_OFFSET` with a `const _` assert. Reading
@@ -176,7 +178,7 @@ fn free_dynamic_array_buffer<'ctx, 'hir>(
             .load(cg.context.i64_type(), base, labels::LL_ARR_FREE_CAP)?,
         "dynamic-array capacity header is i64",
     )?;
-    let n = crate::hir_codegen::mem::array_total_bytes(cg, cap, elem_ty, ARRAY_HEADER_SIZE)?;
+    let n = crate::hir_codegen::mem::array_total_bytes(cg, cap, elem, ARRAY_HEADER_SIZE)?;
     let sym = cg.abi().resolve_runtime(fn_name::HUGE_FREE)?;
     RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
         .arg_ptr(base)

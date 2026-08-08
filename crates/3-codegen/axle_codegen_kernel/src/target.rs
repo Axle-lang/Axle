@@ -71,11 +71,64 @@ pub fn build_machine(
         .ok_or(TargetMachineError::MachineUnavailable)
 }
 
-/// The inputs that select a distinct `TargetMachine`: the target triple,
-/// the optimisation level, the relocation model, and the code model.
-/// Every component is an inkwell type (R-09: the kernel names no Axle
-/// domain type), so the memo below stays reusable, testable mechanism.
-pub type MachineKey = (String, OptimizationLevel, RelocMode, CodeModel);
+/// The inputs that select a distinct `TargetMachine` — **every** argument
+/// [`build_machine`] takes, so two configurations that differ in any of
+/// them are two keys.
+///
+/// `cpu` and `features` are part of the identity, not incidental: a machine
+/// built for `-C target-cpu=skylake` emits instructions and reports a
+/// subtarget a `generic` build must never inherit. Leaving them out of the
+/// key hands the second caller the first caller's machine — a silent
+/// override of the options the caller asked for, visible only as the wrong
+/// instructions in the object file.
+///
+/// Named fields rather than a tuple because three of the six components are
+/// `String`: positionally, `(triple, cpu, features)` invites exactly the
+/// inversion this type exists to prevent. Every component is an inkwell type
+/// or a plain `String` (R-09: the kernel names no Axle domain type), so the
+/// memo below stays reusable, testable mechanism.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MachineKey {
+    /// The target triple, in the spelling `TargetTriple::create` accepts.
+    pub triple: String,
+    /// The CPU to tune for (`""` = generic).
+    pub cpu: String,
+    /// The LLVM feature string (`""` = the CPU's defaults).
+    pub features: String,
+    /// The optimisation level the machine drives its pipeline at.
+    pub opt: OptimizationLevel,
+    /// The relocation model (see [`DEFAULT_RELOC`]).
+    pub reloc: RelocMode,
+    /// The code model (see [`DEFAULT_CODE_MODEL`]).
+    pub code_model: CodeModel,
+}
+
+/// Build the `TargetMachine` a [`MachineKey`] describes — the constructor a
+/// [`MachineCache`] consumer passes to
+/// [`get_or_try_build`](MachineCache::get_or_try_build).
+///
+/// Reading *every* parameter off the key is the point: a closure that
+/// captured `cpu` / `features` from its environment instead could build a
+/// machine the key does not describe, and the cache would then serve it to a
+/// later, differently-tuned caller. Going through here makes that
+/// inexpressible.
+///
+/// The caller still initialises the LLVM target for `key.triple` first (see
+/// [`build_machine`]).
+///
+/// # Errors
+/// As [`build_machine`].
+pub fn build_machine_for_key(key: &MachineKey) -> Result<TargetMachine, TargetMachineError> {
+    let triple = TargetTriple::create(&key.triple);
+    build_machine(
+        &triple,
+        &key.cpu,
+        &key.features,
+        key.opt,
+        key.reloc,
+        key.code_model,
+    )
+}
 
 /// A per-owner memo of the `TargetMachine`s already built, keyed by
 /// [`MachineKey`]. Constructing a machine re-scrapes LLVM's subtarget
@@ -85,9 +138,9 @@ pub type MachineKey = (String, OptimizationLevel, RelocMode, CodeModel);
 /// A linear-scan `Vec`, not a `HashMap`: none of `OptimizationLevel` /
 /// `RelocMode` / `CodeModel` derives `Hash`, and the u32-keyed
 /// [`DenseMap`](crate::dense_map::DenseMap) needs a `Copy` u32 id — which
-/// a `(String, …)` key is not — while an owner's distinct-config count
-/// stays tiny (a handful of `(triple, opt, reloc, model)` combinations
-/// ever flow through one cache). Holds `Rc`, not the bare machine: the
+/// a `String`-bearing key is not — while an owner's distinct-config count
+/// stays tiny (a handful of [`MachineKey`]s ever flow through one cache).
+/// Holds `Rc`, not the bare machine: the
 /// LLVM handle is `!Clone`, so sharing one construction hands out
 /// reference-counted clones, never the machine itself — and `Rc` keeps
 /// the cache `!Send`, matching `TargetMachine`'s own thread-affinity.
@@ -109,6 +162,11 @@ impl MachineCache {
     /// store the `Rc`, and hand back a clone. A later call with an equal
     /// `key` returns the very allocation the first built, so `build` runs
     /// at most once per distinct key.
+    ///
+    /// `build` receives the key and must derive the machine from it alone
+    /// ([`build_machine_for_key`] is that constructor): a machine built from
+    /// anything the key does not carry would be served to every later caller
+    /// whose key happens to match.
     ///
     /// # Errors
     /// Propagates whatever `build` returns on a first miss; a cache hit

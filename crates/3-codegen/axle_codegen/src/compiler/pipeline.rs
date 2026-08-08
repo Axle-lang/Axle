@@ -142,18 +142,21 @@ impl Compiler {
     /// threads touch the same machine); a `thread_local!` of `Rc`s keeps
     /// the reuse within one thread, where sharing is always sound.
     fn generic_target_machine(&self) -> Result<Rc<TargetMachine>, Vec<CodegenError>> {
-        let key: axle_codegen_kernel::MachineKey = (
-            self.effective_target().triple().to_string(),
-            self.opt_level.to_inkwell(),
-            self.reloc_mode(),
-            axle_codegen_kernel::DEFAULT_CODE_MODEL,
-        );
+        let key = axle_codegen_kernel::MachineKey {
+            triple: self.effective_target().triple().to_string(),
+            // Generic by design: this machine drives target-independent
+            // passes, so it must not inherit the host's tuning.
+            cpu: String::new(),
+            features: String::new(),
+            opt: self.opt_level.to_inkwell(),
+            reloc: self.reloc_mode(),
+            code_model: axle_codegen_kernel::DEFAULT_CODE_MODEL,
+        };
         GENERIC_MACHINE_CACHE
             .with(|cache| {
                 cache.borrow_mut().get_or_try_build(key, |k| {
-                    crate::ensure_targets_for_triple(&k.0);
-                    let triple = TargetTriple::create(&k.0);
-                    axle_codegen_kernel::build_machine(&triple, "", "", k.1, k.2, k.3)
+                    crate::ensure_targets_for_triple(&k.triple);
+                    axle_codegen_kernel::build_machine_for_key(k)
                 })
             })
             .map_err(|e| codegen_err_vec(pass_manager_machine_error(e)))

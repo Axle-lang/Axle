@@ -39,6 +39,7 @@ pub mod trait_conformance;
 pub mod trait_field_gate;
 pub mod unsupported_features;
 pub mod value_trait_use;
+mod zero_init_owner;
 
 /// Shared fixtures for the `hir_checks` unit-test modules. Hosting the
 /// one `(stmts, locals) -> HirFunction` builder here keeps the flow

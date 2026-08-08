@@ -44,15 +44,19 @@
 //! out on `lower_holds`, whose two-addend sum is otherwise exactly the inference
 //! a per-value non-negativity analysis must refuse.
 //!
-//! **⊥ proves nothing here.** An empty [`Interval`] on a key sits at the
-//! contradictory end of the lattice, so read literally it would discharge every
-//! obligation naming that key. This module refuses that reading: the elision it
-//! would buy applies only to code that never runs, while a ⊥ reached by accident
-//! — [`Interval::range`] normalises a crossed `lo > hi` to one — would silently
-//! unguard every access on the term. See [`Stores::intervals`].
+//! **⊥ proves nothing here — in either store.** An empty [`Interval`] on a key
+//! sits at the contradictory end of the lattice, so read literally it would
+//! discharge every obligation naming that key. This module refuses that reading:
+//! the elision it would buy applies only to code that never runs, while a ⊥
+//! reached by accident — [`Interval::range`] normalises a crossed `lo > hi` to
+//! one — would silently unguard every access on the term. The difference store
+//! has the same ⊥ ([`crate::relational::MaxBound`] bottoms at [`NEG_INF`], and a
+//! negative cycle is the same contradiction spelled as a walk), so it is refused
+//! on the same terms rather than trusted for being a number. See
+//! [`Stores::intervals`] and [`Stores::diffs`].
 
 use crate::interval::{Interval, NEG_INF, POS_INF};
-use crate::relational::{query_diff, Dbc, SENTINEL_KEY};
+use crate::relational::{query_diff_bound, Dbc, DiffBound, SENTINEL_KEY};
 use std::collections::BTreeMap;
 
 /// The per-term interval store: a key's proven `[lo, hi]`. An absent key is ⊤
@@ -144,6 +148,14 @@ pub struct Stores<'a> {
     /// them can elide a check.
     pub intervals: &'a Intervals,
     /// Difference constraints `hi − lo ≤ c` among the same keys.
+    ///
+    /// A **contradictory** store proves nothing here either, for the reason its
+    /// interval counterpart does not: an unsatisfiable constraint set entails
+    /// every bound, so a single ⊥ edge — or a negative cycle, the same
+    /// contradiction spelled as a walk — would discharge every obligation
+    /// naming the key with no other fact behind it. The query used here is
+    /// [`crate::relational::query_diff_bound`], which reports that case instead
+    /// of returning the arbitrarily tight number it implies.
     pub diffs: &'a Dbc,
 }
 
@@ -298,16 +310,24 @@ fn sum_ub(s: Stores<'_>, addends: [u32; 2], lo: u32, max_hops: u32) -> i128 {
 /// `hi − lo ≤ interval_hi(hi) − interval_lo(lo)`. Both are sound upper bounds,
 /// so the tightest is their minimum — and either may be the only finite one.
 ///
-/// [`POS_INF`] is "nothing proven", and an ⊥ (empty) interval reports exactly
-/// that rather than the [`NEG_INF`] its lattice position would suggest — see
-/// [`Stores::intervals`] for why a vacuous discharge is refused here. The
-/// relational store still answers independently, so a ⊥ entry costs nothing it
-/// was carrying: it simply adds no bound of its own.
+/// [`POS_INF`] is "nothing proven", and **both** stores' ⊥ reports exactly that
+/// rather than the [`NEG_INF`] its lattice position would suggest: an empty
+/// interval on either endpoint, and a difference store the query found
+/// unsatisfiable. The refusal has to be symmetric — a vacuous discharge is
+/// worth the same nothing whichever store it came from, and costs the same
+/// silently unguarded write — so neither half may be trusted for being the one
+/// that answered in numbers. See [`Stores::intervals`] and [`Stores::diffs`].
+///
+/// The two stores still answer independently, so a ⊥ on one side costs nothing
+/// the other was carrying: it simply adds no bound of its own.
 fn diff_ub(s: Stores<'_>, hi: u32, lo: u32, max_hops: u32) -> i128 {
     if hi == lo {
         return 0;
     }
-    let relational = query_diff(s.diffs, hi, lo, max_hops);
+    let relational = match query_diff_bound(s.diffs, hi, lo, max_hops) {
+        DiffBound::Proven(c) => c,
+        DiffBound::Unproven | DiffBound::Infeasible => POS_INF,
+    };
     let from_intervals = match (bound_of(s, hi), bound_of(s, lo)) {
         (Interval::Empty, _) | (_, Interval::Empty) => POS_INF,
         (Interval::Range { lo: _, hi: h }, Interval::Range { lo: l, hi: _ }) => {

@@ -144,10 +144,18 @@ where
 /// maps the returned indices back to its own ids).
 ///
 /// # Contract
-/// Every index in `succ[n]` MUST be `< succ.len()` — the search dereferences
-/// it as a node. The caller owns the id universe (mirrors [`propagate`]): it
-/// builds the adjacency from an in-range index map, so an out-of-range edge
-/// is a caller bug, not a filtered case.
+/// Every index in `succ[n]` SHOULD be `< succ.len()` — the caller owns the id
+/// universe (mirrors [`propagate`]) and builds the adjacency from an in-range
+/// index map. An id that is not a node is nonetheless followed nowhere rather
+/// than dereferenced: it names nothing, so nothing can lead from it back to the
+/// start, and it is on no cycle.
+///
+/// **Which way that runs.** Dropping such an edge can only *shrink* the
+/// reported set, so a caller rejecting an operation for nodes on a cycle (the
+/// motivating use: never claim "always inline" for a recursive definition) gets
+/// the anti-conservative direction from a malformed adjacency — it protects
+/// against the process abort, not against the caller's own bug. The in-range
+/// invariant stays the caller's to keep.
 ///
 /// Cost: one DFS per node, `O(V · (V + E))` overall — right for the modest
 /// graphs a per-unit analysis builds; a caller with a very large, dense
@@ -162,14 +170,15 @@ pub fn nodes_on_cycle(succ: &[Vec<usize>]) -> HashSet<usize> {
 /// Iterative DFS (no recursion, so a deep graph cannot overflow the stack)
 /// over the successor edges, stopping as soon as `start` is re-reached.
 fn reaches_self(start: usize, succ: &[Vec<usize>]) -> bool {
-    let mut stack: Vec<usize> = succ[start].clone();
+    let mut stack: Vec<usize> = succ.get(start).cloned().unwrap_or_default();
     let mut seen: HashSet<usize> = HashSet::new();
     while let Some(n) = stack.pop() {
         if n == start {
             return true;
         }
         if seen.insert(n) {
-            stack.extend(succ[n].iter().copied());
+            // An id that is not a node has no out-edges to follow.
+            stack.extend(succ.get(n).into_iter().flatten().copied());
         }
     }
     false
@@ -416,6 +425,15 @@ mod tests {
     #[test]
     fn nodes_on_cycle_empty_graph_is_empty() {
         assert!(nodes_on_cycle(&[]).is_empty());
+    }
+
+    #[test]
+    fn test_nodes_on_cycle_an_out_of_range_edge_leads_nowhere_instead_of_panicking() {
+        // Node 0 has a real self-loop and an edge to an id that is not a node;
+        // node 1's only out-edge is such an id. The bogus edge must neither
+        // abort the search nor invent a cycle: it leads nowhere.
+        let succ = vec![vec![0, 42], vec![7]];
+        assert_eq!(nodes_on_cycle(&succ), HashSet::from([0]));
     }
 
     #[test]

@@ -1,0 +1,58 @@
+// EXPECTED_EXIT: 0
+// A `Shared<T>` binding whose initialiser aliases a live reference through
+// a chain that runs a CALL gets no co-ownership `RefcountInc`: re-emitting
+// the chain for the inc would run the call twice. The scope-exit
+// `RefcountDec` has to follow the same verdict — a dec with no inc
+// decrements a count nobody raised and frees the object while another
+// binding still names it.
+//
+// `b.me().item` is that chain: a field read whose receiver is a method
+// call. Strong count timeline with the pair balanced:
+//   c            → 1
+//   new Box(c)   → 2   (the field store co-owns)
+//   q            → 2   (no inc, so no dec either)
+//   block exit   → 1   (Box's destructor releases its field)
+//   main exit    → 0   (c's own dec), freed exactly once.
+//
+// With an unbalanced dec the block exit reaches 0, `Cell` is freed while
+// `c` still names it, and the next same-sized allocation takes the block —
+// so `c.n` reads 77 and the program exits 3.
+class Cell {
+    n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
+class Box {
+    item : Shared<Cell>;
+
+    constructor(p : Shared<Cell>) {
+        self.item = p;
+    }
+
+    fn me(self) : Box {
+        return self;
+    }
+}
+
+fn main() : i32 {
+    let c : Shared<Cell> = new shared Cell(5);
+    {
+        let b : Box = new Box(c);
+        let q : Shared<Cell> = b.me().item;
+        if (q.n != 5) {
+            return 2;
+        }
+    }
+    // Same size class: this takes the block a premature free just released.
+    let d : Shared<Cell> = new shared Cell(77);
+    if (c.n != 5) {
+        return 3;
+    }
+    if (d.n != 77) {
+        return 4;
+    }
+    return 0;
+}

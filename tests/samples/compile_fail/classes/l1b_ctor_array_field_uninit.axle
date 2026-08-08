@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0740
+// A `T[]` field left unassigned is zero-initialised to a null base pointer.
+// The synthesised destructor releases it with a `DropArray`, which reads
+// the allocation header sitting *before* that pointer — a read at address
+// -8, i.e. a segfault at teardown, from a constructor sema accepted.
+//
+// The rule asks whether the zero value of a field is a pointer the
+// compiler will dereference — a different question from `is_nonnull_pointer`
+// ("may codegen attach the LLVM `nonnull` attribute here?"), which
+// deliberately excludes arrays and strings because their representation
+// carries a header rather than an ABI non-null guarantee. Those two shapes
+// are exactly the ones whose teardown crashes on a null base pointer.
+class Buf {
+    data : i8[];
+
+    constructor() {
+    }
+}
+
+fn main() : i32 {
+    let b : Buf = new Buf();
+    return 0;
+}

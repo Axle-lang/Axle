@@ -17,9 +17,9 @@
 //!    refcounted `HeapShared`/`HeapWeak` and owning enums are left to their
 //!    own balance);
 //! 2. it is never *moved or aliased out* — never read into a binding, a
-//!    return, any lvalue/aggregate, or an `own`/unresolved call argument
-//!    (reads of values *out of* it — `s[i]`, a borrow argument — do not
-//!    disqualify);
+//!    return, a `throw`, a `spawn` operand, any lvalue/aggregate, or an
+//!    `own`/unresolved call argument (reads of values *out of* it —
+//!    `s[i]`, a borrow argument — do not disqualify);
 //! 3. **every** value assigned to it (its initialiser and every
 //!    reassignment) is a **direct fresh allocation**. Unlike a field store
 //!    (where a moved-in temp becomes the field's sole owner), a
@@ -73,6 +73,7 @@ fn run_scan<'a>(f: &HirFunction, facts: &'a OwnershipFacts) -> (HashSet<u32>, Sc
         fresh_init: HashSet::new(),
         non_fresh_def: HashSet::new(),
         escaped: HashSet::new(),
+        in_spawn: 0,
     };
     if !reclaimable.is_empty() {
         walk_hir_block(&mut scan, &f.body);
@@ -87,11 +88,21 @@ fn run_scan<'a>(f: &HirFunction, facts: &'a OwnershipFacts) -> (HashSet<u32>, Sc
 pub(super) fn eligible_reassigned_locals(
     f: &HirFunction,
     facts: &OwnershipFacts,
+    moved_out: &HashSet<LocalId>,
 ) -> HashSet<LocalId> {
     let (reclaimable, scan) = run_scan(f, facts);
     reclaimable
         .iter()
         .filter(|id| {
+            // A local the move collector already gave away — an `own`
+            // argument, a store into a place that outlives the binding, a
+            // `spawn` operand — is owned by its new holder. Reclaiming its
+            // superseded value would free storage that holder still reads.
+            // The two notions are asked separately elsewhere in the walker,
+            // so consulting `moved_out` here keeps them from disagreeing.
+            if moved_out.contains(&LocalId::new(**id)) {
+                return false;
+            }
             // `fresh_init` is load-bearing for safety, not just precision: a
             // local declared without a fresh-alloc initialiser (no `init`, or
             // a param — which has no `VariableDecl` here at all) holds an
@@ -115,11 +126,19 @@ pub(super) fn eligible_reassigned_locals(
 /// Candidates are the value-gated locals (reclaimable type, fresh
 /// initialiser, every assigned value a non-huge fresh allocation) —
 /// *including* aliased ones, which the flow analysis refines per store.
-pub(super) fn flow_extra_sites(f: &HirFunction, facts: &OwnershipFacts) -> HashSet<HirNodeId> {
+pub(super) fn flow_extra_sites(
+    f: &HirFunction,
+    facts: &OwnershipFacts,
+    moved_out: &HashSet<LocalId>,
+) -> HashSet<HirNodeId> {
     let (reclaimable, scan) = run_scan(f, facts);
     let candidates: HashSet<u32> = reclaimable
         .into_iter()
-        .filter(|id| scan.fresh_init.contains(id) && !scan.non_fresh_def.contains(id))
+        .filter(|id| {
+            !moved_out.contains(&LocalId::new(*id))
+                && scan.fresh_init.contains(id)
+                && !scan.non_fresh_def.contains(id)
+        })
         .collect();
     super::local_flow::flow_sensitive_sites(f, facts, &candidates).unwrap_or_default()
 }
@@ -134,6 +153,12 @@ struct Scan<'a> {
     fresh_init: HashSet<u32>,
     non_fresh_def: HashSet<u32>,
     escaped: HashSet<u32>,
+    /// Nesting depth inside a `spawn` operand. Every local read at depth
+    /// `> 0` escapes: the new thread holds the pointer for its whole
+    /// lifetime, whatever ownership convention the callee declares, so a
+    /// reclaim on the spawning frame's next store would free a buffer the
+    /// thread is still reading.
+    in_spawn: u32,
 }
 
 impl Scan<'_> {
@@ -173,11 +198,22 @@ impl HirVisit for Scan<'_> {
                 }
             }
             HirStmtKind::Return(Some(e)) => self.note_escape(e),
+            // A thrown value leaves the frame with the exception: the
+            // handler (or the runtime) owns it from then on, so reclaiming
+            // it on a later store would free what the handler still reads.
+            // The CFG sibling (`local_cfg::leaf_effect`) models the same
+            // edge; both stages of the one mechanism must agree.
+            HirStmtKind::Throw(t) => self.note_escape(&t.value),
             _ => {}
         }
         walk_hir_stmt(self, stmt);
     }
     fn visit_expr(&mut self, expr: &HirExpr) {
+        // Inside a `spawn` operand every local read is handed to the new
+        // thread, so it escapes regardless of the callee's convention.
+        if self.in_spawn > 0 {
+            self.note_escape(expr);
+        }
         match &expr.kind {
             HirExprKind::Assign(a) => {
                 if let HirLValue::Local(LocalId(id)) = &a.target {
@@ -223,7 +259,19 @@ impl HirVisit for Scan<'_> {
                 self.note_escape(a);
             }
         }
-        walk_hir_expr(self, expr);
+        // `spawn f(s)` hands `s` to a thread that outlives the spawning
+        // frame's next statement. The callee's own convention is irrelevant
+        // — a borrowed parameter still keeps the pointer live on the other
+        // thread — so the whole operand is walked at spawn depth, marking
+        // every local it reads rather than only the `own` arguments the
+        // `Call` arm above recognises.
+        if matches!(expr.kind, HirExprKind::Spawn(_)) {
+            self.in_spawn += 1;
+            walk_hir_expr(self, expr);
+            self.in_spawn -= 1;
+        } else {
+            walk_hir_expr(self, expr);
+        }
     }
 }
 
@@ -314,10 +362,68 @@ mod tests {
         }
     }
     fn eligible(f: HirFunction) -> HashSet<LocalId> {
+        eligible_in_program(f, Vec::new())
+    }
+
+    /// Run the gate over `f` (pushed first, so it is `functions[0]`) with
+    /// `others` following it — a resolvable callee whose parameter
+    /// convention the scan must consult.
+    fn eligible_in_program(f: HirFunction, others: Vec<HirFunction>) -> HashSet<LocalId> {
         let mut p = HirProgram::new();
         p.push_function(f);
+        for o in others {
+            p.push_function(o);
+        }
         let facts = OwnershipFacts::build(&p);
-        eligible_reassigned_locals(&p.functions[0], &facts)
+        eligible_reassigned_locals(&p.functions[0], &facts, &HashSet::new())
+    }
+
+    /// A callee that *borrows* its single array parameter, so
+    /// `arg_is_moved` answers `false` for it — an unresolved or `own`
+    /// callee would disqualify the local for a different reason and the
+    /// spawn tests would pass without the fix.
+    fn borrowing_callee() -> HirFunction {
+        HirFunction {
+            params: vec![axle_hir::HirParameter {
+                id: axle_hir::ParamId::new(0),
+                name: "b".to_string(),
+                ty: arr_ty(),
+                ownership: axle_common::OwnershipKind::Borrowed,
+                span: sp(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    /// `borrowing_callee()(local(0))` — resolvable, non-retaining.
+    fn borrow_call() -> HirExpr {
+        expr(
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(1)),
+                args: vec![local(0)],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+            HirType::I32,
+        )
+    }
+
+    /// `spawn <inner>;` as a statement.
+    fn spawn_stmt(inner: HirExpr) -> HirStmt {
+        let spawned = expr(HirExprKind::Spawn(Box::new(inner)), HirType::I64);
+        HirStmt::new(HirStmtKind::Expression(spawned), sp())
+    }
+
+    /// `throw <value>;`
+    fn throw_stmt(value: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Throw(axle_hir::HirThrowStmt {
+                value,
+                thrown_class: None,
+            }),
+            sp(),
+        )
     }
 
     #[test]
@@ -401,6 +507,65 @@ mod tests {
         let f = func(
             &[(0, arr_ty())],
             vec![decl(0, fresh()), reassign(0, huge())],
+        );
+        assert!(eligible(f).is_empty());
+    }
+
+    /// `let s = fresh(); spawn work(s); s = fresh();` — the thread holds
+    /// `s`'s buffer past the store, so reclaiming the superseded value is a
+    /// cross-thread use-after-free. The `Call` arm alone would clear it:
+    /// a borrowing callee reports `arg_is_moved == false`.
+    #[test]
+    fn test_eligible_locals_moved_into_spawn_is_not_reclaimed() {
+        let f = func(
+            &[(0, arr_ty())],
+            vec![
+                decl(0, fresh()),
+                spawn_stmt(borrow_call()),
+                reassign(0, fresh()),
+            ],
+        );
+        assert!(eligible_in_program(f, vec![borrowing_callee()]).is_empty());
+    }
+
+    /// The control: the same borrowing call *not* wrapped in a `spawn`
+    /// leaves the local reclaimable. Without it the spawn test could pass
+    /// because the callee disqualified the local for an unrelated reason.
+    #[test]
+    fn test_eligible_locals_borrowing_call_without_spawn_is_still_reclaimed() {
+        let f = func(
+            &[(0, arr_ty())],
+            vec![
+                decl(0, fresh()),
+                HirStmt::new(HirStmtKind::Expression(borrow_call()), sp()),
+                reassign(0, fresh()),
+            ],
+        );
+        assert_eq!(
+            eligible_in_program(f, vec![borrowing_callee()]),
+            HashSet::from([LocalId::new(0)])
+        );
+    }
+
+    /// The bare-operand twin: `spawn s` reads `s` directly, with no call to
+    /// consult a convention on.
+    #[test]
+    fn test_eligible_locals_spawned_bare_local_is_not_reclaimed() {
+        let f = func(
+            &[(0, arr_ty())],
+            vec![decl(0, fresh()), spawn_stmt(local(0)), reassign(0, fresh())],
+        );
+        assert!(eligible(f).is_empty());
+    }
+
+    /// `throw s` hands the value to the handler; a later reclaim would free
+    /// what the handler still reads. The CFG sibling already models this
+    /// edge — the two stages must not disagree.
+    #[test]
+    fn test_eligible_locals_thrown_is_not_reclaimed() {
+        let f = func(
+            &[(0, arr_ty())],
+            vec![decl(0, fresh()), throw_stmt(local(0)), reassign(0, fresh())],
         );
         assert!(eligible(f).is_empty());
     }

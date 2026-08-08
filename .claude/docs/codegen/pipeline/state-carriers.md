@@ -137,7 +137,15 @@ reset).
   so `break` / `continue` emit the cleanups, deferred statements,
   owned-`AxleString` frees and `finally` bodies registered *inside* the
   body before branching out; `arena_mark` carries the per-iteration
-  arena rewind point when sema stamped `arena_per_iteration`.
+  arena rewind point when sema stamped `arena_per_iteration`. Both edges
+  run that sequence through the single `stmt/break_continue.rs`
+  `unwind_to_loop_edge(cg, LoopEdge)` helper — the order is observable
+  (finallies → defers → owned-string frees → `synchronized` unlock →
+  arena rewind, then the branch), so it is stated once rather than
+  written out per edge. `tests/samples/compile_pass/l1d_loop_break_synchronized_defer.axle`
+  pins it from a running program: a defer that fired after the unlock,
+  or not at all, changes the exit code, and a leaked unlock deadlocks on
+  the post-loop `synchronized`.
 - `defer_stack: Vec<Vec<HirStmt>>` — LIFO of `defer stmt;` blocks
   per scope.
 - `try_catch_stack: Vec<TryScope<'ctx>>` — active try-scopes

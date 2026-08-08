@@ -34,6 +34,8 @@ use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::context::Context;
 use inkwell::values::{CallSiteValue, FunctionValue};
 
+use crate::builder::{IrError, IrResult};
+
 /// LLVM spelling of the integer-valued `allocsize` function attribute.
 const SPELL_ALLOCSIZE: &str = "allocsize";
 /// LLVM spelling of the typed `memory(…)` function attribute.
@@ -208,6 +210,30 @@ fn valued_attr(context: &Context, spelling: &str, value: u64) -> Attribute {
     context.create_enum_attribute(id, value)
 }
 
+/// LLVM's ceiling on an `align` operand: alignments are stored as an
+/// exponent, so `1 << 32` is the largest expressible value.
+const MAX_ALIGN: u64 = 1 << 32;
+
+/// The refusal an out-of-domain `align` operand earns, worded once for the
+/// declaration and call-site forms.
+const ERR_ALIGN_DOMAIN: &str = "align(n): n must be a non-zero power of two, at most 2^32";
+
+/// Refuse an `align` operand LLVM cannot represent.
+///
+/// `align 0` and `align 3` are not "conservative alignments" — LLVM requires
+/// a non-zero power of two and rejects anything else at `verify()`, i.e.
+/// after the whole module is built and far from the site that computed the
+/// number. Checking here turns a late verifier abort into a typed error at
+/// the stamping site. (An alignment that is well-formed but *overstated*
+/// remains the caller's obligation: it is UB at the first misaligned access
+/// and nothing structural can catch it.)
+fn require_representable_align(n: u64) -> IrResult<()> {
+    if n == 0 || !n.is_power_of_two() || n > MAX_ALIGN {
+        return Err(IrError::Shape(ERR_ALIGN_DOMAIN));
+    }
+    Ok(())
+}
+
 /// Attach a zero-payload enum attribute (`nounwind`, `cold`, …) to the
 /// function itself.
 pub fn apply_fn_attr<'ctx>(context: &'ctx Context, llvm_fn: FunctionValue<'ctx>, kind: AttrKind) {
@@ -294,16 +320,22 @@ pub fn apply_param_dereferenceable<'ctx>(
 /// `n`-byte aligned, letting LLVM emit aligned / vectorised accesses. The
 /// caller guarantees `n` is a true lower bound (an over-stated alignment
 /// is UB on the first misaligned access).
+///
+/// # Errors
+/// [`IrError::Shape`] when `n` is not a non-zero power of two within LLVM's
+/// range — a value LLVM would reject at `verify()`, long after this site.
 pub fn apply_param_align<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     n: u64,
     param_idx: u32,
-) {
+) -> IrResult<()> {
+    require_representable_align(n)?;
     llvm_fn.add_attribute(
         AttributeLoc::Param(param_idx),
         valued_attr(context, SPELL_ALIGN, n),
     );
+    Ok(())
 }
 
 /// Attach a zero-payload enum attribute (`noalias`, `nonnull`, `noundef`)
@@ -333,16 +365,22 @@ pub fn apply_call_param_attr<'ctx>(
 /// Attach `align(n)` to parameter `param_idx` of a direct call site — the
 /// call-site mirror of [`apply_param_align`], used by the inline
 /// memcpy / memset lowerings to widen the emitted load+store to a vector.
+///
+/// # Errors
+/// [`IrError::Shape`] when `n` is not a non-zero power of two within LLVM's
+/// range (see [`apply_param_align`]).
 pub fn apply_call_param_align<'ctx>(
     context: &'ctx Context,
     site: CallSiteValue<'ctx>,
     n: u64,
     param_idx: u32,
-) {
+) -> IrResult<()> {
+    require_representable_align(n)?;
     site.add_attribute(
         AttributeLoc::Param(param_idx),
         valued_attr(context, SPELL_ALIGN, n),
     );
+    Ok(())
 }
 
 /// Set the LLVM calling convention on a function *definition*. `conv` is
@@ -673,11 +711,68 @@ mod tests {
         let context = Context::create();
         let module = context.create_module("t");
         let f = defined_one_ptr_fn(&module, "al");
-        apply_param_align(&context, f, 16, 0);
+        apply_param_align(&context, f, 16, 0).expect("16 is a valid alignment");
         let ir = module.print_to_string().to_string();
         assert!(
             ir.contains("align 16"),
             "align 16 must attach on the param; got:\n{ir}"
+        );
+    }
+
+    /// `align 0` is not a weaker alignment claim — LLVM has no encoding for
+    /// it and rejects the module at `verify()`, an abort a whole compilation
+    /// away from the site that computed the number. It must be refused here.
+    #[test]
+    fn test_apply_param_align_zero_is_a_shape_error() {
+        let context = Context::create();
+        let module = context.create_module("t");
+        let f = defined_one_ptr_fn(&module, "al0");
+
+        let r = apply_param_align(&context, f, 0, 0);
+
+        assert!(
+            matches!(r, Err(IrError::Shape(_))),
+            "align 0 must be refused, got {r:?}"
+        );
+        let ir = module.print_to_string().to_string();
+        assert!(
+            !ir.contains("align"),
+            "a refused alignment must attach nothing; got:\n{ir}"
+        );
+    }
+
+    /// A non-power-of-two alignment is equally unrepresentable: `align 3`
+    /// passes any "is it non-zero" check and still fails the verifier.
+    #[test]
+    fn test_apply_param_align_non_power_of_two_is_a_shape_error() {
+        let context = Context::create();
+        let module = context.create_module("t");
+        let f = defined_one_ptr_fn(&module, "al3");
+
+        let r = apply_param_align(&context, f, 3, 0);
+
+        assert!(
+            matches!(r, Err(IrError::Shape(_))),
+            "align 3 must be refused, got {r:?}"
+        );
+    }
+
+    /// The upper bound: LLVM stores an alignment as an exponent, so `2^32` is
+    /// the largest expressible value and anything past it is out of domain
+    /// even though it is a power of two.
+    #[test]
+    fn test_apply_param_align_above_llvm_maximum_is_a_shape_error() {
+        let context = Context::create();
+        let module = context.create_module("t");
+        let f = defined_one_ptr_fn(&module, "alhuge");
+
+        let ok = apply_param_align(&context, f, MAX_ALIGN, 0);
+        let too_big = apply_param_align(&context, f, MAX_ALIGN * 2, 0);
+
+        assert!(ok.is_ok(), "2^32 is the largest expressible alignment");
+        assert!(
+            matches!(too_big, Err(IrError::Shape(_))),
+            "an alignment past 2^32 must be refused, got {too_big:?}"
         );
     }
 
@@ -717,7 +812,7 @@ mod tests {
         let site = builder
             .build_call(callee, &[arg.into()], "c")
             .expect("build call");
-        apply_call_param_align(&context, site, 16, 0);
+        apply_call_param_align(&context, site, 16, 0).expect("16 is a valid alignment");
         set_call_site_conv(site, FASTCC);
         builder.build_return(None).expect("ret void");
         assert_eq!(site.get_call_convention(), FASTCC, "call conv round-trips");
@@ -725,6 +820,46 @@ mod tests {
         assert!(
             ir.contains("align 16"),
             "call-site align 16 must attach on the operand; got:\n{ir}"
+        );
+    }
+
+    /// The call-site form carries the same domain guard as the declaration
+    /// form: an inline memcpy / memset lowering that computed a `0` or an odd
+    /// alignment must be told at the site, not at `verify()`.
+    #[test]
+    fn test_apply_call_param_align_invalid_operand_is_a_shape_error() {
+        let context = Context::create();
+        let module = context.create_module("t");
+        let ptr = context.ptr_type(AddressSpace::default());
+        let void = context.void_type();
+        let callee = module.add_function("g", void.fn_type(&[ptr.into()], false), None);
+        let caller = module.add_function("f", void.fn_type(&[ptr.into()], false), None);
+        let builder = context.create_builder();
+        builder.position_at_end(context.append_basic_block(caller, "entry"));
+        let arg = caller
+            .get_nth_param(0)
+            .expect("caller has one param")
+            .into_pointer_value();
+        let site = builder
+            .build_call(callee, &[arg.into()], "c")
+            .expect("build call");
+
+        let zero = apply_call_param_align(&context, site, 0, 0);
+        let odd = apply_call_param_align(&context, site, 12, 0);
+
+        builder.build_return(None).expect("ret void");
+        assert!(
+            matches!(zero, Err(IrError::Shape(_))),
+            "call-site align 0 must be refused, got {zero:?}"
+        );
+        assert!(
+            matches!(odd, Err(IrError::Shape(_))),
+            "call-site align 12 must be refused, got {odd:?}"
+        );
+        let ir = module.print_to_string().to_string();
+        assert!(
+            !ir.contains("align"),
+            "a refused alignment must attach nothing; got:\n{ir}"
         );
     }
 

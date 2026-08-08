@@ -431,6 +431,13 @@ fn rewrite_function(
         .iter()
         .filter_map(|(fid, local)| (*fid == f.id).then_some(*local))
         .collect();
+    // The move set is computed first because both reclaim gates read it: a
+    // local already given away (an `own` argument, a store into an
+    // outliving place, a `spawn` operand) must not have its superseded
+    // value reclaimed — the new holder is still reading it.
+    let moved_out = collect_moved_out(&f.body, tables.facts);
+    let reclaim_locals = local_reclaim::eligible_reassigned_locals(f, tables.facts, &moved_out);
+    let reclaim_flow_sites = local_reclaim::flow_extra_sites(f, tables.facts, &moved_out);
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
@@ -453,7 +460,7 @@ fn rewrite_function(
         // body already uses.
         minter: LocalMinter::for_function(f),
         transition_consumed: collect_transition_consumed(&f.body),
-        moved_out: collect_moved_out(&f.body, tables.facts),
+        moved_out,
         // A handle the user `close()`s by hand has already surrendered its
         // registry slot; fold those locals into `explicit_freed` so the
         // handle-declaration gate skips its redundant scope-exit auto-close
@@ -473,8 +480,8 @@ fn rewrite_function(
         returns_owned_fresh: tables.returns_owned_fresh,
         returns_owned_closure: tables.returns_owned_closure,
         unwind_stamps,
-        reclaim_locals: local_reclaim::eligible_reassigned_locals(f, tables.facts),
-        reclaim_flow_sites: local_reclaim::flow_extra_sites(f, tables.facts),
+        reclaim_locals,
+        reclaim_flow_sites,
         is_async: f.is_async,
     };
     walker.rewrite_block(&mut f.body);

@@ -78,7 +78,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // whose pointee is a sized, live user class — reads the same
     // `abi_attrs.nonnull` stamp plus the class layout (`resolve_struct_type`
     // + the kernel's `AbiLayout`); no HIR-shape fact derived here.
-    dereferenceable::apply(cg, llvm_fn, effective_params);
+    dereferenceable::apply(cg, llvm_fn, effective_params)?;
     // `readonly` / `nocapture` from sema's `param_ref_attrs` writes-through
     // + escape proof. Both ride `HirParameter.abi_attrs`; codegen only
     // reads the bits and stamps the LLVM attribute on the pointer slot.

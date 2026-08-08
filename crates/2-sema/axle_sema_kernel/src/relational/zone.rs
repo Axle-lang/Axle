@@ -178,6 +178,14 @@ pub enum ScaleOutcome {
     /// [`i64`]. Carries the ceiling found (`POS_INF` when there is none) and the
     /// largest one that would have been accepted.
     MayOverflow { ceiling: i128, headroom: i128 },
+    /// The scaling is not of the form this transfer proves anything about
+    /// (`k < 1` or `c < 0`), so nothing is stored.
+    InvalidScaling {
+        /// The multiplier received.
+        k: i128,
+        /// The constant received.
+        c: i128,
+    },
 }
 
 /// Record what an affine scaling `target := base · k + c` (`k ≥ 1`, `c ≥ 0`)
@@ -207,11 +215,12 @@ pub enum ScaleOutcome {
 /// base ≥ 0 ∧ no overflow ⟹ base · k + c ≥ base + c ≥ c ≥ 0`), so like every
 /// other transfer here this adds only bounds the state already supports.
 ///
-/// # Panics
-/// Debug-asserts `k ≥ 1` and `c ≥ 0`: outside that range the relation inverts,
-/// and admitting it would make the domain state a falsehood. A caller
-/// recognising the shape is responsible for the range, exactly as
-/// [`shifted_edges`]' caller is for its offset.
+/// # Refusal on a range this proves nothing about
+/// `k < 1` or `c < 0` yields [`ScaleOutcome::InvalidScaling`] and stores
+/// nothing: outside that range the relation inverts, and admitting it would make
+/// the domain state a falsehood. The check is a *value*, not an assertion —
+/// `k == 0` also divides the headroom computation below, and a `debug_assert`
+/// is compiled out of exactly the build where that division would run.
 pub fn scale_bound(
     dbc: &mut Dbc,
     target: u32,
@@ -221,8 +230,11 @@ pub fn scale_bound(
     max_hops: u32,
     ceiling_hops: u32,
 ) -> ScaleOutcome {
-    debug_assert!(k >= 1, "scale_bound: k must be >= 1, got {k}");
-    debug_assert!(c >= 0, "scale_bound: c must be >= 0, got {c}");
+    // The premises the two stored edges are entailed by, and the divisor of the
+    // headroom below: both are decided here, before anything is read or written.
+    if k < 1 || c < 0 {
+        return ScaleOutcome::InvalidScaling { k, c };
+    }
     // `base ≥ 0`  ⟺  `κ0 − base ≤ 0`.
     if row_bound(&relax_from(dbc, base, max_hops), SENTINEL_KEY) > 0 {
         return ScaleOutcome::BaseMayBeNegative;
@@ -449,6 +461,37 @@ mod tests {
         );
         assert_eq!(query_diff(&d, 1, 2, 4), -1, "l ≥ i + 1");
         assert_eq!(query_diff(&d, 0, 2, 4), -1, "l ≥ 1");
+    }
+
+    #[test]
+    fn test_scale_bound_refuses_a_zero_multiplier_by_value_not_by_assertion() {
+        // `k == 0` divides the headroom computation. A `debug_assert` is
+        // compiled out of the release build, which is precisely the build where
+        // the division would run — so the refusal must be observable in the
+        // RETURN VALUE, which is what this asserts. A test that only checked
+        // "does not panic" would pass in debug for the wrong reason.
+        let mut d = bounded_base(1, 1000);
+        let before = d.clone();
+        assert_eq!(
+            scale_bound(&mut d, 2, 1, 0, 1, 4, 12),
+            ScaleOutcome::InvalidScaling { k: 0, c: 1 }
+        );
+        assert_eq!(d, before, "a refused scaling stores nothing");
+    }
+
+    #[test]
+    fn test_scale_bound_refuses_an_inverting_multiplier_or_a_negative_offset() {
+        // Below `k = 1` the scaling shrinks the base and both edges are false;
+        // a negative `c` breaks `target ≥ c ≥ 0`. Neither may be admitted.
+        for (k, c) in [(-2i128, 1i128), (0, 0), (2, -1)] {
+            let mut d = bounded_base(1, 1000);
+            let before = d.clone();
+            assert_eq!(
+                scale_bound(&mut d, 2, 1, k, c, 4, 12),
+                ScaleOutcome::InvalidScaling { k, c }
+            );
+            assert_eq!(d, before, "k={k} c={c} stored something");
+        }
     }
 
     #[test]

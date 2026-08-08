@@ -99,26 +99,6 @@ pub(super) fn as_int_literal(expr: &HirExpr) -> Option<i64> {
     }
 }
 
-/// Collect every `Index` receiver appearing in the vectorised RHS. Each
-/// `s[i]` load becomes a `BoundsCheckPolicy::Elided` `VectorOp::Load`
-/// exactly like the destination store, so a source whose scalar load
-/// would have trapped must keep the loop scalar. The RHS shape is the one
-/// `Vectorizer::build_vec` admits (same-index loads, splat leaves,
-/// `+ - *`), so this walk mirrors that structure.
-pub(super) fn collect_index_receivers<'e>(expr: &'e HirExpr, out: &mut Vec<&'e HirExpr>) {
-    match &expr.kind {
-        HirExprKind::Index(ix) => {
-            out.push(ix.receiver.as_ref());
-            collect_index_receivers(&ix.idx, out);
-        }
-        HirExprKind::ArithBinary(ab) => {
-            collect_index_receivers(&ab.lhs, out);
-            collect_index_receivers(&ab.rhs, out);
-        }
-        _ => {}
-    }
-}
-
 /// `true` when vectorising an indexed access to `buf` across `[lo, hi)` /
 /// `[lo, hi]` cannot drop a runtime bounds guard that the scalar access
 /// (store to the destination, or load from a source) would have emitted.
@@ -458,42 +438,6 @@ mod tests {
     }
 
     // ── source bounds ───────────────────────────────────────────────
-
-    fn index_of(recv: HirExpr, idx: HirExpr) -> HirExpr {
-        HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::I32,
-            HirExprKind::Index(axle_hir::HirIndexExpr {
-                receiver: Box::new(recv),
-                idx: Box::new(idx),
-                idx_signedness: axle_hir::IndexSignedness::default(),
-                check: axle_hir::BoundsCheckPolicy::Checked,
-                len_source: axle_hir::HirLenSource::Unknown,
-            }),
-        )
-    }
-
-    #[test]
-    fn test_collect_index_receivers_gathers_all_sources() {
-        // RHS `s[i] + t[i]` — both source receivers must be collected so
-        // their bounds are proven alongside the destination.
-        let rhs = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::I32,
-            HirExprKind::ArithBinary(axle_hir::HirArithBinary {
-                signedness: axle_hir::ScalarSignedness::default(),
-                op: axle_hir::ArithOp::Add,
-                lhs: Box::new(index_of(local_expr_dyn(1), local_expr(0))),
-                rhs: Box::new(index_of(local_expr_dyn(2), local_expr(0))),
-                unified_ty: HirType::I32,
-            }),
-        );
-        let mut out = Vec::new();
-        collect_index_receivers(&rhs, &mut out);
-        assert_eq!(out.len(), 2, "both source receivers must be collected");
-    }
 
     #[test]
     fn test_source_buffer_smaller_than_bound_is_unsafe() {

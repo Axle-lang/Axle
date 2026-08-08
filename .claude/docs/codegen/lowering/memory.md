@@ -280,19 +280,36 @@ Three HIR shapes reach it :
 `ArenaBump` / `StdlibFfiHandle`) with a typed `internal_err` — they own
 no runtime buffer symbol and must never reach a heap-buffer free site.
 
-## Primitive byte-size table — single SSOT
+## Element byte size — single SSOT
 
-`aggregates/array/alloc.rs::static_size_bytes` is the **one** codegen
-table mapping a primitive `BasicTypeEnum` to its storage byte size
-(`i1→1`, `i32→4`, pointer→8 on the 64-bit target; aggregates return
-`None` → the dynamic `size_of` fallback). `scalar_align_bytes` is a
-**derived view** of that same table (byte size filtered to a
-power-of-two, else `1`), so the memset/memcpy size and alignment can
-never drift. Every size/align consumer — array alloc, fill, the
-memset/memcpy idiom — reads these two; there is no parallel
-`scalar_byte_size`. `array/fill.rs` carries a debug-only invariant
-asserting `static_size_bytes` equals sema's `storage_size_bytes` and
-that `scalar_align_bytes` matches. An `[a, b, c]` literal
+`aggregates/array/layout.rs` answers one question — *how many bytes does
+one element of this array occupy?* — and every byte extent is a view of
+that answer: the alloc request, the memset/memcpy length, the
+constant-folded GEP offset, the `align` attribute.
+
+`elem_size_bytes(cg, elem)` reads sema's own
+`HirType::storage_size_bytes` — the byte count `alloc_routing` sized the
+allocation tier with, so a folded request can never disagree with the
+tier chosen for it (CONV-001). Codegen holds **no** parallel size table:
+there is no classification of the LLVM type. The pointer-shaped element
+types (`string`, `own<T>`, `Shared<T>`, a class element) are the one
+case sema leaves unsized — it routes every one of them to the plain libc
+tier, so no size-driven decision was taken there — and their width is
+read off the module's own pinned data layout (`AbiLayout::abi_size`) so
+the extent still folds to a literal instead of a symbolic
+`ptrtoint sizeof` constexpr that survives below `-O1`. A composite
+element (record / fixed array / vector) stays unsized and takes the
+dynamic `size_of` emission path.
+
+`align_for_size` is the **derived view** (byte size filtered to a
+power-of-two, else `1`) and `elem_align_bytes` composes the two, so the
+memset/memcpy size and alignment can never drift. `array/fill.rs`
+carries the guard that the alignment view agrees with
+`storage_size_bytes` on every primitive **and** that
+`array_elem_storage_type` maps each primitive to the LLVM type of that
+width; `tests/samples/compile_pass/l1d_float_array_element_width.axle`
+catches the same drift end to end (`f32` sized as `f64` half-zeroes the
+buffer, and the tail slot reads back non-zero). An `[a, b, c]` literal
 (`array/init.rs`) likewise carries a `debug_assert_eq!` that the stamped
 `[N x T]` length equals `elements.len()` — defence in depth for the
 `[0, i]` GEP addressing.

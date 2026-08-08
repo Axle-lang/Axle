@@ -1,4 +1,5 @@
-//! [`define_tls_global`] — the linkage / storage-class stamp.
+//! [`get_or_define_tls_global`] — the linkage / storage-class stamp and its
+//! get-or-define contract.
 //!
 //! Both stamps are load-bearing and neither shows up as invalid IR when
 //! wrong: drop `internal` and the symbol starts colliding with a
@@ -7,17 +8,22 @@
 //! The initializer caveat is the third trap — inkwell leaves an
 //! uninitialised global as a *declaration*, so a caller that forgets one
 //! ships an undefined symbol, and that one *is* verifier-visible.
+//!
+//! The fourth is idempotence: a second definition of the same name is not
+//! rejected by LLVM, it is *renamed* (`slot.1`), leaving two thread-local
+//! slots where the caller means one.
 
-use crate::define_tls_global;
+use crate::builder::IrError;
+use crate::get_or_define_tls_global;
 use inkwell::context::Context;
 use inkwell::module::Linkage;
 
 #[test]
-fn test_define_tls_global_stamps_internal_linkage_and_thread_local() {
+fn test_get_or_define_tls_global_stamps_internal_linkage_and_thread_local() {
     let ctx = Context::create();
     let module = ctx.create_module("t");
 
-    let g = define_tls_global(&module, "slot", ctx.i64_type().into());
+    let g = get_or_define_tls_global(&module, "slot", ctx.i64_type().into()).expect("first define");
 
     assert_eq!(
         g.get_linkage(),
@@ -36,11 +42,11 @@ fn test_define_tls_global_stamps_internal_linkage_and_thread_local() {
 }
 
 #[test]
-fn test_define_tls_global_leaves_the_initializer_to_the_caller() {
+fn test_get_or_define_tls_global_leaves_the_initializer_to_the_caller() {
     let ctx = Context::create();
     let module = ctx.create_module("t");
 
-    let g = define_tls_global(&module, "slot", ctx.i64_type().into());
+    let g = get_or_define_tls_global(&module, "slot", ctx.i64_type().into()).expect("first define");
 
     // The doc's caveat, pinned: no initializer means this is still only a
     // declaration. A caller that stops here ships an undefined symbol.
@@ -48,12 +54,12 @@ fn test_define_tls_global_leaves_the_initializer_to_the_caller() {
 }
 
 #[test]
-fn test_define_tls_global_with_an_initializer_is_a_valid_definition() {
+fn test_get_or_define_tls_global_with_an_initializer_is_a_valid_definition() {
     let ctx = Context::create();
     let module = ctx.create_module("t");
     let i64t = ctx.i64_type();
 
-    let g = define_tls_global(&module, "slot", i64t.into());
+    let g = get_or_define_tls_global(&module, "slot", i64t.into()).expect("first define");
     g.set_initializer(&i64t.const_zero());
 
     assert!(g.get_initializer().is_some());
@@ -68,13 +74,13 @@ fn test_define_tls_global_with_an_initializer_is_a_valid_definition() {
 }
 
 #[test]
-fn test_define_tls_global_honours_the_requested_type() {
+fn test_get_or_define_tls_global_honours_the_requested_type() {
     let ctx = Context::create();
     let module = ctx.create_module("t");
     let i64t = ctx.i64_type();
     let ty = ctx.struct_type(&[i64t.into(), i64t.into()], false);
 
-    let g = define_tls_global(&module, "pair", ty.into());
+    let g = get_or_define_tls_global(&module, "pair", ty.into()).expect("first define");
     g.set_initializer(&ty.const_zero());
 
     assert_eq!(
@@ -83,4 +89,74 @@ fn test_define_tls_global_honours_the_requested_type() {
         "the caller's type must be the global's value type, not a pointer to it"
     );
     assert_valid!(module);
+}
+
+/// The second call must hand back the *first* global, and the module must
+/// still carry exactly one. A plain `add_global` passes every other test in
+/// this file while leaving `slot` and `slot.1` behind — the reader and the
+/// writer then address different thread-local slots, in valid IR.
+#[test]
+fn test_get_or_define_tls_global_second_call_returns_the_first_global() {
+    let ctx = Context::create();
+    let module = ctx.create_module("t");
+    let i64t = ctx.i64_type();
+
+    let first = get_or_define_tls_global(&module, "slot", i64t.into()).expect("first define");
+    let second =
+        get_or_define_tls_global(&module, "slot", i64t.into()).expect("second define is a get");
+    first.set_initializer(&i64t.const_zero());
+
+    assert_eq!(
+        first, second,
+        "the same name must return the identical GlobalValue, not a renamed twin"
+    );
+    assert_eq!(
+        module.get_globals().count(),
+        1,
+        "a second define must not add a second global; IR was:\n{}",
+        module.print_to_string().to_string()
+    );
+    assert!(
+        second.is_thread_local(),
+        "the returned global keeps the first creator's storage class"
+    );
+    assert_valid!(module);
+}
+
+/// Two sites disagreeing on the slot's type is a drift: handing back the
+/// existing global would make the second site load at a type the storage was
+/// never laid out for.
+#[test]
+fn test_get_or_define_tls_global_conflicting_type_is_a_drift_error() {
+    let ctx = Context::create();
+    let module = ctx.create_module("t");
+
+    get_or_define_tls_global(&module, "slot", ctx.i64_type().into()).expect("first define");
+    let err = get_or_define_tls_global(&module, "slot", ctx.i32_type().into())
+        .expect_err("a conflicting value type must not be accepted");
+
+    assert!(
+        matches!(err, IrError::Shape(_)),
+        "type drift must surface as IrError::Shape; got {err:?}"
+    );
+}
+
+/// A pre-existing non-thread-local global of the right type is the subtler
+/// drift: the types agree, so a type-only check would hand back a slot every
+/// thread shares — the data race the `thread_local` stamp exists to prevent.
+#[test]
+fn test_get_or_define_tls_global_non_tls_existing_global_is_a_drift_error() {
+    let ctx = Context::create();
+    let module = ctx.create_module("t");
+    let i64t = ctx.i64_type();
+    let plain = module.add_global(i64t, None, "slot");
+    plain.set_initializer(&i64t.const_zero());
+
+    let err = get_or_define_tls_global(&module, "slot", i64t.into())
+        .expect_err("a non-thread-local global must not be adopted as a TLS slot");
+
+    assert!(
+        matches!(err, IrError::Shape(_)),
+        "storage-class drift must surface as IrError::Shape; got {err:?}"
+    );
 }

@@ -78,7 +78,7 @@ pub fn get_or_declare_fn<'ctx>(
 /// initializer — inkwell leaves a global without one as an external
 /// declaration, so the internal-linkage contract is completed only once the
 /// caller sets it (the same division of labour as
-/// [`define_tls_global`](crate::define_tls_global)).
+/// [`get_or_define_tls_global`](crate::get_or_define_tls_global)).
 ///
 /// A later call naming an already-created symbol with a **different** value
 /// type is a drift — two sites disagree on the global's shape, and a

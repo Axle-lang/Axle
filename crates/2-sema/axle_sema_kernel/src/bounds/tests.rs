@@ -579,6 +579,20 @@ fn really_in_bounds(v: &[i128; KEYS + 1], o: &Obligation) -> bool {
     idx >= 0 && idx < bound
 }
 
+/// `true` when at least one valuation on the grid satisfies the store — the
+/// brute-force feasibility oracle, independent of anything the domain computes.
+///
+/// The monotonicity properties below quantify over *facts*, and a store no
+/// valuation satisfies holds none: it entails every bound, which this module
+/// refuses to read as a proof (see [`Stores::diffs`]). Adding a contradiction is
+/// therefore not "gaining a fact", and losing an elision to one is the intended
+/// behaviour rather than a monotonicity break. Grid-limited, so a store
+/// satisfiable only outside `LO..=HI` is skipped as well — that costs coverage,
+/// never correctness.
+fn feasible(vals: &[[i128; KEYS + 1]], edges: &[(u32, u32, i128)], ivls: &Intervals) -> bool {
+    vals.iter().any(|v| permitted(v, edges, ivls))
+}
+
 /// Every small edge set over the tracked keys, at `n` edges.
 fn edge_sets(n: usize) -> Vec<Vec<(u32, u32, i128)>> {
     let mut singles = Vec::new();
@@ -818,6 +832,7 @@ fn prop_discharge_never_weakens_when_a_store_gains_a_fact() {
     // Monotonicity: adding a fact can only prove more. A tier that re-solves
     // after seeding one more edge must never *lose* an elision it already had,
     // or an unrelated seeding order would flicker the optimisation.
+    let vals = valuations();
     let base_edges = [(1u32, 2u32, -1i128)];
     let o = Obligation {
         index: Index::plain(1),
@@ -837,7 +852,12 @@ fn prop_discharge_never_weakens_when_a_store_gains_a_fact() {
         },
         HOPS,
     );
+    let mut checked = 0usize;
     for extra in edge_sets(1) {
+        let all: Vec<(u32, u32, i128)> = base_edges.iter().chain(extra.iter()).copied().collect();
+        if !feasible(&vals, &all, &intervals) {
+            continue; // a contradiction is not a gained fact — see `feasible`
+        }
         let mut more = diffs.clone();
         for &(hi, lo, c) in &extra {
             crate::relational::tighten(&mut more, DiffKey::new(hi, lo), c);
@@ -854,7 +874,16 @@ fn prop_discharge_never_weakens_when_a_store_gains_a_fact() {
             !before || after,
             "adding {extra:?} lost an already-proven obligation"
         );
+        checked += 1;
     }
+    assert!(
+        before,
+        "the base store must prove the obligation to test anything"
+    );
+    assert!(
+        checked > 0,
+        "every extension was filtered out — the sweep is empty"
+    );
 }
 
 #[test]
@@ -866,8 +895,13 @@ fn prop_more_hops_only_ever_proves_more() {
         index: Index::plain(1),
         bound: Bound::Key(2),
     };
+    let vals = valuations();
     let intervals = Intervals::new();
+    let mut proven = 0usize;
     for es in edge_sets(2) {
+        if !feasible(&vals, &es, &intervals) {
+            continue; // an unsatisfiable store proves nothing at any budget
+        }
         let mut diffs = Dbc::new();
         for &(hi, lo, c) in &es {
             crate::relational::tighten(&mut diffs, DiffKey::new(hi, lo), c);
@@ -877,13 +911,86 @@ fn prop_more_hops_only_ever_proves_more() {
             diffs: &diffs,
         };
         for hops in 1..5u32 {
+            let here = discharge(&o, s, hops);
             assert!(
-                !discharge(&o, s, hops) || discharge(&o, s, hops + 1),
+                !here || discharge(&o, s, hops + 1),
                 "hops {hops} proved {es:?} but {} did not",
                 hops + 1
             );
+            proven += usize::from(here);
         }
     }
+    assert!(
+        proven > 0,
+        "no store proved the obligation at any budget — the implication is vacuous"
+    );
+}
+
+/// A store whose relational half is contradictory, with the *lower* half of the
+/// obligation carried soundly by the interval store — so the only thing under
+/// test is whether the upper half accepts a vacuous relational answer.
+///
+/// `edges` are the difference constraints; `1` is the index and `2` the length.
+fn contradictory_store_verdict(edges: &[(u32, u32, i128)]) -> Verdict {
+    let mut diffs = Dbc::new();
+    for &(hi, lo, c) in edges {
+        edge(&mut diffs, hi, lo, c);
+    }
+    let mut intervals = Intervals::new();
+    ivl(&mut intervals, 1, 0, POS_INF); // i ≥ 0, a real fact
+    verdict(
+        &Obligation {
+            index: Index::plain(1),
+            bound: Bound::Key(2),
+        },
+        Stores {
+            intervals: &intervals,
+            diffs: &diffs,
+        },
+        HOPS,
+    )
+}
+
+#[test]
+fn test_discharge_reads_a_bottom_difference_edge_as_unproven_not_as_unreachable() {
+    // The relational twin of the ⊥-interval refusal below. `MaxBound(NEG_INF)`
+    // is ⊥ and is *storable* — `MapLattice::set` only drops ⊤ — so a single such
+    // edge on the index makes the shortest path −∞, which clears any limit. One
+    // entry would otherwise unguard this access and every other one naming the
+    // term, with no other fact in either store.
+    let v = contradictory_store_verdict(&[(1, 2, NEG_INF)]);
+    assert!(
+        !v.upper,
+        "a ⊥ difference edge must prove nothing, exactly as a ⊥ interval does"
+    );
+    assert!(
+        v.lower,
+        "the interval store still carries the half it proved"
+    );
+}
+
+#[test]
+fn test_discharge_reads_a_negative_cycle_as_unproven_not_as_unreachable() {
+    // The same contradiction spelled as a walk: `i − len ≤ −1` together with
+    // `len − i ≤ −1` says `0 ≤ −2`. Each relaxation round drives the bound
+    // further down, so read as a number the store proves `i < len` — and would
+    // prove any other limit just as well. It is unsatisfiable, so it proves
+    // nothing.
+    let v = contradictory_store_verdict(&[(1, 2, -1), (2, 1, -1)]);
+    assert!(!v.upper, "an unsatisfiable store discharges nothing");
+    assert!(v.lower);
+}
+
+#[test]
+fn test_discharge_still_proves_a_bound_across_a_satisfiable_cycle() {
+    // The guard must refuse contradictions, not cycles: `i − len ≤ −1` with
+    // `len − i ≤ 5` is a perfectly satisfiable loop in the constraint graph, and
+    // the bound it proves is real. Refusing it would trade a correctness fix for
+    // a precision regression on every loop-carried relation.
+    let v = contradictory_store_verdict(&[(1, 2, -1), (2, 1, 5)]);
+    assert!(v.upper, "a satisfiable cycle still proves i < len");
+    assert!(v.lower);
+    assert!(v.proven());
 }
 
 #[test]

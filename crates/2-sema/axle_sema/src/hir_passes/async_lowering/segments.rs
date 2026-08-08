@@ -122,7 +122,9 @@ impl<'a> Segmenter<'a> {
         errors: &'a mut Vec<SemanticError>,
     ) -> Self {
         let mut graph = CfgGraph::new();
-        graph.push((), &[]);
+        graph
+            .push((), &[])
+            .expect("the entry node offers no predecessors, so it cannot be refused");
         Segmenter {
             layout,
             program,
@@ -148,7 +150,9 @@ impl<'a> Segmenter<'a> {
     /// emitted, via [`record_edge`](Self::record_edge).
     fn new_arm(&mut self) -> usize {
         self.arms.push(Vec::new());
-        self.graph.push((), &[])
+        self.graph
+            .push((), &[])
+            .expect("a node offering no predecessors has nothing the graph can refuse")
     }
 
     /// Wire `from → to` into the predecessor graph: a `__state = to` store

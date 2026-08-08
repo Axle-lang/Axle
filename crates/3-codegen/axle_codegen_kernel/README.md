@@ -46,9 +46,12 @@ it.
   (`cg.ir()`) is cheap and infallible. `IrError` is either an inkwell
   `BuilderError` or a `Shape(&'static str)` structural violation. The
   invalid-IR shapes only `module.verify()` would reject downstream are
-  refused up front as `Shape` errors in every build profile: an empty or
-  type-mismatched φ, and any second terminator (`br` / `cond_br` / `ret`
-  / `switch` / `unreachable` on an already-terminated block). The free
+  refused up front as `Shape` errors in every build profile: an empty φ, a
+  type-mismatched φ, a φ naming one predecessor twice with two different
+  values, and any second terminator (`br` / `cond_br` / `ret` / `switch` /
+  `unreachable` on an already-terminated block). Both φ builders — the
+  one-shot `phi` and the two-phase `PhiSeal` — report a given malformation
+  in the same words. The free
   `expect_int` / `expect_float` / `expect_ptr` / `expect_struct` /
   `expect_vector` downcasts are the `IrResult` alternative to inkwell's
   panicking `into_*_value()` — the caller states its operand-kind

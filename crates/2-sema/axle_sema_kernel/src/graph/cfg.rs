@@ -10,6 +10,15 @@
 //! back edge is added after the body is built with
 //! [`add_edge`](CfgGraph::add_edge).
 //!
+//! **Every id that enters the predecessor lists is validated as it enters.**
+//! A predecessor is an index into these very lists, and the engines built on
+//! them ([`crate::dataflow::forward_dataflow`],
+//! [`crate::graph::dominators::DomTree::from_preds`]) dereference it directly.
+//! So both writers — `push`'s `entry_preds` and `add_edge`'s `from` / `node` —
+//! reject an id no `push` has minted, and an out-of-range predecessor is a
+//! state this type cannot be brought into rather than a panic deep inside a
+//! solver.
+//!
 //! The graph names no domain type: node ids are bare `usize`, and the
 //! payload `N` is a caller generic, so it stays L0 (R-09). The
 //! `preds()` view feeds [`crate::dataflow::forward_dataflow`] directly.
@@ -20,17 +29,27 @@ pub struct CfgGraph<N> {
     nodes: Vec<N>,
 }
 
-/// An edge operation that named a node index outside `[0, node_count)`.
+/// A graph operation that named a node index outside `[0, node_count)`.
 ///
 /// Returned rather than panicked: the kernel is infallible, so a caller
 /// bug (an edge to a not-yet-pushed node) surfaces as a value the caller
 /// handles, never a process abort.
 #[derive(Debug, PartialEq, Eq)]
 pub enum CfgError {
-    /// [`CfgGraph::add_edge`] targeted a node that has not been pushed.
+    /// An edge targeted a node that has not been pushed — [`CfgGraph::add_edge`]'s
+    /// `node`, or a jump target declared to
+    /// [`open_loop`](crate::graph::structured::StructuredCfg::open_loop).
     EdgeNodeOutOfRange {
         /// The out-of-range target node index.
         node: usize,
+        /// The number of nodes pushed so far (the valid range is `0..count`).
+        node_count: usize,
+    },
+    /// An in-edge named a source node that has not been pushed — an entry
+    /// predecessor of [`CfgGraph::push`], or [`CfgGraph::add_edge`]'s `from`.
+    PredOutOfRange {
+        /// The out-of-range predecessor index.
+        pred: usize,
         /// The number of nodes pushed so far (the valid range is `0..count`).
         node_count: usize,
     },
@@ -42,6 +61,10 @@ impl std::fmt::Display for CfgError {
             CfgError::EdgeNodeOutOfRange { node, node_count } => write!(
                 f,
                 "cfg edge targets node {node}, out of range for {node_count} pushed node(s)"
+            ),
+            CfgError::PredOutOfRange { pred, node_count } => write!(
+                f,
+                "cfg edge comes from node {pred}, out of range for {node_count} pushed node(s)"
             ),
         }
     }
@@ -70,31 +93,47 @@ impl<N> CfgGraph<N> {
 
     /// Append a node carrying `payload`, with in-edges from `entry_preds`;
     /// returns its index. The payload and predecessor list stay index-paired.
-    pub fn push(&mut self, payload: N, entry_preds: &[usize]) -> usize {
-        let id = self.nodes.len();
+    ///
+    /// # Errors
+    /// [`CfgError::PredOutOfRange`] when an entry predecessor has not been
+    /// pushed — including the id this call is about to mint, since a node is
+    /// not its own predecessor until an edge says so. A self-loop, like every
+    /// other edge to a node built later, is [`add_edge`](Self::add_edge)'s job.
+    /// Nothing is appended on refusal, so a caller that bails leaves the graph
+    /// as it found it.
+    pub fn push(&mut self, payload: N, entry_preds: &[usize]) -> Result<usize, CfgError> {
+        let node_count = self.nodes.len();
+        if let Some(&pred) = entry_preds.iter().find(|&&p| p >= node_count) {
+            return Err(CfgError::PredOutOfRange { pred, node_count });
+        }
         self.preds.push(entry_preds.to_vec());
         self.nodes.push(payload);
-        id
+        Ok(node_count)
     }
 
     /// Add an extra in-edge `from → node`, e.g. a `while` body's back edge to
     /// its header, discovered only after the body is built.
     ///
     /// # Errors
-    /// [`CfgError::EdgeNodeOutOfRange`] when `node` has not been pushed. The
-    /// caller minted `node` via [`push`](Self::push), so a valid index cannot
-    /// fail — the `Result` exists so the impossible case is a value, not a
-    /// panic (this crate is infallible-by-construction).
+    /// [`CfgError::EdgeNodeOutOfRange`] when `node` has not been pushed,
+    /// [`CfgError::PredOutOfRange`] when `from` has not been. Both ends are
+    /// checked because both end up in a predecessor list: the target selects
+    /// the list, the source is the value stored in it. The edge is added only
+    /// if both hold.
     pub fn add_edge(&mut self, from: usize, node: usize) -> Result<(), CfgError> {
+        let node_count = self.nodes.len();
+        if from >= node_count {
+            return Err(CfgError::PredOutOfRange {
+                pred: from,
+                node_count,
+            });
+        }
         match self.preds.get_mut(node) {
             Some(preds) => {
                 preds.push(from);
                 Ok(())
             }
-            None => Err(CfgError::EdgeNodeOutOfRange {
-                node,
-                node_count: self.nodes.len(),
-            }),
+            None => Err(CfgError::EdgeNodeOutOfRange { node, node_count }),
         }
     }
 
@@ -157,22 +196,59 @@ mod tests {
     #[test]
     fn push_returns_sequential_indices_and_pairs_payloads() {
         let mut g = CfgGraph::new();
-        let a = g.push('a', &[]);
-        let b = g.push('b', &[a]);
-        let c = g.push('c', &[b]);
+        let a = g.push('a', &[]).expect("no predecessors");
+        let b = g.push('b', &[a]).expect("a is pushed");
+        let c = g.push('c', &[b]).expect("b is pushed");
         assert_eq!((a, b, c), (0, 1, 2));
         assert_eq!(g.nodes(), &['a', 'b', 'c']);
         assert_eq!(g.preds(), &[vec![], vec![0], vec![1]]);
     }
 
     #[test]
+    fn test_push_with_an_unpushed_predecessor_is_rejected_and_changes_nothing() {
+        // The contract `DomTree::from_preds` and the forward solvers are written
+        // against: every id in a predecessor list indexes a real node. It holds
+        // because it is enforced where the list is written, not assumed where it
+        // is read.
+        let mut g = CfgGraph::new();
+        let a = g.push("a", &[]).expect("no predecessors");
+        assert_eq!(
+            g.push("b", &[a, 7]),
+            Err(CfgError::PredOutOfRange {
+                pred: 7,
+                node_count: 1
+            })
+        );
+        assert_eq!(g.node_count(), 1, "the refused node was not appended");
+        assert_eq!(g.preds(), &[Vec::<usize>::new()]);
+    }
+
+    #[test]
+    fn test_push_rejects_the_id_it_is_about_to_mint_as_its_own_predecessor() {
+        // A self-loop is an edge to a node that exists; at `push` time it does
+        // not yet, so the id is out of range like any other. `add_edge` is where
+        // a self-loop is wired.
+        let mut g: CfgGraph<&str> = CfgGraph::new();
+        assert_eq!(
+            g.push("header", &[0]),
+            Err(CfgError::PredOutOfRange {
+                pred: 0,
+                node_count: 0
+            })
+        );
+        let h = g.push("header", &[]).expect("no predecessors");
+        assert_eq!(g.add_edge(h, h), Ok(()), "the self-loop is wired after");
+        assert_eq!(g.preds()[h], vec![h]);
+    }
+
+    #[test]
     fn branch_merge_wires_two_predecessors() {
         // cond → {then, else} → merge
         let mut g = CfgGraph::new();
-        let cond = g.push("cond", &[]);
-        let then = g.push("then", &[cond]);
-        let els = g.push("else", &[cond]);
-        let merge = g.push("merge", &[then, els]);
+        let cond = g.push("cond", &[]).expect("no predecessors");
+        let then = g.push("then", &[cond]).expect("cond is pushed");
+        let els = g.push("else", &[cond]).expect("cond is pushed");
+        let merge = g.push("merge", &[then, els]).expect("both arms are pushed");
         assert_eq!(g.preds()[merge], vec![then, els]);
     }
 
@@ -180,8 +256,8 @@ mod tests {
     fn add_edge_appends_a_back_edge() {
         // header → body → (back edge) header
         let mut g = CfgGraph::new();
-        let header = g.push("header", &[]);
-        let body = g.push("body", &[header]);
+        let header = g.push("header", &[]).expect("no predecessors");
+        let body = g.push("body", &[header]).expect("header is pushed");
         assert_eq!(g.add_edge(body, header), Ok(()));
         assert_eq!(g.preds()[header], vec![body]);
         let (preds, nodes) = g.into_parts();
@@ -194,7 +270,7 @@ mod tests {
         // The one operation that could have indexed out of range now yields a
         // value — the kernel never panics on a caller bug.
         let mut g = CfgGraph::new();
-        let a = g.push("a", &[]);
+        let a = g.push("a", &[]).expect("no predecessors");
         assert_eq!(
             g.add_edge(a, 7),
             Err(CfgError::EdgeNodeOutOfRange {
@@ -207,13 +283,29 @@ mod tests {
     }
 
     #[test]
+    fn test_add_edge_from_an_unpushed_source_is_rejected_and_changes_nothing() {
+        // The source is the value that lands in the predecessor list, so it is
+        // checked as strictly as the target.
+        let mut g = CfgGraph::new();
+        let a = g.push("a", &[]).expect("no predecessors");
+        assert_eq!(
+            g.add_edge(9, a),
+            Err(CfgError::PredOutOfRange {
+                pred: 9,
+                node_count: 1
+            })
+        );
+        assert_eq!(g.preds(), &[Vec::<usize>::new()]);
+    }
+
+    #[test]
     fn succ_inverts_preds_into_out_edges() {
         // cond → {then, else} → merge, plus a merge → cond back edge.
         let mut g = CfgGraph::new();
-        let cond = g.push("cond", &[]);
-        let then = g.push("then", &[cond]);
-        let els = g.push("else", &[cond]);
-        let merge = g.push("merge", &[then, els]);
+        let cond = g.push("cond", &[]).expect("no predecessors");
+        let then = g.push("then", &[cond]).expect("cond is pushed");
+        let els = g.push("else", &[cond]).expect("cond is pushed");
+        let merge = g.push("merge", &[then, els]).expect("both arms are pushed");
         assert_eq!(g.add_edge(merge, cond), Ok(()));
         let succ = g.succ();
         // cond fans out to both arms; the arms feed the merge; the merge's
@@ -234,8 +326,8 @@ mod tests {
     fn add_edge_allows_a_duplicate_edge() {
         // Dedup is the caller's job; the accumulator records what it is told.
         let mut g = CfgGraph::new();
-        let a = g.push("a", &[]);
-        let b = g.push("b", &[]);
+        let a = g.push("a", &[]).expect("no predecessors");
+        let b = g.push("b", &[]).expect("no predecessors");
         assert_eq!(g.add_edge(a, b), Ok(()));
         assert_eq!(g.add_edge(a, b), Ok(()));
         assert_eq!(g.preds()[b], vec![a, a]);

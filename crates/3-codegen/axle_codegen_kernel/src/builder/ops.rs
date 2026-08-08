@@ -16,7 +16,7 @@ use inkwell::values::{
 };
 use inkwell::{AddressSpace, AtomicOrdering, AtomicRMWBinOp, FloatPredicate, IntPredicate};
 
-use super::{FnBuilder, IrError, IrResult};
+use super::{FnBuilder, IrError, IrResult, TERMINATED_RET, TERMINATED_SWITCH};
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Store `value` at `ptr`. Returns the store instruction.
@@ -38,7 +38,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// (a second terminator is invalid IR); otherwise propagates an
     /// inkwell [`BuilderError`].
     pub fn ret(&self, value: Option<&dyn BasicValue<'ctx>>) -> IrResult<InstructionValue<'ctx>> {
-        self.require_open_block("ret on an already-terminated block")?;
+        self.require_open_block(TERMINATED_RET)?;
         Ok(self.builder.build_return(value)?)
     }
 
@@ -385,7 +385,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         else_block: BasicBlock<'ctx>,
         cases: &[(IntValue<'ctx>, BasicBlock<'ctx>)],
     ) -> IrResult<InstructionValue<'ctx>> {
-        self.require_open_block("switch on an already-terminated block")?;
+        self.require_open_block(TERMINATED_SWITCH)?;
         Ok(self.builder.build_switch(value, else_block, cases)?)
     }
 

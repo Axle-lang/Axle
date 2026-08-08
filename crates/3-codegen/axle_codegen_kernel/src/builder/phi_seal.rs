@@ -23,7 +23,7 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValue, BasicValueEnum, PhiValue};
 
-use super::{IrError, IrResult};
+use super::{IrError, IrResult, PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH};
 
 /// A φ node under construction: [`add_incoming`](Self::add_incoming) the
 /// predecessor edges, then [`seal`](Self::seal) to read the joined value
@@ -36,12 +36,20 @@ use super::{IrError, IrResult};
 pub struct PhiSeal<'ctx> {
     phi: PhiValue<'ctx>,
     ty: BasicTypeEnum<'ctx>,
-    count: usize,
+    /// Every `(block, value)` edge added so far, in order. Kept so a second
+    /// edge from an already-seen predecessor can be compared against the
+    /// first: same value is legal, a different one is not. A handful of
+    /// entries per φ, so the linear scan costs less than a set would.
+    edges: Vec<(BasicBlock<'ctx>, BasicValueEnum<'ctx>)>,
     /// Set when an `add_incoming` value's type differed from the φ type.
     /// Surfaced at [`seal`](Self::seal) rather than at `add_incoming` so the
     /// call stays chainable (`add_incoming` returns `&mut Self`, not a
     /// `Result` that would break the fluent two-edge idiom).
     type_mismatch: bool,
+    /// Set when two edges from the same predecessor block carried different
+    /// values. Latched and surfaced at [`seal`](Self::seal) for the same
+    /// chainability reason as `type_mismatch`.
+    duplicate_pred: bool,
 }
 
 impl<'ctx> PhiSeal<'ctx> {
@@ -52,24 +60,38 @@ impl<'ctx> PhiSeal<'ctx> {
         Self {
             ty: phi.as_basic_value().get_type(),
             phi,
-            count: 0,
+            edges: Vec::new(),
             type_mismatch: false,
+            duplicate_pred: false,
         }
     }
 
-    /// Add one `(value, block)` incoming edge; chainable. A value whose type
-    /// differs from the φ type is recorded and rejected at [`seal`](Self::seal)
-    /// (a type-inconsistent φ is invalid IR that only `verify()` would catch).
+    /// Add one `(value, block)` incoming edge; chainable.
+    ///
+    /// Two shapes are recorded and rejected at [`seal`](Self::seal), both
+    /// invalid IR that only `verify()` would catch: a value whose type differs
+    /// from the φ type, and a second edge from an already-added predecessor
+    /// carrying a *different* value (that edge would have no defined value).
+    /// Re-adding the same block with the same value is legal — LLVM wants one
+    /// entry per predecessor edge — and is left alone.
     pub fn add_incoming(
         &mut self,
         value: &dyn BasicValue<'ctx>,
         block: BasicBlock<'ctx>,
     ) -> &mut Self {
-        if value.as_basic_value_enum().get_type() != self.ty {
+        let v = value.as_basic_value_enum();
+        if v.get_type() != self.ty {
             self.type_mismatch = true;
         }
+        if self
+            .edges
+            .iter()
+            .any(|(seen_bb, seen_v)| *seen_bb == block && *seen_v != v)
+        {
+            self.duplicate_pred = true;
+        }
         self.phi.add_incoming(&[(value, block)]);
-        self.count += 1;
+        self.edges.push((block, v));
         self
     }
 
@@ -83,19 +105,19 @@ impl<'ctx> PhiSeal<'ctx> {
     /// Consume the state and return the joined value.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when no incoming edge was added (empty φ) or an
-    /// incoming value's type differed from the φ type — both are invalid IR
-    /// that only `module.verify()` would reject downstream.
+    /// [`IrError::Shape`] when no incoming edge was added (empty φ), an
+    /// incoming value's type differed from the φ type, or two edges from one
+    /// predecessor carried different values — all three are invalid IR that
+    /// only `module.verify()` would reject downstream.
     pub fn seal(self) -> IrResult<BasicValueEnum<'ctx>> {
-        if self.count == 0 {
-            return Err(IrError::Shape(
-                "phi sealed with zero incoming edges (an empty φ is invalid IR)",
-            ));
+        if self.edges.is_empty() {
+            return Err(IrError::Shape(PHI_EMPTY));
         }
         if self.type_mismatch {
-            return Err(IrError::Shape(
-                "phi sealed with an incoming value whose type differs from the φ type",
-            ));
+            return Err(IrError::Shape(PHI_TYPE_MISMATCH));
+        }
+        if self.duplicate_pred {
+            return Err(IrError::Shape(PHI_DUPLICATE_PRED));
         }
         Ok(self.phi.as_basic_value())
     }

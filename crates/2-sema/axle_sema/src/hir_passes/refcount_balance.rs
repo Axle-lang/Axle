@@ -41,6 +41,15 @@
 //! exactly like a field / array-slot store. A fresh-allocation payload gets
 //! no inc — its count already starts at 1.
 //!
+//! The classification of a binding's co-ownership state —
+//! "fresh count", "pure alias, inc due", "effectful alias, inc
+//! impossible" — lives in
+//! [`hir_shared::rc_coownership`](crate::hir_shared::rc_coownership), so
+//! `drop_insertion` decides the scope-exit dec from the very same verdict.
+//! An inc this pass could not emit must not be balanced by a dec: that dec
+//! decrements a count nobody raised and frees the object while another
+//! owner still holds it.
+//!
 //! The set of binding types this pass increments is kept exactly equal
 //! to the set of strong-refcount bindings `drop_insertion` decrements:
 //! a strict `HeapShared<T>` and a `Nullable<HeapShared<T>>` (the value
@@ -62,6 +71,7 @@
 //! user-visible binding shape) and before `cleanup` (the inserted
 //! incs are paired with the cleanup-emitted decs at scope exit).
 
+use crate::hir_shared::rc_coownership::{classify_init, is_inc_balanced_shared, RcInitSource};
 use axle_diagnostics::Span;
 use axle_hir::visitor::{
     rewrite_value_blocks, rewrite_value_blocks_in_stmt, walk_block_rewrite, walk_stmt_rewrite,
@@ -74,19 +84,6 @@ use axle_hir::{
     ParamRcConvention,
 };
 use std::collections::{HashMap, HashSet};
-
-/// The single classifier of "a binding whose strong refcount this pass
-/// balances with a `RefcountInc`". It must stay exactly equal to the
-/// strong-refcount subset of `drop_insertion`'s `is_shared_like`: a
-/// strict `HeapShared<T>` and a `Nullable<HeapShared<T>>`. `HeapWeak<T>`
-/// is deliberately excluded — it is released with a `WeakDec` that has
-/// no `WeakInc` counterpart, so its alias-balancing is `drop_insertion`'s
-/// (weak-slot collapse), never this pass's. Both inc and dec lower to
-/// the null-safe runtime calls, so the `Nullable` form is handled by the
-/// same `RefcountInc` node as the strict one.
-fn is_inc_balanced_shared(ty: &HirType) -> bool {
-    ty.is_strong_refcounted()
-}
 
 /// Prepend a `RefcountInc` before every `VariableDecl` whose init aliases
 /// a live `HeapShared`, so each alias's scope-exit `RefcountDec` balances.
@@ -199,20 +196,17 @@ impl<'a> Walker<'a> {
     /// `Call`, count already 1) and for any chain carrying a side
     /// effect (a `Call`), which must not be duplicated for the inc.
     fn aliased_shared_source<'e>(&self, init: &'e HirExpr) -> Option<&'e HirExpr> {
-        let src = resolve_pure_shared_source(init)?;
-        // The chosen source is cloned and re-emitted for the inc, so
-        // every node it covers must be side-effect-free (a `Field`
-        // receiver, an `Index` subscript, …). A `Call` or other
-        // effectful node anywhere inside bars the alias inc — leaving
-        // a fresh-count init untouched (correct) or, in the rare
-        // effectful-alias case, a leak rather than a double-free.
-        if !src.is_read_only_expr() {
+        // One verdict, shared with the dec side: an alias the classifier
+        // calls `AliasIncImpossible` gets no inc here AND no scope-exit dec
+        // there, so the pair can never come apart.
+        let RcInitSource::AliasIncDue(src) = classify_init(init, self.local_tys) else {
             return None;
-        }
+        };
         // A `Borrows` parameter is proven non-retaining: the callee never
         // co-owns it, so its would-be store inc is net-zero and elided. The
-        // non-retention proof guarantees a `Borrows` parameter never reaches
-        // a store / alias source, so this only *confirms* the elision; the
+        // non-retention proof treats a copy into a local as a capture, so a
+        // `Borrows` parameter can never be a *binding's* alias source — this
+        // only ever confirms an elision the dec side does not depend on. The
         // codegen refcount emitter applies the identical skip to a bare
         // `Borrows`-param operand, keeping the two sides in lockstep.
         if let HirExprKind::Param(id) = &src.kind {
@@ -220,21 +214,7 @@ impl<'a> Walker<'a> {
                 return None;
             }
         }
-        // The leaf local must itself be a strong-refcount binding this
-        // pass balances (`HeapShared` or `Nullable<HeapShared>`); a
-        // projection's own `.ty` is already the field / element type,
-        // checked below. The criterion is the shared `is_inc_balanced_shared`
-        // so the inc set never drifts from the dec set.
-        match &src.kind {
-            HirExprKind::Local(id) => self
-                .lookup_type(*id)
-                .is_some_and(is_inc_balanced_shared)
-                .then_some(src),
-            // A `Field` / `Index` / `Deref` projection: its `.ty` is
-            // the projected value type — accept only when that value is
-            // itself a balanced shared reference (a shared field / element).
-            _ => is_inc_balanced_shared(&src.ty).then_some(src),
-        }
+        Some(src)
     }
 
     /// The refcount-balancing statements to run **before** the assignment
@@ -398,33 +378,6 @@ impl HirStmtRewrite for Walker<'_> {
         // body `=> { let q = p; q }`) that `walk_stmt_rewrite` does not reach.
         rewrite_value_blocks_in_stmt(self, &mut stmt);
         walk_stmt_rewrite(self, stmt, out);
-    }
-}
-
-/// Resolve `expr` to the `HeapShared` source expression it aliases,
-/// peeling `Cast` / `Local`-rebind / `Field` / `SafeField` / `Index` /
-/// `Deref` projections. Bails to `None` the moment the chain hits a
-/// node that is not a pure read (a `Call`, an allocation, an
-/// arithmetic expression, …): such an init either starts a fresh
-/// count or cannot be re-evaluated for the inc without re-running a
-/// side effect. The returned reference is the innermost expression
-/// whose value is the aliased reference — cloned by `mk_inc_stmt`.
-fn resolve_pure_shared_source(expr: &HirExpr) -> Option<&HirExpr> {
-    match &expr.kind {
-        HirExprKind::Local(_) => Some(expr),
-        // A parameter read is a pure alias of a strong reference the caller
-        // owns — e.g. `add(value : Shared<U>)` storing `value` into a slot.
-        HirExprKind::Param(_) => Some(expr),
-        HirExprKind::Cast(c) => resolve_pure_shared_source(&c.expr),
-        // A shared field / element / deref read aliases the reference
-        // stored there. Stop at this node: its `.ty` carries the
-        // projected `HeapShared` type the caller checks, and re-reading
-        // it for the inc is a pure load.
-        HirExprKind::Field(_)
-        | HirExprKind::SafeField(_)
-        | HirExprKind::Index(_)
-        | HirExprKind::Deref(_) => Some(expr),
-        _ => None,
     }
 }
 

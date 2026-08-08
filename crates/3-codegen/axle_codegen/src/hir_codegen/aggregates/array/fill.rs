@@ -20,6 +20,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::expect_int;
+use axle_hir::HirType;
 
 /// Walk a freshly-malloc'd `count`-element heap buffer and store
 /// `value` into every slot. The fast path emits a single
@@ -41,31 +42,36 @@ use axle_codegen_kernel::expect_int;
 pub(super) fn fill_heap_buffer_with<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     buffer: PointerValue<'ctx>,
-    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    elem: &HirType,
     count: IntValue<'ctx>,
     v: BasicValueEnum<'ctx>,
     fill_byte: Option<IntValue<'ctx>>,
 ) -> Result<(), CodegenError> {
     if let Some(byte) = fill_byte {
-        return emit_memset_fill(cg, buffer, elem_ty, count, byte);
+        return emit_memset_fill(cg, buffer, elem, count, byte);
     }
-    emit_loop_fill(cg, buffer, elem_ty, count, v)
+    emit_loop_fill(cg, buffer, elem, count, v)
 }
 
 /// Lower the fast path — a single `llvm.memset` intrinsic call that
-/// stamps `byte` across `count * sizeof(elem_ty)` bytes starting at
+/// stamps `byte` across `count * sizeof(elem)` bytes starting at
 /// `buffer`.
 fn emit_memset_fill<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     buffer: PointerValue<'ctx>,
-    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    elem: &HirType,
     count: IntValue<'ctx>,
     byte: IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    let elem_size = elem_ty
-        .size_of()
-        .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_UNSIZED_ELEMENT))?;
-    let i64_ty = elem_size.get_type();
+    // Buffer is a typed array of `elem`'s storage type (heap from
+    // `malloc_array_buffer` or stack alloca). Its alignment is at
+    // least the element's natural alignment, which for primitive
+    // scalars equals their byte size (i32 → 4, i64 → 8, f32 → 4,
+    // f64 → 8, bool/char/i8 → 1). Pass that through to LLVM so the
+    // memset lowering can widen to vector stores ; aggregates fall
+    // back to align 1 — LLVM can still widen when it proves the
+    // buffer's provenance, but it has nothing to start from.
+    let align = super::layout::elem_align_bytes(cg, elem);
 
     // Constant-fold `count * sizeof(elem)` at emission time when
     // both operands are compile-time constants. inkwell's
@@ -75,22 +81,10 @@ fn emit_memset_fill<'ctx, 'hir>(
     //        i64 N)`
     // which LLVM eventually folds — but pollutes the IR at every
     // opt level below -O1 and bloats compile time. Emit `i64 N`
-    // directly when count is a literal and the elem is a known-
-    // scalar type whose byte width we can resolve at codegen time.
-    // Buffer is a typed array `[N x elem_ty]` (heap from
-    // `build_array_malloc` or stack alloca). Its alignment is at
-    // least the element's natural alignment, which for primitive
-    // scalars equals their byte size (i32 → 4, i64 → 8, f32 → 4,
-    // f64 → 8, bool/char/i8 → 1). Pass that through to LLVM so the
-    // memset lowering can widen to vector stores ; aggregates fall
-    // back to align 1 — LLVM can still widen when it proves the
-    // buffer's provenance, but it has nothing to start from.
-    let align = super::alloc::scalar_align_bytes(elem_ty);
-
-    if let (Some(c), Some(s)) = (
-        count.get_zero_extended_constant(),
-        super::alloc::static_size_bytes(elem_ty),
-    ) {
+    // directly when count is a literal and `elem` carries a storage
+    // size (the byte width sema itself routed the allocation with).
+    let static_elem_size = super::layout::elem_size_bytes(cg, elem);
+    if let (Some(c), Some(s)) = (count.get_zero_extended_constant(), static_elem_size) {
         let total = c.saturating_mul(s);
         // A small constant-size fill is forced inline as a fixed store
         // sequence (`@llvm.memset.inline`) so it never becomes a libc
@@ -102,13 +96,24 @@ fn emit_memset_fill<'ctx, 'hir>(
                 cg, buffer, byte, total, align,
             )?;
         } else {
-            let total_v = i64_ty.const_int(total, false);
+            let total_v = cg.context.i64_type().const_int(total, false);
             cg.ir().memset(buffer, align, byte, total_v)?;
         }
         return Ok(());
     }
 
-    // `elem_ty.size_of()` returns an `i64` constant. Bring `count`
+    // No static byte width (composite element) or a runtime count: the
+    // extent becomes a real `mul` against the LLVM storage type's
+    // symbolic size, which is a genuine instruction here because one
+    // operand is never a constant.
+    let elem_size = cg
+        .mcg
+        .type_mapper
+        .array_elem_storage_type(elem)?
+        .size_of()
+        .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_UNSIZED_ELEMENT))?;
+    let i64_ty = elem_size.get_type();
+    // `size_of()` returns an `i64` constant. Bring `count`
     // up to that width so `build_int_mul` doesn't trip on
     // mismatched widths. `build_int_z_extend_or_bit_cast` is the
     // no-op when the widths already match.
@@ -130,10 +135,11 @@ fn emit_memset_fill<'ctx, 'hir>(
 fn emit_loop_fill<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     buffer: PointerValue<'ctx>,
-    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    elem: &HirType,
     count: IntValue<'ctx>,
     v: BasicValueEnum<'ctx>,
 ) -> Result<(), CodegenError> {
+    let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
     let counter_ty = count.get_type();
     let zero = counter_ty.const_int(0, false);
     let one = counter_ty.const_int(1, false);
@@ -182,22 +188,31 @@ fn emit_loop_fill<'ctx, 'hir>(
 
 #[cfg(test)]
 mod size_inclusion_tests {
-    use super::super::alloc::{scalar_align_bytes, static_size_bytes};
+    use super::super::layout::align_for_size;
+    use crate::hir_codegen::types::HirTypeMapper;
     use axle_hir::HirType;
     use inkwell::context::Context;
     use inkwell::types::BasicTypeEnum;
     use inkwell::AddressSpace;
 
-    /// Sema ⊆ codegen: every primitive byte size sema computes via
-    /// `HirType::storage_size_bytes` must be reproduced *identically* by
-    /// the single codegen size table `static_size_bytes` (fill, alloc
-    /// and `loops::idiom` all read it, so a fill/alloc byte extent can no
-    /// longer disagree with the size sema used to route the tier). The
-    /// derived `scalar_align_bytes` view must equal that byte size for
-    /// every primitive (all size to a power of two).
+    /// The byte extent every array path emits — the alloc request, the
+    /// memset length, the folded GEP offset — is `HirType::storage_size_bytes`,
+    /// the same function sema's `alloc_routing` sizes the allocation tier
+    /// with. This pins the two halves that make that sound:
+    ///
+    /// 1. the derived alignment view (`align_for_size`) never diverges
+    ///    from that byte size — every primitive sizes to a power of two;
+    /// 2. the size describes the LLVM type the buffer is actually built
+    ///    from, i.e. `array_elem_storage_type` maps each primitive to the
+    ///    LLVM type of that width (`f32` → `float`, `f64` → `double`,
+    ///    `Bool` → `i8` storage, `Char` → `i32`). A row that drifted would
+    ///    size an `f32[N]` buffer as `double`s with no other symptom;
+    ///    `l1d_float_array_element_width.axle` catches the same drift end
+    ///    to end.
     #[test]
-    fn test_codegen_size_table_matches_sema_storage_size_bytes() {
+    fn test_element_layout_matches_sema_storage_size_bytes() {
         let ctx = Context::create();
+        let mapper = HirTypeMapper::new(&ctx);
         let ptr = ctx.ptr_type(AddressSpace::default());
         // Each row pairs a primitive `HirType` sema can size with the
         // LLVM `BasicTypeEnum` codegen lowers it to.
@@ -216,17 +231,27 @@ mod size_inclusion_tests {
             let sema = hir_ty.storage_size_bytes();
             assert!(sema.is_some(), "test setup: sema must size {hir_ty:?}");
             assert_eq!(
-                static_size_bytes(*ll_ty),
+                Some(u64::from(align_for_size(sema))),
                 sema,
-                "static_size_bytes diverges from sema storage_size_bytes for {hir_ty:?}"
+                "align_for_size diverges from storage_size_bytes for {hir_ty:?}"
             );
-            // The alignment view is the same value for every primitive
-            // (each sizes to a power of two).
             assert_eq!(
-                Some(u64::from(scalar_align_bytes(*ll_ty))),
-                sema,
-                "scalar_align_bytes diverges from the size table for {hir_ty:?}"
+                mapper
+                    .array_elem_storage_type(hir_ty)
+                    .expect("a primitive element type always maps to an LLVM type"),
+                *ll_ty,
+                "array_elem_storage_type diverges from the sized LLVM type for {hir_ty:?}"
             );
+            // Integer widths are machine-checkable, so cross-check them
+            // rather than trusting the row: the sized LLVM type must hold
+            // exactly the bits sema counted.
+            if let BasicTypeEnum::IntType(t) = ll_ty {
+                assert_eq!(
+                    Some(u64::from(t.get_bit_width().div_ceil(8))),
+                    sema,
+                    "the LLVM integer width contradicts storage_size_bytes for {hir_ty:?}"
+                );
+            }
         }
     }
 }

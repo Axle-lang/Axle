@@ -278,14 +278,22 @@ impl<'a> Cfg<'a> {
     /// graph and returns a dummy the recorder ignores.
     pub(super) fn node(&mut self, preds: &[usize]) -> usize {
         match self.mode {
-            Mode::Build => {
-                let id = self.graph.push((), preds);
-                debug_assert_eq!(id, self.payloads.len());
-                self.payloads.push(Payload::default());
-                self.has_call.push(false);
-                self.cs_barrier.push(false);
-                id
-            }
+            // A refused node means a predecessor was never pushed. Bailing
+            // keeps the side tables in lockstep with the graph and discharges
+            // nothing, so every guard this pass could have elided survives.
+            Mode::Build => match self.graph.push((), preds) {
+                Ok(id) => {
+                    debug_assert_eq!(id, self.payloads.len());
+                    self.payloads.push(Payload::default());
+                    self.has_call.push(false);
+                    self.cs_barrier.push(false);
+                    id
+                }
+                Err(_) => {
+                    self.bailed = true;
+                    0
+                }
+            },
             Mode::Stamp => 0,
         }
     }

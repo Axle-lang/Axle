@@ -10,6 +10,7 @@
 
 use super::collectors::{init_reads_projection, peel_to_local, projection_field_key};
 use super::{classify_array_buffer_init, is_drop_owned_object, is_heap_array, Walker};
+use crate::hir_shared::rc_coownership::scope_exit_dec_due;
 use axle_hir::{HirExprKind, HirStmt, HirStmtKind, HirType};
 
 impl Walker<'_> {
@@ -223,16 +224,25 @@ impl Walker<'_> {
             // The strong-refcount bindings are the opposite of a single-owner
             // buffer — a `HeapShared<T>` and a `Nullable<HeapShared<T>>` each
             // keep their own scope-exit dec, balanced one-for-one by the
-            // matching `RefcountInc` that `transforms::refcount_balance`
-            // prepends at every alias site (its `is_inc_balanced_shared` is
-            // the exact dual of `is_strong_shared` here). None of `moved_out`
-            // / `explicit_freed` may skip this dec: passing a `Shared` as a
-            // call argument is a borrow — the callee never decs a parameter —
-            // so this binding still owns its own strong count and must dec it.
-            // Should the callee retain the value (store it into a field), that
-            // field store raises the count on the codegen side, so the two
-            // owners stay balanced. `free()` is not legal on a `Shared`.
-            self.register_cleanup(decl.local);
+            // matching `RefcountInc` that `refcount_balance` prepends at
+            // every alias site. Which is why the dec is *not* unconditional:
+            // both halves read the one co-ownership verdict
+            // (`hir_shared::rc_coownership`), so a binding whose inc could
+            // not be emitted — an alias reached through an effectful chain,
+            // `make().sharedField` — gets no dec either. Emitting it anyway
+            // decrements a count this binding never raised, freeing the
+            // object out from under the field it still lives in.
+            //
+            // None of `moved_out` / `explicit_freed` may skip the dec when it
+            // IS due: passing a `Shared` as a call argument is a borrow — the
+            // callee never decs a parameter — so this binding still owns its
+            // own strong count. Should the callee retain the value (store it
+            // into a field), that field store raises the count on the codegen
+            // side, so the two owners stay balanced. `free()` is not legal on
+            // a `Shared`.
+            if scope_exit_dec_due(decl.init.as_ref(), &self.local_tys) {
+                self.register_cleanup(decl.local);
+            }
         } else if is_weak {
             // A `Weak<T>` is released with a `WeakDec` that has no `WeakInc`
             // counterpart, so `refcount_balance` cannot raise the weak count
