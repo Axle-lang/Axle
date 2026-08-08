@@ -17,6 +17,7 @@ mod analyses_run;
 mod binding;
 mod call_resolve;
 mod class_invariant;
+mod destructors;
 mod dispatch_tables;
 mod function;
 mod hierarchy;

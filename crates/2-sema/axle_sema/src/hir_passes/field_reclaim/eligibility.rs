@@ -33,8 +33,8 @@ use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirType, StringElemOwnership, TypeId,
+    HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType,
+    StringElemOwnership, TypeId,
 };
 
 /// The per-field cleanup shape a reclaim reuses (the same the destructor
@@ -129,16 +129,10 @@ fn is_field_single_owner_free(cleanup: &FieldCleanup) -> bool {
 }
 
 /// Classes that own a destructor after `synth_dtor` — the `has_dtor` set
-/// `owned_field_cleanup` reads to pick per-element / object cleanup.
+/// `owned_field_cleanup` reads to pick per-element / object cleanup. The
+/// shared [`HirProgram::destructor_classes`] derivation.
 fn destructor_classes(program: &HirProgram) -> HashSet<TypeId> {
-    program
-        .functions
-        .iter()
-        .filter_map(|f| match f.kind {
-            HirFunctionKind::Destructor { class, .. } => Some(class),
-            _ => None,
-        })
-        .collect()
+    program.destructor_classes()
 }
 
 /// The type of the flattened field `index` on `origin`, if `origin` is an

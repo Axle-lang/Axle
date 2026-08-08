@@ -6,7 +6,7 @@
 //! Kept apart from either pass so the two read the same facts and cannot
 //! drift.
 
-use axle_hir::{HirFunctionKind, HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
 use std::collections::HashSet;
 
 /// A `HeapOwned<class>` field's class id (`None` for a POD / buffer /
@@ -36,17 +36,11 @@ pub(super) fn owned_heap_field_indices(types: &[(TypeId, HirTypeDef)], class: Ty
         .collect()
 }
 
-/// Set of class `TypeId`s declaring a destructor — user-written OR
-/// synthesised (both are `HirFunctionKind::Destructor` functions). A class
-/// in this set is a **non-leaf** owned graph: it must never be arena-promoted
-/// (the reset skips per-object dtors) and never counts as a stack-promotable
-/// leaf child (its own owned children would need their dtor to run).
+/// Set of class `TypeId`s declaring a destructor — the shared
+/// [`HirProgram::destructor_classes`] derivation. A class in it is a
+/// **non-leaf** owned graph: it must never be arena-promoted (the reset
+/// skips per-object dtors) and never counts as a stack-promotable leaf
+/// child (its own owned children would need their dtor to run).
 pub(super) fn collect_destructor_classes(program: &HirProgram) -> HashSet<TypeId> {
-    let mut s = HashSet::new();
-    for f in &program.functions {
-        if let HirFunctionKind::Destructor { class, .. } = f.kind {
-            s.insert(class);
-        }
-    }
-    s
+    program.destructor_classes()
 }
