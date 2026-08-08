@@ -321,19 +321,9 @@ mod tests {
         }
     }
 
-    /// A native stdlib handle-class ctor keeps a synthetic
-    /// `self : User(class)` param at index 0 on the HIR side (sema's
-    /// `check_ctor_signature` validates `new C(args)` with the
-    /// standard `skip(1)` arity rule), but the FFI shim allocates the
-    /// handle and returns it — it never receives one. `declare` must
-    /// strip that slot (`abi_param_slice`), exposing
-    /// `params.len() - 1` LLVM parameters; otherwise every call site
-    /// (which passes user args only) mismatches the declaration.
-    #[test]
-    fn test_handle_ctor_strips_synthetic_self_param() {
-        let ctx = Context::create();
-        let mut hir = HirProgram::new();
-        let handle_ty = hir.push_type(axle_hir::HirTypeDef::Struct {
+    /// Build the handle class `File` and register it as a stdlib handle.
+    fn handle_class(hir: &mut HirProgram) -> axle_hir::TypeId {
+        let ty = hir.push_type(axle_hir::HirTypeDef::Struct {
             name: "File".into(),
             fields: vec![axle_hir::HirField {
                 name: "handle".into(),
@@ -345,10 +335,27 @@ mod tests {
             methods: vec![],
             span: Span::dummy(),
         });
-        hir.add_stdlib_handle_class(handle_ty);
+        hir.add_stdlib_handle_class(ty);
+        ty
+    }
+
+    /// A native stdlib handle-class ctor keeps a synthetic
+    /// `self : User(class)` param at index 0 on the HIR side (sema's
+    /// `check_ctor_signature` validates `new C(args)` with the standard
+    /// `skip(1)` arity rule), but the FFI shim allocates the handle and
+    /// returns it — it never receives one. `SelfAbiKind::SynthesizedNotPassed`
+    /// is that contract, and `declare` must expose `params.len() - 1` LLVM
+    /// parameters for it; otherwise every call site (which passes user args
+    /// only) mismatches the declaration.
+    #[test]
+    fn test_synthesized_self_abi_strips_the_receiver_slot() {
+        let ctx = Context::create();
+        let mut hir = HirProgram::new();
+        let handle_ty = handle_class(&mut hir);
         let name = "__axle_stdlib_fs_File_new";
         let mut f = bare_fn(name, HirType::User(handle_ty));
         f.is_native = true;
+        f.self_abi = axle_hir::SelfAbiKind::SynthesizedNotPassed;
         f.params = vec![
             param(0, "self", HirType::User(handle_ty)),
             param(1, "path", HirType::String),
@@ -364,30 +371,67 @@ mod tests {
         );
     }
 
-    /// Control for [`test_handle_ctor_strips_synthetic_self_param`]:
-    /// the strip fires only when param 0 is a stdlib handle class. A
-    /// native fn whose name ends with the ctor suffix but whose first
-    /// param is a plain scalar keeps its full signature.
+    /// The control that names what the ABI is *not* read from: this function
+    /// satisfies every term of a name-and-shape test — native, a mangled
+    /// symbol ending in the ctor suffix, and a first parameter typed on a
+    /// registered stdlib handle class — yet declares no synthesised receiver.
+    /// Its signature must keep both parameters. A reader that decided the ABI
+    /// from the spelling would strip one here and hand the callee its first
+    /// user argument as `self`.
     #[test]
-    fn test_non_handle_ctor_keeps_all_params() {
+    fn test_ctor_spelling_without_the_stamp_keeps_every_param() {
         let ctx = Context::create();
         let mut hir = HirProgram::new();
-        let name = "__axle_stdlib_misc_Counter_new";
+        let handle_ty = handle_class(&mut hir);
+        let name = "__axle_stdlib_fs_File_new";
         let mut f = bare_fn(name, HirType::I64);
         f.is_native = true;
         f.params = vec![
-            param(0, "seed", HirType::I64),
-            param(1, "step", HirType::I64),
+            param(0, "target", HirType::User(handle_ty)),
+            param(1, "path", HirType::String),
         ];
         hir.push_function(f);
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
         module.verify().expect("valid IR");
-        let ctor = module.get_function(name).expect("ctor declared");
+        let f = module.get_function(name).expect("fn declared");
         assert_eq!(
-            ctor.count_params(),
+            f.count_params(),
             2,
-            "a ctor-suffixed native fn without a handle-class first param keeps every param"
+            "without a SynthesizedNotPassed receiver the signature keeps every param"
         );
+    }
+
+    /// An ordinary receiver is passed, not stripped: `SelfAbiKind::Pointer`
+    /// and `HandleIndex` both leave the signature's arity alone. Stripping a
+    /// real receiver would leave the callee reading its first argument as
+    /// `self`.
+    #[test]
+    fn test_passed_receiver_abis_keep_the_receiver_slot() {
+        for abi in [
+            axle_hir::SelfAbiKind::Pointer,
+            axle_hir::SelfAbiKind::HandleIndex,
+        ] {
+            let ctx = Context::create();
+            let mut hir = HirProgram::new();
+            let handle_ty = handle_class(&mut hir);
+            let name = "__axle_stdlib_fs_File_read";
+            let mut f = bare_fn(name, HirType::I64);
+            f.is_native = true;
+            f.self_abi = abi;
+            f.params = vec![
+                param(0, "self", HirType::User(handle_ty)),
+                param(1, "n", HirType::I64),
+            ];
+            hir.push_function(f);
+            let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+            module.verify().expect("valid IR");
+            let f = module.get_function(name).expect("fn declared");
+            assert_eq!(
+                f.count_params(),
+                2,
+                "a passed receiver ({abi:?}) keeps its LLVM slot"
+            );
+        }
     }
 
     #[test]

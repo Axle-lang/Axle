@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 0
+// The receiver ABI of a stdlib handle class, checked by arity.
+//
+// A native handle-class constructor is the one shape where the HIR holds a
+// parameter the LLVM signature does not: sema keeps a synthetic `self` so
+// `new C(args)` validates under the standard skip-the-receiver arity rule,
+// while the FFI shim allocates the handle and returns it rather than
+// receiving one. Every method on the same class is the opposite — its
+// receiver IS passed, in slot 0.
+//
+// Both directions are wrong loudly and in different ways, which is why this
+// sample drives them together:
+//
+//   * a receiver left in a constructor's signature makes the declaration
+//     take one more parameter than every call site passes;
+//   * a receiver stripped from a method's signature hands the callee its
+//     first user argument as `self`, so `addAndGet(5)` would read the
+//     counter out of the address 5.
+//
+// `counter_new` is the control the arity must survive: a user function whose
+// symbol ends in the same constructor suffix and which is not a constructor
+// at all. Its two parameters must both reach it.
+//
+// exit codes:
+//  1 — the zero-argument handle constructor did not produce a usable lock
+//  2 — the one-argument handle constructor lost its argument
+//  3 — a method call reached the shim with a shifted argument
+//  4 — the `_new`-suffixed user function lost a parameter
+//  5 — the mutation the method performed was not observable afterwards
+
+use std::concurrent::AtomicI64;
+use std::concurrent::ReentrantLock;
+
+// Ends in the constructor suffix, is not a constructor. Nothing about the
+// spelling may reach the signature.
+fn counter_new(seed : i64, step : i64) : i64 {
+    return seed + step;
+}
+
+fn main() : i32 {
+    // Zero-argument handle constructor: the shim takes nothing and returns
+    // the handle. A receiver left in its signature declares one parameter
+    // against a call site that passes none.
+    let lock : ReentrantLock = new ReentrantLock();
+    lock.lock();
+    if (!lock.isLocked()) { return 1; }
+    lock.unlock();
+
+    // One-argument handle constructor: the seed must arrive in slot 0, not
+    // in slot 1 behind a receiver the shim never takes.
+    let n : AtomicI64 = new AtomicI64(100);
+    if (n.get() != 100) { return 2; }
+
+    // Method side: the receiver is passed, so `5` belongs in slot 1.
+    if (n.addAndGet(5) != 105) { return 3; }
+
+    if (counter_new(100, 15) != 115) { return 4; }
+    if (n.get() != 105) { return 5; }
+    return 0;
+}

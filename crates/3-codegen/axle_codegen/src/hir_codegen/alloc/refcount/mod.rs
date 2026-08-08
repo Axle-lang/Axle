@@ -45,6 +45,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
+use crate::hir_codegen::read;
 use crate::labels;
 use axle_codegen_kernel::expect_int;
 use axle_common::abi::fn_name;
@@ -388,7 +389,7 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     // strong hand-off, so this changes only *which* free runs, never the
     // synchronisation. Falls back to the weak-aware `axle_shared_free`
     // otherwise (and whenever the analysis is un-run — the safe default).
-    let free_role = if cg.hir.program_weak_free {
+    let free_role = if read::memory::weak_free_is_program_wide(cg) {
         fn_name::SHARED_DEALLOC
     } else {
         fn_name::SHARED_FREE

@@ -12,6 +12,23 @@ use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirFunctionExport;
 use axle_hir::{FunctionId, HirBlock, HirFunction, HirParameter, HirType, TypeId};
 
+/// How the receiver of a native stdlib method crosses the ABI — the contract
+/// behind the `User(class_id)` receiver type [`make_native_params`] gives it.
+///
+/// A **handle class** lowers `User(class)` to an LLVM `i64`: the instance *is*
+/// the registry index the `_method(handle, …)` shim consumes, and there is no
+/// pointer anywhere. Every other class lowers it to the instance pointer. A
+/// `static fn` declares no receiver at all, which is the default.
+fn method_self_abi(ctx: &LowerCtx, class_id: TypeId, is_static: bool) -> axle_hir::SelfAbiKind {
+    if is_static {
+        axle_hir::SelfAbiKind::None
+    } else if ctx.program.stdlib_handle_classes.contains(&class_id) {
+        axle_hir::SelfAbiKind::HandleIndex
+    } else {
+        axle_hir::SelfAbiKind::Pointer
+    }
+}
+
 /// Build the parameter list for a native stdlib method. Param 0 is
 /// the `self` receiver typed as plain `User(class_id)` — bypassing
 /// whatever shape the metadata stored (`HeapOwned(User(_))` for
@@ -135,10 +152,49 @@ pub(super) fn synthesise_native_fn(
             throws,
             is_native: true,
             span,
+            self_abi: method_self_abi(ctx, class_id, export.is_static),
             ..Default::default()
         };
         let fid = ctx.program.push_function(hf);
         ctx.naming.ids.insert_function(ffi_symbol.clone(), fid);
         fid
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_hir::SelfAbiKind;
+
+    /// A handle class's instance method takes the registry index; a regular
+    /// stdlib class's takes the instance pointer. Swapping them passes LLVM
+    /// verification and reads a pointer out of an integer.
+    #[test]
+    fn test_method_self_abi_handle_class_takes_the_registry_index() {
+        let mut ctx = LowerCtx::new();
+        let handle = TypeId::new(3);
+        ctx.program.add_stdlib_handle_class(handle);
+        assert_eq!(
+            method_self_abi(&ctx, handle, false),
+            SelfAbiKind::HandleIndex
+        );
+        assert_eq!(
+            method_self_abi(&ctx, TypeId::new(4), false),
+            SelfAbiKind::Pointer
+        );
+    }
+
+    /// A `static fn` declares no receiver, so it keeps the free-function
+    /// default whichever class it is grouped under.
+    #[test]
+    fn test_method_self_abi_static_method_has_no_receiver() {
+        let mut ctx = LowerCtx::new();
+        let handle = TypeId::new(3);
+        ctx.program.add_stdlib_handle_class(handle);
+        assert_eq!(method_self_abi(&ctx, handle, true), SelfAbiKind::None);
+        assert_eq!(
+            method_self_abi(&ctx, TypeId::new(4), true),
+            SelfAbiKind::None
+        );
+    }
 }

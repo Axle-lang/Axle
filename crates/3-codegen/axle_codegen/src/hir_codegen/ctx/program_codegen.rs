@@ -249,10 +249,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.mcg.module
     }
 
-    // `is_stdlib_handle` / `is_thread_local_shared` / `callee_may_throw` —
-    // small read-only predicates over a stamped HIR fact — live in
-    // `predicates.rs` (a second `impl ProgramCodegen` block), split out to
-    // keep this file under the line-length cap (CONV-017).
+    // `is_stdlib_handle` / `refcount_atomicity` / `callee_may_throw` — carrier
+    // spellings of three `read/` facts — live in `predicates.rs` (a second
+    // `impl ProgramCodegen` block), split out to keep this file under the
+    // line-length cap (CONV-017).
 
     /// Reset all per-function ("EmitState"-shape) fields to their
     /// fresh-function defaults.

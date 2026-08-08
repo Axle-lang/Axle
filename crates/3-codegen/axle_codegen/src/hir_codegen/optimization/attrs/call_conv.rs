@@ -25,7 +25,7 @@
 //! function that is not address-taken is reached *only* through
 //! `expr/calls.rs`, so its decl↔call convention stays symmetric.
 
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{read, ProgramCodegen};
 use axle_codegen_kernel::{set_call_conv, set_call_site_conv};
 use axle_common::abi::LLVM_CALLCONV_FAST;
 use axle_hir::{FunctionId, HirFunction, HirFunctionKind};
@@ -44,7 +44,7 @@ pub(in crate::hir_codegen) fn is_fastcc_eligible(
         && !f.is_native
         && !f.is_program_entry()
         && matches!(f.kind, HirFunctionKind::Free)
-        && !cg.hir.address_taken.contains(&f.id)
+        && !read::function::address_taken(cg, f.id)
 }
 
 /// Stamp `fastcc` on an eligible function *definition*. No-op otherwise
@@ -67,7 +67,7 @@ pub(in crate::hir_codegen) fn apply_to_call_site<'ctx>(
     site: CallSiteValue<'ctx>,
     callee: FunctionId,
 ) {
-    if let Some(f) = cg.hir.try_function(callee) {
+    if let Some(f) = read::function::definition(cg, callee) {
         if is_fastcc_eligible(cg, f) {
             set_call_site_conv(site, LLVM_CALLCONV_FAST);
         }

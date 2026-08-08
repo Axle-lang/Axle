@@ -42,7 +42,16 @@ pub(super) fn synth_box(ctx: &mut LowerCtx, trait_id: TypeId, boxable: &Boxable)
         type_args: Vec::new(),
         template_id: None,
         span,
-        facts: Default::default(),
+        // Not a class the front-end lowered from source: a coercion box this
+        // pass mints so a primitive can satisfy `trait_id`. Stated here, where
+        // the trait it stands for and the value it wraps are both in hand.
+        facts: axle_hir::ClassFacts {
+            origin: axle_hir::ClassOrigin::TraitBox {
+                trait_id,
+                value_ty: boxable.field_ty.clone(),
+            },
+            ..Default::default()
+        },
     });
 
     let saved_local = ctx.fn_ctx.next_local_id.high_water();

@@ -16,7 +16,7 @@ use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 use axle_diagnostics::Span;
 use axle_hir::naming::{EXCEPTION_CLASS_ROOTS, STDLIB_EXCEPTION_NAMES};
 use axle_hir::stdlib_metadata::HirClassExport;
-use axle_hir::{HirField, HirTypeDef, TypeId};
+use axle_hir::{ClassOrigin, HirField, HirTypeDef, TypeId};
 
 /// Synthesise the class named `class_name` if the stdlib metadata
 /// knows about it. Returns the newly-allocated [`TypeId`] on hit
@@ -183,6 +183,21 @@ pub(in crate::hir_builder) fn synthesize(
     if is_exception_heap {
         ctx.program.add_stdlib_exception_class(type_id);
     }
+    // State the provenance on the definition, at the moment this pass decides
+    // it. Every class here is synthesised from frozen stdlib metadata, so none
+    // of them may be re-laid-out by this build; the handle variant additionally
+    // says the instance is a registry index and never a pointer. A throwable
+    // lowers to `HirTypeDef::Exception`, which carries no facts slot, so its
+    // provenance stays in `stdlib_exception_classes` alone.
+    let origin = if ctx.program.stdlib_handle_classes.contains(&type_id) {
+        // The teardown is resolved once the method table is final; until then
+        // absence means nobody releases the handle, which leaks rather than
+        // releasing an aliased registry entry twice.
+        ClassOrigin::StdlibHandle { teardown: None }
+    } else {
+        ClassOrigin::StdlibValue
+    };
+    stamp_origin(ctx, type_id, origin);
     ctx.naming.sigs.field_layouts.insert(type_id, layout);
 
     let mut method_ids =
@@ -264,6 +279,17 @@ pub(in crate::hir_builder) fn synthesize(
     };
     if let Some(ctor_fid) = ctor_fid {
         method_ids.push(ctor_fid);
+        // Which of `methods` is the handle constructor, recorded where it is
+        // known by construction rather than recovered later by matching a name.
+        if ctx.program.stdlib_handle_classes.contains(&type_id) {
+            if let Some(facts) = ctx
+                .program
+                .types_def_mut(type_id)
+                .and_then(|d| d.class_facts_mut())
+            {
+                facts.handle_ctor = Some(ctor_fid);
+            }
+        }
     }
 
     // Back-fill the method list now that every method FunctionId is known.
@@ -300,10 +326,30 @@ pub(in crate::hir_builder) fn synthesize(
             .map(|entry| entry.function)
         {
             ctx.program.add_stdlib_handle_teardown(type_id, close_fid);
+            stamp_origin(
+                ctx,
+                type_id,
+                ClassOrigin::StdlibHandle {
+                    teardown: Some(close_fid),
+                },
+            );
         }
     }
 
     Some(type_id)
+}
+
+/// Record `origin` on the class definition. A no-op for a type that carries no
+/// [`axle_hir::ClassFacts`] — `HirTypeDef::Exception` is a distinct circuit with
+/// no facts slot.
+fn stamp_origin(ctx: &mut LowerCtx, type_id: TypeId, origin: ClassOrigin) {
+    if let Some(facts) = ctx
+        .program
+        .types_def_mut(type_id)
+        .and_then(|d| d.class_facts_mut())
+    {
+        facts.origin = origin;
+    }
 }
 
 /// `true` when the class declares at least one `native fn m(self, …)` —
@@ -545,5 +591,105 @@ mod tests {
     #[test]
     fn test_synthesize_field_less_native_class_is_not_handle() {
         assert!(!is_handle(meta(&[], vec![native_instance("sleep")])));
+    }
+
+    /// Synthesise `Probe` from `meta` and hand back the whole context, so a
+    /// test can read both the stamped facts and the sets they mirror.
+    fn synthesised(meta: StdlibMetadata) -> (LowerCtx, TypeId) {
+        let mut ctx = LowerCtx::with_stdlib_metadata(meta);
+        let id = synthesize(&mut ctx, "Probe", Span::dummy()).expect("Probe is in the metadata");
+        (ctx, id)
+    }
+
+    /// The stamped origin must say exactly what the two membership sets say: a
+    /// handle class is a `StdlibHandle`, any other synthesised class a
+    /// `StdlibValue`, and neither may be re-laid-out here. A class mislabelled
+    /// `User` would be re-laid-out against the offsets baked into the embedded
+    /// stdlib bitcode, so every field access across that boundary reads the
+    /// wrong slot.
+    #[test]
+    fn test_synthesize_stamped_origin_equals_the_handle_and_stdlib_sets() {
+        let (ctx, handle) = synthesised(meta(
+            &handle_field(),
+            vec![native_instance("lock"), native_instance("unlock")],
+        ));
+        let facts = ctx
+            .program
+            .type_def(handle)
+            .class_facts()
+            .expect("a handle class is a Class definition");
+        assert!(ctx.program.stdlib_handle_classes.contains(&handle));
+        assert!(matches!(facts.origin, ClassOrigin::StdlibHandle { .. }));
+        assert!(!facts.origin.layout_is_mutable_here());
+
+        let (ctx, value) = synthesised(meta(
+            &[("data", HirTypeRef::I64)],
+            vec![axle_body("append")],
+        ));
+        let facts = ctx
+            .program
+            .type_def(value)
+            .class_facts()
+            .expect("a regular stdlib class is a Class definition");
+        assert!(!ctx.program.stdlib_handle_classes.contains(&value));
+        assert!(ctx.program.stdlib_classes.contains(&value));
+        assert_eq!(facts.origin, ClassOrigin::StdlibValue);
+        assert!(!facts.origin.layout_is_mutable_here());
+    }
+
+    /// A handle class with no `close` records no teardown — in the set and on
+    /// the definition alike. Absence is the conservative direction: the handle
+    /// leaks rather than having an aliased registry entry released twice.
+    #[test]
+    fn test_synthesize_handle_teardown_stamp_equals_the_teardown_table() {
+        let (ctx, id) = synthesised(meta(&handle_field(), vec![native_instance("lock")]));
+        let facts = ctx.program.type_def(id).class_facts().expect("a Class");
+        assert_eq!(ctx.program.stdlib_handle_teardown(id), None);
+        assert_eq!(facts.origin.handle_teardown(), None);
+
+        let (ctx, id) = synthesised(meta(
+            &handle_field(),
+            vec![native_instance("lock"), native_instance("close")],
+        ));
+        let facts = ctx.program.type_def(id).class_facts().expect("a Class");
+        assert!(ctx.program.stdlib_handle_teardown(id).is_some());
+        assert_eq!(
+            facts.origin.handle_teardown(),
+            ctx.program.stdlib_handle_teardown(id),
+            "the definition and the teardown table must name the same close"
+        );
+    }
+
+    /// A handle class records which of its `methods` is the constructor, and
+    /// the recorded id must be the ctor the class was actually given — a
+    /// `None` where a constructor is needed is a diagnostic, a wrong id is a
+    /// call into the wrong FFI shim.
+    #[test]
+    fn test_synthesize_handle_class_records_its_constructor() {
+        let (ctx, id) = synthesised(meta(&handle_field(), vec![native_instance("lock")]));
+        let facts = ctx.program.type_def(id).class_facts().expect("a Class");
+        let ctor = facts
+            .handle_ctor
+            .expect("a handle class gets a native ctor");
+        let HirTypeDef::Class { methods, .. } = ctx.program.type_def(id) else {
+            unreachable!("a handle class is a Class definition");
+        };
+        assert_eq!(
+            methods.last().copied(),
+            Some(ctor),
+            "the ctor is the last method slot the synthesis pushed"
+        );
+    }
+
+    /// A non-handle class records none: it has no handle constructor to name,
+    /// and guessing one would route `new C()` through an FFI shim it has not.
+    #[test]
+    fn test_synthesize_regular_class_records_no_handle_constructor() {
+        let (ctx, id) = synthesised(meta(
+            &[("data", HirTypeRef::I64)],
+            vec![axle_body("append")],
+        ));
+        let facts = ctx.program.type_def(id).class_facts().expect("a Class");
+        assert_eq!(facts.handle_ctor, None);
     }
 }

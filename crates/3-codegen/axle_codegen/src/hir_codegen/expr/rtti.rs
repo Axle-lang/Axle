@@ -34,6 +34,7 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::{invariant_md, range_md};
+use crate::hir_codegen::read;
 use crate::labels;
 use axle_codegen_kernel::expect_int;
 use axle_hir::{HirExpr, HirTypeDef, TypeId};
@@ -59,7 +60,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     let tag_ptr = tag_pointer(cg, recv_class, recv_ptr)?;
     let i32_ty = cg.context.i32_type();
     let tag_loaded = cg.ir().load(i32_ty, tag_ptr, labels::LL_RTTI_TAG_LOAD)?;
-    range_md::attach_tag_range(cg.context, tag_loaded, cg.hir.types.len() as u64)?;
+    range_md::attach_tag_range(cg.context, tag_loaded, read::layout::type_count(cg) as u64)?;
     invariant_md::attach_to_load_value(cg.context, tag_loaded)?;
     let tag = expect_int(tag_loaded, "RTTI receiver __type_id loads as an i32")?;
 
@@ -105,7 +106,7 @@ fn tag_pointer<'ctx>(
 /// descendant set walked from `class_bases`.
 fn accept_set(cg: &ProgramCodegen, against: TypeId) -> Vec<TypeId> {
     match cg.type_def(against) {
-        Some(HirTypeDef::Trait { .. }) => cg.hir.trait_impl_closure(against),
+        Some(HirTypeDef::Trait { .. }) => read::class::trait_implementers(cg, against),
         _ => collect_descendants(cg, against),
     }
 }

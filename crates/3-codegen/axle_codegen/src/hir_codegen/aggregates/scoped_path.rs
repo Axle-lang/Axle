@@ -2,8 +2,8 @@
 //! associated constants reserved for future work.
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ProgramCodegen;
-use axle_hir::{HirTypeDef, TypeId};
+use crate::hir_codegen::{read, ProgramCodegen};
+use axle_hir::TypeId;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::BasicValueEnum;
 
@@ -22,12 +22,8 @@ pub(in crate::hir_codegen) fn scoped_path<'ctx, 'hir>(
     namespace: TypeId,
     name: &str,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    // `HirProgram::type_def` is O(1) (`types[id.0 as usize].1`).
-    let (variants, backing) = match cg.hir.type_def(namespace) {
-        HirTypeDef::Enum {
-            variants, backing, ..
-        } => (variants, backing),
-        _ => return Err(internal_err(msg::scoped_path_not_enum(namespace))),
+    let Some((variants, backing)) = read::layout::enum_shape(cg, namespace) else {
+        return Err(internal_err(msg::scoped_path_not_enum(namespace)));
     };
     let variant = variants
         .iter()

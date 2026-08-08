@@ -27,6 +27,11 @@
 //!   (`hir_passes::refcount_balance`) and the scope-exit `RefcountDec`
 //!   (`hir_passes::drop_insertion`) are decided by a single verdict. A dec
 //!   without its inc is a premature free, not a leak.
+//! - [`unwind_sites`] — the one list of which HIR expressions carry an unwind
+//!   edge, and the one accessor pair for the cleanups they replay. The writer
+//!   (drop insertion), the frame rewrite (async lowering) and the atomicity
+//!   stamp (thread locality) all read the set from here, so none can cover a
+//!   shorter list than the others.
 //! - [`string_facts`] — the shared owned-`String` producer predicate.
 //! - [`schedule_report`] — the one sink turning a scheduler
 //!   [`OrderError`](axle_sema_kernel::pass::OrderError) into an internal
@@ -39,3 +44,4 @@ pub(crate) mod rc_coownership;
 pub(crate) mod reclaim_facts;
 pub(crate) mod schedule_report;
 pub(crate) mod string_facts;
+pub(crate) mod unwind_sites;

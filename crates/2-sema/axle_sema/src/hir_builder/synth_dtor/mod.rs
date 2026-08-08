@@ -37,8 +37,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{
-    CrateId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirParameter,
-    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, NodeIdAllocator, ParamId,
+    CrateId, DtorOrigin, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
+    HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, NodeIdAllocator, ParamId,
     StringElemOwnership, TypeId,
 };
 
@@ -220,6 +220,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     program.synth_dtor_classes = plans.iter().map(|p| p.class_id).collect();
 
     if plans.is_empty() && chained_explicit.is_empty() {
+        stamp_dtor_origins(program);
         return;
     }
 
@@ -260,6 +261,45 @@ pub(crate) fn run(program: &mut HirProgram) {
         program.push_function(f);
     }
     program.restore_node_id_allocator(ids);
+    stamp_dtor_origins(program);
+}
+
+/// Record on each class definition where its destructor comes from.
+///
+/// Read off the two things this pass has just settled: which functions are
+/// destructors, and which classes it synthesised one for
+/// ([`HirProgram::synth_dtor_classes`]). A class with a destructor outside that
+/// set wrote its own — an arbitrary body the owned-graph promotion must never
+/// elide, which is the whole point of telling the two apart.
+///
+/// A no-op for a type that carries no [`axle_hir::ClassFacts`]: an `exception`
+/// is a distinct circuit whose definition has no facts slot, so its destructor
+/// stays known through the registry alone.
+fn stamp_dtor_origins(program: &mut HirProgram) {
+    let synthesised = program.synth_dtor_classes.clone();
+    let origins: Vec<(TypeId, DtorOrigin)> = program
+        .functions
+        .iter()
+        .filter_map(|f| match f.kind {
+            HirFunctionKind::Destructor { class, .. } => Some((
+                class,
+                if synthesised.contains(&class) {
+                    DtorOrigin::Synthesised(f.id)
+                } else {
+                    DtorOrigin::UserWritten(f.id)
+                },
+            )),
+            _ => None,
+        })
+        .collect();
+    for (class, origin) in origins {
+        if let Some(facts) = program
+            .types_def_mut(class)
+            .and_then(|d| d.class_facts_mut())
+        {
+            facts.dtor = origin;
+        }
+    }
 }
 
 /// The destructor plan for one type definition, or `None` when it
@@ -774,5 +814,77 @@ mod tests {
         run(&mut p);
         let dtor = dtor_of_class(&p, sub);
         assert_eq!(dtor.body.stmts.len(), 1, "second run appends nothing");
+    }
+
+    /// The stamped origin must agree with `synth_dtor_classes` for every class
+    /// that ends up with a destructor: in the set means synthesised (and
+    /// elidable by the owned-graph promotion), outside it means user-written
+    /// (whose body may do anything and is never elided). The equality is the
+    /// guard that makes reading the field instead of the set safe.
+    #[test]
+    fn test_synth_dtor_stamped_origin_equals_the_synth_class_set() {
+        let mut p = HirProgram::new();
+        let owner = p.push_type(class_with_fields(
+            "Owner",
+            vec![("buf", dyn_arr(HirType::I32))],
+        ));
+        let hand = p.push_type(class_with_fields(
+            "Hand",
+            vec![("buf", dyn_arr(HirType::I32))],
+        ));
+        p.push_function(HirFunction {
+            name: "Hand::__dtor".into(),
+            kind: HirFunctionKind::Destructor {
+                class: hand,
+                self_param: ParamId::new(0),
+            },
+            params: vec![HirParameter::self_ptr(hand, Span::dummy())],
+            return_type: HirType::Unit,
+            body: HirBlock::new(Vec::new(), Span::dummy()),
+            span: Span::dummy(),
+            ..Default::default()
+        });
+        run(&mut p);
+
+        for (id, def) in &p.types {
+            let Some(facts) = def.class_facts() else {
+                continue;
+            };
+            let Some(fid) = facts.dtor.function() else {
+                continue;
+            };
+            assert_eq!(
+                matches!(facts.dtor, DtorOrigin::Synthesised(_)),
+                p.synth_dtor_classes.contains(id),
+                "class {id:?}: the field and the set must agree"
+            );
+            assert!(
+                matches!(p.functions[fid.0 as usize].kind,
+                    HirFunctionKind::Destructor { class, .. } if class == *id),
+                "the stamped id must name this class's destructor"
+            );
+        }
+        assert!(p
+            .type_def(owner)
+            .class_facts()
+            .is_some_and(|f| f.dtor.is_elidable()));
+        assert!(p
+            .type_def(hand)
+            .class_facts()
+            .is_some_and(|f| !f.dtor.is_elidable()));
+    }
+
+    /// A class the pass leaves without a destructor keeps the default — no
+    /// destructor to run. Anything else would have codegen call a function the
+    /// class never got.
+    #[test]
+    fn test_synth_dtor_class_without_a_destructor_keeps_the_default() {
+        let mut p = HirProgram::new();
+        let plain = p.push_type(class_with_fields("Plain", vec![("n", HirType::I32)]));
+        run(&mut p);
+        assert_eq!(
+            p.type_def(plain).class_facts().map(|f| f.dtor),
+            Some(DtorOrigin::None)
+        );
     }
 }

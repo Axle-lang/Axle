@@ -8,9 +8,17 @@
 //! type: everything here is parameterised over the caller's own types.
 //!
 //! Modules:
-//! - [`pass`] — the pass scheduler ([`pass::Schedule`]): declared order,
-//!   per-pass timing, gating, a post-run hook, and an order-validity
-//!   check.
+//! - [`pass`] — the pass schedulers, over one shared ordering walk
+//!   ([`pass::check_order`]: `requires`, `provides`, `forbids`).
+//!   [`pass::Schedule`] drives a phase whose passes only accumulate
+//!   results: declared order, per-pass timing, gating, a post-run hook.
+//!   [`pass::Pipeline`] drives passes that **rewrite** the unit, and is
+//!   the one that invalidates — a pass declares what it destroys through
+//!   [`pass::ScheduledPass`] and reports a [`pass::Changed`], the driver
+//!   applies the caller's [`pass::ApplyInvalidation`] after every
+//!   rewrite, and repeats to a fixpoint under a budget. The declaration
+//!   is a required trait method, so a fact derived from a shape a pass
+//!   rewrote cannot outlive the rewrite by omission.
 //! - [`dataflow`] — the monotone fixpoint engines and the lattice
 //!   interface they compose with: [`dataflow::grow_fixpoint`] /
 //!   [`dataflow::propagate`] drive a growing set of node ids to its least

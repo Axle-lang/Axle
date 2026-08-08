@@ -339,6 +339,7 @@ fn try_instantiate_inner(
     let arg_names: Vec<String> = resolved_args.iter().map(|a| ctx.pretty_type(a)).collect();
     let pretty_name = format!("{}<{}>", name, arg_names.join(", "));
 
+    let origin = queries::template_origin(ctx, template_id);
     // Push first with empty `methods` — the per-method clones need
     // `instance_id` for their `HirFunctionKind::Method.class` field.
     let instance_id = ctx.program.push_type(HirTypeDef::Class {
@@ -351,7 +352,10 @@ fn try_instantiate_inner(
         type_args: resolved_args.clone(),
         template_id: Some(template_id),
         span,
-        facts: Default::default(),
+        facts: axle_hir::ClassFacts {
+            origin,
+            ..Default::default()
+        },
     });
     // A stdlib generic instantiation shares the frozen-layout contract of
     // its template (see `HirProgram::stdlib_classes`): keep its header.

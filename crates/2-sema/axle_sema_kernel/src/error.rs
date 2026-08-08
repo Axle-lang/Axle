@@ -71,6 +71,15 @@ pub enum KernelError {
         /// The label declared more than once.
         label: &'static str,
     },
+    /// A pass declares a `forbids` on a label that has already run — its
+    /// **negative** precondition. The shape it matches on has been rewritten
+    /// out from under it, so it would stamp nothing and report success.
+    ScheduleForbiddenPredecessor {
+        /// The pass whose negative precondition is broken.
+        pass: &'static str,
+        /// The label that had to come later and did not.
+        ran: &'static str,
+    },
     /// A parameter fell outside the domain where the relation an engine
     /// asserts actually holds (`k < 1` for an affine scaling, a negative
     /// constant offset, …). Refused rather than applied, because outside that
@@ -145,6 +154,11 @@ impl fmt::Display for KernelError {
             KernelError::ScheduleDuplicateLabel { label } => {
                 write!(f, "pass label `{label}` {}", msg::SCHEDULE_DUPLICATE_LABEL)
             }
+            KernelError::ScheduleForbiddenPredecessor { pass, ran } => write!(
+                f,
+                "pass `{pass}` {} `{ran}`",
+                msg::SCHEDULE_FORBIDDEN_PREDECESSOR
+            ),
             KernelError::OutOfDomain { what, got } => {
                 write!(f, "{what} {} (got {got})", msg::OUT_OF_DOMAIN)
             }
@@ -200,6 +214,9 @@ impl From<OrderError> for KernelError {
                 KernelError::ScheduleMissingRequire { pass, missing }
             }
             OrderError::DuplicateLabel { label } => KernelError::ScheduleDuplicateLabel { label },
+            OrderError::ForbiddenPredecessor { pass, ran } => {
+                KernelError::ScheduleForbiddenPredecessor { pass, ran }
+            }
         }
     }
 }
@@ -225,6 +242,8 @@ pub mod msg {
     pub const SCHEDULE_MISSING_REQUIRE: &str = "requires, but nothing earlier declares";
     /// A schedule label repeats.
     pub const SCHEDULE_DUPLICATE_LABEL: &str = "is declared more than once";
+    /// A schedule's negative precondition is broken.
+    pub const SCHEDULE_FORBIDDEN_PREDECESSOR: &str = "must run before the already-run pass";
     /// A parameter left the domain the relation holds on.
     pub const OUT_OF_DOMAIN: &str = "is outside the range this relation holds on";
     /// A constraint state denotes nothing.
@@ -330,6 +349,10 @@ mod tests {
                 missing: "a",
             },
             KernelError::ScheduleDuplicateLabel { label: "a" },
+            KernelError::ScheduleForbiddenPredecessor {
+                pass: "stamp",
+                ran: "rewrite",
+            },
             KernelError::OutOfDomain {
                 what: msg::op::SCALE_MULTIPLIER,
                 got: 0,
@@ -410,7 +433,7 @@ mod tests {
     }
 
     #[test]
-    fn test_from_order_error_maps_both_schedule_violations() {
+    fn test_from_order_error_maps_every_schedule_violation() {
         let missing: KernelError = OrderError::MissingRequire {
             pass: "b",
             missing: "a",
@@ -425,6 +448,18 @@ mod tests {
         );
         let dup: KernelError = OrderError::DuplicateLabel { label: "a" }.into();
         assert_eq!(dup, KernelError::ScheduleDuplicateLabel { label: "a" });
+        let forbidden: KernelError = OrderError::ForbiddenPredecessor {
+            pass: "stamp",
+            ran: "rewrite",
+        }
+        .into();
+        assert_eq!(
+            forbidden,
+            KernelError::ScheduleForbiddenPredecessor {
+                pass: "stamp",
+                ran: "rewrite"
+            }
+        );
     }
 
     #[test]

@@ -1,0 +1,125 @@
+//! Facts about a class: its provenance, its layout policy, and the members
+//! sema nominated for it.
+//!
+//! Read by the pass-1 type declaration, by the allocation pipeline, and by the
+//! RTTI / exception lowerers.
+
+use crate::hir_codegen::ProgramCodegen;
+use axle_hir::{FunctionId, HirTypeDef, RttiLayout, TypeId};
+
+/// Whether `id` names a stdlib **handle** class: an instance is the `i64`
+/// registry index the native side consumes, never a struct pointer. The single
+/// answer to the question, so every consumer routes through one lookup.
+pub(in crate::hir_codegen) fn is_stdlib_handle(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> bool {
+    cg.hir.stdlib_handle_classes.contains(&id)
+}
+
+/// The constructor of a stdlib handle class.
+///
+/// Nominated by the pass that synthesises the constructor, at the moment it
+/// pushes the [`FunctionId`] into the class's `methods` — the only place that
+/// knows by construction which entry is the constructor rather than a method
+/// whose mangled symbol happens to end the same way. `None` for every
+/// non-handle class, and for a handle class no constructor was registered for;
+/// a consumer that needs one raises a typed internal error rather than
+/// guessing, which is the difference between a diagnostic and a call into the
+/// wrong FFI shim.
+pub(in crate::hir_codegen) fn handle_ctor(
+    cg: &ProgramCodegen<'_, '_>,
+    id: TypeId,
+) -> Option<FunctionId> {
+    cg.type_def(id)
+        .and_then(|d| d.class_facts())
+        .and_then(|f| f.handle_ctor)
+}
+
+/// Whether `id` names a stdlib **exception** class, whose `TypeId` in this
+/// compilation differs from the one the stdlib build gave it — so a `throw`
+/// must route through the runtime's name→id registry for a `catch` to match
+/// across the boundary.
+pub(in crate::hir_codegen) fn is_stdlib_exception(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> bool {
+    cg.hir.stdlib_exception_classes.contains(&id)
+}
+
+/// The declared name of `id` when it is an exception definition, for the
+/// runtime's name→id registry lookup. `None` for every other type-def.
+pub(in crate::hir_codegen) fn exception_name<'hir>(
+    cg: &ProgramCodegen<'_, 'hir>,
+    id: TypeId,
+) -> Option<&'hir str> {
+    match cg.type_def(id) {
+        Some(HirTypeDef::Exception { name, .. }) => Some(name.as_str()),
+        _ => None,
+    }
+}
+
+/// Whether `id` is a throwable type — the distinct circuit whose hierarchy is
+/// rooted at `Throwable`, which is never dispatched by reading its RTTI tag and
+/// whose layout keeps `message` at offset 0 for the runtime `ExceptionPayload`
+/// ABI.
+pub(in crate::hir_codegen) fn is_throwable(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> bool {
+    cg.hir.class_is_throwable(id)
+}
+
+/// Whether instances of `id` carry the `__type_id` RTTI header slot.
+///
+/// Read off [`RttiLayout`], stamped by sema's `hir_analyses::rtti_layout`.
+/// [`RttiLayout::Tagless`] is a *proof* — no base, no subclass, no trait, never
+/// the receiver of an `is` check or a trait dispatch, and not a frozen-layout
+/// stdlib class — and only that proof drops the slot. Everything else keeps the
+/// header, including a type carrying no class facts at all: dropping the header
+/// from something observed through its tag makes every read take whatever the
+/// first field happens to be as a type id.
+///
+/// This is the single reader behind both the layout that reserves the slot
+/// (`decl_types`) and the addressing that finds it (`rtti_tag`), so the two can
+/// only ever agree.
+pub(in crate::hir_codegen) fn keeps_rtti_header(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> bool {
+    match cg.type_def(id).and_then(|d| d.class_facts()) {
+        Some(facts) => matches!(facts.rtti, RttiLayout::Tagged),
+        None => true,
+    }
+}
+
+/// Whether a fresh instance of `id` needs its pre-constructor `memset(self, 0)`.
+///
+/// Read off `HirProgram::requires_zero_init`, stamped by sema's
+/// `hir_analyses::zero_init`. An **absent key reads as `true`** — the same
+/// conservative answer the analysis stamps for a type with no constructor, or
+/// one whose constructor does not provably write every field. Skipping the
+/// zeroing for such a type leaves a field to be read — or torn down — as a
+/// garbage pointer.
+///
+/// The map is keyed over every aggregate the allocator can be handed, which is
+/// wider than the set of definitions carrying [`axle_hir::ClassFacts`]: an
+/// exception and a struct are both allocated through the same pipeline and
+/// neither carries them. Reading the facts here would answer `Required` for
+/// those, re-adding a `memset` the analysis proved dead.
+pub(in crate::hir_codegen) fn needs_zero_init(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> bool {
+    cg.hir.requires_zero_init.get(&id).copied().unwrap_or(true)
+}
+
+/// The concrete implementers of trait `id` — the tag set an `x is id`
+/// membership test accepts. Stamped by sema's `hir_analyses::trait_impl_closure`;
+/// an empty closure folds the check to a constant `false`.
+pub(in crate::hir_codegen) fn trait_implementers(
+    cg: &ProgramCodegen<'_, '_>,
+    id: TypeId,
+) -> Vec<TypeId> {
+    cg.hir.trait_impl_closure(id)
+}
+
+/// Whether any class or exception in the program declares `id` as its base.
+///
+/// A base's fields are flattened into each subclass, so it shares physical
+/// field offsets with them under distinct struct nodes — which disqualifies it
+/// from a path-aware TBAA node.
+pub(in crate::hir_codegen) fn has_subclass(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> bool {
+    cg.hir.types.iter().any(|(_, d)| {
+        matches!(
+            d,
+            HirTypeDef::Class { base: Some(b), .. } | HirTypeDef::Exception { base: Some(b), .. }
+                if *b == id
+        )
+    })
+}

@@ -343,11 +343,7 @@ pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
         }
         // A stdlib handle class value is already the i64 registry
         // handle.
-        (Some(BasicValueEnum::IntValue(v)), HirType::User(id))
-            if cg.hir.stdlib_handle_classes.contains(id) =>
-        {
-            Ok(v)
-        }
+        (Some(BasicValueEnum::IntValue(v)), HirType::User(id)) if cg.is_stdlib_handle(*id) => Ok(v),
         // Composite returns (Tuple / User-struct / Array) — box on
         // the heap, return the pointer widened to i64. The await
         // side unboxes + frees.

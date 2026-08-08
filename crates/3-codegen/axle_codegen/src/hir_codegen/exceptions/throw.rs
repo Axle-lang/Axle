@@ -4,12 +4,13 @@ use super::unwind::emit_unwind_terminator;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::cleanup::unwind_chain;
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
+use crate::hir_codegen::read;
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::expect_ptr;
 use axle_common::abi::{symbol, EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
-use axle_hir::{HirThrowStmt, HirType, HirTypeDef};
+use axle_hir::{HirThrowStmt, HirType};
 use inkwell::values::{BasicValueEnum, PointerValue};
 
 // The native-throw message load reads from the exception pointer's base
@@ -120,13 +121,10 @@ fn stdlib_exception_name<'ctx, 'hir>(
         | HirType::Nullable(inner) => return stdlib_exception_name(cg, inner),
         _ => return None,
     };
-    if !cg.hir.stdlib_exception_classes.contains(&id) {
+    if !read::class::is_stdlib_exception(cg, id) {
         return None;
     }
-    match cg.hir.types.get(id.0 as usize) {
-        Some((_, HirTypeDef::Exception { name, .. })) => Some(name.clone()),
-        _ => None,
-    }
+    read::class::exception_name(cg, id).map(str::to_owned)
 }
 
 /// Call `axle_native_throw(class_name, message)` and emit the matching

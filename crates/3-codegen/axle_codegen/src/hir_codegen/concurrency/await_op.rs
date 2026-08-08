@@ -285,7 +285,7 @@ pub(super) fn narrow_i64_to_hir_type<'ctx, 'hir>(
             .into()),
         // A stdlib handle class IS an i64 at the LLVM level (the
         // registry handle) — `Future<Socket>` resolves to it raw.
-        HirType::User(id) if cg.hir.stdlib_handle_classes.contains(id) => Ok(raw.into()),
+        HirType::User(id) if cg.is_stdlib_handle(*id) => Ok(raw.into()),
         // Composite results were boxed by the thunk via
         // `axle_spawn_args_alloc`. Mirror that: inttoptr to a struct
         // pointer, load the value, free the box. The user-visible

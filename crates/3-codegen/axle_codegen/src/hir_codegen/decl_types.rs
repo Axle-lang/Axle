@@ -13,7 +13,7 @@
 //!      to an opaque LLVM pointer, so the fixup is trivially
 //!      sound.
 
-use super::ProgramCodegen;
+use super::{read, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use axle_hir::{HirField, HirProgram, HirTypeDef, TypeId};
 use inkwell::types::{BasicType, BasicTypeEnum};
@@ -74,7 +74,7 @@ fn body_field_types<'ctx>(
                 // Polymorphic normal class: leading `__type_id` header at
                 // index 0, readable through any base/trait-typed receiver.
                 tys.insert(0, tag);
-            } else if cg.hir.class_is_throwable(id) {
+            } else if read::class::is_throwable(cg, id) {
                 // Throwable class: trailing tag, preserving `message@0` for
                 // the runtime `ExceptionPayload` ABI.
                 tys.push(tag);

@@ -8,7 +8,7 @@
 
 use super::class::FieldDesc;
 use super::tree::FieldTbaaPlan;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{read, ProgramCodegen};
 use axle_hir::AliasClass;
 use axle_hir::{HirTypeDef, TypeId};
 use inkwell::types::StructType;
@@ -95,13 +95,7 @@ fn physical_field_descs(
 /// [`physical_field_descs`]). A linear scan of the (small) type table;
 /// path-aware TBAA is a codegen-time cost, not a hot path.
 fn is_base_of_another(cg: &ProgramCodegen<'_, '_>, origin: TypeId) -> bool {
-    cg.hir.types.iter().any(|(_, d)| {
-        matches!(
-            d,
-            HirTypeDef::Class { base: Some(b), .. } | HirTypeDef::Exception { base: Some(b), .. }
-                if *b == origin
-        )
-    })
+    read::class::has_subclass(cg, origin)
 }
 
 /// Build the path-aware `!tbaa` plan for `origin.field_{logical_index}`,

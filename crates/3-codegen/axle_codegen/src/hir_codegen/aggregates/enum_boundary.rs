@@ -13,10 +13,10 @@
 //! wherever a bare tag crosses into a wrapper-typed position.
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
 use axle_codegen_kernel::expect_aggregate_struct;
-use axle_hir::{HirType, HirTypeDef, TypeId};
+use axle_hir::{HirType, TypeId};
 use inkwell::values::BasicValueEnum;
 
 /// Normalise an enum operand to its tag value. A variant literal is
@@ -72,7 +72,7 @@ pub(in crate::hir_codegen) fn wrap_enum_tag<'ctx>(
 /// `HirType::User(id) → HirTypeDef::Enum` lookup is not re-spelled at
 /// every ABI boundary (call arg / return slot / compare operand).
 pub(in crate::hir_codegen) fn is_user_enum(cg: &ProgramCodegen<'_, '_>, ty: &HirType) -> bool {
-    matches!(ty, HirType::User(id) if matches!(cg.hir.type_def(*id), HirTypeDef::Enum { .. }))
+    read::layout::is_user_enum(cg, ty)
 }
 
 /// Lift `v` into its `%T.<Enum>` wrapper struct *iff* `ty` is a user
@@ -90,7 +90,7 @@ pub(in crate::hir_codegen) fn coerce_enum_boundary<'ctx>(
     v: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if let HirType::User(id) = ty {
-        if matches!(cg.hir.type_def(*id), HirTypeDef::Enum { .. }) {
+        if is_user_enum(cg, ty) {
             return wrap_enum_tag(cg, *id, v);
         }
     }

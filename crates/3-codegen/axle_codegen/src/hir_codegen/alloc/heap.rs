@@ -26,6 +26,7 @@ use super::ProgramCodegen;
 use super::{arena_alloc, exceptions};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::args;
+use crate::hir_codegen::read;
 use crate::labels;
 use axle_codegen_kernel::expect_ptr;
 use axle_hir::{CtorDisposition, HirAllocation, HirExpr, HirNodeId, HirTypeDef, TypeId};
@@ -150,7 +151,7 @@ enum AllocKind {
 /// Phase split keeps each step short and independently testable:
 ///
 /// 1. [`allocate_storage`] — variant-specific, returns the raw `ptr`.
-/// 2. `emit_memset_zero` — gated by [`needs_zero_init`].
+/// 2. `emit_memset_zero` — gated by [`read::class::needs_zero_init`].
 /// 3. [`invoke_ctor`] + [`stamp_type_id`] — order matters: the
 ///    derived-class RTTI tag must overwrite whatever the base-class
 ///    ctor stamped, so we always write it AFTER the ctor returns.
@@ -167,7 +168,7 @@ fn lower_alloc<'ctx, 'hir>(
     // big-alloc path), so the allocation can no longer throw — which also
     // lets it fold in and inline as a native-IR leaf. A throwing *ctor* is
     // still polled after `invoke_ctor` below.
-    if needs_zero_init(cg, ty) {
+    if read::class::needs_zero_init(cg, ty) {
         cg.emit_memset_zero(ptr, st)?;
     }
     // When sema's `ctor_inline` pass spliced the constructor body in as
@@ -243,24 +244,6 @@ fn emit_shared_alloc<'ctx, 'hir>(
         "shared_alloc: runtime returns the payload pointer",
     )?;
     Ok(ptr)
-}
-
-// ─────────────────────────────────────────────────────────────────
-// Phase 2 — zero init
-// ─────────────────────────────────────────────────────────────────
-
-/// `true` iff the fresh allocation needs a pre-ctor `memset(self, 0)`.
-///
-/// The decision is made once by sema's `analysis::zero_init` pass and
-/// stamped on [`axle_hir::HirProgram::requires_zero_init`], keyed by
-/// the allocated `TypeId`. Codegen reads the map (CONV-001) rather than
-/// re-combining the `constructors` index with `ctor_inits_all`.
-///
-/// An absent key reads as `true` (memset required) — the conservative
-/// value the analysis also stamps for types with no ctor or a ctor that
-/// doesn't provably initialise every field.
-fn needs_zero_init(cg: &ProgramCodegen, ty: TypeId) -> bool {
-    cg.hir.requires_zero_init.get(&ty).copied().unwrap_or(true)
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -348,30 +331,20 @@ fn stdlib_handle_new<'ctx, 'hir>(
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    // Borrow rather than clone — the read uses below only need
-    // shared access to `name` and `methods`, and `cg.hir` is not
-    // mutated until `lower_args` / `build_call` (which take
-    // `&mut cg.mcg.builder`, a disjoint field).
-    let (class_name, methods): (&str, &[axle_hir::FunctionId]) = match cg.type_def(ty) {
-        Some(HirTypeDef::Class { name, methods, .. }) => (name.as_str(), methods),
+    // Borrow rather than clone — the read below only needs shared access to
+    // `name`, and `cg.hir` is not mutated until `lower_args` / `build_call`
+    // (which take `&mut cg.mcg.builder`, a disjoint field).
+    let class_name: &str = match cg.type_def(ty) {
+        Some(HirTypeDef::Class { name, .. }) => name.as_str(),
         _ => return Err(internal_err(msg::stdlib_handle_not_class(ty))),
     };
-    // `stdlib_class::register_synthetic_ctor` appends the ctor
-    // `FunctionId` last in the class's `methods` vec and names the
-    // LLVM function with the mangled `_new` suffix from
-    // `stdlib_naming::CTOR_METHOD_SUFFIX`. Look it up by suffix —
-    // more robust than hard-coding `methods.last()`.
-    let ctor_suffix = axle_common::abi::stdlib_naming::CTOR_METHOD_SUFFIX;
-    let new_fid = methods
-        .iter()
-        .copied()
-        .find(|&fid| {
-            cg.hir
-                .functions
-                .get(fid.0 as usize)
-                .map(|f| f.name.ends_with(ctor_suffix))
-                .unwrap_or(false)
-        })
+    // Which of the class's methods is its constructor is nominated by the pass
+    // that synthesised it, at the moment it pushed the id into `methods`. Two
+    // methods whose mangled symbols end alike are indistinguishable to a
+    // spelling test and resolve to whichever `methods` happens to list first —
+    // an order nothing fixes — so `new Foo(a, b)` would enter the wrong FFI
+    // shim with the right arity. Absence is a typed error, not a guess.
+    let new_fid = read::class::handle_ctor(cg, ty)
         .ok_or_else(|| internal_err(msg::stdlib_class_no_new_ctor(class_name)))?;
     let fn_val = cg.resolve_function(new_fid)?;
 

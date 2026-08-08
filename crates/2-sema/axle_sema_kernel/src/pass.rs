@@ -15,10 +15,27 @@
 //! profile, so a malformed schedule can never run. Passes execute in
 //! the order they are declared; the scheduler never re-sorts (order is
 //! authored, not inferred), keeping the intermediate unit byte-stable.
+//!
+//! Two schedulers live here, over one shared ordering algorithm
+//! ([`order::check_order`]):
+//!
+//! - [`Schedule`] — the phase-level driver above, for passes whose
+//!   results accumulate.
+//! - [`pipeline::Pipeline`] — the program-level driver, for passes that
+//!   **rewrite** the unit. It adds the two remaining edge kinds
+//!   (`provides`, `forbids`) and, above all, applies the invalidation a
+//!   pass declares through [`contract::ScheduledPass`], so a rewrite can
+//!   no longer leave the facts derived from the old shape standing.
+
+pub mod contract;
+pub mod order;
+pub mod pipeline;
+
+pub use contract::{Changed, FnPass, ScheduledPass};
+pub use order::{check_order, OrderError, OrderSpec};
+pub use pipeline::{ApplyInvalidation, PassRun, Pipeline, PipelineEntry, PipelineReport};
 
 use axle_common::{timed, Profiler};
-use std::collections::HashSet;
-use std::fmt;
 
 /// One scheduled pass over a unit `U`.
 ///
@@ -60,41 +77,6 @@ pub struct Schedule<U, S, C> {
     entries: Vec<PassEntry<U, S, C>>,
 }
 
-/// A schedule well-formedness violation rejected by
-/// [`Schedule::try_new`].
-#[derive(Debug, PartialEq, Eq)]
-pub enum OrderError {
-    /// `pass` declares a `requires` on `missing`, but `missing` does not
-    /// appear earlier in the schedule (absent, or declared later).
-    MissingRequire {
-        /// The pass whose `requires` is unmet.
-        pass: &'static str,
-        /// The required label that is absent (or declared later).
-        missing: &'static str,
-    },
-    /// Two entries share `label`. The label is the pass id, so a duplicate
-    /// makes any `requires` on it ambiguous — a later pass's dependency
-    /// could be "satisfied" by the wrong homonym. Rejected outright.
-    DuplicateLabel {
-        /// The label that appears more than once.
-        label: &'static str,
-    },
-}
-
-impl fmt::Display for OrderError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            OrderError::MissingRequire { pass, missing } => write!(
-                f,
-                "pass `{pass}` requires `{missing}`, which does not run earlier in the schedule"
-            ),
-            OrderError::DuplicateLabel { label } => {
-                write!(f, "pass label `{label}` is declared more than once")
-            }
-        }
-    }
-}
-
 impl<U, S, C> Schedule<U, S, C> {
     /// Build a schedule from its entries, in run order, verifying that
     /// every pass's `requires` labels appear strictly earlier and that no
@@ -107,22 +89,14 @@ impl<U, S, C> Schedule<U, S, C> {
     /// `requires` label is absent or declared later than the pass that
     /// needs it, [`OrderError::DuplicateLabel`] when a label repeats.
     pub fn try_new(entries: Vec<PassEntry<U, S, C>>) -> Result<Self, OrderError> {
-        let mut seen: HashSet<&'static str> = HashSet::with_capacity(entries.len());
-        for e in &entries {
-            for &req in e.requires {
-                if !seen.contains(req) {
-                    return Err(OrderError::MissingRequire {
-                        pass: e.label,
-                        missing: req,
-                    });
-                }
-            }
-            // The label is the pass id; a duplicate makes `requires`
-            // resolution ambiguous, so reject before recording it.
-            if !seen.insert(e.label) {
-                return Err(OrderError::DuplicateLabel { label: e.label });
-            }
-        }
+        // One ordering algorithm for both schedulers: a phase-level entry
+        // declares no sub-schedule contents and no negative precondition, so
+        // it projects onto a spec with only its positive edges.
+        check_order(
+            entries
+                .iter()
+                .map(|e| OrderSpec::requiring(e.label, e.requires)),
+        )?;
         Ok(Self { entries })
     }
 
@@ -365,17 +339,5 @@ mod tests {
         let names: Vec<&str> = prof.samples().iter().map(|s| s.name).collect();
         assert_eq!(names, vec!["a", "b"]);
         assert!(prof.samples().iter().all(|s| s.depth == 2));
-    }
-
-    #[test]
-    fn test_order_error_display_names_the_labels() {
-        let missing = OrderError::MissingRequire {
-            pass: "b",
-            missing: "a",
-        };
-        let dup = OrderError::DuplicateLabel { label: "a" };
-        assert!(missing.to_string().contains("`b`"));
-        assert!(missing.to_string().contains("`a`"));
-        assert!(dup.to_string().contains("`a`"));
     }
 }

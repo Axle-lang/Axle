@@ -25,11 +25,12 @@ use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, lower_free_arra
 use crate::hir_codegen::alloc::refcount::{emit_refcount_dec_with_drop, PointerNullability};
 use crate::hir_codegen::alloc::transitions::emit_weak_dec_slot;
 use crate::hir_codegen::ctx::resolve::ctx_hint;
+use crate::hir_codegen::read;
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_hir::{
-    ArrayElementCleanup, EnumPayloadDrop, HirType, HirTypeDef, LocalId, StringElemOwnership, TypeId,
+    ArrayElementCleanup, EnumPayloadDrop, HirType, LocalId, StringElemOwnership, TypeId,
 };
 use inkwell::types::BasicTypeEnum;
 use inkwell::AddressSpace;
@@ -213,7 +214,7 @@ fn collect_owning_variants<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     enum_ty: TypeId,
 ) -> Result<Vec<OwningVariant<'ctx, 'hir>>, CodegenError> {
-    let HirTypeDef::Enum { variants, .. } = cg.hir.type_def(enum_ty) else {
+    let Some(variants) = read::layout::enum_variants(cg, enum_ty) else {
         return Err(internal_err(msg::scoped_path_not_enum(enum_ty)));
     };
     let mut out = Vec::new();

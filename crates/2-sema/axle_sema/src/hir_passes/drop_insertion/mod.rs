@@ -209,7 +209,7 @@ impl axle_hir::visitor::HirVisit for ClosureReturnWalk {
 
 impl ClosureReturnWalk {
     fn note(&mut self, e: &HirExpr) {
-        if let axle_hir::HirExprKind::Closure(c) = &e.kind {
+        if let HirExprKind::Closure(c) = &e.kind {
             if matches!(c.env_tier, axle_hir::EnvTier::Heap) {
                 self.returned.push(closure_env_drop(c));
             }
@@ -372,25 +372,21 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         rewrite_function(f, &mut ids, errors, tables, &mut unwind_stamps);
     }
     program.restore_node_id_allocator(ids);
-    // The same snapshots on the call nodes they were keyed by. Only a `Call`
-    // carries the field; an allocation / `Await` site keeps its entry in the
-    // table alone (see `stamp_call_node_unwind_cleanups`).
-    stamp_call_node_unwind_cleanups(program, &unwind_stamps);
+    // The same snapshots on the nodes they were keyed by.
+    stamp_node_unwind_cleanups(program, &unwind_stamps);
     program.call_site_unwind_cleanups = unwind_stamps;
 }
 
-/// Copy each `Call`-keyed unwind-cleanup snapshot onto the call node itself.
+/// Copy each unwind-cleanup snapshot onto the raising node it was keyed by.
 ///
 /// The table is keyed by every throwing *site* — a call, a constructor
 /// allocation, an `Await` / `AwaitTimeout` ([`walker_ops::collect_throwing_site_ids`])
-/// — while the field lives only on [`axle_hir::HirCallExpr`]. The other site
-/// kinds therefore keep their entry in the table and nothing on the node; a
-/// reader of the node alone sees an empty cleanup list for them, which leaks the
-/// frame's owned locals on that unwind edge rather than double-freeing them.
-fn stamp_call_node_unwind_cleanups(
-    program: &mut HirProgram,
-    stamps: &HashMap<HirNodeId, Vec<HirStmt>>,
-) {
+/// — and each of those node shapes carries the list itself
+/// ([`crate::hir_shared::unwind_sites`]), so a reader consulting the node alone
+/// sees exactly what the table holds for it. A node the walk never reaches keeps
+/// the unstamped state, which replays nothing: a leak on the throwing path, never
+/// a second release of a binding the normal path already dropped.
+fn stamp_node_unwind_cleanups(program: &mut HirProgram, stamps: &HashMap<HirNodeId, Vec<HirStmt>>) {
     if stamps.is_empty() {
         return;
     }
@@ -406,9 +402,8 @@ struct UnwindStamper<'a> {
 
 impl axle_hir::visitor::HirVisitMut for UnwindStamper<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
-        let snapshot = self.stamps.get(&expr.id);
-        if let (Some(stmts), HirExprKind::Call(c)) = (snapshot, &mut expr.kind) {
-            c.effect.site_mut().unwind_cleanups = stmts.clone();
+        if let Some(stmts) = self.stamps.get(&expr.id) {
+            crate::hir_shared::unwind_sites::set_node_unwind_cleanups(expr, stmts);
         }
         axle_hir::visitor::walk_hir_expr_mut(self, expr);
     }
@@ -1686,11 +1681,11 @@ mod tests {
     /// it — that equality is what lets a reader consult the node alone. An
     /// unwind edge replaying a different list leaks the frame's owned locals.
     #[test]
-    fn test_stamp_call_node_unwind_cleanups_copies_the_table_entry() {
+    fn test_stamp_node_unwind_cleanups_copies_the_table_entry_onto_a_call() {
         let mut prog = program_with_two_throwing_sites();
         let mut stamps: HashMap<HirNodeId, Vec<HirStmt>> = HashMap::new();
         stamps.insert(HirNodeId::new(10), one_cleanup());
-        stamp_call_node_unwind_cleanups(&mut prog, &stamps);
+        stamp_node_unwind_cleanups(&mut prog, &stamps);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("the fixture's first statement is the call");
         };
@@ -1703,9 +1698,9 @@ mod tests {
     /// A call the table names nothing for keeps an empty list and allocates no
     /// site summary — the shape a frame with no live owned local produces.
     #[test]
-    fn test_stamp_call_node_unwind_cleanups_leaves_an_unnamed_call_empty() {
+    fn test_stamp_node_unwind_cleanups_leaves_an_unnamed_call_empty() {
         let mut prog = program_with_two_throwing_sites();
-        stamp_call_node_unwind_cleanups(&mut prog, &HashMap::new());
+        stamp_node_unwind_cleanups(&mut prog, &HashMap::new());
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("the fixture's first statement is the call");
         };
@@ -1719,24 +1714,44 @@ mod tests {
         );
     }
 
-    /// The carrier does not cover every key the table holds: a constructor
-    /// allocation is a throwing site the table keys, and `HirAllocation` has
-    /// no cleanup field. Pinned so the gap is a stated fact rather than a
-    /// silent one — a reader that dropped the table would replay no cleanup on
-    /// an allocation's unwind edge and leak the frame.
+    /// A constructor allocation is a throwing site the table keys, and it
+    /// carries the same list on the node. The equality with the table entry is
+    /// the guard that makes dropping the table safe: a node carrying a shorter
+    /// list would replay fewer cleanups on the post-ctor unwind edge and leak
+    /// the frame's owned locals.
     #[test]
-    fn test_stamp_call_node_unwind_cleanups_cannot_reach_an_allocation_site() {
+    fn test_stamp_node_unwind_cleanups_reaches_an_allocation_site() {
         let mut prog = program_with_two_throwing_sites();
         let mut stamps: HashMap<HirNodeId, Vec<HirStmt>> = HashMap::new();
         stamps.insert(HirNodeId::new(20), one_cleanup());
-        stamp_call_node_unwind_cleanups(&mut prog, &stamps);
+        stamp_node_unwind_cleanups(&mut prog, &stamps);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[1].kind else {
             unreachable!("the fixture's second statement is the allocation");
         };
-        assert!(
-            matches!(e.kind, HirExprKind::HeapAlloc(_)),
-            "the allocation node is unchanged — it has nowhere to carry the list"
+        let HirExprKind::HeapAlloc(a) = &e.kind else {
+            unreachable!("the fixture's second expression is a heap allocation");
+        };
+        assert_eq!(
+            a.unwind.cleanups().len(),
+            stamps[&HirNodeId::new(20)].len(),
+            "the allocation node must carry exactly the table's list"
         );
+    }
+
+    /// An allocation the table names nothing for stays unstamped, so its unwind
+    /// edge replays nothing — the conservative direction (a leak on the
+    /// throwing path, never a second release).
+    #[test]
+    fn test_stamp_node_unwind_cleanups_leaves_an_unnamed_allocation_unstamped() {
+        let mut prog = program_with_two_throwing_sites();
+        stamp_node_unwind_cleanups(&mut prog, &HashMap::new());
+        let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[1].kind else {
+            unreachable!("the fixture's second statement is the allocation");
+        };
+        let HirExprKind::HeapAlloc(a) = &e.kind else {
+            unreachable!("the fixture's second expression is a heap allocation");
+        };
+        assert!(a.unwind.is_empty());
     }
 
     /// A bare `new T()` local inside an `async fn` never got scope-exit

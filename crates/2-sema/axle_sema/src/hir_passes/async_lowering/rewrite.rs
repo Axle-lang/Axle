@@ -23,6 +23,7 @@ use axle_hir::{
 
 use crate::hir_passes::async_lowering::frame::FrameLayout;
 use crate::hir_passes::async_lowering::{synth, FRAME_PARAM};
+use crate::hir_shared::unwind_sites;
 use axle_hir::NodeBuilder;
 
 /// Rewrite `block` in place against `layout`. `ids` mints node ids
@@ -178,18 +179,17 @@ impl HirVisitMut for RefRewriter<'_> {
             // deliberately NOT revisited.
             return;
         }
-        // A call node's own unwind-cleanup snapshot holds the same cloned
+        // A raising node's own unwind-cleanup list holds the same cloned
         // scope-exit statements as this function's entries of
         // `HirProgram::call_site_unwind_cleanups`, and needs the same
         // redirection: a `Local` read left behind names storage the frame
-        // rewrite dissolved. Reached only through this function's body, so it
-        // is scoped to this frame by construction — unlike the side table,
-        // which [`rewrite_unwind_cleanups`] must filter by node id.
-        if let HirExprKind::Call(c) = &mut expr.kind {
-            if let Some(site) = c.effect.site.as_mut() {
-                for stmt in &mut site.unwind_cleanups {
-                    self.rewrite_stmt(stmt);
-                }
+        // rewrite dissolved, so the edge would tear down whatever now occupies
+        // that slot. Reached only through this function's body, so it is scoped
+        // to this frame by construction — unlike the side table, which
+        // [`rewrite_unwind_cleanups`] must filter by node id.
+        if let Some(cleanups) = unwind_sites::node_unwind_cleanups_mut(expr) {
+            for stmt in cleanups.iter_mut() {
+                self.rewrite_stmt(stmt);
             }
         }
         walk_hir_expr_mut(self, expr);
