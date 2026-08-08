@@ -1763,6 +1763,42 @@ pending): `regex`, `concurrent/*`, `net` resolution, RNG global state,
 
 *Gains de débit ; sains par omission aujourd'hui (aucune régression de correction).*
 
+#### 6.0 Métadonnées LLVM — les leviers bloqués côté moteur
+
+Trois faits que `axle_sema` prouve déjà n'ont **aucun véhicule LLVM
+atteignable depuis `axle_codegen`**. Chacun est bloqué sur une primitive
+absente, pas sur une preuve absente.
+
+- **`range(iN lo, iN hi)` en attribut de paramètre de site d'appel
+  (LLVM 19+).** C'est le seul véhicule *sain* pour un intervalle
+  flow-sensible : il est porté par l'appel, pas par la définition de la
+  valeur, donc il ne survit pas à un hoisting comme le ferait un `!range`
+  sur un load. Le fait existe (`CallEffect::arg_range`, aujourd'hui
+  annoncé par deux `icmp` + deux `@llvm.assume` dans `expr::args`) ;
+  l'attribut le rendrait gratuit. **Bloqué** : c'est un attribut
+  ConstantRange (`LLVMCreateConstantRangeAttribute`) — inkwell n'expose
+  que `create_enum_attribute` / `create_type_attribute` /
+  `create_string_attribute`, et `AttrKind` n'a pas de variante `range`.
+  Débloquer demande un ajout au kernel **et** un accès llvm-sys.
+- **`align(n)` en position retour.** Le fait est le même que celui déjà
+  projeté sur les paramètres (`AbiLayout::abi_alignment` du pointee).
+  **Bloqué** : le kernel expose `apply_param_align` /
+  `apply_call_param_align` mais pas `apply_return_align`, et
+  `ReturnAttrPlan` ne porte pas de champ d'alignement.
+- **`!range` sur un tag d'énumération** (le levier table-de-saut que le
+  doc-comment de `range_md` promet). **Bloqué par la représentation, pas
+  par un fait** : un enum se charge comme le struct `{ iN }` complet et
+  le tag en sort par `extractvalue` — or LLVM n'accepte `!range` que sur
+  un `load` / `call` / `invoke`. Il faudrait charger le tag par un
+  `struct_gep` + `load` dédié pour que la métadonnée ait un porteur.
+
+Ce qui reste **volontairement non émis**, et pourquoi : `!alias.scope` /
+`!noalias` scopés et `!llvm.loop.parallel_accesses` (aucune passe sema de
+disjonction ni d'analyse de dépendance portée par la boucle — une
+assertion fausse y est le pire miscompile du catalogue) ; `hot` (aucun
+écrivain, pas de jumeau de `cold_fn`) ; `!callees` (exige un ensemble de
+callees *prouvé complet*, sinon dévirtualisation vers le mauvais callee).
+
 #### 6.1 Tier arène — élargir la promotion du graphe possédé (Phase 3)
 
 Le cas dominant (conteneur qui possède ses enfants) est promu par inlining

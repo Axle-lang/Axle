@@ -11,8 +11,27 @@
 //! `!range !{i8 0, i8 2}`) and the enum-tag extension
 //! (`attach_tag_range`) on the RTTI tag load in `expr/rtti.rs`
 //! constrain descendants of the loaded `i32` to `[0, n_types)`.
-//! Bounds-driven integer ranges ride on the same `attach_int_range`
-//! builder once `bounds::infer` data reaches load sites.
+//!
+//! # Why only representation-invariant ranges live here
+//!
+//! Every range stamped through this module is a property of how the
+//! language *stores* a value: a `Bool` byte holds `0` or `1`, a `Char`
+//! word holds a Unicode scalar, an RTTI tag indexes the type table.
+//! Such a bound holds on every execution of the load, which is what
+//! `!range` asserts — LLVM is free to move a speculatable load, and the
+//! metadata travels with it.
+//!
+//! The intervals `axle_sema`'s range analysis proves
+//! ([`axle_hir::ProvenRange`], reachable at a call argument and a
+//! `Div`/`Mod` operand) are a different kind of fact: they are the
+//! converged state of a *forward, flow-sensitive* abstract
+//! interpretation, so they describe the value at one program point, on
+//! the paths that reach it. Hoisting a load above the branch that
+//! established such a bound turns a true interval into a false one, and
+//! a false `!range` yields poison that folds every dependent path to
+//! `unreachable`. Those proofs are therefore announced at the site that
+//! owns them — `@llvm.assume` in `expr::args`, which is
+//! control-dependent by construction — and never stamped here.
 
 use crate::error::CodegenError;
 use axle_codegen_kernel::{kind_id, md_node, set_metadata};
@@ -34,10 +53,12 @@ const BOOL_RANGE_HI_EXCLUSIVE: u64 = 2;
 const CHAR_RANGE_HI_EXCLUSIVE: u64 = 0x0011_0000;
 
 /// Build the `!{ i<N> lo, i<N> hi }` range node and stamp it on
-/// `inst`. Both `lo` and `hi_exclusive` must fit in the integer width
-/// used by the load; an endpoint that doesn't is dropped to a no-op
-/// (see the width guard below) rather than silently truncated by
-/// `const_int` into a degenerate / poison range.
+/// `inst`.
+///
+/// The single owner of `!range` well-formedness: a pair this function
+/// cannot express as a non-empty forward interval in `bit_width` bits is
+/// dropped to a no-op rather than transcribed. Callers therefore hand
+/// over the bound they proved and need no guard of their own.
 ///
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
@@ -56,17 +77,38 @@ pub(in crate::hir_codegen) fn attach_int_range<'ctx>(
     let Some(nz_bits) = std::num::NonZeroU32::new(bit_width) else {
         return Ok(());
     };
-    // Defensive: `const_int` silently truncates an out-of-width value,
-    // which can fold a `!range` into an empty/poison interval that LLVM
-    // reads as "unreachable" — a miscompile. The same guard
-    // `attach_tag_range` applies to its exclusive endpoint: for a
-    // sub-64-bit width, both endpoints must fit in `2^bit_width`.
-    // 64-bit (and wider) can express any `u64`, so it is exempt.
+    // `const_int` silently truncates an out-of-width value, and a
+    // truncated endpoint states an interval nobody proved. For a
+    // sub-64-bit width both endpoints must be *strictly* below
+    // `2^bit_width`.
+    //
+    // The exclusive endpoint at exactly `2^bit_width` is the full-range
+    // case and is the reason the bound is strict. It truncates to `0`,
+    // and `!{iN lo, iN 0}` is read by LLVM as the wrapping interval
+    // `[lo, MAX] ∪ [MIN, 0)` — correct for `lo > 0`, but for `lo == 0`
+    // it degenerates to `!{iN 0, iN 0}`, the one form LangRef forbids
+    // outright (it requires the two endpoints to differ) and the
+    // verifier rejects. A full range constrains nothing, so refusing
+    // the whole case costs no information and removes the endpoint
+    // arithmetic that separates the sound half from the invalid one.
+    //
+    // 64-bit (and wider) can express any `u64` endpoint, so the width
+    // test does not apply there.
     if bit_width < 64 {
         let representable = 1u64 << bit_width;
-        if lo >= representable || hi_exclusive > representable {
+        if lo >= representable || hi_exclusive >= representable {
             return Ok(());
         }
+    }
+    // `[lo, hi)` must name a non-empty forward interval. `lo == hi` is
+    // the empty set: LLVM reads the loaded value as poison and folds
+    // every path that depends on it to `unreachable` — a miscompile
+    // from a claim that was only meant to be a hint. `lo > hi` is
+    // LLVM's wrapping form, well-formed but not what any caller here
+    // means to state, so an accidentally inverted pair is dropped
+    // rather than emitted as a range nobody proved.
+    if lo >= hi_exclusive {
+        return Ok(());
     }
     let Ok(int_ty) = context.custom_width_int_type(nz_bits) else {
         return Ok(());
@@ -149,20 +191,13 @@ fn attach_fixed_range<'ctx>(
 /// produced `value`. Used on enum-tag and RTTI-tag loads where
 /// the language guarantees the tag stays inside `[0, n_variants)`.
 /// No-op when `value` is not the result of a Load instruction
-/// (constants, already-narrowed values, …) or when
-/// `n_variants == 0` (vacuous range — LLVM treats it as
-/// "unreachable" which we don't want to claim from codegen).
+/// (constants, already-narrowed values, …).
 ///
-/// The exclusive upper bound `n_variants` must itself be
-/// representable in the load's integer width: when `n_variants`
-/// equals the count of representable values (e.g. an `i8` tag with
-/// 256 variants), the endpoint `256` wraps to `0` in the `i8`
-/// constant, yielding the degenerate range `!{i8 0, i8 0}`. LLVM
-/// reads that empty range as "value is poison", folding the
-/// downstream `match` to `unreachable` — a silent miscompile. The
-/// range is therefore skipped entirely when the endpoint is not
-/// representable; the type already constrains the tag and the
-/// missing hint only forgoes a redundant-check elimination.
+/// A tag count this width cannot express — an `i8` tag with 256
+/// variants, or the vacuous `n_variants == 0` — is dropped by
+/// [`attach_int_range`], which owns that judgement for every caller.
+/// The type already constrains the tag, so the missing hint only
+/// forgoes a redundant-check elimination.
 ///
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
@@ -171,9 +206,6 @@ pub(in crate::hir_codegen) fn attach_tag_range<'ctx>(
     value: BasicValueEnum<'ctx>,
     n_variants: u64,
 ) -> Result<(), CodegenError> {
-    if n_variants == 0 {
-        return Ok(());
-    }
     let BasicValueEnum::IntValue(iv) = value else {
         return Ok(());
     };
@@ -183,18 +215,6 @@ pub(in crate::hir_codegen) fn attach_tag_range<'ctx>(
     };
     if inst.get_opcode() != inkwell::values::InstructionOpcode::Load {
         return Ok(());
-    }
-    // Number of values representable in `bit_width` (`2^bit_width`).
-    // The exclusive endpoint `n_variants` must be < this count to be
-    // expressible as an `iN` constant; at or above it the endpoint
-    // wraps and the range degenerates (see the doc comment). A width
-    // of 64+ can express any `u64` endpoint, so the guard only bites
-    // on the narrow tags codegen actually emits (i8/i16/i32).
-    if bit_width < 64 {
-        let representable = 1u64 << bit_width;
-        if n_variants >= representable {
-            return Ok(());
-        }
     }
     attach_int_range(context, inst, bit_width, 0, n_variants)
 }
@@ -246,7 +266,8 @@ mod tag_range_tests {
     }
 
     /// A representable endpoint (i8 tag, 200 variants) still gets the
-    /// `!range` hint — the guard must not over-suppress.
+    /// `!range` hint — the guard must not over-suppress — and the node
+    /// carries the endpoints asked for, not merely *some* range.
     #[test]
     fn tag_range_attached_when_endpoint_representable_i8_200() {
         let context = Context::create();
@@ -255,6 +276,120 @@ mod tag_range_tests {
             ir.contains("!range"),
             "!range must attach for a representable endpoint; got:\n{}",
             ir
+        );
+        // 200 does not fit an `i8` signed, and LLVM's constant printer
+        // has a free choice of spelling for the endpoint; accept either
+        // so the assertion pins the *value*, not the formatter.
+        assert!(
+            ir.contains("i8 0, i8 -56") || ir.contains("i8 0, i8 200"),
+            "the tag range node must be [0, 200) on i8; got:\n{ir}"
+        );
+    }
+
+    /// A tag with no variants names the empty set. Stamping `[0, 0)`
+    /// marks the loaded tag poison and folds the match to `unreachable`;
+    /// the shared well-formedness guard must drop it.
+    #[test]
+    fn test_attach_tag_range_zero_variants_is_noop() {
+        let context = Context::create();
+        let ir = load_int_and_ir(&context, 32, 0);
+        assert!(
+            !ir.contains("!range"),
+            "a zero-variant tag must attach no range; got:\n{ir}"
+        );
+    }
+
+    /// Emit an `iN` load, call [`attach_int_range`] directly with
+    /// `(lo, hi_exclusive)`, and return the module IR. Exercises the
+    /// well-formedness guard on its own frontier rather than only
+    /// through a caller that pre-filters its endpoints.
+    fn int_range_ir(context: &Context, bit_width: u32, lo: u64, hi_exclusive: u64) -> String {
+        let module = context.create_module("int_range_guard_test");
+        let builder = context.create_builder();
+        let int_ty = context
+            .custom_width_int_type(std::num::NonZeroU32::new(bit_width).expect("non-zero width"))
+            .expect("valid integer width");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let fn_ty = int_ty.fn_type(&[ptr_ty.into()], false);
+        let f = module.add_function("load_v", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+        let ptr = f.get_nth_param(0).expect("param 0").into_pointer_value();
+        let loaded = builder.build_load(int_ty, ptr, "v").expect("load");
+        let inst = loaded
+            .into_int_value()
+            .as_instruction()
+            .expect("a load lowers to an instruction");
+        attach_int_range(context, inst, bit_width, lo, hi_exclusive).expect("attach must succeed");
+        builder.build_return(Some(&loaded)).expect("ret");
+        // A malformed `!range` is exactly what the verifier catches, so a
+        // guard that lets one through must fail here and not only on the
+        // substring assertions.
+        module.verify().expect("the module must stay verifiable");
+        module.print_to_string().to_string()
+    }
+
+    /// The full-range case: `hi_exclusive == 2^bit_width` with `lo == 0`
+    /// truncates to `!{i8 0, i8 0}`, the empty set LangRef forbids. It
+    /// constrains nothing anyway, so it is dropped.
+    #[test]
+    fn test_attach_int_range_hi_equals_representable_is_noop() {
+        let context = Context::create();
+        let ir = int_range_ir(&context, 8, 0, 256);
+        assert!(
+            !ir.contains("!range"),
+            "a full-width range must attach nothing; got:\n{ir}"
+        );
+    }
+
+    /// The same endpoint with a non-zero `lo` truncates to the *wrapping*
+    /// form `!{i8 5, i8 0}`, which LLVM accepts. It is still dropped: the
+    /// bound it would state is the one the type already gives, and
+    /// keeping the guard uniform is what makes the `lo == 0` case
+    /// impossible to reach by accident.
+    #[test]
+    fn test_attach_int_range_hi_equals_representable_nonzero_lo_is_noop() {
+        let context = Context::create();
+        let ir = int_range_ir(&context, 8, 5, 256);
+        assert!(
+            !ir.contains("!range"),
+            "the full-width case is dropped whatever `lo` is; got:\n{ir}"
+        );
+    }
+
+    /// An empty interval (`lo == hi`) marks the loaded value poison. It
+    /// must never reach the IR, at any width — including the 64-bit one
+    /// the representability test exempts.
+    #[test]
+    fn test_attach_int_range_lo_equal_hi_is_noop() {
+        let context = Context::create();
+        assert!(!int_range_ir(&context, 32, 5, 5).contains("!range"));
+        assert!(!int_range_ir(&context, 64, 0, 0).contains("!range"));
+    }
+
+    /// An inverted pair (`lo > hi`) is LLVM's wrapping form — well-formed
+    /// but not what any caller here means — so it is dropped rather than
+    /// transcribed into a claim nobody proved.
+    #[test]
+    fn test_attach_int_range_inverted_endpoints_is_noop() {
+        let context = Context::create();
+        let ir = int_range_ir(&context, 32, 100, 4);
+        assert!(
+            !ir.contains("!range"),
+            "an inverted pair must attach nothing; got:\n{ir}"
+        );
+    }
+
+    /// The guard must not over-suppress: a well-formed, strictly-inside
+    /// pair still lands, endpoints and all.
+    #[test]
+    fn test_attach_int_range_well_formed_pair_is_attached_with_its_endpoints() {
+        let context = Context::create();
+        let ir = int_range_ir(&context, 32, 0, 255);
+        assert!(ir.contains("!range"), "expected a range; got:\n{ir}");
+        assert!(
+            ir.contains("i32 0, i32 255"),
+            "the node must carry the endpoints asked for; got:\n{ir}"
         );
     }
 

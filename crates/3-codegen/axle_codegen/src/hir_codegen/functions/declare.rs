@@ -108,6 +108,10 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
             *f.returns_fresh_alloc,
             f.may_throw,
         );
+        // `dereferenceable(size_of(pointee))` on the result slot — the
+        // return-position mirror of `dereferenceable::apply` above, off
+        // the same class layout and the same live-pointee filter.
+        return_attrs::apply_dereferenceable(cg, llvm_fn, &effective_return, f);
     }
     apply_nounwind_if_pure(cg, llvm_fn, f);
     apply_purity_attrs(cg, llvm_fn, f);

@@ -1,0 +1,65 @@
+// EXPECTED_EXIT: 0
+// A `char` is stored in an `i32` word, and every load of one carries
+// `!range !{i32 0, i32 1114112}` — the tightest single interval the
+// language's scalar-value invariant allows. The bound is a property of
+// the storage, not of the site that read it, so a `char` field load, a
+// `char` array element and a `char` read through a call must all state
+// the same one.
+//
+// `Char::max()` (U+10FFFF, 1114111) is the value that makes a wrong
+// bound observable at run time rather than only in the IR text: it is
+// the last codepoint inside the interval. A range narrowed by even one
+// — `[0, 1114111)` — makes this load poison, and LLVM folds every
+// comparison that depends on it, so the exit code moves off 0. A range
+// widened past the storage width would instead be dropped by the
+// well-formedness guard, and the program would still be correct: the
+// hint is what is at stake, never the value.
+//
+// The field is read through a call taking the object by pointer, so the
+// two `g.code` reads are real loads codegen cannot store-forward.
+//
+// exit codes:
+//  1 — the field did not round-trip the top scalar value
+//  2 — the field's codepoint changed on the way back
+//  3 — a repeated field read through a call disagreed with itself
+//  4 — an ASCII char field lost its value
+//  5 — two distinct chars compared equal
+
+class Glyph {
+    code : char;
+    label : i32;
+
+    constructor(code : char, label : i32) {
+        self.code = code;
+        self.label = label;
+    }
+}
+
+// Two loads of the same `char` field, so LLVM has both a CSE and a
+// hoisting opportunity across the call boundary.
+fn twice(g : Glyph) : i32 {
+    return Char::toI32(g.code) + Char::toI32(g.code);
+}
+
+fn main() : i32 {
+    let top : char = Char::max();
+    let g = new Glyph(top, 7);
+
+    if (g.code != top) { return 1; }
+    if (Char::toI32(g.code) != 1114111) { return 2; }
+
+    let sum : i32 = 0;
+    let i : i32 = 0;
+    while (i < 4) {
+        sum = sum + twice(g);
+        i = i + 1;
+    }
+    // 4 * (1114111 + 1114111) = 8912888
+    if (sum != 8912888) { return 3; }
+
+    let low = new Glyph('A', 1);
+    if (Char::toI32(low.code) != 65) { return 4; }
+    if (low.code == g.code) { return 5; }
+
+    return 0;
+}

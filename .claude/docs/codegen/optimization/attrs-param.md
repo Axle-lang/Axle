@@ -95,17 +95,33 @@ wrong `readonly` would let `-O2` delete a store, a wrong `writeonly` drop a
 load, a wrong `nocapture` reuse a live allocation; the soundness lives
 wholly in this sema proof.
 
-## Return-position attributes (`nonnull` / `noundef` / `noalias`)
+## Return-position attributes (`nonnull` / `noundef` / `noalias` / `dereferenceable`)
 
-`hir_codegen/optimization/attrs/return_attrs.rs::apply` stamps the result
-slot, the mirror of the parameter attributes above. It reads three sema
-facts and never inspects HIR shape:
+`hir_codegen/optimization/attrs/return_attrs.rs` stamps the result slot,
+the mirror of the parameter attributes above. It reads sema facts and
+never inspects HIR shape:
 
 | Attribute | When | Source |
 |---|---|---|
 | `nonnull` | `is_nonnull_pointer(effective_return_type)` **and** `!may_throw` — the return is one of the five non-null pointer wrappers, on a function that cannot throw | `HirType::is_nonnull_pointer` (same SSOT as the param `nonnull`) + `hir_analyses::may_throw` |
 | `noundef` | same predicate, same `!may_throw` gate | as above |
 | `noalias` | `HirFunction.returns_fresh_alloc` — every return path (and the body tail) provably yields a freshly-minted `new T()` owned object | sema `hir_passes::drop_insertion` (from the `returns_fresh` proof) |
+| `dereferenceable(N)` | `apply_dereferenceable` — the return is `own` / `shared` / `borrow` / `arenaref` of a resolvable user class, on a function that cannot throw | `HirType::peel_class_id` + `AbiLayout::abi_size` (kernel layout oracle) |
+
+`dereferenceable` on the return is the result-slot half of the same
+projection the parameter slots make, resting on the same filter:
+`weak<T>` is excluded in both positions because its payload may already
+have been freed, so its bytes are not guaranteed readable. The byte
+count comes from the layout oracle and is never estimated — an
+over-stated `N` is UB on the caller's first speculative load past the
+object. What it buys is at the *caller*: a factory's result becomes a
+pointer LLVM may speculate loads through, so a field read after a `new`
+can be hoisted out of the branch or loop that guards it.
+
+The `align` counterpart is **not** stamped on the return slot:
+`axle_codegen_kernel` exposes `apply_param_align` /
+`apply_call_param_align` but no `apply_return_align`, and
+`ReturnAttrPlan` carries no alignment field.
 
 `noalias` on the return is the malloc-style contract: the returned
 pointer is based on no pre-existing pointer and is not otherwise reachable
