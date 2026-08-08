@@ -28,6 +28,24 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     `SourceId::ANONYMOUS` so LSP cross-source filters drop them
     cleanly. See [`../../lsp/identifier-spans.md`](../../lsp/identifier-spans.md).
 
+12. **A read-modify-write on an indexed place is one HIR node.** `a[e] op= v`
+    and the long-hand `a[e] = a[e] OP v` both reach codegen as
+    `HirExprKind::Compound { op, target: Index { .. }, value }`, so the place
+    is resolved once — one evaluation of `e`, one bounds guard, one address,
+    then load / apply / store. `hir_builder::expr::assignment::rmw` performs
+    the long-hand rebuild, after the target and value are lowered and gated,
+    so it changes no diagnostic. It fires only when the rebuild is
+    observationally identical: the place's sub-expressions must sit inside a
+    re-evaluation-free grammar (bindings, literals, field / index / length
+    reads, casts, eager operators — never a call, store, allocation or
+    short-circuit), the element type must be numeric (no retain / release to
+    gain or lose), the place must be the binary's **left** operand, and the
+    operator must be one whose compound lowering is bit-identical to the
+    stand-alone one (`+ - *` and the bitwise family; `/` and `%` are excluded
+    because the compound path pins `ScalarSignedness::Signed` and always
+    emits the divisor guard). A side-effecting index (`a[f()] = a[f()] + 1`)
+    keeps both evaluations — that is the plain assignment's semantics.
+
 ## What codegen can take for granted
 
 - No need to re-typecheck. All types are correct.

@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// IR-shape subject for the read-modify-write fold
+// (`axle_sema::hir_builder::expr::assignment::rmw`).
+//
+// `count[seq[i]] = count[seq[i]] + 1` names the same indexed place twice.
+// Sema rebuilds it into the `Compound` node `count[seq[i]] += 1` produces, so
+// the index `seq[i]`, its bounds guard and the address of `count[seq[i]]` are
+// each computed once. `seq[i]` is not statically in range for `count`, so the
+// guard cannot be elided — exactly one `axle_panic_oob` trap must survive, and
+// it must survive: the fold removes the *duplicate* guard, never the guard.
+//
+// Kept to one accumulation loop so the trap count is an absolute signal; the
+// assertion lives in
+// `crates/6-tools/axle_cli/tests/integration/rmw_single_eval_ir.rs`.
+fn main() : i32 {
+    let seq : i32[4] = i32[4];
+    seq[0] = 3;
+    seq[1] = 1;
+    seq[2] = 3;
+    seq[3] = 0;
+
+    let count : i32[4] = i32[4];
+    for (i of 0..4) {
+        count[seq[i]] = count[seq[i]] + 1;
+    }
+
+    if (count[0] != 1) { return 1; }
+    if (count[1] != 1) { return 2; }
+    if (count[2] != 0) { return 3; }
+    if (count[3] != 2) { return 4; }
+    return 0;
+}

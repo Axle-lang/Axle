@@ -5,6 +5,10 @@
 //! Such loads are likely to miss cache; bumping the unroll factor
 //! lets multiple outstanding loads hide DRAM latency.
 //!
+//! A read-modify-write target (`arr[v] += 1`, `arr[v]++`) counts as such a
+//! read: the slot is loaded before it is stored. A plain store target
+//! (`arr[v] = x`) does not — nothing is loaded through it.
+//!
 //! The expression walk is **deliberately conservative**: it descends
 //! the common arithmetic / call / collection shapes but treats every
 //! other `HirExprKind` as carrying no indexed read of interest
@@ -45,12 +49,12 @@ fn collect_stmt(s: &HirStmt, indexed: &mut HashSet<u32>) {
                 return;
             }
             if let HirExprKind::Compound(c) = &e.kind {
-                collect_lvalue_write(&c.target, indexed);
+                collect_lvalue_rmw(&c.target, indexed);
                 collect_expr(&c.value, indexed);
                 return;
             }
             if let HirExprKind::IncDec(d) = &e.kind {
-                collect_lvalue_write(&d.target, indexed);
+                collect_lvalue_rmw(&d.target, indexed);
                 return;
             }
             collect_expr(e, indexed);
@@ -113,6 +117,9 @@ fn collect_stmt(s: &HirStmt, indexed: &mut HashSet<u32>) {
     }
 }
 
+/// The target of a plain store (`a[v] = x`). The slot is written, never
+/// read, so the target's own index contributes no load; only an indexed
+/// read *buried inside* the receiver / index (`a[helper[j]] = x`) does.
 fn collect_lvalue_write(lv: &HirLValue, indexed: &mut HashSet<u32>) {
     match lv {
         HirLValue::Index { receiver, idx, .. } => {
@@ -124,6 +131,21 @@ fn collect_lvalue_write(lv: &HirLValue, indexed: &mut HashSet<u32>) {
         // A bare `Local` / `Param` write target carries no indexed read.
         HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
     }
+}
+
+/// The target of a read-modify-write (`a[v] += x`, `a[v]++`, and the
+/// `a[v] = a[v] OP x` long-hand sema rebuilds into the same node). Unlike a
+/// plain store the slot is *loaded* before it is written, so an indexed
+/// target is exactly the cache-missing load this detector exists to find —
+/// its index local is stamped just as `collect_expr`'s own `Index` arm
+/// stamps a stand-alone read's.
+fn collect_lvalue_rmw(lv: &HirLValue, indexed: &mut HashSet<u32>) {
+    if let HirLValue::Index { idx, .. } = lv {
+        if let HirExprKind::Local(LocalId(id)) = &idx.kind {
+            indexed.insert(*id);
+        }
+    }
+    collect_lvalue_write(lv, indexed);
 }
 
 fn collect_expr(e: &HirExpr, indexed: &mut HashSet<u32>) {
@@ -141,10 +163,10 @@ fn collect_expr(e: &HirExpr, indexed: &mut HashSet<u32>) {
             collect_expr(&a.value, indexed);
         }
         HirExprKind::Compound(c) => {
-            collect_lvalue_write(&c.target, indexed);
+            collect_lvalue_rmw(&c.target, indexed);
             collect_expr(&c.value, indexed);
         }
-        HirExprKind::IncDec(d) => collect_lvalue_write(&d.target, indexed),
+        HirExprKind::IncDec(d) => collect_lvalue_rmw(&d.target, indexed),
         // Every other shape descends through `walk_expr_children`, whose
         // own `_ => {}` arm bounds the conservative under-detection
         // documented on this module.
@@ -495,6 +517,47 @@ mod tests {
         );
         let body = HirBlock::new(vec![throw], Span::dummy());
         assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
+
+    /// `arr[v] += 1;` — a compound assignment loads the slot before it
+    /// stores it, so an indexed RMW *target* is a read the detector must
+    /// see, even though the same shape as a plain store target is not
+    /// (see [`test_has_non_affine_indexed_read_write_target_alone_is_undetected`]).
+    /// This is the shape sema rebuilds `arr[v] = arr[v] + 1` into, so
+    /// without it the long-hand spelling silently loses its unroll boost.
+    #[test]
+    fn test_has_non_affine_indexed_read_compound_target_is_detected() {
+        let compound = expr(HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
+            target: HirLValue::Index {
+                receiver: Box::new(local(2)),
+                idx: Box::new(local(1)),
+                idx_signedness: IndexSignedness::Signed,
+                check: BoundsCheckPolicy::Checked,
+                len_source: axle_hir::HirLenSource::Unknown,
+            },
+            value: Box::new(expr(HirExprKind::IntLiteral(1))),
+        }));
+        let body = body_of(compound);
+        assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
+
+    /// `arr[i]++` on the induction local is affine — the RMW target is a
+    /// read, but a *sequential* one, so it earns no boost.
+    #[test]
+    fn test_has_non_affine_indexed_read_incdec_target_on_induction_is_false() {
+        let inc = expr(HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+            target: HirLValue::Index {
+                receiver: Box::new(local(2)),
+                idx: Box::new(local(0)),
+                idx_signedness: IndexSignedness::Signed,
+                check: BoundsCheckPolicy::Checked,
+                len_source: axle_hir::HirLenSource::Unknown,
+            },
+            op: axle_hir::IncDecOp::PostInc,
+        }));
+        let body = body_of(inc);
+        assert!(!has_non_affine_indexed_read(&body, LocalId::new(0)));
     }
 
     /// `arr2[v] += arr[w];` — the *value* side of a compound assignment

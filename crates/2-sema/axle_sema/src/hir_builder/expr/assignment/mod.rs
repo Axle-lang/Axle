@@ -10,6 +10,14 @@
 //! `Assign(target, target OP value)` — RMW would defeat the
 //! short-circuit — and is therefore gated to side-effect-free targets
 //! (see [`logical_compound`]). The AST value expression is walked once.
+//!
+//! A plain `=` whose value re-spells its own indexed target
+//! (`a[e] = a[e] OP v`) is that same read-modify-write written out
+//! long-hand; [`assign`] hands it to [`rmw::fold`], which rebuilds it as
+//! the very same [`HirCompoundExpr`] so codegen evaluates `e`, its bounds
+//! guard and its address once. The conditions that make the rebuild
+//! invisible — and the shapes it must decline, starting with a
+//! side-effecting index — are stated in that module.
 
 use super::convert_expression;
 use super::logic_binary;
@@ -17,8 +25,6 @@ use super::lvalue;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::null_scope::NullKey;
-use crate::hir_builder::type_scope::TypeKey;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
@@ -28,9 +34,12 @@ use axle_hir::{
 };
 
 mod classify;
+mod narrowing;
+mod rmw;
 use classify::{
     classify_arith, classify_bit, classify_logical, is_integer_or_deferred, LogicalCompound,
 };
+use narrowing::{invalidate_narrowing, invalidate_null_narrowing, invalidate_type_narrowing};
 
 pub(crate) fn assign(
     ctx: &mut LowerCtx,
@@ -57,9 +66,27 @@ pub(crate) fn assign(
     // stack-promoted, thus also dangling) buffer, corrupting the heap.
     // Route the constructor through the headered heap path so its layout
     // matches `malloc<T>(n)`.
-    let rhs = lower_rhs_for_slot(ctx, value, &lv_ty);
+    let mut rhs = lower_rhs_for_slot(ctx, value, &lv_ty);
     check_assignable(ctx, &rhs.ty, &lv_ty, span);
     invalidate_narrowing(ctx, &lv, Some(&rhs));
+    // `a[e] = a[e] OP v` is a read-modify-write the source spells with the
+    // place written out twice. Rebuilding it as the `Compound` variant —
+    // the same node `a[e] OP= v` produces — is what makes codegen evaluate
+    // `e` once, guard once and address once. Every gate above has already
+    // run on the unfolded shape, so the rebuild changes no diagnostic; the
+    // conditions under which it is observationally identical are the
+    // subject of `rmw`.
+    if let Some(op) = rmw::fold(&lv, &lv_ty, &mut rhs) {
+        return ctx.make_expr(
+            span,
+            lv_ty,
+            HirExprKind::Compound(HirCompoundExpr {
+                op,
+                target: lv,
+                value: Box::new(rhs),
+            }),
+        );
+    }
     ctx.make_expr(
         span,
         lv_ty,
@@ -107,72 +134,6 @@ fn lower_rhs_for_slot(ctx: &mut LowerCtx, value: &AstExpression, lv_ty: &HirType
         ),
         _ => convert_expression(ctx, value),
     }
-}
-
-/// Single invalidation choke-point every reassigning lowering routes
-/// through, so the narrowing-reset policy is value-semantic rather than
-/// split by syntactic form (plain `=` did it, compound / inc-dec did not).
-/// `value` is the assigned RHS when there is one (`x = v`, `x += v`) and
-/// `None` for `x++` / `x--` (no null-producing value). For compound and
-/// inc-dec both calls are no-ops on today's well-typed programs — their
-/// targets are numeric, never an `is`-narrowed class binding nor a
-/// null-producing value — so this is behaviour-preserving now and closes
-/// the future-soundness gap if operator overloading or a nullable-numeric
-/// path ever lets a compound rebind or null a binding.
-fn invalidate_narrowing(ctx: &mut LowerCtx, lv: &HirLValue, value: Option<&HirExpr>) {
-    if let Some(v) = value {
-        invalidate_null_narrowing(ctx, lv, v);
-    }
-    invalidate_type_narrowing(ctx, lv);
-    invalidate_bounds_narrowing(ctx, lv, value);
-}
-
-/// Reassigning a `Local` drops any integer-range narrowing proven for it
-/// earlier in this scope (`if (i >= 0 && i < n)` …): the binding now holds
-/// a different value, so an index-bounds proof built on the old range is
-/// stale. Without this drop, `if (i >= 0 && i < n) { i = k; a[i] }` would
-/// elide `a[i]` against `[0, n)` even though `i` is now `k` — a silent
-/// out-of-bounds read. The drop is purely conservative: it can only turn a
-/// would-be elision back into a runtime-guarded access, never the reverse,
-/// so no valid program is rejected and no runtime trap is lost.
-fn invalidate_bounds_narrowing(ctx: &mut LowerCtx, lv: &HirLValue, _value: Option<&HirExpr>) {
-    if let HirLValue::Local(id) = lv {
-        ctx.fn_ctx.bounds_scope.invalidate_local(*id);
-    }
-}
-
-/// Reassigning a `Local` / `Param` to a possibly-null value invalidates
-/// any `x != null` narrowing proven earlier in this scope; without this
-/// a later `x.field` would be accepted on a now-null value (a null
-/// dereference with no diagnostic). A provably non-null RHS leaves an
-/// existing narrowing intact — the binding stays non-null — so valid
-/// `if (x != null) { x = otherNonNull; x.field }` is not rejected.
-fn invalidate_null_narrowing(ctx: &mut LowerCtx, lv: &HirLValue, value: &HirExpr) {
-    let key = match lv {
-        HirLValue::Local(id) => NullKey::Local(*id),
-        HirLValue::Param(id) => NullKey::Param(*id),
-        _ => return,
-    };
-    let may_be_null =
-        matches!(value.ty, HirType::Nullable(_)) || matches!(value.kind, HirExprKind::NullLiteral);
-    if may_be_null {
-        ctx.fn_ctx.null_scope.clear_non_null(key);
-    }
-}
-
-/// Reassigning a `Local` / `Param` invalidates any `is`-narrowing proven
-/// earlier in this scope: the binding may now hold a value of a different
-/// subclass, so a later member access must resolve against the declared
-/// type again. Unlike null-narrowing (cleared only on a possibly-null
-/// RHS), **any** reassignment drops the type proof — the new value's
-/// runtime class is not tracked.
-fn invalidate_type_narrowing(ctx: &mut LowerCtx, lv: &HirLValue) {
-    let key = match lv {
-        HirLValue::Local(id) => TypeKey::Local(*id),
-        HirLValue::Param(id) => TypeKey::Param(*id),
-        _ => return,
-    };
-    ctx.fn_ctx.type_scope.clear(key);
 }
 
 /// Assignability gate shared by every assignment family (plain `=`,
