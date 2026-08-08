@@ -104,7 +104,26 @@ where
 /// mis-decoded, and mis-decoding here is the expensive kind: `len_source` is
 /// what tells codegen whether an access has a length at all, so a shifted read
 /// turns a guarded index into an unguarded one.
-pub const CURRENT_SCHEMA_VERSION: u32 = 23;
+///
+/// v24 covers **two** changes to the serialized shape, and both have to be
+/// named or the next reader concludes the untouched one is wire-compatible:
+///
+///   * the loop trip-count stamp added `HirLoopMeta::trip_count`
+///     (`HirTripCount`), reached through every serialized `While` / `DoWhile` /
+///     `ForLoop` / `ForOf` payload. It carries `#[serde(default)]` for spelling
+///     consistency with its siblings, which — exactly as v23 spells out — is
+///     not a wire-compatibility mechanism under bincode: the extra positional
+///     field shifts every byte after it;
+///   * `VectorOp` gained `EqMovemask`, and it was inserted *between*
+///     `Movemask` and `Extract` rather than appended. bincode writes an enum's
+///     variant **index**, so `Extract` and `Insert` are renumbered: a stale
+///     blob's `Extract` reads back as `Insert`, silently, on a node whose
+///     lowering is a different LLVM instruction. Placement inside the enum is
+///     therefore as much a schema change as a new field is.
+///
+/// Either one alone makes a v23 blob something to reject rather than read
+/// short.
+pub const CURRENT_SCHEMA_VERSION: u32 = 24;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.

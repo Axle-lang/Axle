@@ -310,7 +310,14 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     //      the GEP source type from one stamped field instead of re-deriving
     //      either. All four are serialised positionally, so a v22 blob must be
     //      rejected rather than read short.
-    const PINNED_SCHEMA_VERSION: u32 = 23;
+    // v24: `trip_count` added to `HirLoopMeta` — the bound sema proved on a
+    //      loop's iteration count, so codegen's back-edge `!prof` weight
+    //      follows a proven fact instead of one fixed ratio for every loop.
+    //      Serialised positionally on all four loop payloads, so a v23 blob
+    //      must be rejected rather than read short. The sizes below do not
+    //      move: loop statements sit behind `HirBlock`'s `Vec<HirStmt>`, so
+    //      the new field is heap-indirected out of every measured type.
+    const PINNED_SCHEMA_VERSION: u32 = 24;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
