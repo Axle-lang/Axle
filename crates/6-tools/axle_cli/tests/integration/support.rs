@@ -4,6 +4,7 @@
 //! and the real-time `live_log` console stream. The sample harnesses in
 //! [`crate::samples`] drive these; nothing here runs a test itself.
 
+use crate::scratch::ScratchExe;
 use axle_cli::pipeline::{compile_emit_with_opts, AnalysisOutcome, EmitKind, PipelineOptions};
 use axle_codegen::OptLevel;
 use std::fs;
@@ -122,7 +123,8 @@ pub(crate) fn expected_error_code(source: &str) -> Option<String> {
 }
 
 /// Compile `source` to a fresh executable in a per-sample temp dir and
-/// return the resulting path.
+/// return it as a [`ScratchExe`], which removes the artefact when the
+/// caller drops it — including when an assertion panics mid-run.
 ///
 /// The compile + link pipeline is concurrency-safe by construction:
 /// LLVM target init is `Once`-guarded, the layout cache is `Mutex`-
@@ -131,7 +133,7 @@ pub(crate) fn expected_error_code(source: &str) -> Option<String> {
 /// emission). Each sample owns a distinct stem-named output dir and the
 /// exe carries a PID + nonce suffix, so concurrent workers never collide
 /// and a stale orphan handle from a killed run never blocks the link.
-pub(crate) fn compile_sample_to_exe(name: &str, source: &str, source_path: &str) -> PathBuf {
+pub(crate) fn compile_sample_to_exe(name: &str, source: &str, source_path: &str) -> ScratchExe {
     use axle_cli::pipeline::compile_to_binary;
     let stem = std::path::Path::new(name)
         .file_stem()
@@ -152,8 +154,8 @@ pub(crate) fn compile_sample_to_exe(name: &str, source: &str, source_path: &str)
     } else {
         exe_stem
     };
-    let exe = out_dir.join(exe_name);
-    let out_str = exe.to_string_lossy().to_string();
+    let exe = ScratchExe::new(out_dir.join(exe_name));
+    let out_str = exe.path().to_string_lossy().to_string();
     compile_to_binary(source, source_path, &out_str)
         .unwrap_or_else(|_| panic!("compile_to_binary failed for {}", name));
     exe
@@ -165,6 +167,34 @@ pub(crate) fn compile_sample_to_exe(name: &str, source: &str, source_path: &str)
 /// temp file so concurrent callers never collide, reads it back, and
 /// removes it.
 pub(crate) fn emit_ir(sample: &Path, opt: OptLevel) -> Result<String, String> {
+    emit_ir_kind(sample, opt, EmitKind::Llvm)
+}
+
+/// The module **as Axle emits it**, before `run_passes` — the same compile as
+/// [`emit_ir`] with the LLVM pipeline not yet run.
+///
+/// Read this, not [`emit_ir`], when the property under test is what codegen
+/// *produced* rather than what survives optimisation. Even the `-O0` pipeline
+/// runs `mem2reg` / `sroa` / `simplifycfg`, so an instruction emitted in the
+/// raw module can be folded away before [`emit_ir`] ever sees it — leaving a
+/// guard that passes over exactly the emission it was written to reject.
+pub(crate) fn emit_ir_raw(sample: &Path, opt: OptLevel) -> Result<String, String> {
+    emit_ir_kind(sample, opt, EmitKind::LlvmRaw)
+}
+
+/// The lowered **HIR** text (`--emit=hir`) — the level at which a sema
+/// decision is visible as a decision.
+///
+/// Read this when the property under test is which statement sema chose to
+/// emit, rather than what codegen made of it: a cleanup disposition on a
+/// release statement is stated once in the HIR and turns into a loop of
+/// runtime calls in the IR, where it is no longer distinguishable from the
+/// same calls emitted for a different array.
+pub(crate) fn emit_hir(sample: &Path) -> Result<String, String> {
+    emit_ir_kind(sample, OptLevel::O0, EmitKind::Hir)
+}
+
+fn emit_ir_kind(sample: &Path, opt: OptLevel, kind: EmitKind) -> Result<String, String> {
     let source =
         fs::read_to_string(sample).map_err(|e| format!("read {}: {e}", sample.display()))?;
     let out_dir = std::env::temp_dir().join("axle_emit_ir");
@@ -174,7 +204,10 @@ pub(crate) fn emit_ir(sample: &Path, opt: OptLevel) -> Result<String, String> {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let stem = sample.file_stem().and_then(|s| s.to_str()).unwrap_or("s");
-    let out = out_dir.join(format!("{stem}_{opt:?}_{}_{nonce}.ll", std::process::id()));
+    let out = out_dir.join(format!(
+        "{stem}_{opt:?}_{kind:?}_{}_{nonce}.ll",
+        std::process::id()
+    ));
     let opts = PipelineOptions {
         opt_level: opt,
         ..Default::default()
@@ -183,7 +216,7 @@ pub(crate) fn emit_ir(sample: &Path, opt: OptLevel) -> Result<String, String> {
         &source,
         &sample.to_string_lossy(),
         &out.to_string_lossy(),
-        EmitKind::Llvm,
+        kind,
         opts,
     )
     .map_err(|()| format!("{opt:?} emit failed for {}", sample.display()))?;

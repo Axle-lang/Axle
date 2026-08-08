@@ -13,10 +13,14 @@
 #![cfg(target_os = "windows")]
 
 use axle_cli::pipeline::compile_to_binary;
+use scratch::ScratchExe;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+#[path = "integration/scratch.rs"]
+mod scratch;
 
 /// Per-problem build+run outcome: `(stdout, build_ms, run_ms)` on
 /// success, or an error message string on failure. Aliased so the
@@ -171,19 +175,24 @@ fn build_and_run(key: &str) -> ProblemOutcome {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let exe = out_dir.join(format!("{}_{}_{}.exe", stem, std::process::id(), nonce));
+    let exe =
+        ScratchExe::new(out_dir.join(format!("{}_{}_{}.exe", stem, std::process::id(), nonce)));
 
     let build_started = std::time::Instant::now();
-    compile_to_binary(&source, &src_path.to_string_lossy(), &exe.to_string_lossy())
-        .map_err(|()| format!("compile_to_binary failed for {}", key))?;
+    compile_to_binary(
+        &source,
+        &src_path.to_string_lossy(),
+        &exe.path().to_string_lossy(),
+    )
+    .map_err(|()| format!("compile_to_binary failed for {}", key))?;
     let build_ms = build_started.elapsed().as_millis();
 
     let run_started = std::time::Instant::now();
-    let mut child = Command::new(&exe)
+    let mut child = Command::new(exe.path())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
-        .map_err(|e| format!("spawn {}: {}", exe.display(), e))?;
+        .map_err(|e| format!("spawn {}: {}", exe.path().display(), e))?;
 
     // Watchdog: poll exit status every 50 ms up to RUN_TIMEOUT. Kill
     // the child on overrun so the test job doesn't hang forever on a
@@ -196,7 +205,6 @@ fn build_and_run(key: &str) -> ProblemOutcome {
                 if std::time::Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    let _ = fs::remove_file(&exe);
                     return Err(format!(
                         "run timeout after {} s — likely infinite loop in compiled binary",
                         RUN_TIMEOUT.as_secs()
@@ -205,20 +213,18 @@ fn build_and_run(key: &str) -> ProblemOutcome {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
             Err(e) => {
-                let _ = fs::remove_file(&exe);
-                return Err(format!("wait {}: {}", exe.display(), e));
+                return Err(format!("wait {}: {}", exe.path().display(), e));
             }
         }
     }
     let output = child
         .wait_with_output()
-        .map_err(|e| format!("wait_with_output {}: {}", exe.display(), e))?;
+        .map_err(|e| format!("wait_with_output {}: {}", exe.path().display(), e))?;
     let run_ms = run_started.elapsed().as_millis();
 
     let stdout = String::from_utf8_lossy(&output.stdout)
         .trim_end()
         .to_string();
-    let _ = fs::remove_file(&exe);
     Ok((stdout, build_ms, run_ms))
 }
 
