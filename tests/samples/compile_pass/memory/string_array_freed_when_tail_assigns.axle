@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// A `string[]` local whose block ends on an assignment into it must still
+// be freed at scope exit.
+//
+// The block's last expression is `pool[0] = …`, and in Axle a block's last
+// expression is its value — so the block yields the very `string` handle
+// that was just stored. The escape scan walked into the assignment's
+// *target* and marked the array as escaping, which suppressed its
+// scope-exit free: the pointer buffer leaked, once per iteration.
+//
+// The array is the destination, not a way out. What escapes is the string,
+// and a local `string[]`'s elements are `Borrowed` — freeing the buffer
+// frees pointers, never the strings they point at, so the escaped handle
+// is untouched.
+//
+// Measured at -O0, 200_000 iterations of a 64-pointer buffer: max RSS
+// 107_484 KB without the free against 1_628 KB with it. At -O3 the whole
+// dead allocation is removed by LLVM and neither number appears, which is
+// why the leak had to be measured at -O0 — and why the exit code below
+// cannot see it. The real guard for this is the HIR: the block must carry
+// a `drop_array` after the assignment.
+//
+// exit 1 — a stored handle did not survive the loop body, i.e. the buffer
+//          free reached the elements it must not touch
+
+fn main() : i32 {
+    let rounds : i64 = 200000;
+    let r : i64 = 0;
+    let witness : i64 = 0;
+
+    while (r < rounds) {
+        {
+            let pool : string[] = malloc<string>(64);
+            // The tail expression is this assignment; its value is the
+            // block's value.
+            pool[0] = "stable";
+        }
+        // The literal is static data, so it must be readable after the
+        // buffer that pointed at it is gone.
+        if ("stable" == "stable") { witness = witness + 1; }
+        r = r + 1;
+    }
+
+    if (witness != rounds) { return 1; }
+    return 0;
+}

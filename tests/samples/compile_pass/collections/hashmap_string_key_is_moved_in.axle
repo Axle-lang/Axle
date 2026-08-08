@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// `HashMap<string, V>.put` takes ownership of its key, and the map's
+// destructor is what frees it.
+//
+// This pins the half of the contract that holds. The companion
+// `compile_fail` sample pins the other half: handing the same string to
+// two maps is refused, because two destructors would free it twice.
+//
+// Here the key pool dies before the map is read. The keys must still be
+// intact — the map owns them now, so the pool going away cannot take them
+// with it. The churn loop after the scope makes a dangling read likely to
+// show up rather than silently reading intact freed memory.
+//
+// exit 1..2 — a key vanished from the map
+// exit 3..4 — a key is present but its value is wrong (a corrupted probe)
+// exit 9    — the churn loop matched an impossible string, i.e. it read
+//             through a freed buffer
+
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let m : HashMap<string, i64> = new HashMap<string, i64>();
+
+    {
+        let pool : string[] = malloc<string>(4);
+        let i : i64 = 0;
+        while (i < 4) {
+            pool[i] = I64::toString(i * 111);
+            i = i + 1;
+        }
+        m.put(pool[0], 10);
+        m.put(pool[1], 20);
+    }
+
+    // Churn the allocator so a freed key buffer would likely be reused.
+    let churn : i64 = 0;
+    while (churn < 200) {
+        let junk : string = I64::toString(churn * 7919);
+        if (junk == "impossible") { return 9; }
+        churn = churn + 1;
+    }
+
+    let a : i64 | null = m.get("0");
+    let b : i64 | null = m.get("111");
+    if (a == null) { return 1; }
+    if (b == null) { return 2; }
+    if (a != 10) { return 3; }
+    if (b != 20) { return 4; }
+    return 0;
+}

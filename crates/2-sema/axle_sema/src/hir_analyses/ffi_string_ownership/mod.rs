@@ -62,6 +62,7 @@
 //! teardown channel that exists, and it covers strings alone; a flag missed
 //! here is one leaked buffer per coroutine, not per scope.
 
+mod array_elems;
 mod facts;
 
 use axle_hir::visitor::{
@@ -147,6 +148,17 @@ pub(crate) fn compute(program: &mut HirProgram) {
         }
         annotate(f, &facts);
     }
+}
+
+/// The array half — upgrade the element cleanup of every local `string[]`
+/// proven to own its payloads. See [`array_elems`].
+///
+/// A separate entry point from [`compute`] because it **rewrites** release
+/// statements rather than stamping a flag: the caller runs it only once the
+/// blocking checks have passed, where [`compute`]'s read-only walk is safe
+/// on a rejected HIR.
+pub(crate) fn compute_array_elems(program: &mut HirProgram) {
+    array_elems::compute(program);
 }
 
 fn annotate(f: &mut HirFunction, facts: &OwnedStringFacts) {
@@ -394,8 +406,8 @@ mod tests {
     use axle_hir::{
         AwaitRuntime, FunctionId, HirAssignExpr, HirAwait, HirBlock, HirCallExpr, HirCallTarget,
         HirConditional, HirExpr, HirExprKind, HirFunction, HirLValue, HirLocal, HirNodeId,
-        HirNullCoalesce, HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, StringId,
-        TypeId,
+        HirNullCoalesce, HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, ParamId,
+        StringId, TypeId,
     };
 
     fn sp() -> Span {
@@ -965,12 +977,16 @@ mod tests {
         );
     }
 
-    /// The counterexample the method-conservatism exists for: a method with
-    /// an **Axle body** can park a borrowed argument in a field it owns with
-    /// no annotation to capture it, so it must stay disqualified — freeing
-    /// the buffer at scope exit would dangle the field.
+    /// The counterexample the retention proof exists to catch: a method with
+    /// an **Axle body** that parks the argument in a field it owns, with no
+    /// annotation to capture it. Freeing the buffer at the caller's scope exit
+    /// would dangle that field, so the caller must stay disqualified.
+    ///
+    /// The body is what decides it. This used to be asserted of *any* method
+    /// with a body, empty ones included — which cost one leaked string per
+    /// call at every reading method (see the sibling test).
     #[test]
-    fn passed_to_bodied_method_not_flagged() {
+    fn passed_to_bodied_method_that_stores_the_arg_not_flagged() {
         let mut prog = HirProgram::new();
         prog.push_function(dummy_fn(
             "axle_native_cwd",
@@ -981,6 +997,88 @@ mod tests {
         // fid 1: a NON-native method taking (self, borrow string) — its body
         // could stash the argument.
         let mut m = consumer_fn("set", OwnershipKind::Borrowed);
+        m.params
+            .insert(0, HirParameter::self_param(TypeId::new(0), sp()));
+        // `self_param` and `consumer_fn` both mint id 0, so the inserted
+        // receiver would share an id with the value parameter. Real HIR gives
+        // each parameter its own id matching its position, and the retention
+        // row is keyed by position while membership is keyed by id — so the
+        // fixture has to be well-formed for the test to mean anything.
+        m.params[1].id = ParamId::new(1);
+        // `self.field0 = v` — the store that makes the object the owner.
+        m.body = HirBlock::new(vec![stores_param_into_field(1)], sp());
+        prog.push_function(m);
+        prog.push_type(class_with_method("Box", 1));
+        let body = HirBlock::new(
+            vec![
+                local_decl_stmt(0, call_expr(0, HirType::String), HirType::String),
+                HirStmt::new(
+                    HirStmtKind::Expression(method_call_with_local_arg(0, 0, 0)),
+                    sp(),
+                ),
+            ],
+            sp(),
+        );
+        let mut user = dummy_fn("main", body, false, HirType::Unit);
+        user.locals.push(user_local(0, HirType::String));
+        prog.push_function(user);
+        compute(&mut prog);
+        assert!(
+            !prog.functions[2].locals[0].owns_ffi_string,
+            "a String stored into the callee's field is the object's — the caller must not free it"
+        );
+    }
+
+    /// `self.field0 = param<id>` — the store that retains an argument.
+    fn stores_param_into_field(param: u32) -> HirStmt {
+        let recv = HirExpr::new(
+            HirNodeId::new(900 + param),
+            sp(),
+            HirType::User(TypeId::new(0)),
+            HirExprKind::SelfExpr,
+        );
+        let value = HirExpr::new(
+            HirNodeId::new(910 + param),
+            sp(),
+            HirType::String,
+            HirExprKind::Param(ParamId::new(param)),
+        );
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(920 + param),
+                sp(),
+                HirType::Unit,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Field {
+                        receiver: Box::new(recv),
+                        index: 0,
+                        origin: TypeId::new(0),
+                    },
+                    value: Box::new(value),
+                }),
+            )),
+            sp(),
+        )
+    }
+
+    /// The other half, and the leak that used to be: a method with an Axle
+    /// body that does **not** store its argument keeps the caller's release.
+    ///
+    /// Measured before the proof existed: 200 000 calls of a method whose body
+    /// merely reads the argument retained ~6 MB, one string per call. The
+    /// end-to-end pair is `param_retention_ir.rs`.
+    #[test]
+    fn passed_to_bodied_method_that_only_reads_the_arg_is_flagged() {
+        let mut prog = HirProgram::new();
+        prog.push_function(dummy_fn(
+            "axle_native_cwd",
+            HirBlock::new(vec![], sp()),
+            true,
+            HirType::String,
+        ));
+        // fid 1: a non-native method taking (self, borrow string) whose body
+        // never lets the parameter escape.
+        let mut m = consumer_fn("peek", OwnershipKind::Borrowed);
         m.params
             .insert(0, HirParameter::self_param(TypeId::new(0), sp()));
         prog.push_function(m);
@@ -1000,8 +1098,8 @@ mod tests {
         prog.push_function(user);
         compute(&mut prog);
         assert!(
-            !prog.functions[2].locals[0].owns_ffi_string,
-            "a String passed to a method with an Axle body may be retained — must not be freed"
+            prog.functions[2].locals[0].owns_ffi_string,
+            "a String the callee only reads stays the caller's — it must be freed at scope exit"
         );
     }
 

@@ -18,7 +18,7 @@ use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirTypeDef, LocalId, MethodId, TypeId,
+    HirType, HirTypeDef, LocalId, MethodId, TypeId,
 };
 use std::collections::HashSet;
 
@@ -193,6 +193,34 @@ impl HirVisit for ExitEscapeCollector<'_> {
             // or a block-valued concat would leak its source buffers — and their
             // per-slot `Shared` refs).
             HirExprKind::ArrayConcat { .. } => {}
+            // `arr[i] = s` in a block's tail (or a `return`): the block's
+            // value is `s`, and `s` is what escapes. The array is the
+            // *destination*, not a way out — walking into the target's
+            // receiver marked it escaping and suppressed its scope-exit
+            // free, leaking the pointer buffer.
+            //
+            // Only when the escaping value is a `string`. A local array's
+            // elements are classified `StringElemOwnership::Borrowed`
+            // (`walker_ops::classify_array_element`), so its cleanup is
+            // `ArrayElementCleanup::None`: freeing the buffer frees the
+            // pointers, never the strings they point at, and the escaped
+            // handle survives untouched.
+            //
+            // Every other element type keeps the old behaviour, and must:
+            // an owning element (`HeapOwned<U>[]`, `Shared<U>[]`) carries a
+            // real per-slot cleanup, so freeing the array *would* free the
+            // value that just escaped. The narrow gate is the whole
+            // soundness argument — widening it past `string` reopens a
+            // use-after-free.
+            HirExprKind::Assign(a)
+                if matches!(a.target, HirLValue::Index { .. })
+                    && matches!(a.value.ty, HirType::String) =>
+            {
+                if let HirLValue::Index { idx, .. } = &a.target {
+                    self.visit_expr(idx);
+                }
+                self.visit_expr(&a.value);
+            }
             _ => walk_hir_expr(self, expr),
         }
     }

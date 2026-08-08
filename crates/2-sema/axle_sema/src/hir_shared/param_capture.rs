@@ -29,8 +29,23 @@
 //! pointer escapes the frame.
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue};
+use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use std::collections::HashSet;
+
+/// Whether handing a parameter to argument slot `i` of `target` is a
+/// **read-through** rather than a capture.
+///
+/// The walk's default answer is *no*: a call argument captures, because the
+/// callee might keep it. That default is what the `nocapture` attribute and
+/// the `Shared<T>` refcount elision are built on, and it is deliberately
+/// untouched — [`captured_params`] passes a policy that always answers "no",
+/// so both keep their exact previous behaviour.
+///
+/// A consumer that can *prove* a particular callee does not keep the
+/// argument passes its own policy through [`captured_params_with`]. The proof
+/// is the consumer's to make and to justify, because it is the consumer that
+/// pays for a wrong one.
+pub(crate) type ArgIsReadThrough<'a> = &'a dyn Fn(&HirCallTarget, usize) -> bool;
 
 /// Collect the ids (`ParamId.0`) of every parameter whose pointer *escapes*
 /// `body` — reaches any position that is not a pure load-through / comparison.
@@ -38,9 +53,25 @@ use std::collections::HashSet;
 /// `self_id` is the receiver parameter id when the enclosing function is a
 /// method / constructor, so a bare `SelfExpr` roots like a `Param`.
 pub(crate) fn captured_params(body: &HirBlock, self_id: Option<u32>) -> HashSet<u32> {
+    captured_params_with(body, self_id, &|_, _| false)
+}
+
+/// [`captured_params`] with a caller-supplied verdict on call arguments — the
+/// one position where a consumer holding a retention proof can say more than
+/// "assume the callee keeps it".
+///
+/// Everything else is unchanged, including the backstop: a bare parameter
+/// reaching the generic descent is still captured, so a policy that clears a
+/// call argument narrows exactly that argument and nothing else.
+pub(crate) fn captured_params_with(
+    body: &HirBlock,
+    self_id: Option<u32>,
+    arg_is_read_through: ArgIsReadThrough<'_>,
+) -> HashSet<u32> {
     let mut walk = ParamCaptureWalk {
         captured: HashSet::new(),
         self_id,
+        arg_is_read_through,
     };
     walk.visit_block(body);
     walk.captured
@@ -48,15 +79,17 @@ pub(crate) fn captured_params(body: &HirBlock, self_id: Option<u32>) -> HashSet<
 
 /// One body walk collecting the parameter ids whose reference escapes — the
 /// sole copy of the capture / escape enumeration the two consumer passes read.
-struct ParamCaptureWalk {
+struct ParamCaptureWalk<'a> {
     /// `ParamId.0` of every parameter whose reference escapes the frame.
     captured: HashSet<u32>,
     /// The receiver parameter id (`self`) when this is a method /
     /// constructor, so a bare `SelfExpr` roots like `Param`.
     self_id: Option<u32>,
+    /// The consumer's verdict on a call argument — see [`ArgIsReadThrough`].
+    arg_is_read_through: ArgIsReadThrough<'a>,
 }
 
-impl ParamCaptureWalk {
+impl ParamCaptureWalk<'_> {
     /// `e` is used in a load-through / comparison position: dereferencing or
     /// comparing the pointer does not leak it. A bare (or cast) parameter
     /// receiver is absorbed; any other shape descends so a nested leak in a
@@ -70,7 +103,7 @@ impl ParamCaptureWalk {
     }
 }
 
-impl HirVisit for ParamCaptureWalk {
+impl HirVisit for ParamCaptureWalk<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         use HirExprKind as K;
         match &expr.kind {
@@ -159,8 +192,30 @@ impl HirVisit for ParamCaptureWalk {
             // arms above. Enumerated (no wildcard) so a NEW variant — a new
             // leak shape especially — breaks the build and forces a
             // conscious read-vs-leak decision (CONV-003).
+            // A call argument captures unless the consumer's policy proves
+            // otherwise for that exact slot. Only the cleared arguments are
+            // read through; every other one descends into the generic path
+            // and is captured there as before.
+            //
+            // An indirect call carries its callee as an expression, and that
+            // expression is not an argument — it is descended into separately,
+            // exactly as `walk_hir_expr` does, so a parameter *called through*
+            // still reaches the backstop. Hand-rolling this arm without it is
+            // how the one escape route a call node has besides its arguments
+            // stops being seen.
+            K::Call(c) => {
+                if let HirCallTarget::Indirect(callee) = &c.target {
+                    self.visit_expr(callee);
+                }
+                for (i, arg) in c.args.iter().enumerate() {
+                    if (self.arg_is_read_through)(&c.target, i) {
+                        self.read_use(arg);
+                    } else {
+                        self.visit_expr(arg);
+                    }
+                }
+            }
             K::EnumCtor { .. }
-            | K::Call(_)
             | K::StackAlloc(_)
             | K::ArenaAlloc(_)
             | K::HeapAlloc(_)

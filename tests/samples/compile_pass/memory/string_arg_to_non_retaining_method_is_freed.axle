@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// A method with an Axle body that only *reads* its `string` argument does
+// not retain it, so the caller keeps its own scope-exit release.
+//
+// Before the retention proof, every method with a body was assumed to keep
+// whatever it was handed — so the caller dropped its release and the string
+// leaked, once per call. Measured on this shape at 200 000 iterations:
+// ~6 MB retained, against a flat 1.7 MB now.
+//
+// `feed` reads its argument through `s.length`, which lowers to a call
+// (`__stringLength(s)`). That detail is the whole difficulty: under a rule
+// where any call argument counts as retained, *measuring* a string would be
+// enough to make the enclosing method look like it keeps it, and the proof
+// would clear nothing a real program does.
+//
+// The freeing itself is not observable from here — a leak has no exit code —
+// so `param_retention_ir.rs` asserts the release is emitted in the caller.
+// What this half proves is the other direction: that the strings are still
+// alive when `feed` reads them, so the release lands after the last use and
+// not before it.
+class Counter {
+    pub n : i64;
+
+    fn new(mut self) {
+        self.n = 0;
+    }
+
+    fn feed(mut self, s : string) : void {
+        self.n = self.n + s.length;
+    }
+}
+
+fn main() : i32 {
+    let c : Counter = new Counter();
+
+    // 100 strings of 7 bytes each ("1000000".."1000099").
+    let i : i64 = 0;
+    while (i < 100) {
+        let s : string = I64::toString(i + 1000000);
+        c.feed(s);
+        i = i + 1;
+    }
+    if (c.n != 700) { return 1; }
+
+    // A second loop over the same shape: with the release emitted at the
+    // loop back-edge, each iteration frees the previous string, so a
+    // release placed one iteration too early would corrupt this count.
+    let d : Counter = new Counter();
+    let j : i64 = 0;
+    while (j < 50) {
+        let t : string = I64::toString(j + 10);
+        d.feed(t);
+        j = j + 1;
+    }
+    if (d.n != 100) { return 2; }
+    return 0;
+}
