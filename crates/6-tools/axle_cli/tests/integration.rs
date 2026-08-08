@@ -105,3 +105,21 @@ mod hir_well_formed;
 
 #[path = "integration/stdlib_meta_roundtrip.rs"]
 mod stdlib_meta_roundtrip;
+
+#[path = "integration/rmw_single_eval_ir.rs"]
+mod rmw_single_eval_ir;
+
+#[path = "integration/ptr_index_ir.rs"]
+mod ptr_index_ir;
+
+#[path = "integration/assume_utility_ir.rs"]
+mod assume_utility_ir;
+
+#[path = "integration/mul_induction_ir.rs"]
+mod mul_induction_ir;
+
+#[path = "integration/owned_string_elems_ir.rs"]
+mod owned_string_elems_ir;
+
+#[path = "integration/param_retention_ir.rs"]
+mod param_retention_ir;

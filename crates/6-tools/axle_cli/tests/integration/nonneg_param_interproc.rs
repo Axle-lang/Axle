@@ -20,6 +20,7 @@
 //!   is the non-vacuity control: it stays signed with or without the fix, while
 //!   the stamped half flips.
 
+use super::scratch::ScratchExe;
 use super::support::{emit_ir, workspace_root};
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
 use axle_codegen::OptLevel;
@@ -97,8 +98,9 @@ fn unstamped_param_division_stays_signed_at_o0() {
     );
 }
 
-/// Build `source` to a fresh exe at `opt` and return its path.
-fn build_at(name: &str, source: &str, source_path: &str, opt: OptLevel) -> std::path::PathBuf {
+/// Build `source` to a fresh exe at `opt`, owned by a [`ScratchExe`] so
+/// the artefact leaves the temp dir when the caller drops it.
+fn build_at(name: &str, source: &str, source_path: &str, opt: OptLevel) -> ScratchExe {
     let out_dir = std::env::temp_dir().join("axle_nonneg_param_exec");
     let _ = fs::create_dir_all(&out_dir);
     let nonce = std::time::SystemTime::now()
@@ -106,15 +108,15 @@ fn build_at(name: &str, source: &str, source_path: &str, opt: OptLevel) -> std::
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let ext = if cfg!(windows) { ".exe" } else { "" };
-    let exe = out_dir.join(format!(
+    let exe = ScratchExe::new(out_dir.join(format!(
         "{name}_{opt:?}_{}_{nonce}{ext}",
         std::process::id()
-    ));
+    )));
     let opts = PipelineOptions {
         opt_level: opt,
         ..Default::default()
     };
-    compile_to_binary_with_opts(source, source_path, &exe.to_string_lossy(), opts)
+    compile_to_binary_with_opts(source, source_path, &exe.path().to_string_lossy(), opts)
         .unwrap_or_else(|()| panic!("build {name} at {opt:?} failed"));
     exe
 }
@@ -137,7 +139,7 @@ fn nonneg_param_samples_run_zero_at_o0_and_o3() {
         let source_path = path.to_string_lossy().to_string();
         for opt in [OptLevel::O0, OptLevel::O3] {
             let exe = build_at(name, &source, &source_path, opt);
-            let status = run_exe(&exe);
+            let status = run_exe(exe.path());
             assert_eq!(
                 status,
                 Some(0),

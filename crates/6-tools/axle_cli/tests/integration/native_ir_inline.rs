@@ -1,13 +1,20 @@
 //! `-O ≥ 1` guard for the native-IR hot-leaf inlining path.
 //!
 //! `axle_runtime` compiles a handful of self-contained hot leaves
-//! (`axle_string_byte_len`, `axle_string_byte_at`,
-//! `axle_string_char_count_prefix`, `axle_shared_free`, `axle_string_free`)
+//! (`axle_string_byte_at`, `axle_string_char_count_prefix`,
+//! `axle_shared_free`, `axle_string_free`)
 //! to standalone LLVM IR (`RUNTIME_NATIVE_*_IR`), which `axle_codegen` folds
 //! into the user module as `available_externally` so LLVM inlines them at the
 //! call site instead of crossing the opaque `libaxle_runtime.a` boundary. That
 //! fold is gated to `-O ≥ 1` host builds (`Compiler::import_native_ir`), so the
 //! default `compile_pass` harness (`O0`) never exercises it — this module does.
+//!
+//! `axle_string_byte_len` is **not** among the canaries. Every Axle-side
+//! length read goes through the `__string_byte_len` compiler builtin, which
+//! lowers to `gep -8` + `load` + `and` with no call at all, so there is no
+//! call site left for the fold to inline — a leaf that inlines is strictly
+//! worse than one that was never called. Its runtime symbol survives for the
+//! ABI; the leaves above are what still guard the mechanism.
 //!
 //! A regression here (the leaf blob emptied, the fold gate broken, a symbol
 //! renamed out of lockstep) is silent: the program still links and runs against
@@ -63,14 +70,20 @@ fn native_hot_leaves_inline_at_o3() {
     // `Shared` drop through the `axle_shared_dealloc` leaf (not the weak-aware
     // `axle_shared_free`); both are `shared_obj` leaves that fold the same way.
     assert!(
-        count_calls(&o0, "axle_string_byte_len") > 0
-            && count_calls(&o0, "axle_shared_dealloc") > 0
-            && count_calls(&o0, "axle_string_free") > 0,
+        count_calls(&o0, "axle_shared_dealloc") > 0 && count_calls(&o0, "axle_string_free") > 0,
         "expected the leaf calls to be present at O0 (fold gated off); got \
-         byte_len={}, shared_dealloc={}, string_free={}",
-        count_calls(&o0, "axle_string_byte_len"),
+         shared_dealloc={}, string_free={}",
         count_calls(&o0, "axle_shared_dealloc"),
         count_calls(&o0, "axle_string_free"),
+    );
+    // The stronger statement, now that no Axle-side caller names it: the leaf
+    // has no call site to fold, at any level.
+    assert_eq!(
+        count_calls(&o0, "axle_string_byte_len"),
+        0,
+        "no Axle-side path may call the byte-length leaf - the builtin reads \
+         the header inline; got {} calls at O0",
+        count_calls(&o0, "axle_string_byte_len"),
     );
 
     let byte_len_o3 = count_calls(&o3, "axle_string_byte_len");
@@ -80,8 +93,8 @@ fn native_hot_leaves_inline_at_o3() {
 
     assert_eq!(
         byte_len_o3, 0,
-        "axle_string_byte_len must fully inline at O3 (a trivial header read); \
-         got {byte_len_o3} residual calls — the native-IR fold is broken"
+        "no Axle-side path may call the byte-length leaf; got {byte_len_o3} \
+         residual calls — the native-IR fold is broken"
     );
     assert_eq!(
         shared_dealloc_o3, 0,

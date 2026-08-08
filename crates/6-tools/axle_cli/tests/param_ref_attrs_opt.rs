@@ -20,10 +20,16 @@
 
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
 use axle_codegen::OptLevel;
-use std::path::PathBuf;
+use scratch::ScratchExe;
+use std::path::Path;
 
-/// Compile `source` at `opt` to a fresh executable and return its path.
-fn compile_at(tag: &str, source: &str, opt: OptLevel) -> PathBuf {
+#[path = "integration/scratch.rs"]
+mod scratch;
+
+/// Compile `source` at `opt` to a fresh executable, owned by a
+/// [`ScratchExe`] so the artefact leaves the temp dir when the caller
+/// drops it — including on the panic a failed assertion raises.
+fn compile_at(tag: &str, source: &str, opt: OptLevel) -> ScratchExe {
     let out_dir = std::env::temp_dir().join("axle_param_ref_opt");
     let _ = std::fs::create_dir_all(&out_dir);
     let nonce = std::time::SystemTime::now()
@@ -36,19 +42,24 @@ fn compile_at(tag: &str, source: &str, opt: OptLevel) -> PathBuf {
     } else {
         stem
     };
-    let exe = out_dir.join(exe_name);
+    let exe = ScratchExe::new(out_dir.join(exe_name));
     let opts = PipelineOptions {
         opt_level: opt,
         ..Default::default()
     };
-    compile_to_binary_with_opts(source, "param_ref_opt.axle", &exe.to_string_lossy(), opts)
-        .unwrap_or_else(|_| panic!("compile_to_binary_with_opts failed for {tag}"));
+    compile_to_binary_with_opts(
+        source,
+        "param_ref_opt.axle",
+        &exe.path().to_string_lossy(),
+        opts,
+    )
+    .unwrap_or_else(|_| panic!("compile_to_binary_with_opts failed for {tag}"));
     exe
 }
 
 /// Run `exe` and return its process exit code (or `None` on a signal /
 /// abnormal termination — a segfault from a double-free shows here).
-fn run_exit(exe: &PathBuf) -> Option<i32> {
+fn run_exit(exe: &Path) -> Option<i32> {
     std::process::Command::new(exe)
         .output()
         .expect("sample binary runs")
@@ -82,7 +93,7 @@ fn main() : i32 {
     for opt in [OptLevel::O2, OptLevel::O3] {
         let exe = compile_at("mutate_recv", src, opt);
         assert_eq!(
-            run_exit(&exe),
+            run_exit(exe.path()),
             Some(0),
             "a mutation through the receiver must be observed at {opt:?} \
              — a wrong `readonly` DCE'd the store"
@@ -110,7 +121,7 @@ fn main() : i32 {
     for opt in [OptLevel::O2, OptLevel::O3] {
         let exe = compile_at("array_write", src, opt);
         assert_eq!(
-            run_exit(&exe),
+            run_exit(exe.path()),
             Some(0),
             "a write through an array parameter must be observed at {opt:?}"
         );
@@ -142,7 +153,7 @@ fn main() : i32 {
     for opt in [OptLevel::O2, OptLevel::O3] {
         let exe = compile_at("rmw_param", src, opt);
         assert_eq!(
-            run_exit(&exe),
+            run_exit(exe.path()),
             Some(0),
             "an RMW through a param must not be miscompiled as writeonly at {opt:?}"
         );
@@ -174,7 +185,7 @@ fn main() : i32 {
     for opt in [OptLevel::O2, OptLevel::O3] {
         let exe = compile_at("writeonly_out", src, opt);
         assert_eq!(
-            run_exit(&exe),
+            run_exit(exe.path()),
             Some(0),
             "a writeonly class out-param must be observed by the caller at {opt:?}"
         );
@@ -202,7 +213,7 @@ fn main() : i32 {
     for opt in [OptLevel::O2, OptLevel::O3] {
         let exe = compile_at("readonly_helper", src, opt);
         assert_eq!(
-            run_exit(&exe),
+            run_exit(exe.path()),
             Some(0),
             "a read-only helper must stay correct at {opt:?}"
         );

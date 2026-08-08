@@ -85,6 +85,43 @@ is `KnownNonNeg`, `sext` otherwise. Sema stamps the field once via
 non-negative range, …). Codegen emits the matching cast with no
 shape inspection.
 
+### The GEP base — which receivers need a load first
+
+`mem/index/receiver.rs` resolves the pointer the GEP is built on, and
+the whole question is whether the binding's storage slot **is** the
+buffer or merely **holds its address**. `HirType::slot_holds_buffer_pointer`
+is the single answer both this site and `stmt/var_decl.rs`'s load-cache
+seeding read:
+
+| Receiver type | Slot contains | GEP base |
+|---|---|---|
+| inline `T[N]` (local) | the buffer itself | the alloca |
+| `T[]`, `HeapOwned<T>`, `HeapShared<T>`, `Borrow<T>`, `ArenaRef<T>` | the buffer address | `load ptr` out of the alloca |
+| `ptr<T>` (typed raw pointer) | the buffer address | `load ptr` out of the alloca |
+| `T[N]` **parameter** | the caller's buffer address (ABI) | `load ptr` out of the alloca |
+
+Getting this wrong does not fail loudly. An access that GEPs the slot
+of a pointer-holding binding reads *and* writes the stack-resident
+pointer, so a program that writes cells and reads them straight back
+still agrees with itself and returns the expected answer — it has
+simply corrupted the pointer. The guard for it therefore has to cross
+access paths (write by index, read by deref), which is what
+`compile_pass/unsafe/ptr_index_read.axle` does; the IR-side form is
+"no `alloca` survives `mem2reg`", pinned by
+`crates/6-tools/axle_cli/tests/integration/ptr_index_ir.rs`.
+
+Note `slot_holds_buffer_pointer` is deliberately wider than
+`is_pointer_like`, which answers an *ownership* question (a raw
+`ptr<T>` owns nothing and is not pointer-like). Storage layout and
+ownership are separate facts and one predicate cannot carry both.
+
+A `ptr<T>` receiver reaches the flat-GEP shape without a branch of its
+own: `len_source_of` stamps it `HirLenSource::Unknown`, which is the
+"no guard" case, and `peel_indexable` supplies `T` as the stride — so
+`buf[i]` is one `getelementptr` rather than the `ptrtoint` / `add` /
+`inttoptr` round trip the offset spelling needs (and which destroys
+provenance for alias analysis).
+
 ### Bounds guard
 
 For an index into a statically-sized inline array `T[N]`, codegen reads
@@ -151,6 +188,44 @@ codegen can emit the typed `[N x T] [0, i]` GEP rather than the flat
 `T [i]` shape — keeps SCEV / IndVarSimplify on the i64 induction
 path. The layout helpers live under `hir_codegen/aggregates/array/`
 (not a separate `mem/array_storage.rs`).
+
+## Address-of a place — `assignment::addr_of`
+
+`&x` has two cases, and which one applies is a question about **storage**,
+not about the operand's spelling:
+
+| Operand | Result |
+|---|---|
+| `Local` / `Param` | the binding's alloca (`as_alloca`, which fails loudly on a `Direct` slot) |
+| `Index` / `Field` | the projection's own GEP, through `lvalue::index_place_ptr` / `field_place_ptr` — the same resolvers the write path uses |
+| `Deref(p)` | `p` itself: the operand already *is* the address |
+| anything else (`&42`, `&(a + b)`, a call result) | a fresh entry-block alloca initialised with the value |
+
+The projections route through the write path's resolvers on purpose, so
+`&p` and a store to `p` name one location by construction rather than by
+two implementations agreeing. Every fact the index GEP needs — widening
+signedness, bounds policy, length source — is read off the node sema
+stamped (CONV-001); the `match &operand.kind` sits in `assignment/mod.rs`,
+which `check_no_kind_match_outside_dispatcher.sh` declares an addressing
+unpacker (CONV-002).
+
+Before that, only `Local` and `Param` were handled and every projection
+fell into the last row — so `&arr[i]` handed back the address of a
+*temporary holding a copy of the element*. Nothing diagnosed it: the only
+use for such a pointer is to give it to something that writes through it,
+so the write landed in dead memory and the array kept its old contents.
+`putStr` in `core/bytes.axle` built empty buffers this way and took 17 red
+run samples to explain. The guards are
+`compile_pass/unsafe/addr_of_index_is_the_element.axle` and
+`addr_of_field_is_the_field.axle`, which cover both receiver kinds and
+both remaining place forms.
+
+`&GLOBAL` is in the last row and belongs there. A global is a
+**compile-time constant** (`HirGlobal { init: HirConstValue }`) that
+`expr/leaves/globals.rs::load_global` materialises inline at each use —
+there is no module-level storage, so there is no address of a global to
+hand out. The temporary is the only thing `&GLOBAL` can mean, exactly as
+for `&42`.
 
 ## Bulk memory operations — `loops/idiom.rs`
 
