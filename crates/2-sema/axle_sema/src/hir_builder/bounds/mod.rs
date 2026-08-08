@@ -72,6 +72,11 @@ pub(crate) struct IndexAccessFacts {
 /// reads `HeapOwned(elem)`, with no `Array` marker to tell a static array from a
 /// dynamic one — or from an owned object. That is the whole reason the answer is
 /// stamped rather than asked again later.
+///
+/// Enumerated (no `_`): a future receiver type that carries a length would
+/// otherwise inherit `Unknown` silently, and `Unknown` is not a neutral answer —
+/// it is the value `loop_bounds_hoist` refuses a candidate on and the one
+/// codegen has no length to read for. A new `HirType` must be classified here.
 pub(crate) fn len_source_of(ty: &HirType) -> axle_hir::HirLenSource {
     match ty {
         HirType::Array {
@@ -82,7 +87,36 @@ pub(crate) fn len_source_of(ty: &HirType) -> axle_hir::HirLenSource {
             size: axle_hir::ArraySize::Dynamic,
             elem: _,
         } => axle_hir::HirLenSource::Header,
-        _ => axle_hir::HirLenSource::Unknown,
+        // No length of its own. A pointer wrapper is deliberately not peeled:
+        // `HeapOwned(elem)` is exactly the post-lowering shape this stamp exists
+        // to disambiguate, so treating it as an array here would answer for the
+        // very case the stamp is the only witness of.
+        HirType::HeapOwned(_)
+        | HirType::HeapShared(_)
+        | HirType::HeapWeak(_)
+        | HirType::Borrow(_)
+        | HirType::Nullable(_)
+        | HirType::ArenaRef(..)
+        | HirType::Ptr(_)
+        | HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Bool
+        | HirType::Char
+        | HirType::Unit
+        | HirType::String
+        | HirType::Tuple(_)
+        | HirType::Function(_)
+        | HirType::Task(_)
+        | HirType::Future(_)
+        | HirType::Range(_)
+        | HirType::Vec { .. }
+        | HirType::User(_)
+        | HirType::TypeParam(_)
+        | HirType::Error => axle_hir::HirLenSource::Unknown,
     }
 }
 

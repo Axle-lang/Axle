@@ -20,6 +20,7 @@ use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use axle_codegen_kernel::ElemGep;
 use axle_common::abi::symbol;
 use axle_common::limits::STRING_CONCAT_VARIADIC_MIN_PARTS;
 use axle_hir::stdlib_metadata::InternalRole;
@@ -68,18 +69,17 @@ fn concat_variadic<'ctx, 'hir>(
         cg.build_entry_alloca(arr_ty.as_basic_type_enum(), labels::LL_STR_CONCAT_N_PARTS)?;
 
     let i32_ty = cg.context.i32_type();
-    let idx0 = i32_ty.const_int(0, false);
     for (i, part) in parts.iter().enumerate() {
         let value = cg.lower_expr(part)?;
         let idx_i = i32_ty.const_int(i as u64, false);
         // SAFETY: `i` ranges over `0..parts.len()` and the alloca is
-        // `[parts.len() x ptr]`, so the `[0, i]` GEP addresses an in-bounds
-        // slot of the array.
+        // `[parts.len() x ptr]`, so the inline `[0, i]` GEP addresses an
+        // in-bounds slot of the array.
         let slot = unsafe {
-            cg.ir().gep_in_bounds(
-                arr_ty.as_basic_type_enum(),
+            cg.ir().element_gep(
+                ElemGep::Inline(arr_ty),
                 arr_alloca,
-                &[idx0, idx_i],
+                idx_i,
                 &labels::ll_str_concat_part(i),
             )?
         };

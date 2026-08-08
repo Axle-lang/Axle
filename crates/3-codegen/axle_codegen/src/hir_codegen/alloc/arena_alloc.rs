@@ -21,7 +21,7 @@ use crate::hir_codegen::optimization::intrinsics::assume::intr_assume;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr};
+use axle_codegen_kernel::{expect_int, expect_ptr, Diamond};
 
 /// SSA values produced by the bump-pointer prologue, threaded
 /// through the fast / slow / merge branches.
@@ -148,7 +148,6 @@ fn emit_fast_path<'ctx, 'hir>(
     slot: PointerValue<'ctx>,
 ) -> Result<(BasicBlock<'ctx>, PointerValue<'ctx>), CodegenError> {
     let ptr_ty = cg.opaque_ptr_type();
-    let i8_ty = cg.context.i8_type();
     let assume_fn = intr_assume(cg.context, &cg.mcg.module)?;
     cg.ir().position(sites.fast);
     let base = expect_ptr(
@@ -171,13 +170,12 @@ fn emit_fast_path<'ctx, 'hir>(
     // register across the loop.
     cg.ir().store(slot, sites.new_cur)?;
     // SAFETY: the `arena.fits` ULE check above guarantees
-    // `aligned + size_const <= chunk_end == base + CHUNK_SIZE`, so
-    // `base + aligned` stays inside the chunk's allocation —
-    // exactly the precondition for `in_bounds_gep`. It stays raw —
-    // inkwell marks GEP `unsafe`, which the kernel `#![forbid(unsafe_code)]`s.
+    // `aligned + size_const <= chunk_end == base + CHUNK_SIZE`, so the
+    // byte-granular step `base + aligned` stays inside the chunk's
+    // allocation — the `inbounds` obligation `byte_gep` carries.
     let ptr = unsafe {
         cg.ir()
-            .gep_in_bounds(i8_ty, base, &[sites.aligned], labels::LL_ARENA_FAST_PTR)?
+            .byte_gep(base, sites.aligned, labels::LL_ARENA_FAST_PTR)?
     };
     cg.ir().br(sites.done)?;
     // `position_at_end(sites.fast)` then a single un-branched
@@ -244,11 +242,17 @@ fn emit_merge_phi<'ctx, 'hir>(
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let ptr_ty = cg.opaque_ptr_type();
     cg.ir().position(sites.done);
-    let mut phi = cg.ir().phi_seal(ptr_ty, labels::LL_ARENA_PHI)?;
-    phi.add_incoming(&fast_ptr, fast_end)
-        .add_incoming(&slow_ptr, slow_end);
+    // Both paths always reach `sites.done` — each ends in an unconditional
+    // `br` — so the diamond is the two-live shape.
+    let joined = Diamond::seal(
+        &cg.ir(),
+        ptr_ty.into(),
+        (Some(fast_ptr.into()), Some(fast_end)),
+        (Some(slow_ptr.into()), Some(slow_end)),
+        labels::LL_ARENA_PHI,
+    )?;
     Ok(expect_ptr(
-        phi.seal()?,
+        joined,
         "arena fast/slow merge phi joins two pointers",
     )?)
 }

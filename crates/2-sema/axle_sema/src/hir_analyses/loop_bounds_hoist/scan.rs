@@ -1,14 +1,13 @@
 //! The HIR walkers shared by every loop shape: gather the body's
-//! candidate accesses + loop-invariance facts, test a bound's invariance,
-//! and flip the proven-safe guards to `Elided`.
+//! candidate accesses + relocation facts, and flip the proven-safe guards
+//! to `Elided`. The bound's own invariance proof lives beside it in
+//! [`super::bound_invariance`].
 //!
 //! The for-of and while hoisters differ only in how they recognise the
 //! induction variable and its bound; once they have those, the body
 //! analysis and the guard rewrite are identical and live here.
 
-use super::keys::{
-    array_key, declared_in_body, field_base, is_mutated, place_key, ArrayKey, FieldBase,
-};
+use super::keys::{array_key, declared_in_body, field_base, is_mutated, ArrayKey, FieldBase};
 use axle_hir::visitor::{
     walk_hir_expr, walk_hir_expr_mut, walk_hir_lvalue, walk_hir_lvalue_mut, walk_hir_stmt,
     HirVisit, HirVisitMut,
@@ -93,12 +92,13 @@ pub(super) struct Candidate {
 
 /// What a scan of a loop body found: arrays indexed by the induction
 /// variable (with a representative receiver), arrays whose length may have
-/// changed, locals declared in the body, and whether a user call is present.
+/// changed, locals declared in the body, and whether anything in the body can
+/// relocate or release an array buffer behind the hoister's back.
 pub(super) struct BodyFacts {
     pub(super) indexed: HashMap<ArrayKey, Candidate>,
     pub(super) mutated: HashSet<ArrayKey>,
     pub(super) declared_in_body: HashSet<u32>,
-    pub(super) has_call: bool,
+    pub(super) may_relocate_array: bool,
 }
 
 /// Walk `body`, collecting the facts a hoist decision needs about the
@@ -110,7 +110,7 @@ pub(super) fn scan_body(induction: axle_hir::LocalId, body: &HirBlock) -> BodyFa
             indexed: HashMap::new(),
             mutated: HashSet::new(),
             declared_in_body: HashSet::new(),
-            has_call: false,
+            may_relocate_array: false,
         },
     };
     scan.visit_block(body);
@@ -127,22 +127,6 @@ pub(super) fn flip_guards(
 ) {
     let mut flip = GuardFlipper { induction, safe };
     flip.visit_block(body);
-}
-
-/// Whether the loop bound is safe to precheck once at entry: it references
-/// no place the body reassigns, reads no memory whose per-iteration mutation
-/// the `mutated` set cannot model (an array element, a pointee, or a field
-/// whose base `place_key` cannot key), and contains no call. The bound is
-/// re-evaluated each iteration, so a bound that can grow past the length the
-/// precheck asserted would be a silent out-of-bounds once the per-iteration
-/// guard is dropped. The safe direction is to keep the guard.
-pub(super) fn bound_is_invariant(bound: &HirExpr, mutated: &HashSet<ArrayKey>) -> bool {
-    let mut w = BoundInvariance {
-        mutated,
-        invariant: true,
-    };
-    w.visit_expr(bound);
-    w.invariant
 }
 
 struct BodyScan {
@@ -204,6 +188,12 @@ impl HirVisit for BodyScan {
         walk_hir_stmt(self, stmt);
     }
 
+    /// Enumerated (not `_`) because the default runs the *unsafe* way: an
+    /// unclassified kind leaves `may_relocate_array` false, the per-iteration
+    /// guard is replaced by one preheader precheck, and an access past the
+    /// relocated buffer's end is then unguarded — an out-of-bounds write, not
+    /// a lost elision. A new `HirExprKind` must break this match and be
+    /// classified, exactly as `loop_arena_scope::checker` enumerates.
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
             HirExprKind::Index(i) => self.note_index(&i.receiver, &i.idx, i.check, i.len_source),
@@ -212,20 +202,96 @@ impl HirVisit for BodyScan {
             // (it computes over values), so it is not counted — this is
             // what lets a loop body call `sortKey` / `compare` and still
             // hoist.
-            HirExprKind::Call(c) if runs_user_code(&c.target) => self.facts.has_call = true,
+            HirExprKind::Call(c) => {
+                if runs_user_code(&c.target) {
+                    self.facts.may_relocate_array = true;
+                }
+            }
             // A concurrency op yields a point where another thread / task
             // could reallocate the array — keep the guard.
             HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::CoroCreate(_)
-            | HirExprKind::AwaitTimeout(_) => self.facts.has_call = true,
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::JoinCreate(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_) => self.facts.may_relocate_array = true,
+            // Each releases a heap buffer or can run a user destructor at the
+            // last release, which is arbitrary code with the same reach as a
+            // call: `ShareOwned` frees the original `own` buffer,
+            // `TryUnwrapShared` moves the payload out of the refcount block,
+            // and a `RefcountDec` / `WeakDec` hitting zero runs the class
+            // `drop()`.
+            HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::WeakDec(_) => self.facts.may_relocate_array = true,
             // `&arr` opens an opaque mutation channel to the array binding.
             HirExprKind::AddrOf(inner) => {
                 if let Some(key) = array_key(inner) {
                     self.facts.mutated.insert(key);
                 }
             }
-            _ => {}
+            // Nothing here reaches an array binding's backing buffer on its
+            // own: literals, place reads, operators, aggregate construction
+            // (which allocates a *fresh* buffer), casts, and the closure /
+            // refcount-increment nodes that build a value without running one.
+            // Their children are reached by `walk_hir_expr` below, so a call
+            // nested in any of them is still seen.
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::ArrayLen(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::SelfExpr
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::MallocArray(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::ArrayConcat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Error => {}
         }
         walk_hir_expr(self, expr);
     }
@@ -278,46 +344,6 @@ pub(super) fn runs_user_code(target: &axle_hir::HirCallTarget) -> bool {
         HirCallTarget::Builtin(id) => axle_hir::builtins::builtin_writes_caller_memory(*id),
         HirCallTarget::VectorBuiltin { op, .. } => op.has_side_effect(),
         _ => true,
-    }
-}
-
-/// Sets `invariant = false` on the first reference to a body-mutated place,
-/// a call, or a read of memory whose per-iteration mutation the `mutated`
-/// set cannot model, within the loop bound.
-struct BoundInvariance<'a> {
-    mutated: &'a HashSet<ArrayKey>,
-    invariant: bool,
-}
-
-impl HirVisit for BoundInvariance<'_> {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        let touches_mutated = place_key(expr).is_some_and(|key| is_mutated(&key, self.mutated));
-        let is_call = matches!(
-            expr.kind,
-            HirExprKind::Call(_)
-                | HirExprKind::Spawn(_)
-                | HirExprKind::Await(_)
-                | HirExprKind::CoroCreate(_)
-                | HirExprKind::AwaitTimeout(_)
-        );
-        // A read of memory whose per-iteration mutation the `mutated` set does
-        // NOT model: an array element (`sizes[0]`) or a pointee (`*p`) — an
-        // element / `*p` store leaves the array binding untouched, so it never
-        // enters `mutated` yet does change the value read here; and a field
-        // whose base `place_key` cannot key (a shared/weak or computed-base
-        // field, `self.a.b`, `obj?.f`), whose write `field_base` likewise
-        // refuses to record. Treating any of these as invariant would let the
-        // bound grow past the prechecked length after the guard is elided — an
-        // out-of-bounds access. The safe direction is to keep the guard.
-        let reads_untracked_memory = match &expr.kind {
-            HirExprKind::Index(_) | HirExprKind::Deref(_) => true,
-            HirExprKind::Field(_) | HirExprKind::SafeField(_) => place_key(expr).is_none(),
-            _ => false,
-        };
-        if touches_mutated || is_call || reads_untracked_memory {
-            self.invariant = false;
-        }
-        walk_hir_expr(self, expr);
     }
 }
 
@@ -478,58 +504,37 @@ mod tests {
         )));
     }
 
+    /// The body `arr[i]; refdec(x);` — a `RefcountDec` runs the class `drop()`
+    /// on the last release, which is user code with the same reach as a call
+    /// and can free the array behind the hoist. Without the classification it
+    /// falls through as inert and the loop is hoisted.
     #[test]
-    fn bound_referencing_a_mutated_local_is_variant() {
-        let mut mutated = HashSet::new();
-        mutated.insert(ArrayKey::Local(2));
-        assert!(!bound_is_invariant(&local(2), &mutated));
-    }
-
-    #[test]
-    fn bound_over_untouched_local_is_invariant() {
-        assert!(bound_is_invariant(&local(2), &HashSet::new()));
-    }
-
-    #[test]
-    fn literal_bound_is_always_invariant() {
-        assert!(bound_is_invariant(&int(16), &HashSet::new()));
-    }
-
-    /// A bound that reads an array element (`while i < sizes[0]`) is NOT
-    /// invariant: an element store `sizes[0] = sizes[0] + 1` never enters the
-    /// `mutated` set (it reassigns no binding), yet grows the bound each
-    /// iteration. Trusting it would elide `arr[i]`'s guard while `i` climbs
-    /// past the prechecked length — an out-of-bounds write.
-    #[test]
-    fn bound_reading_an_array_element_is_variant() {
-        let indexed = HirExpr::new(
+    fn test_scan_body_refcount_dec_may_relocate_the_array() {
+        let dec = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
-            HirType::I32,
-            HirExprKind::Index(axle_hir::HirIndexExpr {
-                receiver: Box::new(local(2)),
-                idx: Box::new(int(0)),
-                idx_signedness: Default::default(),
-                check: Default::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
-            }),
+            HirType::Unit,
+            HirExprKind::RefcountDec {
+                class_id: None,
+                inner: Box::new(local(2)),
+                atomicity: Default::default(),
+            },
         );
-        // Empty `mutated`: the element store is invisible to it, which is
-        // exactly why the read itself must disqualify the bound.
-        assert!(!bound_is_invariant(&indexed, &HashSet::new()));
+        let mut body = body_indexing_by(axle_hir::HirLenSource::Header);
+        body.stmts
+            .push(HirStmt::new(HirStmtKind::Expression(dec), Span::dummy()));
+        assert!(scan_body(LocalId::new(1), &body).may_relocate_array);
     }
 
-    /// A bound that dereferences a pointer (`while i < *p`) is NOT invariant:
-    /// a `*p = …` store is not recorded in `mutated`, so the pointee can grow
-    /// unseen — same out-of-bounds hazard as the array-element bound.
+    /// The mirror: an arithmetic body leaves the array where it is, so the
+    /// candidate survives and the loop stays hoistable.
     #[test]
-    fn bound_reading_a_pointee_is_variant() {
-        let deref = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::I32,
-            HirExprKind::Deref(Box::new(local(2))),
-        );
-        assert!(!bound_is_invariant(&deref, &HashSet::new()));
+    fn test_scan_body_pure_arithmetic_does_not_relocate_the_array() {
+        let mut body = body_indexing_by(axle_hir::HirLenSource::Header);
+        body.stmts
+            .push(HirStmt::new(HirStmtKind::Expression(int(3)), Span::dummy()));
+        let facts = scan_body(LocalId::new(1), &body);
+        assert!(!facts.may_relocate_array);
+        assert_eq!(facts.indexed.len(), 1);
     }
 }

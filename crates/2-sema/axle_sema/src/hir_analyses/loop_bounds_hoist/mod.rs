@@ -45,6 +45,7 @@
 //! `await` gate plus the shared-field exclusion keep every case this pass
 //! *can* observe guarded. Like its siblings it only ever writes `Elided`.
 
+mod bound_invariance;
 mod forof;
 mod keys;
 mod scan;

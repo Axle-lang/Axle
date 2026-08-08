@@ -9,7 +9,7 @@
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr};
+use axle_codegen_kernel::{expect_int, expect_ptr, Diamond};
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{CmpOp, HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
@@ -132,10 +132,16 @@ pub(super) fn cmp_string_nullable<'ctx, 'hir>(
     cg.ir().br(merge_bb)?;
     cg.ir().position(merge_bb);
     let bool_ty = cg.context.bool_type();
-    let mut phi = cg.ir().phi_seal(bool_ty, labels::LL_NULLABLE_STREQ)?;
-    phi.add_incoming(&bool_ty.const_zero(), entry)
-        .add_incoming(&eq, cmp_exit);
-    let equal = expect_int(phi.seal()?, "nullable string-eq phi joins two i1 values")?;
+    // The absent edge falls straight from `entry` into the merge as `false`;
+    // the present edge carries the content compare — both always live.
+    let joined = Diamond::seal(
+        &cg.ir(),
+        bool_ty.into(),
+        (Some(bool_ty.const_zero().into()), Some(entry)),
+        (Some(eq.into()), Some(cmp_exit)),
+        labels::LL_NULLABLE_STREQ,
+    )?;
+    let equal = expect_int(joined, "nullable string-eq phi joins two i1 values")?;
     let res = match op {
         CmpOp::Eq => equal,
         _ => cg.ir().not(equal, labels::LL_LNOT)?,

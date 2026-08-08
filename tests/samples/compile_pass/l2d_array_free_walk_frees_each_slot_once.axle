@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// The dynamic-array teardown walk addresses one slot per element and no
+// other. `FreeArray` on a `Shared<U>[]` reads the length out of the
+// buffer's `[capacity|length]` header, then walks `arr[0..len]` slot by
+// slot, decrementing each element's strong count and running U's `drop()`
+// on the last one. Both halves of that walk are pointer arithmetic off the
+// user pointer — the header read steps *back* by a byte offset, the slot
+// read steps *forward* by one element stride — so a wrong stride or a
+// wrong header offset does not fault: it silently visits the wrong slots.
+//
+// An exit-0 / no-crash check cannot see that. This sample OBSERVES
+// destruction directly: each `Node` bumps a shared counter from `drop()`,
+// and every distinct Node must be destructed exactly once. A stride that
+// aliases two slots destructs one Node twice and skips another (counter
+// still 4, but the double-freed referent is gone — the `n` sum below
+// catches the aliasing before teardown); a stride that overshoots walks
+// past the data and decrements whatever follows the allocation.
+//
+// Distinct `n` values make an aliased slot visible before the free: the
+// four elements sum to 10 only when each slot holds its own Node.
+//
+// exit codes:
+//  1 — the length header did not round-trip through the user pointer
+//  2 — two slots aliased (element sum wrong)
+//  3 — the teardown walk did not destruct every element exactly once
+
+class Counter {
+    hits : i32;
+    constructor() { self.hits = 0; }
+}
+
+class Node {
+    n : i32;
+    c : Shared<Counter>;
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.n = v;
+        self.c = ctr;
+    }
+    drop() { self.c.hits = self.c.hits + 1; }
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    // Inner scope so the array's `FreeArray` runs — and every element is
+    // destructed — before `ctr.hits` is read.
+    {
+        let xs : Shared<Node>[] = malloc<Shared<Node>>(4);
+        xs[0] = new shared Node(1, ctr);
+        xs[1] = new shared Node(2, ctr);
+        xs[2] = new shared Node(3, ctr);
+        xs[3] = new shared Node(4, ctr);
+        if (xs.length as i32 != 4) { return 1; }
+        if (xs[0].n + xs[1].n + xs[2].n + xs[3].n != 10) { return 2; }
+    }
+    if (ctr.hits != 4) { return 3; }
+    return 0;
+}

@@ -11,7 +11,7 @@
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_float, expect_int};
+use axle_codegen_kernel::{expect_float, expect_int, Diamond};
 use axle_common::abi::symbol;
 use axle_hir::{AwaitRuntime, HirExpr, HirType};
 use inkwell::types::BasicType;
@@ -200,16 +200,21 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     cg.ir().br(merge_bb)?;
 
     cg.ir().position(merge_bb);
-    let mut phi = cg
-        .ir()
-        .phi_seal(resolved.get_type(), labels::LL_AWAIT_TIMEOUT_PHI)?;
-    phi.add_incoming(&resolved, consume_end)
-        .add_incoming(&fb, timeout_end);
+    // Both edges reach the merge unconditionally — the expiry arm carries an
+    // `undef` the post-merge poll guarantees is never read.
+    let joined = Diamond::seal(
+        &cg.ir(),
+        resolved.get_type(),
+        (Some(resolved), Some(consume_end)),
+        (Some(fb), Some(timeout_end)),
+        labels::LL_AWAIT_TIMEOUT_PHI,
+    )?;
     // Routes the expiry edge's raised `TimeoutException` to an enclosing
     // catch or propagates it. The consume edge was already polled before
-    // its narrow, so it only reaches here exception-free.
+    // its narrow, so it only reaches here exception-free. Emitted after the
+    // join so the φ stays the merge block's first instruction.
     crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, Some(node_id))?;
-    Ok(phi.seal()?)
+    Ok(joined)
 }
 
 /// Convert the `i64` returned by the await runtime entry into a value of

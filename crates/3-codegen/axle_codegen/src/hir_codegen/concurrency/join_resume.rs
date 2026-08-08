@@ -34,7 +34,7 @@ use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::mem::{dynamic_array_alloc_base, malloc_array_core};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr};
+use axle_codegen_kernel::{expect_int, expect_ptr, ElemGep};
 use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
 use axle_hir::{ArraySize, HirAllocStrategy, HirType};
 use inkwell::module::Linkage;
@@ -238,8 +238,12 @@ pub(super) fn build_join_resume<'ctx, 'hir>(
     // is the element-0 pointer of a fresh `i64[count]` buffer built by
     // `axle_join_take_raw`.
     let raw_gep = unsafe {
-        cg.ir()
-            .gep_in_bounds(i64_ty, raw_ptr, &[jv], labels::LL_JOIN_RESUME_RAW_GEP)?
+        cg.ir().element_gep(
+            ElemGep::Flat(i64_ty.into()),
+            raw_ptr,
+            jv,
+            labels::LL_JOIN_RESUME_RAW_GEP,
+        )?
     };
     let raw_elem = expect_int(
         cg.ir()
@@ -251,10 +255,10 @@ pub(super) fn build_join_resume<'ctx, 'hir>(
     // SAFETY: `jv` is bounded by the same guard; `result_ptr` is the
     // element-0 pointer of the freshly allocated `T[count]` buffer.
     let dst_gep = unsafe {
-        cg.ir().gep_in_bounds(
-            elem_storage_ty,
+        cg.ir().element_gep(
+            ElemGep::Flat(elem_storage_ty),
             result_ptr,
-            &[jv],
+            jv,
             labels::LL_JOIN_RESUME_DST_GEP,
         )?
     };

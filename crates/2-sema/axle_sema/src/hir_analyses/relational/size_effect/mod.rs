@@ -23,11 +23,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{
-    FunctionId, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmtKind, HirType, TypeId,
-};
+use axle_hir::{FunctionId, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmtKind, TypeId};
 
 use crate::hir_analyses::relational::grow::method_table;
+use crate::hir_analyses::relational::ty_facts::{class_of, int_bits};
 
 mod derive;
 use derive::Ctx;
@@ -180,27 +179,6 @@ fn sole_self_field_return(body: &HirBlock) -> Option<u32> {
     self_field(peel_cast(ret))
 }
 
-/// The class a container-typed parameter names, peeling ownership / borrow /
-/// nullable / arena / pointer wrappers to reach the underlying `User` type.
-pub(super) fn class_of(ty: &HirType) -> Option<TypeId> {
-    if let HirType::User(id) = ty {
-        Some(*id)
-    } else if let HirType::HeapOwned(inner)
-    | HirType::HeapShared(inner)
-    | HirType::HeapWeak(inner)
-    | HirType::Borrow(inner)
-    | HirType::Nullable(inner) = ty
-    {
-        class_of(inner)
-    } else if let HirType::ArenaRef(inner, _) = ty {
-        class_of(inner)
-    } else if let HirType::Ptr(Some(inner)) = ty {
-        class_of(inner)
-    } else {
-        None
-    }
-}
-
 fn self_field(e: &HirExpr) -> Option<u32> {
     if let HirExprKind::Field(f) = &e.kind {
         matches!(
@@ -221,19 +199,6 @@ fn peel_cast(e: &HirExpr) -> &HirExpr {
     }
 }
 
-fn int_bits(ty: &HirType) -> Option<u32> {
-    if matches!(ty, HirType::I8) {
-        Some(8)
-    } else if matches!(ty, HirType::I16) {
-        Some(16)
-    } else if matches!(ty, HirType::I32) {
-        Some(32)
-    } else if matches!(ty, HirType::I64) {
-        Some(64)
-    } else {
-        None
-    }
-}
 #[cfg(test)]
 mod tests {
     use super::*;

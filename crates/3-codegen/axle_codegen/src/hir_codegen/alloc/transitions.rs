@@ -37,7 +37,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
-use axle_codegen_kernel::expect_ptr;
+use axle_codegen_kernel::{expect_ptr, Diamond};
 use axle_common::abi::{fn_name, symbol};
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicType;
@@ -179,10 +179,15 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     cg.ir().position(end_bb);
     let ptr_ty = cg.opaque_ptr_type();
     let null = ptr_ty.const_null();
-    let mut phi = cg.ir().phi_seal(ptr_ty, labels::LL_TRY_UNWRAP_RESULT)?;
-    phi.add_incoming(&own, unique_bb)
-        .add_incoming(&null, shared_bb);
-    Ok(phi.seal()?)
+    // Both arms end in an unconditional `br end_bb`, so the diamond is the
+    // two-live shape: the owned pointer against the `None` null.
+    Ok(Diamond::seal(
+        &cg.ir(),
+        ptr_ty.into(),
+        (Some(own.into()), Some(unique_bb)),
+        (Some(null.into()), Some(shared_bb)),
+        labels::LL_TRY_UNWRAP_RESULT,
+    )?)
 }
 
 /// `Shared::downgrade(s)` — bump the weak count, return the `Weak<T>`

@@ -82,11 +82,33 @@ kernel never reads the HIR — deciding *what* to emit stays in
   loop-header case (incomings added after the back-edge exists) goes
   through the `PhiSeal` type-state — `phi_seal(ty, label)` →
   `add_incoming(…)` (chainable) → `seal()`, which enforces non-empty +
-  type-consistent at the seal point.
+  type-consistent at the seal point. That two-phase shape is the *only*
+  reason to reach for `phi_seal`: the loop-header φ in
+  `loops/range/mod.rs` is codegen's single `phi_seal` site, because its
+  back-edge incoming does not exist yet when the φ is created. A 2-way
+  merge whose branch outcomes are both already in hand is a diamond and
+  goes through `Diamond::seal` instead.
 - **Diamonds**: `Diamond::seal(fb, ty, then, els, label)` joins a 2-way
   merge over all four live/dead-branch shapes (both live → 2-incoming φ,
   or the bare value when the arms are the identical SSA value; one live
-  → 1-incoming φ; both dead → `unreachable` + a zero of `ty`).
+  → 1-incoming φ; both dead → `unreachable` + a zero of `ty`). Every
+  2-way join in codegen rides it — the if-expression / ternary /
+  null-coalesce diamonds, `&&` / `||` short-circuit, the arena fast/slow
+  merge, `Shared::try_unwrap`'s recovered/contended join, the await
+  timeout merge, the spawn thunk's boxed/throw join, the nullable
+  string-equality join. A hand-written merge φ is how the both-dead
+  shape gets forgotten site by site.
+- **General GEPs**: an address computation at a computed index or a
+  byte offset goes through the kernel's `unsafe` GEP family —
+  `element_gep(ElemGep::{Inline,Flat}, ptr, idx, label)` for an element,
+  `byte_gep(ptr, offset, label)` for a byte-granular step (including the
+  `shared_{strong,weak,size}_field` header accessors built on it).
+  `ElemGep` binds the index count to the pointee type, so the
+  `[0, i]`-on-a-scalar / `[i]`-on-an-array mismatch is unrepresentable.
+  Codegen calls neither `gep_in_bounds` nor `gep` directly: dropping
+  `inbounds` costs the address folding it enables, so a site that cannot
+  prove its index stays in the allocation is a site whose bounds fact is
+  missing, not one that spells its GEP differently.
 - **Allocas**: `alloca_in_entry` is the kernel's only alloca op, and
   codegen reaches it through the one canonical wrapper
   `ProgramCodegen::build_entry_alloca` (`alloc/stack.rs`) — every stack
@@ -111,10 +133,11 @@ error. `ProgramCodegen::lower_int` / `lower_ptr` fold the common
 `IrError` maps back to `CodegenError` through one `From` impl
 (structural violations render via `error::msg::ir_shape_violation`).
 Three watchdogs pin the boundary: `tools/watchdogs/check_no_burst_builder.sh`
-(no raw `cg.mcg.builder` use — the single exception is the `unsafe`
-general GEP `build_in_bounds_gep`, which the kernel's
-`#![forbid(unsafe_code)]` cannot host, written inline behind a
-`// SAFETY:` note), `tools/watchdogs/check_alloca_in_entry.sh` (no `.alloca(`
+(no raw `cg.mcg.builder` use — the general GEP family the kernel's
+`deny(unsafe_code)` hosts behind its single `builder/gep.rs` exemption is
+reached through `cg.ir()` like every other op, each call site carrying the
+`// SAFETY:` note that discharges its in-bounds obligation),
+`tools/watchdogs/check_alloca_in_entry.sh` (no `.alloca(`
 outside `alloc/stack.rs`), and `tools/watchdogs/check_no_into_value_panic.sh`
 (no panicking `into_*_value()` / `into_*_type()` in production).
 

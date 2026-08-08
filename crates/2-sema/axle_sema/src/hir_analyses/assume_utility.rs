@@ -131,6 +131,12 @@ impl DirectWalker {
 }
 
 impl HirVisit for DirectWalker {
+    /// Enumerated (not `_`) because the wildcard ran against this pass's own
+    /// stated direction: an unclassified consuming position left the parameter
+    /// out of `tested`, and a parameter absent from `tested` gets its caller's
+    /// assume **deleted**. Withholding is the loss this module refuses to take
+    /// blind, so a new `HirExprKind` must be classified rather than default to
+    /// "cannot use a bound".
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
             // A comparison is the direct consumer of a range fact — it is
@@ -146,11 +152,89 @@ impl HirVisit for DirectWalker {
             HirExprKind::Compound(c) => self.note_lvalue(&c.target),
             HirExprKind::IncDec(d) => self.note_lvalue(&d.target),
             // A signed division carries a divisor guard (zero, `INT_MIN / -1`)
-            // that a proven range can discharge.
-            HirExprKind::ArithBinary(b) if matches!(b.op, ArithOp::Div | ArithOp::Mod) => {
-                self.note(&b.rhs);
+            // that a proven range can discharge; the other arithmetic ops wrap,
+            // so they carry no guard a bound could fold.
+            HirExprKind::ArithBinary(b) => {
+                if matches!(b.op, ArithOp::Div | ArithOp::Mod) {
+                    self.note(&b.rhs);
+                }
             }
-            _ => {}
+            // A range bound is the trip count of the loop built from it: a
+            // proven `n` bounds the induction variable, which is what folds the
+            // bodies' own guards.
+            HirExprKind::RangeBinary(r) => {
+                self.note(&r.lo);
+                self.note(&r.hi);
+            }
+            // A typed-array count carries the `RequireNonNegative` runtime
+            // check, which a proven non-negative range discharges outright.
+            HirExprKind::MallocArray(m) => self.note(&m.count),
+            HirExprKind::ArrayRepeat { count, .. } => self.note(count),
+            // Positions that store, forward, or compute over the value without
+            // a guard to fold against: literals and place reads, wrapping
+            // operators, aggregate construction, allocation, the control-flow
+            // containers (whose deciding condition is a `CmpBinary` reached by
+            // the walk below), concurrency and closure values. A parameter seen
+            // only here has nothing to gain from its caller's assume.
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::ArrayLen(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::SelfExpr
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::Call(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayConcat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Error => {}
         }
         walk_hir_expr(self, expr);
     }
@@ -412,6 +496,49 @@ mod tests {
             !suppressed(&mut p),
             "a bodiless native callee proves nothing about its parameters"
         );
+    }
+
+    /// A parameter used as a range bound (`for (i of 0..n)`) sizes the loop the
+    /// induction variable is proven against — every guard in that body folds
+    /// against it, so the caller's assume pays. The wildcard classified this
+    /// position as inert and deleted the fact.
+    #[test]
+    fn test_assume_utility_range_bound_param_keeps_the_argument() {
+        let range = expr(
+            40,
+            HirExprKind::RangeBinary(axle_hir::HirRangeBinary {
+                inclusive: false,
+                lo: Box::new(expr(41, HirExprKind::IntLiteral(0))),
+                hi: Box::new(param_read(42, 0)),
+                signedness: Default::default(),
+            }),
+        );
+        let mut p = program_calling(
+            HirCallTarget::Function(FunctionId::new(1)),
+            vec![callee(
+                1,
+                vec![HirStmt::new(HirStmtKind::Expression(range), sp())],
+            )],
+        );
+        assert!(
+            !suppressed(&mut p),
+            "a range bound is a consuming position, so the bound must survive"
+        );
+    }
+
+    /// The mirror on the same shape: a parameter that only lands in an
+    /// aggregate is genuinely inert and its assume is dropped.
+    #[test]
+    fn test_assume_utility_tuple_stored_param_suppresses_the_argument() {
+        let tuple = expr(50, HirExprKind::TupleInit(vec![param_read(51, 0)]));
+        let mut p = program_calling(
+            HirCallTarget::Function(FunctionId::new(1)),
+            vec![callee(
+                1,
+                vec![HirStmt::new(HirStmtKind::Expression(tuple), sp())],
+            )],
+        );
+        assert!(suppressed(&mut p));
     }
 
     /// Testability composes: a wrapper that only forwards its parameter to a

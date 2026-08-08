@@ -17,6 +17,14 @@
 //! [`mulhi`] (the magic-division primitive, checked against an `i128`
 //! reference), [`link`] (module folding and its buffer contract),
 //! [`fat_ptr`], [`layout`], [`globals`].
+//!
+//! The property suites pin a law rather than a shape: [`abi64`] (an
+//! encoding and its decoding are inverses), [`int_flags`] (the requested
+//! no-wrap flags, and only those, reach the emitted `add`), [`distinct_md`]
+//! (equal properties still yield two identities), [`sizes`] (the ABI
+//! measures come out `i64` and a size is not an alignment), [`attr_plan`]
+//! (each attribute lands at the position the plan names), [`scoped_cache`]
+//! (an invalidation empties exactly the scopes it claims).
 
 use inkwell::builder::Builder;
 use inkwell::context::Context;
@@ -34,20 +42,26 @@ macro_rules! assert_valid {
     };
 }
 
+mod abi64;
+mod attr_plan;
 mod builder_core;
 mod casts;
 mod consts_and_types;
 mod diamond;
+mod distinct_md;
 mod downcasts;
 mod fat_ptr;
 mod gep;
 mod globals;
+mod int_flags;
 mod layout;
 mod link;
 mod mulhi;
 mod ops_coverage;
 mod overflow;
 mod phi;
+mod scoped_cache;
+mod sizes;
 mod target;
 mod terminators;
 mod vector;

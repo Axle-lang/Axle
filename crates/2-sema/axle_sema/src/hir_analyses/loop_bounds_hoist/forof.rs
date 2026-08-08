@@ -1,8 +1,9 @@
 //! The `for (i of L..n)` hoister — recognises the range shape, then hands
 //! off to the shared body scan / commit.
 
+use super::bound_invariance::bound_is_invariant;
 use super::keys::nonneg_literal;
-use super::scan::{bound_is_invariant, commit_hoist, scan_body};
+use super::scan::{commit_hoist, scan_body};
 use axle_hir::{HirExprKind, HirForOfStmt, HirForPattern, LocalId, NodeIdAllocator};
 
 /// Try to hoist the per-iteration `arr[i]` guards of a `for (i of L..n)`
@@ -18,8 +19,9 @@ pub(super) fn hoist_for_of(fo: &mut HirForOfStmt, ids: &mut NodeIdAllocator) {
     let bound = (*rb.hi).clone();
 
     let facts = scan_body(induction, &fo.body);
-    // A user call / concurrency op in the body → an alias could realloc.
-    if facts.has_call {
+    // A user call / concurrency op / buffer release in the body → the array
+    // could move or be freed under the hoisted precheck.
+    if facts.may_relocate_array {
         return;
     }
     // The bound is re-evaluated each iteration but prechecked once; it must

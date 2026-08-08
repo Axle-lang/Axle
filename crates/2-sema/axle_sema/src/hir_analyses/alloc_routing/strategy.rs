@@ -311,9 +311,17 @@ pub(super) fn decide_malloc_array(m: &HirMallocArray) -> (HirAllocStrategy, Mall
     let strategy = match (const_count(&m.count), m.elem.storage_size_bytes()) {
         (Some(count_const), Some(elem_size)) => match elem_size.checked_mul(count_const) {
             Some(total) if use_huge_allocator(total) => HirAllocStrategy::HugeAlloc,
-            _ => HirAllocStrategy::LibcMalloc,
+            // Below the threshold, or a `count * elem_size` product that
+            // overflows `u64`. The overflow lands on libc deliberately: the huge
+            // tier's free needs the exact original size, which is precisely what
+            // an overflowed product does not have, and `malloc_array_core`
+            // rejects the size at run time either way.
+            Some(_) | None => HirAllocStrategy::LibcMalloc,
         },
-        _ => HirAllocStrategy::LibcMalloc,
+        // A dynamic count or an unsized element: the total is not a
+        // compile-time constant, so the huge tier — which sema can only prove
+        // for a constant total — cannot apply.
+        (None, _) | (_, None) => HirAllocStrategy::LibcMalloc,
     };
     (strategy, runtime_check)
 }

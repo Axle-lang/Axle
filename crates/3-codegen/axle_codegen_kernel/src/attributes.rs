@@ -348,6 +348,22 @@ pub fn apply_return_attr<'ctx>(
     llvm_fn.add_attribute(AttributeLoc::Return, enum_attr(context, kind));
 }
 
+/// Attach `dereferenceable(n)` to the **return** position — the return
+/// mirror of [`apply_param_dereferenceable`], for an allocator whose
+/// returned pointer addresses a known minimum of live bytes. Same
+/// obligation: `n` is a sound lower bound, and overstating it is UB on a
+/// speculated load.
+pub fn apply_return_dereferenceable<'ctx>(
+    context: &'ctx Context,
+    llvm_fn: FunctionValue<'ctx>,
+    n: u64,
+) {
+    llvm_fn.add_attribute(
+        AttributeLoc::Return,
+        valued_attr(context, SPELL_DEREFERENCEABLE, n),
+    );
+}
+
 /// Attach a zero-payload enum attribute to parameter `param_idx` of a
 /// direct *call site* (as opposed to the callee declaration). The
 /// `@llvm.memcpy.inline` / `@llvm.memset.inline` lowerings stamp `align`

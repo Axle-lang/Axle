@@ -26,6 +26,14 @@
 //! - [`dense_map`] — [`dense_map::DenseMap`], the monotone-`u32`-keyed
 //!   id → slot store the back-end's per-function binding state rides
 //!   instead of a `HashMap` (direct indexing for ids minted in order).
+//! - [`scoped_cache`] — [`scoped_cache::ScopedCacheSet`], the registry that
+//!   invalidates a group of value caches by their declared scope, so a
+//!   back-end never re-enumerates its caches by hand at each block change
+//!   (a cache missing from such a list is a silent stale-value miscompile).
+//! - [`attr_plan`] — [`attr_plan::FnAttrPlan`], one function's LLVM
+//!   attribute set as comparable data, derived by the back-end and applied
+//!   by [`attr_plan::apply_fn_plan`], so the derivation is testable by plan
+//!   equality instead of by searching printed IR.
 //! - [`globals`] — module-global definition
 //!   ([`globals::get_or_define_tls_global`]), the linkage / storage-class
 //!   plumbing a back-end would otherwise open-code against inkwell.
@@ -48,17 +56,21 @@
 //!   plus [`target::MachineCache`], the per-owner memo that amortises the
 //!   (non-free) LLVM subtarget scrape across same-config builds.
 
-// `deny` rather than `forbid` so [`builder::FnBuilder`]'s `getelementptr`
-// family can carry the crate's one `#[allow(unsafe_code)]` (see `builder/gep.rs`).
-// inkwell marks `build_gep` / `build_in_bounds_gep` `unsafe` — the in-bounds
-// proof is the caller's and no wrapper can discharge it — so the choice is
-// where that `unsafe` lives: in one audited module here, or re-derived at every
-// back-end call site that needs pointer arithmetic. Centralising it is what
-// `unsafe` encapsulation is for, and it lets the guarded builder be the whole
-// IR surface with no exception carved out of it. No other module may repeat
-// the `allow`.
+// `deny` rather than `forbid` so three audited modules can carry an
+// `#[allow(unsafe_code)]`, each for an operation LLVM offers no safe path to:
+// `builder/gep.rs` (inkwell marks `build_gep` / `build_in_bounds_gep`
+// `unsafe` — the in-bounds proof is the caller's and no wrapper can discharge
+// it), `builder/flags.rs` (no constructor builds an `add` carrying both `nsw`
+// and `nuw`; the flag bits are set through `llvm-sys`), and
+// `metadata/distinct.rs` (a self-referential node needs an operand rewritten
+// in place). In each case the choice is where the `unsafe` lives: in one
+// audited module here, or re-derived at every back-end call site that needs
+// the operation. Centralising it is what `unsafe` encapsulation is for, and it
+// lets the guarded surface stay whole with no exception carved out of it. No
+// other module may repeat the `allow`.
 #![deny(unsafe_code)]
 
+pub mod attr_plan;
 pub mod attributes;
 pub mod builder;
 pub mod builtins;
@@ -70,22 +82,25 @@ pub mod layout;
 pub mod link;
 pub mod metadata;
 pub mod native_ir;
+pub mod scoped_cache;
 pub mod strength_reduce;
 pub mod target;
 
 #[cfg(test)]
 mod tests;
 
+pub use attr_plan::{apply_fn_plan, AllocSizePlan, FnAttrPlan, ParamAttrPlan, ReturnAttrPlan};
 pub use attributes::{
     apply_call_param_align, apply_call_param_attr, apply_fn_allocsize, apply_fn_attr,
     apply_fn_memory_effect, apply_fn_string, apply_param_align, apply_param_attr,
-    apply_param_dereferenceable, apply_return_attr, set_call_conv, set_call_site_conv, Access,
-    AttrKind, MemoryEffectSpec,
+    apply_param_dereferenceable, apply_return_attr, apply_return_dereferenceable, set_call_conv,
+    set_call_site_conv, Access, AttrKind, MemoryEffectSpec,
 };
 pub use builder::{
     expect_aggregate_struct, expect_array_type, expect_float, expect_float_type, expect_int,
     expect_int_type, expect_ptr, expect_ptr_type, expect_struct, expect_struct_type, expect_vector,
-    expect_vector_type, fat_pointer_type, ElemGep, FnBuilder, IrError, IrResult, PhiSeal,
+    expect_vector_type, fat_pointer_type, Abi64Encoding, ElemGep, FnBuilder, IntWrapFlags, IrError,
+    IrResult, PhiSeal,
 };
 pub use builtins::{Arity, BuiltinDispatcher};
 pub use dense_map::DenseMap;
@@ -99,6 +114,7 @@ pub use link::{
 };
 pub use metadata::{branch_weights_node, kind_id, md_node, md_string, set_metadata, MdNode};
 pub use native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};
+pub use scoped_cache::{BlockScoped, CacheScope, Clearable, FnScoped, ScopedCache, ScopedCacheSet};
 pub use strength_reduce::signed_magic_64;
 pub use target::{
     build_machine, build_machine_for_key, MachineCache, MachineKey, TargetMachineError,

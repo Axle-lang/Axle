@@ -299,6 +299,13 @@ impl<N> StructuredCfg<N> {
     pub fn graph(&self) -> &CfgGraph<N> {
         &self.graph
     }
+
+    /// Consume the builder into its `(preds, payloads, exits)` arrays — the
+    /// shape a finished graph is handed on in, without cloning the payloads.
+    pub fn into_parts(self) -> (Vec<Vec<usize>>, Vec<N>, Vec<usize>) {
+        let (preds, nodes) = self.graph.into_parts();
+        (preds, nodes, self.exits)
+    }
 }
 
 #[cfg(test)]

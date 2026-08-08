@@ -275,19 +275,16 @@ fn write_array_header<'ctx, 'hir>(
     count: inkwell::values::IntValue<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let header = cg.context.i64_type().const_int(ARRAY_HEADER_SIZE, false);
-    // SAFETY: `base` is the result of `build_array_malloc`, a valid
-    // non-null pointer to an allocation of `ARRAY_HEADER_SIZE + data`
-    // bytes, so offsetting by `ARRAY_HEADER_SIZE` lands one-past the
-    // header (the user element-0). inkwell's `build_gep` is `unsafe`
-    // only as an API boundary — LLVM GEP computes an address without
-    // dereferencing, so no memory is touched here.
+    // SAFETY: `base` points at an allocation of `ARRAY_HEADER_SIZE + data`
+    // bytes, so the byte-granular step by `ARRAY_HEADER_SIZE` lands one-past
+    // the header — the user element-0, inside the same allocation. That is
+    // the `inbounds` obligation `byte_gep` carries, and the header slots
+    // written just below step back through the same `byte_gep`, so the whole
+    // header arithmetic uses one coordinate system. The GEP computes an
+    // address without dereferencing, so no memory is touched here.
     let user = unsafe {
-        cg.ir().gep(
-            cg.context.i8_type(),
-            base,
-            &[header],
-            labels::LL_ARR_HDR_USER_GEP,
-        )?
+        cg.ir()
+            .byte_gep(base, header, labels::LL_ARR_HDR_USER_GEP)?
     };
     let cap_slot = header_slot(cg, user, ARRAY_CAP_OFFSET, labels::LL_ARR_HDR_CAP_GEP)?;
     cg.ir().store(cap_slot, count)?;

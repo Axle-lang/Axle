@@ -266,7 +266,6 @@ fn offset_buffer<'ctx, 'hir>(
     if is_zero_constant(start_offset_bytes) {
         return Ok(buffer);
     }
-    let i8_ty = cg.context.i8_type();
     // SAFETY: the offset stays within the array allocation. Sema's
     // `array_idioms` emits an `ArrayFill`/`ArrayCopy`/`ArrayMove` only when
     // it has proven the loop's `[lo, hi)` span lies within the buffer's
@@ -277,7 +276,7 @@ fn offset_buffer<'ctx, 'hir>(
     // clamps a reversed range to a zero length.
     let gep = unsafe {
         cg.ir()
-            .gep_in_bounds(i8_ty, buffer, &[start_offset_bytes], labels::LL_INDEX_GEP)?
+            .byte_gep(buffer, start_offset_bytes, labels::LL_INDEX_GEP)?
     };
     Ok(gep)
 }

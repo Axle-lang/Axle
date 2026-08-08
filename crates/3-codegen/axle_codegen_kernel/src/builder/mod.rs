@@ -80,21 +80,26 @@ pub struct FnBuilder<'ctx, 'a> {
     builder: &'a Builder<'ctx>,
 }
 
+mod abi64;
 mod arith;
 mod downcast;
 mod fat_ptr;
+mod flags;
 mod gep;
 mod ops;
 mod overflow;
 mod phi_seal;
+mod sizes;
 mod vector;
 
+pub use abi64::Abi64Encoding;
 pub use downcast::{
     call_site_basic, expect_aggregate_struct, expect_array_type, expect_float, expect_float_type,
     expect_int, expect_int_type, expect_ptr, expect_ptr_type, expect_struct, expect_struct_type,
     expect_vector, expect_vector_type,
 };
 pub use fat_ptr::fat_pointer_type;
+pub use flags::IntWrapFlags;
 pub use gep::ElemGep;
 pub use phi_seal::PhiSeal;
 

@@ -174,10 +174,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// (`main`). Used to choose `__axle_exit` over `ret i32` so the
     /// C-runtime exit sequence never runs (see inline comment above).
     fn current_fn_is_main(&self) -> bool {
-        self.state
-            .bindings
-            .current_fn_id
-            .and_then(|fid| self.hir.functions.get(fid.0 as usize))
+        self.current_fn()
             .map(|f| f.is_program_entry())
             .unwrap_or(false)
     }
@@ -194,10 +191,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &self,
         v: BasicValueEnum<'ctx>,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let Some(fid) = self.state.bindings.current_fn_id else {
-            return Ok(v);
-        };
-        let Some(f) = self.hir.functions.get(fid.0 as usize) else {
+        let Some(f) = self.current_fn() else {
             return Ok(v);
         };
         let ret_ty = f.return_type.clone();
@@ -212,8 +206,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// resume machine (`async_frame` stamped by sema) — its valued
     /// returns widen to the i64 machine ABI.
     fn async_resume_logical_ty(&self) -> Option<HirType> {
-        let fid = self.state.bindings.current_fn_id?;
-        let f = self.hir.functions.get(fid.0 as usize)?;
+        let f = self.current_fn()?;
         f.async_frame.map(|_| f.return_type.clone())
     }
 
@@ -225,10 +218,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `ret void`) and for missing / out-of-range `current_fn_id`
     /// (fuzz / test fixture edge cases).
     fn zero_for_promoted_return(&mut self) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
-        let Some(fid) = self.state.bindings.current_fn_id else {
-            return Ok(None);
-        };
-        let Some(f) = self.hir.functions.get(fid.0 as usize) else {
+        let Some(f) = self.current_fn() else {
             return Ok(None);
         };
         if matches!(f.effective_return_type, HirType::Unit) {

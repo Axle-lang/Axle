@@ -19,7 +19,7 @@ use inkwell::IntPredicate;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_int;
+use axle_codegen_kernel::{expect_int, ElemGep};
 use axle_hir::HirType;
 
 /// Walk a freshly-malloc'd `count`-element heap buffer and store
@@ -175,7 +175,7 @@ fn emit_loop_fill<'ctx, 'hir>(
     // the backing storage.
     let gep = unsafe {
         cg.ir()
-            .gep_in_bounds(elem_ty, buffer, &[cur], labels::LL_ARR_FILL_GEP)?
+            .element_gep(ElemGep::Flat(elem_ty), buffer, cur, labels::LL_ARR_FILL_GEP)?
     };
     cg.ir().store(gep, v)?;
     let next = cg.ir().int_add(cur, one, labels::LL_ARR_FILL_NEXT)?;

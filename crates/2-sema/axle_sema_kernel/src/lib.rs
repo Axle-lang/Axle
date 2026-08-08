@@ -33,8 +33,14 @@
 //!   analysis runs over: [`graph::cfg::CfgGraph`] (the predecessor
 //!   accumulator), [`graph::structured::StructuredCfg`] (the loop-frame /
 //!   `break`-`continue` / exit discipline of lowering structured source into
-//!   it) and [`graph::dominators`] (the immediate-dominator tree derived
-//!   from it).
+//!   it), [`graph::build::StructuredBuilder`] (the descent driver above both:
+//!   the caller names the shape of a construct, never a node id, so
+//!   [`graph::build::BuiltCfg`] guarantees every predecessor is in range) and
+//!   [`graph::dominance`] (the dominance oracle — the immediate-dominator tree,
+//!   the dominance frontier, the post-dominance dual, and the natural loops).
+//! - [`error`] — [`error::KernelError`], the one refusal every engine returns
+//!   so a caller composing several of them propagates with `?`, plus the
+//!   message table and the recommended numeric defaults.
 //! - [`interval`] — the integer interval abstract domain
 //!   ([`interval::Interval`]): the `[lo, hi]` lattice (join / meet / widening)
 //!   and the monotone integer-arithmetic transfer functions a range analysis
@@ -72,6 +78,7 @@
 
 pub mod bounds;
 pub mod dataflow;
+pub mod error;
 pub mod graph;
 pub mod interval;
 pub mod pass;
@@ -79,3 +86,4 @@ pub mod relational;
 pub mod scope;
 
 pub use dataflow::lattice::{Lattice, MapLattice};
+pub use error::KernelError;

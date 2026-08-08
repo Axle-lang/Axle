@@ -8,6 +8,7 @@
 //! the buffer is fully written by the stores below and the scope-exit
 //! `DropArray` releases it with `libc::free` reading the length header.
 
+use axle_codegen_kernel::ElemGep;
 use axle_hir::{HirAllocStrategy, HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -44,14 +45,15 @@ pub(in crate::hir_codegen) fn heap_array_init<'ctx, 'hir>(
         let v = crate::hir_codegen::array_storage::widen_to_storage(cg, v_raw, &elem_hir)?;
         let idx = cg.context.i64_type().const_int(i as u64, false);
         // SAFETY: `buffer_ptr` is the user element-0 pointer of a freshly
-        // allocated `[count x T]` buffer with `count == elements.len()`, so the
-        // flat single-index `[i]` GEP for `i < count` addresses an in-bounds
-        // slot; `build_gep` emits a non-dereferencing address computation.
+        // allocated `[count x T]` buffer with `count == elements.len()`, so
+        // the flat `[i]` GEP for the constant `i < count` addresses a slot
+        // inside that allocation — the `inbounds` obligation `element_gep`
+        // carries. The emitted GEP computes an address without dereferencing.
         let gep = unsafe {
-            cg.ir().gep(
-                elem_storage_ty,
+            cg.ir().element_gep(
+                ElemGep::Flat(elem_storage_ty),
                 buffer_ptr,
-                &[idx],
+                idx,
                 &labels::ll_array_elem(i),
             )?
         };

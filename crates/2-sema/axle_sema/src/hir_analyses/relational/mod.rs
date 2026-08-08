@@ -71,6 +71,7 @@ mod size_ctx;
 mod size_effect;
 mod terms;
 mod trace;
+mod ty_facts;
 mod units;
 mod whole_program;
 

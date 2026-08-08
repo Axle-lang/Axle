@@ -28,6 +28,7 @@
 //! modelling in step.
 
 pub(super) mod expr;
+mod queries;
 pub(super) mod shape;
 pub(super) mod stmt;
 
@@ -141,35 +142,6 @@ impl<'a> Cfg<'a> {
         self.invariants = Some(invariants);
     }
 
-    /// Per-node "contains any call" flags — where every `ContainerSize` term is
-    /// forgotten (before the refined re-assertion).
-    pub(super) fn cs_barrier(&self) -> &[bool] {
-        &self.cs_barrier
-    }
-
-    /// Per-node "contains a call" flags (fields killed there).
-    pub(super) fn has_call(&self) -> &[bool] {
-        &self.has_call
-    }
-
-    /// The exit nodes (returns + fallthrough tail).
-    pub(super) fn exits(&self) -> &[usize] {
-        &self.exits
-    }
-
-    /// The resolved call sites recorded during the build (empty without a
-    /// [`SizeCtx`]) — the interprocedural entry-fact query sites.
-    pub(super) fn call_sites(&self) -> &[crate::hir_analyses::relational::cfg_types::CallSiteRec] {
-        &self.call_sites
-    }
-
-    /// `(container_size_key, ceiling)` for every container whose `.size()`
-    /// accessor's return width caps it — the type-level upper bound the flow
-    /// re-injects at every node beside the `cs ≥ 0` floor.
-    pub(super) fn cs_caps(&self) -> &std::collections::HashMap<u32, i128> {
-        &self.cs_caps
-    }
-
     pub(super) fn walk(&mut self, body: &mut HirBlock) {
         self.access_ix = 0;
         // Barriers are recorded in Build only (Stamp re-walks the identical HIR
@@ -181,92 +153,6 @@ impl<'a> Cfg<'a> {
         if let Mode::Build = self.mode {
             self.exits.extend(tail);
         }
-    }
-
-    pub(super) fn bailed(&self) -> bool {
-        self.bailed
-    }
-
-    pub(super) fn preds(&self) -> &[Vec<usize>] {
-        self.graph.preds()
-    }
-
-    pub(super) fn payloads(&self) -> &[Payload] {
-        &self.payloads
-    }
-
-    /// The bare-binding keys that face a length / size bound — the index /
-    /// counter side of an `idx < len` relation — closed under the counter
-    /// arithmetic that carries such a bound. Seeded from every binding that
-    /// appears opposite a [`crate::hir_analyses::relational::terms::KeyMap::bound_keys`]
-    /// term in a guard (`idx − len ≤ c`) or is the target / base of a quotient
-    /// (`parent = (i-1)/2`) or a self-shift, then propagated across binding↔binding
-    /// equalities (a rebind `i = parent`, a `let i = size`). The loop-header merge
-    /// pins each `idx − bound` relation over *this* set (plus the bound + κ0 keys)
-    /// so a transitive `parent < len` survives the sparse join — restricted to the
-    /// counter-carried bindings, not an all-locals close-over (the perf trap a
-    /// whole-binding subgraph is on a function with many locals).
-    pub(super) fn index_keys(&self) -> Vec<u32> {
-        use std::collections::HashSet;
-        let bound: HashSet<u32> = self.keys.bound_keys().into_iter().collect();
-        if bound.is_empty() {
-            return Vec::new();
-        }
-        let bindings: HashSet<u32> = self.keys.binding_keys().into_iter().collect();
-        let mut out: HashSet<u32> = HashSet::new();
-        // Seed: bindings guarded against a bound term, and every counter that
-        // produces / feeds a quotient or a self-shift.
-        for p in &self.payloads {
-            for &(dk, _) in &p.assume {
-                if bound.contains(&dk.lo) && bindings.contains(&dk.hi) {
-                    out.insert(dk.hi);
-                }
-                if bound.contains(&dk.hi) && bindings.contains(&dk.lo) {
-                    out.insert(dk.lo);
-                }
-            }
-            for &(target, base, _) in &p.quotients {
-                out.insert(target);
-                out.insert(base);
-            }
-            // A product's two ends carry each other's bound exactly as a
-            // quotient's do — the sift-child index and its counter.
-            for &(target, base, _, _) in &p.products {
-                out.insert(target);
-                out.insert(base);
-            }
-            for &(k, _) in &p.shifts {
-                if bindings.contains(&k) {
-                    out.insert(k);
-                }
-            }
-        }
-        // Propagate across binding↔binding equalities (a `let i = size` seed, a
-        // rebind `i = parent`): if one side carries a bound, so does the other.
-        // Bounded by the binding count, terminates when no new key is added.
-        loop {
-            let mut added = false;
-            for p in &self.payloads {
-                for &(dk, _) in &p.assume {
-                    if bindings.contains(&dk.hi) && bindings.contains(&dk.lo) {
-                        if out.contains(&dk.hi) && out.insert(dk.lo) {
-                            added = true;
-                        }
-                        if out.contains(&dk.lo) && out.insert(dk.hi) {
-                            added = true;
-                        }
-                    }
-                }
-            }
-            if !added {
-                break;
-            }
-        }
-        out.into_iter().collect()
-    }
-
-    pub(super) fn accesses(&self) -> &[Rec] {
-        &self.accesses
     }
 
     pub(super) fn begin_stamp(&mut self, elide: std::collections::HashSet<usize>) {

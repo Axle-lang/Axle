@@ -6,13 +6,13 @@
 //! an alloca, slot by slot, and loaded back as the aggregate value.
 
 use axle_hir::{HirExpr, HirType};
-use inkwell::types::{BasicType, BasicTypeEnum};
+use inkwell::types::BasicTypeEnum;
 use inkwell::values::{ArrayValue, BasicValueEnum};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_array_type;
+use axle_codegen_kernel::{expect_array_type, ElemGep};
 
 /// Lower an `[a, b, c]` array literal to its `[N x T]` aggregate value.
 /// `Bool` elements widen to their `i8` storage shape first.
@@ -62,17 +62,16 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
     let alloca = cg.build_entry_alloca(llvm_ty, labels::LL_ARRAY_ALLOCA)?;
     let i32_ty = cg.context.i32_type();
     for (i, v) in values.into_iter().enumerate() {
-        let idx0 = i32_ty.const_int(0, false);
         let idx_i = i32_ty.const_int(i as u64, false);
         // SAFETY: `i` ranges over `0..elements.len()`, and sema guarantees
         // the stamped array type is `[elements.len() x T]` (asserted above),
         // so the alloca is `[N x T]` with `N == elements.len()` and the
-        // `[0, i]` GEP addresses an in-bounds slot of the array.
+        // inline `[0, i]` GEP addresses an in-bounds slot of the array.
         let gep = unsafe {
-            cg.ir().gep_in_bounds(
-                arr_ty.as_basic_type_enum(),
+            cg.ir().element_gep(
+                ElemGep::Inline(arr_ty),
                 alloca,
-                &[idx0, idx_i],
+                idx_i,
                 &labels::ll_array_elem(i),
             )?
         };

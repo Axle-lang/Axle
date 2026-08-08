@@ -32,6 +32,12 @@
 //! - **Co-inductive loop invariants** ([`loop_invariant`]) — the same
 //!   guess-and-verify shape applied *around a loop*: assume a candidate at the
 //!   header, run the body, keep it only if the back edge re-establishes it.
+//! - **Worklist fixpoints with a proved bound** ([`worklist`]) — the same three
+//!   problems solved by re-evaluating only what a change reached, over a graph
+//!   whose predecessor ids are in range by construction
+//!   ([`crate::graph::build::BuiltCfg`]). Its outcome
+//!   ([`worklist::Solved`]) separates a fixpoint from a truncated ascent from a
+//!   monotonicity violation, which a single `converged` flag cannot.
 //!
 //! Nothing here names an Axle type — node ids are bare `u32` / `usize`, the
 //! lattice state is a caller generic, the predicates / transfers / CFG shape
@@ -41,6 +47,7 @@ pub mod forward;
 pub mod gfp;
 pub mod lattice;
 pub mod loop_invariant;
+pub mod worklist;
 
 pub use forward::{
     back_edge_targets, forward_dataflow, forward_dataflow_converged, forward_dataflow_widened,
@@ -48,6 +55,9 @@ pub use forward::{
 };
 pub use gfp::{refine_greatest_fixpoint, refine_greatest_fixpoint_batch};
 pub use loop_invariant::assume_verify_loop_invariants;
+pub use worklist::{
+    grow_worklist, propagate_bounded, solve_forward, FixpointSpec, ForwardPlan, Solved,
+};
 
 use std::collections::{HashSet, VecDeque};
 

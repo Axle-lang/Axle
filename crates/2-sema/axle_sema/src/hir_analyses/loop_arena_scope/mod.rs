@@ -233,18 +233,98 @@ pub(super) fn expr_is_arena(expr: &HirExpr, arena_locals: &HashSet<LocalId>) -> 
             return true;
         }
     }
+    // Enumerated (not `_`) for the same reason `checker.rs` enumerates: the
+    // default runs the *unsafe* way. A propagating variant that reads as
+    // non-arena lets an arena ref reach an outer binding unseen, the loop is
+    // still stamped `arena_per_iteration`, the region is reset at the top of
+    // the next iteration, and the surviving ref dangles — a use-after-free,
+    // not a lost optimisation. A new `HirExprKind` must break this match.
     match &expr.kind {
         HirExprKind::ArenaAlloc(_) => true,
         HirExprKind::Local(id) => arena_locals.contains(id),
+        // Value-forwarding shapes: the result IS the operand's value (or a
+        // projection of the place it names), so arena-ness passes through.
         HirExprKind::Cast(c) => expr_is_arena(&c.expr, arena_locals),
         HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
             expr_is_arena(&f.receiver, arena_locals)
         }
         HirExprKind::Index(i) => expr_is_arena(&i.receiver, arena_locals),
+        HirExprKind::TupleAccess { base, .. } => expr_is_arena(base, arena_locals),
         HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => {
             expr_is_arena(inner, arena_locals)
         }
-        _ => false,
+        // An assignment / refcount node evaluates to the value it moved, so a
+        // `(x = arenaref)` or a `RefcountInc(arenaref)` in value position
+        // forwards the arena ref just as a cast does.
+        HirExprKind::Assign(a) => expr_is_arena(&a.value, arena_locals),
+        HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
+            expr_is_arena(inner, arena_locals)
+        }
+        // Everything else answers off `expr.ty` alone, tested above: a call or
+        // an allocation returning an arena ref is typed `ArenaRef`; a literal,
+        // a parameter / `self` / global read, an operator, an aggregate
+        // *construction* (whose arena-typed children are what `checker.rs`
+        // rejects), a share/weak transform and a closure value are none of
+        // them a channel out of a body-local arena allocation. The branching
+        // shapes (`Ternary` / `Match` / `MatchType` / `NullCoalesce` /
+        // `Block`) are answered by the `as_control_flow` branch scan above,
+        // which is why they read `false` here.
+        HirExprKind::IntLiteral(_)
+        | HirExprKind::FloatLiteral(_)
+        | HirExprKind::BoolLiteral(_)
+        | HirExprKind::CharLiteral(_)
+        | HirExprKind::StringLiteral(_)
+        | HirExprKind::NullLiteral
+        | HirExprKind::Param(_)
+        | HirExprKind::Global(_)
+        | HirExprKind::SelfExpr
+        | HirExprKind::ArrayLen(_)
+        | HirExprKind::ScopedPath { .. }
+        | HirExprKind::EnumCtor { .. }
+        | HirExprKind::ArithBinary(_)
+        | HirExprKind::CmpBinary(_)
+        | HirExprKind::LogicBinary(_)
+        | HirExprKind::BitBinary(_)
+        | HirExprKind::RangeBinary(_)
+        | HirExprKind::StringConcat { .. }
+        | HirExprKind::Unary(_)
+        | HirExprKind::Call(_)
+        | HirExprKind::StackAlloc(_)
+        | HirExprKind::HeapAlloc(_)
+        | HirExprKind::SharedAlloc(_)
+        | HirExprKind::MallocArray(_)
+        | HirExprKind::StructInit(_)
+        | HirExprKind::ArrayInit(_)
+        | HirExprKind::HeapArrayInit { .. }
+        | HirExprKind::ArrayRepeat { .. }
+        | HirExprKind::ArrayConcat { .. }
+        | HirExprKind::TupleInit(_)
+        | HirExprKind::Block(_)
+        | HirExprKind::Ternary(_)
+        | HirExprKind::Match(_)
+        | HirExprKind::MatchType(_)
+        | HirExprKind::NullCoalesce(_)
+        | HirExprKind::Compound(_)
+        | HirExprKind::IncDec(_)
+        | HirExprKind::ShareOwned(_)
+        | HirExprKind::TryUnwrapShared(_)
+        | HirExprKind::Downgrade(_)
+        | HirExprKind::UpgradeWeak(_)
+        | HirExprKind::WeakDec(_)
+        | HirExprKind::TypeCheck(_)
+        | HirExprKind::Spawn(_)
+        | HirExprKind::AsyncBlock(_)
+        | HirExprKind::Await(_)
+        | HirExprKind::TaskIsAlive(_)
+        | HirExprKind::FutureIsDone(_)
+        | HirExprKind::AwaitTimeout(_)
+        | HirExprKind::CoroCreate(_)
+        | HirExprKind::JoinCreate(_)
+        | HirExprKind::Lambda(_)
+        | HirExprKind::FnValue(_)
+        | HirExprKind::Closure(_)
+        | HirExprKind::EnvCapture(_)
+        | HirExprKind::Error => false,
     }
 }
 
@@ -380,6 +460,39 @@ mod tests {
             span: sp(),
             ..Default::default()
         }
+    }
+
+    /// Reading an element out of a tuple whose base is an arena local still
+    /// yields an arena value; classifying it as non-arena lets the ref slip
+    /// the `Assign` gate and outlive the per-iteration reset.
+    #[test]
+    fn test_expr_is_arena_tuple_access_of_an_arena_base_is_arena() {
+        let mut arena_locals = HashSet::new();
+        arena_locals.insert(LocalId::new(3));
+        let base = mk_expr(HirExprKind::Local(LocalId::new(3)), HirType::Unit);
+        let access = mk_expr(
+            HirExprKind::TupleAccess {
+                base: Box::new(base),
+                index: 0,
+            },
+            HirType::Unit,
+        );
+        assert!(expr_is_arena(&access, &arena_locals));
+    }
+
+    /// The same shape over a binding that is not arena-backed answers `false`
+    /// — the classifier keys on the origin set, not on the node spelling.
+    #[test]
+    fn test_expr_is_arena_tuple_access_of_a_plain_base_is_not_arena() {
+        let base = mk_expr(HirExprKind::Local(LocalId::new(3)), HirType::Unit);
+        let access = mk_expr(
+            HirExprKind::TupleAccess {
+                base: Box::new(base),
+                index: 0,
+            },
+            HirType::Unit,
+        );
+        assert!(!expr_is_arena(&access, &HashSet::new()));
     }
 
     #[test]

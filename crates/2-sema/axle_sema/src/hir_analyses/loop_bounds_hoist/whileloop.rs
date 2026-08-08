@@ -21,8 +21,9 @@
 //!     every `arr[i]` in the body sees `i < n`. The body has no tail
 //!     expression (which would run post-increment).
 
+use super::bound_invariance::bound_is_invariant;
 use super::keys::nonneg_literal;
-use super::scan::{bound_is_invariant, commit_hoist, scan_body};
+use super::scan::{commit_hoist, scan_body};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{
     ArithOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirWhileStmt,
@@ -49,7 +50,7 @@ pub(super) fn hoist_while_seq(stmts: &mut [HirStmt], ids: &mut NodeIdAllocator) 
             continue;
         };
         let facts = scan_body(i, &w.body);
-        if facts.has_call || !bound_is_invariant(&bound, &facts.mutated) {
+        if facts.may_relocate_array || !bound_is_invariant(&bound, &facts.mutated) {
             continue;
         }
         w.bounds_prechecks = commit_hoist(i, facts, &bound, &mut w.body, ids);

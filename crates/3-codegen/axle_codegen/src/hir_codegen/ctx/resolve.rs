@@ -36,6 +36,24 @@ pub(crate) mod ctx_hint {
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
+    /// Borrow the `HirFunction` currently being emitted, or `None`
+    /// outside an active `emit_body` frame (and for an out-of-range
+    /// `current_fn_id`, which fuzz / hand-built-HIR fixtures can ship).
+    ///
+    /// Single source of truth for the two-step
+    /// `current_fn_id` → `hir.functions[fid.0]` walk: every consumer of a
+    /// sema stamp on the enclosing function (`is_program_entry`,
+    /// `async_frame`, `effective_return_type`, the locals / params tables)
+    /// reads it through here, so the bounds-checked pattern exists once and
+    /// the "which function am I in" question has one answer.
+    ///
+    /// The borrow is `&'hir`, straight off `hir.functions` — never a copy of
+    /// a stamped field, so the CONV-004 no-mirror contract holds.
+    pub(in crate::hir_codegen) fn current_fn(&self) -> Option<&'hir axle_hir::HirFunction> {
+        let fid = self.state.bindings.current_fn_id?;
+        self.hir.functions.get(fid.0 as usize)
+    }
+
     /// Borrow the `HirTypeDef` for `id`, or `None` if the id is out
     /// of range. Single source of truth for the
     /// `cg.hir.types.get(id.0 as usize).map(|(_, d)| d)` pattern.
@@ -99,10 +117,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
     ) -> Result<(StructType<'ctx>, PointerValue<'ctx>), CodegenError> {
         let frame_tid = self
-            .state
-            .bindings
-            .current_fn_id
-            .and_then(|fid| self.hir.functions.get(fid.0 as usize))
+            .current_fn()
             .and_then(|f| f.async_frame)
             .ok_or_else(|| internal_err(msg::CATCH_FRAME_FIELD_OUTSIDE_ASYNC))?;
         let frame_ty = self.resolve_struct_type(frame_tid)?;

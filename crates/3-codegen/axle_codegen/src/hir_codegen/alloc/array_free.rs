@@ -36,7 +36,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr};
+use axle_codegen_kernel::{expect_int, expect_ptr, ElemGep};
 use axle_common::abi::fn_name;
 use axle_common::limits::{ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
 use axle_hir::{ArrayElementCleanup, HirExpr, HirType};
@@ -294,12 +294,19 @@ where
     cg.ir().position(body_bb);
     // SAFETY: `iv` is bounded by the `SLT iv, len_val` header check above
     // (this block only runs when `iv < len`), and `len_val` was read from
-    // the buffer's own length header, so `arr_ptr[iv]` is within the
-    // element storage. inkwell's `build_gep` is `unsafe` only as an API
-    // boundary — it computes an address without dereferencing.
+    // the buffer's own length header — which only a header-bearing dynamic
+    // array carries, the entry invariant of this walk. So `arr_ptr[iv]`
+    // lands inside the element storage, discharging the `inbounds`
+    // obligation `element_gep` carries; the walk's own `header_slot` step
+    // rests on the same layout invariant. The GEP computes an address
+    // without dereferencing.
     let slot_gep = unsafe {
-        cg.ir()
-            .gep(opaque_ptr_ty, arr_ptr, &[iv], labels::LL_ARR_FREE_SLOT_GEP)?
+        cg.ir().element_gep(
+            ElemGep::Flat(opaque_ptr_ty.into()),
+            arr_ptr,
+            iv,
+            labels::LL_ARR_FREE_SLOT_GEP,
+        )?
     };
     let elem = expect_ptr(
         cg.ir()

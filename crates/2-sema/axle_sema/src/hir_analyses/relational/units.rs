@@ -14,8 +14,8 @@ use axle_hir::HirProgram;
 
 use crate::hir_analyses::relational::nonneg;
 use crate::hir_analyses::relational::place_inv;
-use crate::hir_analyses::relational::size_effect;
 use crate::hir_analyses::relational::terms;
+use crate::hir_analyses::relational::ty_facts;
 use crate::hir_analyses::relational::{invariant, size_ctx, whole_program};
 
 /// Which tier of the analysis a function belongs to. Split on **cost**, never on
@@ -150,7 +150,7 @@ fn instantiated_invariants(
         if is_method && i == 0 {
             continue; // self — already covered above.
         }
-        let Some(edges) = size_effect::class_of(&p.ty).and_then(|c| invariants.get(&c)) else {
+        let Some(edges) = ty_facts::class_of(&p.ty).and_then(|c| invariants.get(&c)) else {
             continue;
         };
         // A free function's Param 0 is recognised as `self` (`is_self` treats

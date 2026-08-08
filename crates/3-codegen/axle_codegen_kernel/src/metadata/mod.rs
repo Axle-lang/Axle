@@ -15,6 +15,10 @@
 //! comes back typed so a caller can `?` it. [`branch_weights_node`] is the
 //! one LLVM-fixed shape the kernel spells out, since a back-end has no
 //! freedom in how a `!prof` profile is laid out.
+//! [`MdNode::distinct_self_referential`] (in `distinct.rs`) builds the one
+//! node shape LLVM will not unique, for the consumers that key on identity.
+
+mod distinct;
 
 use inkwell::context::Context;
 use inkwell::values::{BasicMetadataValueEnum, InstructionValue, MetadataValue};
@@ -44,10 +48,11 @@ impl<'ctx> MdNode<'ctx> {
         self.0.into()
     }
 
-    /// The raw inkwell node, for the one operation the kernel does not
-    /// own: rewriting an operand in place to form LLVM's self-referential
-    /// `distinct !{…}` loop node (the back-end's `unsafe` llvm-sys patch,
-    /// which the `#![deny(unsafe_code)]` kernel cannot carry).
+    /// The raw inkwell node, for reading a node back operand by operand
+    /// (`get_node_values`) — the inspection surface the kernel does not
+    /// wrap. Building a node is always done through [`md_node`] /
+    /// [`Self::distinct_self_referential`], which is what keeps the
+    /// operand-rewrite `unsafe` inside this module.
     pub fn into_raw(self) -> MetadataValue<'ctx> {
         self.0
     }
@@ -67,10 +72,8 @@ pub fn md_string<'ctx>(ctx: &'ctx Context, text: &str) -> MetadataValue<'ctx> {
 /// An empty slice yields `!{}` — the operand-free presence marker
 /// (`!noundef` / `!nonnull` / `!invariant.load` are attached as one).
 /// The node is *uniqued*: two structurally identical calls fold to one
-/// instance. A node whose identity must survive uniquing (LLVM's
-/// self-referential `distinct !{…}` shape) is not built here — that
-/// needs an operand rewrite the `#![deny(unsafe_code)]` kernel does not
-/// carry (see the crate summary).
+/// instance. A node whose identity must survive uniquing is built by
+/// [`MdNode::distinct_self_referential`] instead.
 pub fn md_node<'ctx>(
     ctx: &'ctx Context,
     operands: &[BasicMetadataValueEnum<'ctx>],

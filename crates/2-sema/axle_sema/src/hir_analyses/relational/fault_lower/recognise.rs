@@ -21,6 +21,8 @@ use axle_hir::{
     HirStmtKind, HirType, TypeId,
 };
 
+use crate::hir_analyses::relational::ty_facts::int_bits;
+
 /// A recognised *bounded read* accessor — faults `null` on an out-of-range
 /// index, else returns `self.<data>[index]`.
 #[derive(Clone)]
@@ -76,23 +78,6 @@ pub(super) fn bounded_reads(program: &HirProgram) -> HashMap<FunctionId, Bounded
         );
     }
     out
-}
-
-/// Bit-width of a signed integer type, `None` for anything else. Both the index
-/// parameter and the length-accessor return must be sized integers for the
-/// truncation-freeness width gate to mean anything.
-pub(super) fn int_bits(ty: &HirType) -> Option<u32> {
-    if matches!(ty, HirType::I8) {
-        Some(8)
-    } else if matches!(ty, HirType::I16) {
-        Some(16)
-    } else if matches!(ty, HirType::I32) {
-        Some(32)
-    } else if matches!(ty, HirType::I64) {
-        Some(64)
-    } else {
-        None
-    }
 }
 
 /// `(param, F)` when `guard` is `index < 0 || (index as i64) >= self.<F>` — the

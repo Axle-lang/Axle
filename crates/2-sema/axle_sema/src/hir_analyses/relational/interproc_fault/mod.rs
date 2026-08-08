@@ -39,8 +39,7 @@ use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirType,
-    TypeId,
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, TypeId,
 };
 
 use axle_sema_kernel::relational::{forget_keys, intersect, Dbc};
@@ -52,6 +51,7 @@ use crate::hir_analyses::relational::size_effect::{
 };
 use crate::hir_analyses::relational::terms::{Place, Term};
 use crate::hir_analyses::relational::trace::{self, rel_trace};
+use crate::hir_analyses::relational::ty_facts::{class_of, int_bits};
 
 /// What a synthesised length-guard needs to *emit* a read of a container
 /// parameter's length: its class, the field holding the length, and the width
@@ -285,37 +285,4 @@ fn mutated_or_addressed_params(f: &HirFunction) -> std::collections::HashSet<u32
         w.visit_expr(r);
     }
     w.0
-}
-
-fn class_of(ty: &HirType) -> Option<TypeId> {
-    if let HirType::User(id) = ty {
-        Some(*id)
-    } else if let HirType::HeapOwned(i)
-    | HirType::HeapShared(i)
-    | HirType::HeapWeak(i)
-    | HirType::Borrow(i)
-    | HirType::Nullable(i) = ty
-    {
-        class_of(i)
-    } else if let HirType::ArenaRef(i, _) = ty {
-        class_of(i)
-    } else if let HirType::Ptr(Some(i)) = ty {
-        class_of(i)
-    } else {
-        None
-    }
-}
-
-fn int_bits(ty: &HirType) -> Option<u32> {
-    if matches!(ty, HirType::I8) {
-        Some(8)
-    } else if matches!(ty, HirType::I16) {
-        Some(16)
-    } else if matches!(ty, HirType::I32) {
-        Some(32)
-    } else if matches!(ty, HirType::I64) {
-        Some(64)
-    } else {
-        None
-    }
 }
