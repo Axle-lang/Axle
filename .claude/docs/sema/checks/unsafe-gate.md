@@ -16,12 +16,15 @@ site. There is no `hir_checks/unsafe_gate.rs`. Codegen never sees the
 distinction — `unsafe { … }` lowers to a plain `HirStmtKind::Block`
 (CONV-001: sema decides, codegen reads).
 
-## What is gated (the four raw-pointer operations)
+## What is gated (every raw-pointer operation)
 
 | Operation | Example | Gate site |
 |---|---|---|
 | Deref **read** of a `ptr<T>` | `(*p) as i32` | `hir_builder::expr::access_grp::pointer_ops::dereference` |
-| Deref **write** through a `ptr<T>` | `*p = v` | `hir_builder::expr::access_grp::lvalue::convert` (`Dereference` lvalue) |
+| Deref **write** through a `ptr<T>` | `*p = v` | `hir_builder::expr::access_grp::lvalue::deref_lvalue` |
+| Field access through a `ptr<T>` | `p.field` | `hir_builder::expr::access_grp::lvalue::field_access_lvalue` |
+| Index **read** of a `ptr<T>` | `buf[i]` | `hir_builder::expr::mem::collections::index_access` |
+| Index **write** through a `ptr<T>` | `buf[i] = v` | `hir_builder::expr::access_grp::lvalue::index_access_lvalue` |
 | `i64 → ptr<T>` / `ptr<T> → i64` cast | `addr as ptr<i8>`, `p as i64` | `hir_builder::expr::coerce::type_ops::cast` |
 | `ptr<A> → ptr<B>` reinterpret, `array → ptr` decay | `p as ptr<i32>`, `buf as ptr<i8>` | same `cast` gate (`to` is `HirType::Ptr`) |
 
@@ -29,6 +32,16 @@ Each site checks `matches!(ty, HirType::Ptr(_)) && !ctx.in_unsafe()` and,
 on failure, pushes `SemanticError::raw_ptr_op_outside_unsafe(op, span)`
 (`error::msg::memory`). The cast gate fires when **either** side is a raw
 `HirType::Ptr`.
+
+**Read and write gate separately, and both must.** They are distinct
+lowering paths — an rvalue goes through `index_access` / `dereference`,
+an lvalue through `access_grp::lvalue` — so a gate on one says nothing
+about the other. The asymmetry is not hypothetical: `buf[i] = v` was
+gated while `let v = buf[i]` was not, which made the read the one
+unmarked door into unchecked memory. The reason the check cannot be
+deferred to a single downstream point is [above](#): `unsafe` lowers to
+a plain `HirStmtKind::Block`, so nothing after `hir_builder` knows the
+marker existed.
 
 ## The sibling gate: `getUnchecked` / `setUnchecked` (E0708)
 
@@ -153,13 +166,20 @@ leaks — see [`../../memory/philosophy.md`](../../memory/philosophy.md)
   cast must sit inside an `unsafe { … }` block. It does not replace the
   sema gate (it only scans the stdlib), but it catches a regressed stdlib
   module before the sema test does.
-- **Samples** — `compile_fail/unsafe/*` (deref read / write, both cast
-  directions, ptr reinterpret, array decay, scope restore, per-function
-  isolation, `unchecked_index_outside_unsafe.axle` for E0708) prove the
-  gate rejects; `compile_pass/unsafe/raw_ptr_roundtrip.axle` +
-  `ptr_arith_roundtrip.axle` + `nested_unsafe_blocks.axle` +
+- **Samples** — `compile_fail/unsafe/*` (deref read / write, index read,
+  field write, both cast directions, ptr reinterpret, array decay, scope
+  restore, per-function isolation, `unchecked_index_outside_unsafe.axle`
+  for E0708) prove the gate rejects; `compile_pass/unsafe/raw_ptr_roundtrip.axle`
+  + `ptr_arith_roundtrip.axle` + `ptr_index_read.axle` +
+  `ptr_index_write_through_param.axle` + `nested_unsafe_blocks.axle` +
   `unchecked_index.axle` prove the gated operations compile and run when
   properly marked.
+- **The run samples cross access paths on purpose.** `ptr_index_read.axle`
+  writes through `buf[k]` and reads back through the offset-cast deref.
+  Reading back with `buf[k]` would prove nothing: a `ptr<T>` binding
+  keeps the buffer address in its own slot, so an access that GEPs the
+  slot instead of the loaded pointer writes *and* reads the same wrong
+  place and still returns the expected value.
 
 ## See also
 

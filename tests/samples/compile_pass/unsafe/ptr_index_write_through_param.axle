@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 42
+// The same access through a `ptr<T>` *parameter* rather than a local,
+// and across a call boundary: the callee writes a cell it never
+// allocated, the caller reads it back. A parameter's slot holds the
+// pointer exactly as a local's does, but it reaches the index path
+// through a different arm of the receiver resolution — so a fix that
+// loads the slot for one and not the other passes `ptr_index_read` and
+// fails here.
+//
+// `fill` also exercises the compound form (`buf[k] = buf[k] + …`),
+// whose destination slot type resolves through the same peel as the
+// read: before both sides agreed, this shape was rejected outright
+// with "cannot assign i8 to a slot of type void".
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+fn fill(buf : ptr<i8>, n : i64) : void {
+    let i : i64 = 0;
+    unsafe {
+        while (i < n) {
+            buf[i] = 20 as i8;
+            buf[i] = buf[i] + (1 as i8);
+            i = i + 1;
+        }
+    }
+}
+
+fn main() : i32 {
+    let raw : ptr = libc_malloc(2);
+    let total : i32 = 0;
+    unsafe {
+        let buf : ptr<i8> = raw as ptr<i8>;
+        fill(buf, 2);
+        total = (buf[0]) as i32 + (buf[1]) as i32;
+    }
+    libc_free(raw);
+    return total;
+}

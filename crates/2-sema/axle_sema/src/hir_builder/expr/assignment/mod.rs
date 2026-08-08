@@ -423,10 +423,20 @@ pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
             );
             looked.unwrap_or(HirType::Unit)
         }
-        // Index / Deref lean on the upstream gates (`require_integer_index`,
-        // `deref_non_pointer`): a non-indexable receiver or non-pointer
-        // operand has already been diagnosed, so an unpeelable type here is a
-        // post-error residue that collapses to the inert `Unit`.
+        // Index / Deref both peel the receiver, and the two peelers agree
+        // on a typed `ptr<T>` — `p[i] = v` resolves its slot exactly as
+        // `*p = v` does. That agreement is load-bearing rather than tidy:
+        // when only `peel_pointer` handled `Ptr`, an index write resolved
+        // its slot to `Unit` and the assignment was rejected as "cannot
+        // assign T to a slot of type void", while the matching *read*
+        // typed as `Unit` and was absorbed silently all the way into
+        // codegen.
+        //
+        // What survives the `unwrap_or` is a genuine post-error residue:
+        // an unpeelable receiver (an opaque `ptr`, a non-indexable type)
+        // has already been diagnosed upstream by `require_integer_index`
+        // / `deref_non_pointer`, so the inert `Unit` adds no second
+        // diagnostic.
         HirLValue::Index { receiver, .. } => receiver
             .ty
             .peel_indexable()
