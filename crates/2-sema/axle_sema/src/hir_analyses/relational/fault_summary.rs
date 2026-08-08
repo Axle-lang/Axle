@@ -65,6 +65,23 @@ fn summarise(f: &HirFunction) -> FaultSummary {
     s
 }
 
+/// The condition node of `f`'s leading fault-guard clause, on either channel.
+///
+/// The same recognition [`summarise`] performs, reduced to the one question a
+/// consumer that does not need the relation itself can ask: *is this `if` the
+/// clause on which the function faults?* `hir_analyses::cold_fn` weights its
+/// arm cold on that answer — a fault path is cold whether it spells the fault
+/// `throw` or `return null`, and reading the guard off here is what keeps the
+/// two from disagreeing about which clause that is.
+pub(crate) fn leading_fault_guard(f: &HirFunction) -> Option<axle_hir::HirNodeId> {
+    // Both channels read the same leading `if`, so a non-empty summary
+    // identifies exactly one condition node.
+    let HirStmtKind::If(iff) = &f.body.stmts.first()?.kind else {
+        return None;
+    };
+    (!summarise(f).is_empty()).then_some(iff.condition.id)
+}
+
 /// `true` when `block` does nothing but `return null` — a single `return null`
 /// statement, or a bare `null` block-tail.
 fn returns_only_null(block: &HirBlock) -> bool {

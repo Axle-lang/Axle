@@ -54,6 +54,9 @@ pub(crate) use accessor_stamp::stamp as stamp_accessor_shapes;
 #[cfg(test)]
 pub(crate) use fault_lower::recognised_bounded_writes;
 pub(crate) use fault_lower::run as elide_conditional_faults;
+/// The condition node of a function's leading fault-guard clause — the one
+/// question `hir_analyses::cold_fn` asks of this module's recognition.
+pub(crate) use fault_summary::leading_fault_guard;
 mod grow_precondition;
 mod interface;
 mod interproc_fault;
