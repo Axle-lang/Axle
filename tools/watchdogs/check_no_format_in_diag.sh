@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
-# Reject multi-line `format!(...)` calls at diagnostic-construction
-# sites in sema and codegen.
+# Reject an inline `format!(...)` message body at a
+# diagnostic-construction site in sema and codegen.
 #
 # Every user-facing diagnostic message lives in a typed factory under
 # `crates/3-codegen/axle_codegen/src/error/msg/*.rs` or
 # `crates/2-sema/axle_sema/src/error/msg/*.rs`. Producing a `format!(...)`
 # string inline at the call site bypasses the factory: a future
-# wording change has to chase every duplicate. Single-line `format!`
-# wrappers around a tiny fragment (`format!("{}", x.0)`) stay
-# tolerated; the multi-line case is what flags an ad-hoc diagnostic
-# body.
+# wording change has to chase every duplicate.
 #
-# Heuristic: detect `format!(` whose opening line does not close with
-# `)` on the same line — that's the multi-line shape. Skip:
+# Two shapes count as an inline message body, and a message that fits
+# on one line is no less inline than one rustfmt had to wrap:
+#   1. multi-line — `format!(` whose opening line carries no closing
+#      `)`, so the body spills over several lines;
+#   2. single-line prose — `format!("… …", …)` closed on its own line
+#      whose format string contains a space, i.e. it spells a sentence
+#      rather than plumbing a value.
+#
+# The space is what separates a message from a fragment: a bare
+# `format!("{}", x.0)` / `format!("{prefix}{id}")` stringifies one value
+# and stays tolerated — it carries no wording to centralise.
+#
+# Skip:
 #   * `#[cfg(test)]` modules / `tests/` directories
 #   * the `error/msg/` modules themselves (they ARE the factories)
 #   * doc-comments and `//` comments
@@ -41,9 +49,14 @@ for dir in "${TARGETS[@]}"; do
         case "$file" in
             */error/msg/*|*/error/mod.rs) continue ;;
         esac
-        # `format!(` on a line, where the same line has no closing
-        # ')'. We grep for the open without a same-line close.
-        line_hits=$(grep -nE 'format!\(' "$file" | grep -vE 'format!\([^)]*\)' || true)
+        # Shape 1: `format!(` on a line with no closing ')' — the body
+        # spills over the following lines.
+        # Shape 2: a `format!("… …", …)` that opens and closes on one
+        # line and whose format string carries a space (prose, not a
+        # `format!("{}", x)` value fragment).
+        line_hits=$( { grep -nE 'format!\(' "$file" | grep -vE 'format!\([^)]*\)'
+                       grep -nE 'format!\("[^"]*[[:space:]][^"]*"[^)]*\)' "$file"
+                     } | sort -t: -k1,1n -u || true)
         if [[ -z "$line_hits" ]]; then continue; fi
 
         test_start=$(test_boundary_line "$file")
@@ -70,7 +83,7 @@ for dir in "${TARGETS[@]}"; do
 done
 
 if (( found_any == 1 )); then
-    echo "Multi-line format!() at diagnostic sites:"
+    echo "Inline format!() message body at diagnostic sites:"
     cat "$HITS"
     echo
     echo "Move the message body to a factory in error/msg/* and call"
@@ -78,4 +91,4 @@ if (( found_any == 1 )); then
     exit 1
 fi
 
-echo "OK: no multi-line format!() at diag sites in ${TARGETS[*]}."
+echo "OK: no inline format!() message body at diag sites in ${TARGETS[*]}."

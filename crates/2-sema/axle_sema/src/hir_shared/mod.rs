@@ -22,11 +22,17 @@
 //!   which-locals-does-this-body-write scan, read by the immutable-`let` fold
 //!   and by the length-source completion, both of which are unsound over a
 //!   local the body re-binds.
+//! - [`rc_coownership`] — the one classifier of a strong-refcount
+//!   binding's co-ownership state, so the `RefcountInc`
+//!   (`hir_passes::refcount_balance`) and the scope-exit `RefcountDec`
+//!   (`hir_passes::drop_insertion`) are decided by a single verdict. A dec
+//!   without its inc is a premature free, not a leak.
+//! - [`unwind_sites`] — the one list of which HIR expressions carry an unwind
+//!   edge, and the one accessor pair for the cleanups they replay. The writer
+//!   (drop insertion), the frame rewrite (async lowering) and the atomicity
+//!   stamp (thread locality) all read the set from here, so none can cover a
+//!   shorter list than the others.
 //! - [`string_facts`] — the shared owned-`String` producer predicate.
-//! - [`trip_count`] — [`trip_count::static_trip_count`]: the one span
-//!   arithmetic over a literal-bounded range, read by the auto-vectoriser's
-//!   profitability test and by the back-edge branch-weight stamp, which
-//!   must not be able to disagree about which loops are short.
 //! - [`schedule_report`] — the one sink turning a scheduler
 //!   [`OrderError`](axle_sema_kernel::pass::OrderError) into an internal
 //!   diagnostic.
@@ -34,7 +40,8 @@
 pub(crate) mod local_writes;
 pub(crate) mod ownership_facts;
 pub(crate) mod param_capture;
+pub(crate) mod rc_coownership;
 pub(crate) mod reclaim_facts;
 pub(crate) mod schedule_report;
 pub(crate) mod string_facts;
-pub(crate) mod trip_count;
+pub(crate) mod unwind_sites;

@@ -47,6 +47,7 @@ mod tests {
                 args: vec![],
                 arena: ArenaId::new(0),
                 strategy: crate::HirAllocStrategy::ArenaBump,
+                unwind: Default::default(),
             }),
         )
     }

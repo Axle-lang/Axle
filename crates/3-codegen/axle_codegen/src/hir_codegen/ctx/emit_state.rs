@@ -219,7 +219,7 @@ pub(crate) struct BindingState<'ctx> {
     /// `None` until the mark creates it.
     pub(crate) arena_cursor_slot: Option<PointerValue<'ctx>>,
     /// `true` while the program-entry function is being lowered.
-    /// Sourced from the HIR (`name == fn_name::MAIN`) at `emit_body`
+    /// Sourced from the HIR (`HirFunction::is_program_entry`) at `emit_body`
     /// entry so the unwind terminator doesn't depend on LLVM-side
     /// mangling staying in sync with `fn_name::MAIN`.
     pub(crate) current_fn_is_program_entry: bool,

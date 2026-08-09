@@ -20,7 +20,7 @@
 //! 4. Copy each segment in order, threading a write cursor; a `Shared<U>`
 //!    slot is `RefcountInc`-ed as it is copied.
 
-use axle_codegen_kernel::{expect_int, expect_ptr};
+use axle_codegen_kernel::{expect_int, expect_ptr, ElemGep};
 use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::{HirAllocStrategy, HirArraySegment, HirExpr, HirType, RefcountAtomicity, TypeId};
 use inkwell::types::BasicTypeEnum;
@@ -248,7 +248,7 @@ fn store_slot<'ctx, 'hir>(
     // non-dereferencing address computation.
     let gep = unsafe {
         cg.ir()
-            .gep_in_bounds(elem_storage_ty, buffer_ptr, &[idx], label)?
+            .element_gep(ElemGep::Flat(elem_storage_ty), buffer_ptr, idx, label)?
     };
     cg.ir().store(gep, v)?;
     Ok(())
@@ -296,8 +296,12 @@ fn copy_spread<'ctx, 'hir>(
     // is the element-0 pointer of the spread source, so the load is
     // in-bounds.
     let src_gep = unsafe {
-        cg.ir()
-            .gep_in_bounds(elem_storage_ty, src_ptr, &[jv], labels::LL_CONCAT_SRC_GEP)?
+        cg.ir().element_gep(
+            ElemGep::Flat(elem_storage_ty),
+            src_ptr,
+            jv,
+            labels::LL_CONCAT_SRC_GEP,
+        )?
     };
     let elem = cg
         .ir()

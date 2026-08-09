@@ -18,9 +18,11 @@ fn heap_node(id: u32, ty: TypeId) -> HirExpr {
         sp(),
         HirType::HeapOwned(Box::new(HirType::User(ty))),
         HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+            ctor: Default::default(),
             ty,
             args: vec![],
             strategy: axle_hir::HirAllocStrategy::default(),
+            unwind: Default::default(),
         }),
     )
 }
@@ -195,6 +197,7 @@ fn pair_wrap_prog(arg_own: axle_common::OwnershipKind) -> HirProgram {
         type_args: vec![],
         template_id: None,
         span: sp(),
+        facts: Default::default(),
     };
     let mut prog = HirProgram::new();
     let wrap = prog.push_type(empty_class("Wrap", vec![]));
@@ -207,9 +210,11 @@ fn pair_wrap_prog(arg_own: axle_common::OwnershipKind) -> HirProgram {
         sp(),
         HirType::HeapOwned(Box::new(HirType::User(pair))),
         HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+            ctor: Default::default(),
             ty: pair,
             args: vec![inner],
             strategy: axle_hir::HirAllocStrategy::default(),
+            unwind: Default::default(),
         }),
     );
     let body = HirBlock::new(

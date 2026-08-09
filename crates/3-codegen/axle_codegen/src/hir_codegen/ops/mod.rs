@@ -7,7 +7,9 @@
 //!
 //! Internal split:
 //! - [`arith`]: arithmetic ops (+, -, *, /, %) — integer / float
-//!   dispatch, per-block CSE cache, signed-div / -rem UB guard.
+//!   dispatch, per-block CSE cache.
+//! - [`div_guard`]: the div / rem UB guards and the reading of the
+//!   node's stamped division facts into an emission plan.
 //! - [`cmp`]: comparisons (numeric + pointer-pair shortcut).
 //! - this file: bitwise + unary ops (small, no auxiliary state).
 
@@ -16,15 +18,15 @@ use super::{ctx, optimization};
 mod arith;
 mod cmp;
 mod const_div;
+mod div_guard;
 mod float_intrinsic;
 mod guard_msg;
 mod magic_div;
 mod vector_div_guard;
 
-pub(in crate::hir_codegen) use arith::{
-    arith, arith_float, arith_int, arith_vector, SignedDivGuard,
-};
+pub(in crate::hir_codegen) use arith::{arith, arith_float, arith_int, arith_vector};
 pub(in crate::hir_codegen) use cmp::cmp;
+pub(in crate::hir_codegen) use div_guard::SignedDivGuard;
 pub(in crate::hir_codegen) use float_intrinsic::lower as lower_float_intrinsic;
 
 use super::ProgramCodegen;

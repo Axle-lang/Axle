@@ -8,7 +8,6 @@
 use crate::error::CodegenError;
 use crate::hir_codegen::exit::ExitReason;
 use crate::hir_codegen::ProgramCodegen;
-use axle_common::abi::fn_name;
 use axle_hir::{HirFunction, HirType};
 use std::borrow::Cow;
 
@@ -22,7 +21,7 @@ use std::borrow::Cow;
 /// **calls** the canonical promoter; it does not re-implement it.
 pub(in crate::hir_codegen) fn effective_return_type(f: &HirFunction) -> Cow<'_, HirType> {
     let needs_fallback = matches!(f.effective_return_type, HirType::Unit)
-        && (!matches!(f.return_type, HirType::Unit) || f.name == fn_name::MAIN);
+        && (!matches!(f.return_type, HirType::Unit) || f.is_program_entry());
     if needs_fallback {
         // Test fixtures bypass `main_signature::run`; recompute the
         // promoted type from the signature fields alone (no whole-function
@@ -53,13 +52,14 @@ pub(super) fn emit_default_return<'ctx, 'hir>(
     f: &HirFunction,
     effective_ret: &HirType,
 ) -> Result<(), CodegenError> {
-    // `void main` → `i32 main` promotion: source said `Unit` but
-    // sema's `main_signature::run` raised the effective type to
-    // `i32` so the C runtime sees a well-formed exit code. Detect
-    // by comparing the two — no need to re-check `f.name == "main"`
-    // separately past that gate.
+    // `void main` → `i32 main` promotion: the source declared `Unit`
+    // but sema's `main_signature::run` raised the entry point's
+    // effective type to `i32` so the C runtime reads a well-formed
+    // exit code. `HirFunction::is_program_entry` is the sole authority
+    // on which function is that entry point; the promotion itself
+    // shows up as the effective type diverging from the declared one.
     let main_promoted = matches!(f.return_type, HirType::Unit)
-        && f.name == fn_name::MAIN
+        && f.is_program_entry()
         && f.effective_return_type != f.return_type;
     if matches!(effective_ret, HirType::Unit) || main_promoted {
         return cg.emit_function_exit(ExitReason::Return { value: None });

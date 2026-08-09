@@ -49,7 +49,7 @@ use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::runtime::call_builder::RuntimeReturn;
 use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::{define_tls_global, expect_int};
+use axle_codegen_kernel::{expect_int, get_or_define_tls_global};
 
 // ─────────────────────────────────────────────────────────────────
 // Module-level lazy state
@@ -65,30 +65,32 @@ use axle_codegen_kernel::{define_tls_global, expect_int};
 /// modules together would give each module its own globals,
 /// desynchronising the chunk pool from the cursor. Open a follow-up
 /// before introducing such a mode.
-pub(super) fn arena_globals<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>) -> ArenaGlobals<'ctx> {
+pub(super) fn arena_globals<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+) -> Result<ArenaGlobals<'ctx>, CodegenError> {
     if let Some(g) = cg.mcg.arena_globals {
-        return g;
+        return Ok(g);
     }
     let i64_ty = cg.context.i64_type().as_basic_type_enum();
     let ptr_ty = cg.opaque_ptr_type().as_basic_type_enum();
     let module = &cg.mcg.module;
 
-    let cursor = define_tls_global(module, symbol::ARENA_CURSOR, i64_ty);
+    let cursor = get_or_define_tls_global(module, symbol::ARENA_CURSOR, i64_ty)?;
     cursor.set_initializer(&cg.context.i64_type().const_zero());
 
-    let chunk_base = define_tls_global(module, symbol::ARENA_CHUNK_BASE, ptr_ty);
+    let chunk_base = get_or_define_tls_global(module, symbol::ARENA_CHUNK_BASE, ptr_ty)?;
     chunk_base.set_initializer(&cg.opaque_ptr_type().const_null());
 
-    let chunk_end = define_tls_global(module, symbol::ARENA_CHUNK_END, i64_ty);
+    let chunk_end = get_or_define_tls_global(module, symbol::ARENA_CHUNK_END, i64_ty)?;
     chunk_end.set_initializer(&cg.context.i64_type().const_zero());
 
     // Chunk / big-alloc counts — the mirror the mark packs and the reset fast
     // path compares, so neither needs an FFI call. Init 0: before the first
     // `ArenaAlloc` the arena holds no chunks / bigs, matching the runtime.
-    let chunks_len = define_tls_global(module, symbol::ARENA_CHUNKS_LEN, i64_ty);
+    let chunks_len = get_or_define_tls_global(module, symbol::ARENA_CHUNKS_LEN, i64_ty)?;
     chunks_len.set_initializer(&cg.context.i64_type().const_zero());
 
-    let bigs_len = define_tls_global(module, symbol::ARENA_BIGS_LEN, i64_ty);
+    let bigs_len = get_or_define_tls_global(module, symbol::ARENA_BIGS_LEN, i64_ty)?;
     bigs_len.set_initializer(&cg.context.i64_type().const_zero());
 
     let g = ArenaGlobals {
@@ -99,7 +101,7 @@ pub(super) fn arena_globals<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>) -> 
         bigs_len,
     };
     cg.mcg.arena_globals = Some(g);
-    g
+    Ok(g)
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -121,7 +123,7 @@ pub(in crate::hir_codegen) fn emit_arena_mark<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let g = arena_globals(cg);
+    let g = arena_globals(cg)?;
     let cursor = expect_int(
         cg.ir().load(
             i64_ty,
@@ -174,7 +176,7 @@ pub(super) fn cursor_slot<'ctx, 'hir>(
         return Ok(slot);
     }
     let i64_ty = cg.context.i64_type();
-    let g = arena_globals(cg);
+    let g = arena_globals(cg)?;
     let slot = cg
         .ir()
         .alloca_in_entry(i64_ty, labels::LL_ARENA_CURSOR_SLOT)?;
@@ -209,7 +211,7 @@ pub(in crate::hir_codegen) fn sync_arena_cursor(
         return Ok(());
     };
     let i64_ty = cg.context.i64_type();
-    let g = arena_globals(cg);
+    let g = arena_globals(cg)?;
     let cur = expect_int(
         cg.ir().load(i64_ty, slot, labels::LL_ARENA_CUR_LOAD)?,
         "arena cursor slot is i64",
@@ -233,7 +235,7 @@ pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
     mark: IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let g = arena_globals(cg);
+    let g = arena_globals(cg)?;
 
     // Unpack the marked state — the exact inverse of the pack in
     // `emit_arena_mark` / the runtime's slow reset.

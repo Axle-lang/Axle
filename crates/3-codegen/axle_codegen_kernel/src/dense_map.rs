@@ -50,10 +50,56 @@ impl<T: Copy> DenseMap<T> {
         self.entries[idx].replace(value)
     }
 
+    /// Bounded insert: refuse a key above `max_key` instead of allocating
+    /// `max_key + 1` slots for it.
+    ///
+    /// [`Self::insert`] grows to whatever key it is handed, which is right
+    /// for a key minted by sema's write-once id table and wrong for a key
+    /// that could come from a corrupted or fuzzed input — `insert(u32::MAX,
+    /// v)` allocates four billion slots. A caller that knows its own bound
+    /// (`next_local_id`, the number of registered builtins) states it here
+    /// and gets the out-of-range key back to diagnose.
+    ///
+    /// # Errors
+    /// `Err(id)` when `id > max_key`; nothing is inserted and the map is
+    /// left untouched.
+    pub fn try_insert(&mut self, id: u32, value: T, max_key: u32) -> Result<Option<T>, u32> {
+        if id > max_key {
+            return Err(id);
+        }
+        Ok(self.insert(id, value))
+    }
+
     /// `HashMap`-style remove by reference; returns the prior value if it
     /// was set. No vec shrink — the slot just becomes `None`.
     pub fn remove(&mut self, id: &u32) -> Option<T> {
         self.entries.get_mut(*id as usize).and_then(|o| o.take())
+    }
+
+    /// Drop every entry, keeping the allocated capacity.
+    ///
+    /// This is the shape a per-block cache needs: the map is emptied at
+    /// every block change and refilled immediately, so returning the
+    /// allocation to the allocator only to ask for it again is waste.
+    pub fn clear(&mut self) {
+        for slot in &mut self.entries {
+            *slot = None;
+        }
+    }
+
+    /// Number of **occupied** slots — not the length of the backing vec,
+    /// which counts the `None` padding a sparse key left behind.
+    ///
+    /// This is the measure a rotation test must read: a `Vec`-length
+    /// reading would be non-zero after a [`Self::clear`] and would report a
+    /// cache that was never populated as full.
+    pub fn len(&self) -> usize {
+        self.entries.iter().filter(|slot| slot.is_some()).count()
+    }
+
+    /// `true` when no slot is occupied.
+    pub fn is_empty(&self) -> bool {
+        self.entries.iter().all(|slot| slot.is_none())
     }
 }
 
@@ -86,6 +132,40 @@ mod tests {
         assert_eq!(m.get(&0), None);
         assert_eq!(m.get(&2), None);
         assert_eq!(m.get(&3), Some(&100));
+    }
+
+    #[test]
+    fn clear_empties_a_populated_map_and_len_counts_occupied_slots() {
+        let mut m = DenseMap::default();
+        m.insert(0, 1);
+        m.insert(7, 2);
+        // `len` counts occupants, not the 8 backing slots the sparse key
+        // grew — an implementation reading the vec length would say 8.
+        assert_eq!(m.len(), 2);
+        assert!(!m.is_empty());
+
+        m.clear();
+        assert_eq!(m.len(), 0, "clear must drop every entry");
+        assert!(m.is_empty());
+        assert_eq!(m.get(&0), None);
+        assert_eq!(m.get(&7), None);
+        // Refilling after a clear still works: clear must not corrupt the
+        // backing store it keeps.
+        m.insert(7, 3);
+        assert_eq!(m.get(&7), Some(&3));
+    }
+
+    #[test]
+    fn try_insert_accepts_within_bound_and_returns_the_key_beyond_it() {
+        let mut m = DenseMap::default();
+        assert_eq!(m.try_insert(4, 10, 4), Ok(None), "max_key is inclusive");
+        assert_eq!(m.try_insert(4, 11, 4), Ok(Some(10)));
+
+        // Out of bounds: the key comes back and nothing is stored — the
+        // point being that no allocation was made for it either.
+        assert_eq!(m.try_insert(u32::MAX, 12, 4), Err(u32::MAX));
+        assert_eq!(m.get(&u32::MAX), None);
+        assert_eq!(m.len(), 1, "a refused insert must leave the map untouched");
     }
 
     #[test]

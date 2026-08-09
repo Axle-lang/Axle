@@ -66,6 +66,31 @@ pub struct HirAllocation {
     /// [`HirAllocStrategy::LibcMalloc`] is overridden by sema for
     /// every reachable allocation site.
     pub strategy: HirAllocStrategy,
+    /// Whether this site still owes a constructor call, or had the
+    /// constructor's body spliced into it — see [`crate::CtorDisposition`].
+    ///
+    /// A node field rather than a program-level set of allocation node ids,
+    /// because the set does not survive a clone: inlining and generic
+    /// instantiation renumber the nodes they copy, so a spliced site's clone
+    /// either loses its entry (and invokes the constructor a second time, over
+    /// an object the splice already built) or inherits an entry minted for
+    /// another node (and skips a constructor that never ran).
+    ///
+    /// Not persisted: the splice is performed per compilation, and a serialised
+    /// body carries the shape without the rewrite. A fresh compilation starts at
+    /// [`crate::CtorDisposition::Invoked`], which constructs every object
+    /// exactly once.
+    #[serde(skip)]
+    pub ctor: crate::facts::CtorDisposition,
+    /// The cleanups the frame's unwind edge must replay when this allocation's
+    /// constructor throws — see [`super::UnwindEdge`]. An allocation is a
+    /// raising site because the constructor it invokes is an ordinary call.
+    ///
+    /// Not persisted: the list names the owned locals of one frame in one
+    /// build, and a serialised body is re-lowered into a compilation that never
+    /// saw them. A fresh build starts unstamped, which replays nothing.
+    #[serde(skip)]
+    pub unwind: super::UnwindEdge,
 }
 
 /// Payload for `ArenaAlloc` — like `HirAllocation` plus the arena
@@ -78,6 +103,14 @@ pub struct HirArenaAllocation {
     /// Always [`HirAllocStrategy::ArenaBump`]. The field exists so
     /// codegen reads every allocation variant the same way.
     pub strategy: HirAllocStrategy,
+    /// The cleanups the frame's unwind edge must replay when this allocation's
+    /// constructor throws — see [`super::UnwindEdge`]. Same contract as
+    /// [`HirAllocation::unwind`]: the arena tier changes where the object
+    /// lives, not whether its constructor can raise.
+    ///
+    /// Not persisted, for the same reason.
+    #[serde(skip)]
+    pub unwind: super::UnwindEdge,
 }
 
 /// Eager arithmetic binary operator payload.
@@ -98,9 +131,41 @@ pub struct HirArithBinary {
     /// from [`Self::unified_ty`] and read by codegen's `ops::arith`.
     /// Defaults to `Signed` (`#[serde(default)]` keeps pre-field
     /// `stdlib_meta.bin` blobs deserialisable — the metadata tripwire in
-    /// `remaining.md` §14), the witness every current scalar carries.
+    /// `reference.md` §14), the witness every current scalar carries.
     #[serde(default)]
     pub signedness: signedness::ScalarSignedness,
+    /// What must be emitted around an integer `Div` / `Mod`, and what the
+    /// interval analysis proved about each operand — see [`crate::DivFacts`].
+    /// Inert for every other [`ArithOp`].
+    ///
+    /// Grouped on the node rather than held in program-level node-id sets: a
+    /// side table loses its entries when a subtree is cloned and renumbered,
+    /// and a division whose guard is dropped on the strength of a transplanted
+    /// entry is undefined behaviour with no diagnostic.
+    ///
+    /// Not persisted, matching the sets it supersedes: the proof is rebuilt
+    /// every compilation, and the default keeps every guard.
+    ///
+    /// Boxed and absent by default: only `Div` and `Mod` ever carry it, while
+    /// this payload sits on every `+`, `-` and `*` in the program. `None` and
+    /// "every guard kept, nothing proved" are the same statement, so the
+    /// overwhelmingly common case costs a pointer and no allocation.
+    #[serde(skip)]
+    pub div: Option<Box<crate::facts::DivFacts>>,
+}
+
+impl HirArithBinary {
+    /// The division plan for this operation — the all-conservative default for
+    /// an operation no pass stamped, which is every non-`Div`/`Mod` node.
+    pub fn div_facts(&self) -> crate::facts::DivFacts {
+        self.div.as_deref().copied().unwrap_or_default()
+    }
+
+    /// The division plan, allocating the conservative default on first write.
+    /// The only way a pass stamps a division.
+    pub fn div_mut(&mut self) -> &mut crate::facts::DivFacts {
+        self.div.get_or_insert_with(Box::default)
+    }
 }
 
 /// Comparison binary operator payload.
@@ -147,7 +212,7 @@ pub struct HirRangeBinary {
     /// `MixedSigned` so a HIR constructed before the analysis ran
     /// produces correct (if pessimistic) IR. `#[serde(default)]` keeps
     /// pre-field `stdlib_meta.bin` blobs deserialisable — the metadata
-    /// tripwire in `remaining.md` §14, matching the sibling witnesses on
+    /// tripwire in `reference.md` §14, matching the sibling witnesses on
     /// [`HirArithBinary`] / [`HirCmpBinary`] / [`HirCastExpr`].
     #[serde(default)]
     pub signedness: signedness::RangeSignedness,
@@ -202,7 +267,7 @@ pub struct LoadAbiAttrs {
     /// cannot drift on an over-stated `N` (an over-stated N would be a
     /// UB speculative read). `#[serde(default)]` keeps pre-field
     /// `stdlib_meta.bin` blobs loadable (the metadata tripwire in
-    /// `remaining.md` §14).
+    /// `reference.md` §14).
     #[serde(default)]
     pub dereferenceable: Option<TypeId>,
 }
@@ -299,7 +364,7 @@ pub struct HirMatchTypeArm {
     pub body: HirExpr,
     /// `Some(msg)` ⇔ this is an `unsupported "msg"` arm. `#[serde(default)]`
     /// keeps older `stdlib_meta.bin` blobs (which predate the field)
-    /// deserialisable — the metadata tripwire in `remaining.md` §14.
+    /// deserialisable — the metadata tripwire in `reference.md` §14.
     #[serde(default)]
     pub unsupported: Option<String>,
 }
@@ -501,6 +566,14 @@ pub struct HirJoinCreate {
 pub struct HirAwaitTimeout {
     pub future: Box<HirExpr>,
     pub millis: Box<HirExpr>,
+    /// The cleanups the frame's unwind edge must replay when the awaited future
+    /// completes exceptionally, or when the deadline throws
+    /// `TimeoutException` — see [`super::UnwindEdge`]. Both exits leave the
+    /// frame without running the statement list.
+    ///
+    /// Not persisted: the list names one frame's owned locals in one build.
+    #[serde(skip)]
+    pub unwind: super::UnwindEdge,
 }
 
 /// Which runtime entry the `await` / `join` should call. Stamped by
@@ -521,6 +594,14 @@ pub struct HirAwait {
     pub future: Box<HirExpr>,
     /// Which runtime entry to call. Stamped by sema; read by codegen.
     pub runtime: AwaitRuntime,
+    /// The cleanups the frame's unwind edge must replay when the awaited
+    /// coroutine or thread completes exceptionally — see [`super::UnwindEdge`].
+    /// The exception surfaces at the `await`, not at the call that minted the
+    /// future, so this is the site that owns the edge.
+    ///
+    /// Not persisted: the list names one frame's owned locals in one build.
+    #[serde(skip)]
+    pub unwind: super::UnwindEdge,
 }
 
 /// One arm of a `match` expression. The `pattern` field uses
@@ -542,4 +623,91 @@ pub enum IncDecOp {
     PreDec,
     PostInc,
     PostDec,
+}
+
+#[cfg(test)]
+mod unwind_carrier_tests {
+    use super::*;
+    use crate::ids::{ArenaId, HirNodeId};
+    use crate::stmt::{HirStmt, HirStmtKind};
+
+    fn a_cleanup() -> HirStmt {
+        HirStmt::new(HirStmtKind::Break, Span::dummy())
+    }
+
+    fn an_expr() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            crate::expr::HirExprKind::IntLiteral(0),
+        )
+    }
+
+    fn an_allocation() -> HirAllocation {
+        HirAllocation {
+            ty: TypeId::new(1),
+            args: Vec::new(),
+            strategy: HirAllocStrategy::default(),
+            ctor: Default::default(),
+            unwind: Default::default(),
+        }
+    }
+
+    #[test]
+    fn test_raising_payload_defaults_replay_no_cleanup() {
+        // The conservative direction on all four: a leak on the throwing path,
+        // never a second release of a binding the normal path already dropped.
+        let arena = HirArenaAllocation {
+            ty: TypeId::new(1),
+            args: Vec::new(),
+            arena: ArenaId::new(0),
+            strategy: HirAllocStrategy::ArenaBump,
+            unwind: Default::default(),
+        };
+        let await_expr = HirAwait {
+            future: Box::new(an_expr()),
+            runtime: AwaitRuntime::Coro,
+            unwind: Default::default(),
+        };
+        let timeout = HirAwaitTimeout {
+            future: Box::new(an_expr()),
+            millis: Box::new(an_expr()),
+            unwind: Default::default(),
+        };
+        assert!(an_allocation().unwind.is_empty());
+        assert!(arena.unwind.is_empty());
+        assert!(await_expr.unwind.is_empty());
+        assert!(timeout.unwind.is_empty());
+    }
+
+    #[test]
+    fn test_unwind_cleanups_travel_with_a_cloned_node() {
+        // The property a `HirNodeId`-keyed table cannot offer, and the reason
+        // these four carry a field: inlining and generic instantiation clone
+        // and renumber the subtrees they copy, so a table entry is orphaned
+        // (the edge replays nothing and every owned local in the frame leaks)
+        // or reissued against an unrelated node.
+        let mut alloc = an_allocation();
+        alloc.unwind.set(vec![a_cleanup()]);
+        let clone = alloc.clone();
+        assert_eq!(clone.unwind.cleanups().len(), 1);
+    }
+
+    #[test]
+    fn test_unwind_cleanups_are_not_carried_across_a_serialisation() {
+        // The mirror property: the list names one frame's owned locals in one
+        // build, so a body re-lowered into another compilation must start at
+        // the conservative default rather than replay a stranger's bindings.
+        let mut alloc = an_allocation();
+        alloc.unwind.set(vec![a_cleanup()]);
+
+        let cfg = bincode::config::standard();
+        let bytes = bincode::serde::encode_to_vec(&alloc, cfg).expect("encode");
+        let (back, _): (HirAllocation, usize) =
+            bincode::serde::decode_from_slice(&bytes, cfg).expect("decode");
+
+        assert_eq!(back.ty, TypeId::new(1));
+        assert!(back.unwind.is_empty());
+    }
 }

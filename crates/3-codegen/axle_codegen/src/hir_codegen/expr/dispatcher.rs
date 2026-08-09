@@ -36,9 +36,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // materialises that constant inline (no module storage).
         HirExprKind::Global(id) => leaves::globals::load_global(cg, id.0),
 
-        HirExprKind::ArithBinary(b) => {
-            ops::arith(cg, b.op, &b.lhs, &b.rhs, &expr.ty, b.signedness, expr.id)
-        }
+        HirExprKind::ArithBinary(b) => ops::arith(cg, b, &expr.ty),
         HirExprKind::CmpBinary(b) => {
             ops::cmp(cg, b.op, &b.lhs, &b.rhs, &b.unified_ty, b.signedness)
         }
@@ -47,7 +45,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::LogicBinary(b) => logic::logic(cg, b.op, &b.lhs, &b.rhs),
 
         HirExprKind::Call(c) => {
-            calls::lower_call(cg, &c.target, &c.args, &expr.ty, c.effect, expr.id)
+            calls::lower_call(cg, &c.target, &c.args, &expr.ty, &c.effect, expr.id)
         }
 
         HirExprKind::Assign(a) => assignment::assign(cg, &a.target, &a.value, &expr.ty),
@@ -116,10 +114,20 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         ),
         HirExprKind::ArrayLen(l) => mem::array_len(cg, l),
         HirExprKind::StructInit(s) => mem::struct_init(cg, s.ty, &s.fields),
-        HirExprKind::HeapAlloc(a) => allocation::heap_alloc(cg, a.ty, &a.args, expr.id),
-        HirExprKind::StackAlloc(a) => allocation::stack_alloc(cg, a.ty, &a.args, expr.id),
-        HirExprKind::ArenaAlloc(a) => allocation::arena_alloc(cg, a.ty, &a.args, expr.id),
-        HirExprKind::SharedAlloc(a) => allocation::shared_alloc(cg, a.ty, &a.args, expr.id),
+        HirExprKind::HeapAlloc(a) => {
+            allocation::heap_alloc(cg, allocation::AllocSite::new(a, expr.id))
+        }
+        HirExprKind::StackAlloc(a) => {
+            allocation::stack_alloc(cg, allocation::AllocSite::new(a, expr.id))
+        }
+        // `HirArenaAllocation` carries no splice disposition: `ctor_inline`
+        // never rewrites an arena site, so its constructor is always invoked.
+        HirExprKind::ArenaAlloc(a) => {
+            allocation::arena_alloc(cg, allocation::AllocSite::invoked(a.ty, &a.args, expr.id))
+        }
+        HirExprKind::SharedAlloc(a) => {
+            allocation::shared_alloc(cg, allocation::AllocSite::new(a, expr.id))
+        }
         HirExprKind::MallocArray(m) => mem::malloc_array(
             cg,
             &m.elem,

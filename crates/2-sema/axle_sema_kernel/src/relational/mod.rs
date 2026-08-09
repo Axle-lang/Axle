@@ -35,11 +35,9 @@ use crate::interval::{NEG_INF, POS_INF};
 use crate::MapLattice;
 use std::collections::BTreeMap;
 
-mod interproc;
 mod keys;
 mod summary;
 mod zone;
-pub use interproc::solve_interprocedural;
 pub use keys::{KeyIntern, SENTINEL_KEY};
 pub use summary::{close_over, instantiate_into, intersect, rename, summarize, tighten_into};
 pub use zone::{
@@ -134,11 +132,104 @@ pub type Dbc = MapLattice<DiffKey, MaxBound>;
 /// Asking for *many* bounds sharing one `lo` — a summary row, a closure, a
 /// pre-merge pin — should go through [`relax_from`] instead: one relaxation
 /// yields the whole row, where N `query_diff` calls redo the same walk N times.
+/// Asking this question of a **contradictory** store yields a number like any
+/// other — see [`query_diff_bound`], which a caller about to elide a check must
+/// use instead.
 pub fn query_diff(dbc: &Dbc, hi: u32, lo: u32, max_hops: u32) -> i128 {
     if hi == lo {
         return 0;
     }
     row_bound(&relax_from(dbc, lo, max_hops), hi)
+}
+
+/// What the constraint store proves about `hi − lo`, with *nothing proven* and
+/// *the store contradicts itself* told apart.
+///
+/// [`query_diff`] answers the constraint graph literally, which is the right
+/// contract for the graph algebra built on it (a summary projection, a closure,
+/// a pin all want the number the edges give). It is the wrong contract for a
+/// **proof**: an unsatisfiable state entails every bound, so read as a number it
+/// discharges every obligation naming the key — the vacuous reading
+/// [`crate::bounds`] refuses on the interval side and must refuse here too.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DiffBound {
+    /// A sound upper bound on `hi − lo`, from a satisfiable set of constraints.
+    Proven(i128),
+    /// No walk of `≤ max_hops` edges connects `lo` to `hi` — ⊤, keep the check.
+    Unproven,
+    /// The constraints reachable from `lo` are unsatisfiable, so they prove
+    /// nothing at all.
+    Infeasible,
+}
+
+/// [`query_diff`] as a proof rather than a number: the same shortest-path
+/// answer, except that a contradictory store reports
+/// [`DiffBound::Infeasible`] instead of the arbitrarily tight bound it entails.
+///
+/// # What counts as contradictory, and what does not
+///
+/// Two witnesses, both read off the one relaxation this already runs, and both
+/// **exact** — neither can fire on a satisfiable store:
+///
+/// * a distance at ⊥ ([`NEG_INF`]) — a `MaxBound(NEG_INF)` edge composed into
+///   the walk, i.e. `hi − lo ≤ −∞`, satisfiable by nothing;
+/// * the source's own distance below zero — a walk `lo → … → lo` of negative
+///   total weight, which reads `lo − lo ≤ c < 0`, i.e. `0 < 0`.
+///
+/// A negative cycle that the row never routes *through its source* is not
+/// detected: within the hop budget it yields a finite bound, genuinely entailed
+/// by the (unsatisfiable) constraint set. Detecting every one of those is a
+/// whole-store feasibility check, `O(V · E)` at every discharge site; the two
+/// witnesses above are free. So this narrows the vacuous reading to what a
+/// single row can see, and does not claim to close it.
+pub fn query_diff_bound(dbc: &Dbc, hi: u32, lo: u32, max_hops: u32) -> DiffBound {
+    query_diff_bound_traced(dbc, hi, lo, max_hops).0
+}
+
+/// What stopped a bounded relaxation.
+///
+/// Read beside a [`DiffBound::Unproven`], this is the difference between "ask
+/// again with more budget" and "no budget helps": an answer the *budget* cut
+/// short may tighten under a larger one, an answer that **converged** cannot.
+/// Both collapse to [`POS_INF`] in the numeric API, which is why a caller that
+/// wants to retry has to be told here.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BudgetUse {
+    /// A round improved nothing, so the row is the exact transitive closure
+    /// from its source: every further hop is a hop with nothing to do.
+    Converged,
+    /// The relaxation stopped because the hop budget ran out while it was
+    /// still improving distances. A zero budget always reads as this — no
+    /// composition was attempted at all.
+    Exhausted,
+}
+
+/// [`query_diff_bound`], also reporting what stopped the walk.
+///
+/// The hot path takes [`query_diff_bound`] and pays nothing for the extra
+/// answer; a caller building a diagnostic — *why* was this check not elided? —
+/// takes this one, and gets [`BudgetUse::Exhausted`] instead of having to guess
+/// whether a wider budget was the missing ingredient.
+///
+/// The degenerate `hi == lo` answer needs no walk, so it converges by
+/// definition.
+pub fn query_diff_bound_traced(
+    dbc: &Dbc,
+    hi: u32,
+    lo: u32,
+    max_hops: u32,
+) -> (DiffBound, BudgetUse) {
+    if hi == lo {
+        return (DiffBound::Proven(0), BudgetUse::Converged);
+    }
+    let (row, budget) = relax_from_traced(dbc, lo, max_hops);
+    if row.values().any(|&d| d == NEG_INF) || row_bound(&row, lo) < 0 {
+        return (DiffBound::Infeasible, budget);
+    }
+    match row.get(&hi) {
+        Some(&c) => (DiffBound::Proven(c), budget),
+        None => (DiffBound::Unproven, budget),
+    }
 }
 
 /// **One** bounded Bellman–Ford from `lo`, yielding the tightest bound on
@@ -166,6 +257,16 @@ pub fn query_diff(dbc: &Dbc, hi: u32, lo: u32, max_hops: u32) -> i128 {
 /// interned. An optimisation that flickers with an unrelated implementation
 /// detail is untestable, so the hop budget is a real budget.
 pub fn relax_from(dbc: &Dbc, lo: u32, max_hops: u32) -> BTreeMap<u32, i128> {
+    relax_from_traced(dbc, lo, max_hops).0
+}
+
+/// [`relax_from`], also reporting whether the row is the exact closure or a
+/// budget-truncated prefix of it — see [`BudgetUse`].
+///
+/// The distinction is free here and unrecoverable afterwards: a row that stops
+/// improving is complete, and one that stopped at the last round is a
+/// *snapshot*, but both are the same `BTreeMap`.
+pub fn relax_from_traced(dbc: &Dbc, lo: u32, max_hops: u32) -> (BTreeMap<u32, i128>, BudgetUse) {
     // `dist[v]` = tightest `v − lo` bound over walks of ≤ (rounds so far) edges.
     // Absent = not reachable within the budget (⊤).
     let mut dist: BTreeMap<u32, i128> = BTreeMap::new();
@@ -178,6 +279,7 @@ pub fn relax_from(dbc: &Dbc, lo: u32, max_hops: u32) -> BTreeMap<u32, i128> {
     // every per-function solve, so a per-round map clone dominates the whole
     // analysis.
     let mut pending: Vec<(u32, i128)> = Vec::new();
+    let mut budget = BudgetUse::Exhausted;
     for _ in 0..max_hops {
         pending.clear();
         for (edge, bound) in dbc.iter() {
@@ -189,6 +291,7 @@ pub fn relax_from(dbc: &Dbc, lo: u32, max_hops: u32) -> BTreeMap<u32, i128> {
             }
         }
         if pending.is_empty() {
+            budget = BudgetUse::Converged;
             break;
         }
         // Several edges may improve the same node in one round; the min wins.
@@ -199,7 +302,7 @@ pub fn relax_from(dbc: &Dbc, lo: u32, max_hops: u32) -> BTreeMap<u32, i128> {
             }
         }
     }
-    dist
+    (dist, budget)
 }
 
 /// Read `hi`'s bound out of a [`relax_from`] row: the stored distance, or

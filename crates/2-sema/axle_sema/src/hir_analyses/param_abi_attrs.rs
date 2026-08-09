@@ -48,11 +48,13 @@
 //!   noted optimisation, deliberately omitted here for soundness).
 //!
 //! The "lone pointer parameter" count is computable in this pass because
-//! it has the whole function in hand. The pointer-ness predicate mirrors
-//! codegen's `param_abi_type` lowering (`type_mapper`): a parameter
-//! lowers to an LLVM pointer when its type is pointer-like / `String` /
-//! an `Array` / a raw `Ptr` / a function pointer / a non-handle
-//! `User(class)`. Stdlib handle classes lower to `i64`, not a pointer.
+//! it has the whole function in hand. It is taken over
+//! [`param_carries_pointer`], not [`param_lowers_to_pointer`]: an aggregate
+//! passed **by value** (a tuple, a `{ ptr code, ptr env }` function value)
+//! is not itself an LLVM pointer yet carries one into memory the callee
+//! reaches, so it is a sibling the lone-pointer rule must see. The two
+//! predicates run in opposite directions and §[`param_carries_pointer`]
+//! names which fault each protects against.
 //!
 //! Centralising every rule here means codegen reads three booleans per
 //! parameter and never re-inspects `HirType` — "codegen reads, sema
@@ -73,7 +75,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         let pointer_params = f
             .params
             .iter()
-            .filter(|p| param_lowers_to_pointer(&p.ty, &class_ptr_ids, &handle_ids))
+            .filter(|p| param_carries_pointer(&p.ty, &class_ptr_ids, &handle_ids))
             .count();
         for p in f.params.iter_mut() {
             let annotated = p.abi_attrs.noalias;
@@ -108,28 +110,115 @@ pub(crate) fn pointer_class_ids(
         .collect()
 }
 
-/// `true` when a parameter of type `ty` lowers to an LLVM pointer at
-/// the ABI boundary — the mirror of codegen's `param_abi_type`. A
-/// pointer-like / `String` / `Array` / raw `Ptr` / function-pointer
-/// type qualifies, as does a non-handle `User(class)`. A `Heap* /
-/// Borrow / ArenaRef / Nullable` wrapper lowers to `i64` only when it
-/// wraps a stdlib **handle** class; wrapping a real heap struct it
-/// stays a pointer.
+/// `true` when a parameter of type `ty` lowers to an LLVM **pointer** at the
+/// ABI boundary — the mirror of codegen's `param_abi_type` / `map`.
+///
+/// This predicate *grants*: `param_ref_attrs` stamps `readonly` /
+/// `writeonly` / `nocapture` off it, and those attributes describe memory
+/// reached through a pointer. Claiming a by-value aggregate is a pointer
+/// puts a pointee-relative attribute on a slot that has no pointee; missing
+/// a real pointer only forgoes the attribute. So the answer here is exact,
+/// never rounded up — the rounded-up form is [`param_carries_pointer`].
+///
+/// Enumerated (no `_`) because the two callers pull in opposite directions:
+/// a new `HirType` silently classified either way is a wrong LLVM attribute
+/// on one side or a lost `noalias` guard on the other.
 pub(crate) fn param_lowers_to_pointer(
     ty: &HirType,
     class_ptr_ids: &HashSet<TypeId>,
     handle_ids: &HashSet<TypeId>,
 ) -> bool {
     match ty {
-        HirType::String | HirType::Ptr(_) | HirType::Function(_) | HirType::Array { .. } => true,
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::HeapWeak(inner)
-        | HirType::Borrow(inner)
-        | HirType::Nullable(inner) => !wraps_handle_class(inner, handle_ids),
+        HirType::String | HirType::Ptr(_) | HirType::Array { .. } => true,
+        // `HeapWeak` is absent from codegen's handle-folding arm: a weak view
+        // of a stdlib handle class stays an opaque pointer where the owning
+        // wrappers fold to `i64`.
+        HirType::HeapWeak(_) => true,
+        HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
+            !wraps_handle_class(inner, handle_ids)
+        }
+        // `T | null` over a value primitive has no spare null bit pattern, so
+        // it lowers to the tagged `{ i1 present, T value }` struct rather than
+        // a pointer.
+        HirType::Nullable(inner) => {
+            !inner.is_tagged_nullable_inner() && !wraps_handle_class(inner, handle_ids)
+        }
         HirType::ArenaRef(inner, _) => !wraps_handle_class(inner, handle_ids),
         HirType::User(id) => class_ptr_ids.contains(id),
-        _ => false,
+        // Passed by value. A function value is the fat `{ ptr code, ptr env }`
+        // struct — it *carries* pointers without being one, which is what
+        // [`param_carries_pointer`] exists to say.
+        HirType::Function(_)
+        | HirType::Tuple(_)
+        | HirType::Range(_)
+        | HirType::Vec { .. }
+        | HirType::Task(_)
+        | HirType::Future(_)
+        | HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Bool
+        | HirType::Char
+        | HirType::Unit
+        | HirType::TypeParam(_)
+        | HirType::Error => false,
+    }
+}
+
+/// `true` when a parameter **slot** can carry a pointer into memory the callee
+/// reaches — it lowers to an LLVM pointer, or it is an aggregate passed by
+/// value with a pointer inside it.
+///
+/// The over-approximating twin of [`param_lowers_to_pointer`], and the
+/// direction is the reason both exist. This one feeds the `pointer_params`
+/// count that decides the *lone pointer* precondition of the structural
+/// `noalias`: **under**-counting hands `noalias` to a pointer that has a
+/// sibling it can alias — a miscompile — while **over**-counting only
+/// withholds an optimisation. `param_lowers_to_pointer` grants attributes and
+/// so runs the other way.
+///
+/// A `TypeParam` (a template body's parameter, standing for whatever an
+/// instantiation substitutes) and an `Error` type are counted: neither is
+/// known not to be a pointer.
+pub(crate) fn param_carries_pointer(
+    ty: &HirType,
+    class_ptr_ids: &HashSet<TypeId>,
+    handle_ids: &HashSet<TypeId>,
+) -> bool {
+    match ty {
+        HirType::Tuple(fields) => fields
+            .iter()
+            .any(|f| param_carries_pointer(f, class_ptr_ids, handle_ids)),
+        HirType::Range(elem) => param_carries_pointer(elem, class_ptr_ids, handle_ids),
+        // The fat function value's `env` pointer reaches the captured memory.
+        HirType::Function(_) | HirType::TypeParam(_) | HirType::Error => true,
+        HirType::String
+        | HirType::Ptr(_)
+        | HirType::Array { .. }
+        | HirType::HeapOwned(_)
+        | HirType::HeapShared(_)
+        | HirType::HeapWeak(_)
+        | HirType::Borrow(_)
+        | HirType::Nullable(_)
+        | HirType::ArenaRef(..)
+        | HirType::User(_) => param_lowers_to_pointer(ty, class_ptr_ids, handle_ids),
+        // Scalars, SIMD lanes (scalar-only by construction) and the `i64`
+        // concurrency handles hold no address LLVM can alias through.
+        HirType::Vec { .. }
+        | HirType::Task(_)
+        | HirType::Future(_)
+        | HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Bool
+        | HirType::Char
+        | HirType::Unit => false,
     }
 }
 
@@ -363,6 +452,101 @@ mod tests {
                 ty
             );
         }
+    }
+
+    /// A by-value tuple holding an `own` pointer is not an LLVM pointer slot,
+    /// but it hands the callee a second address into heap memory. Counting it
+    /// is what keeps the `own` sibling from being told it is alone.
+    #[test]
+    fn test_param_carries_pointer_tuple_of_pointers_counts() {
+        let classes = class_set(&[]);
+        let handles = class_set(&[]);
+        let tuple = HirType::Tuple(vec![
+            HirType::I32,
+            HirType::HeapOwned(Box::new(HirType::I32)),
+        ]);
+        assert!(!param_lowers_to_pointer(&tuple, &classes, &handles));
+        assert!(param_carries_pointer(&tuple, &classes, &handles));
+        // A tuple of scalars carries nothing.
+        let scalars = HirType::Tuple(vec![HirType::I32, HirType::Bool]);
+        assert!(!param_carries_pointer(&scalars, &classes, &handles));
+    }
+
+    /// A function value is the fat `{ ptr code, ptr env }` struct: not a
+    /// pointer slot (so no pointee attribute), but a pointer carrier (so it
+    /// blocks the lone-pointer rule).
+    #[test]
+    fn test_param_function_value_carries_but_is_not_a_pointer() {
+        let classes = class_set(&[]);
+        let handles = class_set(&[]);
+        let f = HirType::Function(axle_hir::FunctionSig {
+            params: vec![HirType::I32],
+            return_type: Box::new(HirType::Unit),
+            is_async: false,
+            is_variadic: false,
+        });
+        assert!(!param_lowers_to_pointer(&f, &classes, &handles));
+        assert!(param_carries_pointer(&f, &classes, &handles));
+    }
+
+    /// `T | null` over a value primitive is the tagged `{ i1, T }` struct —
+    /// no pointee, so no pointee-relative attribute and nothing to alias.
+    #[test]
+    fn test_param_lowers_to_pointer_tagged_nullable_is_not_a_pointer_slot() {
+        let classes = class_set(&[]);
+        let handles = class_set(&[]);
+        for inner in [HirType::I32, HirType::Bool, HirType::Char, HirType::F64] {
+            let ty = HirType::Nullable(Box::new(inner.clone()));
+            assert!(
+                !param_lowers_to_pointer(&ty, &classes, &handles),
+                "{:?} is a tagged nullable, not a pointer",
+                ty
+            );
+            assert!(!param_carries_pointer(&ty, &classes, &handles));
+        }
+        // A nullable pointer keeps the null pointer as its sentinel.
+        assert!(param_lowers_to_pointer(
+            &HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(HirType::I32)))),
+            &classes,
+            &handles,
+        ));
+    }
+
+    /// A weak view of a stdlib handle class stays an opaque pointer where the
+    /// owning wrappers fold to `i64` — the asymmetry codegen's type mapper has.
+    #[test]
+    fn test_param_lowers_to_pointer_weak_of_handle_class_is_a_pointer_slot() {
+        let classes = class_set(&[7]);
+        let handles = class_set(&[9]);
+        assert!(param_lowers_to_pointer(
+            &HirType::HeapWeak(Box::new(HirType::User(TypeId::new(9)))),
+            &classes,
+            &handles,
+        ));
+    }
+
+    /// The miscompile the count guards: the tuple parameter hands the callee a
+    /// second heap address, so the lone `own` pointer is not alone and must not
+    /// be stamped `noalias`.
+    #[test]
+    fn test_stamp_pointer_carrying_tuple_sibling_withholds_noalias() {
+        let mut t = own_ptr_param(1);
+        t.ty = HirType::Tuple(vec![HirType::HeapOwned(Box::new(HirType::I32))]);
+        let attrs = stamp_one_function(vec![own_ptr_param(0), t]);
+        assert!(
+            !attrs[0].noalias,
+            "a by-value tuple of pointers is a sibling the own pointer can alias"
+        );
+    }
+
+    /// The mirror: a tagged-nullable sibling holds no address at all, so the
+    /// lone `own` pointer really is alone and keeps its `noalias`.
+    #[test]
+    fn test_stamp_tagged_nullable_sibling_keeps_noalias() {
+        let mut n = own_ptr_param(1);
+        n.ty = HirType::Nullable(Box::new(HirType::I32));
+        let attrs = stamp_one_function(vec![own_ptr_param(0), n]);
+        assert!(attrs[0].noalias);
     }
 
     fn own_ptr_param(id: u32) -> axle_hir::HirParameter {

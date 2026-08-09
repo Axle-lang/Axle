@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 1
+// A divisor whose range the analysis narrowed to the EMPTY interval must keep
+// its signed-division guard.
+//
+// `d` is initialised to `-5`, so the value-range analysis carries `d ∈ [-5, -5]`
+// into the `while` head. The guard `d >= 0` refines that state by intersection
+// and the result is empty: no value satisfies both. An empty interval is
+// *vacuously* bounded below by one — every statement holds of a set with no
+// members — so read as a proof it says "this divisor is >= 1", which discharges
+// both signed-`idiv` faults at once (`x / 0` and `INT_MIN / -1`) and drops the
+// guard. It is not a proof; it is a claim about a value the analysis believes
+// cannot exist.
+//
+// The loop does run, which is what makes the claim false rather than merely
+// vacuous: the deferred `d = 0` fires at each iteration's scope exit of the
+// `for` above, so `d` is `0` by the time the `while` head is reached and
+// `d >= 0` holds. With the guard dropped, `100 / 0` reaches the hardware and the
+// process dies on a divide-by-zero exception. With the guard kept, the runtime
+// reports the fault and exits 1.
+//
+// The sample stays honest whichever way the head state is reached: if `d` is
+// carried as unknown instead, `d >= 0` refines it to `[0, +inf)` — non-negative
+// but not bounded below by one, since a zero divisor is still possible — so the
+// guard stays and the exit code is the same. Only the vacuous reading drops it.
+//
+// Reaching `return 0` (or `return 2`) would mean the division produced a value,
+// which it cannot.
+fn main() : i32 {
+    let n : i64 = 100;
+    let d : i64 = -5;
+    for (i of 0..2) {
+        defer {
+            d = 0;
+        }
+        continue;
+    }
+    while (d >= 0) {
+        let q : i64 = n / d;
+        if (q != 0) {
+            return 2;
+        }
+        d = d + 1;
+    }
+    return 0;
+}

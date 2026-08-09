@@ -4,6 +4,12 @@
 //!
 //! A conditional / call / unordered node is a barrier: accesses inside it are
 //! left untouched, because the node's own state is not the state they run under.
+//!
+//! Everything recorded here lands on the payload of the node currently being
+//! described, which the builder has not minted yet — so nothing in this file
+//! names a node id. A record takes the id the builder gives that payload, and a
+//! payload the builder mints nothing for (unreachable code) takes its records
+//! with it.
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue};
@@ -19,45 +25,45 @@ impl Cfg<'_> {
     /// Walk the unconditional spine recording (Build) / stamping (Stamp) each
     /// index access. A conditional / call / unordered node is a barrier: its
     /// inner accesses are left untouched.
-    pub(super) fn spine(&mut self, expr: &mut HirExpr, node: usize) {
+    pub(super) fn spine(&mut self, expr: &mut HirExpr) {
         match &mut expr.kind {
             HirExprKind::Index(i) => {
-                self.spine(&mut i.receiver, node);
-                self.spine(&mut i.idx, node);
-                self.note_access(&i.receiver, &i.idx, &mut i.check, node);
+                self.spine(&mut i.receiver);
+                self.spine(&mut i.idx);
+                self.note_access(&i.receiver, &i.idx, &mut i.check);
             }
             HirExprKind::ArithBinary(b) => {
-                self.spine(&mut b.lhs, node);
-                self.spine(&mut b.rhs, node);
+                self.spine(&mut b.lhs);
+                self.spine(&mut b.rhs);
             }
             HirExprKind::CmpBinary(b) => {
-                self.spine(&mut b.lhs, node);
-                self.spine(&mut b.rhs, node);
+                self.spine(&mut b.lhs);
+                self.spine(&mut b.rhs);
             }
             HirExprKind::BitBinary(b) => {
-                self.spine(&mut b.lhs, node);
-                self.spine(&mut b.rhs, node);
+                self.spine(&mut b.lhs);
+                self.spine(&mut b.rhs);
             }
-            HirExprKind::Unary(u) => self.spine(&mut u.operand, node),
-            HirExprKind::Cast(c) => self.spine(&mut c.expr, node),
-            HirExprKind::Field(f) | HirExprKind::SafeField(f) => self.spine(&mut f.receiver, node),
-            HirExprKind::TupleAccess { base, .. } => self.spine(base, node),
-            HirExprKind::Deref(inner) => self.spine(inner, node),
-            HirExprKind::ArrayLen(l) => self.spine(&mut l.receiver, node),
+            HirExprKind::Unary(u) => self.spine(&mut u.operand),
+            HirExprKind::Cast(c) => self.spine(&mut c.expr),
+            HirExprKind::Field(f) | HirExprKind::SafeField(f) => self.spine(&mut f.receiver),
+            HirExprKind::TupleAccess { base, .. } => self.spine(base),
+            HirExprKind::Deref(inner) => self.spine(inner),
+            HirExprKind::ArrayLen(l) => self.spine(&mut l.receiver),
             HirExprKind::Assign(a) => {
-                self.spine_lvalue(&mut a.target, node);
-                self.spine(&mut a.value, node);
+                self.spine_lvalue(&mut a.target);
+                self.spine(&mut a.value);
             }
             HirExprKind::Compound(c) => {
-                self.spine_lvalue(&mut c.target, node);
-                self.spine(&mut c.value, node);
+                self.spine_lvalue(&mut c.target);
+                self.spine(&mut c.value);
             }
-            HirExprKind::IncDec(d) => self.spine_lvalue(&mut d.target, node),
+            HirExprKind::IncDec(d) => self.spine_lvalue(&mut d.target),
             _ => {}
         }
     }
 
-    pub(super) fn spine_lvalue(&mut self, lv: &mut HirLValue, node: usize) {
+    pub(super) fn spine_lvalue(&mut self, lv: &mut HirLValue) {
         match lv {
             HirLValue::Index {
                 receiver,
@@ -65,12 +71,12 @@ impl Cfg<'_> {
                 check,
                 ..
             } => {
-                self.spine(receiver, node);
-                self.spine(idx, node);
-                self.note_access(receiver, idx, check, node);
+                self.spine(receiver);
+                self.spine(idx);
+                self.note_access(receiver, idx, check);
             }
-            HirLValue::Field { receiver, .. } => self.spine(receiver, node),
-            HirLValue::Deref(inner) => self.spine(inner, node),
+            HirLValue::Field { receiver, .. } => self.spine(receiver),
+            HirLValue::Deref(inner) => self.spine(inner),
             HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
         }
     }
@@ -83,15 +89,13 @@ impl Cfg<'_> {
         receiver: &HirExpr,
         idx: &HirExpr,
         check: &mut BoundsCheckPolicy,
-        node: usize,
     ) {
         match self.mode {
             Mode::Build => {
                 if matches!(*check, BoundsCheckPolicy::Checked) {
-                    if let Some(rec) =
-                        build_rec(&mut self.keys, receiver, idx, node, self.access_ix)
-                    {
-                        self.accesses.push(rec);
+                    let seq = self.access_ix;
+                    if let Some(rec) = build_rec(&mut self.keys, receiver, idx, seq) {
+                        self.cur.accesses.push(rec);
                     }
                 }
             }
@@ -108,20 +112,20 @@ impl Cfg<'_> {
     /// compound / inc-dec targets and `&x` — into the node's kill list. Walks
     /// the whole subtree (even under a barrier): over-killing only keeps a
     /// check, never elides one wrongly.
-    pub(super) fn note_writes(&mut self, expr: &HirExpr, node: usize) {
+    pub(super) fn note_writes(&mut self, expr: &HirExpr) {
         if let Mode::Stamp = self.mode {
             return;
         }
         let mut w: Vec<Term> = Vec::new();
         collect_writes(expr, &mut w, &self.self_aliases);
-        self.payloads[node].writes.extend(w);
+        self.cur.writes.extend(w);
         // A call / closure / async can mutate `self` (directly, through a
         // `Shared` alias, or later via a captured field) — conservatively kill
         // every field relation at such a node.
         if contains_field_barrier(expr, &self.self_aliases) {
-            self.has_call[node] = true;
+            self.cur.has_call = true;
         }
-        scan_grow_calls(expr, &mut self.payloads[node].grows);
+        scan_grow_calls(expr, &mut self.cur.grows);
         // Record each call's `ContainerSize` size-effect and mark the node a
         // container-size barrier (any call forgets every `ContainerSize` term,
         // then the recorded effects re-assert the refined ones).
@@ -142,8 +146,8 @@ impl Cfg<'_> {
                 scan.any
             };
             if any {
-                self.cs_barrier[node] = true;
-                self.payloads[node].size_effects.extend(effs);
+                self.cur.cs_barrier = true;
+                self.cur.size_effects.extend(effs);
                 // A ceiling is a property of the *term*, not of this node — the
                 // flow re-injects it everywhere, exactly like the `cs ≥ 0` floor.
                 // Keep the tightest seen, so two accessors of differing width on
@@ -152,15 +156,7 @@ impl Cfg<'_> {
                     let slot = self.cs_caps.entry(k).or_insert(cap);
                     *slot = (*slot).min(cap);
                 }
-                for (hir_node, callee, args) in calls {
-                    self.call_sites
-                        .push(crate::hir_analyses::relational::cfg_types::CallSiteRec {
-                            node,
-                            hir_node,
-                            callee,
-                            args,
-                        });
-                }
+                self.cur.calls.extend(calls);
             }
         }
     }

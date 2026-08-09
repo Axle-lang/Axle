@@ -279,7 +279,7 @@ fn stdlib_meta_deserializes_with_current_schema() {
 /// size and reddens this test, forcing the author to bump both the schema
 /// version and the snapshot below. It is a **partial** guard (a same-size
 /// field reorder/retype slips through); the complete fix is to stop
-/// embedding `HirFunction` wholesale — see `.claude/roadmap/remaining.md`.
+/// embedding `HirFunction` wholesale — see `.claude/roadmap/README.md`.
 #[test]
 fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     use axle_hir::stdlib_metadata::{
@@ -317,7 +317,39 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     //      must be rejected rather than read short. The sizes below do not
     //      move: loop statements sit behind `HirBlock`'s `Vec<HirStmt>`, so
     //      the new field is heap-indirected out of every measured type.
-    const PINNED_SCHEMA_VERSION: u32 = 24;
+    // v25: `returns_fresh_alloc` on `HirFunction` becomes `Stamped<bool>` — the
+    //      fact now carries the pass that proved it and why, because it is what
+    //      grants LLVM `noalias` on a returned pointer and a wrong one is a
+    //      miscompile with no diagnostic. Serialised positionally and one byte
+    //      wider than the bare `bool`, so a v24 blob must be rejected rather
+    //      than read shifted. The node-level facts landing in the same change
+    //      (`DivFacts`, `CallSiteFacts`) are `#[serde(skip)]` and boxed, so
+    //      they move neither the wire format nor the sizes below.
+    // v26: `self_abi` added to `HirFunction` — how the `self` receiver crosses
+    //      the ABI, declared by the pass that gives a function a receiver
+    //      instead of recovered downstream from the spelling of its name. One
+    //      byte serialised positionally between `params` and `return_type`, so
+    //      a v25 blob must be rejected rather than read one position out: the
+    //      field decides whether the LLVM signature carries the receiver at
+    //      all. The sizes below do not move — `HirFunction`'s field sizes
+    //      already summed to seven bytes under its 8-byte-aligned 464, so the
+    //      new byte lands in that tail padding. The unwind-edge carriers
+    //      landing in the same change sit on `HirExpr` payloads reached through
+    //      `HirBlock`'s `Vec<HirStmt>`, and `ClassFacts` sits on `HirTypeDef`,
+    //      which is not serialised at all; neither is measured here.
+    // v27: `is_exception` added to `HirClassExport` — which of the two type
+    //      circuits the declaration belongs to. `HirTypeDef` is not
+    //      serialised, so the variant chosen at the declaration could not
+    //      reach the user-compilation side, which re-derived throwability
+    //      from a hardcoded list of class names. One byte appended to a class
+    //      entry, so every export after it in a module shifts and a v26 blob
+    //      must be rejected rather than read one position out. The
+    //      mis-decode this closes is a layout one: the circuit decides
+    //      whether the RTTI tag sits leading or trailing, i.e. whether
+    //      `message` is physical field 0 — and the throw path reads it with a
+    //      bare load. `HirClassExport` grows from 288 to 296: its twelve
+    //      24-byte fields left no tail padding for the new byte.
+    const PINNED_SCHEMA_VERSION: u32 = 27;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -354,12 +386,12 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirModuleExport", 96),
         ("HirTypeExport", 112),
         ("HirTypeExportKind", 64),
-        ("HirClassExport", 288),
+        ("HirClassExport", 296),
         ("HirTraitExport", 72),
-        ("HirTraitMethodExport", 640),
+        ("HirTraitMethodExport", 648),
         ("HirFieldExport", 72),
-        ("HirFunctionExport", 744),
-        ("HirFunction", 456),
+        ("HirFunctionExport", 752),
+        ("HirFunction", 464),
         ("HirType", 40),
     ];
     assert_eq!(

@@ -3,7 +3,8 @@
 //! Several call-emission sites need the same step: lower each HIR
 //! argument and collect the values into the `BasicMetadataValueEnum`
 //! shape `Builder::build_call` expects. These free functions own that
-//! loop so the sites stay a single `args::lower_args(cg, args)?` call.
+//! loop so the sites stay a single `args::lower_args(...)?` call, and the
+//! per-argument bounds sema proved are announced from one place.
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -11,9 +12,35 @@ use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::optimization::intrinsics::assume;
 use crate::hir_codegen::slot;
 use crate::labels;
-use axle_hir::{HirExpr, HirExprKind, Interval, POS_INF};
+use axle_hir::{CallEffect, HirExpr, HirExprKind, Interval, ProvenRange, POS_INF};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
 use inkwell::IntPredicate;
+
+/// What an interval analysis proved about the arguments of one call site.
+///
+/// A `Call` node carries the proofs positionally on its [`CallEffect`], so they
+/// travel with the node through inlining and monomorphisation. The other
+/// argument-bearing sites — a constructor invocation, a `super(...)` chain —
+/// are not `Call` nodes and have no carrier, which is a distinct state from
+/// "carrier present, nothing proved" and is spelled as its own variant rather
+/// than a synthesised empty effect.
+#[derive(Clone, Copy)]
+pub(in crate::hir_codegen) enum ArgProofs<'a> {
+    /// Read positionally off the call node's stamped effect.
+    Stamped(&'a CallEffect),
+    /// No carrier at this site: nothing is proved about any argument.
+    None,
+}
+
+impl ArgProofs<'_> {
+    /// What was proved about the argument at `index`.
+    fn at(self, index: usize) -> ProvenRange {
+        match self {
+            ArgProofs::Stamped(e) => e.arg_range(index),
+            ArgProofs::None => ProvenRange::Unknown,
+        }
+    }
+}
 
 /// Lower a slice of HIR expression args into the
 /// `BasicMetadataValueEnum` shape `Builder::build_call` expects.
@@ -22,23 +49,26 @@ use inkwell::IntPredicate;
 pub(in crate::hir_codegen) fn lower_args<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     args: &[HirExpr],
+    proofs: ArgProofs<'_>,
 ) -> Result<Vec<BasicMetadataValueEnum<'ctx>>, CodegenError> {
     let mut out = Vec::with_capacity(args.len());
-    push_lowered_args(cg, &mut out, args)?;
+    push_lowered_args(cg, &mut out, args, proofs)?;
     Ok(out)
 }
 
 /// Variant that prepends one already-lowered value before the args —
 /// typical for method calls where the receiver is supplied separately
-/// and threaded as the first slot.
+/// and threaded as the first slot. The prepended value is not part of
+/// `args`, so the proof indices still line up with the HIR list.
 pub(in crate::hir_codegen) fn lower_args_prepended<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     first: BasicValueEnum<'ctx>,
     args: &[HirExpr],
+    proofs: ArgProofs<'_>,
 ) -> Result<Vec<BasicMetadataValueEnum<'ctx>>, CodegenError> {
     let mut out = Vec::with_capacity(args.len() + 1);
     out.push(first.into());
-    push_lowered_args(cg, &mut out, args)?;
+    push_lowered_args(cg, &mut out, args, proofs)?;
     Ok(out)
 }
 
@@ -51,9 +81,10 @@ fn push_lowered_args<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     out: &mut Vec<BasicMetadataValueEnum<'ctx>>,
     args: &[HirExpr],
+    proofs: ArgProofs<'_>,
 ) -> Result<(), CodegenError> {
-    for a in args {
-        out.push(lower_arg(cg, a)?.into());
+    for (i, a) in args.iter().enumerate() {
+        out.push(lower_arg(cg, a, proofs.at(i))?.into());
     }
     Ok(())
 }
@@ -68,12 +99,13 @@ fn push_lowered_args<'ctx>(
 fn lower_arg<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     arg: &HirExpr,
+    range: ProvenRange,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if arg.ty.is_static_array() {
         return array_arg_pointer(cg, arg);
     }
     let v = cg.lower_expr(arg)?;
-    assume_nonneg_if_stamped(cg, arg, v)?;
+    announce_arg_range(cg, v, range)?;
     // An enum-typed argument must reach the callee in the wrapper-struct
     // shape the parameter declares. A nullary variant literal lowers to
     // the bare tag, so lift it to `%T.<Enum>` (a no-op when the value is
@@ -89,30 +121,27 @@ fn lower_arg<'ctx>(
     crate::hir_codegen::aggregates::coerce_enum_boundary(cg, &arg.ty, v)
 }
 
-/// When sema's `range` analysis proved this integer argument `>= 0`
-/// (`nonneg_values`), emit `assume(arg >= lo)` right before the call — and,
-/// when the proven interval also carries a finite upper bound `hi` (rather
-/// than [`POS_INF`]), a second `assume(arg <= hi)`. After LLVM inlines an
-/// accessor like `ArrayList.get`, these facts dominate its `index < 0` guard
-/// and (when `hi` is tight enough) its upper-bounds guard, so the guard(s) —
-/// and the `T | null` they feed — fold away. A no-op for an unproven arg or a
-/// non-integer value: codegen reads the stamped interval and re-derives
-/// nothing (CONV-001).
-fn assume_nonneg_if_stamped<'ctx>(
+/// Announce this argument's proven bound to the optimiser: `assume(arg >= lo)`
+/// right before the call — and, when the interval also carries a finite upper
+/// bound `hi` (rather than [`POS_INF`]), a second `assume(arg <= hi)`. After
+/// LLVM inlines an accessor like `ArrayList.get`, these facts dominate its
+/// `index < 0` guard and (when `hi` is tight enough) its upper-bounds guard, so
+/// the guard(s) — and the `T | null` they feed — fold away.
+///
+/// A no-op for an unproven argument, a bound sema judged inert, or a
+/// non-integer value. Both questions — what was proved, and whether announcing
+/// it buys anything — are answered by [`ProvenRange`] on the call node, so
+/// codegen re-derives nothing (CONV-001).
+fn announce_arg_range<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    arg: &HirExpr,
     v: BasicValueEnum<'ctx>,
+    range: ProvenRange,
 ) -> Result<(), CodegenError> {
-    // Sema proved the interval and then asked the second question: can the
-    // callee act on it? A parameter it never compares, indexes or divides
-    // with cannot be folded against, so the two `icmp`s and two
-    // `llvm.assume`s would be four instructions per call with no consumer.
-    // The set is the stamped answer (`hir_analyses::assume_utility`); codegen
-    // reads it and re-derives nothing (CONV-001).
-    if cg.hir.assume_suppressed.contains(&arg.id) {
-        return Ok(());
-    }
-    let Some(interval) = cg.hir.nonneg_values.get(&arg.id).copied() else {
+    // `to_announce` withholds the bound sema proved but found inert: a
+    // parameter the callee never compares, indexes or divides with cannot be
+    // folded against, so the two `icmp`s and two `llvm.assume`s would be four
+    // instructions per call with no consumer.
+    let Some(interval) = range.to_announce() else {
         return Ok(());
     };
     // ⊥ (unreachable code) proves nothing concrete about a runtime value —
@@ -124,11 +153,11 @@ fn assume_nonneg_if_stamped<'ctx>(
         return Ok(());
     };
     let int_ty = iv.get_type();
-    // `lo` is finite and non-negative here: every writer of `nonneg_values`
-    // only records an interval that passed `Interval::is_nonneg` (`lo >= 0`).
-    // Since the emitted `assume(iv >= lo)` is UB when violated, defend against
-    // a future writer drifting: a negative `lo` would cast to a huge unsigned
-    // const → `assume(false)` → silent path deletion. Drop the assume instead.
+    // A negative `lo` would cast to a huge unsigned const → `assume(false)` →
+    // silent deletion of every path reachable from here. The bound may be
+    // legitimately negative (a `ProvenRange` states a range, not a positivity
+    // proof), so drop the announcement rather than emit a compare against the
+    // wrong constant.
     if lo < 0 {
         return Ok(());
     }
@@ -251,27 +280,24 @@ mod tests {
         cg.ir().load(i32_ty, slot, "v").expect("load")
     }
 
-    fn arg_expr(id: HirNodeId) -> HirExpr {
-        HirExpr::new(
-            id,
-            Span::dummy(),
-            HirType::I32,
-            HirExprKind::Param(ParamId::new(0)),
-        )
+    /// A `CallEffect` whose single argument carries `range`.
+    fn effect_with(range: ProvenRange) -> CallEffect {
+        let mut e = CallEffect::default();
+        e.site_mut().arg_ranges = vec![axle_hir::Stamped::conservative(range)];
+        e
     }
 
     #[test]
-    fn test_assume_nonneg_if_stamped_finite_bound_emits_sign_and_upper_bound_assumes() {
+    fn test_announce_arg_range_finite_bound_emits_sign_and_upper_bound_assumes() {
         // A masked-index proof ([0, 1023]) must reach codegen as BOTH
         // bounds, not just the sign.
-        let id = HirNodeId::new(0);
-        let mut hir = HirProgram::default();
-        hir.nonneg_values.insert(id, Interval::range(0, 1023));
+        let hir = HirProgram::default();
         let context = Context::create();
         let mut cg = cg_with_entry(&context, &hir);
         let v = dynamic_i32(&mut cg);
-        let arg = arg_expr(id);
-        assume_nonneg_if_stamped(&mut cg, &arg, v).expect("assume_nonneg_if_stamped must succeed");
+        let effect = effect_with(ProvenRange::Proven(Interval::range(0, 1023)));
+        announce_arg_range(&mut cg, v, ArgProofs::Stamped(&effect).at(0))
+            .expect("announce_arg_range must succeed");
         let ir = cg.mcg.module.print_to_string().to_string();
         assert_eq!(
             ir.matches("call void @llvm.assume").count(),
@@ -289,17 +315,16 @@ mod tests {
     }
 
     #[test]
-    fn test_assume_nonneg_if_stamped_unbounded_hi_emits_only_sign_assume() {
+    fn test_announce_arg_range_unbounded_hi_emits_only_sign_assume() {
         // A widened, never-masked value stays `[0, +inf)`: proven
         // non-negative, but with no finite upper bound to assume.
-        let id = HirNodeId::new(0);
-        let mut hir = HirProgram::default();
-        hir.nonneg_values.insert(id, Interval::range(0, POS_INF));
+        let hir = HirProgram::default();
         let context = Context::create();
         let mut cg = cg_with_entry(&context, &hir);
         let v = dynamic_i32(&mut cg);
-        let arg = arg_expr(id);
-        assume_nonneg_if_stamped(&mut cg, &arg, v).expect("assume_nonneg_if_stamped must succeed");
+        let effect = effect_with(ProvenRange::Proven(Interval::range(0, POS_INF)));
+        announce_arg_range(&mut cg, v, ArgProofs::Stamped(&effect).at(0))
+            .expect("announce_arg_range must succeed");
         let ir = cg.mcg.module.print_to_string().to_string();
         assert_eq!(
             ir.matches("call void @llvm.assume").count(),
@@ -313,20 +338,55 @@ mod tests {
     }
 
     #[test]
-    fn test_assume_nonneg_if_stamped_unproven_arg_emits_nothing() {
-        // No entry in `nonneg_values` at all — the argument was never
-        // proven non-negative, so nothing sound can be assumed.
-        let id = HirNodeId::new(0);
+    fn test_announce_arg_range_unproven_arg_emits_nothing() {
+        // Nothing was proved about this argument, so nothing sound can be
+        // assumed — which is also what a site with no carrier answers.
         let hir = HirProgram::default();
         let context = Context::create();
         let mut cg = cg_with_entry(&context, &hir);
         let v = dynamic_i32(&mut cg);
-        let arg = arg_expr(id);
-        assume_nonneg_if_stamped(&mut cg, &arg, v).expect("assume_nonneg_if_stamped must succeed");
+        announce_arg_range(&mut cg, v, ArgProofs::None.at(0))
+            .expect("announce_arg_range must succeed");
         let ir = cg.mcg.module.print_to_string().to_string();
         assert!(
             !ir.contains("@llvm.assume"),
             "an unproven argument must emit no assume:\n{ir}"
+        );
+    }
+
+    #[test]
+    fn test_announce_arg_range_inert_bound_emits_nothing() {
+        // The state a proven/suppressed pair of sets could not express: the
+        // bound holds, and announcing it would only cost instructions.
+        let hir = HirProgram::default();
+        let context = Context::create();
+        let mut cg = cg_with_entry(&context, &hir);
+        let v = dynamic_i32(&mut cg);
+        let effect = effect_with(ProvenRange::ProvenButInert(Interval::range(0, 1023)));
+        announce_arg_range(&mut cg, v, ArgProofs::Stamped(&effect).at(0))
+            .expect("announce_arg_range must succeed");
+        let ir = cg.mcg.module.print_to_string().to_string();
+        assert!(
+            !ir.contains("@llvm.assume"),
+            "an inert bound must emit no assume:\n{ir}"
+        );
+    }
+
+    #[test]
+    fn test_announce_arg_range_past_the_stamped_list_emits_nothing() {
+        // An argument list longer than the stamped ranges must answer
+        // "nothing proved" rather than borrow a neighbour's bound.
+        let hir = HirProgram::default();
+        let context = Context::create();
+        let mut cg = cg_with_entry(&context, &hir);
+        let v = dynamic_i32(&mut cg);
+        let effect = effect_with(ProvenRange::Proven(Interval::range(0, 1023)));
+        announce_arg_range(&mut cg, v, ArgProofs::Stamped(&effect).at(1))
+            .expect("announce_arg_range must succeed");
+        let ir = cg.mcg.module.print_to_string().to_string();
+        assert!(
+            !ir.contains("@llvm.assume"),
+            "an out-of-range index must emit no assume:\n{ir}"
         );
     }
 
@@ -463,7 +523,7 @@ mod tests {
                 HirExprKind::IntLiteral(33),
             ),
         ];
-        let out = lower_args_prepended(&mut cg, receiver, &args)
+        let out = lower_args_prepended(&mut cg, receiver, &args, ArgProofs::None)
             .expect("lower_args_prepended must succeed");
         assert_eq!(
             out.len(),

@@ -14,7 +14,7 @@ model: opus
 @import .claude/rules/CONVENTIONS.md
 ```
 
-Charge `.claude/docs/overview/pipeline.md` + l'aire concernée avant d'écrire (`.claude/docs/sema/`, `codegen/`, `memory/`, `runtime/`). Tiens `.claude/roadmap/remaining.md` à jour.
+Charge `.claude/docs/overview/pipeline.md` + l'aire concernée avant d'écrire (`.claude/docs/sema/`, `codegen/`, `memory/`, `runtime/`). Tiens `.claude/roadmap/README.md` à jour.
 
 ---
 

@@ -54,7 +54,10 @@ impl<'h> HirVisitMut for ArenaPromoter<'h> {
         }
 
         let old = std::mem::replace(&mut expr.kind, HirExprKind::Error);
-        if let HirExprKind::HeapAlloc(HirAllocation { ty, args, .. }) = old {
+        if let HirExprKind::HeapAlloc(HirAllocation {
+            ty, args, unwind, ..
+        }) = old
+        {
             expr.kind = HirExprKind::ArenaAlloc(HirArenaAllocation {
                 ty,
                 args,
@@ -63,6 +66,10 @@ impl<'h> HirVisitMut for ArenaPromoter<'h> {
                 // lowering, so id 0 is the only valid value.
                 arena: ArenaId::new(0),
                 strategy: axle_hir::HirAllocStrategy::ArenaBump,
+                // The tier changes; the raising site does not. Rebuilding the
+                // node with a fresh edge would drop whatever cleanups the
+                // frame owes when this constructor throws.
+                unwind,
             });
             // Type annotation stays as the original `HeapOwned<T>`
             // — codegen dispatches on `kind`, not `ty`, mirroring

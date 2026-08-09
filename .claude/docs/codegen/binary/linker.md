@@ -128,7 +128,7 @@ missing DLL is fine — static and system libs have none.
 No subprocess timeout (`cmd.output()` blocks until the linker exits).
 lld hangs are vanishingly rare; adding a watchdog needs a
 `wait-timeout` dep or a thread+pipe pattern. Tracked in
-[`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md).
+[`.claude/roadmap/README.md`](../../../roadmap/README.md).
 
 ## See also
 

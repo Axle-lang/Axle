@@ -146,7 +146,7 @@ impl LowerCtx {
             naming: NamingCache::default(),
             stdlib_meta: StdlibMetadata::empty(),
             simd_capabilities: None,
-            node_ids: NodeIdAllocator::new(0),
+            node_ids: NodeIdAllocator::new(axle_hir::HirNodeId::FIRST.0),
             fn_ctx: FunctionCtx::fresh(),
             type_param_scope: Vec::new(),
             generic_instances: std::collections::HashMap::new(),
@@ -461,7 +461,7 @@ impl LowerCtx {
     /// The *subtype* relation: `true` when `sub` is `sup`, a
     /// (transitive) subclass of a class `sup`, OR a class implementing
     /// a trait `sup`. Does **not** recognise trait →
-    /// super-trait beyond identity (see `remaining.md` §5.10). Wraps
+    /// super-trait beyond identity (see `features.md` §5.10). Wraps
     /// [`crate::assignability::is_subclass_of`] so the late-pass
     /// `ReturnTypeChecker` can share the same implementation.
     pub(crate) fn is_subclass_or_same(&self, sub: TypeId, sup: TypeId) -> bool {
@@ -525,8 +525,11 @@ mod tests {
     #[test]
     fn ids_are_monotonic() {
         let mut ctx = LowerCtx::new();
-        assert_eq!(ctx.alloc_hir_node_id().0, 0);
-        assert_eq!(ctx.alloc_hir_node_id().0, 1);
+        // Node ids start above `HirNodeId::SYNTHETIC`, which is reserved for
+        // nodes built outside lowering; local and param ids have no such
+        // sentinel and start at zero.
+        assert_eq!(ctx.alloc_hir_node_id(), axle_hir::HirNodeId::FIRST);
+        assert_eq!(ctx.alloc_hir_node_id().0, axle_hir::HirNodeId::FIRST.0 + 1);
         assert_eq!(ctx.alloc_local_id().0, 0);
         assert_eq!(ctx.alloc_param_id().0, 0);
     }

@@ -606,6 +606,7 @@ mod tests {
     /// arithmetic write base.
     fn arith(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         ex(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            div: Default::default(),
             op: axle_hir::ArithOp::Add,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),

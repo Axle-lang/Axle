@@ -265,6 +265,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         let stmt = HirStmt::new(HirStmtKind::NestedItem(NestedItemRef::Type(tid)), sp());
         let errs = run_stmt(&program, &stmt);

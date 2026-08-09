@@ -56,8 +56,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         overflow_name: &str,
     ) -> IrResult<(IntValue<'ctx>, IntValue<'ctx>)> {
         let site = self.call(intrinsic, &[lhs.into(), rhs.into()], call_name)?;
-        let returned =
-            call_site_basic(site).ok_or(IrError::Shape("overflow intrinsic returned no value"))?;
+        let returned = call_site_basic(site)
+            .ok_or_else(|| IrError::shape("overflow intrinsic returned no value"))?;
         let pair = expect_struct(
             returned,
             "an overflow intrinsic returns a { iN, i1 } struct",

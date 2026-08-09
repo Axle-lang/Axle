@@ -133,7 +133,16 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
             ));
             return;
         };
-        let def = type_def::trait_def(ctx, t, span);
+        // Push the trait's type-parameter scope before lowering any method
+        // signature, exactly as `on_class` does for a class's members. A
+        // `trait List<T>` states its whole contract in terms of `T`
+        // (`fn get(self, i : i32) : T`), so without the scope every one of
+        // those resolves to `E0014` in user code and — until the stdlib
+        // fallback was closed over a named list — to a silent `Unit` in a
+        // stdlib source, which types the contract `void` and lets any
+        // implementation satisfy it.
+        let type_params: Vec<String> = t.generic_params.iter().map(|p| p.name.clone()).collect();
+        let def = ctx.with_type_param_scope(&type_params, |ctx| type_def::trait_def(ctx, t, span));
         ctx.program.set_type(id, def);
         // Record the exact types the trait's `impl Self` table covers, so
         // a primitive (`i32`) can satisfy a `<K: ThisTrait>` bound. Gated to

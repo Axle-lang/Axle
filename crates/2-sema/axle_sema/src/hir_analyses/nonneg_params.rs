@@ -98,7 +98,7 @@ fn is_final_binary(program: &HirProgram) -> bool {
     program
         .functions
         .iter()
-        .any(|f| f.name == axle_common::abi::fn_name::MAIN && !f.is_native)
+        .any(|f| f.is_program_entry() && !f.is_native)
 }
 
 /// For each stampable free function, the seed interval of each integer
@@ -146,7 +146,7 @@ fn is_stampable(program: &HirProgram, f: &HirFunction) -> bool {
         && f.type_params.is_empty()
         && !f.carried_body
         && !f.is_template_body
-        && f.name != axle_common::abi::fn_name::MAIN
+        && !f.is_program_entry()
         && !program.address_taken.contains(&f.id)
 }
 
@@ -208,6 +208,11 @@ impl HirVisit for SiteCollector<'_> {
 /// interval when present, or the singleton of a non-negative integer literal.
 /// `None` when unproven — the argument's value could be negative, so the
 /// parameter it feeds must not be seeded from this site.
+///
+/// A recorded entry is a bound the single reader (`hir_analyses::nonneg_facts`)
+/// accepted where `range::carry` deposited it, so it denotes values that can
+/// exist: the join below cannot be handed a contradiction to widen a parameter
+/// seed from.
 fn arg_nonneg_interval(program: &HirProgram, arg: &HirExpr) -> Option<Interval> {
     if let Some(iv) = program.nonneg_values.get(&arg.id) {
         return Some(*iv);

@@ -2,13 +2,16 @@
 //! cluster.
 //!
 //! A value "escapes" its declaring frame when it is placed where it can
-//! outlive the call: returned, stored into a field / array element / through a
-//! pointer, retained by a callee, captured by `spawn`, or flowed out through a
-//! runtime branch. Several passes classify these positions — the two escape
-//! walkers (`escape::collector`, `escape::arena::escape`) and the borrow-escape
-//! check (`hir_checks::ownership::borrow_escape`, E0513). This module names the
-//! position set **once** so a new escape position is taught to every consumer
-//! in one place.
+//! outlive the call. This module owns two halves of that question: which
+//! **store targets** are escapes ([`classify_escape`]), and which
+//! sub-expressions a control-flow form yields **as its value**
+//! ([`for_each_value_out`]). Both are read by the borrow-escape check
+//! (`hir_checks::ownership::borrow_escape`, E0513).
+//!
+//! The other escape positions — a retained call argument, a `spawn` capture —
+//! are decided by the walkers that own the ownership facts
+//! (`escape::collector`, `escape::arena::escape`) and by the E0509
+//! spawn-capture check; they are not classified here.
 //!
 //! The load-bearing subtlety this module owns is the value-`Block` **tail**.
 //! `ControlFlowRef::for_each_branch` deliberately does *not* report a
@@ -24,49 +27,39 @@
 
 use axle_hir::{ControlFlowRef, HirExpr, HirLValue};
 
-/// The kind of escape a position represents. The store kinds mirror the
-/// `HirLValue` store targets; `Branch` marks a value flowed out through a
-/// runtime branch or block tail (destructured further, never a leaf);
-/// `InFrame` is the non-escape (a bare local / param rebind stays scoped).
-#[allow(dead_code)]
-// `RetainingArg` / `Spawn` are classified today by the
-// escape walkers' own arms and by the upstream E0509
-// spawn-capture check; they are named here so the position
-// set is complete for the Wave-2b walker migration.
+/// The kind of escape a **store** position represents — exactly the range of
+/// [`classify_escape`], which is the only thing that produces one. The store
+/// kinds mirror the `HirLValue` store targets; `InFrame` is the non-escape (a
+/// bare local / param rebind stays scoped).
+///
+/// A retained call argument and a `spawn` capture are escapes too, and they
+/// are classified where they are *decided* — by the two escape walkers'
+/// argument arms and by the upstream E0509 spawn-capture check. Naming them
+/// here as variants nothing constructs would claim this enum is the whole
+/// position set when it is the store half of it, and an unconstructible
+/// variant is a claim no consumer can be held to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EscapeKind {
-    /// Returned from the function (explicit `return` or the body-tail).
-    Returned,
     /// Stored into a struct field (`obj.f = v`).
     StoredField,
     /// Stored into an array element (`arr[i] = v`).
     StoredIndex,
     /// Stored through a pointer (`*p = v`).
     StoredDeref,
-    /// Passed to a call parameter the callee retains (an `own` param).
-    RetainingArg,
-    /// Captured by `spawn` (crosses the task boundary).
-    Spawn,
-    /// Flowed out as the value of a runtime branch or a value-`Block` tail.
-    Branch,
     /// Stays within the current frame — not an escape.
     InFrame,
 }
 
 impl EscapeKind {
     /// The human phrasing this escape carries in a diagnostic, or `None` for a
-    /// position that does not itself outlive the call (`InFrame`) or is
-    /// destructured further rather than flagged (`Branch`). The store / return
+    /// position that does not itself outlive the call (`InFrame`). The store
     /// strings are the ones E0513 renders.
     pub(crate) fn diagnostic_via(self) -> Option<&'static str> {
         match self {
-            EscapeKind::Returned => Some("returned"),
             EscapeKind::StoredField => Some("stored in a field"),
             EscapeKind::StoredIndex => Some("stored in an array element"),
             EscapeKind::StoredDeref => Some("stored through a pointer"),
-            EscapeKind::RetainingArg => Some("captured by the callee"),
-            EscapeKind::Spawn => Some("captured by spawn"),
-            EscapeKind::Branch | EscapeKind::InFrame => None,
+            EscapeKind::InFrame => None,
         }
     }
 }
@@ -176,9 +169,9 @@ mod tests {
         assert_eq!(n, 2);
     }
 
-    /// The Block-tail fix (S1-1): a value-`Block`'s tail IS reported here,
-    /// unlike `ControlFlowRef::for_each_branch` which skips it. This is the
-    /// exact descent a borrow returned via `match k { _ => { b } }` needs.
+    /// A value-`Block`'s tail IS reported here, unlike
+    /// `ControlFlowRef::for_each_branch` which skips it. This is the exact
+    /// descent a borrow returned via `match k { _ => { b } }` needs.
     #[test]
     fn test_for_each_value_out_block_reports_tail() {
         let block = HirBlock::with_result(vec![], local(7), sp());

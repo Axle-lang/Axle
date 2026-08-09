@@ -81,8 +81,17 @@ struct Cfg<'a> {
 }
 
 impl Cfg<'_> {
+    /// A refused node means the walk offered a predecessor it never pushed.
+    /// Bail: reclaim sites are only emitted from a graph this pass fully
+    /// modelled, so dropping the analysis keeps every live value alive.
     fn push_node(&mut self, effect: NodeEffect, entry_preds: &[usize]) -> usize {
-        self.graph.push(effect, entry_preds)
+        match self.graph.push(effect, entry_preds) {
+            Ok(id) => id,
+            Err(_) => {
+                self.bailed = true;
+                0
+            }
+        }
     }
 
     /// Build a block, threading the predecessor set through its statements
@@ -265,6 +274,7 @@ impl Cfg<'_> {
             cand_index: self.cand_index,
             facts: self.facts,
             out,
+            in_spawn: 0,
         };
         c.visit_expr(expr);
     }
@@ -277,6 +287,13 @@ struct EscapeWalk<'a> {
     cand_index: &'a HashMap<u32, usize>,
     facts: &'a OwnershipFacts,
     out: &'a mut Vec<usize>,
+    /// Nesting depth inside a `spawn` operand. Every candidate read at
+    /// depth `> 0` escapes: the thread holds the pointer for its whole
+    /// lifetime whatever convention the callee declares, so the slot is no
+    /// longer uniquely owned after the spawn. The flow-insensitive twin
+    /// (`local_reclaim::Scan`) applies the same rule; the two stages of one
+    /// mechanism must not disagree.
+    in_spawn: u32,
 }
 
 impl EscapeWalk<'_> {
@@ -291,6 +308,9 @@ impl EscapeWalk<'_> {
 
 impl HirVisit for EscapeWalk<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
+        if self.in_spawn > 0 {
+            self.note(expr);
+        }
         match &expr.kind {
             HirExprKind::Assign(a) => self.note(&a.value),
             HirExprKind::Compound(c) => self.note(&c.value),
@@ -312,7 +332,16 @@ impl HirVisit for EscapeWalk<'_> {
         if let Some(args) = ctor_alloc_args(expr) {
             args.iter().for_each(|a| self.note(a));
         }
-        walk_hir_expr(self, expr);
+        // `spawn f(s)` hands `s` to a thread that outlives the spawning
+        // frame's next statement, whatever `f`'s parameter convention says,
+        // so the whole operand is walked at spawn depth.
+        if matches!(expr.kind, HirExprKind::Spawn(_)) {
+            self.in_spawn += 1;
+            walk_hir_expr(self, expr);
+            self.in_spawn -= 1;
+        } else {
+            walk_hir_expr(self, expr);
+        }
     }
 }
 

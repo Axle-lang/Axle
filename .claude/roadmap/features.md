@@ -1,0 +1,688 @@
+# Features ✨
+
+> Un des sept fichiers thématiques du ledger. Les numéros `§N.M` sont des
+> **identifiants stables** : ils ne suivent pas l'ordre du document et ne changent
+> pas quand une entrée bouge de fichier. La table qui dit dans quel fichier vit
+> chaque id est dans [`README.md`](README.md).
+
+*Capacités langage / stdlib nouvelles. §3 (native→Axle) et §15 (chantiers audit) sont les gros chantiers stratégiques.*
+
+---
+
+### 3. Native → Axle migration (strategic)
+
+The runtime-stability review framed the right line of partition:
+**native = OS boundary, Axle = data structures and logic**. Today
+native has overshot — collections, StringBuilder, even some
+pure-algo modules (checksum, version) live in Rust. The strategic
+chantier is bringing those back inside Axle's memory model
+(escape analysis, arena, refcount, deterministic free). It is
+gated on language extensions that don't exist yet.
+
+#### 3.1 Why it matters
+
+Native code is opaque to Axle analyses:
+
+- Escape analysis can never promote a `HashMap` to the stack or
+  put it in an arena — sema sees only an `i64` handle.
+- Collections allocate through `std::alloc`, not
+  `axle_arena_allocate` / `axle_shared_alloc`. `arena_reset()`
+  frees zero bytes of collection storage.
+- Every `map.put` pays an FFI boundary + the collection's own
+  `Mutex`. A `Vec` operation that should be inline is a foreign
+  call.
+
+The original design intent — *small native footprint
+(libc + alloc) + everything else in Axle* — is the right shape;
+collections drifting native is the regression to undo.
+
+#### 3.2 What blocks pure-Axle collections (LANGUAGE features)
+
+- **Dynamic raw alloc on the Axle side.** Static `i32[N]` works;
+  dynamic-size buffers + grow + memcpy need `axle_arena_allocate`
+  / `axle_heap_alloc` callable from `.axle` source, with pointer
+  arithmetic primitives.
+- **`T[]` truly generic.** Phase 3 mono works for methods on
+  generic classes but not for array types — `T[N]` where `T` is a
+  type parameter degrades. Need codegen-aware specialisation for
+  array element types.
+- **Heap array-local teardown — remaining edges (memory-safe leaks / Phase 2).**
+  The nominal case is in place (a heap-backed array local types `HeapOwned<elem>`
+  and emits `FreeArray` with the per-slot cleanup, balanced by a `RefcountInc`
+  on each `arr[i] = shared` store). Still open:
+  - **Huge / header-less `ArrayRepeat` owning-element buffers** keep the
+    cleanup-less `DropArray` and leak their elements — the unified
+    tier+header+per-element teardown (add `element_cleanup` to `DropArray` and a
+    tier-aware base free; no `HUGE_FREE` ABI const exists yet) is the remaining
+    L effort.
+  - **Value-position block tail store** (`{ …; arr[i]=p }`) pops an empty scope
+    in `finalize_block_tail` (`walker_ops`) — owning locals in a block-tail
+    position are never flushed (pre-existing, any owning local).
+  - **`stack`-promoted class with a destructor** (`stack Holder()`) gets no
+    `StackDtor`, so its array field + buffer leak (pre-existing).
+  - **`removeAt` / `set` / overwrite** of a `Shared` slot needs a paired dec on
+    the displaced element (Phase 2); the append path is sound.
+- *Remaining surface-safety follow-ups:* (a) a named bounds-checked
+  `Buffer` resource over `u8[]`; (b) induction-range bounds-check
+  elision for dynamic `T[]` (parity with raw `unsafe` on provable
+  loops).
+- **`hashCode(t: T)` generic.** Without trait dispatch or
+  reflection, hashing arbitrary `T` is impossible from pure Axle.
+  Rust impls cheat via `Hash` impl per mono dim; Axle needs an
+  equivalent (`trait Hashable { hashCode() }` with required
+  implementation, or compiler-synthesised hash by mono dim).
+- **`cfg`-like platform conditionals.** Cross-platform syscall
+  bindings need `#[cfg(windows)]` / `#[cfg(unix)]` equivalents on
+  the Axle side. Today the only path is doing platform branching
+  inside a `axle_runtime::syscall` Rust wrapper.
+
+Until those land, pure-Axle data structures are restricted to
+concrete-dim wrappers (`IntList` on `i32[N]`, etc.). The generic
+`ArrayList<T>` necessarily routes through Rust.
+
+**Note**: Phase 3 FFI monomorphisation (codegen mangling + per-T
+Rust impls) is **landed** — sema clones methods per T, codegen
+lowers via the standard FunctionId path, and the Rust side ships
+`__axle_stdlib_collections_<Class>_<dim>_<method>` symbols for
+i32/i64/f64/string. `tests/samples/compile_pass/stdlib/collections/generic_arraylist.axle`
+exercises it end-to-end. The blocker for Axle-pur collections is
+**not** mono — it's the language features listed above.
+
+#### 3.3 Migration state — what is pure Axle, what stays native
+
+The "no language extension needed" tranche is fully migrated:
+`core/{ascii,bits,bytes,checks,util}`, `text/{checksum,version,escape,
+hashing,encoding}`, `io/path` (over the `axle_rt_*` fs shims) are pure
+`.axle`; `native/core/` and `native/io/` each hold only their `mod.rs` —
+`std/io` is pure Axle over `std/ffi/libc/fs` plus the `axle_libc_stdin`
+runtime shim, declaring no `#[axle_native]` symbols of its own. Async
+socket IO (`Socket.connectAsync/readAsync/writeAsync`, `ServerSocket.
+acceptAsync`) lives in `native/net/async_io.rs`; there is no async
+*file* IO (`readFileAsync` / `writeFileAsync` are not implemented —
+correct any doc that claims otherwise: `native/mod.rs`'s group-layout
+comment was one such stale claim, fixed in this pass).
+Remaining native surface (~292 exports across 35 files) and why:
+
+- `native/concurrent/` (threads, locks, channels, atomics, latches) —
+  OS threads + parking_lot; stays native by design.
+- `native/net/` (socket, http, dns, inet, timeout) — syscalls; gated
+  on the §3.4 syscall layer for cleanup, not migration.
+- `native/system/` (process, env, cli, log, sysinfo) — OS boundary.
+- `native/time/` (time, datetime) — clock syscalls + tz database.
+- `native/numeric/` (math shims, random) — libm transcendentals ride
+  `ffi/libm.axle`; the RNG stream is native state.
+- `native/text/` (regex, text, uuid) — `json`'s validator migrated to
+  pure Axle (`__jsonParse*` recursive descent over byte indexing in
+  `axle/text/json.axle`; only `jsonF64ToString` stays native for exact
+  IEEE-754 formatting) — proof that a pure-algorithm parser needs
+  neither dynamic alloc nor generics, just recursion (already
+  supported, `functions/edge_mutual_recursion_even_odd.axle`). `regex`
+  is **not** a parallel case and is permanent-native by design (matches
+  §15.6's verdict — an earlier draft of this entry called it "the next
+  candidate once dynamic raw alloc + generics land", which overstated
+  the gap and is corrected here): `native/text/regex.rs` wraps the Rust
+  `regex` crate's full Thompson-NFA engine plus its Unicode
+  property/case-folding tables — re-implementing that in Axle is not a
+  bounded-buffer recursive-descent problem like JSON's validator, it is
+  a second production regex engine, and dynamic alloc + generics alone
+  would not make Unicode-correct character classes (`\p{L}`, case-fold
+  matching) any less of a from-scratch undertaking. `text`'s remaining
+  native primitives are Unicode/IEEE boundaries kept on purpose (see
+  §3.3's stdlib-native-to-axle-migration recipe); uuid needs the random
+  stream.
+- `handles.rs`, `errors.rs` — the handle registry + exception plumbing
+  every handle class shares.
+
+Migration recipe (per module, when unblocked): re-implement in
+`.axle` over `std/core/bytes` + `std/ffi/*` primitives, drop the
+`native/*.rs` file, verify `build.rs::validate_coherence`, run the
+module's compile_pass samples.
+
+#### 3.4 Mid-term enabler: `axle_runtime::syscall` layer
+
+Pre-condition to migrating IO / Process / Time off ad-hoc
+`std::fs` / `std::process` calls into a unified surface. Even
+before any Axle-side pure rewrite, this consolidates dispersed
+Rust code into one cross-platform shim layer.
+
+Shape:
+
+```rust
+// crates/axle_runtime/src/syscall/mod.rs (NEW)
+pub mod fs;       // open, read, write, close, fstat, …
+pub mod process;  // getpid, getppid, exec, spawn, env_get, …
+pub mod time;     // monotonic_now, system_now, sleep_ms, …
+pub mod net;      // socket, bind, connect, send, recv, getaddrinfo, …
+```
+
+Each `pub fn` returns `Result<T, std::io::Error>` (caller raises
+the Axle exception with the message) or a sentinel for
+void-throwing patterns. `#[cfg]`-bridge POSIX / Windows.
+
+Immediate benefit: `axle_stdlib::native::system::process.rs`,
+`io/file.rs`, `net/socket.rs`, etc. stop mixing platforms inline
+and route through `axle_runtime::syscall`.
+
+#### 3.5 Long-term enabler: lambdas
+
+Estimation d'origine : ~2 semaines. Anonymous fn + closure
+capture struct, `captures: Vec<LocalId>` on `HirLambda`, dedicated
+`EscapeCollector` walker. Unblocks:
+
+- `Optional.map` / `Optional.filter` / `Optional.ifPresent`
+- `Stream<T>` API (Java 8 shape: filter / map / flatMap / forEach /
+  collect / reduce)
+- `Map.computeIfAbsent`
+- `Thread.start(runnable)` + `ThreadPoolExecutor.execute(task)`
+  (today UOE because the Runnable callback ABI is missing)
+- `ArrayList<T>.sort(cmp : (T, T) => i32)` — sort with a **custom comparison
+  passed inline as a non-capturing lambda** (TS-style `(a, b) => i32`), instead
+  of the default `sort()` order, driving the `compare`-shaped introsort with the
+  user comparator. The method-overload machinery it needs now works on a generic
+  stdlib class (see the `sort()` / `sort(dir : Sort)` overloads shipped), and
+  non-capturing lambdas compile (the old "gated by E0700" note was stale — E0700
+  only gates *capturing* closures). Remaining work: thread the comparator through
+  a dedicated comparator introsort (the current introsort calls the `compare`
+  builtin directly). Only capturing-closure comparators still wait on the E0700
+  enabler.
+- **`T[]` buffer as a by-value argument for any `T`.** Passing a `malloc<T>`
+  buffer (typed `HeapOwned<T>`) into a `T[]` parameter is allowed only for `i8`
+  (assignability rule `HeapOwned<i8> → i8[]`, `assignability/rules.rs:126-139`),
+  because `HeapOwned<T>` is ambiguous — a multi-element buffer vs a single owned
+  object (`new Cls()`) share the one wrapper. A distinct buffer type (or a
+  length header propagated on the value) would let a `T[]` be borrowed as an
+  argument for any `T`; the radix sort had to inline every pass for want of it.
+
+#### 3.7 Pure-Axle (regular/heap) stdlib classes
+
+A field-bearing stdlib class comes in two shapes, decided in
+`hir_builder::stdlib_class::synthesize`:
+
+- **Native handle class** — methods are `native fn` (`is_native`). `new C()`
+  lowers to the native factory `__axle_stdlib_<stem>_C_new`, methods to
+  `__axle_stdlib_<stem>_C_<m>(handle, …)`, the instance is an `i64` handle.
+  (Collections, regex, locks, …)
+- **Regular heap class** — at least one method has an Axle body
+  (`is_native == false`, compiled into `stdlib.bc`). Not added to
+  `stdlib_handle_classes`, so the instance is a heap struct pointer; `new C()`
+  runs the standard `lower_alloc` + `invoke_ctor` path, and the ctor is an
+  **extern Constructor** (`register_external_ctor`) bound to the `__ctor`
+  symbol `stdlib.bc` exports. Methods need no special handling —
+  `synthesise_native_fn` already emits the matching mangled extern, which the
+  linker resolves against the compiled body. `StringBuilder`
+  (`axle/text/text.axle`) is the first such class (UTF-8 byte buffer; samples
+  `stringbuilder*.axle` cover basic / typed-append / chaining / UTF-8).
+
+Two supporting points: (a) `axle_stdlib/build.rs::rewrite_stdlib_names`
+mangles a non-generic `Class::__ctor` (`::` separator) through `mangle_method`
+so the extern symbol matches; (b) `stdlib_class::type_ref::lower_type_ref`
+collapses a doubled `HeapOwned` — a class name already resolves to
+`HeapOwned(User)`, so a metadata `HeapOwned<Class>` return type must not stack
+a second wrapper (else chained calls see `Class**`).
+
+Caveat (teardown): a raw `i64`/`ptr` buffer field is not freed by
+`synth_dtor` (only `T[]`/`HeapShared`), so such a class needs an explicit
+`dispose()`/`close()` — same as the native handle it replaces. Generic
+regular-heap stdlib classes (collections) are not yet wired — the ctor/method
+mangling would need the generic-instance path; non-generic classes
+(`StringBuilder`, the `io/*` classes) are supported.
+
+---
+
+### 5. Sema work
+
+(Module-qualified import access — `use std::numeric::math; math::sqrt(2.0)`
+— is shipped; closed items live in `git log`.)
+
+#### 5.10 Field reclaim still flow-insensitive 🟢
+
+The owned-**local** reassignment reclaim is flow-sensitive (a per-slot
+`Unique`/`Aliased` lattice on the kernel engine
+`axle_sema_kernel::dataflow::forward_dataflow` over a HIR→CFG,
+`drop_insertion::local_cfg` / `local_flow`). Two follow-ups remain:
+- The **field** reclaim (`hir_passes::field_reclaim`) is still
+  flow-insensitive (whole-program disqualification). A flow-sensitive field
+  version could ride the same `forward_dataflow` + a whole-program CFG.
+- The ownership `flow` walker (`hir_checks/ownership/flow/walk/`), which
+  hand-rolls its own forward-lattice + branch-`meet` + loop fixpoint, is the
+  natural second consumer of `forward_dataflow` — migrating it consolidates
+  sema's dataflow on the one kernel engine.
+
+#### 5.6 Match exhaustiveness beyond `bool`
+
+Source (folded) : sprint-01 sema checks audit, item C9.
+
+The exhaustiveness checker covers `Bool` and plain enums: a match on an
+enum scrutinee names each uncovered variant (`match_not_exhaustive_enum`),
+and a `Nullable<Enum>` scrutinee counts `null` as an extra obligation
+(`match_expr::missing_enum_variants`). Residual: **enums-with-data**
+(gated on PROP-045 — patterns would bind payloads) and **sealed class
+hierarchies** for exhaustive catch arms (gated on RTTI dispatch + a
+sealed-set closure analysis).
+
+#### 5.7 Loose-numeric `Return` / `CallArgument` (design discussion)
+
+Source (folded) : sprint-01 sema checks audit (sema A1).
+
+`AssignContext::CallArgument` and `AssignContext::Return` accept
+`i64 → i32` silently by design (`assignability/mod.rs:82-91`).
+Tightening the rules would break a lot of stdlib FFI signatures
+that currently pass `i64` where the native fn expects `i32`.
+Open as a **design discussion** rather than a code fix : audit
+the stdlib for legitimate-but-loose call sites before refining
+the rules. Closing this means either accepting the looseness as
+permanent or doing a stdlib-wide migration to typed widths.
+
+#### 5.9 Async — remaining ergonomic & cooperative work
+
+The single-channel exception model is landed: a bare `try`/`catch`
+catches across an `await` (E0722 narrowed), and `Future.timeout(ms)`
+throws `TimeoutException` on expiry — the only timeout form (no
+value-on-expiry `orElseTimeout`). Docs:
+[`transforms/async-exceptions.md`](../docs/sema/transforms/async-exceptions.md).
+Open follow-ups:
+
+- **`Future.catch(handler)` combinator** (requested). A NodeJS-style
+  `.catch(fn)` that swallows a rejection and yields a default, as an
+  alternative to `try`/`catch`. Blocked on first-class lambdas/closures
+  (the handler is a function value) — see §3.5 lambdas. Until then,
+  `try`/`catch` around the `await` / `.timeout()` is the idiom.
+- **In-`try` awaits are inline, not cooperatively parked.** An `await`
+  inside a `try`/`catch` holds its machine's native stack while it drives
+  the loop (other machines still progress; only this one is pinned).
+  Bounded by try-nesting depth; correct, but a fully-cooperative version
+  would segment the try body with a frame-stored handler state.
+- **Still gated** (all by E0721/E0722): `await` in a loop (`for await`
+  needs CFG conversion), `await` in `defer`/`synchronized`, `await` in a
+  `try` carrying a `finally` or a `try`-with-resources (the cleanup would
+  have to replay on the suspend/resume edges).
+- **Cancellation frees owned strings only** — a timed-out / cancelled
+  frame frees its `AxleString` fields but not other heap values
+  (`coro/consume.rs` teardown). Non-string heap held across a cancellable await
+  leaks.
+
+#### 5.11 Trait / generics surface — residual edges 🟢
+
+The type-system refonte wired the trait / generics surfaces (landed work in
+`git log`). The residual edges below remain (not blockers); they are kept as
+**stable, non-sequential ids** so doc / sample cross-references stay valid.
+
+**Still deferred.** Owned-trait representation (single-free of an escaping boxed
+primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
+§5.11.5).
+
+2. **Default trait method bodies — cross-crate residual edge.** Wired for
+   static and dynamic dispatch (user-declared traits). Residual: **cross-crate
+   / stdlib traits** — the default *body* lives on the AST `TraitDecl`, not in
+   `stdlib_meta`, so a default on a trait loaded from metadata is not grafted
+   (`has_default` reconstructs as `false`). Carrying default bodies through the
+   blob is a larger schema change (serialise the lowered body, bump
+   `stdlib_metadata` version); deferred, not a blocker (no shipped stdlib trait
+   declares a default body).
+
+5. **Primitive→trait coercion — escaping single-free residual.** Box-on-coercion
+   is wired at every primitive→trait slot. Residual: an escaping heap box
+   reached through a *trait-typed binding* is **conservatively leaked**
+   (memory-safe), because a trait-typed binding is a borrow-view neither
+   `drop_insertion` nor `synth_dtor` claims. True single-free under escape needs
+   an **owned-trait representation** (`own D` / boxed-trait); `String` stays
+   excluded from `is_boxable` until then (an escaping boxed `String` would
+   use-after-free its buffer).
+
+Note: `dyn Trait` is a clarity marker over the RTTI path today (no real
+fat pointer); that is a deliberate impl note, not a bug — see
+`sema/typing/traits-and-generics.md`.
+
+#### 5.12 Overload resolution — no ambiguity detection 🟢
+
+Source (folded): sprint-11 expr-call-dispatch audit (S3).
+
+`resolve_overload` (`hir_builder/expr/dispatch/calls/resolution.rs`) now
+scores candidates (exact `<` numeric-widened) and picks the tightest, but
+when two overloads tie on score the **first by declaration order wins
+silently** — no ambiguity diagnostic. A genuinely ambiguous call (two
+equally-specific overloads both accepting the args) should be an error,
+not an order-dependent pick. Deferred: low priority (no shipped code hits
+it; the corpus has no type-based overload set), but a real diagnostic gap.
+Fix when overloading gets first-class corpus coverage: emit an "ambiguous
+call" error when ≥2 candidates share the minimum score.
+
+---
+
+#### 6.1 LLVM-EH stricte (re-open when inkwell exposes funclets)
+
+Polling MVP for `try`/`catch` is shipped and verified on Windows
+MSVC. LLVM-EH stricte (`invoke` / `landingpad` / `resume` + MSVC
+SEH funclets) is blocked on inkwell exposing `build_catch_pad` /
+`build_catch_switch` / `build_cleanup_pad`. Re-open when those
+ship, or when codegen is willing to call `LLVMBuildCatchPad` /
+`LLVMBuildCatchSwitch` directly via `llvm-sys`.
+
+### 8. SIMD — follow-ups
+
+Open follow-ups:
+
+- **Runtime kernels beyond floats** — the dispatch-table kernels
+  (FMA + `sum`/`max`/`min`) cover `f32x4/f32x8/f64x2/f64x4`; integer
+  reductions lower through LLVM intrinsics directly (fine), but a V4
+  (AVX-512) kernel tier is unexercised in CI.
+- **`@assume_no_alias` directive** — `@vectorize` / `@unroll` ship; a
+  user-pinned no-alias hint (→ `!alias.scope` metadata) is not parsed.
+  Ties into §6.3 A-2.
+- **`auto_vectorize` coverage growth** — the pass is gated to affine
+  same-index element-wise loops; its not-covered list lives in
+  [`simd/auto-vectorize.md`](../docs/simd/auto-vectorize.md).
+- **`array_idioms` × `uninit_alloc` redundant calloc** — `array_idioms`
+  (`run_pre_check`) canonicalises a non-zero exhaustive fill loop into an
+  `ArrayFill` before `uninit_alloc` (`run_post_check`) can flip the
+  preceding zero-`ArrayRepeat`'s `uninit_ok`. The follow-up is then an
+  `ArrayFill`, not a `ForOf`, so `uninit_alloc` no longer matches it and
+  the buffer keeps its calloc — a full `memset(0)` followed by the
+  `ArrayFill`'s `memset` over the same memory (one redundant traversal,
+  never a correctness fault). Recover it by folding `uninit_ok = true`
+  on the decl in the same step that emits an exhaustive `ArrayFill`
+  (a `flip_uninit_before_full_fill` peephole). Documented in the
+  `array_idioms` module `//!`; correctness locked by
+  `compile_pass/arrays/s08_zero_alloc_then_full_fill.axle`.
+
+---
+
+#### 11.2 Stdlib modules outstanding
+
+*Re-audited against the current tree — most bullets below predate the
+actual shipped surface. Corrected per-module:*
+
+- **IO — shipped, one gap remains.** `trait InputStream` / `OutputStream`
+  (`axle/io/io.axle`) + concretes `File` / `FileInputStream` /
+  `FileOutputStream` / `ByteArrayInputStream` / `ByteArrayOutputStream` /
+  `BufferedReader` / `BufferedWriter` / `PrintWriter` / `Scanner` all ship;
+  a `fn drain(s : InputStream)` dispatches polymorphically against any
+  concrete stream today (trait dispatch on a *by-value trait parameter*
+  works — the outstanding gap is narrower: **`BufferedInputStream` /
+  `BufferedOutputStream`** (wrapping *any* `InputStream`/`OutputStream`,
+  not just a file) need a trait-typed `own`/`shared` *field*, blocked per
+  the entry above (§2 "`own`/`shared` trait-typed fields are parse-only").
+- **Net layer — shipped except the enum.** `class InetAddress`,
+  `HttpRequest`/`HttpResponse` builders + `HttpClient.send(req)` all ship
+  (`axle/net/net.axle`). `HttpRequest.setMethod` still takes a free-form
+  `string`, not `enum HttpMethod` — blocked per the "Enum modernization"
+  entry above (native-handle-class declaration-side lowering).
+- **Concurrent — partially shipped.** `ThreadPoolExecutor` / `Executor`
+  trait / `ReentrantLock` / `Condition` / `AtomicI32` / `AtomicI64` /
+  `AtomicBoolean` / `CountDownLatch` ship (`axle/concurrent/concurrent.axle`).
+  Still missing: `Executors` factory, `AtomicReference<T>` (gated on
+  generics + a reference-typed atomic slot), real `Thread.start(Runnable)`
+  (gated on closures, §3.5).
+- **Date / time — `LocalDateTime` shipped, `ZonedDateTime` not started.**
+  `LocalDateTime`-equivalent formatting/component/arithmetic functions over
+  `i64` millis ship (`axle/time/datetime.axle`, Hinnant's algorithm, no
+  chrono dep) — `DayOfWeek` stays deferred (§2, low value vs the 7-branch
+  facade boilerplate). `ZonedDateTime` (timezone-aware) not started.
+- **`std/json` — validate is now pure Axle** (migrated off native,
+  `axle/text/json.axle` `__jsonParse*` recursive descent over byte
+  indexing; only `jsonF64ToString` stays native for exact IEEE-754
+  formatting). Still no value/type model (validate-only) — a `JsonValue`
+  tree needs the same dynamic-alloc + generics enablers as §3.2.
+- **Modules à venir** (non démarrés) — `std/crypto`, `std/db`.
+- **`Result<T, E>`** Rust-like — pas urgent (`T?` couvre 80%).
+
+### 19. Multi-crate / workspaces — follow-ups
+
+Open follow-ups (none blocking):
+- **LSP cross-crate** (Phase 6, deferred): the LSP per-file model
+  (`axle_project::unit` / `model::build_unit`) still folds cross-crate
+  `use` in with `keep_cross_crate=false` (blanked), so hover/completion
+  resolve **within** a crate but not across the boundary. Needs the
+  workspace graph + `ExportTable` threaded into the span-preserving unit
+  builder. No regression today — cross-crate editor resolution simply
+  isn't offered yet.
+- **Qualified cross-crate *type* without `use`** (`dep::Type` in type
+  position): only the `use dep::Type;` form resolves cross-crate types
+  today; the inline qualified-type path falls through to E0014. Wire it
+  in `types::resolve_named` via `ctx.resolve_crate_item` when a path
+  root is a dep alias.
+- **E0026 (unknown crate alias)**: retired before landing — an unknown
+  `use foo::x` root falls back to the opaque-import path and a qualified
+  `foo::x()` to callee-not-callable. Re-introduce a dedicated diagnostic
+  if the fall-through proves confusing in practice.
+- **Stdlib `use` aliases are workspace-global** in a multi-crate build
+  (the `base` view is shared): `use std::io::println as p` in crate A
+  makes `p` visible in crate B too. Benign (same stdlib everywhere); make
+  per-crate if it ever bites.
+- **git / registry dependencies**: `Dependency` is path-only; the enum is
+  shaped for future `git`/registry sources + SemVer resolution.
+- **Java-style visibility deprecation**: `public`/`private`/`protected`
+  still parse (mapped to the same `Visibility`); migrate samples to `pub`
+  and eventually drop the Java keywords.
+
+> Ownership note (for the next pass): of the follow-ups above, the
+> resolution gaps — qualified cross-crate *type* without `use`, the
+> retired E0026, workspace-global stdlib `use` aliases — are **sema**
+> work (`axle_sema::types::resolve_named` / the IdTable `base`/`local`
+> split), not `axle_project`. The genuinely `axle_project`-side items are
+> the two design-heavy ones: `git`/registry `Dependency` sources (needs a
+> fetcher + SemVer resolver, not a bounded patch) and the Java-visibility
+> deprecation (parser + sample migration). No bounded `axle_project`-only
+> fix was outstanding in this pass.
+
+---
+
+### 15. Audit-driven strategic chantiers
+
+Large multi-week initiatives surfaced by `.claude/audit/`
+that have detailed plans on disk but no implementation yet. Each
+bullet is a *chantier*, not a one-off task — pick the audit doc
+when starting one for the full algorithmic plan.
+
+> **Sous-chantiers répartis par catégorie** (numéros stables) : **15.1 / 15.4 / 15.5 / 15.6** (features) restent ici ; **15.2 incremental build** + **15.3 fuzzing** → Partie E (Tooling) ; **15.7 LSP taxonomy** + **15.8 sema↔codegen contract** → Partie D (Refactor) ; **15.9 perf catalogue** → Partie C (Perf).
+
+#### 15.1 Exception capture `!` postfix + `Result<T, E>` / `Option<T>`
+
+Source (retired) : `.claude/audit/ (retiré)`. ~9 days.
+
+Add `expr!` postfix that captures a throwing expression into
+`Result<T, E>`, with `E` inferred from the inner `!` error set
+(consumes the set, so callers don't need their own `!` clause).
+Adds `HirExprKind::Capture(Box<HirExpr>)`, `HirType::Result(T, E)`,
+`HirType::Option(T)`, plus stdlib `result.axle` / `option.axle`,
+plus codegen landing-pad reuse of the polling try/catch machinery.
+Gated on PROP-045 (enums with data) and PROP-047 (sub-patterns)
+from the syntax-coherence sweep.
+
+**⚠ Design decision required before any HIR/codegen work — this
+chantier contradicts the shipped language model.** `docs/language.md`
+(Philosophy + the Exceptions section) now states the settled position:
+`Option` is `T | null` and `Result` is `T ! E`, both **surface
+spellings over the polling exception machinery, not first-class value
+types** — "no `Result<T, E>` / `Option<T>` types are synthesised by
+sema". `expr!`-capture requires the opposite: a real `Result`/`Option`
+*value* the outcome is stored into, i.e. new `HirType` value-type
+variants. So the chantier is a language-design reversal, not a pure
+addition. It must not be implemented until someone re-decides that Axle
+grows value-level `Result`/`Option`; if the settled "spellings only"
+position holds, this chantier is closed as *won't-do* and the `expr!`
+surface stays reserved-and-rejected (below).
+
+**Groundwork landed (parser reserves the surface).** The `expr!`
+postfix is now recognised and rejected with a signposted diagnostic
+instead of the generic "expected `;`" a bare trailing `!` produced.
+Prefix `!` (logical not, consumed in `parse_prefix`) and `!=` (a single
+`NotEqual` token) are untouched; a `Token::Not` reaching the postfix
+loop is always a trailing `!`.
+
+**Full implementation trace (when/if the design reversal is approved).**
+
+1. **Lexer** — no change. `!`→`Token::Not`, `?`→`Token::Question` already
+   exist; `expr!` is a parser-level postfix, not a new token.
+2. **Parser** — replace the reservation with real production: in the
+   `parse_expression_bp_inner` postfix loop, on a trailing `Token::Not`
+   emit `ExpressionKind::Capture(Box<Expression>)` (new AST variant in
+   `axle_ast::expression::mod.rs`, next to `TryPropagate`/`CatchExpr`).
+   Binding power: postfix-tight (like `?`), tighter than any infix, so
+   `f()! + 1` captures `f()` only. Reject a `Capture` whose inner cannot
+   throw at sema, not parse (the parser cannot know the error set).
+3. **HIR data** — add `HirExprKind::Capture(Box<HirExpr>)`
+   (`axle_hir::expr::mod.rs`) and the two value types
+   `HirType::Result(Box<HirType>, Box<HirType>)`,
+   `HirType::Option(Box<HirType>)` (`axle_hir::ty::mod.rs`). Each new
+   `HirType` variant must be threaded through the exhaustive siblings:
+   `ty/classify.rs`, `ty/dimension.rs` (layout: a `Result` is a tagged
+   `{ i1 tag, union<T,E> }`; an `Option` reuses the `Nullable` layout or
+   a `{ i1, T }` tag), `ty/peel.rs`, `ty/tier.rs`, the `HirVisit*`
+   walkers, `build/type_id_rewrite.rs`, and — schema-breaking — the
+   `stdlib_metadata::HirTypeRef` mirror (append variants at the end,
+   bump `CURRENT_SCHEMA_VERSION`, add the `HirType↔HirTypeRef`
+   conversions).
+4. **Sema** — a new `hir_builder/expr/ctrl/capture.rs` lowerer for
+   `ExpressionKind::Capture`: (a) lower the inner expr; (b) read its
+   effective error set (the callee's `HirFunction.throws`, or a direct
+   `throw`'s class) — reuse the `may_throw` / `throws` plumbing already on
+   `HirFunction`; (c) if empty, E-code "capture of an infallible
+   expression" (nothing to capture); (d) stamp `expr.ty =
+   HirType::Result(inner_ty, error_ty)` where `error_ty` is the join of
+   the error set (single family → that class; several → a common
+   supertype or a synthesised sum, which is where PROP-045 enums-with-data
+   is needed). The capture **consumes** the error set: the enclosing
+   function no longer needs those families in its own `!` clause, so the
+   E0005 non-silence check (`hir_checks/exception_check.rs`) must treat a
+   `Capture` as a catch-scope boundary for its inner families (push the
+   captured set, pop after). This is the one shared file with the
+   exception-ownership world — coordinate.
+5. **Codegen** — `HirExprKind::Capture` gains a dispatcher arm
+   (`hir_codegen/expr/dispatcher.rs`, exhaustive) routing to a new
+   lowerer that reuses the try/catch landing-pad machinery
+   (`hir_codegen/exceptions/**`, owned by another agent): emit the inner
+   call under a poll/landing-pad, on the ok-path store `{ tag=Ok, value }`
+   into the `Result` slot, on the caught-path store `{ tag=Err, exc }`.
+   No re-derivation — the error set and result type are read off the
+   stamped `expr.ty` (CONV-001).
+6. **Stdlib** — `axle/core/result.axle` + `axle/core/option.axle` giving
+   `isOk`/`isErr`/`unwrap`/`map`/…; these need `match` sub-patterns
+   (PROP-047) to destructure the tag safely.
+7. **Tests** — promote the `compile_fail` reservation sample to
+   `compile_pass` capture samples (ok-path value, err-path capture, error
+   set consumed so the enclosing fn needs no `!`), a `compile_fail` for
+   `Capture` of an infallible expr, and a cross-pass invariant that a
+   captured error set no longer triggers E0005.
+
+Overlap: step 4 (E0005 catch-scope) and step 5 (landing-pad) touch the
+exception machinery owned by the exception-ownership agent — the shared
+files are `hir_checks/exception_check.rs` and `hir_codegen/exceptions/**`.
+
+#### 15.4 Async follow-ups — reactor, scheduler, lifted gates
+
+The two-world surface is shipped: `spawn` → `Task<T>` (`.join()` /
+`.isAlive()`), `async fn` → `Future<T>` (`await`), real coroutine
+state machines (`hir_passes/async_lowering`, runtime pump in
+`coro/`). Remaining, in rough order of value:
+
+- **Reactor refinements.** The event loop waits on the OS event queue
+  (epoll / kqueue / event ports / IOCP behind `concurrency/io_poller.rs`).
+  Two levers left: the offload pool is fixed at 4 workers
+  (`OFFLOAD_POOL_SIZE`) — size it to `available_parallelism()`; and the
+  single event-loop thread caps CPU-bound throughput at one core — a
+  multi-loop model (thread-local `TaskTable` + per-thread reactor, N loops
+  over `SO_REUSEPORT`) is the next step, see §15.4b.
+- **Lift the MVP structural gates** as the machine grows: E0721
+  awaits-in-loops (needs CFG-level state conversion), E0722
+  await-in-try/defer/synchronized (needs suspension-aware cleanup
+  scopes), E0724 spawn-of-async (thread + coroutine composition).
+- **Unbounded awaited-recursion accept loop leaks frames.** The
+  documented E0721 workaround (`async fn serve() { await accept();
+  ...; await serve(); }`, no base case) never releases a parent's
+  frame until its recursive callee resolves — for a real "forever"
+  server this is an unbounded frame chain, one per historical
+  connection, for the process's lifetime. Needs either a tail-call-style
+  frame reuse for self-recursive async fns (mirror of `self_tail_call`
+  TRE for the sync world) or an explicit doc caveat against using this
+  pattern for a long-running service until measured.
+- **No in-process multi-core async scheduler.** The whole async world
+  (`TaskTable`, handle counter, scheduler) is one global `Mutex`-guarded
+  structure; there is no work-stealing / per-core sharding design in
+  progress. `spawn` (true OS thread) is the only path to using more
+  than one core, and it cannot target an `async fn` (E0724) — the two
+  worlds do not compose today.
+- **Awaits inside lazy operands** (`&&` / `||` / `??` rhs, ternary /
+  match-expression arms): `normalize` deliberately does not hoist
+  through short-circuit positions; gate or implement.
+- **Eager-IO short-circuit** — when `register_io_eager` resolves an IO
+  instantly (loopback sockets, data already buffered), the state machine
+  still yields back to the event loop and costs a full extra round before
+  state_n+1 can consume the result. Root cause: the codegen always emits
+  "call IO, transition to state N+1, return" — it never checks "is the
+  IO already done? if so, continue inline". Fix: in `async_lowering`, if
+  the IO future handle points to a Done entry at the re-entry guard site,
+  elide the yield and fall through to the consuming state. This would
+  reduce `await`-overhead from 2 rounds to 0 for instantly-resolved IOs,
+  the dominant cost in the HTTP bench (3 IOs per request × 2 rounds = 6
+  event-loop rounds that could be 0). Tracked because it requires a
+  sema+codegen change, not a runtime change.
+- **Liveness-minimised frames** — `async_lowering/frame.rs` hoists
+  every local; a first-use..last-use vs await-position interval walk
+  shrinks the frame (trait ready: `frame_resident` set).
+- **Cancellation / drop of an unconsumed handle** — a never-awaited
+  Future leaks its frame, a never-joined Task its join handle (same
+  contract; documented).
+- **Sharpen `may_throw`'s conservative Await taint** — exception marshaling
+  across spawn threads now propagates (worker→joiner via the `StashedException`
+  join payload), so the residual is only the over-broad Await taint in the
+  `may_throw` analysis.
+- **`async { }` blocks / async lambdas** — gated E0701/E0700 on the
+  closure-capture infrastructure (§3.5).
+- **`SOCK_NONBLOCK` is Linux/BSD-only** (`net/async_io_sys.rs`, behind
+  `#[cfg(unix)]`): would fail to compile on Apple targets. macOS is not a
+  CI target today (Linux + `x86_64-pc-windows-gnu`); when it becomes one,
+  switch to `socket(2)` + `fcntl(O_NONBLOCK)` (portable POSIX).
+- **Codegen contract hardening** (no current defect): sema could stamp the
+  peeled `result_ty` on the spawn payload so `spawn.rs` reads a field
+  instead of matching `Task<T>`/`Future<T>`; `HirAwaitTimeout` could carry
+  an `AwaitRuntime` (it is Future-only today); `lower_async` shares the
+  `inline_trivial` flag with inlining (a dedicated flag would decouple
+  them).
+
+#### 15.5 Syntax coherence sweep (85 propositions)
+
+Source : `.claude/audit/decisions/SYNTAX_COHERENCE_18_06_2026.md`
+§9 catalogue. 26 P0 + 33 P1 + 26 P2/P3 propositions. Shipped by the
+concurrency-coherence pass: PROP-017 (the async surface is now real,
+not spec-only), PROP-059 (dedicated `spawn builtin` E0713 message);
+PROP-068 (async lambda parsing) stays gated on closures. P0
+highlights :
+
+> Quatre propositions ont quitté cette liste le 2026-08-09, vérifiées contre l'arbre :
+> PROP-001 (`boolean` → `bool`), PROP-003 (retrait de la déclaration de fonction
+> type-first) et PROP-004 (retrait de `for-in`) sont **livrées** ; PROP-002 (`T?`) a été
+> **tranchée dans l'autre sens** — le nullable reste `T | null`, cf.
+> [`../audit/decisions/axle-syntax-coherence-audit.md`](../audit/decisions/axle-syntax-coherence-audit.md) §2.
+> Les propositions restantes ci-dessous n'ont pas été re-vérifiées une par une.
+
+- PROP-011 : ~~enforce `abstract class` not instantiable~~ — obsolete:
+  the `abstract` keyword was removed (E0022-E0025 retired); contracts
+  go through `trait`.
+- PROP-019 : remove `unset` keyword (no longer in spec).
+- PROP-021 : reject top-level globals (E0706).
+- PROP-024 : reject `string + null` strict.
+- PROP-040 : visibility for top-level fn/class/method.
+- PROP-048 : add missing compound assigns (`<<=`, `>>=`, `&=`,
+  `|=`, `^=`, `??=`, `&&=`, `||=`).
+- PROP-049 : extend `?.` to call/index (SafeMethodCall,
+  SafeIndexAccess).
+- PROP-052 : parse `fn(T) -> R` type for first-class functions.
+- PROP-057 : module-qualified `use` (= §5.1 here).
+
+Each proposition is independent unless marked otherwise ; the
+audit table includes the suggested prompt and tests to touch.
+
+#### 15.6 Stdlib Rust→Axle migration — detailed plan
+
+Long-term, gated on §3.2 language blockers. (The standalone migration
+audit was retired as substantially landed — the `@link_name` / `ptr` /
+`unsafe` blockers all shipped and `core/*`, `text/*`, `io/*`,
+collections, `StringBuilder` are pure Axle.) The live tracking is
+§3.3 here (per-module state: what is pure Axle, what stays native) and
+§3.7 (pure-Axle stdlib classes). What still has a live `native/*.rs`:
+`numeric/{math,random}`, `time/{time,datetime}`,
+`system/{cli,env,log,process,sysinfo,system}` — each migrates onto the
+§3.4 syscall layer when reached. Permanent-native (design decision, not
+pending): `regex`, `concurrent/*`, `net` resolution, RNG global state,
+`handles.rs` / runtime.

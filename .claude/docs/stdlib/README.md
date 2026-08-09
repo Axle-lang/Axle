@@ -116,7 +116,7 @@ owner.
 `axle/prelude.toml` is the single source of truth. The prelude is the *language vocabulary*, not the library: the exception hierarchy, `String`, and the system/process + primitive-conversion facades stay auto-imported; collections, I/O streams, net, concurrent primitives, regex, time, boxing wrappers, and `Pair` / `Optional` / `Path` all require an explicit `use std::<module>::<Name>;`. Three sections:
 
 - `[free_functions]` — bare names callable without `use`: `exit`, `sleep`, `now`, `nanoTime` (`std/system`) and `argc`, `hasEnv`, `pid`, `parentPid` (`std/system/process`). Only primitive-typed natives are auto-imported; the string-returning helpers (`osName` / `osArch` / `*Separator`, `cwd` / `getEnv` / …) stay behind `use` until the `AxleString` return ABI is unified. Math / Random / Time / Text free fns are **not** auto-imported (collisions too easy — use `Math::sqrt(x)` or `use std::numeric::math`).
-- `[types]` — bare-name resolvable types: `Console` (`runtime/console`), `String` (`std/text`), and the full exception hierarchy (`Object` / `Throwable` / `Exception` / `Error` from `runtime/lang`, the rest from `std/lang`). `Pair` / `Optional` / `Array` / `ArrayList` / `HashMap` / `HashSet` / `Path` are library types and need an explicit `use`; `Task` / `Future` are built-in type wrappers (`spawn` mints `Task<T>`, an `async fn` call mints `Future<T>`) needing no `use`.
+- `[types]` — bare-name resolvable types: `Console` (`runtime/console`), `String` (`std/text`), and the exception hierarchy (`Object` and the throwable root `Exception` from `runtime/lang`, the rest from `std/lang`). `Pair` / `Optional` / `Array` / `ArrayList` / `HashMap` / `HashSet` / `Path` are library types and need an explicit `use`; `Task` / `Future` are built-in type wrappers (`spawn` mints `Task<T>`, an `async fn` call mints `Future<T>`) needing no `use`.
 - `[builtin_classes]` — auto-synthesised + static-style dispatch: `Console` (`runtime/console`); the static-utility facades `Math`, `System`, `Random`, `Async`; the process facades `ProcessBuilder`, `Process`; and the primitive-conversion facades `I32` / `I64` / `F64` / `Bool` (`std/text/boxing`). Library classes (`StringBuilder` / `Scanner` / `Pattern` / `LocalDateTime` / stream + net + concurrent classes) need an explicit `use`.
 - `[internal]` — compiler-lowered fns (prefix `__`): `__string_concat` (`std/text`), `__array_index_get` / `__array_index_set` (`std/collections`). The `spawn` / `await` lowering is built into sema, not a prelude entry.
 
@@ -143,7 +143,7 @@ The digest is **content**-addressed, never mtime-addressed: a `git checkout` or 
 
 ## See also
 
-- [`../runtime/`](../runtime/) — pre-loaded modules (`Object`, `Throwable`, `Exception`, `Error`, `Closeable`, `Console`)
+- [`../runtime/`](../runtime/) — pre-loaded modules (`Object`, `Exception`, `Closeable`, `Console`)
 - [`../sema/lowering/stdlib-class-synthesis.md`](../sema/lowering/stdlib-class-synthesis.md) — sema integration
 - `crates/5-stdlib/axle_stdlib/README.md` — crate-side overview
 - `crates/6-tools/axle_doc/README.md` — public reference generator

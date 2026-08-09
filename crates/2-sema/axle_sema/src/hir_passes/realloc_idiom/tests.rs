@@ -188,6 +188,7 @@ fn bump() -> HirExpr {
             value: Box::new(expr(
                 HirType::I64,
                 HirExprKind::ArithBinary(HirArithBinary {
+                    div: Default::default(),
                     op: ArithOp::Add,
                     lhs: Box::new(counter()),
                     rhs: Box::new(expr(HirType::I64, HirExprKind::IntLiteral(1))),
@@ -347,6 +348,7 @@ fn concrete_class(program: &mut HirProgram, name: &str, type_params: Vec<String>
         type_args: Vec::new(),
         template_id: None,
         span: sp(),
+        facts: Default::default(),
     })
 }
 

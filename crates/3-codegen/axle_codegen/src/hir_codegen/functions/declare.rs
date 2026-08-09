@@ -11,7 +11,7 @@ use crate::hir_codegen::optimization::param_attrs::{
     annotated, dereferenceable, nullness, ref_attrs,
 };
 use crate::hir_codegen::optimization::{fn_attrs, inline_hint, return_attrs, runtime_attrs};
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{read, ProgramCodegen};
 use axle_codegen_kernel::{apply_fn_attr, apply_fn_memory_effect, apply_fn_string, AttrKind};
 use axle_hir::{HirFunction, HirType};
 
@@ -23,7 +23,14 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     f: &'hir HirFunction,
 ) -> Result<(), CodegenError> {
     let effective_return = effective_return_type(f);
-    let effective_params = abi_param_slice(cg, f);
+    // Which parameters the signature carries is the receiver's ABI contract,
+    // declared by the sema pass that gave the function its receiver — not
+    // something recoverable from the symbol's spelling. A synthetic `self` the
+    // native shim allocates rather than receives is the one shape the HIR holds
+    // and the signature drops; `read::function::abi_params` is the single
+    // answer, shared with the body's parameter binding so the declared slots
+    // and the bound slots come from one fact.
+    let effective_params = read::function::abi_params(f);
     let param_types: Vec<&HirType> = effective_params.iter().map(|p| &p.ty).collect();
     // A function-value target (`closure_env.is_some()`) takes the closure
     // calling convention `ret (params…, ptr env)` — the env is the
@@ -39,10 +46,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
             .type_mapper
             .function_type(&effective_return, &param_types)?
     };
-    let linkage = if cg.opts.internal_linkage_default
-        && !f.is_native
-        && f.name != axle_common::abi::fn_name::MAIN
-    {
+    let linkage = if cg.opts.internal_linkage_default && !f.is_native && !f.is_program_entry() {
         Some(inkwell::module::Linkage::Internal)
     } else {
         None
@@ -81,7 +85,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // whose pointee is a sized, live user class — reads the same
     // `abi_attrs.nonnull` stamp plus the class layout (`resolve_struct_type`
     // + the kernel's `AbiLayout`); no HIR-shape fact derived here.
-    dereferenceable::apply(cg, llvm_fn, effective_params);
+    dereferenceable::apply(cg, llvm_fn, effective_params)?;
     // `readonly` / `nocapture` from sema's `param_ref_attrs` writes-through
     // + escape proof. Both ride `HirParameter.abi_attrs`; codegen only
     // reads the bits and stamps the LLVM attribute on the pointer slot.
@@ -101,9 +105,13 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
             cg.context,
             llvm_fn,
             &effective_return,
-            f.returns_fresh_alloc,
+            *f.returns_fresh_alloc,
             f.may_throw,
         );
+        // `dereferenceable(size_of(pointee))` on the result slot — the
+        // return-position mirror of `dereferenceable::apply` above, off
+        // the same class layout and the same live-pointee filter.
+        return_attrs::apply_dereferenceable(cg, llvm_fn, &effective_return, f);
     }
     apply_nounwind_if_pure(cg, llvm_fn, f);
     apply_purity_attrs(cg, llvm_fn, f);
@@ -116,35 +124,6 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     call_conv::apply_to_decl(cg, llvm_fn, f);
     cg.mcg.declare_function(llvm_fn);
     Ok(())
-}
-
-/// The HIR parameter slice that codegen actually exposes through
-/// the LLVM signature. Strips the synthetic `self : User(class)`
-/// at index 0 from stdlib handle-class native ctors — sema keeps it
-/// so `check_ctor_signature` can validate `new C(args)` with the
-/// standard `skip(1)` arity rule, but the native FFI shim
-/// (`__axle_stdlib_<module>_<C>_new(args)`) allocates the handle
-/// and returns it, never receives it. Without this strip the call
-/// sites (which already pass user args only) would mismatch the
-/// declaration, surfacing as a verify-time "Incorrect number of
-/// arguments". Returns `&f.params` unchanged for every other
-/// shape.
-fn abi_param_slice<'ctx, 'hir>(
-    cg: &crate::hir_codegen::ProgramCodegen<'ctx, 'hir>,
-    f: &'hir HirFunction,
-) -> &'hir [axle_hir::HirParameter] {
-    let is_handle_ctor = f.is_native
-        && f.name
-            .ends_with(axle_common::abi::stdlib_naming::CTOR_METHOD_SUFFIX)
-        && matches!(
-            f.params.first(),
-            Some(p) if matches!(&p.ty, HirType::User(tid) if cg.hir.stdlib_handle_classes.contains(tid))
-        );
-    if is_handle_ctor {
-        &f.params[1..]
-    } else {
-        &f.params
-    }
 }
 
 /// Stamp `"target-cpu"` / `"target-features"` from `cg.opts`. No-op
@@ -189,7 +168,7 @@ fn apply_purity_attrs<'ctx, 'hir>(
     llvm_fn: inkwell::values::FunctionValue<'ctx>,
     f: &HirFunction,
 ) {
-    let Some(info) = cg.hir.purity.get(&f.id) else {
+    let Some(info) = read::function::purity(cg, f.id) else {
         return;
     };
     if info.no_free {
@@ -212,7 +191,7 @@ fn apply_purity_attrs<'ctx, 'hir>(
     }
     // Termination flags drive `willreturn` / `mustprogress`. Filled
     // by `analysis::termination`.
-    if let Some(term) = cg.hir.termination.get(&f.id) {
+    if let Some(term) = read::function::termination(cg, f.id) {
         if term.will_return {
             apply_fn_attr(cg.context, llvm_fn, AttrKind::Willreturn);
         }
@@ -270,7 +249,7 @@ fn apply_cold_attr<'ctx, 'hir>(
     if f.is_native {
         return;
     }
-    if cg.hir.cold_functions.contains(&f.id) {
+    if read::function::is_cold(cg, f.id) {
         apply_fn_attr(cg.context, llvm_fn, AttrKind::Cold);
     }
 }

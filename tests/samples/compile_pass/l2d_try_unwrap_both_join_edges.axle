@@ -1,0 +1,86 @@
+// EXPECTED_EXIT: 0
+// `Shared::try_unwrap` is a 2-way merge: the uncontended arm yields the
+// recovered owned pointer, the contended arm yields `null`, and the two
+// join at a single merge block. Both arms carry a *pointer*, so a join that
+// lost an edge does not fault at the join — it silently hands back one arm's
+// value on both paths, and the damage only shows later: a `null` where the
+// object was recovered leaks it (its dtor never runs), an owned pointer
+// where the caller was contended frees an object a live alias still holds.
+//
+// The existing `try_unwrap_*` samples exercise one arm each, in separate
+// programs. This one drives BOTH arms in one run and checks each by its
+// observable consequence rather than by the returned pointer alone:
+//
+//   * contended  — `keep` must still see the live object afterwards, and
+//                  the recovered handle must be `null`.
+//   * uncontended — the recovered owner must be non-null and its `drop()`
+//                  must fire exactly once when it leaves scope.
+//
+// `Guard` bumps a heap cell from `drop()`; after both arms have run the
+// cell must read exactly 2 — one destruction from the contended round's
+// surviving alias, one from the recovered owner. A join that collapsed to a
+// single arm reads 1 (a leak) or crashes (a double free).
+//
+// exit codes:
+//  1 — contended arm recovered ownership a live alias still holds
+//  2 — the surviving alias lost sight of the live object
+//  3 — uncontended arm failed to recover the sole reference
+//  4 — the recovered owner's value did not survive the unwrap
+//  5 — destructor ran the wrong number of times across the two arms
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+    n : i32;
+
+    constructor(c : i64, v : i32) {
+        self.cell = c;
+        self.n = v;
+    }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    // Contended arm — a live alias keeps the strong count at 2.
+    {
+        let owned = new Guard(cell, 3);
+        let s : Shared<Guard> = Shared::wrap(owned);
+        let keep = s;
+        let recovered = Shared::try_unwrap(s);
+        if (recovered != null) { return 1; }
+        if (keep.n != 3) { return 2; }
+        // `keep` destructs the object here — destruction #1.
+    }
+
+    // Uncontended arm — the sole reference is recovered as an owned value.
+    {
+        let owned = new Guard(cell, 9);
+        let s : Shared<Guard> = Shared::wrap(owned);
+        let recovered = Shared::try_unwrap(s);
+        if (recovered == null) { return 3; }
+        if (recovered.n != 9) { return 4; }
+        // `recovered` destructs here — destruction #2.
+    }
+
+    let seen : i32 = 0;
+    unsafe {
+        let read : ptr<i32> = cell as ptr<i32>;
+        seen = *read;
+        libc_free(cell as ptr);
+    }
+    if (seen != 2) { return 5; }
+    return 0;
+}

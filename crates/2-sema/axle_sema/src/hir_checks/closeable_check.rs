@@ -303,6 +303,7 @@ mod tests {
             type_args: vec![],
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
 
         // User function `f` — body + locals supplied by the caller.
@@ -503,6 +504,7 @@ mod tests {
             type_args: vec![],
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
 
         let user_fn = HirFunction {

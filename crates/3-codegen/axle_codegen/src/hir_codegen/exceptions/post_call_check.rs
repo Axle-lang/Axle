@@ -10,7 +10,7 @@ use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::symbol;
-use axle_hir::HirNodeId;
+use axle_hir::HirStmt;
 
 /// Emit the post-call exception-polling check. Inserted by
 /// `lower_llvm_call` after every user-function call — checks
@@ -18,6 +18,9 @@ use axle_hir::HirNodeId;
 /// try-scope's dispatch BB (loading ptr + class_id from the runtime
 /// thread-locals) or runs the propagation chain (cleanups + return
 /// undef OR `axle_unhandled_exception` for `main`).
+///
+/// `unwind_cleanups` are the owned-local releases this edge must replay,
+/// supplied by the caller from wherever the site carries them.
 ///
 /// The hot path (no exception) is a single load + zero-branch.
 /// `axle_has_exception` carries `memory(read)`, `nounwind`, `nofree`,
@@ -29,7 +32,7 @@ use axle_hir::HirNodeId;
 /// [`is_bare_unwind_edge`].
 pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     cg: &mut ProgramCodegen,
-    call_id: Option<HirNodeId>,
+    unwind_cleanups: &[HirStmt],
 ) -> Result<(), CodegenError> {
     let function = cg.current_function()?;
     let bool_ty = cg.context.bool_type();
@@ -80,7 +83,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     // found. Leave it armed and terminate: `main` aborts on it,
     // any other frame returns undef and the caller's own poll observes the
     // very slot this frame would have rewritten.
-    if is_bare_unwind_edge(cg, call_id) {
+    if is_bare_unwind_edge(cg, unwind_cleanups) {
         emit_unwind_terminator(cg)?;
         cg.ir().position(normal_bb);
         return Ok(());
@@ -124,7 +127,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
             // decs for these locals are never reached, and the cleanups
             // below (defers / synchronized / ffi-strings / arena) cover a
             // disjoint set.
-            emit_call_site_unwind_cleanups(cg, call_id)?;
+            emit_call_site_unwind_cleanups(cg, unwind_cleanups)?;
         }
         if !cg.current_block_is_terminated() {
             // Re-stash the exception into the runtime thread-local
@@ -140,9 +143,9 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     Ok(())
 }
 
-/// `true` when the post-call unwind edge for `call_id` carries no code at all
-/// between its entry and its terminator, so the exception can stay where the
-/// callee left it.
+/// `true` when the post-call unwind edge carries no code at all between its
+/// entry and its terminator, so the exception can stay where the callee left
+/// it.
 ///
 /// One conjunct per thing that edge can emit, in the order it emits them:
 ///
@@ -157,12 +160,10 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
 ///
 /// Any one of them makes the take load-bearing. All four absent, and the take
 /// plus its matching `__axle_throw` cancel out.
-fn is_bare_unwind_edge(cg: &ProgramCodegen, call_id: Option<HirNodeId>) -> bool {
+fn is_bare_unwind_edge(cg: &ProgramCodegen, unwind_cleanups: &[HirStmt]) -> bool {
     cg.state.scopes.try_catch_stack.is_empty()
         && cg.current_finally_depth() == 0
-        && call_id
-            .and_then(|id| cg.hir.call_site_unwind_cleanups.get(&id))
-            .is_none_or(|stmts| stmts.is_empty())
+        && unwind_cleanups.is_empty()
         && unwind_chain::is_empty(cg)
 }
 
@@ -206,22 +207,13 @@ fn take_exception_into_ssa<'ctx>(
 }
 
 /// Re-emit the owned-local scope-exit cleanups sema stamped for the
-/// throwing call `call_id`, in LIFO drop order, on the post-call unwind
-/// edge. A `None` id or an unstamped call (nothing owned at that point)
-/// is a no-op.
+/// throwing site, in LIFO drop order, on the post-call unwind edge. An
+/// empty list (nothing owned at that point) is a no-op.
 fn emit_call_site_unwind_cleanups(
     cg: &mut ProgramCodegen,
-    call_id: Option<HirNodeId>,
+    stmts: &[HirStmt],
 ) -> Result<(), CodegenError> {
-    let Some(id) = call_id else {
-        return Ok(());
-    };
-    // Clone the stamped list out of the borrowed HIR so each statement can
-    // lower through `&mut cg` without aliasing the program reference.
-    let Some(stmts) = cg.hir.call_site_unwind_cleanups.get(&id).cloned() else {
-        return Ok(());
-    };
-    for stmt in &stmts {
+    for stmt in stmts {
         crate::hir_codegen::stmt::dispatcher::lower(cg, stmt)?;
         if cg.current_block_is_terminated() {
             break;

@@ -406,16 +406,10 @@ impl HirVisit for CallIdCollector {
         // after the runtime consume (see codegen `await_op`), so their
         // node ids must carry the cleanup stamp too — otherwise the
         // owned locals live across the await leak on that unwind edge.
-        if matches!(
-            expr.kind,
-            HirExprKind::Call(_)
-                | HirExprKind::HeapAlloc(_)
-                | HirExprKind::StackAlloc(_)
-                | HirExprKind::ArenaAlloc(_)
-                | HirExprKind::SharedAlloc(_)
-                | HirExprKind::Await(_)
-                | HirExprKind::AwaitTimeout(_)
-        ) {
+        // The set of raising shapes is the one
+        // `crate::hir_shared::unwind_sites` names, so the table's keys and
+        // the node-borne carriers can never cover different sites.
+        if crate::hir_shared::unwind_sites::carries_unwind_edge(expr) {
             self.ids.push(expr.id);
         }
         walk_hir_expr(self, expr);
@@ -484,9 +478,11 @@ mod tests {
             sp(),
             HirType::HeapOwned(Box::new(HirType::I32)),
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         )
     }
@@ -499,6 +495,7 @@ mod tests {
             HirExprKind::Await(HirAwait {
                 future: Box::new(future),
                 runtime: AwaitRuntime::Coro,
+                unwind: Default::default(),
             }),
         )
     }

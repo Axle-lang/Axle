@@ -156,7 +156,7 @@ pub(super) fn reassigned_terms(body: &HirBlock) -> HashSet<Term> {
 /// The affine form `base + off` of an index expression, over a bare binding
 /// base (`a[i]` → `(i, 0)`, `a[i + 2]` → `(i, 2)`, `a[i - 1]` → `(i, -1)`), or
 /// `None` for any other shape (a call, a nested index, `k * i`). Mirrors
-/// `bounds_redundancy::scan::affine_of` — an unmodelled index is untracked.
+/// `bounds_redundancy::access::affine_of` — an unmodelled index is untracked.
 pub(super) fn affine_index(idx: &HirExpr) -> Option<(Term, i64)> {
     if let Some(t) = base_term(idx) {
         return Some((t, 0));
@@ -440,6 +440,7 @@ mod tests {
 
     fn arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         node(HirExprKind::ArithBinary(HirArithBinary {
+            div: Default::default(),
             op,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),

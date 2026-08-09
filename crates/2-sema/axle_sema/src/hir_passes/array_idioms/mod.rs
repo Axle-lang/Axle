@@ -644,6 +644,7 @@ mod tests {
                         sp(),
                         HirType::I32,
                         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+                            div: Default::default(),
                             signedness: axle_hir::ScalarSignedness::default(),
                             op: axle_hir::ArithOp::Add,
                             lhs: Box::new(local(count_id, HirType::I32)),

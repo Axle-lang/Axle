@@ -207,7 +207,7 @@ fn diamond_value_without_exit_block_is_a_shape_error() {
         (None, None),
         "phi",
     );
-    assert!(matches!(r, Err(IrError::Shape(_))));
+    assert!(matches!(r, Err(IrError::Shape { .. })));
 }
 
 /// The `require_exit` guard is reached from three distinct arms of the
@@ -233,9 +233,10 @@ fn diamond_else_only_value_without_exit_block_is_a_shape_error() {
     );
     assert!(matches!(
         r,
-        Err(IrError::Shape(
-            "diamond branch produced a value without a live exit block"
-        ))
+        Err(IrError::Shape {
+            invariant: "diamond branch produced a value without a live exit block",
+            ..
+        })
     ));
 }
 
@@ -256,7 +257,7 @@ fn diamond_both_live_then_without_exit_block_is_a_shape_error() {
         (Some(i64t.const_int(2, false).into()), Some(else_bb)),
         "phi",
     );
-    assert!(matches!(r, Err(IrError::Shape(_))));
+    assert!(matches!(r, Err(IrError::Shape { .. })));
 }
 
 #[test]
@@ -276,7 +277,7 @@ fn diamond_both_live_else_without_exit_block_is_a_shape_error() {
         (Some(i64t.const_int(2, false).into()), None),
         "phi",
     );
-    assert!(matches!(r, Err(IrError::Shape(_))));
+    assert!(matches!(r, Err(IrError::Shape { .. })));
 }
 
 #[test]
@@ -297,7 +298,7 @@ fn diamond_both_live_identical_value_still_requires_both_exits() {
         (Some(v.into()), None),
         "phi",
     );
-    assert!(matches!(r, Err(IrError::Shape(_))));
+    assert!(matches!(r, Err(IrError::Shape { .. })));
 }
 
 #[test]

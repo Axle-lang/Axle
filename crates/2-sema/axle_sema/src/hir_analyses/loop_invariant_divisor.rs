@@ -21,6 +21,10 @@
 //!
 //! An unstamped node keeps the hardware `idiv`; the default (empty set / un-run
 //! pass) is that everywhere — correct, just the pre-existing lowering.
+//!
+//! The same selection is written on each node as the magic-multiply half of its
+//! [`axle_hir::DivGuard`], folded into whatever the divisor-positivity passes
+//! proved (`hir_analyses::div_facts`).
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
@@ -49,6 +53,15 @@ pub(crate) fn run(program: &mut HirProgram) {
         };
         walk_hir_block(&mut ctx, &f.body);
     }
+    // The same selection, written on the node as the magic-multiply half of its
+    // plan. Folded into the positivity half `div_guard` / `positive_range` may
+    // already have proved: invariance says nothing about the divisor's sign, so
+    // assigning here would re-arm a guard a positivity proof had discharged.
+    super::div_facts::refine(
+        program,
+        &stamped,
+        super::div_facts::GuardHalf::LoopInvariant,
+    );
     program.loop_invariant_divisors = stamped;
 }
 
@@ -230,6 +243,164 @@ impl Ctx<'_> {
                     && !self.loop_assigned.iter().any(|s| s.contains(lid))
             }
             _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        DivGuard, HirArithBinary, HirFunction, HirLoopMeta, HirNodeId, HirWhileStmt, PassId,
+        Reason, ScalarSignedness, Stamped,
+    };
+
+    fn node(id: u32, ty: HirType, kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(id), Span::dummy(), ty, kind)
+    }
+
+    /// `100 / <divisor>` at node `id`, typed `i64` — the shape the pass gates
+    /// on.
+    fn div(id: u32, divisor: HirExpr) -> HirExpr {
+        node(
+            id,
+            HirType::I64,
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                op: ArithOp::Div,
+                lhs: Box::new(node(id + 100, HirType::I64, HirExprKind::IntLiteral(100))),
+                rhs: Box::new(divisor),
+                unified_ty: HirType::I64,
+                signedness: ScalarSignedness::Signed,
+            }),
+        )
+    }
+
+    /// `while (true) { <expr>; }` — the enclosing loop the magic prep is hoisted
+    /// out of; without one nothing is ever stamped.
+    fn while_true(expr: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: node(999, HirType::Bool, HirExprKind::BoolLiteral(true)),
+                body: HirBlock::new(
+                    vec![HirStmt::new(HirStmtKind::Expression(expr), Span::dummy())],
+                    Span::dummy(),
+                ),
+                bounds_prechecks: Vec::new(),
+                meta: HirLoopMeta::default(),
+            }),
+            Span::dummy(),
+        )
+    }
+
+    fn program_with(stmts: Vec<HirStmt>) -> HirProgram {
+        let mut p = HirProgram::new();
+        p.push_function(HirFunction {
+            name: "f".into(),
+            body: HirBlock::new(stmts, Span::dummy()),
+            span: Span::dummy(),
+            ..Default::default()
+        });
+        p
+    }
+
+    /// The plan carried by the division at `id`, searched over the whole
+    /// program.
+    fn guard_of(p: &HirProgram, id: HirNodeId) -> DivGuard {
+        struct C {
+            want: HirNodeId,
+            found: Option<DivGuard>,
+        }
+        impl HirVisit for C {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if e.id == self.want {
+                    if let HirExprKind::ArithBinary(a) = &e.kind {
+                        self.found = Some(*a.div_facts().guard);
+                    }
+                }
+                walk_hir_expr(self, e);
+            }
+        }
+        let mut c = C {
+            want: id,
+            found: None,
+        };
+        for f in &p.functions {
+            c.visit_block(&f.body);
+        }
+        c.found
+            .expect("the fixture division is reachable from the body")
+    }
+
+    /// The node and the table must name the same division: that equality is
+    /// what lets a reader consult the node alone.
+    #[test]
+    fn test_loop_invariant_divisor_node_plan_agrees_with_the_table() {
+        let divisor = node(2, HirType::I64, HirExprKind::Param(ParamId::new(0)));
+        let mut p = program_with(vec![while_true(div(10, divisor))]);
+        run(&mut p);
+        assert!(p.loop_invariant_divisors.contains(&HirNodeId::new(10)));
+        assert_eq!(
+            guard_of(&p, HirNodeId::new(10)),
+            DivGuard::MagicMultiplyInvariant
+        );
+    }
+
+    /// A division outside any loop has nothing to hoist the magic prep above,
+    /// so neither the table nor the node claims anything.
+    #[test]
+    fn test_loop_invariant_divisor_outside_a_loop_keeps_the_default_on_the_node() {
+        let divisor = node(2, HirType::I64, HirExprKind::Param(ParamId::new(0)));
+        let mut p = program_with(vec![HirStmt::new(
+            HirStmtKind::Expression(div(10, divisor)),
+            Span::dummy(),
+        )]);
+        run(&mut p);
+        assert!(p.loop_invariant_divisors.is_empty());
+        assert_eq!(guard_of(&p, HirNodeId::new(10)), DivGuard::Checked);
+    }
+
+    /// The two halves compose instead of overwriting: a divisor already proven
+    /// `>= 1` must come out of this pass with the guard still discharged. An
+    /// assigning writer would re-arm a dead guard here and cost the elision.
+    #[test]
+    fn test_loop_invariant_divisor_keeps_a_proven_positive_half() {
+        let divisor = node(2, HirType::I64, HirExprKind::Param(ParamId::new(0)));
+        let mut p = program_with(vec![while_true(div(10, divisor))]);
+        // Stand in for `div_guard` / `positive_range` having already spoken.
+        for f in p.iter_user_functions_mut() {
+            use axle_hir::visitor::HirVisitMut;
+            let mut w = Seed {
+                want: HirNodeId::new(10),
+            };
+            w.visit_block(&mut f.body);
+        }
+        run(&mut p);
+        assert_eq!(
+            guard_of(&p, HirNodeId::new(10)),
+            DivGuard::MagicMultiplyProvenPositive
+        );
+    }
+
+    /// Writes the proven-positive half onto one node, standing in for the
+    /// divisor-positivity passes that run earlier in the schedule.
+    struct Seed {
+        want: HirNodeId,
+    }
+
+    impl axle_hir::visitor::HirVisitMut for Seed {
+        fn visit_expr(&mut self, e: &mut HirExpr) {
+            if e.id == self.want {
+                if let HirExprKind::ArithBinary(a) = &mut e.kind {
+                    a.div_mut().guard = Stamped::new(
+                        DivGuard::ProvenPositiveDivisor,
+                        PassId::DivGuard,
+                        Reason::ProvenPositiveDivisorRange,
+                    );
+                }
+            }
+            axle_hir::visitor::walk_hir_expr_mut(self, e);
         }
     }
 }

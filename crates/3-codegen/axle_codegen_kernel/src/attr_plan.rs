@@ -1,0 +1,221 @@
+//! An LLVM attribute set as **data**, computed before it is applied.
+//!
+//! Attributes are derived from many independent facts — purity, nullness,
+//! escape, allocation shape, calling convention — and a back-end that
+//! attaches each one at the moment it derives it ends up with a chain of
+//! stamping calls whose order is tacit and whose result can only be
+//! inspected by parsing the printed IR back. Both of those are testability
+//! problems that become correctness problems: an attribute landing on the
+//! wrong parameter slot reads the same in a substring search as one landing
+//! on the right slot.
+//!
+//! [`FnAttrPlan`] splits the derivation from the effect. Deriving produces a
+//! plain value with `PartialEq`, so a test asserts an *equality of plans*
+//! and fails the moment a derivation changes policy — no LLVM context
+//! needed, no IR text parsed. [`apply_fn_plan`] is then the single site that
+//! touches inkwell, and the only place where an operand LLVM would reject
+//! (a non-power-of-two `align`, a slot past the function's arity) is caught
+//! as a typed error rather than at a `verify()` far downstream.
+//!
+//! R-09: the plan describes LLVM attributes, not source-language facts.
+//! *Which* attributes a function deserves stays entirely the back-end's
+//! decision — this is the vocabulary it writes that decision in.
+
+use inkwell::context::Context;
+use inkwell::values::FunctionValue;
+
+use crate::attributes::{
+    align_is_representable, apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect,
+    apply_fn_string, apply_param_align, apply_param_attr, apply_param_dereferenceable,
+    apply_return_attr, apply_return_dereferenceable, set_call_conv, AttrKind, MemoryEffectSpec,
+    ERR_ALIGN_DOMAIN,
+};
+use crate::{IrError, IrResult};
+
+/// A parameter slot in the plan does not exist on the function. LLVM
+/// indexes parameter attributes positionally, so an out-of-range slot is
+/// either an attribute silently lost or one landing on nothing — both are
+/// caught here instead of at `verify()`.
+const SLOT_PAST_ARITY: &str = "apply_fn_plan: a parameter slot is past the function's arity";
+
+/// `allocsize(elt_size_arg[, num_elts_arg])` — the argument *indices* LLVM
+/// reads the allocation size from, not the size itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AllocSizePlan {
+    /// Index of the argument holding the element size.
+    pub elt_size_arg: u32,
+    /// Index of the argument holding the element count, for a `calloc`-
+    /// shaped allocator. `None` is the single-argument `malloc` shape.
+    pub num_elts_arg: Option<u32>,
+}
+
+/// Everything one parameter position deserves.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ParamAttrPlan {
+    /// The LLVM parameter index this applies to — already in the callee's
+    /// own numbering, so a back-end with an implicit leading argument has
+    /// resolved that before building the plan.
+    pub slot: u32,
+    /// Zero-payload attributes (`nonnull`, `noalias`, `readonly`, …).
+    pub attrs: Vec<AttrKind>,
+    /// `dereferenceable(n)`: the pointer addresses at least `n` bytes of a
+    /// live allocation. Overstating `n` is undefined behaviour on the first
+    /// speculated load — the bound is the back-end's claim.
+    pub dereferenceable: Option<u64>,
+    /// `align(n)`: a non-zero power of two the pointer is *actually*
+    /// aligned to. Overstating it is undefined behaviour on the first
+    /// access; a malformed `n` is refused by [`apply_fn_plan`].
+    pub align: Option<u64>,
+}
+
+/// Everything the return position deserves.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ReturnAttrPlan {
+    /// Zero-payload attributes (`noalias`, `nonnull`, `noundef`).
+    pub attrs: Vec<AttrKind>,
+    /// `dereferenceable(n)` on the returned pointer — see
+    /// [`ParamAttrPlan::dereferenceable`].
+    pub dereferenceable: Option<u64>,
+}
+
+/// The whole attribute set of one function, as data.
+///
+/// A `Vec` is enough for the zero-payload attributes: LLVM's attachment
+/// order carries no meaning, so the plan does not have to model one. What
+/// the plan *does* model is which position each attribute lands on, which
+/// is what an IR substring search cannot check.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FnAttrPlan {
+    /// Zero-payload function attributes (`nounwind`, `cold`, `willreturn`, …).
+    pub fn_attrs: Vec<AttrKind>,
+    /// `memory(…)`, when the function's effects are known. Leaving it
+    /// `None` states nothing, which is LLVM's implicit full read-write —
+    /// strictly better than attaching a redundant attribute.
+    pub memory: Option<MemoryEffectSpec>,
+    /// `allocsize(…)`, for an allocator.
+    pub allocsize: Option<AllocSizePlan>,
+    /// String attributes (`"target-cpu"`, `"target-features"`, …).
+    pub strings: Vec<(String, String)>,
+    /// Numeric calling convention. **The call sites must carry the same
+    /// one**: a decl/site mismatch is undefined behaviour, and the plan
+    /// holds the value so both sides can read one source.
+    pub call_conv: Option<u32>,
+    /// Per-parameter attributes.
+    pub params: Vec<ParamAttrPlan>,
+    /// Return-position attributes.
+    pub ret: ReturnAttrPlan,
+}
+
+impl FnAttrPlan {
+    /// The plan entry for parameter `slot`, created empty if absent.
+    ///
+    /// Several independent derivations contribute to one parameter (one
+    /// knows it is non-null, another knows its alignment); routing them all
+    /// through this keeps them merging into a single entry instead of
+    /// appending competing ones that would each be applied in turn.
+    pub fn param(&mut self, slot: u32) -> &mut ParamAttrPlan {
+        if let Some(idx) = self.params.iter().position(|p| p.slot == slot) {
+            return &mut self.params[idx];
+        }
+        self.params.push(ParamAttrPlan {
+            slot,
+            ..Default::default()
+        });
+        let last = self.params.len() - 1;
+        &mut self.params[last]
+    }
+}
+
+/// Attach `plan` to `llvm_fn`. The one site in the attribute path that
+/// touches inkwell.
+///
+/// Nothing is attached for an empty plan — the default plan is "state
+/// nothing", not "state the defaults".
+///
+/// **The whole plan is screened before the first attribute is attached.**
+/// The plan is data and it is complete, so every operand LLVM could reject
+/// is knowable up front; checking each one at its own attachment site would
+/// leave a half-attributed function behind on the first refusal, and a
+/// function carrying *some* of a rejected attribute set is a state no caller
+/// can reason about. Validating first makes the operation atomic, which is
+/// what the module doc claims for it.
+///
+/// Slot coherence needs no check: [`FnAttrPlan::param`] is the only way to
+/// reach a [`ParamAttrPlan`], and it merges into the existing entry for a
+/// slot rather than appending a competing one.
+///
+/// # Errors
+/// [`IrError::Shape`] when a parameter slot is past the function's arity, or
+/// when an `align` operand is not a non-zero power of two within LLVM's
+/// range. In both cases the function is left exactly as it was found.
+pub fn apply_fn_plan<'ctx>(
+    context: &'ctx Context,
+    llvm_fn: FunctionValue<'ctx>,
+    plan: &FnAttrPlan,
+) -> IrResult<()> {
+    validate(llvm_fn, plan)?;
+
+    for kind in &plan.fn_attrs {
+        apply_fn_attr(context, llvm_fn, *kind);
+    }
+    if let Some(effect) = plan.memory {
+        apply_fn_memory_effect(context, llvm_fn, effect);
+    }
+    if let Some(alloc) = plan.allocsize {
+        apply_fn_allocsize(context, llvm_fn, alloc.elt_size_arg, alloc.num_elts_arg);
+    }
+    for (key, value) in &plan.strings {
+        apply_fn_string(context, llvm_fn, key, value);
+    }
+    if let Some(conv) = plan.call_conv {
+        set_call_conv(llvm_fn, conv);
+    }
+
+    for param in &plan.params {
+        for kind in &param.attrs {
+            apply_param_attr(context, llvm_fn, *kind, param.slot);
+        }
+        if let Some(n) = param.dereferenceable {
+            apply_param_dereferenceable(context, llvm_fn, n, param.slot);
+        }
+        if let Some(n) = param.align {
+            // `validate` has already screened the operand; this re-checks it
+            // rather than assuming the bound a second time, and the `?` is
+            // unreachable by construction.
+            apply_param_align(context, llvm_fn, n, param.slot)?;
+        }
+    }
+
+    for kind in &plan.ret.attrs {
+        apply_return_attr(context, llvm_fn, *kind);
+    }
+    if let Some(n) = plan.ret.dereferenceable {
+        apply_return_dereferenceable(context, llvm_fn, n);
+    }
+    Ok(())
+}
+
+/// Screen every operand of `plan` LLVM could reject against `llvm_fn`,
+/// attaching nothing. Split out so the read of [`apply_fn_plan`] is
+/// "check, then attach" and neither half can quietly grow into the other.
+fn validate(llvm_fn: FunctionValue<'_>, plan: &FnAttrPlan) -> IrResult<()> {
+    let arity = llvm_fn.count_params();
+    if let Some(bad) = plan.params.iter().find(|p| p.slot >= arity) {
+        return Err(IrError::shape_detail(
+            SLOT_PAST_ARITY,
+            format!("slot {} of a function taking {arity} parameters", bad.slot),
+        ));
+    }
+    if let Some((slot, n)) = plan
+        .params
+        .iter()
+        .filter_map(|p| p.align.map(|n| (p.slot, n)))
+        .find(|(_, n)| !align_is_representable(*n))
+    {
+        return Err(IrError::shape_detail(
+            ERR_ALIGN_DOMAIN,
+            format!("slot {slot} got {n}"),
+        ));
+    }
+    Ok(())
+}

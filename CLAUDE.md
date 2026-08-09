@@ -56,13 +56,14 @@ web/               The marketing + docs websites (SvelteKit → Cloudflare Pages
                    simd, gpu) + language.md + north-star.md. The design SSOT.
 .claude/rules/     CONVENTIONS.md — the coding constitution.
 .claude/agents/    16 specialized agents (routing table below).
-.claude/roadmap/   Open-work ledger (remaining.md, optimisations.md, lsp-roadmap.md).
+.claude/roadmap/   Le ledger, par thème (bugs / features / perf / refactor / tooling /
+                   docs / reference) + optimisations.md et lsp-roadmap.md. Carte : README.md.
 ```
 
 **Before touching an area, read its spec.** e.g. for codegen, read
 `.claude/docs/codegen/README.md` then the targeted sub-page
 (`pipeline/dispatch.md` to add an HIR variant, `optimization/attrs-fn.md` for
-LLVM attributes). Open work lives in `.claude/roadmap/remaining.md` — fix bugs
+LLVM attributes). Open work lives in `.claude/roadmap/README.md` — fix bugs
 there rather than opening ad-hoc scratch docs.
 
 ---
@@ -158,7 +159,7 @@ doc comment actively hid. They are not style advice.
 - **A "fixed" ledger entry must name the guard that keeps it fixed.** Cite the
   sample or test, and make sure it fails without the fix.
 
-### Cross-cutting tripwires (full list: `remaining.md` §14)
+### Cross-cutting tripwires (full list: `reference.md` §14)
 - Stdlib metadata is load-bearing: `stdlib_metadata()` panics on a bad blob; a
   new serialisable HIR field needs `#[serde(default)]` or `stdlib_meta.bin` breaks.
 - `axle_stdlib/build.rs` panics on any FFI-mangling divergence — the `.axle`

@@ -1,24 +1,11 @@
 //! Read-side accessors on [`HirProgram`] — function / type / lambda
-//! / string lookup, exception query, node-id minting, class-base /
-//! method-lookup helpers.
+//! / string lookup, exception query, class-base / method-lookup helpers.
+//! Node-id minting lives in the sibling [`super::node_id_alloc`].
 
 use super::HirProgram;
 use crate::ids::{FunctionId, LambdaId, MethodId, StringId, TypeId};
 use crate::program::{HirFunction, HirLambda, HirTypeDef};
 use axle_diagnostics::Span;
-
-/// Detachable minter of fresh [`HirNodeId`]s for Phase-2 passes that
-/// introduce nodes after AST→HIR lowering (inline, refcount-inc / drop
-/// insertion, loop rewriting) — the generic
-/// [`axle_common::id_alloc::IdAllocator`] specialised to [`HirNodeId`].
-/// Obtained from [`HirProgram::take_node_id_allocator`] and handed back
-/// with [`HirProgram::restore_node_id_allocator`]. `fresh` is the only
-/// place the high-water mark advances, so the increment cannot be
-/// forgotten — the failure mode of the open-coded `*cursor += 1` pattern
-/// (a dropped bump silently re-issues an id, colliding two distinct nodes).
-///
-/// [`HirNodeId`]: crate::HirNodeId
-pub type NodeIdAllocator = axle_common::id_alloc::IdAllocator<crate::HirNodeId>;
 
 impl HirProgram {
     /// Look up a function by id. Panics on out-of-range ids because
@@ -107,48 +94,6 @@ impl HirProgram {
         self.strings
             .get(id.0 as usize)
             .expect("StringId is always minted from this program's intern_string")
-    }
-
-    /// Mint a fresh [`HirNodeId`] using the program's high-water
-    /// mark. Used by Phase 2 passes that introduce new nodes after
-    /// AST→HIR lowering — most notably `inline_trivial`, which
-    /// re-allocates ids for cloned trivial-fn subtrees so the
-    /// "globally unique node id" invariant holds across inlining.
-    ///
-    /// [`HirNodeId`]: crate::HirNodeId
-    pub fn alloc_node_id(&mut self) -> crate::HirNodeId {
-        // Mint through the shared allocator so its checked `fresh()` is the
-        // ONE place `next_node_id` advances. The open-coded `+= 1` this
-        // replaces was a second, *unchecked* mint path into the very id space
-        // `IdAllocator` owns — it would silently wrap at `u32::MAX` and alias
-        // two nodes, the exact failure `fresh`'s `checked_add` guards against.
-        let mut alloc = self.take_node_id_allocator();
-        let id = alloc.fresh();
-        self.restore_node_id_allocator(alloc);
-        id
-    }
-
-    /// Detach a [`NodeIdAllocator`] seeded at the program's current
-    /// high-water mark. A Phase-2 pass that mints nodes while holding
-    /// `&mut self.functions` cannot call [`Self::alloc_node_id`]
-    /// (it would need a second `&mut self`); it takes the allocator,
-    /// threads it through its walk, then hands it back via
-    /// [`Self::restore_node_id_allocator`]. The allocator's `fresh`
-    /// is the single mint point, so the `+= 1` can never be dropped.
-    ///
-    /// While the allocator is held, `self.next_node_id` is stale — the
-    /// caller must not also call [`Self::alloc_node_id`] until it is
-    /// restored. The borrow checker enforces this for the usual caller
-    /// (which holds `&mut self.functions` across the walk, blocking any
-    /// concurrent `&mut self`).
-    pub fn take_node_id_allocator(&mut self) -> NodeIdAllocator {
-        NodeIdAllocator::new(self.next_node_id)
-    }
-
-    /// Re-attach an allocator detached by [`Self::take_node_id_allocator`],
-    /// writing its high-water mark back onto the program.
-    pub fn restore_node_id_allocator(&mut self, alloc: NodeIdAllocator) {
-        self.next_node_id = alloc.high_water();
     }
 
     /// Return the direct base-class `TypeId` of a class type, if any.
@@ -455,42 +400,6 @@ mod tests {
     use crate::ty::HirType;
     use axle_diagnostics::Span;
 
-    // ── NodeIdAllocator ─────────────────────────────────────────────
-
-    #[test]
-    fn test_node_id_allocator_fresh_advances_high_water() {
-        let mut a = NodeIdAllocator::new(0);
-        assert_eq!(a.high_water(), 0);
-        let first = a.fresh();
-        let second = a.fresh();
-        assert_eq!(first, crate::HirNodeId::new(0));
-        assert_eq!(second, crate::HirNodeId::new(1));
-        assert_ne!(first, second, "every mint is unique");
-        assert_eq!(a.high_water(), 2, "high-water tracks the count minted");
-    }
-
-    #[test]
-    fn test_node_id_allocator_seeds_at_given_mark() {
-        let mut a = NodeIdAllocator::new(42);
-        assert_eq!(a.high_water(), 42);
-        assert_eq!(a.fresh(), crate::HirNodeId::new(42));
-        assert_eq!(a.high_water(), 43);
-    }
-
-    #[test]
-    fn test_take_restore_node_id_allocator_round_trips_high_water() {
-        let mut p = HirProgram::new();
-        let before = p.alloc_node_id();
-        let mut alloc = p.take_node_id_allocator();
-        let minted = alloc.fresh();
-        assert_ne!(before, minted);
-        p.restore_node_id_allocator(alloc);
-        // The next program-minted id must continue past the detached
-        // allocator's high-water, never re-issue `minted`.
-        let after = p.alloc_node_id();
-        assert_ne!(after, minted, "restore advanced the program counter");
-    }
-
     // ── HirProgram query helpers ────────────────────────────────────
 
     /// Build a program: free fn `main`, method fn `Shape.area`, class
@@ -518,6 +427,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: Span::dummy(),
+            facts: Default::default(),
         });
         let circle = p.push_type(HirTypeDef::Class {
             name: "Circle".into(),
@@ -529,6 +439,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: Span::dummy(),
+            facts: Default::default(),
         });
         let alias = p.push_type(HirTypeDef::Alias {
             name: "Int".into(),
@@ -702,7 +613,7 @@ mod tests {
         // An `exception` type is throwable; so is one derived from it —
         // each is its own `Exception` variant, the authoritative marker.
         let root = p.push_type(HirTypeDef::Exception {
-            name: "Throwable".into(),
+            name: "Exception".into(),
             base: None,
             traits: Vec::new(),
             fields: Vec::new(),
@@ -751,6 +662,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: Span::dummy(),
+            facts: Default::default(),
         });
         let derived = p.push_type(HirTypeDef::Class {
             name: "FileResource".into(),
@@ -762,6 +674,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: Span::dummy(),
+            facts: Default::default(),
         });
         assert!(p.class_implements(base, iface), "base implements directly");
         assert!(
@@ -788,6 +701,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: Span::dummy(),
+            facts: Default::default(),
         });
         assert!(
             p.class_implements(class, derived),

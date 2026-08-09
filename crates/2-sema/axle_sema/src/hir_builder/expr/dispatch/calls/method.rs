@@ -313,7 +313,7 @@ pub(super) fn check_private_method_access(
     defining_class: TypeId,
     span: Span,
 ) {
-    if !method.starts_with("__") || ctx.fn_ctx.current_class == Some(defining_class) {
+    if !axle_hir::naming::is_internal(method) || ctx.fn_ctx.current_class == Some(defining_class) {
         return;
     }
     let class = ctx.pretty_type(&HirType::User(defining_class));
@@ -373,9 +373,11 @@ pub(super) fn finish_method_call(
                 span,
                 HirType::User(cid),
                 HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+                    ctor: Default::default(),
                     ty: cid,
                     args: Vec::new(),
                     strategy: axle_hir::HirAllocStrategy::default(),
+                    unwind: Default::default(),
                 }),
             ),
         };

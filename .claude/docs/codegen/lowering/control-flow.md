@@ -86,7 +86,7 @@ Supported patterns:
 Enum `match` is checked for exhaustiveness in sema, so a fully-covered
 `match` needs no `_` arm. Tuple patterns and string / float literal
 patterns are unsupported (open work tracked in
-[`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md)).
+[`.claude/roadmap/README.md`](../../../roadmap/README.md)).
 
 ## `break` / `continue` / `return`
 

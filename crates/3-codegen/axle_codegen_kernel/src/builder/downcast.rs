@@ -47,7 +47,7 @@ pub fn expect_int<'ctx>(
         | BasicValueEnum::PointerValue(_)
         | BasicValueEnum::StructValue(_)
         | BasicValueEnum::VectorValue(_)
-        | BasicValueEnum::ScalableVectorValue(_) => Err(IrError::Shape(invariant)),
+        | BasicValueEnum::ScalableVectorValue(_) => Err(IrError::shape(invariant)),
     }
 }
 
@@ -67,7 +67,7 @@ pub fn expect_float<'ctx>(
         | BasicValueEnum::PointerValue(_)
         | BasicValueEnum::StructValue(_)
         | BasicValueEnum::VectorValue(_)
-        | BasicValueEnum::ScalableVectorValue(_) => Err(IrError::Shape(invariant)),
+        | BasicValueEnum::ScalableVectorValue(_) => Err(IrError::shape(invariant)),
     }
 }
 
@@ -88,7 +88,7 @@ pub fn expect_ptr<'ctx>(
         | BasicValueEnum::FloatValue(_)
         | BasicValueEnum::StructValue(_)
         | BasicValueEnum::VectorValue(_)
-        | BasicValueEnum::ScalableVectorValue(_) => Err(IrError::Shape(invariant)),
+        | BasicValueEnum::ScalableVectorValue(_) => Err(IrError::shape(invariant)),
     }
 }
 
@@ -109,7 +109,7 @@ pub fn expect_struct<'ctx>(
         | BasicValueEnum::FloatValue(_)
         | BasicValueEnum::PointerValue(_)
         | BasicValueEnum::VectorValue(_)
-        | BasicValueEnum::ScalableVectorValue(_) => Err(IrError::Shape(invariant)),
+        | BasicValueEnum::ScalableVectorValue(_) => Err(IrError::shape(invariant)),
     }
 }
 
@@ -127,7 +127,7 @@ pub fn expect_aggregate_struct<'ctx>(
 ) -> IrResult<StructValue<'ctx>> {
     match agg {
         AggregateValueEnum::StructValue(v) => Ok(v),
-        AggregateValueEnum::ArrayValue(_) => Err(IrError::Shape(invariant)),
+        AggregateValueEnum::ArrayValue(_) => Err(IrError::shape(invariant)),
     }
 }
 
@@ -149,7 +149,7 @@ pub fn expect_vector<'ctx>(
         | BasicValueEnum::FloatValue(_)
         | BasicValueEnum::PointerValue(_)
         | BasicValueEnum::StructValue(_)
-        | BasicValueEnum::ScalableVectorValue(_) => Err(IrError::Shape(invariant)),
+        | BasicValueEnum::ScalableVectorValue(_) => Err(IrError::shape(invariant)),
     }
 }
 
@@ -171,7 +171,7 @@ pub fn expect_int_type<'ctx>(
         | BasicTypeEnum::PointerType(_)
         | BasicTypeEnum::StructType(_)
         | BasicTypeEnum::VectorType(_)
-        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::Shape(invariant)),
+        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::shape(invariant)),
     }
 }
 
@@ -191,7 +191,7 @@ pub fn expect_float_type<'ctx>(
         | BasicTypeEnum::PointerType(_)
         | BasicTypeEnum::StructType(_)
         | BasicTypeEnum::VectorType(_)
-        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::Shape(invariant)),
+        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::shape(invariant)),
     }
 }
 
@@ -212,7 +212,7 @@ pub fn expect_ptr_type<'ctx>(
         | BasicTypeEnum::FloatType(_)
         | BasicTypeEnum::StructType(_)
         | BasicTypeEnum::VectorType(_)
-        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::Shape(invariant)),
+        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::shape(invariant)),
     }
 }
 
@@ -233,7 +233,7 @@ pub fn expect_struct_type<'ctx>(
         | BasicTypeEnum::FloatType(_)
         | BasicTypeEnum::PointerType(_)
         | BasicTypeEnum::VectorType(_)
-        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::Shape(invariant)),
+        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::shape(invariant)),
     }
 }
 
@@ -254,7 +254,7 @@ pub fn expect_vector_type<'ctx>(
         | BasicTypeEnum::FloatType(_)
         | BasicTypeEnum::PointerType(_)
         | BasicTypeEnum::StructType(_)
-        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::Shape(invariant)),
+        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::shape(invariant)),
     }
 }
 
@@ -276,6 +276,6 @@ pub fn expect_array_type<'ctx>(
         | BasicTypeEnum::PointerType(_)
         | BasicTypeEnum::StructType(_)
         | BasicTypeEnum::VectorType(_)
-        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::Shape(invariant)),
+        | BasicTypeEnum::ScalableVectorType(_) => Err(IrError::shape(invariant)),
     }
 }

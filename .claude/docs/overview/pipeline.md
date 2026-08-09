@@ -90,8 +90,9 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `check_no_typeid_zero.sh` | No `TypeId::new(0)` / `TypeId(0)` literals — the sentinel-id slot is reserved for `axle_hir`'s pre-seeded types |
 | `check_file_lengths.sh` | Every production file ≤ 450 non-test lines |
 | `check_no_hir_walker_in_codegen.sh` | Codegen has no `fn(&HirExpr/Block/Stmt) -> bool/Option/u64/u32/usize/String` — fact extraction belongs in sema |
+| `check_hir_read_is_confined.sh` | Every read of `cg.hir` in `axle_codegen` sits inside `hir_codegen/read/`, the reading surface carrying one function per stamped fact — a lowerer that cannot reach the HIR cannot re-derive a fact from it. Gates the *access*, not a helper signature, so the three shapes rustfmt gives `cg.hir` are all matched. Exempt: `hir_codegen/ctx/resolve.rs`, the addressing layer `read/` is built on |
 | `check_no_kind_match_outside_dispatcher.sh` | `match &expr.kind` / `matches!(&_.kind, …)` only inside the declared dispatchers and variant-unpackers |
-| `check_no_hir_stmt_walk_wildcard.sh` | A hand-rolled HIR statement walk (a `match …kind` covering ≥3 loop variants) outside an `impl HirVisit*` carries no wildcard arm — every `HirStmtKind` is enumerated so a new variant breaks the build instead of being silently skipped |
+| `check_no_hir_stmt_walk_wildcard.sh` | A hand-rolled HIR statement walk (covering ≥3 loop variants) outside an `impl HirVisit*` is exhaustive — every `HirStmtKind` is enumerated so a new variant breaks the build instead of being silently skipped. Both spellings of the hole are caught: a `match` closed by a wildcard arm, and a run of `if let HirStmtKind::…` arms, which has no wildcard because falling off the end of the chain *is* the wildcard |
 | `check_no_manual_full_hir_walk.sh` | Stricter than the wildcard gate: a statement-kind `match` covering ≥4 loop variants (the signature of a full statement walk) is rejected even when fully enumerated, unless it sits inside an `impl HirVisit* / HirStmtRewrite` or delegates descent to `walk_hir_stmt*` — re-rolling the descent skeleton by hand duplicates `axle_hir::visitor` |
 | `check_no_state_mirror_in_emit_state.sh` | `EmitState` cannot re-introduce HashMap mirrors of fields already stamped on `HirLocal` (`nonneg_locals`, `heap_buf_sizes`, `local_slot_classes`, `owned_ffi_string_locals`) |
 | `check_no_inline_threshold.sh` | Compiler thresholds (`*_THRESHOLD` / `*_MAX_BYTES` / `*_MIN_BYTES`) live in `axle_common::limits` only |
@@ -144,7 +145,7 @@ The contract is **sema decides, codegen transcribes**.
 
 - The blocking checks (ownership, exception, flow-reachability, type) run before any HIR rewrite that depends on them. The trivial inliner runs *after* the safety walkers, so inlined consume/borrow patterns cannot bypass them.
 - Read-only analyses (`may_throw`, `tail_call`, `purity`, `termination`, `escape`, `thread_locality`) stamp facts on the HIR. Codegen reads those facts to choose function attributes (the typed `memory(...)` summary, `nounwind`, `willreturn`, `mustprogress`, `nofree`, `nosync` — the single-bit `readnone` / `readonly` / `writeonly` *function* enums are rejected by the LLVM verifier and never emitted), branch-weight hints, allocator routing, and — for `thread_locality` — whether a `Shared<T>` class's strong-count traffic emits an atomic `atomicrmw` or a plain load/add/sub/store — codegen never re-derives them.
-- The exception hierarchy is walked structurally via `is_exception_class()`, not against a name allowlist; user classes that extend `Throwable` are accepted automatically.
+- Throwability is the stamped `HirTypeDef::Exception` variant (`class_is_throwable`), never a name: the `exception` keyword decides it, and `HirClassExport::is_exception` carries it across the stdlib / runtime crate boundary. A `base` edge may not cross between the class and exception circuits in either direction (`hir_checks::type_circuit`, E0001).
 
 ## LLVM emission policies
 

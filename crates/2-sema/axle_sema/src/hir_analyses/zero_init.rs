@@ -19,7 +19,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{HirProgram, TypeId, TypeIndices};
+use axle_hir::{HirProgram, TypeId, TypeIndices, ZeroInitPolicy};
 
 /// Stamp `requires_zero_init` for every class type in `program`.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -34,7 +34,28 @@ pub(crate) fn run(program: &mut HirProgram) {
             .map(|&ty| (ty, needs_zero_init(program, &indices, ty)))
             .collect()
     };
+    stamp_policies(program, &map);
     program.requires_zero_init = map;
+}
+
+/// Carry the verdict onto each class definition.
+///
+/// The map's **absent key** meant `true` — emit the memset — so a class the
+/// index never reached keeps [`ZeroInitPolicy::Required`], which emits it too.
+/// A `false` becomes [`ZeroInitPolicy::CtorInitialisesEveryField`]: the only
+/// reason this analysis answers `false` is a constructor that writes every field
+/// on its straight-line path. [`ZeroInitPolicy::NoFields`] is a different
+/// proof — no field to zero — that nothing here establishes, so it is never
+/// written; claiming it for a class with fields would leave them uninitialised.
+fn stamp_policies(program: &mut HirProgram, map: &HashMap<TypeId, bool>) {
+    for (id, def) in program.types.iter_mut() {
+        if let Some(facts) = def.class_facts_mut() {
+            facts.zero_init = match map.get(id) {
+                Some(false) => ZeroInitPolicy::CtorInitialisesEveryField,
+                Some(true) | None => ZeroInitPolicy::Required,
+            };
+        }
+    }
 }
 
 /// Mirror of codegen's former `needs_zero_init`: `true` (memset required)
@@ -66,6 +87,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: Span::dummy(),
+            facts: Default::default(),
         }
     }
 
@@ -109,5 +131,58 @@ mod tests {
         });
         super::run(&mut p);
         assert_eq!(p.requires_zero_init.get(&ty), Some(&true));
+    }
+
+    /// The stamped policy must emit the memset exactly when the map says
+    /// `true` — and, for the absent key, exactly what absence meant (`true`).
+    /// An inverted report would allocate an unzeroed instance whose teardown
+    /// then walks garbage pointers.
+    #[test]
+    fn test_zero_init_stamped_policy_equals_the_map_entry() {
+        let mut p = HirProgram::new();
+        let bare = p.push_type(class("Bare"));
+        let full = p.push_type(class("Full"));
+        p.push_function(HirFunction {
+            name: "Full::__ctor".into(),
+            kind: HirFunctionKind::Constructor {
+                class: full,
+                self_param: axle_hir::ParamId::new(0),
+            },
+            ctor_inits_all: true,
+            ..Default::default()
+        });
+        super::run(&mut p);
+        for (id, def) in &p.types {
+            let Some(facts) = def.class_facts() else {
+                continue;
+            };
+            let map_says = p.requires_zero_init.get(id).copied().unwrap_or(true);
+            assert_eq!(
+                facts.zero_init.emits_memset(),
+                map_says,
+                "class {id:?}: the field and the map must agree"
+            );
+        }
+        assert!(p
+            .type_def(bare)
+            .class_facts()
+            .is_some_and(|f| f.zero_init.emits_memset()));
+        assert!(p
+            .type_def(full)
+            .class_facts()
+            .is_some_and(|f| !f.zero_init.emits_memset()));
+    }
+
+    /// A class the analysis never reached keeps the default, which emits the
+    /// memset — the same answer an absent map key gave.
+    #[test]
+    fn test_zero_init_unanalysed_class_keeps_the_memset() {
+        let mut p = HirProgram::new();
+        let ty = p.push_type(class("Never"));
+        assert!(!p.requires_zero_init.contains_key(&ty));
+        assert!(p
+            .type_def(ty)
+            .class_facts()
+            .is_some_and(|f| f.zero_init.emits_memset()));
     }
 }

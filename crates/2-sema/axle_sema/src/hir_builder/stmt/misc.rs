@@ -12,6 +12,7 @@ use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 use axle_diagnostics::Span;
+use axle_hir::build::NodeBuilder;
 use axle_hir::{HirStmt, HirStmtKind, HirType};
 
 pub(crate) fn synchronized(
@@ -138,7 +139,7 @@ fn super_arg_check(
             ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
             continue;
         }
-        calls::wrap_implicit_widening(arg, pty);
+        calls::wrap_implicit_widening(ctx.node_ids(), arg, pty);
     }
 }
 

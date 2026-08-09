@@ -107,7 +107,10 @@ fn test_split_fat_pointer_with_a_non_pointer_half_is_a_shape_error() {
 
     assert!(matches!(
         fb.split_fat_pointer(not_fat, "code", "data"),
-        Err(IrError::Shape("fat pointer code half is a pointer"))
+        Err(IrError::Shape {
+            invariant: "fat pointer code half is a pointer",
+            ..
+        })
     ));
 }
 
@@ -127,6 +130,9 @@ fn test_split_fat_pointer_with_a_non_pointer_data_half_is_a_shape_error() {
 
     assert!(matches!(
         fb.split_fat_pointer(mixed, "code", "data"),
-        Err(IrError::Shape("fat pointer data half is a pointer"))
+        Err(IrError::Shape {
+            invariant: "fat pointer data half is a pointer",
+            ..
+        })
     ));
 }

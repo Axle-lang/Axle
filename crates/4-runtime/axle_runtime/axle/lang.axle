@@ -1,22 +1,35 @@
-// runtime/lang — root types of the language : Object, Throwable,
-// Exception, Error. Loaded ahead of `std/lang` so the stdlib
-// exception subclass cascade subclasses `Exception` from here.
+// runtime/lang — root types of the language : Object and Exception.
+// Loaded ahead of `std/lang` so the stdlib exception subclass cascade
+// subclasses `Exception` from here.
 
-// Marker root — every reference type subclasses `Object`. The
-// `handle : i32` field gives the type a layout slot; codegen reads
-// the slot to lay out a real type, the field itself is unused.
+// Marker root of the reference types. The `handle : i32` field gives
+// the type a layout slot; codegen reads the slot to lay out a real
+// type, the field itself is unused. `Object` is a plain class and is
+// deliberately outside the throwable circuit: it is not catchable.
 class Object {
     handle : i32;
 }
 
-// NOTE: `Throwable` / `Exception` / `Error` are the roots of the throwable
-// hierarchy and MUST be plain `class`, not `exception`: the `exception`
-// keyword implicitly derives `Exception` when it names no base
-// (`parse_exception_decl`), so declaring these roots as `exception` forms an
-// inheritance cycle (`Throwable → Exception → Throwable`, E0032). The stdlib
-// exception cascade (`exception RuntimeException : Exception`, …) derives
-// from `Exception` here.
-class Throwable {
+// The root of the throwable circuit, and the only declaration that
+// derives nothing — an `exception` with no `: Base` clause derives
+// `Exception`, which this one cannot do without deriving itself.
+// Everything throwable descends from here, so a `catch (e : Exception)`
+// is the catch-all and the LUB of any multi-catch union.
+//
+// `message` must stay physical field 0: `EXCEPTION_MESSAGE_FIELD_INDEX`
+// is 0, codegen's throw path loads it with a bare load (no GEP), and
+// the `exception` keyword is what keeps the RTTI tag in the trailing
+// slot instead of the leading one.
+//
+// TRIPWIRE: the field layout is mirrored in the Rust runtime as
+// `ExceptionPayload` (`crates/4-runtime/axle_runtime/src/exception/native_throw.rs`).
+// `axle_native_throw` writes that struct directly, and codegen-emitted
+// `e.message` GEPs read at the same offset. Any change here — inserting
+// a field before `message`, changing its type, … — must be paired with
+// the matching `ExceptionPayload` edit AND the Rust `const offset_of!`
+// asserts there. Otherwise native-thrown exceptions silently corrupt
+// `e.message` reads.
+exception Exception {
     message : string;
 
     constructor(m : string) {
@@ -24,30 +37,6 @@ class Throwable {
     }
     fn getMessage(self) : string {
         return self.message;
-    }
-}
-
-// Canonical `Exception` for the entire compiler. Its single field is
-// the inherited `message`; an exception that needs an integer code
-// declares its own `code` field. A `code` is NOT a base concept.
-//
-// TRIPWIRE: the field layout is mirrored in the Rust runtime as
-// `exception::ExceptionPayload` (`crates/4-runtime/axle_runtime/src/exception.rs`).
-// `axle_native_throw` writes that struct directly, and codegen-emitted
-// `e.message` GEPs read at the same offset. Any change here — inserting
-// a field before `message`, changing its type, … — must be paired with
-// the matching `ExceptionPayload` edit AND the Rust `const offset_of!`
-// asserts there. Otherwise native-thrown exceptions silently corrupt
-// `e.message` reads.
-class Exception : Throwable {
-    constructor(m : string) {
-        self.message = m;
-    }
-}
-
-class Error : Throwable {
-    constructor(m : string) {
-        self.message = m;
     }
 }
 

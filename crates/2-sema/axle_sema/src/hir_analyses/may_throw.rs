@@ -519,6 +519,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: Span::dummy(),
+            facts: Default::default(),
         });
         p.push_function(dummy_fn(&ctor_of(name), empty_block(), ctor_throws));
         class_id
@@ -532,9 +533,11 @@ mod tests {
             Span::dummy(),
             HirType::User(class),
             HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+                ctor: Default::default(),
                 ty: class,
                 args: vec![],
                 strategy: Default::default(),
+                unwind: Default::default(),
             }),
         );
         let body = HirBlock::new(

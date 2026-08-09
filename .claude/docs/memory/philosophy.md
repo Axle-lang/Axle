@@ -84,7 +84,7 @@ bytes are owned rather than borrowed across the FFI seam.
 - The safety *inside* an `unsafe` block — provenance, bounds, and
   lifetime of a raw `ptr<T>` are the author's responsibility there.
 
-See [`.claude/roadmap/remaining.md`](../../roadmap/remaining.md) §5 for tracking.
+See [`.claude/roadmap/README.md`](../../roadmap/features.md) §5 for tracking.
 
 ## See also
 

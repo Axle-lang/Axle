@@ -35,8 +35,6 @@ use axle_hir::{
 use std::collections::HashMap;
 use std::num::NonZeroU32;
 
-use crate::hir_shared::trip_count::static_trip_count;
-
 /// Walk every function body and stamp `meta.trip_count` on each loop
 /// whose iteration count this pass can bound.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -104,20 +102,17 @@ fn literal_range_trip_count(iterable: &HirExpr) -> HirTripCount {
     let HirExprKind::RangeBinary(r) = &iterable.kind else {
         return HirTripCount::Unknown;
     };
-    let Some(count) = static_trip_count(&r.lo, &r.hi, r.inclusive) else {
+    let Some(count) = axle_hir::const_trip_count(&r.lo, &r.hi, r.inclusive) else {
         return HirTripCount::Unknown;
     };
-    if count <= 0 {
-        // A reversed or empty range never enters the body: the header is
-        // visited once and leaves by the exit edge. `AtMost(1)` is the
-        // tightest bound this enum can spell for that.
-        return HirTripCount::AtMost(NonZeroU32::MIN);
-    }
     // Past `u32::MAX` the loop is far beyond any count that could tighten
     // the default weight, so there is nothing to gain by carrying it.
     let Ok(count) = u32::try_from(count) else {
         return HirTripCount::Unknown;
     };
+    // An empty range never enters the body, but the header is still visited
+    // once and left by the exit edge — which is exactly what `AtMost(1)`
+    // weights, so a zero count clamps up rather than being refused.
     HirTripCount::AtMost(NonZeroU32::new(count).unwrap_or(NonZeroU32::MIN))
 }
 

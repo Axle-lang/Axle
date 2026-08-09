@@ -6,10 +6,11 @@
 //! [`super::class`]; the layout glue that builds a [`FieldTbaaPlan`] in
 //! [`super::plan`].
 
-use super::class::{FieldDesc, TbaaLeafKey};
+use super::class::{leaf_label, FieldDesc};
 use crate::error::CodegenError;
 use axle_codegen_kernel::{kind_id, md_node, md_string, set_metadata, MdNode};
 use axle_common::abi::llvm_md;
+use axle_hir::AliasClass;
 use inkwell::context::Context;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, InstructionValue};
 use std::collections::HashMap;
@@ -23,7 +24,7 @@ use std::collections::HashMap;
 pub(in crate::hir_codegen) struct FieldTbaaPlan {
     type_id: u32,
     fields: Vec<FieldDesc>,
-    access: TbaaLeafKey,
+    access: AliasClass,
     offset: u64,
 }
 
@@ -34,7 +35,7 @@ impl FieldTbaaPlan {
     pub(super) fn new(
         type_id: u32,
         fields: Vec<FieldDesc>,
-        access: TbaaLeafKey,
+        access: AliasClass,
         offset: u64,
     ) -> Self {
         Self {
@@ -53,8 +54,8 @@ impl FieldTbaaPlan {
 /// metadata identity, not structural equality).
 pub(crate) struct TbaaTree<'ctx> {
     root: MdNode<'ctx>,
-    leaves: HashMap<TbaaLeafKey, MdNode<'ctx>>,
-    tags: HashMap<TbaaLeafKey, MdNode<'ctx>>,
+    leaves: HashMap<AliasClass, MdNode<'ctx>>,
+    tags: HashMap<AliasClass, MdNode<'ctx>>,
     /// Struct-path type descriptor per user `TypeId.0`.
     struct_nodes: HashMap<u32, MdNode<'ctx>>,
     /// Field access tag per `(TypeId.0, field byte offset)` — the stable
@@ -75,17 +76,17 @@ impl<'ctx> TbaaTree<'ctx> {
         }
     }
 
-    fn leaf(&mut self, context: &'ctx Context, key: TbaaLeafKey) -> MdNode<'ctx> {
+    fn leaf(&mut self, context: &'ctx Context, key: AliasClass) -> MdNode<'ctx> {
         if let Some(v) = self.leaves.get(&key) {
             return *v;
         }
-        let name = md_string(context, key.label());
+        let name = md_string(context, leaf_label(key));
         let leaf = md_node(context, &[name.into(), self.root.as_operand()]);
         self.leaves.insert(key, leaf);
         leaf
     }
 
-    fn tag(&mut self, context: &'ctx Context, key: TbaaLeafKey) -> MdNode<'ctx> {
+    fn tag(&mut self, context: &'ctx Context, key: AliasClass) -> MdNode<'ctx> {
         if let Some(v) = self.tags.get(&key) {
             return *v;
         }
@@ -138,7 +139,7 @@ impl<'ctx> TbaaTree<'ctx> {
         context: &'ctx Context,
         type_id: u32,
         struct_node: MdNode<'ctx>,
-        access: TbaaLeafKey,
+        access: AliasClass,
         offset: u64,
     ) -> MdNode<'ctx> {
         if let Some(v) = self.field_tags.get(&(type_id, offset)) {
@@ -171,8 +172,8 @@ impl<'ctx> TbaaTree<'ctx> {
         value: BasicValueEnum<'ctx>,
         ty: &axle_hir::HirType,
     ) -> Result<(), CodegenError> {
-        let key = TbaaLeafKey::from_hir(ty);
-        if matches!(key, TbaaLeafKey::Unknown) {
+        let key = ty.alias_class();
+        if matches!(key, AliasClass::Unknown) {
             return Ok(());
         }
         let Some(inst) = super::super::underlying_load(value) else {
@@ -196,8 +197,8 @@ impl<'ctx> TbaaTree<'ctx> {
         store_inst: InstructionValue<'ctx>,
         ty: &axle_hir::HirType,
     ) -> Result<(), CodegenError> {
-        let key = TbaaLeafKey::from_hir(ty);
-        if matches!(key, TbaaLeafKey::Unknown) {
+        let key = ty.alias_class();
+        if matches!(key, AliasClass::Unknown) {
             return Ok(());
         }
         let tag = self.tag(context, key);
@@ -297,9 +298,9 @@ mod tests {
     fn same_class_shares_tag_distinct_class_differs() {
         let context = Context::create();
         let mut tree = TbaaTree::new(&context);
-        let a = tree.tag(&context, TbaaLeafKey::I32);
-        let b = tree.tag(&context, TbaaLeafKey::I32);
-        let c = tree.tag(&context, TbaaLeafKey::F64);
+        let a = tree.tag(&context, AliasClass::I32);
+        let b = tree.tag(&context, AliasClass::I32);
+        let c = tree.tag(&context, AliasClass::F64);
         assert_eq!(a, b, "same class must reuse the cached tag node");
         assert_ne!(a, c, "distinct classes must get distinct tags");
     }
@@ -318,11 +319,11 @@ mod tests {
         // struct A { i32 @0; ptr @8 }
         let fields = [
             FieldDesc {
-                leaf: TbaaLeafKey::I32,
+                leaf: AliasClass::I32,
                 offset: 0,
             },
             FieldDesc {
-                leaf: TbaaLeafKey::Ptr,
+                leaf: AliasClass::Ptr,
                 offset: 8,
             },
         ];
@@ -330,9 +331,9 @@ mod tests {
         let node_a_again = tree.struct_node(&context, 7, &fields);
         assert_eq!(node_a, node_a_again, "struct node is memoised per type id");
 
-        let x0 = tree.field_tag(&context, 7, node_a, TbaaLeafKey::I32, 0);
-        let x0_again = tree.field_tag(&context, 7, node_a, TbaaLeafKey::I32, 0);
-        let y8 = tree.field_tag(&context, 7, node_a, TbaaLeafKey::Ptr, 8);
+        let x0 = tree.field_tag(&context, 7, node_a, AliasClass::I32, 0);
+        let x0_again = tree.field_tag(&context, 7, node_a, AliasClass::I32, 0);
+        let y8 = tree.field_tag(&context, 7, node_a, AliasClass::Ptr, 8);
         assert_eq!(x0, x0_again, "same field reuses one memoised tag");
         assert_ne!(x0, y8, "distinct fields of one struct get distinct tags");
 
@@ -372,24 +373,24 @@ mod tests {
 
         let fields = vec![
             FieldDesc {
-                leaf: TbaaLeafKey::I32,
+                leaf: AliasClass::I32,
                 offset: 0,
             },
             FieldDesc {
-                leaf: TbaaLeafKey::I32,
+                leaf: AliasClass::I32,
                 offset: 4,
             },
         ];
         let plan_x = FieldTbaaPlan {
             type_id: 3,
             fields: fields.clone(),
-            access: TbaaLeafKey::I32,
+            access: AliasClass::I32,
             offset: 0,
         };
         let plan_y = FieldTbaaPlan {
             type_id: 3,
             fields,
-            access: TbaaLeafKey::I32,
+            access: AliasClass::I32,
             offset: 4,
         };
 

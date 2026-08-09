@@ -63,6 +63,7 @@ pub(crate) mod mem;
 pub(crate) mod nullable;
 pub(crate) mod ops;
 pub(crate) mod optimization;
+pub(crate) mod read;
 pub(crate) mod rtti_tag;
 pub(crate) mod runtime;
 pub(crate) mod slot;

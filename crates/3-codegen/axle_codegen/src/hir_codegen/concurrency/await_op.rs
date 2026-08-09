@@ -9,9 +9,10 @@
 //! unescaped module path.
 
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::read;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_float, expect_int};
+use axle_codegen_kernel::{expect_float, expect_int, Diamond};
 use axle_common::abi::symbol;
 use axle_hir::{AwaitRuntime, HirExpr, HirType};
 use inkwell::types::BasicType;
@@ -63,7 +64,8 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     // node id carries the owned-local cleanup stamp (sema stamps it via
     // `CallIdCollector`) so the unwind edge frees the locals live across
     // the await instead of leaking them.
-    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, Some(node_id))?;
+    let cleanups = read::program::unwind_cleanups(cg, node_id);
+    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, cleanups)?;
 
     narrow_i64_to_hir_type(cg, raw_i64, result_ty)
 }
@@ -172,7 +174,8 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     // composite `narrow` would `inttoptr(0)` and load from null. The poll
     // diverts the throwing consume path to the unwind landing pad before
     // any box is dereferenced (mirror of `await_expr`).
-    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, Some(node_id))?;
+    let cleanups = read::program::unwind_cleanups(cg, node_id);
+    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, cleanups)?;
     let resolved = narrow_i64_to_hir_type(cg, raw, result_ty)?;
     let consume_end = cg
         .ir()
@@ -200,16 +203,22 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     cg.ir().br(merge_bb)?;
 
     cg.ir().position(merge_bb);
-    let mut phi = cg
-        .ir()
-        .phi_seal(resolved.get_type(), labels::LL_AWAIT_TIMEOUT_PHI)?;
-    phi.add_incoming(&resolved, consume_end)
-        .add_incoming(&fb, timeout_end);
+    // Both edges reach the merge unconditionally — the expiry arm carries an
+    // `undef` the post-merge poll guarantees is never read.
+    let joined = Diamond::seal(
+        &cg.ir(),
+        resolved.get_type(),
+        (Some(resolved), Some(consume_end)),
+        (Some(fb), Some(timeout_end)),
+        labels::LL_AWAIT_TIMEOUT_PHI,
+    )?;
     // Routes the expiry edge's raised `TimeoutException` to an enclosing
     // catch or propagates it. The consume edge was already polled before
-    // its narrow, so it only reaches here exception-free.
-    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, Some(node_id))?;
-    Ok(phi.seal()?)
+    // its narrow, so it only reaches here exception-free. Emitted after the
+    // join so the φ stays the merge block's first instruction.
+    let cleanups = read::program::unwind_cleanups(cg, node_id);
+    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, cleanups)?;
+    Ok(joined)
 }
 
 /// Convert the `i64` returned by the await runtime entry into a value of
@@ -277,7 +286,7 @@ pub(super) fn narrow_i64_to_hir_type<'ctx, 'hir>(
             .into()),
         // A stdlib handle class IS an i64 at the LLVM level (the
         // registry handle) — `Future<Socket>` resolves to it raw.
-        HirType::User(id) if cg.hir.stdlib_handle_classes.contains(id) => Ok(raw.into()),
+        HirType::User(id) if cg.is_stdlib_handle(*id) => Ok(raw.into()),
         // Composite results were boxed by the thunk via
         // `axle_spawn_args_alloc`. Mirror that: inttoptr to a struct
         // pointer, load the value, free the box. The user-visible

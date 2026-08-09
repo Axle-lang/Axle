@@ -36,8 +36,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &self,
         id: axle_hir::LocalId,
     ) -> Option<&'hir axle_hir::HirLocal> {
-        let fid = self.state.bindings.current_fn_id?;
-        let f = self.hir.functions.get(fid.0 as usize)?;
+        let f = self.current_fn()?;
         let pos = *self.state.bindings.local_index.get(id.0 as usize)?;
         if pos == LOCAL_INDEX_NONE {
             return None;
@@ -58,9 +57,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &self,
         id: axle_hir::ParamId,
     ) -> Option<&'hir axle_hir::HirParameter> {
-        let fid = self.state.bindings.current_fn_id?;
-        let f = self.hir.functions.get(fid.0 as usize)?;
-        f.params.iter().find(|p| p.id == id)
+        self.current_fn()?.params.iter().find(|p| p.id == id)
     }
 
     /// `true` when parameter `id` carries the `Borrows` refcount convention

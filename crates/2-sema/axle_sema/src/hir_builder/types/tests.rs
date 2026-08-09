@@ -1,6 +1,7 @@
 //! Unit tests for `AxleType` → `HirType` resolution.
 
 use super::*;
+use axle_hir::ArraySize;
 
 fn ctx() -> LowerCtx {
     LowerCtx::new()
@@ -225,4 +226,47 @@ fn error_type_passes_through_silently() {
     let r = resolve_type(&mut c, &AxleType::Error, sp());
     assert_eq!(r, HirType::Error);
     assert!(c.errors.is_empty());
+}
+
+/// A stdlib source may name the throwable roots before their declarations are
+/// visible across the stdlib / runtime crate boundary, so those fall back to
+/// `Unit` and emit nothing.
+#[test]
+fn test_resolve_unknown_named_in_stdlib_mode_allows_the_exception_roots() {
+    let mut c = ctx();
+    c.is_stdlib_module = true;
+    let ty = resolve_type(
+        &mut c,
+        &AxleType::Named {
+            name: "IOException".into(),
+            generic_args: Vec::new(),
+            is_dyn: false,
+        },
+        sp(),
+    );
+    assert_eq!(ty, HirType::Unit);
+    assert!(c.errors.is_empty());
+}
+
+/// Every other unresolved name in a stdlib source is E0014 + `Error`, not a
+/// silent `Unit`. An open fallback absorbs a typo: `fn read(b : ByteBuffr)`
+/// would type its parameter `void`, assignability accepts `Unit` in both
+/// directions at a call argument, and the Axle signature stops matching its
+/// `#[axle_native]` shim — a divergence `axle_stdlib/build.rs` does not catch,
+/// because it compares the mangled name and not the parameter shape.
+#[test]
+fn test_resolve_unknown_named_in_stdlib_mode_errors_outside_the_allowlist() {
+    let mut c = ctx();
+    c.is_stdlib_module = true;
+    let ty = resolve_type(
+        &mut c,
+        &AxleType::Named {
+            name: "ByteBuffr".into(),
+            generic_args: Vec::new(),
+            is_dyn: false,
+        },
+        sp(),
+    );
+    assert_eq!(ty, HirType::Error);
+    assert_eq!(c.errors.len(), 1, "expected exactly one E0014");
 }

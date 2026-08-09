@@ -66,6 +66,15 @@ caller lattice:
 - **`propagate(seeds, successors)`** — worklist reachability over a
   sparse edge relation; each node enqueued once, `O(nodes + edges)`.
   Consumer: `may_throw` taint along inverse call edges.
+- **`worklist`** — the general fixpoint: re-evaluates only the nodes a
+  change can reach, and returns an **outcome** rather than a bare result.
+  A round-based solver recomputes every node each round whether or not
+  anything it reads moved; a worklist re-queues a node only when one of its
+  inputs changed. The outcome is the load-bearing half — the solver carries
+  a proved iteration bound, and a run that hits the cap returns "not
+  converged" instead of a partial answer that reads like a converged one. A
+  consumer that treats an unconverged lattice as a proof is exactly how an
+  elision gets emitted on a fact nothing established.
 - **`nodes_on_cycle(succ)`** — which nodes lie on a directed cycle (a
   recursion / feedback-loop test); iterative DFS per node. Consumer: the
   "always inline" stamp excluding recursive definitions.
@@ -156,7 +165,7 @@ type that renames the operations to its vocabulary (`mark` / `narrowed` /
 
 ### `graph` — CFG assembly + dominance
 
-Two submodules over the same predecessor-list representation:
+Three submodules over the same predecessor-list representation:
 
 - **`graph::cfg`** — `CfgGraph<N>` owns the two parallel arrays every
   structured-CFG builder maintains — the predecessor lists and a per-node
@@ -164,12 +173,27 @@ Two submodules over the same predecessor-list representation:
   back edge is added after the body with `add_edge`). Its `preds()` view
   feeds `forward_dataflow` directly, so a flow-sensitive sema analysis
   assembles its CFG here rather than hand-rolling a predecessor graph.
-- **`graph::dominators`** — `DomTree`, the immediate-dominator tree built
-  from those predecessor lists via Cooper–Harvey–Kennedy (iterate the
-  idom array over reverse-postorder until it settles — simple and correct
-  at single-procedure block counts, no Lengauer–Tarjan). It answers
-  `idom` / `dominates` / `reachable` so a consumer can prove "block A
-  always executes before block B".
+- **`graph::build`** — the structured-descent driver. A front-end lowering
+  an `if` / `while` / `match` describes the **shape** of the construct and
+  the kernel wires the nodes and edges, handing back the frontier that
+  follows. Hand-wiring the same shapes per analysis is where a missing back
+  edge hides: the graph looks well-formed, and only the fixpoint that reads
+  it comes out wrong.
+- **`graph::dominance`** — the dominance oracle, whole. `DomTree` is the
+  immediate-dominator tree (Cooper–Harvey–Kennedy: iterate the idom array
+  over reverse-postorder until it settles — simple and correct at
+  single-procedure block counts, no Lengauer–Tarjan), answering `idom` /
+  `dominates` / `reachable`. Three more questions ride the same
+  representation, each one a different consumer's real question:
+  - **`frontier`** — where a fact proven at a block *stops* being
+    guaranteed. The join points a value-numbering or a narrowing must not
+    carry a fact past.
+  - **`post`** — the dual: does `a` always run *after* `b`? That is the
+    question a cleanup or a release placement is actually asking, and
+    dominance alone cannot answer it.
+  - **`loops`** — natural loops: which blocks are *inside* a loop, not
+    merely which block heads one. A back-edge target names a header; the
+    body is what a hoist or an invariance proof needs.
 
 ### `relational` — the difference-bound domain
 
@@ -232,14 +256,63 @@ independently and never cross-checked produce one by accident. Since the elision
 it would buy applies only to code that never runs, the trade is a silent
 unguarded write against nothing, and the store declines it.
 
+`FactStore` is what *fills* the interval half. Several sources deposit what each
+proved about a term (`meet_in`), the store **intersects**, and a floor from one
+pass composes with a ceiling from another into a window neither concluded. Two
+things follow. `is_nonneg` / `lower_of` / `upper_of` read the answer off the same
+`diff_ub` against κ0 that the obligation's lower half already runs, so
+"non-negative" and "the lower half discharged" cannot drift apart — they are the
+same call, and a second non-negativity prover has somewhere to *deposit* instead
+of somewhere else to stamp. And the deposit boundary normalises: a crossed
+`Range { lo: 5, hi: 3 }` — the unnormalised spelling of ⊥ that `Interval::range`
+never produces but a caller assembling endpoints separately can — becomes
+`Interval::Empty` on the way in, so the store never holds a range that denotes no
+value while answering as though it denoted one. `contradictions()` reports the
+keys two sources disagreed on, which is never a precision problem and always a
+defect in one of them.
+
+`is_nonneg` differs from `Interval::is_nonneg` on exactly one input, and by
+design: ⊥ is *vacuously* non-negative as a lattice reading and **unproven** as a
+proof, for the reason above.
+
+### `provenance` — the justification an engine computes
+
+`Why` and `Proven<T>`: the reason an answer is what it is, reported beside it
+instead of chosen by hand at the consumer. The proving variants name which store
+decided (`Interval` with the `SourceTag` that deposited, `Relational` with the
+hop budget, `Composed`); the refusing ones name which of three distinct failures
+happened — `Unbounded` (no fact, no budget helps), `HopBudgetExhausted` (the walk
+stopped on its budget, a larger one may reach it), `RefusedVacuous` (the store
+contradicts itself). Those three collapse into one `false`, and into one
+`POS_INF`, in the numeric API; they call for three different reactions.
+`relational::query_diff_bound_traced` / `relax_from_traced` and
+`bounds::nonneg_proof` are the traced entry points — the boolean and numeric
+paths stay the hot ones and pay nothing for the extra answer.
+
 ---
 
 ## `axle_codegen_kernel` — the LLVM IR construction kernel
 
-The HIR-agnostic mechanism `axle_codegen` builds its lowerers on. It is
-`#![forbid(unsafe_code)]`: it exposes only safe LLVM operations, and the
-rare `unsafe` general GEPs stay confined in `axle_codegen`. The back-end
-reaches it through `ProgramCodegen::ir()`.
+The HIR-agnostic mechanism `axle_codegen` builds its lowerers on. The
+back-end reaches it through `ProgramCodegen::ir()`.
+
+The crate is `#![deny(unsafe_code)]` — `deny` rather than `forbid` so
+exactly three audited modules can carry an `#[allow(unsafe_code)]`, each
+for an operation LLVM offers no safe path to, and no other module may
+repeat the `allow`:
+
+- `builder/gep.rs` — inkwell marks `build_gep` / `build_in_bounds_gep`
+  `unsafe`; the in-bounds proof belongs to the caller and no wrapper can
+  discharge it.
+- `builder/flags.rs` — no constructor builds an `add` carrying both
+  `nsw` and `nuw`; the flag bits are set through `llvm-sys`.
+- `metadata/distinct.rs` — a self-referential node needs an operand
+  rewritten in place.
+
+The choice each one settles is *where* the `unsafe` lives: in one
+audited kernel module, or re-derived at every back-end call site that
+needs the operation. Centralising it keeps the guarded surface whole
+with no exception carved out of it.
 
 - **`builder`** — `FnBuilder<'ctx, 'a>` holds the `Context` + `Builder`
   and exposes intention-named operations (`append` / `position` / `br` /
@@ -252,7 +325,20 @@ reaches it through `ProgramCodegen::ir()`.
   `expect_vector` downcasts are the fallible `IrResult` alternative to
   inkwell's panicking `into_*_value()`: the caller states its operand-kind
   invariant and a mismatch surfaces as the named `Shape` error, which `?`
-  propagates. Two watchdogs enforce the funnel:
+  propagates. `IrError::Shape { invariant, detail }` keeps both halves: the
+  `&'static str` invariant is the stable wording the back-end phrases its
+  diagnostic around (CONV-008), and `detail` carries the datum only the
+  kernel held at the refusal — which symbol drifted, which slot exceeded
+  the arity, which predecessor carried the conflicting φ value.
+  **Emitting elsewhere in the function never moves the caller.**
+  `alloca_in_entry` and the `with_position_before` / `with_position_after`
+  scopes run their excursion on a *detached* builder. Nothing saves and
+  restores an insertion point, because inkwell exposes no
+  `get_insert_position`: `get_insert_block` yields the block and loses the
+  position within it, so a save/restore helper silently promotes a
+  mid-block caller to the end of its block. `position_before` — the one
+  operation that can leave a builder mid-block — is therefore crate-private.
+  Two watchdogs enforce the funnel:
   `check_no_burst_builder.sh` (every IR op goes through `cg.ir()`, no raw
   `cg.mcg.builder`) and `check_no_into_value_panic.sh` (no panicking
   `into_*_value()` / `into_*_type()` in codegen).
@@ -266,9 +352,40 @@ reaches it through `ProgramCodegen::ir()`.
 - **`dense_map`** — `DenseMap`, the monotone-`u32`-keyed id → slot store
   the back-end's per-function binding state rides instead of a `HashMap`
   (direct indexing for ids minted in order).
-- **`globals`** — module-global definition (`define_tls_global`), the
-  linkage / storage-class plumbing a back-end would otherwise open-code
-  against inkwell.
+- **`globals`** — module-global definition (`get_or_define_tls_global`),
+  the linkage / storage-class plumbing a back-end would otherwise
+  open-code against inkwell. Get-or-define, like the sibling
+  `get_or_create_internal_global`: a second call for one name returns the
+  first global instead of letting LLVM rename it `name.1` — two
+  thread-local slots where the caller means one is valid IR nothing else
+  would catch.
+- **`attr_plan`** — an LLVM attribute set as **data**, computed before it
+  is applied. Attributes come from many independent facts (purity, nullness,
+  escape, allocation shape, calling convention), and a back-end that
+  attaches each one where it derives it ends up with a stamping chain whose
+  order is tacit and whose result can only be inspected by parsing the
+  printed IR back. `FnAttrPlan` splits derivation from effect: deriving
+  yields a value a test can assert on, applying is one step. An attribute
+  landing on the wrong parameter slot reads identically to one landing on
+  the right slot in a substring search — which is why the plan is a value.
+- **`builder::abi64`** — one value decides both directions of a uniform
+  `i64` ABI boundary. A runtime that hands every result through one `i64`
+  slot (a task handle, a resumed coroutine result) needs a widen and a
+  narrow that are exact inverses; written as two independent `match`es,
+  their drift is a value silently corrupted across a thread boundary,
+  surfacing far from the site that encoded it. `Abi64Encoding` makes
+  `widen_to_abi64` / `narrow_from_abi64` two projections of one enum, so a
+  new encoding is a compile error in both — reciprocity becomes a property
+  of the type instead of a convention.
+- **`scoped_cache`** — scope-tagged value caches, invalidated without a
+  hand-kept list. A back-end memoises SSA values it has materialised, and
+  each cache is valid only within a scope: an entry made in one block is a
+  wrong answer in a block that one does not dominate, and an entry
+  describing memory is a wrong answer after a call that may have written
+  through an alias. Hand-written, that is one `.clear()` per cache at every
+  invalidation point, enumerated from memory — and a cache left out of one
+  enumeration is neither a compile error nor a failing test, it is a stale
+  value reused across a block boundary.
 - **`strength_reduce`** — the pure integer-division magic-multiply
   constants (`signed_magic_64`); the number theory a back-end substitutes
   for a hardware `idiv`, IR-free.

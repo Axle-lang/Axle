@@ -70,6 +70,31 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
 - [`optimization/`](optimization/) — attrs-fn, attrs-param, metadata, lifetime, const-div (strength reduction + guard elision)
 - [`runtime-interface/`](runtime-interface/) — RuntimeCall builder, ffi-resolver, synchronized
 - [`binary/`](binary/) — target-spec, object emit, linker, lib lookup
+- `hir_codegen/read/` — the reading surface onto the HIR (see below)
+
+## The reading surface
+
+Every fact codegen consumes was decided by an `axle_sema` pass and stamped on
+the HIR (CONV-001). `hir_codegen/read/` is where those stamps are read, and
+the only place in `axle_codegen` that may open `cg.hir`.
+
+| File | Facts it answers |
+|---|---|
+| `read/class.rs` | provenance (stdlib / handle / exception), zero-init and RTTI policy, ctor and teardown nomination, subclass / trait / catch closures, the exception registrations `main` emits |
+| `read/function.rs` | `self` ABI shape, the parameters the signature carries, may-throw, coldness, address-taken, intrinsic lowering, purity, termination |
+| `read/layout.rs` | enum variants and tag shape, the program's type count |
+| `read/memory.rs` | refcount atomicity, the program-wide weak-free discipline |
+| `read/program.rs` | the conditional prologues the entry point emits (SIMD init, class registry, hash seed), the interning tables, and the two stamps parked on side tables because their node has no field for them (call-site unwind cleanups, cold `if` arms) |
+
+Each function is a pure read: it borrows `cg`, touches no builder, emits no IR,
+and returns either a stamped value or the field's own conservative default. A
+fact the HIR does not carry has **no** function here — a reader that would have
+to *compute* one is a decision, and belongs in sema.
+
+`hir_codegen/ctx/resolve.rs` is the addressing layer this folder is built on:
+`current_fn` / `type_def` answer *which node*, the `read/` functions answer
+*what it says*. It is the single exemption to the confinement gate, because a
+bounds-checked table lookup decides nothing.
 
 ## Invariants
 
@@ -83,7 +108,8 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
 8. **Per-loop metadata attached at the latch branch**, never elsewhere.
 9. **All IR plumbing through `cg.ir()`** — the guarded `axle_codegen_kernel::FnBuilder`; the raw `cg.mcg.builder` is forbidden except the one `unsafe` general GEP (`tools/watchdogs/check_no_burst_builder.sh`).
 10. **All value & type downcasts through `expect_*` / `expect_*_type`** — inkwell's panicking `into_*_value()` and `into_*_type()` are banned in production (`tools/watchdogs/check_no_into_value_panic.sh`).
-11. **All allocas in the entry block** — via `ProgramCodegen::build_entry_alloca` over the kernel's `alloca_in_entry` (`tools/watchdogs/check_alloca_in_entry.sh`).
+11. **The HIR is read only through `hir_codegen/read/`** — a lowerer that cannot reach `cg.hir` cannot re-derive a fact from it (`tools/watchdogs/check_hir_read_is_confined.sh`).
+12. **All allocas in the entry block** — via `ProgramCodegen::build_entry_alloca` over the kernel's `alloca_in_entry` (`tools/watchdogs/check_alloca_in_entry.sh`).
 
 ## IR-shape policies
 

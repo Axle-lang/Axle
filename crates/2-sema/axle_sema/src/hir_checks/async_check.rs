@@ -359,6 +359,7 @@ mod tests {
             HirExprKind::Await(HirAwait {
                 future: Box::new(fut),
                 runtime: axle_hir::AwaitRuntime::Coro,
+                unwind: Default::default(),
             }),
         )
     }
@@ -579,6 +580,7 @@ mod tests {
                 args: vec![],
                 arena: axle_hir::ArenaId::new(0),
                 strategy: axle_hir::HirAllocStrategy::ArenaBump,
+                unwind: Default::default(),
             }),
         );
         // Keep a real suspension so E0726 (no-await) does not also fire.

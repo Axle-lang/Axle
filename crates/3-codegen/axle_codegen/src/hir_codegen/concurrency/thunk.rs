@@ -34,7 +34,7 @@ use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr};
+use axle_codegen_kernel::{expect_int, expect_ptr, Diamond};
 use axle_common::abi::symbol;
 use axle_hir::HirType;
 use inkwell::module::Linkage;
@@ -209,11 +209,17 @@ fn widen_call_result<'ctx, 'hir>(
 
     // merge: pick boxed pointer or 0 via phi
     cg.ir().position(merge_bb);
-    let mut phi = cg.ir().phi_seal(i64_ty, labels::LL_THUNK_COMPOSITE_PHI)?;
-    phi.add_incoming(&boxed, box_end)
-        .add_incoming(&zero, throw_end);
+    // Both arms end in an unconditional `br merge_bb`, so the diamond is the
+    // two-live shape: the boxed pointer against the throw path's `0`.
+    let joined = Diamond::seal(
+        &cg.ir(),
+        i64_ty.into(),
+        (Some(boxed.into()), Some(box_end)),
+        (Some(zero.into()), Some(throw_end)),
+        labels::LL_THUNK_COMPOSITE_PHI,
+    )?;
     Ok(expect_int(
-        phi.seal()?,
+        joined,
         "spawn thunk composite-return phi is i64",
     )?)
 }
@@ -337,11 +343,7 @@ pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
         }
         // A stdlib handle class value is already the i64 registry
         // handle.
-        (Some(BasicValueEnum::IntValue(v)), HirType::User(id))
-            if cg.hir.stdlib_handle_classes.contains(id) =>
-        {
-            Ok(v)
-        }
+        (Some(BasicValueEnum::IntValue(v)), HirType::User(id)) if cg.is_stdlib_handle(*id) => Ok(v),
         // Composite returns (Tuple / User-struct / Array) — box on
         // the heap, return the pointer widened to i64. The await
         // side unboxes + frees.

@@ -21,6 +21,14 @@ use inkwell::values::{
 
 use super::{FnBuilder, IrError, IrResult};
 
+/// Names for the intermediate values of the high-multiply sequence. The
+/// caller names the *result*; these name the steps, so the printed IR reads
+/// as one `mulhi` rather than four anonymous temporaries.
+const MULHI_L128: &str = "mulhi.l128";
+const MULHI_M128: &str = "mulhi.m128";
+const MULHI_PROD: &str = "mulhi.prod";
+const MULHI_HI: &str = "mulhi.hi";
+
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Integer `lhs + rhs` (two's-complement wrapping), scalar or vector.
     ///
@@ -95,16 +103,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Propagates an inkwell [`BuilderError`].
     pub fn int_neg<T: IntMathValue<'ctx>>(&self, value: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_int_neg(value, name)?)
-    }
-
-    /// Integer `lhs + rhs` with `nsw` (no signed wrap): signed overflow is
-    /// poison, so an induction variable proven in-range keeps the canonical
-    /// shape SCEV / IndVarSimplify expect.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
-    pub fn int_nsw_add<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
-        Ok(self.builder.build_int_nsw_add(lhs, rhs, name)?)
     }
 
     /// Float `lhs + rhs`. Scalar or vector.
@@ -206,14 +204,14 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         name: &str,
     ) -> IrResult<IntValue<'ctx>> {
         if l.get_type().get_bit_width() != 64 || m.get_type().get_bit_width() != 64 {
-            return Err(IrError::Shape("mulhi_signed requires i64 operands"));
+            return Err(IrError::shape("mulhi_signed requires i64 operands"));
         }
         let wide = self.ctx.i128_type();
-        let l128 = self.builder.build_int_s_extend(l, wide, "mulhi.l128")?;
-        let m128 = self.builder.build_int_s_extend(m, wide, "mulhi.m128")?;
-        let prod = self.builder.build_int_mul(l128, m128, "mulhi.prod")?;
+        let l128 = self.builder.build_int_s_extend(l, wide, MULHI_L128)?;
+        let m128 = self.builder.build_int_s_extend(m, wide, MULHI_M128)?;
+        let prod = self.builder.build_int_mul(l128, m128, MULHI_PROD)?;
         let sh = wide.const_int(64, false);
-        let hi = self.builder.build_right_shift(prod, sh, true, "mulhi.hi")?;
+        let hi = self.builder.build_right_shift(prod, sh, true, MULHI_HI)?;
         Ok(self
             .builder
             .build_int_truncate(hi, self.ctx.i64_type(), name)?)

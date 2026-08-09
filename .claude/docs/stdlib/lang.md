@@ -2,7 +2,7 @@
 
 Exception subclass cascade. Every type empty (zero own fields, zero methods) — they exist only as catchable types, declared with the `exception` form.
 
-Roots (`Object` / `Throwable` / `Exception` / `Error`) live in [`../runtime/lang.md`](../runtime/lang.md).
+`Object` and the throwable root `Exception` live in [`../runtime/lang.md`](../runtime/lang.md).
 
 > **Field inheritance is wired**: an exception inherits its base's fields and prepends them to its own, so `exception IOException` gets `message` from `Exception` — `e.message` resolves correctly in `catch` blocks. An exception that wants an integer code declares its own `code` field.
 >

@@ -6,20 +6,17 @@
 //! keeps the decision in sema and avoids re-walking the body in
 //! codegen to recover mutability.
 //!
-//! **Invariant — a 1:1 LLVM-param ↔ `HirParameter` mapping.** This
-//! binds *every* `f.params` entry against `llvm_fn.get_nth_param(i)`,
-//! so it assumes the LLVM signature carries exactly `f.params.len()`
-//! parameters. That is true only because the one place a signature is
-//! *narrower* than `f.params` — a native handle-class ctor whose
-//! synthetic `self` is stripped by [`super::declare::abi_param_slice`]
-//! (`&f.params[1..]`) — is also skipped at body emission by
-//! `ctx::program_codegen::should_skip_body_emission` (`f.is_native`),
-//! so `bind_parameters` is never reached for it. If that skip ever
-//! stops covering every self-stripped function, this mapping breaks and
-//! reads the wrong LLVM slots; the `debug_assert_eq!` below pins it.
+//! **Invariant — the bound slice is the declared slice.** Which HIR
+//! parameters the LLVM signature carries is the receiver's ABI contract, read
+//! through [`read::function::abi_params`]. This binds that same slice, in
+//! order, against `llvm_fn.get_nth_param(i)`, so the slot a parameter binds to
+//! is derived from the fact that decided whether the slot exists — not from a
+//! separate predicate that happens to agree. A receiver the signature drops
+//! (`SelfAbiKind::SynthesizedNotPassed`) is therefore absent from both sides,
+//! and never shifts a user argument onto the wrong slot.
 
 use crate::error::{internal_err, CodegenError};
-use crate::hir_codegen::{slot, ProgramCodegen};
+use crate::hir_codegen::{read, slot, ProgramCodegen};
 use axle_hir::{HirFunction, SlotClass};
 
 pub(super) fn bind_parameters<'ctx, 'hir>(
@@ -32,15 +29,15 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
     // slots `0..n` and only the total count grows by the env slot. Stage 0
     // never reads the env; a later capture stage loads it from slot `n`.
     let env_slots = usize::from(f.closure_env.is_some());
+    let abi_params = read::function::abi_params(f);
     debug_assert_eq!(
         llvm_fn.count_params() as usize,
-        f.params.len() + env_slots,
-        "bind_parameters assumes a 1:1 LLVM-param ↔ HirParameter mapping (plus the \
-         optional trailing closure env slot); a self-stripped signature (native \
-         handle-class ctor) must be skipped upstream by should_skip_body_emission \
-         before reaching body emission"
+        abi_params.len() + env_slots,
+        "the LLVM signature carries exactly the ABI parameter slice plus the optional \
+         trailing closure env slot; a divergence here means the declaration and the body \
+         disagree about the receiver's ABI contract"
     );
-    for (i, p) in f.params.iter().enumerate() {
+    for (i, p) in abi_params.iter().enumerate() {
         let incoming = llvm_fn
             .get_nth_param(i as u32)
             .ok_or_else(|| internal_err(crate::error::msg::param_index_missing(i)))?;

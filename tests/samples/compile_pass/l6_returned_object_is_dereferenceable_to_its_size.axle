@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 0
+// A factory returning an owned class hands the caller a pointer whose
+// whole object is readable, so the result slot carries
+// `dereferenceable(size_of(Point))` — the return-position mirror of the
+// same projection the parameter slots already make. What it buys is at
+// the caller: LLVM may speculate a field read through the returned
+// pointer, hoisting it out of the branch that guards it.
+//
+// The branch is what makes the promise load-bearing. Both `p.x` and
+// `p.y` are read under opposite arms, so a speculating pass may execute
+// both on every iteration. If the promised byte count were larger than
+// the object, the speculated read lands past the allocation and the
+// process dies on the fault rather than returning a wrong answer — the
+// reason the count comes from the layout oracle and is never estimated.
+//
+// The loop runs the whole thing ten times so a fault has ten chances to
+// fire, and each iteration frees its object at scope exit, so a
+// speculated read is genuinely reading storage the allocator has
+// recycled if the size is wrong.
+//
+// exit codes:
+//  1 — the alternating field sum changed (a speculated read returned
+//      the wrong field, or the object did not survive the call)
+//  2 — the last object's own fields disagree with what it was built from
+
+class Point {
+    x : i32;
+    y : i32;
+
+    constructor(x : i32, y : i32) {
+        self.x = x;
+        self.y = y;
+    }
+}
+
+fn make(seed : i32) : Point {
+    return new Point(seed, seed + 1);
+}
+
+fn main() : i32 {
+    let sum : i32 = 0;
+    let i : i32 = 0;
+    while (i < 10) {
+        let p = make(i);
+        if (i % 2 == 0) {
+            sum = sum + p.x;
+        } else {
+            sum = sum + p.y;
+        }
+        i = i + 1;
+    }
+    // even i (0,2,4,6,8) contribute i   → 20
+    // odd  i (1,3,5,7,9) contribute i+1 → 30
+    if (sum != 50) { return 1; }
+
+    let last = make(41);
+    if (last.x != 41 || last.y != 42) { return 2; }
+
+    return 0;
+}

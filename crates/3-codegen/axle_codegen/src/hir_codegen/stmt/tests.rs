@@ -160,6 +160,7 @@ fn sparse_local_ids_resolve_to_correct_binding() {
         Span::dummy(),
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            div: Default::default(),
             signedness: axle_hir::ScalarSignedness::default(),
             op: axle_hir::ArithOp::Add,
             lhs: Box::new(HirExpr::new(

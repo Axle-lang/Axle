@@ -33,11 +33,13 @@
 
 mod substitute;
 
+use axle_common::limits;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmtKind,
     NodeIdAllocator,
 };
+use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
 use substitute::substitute_params;
 
@@ -51,11 +53,29 @@ use substitute::substitute_params;
 /// `f`'s body and `validate_references` (debug) / `SpanIndex` (LSP)
 /// would observe inconsistent or colliding entries.
 pub(super) fn run(program: &mut HirProgram) {
-    // Each candidate carries its arity alongside the body: `try_inline_call`
-    // must refuse a call that supplies fewer arguments than the callee
-    // references, or substitution would leave a `Param(idx)` orphan in the
-    // caller (see [`TrivialBody`]).
-    let candidates: Vec<(FunctionId, TrivialBody)> = program
+    let trivial_bodies = trivial_body_table(program);
+    if trivial_bodies.is_empty() {
+        return;
+    }
+    // Snapshot the program's id counter into a local, walk, then
+    // write back. The walk borrows `&mut program.functions` which
+    // would prevent simultaneous `&mut program.next_node_id`.
+    let mut ids = program.take_node_id_allocator();
+    inline_to_fixpoint(
+        program,
+        &trivial_bodies,
+        &mut ids,
+        limits::HIR_REWRITE_FIXPOINT_ROUNDS,
+    );
+    program.restore_node_id_allocator(ids);
+}
+
+/// The inlinable callees, keyed by id. Each entry carries its arity alongside
+/// the body: `try_inline_call` must refuse a call that supplies fewer
+/// arguments than the callee references, or substitution would leave a
+/// `Param(idx)` orphan in the caller (see [`TrivialBody`]).
+fn trivial_body_table(program: &HirProgram) -> std::collections::HashMap<FunctionId, TrivialBody> {
+    program
         .functions
         .iter()
         .filter_map(|f| {
@@ -69,27 +89,37 @@ pub(super) fn run(program: &mut HirProgram) {
                 )
             })
         })
-        .collect();
-    if candidates.is_empty() {
-        return;
-    }
-    let trivial_bodies: std::collections::HashMap<FunctionId, TrivialBody> =
-        candidates.into_iter().collect();
-    // Snapshot the program's id counter into a local, walk, then
-    // write back. The walk borrows `&mut program.functions` which
-    // would prevent simultaneous `&mut program.next_node_id`.
-    let mut ids = program.take_node_id_allocator();
-    // A trivial body is call-free by construction (`is_pure_arith_leaf`
-    // rejects `HirExprKind::Call`), so a single bottom-up walk already
-    // converges: no substituted subtree can introduce a fresh trivial
-    // call site for a later pass to discover. The bounded loop is a
-    // defensive belt — the second iteration substitutes nothing
-    // (`substituted == false`) and breaks immediately.
-    const MAX_ITERATIONS: u32 = 3;
-    for _ in 0..MAX_ITERATIONS {
+        .collect()
+}
+
+/// Substitute trivial call sites over the whole program until a round
+/// substitutes nothing, or `max_rounds` elapse; returns whether the fixpoint
+/// was reached.
+///
+/// A trivial body is call-free by construction (`is_pure_arith_leaf` rejects
+/// `HirExprKind::Call`), so a single bottom-up walk already converges: no
+/// substituted subtree can introduce a fresh trivial call site. The budget is
+/// the defensive belt — the second round substitutes nothing and stops.
+///
+/// **A capped run is kept, not discarded.** Each substitution is a
+/// semantics-preserving rewrite on its own, so exhausting the budget only
+/// leaves a trivial call un-open-coded: it costs the later passes a folded
+/// shape, and can never produce a wrong program. The state a *proof* fixpoint
+/// leaves behind on the same event is not sound to read at all (see
+/// [`limits::HIR_REWRITE_FIXPOINT_ROUNDS`]).
+fn inline_to_fixpoint(
+    program: &mut HirProgram,
+    bodies: &std::collections::HashMap<FunctionId, TrivialBody>,
+    ids: &mut NodeIdAllocator,
+    max_rounds: u32,
+) -> bool {
+    // The state is the number of rounds that substituted something: a round
+    // leaving it unchanged is a round that substituted nothing, which is
+    // exactly the fixpoint condition.
+    iterate_to_fixpoint(0u32, max_rounds, |rounds| {
         let mut inliner = TrivialInliner {
-            bodies: &trivial_bodies,
-            ids: &mut ids,
+            bodies,
+            ids: &mut *ids,
             substituted: false,
         };
         for f in &mut program.functions {
@@ -98,11 +128,9 @@ pub(super) fn run(program: &mut HirProgram) {
         for l in &mut program.lambdas {
             inliner.visit_block(&mut l.body);
         }
-        if !inliner.substituted {
-            break;
-        }
-    }
-    program.restore_node_id_allocator(ids);
+        rounds + u32::from(inliner.substituted)
+    })
+    .converged
 }
 
 /// Return the lone `return <leaf>` payload when the function body
@@ -260,6 +288,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 signedness: axle_hir::ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(lhs),
@@ -317,6 +346,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 signedness: axle_hir::ScalarSignedness::default(),
                 op: ArithOp::Mul,
                 lhs: Box::new(param(0)),
@@ -573,5 +603,71 @@ mod tests {
             "the spawn's immediate inner Call must NOT be inlined, got {:?}",
             inner.kind
         );
+    }
+
+    /// `fn lcg(state) { return state + 7 } fn main() { return lcg(3) }` — one
+    /// substitutable call site, so the first round substitutes and the second
+    /// finds nothing left.
+    fn lcg_caller_program() -> HirProgram {
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: vec![lit(3)],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        );
+        let main_fn = HirFunction {
+            kind: HirFunctionKind::Free,
+            id: FunctionId::new(1),
+            name: "main".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(call)), Span::dummy())],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        let mut program = HirProgram::new();
+        program.functions.push(lcg_like(FunctionId::new(0)));
+        program.functions.push(main_fn);
+        program
+    }
+
+    /// Run the substitution fixpoint under `max_rounds` and report whether it
+    /// settled, alongside whether the call site was open-coded.
+    fn fixpoint_under(max_rounds: u32) -> (bool, bool) {
+        let mut program = lcg_caller_program();
+        let bodies = trivial_body_table(&program);
+        let mut ids = program.take_node_id_allocator();
+        let converged = inline_to_fixpoint(&mut program, &bodies, &mut ids, max_rounds);
+        program.restore_node_id_allocator(ids);
+        let HirStmtKind::Return(Some(ret)) = &program.functions[1].body.stmts[0].kind else {
+            panic!("main body should be a single `return <expr>`");
+        };
+        (converged, matches!(ret.kind, HirExprKind::ArithBinary(_)))
+    }
+
+    #[test]
+    fn test_inline_to_fixpoint_converges_when_a_round_substitutes_nothing() {
+        let (converged, inlined) = fixpoint_under(limits::HIR_REWRITE_FIXPOINT_ROUNDS);
+        assert!(converged, "the second round substitutes nothing");
+        assert!(inlined, "the call site was open-coded");
+    }
+
+    #[test]
+    fn test_inline_to_fixpoint_reports_the_cap_and_keeps_the_substitutions_it_made() {
+        // A one-round budget cannot see the confirming round, so the fixpoint
+        // is reported unreached. What it already substituted stays: each
+        // substitution is sound on its own, so the truncation costs a folded
+        // shape and never a wrong program — the opposite of a proof fixpoint,
+        // whose capped state is refused outright.
+        let (converged, inlined) = fixpoint_under(1);
+        assert!(!converged, "one round cannot confirm stability");
+        assert!(inlined, "a capped rewrite fixpoint keeps what it rewrote");
     }
 }

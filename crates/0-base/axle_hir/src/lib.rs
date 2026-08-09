@@ -30,8 +30,14 @@
 //!   `HirField`, `HirTypeDef`, `HirTraitMethod`,
 //!   `HirEnumVariant`.
 //! - [`analysis`] — result shapes for the sema analyses
-//!   (`PurityInfo`, `TerminationInfo`, `LoopShapeInfo`, `MemoryEffect`)
+//!   (`PurityInfo`, `TerminationInfo`, `MemoryEffect`)
 //!   that `HirProgram` carries on typed fields.
+//! - [`facts`] — the total enums a node carries for a decision sema makes and
+//!   codegen transcribes (`DivGuard`, `CallFaultDisposition`, `ClassOrigin`,
+//!   `ArrayFreePlan`, …), each with a documented conservative `Default`.
+//! - [`stamp`] — `Stamped<T>`: a fact plus the pass and rule that proved it,
+//!   and `invalidate` / `Invalidates`, the declarative reset a transformation
+//!   calls to drop the facts whose proof it destroyed.
 //! - [`naming`] — HIR-internal name conventions (ctor/dtor keys,
 //!   async-frame and temp labels) shared across the sema/codegen
 //!   boundary.
@@ -55,12 +61,14 @@
 pub mod analysis;
 pub mod build;
 pub mod expr;
+pub mod facts;
 pub mod ids;
 pub mod naming;
 pub mod ops;
 pub mod pattern;
 pub mod program;
 pub mod query;
+pub mod stamp;
 pub mod stdlib_metadata;
 pub mod stmt;
 pub mod tables;
@@ -73,10 +81,13 @@ pub use query::{array_fill, control_flow, span_index};
 pub use tables::{builtin_properties, builtins, primitive_methods};
 
 // === Re-exports: new HIR ===
-pub use build::{refresh_stmt_ids, refresh_subtree_ids, HirTypeIdRewrite, NodeBuilder};
+pub use build::{
+    refresh_stmt_ids, refresh_stmt_ids_mapped, refresh_subtree_ids, refresh_subtree_ids_mapped,
+    HirTypeIdRewrite, NodeBuilder, NodeIdRemap,
+};
 pub use expr::{
     AwaitRuntime, BoundsCheckPolicy, CallEffect, Capture, CaptureMode, CaptureSource,
-    ClosureEnvLayout, CompoundOp, ControlFlowRef, EnvTier, ExprFamily, ExprWrite, HirAllocation,
+    ClosureEnvLayout, CompoundOp, ControlFlowRef, EnvTier, ExprWrite, HirAllocation,
     HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait,
     HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure,
     HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirExprKind,
@@ -85,7 +96,12 @@ pub use expr::{
     HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary, HirReallocSource,
     HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, IndexSignedness, LiteralRef, LoadAbiAttrs,
     MutationRef, OperatorRef, OwnedEnvField, PlaceRef, RangeSignedness, RefcountAtomicity,
-    ScalarSignedness, TailPosition, VectorElem, VectorOp, VectorShape,
+    ScalarSignedness, TailPosition, UnwindCleanups, UnwindEdge, VectorElem, VectorOp, VectorShape,
+};
+pub use facts::{
+    ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan, AsyncResultDrop, CallFaultDisposition,
+    ClassOrigin, CtorDisposition, DivFacts, DivGuard, DtorOrigin, PointerNullability, ProvenRange,
+    RangeEnd, RttiLayout, SelfAbiKind, VectorDispatch, ZeroInitPolicy,
 };
 pub use ids::{
     ArenaId, BuiltinId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId,
@@ -94,18 +110,20 @@ pub use ids::{
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    ContainerMove, FpMode, HirAccessor, HirAllocStrategy, HirClassInvariant, HirConstValue,
-    HirEnumVariant, HirField, HirFieldTerm, HirFunction, HirFunctionKind, HirGlobal, HirLambda,
-    HirLocal, HirParameter, HirProgram, HirTraitMethod, HirTypeDef, ImplSelfMethod, InlineHint,
-    IntrinsicLowering, MallocRuntimeCheck, NodeIdAllocator, ParamAbiAttrs, ParamRcConvention,
-    SlotClass, TraitBoxRow, TraitDefaultImpl, WhenMethod,
+    duplicate_node_ids, ClassFacts, ContainerMove, FpMode, HirAccessor, HirAllocStrategy,
+    HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm, HirFunction,
+    HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirParameter, HirProgram, HirTraitMethod,
+    HirTypeDef, ImplSelfMethod, InlineHint, IntrinsicLowering, MallocRuntimeCheck, NodeIdAllocator,
+    ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::block_contains_arena_alloc;
+pub use query::trip_count::const_trip_count;
 pub use query::{
     collect_binding_writes, collect_local_reads, collect_local_writes, record_binding_write,
     value_escapes_block,
 };
+pub use stamp::{invalidate, Invalidates, PassId, Reason, Stamped};
 pub use stdlib_metadata::Visibility;
 pub use stmt::{
     ArrayBulkMode, ArrayElementCleanup, ColdArm, FillByte, HirArrayCopyStmt, HirArrayFillStmt,
@@ -115,7 +133,7 @@ pub use stmt::{
     HirTripCount, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl, HirWhileStmt,
     LoopUnrollDirective, NestedItemRef, StringElemOwnership,
 };
-pub use ty::{ArraySize, FunctionSig, HirType};
+pub use ty::{AliasClass, ArraySize, EnumPayloadDrop, FunctionSig, HirType};
 
 pub use axle_common::VectorizeHint;
 // Re-exported so `axle_codegen` (which reads `HirProgram::nonneg_values`)

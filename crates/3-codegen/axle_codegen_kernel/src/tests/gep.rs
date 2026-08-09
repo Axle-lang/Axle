@@ -112,7 +112,10 @@ fn test_gep_in_bounds_on_a_terminated_block_is_a_shape_error() {
     let r = unsafe { fb.gep_in_bounds(i64t, base, &[i64t.const_zero()], "g") };
     assert!(matches!(
         r,
-        Err(IrError::Shape("gep on an already-terminated block"))
+        Err(IrError::Shape {
+            invariant: "gep on an already-terminated block",
+            ..
+        })
     ));
 }
 
@@ -131,7 +134,10 @@ fn test_gep_on_a_terminated_block_is_a_shape_error() {
     let r = unsafe { fb.gep(i64t, base, &[i64t.const_zero()], "g") };
     assert!(matches!(
         r,
-        Err(IrError::Shape("gep on an already-terminated block"))
+        Err(IrError::Shape {
+            invariant: "gep on an already-terminated block",
+            ..
+        })
     ));
 }
 
@@ -151,7 +157,10 @@ fn test_byte_gep_on_a_terminated_block_is_a_shape_error() {
     let r = unsafe { fb.byte_gep(base, i64t.const_zero(), "hdr") };
     assert!(matches!(
         r,
-        Err(IrError::Shape("gep on an already-terminated block"))
+        Err(IrError::Shape {
+            invariant: "gep on an already-terminated block",
+            ..
+        })
     ));
 }
 

@@ -47,6 +47,7 @@ mod owned_stack;
 mod owned_util;
 pub(crate) mod positions;
 mod promoter;
+mod seal;
 #[cfg(test)]
 mod tests;
 

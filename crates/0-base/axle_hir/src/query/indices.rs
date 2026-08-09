@@ -159,6 +159,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: axle_diagnostics::Span::dummy(),
+            facts: Default::default(),
         });
         let child_id = p.push_type(HirTypeDef::Class {
             name: "Cat".into(),
@@ -170,6 +171,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: axle_diagnostics::Span::dummy(),
+            facts: Default::default(),
         });
 
         // Ctor for Cat only (Animal has none).

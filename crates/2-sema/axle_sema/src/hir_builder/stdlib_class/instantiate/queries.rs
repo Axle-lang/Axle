@@ -1,10 +1,25 @@
 //! Post-instantiation type queries: a generic instance's substituted
-//! method signature, and the canonical pointer wrapping of a resolved
-//! class id. Both read the already-built naming / type tables; neither
-//! mutates instantiation state.
+//! method signature, the provenance it inherits from its template, and the
+//! canonical pointer wrapping of a resolved class id. All read the
+//! already-built naming / type tables; none mutate instantiation state.
 
 use crate::hir_builder::ctx::LowerCtx;
-use axle_hir::{HirType, HirTypeDef, TypeId};
+use axle_hir::{ClassOrigin, HirType, HirTypeDef, TypeId};
+
+/// The provenance an instantiation of `template` inherits.
+///
+/// One stdlib build froze both layouts and one ABI carries both their
+/// instances, so the instance answers exactly as its template does. Left at the
+/// `User` default it would claim a layout this build may re-arrange, against
+/// the field offsets baked into the embedded stdlib bitcode.
+pub(super) fn template_origin(ctx: &LowerCtx, template: TypeId) -> ClassOrigin {
+    ctx.program
+        .types
+        .get(template.0 as usize)
+        .and_then(|(_, def)| def.class_facts())
+        .map(|f| f.origin.clone())
+        .unwrap_or_default()
+}
 
 /// Look up a method's substituted signature given the receiver's
 /// instantiation TypeId. Used by call-site typecheck.

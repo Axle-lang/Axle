@@ -114,9 +114,9 @@ use axle_diagnostics::Span;
 use axle_hir::visitor::{HirStmtRewrite, HirVisit};
 use axle_hir::NodeBuilder;
 use axle_hir::{
-    ArraySize, FunctionId, HirBlock, HirExpr, HirFunction, HirFunctionKind, HirNodeId, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, MethodId, NodeIdAllocator, TypeId,
-    TypeIndices,
+    ArraySize, FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId,
+    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, MethodId, NodeIdAllocator,
+    TypeId, TypeIndices,
 };
 
 /// The environment-teardown layout a caller's `DropClosureEnv` needs: the
@@ -209,7 +209,7 @@ impl axle_hir::visitor::HirVisit for ClosureReturnWalk {
 
 impl ClosureReturnWalk {
     fn note(&mut self, e: &HirExpr) {
-        if let axle_hir::HirExprKind::Closure(c) = &e.kind {
+        if let HirExprKind::Closure(c) = &e.kind {
             if matches!(c.env_tier, axle_hir::EnvTier::Heap) {
                 self.returned.push(closure_env_drop(c));
             }
@@ -306,7 +306,19 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // function (positional with `compute`'s output) before the rewrite loop
     // skips destructors / carried bodies.
     for (f, &fresh) in program.functions.iter_mut().zip(returns_owned_fresh.iter()) {
-        f.returns_fresh_alloc = fresh;
+        // A proven `true` carries the rule it was proved under — every return
+        // path yields an allocation made on that path — so a transformation
+        // that re-routes the returns drops the claim instead of inheriting it.
+        // A `false` is the conservative default, which no rule established.
+        f.returns_fresh_alloc = if fresh {
+            axle_hir::Stamped::new(
+                true,
+                axle_hir::PassId::DropInsertion,
+                axle_hir::Reason::EveryReturnPathFreshAlloc,
+            )
+        } else {
+            axle_hir::Stamped::conservative(false)
+        };
     }
     // Enums with a resource-owning payload field (`string` or an owning
     // object `HeapOwned<User>`): a local of one needs a tag-keyed
@@ -360,7 +372,41 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         rewrite_function(f, &mut ids, errors, tables, &mut unwind_stamps);
     }
     program.restore_node_id_allocator(ids);
+    // The same snapshots on the nodes they were keyed by.
+    stamp_node_unwind_cleanups(program, &unwind_stamps);
     program.call_site_unwind_cleanups = unwind_stamps;
+}
+
+/// Copy each unwind-cleanup snapshot onto the raising node it was keyed by.
+///
+/// The table is keyed by every throwing *site* — a call, a constructor
+/// allocation, an `Await` / `AwaitTimeout` ([`walker_ops::collect_throwing_site_ids`])
+/// — and each of those node shapes carries the list itself
+/// ([`crate::hir_shared::unwind_sites`]), so a reader consulting the node alone
+/// sees exactly what the table holds for it. A node the walk never reaches keeps
+/// the unstamped state, which replays nothing: a leak on the throwing path, never
+/// a second release of a binding the normal path already dropped.
+fn stamp_node_unwind_cleanups(program: &mut HirProgram, stamps: &HashMap<HirNodeId, Vec<HirStmt>>) {
+    if stamps.is_empty() {
+        return;
+    }
+    let mut w = UnwindStamper { stamps };
+    for f in &mut program.functions {
+        axle_hir::visitor::walk_hir_block_mut(&mut w, &mut f.body);
+    }
+}
+
+struct UnwindStamper<'a> {
+    stamps: &'a HashMap<HirNodeId, Vec<HirStmt>>,
+}
+
+impl axle_hir::visitor::HirVisitMut for UnwindStamper<'_> {
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        if let Some(stmts) = self.stamps.get(&expr.id) {
+            crate::hir_shared::unwind_sites::set_node_unwind_cleanups(expr, stmts);
+        }
+        axle_hir::visitor::walk_hir_expr_mut(self, expr);
+    }
 }
 
 /// The read-only, program-level lookup tables every per-function rewrite
@@ -431,6 +477,13 @@ fn rewrite_function(
         .iter()
         .filter_map(|(fid, local)| (*fid == f.id).then_some(*local))
         .collect();
+    // The move set is computed first because both reclaim gates read it: a
+    // local already given away (an `own` argument, a store into an
+    // outliving place, a `spawn` operand) must not have its superseded
+    // value reclaimed — the new holder is still reading it.
+    let moved_out = collect_moved_out(&f.body, tables.facts);
+    let reclaim_locals = local_reclaim::eligible_reassigned_locals(f, tables.facts, &moved_out);
+    let reclaim_flow_sites = local_reclaim::flow_extra_sites(f, tables.facts, &moved_out);
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
@@ -453,7 +506,7 @@ fn rewrite_function(
         // body already uses.
         minter: LocalMinter::for_function(f),
         transition_consumed: collect_transition_consumed(&f.body),
-        moved_out: collect_moved_out(&f.body, tables.facts),
+        moved_out,
         // A handle the user `close()`s by hand has already surrendered its
         // registry slot; fold those locals into `explicit_freed` so the
         // handle-declaration gate skips its redundant scope-exit auto-close
@@ -473,8 +526,8 @@ fn rewrite_function(
         returns_owned_fresh: tables.returns_owned_fresh,
         returns_owned_closure: tables.returns_owned_closure,
         unwind_stamps,
-        reclaim_locals: local_reclaim::eligible_reassigned_locals(f, tables.facts),
-        reclaim_flow_sites: local_reclaim::flow_extra_sites(f, tables.facts),
+        reclaim_locals,
+        reclaim_flow_sites,
         is_async: f.is_async,
     };
     walker.rewrite_block(&mut f.body);
@@ -833,9 +886,11 @@ mod tests {
             sp(),
             shared_ty(),
             HirExprKind::SharedAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         let decl = HirStmt::new(
@@ -934,9 +989,11 @@ mod tests {
             sp(),
             shared_ty(),
             HirExprKind::SharedAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         let inner_decl = HirStmt::new(
@@ -1100,6 +1157,50 @@ mod tests {
             count_free_arrays(&prog.functions[0].body),
             1,
             "a declaration-aliased T[] buffer must be freed exactly once"
+        );
+    }
+
+    /// The same aliasing declaration written `let b = *&a`. The two extra
+    /// wrappers name the identical place, and before the shared
+    /// [`crate::hir_passes::alias::peel_transparent`] they fell into
+    /// `peel_to_local`'s `_` arm: `b` read as a fresh owner and the one
+    /// buffer got a second `FreeArray` — a double free.
+    #[test]
+    fn test_free_array_declaration_alias_through_deref_of_addr_of_freed_once() {
+        let a_decl = dyn_array_decl(0, dyn_array_local_expr(9));
+        let addr_of = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            dyn_array_ty(),
+            HirExprKind::AddrOf(Box::new(dyn_array_local_expr(0))),
+        );
+        let deref = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            dyn_array_ty(),
+            HirExprKind::Deref(Box::new(addr_of)),
+        );
+        let b_decl = dyn_array_decl(1, deref);
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![a_decl, b_decl], sp()),
+            locals: vec![
+                dyn_array_hir_local(0),
+                dyn_array_hir_local(1),
+                dyn_array_hir_local(9),
+            ],
+            span: sp(),
+            ..Default::default()
+        });
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_free_arrays(&prog.functions[0].body),
+            1,
+            "`let b = *&a` names one buffer and must free it exactly once"
         );
     }
 
@@ -1495,9 +1596,11 @@ mod tests {
             sp(),
             box_owned_ty(),
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         let f = HirFunction {
@@ -1516,8 +1619,20 @@ mod tests {
         run(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert!(
-            prog.functions[0].returns_fresh_alloc,
+            *prog.functions[0].returns_fresh_alloc,
             "a factory returning `new T()` must be stamped returns_fresh_alloc"
+        );
+        // The provenance is what decides the invalidation group: a claim
+        // resting on where the returns sit must fall back to `false` when a
+        // transformation re-routes them, and only a named rule does that.
+        assert_eq!(
+            prog.functions[0].returns_fresh_alloc,
+            axle_hir::Stamped::new(
+                true,
+                axle_hir::PassId::DropInsertion,
+                axle_hir::Reason::EveryReturnPathFreshAlloc
+            ),
+            "a proven freshness must name the rule it was proved under"
         );
     }
 
@@ -1549,9 +1664,138 @@ mod tests {
         run(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         assert!(
-            !prog.functions[0].returns_fresh_alloc,
+            !*prog.functions[0].returns_fresh_alloc,
             "a move-through return must not be stamped returns_fresh_alloc"
         );
+        assert_eq!(
+            prog.functions[0].returns_fresh_alloc,
+            axle_hir::Stamped::conservative(false),
+            "an unproven freshness reads as the default, under no rule"
+        );
+    }
+
+    /// A program holding one call (node 10) and one allocation (node 20), each
+    /// a throwing site the table can key.
+    fn program_with_two_throwing_sites() -> HirProgram {
+        let call = HirExpr::new(
+            HirNodeId::new(10),
+            sp(),
+            HirType::I32,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: axle_hir::HirCallTarget::Function(FunctionId::new(0)),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let alloc = HirExpr::new(
+            HirNodeId::new(20),
+            sp(),
+            box_owned_ty(),
+            HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
+                ty: TypeId::new(1),
+                args: vec![],
+                strategy: HirAllocStrategy::default(),
+                unwind: Default::default(),
+            }),
+        );
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            body: HirBlock::new(
+                vec![
+                    HirStmt::new(HirStmtKind::Expression(call), sp()),
+                    HirStmt::new(HirStmtKind::Expression(alloc), sp()),
+                ],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+        prog
+    }
+
+    /// A one-statement cleanup list, standing in for a scope-exit release.
+    fn one_cleanup() -> Vec<HirStmt> {
+        vec![HirStmt::new(HirStmtKind::Break, sp())]
+    }
+
+    /// A `Call` node must come out carrying the same list the table holds for
+    /// it — that equality is what lets a reader consult the node alone. An
+    /// unwind edge replaying a different list leaks the frame's owned locals.
+    #[test]
+    fn test_stamp_node_unwind_cleanups_copies_the_table_entry_onto_a_call() {
+        let mut prog = program_with_two_throwing_sites();
+        let mut stamps: HashMap<HirNodeId, Vec<HirStmt>> = HashMap::new();
+        stamps.insert(HirNodeId::new(10), one_cleanup());
+        stamp_node_unwind_cleanups(&mut prog, &stamps);
+        let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
+            unreachable!("the fixture's first statement is the call");
+        };
+        let HirExprKind::Call(c) = &e.kind else {
+            unreachable!("the fixture's first expression is a call");
+        };
+        assert_eq!(c.effect.unwind_cleanups().len(), 1);
+    }
+
+    /// A call the table names nothing for keeps an empty list and allocates no
+    /// site summary — the shape a frame with no live owned local produces.
+    #[test]
+    fn test_stamp_node_unwind_cleanups_leaves_an_unnamed_call_empty() {
+        let mut prog = program_with_two_throwing_sites();
+        stamp_node_unwind_cleanups(&mut prog, &HashMap::new());
+        let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
+            unreachable!("the fixture's first statement is the call");
+        };
+        let HirExprKind::Call(c) = &e.kind else {
+            unreachable!("the fixture's first expression is a call");
+        };
+        assert!(c.effect.unwind_cleanups().is_empty());
+        assert!(
+            c.effect.site.is_none(),
+            "an unstamped call allocates nothing"
+        );
+    }
+
+    /// A constructor allocation is a throwing site the table keys, and it
+    /// carries the same list on the node. The equality with the table entry is
+    /// the guard that makes dropping the table safe: a node carrying a shorter
+    /// list would replay fewer cleanups on the post-ctor unwind edge and leak
+    /// the frame's owned locals.
+    #[test]
+    fn test_stamp_node_unwind_cleanups_reaches_an_allocation_site() {
+        let mut prog = program_with_two_throwing_sites();
+        let mut stamps: HashMap<HirNodeId, Vec<HirStmt>> = HashMap::new();
+        stamps.insert(HirNodeId::new(20), one_cleanup());
+        stamp_node_unwind_cleanups(&mut prog, &stamps);
+        let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[1].kind else {
+            unreachable!("the fixture's second statement is the allocation");
+        };
+        let HirExprKind::HeapAlloc(a) = &e.kind else {
+            unreachable!("the fixture's second expression is a heap allocation");
+        };
+        assert_eq!(
+            a.unwind.cleanups().len(),
+            stamps[&HirNodeId::new(20)].len(),
+            "the allocation node must carry exactly the table's list"
+        );
+    }
+
+    /// An allocation the table names nothing for stays unstamped, so its unwind
+    /// edge replays nothing — the conservative direction (a leak on the
+    /// throwing path, never a second release).
+    #[test]
+    fn test_stamp_node_unwind_cleanups_leaves_an_unnamed_allocation_unstamped() {
+        let mut prog = program_with_two_throwing_sites();
+        stamp_node_unwind_cleanups(&mut prog, &HashMap::new());
+        let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[1].kind else {
+            unreachable!("the fixture's second statement is the allocation");
+        };
+        let HirExprKind::HeapAlloc(a) = &e.kind else {
+            unreachable!("the fixture's second expression is a heap allocation");
+        };
+        assert!(a.unwind.is_empty());
     }
 
     /// A bare `new T()` local inside an `async fn` never got scope-exit
@@ -1571,9 +1815,11 @@ mod tests {
             sp(),
             box_owned_ty(),
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         let decl = HirStmt::new(
@@ -1632,9 +1878,11 @@ mod tests {
             sp(),
             box_owned_ty(),
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         let decl = HirStmt::new(

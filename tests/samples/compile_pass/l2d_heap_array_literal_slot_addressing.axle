@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// A `T[]` array literal is materialised on the heap: the buffer is malloc'd
+// with its `[capacity|length]` header, the user pointer is the byte-granular
+// step past that header, and each element is stored through a one-index
+// element GEP off the user pointer. Three separate address computations that
+// must agree on one coordinate system.
+//
+// Reading the *last* slot is what makes a disagreement visible. A user
+// pointer off by the header size stores element 0 into the capacity word:
+// `.length` then reads back garbage, and the tail slot lands past the
+// allocation. A wrong element stride writes overlapping slots: the tail
+// holds a neighbour's value while the head survives, so only reading both
+// ends catches it. Distinct element values are what make an aliased slot
+// distinguishable from a correct one.
+//
+// The literal is bound in an inner scope so its scope-exit free runs — the
+// free recovers the allocation base from the same user pointer the stores
+// used, so a header-offset disagreement is a wrong `free()` argument, not
+// merely a wrong read.
+//
+// exit codes:
+//  1 — the length header did not round-trip through the user pointer
+//  2 — head slot lost its value (stores aliased or landed in the header)
+//  3 — tail slot lost its value (element stride wrong)
+//  4 — a middle slot aliased a neighbour
+//  5 — the whole buffer did not survive the round trip
+
+fn main() : i32 {
+    {
+        let xs : i32[] = [11, 22, 33, 44, 55];
+        if (xs.length as i32 != 5) { return 1; }
+        if (xs[0] != 11) { return 2; }
+        if (xs[4] != 55) { return 3; }
+        if (xs[2] != 33) { return 4; }
+        if (xs[0] + xs[1] + xs[2] + xs[3] + xs[4] != 165) { return 5; }
+    }
+    return 0;
+}

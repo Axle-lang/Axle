@@ -25,22 +25,24 @@
 //! `recv.set(i, v)` whose out-of-range `throw` the same proof discharges to a raw
 //! unchecked store `recv.<D>[i] = v`.
 //!
-//! The walk (`Lower`) lives here; the fault-guard *recognition* (`recognise`), the
+//! The guard algebra and the retarget (`Lower`) live here; the statement routing
+//! (`route`), the fault-guard *recognition* (`recognise`), the
 //! guard-*invalidation* set (`kill`), the stateless graft helpers (`splice`), and
 //! the write channel (`write`) are the focused submodules.
 
 mod guard;
 mod kill;
 mod recognise;
+mod route;
 mod splice;
 mod write;
 
 use std::collections::HashMap;
 
-use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    refresh_subtree_ids, FunctionId, HirBlock, HirElse, HirExpr, HirExprKind, HirProgram, HirStmt,
-    HirStmtKind, LocalId, NodeIdAllocator, TypeId,
+    refresh_subtree_ids, FunctionId, HirBlock, HirExpr, HirExprKind, HirProgram, LocalId,
+    NodeIdAllocator, TypeId,
 };
 use axle_sema_kernel::relational::Dbc;
 
@@ -223,112 +225,6 @@ impl Lower<'_> {
         }
         if let Some(r) = &mut b.result {
             self.expr(r, &cur);
-        }
-    }
-
-    /// Route each statement. The block-bearing kinds recurse structurally so the
-    /// kill-tracking and the dominating-guard extension hold inside them; every
-    /// leaf kind delegates expression descent to [`ExprWalk`], under the guards
-    /// minus any binding this same statement reassigns (a statement that both
-    /// reads and writes a binding must not trust a guard on it).
-    ///
-    /// An `if let` chain, not a `match &s.kind`: the routing names four loop
-    /// kinds, and a `match` covering them is a full-statement-walk shape the
-    /// exhaustiveness watchdogs forbid outside `HirVisit*`. The chain keeps
-    /// descent explicit where guard sets differ per sub-block (then vs else, body
-    /// under the header guard) — which a uniform `walk_hir_stmt_mut` cannot express.
-    fn stmt(&mut self, s: &mut HirStmt, guards: &[LenGuard]) {
-        if let HirStmtKind::If(iff) = &mut s.kind {
-            self.expr(&mut iff.condition, guards);
-            let then_guards = self.extend(guards, &iff.condition);
-            self.block(&mut iff.then_block, &then_guards);
-            match &mut iff.else_arm {
-                Some(HirElse::Block(b)) => self.block(b, guards),
-                Some(HirElse::ElseIf(inner)) => self.stmt(inner, guards),
-                None => {}
-            }
-        } else if let HirStmtKind::While(w) = &mut s.kind {
-            self.expr(&mut w.condition, guards);
-            // The header condition is re-checked before every iteration, so it
-            // dominates the body: extend the guard set with it.
-            let body_guards = self.extend(guards, &w.condition);
-            self.block(&mut w.body, &body_guards);
-        } else if let HirStmtKind::ForLoop(fl) = &mut s.kind {
-            if let Some(init) = &mut fl.init {
-                self.stmt(init, guards);
-            }
-            if let Some(cond) = &mut fl.condition {
-                self.expr(cond, guards);
-            }
-            if let Some(upd) = &mut fl.update {
-                self.expr(upd, guards);
-            }
-            let body_guards = match &fl.condition {
-                Some(cond) => self.extend(guards, cond),
-                None => guards.to_vec(),
-            };
-            self.block(&mut fl.body, &body_guards);
-        } else if let HirStmtKind::DoWhile(dw) = &mut s.kind {
-            // The condition is checked *after* the body — the first iteration is
-            // unguarded, so it never extends the guard set.
-            self.expr(&mut dw.condition, guards);
-            self.block(&mut dw.body, guards);
-        } else if let HirStmtKind::ForOf(fo) = &mut s.kind {
-            self.expr(&mut fo.iterable, guards);
-            self.block(&mut fo.body, guards);
-        } else if let HirStmtKind::TryCatch(tc) = &mut s.kind {
-            self.block(&mut tc.try_block, guards);
-            for c in &mut tc.catches {
-                self.block(&mut c.body, guards);
-            }
-            if let Some(fin) = &mut tc.finally_block {
-                self.block(fin, guards);
-            }
-        } else if let HirStmtKind::TryResources(tr) = &mut s.kind {
-            self.block(&mut tr.body, guards);
-        } else if let HirStmtKind::Synchronized(sy) = &mut s.kind {
-            if let Some(lock) = &mut sy.lock {
-                self.expr(lock, guards);
-            }
-            self.block(&mut sy.body, guards);
-        } else if let HirStmtKind::Block(b) = &mut s.kind {
-            self.block(b, guards);
-        } else if let HirStmtKind::Defer(inner) = &mut s.kind {
-            // A `defer`red statement runs at scope exit, reordered past everything
-            // after it — no dominating guard can be trusted inside it.
-            self.stmt(inner, &[]);
-        } else {
-            // Statement-context set retarget: a `recv.set(i, v);` whose result is
-            // discarded and whose fault this proof discharges becomes a raw
-            // unchecked store. Tried under the *incoming* guards — the set is a
-            // (non-pure) call, so the `invalidates_all_guards` zeroing below would
-            // otherwise drop its own dominating guard before it could fire.
-            if let HirStmtKind::Expression(e) = &mut s.kind {
-                if let Some(store) = self.try_retarget_set(e, guards) {
-                    *e = store;
-                    return;
-                }
-            }
-            // A leaf statement that both reads and writes a binding — or that
-            // contains a mutating call / field store alongside a candidate access
-            // — must not trust a guard on the mutated state for the access in the
-            // same statement (evaluation order inside one statement is not tracked,
-            // so a mutation anywhere in it conservatively invalidates all guards).
-            let live: Vec<LenGuard> = if invalidates_all_guards(s, self.pure, self.table) {
-                Vec::new()
-            } else {
-                let killed = assigned_bindings(s);
-                guards
-                    .iter()
-                    .copied()
-                    .filter(|g| !killed.contains(&g.idx) && !killed.contains(&g.recv))
-                    .collect()
-            };
-            let mut w = ExprWalk {
-                lower: self,
-                guards: &live,
-            };
-            walk_hir_stmt_mut(&mut w, s);
         }
     }
 

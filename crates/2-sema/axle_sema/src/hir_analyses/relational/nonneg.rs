@@ -199,6 +199,7 @@ mod tests {
 
     fn arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         node(HirExprKind::ArithBinary(HirArithBinary {
+            div: Default::default(),
             op,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),

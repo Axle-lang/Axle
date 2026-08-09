@@ -5,7 +5,6 @@
 
 use super::gep;
 use crate::error::CodegenError;
-use crate::hir_codegen::optimization::range_md;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_hir::HirType;
@@ -33,11 +32,11 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
         return crate::hir_codegen::array_storage::narrow_to_hir(cg, forwarded, result_ty);
     }
     let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(result_ty)?;
+    // `typed_load` attaches the `!range` implied by the HIR element type
+    // (Bool → i8 `[0,2)`, Char → i32 `[0,0x110000)`) along with the rest
+    // of the type-implied load metadata, so this site states no bound of
+    // its own.
     let raw = cg.typed_load(storage_ty, gep, result_ty, labels::LL_IDX_LOAD)?;
-    // Attach the `!range` implied by the HIR element type (Bool → i8
-    // [0,2) ; Char → i32 [0,0x110000)). The dispatcher is the single
-    // source of bounds — bool/char are not hand-wired here.
-    range_md::attach_for_hir_load(cg.context, raw, result_ty)?;
     // Seed the forwarding cache so a second read of the same SSA
     // GEP in the same block hits without going through the load.
     // Use the load-side seeder which doesn't invalidate the entries

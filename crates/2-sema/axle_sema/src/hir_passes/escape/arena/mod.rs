@@ -116,9 +116,11 @@ mod tests {
             sp(),
             HirType::HeapOwned(Box::new(HirType::User(ty))),
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty,
                 args: vec![],
                 strategy: axle_hir::HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         )
     }
@@ -387,6 +389,7 @@ mod tests {
                 type_args: Vec::new(),
                 template_id: None,
                 span: sp(),
+                facts: Default::default(),
             },
         ));
     }
@@ -439,9 +442,11 @@ mod tests {
             sp(),
             HirType::HeapOwned(Box::new(HirType::User(box_ty))),
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: box_ty,
                 args: vec![inner],
                 strategy: Default::default(),
+                unwind: Default::default(),
             }),
         );
         let body = HirBlock::new(
@@ -496,9 +501,11 @@ mod tests {
             sp(),
             HirType::HeapOwned(Box::new(HirType::User(box_ty))),
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: box_ty,
                 args: vec![inner],
                 strategy: Default::default(),
+                unwind: Default::default(),
             }),
         );
         let body = HirBlock::new(
@@ -678,6 +685,65 @@ mod tests {
             matches!(inner.kind, HirExprKind::HeapAlloc(_)),
             "a spawned alloc must stay HeapAlloc; got {:?}",
             inner.kind
+        );
+    }
+
+    /// An argument the callee **moves into an owned container** it keeps
+    /// (`container_move == Consumes`) lives on inside that container past the
+    /// call, so its allocation must stay heap-resident. The stack stage has
+    /// always read that edge; this stage read only the `own` convention and
+    /// promoted the very allocation the container goes on holding — an arena
+    /// pointer the container reads after the frame reset.
+    #[test]
+    fn arg_moved_into_a_container_stays_heap() {
+        use axle_hir::{ContainerMove, HirCallExpr, HirCallTarget, HirParameter, ParamId};
+        let ty = TypeId::new(0);
+        let call = HirExpr::new(
+            HirNodeId::new(2),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(1)),
+                args: vec![heap_node(1, ty)],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(call), sp())],
+            sp(),
+        );
+        let mut prog = make_program(body);
+        // The callee: `borrow` by convention, yet it stores the argument into
+        // a container slot it owns.
+        prog.push_function(HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(1),
+            name: "push".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "v".into(),
+                ty: HirType::HeapOwned(Box::new(HirType::User(ty))),
+                ownership: OwnershipKind::Borrowed,
+                container_move: ContainerMove::Consumes,
+                span: sp(),
+                ..Default::default()
+            }],
+            span: sp(),
+            ..Default::default()
+        });
+        let facts = OwnershipFacts::build(&prog);
+        promote_arena_allocations(&mut prog, &facts);
+        let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
+            unreachable!("fixture inserted an Expression");
+        };
+        let HirExprKind::Call(c) = &e.kind else {
+            unreachable!("fixture inserted a Call");
+        };
+        assert!(
+            matches!(c.args[0].kind, HirExprKind::HeapAlloc(_)),
+            "an argument moved into an owned container must stay HeapAlloc; got {:?}",
+            c.args[0].kind
         );
     }
 }

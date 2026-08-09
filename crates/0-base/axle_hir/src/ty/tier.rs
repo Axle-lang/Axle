@@ -196,9 +196,11 @@ mod tests {
             Span::new(0, 0),
             HirType::Unit,
             kind_ctor(HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(0),
                 args: vec![],
                 strategy: crate::HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         )
     }
@@ -274,6 +276,7 @@ mod tests {
                 args: vec![],
                 arena: crate::ids::ArenaId::new(0),
                 strategy: crate::HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         assert_eq!(arena.alloc_tier(), Some(Tier::Arena));

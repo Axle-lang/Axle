@@ -8,7 +8,7 @@
 //!
 //! It builds a control-flow graph of the function body and solves a per-slot
 //! `Unique`/`Aliased` lattice to a fixpoint with the kernel engine
-//! [`axle_sema_kernel::dataflow::forward_dataflow`]. A slot is `Unique`
+//! [`axle_sema_kernel::dataflow::forward_dataflow_converged`]. A slot is `Unique`
 //! after a fresh-allocation assignment (its value has no alias yet) and
 //! becomes `Aliased` the moment its value escapes (read into a binding, a
 //! return, another lvalue/aggregate, an `own`-arg); a fresh reassignment
@@ -22,12 +22,14 @@
 //! scan could not be exact — makes the whole function *bail* (`None`), and
 //! the caller falls back to the flow-insensitive floor. On any lattice
 //! doubt a slot is `Aliased` (no reclaim). It never *removes* a floor site,
-//! only adds sites the floor missed.
+//! only adds sites the floor missed. A solve that runs out of rounds yields no
+//! site at all — see [`solve_sites`].
 
 use std::collections::{HashMap, HashSet};
 
 use super::local_cfg::{build_cfg, NodeEffect};
 use crate::hir_shared::ownership_facts::OwnershipFacts;
+use axle_common::limits;
 use axle_hir::{HirFunction, HirNodeId};
 
 /// Per-slot ownership state at a program point.
@@ -80,20 +82,49 @@ pub(super) fn flow_sensitive_sites(
     let (preds, effects) = build_cfg(f, &cand_index, facts)?;
 
     let k = candidates.len();
-    // Round cap: the 3-state per-slot lattice converges in at most
-    // `diameter × height` rounds (height 3), bounded by the node count.
-    let max_iters = (preds.len() as u32)
-        .saturating_add(k as u32)
-        .saturating_add(4);
+    // A solve that ran out of rounds proves nothing, so it contributes no
+    // site and the caller keeps its flow-insensitive floor alone.
+    Some(solve_sites(&preds, &effects, k, round_cap(preds.len(), k)).unwrap_or_default())
+}
+
+/// The round budget for a body of `nodes` CFG nodes over `slots` candidate
+/// locals: the propagation diameter plus
+/// [`limits::DROP_FLOW_ROUND_SLACK`], which documents which way exhausting
+/// it runs.
+fn round_cap(nodes: usize, slots: usize) -> u32 {
+    (nodes as u32)
+        .saturating_add(slots as u32)
+        .saturating_add(limits::DROP_FLOW_ROUND_SLACK)
+}
+
+/// Solve the slot lattice over `preds` and read the reclaim sites off it, or
+/// `None` when the solve did not reach a fixpoint within `max_rounds`.
+///
+/// The refusal is the point. A capped-out ascent is a state whose nodes still
+/// hold values their predecessors have outgrown: a slot can read `Unique`
+/// simply because the `Aliased` a back edge carries has not arrived yet.
+/// Emitting a reclaim there frees a value another binding still points at — a
+/// use-after-free — whereas emitting none costs a reclaim the floor would have
+/// missed. So the state is discarded rather than consumed behind a flag.
+fn solve_sites(
+    preds: &[Vec<usize>],
+    effects: &[NodeEffect],
+    k: usize,
+    max_rounds: u32,
+) -> Option<HashSet<HirNodeId>> {
     // Solve the lattice: entry = all Bottom, bottom seed = all Bottom.
-    let out = axle_sema_kernel::dataflow::forward_dataflow(
-        &preds,
+    let fx = axle_sema_kernel::dataflow::forward_dataflow_converged(
+        preds,
         vec![Slot::Bottom; k],
         vec![Slot::Bottom; k],
         |ins: &[State]| meet_states(ins, k),
         |node: usize, in_state: &State| transfer(&effects[node], in_state),
-        max_iters,
+        max_rounds,
     );
+    if !fx.converged {
+        return None;
+    }
+    let out = fx.state;
 
     // A store is a reclaim site iff its slot is `Unique` *entering* the node
     // AND the store node does not itself escape the slot — an RHS that
@@ -103,7 +134,7 @@ pub(super) fn flow_sensitive_sites(
     let mut sites = HashSet::new();
     for (node, effect) in effects.iter().enumerate() {
         if let Some((cand, assign_id)) = effect.store {
-            let entry = node_in_state(&out, &preds, node, cand, k);
+            let entry = node_in_state(&out, preds, node, cand, k);
             if entry == Slot::Unique && !effect.escapes.contains(&cand) {
                 sites.insert(assign_id);
             }
@@ -253,12 +284,70 @@ mod tests {
         let capturing = ex(
             11,
             HirExprKind::HeapAlloc(HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![ex(12, HirExprKind::Local(LocalId::new(0)))],
                 strategy: HirAllocStrategy::LibcMalloc,
+                unwind: Default::default(),
             }),
         );
         let s = sites(vec![decl(0, fresh(1)), reassign(10, 0, capturing)], &[0]);
         assert!(!s.contains(&HirNodeId::new(10)));
+    }
+
+    /// A three-node chain over one candidate slot: node 0 defines it fresh,
+    /// node 1 forwards, node 2 is the reclaim-candidate store. The Jacobi
+    /// solve needs three rounds to confirm stability, and the state after two
+    /// rounds already reads `Unique` entering node 2 — so a solver that
+    /// consumed its capped state would emit the site.
+    fn chain_effects() -> (Vec<Vec<usize>>, Vec<NodeEffect>) {
+        let preds = vec![vec![], vec![0], vec![1]];
+        let effects = vec![
+            NodeEffect {
+                defs: vec![0],
+                escapes: Vec::new(),
+                store: None,
+            },
+            NodeEffect {
+                defs: Vec::new(),
+                escapes: Vec::new(),
+                store: None,
+            },
+            NodeEffect {
+                defs: vec![0],
+                escapes: Vec::new(),
+                store: Some((0, HirNodeId::new(42))),
+            },
+        ];
+        (preds, effects)
+    }
+
+    #[test]
+    fn test_solve_sites_emits_the_store_when_the_lattice_converged() {
+        let (preds, effects) = chain_effects();
+        let sites = solve_sites(&preds, &effects, 1, 8).expect("a chain converges within 8 rounds");
+        assert!(
+            sites.contains(&HirNodeId::new(42)),
+            "the slot is uniquely owned entering the store"
+        );
+    }
+
+    #[test]
+    fn test_solve_sites_reports_no_site_when_the_lattice_did_not_converge() {
+        // Two rounds leave the solve one round short of stability while its
+        // state already says `Unique` at the store. Trusting that state is
+        // how a reclaim lands on a still-aliased value, so the whole solve is
+        // refused instead.
+        let (preds, effects) = chain_effects();
+        assert!(
+            solve_sites(&preds, &effects, 1, 2).is_none(),
+            "a capped-out ascent must yield no site at all"
+        );
+    }
+
+    #[test]
+    fn test_round_cap_grows_with_the_graph_and_the_slot_count() {
+        assert_eq!(round_cap(3, 1), 4 + limits::DROP_FLOW_ROUND_SLACK);
+        assert_eq!(round_cap(0, 0), limits::DROP_FLOW_ROUND_SLACK);
     }
 }

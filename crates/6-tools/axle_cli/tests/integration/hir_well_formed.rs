@@ -145,10 +145,10 @@ impl HirVisit for WellFormed {
 // Deferred: surfaces a systemic pre-existing id-hygiene gap — ~181 samples
 // carry intra-function duplicate `HirNodeId`s from clone-without-refresh across
 // ~8 synthesising passes (auto_vectorize, async_lowering, generics, synth_dtor,
-// ctor_inline, …). Tracked in `.claude/roadmap/remaining.md` as the id-hygiene
+// ctor_inline, …). Tracked in `.claude/roadmap/README.md` as the id-hygiene
 // hardening chantier; `loop_bounds_hoist` + `array_repeat` are already fixed.
 // The targeted `oracle_flags_*` and fuzz-seed guards below still run.
-#[ignore = "id-hygiene chantier: ~181 pre-existing duplicate-NodeId samples (remaining.md)"]
+#[ignore = "id-hygiene chantier: ~181 pre-existing duplicate-NodeId samples (roadmap ledger)"]
 #[test]
 fn compile_pass_corpus_hir_is_well_formed() {
     let root = workspace_root();

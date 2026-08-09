@@ -197,6 +197,24 @@ pub struct HirFunction {
     /// to recover the class context.
     pub kind: HirFunctionKind,
     pub params: Vec<HirParameter>,
+    /// How the `self` receiver crosses the ABI — see [`crate::SelfAbiKind`].
+    ///
+    /// A declared contract, not a derived fact: the pass that gives a function
+    /// a receiver states which shape at the moment it does so, and the pass
+    /// that synthesises a native handle-class constructor knows by construction
+    /// that its FFI shim allocates the handle rather than receiving one. It
+    /// therefore carries the bare enum rather than a [`crate::Stamped`] — there
+    /// is no analysis whose rule a reader would want named, and no proof a later
+    /// transformation could invalidate.
+    ///
+    /// Defaults to [`crate::SelfAbiKind::None`], the shape of a free function,
+    /// which is what a `HirFunction` built without a receiver is.
+    /// `#[serde(default)]` only keeps the derive total; the metadata blob is
+    /// positional bincode, so a blob predating the field is rejected wholesale
+    /// by the `CURRENT_SCHEMA_VERSION` gate rather than read against this
+    /// default.
+    #[serde(default)]
+    pub self_abi: crate::facts::SelfAbiKind,
     pub return_type: HirType,
     pub body: HirBlock,
     pub throws: Vec<HirType>,
@@ -351,8 +369,15 @@ pub struct HirFunction {
     ///
     /// Defaults to `false` — a fresh `HirFunction` built before the pass
     /// ran is conservatively non-fresh, so no `noalias` is asserted.
+    ///
+    /// Carried as a [`crate::Stamped`] because a wrong `true` is a miscompile
+    /// with no diagnostic, and finding one means answering which pass concluded
+    /// it and under which rule. The provenance is what makes that answerable
+    /// from a dump, and what lets a transformation that restructures the return
+    /// paths drop the fact back to its default instead of leaving it standing
+    /// on a proof that no longer holds.
     #[serde(default)]
-    pub returns_fresh_alloc: bool,
+    pub returns_fresh_alloc: crate::Stamped<bool>,
     /// `true` when this function's body contains a reachable
     /// `HirExprKind::ArenaAlloc`. Computed by
     /// [`axle_sema::hir_analyses::arena_usage::compute`]
@@ -482,7 +507,7 @@ pub struct HirFunction {
     /// inherited by every instance clone. (Per-element cleanup is frozen at
     /// template time as `None` and not re-classified per instance, so a generic
     /// collection of concrete owned objects would leak — a precondition the
-    /// owned-collections work must close; see `.claude/roadmap/remaining.md`.)
+    /// owned-collections work must close; see `.claude/roadmap/README.md`.)
     /// Defaults to `false`. `#[serde(default)]` only keeps the derive total
     /// (a value built without this field still constructs); it is not a
     /// wire-compatibility mechanism. The metadata blob carrying this
@@ -602,13 +627,31 @@ impl HirFunction {
     pub fn promoted_effective_return_type(&self) -> HirType {
         if self.async_frame.is_some() {
             HirType::I64
-        } else if self.name == axle_common::abi::fn_name::MAIN
-            && matches!(self.return_type, HirType::Unit)
-        {
+        } else if self.is_program_entry() && matches!(self.return_type, HirType::Unit) {
             HirType::I32
         } else {
             self.return_type.clone()
         }
+    }
+
+    /// `true` for the program's entry point.
+    ///
+    /// The single place the entry-point naming convention is read. It was
+    /// `f.name == fn_name::MAIN` at five sites across sema and codegen —
+    /// deciding the return-type promotion, the SIMD / class-registry /
+    /// hash-seed prologues, the non-negative-parameter gate and the exit
+    /// policy — with no single point of truth anywhere in the pipeline. A
+    /// change to the convention had to be found at every comparison rather
+    /// than made once, and a site that was missed would simply stop
+    /// recognising the entry point, quietly.
+    ///
+    /// A method rather than a stamped field on purpose: cold paths (a codegen
+    /// test fixture that bypassed sema) ask this before any analysis has run,
+    /// and a field would answer `false` there — which is exactly how
+    /// `promoted_effective_return_type` came to be callable without sema in
+    /// the first place.
+    pub fn is_program_entry(&self) -> bool {
+        self.name == axle_common::abi::fn_name::MAIN
     }
 }
 
@@ -641,6 +684,36 @@ mod promote_signature_tests {
         };
         f.promote_main_signature();
         assert_eq!(f.effective_return_type, HirType::I32);
+    }
+
+    #[test]
+    fn test_default_self_abi_is_a_free_function_that_strips_nothing() {
+        // The conservative shape: a `HirFunction` built without a receiver has
+        // none, so the LLVM signature drops no leading parameter. Defaulting to
+        // the stripping variant would declare every unstamped function one
+        // parameter short of its call sites.
+        let f = HirFunction::default();
+        assert_eq!(f.self_abi, crate::facts::SelfAbiKind::None);
+        assert_eq!(f.self_abi.stripped_leading_params(), 0);
+    }
+
+    #[test]
+    fn test_self_abi_survives_a_metadata_round_trip() {
+        // The receiver shape is an ABI contract, not a re-derivable conclusion:
+        // a carried stdlib method body monomorphised in a user compilation must
+        // arrive with the same receiver it was declared with.
+        let synthesized = crate::facts::SelfAbiKind::SynthesizedNotPassed;
+        let f = HirFunction {
+            name: "m".to_string(),
+            self_abi: synthesized,
+            ..Default::default()
+        };
+        let cfg = bincode::config::standard();
+        let bytes = bincode::serde::encode_to_vec(&f, cfg).expect("encode");
+        let (back, _): (HirFunction, usize) =
+            bincode::serde::decode_from_slice(&bytes, cfg).expect("decode");
+        assert_eq!(back.self_abi, synthesized);
+        assert_eq!(back.self_abi.stripped_leading_params(), 1);
     }
 
     #[test]

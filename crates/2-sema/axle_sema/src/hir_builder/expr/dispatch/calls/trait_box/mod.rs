@@ -85,9 +85,11 @@ pub(crate) fn try_box_coercion(ctx: &mut LowerCtx, arg: &mut HirExpr, pty: &HirT
         span,
         ty: HirType::HeapOwned(Box::new(HirType::User(box_id))),
         kind: HirExprKind::HeapAlloc(HirAllocation {
+            ctor: Default::default(),
             ty: box_id,
             args: vec![inner],
             strategy: HirAllocStrategy::default(),
+            unwind: Default::default(),
         }),
     };
     true

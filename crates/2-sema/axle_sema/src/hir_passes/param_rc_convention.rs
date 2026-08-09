@@ -392,9 +392,11 @@ mod tests {
             sp(),
             shared_ty(),
             HirExprKind::SharedAlloc(axle_hir::HirAllocation {
+                ctor: Default::default(),
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: Default::default(),
+                unwind: Default::default(),
             }),
         );
         let body = vec![ret(field_of(param_read(0), HirType::I32))];

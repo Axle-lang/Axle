@@ -24,18 +24,27 @@ gate carries fixtures of its own (`tools/watchdogs/test_watchdogs.sh`).
 
 ## `unsafe`
 
-`#![deny(unsafe_code)]`, with exactly one `#[allow]`: `builder/gep.rs`.
+`#![deny(unsafe_code)]`, with three audited `#[allow]`s — `builder/gep.rs`,
+`builder/flags.rs`, `metadata/distinct.rs` — and no others.
 
-inkwell marks `build_gep` / `build_in_bounds_gep` `unsafe` because nothing in
-the type system keeps the computed address inside the allocation. That proof
-belongs to the caller and **no wrapper can discharge it** — so the GEP family
-here stays `unsafe fn` and propagates the obligation. What it does own is the
-mechanism: the block-position guard, the `IrError` mapping, one audited place
-where the contract is written down. The alternative is every call site
-re-deriving that plumbing behind its own `// SAFETY:` note. Centralising
-`unsafe` is what `unsafe` encapsulation is for; `deny` rather than `forbid`
-exists only to make that one `allow` expressible. No other module may repeat
-it.
+Each covers an operation LLVM offers no safe path to, and each is here rather
+than in the back-end for the same reason: the alternative is every call site
+re-deriving the same raw plumbing behind its own `// SAFETY:` note.
+
+- **`builder/gep.rs`** — inkwell marks `build_gep` / `build_in_bounds_gep`
+  `unsafe` because nothing in the type system keeps the computed address inside
+  the allocation. That proof belongs to the caller and **no wrapper can
+  discharge it**, so the GEP family stays `unsafe fn` and propagates the
+  obligation. What it owns is the mechanism: the block-position guard, the
+  `IrError` mapping, one place where the contract is written down.
+- **`builder/flags.rs`** — no inkwell constructor builds an `add` carrying both
+  `nsw` and `nuw`, so the flag bits are set through `llvm-sys` after the
+  instruction is built, guarded by an opcode check.
+- **`metadata/distinct.rs`** — a `distinct !{<self>, …}` node needs operand 0
+  rewritten in place, which inkwell 0.9 exposes no constructor for.
+
+Centralising `unsafe` is what `unsafe` encapsulation is for; `deny` rather than
+`forbid` exists only to make those three `allow`s expressible.
 
 ## Modules
 
@@ -46,9 +55,12 @@ it.
   (`cg.ir()`) is cheap and infallible. `IrError` is either an inkwell
   `BuilderError` or a `Shape(&'static str)` structural violation. The
   invalid-IR shapes only `module.verify()` would reject downstream are
-  refused up front as `Shape` errors in every build profile: an empty or
-  type-mismatched φ, and any second terminator (`br` / `cond_br` / `ret`
-  / `switch` / `unreachable` on an already-terminated block). The free
+  refused up front as `Shape` errors in every build profile: an empty φ, a
+  type-mismatched φ, a φ naming one predecessor twice with two different
+  values, and any second terminator (`br` / `cond_br` / `ret` / `switch` /
+  `unreachable` on an already-terminated block). Both φ builders — the
+  one-shot `phi` and the two-phase `PhiSeal` — report a given malformation
+  in the same words. The free
   `expect_int` / `expect_float` / `expect_ptr` / `expect_struct` /
   `expect_vector` downcasts are the `IrResult` alternative to inkwell's
   panicking `into_*_value()` — the caller states its operand-kind
@@ -67,6 +79,35 @@ it.
   a φ, handling both-live / one-live / both-dead shapes. Decoupled from
   any HIR carrier: the caller lowers each branch (reading the HIR) and
   hands in the resulting `(value, exit_block)` pairs.
+
+- **`builder::Abi64Encoding`** — how one value crosses a uniform `i64` ABI
+  slot (a width plus an extension rule, a float bit pattern, a pointer, or a
+  boxed aggregate whose address travels). `widen_to_abi64` and
+  `narrow_from_abi64` are two projections of that **one** value, so the two
+  directions cannot drift apart — a corruption that would otherwise cross a
+  thread boundary and surface far from its cause. The back-end owns the
+  projection from its own types onto the encodings, and owns the box for the
+  `Boxed` encoding.
+
+- **`builder::IntWrapFlags`** — an integer addition carrying exactly the
+  no-wrap flags requested (`int_add_flags`), including the both-flags form
+  inkwell has no constructor for.
+
+- **`builder::type_size_i64` / `type_align_i64`** — the ABI measures as `i64`
+  SSA operands, normalised once. The value counterpart of `AbiLayout`, which
+  answers the same question as a Rust `u64` for a compile-time operand.
+
+- **`attr_plan`** — `FnAttrPlan`, one function's LLVM attribute set as
+  comparable data. The back-end derives a plan (pure, `PartialEq`, testable by
+  plan equality without an LLVM context); `apply_fn_plan` is the single site
+  that attaches it, and the one that refuses an operand LLVM would reject (a
+  malformed `align`, a slot past the function's arity).
+
+- **`scoped_cache`** — `ScopedCacheSet`, which invalidates a group of value
+  caches by the scope each one declares (`BlockScoped` / `FnScoped` wrappers,
+  transparent by `Deref`). `live_entries()` is what makes a flush test honest:
+  a cache missing from the registration contributes nothing to the count, so
+  the seeded-before assertion fails and names the omission.
 
 ## Consumers
 

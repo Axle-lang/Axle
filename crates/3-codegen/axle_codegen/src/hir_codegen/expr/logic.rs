@@ -8,6 +8,7 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use axle_codegen_kernel::Diamond;
 use axle_hir::{HirExpr, LogicOp};
 use inkwell::values::BasicValueEnum;
 
@@ -66,22 +67,22 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
 
     // Merge with phi.
     cg.ir().position(merge_block);
-    let mut phi = cg
-        .ir()
-        .phi_seal(cg.context.bool_type(), labels::LL_LOGIC_PHI)?;
     // The lhs short-circuit edge always reaches the merge (the `cond_br`
-    // false/true target); the rhs edge is added only when it actually flowed
-    // into the merge.
-    match (rhs_live, rhs_exit) {
-        (true, Some(exit)) => {
-            phi.add_incoming(&lhs_shortcircuit_value, lhs_block)
-                .add_incoming(&r, exit);
-        }
-        _ => {
-            phi.add_incoming(&lhs_shortcircuit_value, lhs_block);
-        }
-    }
-    Ok(phi.seal()?)
+    // false/true target). The rhs arm counts as live only when it both
+    // survived and reported an exit block; anything else is the dead-branch
+    // shape and contributes no incoming.
+    let rhs_branch = match (rhs_live, rhs_exit) {
+        (true, Some(exit)) => (Some(r.into()), Some(exit)),
+        _ => (None, None),
+    };
+    let bool_ty = cg.context.bool_type().into();
+    Ok(Diamond::seal(
+        &cg.ir(),
+        bool_ty,
+        (Some(lhs_shortcircuit_value.into()), Some(lhs_block)),
+        rhs_branch,
+        labels::LL_LOGIC_PHI,
+    )?)
 }
 
 #[cfg(test)]

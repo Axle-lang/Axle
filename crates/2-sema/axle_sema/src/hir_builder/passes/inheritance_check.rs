@@ -1,30 +1,26 @@
 //! Pass 2.6 — order-independent inheritance validation.
 //!
-//! Two diagnostics that both require a class's *complete* base chain to
-//! be resolvable, so they cannot live in the per-class body lowering
-//! (pass 3) where a forward-referenced base may still be a placeholder:
+//! **E0032** (`inheritance_cycle`) — a class whose base chain reaches
+//! itself. The depth caps elsewhere (`base_chain`,
+//! `field_layouts::ensure_layout`) keep a cyclic chain from diverging,
+//! but nobody *rejected* it; an accepted cycle is an illegal program
+//! that downstream passes would each truncate at a different point,
+//! giving divergent "effective base" views. It runs here, before
+//! lowering, because a cycle must be rejected before any pass tries to
+//! walk the chain it corrupts.
 //!
-//! - **E0001** (`class_extends_exception_forbidden`) — a user `class`
-//!   may not extend `Exception` or any of its subclasses (declare it
-//!   with `exception X { … }` instead). The native `ExceptionPayload`
-//!   ABI expects the inherited `message` field at a fixed offset, so a
-//!   non-`exception` class smuggled into the throwable hierarchy would
-//!   reach codegen with a non-conforming layout. The guard must see the
-//!   whole chain — `class A : B` / `class B : Exception` is illegal
-//!   regardless of which is declared first. A throwable class that also
-//!   declares a trait supertype is instead reported by the more specific
-//!   E0609 (`throwable_implements_trait`), so this guard yields to it.
-//! - **E0032** (`inheritance_cycle`) — a class whose base chain
-//!   reaches itself. The depth caps elsewhere (`base_chain`,
-//!   `field_layouts::ensure_layout`) keep a cyclic chain from diverging,
-//!   but nobody *rejected* it; an accepted cycle is an illegal program
-//!   that downstream passes would each truncate at a different point,
-//!   giving divergent "effective base" views.
+//! The check requires a class's *complete* base chain to be resolvable,
+//! so it cannot live in the per-class body lowering (pass 3) where a
+//! forward-referenced base may still be a placeholder. It resolves bases
+//! through the `IdTable`, fully populated by `preregister_ids` and the
+//! stdlib base synthesis, so it is independent of source declaration
+//! order. The chain map (built once here) mirrors the one
+//! `preregister_field_layouts` builds.
 //!
-//! Both walks resolve bases through the `IdTable`, fully populated by
-//! `preregister_ids` and the stdlib base synthesis, so they are
-//! independent of source declaration order. The chain map (built once
-//! here) mirrors the one `preregister_field_layouts` builds.
+//! The companion question — whether a `base` edge crosses between the
+//! class and exception circuits — is decided on the lowered program by
+//! [`crate::hir_checks::type_circuit`], because only there does a base
+//! synthesised from `stdlib_meta.bin` carry the variant that answers it.
 
 use std::collections::{HashMap, HashSet};
 
@@ -45,8 +41,7 @@ struct ClassEntry<'a> {
 }
 
 /// Validate the inheritance graph of every user class: reject
-/// inheritance cycles (E0032) and any user class that transitively
-/// extends `Exception` (E0001). See the module docs.
+/// inheritance cycles (E0032). See the module docs.
 pub(in crate::hir_builder) fn check_inheritance(ctx: &mut LowerCtx, ast: &Program) {
     let classes: HashMap<TypeId, ClassEntry> = ast
         .declarations
@@ -65,8 +60,6 @@ pub(in crate::hir_builder) fn check_inheritance(ctx: &mut LowerCtx, ast: &Progra
         })
         .collect();
 
-    let exc_id = ctx.naming.ids.lookup_type("Exception");
-
     // Collect first, emit after — the walk borrows `classes` immutably
     // while `ctx.err` needs `&mut ctx`.
     let mut diagnostics: Vec<SemanticError> = Vec::new();
@@ -81,21 +74,6 @@ pub(in crate::hir_builder) fn check_inheritance(ctx: &mut LowerCtx, ast: &Progra
             // never multiplied by the tails feeding it.
             if cycle_member == id {
                 diagnostics.push(SemanticError::inheritance_cycle(
-                    &entry.decl.name,
-                    entry.span,
-                ));
-            }
-            continue;
-        }
-        if let Some(exc_id) = exc_id {
-            // A `class` may never sit in the exception hierarchy: exceptions
-            // are a separate circuit (`HirTypeDef::Exception`), so a class
-            // whose `:` chain reaches `Exception` is rejected outright —
-            // whether or not it also declares a trait. (An `exception` that
-            // implements a trait is the distinct E0609 case, raised in
-            // trait-conformance.)
-            if !entry.decl.is_exception && chain_reaches(ctx, id, exc_id, &classes) {
-                diagnostics.push(SemanticError::class_extends_exception_forbidden(
                     &entry.decl.name,
                     entry.span,
                 ));
@@ -155,30 +133,6 @@ fn chain_revisits_self(
         cur = classes.get(&id).and_then(|e| base_of(ctx, e.decl));
     }
     None
-}
-
-/// `true` iff `start`'s base chain (strictly above `start`) reaches
-/// `target`. Only called on chains already proven acyclic, so the depth
-/// cap is a defensive backstop, not the termination guarantee.
-fn chain_reaches(
-    ctx: &LowerCtx,
-    start: TypeId,
-    target: TypeId,
-    classes: &HashMap<TypeId, ClassEntry>,
-) -> bool {
-    let mut cur = classes.get(&start).and_then(|e| base_of(ctx, e.decl));
-    let mut depth = 0;
-    while let Some(id) = cur {
-        if depth > MAX_INHERITANCE_DEPTH {
-            return false;
-        }
-        depth += 1;
-        if id == target {
-            return true;
-        }
-        cur = classes.get(&id).and_then(|e| base_of(ctx, e.decl));
-    }
-    false
 }
 
 #[cfg(test)]
@@ -279,33 +233,28 @@ mod tests {
     }
 
     #[test]
-    fn test_check_inheritance_transitive_extends_exception_emits_e0001() {
-        // B declared AFTER A but A extends B extends Exception — the
-        // order-dependence the old per-class guard had is gone.
+    fn test_check_inheritance_cycle_through_an_exception_declaration_emits_e0032() {
+        // The cycle walk does not care which circuit the nodes belong to:
+        // an `exception` that reaches itself is as illegal as a class that
+        // does, and this pass is the one that says so before lowering.
         let ast = program(vec![
-            class("A", Some("B"), false),
-            class("B", Some("Exception"), false),
+            class("A", Some("B"), true),
+            class("B", Some("A"), true),
         ]);
-        let mut ctx = LowerCtx::new();
-        register(&mut ctx, &ast);
-        // `Exception` must be a known type for the rule to bite.
-        let _ = ctx
-            .naming
-            .ids
-            .try_insert_type("Exception".into(), TypeId::new(99));
-        check_inheritance(&mut ctx, &ast);
-        let errs = ctx.take_errors();
+        let errs = run(&ast);
         assert!(
             errs.iter()
-                .any(|e| e.code == crate::error::ErrorCode::E0001),
-            "expected E0001 for transitive extends-Exception, got {errs:?}"
+                .any(|e| e.code == crate::error::ErrorCode::E0032),
+            "expected E0032, got {errs:?}"
         );
     }
 
     #[test]
-    fn test_check_inheritance_exception_declaration_is_exempt() {
-        // An `exception`-form class extending Exception is legal.
-        let ast = program(vec![class("MyError", Some("Exception"), true)]);
+    fn test_check_inheritance_class_extending_an_exception_is_not_reported_here() {
+        // Circuit crossing is `hir_checks::type_circuit`'s question — it
+        // reads the lowered variant, so it also sees a base synthesised
+        // from stdlib metadata, which this AST-level walk never can.
+        let ast = program(vec![class("Smuggler", Some("Exception"), false)]);
         let mut ctx = LowerCtx::new();
         register(&mut ctx, &ast);
         let _ = ctx

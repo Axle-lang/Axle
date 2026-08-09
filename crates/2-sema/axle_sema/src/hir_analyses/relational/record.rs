@@ -39,6 +39,32 @@ pub(super) struct Rec {
     pub(super) shift_key: Option<u32>,
 }
 
+/// An access recorded while its node's payload is assembled, before the builder
+/// has minted a node for it. It becomes a [`Rec`] when it does — which is how
+/// the walk avoids ever choosing a node id.
+pub(super) struct PendingRec {
+    /// Sequence number: the `n`-th recorded access.
+    pub(super) seq: usize,
+    idx_key: u32,
+    len_key: u32,
+    off: i64,
+    shift_key: Option<u32>,
+}
+
+impl PendingRec {
+    /// The record, now that the builder has given its node an id.
+    pub(super) fn at(&self, node: usize) -> Rec {
+        Rec {
+            seq: self.seq,
+            node,
+            idx_key: self.idx_key,
+            len_key: self.len_key,
+            off: self.off,
+            shift_key: self.shift_key,
+        }
+    }
+}
+
 /// Build an access record: the index must be an affine `base + off` over a bare
 /// binding, the receiver a bare-binding array whose `Len` term is trackable.
 /// Both terms are interned into `keys`; `None` (untracked) when either is not a
@@ -47,9 +73,8 @@ pub(super) fn build_rec(
     keys: &mut KeyMap,
     receiver: &HirExpr,
     idx: &HirExpr,
-    node: usize,
     seq: usize,
-) -> Option<Rec> {
+) -> Option<PendingRec> {
     // The ordinary affine shape first; a shifted index (`base + shift`) only
     // when that refuses, so nothing already recorded changes.
     let (idx_term, shift_term, off) = match affine_index(idx) {
@@ -69,9 +94,8 @@ pub(super) fn build_rec(
         Some(t) => Some(keys.intern(t)?),
         None => None,
     };
-    Some(Rec {
+    Some(PendingRec {
         seq,
-        node,
         idx_key,
         len_key,
         off,

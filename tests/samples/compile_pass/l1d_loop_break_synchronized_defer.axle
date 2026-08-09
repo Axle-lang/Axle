@@ -1,0 +1,87 @@
+// EXPECTED_EXIT: 0
+// The order in which a loop body's resources are released on the way out
+// through `break` and through `continue`. Both edges run one sequence, so
+// this sample pins that sequence from the program's own behaviour — the
+// two possible orders produce equally valid IR, so only running it tells
+// them apart.
+//
+// Each step appends a digit to a base-10 accumulator held on a class
+// field (a reference type, so the mutation survives the callee):
+//
+//   3 — the last statement of the loop body, under the lock
+//   2 — the defer registered *second*, so it fires first (LIFO)
+//   1 — the defer registered first, so it fires last
+//   4 — a statement inside a *second* `synchronized (t)` after the loop
+//
+// Only the tail of the trace is asserted (`% 10000 == 3214`), because
+// that tail is exactly the ordering under test and it does not depend on
+// how many iterations ran before the exit edge:
+//
+//   * the defers must fire *after* the body statement and *before* the
+//     post-loop block — a defer skipped on the edge leaves "…34";
+//   * they must fire LIFO — a FIFO flush leaves "…3124";
+//   * the mutex must be released on the edge — `axle_mutex_lock` is not
+//     reentrant, so a leaked unlock deadlocks on the post-loop
+//     `synchronized (t)` and the sample hangs instead of returning.
+//
+// exit codes:
+//  101 — the `continue` edge released in the wrong order
+//  102 — the `break` edge released in the wrong order
+
+class Trace {
+    value : i32;
+
+    constructor() {
+        self.value = 0;
+    }
+}
+
+fn continue_edge(t : Trace) : void {
+    for (i of 0..2) {
+        synchronized (t) {
+            defer {
+                t.value = t.value * 10 + 1;
+            }
+            defer {
+                t.value = t.value * 10 + 2;
+            }
+            t.value = t.value * 10 + 3;
+            continue;
+        }
+    }
+    synchronized (t) {
+        t.value = t.value * 10 + 4;
+    }
+}
+
+fn break_edge(t : Trace) : void {
+    for (i of 0..8) {
+        synchronized (t) {
+            defer {
+                t.value = t.value * 10 + 1;
+            }
+            defer {
+                t.value = t.value * 10 + 2;
+            }
+            t.value = t.value * 10 + 3;
+            if (i == 1) {
+                break;
+            }
+        }
+    }
+    synchronized (t) {
+        t.value = t.value * 10 + 4;
+    }
+}
+
+fn main() : i32 {
+    let a : Trace = new Trace();
+    continue_edge(a);
+    if ((a.value % 10000) != 3214) { return 101; }
+
+    let b : Trace = new Trace();
+    break_edge(b);
+    if ((b.value % 10000) != 3214) { return 102; }
+
+    return 0;
+}

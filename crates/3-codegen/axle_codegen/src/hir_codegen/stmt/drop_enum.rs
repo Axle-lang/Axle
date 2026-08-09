@@ -25,42 +25,32 @@ use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, lower_free_arra
 use crate::hir_codegen::alloc::refcount::{emit_refcount_dec_with_drop, PointerNullability};
 use crate::hir_codegen::alloc::transitions::emit_weak_dec_slot;
 use crate::hir_codegen::ctx::resolve::ctx_hint;
+use crate::hir_codegen::read;
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr};
-use axle_hir::{ArrayElementCleanup, HirType, HirTypeDef, LocalId, StringElemOwnership, TypeId};
+use axle_hir::{
+    ArrayElementCleanup, EnumPayloadDrop, HirType, LocalId, StringElemOwnership, TypeId,
+};
 use inkwell::types::BasicTypeEnum;
 use inkwell::AddressSpace;
 
-/// The scope-exit teardown shape for one resource-owning enum payload
-/// field. Mirrors the resource set [`HirType::enum_payload_owns_resource`]
-/// admits — the declaration gate and the drop-insertion collector key off
-/// the same predicate, so this enum stays in lockstep with them. The
-/// cg-dependent details (a `Shared`'s atomicity / destructor, a `T[]`'s
-/// per-element cleanup) are resolved at the emit site from the field
-/// [`HirType`] carried here, not baked in here.
-enum FieldDrop {
-    /// A `string` field — free its buffer with `axle_string_free`.
-    StringFree,
-    /// An owning object pointer (`HeapOwned<User>`) — run the class's
-    /// destructor (when it has one) then `free` the allocation.
-    Object(TypeId),
-    /// A `Shared<T>` reference (`HeapShared`) — a strong `RefcountDec`;
-    /// carries the field type so the emit site can read the class (dtor +
-    /// atomicity) and the static nullability off it.
-    Shared(HirType),
-    /// A `Weak<T>` reference (`HeapWeak`) — a null-safe `axle_weak_decrement`.
-    Weak,
-    /// A dynamic `T[]` buffer — the shared per-element walk + tier-correct
-    /// free; carries the array type for the element-cleanup classification
-    /// and the buffer-tier free.
-    DynArray(HirType),
-}
+// The teardown *shape* of a payload field is [`axle_hir::EnumPayloadDrop`],
+// produced by `HirType::enum_payload_drop`. Codegen reads it; it does not
+// classify. The cg-dependent details a shape leaves open (a `Shared`'s
+// atomicity and last-drop destructor, a `T[]`'s per-element cleanup) are
+// resolved at the emit site from the field `HirType` carried beside the shape.
 
 /// One owning variant of an enum: its discriminant, the LLVM types of its
-/// payload fields (for the variant-struct GEP), and, for each field that
-/// owns a resource, its index paired with the teardown shape to emit.
-type OwningVariant<'ctx> = (i64, Vec<BasicTypeEnum<'ctx>>, Vec<(u32, FieldDrop)>);
+/// payload fields (for the variant-struct GEP), and, for each field that owns a
+/// resource, its index paired with the sema-classified teardown shape and the
+/// field type the shape leaves the emit site to read (a `Shared`'s class, a
+/// `T[]`'s element type).
+type OwningVariant<'ctx, 'hir> = (
+    i64,
+    Vec<BasicTypeEnum<'ctx>>,
+    Vec<(u32, EnumPayloadDrop, &'hir HirType)>,
+);
 
 pub(in crate::hir_codegen) fn lower_drop_enum_payload(
     cg: &mut ProgramCodegen,
@@ -114,7 +104,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
         let case_bb = cg.ir().append_in(cur_fn, labels::LL_DROP_ENUM_CASE);
         cg.ir().position(case_bb);
         let variant_st = cg.context.struct_type(field_tys, false);
-        for (fi, drop) in owning_fields {
+        for (fi, drop, field_ty) in owning_fields {
             // Each owning field is a single pointer-shaped value in the union
             // slot (a `string`'s buffer pointer, an object / `Shared` / `Weak`
             // pointer, or a `T[]`'s user pointer); load it then route to its
@@ -127,7 +117,12 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
                 "enum owning payload field loads as a pointer",
             )?;
             match drop {
-                FieldDrop::StringFree => {
+                // Unreachable: `collect_owning_variants` keeps only the fields
+                // whose shape is an owning one. Enumerated rather than
+                // wildcarded so a new shape breaks here instead of silently
+                // freeing nothing.
+                EnumPayloadDrop::None => {}
+                EnumPayloadDrop::StringFree => {
                     RuntimeCall::new(
                         cg,
                         axle_common::abi::symbol::STRING_FREE,
@@ -136,10 +131,10 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
                     .arg_ptr(sv)
                     .build(labels::LL_FFI_STR_FREE_CALL)?;
                 }
-                FieldDrop::Object(class) => {
+                EnumPayloadDrop::Object(class) => {
                     emit_dtor_then_free(cg, Some(*class), sv)?;
                 }
-                FieldDrop::Shared(field_ty) => {
+                EnumPayloadDrop::SharedDec => {
                     // Strong drop of the co-owned `Shared<T>` payload: the
                     // `refcount_balance` inc raised at the `EnumCtor` pairs with
                     // this dec. The class id (for atomicity + the last-drop dtor)
@@ -157,19 +152,19 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
                         PointerNullability::of(field_ty),
                     )?;
                 }
-                FieldDrop::Weak => {
+                EnumPayloadDrop::WeakDec => {
                     // A non-owning weak reference: release the weak count only,
                     // never a strong dtor/free (a live strong owner still holds
                     // the payload).
                     emit_weak_dec_slot(cg, sv)?;
                 }
-                FieldDrop::DynArray(arr_ty) => {
+                EnumPayloadDrop::DynArray => {
                     // The payload is the array's user pointer; walk it exactly
                     // like a scope-exit `FreeArray`, classifying the element
                     // cleanup from the declared element type (a `Borrowed`
                     // string gate — an enum never stamps element-owning
                     // `string[]`).
-                    let element_cleanup = if let HirType::Array { elem, .. } = arr_ty {
+                    let element_cleanup = if let HirType::Array { elem, .. } = field_ty {
                         ArrayElementCleanup::classify(
                             elem,
                             |c| cg.indices.destructors.contains_key(&c),
@@ -178,7 +173,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
                     } else {
                         ArrayElementCleanup::None
                     };
-                    lower_free_array_ptr(cg, sv, arr_ty, &element_cleanup)?;
+                    lower_free_array_ptr(cg, sv, field_ty, &element_cleanup)?;
                 }
             }
         }
@@ -204,24 +199,34 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
 }
 
 /// Variants holding ≥1 owning field: `(discriminant, field LLVM types,
-/// [(owning-field index, teardown shape)])`. The owning fields are `string`,
-/// owning object pointers (`HeapOwned<User>`), `Shared<T>` / `Weak<T>`
-/// references, and dynamic `T[]` buffers (per [`field_drop`]); a variant with
-/// none is skipped.
+/// [(owning-field index, teardown shape, field type)])`. A variant whose every
+/// field classifies as [`EnumPayloadDrop::None`] is skipped.
+///
+/// The classification is `HirType::enum_payload_drop`'s, not this module's.
+/// That is the whole point: the declaration gate, the `drop_insertion`
+/// collector and this collector previously agreed by convention — codegen
+/// re-derived the partition with its own `if matches!` chain and a
+/// `debug_assert!` asking a future reader to keep the two in step. A release
+/// build asserts nothing, so a field classified as owning upstream but
+/// unmatched here freed nothing: a silent leak. Reading one shape makes the
+/// disagreement unrepresentable.
 fn collect_owning_variants<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     enum_ty: TypeId,
-) -> Result<Vec<OwningVariant<'ctx>>, CodegenError> {
-    let HirTypeDef::Enum { variants, .. } = cg.hir.type_def(enum_ty) else {
+) -> Result<Vec<OwningVariant<'ctx, 'hir>>, CodegenError> {
+    let Some(variants) = read::layout::enum_variants(cg, enum_ty) else {
         return Err(internal_err(msg::scoped_path_not_enum(enum_ty)));
     };
     let mut out = Vec::new();
     for v in variants {
-        let owning_fields: Vec<(u32, FieldDrop)> = v
+        let owning_fields: Vec<(u32, EnumPayloadDrop, &'hir HirType)> = v
             .fields
             .iter()
             .enumerate()
-            .filter_map(|(i, t)| field_drop(t).map(|d| (i as u32, d)))
+            .filter_map(|(i, t)| match t.enum_payload_drop() {
+                EnumPayloadDrop::None => None,
+                shape => Some((i as u32, shape, t)),
+            })
             .collect();
         if owning_fields.is_empty() {
             continue;
@@ -234,37 +239,4 @@ fn collect_owning_variants<'ctx, 'hir>(
         out.push((v.discriminant, field_tys, owning_fields));
     }
     Ok(out)
-}
-
-/// The teardown shape for a payload field type: returns `Some(_)` exactly
-/// when `ty.enum_payload_owns_resource()` is `true` (it also extracts the
-/// class `TypeId` / carries the field type, which the bare predicate
-/// cannot). See [`FieldDrop`] for the lockstep rationale.
-fn field_drop(ty: &HirType) -> Option<FieldDrop> {
-    if matches!(ty, HirType::String) {
-        return Some(FieldDrop::StringFree);
-    }
-    if let HirType::HeapOwned(inner) = ty {
-        if let HirType::User(id) = inner.as_ref() {
-            return Some(FieldDrop::Object(*id));
-        }
-    }
-    if matches!(ty, HirType::HeapShared(_)) {
-        return Some(FieldDrop::Shared(ty.clone()));
-    }
-    if matches!(ty, HirType::HeapWeak(_)) {
-        return Some(FieldDrop::Weak);
-    }
-    if ty.is_dynamic_array() {
-        return Some(FieldDrop::DynArray(ty.clone()));
-    }
-    // Structural lockstep: if `enum_payload_owns_resource` gains an owning
-    // arm without a matching `FieldDrop` here, a `DropEnumPayload` would free
-    // nothing — a silent leak. The assert fires in debug builds first.
-    debug_assert!(
-        !ty.enum_payload_owns_resource(),
-        "field_drop returned None but enum_payload_owns_resource is true; \
-         add a FieldDrop arm for {ty:?}"
-    );
-    None
 }

@@ -253,6 +253,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         }
     }
 
@@ -267,9 +268,11 @@ mod tests {
 
     fn alloc(id: u32, ty: TypeId, stack: bool) -> HirExpr {
         let payload = HirAllocation {
+            ctor: Default::default(),
             ty,
             args: vec![],
             strategy: axle_hir::HirAllocStrategy::default(),
+            unwind: Default::default(),
         };
         let kind = if stack {
             HirExprKind::StackAlloc(payload)

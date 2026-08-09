@@ -107,6 +107,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 signedness: axle_hir::ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(lhs),
@@ -120,7 +121,7 @@ mod tests {
     fn substitutes_param_with_arg() {
         let body = add(param(0), lit(7));
         let mut program = HirProgram::new();
-        program.next_node_id = 100;
+        program.set_node_id_watermark(100);
         let mut ids = program.take_node_id_allocator();
         let result = substitute_params(&body, &[lit(99)], &mut ids);
         program.restore_node_id_allocator(ids);
@@ -130,6 +131,6 @@ mod tests {
         assert!(matches!(ab.lhs.kind, HirExprKind::IntLiteral(99)));
         assert!(matches!(ab.rhs.kind, HirExprKind::IntLiteral(7)));
         // Renumbering allocated 3 fresh ids: outer ArithBinary, lhs, rhs.
-        assert_eq!(program.next_node_id, 103);
+        assert_eq!(program.node_id_watermark(), 103);
     }
 }

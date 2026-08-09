@@ -213,6 +213,15 @@ that faults only under a relational guard qualifies.
 proof and retargets the call to the raw access — sema stamps the fact, the
 consumer reads it (CONV-001), never re-deriving the dataflow.
 
+The projection onto the call nodes themselves is `relational::fault_stamp`:
+it takes the harvested set and writes `CallFaultDisposition::DischargedByRelation`
+onto each call it names, leaving every other call at the fail-closed default.
+Keeping the verdict on the node as well as in the side table is what survives a
+copy — a keyed entry does not follow a cloned subtree, and `inline_trivial` /
+generic instantiation renumber what they copy, so a discharge held only by node
+id would silently revert to "not proven" (safe) or attach to an unrelated node
+(not safe) after a copy.
+
 ---
 
 ## 4. Class invariants — `invariant.rs`
@@ -469,7 +478,7 @@ The transfer is one of **five** pieces:
 
 Pieces 1–5 (invariant side) and the consumption last mile are all in force. The still-open
 container internals (the SwissTable `meta` mirror) are tracked in
-[`../../../roadmap/remaining.md`](../../../roadmap/remaining.md) §6.4.
+[`../../../roadmap/README.md`](../../../roadmap/perf.md) §6.4.
 
 ### Where the tier stops: the constructor decides
 

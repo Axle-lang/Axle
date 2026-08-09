@@ -15,6 +15,37 @@ on `HirProgram::analyses_run` so `assert_analyses_ran` (debug build)
 catches any pass that didn't execute before codegen consumed the
 program.
 
+## Where a stamped fact lives — `axle_hir::facts`
+
+A fact reaches codegen one of two ways, and the choice is not cosmetic.
+
+**On the node.** `axle_hir::facts::*` holds the fact types as **total enums**
+the HIR node carries — one module per family: `abi`, `array`, `async_result`,
+`call`, `class`, `ctor`, `div`, `range`, `vector`. They live in `axle_hir`
+because the HIR *is* the contract between the two crates: a classification
+written on the codegen side is a fact codegen derived (CONV-001 forbids it),
+and one written on the sema side with no carrier has to travel in a side table.
+
+**In a side table keyed by `HirNodeId`.** Which works until something copies a
+subtree. `inline_trivial` splices a callee body into a call site and generic
+instantiation copies a template body, both renumbering what they copy — so a
+keyed entry does not follow the copy. Depending on the fact's polarity, the
+copy then reads as "not proven" (safe, an optimisation is lost) or as "proven"
+on an unrelated node (not safe). The remaining keyed tables are listed in
+[`../../../roadmap/tooling.md`](../../../roadmap/tooling.md) §16.6 with the
+hazard spelled out; they are being retired one reader at a time.
+
+The enum shape carries a second guarantee a set of booleans cannot: a new
+variant breaks every exhaustive `match` in codegen, so extending a
+classification is a compile error until every consumer has decided what to do
+with it — rather than a silent fall-through to whichever boolean happened to be
+`false`.
+
+A fact may also carry **who proved it**: `axle_hir::Stamped<T>` wraps a value
+with the `PassId` that concluded it and the `Reason` it concluded from. That is
+what makes a wrong stamp traceable to a pass instead of merely visible in the
+emitted IR.
+
 ## `alloc_routing`
 
 Decides the allocation tier for every alloc-shaped HIR node and

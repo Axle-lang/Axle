@@ -44,7 +44,9 @@ pub(in crate::hir_builder) fn class_def(
     // offset the native `ExceptionPayload` ABI expects even when a
     // subclass re-declares it.
     let (fields, layout) = match base {
-        Some(base_id) => prepend_base_fields(ctx, base_id, members.fields, members.layout, span),
+        Some(base_id) => {
+            prepend_base_fields(ctx, decl, base_id, (members.fields, members.layout), span)
+        }
         None => (members.fields, members.layout),
     };
 
@@ -58,7 +60,7 @@ pub(in crate::hir_builder) fn class_def(
     // `exception E { … }` shares the class body grammar and the same
     // field/base/method lowering above, but stamps a distinct
     // `HirTypeDef::Exception` — a separate circuit from `Class` (never
-    // tag-dispatched, own `subclass_closure`, `Throwable`-rooted). An
+    // tag-dispatched, own `subclass_closure`, `Exception`-rooted). An
     // exception is non-generic: a `<…>` clause is rejected outright rather
     // than silently dropped, which would leave the fields lowered above
     // referencing an unresolvable `TypeParam`. Handled before the generic
@@ -115,6 +117,7 @@ pub(in crate::hir_builder) fn class_def(
         type_args: Vec::new(),
         template_id: None,
         span,
+        facts: Default::default(),
     }
 }
 
@@ -131,20 +134,37 @@ pub(in crate::hir_builder) fn class_def(
 /// [`super::layout::flatten_inherited_layout`]; inherited fields are
 /// attributed to the subclass declaration `span`. Returns the inputs
 /// unmodified only if the base genuinely carries no fields.
+///
+/// A base with **no recorded layout at all** is a different situation and
+/// is not absorbed: the chain could not be flattened (depth bound, cycle,
+/// or an unsynthesised stdlib base), and composing without it would place
+/// every own field at the offset of an inherited one — a wrong GEP in
+/// every access, with no diagnostic. It is reported as E0742 and the
+/// class keeps its own fields only, so the rest of the compilation still
+/// reports what it can.
 fn prepend_base_fields(
-    ctx: &LowerCtx,
+    ctx: &mut LowerCtx,
+    decl: &ClassDecl,
     base_id: TypeId,
-    own_fields: Vec<HirField>,
-    own_layout: Vec<FieldLayoutEntry>,
+    own: (Vec<HirField>, Vec<FieldLayoutEntry>),
     span: Span,
 ) -> (Vec<HirField>, Vec<FieldLayoutEntry>) {
-    let Some(base_layout) = ctx.naming.sigs.field_layouts.get(&base_id) else {
+    let (own_fields, own_layout) = own;
+    let Some(base_layout) = ctx.naming.sigs.field_layouts.get(&base_id).cloned() else {
+        let base = decl
+            .base_class
+            .as_ref()
+            .and_then(as_named)
+            .unwrap_or_default();
+        ctx.err(SemanticError::base_layout_unavailable(
+            &decl.name, base, span,
+        ));
         return (own_fields, own_layout);
     };
     if base_layout.is_empty() {
         return (own_fields, own_layout);
     }
-    layout::flatten_inherited_layout(base_layout, own_fields, own_layout, span)
+    layout::flatten_inherited_layout(&base_layout, own_fields, own_layout, span)
 }
 
 /// Aggregated output of `lower_class_members`. The four fields are

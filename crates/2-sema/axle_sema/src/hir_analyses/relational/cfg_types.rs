@@ -26,6 +26,21 @@ pub(super) struct ArgKeys {
     pub(super) container_size: Option<u32>,
 }
 
+/// A resolved call recorded while its node's payload is assembled, before the
+/// builder has minted a node for it — a [`CallSiteRec`] without its node id.
+///
+/// The walk never chooses a node number: the record travels on the payload and
+/// takes the id the builder gives that payload, so a node the builder declines
+/// to mint (unreachable code) takes its call sites with it.
+pub(super) struct PendingCall {
+    /// The call expression's HIR id.
+    pub(super) hir_node: HirNodeId,
+    /// The resolved callee.
+    pub(super) callee: axle_hir::FunctionId,
+    /// Per argument position, its [`ArgKeys`].
+    pub(super) args: Vec<ArgKeys>,
+}
+
 /// A resolved call site recorded during the CFG build — the bridge the
 /// interprocedural size entry-fact ([`crate::hir_analyses::relational::interproc_fault`]) queries: at this
 /// CFG node, for a candidate `(recv_pos, size_pos)` argument pair, does the
@@ -46,9 +61,30 @@ pub(super) struct CallSiteRec {
     pub(super) args: Vec<ArgKeys>,
 }
 
-/// The per-node relational payload consumed by the solver's transfer function.
+/// Everything one CFG node carries: the relational facts the solver's transfer
+/// function consumes, and the records that name the node.
+///
+/// The records travel *with* the payload rather than beside it in an
+/// index-paired side table, so the id they end up carrying is the one the
+/// builder minted for this payload — the walk never picks a node number, and
+/// two lists can no longer fall out of step.
 #[derive(Default)]
 pub(super) struct Payload {
+    /// `true` when the node's statement contains a call, which may mutate
+    /// `self`'s fields — every `Field`/`FieldLen` relation is killed there (the
+    /// invariant, if any, is re-injected in the consumer).
+    pub(super) has_call: bool,
+    /// `true` when the node contains **any** call — the barrier that forgets
+    /// every `ContainerSize` term (a container may be mutated through an
+    /// alias), the recorded per-arg [`Self::size_effects`] then re-asserting
+    /// the refined ones. Set only when a `SizeCtx` is threaded (the elision
+    /// path).
+    pub(super) cs_barrier: bool,
+    /// The index accesses described as part of this node, each awaiting the id
+    /// the builder mints for it.
+    pub(super) accesses: Vec<crate::hir_analyses::relational::record::PendingRec>,
+    /// The resolved call sites described as part of this node, likewise.
+    pub(super) calls: Vec<PendingCall>,
     /// Difference edges this node assumes (a branch guard). Added to the state.
     pub(super) assume: Vec<(DiffKey, MaxBound)>,
     /// Bindings written here — every relation naming one is invalidated.

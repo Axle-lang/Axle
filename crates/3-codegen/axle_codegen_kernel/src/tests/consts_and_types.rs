@@ -187,7 +187,7 @@ macro_rules! assert_only_type_kind_accepted {
                 continue;
             }
             match got {
-                Err(IrError::Shape(msg)) => assert_eq!(
+                Err(IrError::Shape { invariant: msg, .. }) => assert_eq!(
                     msg, $invariant,
                     "the {kind} type kind must surface the caller's own invariant"
                 ),

@@ -133,9 +133,10 @@ impl From<axle_codegen_kernel::IrError> for CodegenError {
             axle_codegen_kernel::IrError::Builder(b) => b.into(),
             // A structural violation the kernel refused to assemble is a
             // sema↔codegen contract breach → a typed internal error.
-            axle_codegen_kernel::IrError::Shape(what) => {
-                internal_err(msg::ir_shape_violation(what))
-            }
+            axle_codegen_kernel::IrError::Shape { invariant, detail } => match detail {
+                Some(d) => internal_err(msg::ir_shape_violation_detailed(invariant, &d)),
+                None => internal_err(msg::ir_shape_violation(invariant)),
+            },
         }
     }
 }

@@ -22,7 +22,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
     target: &HirCallTarget,
     args: &[HirExpr],
     result_ty: &HirType,
-    effect: CallEffect,
+    effect: &CallEffect,
     expr_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // A call may clobber any local we cached a load for — by writing
@@ -41,14 +41,14 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             // emit the `@llvm.<op>.f64` intrinsic instead of a `call
             // @<sym>` into libm — codegen reads the stamped fact off the
             // callee (CONV-001), never inspecting the symbol name.
-            if let Some(kind) = cg.hir.try_function(*id).and_then(|f| f.intrinsic) {
+            if let Some(kind) = crate::hir_codegen::read::function::intrinsic(cg, *id) {
                 return crate::hir_codegen::ops::lower_float_intrinsic(cg, kind, args);
             }
             let fn_val = cg.resolve_function(*id)?;
             // Sema's `may_throw` analysis decides whether the
             // post-call exception poll can be skipped — pass the
             // callee id through so `lower_llvm_call` consults it.
-            lower_llvm_call(cg, fn_val, args, result_ty, Some(*id), effect, expr_id)
+            lower_llvm_call(cg, fn_val, args, result_ty, Some(*id), effect)
         }
         HirCallTarget::Builtin(id) => builtins::lower_builtin_call(cg, *id, args),
         HirCallTarget::VectorBuiltin { shape, op } => {
@@ -60,7 +60,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             // so `may_throw` can elide the post-call exception poll
             // when sema has proven the method non-throwing.
             let (fn_val, fid) = cg.resolve_method_with_id(*class, *method)?;
-            lower_llvm_call(cg, fn_val, args, result_ty, Some(fid), effect, expr_id)
+            lower_llvm_call(cg, fn_val, args, result_ty, Some(fid), effect)
         }
         // RTTI-backed trait dispatch: sema typed the receiver as a
         // trait and resolved the contract slot. Select the concrete
@@ -68,7 +68,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
         HirCallTarget::TraitMethod {
             trait_id,
             method_index,
-        } => super::trait_dispatch::lower(cg, *trait_id, *method_index, args, result_ty, expr_id),
+        } => super::trait_dispatch::lower(cg, *trait_id, *method_index, args, result_ty, effect),
         HirCallTarget::Constructor(ty) => {
             // `Foo(args)` as a call expression — treat as
             // `new Foo(args)`: allocate, then let
@@ -84,15 +84,13 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             // Sema/codegen contract: `HirCallTarget::Constructor`
             // implies "user wrote bare `Foo(args)` as an expression
             // and escape analysis found no stack candidate".
-            allocation::heap_alloc(cg, *ty, args, expr_id)
+            allocation::heap_alloc(cg, allocation::AllocSite::invoked(*ty, args, expr_id))
         }
         // Indirect call through a function value (a hoisted lambda / function
         // reference held in a local, param, or field). The callee's
         // `FunctionSig` — stamped on its `HirType::Function` — gives the LLVM
         // signature; codegen loads the pointer and emits an indirect call.
-        HirCallTarget::Indirect(callee) => {
-            lower_indirect_call(cg, callee, args, result_ty, expr_id)
-        }
+        HirCallTarget::Indirect(callee) => lower_indirect_call(cg, callee, args, result_ty, effect),
         // Import targets are a sema-time citizen (deferred link-time
         // resolution); codegen surfaces `Unsupported` for them.
         HirCallTarget::Import(_) => Err(unsupported(msg::call_target_not_implemented(
@@ -111,7 +109,7 @@ fn lower_indirect_call<'ctx, 'hir>(
     callee: &HirExpr,
     args: &[HirExpr],
     result_ty: &HirType,
-    expr_id: HirNodeId,
+    effect: &CallEffect,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let HirType::Function(sig) = &callee.ty else {
         return Err(internal_err(msg::INDIRECT_CALLEE_NOT_FUNCTION));
@@ -131,7 +129,7 @@ fn lower_indirect_call<'ctx, 'hir>(
     let (code, env) = cg
         .ir()
         .split_fat_pointer(fat, LL_FNVAL_CODE, LL_FNVAL_ENV)?;
-    let lowered = args::lower_args(cg, args)?;
+    let lowered = args::lower_args(cg, args, args::ArgProofs::Stamped(effect))?;
     let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
         Vec::with_capacity(lowered.len() + 1);
     call_args.extend(lowered);
@@ -142,7 +140,7 @@ fn lower_indirect_call<'ctx, 'hir>(
         (None, HirType::Unit) => cg.unit_placeholder(),
         (None, _) => return Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
     };
-    exceptions::emit_post_call_unwind_check(cg, Some(expr_id))?;
+    exceptions::emit_post_call_unwind_check(cg, effect.unwind_cleanups())?;
     Ok(result)
 }
 
@@ -152,10 +150,9 @@ fn lower_llvm_call<'ctx, 'hir>(
     args: &[HirExpr],
     result_ty: &HirType,
     callee_id: Option<axle_hir::FunctionId>,
-    effect: CallEffect,
-    expr_id: HirNodeId,
+    effect: &CallEffect,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let lowered = args::lower_args(cg, args)?;
+    let lowered = args::lower_args(cg, args, args::ArgProofs::Stamped(effect))?;
     // The callee marks `@axle_arena_cursor` at its entry; the fast path bumps a
     // local slot, so flush it to the global first or the callee would allocate
     // over this frame's live arena objects. No-op outside an arena scope.
@@ -208,7 +205,7 @@ fn lower_llvm_call<'ctx, 'hir>(
         None => false,
     };
     if !skip_check {
-        exceptions::emit_post_call_unwind_check(cg, Some(expr_id))?;
+        exceptions::emit_post_call_unwind_check(cg, effect.unwind_cleanups())?;
     }
     Ok(result)
 }

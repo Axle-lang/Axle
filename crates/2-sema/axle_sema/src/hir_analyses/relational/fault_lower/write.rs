@@ -18,10 +18,11 @@ use axle_hir::{
 };
 
 use crate::hir_analyses::relational::fault_lower::recognise::{
-    int_bits, is_scalar, mentions_local, self_field,
+    is_scalar, mentions_local, self_field,
 };
 use crate::hir_analyses::relational::fault_lower::splice::{call_fid, substitute};
 use crate::hir_analyses::relational::fault_lower::{LenGuard, Lower};
+use crate::hir_analyses::relational::ty_facts::int_bits;
 
 /// A recognised *bounded write* accessor — `throw`s on an out-of-range index,
 /// else stores `value` into `self.<data>[index]` and nothing else.

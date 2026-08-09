@@ -123,7 +123,52 @@ where
 ///
 /// Either one alone makes a v23 blob something to reject rather than read
 /// short.
-pub const CURRENT_SCHEMA_VERSION: u32 = 24;
+///
+/// v25: `HirFunction::returns_fresh_alloc` became a
+/// [`crate::Stamped<bool>`](crate::Stamped) — the value plus the pass and rule
+/// that concluded it. Where a bare `bool` was one byte, the stamp writes three,
+/// so every field after it on a serialized `HirFunction` (reached through a
+/// carried `default_body` / `generic_body`) shifts. The mis-decode this rejects
+/// is the expensive kind: the flag is what stamps return-position `noalias`, and
+/// a byte read out of position can assert uniqueness of a pointer that aliases
+/// the caller's own storage.
+///
+/// The same change added several HIR fields that are **not** part of the wire
+/// format and so do not, by themselves, motivate this bump —
+/// `HirArithBinary::div`, `HirAllocation::ctor` and the three per-call-site
+/// facts on `CallEffect` all carry `#[serde(skip)]`, because each is a
+/// conclusion drawn against one compilation's node numbering and a serialized
+/// template body is monomorphised into a numbering that conclusion was never
+/// made against.
+/// v26: `HirFunction::self_abi` — how the receiver crosses the ABI, written by
+/// the pass that gives a function a receiver instead of recovered downstream
+/// from the spelling of its name. One byte inserted between `params` and
+/// `return_type`, so every field after it on a serialized `HirFunction` shifts
+/// and a v25 blob must be rejected rather than read one position out. The
+/// mis-decode this closes is an ABI one: a receiver shape read out of position
+/// decides whether a function's LLVM signature carries the `self` pointer at
+/// all, and a declaration whose parameter count disagrees with its call sites
+/// does not survive verification.
+///
+/// The same change added carriers that are **not** part of the wire format and
+/// so do not, by themselves, motivate this bump — the `unwind` edge on
+/// `HirAllocation` / `HirArenaAllocation` / `HirAwait` / `HirAwaitTimeout`
+/// carries `#[serde(skip)]` (a cleanup list names one frame's owned locals in
+/// one build), and `HirTypeDef` is not serialized at all, so the `ClassFacts`
+/// group on its `Class` variant reaches no blob.
+///
+/// v27: `HirClassExport::is_exception` — which of the two type circuits the
+/// declaration belongs to, `Class` or `Exception`. `HirTypeDef` itself is not
+/// serialized, so the variant chosen at the declaration could not cross the
+/// crate boundary and the user-compilation side re-derived it from a hardcoded
+/// list of class *names*. The flag carries the fact instead, and the lists are
+/// gone. One byte appended to a class entry, so every export after it in a
+/// module shifts and a v26 blob must be rejected rather than read one position
+/// out. The mis-decode this closes is a layout one: throwability decides
+/// whether the RTTI tag sits in the leading or the trailing slot, i.e. whether
+/// `message` is physical field 0 — and the throw path loads it with a bare load
+/// that would otherwise read the type tag as a string pointer.
+pub const CURRENT_SCHEMA_VERSION: u32 = 27;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -319,6 +364,23 @@ pub struct HirClassExport {
     /// non-generic classes (their bodies link externally, no remap needed).
     #[serde(default)]
     pub method_slots: Vec<String>,
+    /// Which type circuit the declaration belongs to: `true` for an
+    /// `exception`, `false` for a `class`. Written from the keyword —
+    /// [`crate::HirTypeDef::Exception`] on the lowered side, `is_exception`
+    /// on the AST side — and read back by synthesis to rebuild the same
+    /// variant on the user-compilation side.
+    ///
+    /// It exists because `HirTypeDef` is not serialized: without it, the
+    /// circuit a declaration was stamped into could not cross the crate
+    /// boundary, and throwability had to be re-derived from a hardcoded
+    /// list of class names — a fact taken from the spelling instead of from
+    /// the declaration. The circuit decides RTTI tag placement, so a wrong
+    /// answer moves `message` off physical field 0.
+    ///
+    /// `#[serde(default)]` keeps the derive total; it is not a
+    /// wire-compatibility mechanism (see the schema-version note above).
+    #[serde(default)]
+    pub is_exception: bool,
 }
 
 /// A trait declared in a stdlib module — exposes the method

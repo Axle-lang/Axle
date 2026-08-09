@@ -71,8 +71,8 @@ pub(in crate::hir_codegen) fn emit_memcpy_inline<'ctx, 'hir>(
     // attribute is rejected for `align <= 1`, where the default ABI
     // alignment already applies.
     if align > 1 {
-        apply_call_param_align(cg.context, site, align as u64, 0);
-        apply_call_param_align(cg.context, site, align as u64, 1);
+        apply_call_param_align(cg.context, site, align as u64, 0)?;
+        apply_call_param_align(cg.context, site, align as u64, 1)?;
     }
     Ok(())
 }

@@ -24,10 +24,11 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::exceptions;
 use crate::hir_codegen::expr::args;
+use crate::hir_codegen::read;
 use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
 use axle_codegen_kernel::expect_int;
-use axle_hir::{FunctionId, HirExpr, HirNodeId, HirType, TypeId};
+use axle_hir::{CallEffect, FunctionId, HirExpr, HirType, TypeId};
 use inkwell::values::BasicValueEnum;
 
 /// Lower a trait method call. `args[0]` is the receiver (the object
@@ -39,9 +40,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     method_index: u32,
     args: &[HirExpr],
     result_ty: &HirType,
-    expr_id: HirNodeId,
+    effect: &CallEffect,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let rows = implementor_rows(cg, trait_id, method_index);
+    let rows = read::class::trait_vtable_rows(cg, trait_id, method_index);
     if rows.is_empty() {
         // Sema accepts a trait call only when at least one concrete
         // class implements it; an empty dispatch table means the
@@ -51,7 +52,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
     // Lower the call args once (the receiver plus the user args); every
     // case calls the same argument values, only the callee differs.
-    let lowered = args::lower_args(cg, args)?;
+    let lowered = args::lower_args(cg, args, args::ArgProofs::Stamped(effect))?;
     // The receiver is the most likely value to have been mis-shaped by
     // an upstream arg wrap, so guard the pointer category explicitly
     // (mirroring the guarded receiver matches in `match_expr`) instead
@@ -141,30 +142,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // Any case body may have stashed an exception — poll once on the
     // merged path so an enclosing `try` dispatches and an outer frame
     // eventually catches it.
-    exceptions::emit_post_call_unwind_check(cg, Some(expr_id))?;
+    exceptions::emit_post_call_unwind_check(cg, effect.unwind_cleanups())?;
     match slot {
         Some(slot) => {
             Ok(cg.typed_load(result_llvm, slot, result_ty, labels::LL_TRAIT_DISPATCH_VAL)?)
         }
         None => Ok(cg.unit_placeholder()),
     }
-}
-
-/// The `(class, concrete FunctionId)` rows for every class implementing
-/// `trait`, read from `program.trait_vtables` at `method_index`.
-/// Sorted by `TypeId.0` so the emitted switch order is deterministic.
-fn implementor_rows(
-    cg: &ProgramCodegen,
-    trait_id: TypeId,
-    method_index: u32,
-) -> Vec<(TypeId, FunctionId)> {
-    let mut rows: Vec<(TypeId, FunctionId)> = cg
-        .hir
-        .trait_vtables
-        .iter()
-        .filter(|((tid, _), _)| *tid == trait_id)
-        .filter_map(|((_, class), fids)| fids.get(method_index as usize).map(|f| (*class, *f)))
-        .collect();
-    rows.sort_by_key(|(class, _)| class.0);
-    rows
 }

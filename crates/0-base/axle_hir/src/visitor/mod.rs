@@ -74,6 +74,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::ArithBinary(crate::expr::HirArithBinary {
+                div: Default::default(),
                 signedness: crate::expr::ScalarSignedness::default(),
                 op: crate::ops::ArithOp::Add,
                 lhs: Box::new(one),
@@ -146,6 +147,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::ArithBinary(crate::expr::HirArithBinary {
+                div: Default::default(),
                 signedness: crate::expr::ScalarSignedness::default(),
                 op: crate::ops::ArithOp::Add,
                 lhs: Box::new(one),
@@ -212,6 +214,7 @@ mod tests {
             HirExprKind::AwaitTimeout(crate::expr::HirAwaitTimeout {
                 future: Box::new(leaf(1)),
                 millis: Box::new(leaf(2)),
+                unwind: Default::default(),
             }),
         );
         // ArrayRepeat(value=3, count=4)
@@ -260,6 +263,7 @@ mod tests {
             HirExprKind::AwaitTimeout(crate::expr::HirAwaitTimeout {
                 future: Box::new(leaf(1)),
                 millis: Box::new(leaf(2)),
+                unwind: Default::default(),
             }),
         );
         let mut c = IntCounter::default();

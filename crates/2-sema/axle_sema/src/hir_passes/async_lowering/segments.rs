@@ -122,7 +122,9 @@ impl<'a> Segmenter<'a> {
         errors: &'a mut Vec<SemanticError>,
     ) -> Self {
         let mut graph = CfgGraph::new();
-        graph.push((), &[]);
+        graph
+            .push((), &[])
+            .expect("the entry node offers no predecessors, so it cannot be refused");
         Segmenter {
             layout,
             program,
@@ -148,7 +150,9 @@ impl<'a> Segmenter<'a> {
     /// emitted, via [`record_edge`](Self::record_edge).
     fn new_arm(&mut self) -> usize {
         self.arms.push(Vec::new());
-        self.graph.push((), &[])
+        self.graph
+            .push((), &[])
+            .expect("a node offering no predecessors has nothing the graph can refuse")
     }
 
     /// Wire `from → to` into the predecessor graph: a `__state = to` store
@@ -285,18 +289,27 @@ impl<'a> Segmenter<'a> {
                 (HirType::Unit, AwaitRuntime::Coro)
             }
         };
+        // The unwind-cleanup snapshot of the original `await` (already
+        // rewritten onto frame fields by `rewrite::rewrite_unwind_cleanups`)
+        // belongs to this re-entry node — the one codegen's post-call unwind
+        // check reaches. The fresh node is built carrying it, and the
+        // program-level entry is re-keyed to match; a re-entry that carried
+        // nothing would leak every owned local live across the suspension.
+        let cleanups = self.program.call_site_unwind_cleanups.remove(&await_id);
+        let mut unwind = axle_hir::UnwindEdge::default();
+        if let Some(stmts) = cleanups.as_ref() {
+            unwind.set(stmts.clone());
+        }
         let awaited = self.build_expr(
             span,
             result_ty,
             HirExprKind::Await(HirAwait {
                 future: Box::new(pend_read),
                 runtime,
+                unwind,
             }),
         );
-        // Re-key the unwind-cleanup snapshot (already rewritten onto frame
-        // fields by `rewrite::rewrite_unwind_cleanups`) onto this re-entry
-        // node — the one codegen's post-call unwind check queries.
-        if let Some(stmts) = self.program.call_site_unwind_cleanups.remove(&await_id) {
+        if let Some(stmts) = cleanups {
             self.program
                 .call_site_unwind_cleanups
                 .insert(awaited.id, stmts);
@@ -507,6 +520,7 @@ mod tests {
             HirExprKind::Await(HirAwait {
                 future: Box::new(future_call(fid)),
                 runtime: AwaitRuntime::Coro,
+                unwind: Default::default(),
             }),
         );
         HirStmt::new(
@@ -741,5 +755,60 @@ mod tests {
             "exactly one entry survives, re-keyed onto the re-entry Await — \
              neither dropped nor duplicated"
         );
+    }
+
+    /// The freshly minted re-entry `Await` must CARRY the same cleanup list the
+    /// re-keyed table entry holds for it. The node is built from scratch, so
+    /// its edge starts unstamped; leaving it that way would make a reader of
+    /// the node replay nothing and leak every owned local live across the
+    /// suspension, while the table still claimed otherwise.
+    #[test]
+    fn test_emit_suspension_reentry_await_carries_the_rekeyed_cleanups() {
+        let mut program = bare_async_program();
+        let mut layout = frame::build_for(&mut program, 0, sp());
+        let mut ids = NodeIdAllocator::new(0);
+        let mut errors = Vec::new();
+
+        program.call_site_unwind_cleanups.insert(
+            HirNodeId::new(0),
+            vec![HirStmt::new(HirStmtKind::Break, sp())],
+        );
+
+        let mut seg = Segmenter::new(&mut layout, &mut program, &mut ids, sp(), &mut errors);
+        let _ = seg.lower_stmts(vec![await_stmt(0, 1)], 0, Exit::FunctionEnd);
+        // `(node id, carried cleanup count)` of every `Await` the machine
+        // holds, taken while the segmenter still owns the arms.
+        let carried: Vec<(HirNodeId, usize)> = seg
+            .arms
+            .iter()
+            .flatten()
+            .filter_map(await_in_stmt)
+            .collect();
+        drop(seg);
+
+        assert_eq!(carried.len(), 1, "one re-entry await: {carried:?}");
+        let (id, len) = carried[0];
+        assert_eq!(
+            program.call_site_unwind_cleanups.get(&id).map(Vec::len),
+            Some(len),
+            "the node's list and the table's entry must be the same list"
+        );
+        assert_eq!(len, 1, "the planted cleanup survives onto the node");
+    }
+
+    /// The `(id, cleanup count)` of the `Await` inside a re-entry statement —
+    /// bare (`await f;`) or through the slot assignment (`x = await f;`).
+    fn await_in_stmt(stmt: &HirStmt) -> Option<(HirNodeId, usize)> {
+        let HirStmtKind::Expression(e) = &stmt.kind else {
+            return None;
+        };
+        let inner = match &e.kind {
+            HirExprKind::Assign(a) => a.value.as_ref(),
+            _ => e,
+        };
+        let HirExprKind::Await(aw) = &inner.kind else {
+            return None;
+        };
+        Some((inner.id, aw.unwind.cleanups().len()))
     }
 }

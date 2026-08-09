@@ -10,16 +10,39 @@ Depends only on `axle_common`. References no Axle domain type
 
 ## Modules
 
-- **`pass`** — the pass scheduler. `Schedule<U, S, C>` runs an ordered
-  list of `PassEntry` over a unit `U`, writing into a sink `S`, gated by
-  a context `C`. It provides declared-order execution, per-pass timing
-  (via `axle_common::Profiler`), conditional `gate`, and a post-run
-  `on_ran` hook (e.g. flipping an "analysis ran" bit). `try_new` is the
-  sole constructor and rejects a table whose `requires` are unmet or
-  whose labels collide — in every build profile, without ever
-  re-sorting — so a live `Schedule` is well-ordered by construction. A
-  pass is identified by its `&'static str` label (the label is the id,
-  so there is no parallel enum to sync).
+- **`pass`** — the pass schedulers, sharing one ordering walk
+  (`order::check_order`). A pass is identified by its `&'static str`
+  label (the label is the id, so there is no parallel enum to sync), and
+  `try_new` is the sole constructor of both schedulers, so a live one is
+  well-ordered by construction — in every build profile, without ever
+  re-sorting.
+
+  `Schedule<U, S, C>` runs an ordered list of `PassEntry` over a unit
+  `U`, writing into a sink `S`, gated by a context `C`: declared-order
+  execution, per-pass timing (via `axle_common::Profiler`), conditional
+  `gate`, and a post-run `on_ran` hook (e.g. flipping an "analysis ran"
+  bit). It is the phase-level driver, for passes whose results only
+  accumulate.
+
+  `Pipeline<U, S, C, Inv>` is the program-level driver, for passes that
+  **rewrite** the unit — and it is the one that invalidates. A pass
+  implements `ScheduledPass`, whose two methods are both required: it
+  declares what it destroys (`invalidates`) and reports whether it
+  destroyed anything (`Changed::Yes` / `Changed::No`). The driver, not
+  the pass, applies the caller-supplied `ApplyInvalidation` after every
+  changed run, so a stale fact cannot survive a rewrite because someone
+  forgot a call. `Changed` leans one way on purpose: a `Yes` that
+  changed nothing costs one recomputation, a `No` that changed something
+  is a miscompile. `run_to_fixpoint` repeats the table until a round
+  rewrites nothing and refuses with `NotConverged` rather than looping,
+  and both entry points return a `PipelineReport` (runs and changes per
+  pass) beside the profiler samples.
+
+  Ordering carries three edge kinds: `requires` (positive), `provides`
+  (the labels a wrapper entry re-exports from the sub-schedule it drives,
+  so a dependency can cross a phase boundary) and `forbids` — the
+  negative precondition, "this pass must run *before* that one, because
+  that one erases the shape it matches on".
 
 - **`dataflow`** — the fixpoint engines and the `Lattice` interface they
   compose with. Upward, from "nothing proven": `grow_fixpoint(candidates,

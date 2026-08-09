@@ -11,7 +11,7 @@ funclets. `inkwell` doesn't yet expose `build_catch_pad` /
 simpler and **Windows MSVC-compatible out-of-the-box** (no SEH).
 
 Tracking for the move to strict LLVM-EH:
-[`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md) §6.1.
+[`.claude/roadmap/README.md`](../../../roadmap/perf.md) §6.1.
 
 ## Runtime ABI symbols
 

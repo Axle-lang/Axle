@@ -24,6 +24,18 @@
 //! - [`close_loop`](StructuredCfg::close_loop) — wire the body's exit frontier
 //!   back to the header, the back edge that makes the header a widening point.
 //!
+//! # A dropped edge is not a benign loss
+//!
+//! Every operation here reports the edges it could not wire, and none of them
+//! swallows a failure. A missing edge removes a predecessor, hence a `meet`, and
+//! for a **must**-analysis fewer merges give a *more precise* state — that is,
+//! **more** facts "proven". A lost latch edge is the sharp case: the header stops
+//! being a [`back_edge_targets`](crate::dataflow::back_edge_targets) hit, nothing
+//! widens there, and the pre-loop bound is read as holding on every iteration.
+//! The loop becomes indistinguishable from straight-line code and a check is
+//! elided on a bound that breaks on the second pass. So a builder that cannot
+//! wire an edge must bail the whole function, which keeps every check.
+//!
 //! # Why `break` needs a join node distinct from the guard-false node
 //!
 //! The load-bearing subtlety, and the reason this is a kernel primitive. A
@@ -61,13 +73,24 @@ pub enum Jump {
     Continue,
 }
 
-/// A jump with no enclosing loop — malformed input the caller must reject
+/// A jump that could not be wired — malformed input the caller must reject
 /// (a structured builder's usual response is to bail the whole function, which
 /// keeps every check).
 #[derive(Debug, PartialEq, Eq)]
-pub struct NoEnclosingLoop {
-    /// The jump that had no target.
-    pub jump: Jump,
+pub enum JumpError {
+    /// A `break` / `continue` outside any loop.
+    NoEnclosingLoop {
+        /// The jump that had no target.
+        jump: Jump,
+    },
+    /// A frontier node, or the enclosing loop's target, is not a pushed node.
+    Edge(CfgError),
+}
+
+impl From<CfgError> for JumpError {
+    fn from(e: CfgError) -> Self {
+        JumpError::Edge(e)
+    }
 }
 
 /// A [`CfgGraph`] plus the structured-lowering bookkeeping: the enclosing-loop
@@ -99,14 +122,40 @@ impl<N> StructuredCfg<N> {
 
     /// Append a node carrying `payload`, with in-edges from `preds`; returns its
     /// index. Delegates to [`CfgGraph::push`].
-    pub fn push(&mut self, payload: N, preds: &[usize]) -> usize {
+    ///
+    /// # Errors
+    /// [`CfgError::PredOutOfRange`] when a predecessor has not been pushed.
+    pub fn push(&mut self, payload: N, preds: &[usize]) -> Result<usize, CfgError> {
         self.graph.push(payload, preds)
+    }
+
+    /// `Ok` when `node` is a pushed node, [`CfgError::EdgeNodeOutOfRange`]
+    /// otherwise — the check every edge target passes before any edge is wired,
+    /// so a refused operation leaves the graph untouched.
+    fn check_target(&self, node: usize) -> Result<(), CfgError> {
+        let node_count = self.graph.node_count();
+        if node < node_count {
+            Ok(())
+        } else {
+            Err(CfgError::EdgeNodeOutOfRange { node, node_count })
+        }
+    }
+
+    /// `Ok` when every id in `frontier` is a pushed node,
+    /// [`CfgError::PredOutOfRange`] on the first that is not.
+    fn check_sources(&self, frontier: &[usize]) -> Result<(), CfgError> {
+        let node_count = self.graph.node_count();
+        match frontier.iter().find(|&&p| p >= node_count) {
+            Some(&pred) => Err(CfgError::PredOutOfRange { pred, node_count }),
+            None => Ok(()),
+        }
     }
 
     /// Add an extra in-edge `from → node`.
     ///
     /// # Errors
-    /// [`CfgError::EdgeNodeOutOfRange`] when `node` has not been pushed.
+    /// [`CfgError::EdgeNodeOutOfRange`] when `node` has not been pushed,
+    /// [`CfgError::PredOutOfRange`] when `from` has not been.
     pub fn add_edge(&mut self, from: usize, node: usize) -> Result<(), CfgError> {
         self.graph.add_edge(from, node)
     }
@@ -117,8 +166,18 @@ impl<N> StructuredCfg<N> {
     /// The two are separate parameters on purpose: `exit_join` must **not** be
     /// the guard-false node, or a `break` would inherit the loop guard's
     /// negation on a path where the guard held (see the module docs).
-    pub fn open_loop(&mut self, header: usize, exit_join: usize) {
+    ///
+    /// # Errors
+    /// [`CfgError::EdgeNodeOutOfRange`] when `header` or `exit_join` has not
+    /// been pushed. The frame is validated here, where the mistake is made,
+    /// rather than at each [`jump`](Self::jump) that later edges into it: a
+    /// frame is a promise that two edge targets exist, and every jump in the
+    /// body's extent rests on it. No frame is pushed on refusal.
+    pub fn open_loop(&mut self, header: usize, exit_join: usize) -> Result<(), CfgError> {
+        self.check_target(header)?;
+        self.check_target(exit_join)?;
         self.loops.push(LoopFrame { header, exit_join });
+        Ok(())
     }
 
     /// Leave the innermost loop, returning its frame (`None` outside any loop).
@@ -145,20 +204,24 @@ impl<N> StructuredCfg<N> {
     /// jump terminates its block.
     ///
     /// # Errors
-    /// [`NoEnclosingLoop`] when there is no enclosing loop. The graph is left
-    /// untouched, so a caller that bails loses nothing.
-    pub fn jump(&mut self, jump: Jump, frontier: &[usize]) -> Result<Vec<usize>, NoEnclosingLoop> {
+    /// [`JumpError::NoEnclosingLoop`] when there is no enclosing loop,
+    /// [`JumpError::Edge`] when a frontier node is not a pushed node. Both are
+    /// decided **before** any edge is wired, so a refused jump leaves the graph
+    /// untouched and a caller that bails loses nothing — a partly wired jump
+    /// would claim control reaches the target on some paths and not others,
+    /// which no bail can undo.
+    pub fn jump(&mut self, jump: Jump, frontier: &[usize]) -> Result<Vec<usize>, JumpError> {
         let Some(frame) = self.loops.last().copied() else {
-            return Err(NoEnclosingLoop { jump });
+            return Err(JumpError::NoEnclosingLoop { jump });
         };
         let target = match jump {
             Jump::Break => frame.exit_join,
             Jump::Continue => frame.header,
         };
+        self.check_target(target)?;
+        self.check_sources(frontier)?;
         for &from in frontier {
-            // `target` came from a `push`, so it is in range by construction;
-            // an out-of-range edge would mean the caller fabricated an id.
-            let _ = self.graph.add_edge(from, target);
+            self.graph.add_edge(from, target)?;
         }
         Ok(Vec::new())
     }
@@ -170,10 +233,20 @@ impl<N> StructuredCfg<N> {
     /// This is also what makes `header` a **back-edge target**, which
     /// [`crate::dataflow::back_edge_targets`] detects structurally and
     /// [`crate::dataflow::forward_dataflow_widened`] widens at.
-    pub fn close_loop(&mut self, header: usize, body_exits: &[usize]) {
+    ///
+    /// # Errors
+    /// [`CfgError::EdgeNodeOutOfRange`] when `header` has not been pushed,
+    /// [`CfgError::PredOutOfRange`] when a body exit has not been. This is the
+    /// failure the module docs call the sharp one: a swallowed latch edge turns
+    /// the loop into straight-line code for every engine downstream, so it is
+    /// reported and the caller bails. Validated before any edge is wired.
+    pub fn close_loop(&mut self, header: usize, body_exits: &[usize]) -> Result<(), CfgError> {
+        self.check_target(header)?;
+        self.check_sources(body_exits)?;
         for &from in body_exits {
-            let _ = self.graph.add_edge(from, header);
+            self.graph.add_edge(from, header)?;
         }
+        Ok(())
     }
 
     /// Record `node` as a terminating node — a `return` / `throw`, or the body's
@@ -226,6 +299,13 @@ impl<N> StructuredCfg<N> {
     pub fn graph(&self) -> &CfgGraph<N> {
         &self.graph
     }
+
+    /// Consume the builder into its `(preds, payloads, exits)` arrays — the
+    /// shape a finished graph is handed on in, without cloning the payloads.
+    pub fn into_parts(self) -> (Vec<Vec<usize>>, Vec<N>, Vec<usize>) {
+        let (preds, nodes) = self.graph.into_parts();
+        (preds, nodes, self.exits)
+    }
 }
 
 #[cfg(test)]
@@ -237,13 +317,13 @@ mod tests {
     /// `(header, guard_false, exit_join, body, cfg)`.
     fn while_loop() -> (usize, usize, usize, usize, StructuredCfg<&'static str>) {
         let mut cfg = StructuredCfg::new();
-        let entry = cfg.push("entry", &[]);
-        let header = cfg.push("header", &[entry]);
-        let guard_false = cfg.push("assume !c", &[header]);
-        let exit_join = cfg.push("join", &[guard_false]);
-        cfg.open_loop(header, exit_join);
-        let guard_true = cfg.push("assume c", &[header]);
-        let body = cfg.push("body", &[guard_true]);
+        let entry = cfg.push("entry", &[]).expect("no predecessors");
+        let header = cfg.push("header", &[entry]).expect("entry is pushed");
+        let guard_false = cfg.push("assume !c", &[header]).expect("header is pushed");
+        let exit_join = cfg.push("join", &[guard_false]).expect("guard is pushed");
+        cfg.open_loop(header, exit_join).expect("both are pushed");
+        let guard_true = cfg.push("assume c", &[header]).expect("header is pushed");
+        let body = cfg.push("body", &[guard_true]).expect("guard is pushed");
         (header, guard_false, exit_join, body, cfg)
     }
 
@@ -284,7 +364,7 @@ mod tests {
             !back_edge_targets(cfg.preds())[header],
             "no back edge yet — the header is not a widening point"
         );
-        cfg.close_loop(header, &[body]);
+        assert_eq!(cfg.close_loop(header, &[body]), Ok(()));
         assert!(cfg.preds()[header].contains(&body));
         assert!(
             back_edge_targets(cfg.preds())[header],
@@ -298,15 +378,15 @@ mod tests {
         // is to bail the function, keeping every check) — never a silently
         // dropped edge that leaves the graph claiming control flows onward.
         let mut cfg: StructuredCfg<&str> = StructuredCfg::new();
-        let n = cfg.push("stmt", &[]);
+        let n = cfg.push("stmt", &[]).expect("no predecessors");
         let before = cfg.preds().to_vec();
         assert_eq!(
             cfg.jump(Jump::Break, &[n]),
-            Err(NoEnclosingLoop { jump: Jump::Break })
+            Err(JumpError::NoEnclosingLoop { jump: Jump::Break })
         );
         assert_eq!(
             cfg.jump(Jump::Continue, &[n]),
-            Err(NoEnclosingLoop {
+            Err(JumpError::NoEnclosingLoop {
                 jump: Jump::Continue
             })
         );
@@ -314,19 +394,80 @@ mod tests {
     }
 
     #[test]
+    fn test_open_loop_with_an_unpushed_target_is_refused_and_pushes_no_frame() {
+        // A frame is a promise that two edge targets exist. Accepting a
+        // fabricated id here would defer the failure to every `break` in the
+        // body — or, before the promise was checked at all, drop those edges
+        // silently and leave a loop that reads as straight-line code.
+        let mut cfg: StructuredCfg<&str> = StructuredCfg::new();
+        let h = cfg.push("header", &[]).expect("no predecessors");
+        assert_eq!(
+            cfg.open_loop(h, 9),
+            Err(CfgError::EdgeNodeOutOfRange {
+                node: 9,
+                node_count: 1
+            })
+        );
+        assert_eq!(cfg.loop_depth(), 0, "no frame was opened");
+        assert!(cfg.innermost_loop().is_none());
+    }
+
+    #[test]
+    fn test_a_jump_from_an_unpushed_frontier_node_is_reported_and_wires_nothing() {
+        // The frontier is where a caller's own bookkeeping can go wrong; a
+        // fabricated id must surface as a value, not vanish into a dropped edge.
+        let (_, _, exit_join, body, mut cfg) = while_loop();
+        let before = cfg.preds().to_vec();
+        assert_eq!(
+            cfg.jump(Jump::Break, &[body, 42]),
+            Err(JumpError::Edge(CfgError::PredOutOfRange {
+                pred: 42,
+                node_count: 6
+            }))
+        );
+        assert_eq!(
+            cfg.preds(),
+            before.as_slice(),
+            "no partial wiring: the in-range half of the frontier is not edged either"
+        );
+        assert!(!cfg.preds()[exit_join].contains(&body));
+    }
+
+    #[test]
+    fn test_close_loop_with_an_unpushed_body_exit_reports_instead_of_losing_the_latch() {
+        // The sharp case. A dropped latch edge leaves the header without a back
+        // edge, so nothing widens there and the pre-loop bound is read as
+        // holding on every iteration — a check elided on a bound that breaks on
+        // the second pass. The failure must reach the caller.
+        let (header, _, _, body, mut cfg) = while_loop();
+        assert_eq!(
+            cfg.close_loop(header, &[body, 99]),
+            Err(CfgError::PredOutOfRange {
+                pred: 99,
+                node_count: 6
+            })
+        );
+        assert!(
+            !back_edge_targets(cfg.preds())[header],
+            "nothing was wired, and the caller is told so rather than left with \
+             a loop that reads as straight-line code"
+        );
+    }
+
+    #[test]
     fn test_a_jump_targets_the_innermost_loop_and_the_stack_unwinds() {
         // Nested loops: a jump names the innermost frame, and closing that frame
         // restores the outer one as the target.
         let mut cfg: StructuredCfg<&str> = StructuredCfg::new();
-        let outer_h = cfg.push("outer header", &[]);
-        let outer_join = cfg.push("outer join", &[outer_h]);
-        cfg.open_loop(outer_h, outer_join);
-        let inner_h = cfg.push("inner header", &[outer_h]);
-        let inner_join = cfg.push("inner join", &[inner_h]);
-        cfg.open_loop(inner_h, inner_join);
+        let outer_h = cfg.push("outer header", &[]).expect("no predecessors");
+        let outer_join = cfg.push("outer join", &[outer_h]).expect("pushed");
+        cfg.open_loop(outer_h, outer_join).expect("both are pushed");
+        let inner_h = cfg.push("inner header", &[outer_h]).expect("pushed");
+        let inner_join = cfg.push("inner join", &[inner_h]).expect("pushed");
+        cfg.open_loop(inner_h, inner_join).expect("both are pushed");
         assert_eq!(cfg.loop_depth(), 2);
 
-        let deep = cfg.push("deep stmt", &[inner_h]);
+        let deep = cfg.push("deep stmt", &[inner_h]).expect("pushed");
         cfg.jump(Jump::Break, &[deep]).expect("inside a loop");
         assert!(cfg.preds()[inner_join].contains(&deep), "innermost wins");
         assert!(!cfg.preds()[outer_join].contains(&deep));
@@ -345,7 +486,7 @@ mod tests {
                 exit_join: outer_join
             })
         );
-        let shallow = cfg.push("shallow stmt", &[outer_h]);
+        let shallow = cfg.push("shallow stmt", &[outer_h]).expect("pushed");
         cfg.jump(Jump::Break, &[shallow])
             .expect("still in the outer");
         assert!(cfg.preds()[outer_join].contains(&shallow));
@@ -360,8 +501,8 @@ mod tests {
         // A frontier can hold several nodes (both arms of an `if` reaching the
         // jump); every one of them must be wired, or a path silently vanishes.
         let (_, _, exit_join, _, mut cfg) = while_loop();
-        let a = cfg.push("then", &[]);
-        let b = cfg.push("else", &[]);
+        let a = cfg.push("then", &[]).expect("no predecessors");
+        let b = cfg.push("else", &[]).expect("no predecessors");
         cfg.jump(Jump::Break, &[a, b]).expect("inside a loop");
         assert!(cfg.preds()[exit_join].contains(&a));
         assert!(cfg.preds()[exit_join].contains(&b));
@@ -370,9 +511,9 @@ mod tests {
     #[test]
     fn test_exits_are_recorded_once_in_first_seen_order() {
         let mut cfg: StructuredCfg<&str> = StructuredCfg::new();
-        let a = cfg.push("return", &[]);
-        let b = cfg.push("throw", &[]);
-        let c = cfg.push("tail", &[]);
+        let a = cfg.push("return", &[]).expect("no predecessors");
+        let b = cfg.push("throw", &[]).expect("no predecessors");
+        let c = cfg.push("tail", &[]).expect("no predecessors");
         cfg.record_exit(b);
         cfg.record_exit(a);
         cfg.record_exit(b); // duplicate
@@ -395,7 +536,7 @@ mod tests {
         // `while (c) { return; }` — the body never falls through, so there is no
         // latch and the header is not a widening point.
         let (header, _, _, _, mut cfg) = while_loop();
-        cfg.close_loop(header, &[]);
+        assert_eq!(cfg.close_loop(header, &[]), Ok(()));
         assert!(!back_edge_targets(cfg.preds())[header]);
     }
 
@@ -404,8 +545,8 @@ mod tests {
         // A builder fills a node's descriptor after pushing it (the payload is
         // discovered while walking the statement, not before).
         let mut cfg: StructuredCfg<u32> = StructuredCfg::new();
-        let a = cfg.push(0, &[]);
-        let b = cfg.push(0, &[a]);
+        let a = cfg.push(0, &[]).expect("no predecessors");
+        let b = cfg.push(0, &[a]).expect("a is pushed");
         cfg.nodes_mut()[b] = 42;
         assert_eq!(cfg.nodes(), &[0, 42]);
         assert_eq!(cfg.node_count(), 2);

@@ -37,7 +37,10 @@ fn test_br_on_a_terminated_block_is_a_shape_error() {
 
     assert!(matches!(
         fb.br(spare),
-        Err(IrError::Shape("br on an already-terminated block"))
+        Err(IrError::Shape {
+            invariant: "br on an already-terminated block",
+            ..
+        })
     ));
 }
 
@@ -51,7 +54,10 @@ fn test_cond_br_on_a_terminated_block_is_a_shape_error() {
 
     assert!(matches!(
         fb.cond_br(cond, spare, spare),
-        Err(IrError::Shape("cond_br on an already-terminated block"))
+        Err(IrError::Shape {
+            invariant: "cond_br on an already-terminated block",
+            ..
+        })
     ));
 }
 
@@ -64,7 +70,10 @@ fn test_ret_on_a_terminated_block_is_a_shape_error() {
 
     assert!(matches!(
         fb.ret(Some(&ctx.i64_type().const_zero())),
-        Err(IrError::Shape("ret on an already-terminated block"))
+        Err(IrError::Shape {
+            invariant: "ret on an already-terminated block",
+            ..
+        })
     ));
 }
 
@@ -78,7 +87,10 @@ fn test_ret_void_on_a_terminated_block_is_a_shape_error() {
     // The `None` arm takes the same guard: a void return is a terminator too.
     assert!(matches!(
         fb.ret(None),
-        Err(IrError::Shape("ret on an already-terminated block"))
+        Err(IrError::Shape {
+            invariant: "ret on an already-terminated block",
+            ..
+        })
     ));
 }
 
@@ -96,7 +108,10 @@ fn test_switch_on_a_terminated_block_is_a_shape_error() {
             spare,
             &[(i64t.const_int(1, false), spare)]
         ),
-        Err(IrError::Shape("switch on an already-terminated block"))
+        Err(IrError::Shape {
+            invariant: "switch on an already-terminated block",
+            ..
+        })
     ));
 }
 
@@ -109,7 +124,10 @@ fn test_unreachable_on_a_terminated_block_is_a_shape_error() {
 
     assert!(matches!(
         fb.unreachable(),
-        Err(IrError::Shape("unreachable on an already-terminated block"))
+        Err(IrError::Shape {
+            invariant: "unreachable on an already-terminated block",
+            ..
+        })
     ));
 }
 

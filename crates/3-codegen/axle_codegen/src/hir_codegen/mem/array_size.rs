@@ -20,9 +20,10 @@
 //! zero-extended is its true value.
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::aggregates::array::static_size_bytes;
+use crate::hir_codegen::aggregates::array::elem_size_bytes;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_hir::HirType;
 use inkwell::types::BasicType;
 use inkwell::values::IntValue;
 
@@ -53,14 +54,20 @@ pub(super) fn widen_count_to_i64<'ctx, 'hir>(
 /// `malloc<i8>(32)`) must not emit a constexpr. A dynamic count emits
 /// real instructions — one operand is a runtime value, so nothing
 /// folds to a constexpr.
+///
+/// The element size is `elem`'s own [`HirType::storage_size_bytes`] —
+/// the byte count sema's `alloc_routing` sized the tier with, so the
+/// request can never disagree with the tier it was routed to (CONV-001).
+/// An element type with no storage size (composite / user) falls back to
+/// the LLVM storage type's symbolic `size_of()`.
 pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     count: IntValue<'ctx>,
-    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    elem: &HirType,
     header: u64,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let elem_size = static_size_bytes(elem_ty);
+    let elem_size = elem_size_bytes(cg, elem);
     // A *constant* count reaching here is sema-proven non-negative
     // (a negative literal carries the runtime guard, which aborts
     // ahead of this), so reading it zero-extended is the correct
@@ -76,7 +83,10 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
     }
     let size_v = match elem_size {
         Some(sz) => i64_ty.const_int(sz, false),
-        None => elem_ty
+        None => cg
+            .mcg
+            .type_mapper
+            .array_elem_storage_type(elem)?
             .size_of()
             .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?,
     };

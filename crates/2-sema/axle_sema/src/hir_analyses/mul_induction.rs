@@ -310,6 +310,7 @@ mod tests {
 
     fn mul(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         expr(HirExprKind::ArithBinary(HirArithBinary {
+            div: Default::default(),
             op: ArithOp::Mul,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),

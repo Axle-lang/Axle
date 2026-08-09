@@ -18,6 +18,7 @@ use super::{
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::array_free;
 use crate::hir_codegen::mem::reclaim_slot;
+use crate::hir_codegen::read;
 use axle_hir::{HirBlock, HirStmt, HirStmtKind};
 
 pub(in crate::hir_codegen) fn lower_block<'ctx, 'hir>(
@@ -62,12 +63,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirStmtKind::If(i) => {
             // The cold-arm hint is stamped by sema (`hir_analyses::cold_fn`),
             // keyed by the condition node; an absent key is `Neither`.
-            let cold_arm = cg
-                .hir
-                .cold_if_arms
-                .get(&i.condition.id)
-                .copied()
-                .unwrap_or_default();
+            let cold_arm = read::program::cold_if_arm(cg, i.condition.id);
             if_stmt::lower_if(
                 cg,
                 &i.condition,

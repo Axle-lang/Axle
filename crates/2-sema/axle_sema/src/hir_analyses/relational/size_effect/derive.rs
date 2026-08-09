@@ -6,14 +6,15 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ArithOp, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr, HirExprKind,
     HirLValue, HirProgram, HirStmt, HirStmtKind, TypeId,
 };
 
 use crate::hir_analyses::relational::grow::MethodTable;
-use crate::hir_analyses::relational::size_effect::{class_of, SizeEffect};
+use crate::hir_analyses::relational::size_effect::SizeEffect;
+use crate::hir_analyses::relational::ty_facts::class_of;
 
 pub(super) struct Ctx<'a> {
     program: &'a HirProgram,
@@ -97,68 +98,98 @@ impl<'a> Ctx<'a> {
     }
 
     /// The size-effect of one statement on the tracked binding.
+    ///
+    /// Exhaustive: the arms below are the statement kinds that can sit on a
+    /// **definite** append path, and every other kind is capped at its
+    /// conservative nested summary. A new `HirStmtKind` silently taking the
+    /// definite path would let a conditional append be reported as guaranteed —
+    /// the caller then trusts `size` to have grown, and a bounds guard is
+    /// dropped against a container that did not.
     fn stmt_effect(&mut self, s: &HirStmt, t: &TrackedBinding) -> SizeEffect {
-        if let HirStmtKind::If(iff) = &s.kind {
-            let cond = self.expr_effect(&iff.condition, t);
-            let then = self.block_effect(&iff.then_block, t);
-            let els = match &iff.else_arm {
-                Some(HirElse::Block(b)) => self.block_effect(b, t),
-                Some(HirElse::ElseIf(inner)) => self.stmt_effect(inner, t),
-                None => SizeEffect::AtLeast(0),
-            };
-            cond.then(then.meet(els))
-        } else if let HirStmtKind::While(w) = &s.kind {
-            self.expr_effect(&w.condition, t)
-                .then(self.block_effect(&w.body, t).loop_of())
-        } else if let HirStmtKind::DoWhile(dw) = &s.kind {
+        match &s.kind {
+            HirStmtKind::If(iff) => {
+                let cond = self.expr_effect(&iff.condition, t);
+                let then = self.block_effect(&iff.then_block, t);
+                let els = match &iff.else_arm {
+                    Some(HirElse::Block(b)) => self.block_effect(b, t),
+                    Some(HirElse::ElseIf(inner)) => self.stmt_effect(inner, t),
+                    None => SizeEffect::AtLeast(0),
+                };
+                cond.then(then.meet(els))
+            }
+            HirStmtKind::While(w) => self
+                .expr_effect(&w.condition, t)
+                .then(self.block_effect(&w.body, t).loop_of()),
             // The body runs at least once, then the loop tail.
-            self.block_effect(&dw.body, t)
+            HirStmtKind::DoWhile(dw) => self
+                .block_effect(&dw.body, t)
                 .then(self.expr_effect(&dw.condition, t))
-                .then(self.block_effect(&dw.body, t).loop_of())
-        } else if let HirStmtKind::ForLoop(fl) = &s.kind {
-            let init = match &fl.init {
-                Some(i) => self.stmt_effect(i, t),
-                None => SizeEffect::AtLeast(0),
-            };
-            init.then(self.block_effect(&fl.body, t).loop_of())
-        } else if let HirStmtKind::ForOf(fo) = &s.kind {
-            self.expr_effect(&fo.iterable, t)
-                .then(self.block_effect(&fo.body, t).loop_of())
-        } else if let HirStmtKind::Return(Some(e)) = &s.kind {
-            self.expr_effect(e, t)
-        } else if let HirStmtKind::Expression(e) = &s.kind {
-            self.expr_effect(e, t)
-        } else if let HirStmtKind::VariableDecl(v) = &s.kind {
-            match &v.init {
+                .then(self.block_effect(&dw.body, t).loop_of()),
+            HirStmtKind::ForLoop(fl) => {
+                let init = match &fl.init {
+                    Some(i) => self.stmt_effect(i, t),
+                    None => SizeEffect::AtLeast(0),
+                };
+                init.then(self.block_effect(&fl.body, t).loop_of())
+            }
+            HirStmtKind::ForOf(fo) => self
+                .expr_effect(&fo.iterable, t)
+                .then(self.block_effect(&fo.body, t).loop_of()),
+            HirStmtKind::Return(r) => match r {
                 Some(e) => self.expr_effect(e, t),
                 None => SizeEffect::AtLeast(0),
-            }
-        } else {
-            // Any other statement kind — a `break`/`continue`, a compiler-inserted
-            // cleanup (`FreeArray` / `DropArray` / `StackDtor` / …), or a
-            // block-bearing kind (try/catch, synchronized) — cannot be placed on a
-            // definite append path, so it contributes only its conservative nested
+            },
+            HirStmtKind::Expression(e) => self.expr_effect(e, t),
+            HirStmtKind::VariableDecl(v) => match &v.init {
+                Some(e) => self.expr_effect(e, t),
+                None => SizeEffect::AtLeast(0),
+            },
+            // A `break`/`continue`, a compiler-inserted cleanup (`FreeArray` /
+            // `DropArray` / `StackDtor` / …), or a block-bearing kind
+            // (try/catch, synchronized, defer) cannot be placed on a definite
+            // append path, so each contributes only its conservative nested
             // summary: `AtLeast(0)` unless its subtree can shrink the tracked
             // container (a store to its size field or a shrinking call), which
-            // fails closed to `Unknown`. Exhaustive via the HIR statement walk, so
-            // a hidden mutating call in a `defer` / `catch` is never missed.
-            self.nested_stmt(s, t)
-        }
-    }
-
-    /// The conservative nested summary of a whole statement subtree (see
-    /// [`Self::nested`], applied statement-wide via the HIR walk).
-    fn nested_stmt(&mut self, s: &HirStmt, t: &TrackedBinding) -> SizeEffect {
-        let mut scan = NestedScan {
-            ctx: self,
-            t,
-            shrinks: false,
-        };
-        scan.visit_stmt(s);
-        if scan.shrinks {
-            SizeEffect::Unknown
-        } else {
-            SizeEffect::AtLeast(0)
+            // fails closed to `Unknown`. Descent is delegated to the canonical
+            // walker, so a mutating call hidden in a `defer` / `catch` is never
+            // missed.
+            HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::TryResources(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => {
+                let mut scan = NestedScan {
+                    ctx: self,
+                    t,
+                    shrinks: false,
+                };
+                walk_hir_stmt(&mut scan, s);
+                if scan.shrinks {
+                    SizeEffect::Unknown
+                } else {
+                    SizeEffect::AtLeast(0)
+                }
+            }
         }
     }
 

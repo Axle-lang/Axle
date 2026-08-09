@@ -200,6 +200,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         let dtor = HirFunction {
             name: "Cell::__dtor".into(),
@@ -251,6 +252,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         let stmt = HirStmt::new(
             HirStmtKind::StackDtor {

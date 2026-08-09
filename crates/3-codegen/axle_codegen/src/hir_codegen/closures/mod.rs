@@ -22,6 +22,7 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::read;
 use crate::labels;
 use axle_codegen_kernel::{expect_ptr, expect_struct};
 use axle_hir::{CaptureSource, EnvTier, HirClosure, HirType, LocalId};
@@ -113,9 +114,7 @@ pub(in crate::hir_codegen) fn lower_env_capture<'ctx, 'hir>(
         .bindings
         .current_fn_id
         .ok_or_else(|| internal_err(msg::ENV_CAPTURE_OUTSIDE_CLOSURE))?;
-    let f = cg
-        .hir
-        .try_function(fid)
+    let f = read::function::definition(cg, fid)
         .ok_or_else(|| internal_err(msg::ENV_CAPTURE_OUTSIDE_CLOSURE))?;
     let layout = f
         .closure_env

@@ -12,7 +12,7 @@ use super::free_function::{build_native_hir_function, with_saved_fn_counters};
 use super::type_ref::lower_type_ref;
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirParameter, HirType, MethodId, ParamId, TypeId};
+use axle_hir::{FunctionId, HirParameter, HirType, MethodId, ParamId, SelfAbiKind, TypeId};
 
 /// The receiver (`self`) parameter for a synthesised stdlib ctor.
 ///
@@ -36,6 +36,27 @@ fn ctor_self_param(ctx: &LowerCtx, class_id: TypeId, self_id: ParamId, span: Spa
     HirParameter {
         id: self_id,
         ..base
+    }
+}
+
+/// How the receiver of a synthesised stdlib ctor crosses the ABI — the same
+/// decision [`ctor_self_param`] makes, stated as the contract rather than as a
+/// type, so codegen reads it instead of re-deriving it from the function's name
+/// and its first parameter's type.
+///
+/// A **handle class**'s ctor keeps a synthetic `self` the LLVM signature does
+/// not take: the native `_new(args) -> i64` shim allocates the handle and
+/// returns it, so sema holds the slot only for the arity rule and codegen
+/// strips it. Every other class passes the receiver as a struct pointer.
+/// Kept beside [`ctor_self_param`] because the two must answer for the same
+/// class alike — a stripped real receiver leaves the callee reading its first
+/// argument as `self`, and an unstripped synthetic one makes the declaration
+/// disagree with every call site.
+fn ctor_self_abi(ctx: &LowerCtx, class_id: TypeId) -> SelfAbiKind {
+    if ctx.program.stdlib_handle_classes.contains(&class_id) {
+        SelfAbiKind::SynthesizedNotPassed
+    } else {
+        SelfAbiKind::Pointer
     }
 }
 
@@ -141,8 +162,9 @@ pub(super) fn register_synthetic_ctor(
         };
         push_ctor_arg_params(ctx, &mut params, param_tys, span);
         let return_type = HirType::User(class_id);
-        let hf =
+        let mut hf =
             build_native_hir_function(ffi_symbol.clone(), params, return_type, Vec::new(), span);
+        hf.self_abi = ctor_self_abi(ctx, class_id);
         let fid = ctx.program.push_function(hf);
         ctx.naming.ids.insert_function(ffi_symbol.clone(), fid);
         // Register under the canonical `Class::__ctor` key so
@@ -243,6 +265,7 @@ pub(super) fn register_exception_ctor(
             return_type: HirType::Unit,
             body,
             span,
+            self_abi: ctor_self_abi(ctx, class_id),
             ..Default::default()
         };
         let fid = ctx.program.push_function(hf);
@@ -334,6 +357,7 @@ pub(super) fn register_external_ctor(
             body: HirBlock::empty(span),
             is_native: true,
             span,
+            self_abi: ctor_self_abi(ctx, class_id),
             ..Default::default()
         };
         // The extern's LLVM symbol is the mangled `__ctor` symbol the
@@ -391,6 +415,7 @@ pub(super) fn register_empty_ctor(
             return_type: HirType::Unit,
             body: HirBlock::empty(span),
             span,
+            self_abi: ctor_self_abi(ctx, class_id),
             ..Default::default()
         };
         let fid = ctx.program.push_function(hf);
@@ -469,5 +494,43 @@ mod tests {
             }
             other => panic!("self must be HeapOwned(User(class)), got {other:?}"),
         }
+    }
+
+    /// The stamped ABI and the receiver's type must describe the same
+    /// contract: a pointer receiver is passed, a handle ctor's synthetic one is
+    /// stripped. Reading them apart is what the field exists to prevent — a
+    /// signature whose parameter count disagrees with its call sites fails
+    /// verification.
+    #[test]
+    fn test_ctor_self_abi_matches_the_receiver_shape() {
+        let mut ctx = LowerCtx::new();
+        let handle = TypeId::new(7);
+        ctx.program.add_stdlib_handle_class(handle);
+        assert_eq!(
+            ctor_self_abi(&ctx, handle),
+            SelfAbiKind::SynthesizedNotPassed
+        );
+        assert_eq!(ctor_self_abi(&ctx, handle).stripped_leading_params(), 1);
+
+        let regular = TypeId::new(8);
+        assert_eq!(ctor_self_abi(&ctx, regular), SelfAbiKind::Pointer);
+        assert_eq!(ctor_self_abi(&ctx, regular).stripped_leading_params(), 0);
+    }
+
+    /// The ctor synthesisers stamp what they decided, so the function carries
+    /// its own receiver contract rather than leaving the default `None` — the
+    /// shape of a free function, which a constructor with a receiver is not.
+    #[test]
+    fn test_register_empty_ctor_stamps_the_pointer_receiver() {
+        let mut ctx = LowerCtx::new();
+        let cid = TypeId::new(7);
+        let fid = register_empty_ctor(&mut ctx, cid, "Object", 0, &[], Span::dummy());
+        let f = ctx
+            .program
+            .functions
+            .iter()
+            .find(|f| f.id == fid)
+            .expect("ctor pushed onto the program");
+        assert_eq!(f.self_abi, SelfAbiKind::Pointer);
     }
 }

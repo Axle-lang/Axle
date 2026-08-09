@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Reject a wildcard arm inside a hand-rolled HIR *statement walk*.
+# Reject a non-exhaustive hand-rolled HIR *statement walk*, in either
+# of the two ways it can be spelled: a `match` ended by a wildcard arm,
+# or a chain of `if let HirStmtKind::…` arms.
 #
 # A pass that recurses through the statement tree with
 # `match &stmt.kind { … }` and terminates it with a wildcard
@@ -26,6 +28,15 @@
 # `catch` path of a `TryCatch`). So a full statement walk inside a
 # visit method must enumerate every arm too; a genuinely-fine
 # delegating override goes on the one-line-justified ALLOWLIST below.
+#
+# The second spelling has no wildcard to find because it has no
+# `match`: a run of `if let HirStmtKind::… = &stmt.kind { … }` /
+# `} else if let HirStmtKind::… ` arms falls off its own end for every
+# kind it does not name, which is exactly what a `_ => {}` does — and
+# invisibly, since the wildcard-scanner has nothing to scan. Rewriting
+# a flagged `match` as such a chain therefore does not fix the walk, it
+# only hides it, so the chain form carries the same trigger: ≥2 if-let
+# arms in one function mentioning ≥3 of the five loop variants.
 #
 # Same exhaustiveness principle as CONV-003 (codegen dispatchers carry
 # no premature `_` arm), applied to the sema statement walkers.
@@ -140,16 +151,86 @@ for dir in "${SCAN_DIRS[@]}"; do
             done <<< "$hits"
             found=1
         fi
+
+        # The same non-exhaustive walk, spelled without a `match`: a run
+        # of `if let HirStmtKind::… = …` / `} else if let HirStmtKind::…`
+        # arms. There is no wildcard to find because there is no `match`
+        # — falling off the end of the chain IS the wildcard, and it is
+        # invisible to the scanner above. A new `HirStmtKind` is skipped
+        # just as silently, with no compile error.
+        #
+        # Trigger: the same signature the `match` half uses — a function
+        # whose if-let arms mention ≥3 of the five loop variants, which
+        # is what tells a full statement walk apart from a targeted
+        # router over a handful of named kinds.
+        chain_hits="$(awk -v boundary="$boundary" '
+            function nbraces(s, ch,   n, i, c) {
+                n = 0
+                for (i = 1; i <= length(s); i++) {
+                    c = substr(s, i, 1)
+                    if (c == ch) n++
+                }
+                return n
+            }
+            BEGIN { depth = 0; in_fn = 0; pending_fn = 0 }
+            NR >= boundary { exit }
+            {
+                line = $0
+                sub(/\/\/.*/, "", line)
+
+                # A signature rustfmt wrapped opens its body on a later
+                # line, so the brace is tracked separately from the `fn`.
+                if (in_fn == 0 && line ~ /(^|[^A-Za-z0-9_])fn[[:space:]]+[A-Za-z0-9_]+/) {
+                    pending_fn = 1; pending_line = NR
+                }
+                if (in_fn == 0 && pending_fn == 1 && line ~ /\{/) {
+                    in_fn = 1; fn_depth = depth; fn_line = pending_line
+                    pending_fn = 0
+                    arms = 0; sw = 0; sdw = 0; sfl = 0; sfo = 0; sfi = 0
+                }
+
+                if (in_fn == 1 && line ~ /if[[:space:]]+let[[:space:]]+[^=]*HirStmtKind::/) {
+                    arms++
+                    if (line ~ /HirStmtKind::While\(/)   sw = 1
+                    if (line ~ /HirStmtKind::DoWhile\(/) sdw = 1
+                    if (line ~ /HirStmtKind::ForLoop\(/) sfl = 1
+                    if (line ~ /HirStmtKind::ForOf\(/)   sfo = 1
+                    if (line ~ /HirStmtKind::ForIn\(/)   sfi = 1
+                }
+
+                newdepth = depth + nbraces(line, "{") - nbraces(line, "}")
+
+                if (in_fn == 1 && newdepth <= fn_depth) {
+                    loops = sw + sdw + sfl + sfo + sfi
+                    if (arms >= 2 && loops >= 3) {
+                        print fn_line
+                    }
+                    in_fn = 0
+                }
+
+                depth = newdepth
+            }
+        ' "$file")"
+
+        if [[ -n "$chain_hits" ]]; then
+            while IFS= read -r ln; do
+                echo "${rel}:${ln}: statement walk as a non-exhaustive if-let chain"
+            done <<< "$chain_hits"
+            found=1
+        fi
     done < <(find "$abs" -name '*.rs' -type f 2>/dev/null)
 done
 
 if [[ $found -ne 0 ]]; then
     echo
-    echo "A hand-rolled HIR statement walk (a match on \`*.kind\` covering"
-    echo "≥3 loop variants) must NOT end in a wildcard arm: a HirStmtKind"
-    echo "added later would be silently skipped. Enumerate every arm so"
-    echo "the compiler breaks the build instead (CONV-003 applied to"
-    echo "sema), or migrate the pass onto axle_hir::visitor and delegate"
-    echo "descent to walk_hir_stmt."
+    echo "A hand-rolled HIR statement walk (covering ≥3 loop variants) must"
+    echo "enumerate every HirStmtKind, whichever way it is spelled: a"
+    echo "\`match\` on \`*.kind\` must carry no wildcard arm, and a chain of"
+    echo "\`if let HirStmtKind::…\` arms is non-exhaustive by construction —"
+    echo "falling off the end of the chain IS the wildcard. Either way a"
+    echo "HirStmtKind added later is silently skipped with no compile"
+    echo "error. Enumerate every arm in a \`match\` so the compiler breaks"
+    echo "the build instead (CONV-003 applied to sema), or migrate the pass"
+    echo "onto axle_hir::visitor and delegate descent to walk_hir_stmt."
     exit 1
 fi

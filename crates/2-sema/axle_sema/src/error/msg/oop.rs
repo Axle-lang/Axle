@@ -1,8 +1,8 @@
 //! Object-orientation diagnostics — the static-access form (`E0027`),
 //! the trait-conformance family (`E0026`, `E0029`, `E0030`), the
 //! handle-class `new shared` rejection (`E0031`), and the inheritance
-//! graph guards (`E0032` cycle, plus the `E0001`
-//! `trait_extends_non_trait` supertype-shape check). A trait contract is
+//! graph guards (`E0032` cycle, `E0742` unavailable base layout, plus the
+//! `E0001` `trait_extends_non_trait` supertype-shape check). A trait contract is
 //! a compile-time obligation: Axle resolves method calls statically, so
 //! a trait-typed receiver may only call methods the contract declares.
 //! These factories turn each way of breaking those contracts into a
@@ -13,6 +13,17 @@ use crate::error::diag::def_error;
 use crate::error::SemanticError;
 
 impl SemanticError {
+    def_error!(
+        base_layout_unavailable(class: &str, base: &str) = E0742,
+        "the fields of base class `{base}` are not available here, so `{class}` \
+         cannot be laid out",
+        hint = "Declare or import `{base}` before `{class}` extends it, and check \
+                that the chain of base classes above `{class}` is neither circular \
+                nor deeper than the compiler's inheritance limit. Laying `{class}` \
+                out without its inherited fields would put every one of its own \
+                fields at the wrong offset."
+    );
+
     def_error!(
         multiple_base_classes(name: &str) = E0033,
         "class `{name}` lists more than one base class in its `:` supertype list",

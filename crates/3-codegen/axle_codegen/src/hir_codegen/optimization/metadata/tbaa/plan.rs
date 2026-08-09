@@ -6,9 +6,10 @@
 //! (field types + `TargetData` offsets), never an HIR expression shape,
 //! so the offsets it stamps are the same ones the field GEPs use.
 
-use super::class::{field_leaf, FieldDesc, TbaaLeafKey};
+use super::class::FieldDesc;
 use super::tree::FieldTbaaPlan;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{read, ProgramCodegen};
+use axle_hir::AliasClass;
 use axle_hir::{HirTypeDef, TypeId};
 use inkwell::types::StructType;
 
@@ -77,10 +78,10 @@ fn physical_field_descs(
         let is_trailing = trailing_tag && phys == n - 1;
         let leaf = if is_header || is_trailing {
             // The hidden `__type_id` RTTI tag is a real `i32` slot.
-            TbaaLeafKey::I32
+            AliasClass::I32
         } else {
             let logical = (phys - header_slots) as usize;
-            field_leaf(&user_fields.get(logical)?.ty)?
+            user_fields.get(logical)?.ty.single_slot_alias_class()?
         };
         descs.push(FieldDesc { leaf, offset });
     }
@@ -94,13 +95,7 @@ fn physical_field_descs(
 /// [`physical_field_descs`]). A linear scan of the (small) type table;
 /// path-aware TBAA is a codegen-time cost, not a hot path.
 fn is_base_of_another(cg: &ProgramCodegen<'_, '_>, origin: TypeId) -> bool {
-    cg.hir.types.iter().any(|(_, d)| {
-        matches!(
-            d,
-            HirTypeDef::Class { base: Some(b), .. } | HirTypeDef::Exception { base: Some(b), .. }
-                if *b == origin
-        )
-    })
+    read::class::has_subclass(cg, origin)
 }
 
 /// Build the path-aware `!tbaa` plan for `origin.field_{logical_index}`,

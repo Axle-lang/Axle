@@ -13,6 +13,7 @@
 //! loop.
 
 use super::i64_fn_fixture;
+use crate::builder::{PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH};
 use crate::{FnBuilder, IrError};
 use inkwell::context::Context;
 use inkwell::types::BasicTypeEnum;
@@ -73,12 +74,7 @@ fn test_phi_second_incoming_mismatch_is_a_shape_error() {
         ],
         "p",
     );
-    assert!(matches!(
-        r,
-        Err(IrError::Shape(
-            "phi(): an incoming value's type differs from the φ type"
-        ))
-    ));
+    assert!(matches!(r, Err(IrError::Shape { invariant: m, .. }) if m == PHI_TYPE_MISMATCH));
 }
 
 #[test]
@@ -95,7 +91,7 @@ fn test_phi_same_width_different_kind_incoming_is_a_shape_error() {
         &[(ctx.f64_type().const_zero().into(), entry)],
         "p",
     );
-    assert!(matches!(r, Err(IrError::Shape(_))));
+    assert!(matches!(r, Err(IrError::Shape { .. })));
 }
 
 #[test]
@@ -161,12 +157,9 @@ fn test_phi_seal_second_incoming_mismatch_is_a_shape_error() {
     phi.add_incoming(&i64t.const_zero(), entry)
         .add_incoming(&ctx.i32_type().const_int(1, false), other);
 
-    assert!(matches!(
-        phi.seal(),
-        Err(IrError::Shape(
-            "phi sealed with an incoming value whose type differs from the φ type"
-        ))
-    ));
+    assert!(
+        matches!(phi.seal(), Err(IrError::Shape { invariant: m, .. }) if m == PHI_TYPE_MISMATCH)
+    );
 }
 
 #[test]
@@ -184,7 +177,7 @@ fn test_phi_seal_mismatch_then_match_still_seals_as_a_shape_error() {
     phi.add_incoming(&ctx.i32_type().const_int(1, false), entry)
         .add_incoming(&i64t.const_zero(), other);
 
-    assert!(matches!(phi.seal(), Err(IrError::Shape(_))));
+    assert!(matches!(phi.seal(), Err(IrError::Shape { .. })));
 }
 
 #[test]
@@ -194,10 +187,145 @@ fn test_phi_seal_zero_incomings_is_a_shape_error() {
     let fb = FnBuilder::new(&ctx, &builder);
 
     let phi = fb.phi_seal(ctx.i64_type(), "empty").unwrap();
-    assert!(matches!(
-        phi.seal(),
-        Err(IrError::Shape(
-            "phi sealed with zero incoming edges (an empty φ is invalid IR)"
-        ))
-    ));
+    assert!(matches!(phi.seal(), Err(IrError::Shape { invariant: m, .. }) if m == PHI_EMPTY));
+}
+
+/// Both φ builders must refuse the same malformation with the same words: a
+/// caller reading the diagnostic cannot be made to care which builder the
+/// lowerer happened to use.
+#[test]
+fn test_phi_and_phi_seal_report_the_empty_case_identically() {
+    let ctx = Context::create();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let one_shot = fb.phi(i64t.into(), &[], "p");
+    let two_phase = fb.phi_seal(i64t, "p").unwrap().seal();
+
+    match (one_shot, two_phase) {
+        (Err(IrError::Shape { invariant: a, .. }), Err(IrError::Shape { invariant: b, .. })) => {
+            assert_eq!(a, b, "one wording for one invariant");
+            assert_eq!(a, PHI_EMPTY);
+        }
+        (a, b) => panic!("both forms must refuse an empty φ; got {a:?} / {b:?}"),
+    }
+}
+
+/// Two edges from the *same* predecessor carrying *different* values is the
+/// third malformed φ — LLVM's "PHI node has multiple entries for the same
+/// basic block with different incoming values". It links and only `verify()`
+/// rejects it, exactly like the two forms already guarded.
+#[test]
+fn test_phi_duplicate_predecessor_with_different_values_is_a_shape_error() {
+    let ctx = Context::create();
+    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+    let entry = f.get_first_basic_block().unwrap();
+
+    let r = fb.phi(
+        i64t.into(),
+        &[
+            (i64t.const_int(1, false).into(), entry),
+            (i64t.const_int(2, false).into(), entry),
+        ],
+        "dup",
+    );
+
+    assert!(matches!(r, Err(IrError::Shape { invariant: m, .. }) if m == PHI_DUPLICATE_PRED));
+}
+
+/// The same block twice with the *same* value is legal — LLVM wants one
+/// entry per predecessor edge, so a block reached by two edges of a `switch`
+/// appears twice. The duplicate guard must not reject it.
+#[test]
+fn test_phi_duplicate_predecessor_with_equal_values_is_accepted() {
+    let ctx = Context::create();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+    let entry = f.get_first_basic_block().unwrap();
+    let merge = fb.append("merge").unwrap();
+
+    // Two edges entry → merge, spelled as a conditional branch to the same
+    // destination: the shape LLVM prints as one φ entry per edge.
+    let p = f.get_nth_param(0).unwrap().into_int_value();
+    let cond = fb
+        .int_compare(inkwell::IntPredicate::NE, p, i64t.const_zero(), "c")
+        .unwrap();
+    fb.cond_br(cond, merge, merge).unwrap();
+    fb.position(merge);
+
+    let same = i64t.const_int(7, false);
+    let joined = fb
+        .phi(
+            i64t.into(),
+            &[(same.into(), entry), (same.into(), entry)],
+            "j",
+        )
+        .expect("one value, one predecessor, two edges: valid IR");
+
+    fb.ret(Some(&joined)).unwrap();
+    assert_valid!(module);
+}
+
+/// The two-phase builder carries the same duplicate guard: the edges arrive
+/// one at a time, so the conflict is latched and surfaced at `seal`.
+#[test]
+fn test_phi_seal_duplicate_predecessor_with_different_values_is_a_shape_error() {
+    let ctx = Context::create();
+    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+    let entry = f.get_first_basic_block().unwrap();
+
+    let mut phi = fb.phi_seal(i64t, "dup").unwrap();
+    phi.add_incoming(&i64t.const_int(1, false), entry)
+        .add_incoming(&i64t.const_int(2, false), entry);
+
+    assert!(
+        matches!(phi.seal(), Err(IrError::Shape { invariant: m, .. }) if m == PHI_DUPLICATE_PRED)
+    );
+}
+
+/// A conflict on one predecessor must not be cleared by a well-formed edge
+/// from another block arriving after it — the latch mirrors `type_mismatch`.
+#[test]
+fn test_phi_seal_duplicate_then_distinct_predecessor_still_seals_as_an_error() {
+    let ctx = Context::create();
+    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+    let entry = f.get_first_basic_block().unwrap();
+    let other = fb.append("other").unwrap();
+
+    let mut phi = fb.phi_seal(i64t, "dup").unwrap();
+    phi.add_incoming(&i64t.const_int(1, false), entry)
+        .add_incoming(&i64t.const_int(2, false), entry)
+        .add_incoming(&i64t.const_int(3, false), other);
+
+    assert!(
+        matches!(phi.seal(), Err(IrError::Shape { invariant: m, .. }) if m == PHI_DUPLICATE_PRED)
+    );
+}
+
+/// The two-phase builder accepts the legal repeat too: same block, same
+/// value, twice.
+#[test]
+fn test_phi_seal_duplicate_predecessor_with_equal_values_seals() {
+    let ctx = Context::create();
+    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+    let entry = f.get_first_basic_block().unwrap();
+
+    let same = i64t.const_int(7, false);
+    let mut phi = fb.phi_seal(i64t, "same").unwrap();
+    phi.add_incoming(&same, entry).add_incoming(&same, entry);
+
+    assert!(
+        phi.seal().is_ok(),
+        "repeating one predecessor edge with the same value is valid IR"
+    );
 }

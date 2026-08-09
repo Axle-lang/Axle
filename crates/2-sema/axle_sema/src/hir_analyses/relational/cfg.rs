@@ -1,10 +1,19 @@
 //! Structured-HIR → constraint-CFG builder for the relational bounds pass.
 //!
-//! A single structured walk of a function body assembles a block-granularity
-//! control-flow graph (kernel [`CfgGraph`]) whose nodes carry the relational
-//! *payload*: the difference edges a branch **assumes** (its guard, polarised
-//! per edge), the bindings a node **writes** (which invalidate every relation
-//! naming them), and the index accesses it performs (the stamp sites).
+//! A single structured walk of a function body describes the body's shape to
+//! the kernel [`StructuredBuilder`], which wires a block-granularity
+//! control-flow graph whose nodes carry the relational *payload*: the difference
+//! edges a branch **assumes** (its guard, polarised per edge), the bindings a
+//! node **writes** (which invalidate every relation naming them), and the index
+//! accesses it performs (the stamp sites).
+//!
+//! # The walk names no node
+//!
+//! The payload is assembled first and the builder mints the node for it, so no
+//! id is ever computed here — and the records that need one (the access records,
+//! the resolved call sites) ride the payload and take the id it was given. That
+//! is what keeps them paired with the graph: there is no second list to keep in
+//! step with the first.
 //!
 //! # Branch polarity via assume-nodes
 //! A guard proves different facts on its two edges (`if (i < n)` gives `i < n`
@@ -18,28 +27,35 @@
 //!
 //! # Soundness
 //! The `if` / `while` / nested-block control flow is modelled, plus `break` /
-//! `continue` (a `break` edges the frontier to the loop's exit-join, a
-//! `continue` to its header — see [`Cfg::build_stmt`]); any other statement
-//! bails the whole function (every guard stays `Checked`). A write
-//! anywhere in a node's statement invalidates the written binding (over-kill is
-//! safe — it only keeps a check). Sibling builders:
-//! [`crate::hir_analyses::bounds_redundancy::scan`] /
-//! [`crate::hir_passes::drop_insertion::local_cfg`] — keep the control-flow
-//! modelling in step.
+//! `continue` (the builder edges a `break` at the loop's exit join and a
+//! `continue` at its header); any other statement bails the whole function
+//! (every guard stays `Checked`). A write anywhere in a node's statement
+//! invalidates the written binding (over-kill is safe — it only keeps a check).
+//!
+//! A shape the builder refuses to wire bails too, because a dropped edge is not
+//! a benign loss here: it removes a predecessor, hence a `meet`, and for a
+//! must-analysis fewer merges give a *more precise* state — more facts
+//! "proven". A lost latch makes the loop read as straight-line code, nothing
+//! widens at the header, and a bound that breaks on the second iteration is
+//! taken as holding on every one.
 
 pub(super) mod expr;
+mod queries;
 pub(super) mod shape;
 pub(super) mod stmt;
+#[cfg(test)]
+mod tests;
+mod wire;
 
 use axle_hir::{HirBlock, HirExpr, HirExprKind};
-use axle_sema_kernel::graph::cfg::CfgGraph;
+use axle_sema_kernel::graph::build::{BuiltCfg, Frontier, Shape, StructuredBuilder};
 
 use crate::hir_analyses::relational::cfg::shape::{
     alloc_class, place_field, place_of_binding, Mode,
 };
-use crate::hir_analyses::relational::cfg_types::Payload;
+use crate::hir_analyses::relational::cfg_types::{CallSiteRec, Payload};
 use crate::hir_analyses::relational::decompose::{
-    decompose, mask_field_operand, operand_affine, product_operand, quotient_operand, to_edge,
+    mask_field_operand, operand_affine, product_operand, quotient_operand, to_edge,
 };
 use crate::hir_analyses::relational::extract::len_of_target;
 use crate::hir_analyses::relational::extract::{lvalue_term, self_alias_locals};
@@ -51,18 +67,17 @@ use crate::hir_analyses::relational::terms::{KeyMap, Rel, Term};
 /// The structured walker carrying the per-function build state.
 pub(super) struct Cfg<'a> {
     mode: Mode,
-    graph: CfgGraph<()>,
+    /// The kernel driver, held for as long as Build is describing shapes.
+    /// `None` in Stamp, which re-walks the identical HIR and assembles nothing.
+    builder: Option<StructuredBuilder<Payload>>,
+    /// The finished graph — every predecessor in it is in range because the
+    /// builder minted all of them. What the solver reads.
+    built: Option<BuiltCfg<Payload>>,
+    /// The payload of the node currently being described — handed to the
+    /// builder when the construct's shape is known, which is the only moment a
+    /// node exists to attach it to.
+    cur: Payload,
     pub(super) keys: KeyMap,
-    payloads: Vec<Payload>,
-    /// Per-node: `true` when the node's statement contains a call, which may
-    /// mutate `self`'s fields — every `Field`/`FieldLen` relation is killed
-    /// there (the invariant, if any, is re-injected in the consumer).
-    has_call: Vec<bool>,
-    /// Per-node: `true` when the node contains **any** call — the barrier that
-    /// forgets every `ContainerSize` term (a container may be mutated through an
-    /// alias), the recorded per-arg `size_effects` then re-asserting the refined
-    /// ones. Present only when a [`SizeCtx`] is threaded (the elision path).
-    cs_barrier: Vec<bool>,
     /// The interprocedural `ContainerSize` recognition context — length
     /// accessors plus size-effect summaries — threaded on the elision path;
     /// `None` for the invariant-verification build, which needs no
@@ -78,9 +93,9 @@ pub(super) struct Cfg<'a> {
             Vec<crate::hir_analyses::relational::invariant::InvEdge>,
         >,
     >,
-    /// The resolved call sites (only recorded when a [`SizeCtx`] is threaded) —
-    /// the interprocedural entry-fact queries each site's in-state.
-    call_sites: Vec<crate::hir_analyses::relational::cfg_types::CallSiteRec>,
+    /// The resolved call sites, lifted off the node payloads once the graph is
+    /// finished — the interprocedural entry-fact query sites.
+    call_sites: Vec<CallSiteRec>,
     /// `(container_size_key, ceiling)` — the largest value a container's logical
     /// size can take, read off the *return width* of its recognised `.size()`
     /// accessor: a size returned as `i32` cannot exceed `i32::MAX`. A type-level
@@ -90,13 +105,8 @@ pub(super) struct Cfg<'a> {
     /// **constant**, which is the only thing that discharges the no-overflow side
     /// of the product transfer (`consume::close_products`).
     cs_caps: std::collections::HashMap<u32, i128>,
-    /// The enclosing loops' `(header, exit-join)` node ids — a `break` edges to
-    /// the innermost exit, a `continue` to the innermost header. Pushed on loop
-    /// entry, popped on exit, so the stack names the target of each jump.
-    loops: Vec<(usize, usize)>,
-    /// Nodes with no successor — every `return` and the body's fallthrough
-    /// tail. A class invariant must hold at each of these.
-    exits: Vec<usize>,
+    /// The recorded index accesses, in sequence order, lifted off the node
+    /// payloads once the graph is finished.
     accesses: Vec<Rec>,
     access_ix: usize,
     bailed: bool,
@@ -110,17 +120,14 @@ impl<'a> Cfg<'a> {
     pub(super) fn new_build(size_ctx: Option<&'a SizeCtx<'a>>) -> Self {
         Cfg {
             mode: Mode::Build,
-            graph: CfgGraph::new(),
+            builder: Some(StructuredBuilder::new()),
+            built: None,
+            cur: Payload::default(),
             keys: KeyMap::new(),
-            payloads: Vec::new(),
-            has_call: Vec::new(),
-            cs_barrier: Vec::new(),
             size_ctx,
             invariants: None,
             call_sites: Vec::new(),
             cs_caps: std::collections::HashMap::new(),
-            loops: Vec::new(),
-            exits: Vec::new(),
             accesses: Vec::new(),
             access_ix: 0,
             bailed: false,
@@ -141,35 +148,6 @@ impl<'a> Cfg<'a> {
         self.invariants = Some(invariants);
     }
 
-    /// Per-node "contains any call" flags — where every `ContainerSize` term is
-    /// forgotten (before the refined re-assertion).
-    pub(super) fn cs_barrier(&self) -> &[bool] {
-        &self.cs_barrier
-    }
-
-    /// Per-node "contains a call" flags (fields killed there).
-    pub(super) fn has_call(&self) -> &[bool] {
-        &self.has_call
-    }
-
-    /// The exit nodes (returns + fallthrough tail).
-    pub(super) fn exits(&self) -> &[usize] {
-        &self.exits
-    }
-
-    /// The resolved call sites recorded during the build (empty without a
-    /// [`SizeCtx`]) — the interprocedural entry-fact query sites.
-    pub(super) fn call_sites(&self) -> &[crate::hir_analyses::relational::cfg_types::CallSiteRec] {
-        &self.call_sites
-    }
-
-    /// `(container_size_key, ceiling)` for every container whose `.size()`
-    /// accessor's return width caps it — the type-level upper bound the flow
-    /// re-injects at every node beside the `cs ≥ 0` floor.
-    pub(super) fn cs_caps(&self) -> &std::collections::HashMap<u32, i128> {
-        &self.cs_caps
-    }
-
     pub(super) fn walk(&mut self, body: &mut HirBlock) {
         self.access_ix = 0;
         // Barriers are recorded in Build only (Stamp re-walks the identical HIR
@@ -177,96 +155,40 @@ impl<'a> Cfg<'a> {
         if let Mode::Build = self.mode {
             self.self_aliases = self_alias_locals(body);
         }
-        let tail = self.build_block(body, Vec::new());
+        let tail = self.build_block(body, Frontier::entry());
         if let Mode::Build = self.mode {
-            self.exits.extend(tail);
+            if let Some(b) = self.builder.as_mut() {
+                b.record_exits(&tail);
+            }
+            self.finish();
         }
     }
 
-    pub(super) fn bailed(&self) -> bool {
-        self.bailed
-    }
-
-    pub(super) fn preds(&self) -> &[Vec<usize>] {
-        self.graph.preds()
-    }
-
-    pub(super) fn payloads(&self) -> &[Payload] {
-        &self.payloads
-    }
-
-    /// The bare-binding keys that face a length / size bound — the index /
-    /// counter side of an `idx < len` relation — closed under the counter
-    /// arithmetic that carries such a bound. Seeded from every binding that
-    /// appears opposite a [`crate::hir_analyses::relational::terms::KeyMap::bound_keys`]
-    /// term in a guard (`idx − len ≤ c`) or is the target / base of a quotient
-    /// (`parent = (i-1)/2`) or a self-shift, then propagated across binding↔binding
-    /// equalities (a rebind `i = parent`, a `let i = size`). The loop-header merge
-    /// pins each `idx − bound` relation over *this* set (plus the bound + κ0 keys)
-    /// so a transitive `parent < len` survives the sparse join — restricted to the
-    /// counter-carried bindings, not an all-locals close-over (the perf trap a
-    /// whole-binding subgraph is on a function with many locals).
-    pub(super) fn index_keys(&self) -> Vec<u32> {
-        use std::collections::HashSet;
-        let bound: HashSet<u32> = self.keys.bound_keys().into_iter().collect();
-        if bound.is_empty() {
-            return Vec::new();
-        }
-        let bindings: HashSet<u32> = self.keys.binding_keys().into_iter().collect();
-        let mut out: HashSet<u32> = HashSet::new();
-        // Seed: bindings guarded against a bound term, and every counter that
-        // produces / feeds a quotient or a self-shift.
-        for p in &self.payloads {
-            for &(dk, _) in &p.assume {
-                if bound.contains(&dk.lo) && bindings.contains(&dk.hi) {
-                    out.insert(dk.hi);
-                }
-                if bound.contains(&dk.hi) && bindings.contains(&dk.lo) {
-                    out.insert(dk.lo);
-                }
+    /// Close the build: take the finished graph and give every record the id of
+    /// the node it travelled with.
+    fn finish(&mut self) {
+        let Some(builder) = self.builder.take() else {
+            return;
+        };
+        let mut built = builder.finish();
+        for (node, p) in built.nodes_mut().iter_mut().enumerate() {
+            for rec in std::mem::take(&mut p.accesses) {
+                self.accesses.push(rec.at(node));
             }
-            for &(target, base, _) in &p.quotients {
-                out.insert(target);
-                out.insert(base);
-            }
-            // A product's two ends carry each other's bound exactly as a
-            // quotient's do — the sift-child index and its counter.
-            for &(target, base, _, _) in &p.products {
-                out.insert(target);
-                out.insert(base);
-            }
-            for &(k, _) in &p.shifts {
-                if bindings.contains(&k) {
-                    out.insert(k);
-                }
+            for call in std::mem::take(&mut p.calls) {
+                self.call_sites.push(CallSiteRec {
+                    node,
+                    hir_node: call.hir_node,
+                    callee: call.callee,
+                    args: call.args,
+                });
             }
         }
-        // Propagate across binding↔binding equalities (a `let i = size` seed, a
-        // rebind `i = parent`): if one side carries a bound, so does the other.
-        // Bounded by the binding count, terminates when no new key is added.
-        loop {
-            let mut added = false;
-            for p in &self.payloads {
-                for &(dk, _) in &p.assume {
-                    if bindings.contains(&dk.hi) && bindings.contains(&dk.lo) {
-                        if out.contains(&dk.hi) && out.insert(dk.lo) {
-                            added = true;
-                        }
-                        if out.contains(&dk.lo) && out.insert(dk.hi) {
-                            added = true;
-                        }
-                    }
-                }
-            }
-            if !added {
-                break;
-            }
-        }
-        out.into_iter().collect()
-    }
-
-    pub(super) fn accesses(&self) -> &[Rec] {
-        &self.accesses
+        // The consumers read an access by its sequence number, so restoring
+        // evaluation order here keeps that reading independent of how the
+        // builder numbered the nodes.
+        self.accesses.sort_by_key(|r| r.seq);
+        self.built = Some(built);
     }
 
     pub(super) fn begin_stamp(&mut self, elide: std::collections::HashSet<usize>) {
@@ -274,44 +196,7 @@ impl<'a> Cfg<'a> {
         self.elide = elide;
     }
 
-    /// Push a CFG node with `preds`, returning its id (Build); Stamp needs no
-    /// graph and returns a dummy the recorder ignores.
-    pub(super) fn node(&mut self, preds: &[usize]) -> usize {
-        match self.mode {
-            Mode::Build => {
-                let id = self.graph.push((), preds);
-                debug_assert_eq!(id, self.payloads.len());
-                self.payloads.push(Payload::default());
-                self.has_call.push(false);
-                self.cs_barrier.push(false);
-                id
-            }
-            Mode::Stamp => 0,
-        }
-    }
-
-    /// A synthetic assume-node carrying a branch's polarised guard.
-    pub(super) fn assume_node(&mut self, cond: &HirExpr, truth: bool, pred: usize) -> usize {
-        let n = self.node(&[pred]);
-        if let Mode::Build = self.mode {
-            let mut rels: Vec<Rel> = Vec::new();
-            decompose(cond, truth, &mut rels);
-            for r in rels {
-                if let Some(edge) = to_edge(&mut self.keys, r) {
-                    self.payloads[n].assume.push(edge);
-                }
-            }
-            // Seed the `ContainerSize` edges a `i < recv.size()` guard proves.
-            if let Some(ctx) = self.size_ctx {
-                let mut seeds = Vec::new();
-                ctx.guard_seeds(cond, truth, &mut self.keys, &mut seeds);
-                self.payloads[n].assume.extend(seeds);
-            }
-        }
-        n
-    }
-
-    pub(super) fn build_block(&mut self, block: &mut HirBlock, entry: Vec<usize>) -> Vec<usize> {
+    pub(super) fn build_block(&mut self, block: &mut HirBlock, entry: Frontier) -> Frontier {
         let mut cur = entry;
         for stmt in &mut block.stmts {
             if self.bailed {
@@ -320,11 +205,11 @@ impl<'a> Cfg<'a> {
             cur = self.build_stmt(&mut stmt.kind, cur);
         }
         if let Some(tail) = block.result.as_mut() {
-            let n = self.node(&cur);
-            self.spine(tail, n);
-            self.note_writes(tail, n);
-            self.seed_if_assign(n, tail);
-            cur = vec![n];
+            self.spine(tail);
+            self.note_writes(tail);
+            self.seed_if_assign(tail);
+            let payload = self.take_payload();
+            cur = self.wire(&cur, Shape::Leaf { payload });
         }
         cur
     }
@@ -332,23 +217,23 @@ impl<'a> Cfg<'a> {
     /// Seed the equality / bound an `Assign` expression proves — shared by the
     /// statement and block-tail positions (a constructor's last field store is
     /// often the block's tail expression, not a statement).
-    pub(super) fn seed_if_assign(&mut self, node: usize, e: &HirExpr) {
+    pub(super) fn seed_if_assign(&mut self, e: &HirExpr) {
         if let HirExprKind::Assign(a) = &e.kind {
             if let Some(target) = lvalue_term(&a.target, &self.self_aliases) {
-                self.seed(node, target, &a.value);
+                self.seed(target, &a.value);
             }
         }
     }
 
-    /// Seed the difference facts `target = rhs` proves onto `node`'s assume set
+    /// Seed the difference facts `target = rhs` proves onto the node's assume set
     /// (Build only) — delegated to [`crate::hir_analyses::relational::seed`]. A `target = X & self.<field>`
     /// additionally records a mask-fact the solver bounds once it proves the
     /// field non-negative (Stage 2).
-    pub(super) fn seed(&mut self, node: usize, target: Term, rhs: &HirExpr) {
+    pub(super) fn seed(&mut self, target: Term, rhs: &HirExpr) {
         if !matches!(self.mode, Mode::Build) {
             return;
         }
-        seed_assign(&mut self.keys, &mut self.payloads[node].assume, target, rhs);
+        seed_assign(&mut self.keys, &mut self.cur.assume, target, rhs);
         // A construction `v = new C()` seeds `C`'s verified class invariant onto
         // `v`'s place-rooted terms — the fresh instance satisfies it, and (unlike
         // `self`) a following method call on a local is not a self-field barrier,
@@ -363,7 +248,7 @@ impl<'a> Cfg<'a> {
                             c,
                         };
                         if let Some(edge) = to_edge(&mut self.keys, rel) {
-                            self.payloads[node].assume.push(edge);
+                            self.cur.assume.push(edge);
                         }
                     }
                 }
@@ -372,7 +257,7 @@ impl<'a> Cfg<'a> {
         if matches!(target, Term::Local(_) | Term::Param(_)) {
             if let Some(mask) = mask_field_operand(rhs) {
                 if let (Some(sk), Some(mk)) = (self.keys.intern(target), self.keys.intern(mask)) {
-                    self.payloads[node].masks.push((sk, mk));
+                    self.cur.masks.push((sk, mk));
                 }
             }
             // A quotient `target = (base + off) / k` (positive literal `k`): record
@@ -380,7 +265,7 @@ impl<'a> Cfg<'a> {
             // proves `base + off >= 0` there — the sift-parent `parent = (i-1)/2 < i`.
             if let Some((base, off)) = quotient_operand(rhs) {
                 if let (Some(tk), Some(bk)) = (self.keys.intern(target), self.keys.intern(base)) {
-                    self.payloads[node].quotients.push((tk, bk, off as i128));
+                    self.cur.quotients.push((tk, bk, off as i128));
                 }
             }
             // A product `target = base * k + c` (`k >= 1`, `c >= 0`): record it so
@@ -388,7 +273,7 @@ impl<'a> Cfg<'a> {
             // non-negative *and* non-overflowing — the sift-child `l = 2*i + 1`.
             if let Some((base, k, c)) = product_operand(rhs) {
                 if let (Some(tk), Some(bk)) = (self.keys.intern(target), self.keys.intern(base)) {
-                    self.payloads[node].products.push((tk, bk, k, c));
+                    self.cur.products.push((tk, bk, k, c));
                 }
             }
             // A genuine rebind `target = <other affine term>` (`i = parent`, `i =
@@ -401,7 +286,7 @@ impl<'a> Cfg<'a> {
             if let Some((t, _)) = operand_affine(rhs) {
                 if t != target {
                     if let Some(k) = self.keys.intern(target) {
-                        self.payloads[node].projects.push(k);
+                        self.cur.projects.push(k);
                     }
                 }
             }
@@ -419,7 +304,7 @@ impl<'a> Cfg<'a> {
             if let Some((t, off)) = operand_affine(rhs) {
                 if t == target && off != 0 {
                     if let Some(k) = self.keys.intern(target) {
-                        self.payloads[node].shifts.push((k, off as i128));
+                        self.cur.shifts.push((k, off as i128));
                     }
                 }
             }
@@ -442,7 +327,7 @@ impl<'a> Cfg<'a> {
         // introduce a relation that did not hold.
         if matches!(target, Term::Field(_) | Term::PlaceField(_, _)) {
             if let Some(k) = len_of_target(target).and_then(|t| self.keys.intern(t)) {
-                self.payloads[node].projects.push(k);
+                self.cur.projects.push(k);
             }
         }
     }

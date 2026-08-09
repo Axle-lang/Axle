@@ -1,6 +1,7 @@
 //! Signed div/mod UB-guard elision analysis — populate
 //! `HirProgram::div_guard_safe` with the `ArithBinary` `Div` / `Mod`
-//! nodes whose divisor is provably `>= 1`.
+//! nodes whose divisor is provably `>= 1`, and write the same answer as
+//! `DivGuard::ProvenPositiveDivisor` on each of those nodes.
 //!
 //! A positive divisor makes BOTH failing shapes of the signed guard
 //! impossible at once: `divisor == 0` (the divide-by-zero trap) and
@@ -35,14 +36,17 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, HirProgram};
 use std::collections::HashSet;
 
-/// Entry point — stamp `program.div_guard_safe` for every function.
-/// Idempotent: the set is rebuilt from scratch each run.
+/// Entry point — stamp `program.div_guard_safe` and each node's own
+/// `DivGuard` for every function. Idempotent: both are rebuilt from scratch
+/// each run, which is why the node write is an assignment
+/// ([`super::div_facts::stamp_proven_positive`]) and not a refinement.
 pub(crate) fn compute(program: &mut HirProgram) {
     let mut safe: HashSet<HirNodeId> = HashSet::new();
     for f in program.iter_user_functions() {
         let mut stamper = DivGuardStamper { safe: &mut safe };
         stamper.visit_block(&f.body);
     }
+    super::div_facts::stamp_proven_positive(program, &safe);
     program.div_guard_safe = safe;
 }
 
@@ -99,6 +103,7 @@ mod tests {
             id,
             ty.clone(),
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -151,10 +156,35 @@ mod tests {
     }
 
     fn run(f: HirFunction) -> HashSet<HirNodeId> {
+        run_program(f).div_guard_safe.clone()
+    }
+
+    fn run_program(f: HirFunction) -> HirProgram {
         let mut p = HirProgram::new();
         p.push_function(f);
         compute(&mut p);
-        p.div_guard_safe
+        p
+    }
+
+    /// Every `Div` / `Mod` node in the program, paired with the guard plan it
+    /// carries — the node-side answer the table must agree with.
+    fn div_guards(p: &HirProgram) -> Vec<(HirNodeId, axle_hir::DivGuard)> {
+        struct C(Vec<(HirNodeId, axle_hir::DivGuard)>);
+        impl HirVisit for C {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if let HirExprKind::ArithBinary(a) = &e.kind {
+                    if matches!(a.op, ArithOp::Div | ArithOp::Mod) {
+                        self.0.push((e.id, *a.div_facts().guard));
+                    }
+                }
+                walk_hir_expr(self, e);
+            }
+        }
+        let mut c = C(Vec::new());
+        for f in &p.functions {
+            c.visit_block(&f.body);
+        }
+        c.0
     }
 
     #[test]
@@ -367,6 +397,82 @@ mod tests {
         let mut f = fn_with(vec![ret(div)]);
         f.is_native = true;
         assert!(run(f).is_empty());
+    }
+
+    /// The guard the node carries and the guard the table implies must be the
+    /// same statement about the same division — that equality is the whole
+    /// licence for a reader to stop consulting the table. Checked on a body
+    /// holding one qualifying and one non-qualifying division at once, so a
+    /// writer that stamped every node would fail here.
+    #[test]
+    fn test_div_guard_node_plan_agrees_with_the_table_on_every_division() {
+        let good = div_mod(10, ArithOp::Div, int_lit(1, 100), int_lit(2, 4));
+        let bad = div_mod(11, ArithOp::Div, int_lit(3, 100), int_lit(4, 0));
+        let p = run_program(fn_with(vec![
+            HirStmt::new(HirStmtKind::Expression(good), Span::dummy()),
+            ret(bad),
+        ]));
+        let seen = div_guards(&p);
+        assert_eq!(seen.len(), 2, "both divisions are visited");
+        for (id, guard) in seen {
+            let expected = if p.div_guard_safe.contains(&id) {
+                axle_hir::DivGuard::ProvenPositiveDivisor
+            } else {
+                axle_hir::DivGuard::Checked
+            };
+            assert_eq!(guard, expected, "node {id:?} disagrees with the table");
+        }
+    }
+
+    /// A division the proof rule declines keeps the fully-guarded default,
+    /// provenance included: an un-revisited plan must read as lowering's own,
+    /// not as a proof `div_guard` never made.
+    #[test]
+    fn test_div_guard_unproven_divisor_keeps_the_conservative_default_stamp() {
+        let p = node(
+            3,
+            HirType::I64,
+            HirExprKind::Param(axle_hir::ParamId::new(0)),
+        );
+        let div = div_mod(10, ArithOp::Div, int_lit(1, 100), p);
+        let prog = run_program(fn_with(vec![ret(div)]));
+        assert!(prog.div_guard_safe.is_empty());
+        assert_eq!(
+            div_guards(&prog),
+            vec![(HirNodeId::new(10), axle_hir::DivGuard::Checked)]
+        );
+    }
+
+    /// The rebuild is authoritative on the node too: a plan left over from an
+    /// earlier shape must not survive a run whose set no longer names it, or
+    /// codegen drops a guard on a division nothing currently proves.
+    #[test]
+    fn test_div_guard_rerun_resets_a_node_the_set_no_longer_names() {
+        let div = div_mod(10, ArithOp::Div, int_lit(1, 100), int_lit(2, 4));
+        let mut p = HirProgram::new();
+        p.push_function(fn_with(vec![ret(div)]));
+        compute(&mut p);
+        assert_eq!(
+            div_guards(&p),
+            vec![(
+                HirNodeId::new(10),
+                axle_hir::DivGuard::ProvenPositiveDivisor
+            )]
+        );
+        // Rewrite the divisor to a value the rule declines, then re-run.
+        let HirStmtKind::Return(Some(e)) = &mut p.functions[0].body.stmts[0].kind else {
+            unreachable!("the fixture body is one return statement");
+        };
+        let HirExprKind::ArithBinary(a) = &mut e.kind else {
+            unreachable!("the fixture return value is an arithmetic binary");
+        };
+        *a.rhs = int_lit(2, 0);
+        compute(&mut p);
+        assert!(p.div_guard_safe.is_empty());
+        assert_eq!(
+            div_guards(&p),
+            vec![(HirNodeId::new(10), axle_hir::DivGuard::Checked)]
+        );
     }
 
     /// The pass is documented idempotent — it rebuilds the set from scratch.

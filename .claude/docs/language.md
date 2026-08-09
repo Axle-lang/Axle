@@ -827,10 +827,10 @@ uses `!`; this is an internal transition seam, set in `pipeline::orchestrate`
 via `HirProgram::strict_error_model`.) For an unrecoverable bug you don't want
 to surface, hard-abort with `std::ffi::runtime::panicMsg` instead of `throw`.
 
-Hierarchy: `Throwable` → `Exception` / `Error`. `Exception` → `RuntimeException`
-/ `IOException` / `ParseException` / `InterruptedException` / `TimeoutException`.
-The `RuntimeException` and `Error` families are *conceptually* bugs (panic-like)
-but, when thrown, are still witnessed in user code. See
+Hierarchy: `Exception` is the root and derives nothing. `Exception` →
+`RuntimeException` / `IOException` / `ParseException` / `InterruptedException` /
+`TimeoutException`. The `RuntimeException` family is *conceptually* bugs
+(panic-like) but, when thrown, is still witnessed in user code. See
 [`runtime/lang.md`](runtime/lang.md) + [`stdlib/lang.md`](stdlib/lang.md) for
 the full cascade, and [`memory/ownership/keywords.md`](memory/ownership/keywords.md)
 for ownership rules around throw paths.
@@ -984,7 +984,7 @@ fn main() : i32 {
 Non-async lambdas ship (see §Closures); an `async { … }` expression
 *block* (unlike `async fn`, which is shipped) needs the same closure
 capture as an `async` lambda, so both stay E0700/E0701-gated. See
-[`.claude/roadmap/remaining.md`](../roadmap/remaining.md).
+[`.claude/roadmap/README.md`](../roadmap/README.md).
 
 ## C interop
 

@@ -1,0 +1,301 @@
+//! [`FnAttrPlan`] / [`apply_fn_plan`] — the plan is data, and applying it
+//! lands every attribute at the position the plan names.
+//!
+//! Attribute tests that search the printed IR for a substring cannot tell
+//! `nonnull` on parameter 0 from `nonnull` on parameter 1; that is the
+//! failure this engine is meant to remove, so the assertions here count
+//! attributes **per position** instead.
+
+use inkwell::attributes::AttributeLoc;
+use inkwell::context::Context;
+use inkwell::module::Module;
+use inkwell::values::FunctionValue;
+
+use crate::attr_plan::{apply_fn_plan, AllocSizePlan, FnAttrPlan, ParamAttrPlan, ReturnAttrPlan};
+use crate::attributes::{Access, AttrKind, MemoryEffectSpec};
+use crate::IrError;
+
+/// LLVM's numeric id for `fastcc`, the one convention the back-end selects.
+const FASTCC: u32 = 8;
+
+/// `fn f(i64, ptr) -> ptr` — two parameters of different shapes, so a plan
+/// naming slot 1 is distinguishable from one naming slot 0, and slot 0 is
+/// the integer `allocsize` must point at.
+fn size_and_ptr_params_fn<'ctx>(ctx: &'ctx Context) -> (Module<'ctx>, FunctionValue<'ctx>) {
+    let module = ctx.create_module("attr_plan");
+    let ptr_ty = ctx.ptr_type(inkwell::AddressSpace::default());
+    let f = module.add_function(
+        "f",
+        ptr_ty.fn_type(&[ctx.i64_type().into(), ptr_ty.into()], false),
+        None,
+    );
+    (module, f)
+}
+
+/// A plan exercising every field at once: each position ends up carrying
+/// exactly the attributes the plan put there, and none of the others.
+#[test]
+fn test_apply_fn_plan_lands_every_attribute_at_its_declared_position() {
+    let ctx = Context::create();
+    let (module, f) = size_and_ptr_params_fn(&ctx);
+
+    let plan = FnAttrPlan {
+        fn_attrs: vec![AttrKind::Nounwind, AttrKind::Willreturn],
+        memory: Some(MemoryEffectSpec {
+            argmem: Access::Read,
+            inaccessible: Access::None,
+            errno: Access::None,
+            other: Access::None,
+        }),
+        allocsize: Some(AllocSizePlan {
+            elt_size_arg: 0,
+            num_elts_arg: None,
+        }),
+        strings: vec![("target-cpu".to_string(), "x86-64".to_string())],
+        call_conv: Some(FASTCC),
+        // Only slot 1 — slot 0 must come out bare.
+        params: vec![ParamAttrPlan {
+            slot: 1,
+            attrs: vec![AttrKind::Nonnull, AttrKind::Noalias],
+            dereferenceable: Some(16),
+            align: Some(8),
+        }],
+        ret: ReturnAttrPlan {
+            attrs: vec![AttrKind::Noundef],
+            dereferenceable: Some(32),
+        },
+    };
+    apply_fn_plan(&ctx, f, &plan).expect("a well-formed plan applies");
+
+    assert_eq!(
+        f.count_attributes(AttributeLoc::Function),
+        5,
+        "function position: 2 enum + memory + allocsize + 1 string"
+    );
+    assert_eq!(
+        f.count_attributes(AttributeLoc::Param(0)),
+        0,
+        "slot 0 was not named by the plan and must stay bare"
+    );
+    assert_eq!(
+        f.count_attributes(AttributeLoc::Param(1)),
+        4,
+        "slot 1: 2 enum + dereferenceable + align"
+    );
+    assert_eq!(
+        f.count_attributes(AttributeLoc::Return),
+        2,
+        "return position: 1 enum + dereferenceable"
+    );
+    assert_eq!(
+        f.get_call_conventions(),
+        FASTCC,
+        "the plan's calling convention must reach the declaration"
+    );
+    assert_valid!(module);
+}
+
+/// Degenerate plan: empty. Stating nothing is not the same as stating the
+/// defaults — an empty plan must leave the function exactly as declared.
+#[test]
+fn test_apply_fn_plan_with_an_empty_plan_attaches_nothing() {
+    let ctx = Context::create();
+    let (module, f) = size_and_ptr_params_fn(&ctx);
+    let before = f.get_call_conventions();
+
+    apply_fn_plan(&ctx, f, &FnAttrPlan::default()).expect("an empty plan applies");
+
+    for loc in [
+        AttributeLoc::Function,
+        AttributeLoc::Param(0),
+        AttributeLoc::Param(1),
+        AttributeLoc::Return,
+    ] {
+        assert_eq!(
+            f.count_attributes(loc),
+            0,
+            "an empty plan must attach nothing at {loc:?}"
+        );
+    }
+    assert_eq!(
+        f.get_call_conventions(),
+        before,
+        "an empty plan must not change the calling convention"
+    );
+    assert_valid!(module);
+}
+
+/// Degenerate slot: a parameter index the function does not have. LLVM
+/// indexes parameter attributes positionally, so this is refused — and
+/// refused *before* anything is attached, so a bad plan cannot half-apply.
+#[test]
+fn test_apply_fn_plan_with_a_slot_past_arity_is_a_shape_error() {
+    let ctx = Context::create();
+    let (_module, f) = size_and_ptr_params_fn(&ctx);
+
+    let plan = FnAttrPlan {
+        fn_attrs: vec![AttrKind::Nounwind],
+        params: vec![ParamAttrPlan {
+            slot: 2,
+            attrs: vec![AttrKind::Nonnull],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    match apply_fn_plan(&ctx, f, &plan) {
+        Err(IrError::Shape { invariant: msg, .. }) => assert!(
+            msg.contains("arity"),
+            "the refusal must name the arity; got: {msg}"
+        ),
+        other => panic!("slot 2 of a 2-parameter function must be refused, got {other:?}"),
+    }
+    assert_eq!(
+        f.count_attributes(AttributeLoc::Function),
+        0,
+        "the arity check must run before any attachment"
+    );
+}
+
+/// Degenerate operand: an `align` that is not a power of two. LLVM would
+/// reject it at `verify()`, module-wide and far from here; the plan is
+/// refused at the stamping site instead.
+#[test]
+fn test_apply_fn_plan_with_a_malformed_align_is_a_shape_error() {
+    let ctx = Context::create();
+    let (_module, f) = size_and_ptr_params_fn(&ctx);
+
+    for bad in [0, 3] {
+        let plan = FnAttrPlan {
+            params: vec![ParamAttrPlan {
+                slot: 0,
+                align: Some(bad),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(
+            matches!(apply_fn_plan(&ctx, f, &plan), Err(IrError::Shape { .. })),
+            "align({bad}) must be refused"
+        );
+    }
+}
+
+/// A refused plan attaches **nothing** — including the attributes that sit
+/// *before* the offending one in application order.
+///
+/// The bad operand here is an `align` on a parameter, which is applied last;
+/// the function attribute, the string, the calling convention and the
+/// earlier parameter attributes all precede it. Checking each operand at its
+/// own attachment site leaves every one of those on the function, so a
+/// caller that treats the error as recoverable is looking at a function
+/// carrying part of a rejected attribute set. Validating the plan whole is
+/// what makes the operation atomic.
+#[test]
+fn test_apply_fn_plan_refused_plan_attaches_nothing_at_any_position() {
+    let ctx = Context::create();
+    let (_module, f) = size_and_ptr_params_fn(&ctx);
+    let conv_before = f.get_call_conventions();
+
+    let plan = FnAttrPlan {
+        fn_attrs: vec![AttrKind::Nounwind, AttrKind::Willreturn],
+        memory: None,
+        allocsize: None,
+        strings: vec![("target-cpu".to_string(), "x86-64".to_string())],
+        call_conv: Some(FASTCC),
+        params: vec![ParamAttrPlan {
+            slot: 1,
+            attrs: vec![AttrKind::Nonnull],
+            dereferenceable: Some(16),
+            // Applied after everything above — and not a power of two.
+            align: Some(3),
+        }],
+        ret: ReturnAttrPlan {
+            attrs: vec![AttrKind::Noundef],
+            dereferenceable: Some(32),
+        },
+    };
+    assert!(
+        matches!(apply_fn_plan(&ctx, f, &plan), Err(IrError::Shape { .. })),
+        "align(3) must be refused"
+    );
+
+    for loc in [
+        AttributeLoc::Function,
+        AttributeLoc::Param(0),
+        AttributeLoc::Param(1),
+        AttributeLoc::Return,
+    ] {
+        assert_eq!(
+            f.count_attributes(loc),
+            0,
+            "a refused plan must leave {loc:?} exactly as it was found"
+        );
+    }
+    assert_eq!(
+        f.get_call_conventions(),
+        conv_before,
+        "a refused plan must not have changed the calling convention"
+    );
+}
+
+/// The refusal names *which* slot and *which* operand. "A slot is past the
+/// arity" over a plan with a dozen parameters is a bisect; the datum only
+/// the kernel held travels with the error instead of being dropped at the
+/// boundary.
+#[test]
+fn test_apply_fn_plan_refusal_carries_the_offending_slot() {
+    let ctx = Context::create();
+    let (_module, f) = size_and_ptr_params_fn(&ctx);
+
+    let plan = FnAttrPlan {
+        params: vec![ParamAttrPlan {
+            slot: 7,
+            attrs: vec![AttrKind::Nonnull],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let Err(IrError::Shape { detail, .. }) = apply_fn_plan(&ctx, f, &plan) else {
+        panic!("slot 7 of a 2-parameter function must be refused");
+    };
+    let detail = detail.expect("the offending slot must ride along with the refusal");
+    assert!(
+        detail.contains('7') && detail.contains('2'),
+        "the detail must name the slot and the arity; got {detail:?}"
+    );
+}
+
+/// The derivation side, with no LLVM in sight: several contributors reach
+/// for the same parameter and their claims merge into one entry. Two
+/// entries for one slot would each be applied, and the plan would no longer
+/// be comparable to an expected value.
+#[test]
+fn test_fn_attr_plan_param_merges_contributions_into_one_slot() {
+    let mut plan = FnAttrPlan::default();
+    plan.param(1).attrs.push(AttrKind::Nonnull);
+    plan.param(0).attrs.push(AttrKind::ReadonlyParam);
+    plan.param(1).dereferenceable = Some(8);
+    plan.param(1).attrs.push(AttrKind::Noalias);
+
+    assert_eq!(plan.params.len(), 2, "one entry per named slot");
+    assert_eq!(
+        plan,
+        FnAttrPlan {
+            params: vec![
+                ParamAttrPlan {
+                    slot: 1,
+                    attrs: vec![AttrKind::Nonnull, AttrKind::Noalias],
+                    dereferenceable: Some(8),
+                    align: None,
+                },
+                ParamAttrPlan {
+                    slot: 0,
+                    attrs: vec![AttrKind::ReadonlyParam],
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        },
+        "a plan is comparable as a whole — that is what makes a derivation testable"
+    );
+}

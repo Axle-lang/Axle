@@ -58,7 +58,7 @@ The HIR model, one module per domain:
 | `ops.rs`            | Binary / unary operator enums                                                                |
 | `ids.rs`            | `TypeId`, `FunctionId`, `LocalId`, `ParamId`, `MethodId`, `HirNodeId`, … (newtypes, CONV-016) |
 | `naming.rs`         | HIR-internal name conventions (ctor/dtor keys, async-frame and temp labels)                  |
-| `analysis.rs`       | Result shapes the sema analyses park on `HirProgram` (`PurityInfo`, `TerminationInfo`, `LoopShapeInfo`, `MemoryEffect`) |
+| `analysis.rs`       | Result shapes the sema analyses park on `HirProgram` (`PurityInfo`, `TerminationInfo`, `MemoryEffect`) |
 | `stdlib_metadata/`  | The serialised stdlib-export blob (`stdlib_meta.bin`) codec and lookup table                 |
 
 Helper bases, grouped by responsibility and re-exported at the crate root:
@@ -80,7 +80,9 @@ Helper bases, grouped by responsibility and re-exported at the crate root:
 
 ## Dependencies
 
-L1: `axle_common`, `axle_diagnostics`, `axle_ast`. External: `serde` + `bincode` (so `StdlibMetadata` round-trips
+L0/L1: `axle_common`, `axle_diagnostics`, `axle_sema_kernel`. The AST is not among them — the HIR is a
+self-contained representation, and the two spellings it shares with the parser (`Mutability`, the `self`
+receiver name) are anchored in `axle_common`. External: `serde` + `bincode` (so `StdlibMetadata` round-trips
 through `stdlib_meta.bin` between build-time and user-compile-time).
 
 ## See also

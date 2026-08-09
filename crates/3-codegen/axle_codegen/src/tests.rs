@@ -99,7 +99,7 @@ fn returns_fresh_alloc_stamps_return_noalias_end_to_end() {
     let make = HirFunction {
         name: "make".into(),
         return_type: HirType::HeapOwned(Box::new(HirType::I64)),
-        returns_fresh_alloc: true,
+        returns_fresh_alloc: axle_hir::Stamped::conservative(true),
         body: HirBlock::new(vec![], sp),
         span: sp,
         ..Default::default()
@@ -138,7 +138,7 @@ fn no_fresh_alloc_stamp_omits_return_noalias_end_to_end() {
     let identity = HirFunction {
         name: "identity".into(),
         return_type: HirType::HeapOwned(Box::new(HirType::I64)),
-        returns_fresh_alloc: false,
+        returns_fresh_alloc: axle_hir::Stamped::conservative(false),
         body: HirBlock::new(vec![], sp),
         span: sp,
         ..Default::default()

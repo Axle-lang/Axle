@@ -56,13 +56,24 @@ Codegen consumes the flag in `loops/range/compare.rs`:
 - `has_outer_continue = false` → fold the increment into the body's
   fall-through edge (one fewer BB, friendlier to LLVM).
 
-The richer `LoopShape { Affine, Strided, RandomAccess, Generic }`
-classification is **not** implemented;
-`axle_hir::analysis::LoopShapeInfo` exists as a placeholder struct
-but is not populated. The vectorize / unroll decision is owned by
-`hir_analyses::loop_unroll` (see [`lowering-stamps.md`](lowering-stamps.md))
-which stamps a `LoopUnrollDirective` on the loop ; codegen reads the
-variant at the latch and attaches the matching `!llvm.loop` metadata.
+There is no separate loop-shape side table and no `LoopShape
+{ Affine, Strided, RandomAccess, Generic }` classification. Every
+loop-shape fact is a field on the loop statement itself, in
+`axle_hir::stmt::payloads`:
+
+- `HirForOfStmt::has_outer_continue` — this analysis' single stamp.
+- `HirForOfStmt::bounds_prechecks` — the arrays whose length is
+  prechecked once before the loop (`hir_analyses::loop_bounds_hoist`).
+- `HirLoopMeta` (`.meta` on every loop payload) — `vectorize_hint`
+  (copied from the AST), `arena_per_iteration`
+  (`hir_analyses::loop_arena_scope`), `unroll_directive`
+  (`hir_analyses::loop_unroll`, see
+  [`lowering-stamps.md`](lowering-stamps.md)), and `trip_count`
+  (`HirTripCount`, from `hir_analyses::trip_count`).
+
+Codegen reads each field where it needs it: the unroll variant and
+the trip count at the latch, as `!llvm.loop` metadata and the
+back-edge `!prof` weight.
 
 ## `main_signature.rs`
 

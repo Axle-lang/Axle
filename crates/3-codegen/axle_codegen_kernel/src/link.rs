@@ -32,6 +32,14 @@ pub const LL_ATTR_TARGET_CPU: &str = "target-cpu";
 /// [`LL_ATTR_TARGET_CPU`]; see its note.
 pub const LL_ATTR_TARGET_FEATURES: &str = "target-features";
 
+/// The refusal a non-NUL-terminated (or empty) buffer earns, worded once
+/// for the three entry points that share the guard. LLVM's parser reads one
+/// byte past the length it is handed and requires it to be NUL; inkwell
+/// asserts that invariant on the buffer constructors, so an unterminated
+/// blob would abort the process instead of surfacing a diagnostic.
+const ERR_NOT_NUL_TERMINATED: &str =
+    "the IR buffer must be NUL-terminated for LLVM's parser (it reads one byte past the length)";
+
 /// Why a module could not be folded into its destination. Carries the
 /// LLVM-side detail so the caller can phrase its own typed diagnostic
 /// without the kernel knowing the back-end's error type or message
@@ -47,6 +55,21 @@ pub enum ModuleLinkError {
     Link(String),
 }
 
+/// Refuse a buffer LLVM's parser cannot read: it must end with a NUL byte
+/// (and therefore be non-empty).
+///
+/// The three entry points below hand their slice to an inkwell
+/// `MemoryBuffer` constructor that **asserts** this — an empty slice even
+/// indexes out of bounds — so an unterminated blob aborts the process from a
+/// crate whose whole contract is typed errors. One `.last()` turns that abort
+/// into a [`ModuleLinkError::Parse`] the caller already renders.
+fn require_nul_terminated(bytes: &[u8]) -> Result<(), ModuleLinkError> {
+    match bytes.last() {
+        Some(0) => Ok(()),
+        _ => Err(ModuleLinkError::Parse(ERR_NOT_NUL_TERMINATED.to_string())),
+    }
+}
+
 /// Parse a **textual** LLVM-IR blob and fold it into `dest` with every
 /// definition re-tagged `available_externally` and its host-CPU tuning
 /// attributes stripped, so the optimiser inlines the leaves at their call
@@ -56,24 +79,24 @@ pub enum ModuleLinkError {
 /// call still resolves.
 ///
 /// `name` labels the memory buffer (it surfaces in LLVM's own
-/// diagnostics). The blob **must** be NUL-terminated: this uses inkwell's
-/// copying buffer constructor, which asserts that invariant — a
-/// non-copying buffer over a non-NUL-terminated slice is rejected by
-/// LLVM's IR parser.
+/// diagnostics). The blob **must** be NUL-terminated — inkwell's buffer
+/// constructor asserts it — which is checked here and returned as a
+/// [`ModuleLinkError::Parse`] rather than left to abort the process.
 ///
 /// `dest`'s triple / data layout are copied onto the parsed module before
 /// linking to rule out a spurious mismatch in `link_in_module` when the
 /// two describe the same target in different spellings.
 ///
 /// # Errors
-/// [`ModuleLinkError::Parse`] when the IR does not parse;
-/// [`ModuleLinkError::Link`] when `link_in_module` rejects it.
+/// [`ModuleLinkError::Parse`] when `ir_text` is not NUL-terminated or does
+/// not parse; [`ModuleLinkError::Link`] when `link_in_module` rejects it.
 pub fn import_ir_as_available_externally<'ctx>(
     dest: &Module<'ctx>,
     ctx: &'ctx Context,
     ir_text: &[u8],
     name: &str,
 ) -> Result<(), ModuleLinkError> {
+    require_nul_terminated(ir_text)?;
     let buf = MemoryBuffer::create_from_memory_range_copy(ir_text, name);
     let extra = ctx
         .create_module_from_ir(buf)
@@ -93,8 +116,8 @@ pub fn import_ir_as_available_externally<'ctx>(
 /// `name` labels the memory buffer for LLVM's diagnostics.
 ///
 /// # Errors
-/// [`ModuleLinkError::Parse`] when the bitcode does not parse;
-/// [`ModuleLinkError::Link`] when `link_in_module` rejects it.
+/// [`ModuleLinkError::Parse`] when `bitcode` is not NUL-terminated or does
+/// not parse; [`ModuleLinkError::Link`] when `link_in_module` rejects it.
 pub fn link_bitcode_module<'ctx>(
     dest: &Module<'ctx>,
     ctx: &'ctx Context,
@@ -104,7 +127,9 @@ pub fn link_bitcode_module<'ctx>(
     // `bitcode` is inkwell's own `write_bitcode_to_memory` output — it carries
     // the trailing nul terminator `create_from_memory_range` requires and
     // strips via `len - 1`. (A `--emit=bitcode` *file* has that nul trimmed
-    // off for strict external readers; this in-memory path keeps it.)
+    // off for strict external readers; a blob that took that trip back through
+    // the filesystem is what the guard below catches.)
+    require_nul_terminated(bitcode)?;
     let buf = MemoryBuffer::create_from_memory_range(bitcode, name);
     let extra = Module::parse_bitcode_from_buffer(&buf, ctx)
         .map_err(|e| ModuleLinkError::Parse(e.to_string()))?;
@@ -129,14 +154,15 @@ pub fn link_bitcode_module<'ctx>(
 /// linking, exactly as in [`import_ir_as_available_externally`].
 ///
 /// # Errors
-/// [`ModuleLinkError::Parse`] when the IR does not parse;
-/// [`ModuleLinkError::Link`] when `link_in_module` rejects it.
+/// [`ModuleLinkError::Parse`] when `ir_text` is not NUL-terminated or does
+/// not parse; [`ModuleLinkError::Link`] when `link_in_module` rejects it.
 pub fn import_ir_as_linkonce_odr<'ctx>(
     dest: &Module<'ctx>,
     ctx: &'ctx Context,
     ir_text: &[u8],
     name: &str,
 ) -> Result<(), ModuleLinkError> {
+    require_nul_terminated(ir_text)?;
     let buf = MemoryBuffer::create_from_memory_range_copy(ir_text, name);
     let extra = ctx
         .create_module_from_ir(buf)

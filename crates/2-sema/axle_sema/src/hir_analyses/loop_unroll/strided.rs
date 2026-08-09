@@ -183,6 +183,7 @@ mod tests {
     /// `target = target + by;`
     fn bump(target: u32, by: HirExpr) -> HirStmt {
         let add = expr(HirExprKind::ArithBinary(HirArithBinary {
+            div: Default::default(),
             signedness: axle_hir::ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(local(target)),

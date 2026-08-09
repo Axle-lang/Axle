@@ -124,6 +124,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         }
     }
 
@@ -169,6 +170,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         run(&mut p);
         assert_eq!(

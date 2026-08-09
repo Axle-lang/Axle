@@ -8,9 +8,17 @@
 //! type: everything here is parameterised over the caller's own types.
 //!
 //! Modules:
-//! - [`pass`] — the pass scheduler ([`pass::Schedule`]): declared order,
-//!   per-pass timing, gating, a post-run hook, and an order-validity
-//!   check.
+//! - [`pass`] — the pass schedulers, over one shared ordering walk
+//!   ([`pass::check_order`]: `requires`, `provides`, `forbids`).
+//!   [`pass::Schedule`] drives a phase whose passes only accumulate
+//!   results: declared order, per-pass timing, gating, a post-run hook.
+//!   [`pass::Pipeline`] drives passes that **rewrite** the unit, and is
+//!   the one that invalidates — a pass declares what it destroys through
+//!   [`pass::ScheduledPass`] and reports a [`pass::Changed`], the driver
+//!   applies the caller's [`pass::ApplyInvalidation`] after every
+//!   rewrite, and repeats to a fixpoint under a budget. The declaration
+//!   is a required trait method, so a fact derived from a shape a pass
+//!   rewrote cannot outlive the rewrite by omission.
 //! - [`dataflow`] — the monotone fixpoint engines and the lattice
 //!   interface they compose with: [`dataflow::grow_fixpoint`] /
 //!   [`dataflow::propagate`] drive a growing set of node ids to its least
@@ -33,17 +41,25 @@
 //!   analysis runs over: [`graph::cfg::CfgGraph`] (the predecessor
 //!   accumulator), [`graph::structured::StructuredCfg`] (the loop-frame /
 //!   `break`-`continue` / exit discipline of lowering structured source into
-//!   it) and [`graph::dominators`] (the immediate-dominator tree derived
-//!   from it).
+//!   it), [`graph::build::StructuredBuilder`] (the descent driver above both:
+//!   the caller names the shape of a construct, never a node id, so
+//!   [`graph::build::BuiltCfg`] guarantees every predecessor is in range) and
+//!   [`graph::dominance`] (the dominance oracle — the immediate-dominator tree,
+//!   the dominance frontier, the post-dominance dual, and the natural loops).
+//! - [`error`] — [`error::KernelError`], the one refusal every engine returns
+//!   so a caller composing several of them propagates with `?`, plus the
+//!   message table and the recommended numeric defaults.
 //! - [`interval`] — the integer interval abstract domain
 //!   ([`interval::Interval`]): the `[lo, hi]` lattice (join / meet / widening)
 //!   and the monotone integer-arithmetic transfer functions a range analysis
 //!   rides on top of the [`dataflow`] fixpoint. Pure algebra, no Axle type.
 //! - [`relational`] — the difference-bound domain
 //!   ([`relational::Dbc`]): sparse constraints `hi − lo ≤ c` over opaque keys
-//!   with a hop-capped transitive query ([`relational::query_diff`], and
-//!   [`relational::relax_from`] for a whole row at once), the
-//!   between-variables layer the per-value [`interval`] domain cannot
+//!   with a hop-capped transitive query ([`relational::query_diff`] for the
+//!   number the graph gives, [`relational::query_diff_bound`] for the same
+//!   answer as a *proof* — one that tells an unsatisfiable store apart from a
+//!   very tight one — and [`relational::relax_from`] for a whole row at once),
+//!   the between-variables layer the per-value [`interval`] domain cannot
 //!   express. Beside it live the zone transfers that move a state along a
 //!   program (`tighten` / `forget_keys` / `eliminate_key` / `shifted_edges` /
 //!   `lower_edges` / `pin_pairs`), the interprocedural
@@ -57,7 +73,14 @@
 //!   shared key space. Each half is decided by the same internal primitive — the
 //!   minimum of what the two stores say about `hi − lo` — so a term bounded
 //!   above by one and below by the other is bounded here, which neither domain
-//!   can conclude alone.
+//!   can conclude alone. Beside it, [`bounds::FactStore`] is what *fills* the
+//!   interval half — several sources deposit, the store intersects — so
+//!   [`bounds::is_nonneg`] is a lookup over one arithmetic instead of a proof
+//!   each consumer re-derives.
+//! - [`provenance`] — [`provenance::Why`] and [`provenance::Proven`], the
+//!   justification an engine reports beside its answer, so a caller can tell an
+//!   exhausted hop budget from a fact nothing bounds from a store that
+//!   contradicts itself — three refusals a bare `false` collapses into one.
 //! - [`scope`] — the lexically-scoped shadowing key→value stack
 //!   ([`scope::ScopeStack`]): the frame-stack discipline (push/pop a
 //!   nested scope, inner bindings shadow outer, clear-across-all-frames on
@@ -70,10 +93,13 @@
 
 pub mod bounds;
 pub mod dataflow;
+pub mod error;
 pub mod graph;
 pub mod interval;
 pub mod pass;
+pub mod provenance;
 pub mod relational;
 pub mod scope;
 
 pub use dataflow::lattice::{Lattice, MapLattice};
+pub use error::KernelError;

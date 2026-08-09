@@ -86,6 +86,7 @@ mod tests {
             type_args: vec![],
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         })
     }
 
@@ -102,6 +103,7 @@ mod tests {
             type_args: vec![HirType::I32],
             template_id: Some(template),
             span: sp(),
+            facts: Default::default(),
         })
     }
 

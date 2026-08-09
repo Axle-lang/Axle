@@ -38,27 +38,19 @@ pub(super) fn select_lanes(
     }
 }
 
-/// The one spelling of the span arithmetic, shared with the back-edge
-/// branch-weight stamp (`crate::hir_analyses::trip_count`) so the two
-/// cannot disagree about which loops are short. Re-exported under this
-/// module's name because the profitability test and the tail-emptiness
-/// test below are its original callers.
-pub(super) use crate::hir_shared::trip_count::static_trip_count;
-
 /// Constant trip counts below [`AUTOVEC_MIN_TRIP_COUNT`] are not worth a
 /// vector loop + tail; leave them scalar. A non-constant trip count is
 /// always considered profitable (the tail handles a small remainder).
-///
-/// A `None` from [`static_trip_count`] on a pair of literal bounds means the
-/// span overflowed, so the loop is degenerate — not profitable, left scalar.
 pub(super) fn is_profitable_trip(lo: &HirExpr, hi: &HirExpr, inclusive: bool, lanes: u32) -> bool {
-    let (Some(_), Some(_)) = (as_int_literal(lo), as_int_literal(hi)) else {
+    // The count itself is `axle_hir::const_trip_count`'s: the inclusive `+ 1`
+    // at `i64::MAX`, a reversed range, and a span too wide for `i64` each have
+    // one right answer, and this pass is not the only consumer that needs it.
+    let Some(count) = axle_hir::const_trip_count(lo, hi, inclusive) else {
+        // A runtime trip count is always considered profitable — the tail
+        // handles a small remainder.
         return true;
     };
-    let Some(count) = static_trip_count(lo, hi, inclusive) else {
-        return false;
-    };
-    count >= AUTOVEC_MIN_TRIP_COUNT as i64 && count >= lanes as i64
+    count >= AUTOVEC_MIN_TRIP_COUNT && count >= u64::from(lanes)
 }
 
 /// `true` when the residual loop the rewrite appends after the vector main
@@ -77,10 +69,10 @@ pub(super) fn tail_is_statically_empty(
     inclusive: bool,
     lanes: u32,
 ) -> bool {
-    let Some(count) = static_trip_count(lo, hi, inclusive) else {
+    let Some(count) = axle_hir::const_trip_count(lo, hi, inclusive) else {
         return false;
     };
-    count > 0 && count % i64::from(lanes) == 0
+    count > 0 && count % u64::from(lanes) == 0
 }
 
 /// `true` for a loop bound this pass may duplicate across the main-loop
@@ -104,26 +96,6 @@ pub(super) fn as_int_literal(expr: &HirExpr) -> Option<i64> {
     match &expr.kind {
         HirExprKind::IntLiteral(n) => Some(*n),
         _ => None,
-    }
-}
-
-/// Collect every `Index` receiver appearing in the vectorised RHS. Each
-/// `s[i]` load becomes a `BoundsCheckPolicy::Elided` `VectorOp::Load`
-/// exactly like the destination store, so a source whose scalar load
-/// would have trapped must keep the loop scalar. The RHS shape is the one
-/// `Vectorizer::build_vec` admits (same-index loads, splat leaves,
-/// `+ - *`), so this walk mirrors that structure.
-pub(super) fn collect_index_receivers<'e>(expr: &'e HirExpr, out: &mut Vec<&'e HirExpr>) {
-    match &expr.kind {
-        HirExprKind::Index(ix) => {
-            out.push(ix.receiver.as_ref());
-            collect_index_receivers(&ix.idx, out);
-        }
-        HirExprKind::ArithBinary(ab) => {
-            collect_index_receivers(&ab.lhs, out);
-            collect_index_receivers(&ab.rhs, out);
-        }
-        _ => {}
     }
 }
 
@@ -412,10 +384,16 @@ mod tests {
     }
 
     #[test]
-    fn test_is_profitable_trip_inclusive_max_does_not_overflow() {
-        // `0..=i64::MAX` would overflow the `+1`; treated as
-        // not-profitable rather than wrapping to a negative count.
-        assert!(!is_profitable_trip(&lit(0), &lit(i64::MAX), true, 4));
+    fn test_is_profitable_trip_inclusive_max_is_profitable_not_refused() {
+        // `0..=i64::MAX` is 2^63 iterations — profitable by any measure. It
+        // used to report *not* profitable, because the count was computed in
+        // `i64` and the inclusive `+ 1` overflowed; refusing was the safe
+        // reaction to arithmetic the pass could not perform, not a judgement
+        // about the loop. Computing in `i128` (`axle_hir::const_trip_count`)
+        // removes the overflow, so the honest answer replaces the defensive
+        // one. Unreachable in practice — no source writes this loop — which is
+        // why the wrong answer survived.
+        assert!(is_profitable_trip(&lit(0), &lit(i64::MAX), true, 4));
     }
 
     #[test]
@@ -460,42 +438,6 @@ mod tests {
     }
 
     // ── source bounds ───────────────────────────────────────────────
-
-    fn index_of(recv: HirExpr, idx: HirExpr) -> HirExpr {
-        HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::I32,
-            HirExprKind::Index(axle_hir::HirIndexExpr {
-                receiver: Box::new(recv),
-                idx: Box::new(idx),
-                idx_signedness: axle_hir::IndexSignedness::default(),
-                check: axle_hir::BoundsCheckPolicy::Checked,
-                len_source: axle_hir::HirLenSource::Unknown,
-            }),
-        )
-    }
-
-    #[test]
-    fn test_collect_index_receivers_gathers_all_sources() {
-        // RHS `s[i] + t[i]` — both source receivers must be collected so
-        // their bounds are proven alongside the destination.
-        let rhs = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::I32,
-            HirExprKind::ArithBinary(axle_hir::HirArithBinary {
-                signedness: axle_hir::ScalarSignedness::default(),
-                op: axle_hir::ArithOp::Add,
-                lhs: Box::new(index_of(local_expr_dyn(1), local_expr(0))),
-                rhs: Box::new(index_of(local_expr_dyn(2), local_expr(0))),
-                unified_ty: HirType::I32,
-            }),
-        );
-        let mut out = Vec::new();
-        collect_index_receivers(&rhs, &mut out);
-        assert_eq!(out.len(), 2, "both source receivers must be collected");
-    }
 
     #[test]
     fn test_source_buffer_smaller_than_bound_is_unsafe() {

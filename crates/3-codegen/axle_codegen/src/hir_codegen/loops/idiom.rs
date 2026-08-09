@@ -93,7 +93,7 @@ pub(in crate::hir_codegen) fn lower_array_move<'ctx, 'hir>(
     // Same natural-alignment logic as `emit_memset_for_range` — both
     // sides carry the same element type so a single align value
     // applies to both the destination and source pointers.
-    let align = array::scalar_align_bytes(storage_ty);
+    let align = array::elem_align_bytes(cg, &am.elem_ty);
 
     let dst_buffer = resolve_array_buffer_ptr(cg, &am.dst)?;
     let src_buffer = resolve_array_buffer_ptr(cg, &am.src)?;
@@ -107,8 +107,8 @@ pub(in crate::hir_codegen) fn lower_array_move<'ctx, 'hir>(
     let total_bytes = cg
         .ir()
         .int_mul(count, elem_size, labels::LL_ARR_FILL_BYTES)?;
-    let dst_start_bytes = offset_bytes_from_lo(cg, lo_i64, elem_size, storage_ty, am.dst_offset)?;
-    let src_start_bytes = offset_bytes_from_lo(cg, lo_i64, elem_size, storage_ty, am.src_offset)?;
+    let dst_start_bytes = offset_bytes_from_lo(cg, lo_i64, elem_size, &am.elem_ty, am.dst_offset)?;
+    let src_start_bytes = offset_bytes_from_lo(cg, lo_i64, elem_size, &am.elem_ty, am.src_offset)?;
 
     let dst_ptr = offset_buffer(cg, dst_buffer, dst_start_bytes)?;
     let src_ptr = offset_buffer(cg, src_buffer, src_start_bytes)?;
@@ -160,7 +160,7 @@ fn offset_bytes_from_lo<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     lo_i64: IntValue<'ctx>,
     elem_size: IntValue<'ctx>,
-    elem_storage_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    elem: &HirType,
     index_offset: i64,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
@@ -168,7 +168,7 @@ fn offset_bytes_from_lo<'ctx, 'hir>(
     let shifted_lo = cg
         .ir()
         .int_add(lo_i64, offset_const, labels::LL_ARR_FILL_COUNT_I64)?;
-    if let Some(s) = array::static_size_bytes(elem_storage_ty) {
+    if let Some(s) = array::elem_size_bytes(cg, elem) {
         // Only fold a non-negative shifted start — a shift that pushes
         // the range below zero (an out-of-bounds source loop to begin
         // with) falls through to the dynamic multiply instead of
@@ -200,9 +200,9 @@ fn emit_memset_for_range<'ctx, 'hir>(
     // is the element's byte size for primitive scalars (i32 → 4,
     // i64 → 8, f64 → 8, …). Pass that through so LLVM can widen
     // the lowered memset to vector stores ; aggregates fall back to 1.
-    let align = array::scalar_align_bytes(storage_ty);
+    let align = array::elem_align_bytes(cg, elem_hir);
 
-    let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size, storage_ty)?;
+    let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size, elem_hir)?;
     let dst = offset_buffer(cg, buffer, start_offset_bytes)?;
     cg.ir().memset(dst, align, byte, total_bytes)?;
     cg.invalidate_loads_through_buffer();
@@ -224,7 +224,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     // Same natural-alignment logic as `emit_memset_for_range` —
     // both arrays carry the same element type so a single align
     // value applies to both `dst` and `src`.
-    let align = array::scalar_align_bytes(storage_ty);
+    let align = array::elem_align_bytes(cg, elem_hir);
     let dst_buffer = resolve_array_buffer_ptr(cg, dst_recv)?;
     let src_buffer = resolve_array_buffer_ptr(cg, src_recv)?;
     if is_same_buffer(dst_buffer, src_buffer) {
@@ -234,7 +234,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
         return Ok(());
     }
 
-    let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size, storage_ty)?;
+    let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size, elem_hir)?;
     let dst_ptr = offset_buffer(cg, dst_buffer, start_offset_bytes)?;
     let src_ptr = offset_buffer(cg, src_buffer, start_offset_bytes)?;
     // Sema picked the lowering shape : `Inline { bytes }` routes
@@ -266,7 +266,6 @@ fn offset_buffer<'ctx, 'hir>(
     if is_zero_constant(start_offset_bytes) {
         return Ok(buffer);
     }
-    let i8_ty = cg.context.i8_type();
     // SAFETY: the offset stays within the array allocation. Sema's
     // `array_idioms` emits an `ArrayFill`/`ArrayCopy`/`ArrayMove` only when
     // it has proven the loop's `[lo, hi)` span lies within the buffer's
@@ -277,7 +276,7 @@ fn offset_buffer<'ctx, 'hir>(
     // clamps a reversed range to a zero length.
     let gep = unsafe {
         cg.ir()
-            .gep_in_bounds(i8_ty, buffer, &[start_offset_bytes], labels::LL_INDEX_GEP)?
+            .byte_gep(buffer, start_offset_bytes, labels::LL_INDEX_GEP)?
     };
     Ok(gep)
 }
@@ -307,7 +306,7 @@ fn compute_byte_extent<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     range: &HirRangeBinary,
     elem_size: IntValue<'ctx>,
-    elem_storage_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    elem: &HirType,
 ) -> Result<(IntValue<'ctx>, IntValue<'ctx>), CodegenError> {
     let i64_ty = cg.context.i64_type();
     let lo_v = cg.lower_int(&range.lo)?;
@@ -339,7 +338,7 @@ fn compute_byte_extent<'ctx, 'hir>(
     // `count_const <= 0`; this guards the runtime-bounds path that
     // sema's `array_idioms` does not gate.
     let count = clamp_count_nonneg(cg, count)?;
-    if let Some(s) = array::static_size_bytes(elem_storage_ty) {
+    if let Some(s) = array::elem_size_bytes(cg, elem) {
         if let (Some(lo_const), Some(count_const)) = (
             lo_i64.get_sign_extended_constant(),
             count.get_sign_extended_constant(),

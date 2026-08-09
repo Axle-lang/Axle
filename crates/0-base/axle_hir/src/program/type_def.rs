@@ -4,6 +4,7 @@
 //! `HirGlobal` binding type.
 
 use super::binding::HirParameter;
+use super::class_facts::ClassFacts;
 use crate::ids::{FunctionId, GlobalId, StringId, TypeId};
 use crate::stdlib_metadata::Visibility;
 use crate::ty::HirType;
@@ -84,13 +85,19 @@ pub enum HirTypeDef {
         /// Used by codegen to recover the template's name (for FFI
         /// mangling) and method bodies (for specialisation).
         template_id: Option<TypeId>,
+        /// What sema decided about this class — its provenance, its RTTI
+        /// layout, its zero-init policy, its destructor, its descendants, and
+        /// its handle constructor. See [`ClassFacts`], which also records which
+        /// program-level set each field replaces and in which direction that
+        /// set's absent entry ran.
+        facts: ClassFacts,
         /// Span of the class identifier in the source declaration.
         span: Span,
     },
     /// A throwable type declared with the `exception` keyword. Structurally
     /// a heap aggregate (name / base / fields / methods, same carrier shape
     /// as `Class`), but a **distinct circuit**: it is never dispatched by
-    /// reading its RTTI tag, its hierarchy is rooted at `Throwable` (not
+    /// reading its RTTI tag, its hierarchy is rooted at `Exception` (not
     /// `Object`), catch matching rides its own `subclass_closure`, and its
     /// layout keeps the trailing `__type_id` so `message` stays at offset 0
     /// (the runtime `ExceptionPayload` ABI). Sema stamps this variant from
@@ -98,7 +105,7 @@ pub enum HirTypeDef {
     /// single, authoritative test for it. Non-generic by convention.
     Exception {
         name: String,
-        /// Parent exception. `None` only for the root `Throwable`.
+        /// Parent exception. `None` only for the root `Exception`.
         base: Option<TypeId>,
         /// Traits declared after the base in `exception E : Base, Trait`.
         traits: Vec<TypeId>,
@@ -152,6 +159,41 @@ pub enum HirTypeDef {
         /// Span of the alias identifier in the source declaration.
         span: Span,
     },
+}
+
+impl HirTypeDef {
+    /// The sema-decided facts of a class definition, or `None` for a type
+    /// that carries none.
+    ///
+    /// Only [`HirTypeDef::Class`] carries them. [`HirTypeDef::Exception`] is a
+    /// structural twin but a distinct circuit — it is never dispatched through
+    /// an RTTI tag, its hierarchy is rooted at `Exception`, and its layout is
+    /// fixed by the runtime `ExceptionPayload` ABI — so none of the layout
+    /// decisions in [`ClassFacts`] apply to it. Struct, trait, enum and alias
+    /// are not heap aggregates at all.
+    pub fn class_facts(&self) -> Option<&ClassFacts> {
+        match self {
+            HirTypeDef::Class { facts, .. } => Some(facts),
+            HirTypeDef::Struct { .. }
+            | HirTypeDef::Exception { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => None,
+        }
+    }
+
+    /// Mutable mirror of [`Self::class_facts`] — the way a sema pass stamps a
+    /// class fact without re-matching the variant at every writer.
+    pub fn class_facts_mut(&mut self) -> Option<&mut ClassFacts> {
+        match self {
+            HirTypeDef::Class { facts, .. } => Some(facts),
+            HirTypeDef::Struct { .. }
+            | HirTypeDef::Exception { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => None,
+        }
+    }
 }
 
 /// One method signature on a `trait`.

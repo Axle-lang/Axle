@@ -10,6 +10,139 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [0.8.0] - 2026-08-09
+
+The release is dominated by one internal campaign — every semantic fact the back
+end consumes now travels from the front end as data instead of being worked out
+twice. Most of the fixes below were found by it, and they share a shape: a fact
+re-derived in codegen, kept in agreement with its upstream twin by a
+`debug_assert!` that asserts nothing in a release build. **Changed** says what
+that means going forward.
+
+### Breaking
+- **`Throwable` and `Error` are gone; `Exception` is the root of the hierarchy.**
+  Every exception derives `Exception`, implicitly when it names no base, and
+  `Exception` itself derives nothing. Migration: `catch e : Throwable` becomes
+  `catch e : Exception` — it was already the catch-all in practice, since nothing
+  outside the `Exception` branch was ever throwable — and anything written
+  `: Error` derives `Exception` instead. Nothing in the standard library or the
+  sample corpus named either type, so this should be invisible outside code that
+  spelled them explicitly.
+- **`Object` is no longer catchable.** It was reaching the throwable circuit by
+  name, which made `catch e : Object` legal. It is a plain class; catching it is
+  now rejected (E0001).
+- **A `class` may no longer sit in the exception hierarchy, and an `exception`
+  may no longer derive a class.** `class Foo : Exception` was already rejected,
+  but `class Foo : IOException` — or any other stdlib exception — compiled
+  *silently* and produced a class that inherited `message`, was neither throwable
+  nor catchable, and carried a field layout the exception ABI does not expect.
+  Both directions of the crossing are now E0001. Declare it
+  `exception Foo : IOException { … }`.
+
+### Added
+- **`getMessage()` works on every exception.** The accessor is declared on the
+  root and inherited by the whole hierarchy. Before this release it resolved on
+  nothing — `e.getMessage()` on any caught exception failed with "method not
+  found" — so `e.message` was the only reading. Both now name the same slot.
+
+  One caveat, because it bites on Linux and not on Windows: **do not bind the
+  result to a local** (`let m : string = e.getMessage();`). The value is the
+  exception's own field, but the compiler classifies a synthesised stdlib
+  method's `string` return as a fresh buffer and emits a release for it — an
+  invalid free that glibc aborts on. Compare or pass it in place, or read
+  `e.message`. Tracked as a defect; the classification is a property of how the
+  declaration is spelled rather than of what the callee returns.
+- **E0742** rejects a class whose base's field layout cannot be resolved. Laying
+  out a derived class without its base shifts every own field down by the number
+  of inherited ones, and codegen transcribes those offsets into GEPs with no
+  diagnostic. Hint: declare or import the base before the class that extends it,
+  and keep the inheritance chain within the depth limit.
+
+### Changed
+- **Semantic facts are decided once and carried, not re-derived.** The compiler's
+  founding contract is that `axle_sema` decides and `axle_codegen` transcribes.
+  This release makes it structural rather than aspirational: the facts codegen
+  reads — allocation tier, index signedness, division guards, enum payload
+  teardown, TBAA alias class, receiver ABI, constructor initialisation, async
+  result disposition — are now total enums carried on the HIR node itself, and
+  codegen reaches the HIR through a single reading surface instead of walking it
+  wherever it likes. A proven fact can also carry *which pass concluded it, and
+  from what*.
+
+  What that buys a user is narrow but real. The defect shape this release fixes
+  repeatedly — two places computing the same classification, agreeing today,
+  drifting on the next change, with a release build asserting nothing — becomes
+  hard to write rather than merely discouraged: the classification lives in one
+  function, a new variant is a compile error in every consumer instead of a
+  silent fall-through, and CI gates reject the patterns that used to reintroduce
+  it. It does not make the compiler correct. It removes one class of silent
+  divergence, and makes the next member of that class fail loudly.
+
+  Some of those gates exist because the failure already happened. One now checks
+  that the hash-seed initialiser and the sites reading the seed answer to the
+  same predicate: they had drifted, and every hash keyed against zero — no crash,
+  no diagnostic, no wrong answer, just the HashDoS resistance the containers
+  advertise silently absent.
+- **More load metadata is emitted, where sema can actually back it.** A `char`
+  load carries its representation range, and a returned owned object is marked
+  dereferenceable to its size. Proofs from the flow-sensitive value-range
+  analysis deliberately stay in `@llvm.assume` rather than `!range`: `!range`
+  asserts a property of *every* execution of the instruction it sits on, and LLVM
+  hoists speculatable loads with their metadata attached, so a bound established
+  by a branch would become false above it — poison, folded to `unreachable`.
+
+### Fixed
+- **Auto-vectorisation could drop a bounds check.** A loop of the shape
+  `d[i] = -s[i]` vectorised while the source's index stayed unproven, and the
+  emitted load carries an elided bounds check by contract — an out-of-bounds read
+  on an index nothing established.
+- **`f32[N]` and `f64[N]` buffers could be sized and zeroed wrong.** The element
+  width was recovered by printing the LLVM type and comparing the text against
+  `"float"`. Too small a width zero-fills only part of the buffer and leaves the
+  tail holding whatever the allocator last left there; too large writes past the
+  allocation. It now comes from the element type's storage size.
+- **A `Shared<T>` could be freed while another binding still named it.** When the
+  initialiser reached its value through a chain containing a call
+  (`b.me().item`), the co-ownership `RefcountInc` was correctly refused — running
+  the chain twice would run the call twice — but the scope-exit `RefcountDec`
+  fired anyway, decrementing a count nobody had raised.
+- **A buffer handed to `spawn` could be freed while the thread still read it.**
+  The reclaim walks did not model `spawn`, so a reassignment after the spawn
+  released a buffer the new thread was still using.
+- **An enum payload that owns a resource could leak on drop.** Codegen re-derived
+  which payload fields own something and kept it in step with the sema-side
+  classification by a `debug_assert!`. In a release build, a field classified as
+  owning upstream but unmatched there emitted a drop that freed nothing.
+- **Owned locals leaked when a call threw.** The post-call unwind edge bypasses
+  the statement list, so the scope-exit cleanups sema had stamped for the
+  throwing call were never replayed on it.
+- **An inlined division could adopt a neighbour's guard decision.**
+  `inline_trivial` splices a `return <arith leaf>` body into every call site as a
+  renumbered copy, and each copy must carry its own answer to "signed or
+  unsigned, guard or no guard". A copy that picked up another site's "both
+  operands proven `>= 0`" lost the guard its own operands needed.
+- **A divisor whose range narrowed to nothing kept no guard.** An empty interval
+  is vacuously bounded below by one — every statement holds of a set with no
+  members — so read as a proof it said "this divisor is `>= 1`" and discharged
+  the signed-division guard. A contradiction now proves nothing on either side.
+- **Two HIR nodes could share one identity.** Implicit numeric widening at an
+  argument or return boundary, and nullable-parameter wrapping, built their cast
+  node reusing the id of the operand that survived as its own child. Every
+  per-node cache and id-keyed table treats an id as unique, so a collision at
+  those boundaries could return one node's answer for another's.
+- **Generic traits ignored their own type parameters.** A `trait List<T>`'s
+  method signatures resolved `T` to nothing, because the trait's parameters were
+  never pushed into the resolver's scope.
+- **A `--target-cpu` / `--features` build could compile against the wrong
+  machine.** The target-machine cache key omitted both, so two differently tuned
+  builds in one process shared the first machine created.
+- **E0740 no longer fires on two shapes that cannot dangle.** A native
+  constructor's empty body is a declaration, not a path through construction, and
+  a static `T[N]` field is inline storage with no pointer to leave null. It also
+  now sees a `self.f = …` written in a nested position. What it tests is whether
+  leaving *this* field at zero hands back a live pointer that is not there — an
+  `i32` at 0 is harmless, and a `Nullable<T>` at null is what the language says.
+
 ## [0.7.1] - 2026-08-08
 
 ### Added

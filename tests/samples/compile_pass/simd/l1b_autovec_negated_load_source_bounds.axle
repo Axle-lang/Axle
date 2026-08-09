@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 1
+// The auto-vectoriser proves the bounds of every buffer the vector rebuild
+// LOADS from, not of a hand-written list of shapes that has to be kept in
+// step with what the rebuild admits.
+//
+// `d[i] = -s[i]` is one of those shapes: integer negation vectorises as
+// `0 - x`, and the walk descends into `s[i]`. The destination `d` holds 16
+// elements and the loop runs `0..16`, so the store is provably in range;
+// the source `s` holds only 8, so its scalar load keeps its runtime guard
+// and traps at `i == 8` through `axle_panic_oob`, which exits 1.
+//
+// A vectorised load is `BoundsCheckPolicy::Elided` by contract. Vectorising
+// this loop therefore replaces the trap with a 32-byte heap over-read of
+// `s`, and the program runs to completion instead — a different exit code,
+// which is what this sample locks.
+fn main() : i32 {
+    let d : i32[] = malloc<i32>(16);
+    let s : i32[] = malloc<i32>(8);
+
+    for (i of 0..8) {
+        s[i] = i + 1;
+    }
+
+    // Bounded to the DESTINATION's size, past the end of the source.
+    for (i of 0..16) {
+        d[i] = -s[i];
+    }
+
+    // Unreachable: the loop above traps at i == 8.
+    let sum : i32 = 0;
+    for (i of 0..16) {
+        sum = sum + d[i];
+    }
+    if (sum != 0) {
+        return 2;
+    }
+    return 3;
+}

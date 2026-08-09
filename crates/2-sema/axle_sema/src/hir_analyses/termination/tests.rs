@@ -36,6 +36,7 @@ fn cmp(op: CmpOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
 
 fn add(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
     node(HirExprKind::ArithBinary(HirArithBinary {
+        div: Default::default(),
         op: ArithOp::Add,
         lhs: Box::new(lhs),
         rhs: Box::new(rhs),
@@ -398,6 +399,7 @@ fn class_def(name: &str) -> HirTypeDef {
         type_args: vec![],
         template_id: None,
         span: sp(),
+        facts: Default::default(),
     }
 }
 
@@ -405,9 +407,11 @@ fn class_def(name: &str) -> HirTypeDef {
 /// `allocation_ctor_type` recovers the implicit constructor edge from.
 fn heap_alloc(ty: TypeId) -> HirExpr {
     node(HirExprKind::HeapAlloc(HirAllocation {
+        ctor: Default::default(),
         ty,
         args: vec![],
         strategy: HirAllocStrategy::default(),
+        unwind: Default::default(),
     }))
 }
 

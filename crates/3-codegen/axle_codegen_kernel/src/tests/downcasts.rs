@@ -64,7 +64,7 @@ macro_rules! assert_only_kind_accepted {
                 continue;
             }
             match got {
-                Err(IrError::Shape(msg)) => assert_eq!(
+                Err(IrError::Shape { invariant: msg, .. }) => assert_eq!(
                     msg, $invariant,
                     "the {kind} kind must surface the caller's own invariant"
                 ),
@@ -121,7 +121,10 @@ fn test_expect_aggregate_struct_refuses_the_array_arm() {
     // other arm is an array — the one mismatch this downcast can meet.
     assert!(matches!(
         expect_aggregate_struct(agg, "fat pointer is a struct"),
-        Err(IrError::Shape("fat pointer is a struct"))
+        Err(IrError::Shape {
+            invariant: "fat pointer is a struct",
+            ..
+        })
     ));
 }
 

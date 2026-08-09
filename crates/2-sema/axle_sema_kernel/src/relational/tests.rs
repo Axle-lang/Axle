@@ -446,6 +446,48 @@ fn test_query_diff_terminates_on_a_negative_cycle() {
 }
 
 #[test]
+fn test_query_diff_bound_separates_a_proven_bound_from_an_unreached_pair() {
+    // The nominal split: a composed chain is `Proven`, a pair no walk connects
+    // is `Unproven`, and a key against itself is `Proven(0)` without a walk.
+    let mut d = Dbc::new();
+    edge(&mut d, 1, 0, -1);
+    edge(&mut d, 2, 1, -1);
+    assert_eq!(query_diff_bound(&d, 2, 0, 4), DiffBound::Proven(-2));
+    assert_eq!(query_diff_bound(&d, 9, 0, 4), DiffBound::Unproven);
+    assert_eq!(query_diff_bound(&d, 3, 3, 4), DiffBound::Proven(0));
+}
+
+#[test]
+fn test_query_diff_bound_reports_a_bottom_edge_as_infeasible() {
+    // `hi − lo ≤ −∞` is satisfiable by nothing, and it is storable: read as a
+    // number it clears any limit it is compared against.
+    let mut d = Dbc::new();
+    edge(&mut d, 1, 0, NEG_INF);
+    assert_eq!(query_diff_bound(&d, 1, 0, 4), DiffBound::Infeasible);
+    assert_eq!(
+        query_diff(&d, 1, 0, 4),
+        NEG_INF,
+        "the literal query still answers the graph as written — the two \
+         contracts are deliberately different"
+    );
+}
+
+#[test]
+fn test_query_diff_bound_reports_a_negative_cycle_as_infeasible() {
+    // `0 → 1 → 0` summing to −2 per lap says `0 ≤ −2`. Every extra round makes
+    // the answer tighter, so as a number it proves whatever it is asked.
+    let mut d = Dbc::new();
+    edge(&mut d, 1, 0, -1);
+    edge(&mut d, 0, 1, -1);
+    assert_eq!(query_diff_bound(&d, 1, 0, 8), DiffBound::Infeasible);
+    // A cycle that is merely a cycle stays a proof.
+    let mut ok = Dbc::new();
+    edge(&mut ok, 1, 0, -1);
+    edge(&mut ok, 0, 1, 5);
+    assert_eq!(query_diff_bound(&ok, 1, 0, 8), DiffBound::Proven(-1));
+}
+
+#[test]
 fn test_forget_keys_empty_is_a_noop() {
     let mut d = Dbc::new();
     edge(&mut d, 0, 1, -1);

@@ -18,6 +18,7 @@ use crate::hir_builder::expr::dispatch::calls::{
 };
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
+use axle_hir::naming::{ASYNC_RECEIVER_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
 use axle_hir::{HirCallTarget, HirExpr, HirType, TypeId};
 
 /// True when a bare identifier names a static receiver — a stdlib handle
@@ -25,8 +26,8 @@ use axle_hir::{HirCallTarget, HirExpr, HirType, TypeId};
 /// value binding (local / param) is not, so it falls through to value-receiver
 /// dispatch.
 pub(super) fn is_static_receiver(ctx: &LowerCtx, name: &str) -> bool {
-    name == "Shared"
-        || name == "Weak"
+    name == SHARED_TYPE_NAME
+        || name == WEAK_TYPE_NAME
         || ctx.stdlib_meta.prelude.builtin_classes.contains_key(name)
         || ctx.naming.ids.lookup_type(name).is_some()
 }
@@ -51,14 +52,14 @@ pub(crate) fn static_identifier_call(
     // lower to dedicated HIR variants — codegen turns them into
     // `axle_shared_alloc` + memcpy + `libc::free` (wrap) and speculative
     // `axle_refcount_decrement` + diamond (try_unwrap).
-    if name == "Shared" {
+    if name == SHARED_TYPE_NAME {
         if let Some(call) = shared_call::shared_transition_call(ctx, method, args, span) {
             return Some(call);
         }
     }
     // `Weak::upgrade(w)` — recover a `Shared<T>` if the payload is still
     // alive (`axle_weak_upgrade`), mirroring the `Shared::*` intrinsics.
-    if name == "Weak" {
+    if name == WEAK_TYPE_NAME {
         if let Some(call) = weak_call::weak_transition_call(ctx, method, args, span) {
             return Some(call);
         }
@@ -66,7 +67,7 @@ pub(crate) fn static_identifier_call(
     // `Async::all(futures)` — the storable join mint. `Async::sleep(ms)` is
     // a genuine native (falls through to the ordinary static-method path
     // below via the user class table); only `all` is intercepted here.
-    if name == "Async" {
+    if name == ASYNC_RECEIVER_NAME {
         if let Some(call) = async_call::async_call(ctx, method, args, span) {
             return Some(call);
         }

@@ -18,13 +18,9 @@ pub(super) struct CallEffectScan<'a> {
     pub(super) ctx: &'a SizeCtx<'a>,
     pub(super) keys: &'a mut KeyMap,
     pub(super) out: &'a mut Vec<(u32, crate::hir_analyses::relational::cfg_types::CsEffect)>,
-    /// `(hir_node, per-arg keys)` for each resolved call — lifted into a
-    /// [`crate::hir_analyses::relational::cfg_types::CallSiteRec`] against the current node by the caller.
-    pub(super) calls: &'a mut Vec<(
-        axle_hir::HirNodeId,
-        axle_hir::FunctionId,
-        Vec<crate::hir_analyses::relational::cfg_types::ArgKeys>,
-    )>,
+    /// Each resolved call, as a record still waiting for the id the builder
+    /// will mint for the node it is being described as part of.
+    pub(super) calls: &'a mut Vec<crate::hir_analyses::relational::cfg_types::PendingCall>,
     /// Whether the scanned expression contained any call at all — the barrier
     /// signal the node's kill set reads.
     pub(super) any: bool,
@@ -51,7 +47,12 @@ impl HirVisit for CallEffectScan<'_> {
                 }
             }
             if let Some((callee, args)) = self.ctx.call_record(c, self.keys) {
-                self.calls.push((e.id, callee, args));
+                self.calls
+                    .push(crate::hir_analyses::relational::cfg_types::PendingCall {
+                        hir_node: e.id,
+                        callee,
+                        args,
+                    });
             }
         }
         walk_hir_expr(self, e);

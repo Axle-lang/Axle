@@ -107,7 +107,7 @@ Extensions du moteur d'élision de bornes relationnel (`hir_analyses/relational`
 domaine kernel `axle_sema_kernel::relational`). SSOT technique :
 [`../docs/sema/analyses/relational.md`](../docs/sema/analyses/relational.md).
 Toutes fail-closed (write-monotone : la passe n'écrit que `Elided`) et gardées
-repro-first. Détail des garde-fous dans `remaining.md` §6.4.
+repro-first. Détail des garde-fous dans `perf.md` §6.4.
 
 - **Container-size floor `cs ≥ 0`** (`flow.rs` : `cs_floor`). Injecté à chaque
   nœud (comme les nonneg-locals), le fait universel sain `κ0 − ContainerSize(recv)
@@ -496,7 +496,7 @@ peut émettre du SIMD partiel : 4 accumulateurs scalaires en parallèle
 
 ## Sprint-11 perf — reste à faire
 
-Ce qui est **sorti des huit fiches `audit/sprint-11/perf/sema-hir/`** sans
+Ce qui est **sorti des huit fiches `audit/perf/sema-hir/`** sans
 être implémenté. Chaque entrée dit ce qui bloque, pas seulement ce qui
 manque. Les fiches portent le détail par finding.
 
@@ -573,8 +573,8 @@ après le stamp des bounds).
 
 ## Sprint-11 perf codegen/linker — reste à faire
 
-Ce qui est **sorti des quatre fiches `audit/sprint-11/perf/linker/`** + la
-fiche `audit/sprint-11/perf/codegen/PERF_CODEGEN_METADATA` sans être
+Ce qui est **sorti des quatre fiches `audit/perf/linker/`** + la
+fiche `audit/perf/codegen/PERF_CODEGEN_METADATA` sans être
 implémenté. La majorité des flags/leviers linker de ces fiches sont
 **landed** (les fiches elles-mêmes portent l'état à jour finding par
 finding) ; ce qui suit est la liste des items qui restent réellement

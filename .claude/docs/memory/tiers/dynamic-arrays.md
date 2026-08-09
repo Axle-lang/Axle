@@ -193,7 +193,7 @@ existing id. A generic template (`type_params` non-empty) is skipped —
 only its monomorphised instantiations get dtors. **Stdlib handle
 classes** (whose `new` returns an opaque FFI handle, so a synthesised
 dtor would never be invoked from user code) remain the one genuine gap —
-see `.claude/roadmap/remaining.md`.
+see `.claude/roadmap/README.md`.
 
 ## Inline `T[N]` stored into a `T[]` slot — the header routing
 

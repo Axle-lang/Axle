@@ -21,18 +21,15 @@ use axle_sema_kernel::relational::{DiffKey, MaxBound};
 use crate::hir_analyses::relational::cfg_types::{ArgKeys, CsEffect};
 use crate::hir_analyses::relational::decompose::{operand_affine, operand_term, place_of};
 use crate::hir_analyses::relational::grow::MethodTable;
-use crate::hir_analyses::relational::size_effect::{
-    class_of, length_accessor_fids, SizeEffect, SizeEffects,
-};
+use crate::hir_analyses::relational::size_effect::{length_accessor_fids, SizeEffect, SizeEffects};
 use crate::hir_analyses::relational::terms::{KeyMap, Place, Term};
+use crate::hir_analyses::relational::ty_facts::{class_of, int_bits};
 
 /// Peel value-preserving integer casts — the shared
 /// [`crate::hir_analyses::relational::decompose::peel_widening_int_cast`], so a
 /// size read through a cast and an index read through one are recognised by the
 /// same rule.
-use crate::hir_analyses::relational::decompose::{
-    int_bits, peel_widening_int_cast as peel_value_preserving_int_cast,
-};
+use crate::hir_analyses::relational::decompose::peel_widening_int_cast as peel_value_preserving_int_cast;
 
 /// The per-program recognition context: which functions are length accessors,
 /// and the size-effect summaries, borrowed for the pass's lifetime.

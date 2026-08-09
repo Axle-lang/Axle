@@ -74,7 +74,7 @@ template class from the carried bodies, then monomorphises per concrete arg:
    `TypeId` *does* stay at identity — `build_type_map` drops names it cannot
    resolve — because a stale class id is caught downstream by assignability /
    well-formedness; hardening that into a loud failure is tracked in
-   `remaining.md`.) Self-method calls are `HirCallTarget::Method { class, .. }`
+   `roadmap/README.md`.) Self-method calls are `HirCallTarget::Method { class, .. }`
    slots, retargeted by `body_remap::MethodSlotRemapper` against the instance's
    method table; that stdlib→user slot map is matched by method *name*, and a
    duplicate short name (reachable only on `stdlib_meta.bin` drift, since member

@@ -4,7 +4,8 @@
 //! Entry: a whole [`HirProgram`] after `trait_vtables` / `trait_box_synth`
 //! / `trait_impl_closure` have finalised the dispatch tables. Exit:
 //! [`HirProgram::tagless_classes`] — the set of class `TypeId`s codegen
-//! may lay out with **no** RTTI header.
+//! may lay out with **no** RTTI header — and the same verdict stated on each
+//! class definition as [`axle_hir::ClassFacts::rtti`].
 //!
 //! # Why it exists
 //!
@@ -45,7 +46,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef, RttiLayout, TypeId};
 
 /// Fill [`HirProgram::tagless_classes`] with every class whose RTTI
 /// header is provably dead. Idempotent: a rerun over unchanged HIR
@@ -57,6 +58,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     // divergence would misread fields across the crate boundary.
     if program.is_stdlib_build {
         program.tagless_classes.clear();
+        stamp_layouts(program);
         return;
     }
     let needs = collect_polymorphic(program);
@@ -73,6 +75,28 @@ pub(crate) fn run(program: &mut HirProgram) {
             (is_droppable && !needs.contains(id)).then_some(*id)
         })
         .collect();
+    stamp_layouts(program);
+}
+
+/// Carry the verdict onto each class definition.
+///
+/// The set is *negative* — membership means the header is dropped — while the
+/// field states the answer outright, so the translation is `Tagless` for a
+/// member and `Tagged` for everything else. Reported the other way round, every
+/// unanalysed class would lose its tag slot and every `is` check would read the
+/// first field as a type id.
+fn stamp_layouts(program: &mut HirProgram) {
+    let tagless = std::mem::take(&mut program.tagless_classes);
+    for (id, def) in program.types.iter_mut() {
+        if let Some(facts) = def.class_facts_mut() {
+            facts.rtti = if tagless.contains(id) {
+                RttiLayout::Tagless
+            } else {
+                RttiLayout::Tagged
+            };
+        }
+    }
+    program.tagless_classes = tagless;
 }
 
 /// The over-approximated set of classes whose runtime tag can be read —
@@ -162,6 +186,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: Span::dummy(),
+            facts: Default::default(),
         }
     }
 
@@ -266,5 +291,54 @@ mod tests {
         run(&mut p);
         // The receiver's tag is loaded → header kept.
         assert!(!p.tagless_classes.contains(&checked));
+    }
+
+    /// The stamped field of every class must say exactly what its membership in
+    /// the negative set says: `Tagless` for a member, `Tagged` for a
+    /// non-member. This equality is what makes reading the field instead of the
+    /// set safe — reported the other way round, a live header is dropped and
+    /// every `is` check reads the first field as a type id.
+    #[test]
+    fn test_rtti_layout_stamped_field_equals_set_membership() {
+        let mut p = HirProgram::new();
+        let base = p.push_type(class("Base", None, Vec::new()));
+        let _derived = p.push_type(class("Derived", Some(base), Vec::new()));
+        let leaf = p.push_type(class("Leaf", None, Vec::new()));
+        run(&mut p);
+        assert!(p.tagless_classes.contains(&leaf), "the leaf drops its tag");
+        assert!(!p.tagless_classes.is_empty() && p.tagless_classes.len() < 3);
+        for (id, def) in &p.types {
+            let Some(facts) = def.class_facts() else {
+                continue;
+            };
+            assert_eq!(
+                matches!(facts.rtti, axle_hir::RttiLayout::Tagless),
+                p.tagless_classes.contains(id),
+                "class {id:?}: the field and the set must agree"
+            );
+        }
+    }
+
+    /// The stdlib self-build clears the set, so every class keeps its header —
+    /// and the field must say `Tagged`, its default, rather than inheriting a
+    /// stale verdict from an earlier run.
+    #[test]
+    fn test_rtti_layout_stdlib_build_stamps_every_class_tagged() {
+        let mut p = HirProgram::new();
+        let leaf = p.push_type(class("Leaf", None, Vec::new()));
+        run(&mut p);
+        assert!(matches!(
+            p.type_def(leaf).class_facts().map(|f| f.rtti),
+            Some(axle_hir::RttiLayout::Tagless)
+        ));
+        p.is_stdlib_build = true;
+        run(&mut p);
+        assert!(
+            matches!(
+                p.type_def(leaf).class_facts().map(|f| f.rtti),
+                Some(axle_hir::RttiLayout::Tagged)
+            ),
+            "the stdlib build keeps every header, and the field says so"
+        );
     }
 }

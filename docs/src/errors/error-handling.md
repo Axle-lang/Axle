@@ -128,7 +128,7 @@ Two guarantees fall out of this, and they are the whole point of the model:
 
 The terms **checked** and **unchecked** come from Java: a *checked*
 exception must appear in signatures; an *unchecked* one (Java's
-`RuntimeException` / `Error`) may propagate invisibly. **Axle keeps the
+`RuntimeException`) may propagate invisibly. **Axle keeps the
 vocabulary but not the loophole** — in your code, both are attested.
 
 ```text
@@ -136,7 +136,7 @@ vocabulary but not the loophole** — in your code, both are attested.
    ┌─────────────────┬──────────────────────────┬──────────────────────┐
    │ YOUR code       │ every family — checked    │ the compiler:        │
    │                 │ AND unchecked (Runtime-   │ omit one and it      │
-   │                 │ Exception / Error too)    │ won't compile (E0005)│
+   │                 │ Exception too)            │ won't compile (E0005)│
    ├─────────────────┼──────────────────────────┼──────────────────────┤
    │ STDLIB code     │ only the checked families │ a lenient build rule │
    │                 │ (IOException / Parse- /   │ — a programmer-error │
@@ -163,39 +163,42 @@ method's `!` set as its contract for recoverable failures.
 
 ## The exception hierarchy
 
-Everything thrown derives from `Throwable` (its sole field is
-`message`). `Exception` and `Error` are its two branches.
+Everything thrown derives from `Exception`, the root of the hierarchy. Its
+sole field is `message`, and it is the only declaration in the language that
+derives nothing — every other exception derives `Exception`, implicitly when
+it names no base.
 
 ```
-Throwable
-├── Exception
-│   ├── RuntimeException              (bug-like)
-│   │   ├── IllegalArgumentException
-│   │   ├── IllegalStateException
-│   │   ├── NullPointerException
-│   │   ├── IndexOutOfBoundsException
-│   │   ├── ArithmeticException
-│   │   ├── ClassCastException
-│   │   ├── UnsupportedOperationException
-│   │   ├── NoSuchElementException
-│   │   └── ConcurrentModificationException
-│   ├── IOException                   (expected failure)
-│   │   ├── FileNotFoundException
-│   │   ├── EOFException
-│   │   ├── SocketException
-│   │   ├── ConnectException
-│   │   └── HttpException
-│   ├── InterruptedException
-│   ├── TimeoutException
-│   └── ParseException
-└── Error                             (fatal)
+Exception
+├── RuntimeException                  (bug-like)
+│   ├── IllegalArgumentException
+│   ├── IllegalStateException
+│   ├── NullPointerException
+│   ├── IndexOutOfBoundsException
+│   ├── ArithmeticException
+│   ├── ClassCastException
+│   ├── UnsupportedOperationException
+│   ├── NoSuchElementException
+│   └── ConcurrentModificationException
+├── IOException                       (expected failure)
+│   ├── FileNotFoundException
+│   ├── EOFException
+│   ├── SocketException
+│   ├── ConnectException
+│   └── HttpException
+├── InterruptedException
+├── TimeoutException
+└── ParseException
 ```
 
-The `RuntimeException` and `Error` families are *conceptually* bugs —
-the kind of thing you'd treat as a hard fault. But Axle draws no checked/unchecked
-line in **user code**: if you explicitly `throw` one, or call something
-that lists one in its `!` set, you must declare it onward or catch it,
-exactly like any other family. There is **no unchecked exemption**.
+Because `Exception` is the root, `catch e : Exception` is the catch-all, and
+it is also what a multi-catch `catch e : A | B` binds to.
+
+The `RuntimeException` family is *conceptually* bugs — the kind of thing
+you'd treat as a hard fault. But Axle draws no checked/unchecked line in
+**user code**: if you explicitly `throw` one, or call something that lists
+one in its `!` set, you must declare it onward or catch it, exactly like any
+other family. There is **no unchecked exemption**.
 
 > **Implicit faults abort the process — they are not exceptions.** A
 > division by zero (`/` or `%` on a runtime-zero divisor) and an
@@ -514,7 +517,7 @@ locals exactly once before the failure escapes:
 exception ConfigParseException : ParseException {
     line: i32,
     constructor(line: i32, message: string) {
-        super(message);              // `message` lives on Throwable (via Exception)
+        super(message);              // `message` lives on `Exception`, the root
         self.line = line;
     }
 }
@@ -527,7 +530,7 @@ fn parseConfig(text : string) : Config ! ConfigParseException {
 }
 ```
 
-`message` is inherited from `Throwable` (via `Exception`), so it is
+`message` is inherited from `Exception`, the root of the hierarchy, so it is
 forwarded with `super(message)` (never assigned directly or re-declared);
 `line` is the exception's own field.
 

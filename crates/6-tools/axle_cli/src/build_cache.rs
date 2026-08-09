@@ -1,6 +1,6 @@
 //! Layer: L4 — driver-side incremental-build groundwork.
 //!
-//! Phase-1 slice of the incremental build (`.claude/roadmap/remaining.md`
+//! Phase-1 slice of the incremental build (`.claude/roadmap/README.md`
 //! §15.2): a coarse, content-addressed build cache that lets `axle build
 //! --incremental` skip codegen + link when *nothing that determines the
 //! output* changed since the last successful build.

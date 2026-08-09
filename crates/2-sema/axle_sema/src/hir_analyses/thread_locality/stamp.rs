@@ -14,6 +14,7 @@ use axle_hir::{
 };
 
 use crate::hir_analyses::thread_locality::{collect_shared_weak_class_ids, type_field_types};
+use crate::hir_shared::unwind_sites;
 
 /// The universe of classes a codegen refcount site could ever look up:
 /// every `RefcountInc` / `RefcountDec` / `SharedAlloc` / `ArrayConcat`
@@ -169,6 +170,16 @@ impl HirVisitMut for AtomicityStamper<'_> {
             }
             _ => {}
         }
+        // A raising node's own unwind-cleanup list holds cloned refcount
+        // statements codegen emits verbatim on the unwind edge. The ordinary
+        // descent does not reach them (they are not operands), so without this
+        // they keep the conservative `Atomic` default while their normal-exit
+        // twins are `Plain` — two shapes for one class-wide fact.
+        if let Some(cleanups) = unwind_sites::node_unwind_cleanups_mut(expr) {
+            for stmt in cleanups.iter_mut() {
+                self.visit_stmt(stmt);
+            }
+        }
         walk_hir_expr_mut(self, expr);
     }
 
@@ -240,6 +251,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         p.push_function(axle_hir::HirFunction {
             id: axle_hir::FunctionId::new(0),
@@ -305,6 +317,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
 
         p.call_site_unwind_cleanups.insert(
@@ -396,6 +409,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         let mut dec = dec_expr(0, node);
         let HirExprKind::RefcountDec {
@@ -443,6 +457,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         let mut dec = dec_expr(0, node);
         let HirExprKind::RefcountDec { atomicity, .. } = &mut dec.kind else {
@@ -484,15 +499,18 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         let alloc = HirExpr::new(
             HirNodeId::new(0),
             sp(),
             HirType::HeapShared(Box::new(HirType::User(node))),
             HirExprKind::SharedAlloc(axle_hir::HirAllocation {
+                ctor: Default::default(),
                 ty: node,
                 args: Vec::new(),
                 strategy: axle_hir::HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         p.push_function(axle_hir::HirFunction {
@@ -526,6 +544,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         p.push_type(axle_hir::HirTypeDef::Class {
             name: "Holder".into(),
@@ -542,6 +561,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
 
         assert!(collect_universe(&p).contains(&node));
@@ -564,6 +584,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         p.push_type(axle_hir::HirTypeDef::Class {
             name: "Holder".into(),
@@ -581,6 +602,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
 
         assert!(!collect_universe(&p).contains(&node));
@@ -602,6 +624,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
         p.push_type(axle_hir::HirTypeDef::Class {
             name: "Holder".into(),
@@ -618,6 +641,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         });
 
         assert!(collect_universe(&p).contains(&node));

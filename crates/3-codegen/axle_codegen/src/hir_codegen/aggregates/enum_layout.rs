@@ -14,8 +14,8 @@
 //! from HIR shape (CONV-001), a pure type query (no raw builder).
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ProgramCodegen;
-use axle_hir::{HirTypeDef, TypeId};
+use crate::hir_codegen::{read, ProgramCodegen};
+use axle_hir::TypeId;
 use inkwell::types::{BasicTypeEnum, StructType};
 
 /// The LLVM struct occupied by the payload fields of the variant at
@@ -37,7 +37,7 @@ pub(in crate::hir_codegen) fn variant_payload_struct<'ctx>(
     enum_ty: TypeId,
     variant_index: u32,
 ) -> Result<(StructType<'ctx>, Vec<BasicTypeEnum<'ctx>>), CodegenError> {
-    let HirTypeDef::Enum { variants, .. } = cg.hir.type_def(enum_ty) else {
+    let Some(variants) = read::layout::enum_variants(cg, enum_ty) else {
         return Err(internal_err(msg::scoped_path_not_enum(enum_ty)));
     };
     let variant = variants

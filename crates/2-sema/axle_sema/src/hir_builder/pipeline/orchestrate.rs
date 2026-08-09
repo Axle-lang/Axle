@@ -236,7 +236,7 @@ impl<'a> SemaPipeline<'a> {
     fn freeze(&mut self) {
         self.ctx.naming.ids.freeze();
         let next = self.ctx.next_hir_node_id();
-        self.ctx.program.next_node_id = next;
+        self.ctx.program.set_node_id_watermark(next);
     }
 
     /// Synthesise a field-freeing destructor for every class that owns

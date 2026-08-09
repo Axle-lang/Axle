@@ -5,13 +5,14 @@ use crate::statement::Block;
 use crate::types::AxleType;
 use axle_diagnostics::Span;
 
-/// The receiver-parameter name a method declares (`self`). `self` is a
-/// reserved keyword, so it can never be an ordinary parameter name — the
-/// parser emits exactly this string for a `self` / `mut self` / `own self`
-/// receiver. Owned here (the crate that owns the parameter data) so the
-/// receiver derivation has a single spelling anchor; `axle_hir::naming`
-/// and the parser reference the same string.
-pub const SELF_RECEIVER_NAME: &str = "self";
+/// The receiver-parameter name a method declares (`self`). The parser
+/// emits exactly this string for a `self` / `mut self` / `own self`
+/// receiver, so every AST-side receiver derivation reads it from here.
+///
+/// The spelling itself is anchored once in
+/// [`axle_common::abi::fn_name::SELF_RECEIVER`], shared with the HIR and
+/// codegen sides so the three can never disagree on it.
+pub const SELF_RECEIVER_NAME: &str = axle_common::abi::fn_name::SELF_RECEIVER;
 
 /// The receiver a method declares in its first parameter position.
 ///

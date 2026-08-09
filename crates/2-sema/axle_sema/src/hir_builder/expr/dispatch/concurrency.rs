@@ -35,6 +35,7 @@ pub(crate) fn await_expr(ctx: &mut LowerCtx, future: &AstExpression, span: Span)
         HirExprKind::Await(HirAwait {
             future: Box::new(fut),
             runtime: AwaitRuntime::Coro,
+            unwind: Default::default(),
         }),
     )
 }
@@ -60,6 +61,7 @@ pub(crate) fn await_all_expr(ctx: &mut LowerCtx, futures: &AstExpression, span: 
         HirExprKind::Await(HirAwait {
             future: Box::new(joined),
             runtime: AwaitRuntime::Coro,
+            unwind: Default::default(),
         }),
     )
 }

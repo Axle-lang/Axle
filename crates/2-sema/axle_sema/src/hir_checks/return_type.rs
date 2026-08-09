@@ -127,6 +127,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             span: sp(),
+            facts: Default::default(),
         };
         let types = vec![
             (animal_id, class("Animal", None)),
@@ -183,9 +184,11 @@ mod tests {
     fn test_return_plain_new_into_shared_reports_e0034() {
         let report_id = TypeId::new(3);
         let alloc = axle_hir::HirAllocation {
+            ctor: Default::default(),
             ty: report_id,
             args: Vec::new(),
             strategy: axle_hir::HirAllocStrategy::default(),
+            unwind: Default::default(),
         };
         let body = return_stmt(HirExpr::new(
             HirNodeId::new(1),
@@ -213,9 +216,11 @@ mod tests {
         let report_id = TypeId::new(3);
         let shared_ty = HirType::HeapShared(Box::new(HirType::User(report_id)));
         let alloc = axle_hir::HirAllocation {
+            ctor: Default::default(),
             ty: report_id,
             args: Vec::new(),
             strategy: axle_hir::HirAllocStrategy::default(),
+            unwind: Default::default(),
         };
         let body = return_stmt(HirExpr::new(
             HirNodeId::new(1),

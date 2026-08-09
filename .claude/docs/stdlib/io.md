@@ -141,7 +141,7 @@ These await front-end / runtime work and are intentionally absent today:
   `Future<…>` via the `Offload` worker). The architecture is settled — async
   lives on the concrete file streams, never on `File` — but the offload path
   segfaults at runtime when an `i8[]` buffer is marshalled to an instance
-  `native fn`. Tracked in `roadmap/remaining.md`.
+  `native fn`. Tracked in `roadmap/README.md`.
 - **Polymorphic buffering** (`BufferedInputStream` / `BufferedOutputStream`
   wrapping any `InputStream` / `OutputStream`). Blocked on codegen support for
   `own` / `shared` trait-typed fields, which parse but have no codegen
@@ -171,4 +171,4 @@ via the zero-arg ctor.
 
 > `Path::readText` / `writeText` / `appendText` still load whole-file content
 > into memory — the same anti-pattern `File` shed. Porting them onto the
-> streams is tracked in `roadmap/remaining.md`.
+> streams is tracked in `roadmap/README.md`.

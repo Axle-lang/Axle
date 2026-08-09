@@ -22,9 +22,11 @@
 //! The entry block has no immediate dominator, so [`DomTree::idom`] returns
 //! `None` for it. A block not reachable from entry likewise has
 //! `idom == None`, is reported unreachable by [`DomTree::reachable`], and is
-//! dominated by nothing but itself. Predecessor ids must be `< preds.len()`
-//! (the [`CfgGraph`](crate::graph::cfg::CfgGraph) contract), so no query can index
-//! out of range.
+//! dominated by nothing but itself. Predecessor ids are `< preds.len()` —
+//! [`CfgGraph`](crate::graph::cfg::CfgGraph) validates every id as it enters a
+//! predecessor list — and an adjacency assembled some other way is read the same
+//! way regardless: an id outside the graph names no block, so it contributes no
+//! dominator and no query indexes out of range.
 
 /// A control-flow-graph block id — a newtype over the dense node index a
 /// [`CfgGraph`](crate::graph::cfg::CfgGraph) mints, so a block id can never be
@@ -34,23 +36,44 @@ pub struct BlockId(pub u32);
 
 impl BlockId {
     /// The dense index this id addresses.
-    fn ix(self) -> usize {
+    pub fn index(self) -> usize {
         self.0 as usize
+    }
+
+    /// The dense index this id addresses.
+    fn ix(self) -> usize {
+        self.index()
     }
 }
 
 /// An immediate-dominator tree: `idom[b]` is `b`'s immediate dominator, or
 /// `None` for the entry and for any block unreachable from it.
+///
+/// The tree is materialised in both directions. `idom` answers "who dominates
+/// me"; [`children`](DomTree::children), [`preorder`](DomTree::preorder) and
+/// [`depth`](DomTree::depth) answer "whom do I dominate", which is the shape a
+/// fact propagated *downward* needs and which climbing the idom chain once per
+/// query cannot give cheaply.
 pub struct DomTree {
     /// Immediate dominator per block; `None` = entry or unreachable.
     idom: Vec<Option<u32>>,
     /// Whether each block is reachable from the entry.
     reachable: Vec<bool>,
+    /// The downward edge: `children[b]` are the blocks whose immediate
+    /// dominator is `b`, in ascending index order.
+    children: Vec<Vec<BlockId>>,
+    /// Every reachable block, each visited after its immediate dominator.
+    preorder: Vec<BlockId>,
+    /// Distance from the entry in the tree; 0 for the entry and for any
+    /// unreachable block.
+    depth: Vec<u32>,
+    /// The root, or `None` when the graph is empty or the entry names no block.
+    entry: Option<BlockId>,
 }
 
 /// The "no dominator computed yet" sentinel used inside the fixpoint — a
 /// value no real block index can take.
-const UNDEF: usize = usize::MAX;
+const UNDEF: usize = crate::error::defaults::NO_IDOM;
 
 impl DomTree {
     /// Build the dominator tree of the CFG given by its predecessor
@@ -64,6 +87,10 @@ impl DomTree {
             return DomTree {
                 idom: vec![None; n],
                 reachable: vec![false; n],
+                children: vec![Vec::new(); n],
+                preorder: Vec::new(),
+                depth: vec![0; n],
+                entry: None,
             };
         }
 
@@ -90,7 +117,12 @@ impl DomTree {
                 }
                 let mut new_idom = UNDEF;
                 for &p in &preds[b] {
-                    if idom[p] == UNDEF {
+                    // An id outside the graph names no block, so it carries no
+                    // dominator — the same edge `invert` drops when it builds
+                    // the successor adjacency. The two readings of `preds` must
+                    // agree, or this loop indexes a block the reverse postorder
+                    // never covered.
+                    if idom.get(p).copied().unwrap_or(UNDEF) == UNDEF {
                         continue;
                     }
                     new_idom = if new_idom == UNDEF {
@@ -115,7 +147,48 @@ impl DomTree {
                 }
             })
             .collect();
-        DomTree { idom, reachable }
+
+        // The downward edge, derived once. A fact propagated from a dominator to
+        // everything it dominates walks this; re-deriving it per query is what
+        // makes a downward pass quadratic.
+        let mut children: Vec<Vec<BlockId>> = vec![Vec::new(); n];
+        for (b, parent) in idom.iter().enumerate() {
+            if let Some(p) = parent {
+                if let Some(kids) = children.get_mut(*p as usize) {
+                    kids.push(BlockId(b as u32));
+                }
+            }
+        }
+
+        // Preorder and depth by one iterative descent (no recursion, so a deep
+        // tree cannot overflow the native stack). Children are pushed in reverse
+        // so they are visited in ascending index order — the traversal is part
+        // of the answer, and a compiler analysis must be reproducible.
+        let root = BlockId(entry as u32);
+        let mut preorder = Vec::with_capacity(n);
+        let mut depth = vec![0u32; n];
+        let mut stack = vec![root];
+        while let Some(b) = stack.pop() {
+            preorder.push(b);
+            let d = depth.get(b.ix()).copied().unwrap_or(0);
+            if let Some(kids) = children.get(b.ix()) {
+                for &c in kids.iter().rev() {
+                    if let Some(slot) = depth.get_mut(c.ix()) {
+                        *slot = d.saturating_add(1);
+                    }
+                    stack.push(c);
+                }
+            }
+        }
+
+        DomTree {
+            idom,
+            reachable,
+            children,
+            preorder,
+            depth,
+            entry: Some(root),
+        }
     }
 
     /// The immediate dominator of `b`, or `None` when `b` is the entry or is
@@ -148,10 +221,46 @@ impl DomTree {
         }
         false
     }
+
+    /// The number of blocks the tree was built over.
+    pub fn block_count(&self) -> usize {
+        self.idom.len()
+    }
+
+    /// The root — the entry block — or `None` when the tree is inert (empty
+    /// graph, or an entry naming no block).
+    pub fn entry(&self) -> Option<BlockId> {
+        self.entry
+    }
+
+    /// The blocks whose immediate dominator is `b`, in ascending index order —
+    /// the downward edge [`idom`](Self::idom) only gives upward.
+    pub fn children(&self, b: BlockId) -> &[BlockId] {
+        self.children.get(b.ix()).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// Every reachable block, each yielded **after** its immediate dominator.
+    ///
+    /// The order a downward propagation runs in: a fact established at a block
+    /// is known to hold at every block that follows it in this sequence and
+    /// descends from it, so one pass suffices where climbing the idom chain per
+    /// block costs the tree's depth each time.
+    pub fn preorder(&self) -> impl Iterator<Item = BlockId> + '_ {
+        self.preorder.iter().copied()
+    }
+
+    /// Distance from the entry in the tree. The entry is 0, and so is any
+    /// unreachable block — it is in no tree, and 0 is the reading that claims
+    /// the least about it.
+    pub fn depth(&self, b: BlockId) -> u32 {
+        self.depth.get(b.ix()).copied().unwrap_or(0)
+    }
 }
 
-/// Invert a predecessor adjacency into a successor adjacency.
-fn invert(preds: &[Vec<usize>], n: usize) -> Vec<Vec<usize>> {
+/// Invert a predecessor adjacency into a successor adjacency. An id outside
+/// `0..n` names no block, so the edge it would carry is dropped — the same
+/// reading every other consumer of a malformed adjacency gives it.
+pub(crate) fn invert(preds: &[Vec<usize>], n: usize) -> Vec<Vec<usize>> {
     let mut succ = vec![Vec::new(); n];
     for (b, ps) in preds.iter().enumerate() {
         for &p in ps {
@@ -291,10 +400,95 @@ mod tests {
     }
 
     #[test]
+    fn test_from_preds_out_of_range_predecessor_contributes_nothing_instead_of_panicking() {
+        // `invert` already drops an id outside the graph when it transposes, so
+        // the fixpoint must drop it too: it runs over the reverse postorder that
+        // transpose produced, and reading `preds` more literally than `invert`
+        // did indexes the `idom` array past its end. Block 1 is in the RPO, so
+        // the bogus predecessor is genuinely visited.
+        let preds = vec![vec![], vec![0, 99]];
+        let dom = DomTree::from_preds(&preds, b(0));
+        assert_eq!(
+            dom.idom(b(1)),
+            Some(b(0)),
+            "the in-range predecessor still decides the immediate dominator"
+        );
+        assert!(dom.reachable(b(1)));
+        assert!(dom.dominates(b(0), b(1)));
+    }
+
+    #[test]
     fn test_from_preds_empty_graph_is_inert() {
         let dom = DomTree::from_preds(&[], b(0));
         assert!(!dom.reachable(b(0)), "there is no block to reach");
         assert_eq!(dom.idom(b(0)), None);
+        assert_eq!(dom.entry(), None);
+        assert_eq!(dom.block_count(), 0);
+        assert_eq!(dom.preorder().count(), 0);
+        assert!(dom.children(b(0)).is_empty());
+        assert_eq!(dom.depth(b(0)), 0);
+    }
+
+    #[test]
+    fn test_children_invert_the_immediate_dominator_edge() {
+        // 0 → {1, 2} → 3: the head immediately dominates all three.
+        let preds = vec![vec![], vec![0], vec![0], vec![1, 2]];
+        let dom = DomTree::from_preds(&preds, b(0));
+        assert_eq!(dom.children(b(0)), &[b(1), b(2), b(3)]);
+        assert!(dom.children(b(1)).is_empty());
+        for &child in dom.children(b(0)) {
+            assert_eq!(dom.idom(child), Some(b(0)), "children invert idom exactly");
+        }
+    }
+
+    #[test]
+    fn test_preorder_yields_every_reachable_block_after_its_dominator() {
+        // 0 → 1 → 2 → 3 with 1 → 3: block 4 is unreachable and absent.
+        let preds = vec![vec![], vec![0], vec![1], vec![2, 1], vec![]];
+        let dom = DomTree::from_preds(&preds, b(0));
+        let order: Vec<BlockId> = dom.preorder().collect();
+        assert_eq!(order.len(), 4, "the unreachable block is not in the tree");
+        let position = |x: BlockId| {
+            order
+                .iter()
+                .position(|&o| o == x)
+                .expect("a reachable block appears in the preorder")
+        };
+        let mut checked = 0;
+        for &block in &order {
+            if let Some(parent) = dom.idom(block) {
+                assert!(
+                    position(parent) < position(block),
+                    "{block:?} precedes its dominator {parent:?}"
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 0, "the order relates at least one pair");
+        assert_eq!(order[0], b(0), "the entry leads");
+    }
+
+    #[test]
+    fn test_depth_counts_tree_edges_and_reads_zero_for_an_unreachable_block() {
+        let preds = vec![vec![], vec![0], vec![1], vec![]];
+        let dom = DomTree::from_preds(&preds, b(0));
+        assert_eq!(dom.depth(b(0)), 0);
+        assert_eq!(dom.depth(b(1)), 1);
+        assert_eq!(dom.depth(b(2)), 2);
+        assert_eq!(dom.depth(b(3)), 0, "an unreachable block is in no tree");
+        assert_eq!(dom.depth(b(99)), 0, "so is a block that does not exist");
+    }
+
+    #[test]
+    fn test_preorder_of_a_deep_chain_does_not_overflow_the_stack() {
+        const N: usize = 5000;
+        let mut preds = vec![vec![]; N];
+        for (i, p) in preds.iter_mut().enumerate().skip(1) {
+            *p = vec![i - 1];
+        }
+        let dom = DomTree::from_preds(&preds, b(0));
+        assert_eq!(dom.preorder().count(), N);
+        assert_eq!(dom.depth(b((N - 1) as u32)), (N - 1) as u32);
     }
 
     #[test]

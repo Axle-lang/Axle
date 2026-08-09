@@ -131,6 +131,17 @@ pub fn in_state_from<S: Lattice>(
 /// A monotone lattice of height `h` converges within `h + 1` rounds, so
 /// `max_iters` need only exceed the lattice height; for a per-key map
 /// lattice over `k` slots each of height `d`, that is `k * d + 1`.
+///
+/// # An out-of-range predecessor contributes nothing
+///
+/// A predecessor id that is not a node has no out-state to contribute, so it is
+/// dropped — the same reading [`in_state_from`] gives it, and the reason both
+/// spellings of the same malformed input must not diverge. A node whose *every*
+/// listed predecessor is out of range keeps `init` (⊥): "nothing reaches here",
+/// the fail-closed answer a must-analysis needs, rather than `entry`, which
+/// would assert the function's entry facts at an arbitrary node.
+/// [`crate::graph::cfg::CfgGraph`] rejects such an id at the point it would
+/// enter a predecessor list, so this is the second line, not the first.
 pub fn forward_dataflow<S, M, T>(
     preds: &[Vec<usize>],
     entry: S,
@@ -166,6 +177,7 @@ where
     T: Fn(usize, &S) -> S,
 {
     let n = preds.len();
+    let seed_state = init.clone();
     let seed = vec![init; n];
     let round = |cur: &Vec<S>| -> Vec<S> {
         (0..n)
@@ -173,8 +185,15 @@ where
                 let in_state = if preds[node].is_empty() {
                     entry.clone()
                 } else {
-                    let pred_outs: Vec<S> = preds[node].iter().map(|&p| cur[p].clone()).collect();
-                    meet(&pred_outs)
+                    let pred_outs: Vec<S> = preds[node]
+                        .iter()
+                        .filter_map(|&p| cur.get(p).cloned())
+                        .collect();
+                    if pred_outs.is_empty() {
+                        seed_state.clone()
+                    } else {
+                        meet(&pred_outs)
+                    }
                 };
                 transfer(node, &in_state)
             })
@@ -260,6 +279,7 @@ where
     T: Fn(usize, &S) -> S,
 {
     let n = preds.len();
+    let seed_state = init.clone();
     let mut state = vec![init; n];
     let mut iterations = 0;
     let mut converged = false;
@@ -285,9 +305,15 @@ where
             let in_state = if preds[node].is_empty() {
                 entry.clone()
             } else {
-                let pred_outs: Vec<(usize, S)> =
-                    preds[node].iter().map(|&p| (p, state[p].clone())).collect();
-                meet(node, &pred_outs)
+                let pred_outs: Vec<(usize, S)> = preds[node]
+                    .iter()
+                    .filter_map(|&p| state.get(p).map(|s| (p, s.clone())))
+                    .collect();
+                if pred_outs.is_empty() {
+                    seed_state.clone()
+                } else {
+                    meet(node, &pred_outs)
+                }
             };
             let cand = transfer(node, &in_state);
             // Widen against this node's value from the previous round — the
@@ -447,5 +473,109 @@ mod in_state_tests {
         assert_eq!(in_state(&preds, &out, &facts(42), 1), facts(3));
         // An unknown node reads as having no predecessors at all.
         assert_eq!(in_state(&preds, &out, &facts(42), 7), facts(42));
+    }
+}
+
+#[cfg(test)]
+mod solver_tests {
+    use super::*;
+    use crate::dataflow::lattice::Lifted;
+    use crate::interval::Interval;
+
+    type S = Lifted<Interval>;
+
+    fn facts(c: i128) -> S {
+        Lifted::Facts(Interval::constant(c))
+    }
+
+    /// 0 → 1 (fine), and node 2 whose only listed predecessor is not a node.
+    fn preds_with_a_fabricated_id() -> Vec<Vec<usize>> {
+        vec![vec![], vec![0], vec![99]]
+    }
+
+    #[test]
+    fn test_forward_dataflow_out_of_range_predecessor_leaves_the_node_at_bottom() {
+        // `in_state_from` absorbs this input by design and says why; the solvers
+        // in the same file used to index it raw. The same malformed CFG must not
+        // be a value through one door and a process abort through the other.
+        let preds = preds_with_a_fabricated_id();
+        let out = forward_dataflow(
+            &preds,
+            facts(7),
+            Lifted::Unreached,
+            meet_all,
+            |_, s: &S| s.clone(),
+            8,
+        );
+        assert_eq!(out[0], facts(7), "the real entry takes the entry seed");
+        assert_eq!(out[1], facts(7), "and it flows to its successor");
+        assert_eq!(
+            out[2],
+            Lifted::Unreached,
+            "a node reached only by a fabricated id stays at ⊥ — never the entry \
+             seed, which would assert the function's entry facts there"
+        );
+    }
+
+    #[test]
+    fn test_forward_dataflow_converged_still_converges_with_a_fabricated_id() {
+        // The dropped edge must not cost convergence: the remaining graph is a
+        // fixpoint like any other.
+        let preds = preds_with_a_fabricated_id();
+        let fx = forward_dataflow_converged(
+            &preds,
+            facts(7),
+            Lifted::Unreached,
+            meet_all,
+            |_, s: &S| s.clone(),
+            8,
+        );
+        assert!(fx.converged);
+    }
+
+    #[test]
+    fn test_forward_dataflow_widened_out_of_range_predecessor_leaves_the_node_at_bottom() {
+        // The widened solver is the one the relational pass actually rides, so
+        // it is the hot path for this input.
+        let preds = preds_with_a_fabricated_id();
+        let widen_at = back_edge_targets(&preds);
+        let fx = forward_dataflow_widened(
+            &preds,
+            facts(7),
+            Lifted::Unreached,
+            &widen_at,
+            1,
+            |_, ins: &[(usize, S)]| {
+                let states: Vec<S> = ins.iter().map(|(_, s)| s.clone()).collect();
+                meet_all(&states)
+            },
+            |_, prev: &S, cand: &S| prev.widen(cand),
+            |_, s: &S| s.clone(),
+            8,
+        );
+        assert_eq!(fx.state[1], facts(7));
+        assert_eq!(fx.state[2], Lifted::Unreached);
+        assert!(fx.converged);
+    }
+
+    #[test]
+    fn test_forward_dataflow_solves_a_diamond_by_meeting_both_arms() {
+        // The nominal shape, so the guard above is not read as the whole
+        // contract: 0 → {1, 2} → 3, and the merge keeps only what both arms
+        // carry.
+        let preds = vec![vec![], vec![0], vec![0], vec![1, 2]];
+        let out = forward_dataflow(
+            &preds,
+            facts(0),
+            Lifted::Unreached,
+            meet_all,
+            |node, s: &S| match node {
+                1 => facts(1),
+                2 => facts(5),
+                _ => s.clone(),
+            },
+            8,
+        );
+        assert_eq!(out[3], meet_all(&[facts(1), facts(5)]));
     }
 }

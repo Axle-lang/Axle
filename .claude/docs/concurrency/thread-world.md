@@ -44,7 +44,7 @@ poll on that path, so the malloc'd `self_ptr` leaks. A correct fix gates a
 `FREE` on `axle_has_exception()` right after the ctor call — a CFG-diamond
 change with double-free risk that must be validated against the integration
 corpus; deferred and tracked in
-[`../../roadmap/remaining.md`](../../roadmap/remaining.md).
+[`../../roadmap/README.md`](../../roadmap/README.md).
 
 ---
 
@@ -96,7 +96,7 @@ elision keyed on a global `threads_spawned()` snapshot is **not** sound
 a peer thread joining on the same key sees no registered entry and
 "acquires" a fresh uncontended mutex → lost updates); a correctly
 contention-keyed elision is a deferred follow-up (see
-[`remaining.md`](../../roadmap/remaining.md)).
+[`roadmap/README.md`](../../roadmap/README.md)).
 
 ### Sharded registry
 

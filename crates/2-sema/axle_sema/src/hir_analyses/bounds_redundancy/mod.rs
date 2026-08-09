@@ -60,14 +60,17 @@
 //! Because it is redundant, the sample
 //! `optimize/bounds_redundancy_rebound_index.axle` pins the *behaviour* (the
 //! second access keeps its guard) and not this line; the line itself is pinned
-//! by `scan`'s `test_affine_of_rejects_a_reassigned_index_variable`, which
+//! by `access`'s `test_affine_of_rejects_a_reassigned_index_variable`, which
 //! fails without it.
 
+mod access;
 mod scan;
+mod spine;
 
+use access::Access;
 use axle_hir::{collect_binding_writes, HirProgram, LocalId};
 use axle_sema_kernel::graph::dominators::{BlockId, DomTree};
-use scan::{Access, Scan};
+use scan::Scan;
 use std::collections::HashSet;
 
 /// Entry point — stamp `BoundsCheckPolicy::Elided` on every dominated,
@@ -155,7 +158,7 @@ fn runs_first(d: &Access, d_seq: usize, a: &Access, a_seq: usize, dom: &DomTree)
 
 #[cfg(test)]
 mod tests {
-    use super::scan::Base;
+    use super::access::Base;
     use super::*;
 
     /// An access on base local 0, index `var + off`, currently `Checked`, in

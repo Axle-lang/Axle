@@ -16,7 +16,17 @@ use inkwell::values::{
 };
 use inkwell::{AddressSpace, AtomicOrdering, AtomicRMWBinOp, FloatPredicate, IntPredicate};
 
-use super::{FnBuilder, IrError, IrResult};
+use super::{FnBuilder, IrError, IrResult, TERMINATED_RET, TERMINATED_SWITCH};
+
+/// The three ways [`FnBuilder::alloca_in_entry`] cannot find an entry block
+/// to place the slot in. Each is a caller that has not positioned the
+/// builder inside a function, so none of them is recoverable — they are
+/// returned rather than asserted so the failure carries a diagnostic.
+const ALLOCA_NO_BLOCK: &str = "alloca_in_entry: no block is positioned";
+/// See [`ALLOCA_NO_BLOCK`].
+const ALLOCA_NO_PARENT_FN: &str = "alloca_in_entry: positioned block has no parent function";
+/// See [`ALLOCA_NO_BLOCK`].
+const ALLOCA_NO_ENTRY: &str = "alloca_in_entry: function has no entry block";
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Store `value` at `ptr`. Returns the store instruction.
@@ -38,7 +48,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// (a second terminator is invalid IR); otherwise propagates an
     /// inkwell [`BuilderError`].
     pub fn ret(&self, value: Option<&dyn BasicValue<'ctx>>) -> IrResult<InstructionValue<'ctx>> {
-        self.require_open_block("ret on an already-terminated block")?;
+        self.require_open_block(TERMINATED_RET)?;
         Ok(self.builder.build_return(value)?)
     }
 
@@ -89,8 +99,11 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         Ok(self.builder.build_alloca(ty, name)?)
     }
 
-    /// Stack-allocate a `ty` slot named `name` in the function's **entry**
-    /// block, then restore the builder to its current insertion point.
+    /// Stack-allocate a `ty` slot named `name` at the top of the function's
+    /// **entry** block. This builder's own insertion point is untouched —
+    /// the alloca is emitted on a detached builder, so the caller resumes
+    /// exactly where it stood, mid-block or not (see
+    /// [`with_position_at_top_of`](Self::with_position_at_top_of)).
     ///
     /// Every alloca must live in the entry block so `mem2reg` can promote it
     /// and a loop body does not re-allocate a fresh slot per iteration (stack
@@ -106,22 +119,16 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         ty: T,
         name: &str,
     ) -> IrResult<PointerValue<'ctx>> {
-        let saved = self
+        let block = self
             .insert_block()
-            .ok_or(IrError::Shape("alloca_in_entry: no block is positioned"))?;
-        let function = saved.get_parent().ok_or(IrError::Shape(
-            "alloca_in_entry: positioned block has no parent function",
-        ))?;
-        let entry = function.get_first_basic_block().ok_or(IrError::Shape(
-            "alloca_in_entry: function has no entry block",
-        ))?;
-        match entry.get_first_instruction() {
-            Some(first) => self.position_before(&first),
-            None => self.position(entry),
-        }
-        let alloca = self.alloca(ty, name)?;
-        self.position(saved);
-        Ok(alloca)
+            .ok_or_else(|| IrError::shape(ALLOCA_NO_BLOCK))?;
+        let function = block
+            .get_parent()
+            .ok_or_else(|| IrError::shape(ALLOCA_NO_PARENT_FN))?;
+        let entry = function
+            .get_first_basic_block()
+            .ok_or_else(|| IrError::shape(ALLOCA_NO_ENTRY))?;
+        self.with_position_at_top_of(entry, |fb| fb.alloca(ty, name))
     }
 
     /// Load a `pointee_ty` value from `ptr`. Plain load — callers that
@@ -157,8 +164,8 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         self.builder
             .build_struct_gep(pointee_ty, ptr, index, name)
             .map_err(|e| match e {
-                BuilderError::GEPIndex => IrError::Shape("struct_gep field index out of range"),
-                BuilderError::GEPPointee => IrError::Shape("struct_gep pointee is not a struct"),
+                BuilderError::GEPIndex => IrError::shape("struct_gep field index out of range"),
+                BuilderError::GEPPointee => IrError::shape("struct_gep pointee is not a struct"),
                 BuilderError::UnsetPosition
                 | BuilderError::AlignmentError(_)
                 | BuilderError::ExtractOutOfRange
@@ -336,11 +343,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
             .build_memmove(dest, dest_align, src, src_align, size)?)
     }
 
-    /// Position the builder immediately before `instruction`.
-    pub fn position_before(&self, instruction: &InstructionValue<'ctx>) {
-        self.builder.position_before(instruction);
-    }
-
     /// Sign-extend (or bit-cast when already wide enough) `value` to
     /// `ty`.
     ///
@@ -385,7 +387,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         else_block: BasicBlock<'ctx>,
         cases: &[(IntValue<'ctx>, BasicBlock<'ctx>)],
     ) -> IrResult<InstructionValue<'ctx>> {
-        self.require_open_block("switch on an already-terminated block")?;
+        self.require_open_block(TERMINATED_SWITCH)?;
         Ok(self.builder.build_switch(value, else_block, cases)?)
     }
 

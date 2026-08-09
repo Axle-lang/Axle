@@ -89,12 +89,53 @@ Gain: 5-10% on array-heavy code, up to 30% on SIMD-able code.
 - RTTI class_id loads: `!{i32 0, i32 N+1}` where N is the class count
 - Enum tag loads: `!{iN 0, iN n_variants}` (jump-table friendly)
 
-The `attach_int_range` builder accepts arbitrary `(lo, hi_exclusive)`
-pairs; general-integer / loop-induction ranges are not yet fed to it —
-`bounds::infer` computes the interval during lowering but it is not
-published as a persistent HIR field a load site can read.
+The Bool / Char pair is attached by `attach_for_hir_load`, which
+`ProgramCodegen::typed_load` calls for **every** typed load — a field, an
+array element, a compound-assignment read and a read through a trait
+object all state the same bound, because the bound is a property of how
+the language stores the type and not of the site that read it.
+
+`attach_int_range` is the single owner of `!range` well-formedness. It
+drops, rather than transcribes, any pair it cannot express as a non-empty
+forward interval in the load's width:
+
+- an endpoint at or above `2^bit_width` (a sub-64-bit width) — the
+  full-range case, which constrains nothing and whose exclusive endpoint
+  truncates to `0`; at `lo == 0` that degenerates to `!{iN 0, iN 0}`, the
+  one form LangRef forbids outright.
+- `lo >= hi_exclusive` at any width — the empty set (LLVM reads the
+  loaded value as poison and folds every dependent path to `unreachable`)
+  and LLVM's wrapping form, which no caller here means to state.
+
+Callers therefore hand over the bound they proved and carry no guard of
+their own (`attach_tag_range` included).
 
 LLVM eliminates redundant checks (`if (b > 2)` when `b` is bool, e.g.).
+
+### Why the sema-proved intervals do not ride here
+
+`axle_sema`'s range analysis proves intervals reachable from codegen at a
+call argument (`CallEffect::arg_range`) and a `Div`/`Mod` operand
+(`HirArithBinary::div_facts`). They are **not** stamped as `!range`.
+
+Every range in this module is a *representation* invariant: it holds on
+every execution of the load, which is what `!range` asserts — LLVM is
+free to move a speculatable load and the metadata travels with it. A
+`ProvenRange` is the converged state of a forward, **flow-sensitive**
+abstract interpretation: it describes the value at one program point, on
+the paths that reach it. Hoisting a load above the branch that
+established such a bound turns a true interval into a false one, and a
+false `!range` is poison that folds every dependent path to
+`unreachable`. Those proofs are announced where they are established
+instead — `@llvm.assume` in `expr::args`, which is control-dependent by
+construction.
+
+The vehicle that *would* carry a flow-sensitive bound soundly is LLVM
+19+'s `range(iN lo, iN hi)` **call-site parameter attribute**, which is
+scoped to the one call rather than to the value's definition. It is not
+reachable today: it is a ConstantRange attribute
+(`LLVMCreateConstantRangeAttribute`), and neither inkwell nor
+`axle_codegen_kernel::AttrKind` exposes one.
 
 ## `!invariant.load`
 

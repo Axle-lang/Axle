@@ -24,7 +24,7 @@ THRESHOLD=450
 # Paths matching any of these patterns are exempt. Keep the list
 # short and justified — every entry is technical debt deferred.
 ORGANIC_ALLOWLIST=(
-    'crates/0-base/axle_common/src/abi.rs'           # ABI constants table
+    'crates/0-base/axle_common/src/limits.rs'      # the shared-threshold table (CONV-007 requires one module); each constant carries its conservativity direction, so the bulk is doc comment over a flat list
     'crates/3-codegen/axle_codegen/src/labels.rs'       # LL_* string constants
     'crates/4-runtime/axle_runtime/src/mem/arena.rs'    # allocator impl
     'crates/5-stdlib/axle_stdlib/build.rs'             # build pipeline
@@ -32,7 +32,6 @@ ORGANIC_ALLOWLIST=(
     'crates/5-stdlib/axle_stdlib/native/system/process.rs'  # process-spawn shim — platform branches, split tracked in ledger
     'crates/5-stdlib/axle_stdlib/build_modules/metadata.rs'  # stdlib metadata table — dense, no natural split
     'crates/0-base/axle_hir/src/stdlib_metadata/types.rs'  # stdlib metadata schema — cohesive export struct definitions, no natural split
-    'crates/6-tools/axle_bench/src/runner.rs'         # benchmark harness
     'crates/2-sema/axle_sema/src/pretty/hir_dump/expr.rs'  # one render arm per HirExprKind — flat dispatcher, no natural split
     'crates/3-codegen/axle_codegen/src/error/msg/invariants.rs'  # internal-invariant + unsupported message table — flat, no natural split
     'crates/0-base/axle_hir/src/expr/payloads.rs'  # the HirExpr per-variant payload struct/enum definitions — one cohesive data-shape set, no natural split
@@ -43,7 +42,6 @@ ORGANIC_ALLOWLIST=(
     'crates/2-sema/axle_sema/src/hir_passes/drop_insertion/mod.rs'  # the drop-insertion pass module contract + the Walker state container; the pass logic is already split across handle_stmt / handle_decl / emit_dec / walker_ops
     'crates/0-base/axle_hir/src/ty/classify.rs'      # one enumerated verdict per HirType variant per predicate — flat predicate table, no natural split
     'crates/2-sema/axle_sema/src/hir_passes/escape/arena/escape.rs'  # frame-escape walker + the rustfmt-expanded exhaustive HirExprKind no-op enumeration (compile-forced arena-UAF guard) — the overage is a flat variant list, no cohesion split
-    'crates/2-sema/axle_sema/src/hir_passes/escape/collector.rs'  # heap-escape collector — the exhaustive per-variant escape enumeration carrying its soundness rationale inline; a flat variant list, no cohesion split (sibling of escape/arena/escape.rs)
     'crates/3-codegen/axle_codegen_kernel/src/builder/ops.rs'  # kernel FnBuilder op-wrapper collection — cohesive one-statement wrappers over inkwell, split only arbitrarily
     'crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs.rs'  # one LLVM attribute set per runtime symbol — flat catalogue, no natural split
     'crates/0-base/axle_hir/src/visitor/visit.rs'  # the HIR visitor descent skeleton — one arm per HirExprKind/HirStmtKind, the exhaustiveness contract lives in one match, no cohesion split
@@ -51,7 +49,7 @@ ORGANIC_ALLOWLIST=(
     'crates/2-sema/axle_sema/src/hir_analyses/param_ref_attrs.rs'  # per-variant reference-attribute walker — flat HirExprKind enumeration, no natural split (sibling of escape/arena/escape.rs)
     'crates/0-base/axle_hir/src/stmt/mod.rs'  # the HirStmtKind variant set — one documented variant per statement construct; a Rust enum cannot be split across files and the exhaustiveness contract IS that enum (sibling of expr/mod.rs)
     'crates/0-base/axle_hir/src/stmt/payloads.rs'  # the HirStmt per-variant payload struct/enum definitions — one cohesive data-shape set, no natural split (sibling of expr/payloads.rs)
-    'crates/2-sema/axle_sema/src/hir_passes/drop_insertion/collectors.rs'  # the drop-insertion collector visitors (moved-out / transition-consumed / explicit-freed / handle-close / owning-enum), each a flat exhaustive HirVisit carrying its soundness rationale inline; the pass logic is already split across mod / handle_stmt / handle_decl / emit_dec / walker_ops (sibling of escape/collector.rs)
+    'crates/2-sema/axle_sema/src/hir_passes/drop_insertion/collectors.rs'  # the drop-insertion collector visitors (moved-out / transition-consumed / explicit-freed / handle-close / owning-enum), each a flat exhaustive HirVisit carrying its soundness rationale inline; the pass logic is already split across mod / handle_stmt / handle_decl / emit_dec / walker_ops (sibling of escape/arena/escape.rs)
     'crates/2-sema/axle_sema/src/hir_builder/expr/mem/collections.rs'  # collection-construct lowering (list / map / set literals + element ops) — one cohesive per-construct dispatch, the overage is the flat construct enumeration
     'crates/2-sema/axle_sema/src/hir_passes/async_lowering/segments.rs'  # the async state-machine segmentation — one cohesive suspension-point split walk, no natural cohesion boundary within a single machine's segmenter
 )

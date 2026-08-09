@@ -1,0 +1,71 @@
+// EXPECTED_EXIT: 37
+// A generic trait states its whole contract in terms of its own type
+// parameters, so those must be in scope while its method signatures lower.
+// Without that scope `T` resolves to nothing: E0014 in user code, and — while
+// the stdlib fallback was open — a silent `void` that types the contract as
+// taking and returning nothing at all, which any implementation satisfies.
+//
+// `T` is exercised in the positions a signature can nest it: bare parameter,
+// bare return, and a second parameter of a two-parameter trait.
+trait Holder<T> {
+    fn put(mut self, value : T) : bool;
+    fn take(self) : T;
+}
+
+trait Pairing<K, V> {
+    fn key(self) : K;
+    fn value(self) : V;
+    fn matches(self, probe : K) : bool;
+}
+
+class IntBox {
+    slot : i32;
+
+    constructor(start : i32) {
+        self.slot = start;
+    }
+
+    fn put(mut self, value : i32) : bool {
+        self.slot = value;
+        return true;
+    }
+
+    fn take(self) : i32 {
+        return self.slot;
+    }
+}
+
+class Tagged {
+    tag : i32;
+    payload : i32;
+
+    constructor(tag : i32, payload : i32) {
+        self.tag = tag;
+        self.payload = payload;
+    }
+
+    fn key(self) : i32 {
+        return self.tag;
+    }
+
+    fn value(self) : i32 {
+        return self.payload;
+    }
+
+    fn matches(self, probe : i32) : bool {
+        return self.tag == probe;
+    }
+}
+
+fn main() : i32 {
+    let holder : IntBox = new IntBox(5);
+    holder.put(12);
+
+    let t : Tagged = new Tagged(7, 25);
+    if (!t.matches(7)) {
+        return 1;
+    }
+
+    // 12 + 25 = 37
+    return holder.take() + t.value();
+}

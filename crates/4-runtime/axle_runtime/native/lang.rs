@@ -1,5 +1,4 @@
-//! `runtime/lang` native shims for `Object` / `Throwable` /
-//! `Exception` methods.
+//! `runtime/lang` native shims for `Object` methods.
 //!
 //! Symbol convention parallels stdlib's :
 //!   `__axle_runtime_<Class>_<method>(handle, …)`
@@ -28,18 +27,4 @@ fn __axle_runtime_Object_hashCode(handle: i64) -> i32 {
 fn __axle_runtime_Object_classId(handle: i64) -> i32 {
     let _ = handle;
     0
-}
-
-/// Stack trace capture handle (0 = "no trace"). The real
-/// implementation walks `backtrace::Backtrace` from the throw
-/// path.
-#[axle_native]
-fn __axle_runtime_Throwable_captureStackTrace() -> i64 {
-    0
-}
-
-/// No-op until RTTI wires class names + frame symbols.
-#[axle_native]
-fn __axle_runtime_Throwable_printStackTrace(handle: i64) {
-    let _ = handle;
 }

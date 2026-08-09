@@ -78,6 +78,7 @@ mod tests {
         let mut e = expr(
             HirType::I64,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 op: ArithOp::Div,
                 lhs: i64_lit(6),
                 rhs: i64_lit(2),

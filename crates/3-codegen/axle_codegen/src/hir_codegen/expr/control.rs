@@ -9,6 +9,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::labels;
+use axle_codegen_kernel::Diamond;
 use axle_hir::{HirBlock, HirExpr, HirNullCoalesce, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -132,20 +133,21 @@ fn null_coalesce_branch<'ctx, 'hir>(
 
     cg.ir().position(merge_bb);
     let ty = cg.mcg.type_mapper.map(result_ty)?;
-    let mut phi = cg.ir().phi_seal(ty, labels::LL_IFX_PHI)?;
     // The non-null `lhs` edge always reaches `merge_bb` (the conditional
-    // branch's false target), so its incoming is unconditional. The
-    // `rhs` edge is added only when it actually flowed into the merge.
-    match (rhs_live, rhs_exit) {
-        (true, Some(exit)) => {
-            phi.add_incoming(&live_lhs, lhs_block)
-                .add_incoming(&rhs_val, exit);
-        }
-        _ => {
-            phi.add_incoming(&live_lhs, lhs_block);
-        }
-    }
-    Ok(phi.seal()?)
+    // branch's false target). The coalesce arm counts as live only when it
+    // both survived and reported an exit block; anything else is the
+    // dead-branch shape and contributes no incoming.
+    let coalesce = match (rhs_live, rhs_exit) {
+        (true, Some(exit)) => (Some(rhs_val), Some(exit)),
+        _ => (None, None),
+    };
+    Ok(Diamond::seal(
+        &cg.ir(),
+        ty,
+        (Some(live_lhs), Some(lhs_block)),
+        coalesce,
+        labels::LL_IFX_PHI,
+    )?)
 }
 
 pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(

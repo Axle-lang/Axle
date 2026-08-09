@@ -71,7 +71,7 @@ pub(in crate::hir_codegen) fn emit_memset_inline<'ctx, 'hir>(
     // widen the inlined stores to a vector store. Rejected for
     // `align <= 1`, where the default ABI alignment already applies.
     if align > 1 {
-        apply_call_param_align(cg.context, site, align as u64, 0);
+        apply_call_param_align(cg.context, site, align as u64, 0)?;
     }
     Ok(())
 }

@@ -1,10 +1,11 @@
 //! **E0740** — a constructor that may complete with a non-nullable heap
 //! field left unassigned.
 //!
-//! A bare `Shared<T>` / `Weak<T>` / owned-object / array / string field is
-//! `is_nonnull_pointer`: its lowered value is a pointer the rest of codegen
-//! trusts to be non-null (the load carries `nonnull` / `align` metadata, and
-//! the synthesized destructor's inlined `RefcountDec` elides its null-guard).
+//! A bare `Shared<T>` / `Weak<T>` / owned-object / array / string field
+//! satisfies [`zero_init_owner::zero_init_is_a_dangling_owner`]: its zero
+//! value is read back as a live pointer — the synthesised destructor
+//! releases it (`RefcountDec` / `DropArray` / `StringFree`, each reading
+//! through the base pointer) and every access dereferences it.
 //! When a constructor leaves such a field unwritten on a path that *completes*
 //! construction, `ctor_init` reports `ctor_inits_all = false` and the object
 //! is zero-initialised — the field becomes a null pointer that violates its
@@ -36,6 +37,7 @@ use axle_hir::{
     HirTypeDef, TypeId,
 };
 
+use super::zero_init_owner::zero_init_is_a_dangling_owner;
 use crate::error::SemanticError;
 
 /// One field the constructor must assign: its layout index, name, and a
@@ -52,6 +54,14 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         let HirFunctionKind::Constructor { class, .. } = f.kind else {
             continue;
         };
+        // A native constructor is the FFI-facing declaration of a body that
+        // lives in another module: its empty body is not a path that completes
+        // construction, so walking it would report every required field as
+        // unassigned. The definition carrying the real stores is a separate
+        // `HirFunction` this loop also visits.
+        if f.is_native {
+            continue;
+        }
         let required = required_fields(program, class);
         if required.is_empty() {
             continue;
@@ -94,7 +104,7 @@ fn required_fields(program: &HirProgram, class: TypeId) -> Vec<RequiredField> {
     fields
         .iter()
         .enumerate()
-        .filter(|(_, f)| f.ty.is_nonnull_pointer())
+        .filter(|(_, f)| zero_init_is_a_dangling_owner(&f.ty))
         .map(|(i, f)| RequiredField {
             index: i as u32,
             name: f.name.clone(),
@@ -177,6 +187,21 @@ impl<'a> CtorFieldInit<'a> {
         }
     }
 
+    /// Visit the sub-expressions an assignment target evaluates — a field
+    /// receiver, an index subscript, a deref operand — which run whether or
+    /// not the store itself writes a tracked field.
+    fn visit_lvalue_operands(&mut self, target: &HirLValue) {
+        match target {
+            HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
+            HirLValue::Field { receiver, .. } => self.visit_expr(receiver),
+            HirLValue::Index { receiver, idx, .. } => {
+                self.visit_expr(receiver);
+                self.visit_expr(idx);
+            }
+            HirLValue::Deref(inner) => self.visit_expr(inner),
+        }
+    }
+
     fn visit_scope(&mut self, block: &HirBlock) {
         for stmt in &block.stmts {
             self.visit_stmt(stmt);
@@ -190,12 +215,20 @@ impl<'a> CtorFieldInit<'a> {
 impl<'a> HirVisit for CtorFieldInit<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
-            // A bare `return` is a normal completion: every required field must
-            // be assigned here.
-            HirStmtKind::Return(_) => self.report_missing(stmt.span),
+            // A `return` is a normal completion: every required field must be
+            // assigned here. The returned expression runs *before* the exit,
+            // so `return (self.p = x);` assigns `p` and must not be reported.
+            HirStmtKind::Return(e) => {
+                if let Some(e) = e {
+                    self.visit_expr(e);
+                }
+                self.report_missing(stmt.span);
+            }
             // A `throw` abandons the half-built object — no teardown, no
-            // requirement. It diverges, so nothing after it on this path runs.
-            HirStmtKind::Throw(_) => {}
+            // requirement. It diverges, so nothing after it on this path runs;
+            // the thrown value is still evaluated, so a field written while
+            // building it counts on the paths that reach here.
+            HirStmtKind::Throw(t) => self.visit_expr(&t.value),
             HirStmtKind::If(i) => {
                 self.visit_expr(&i.condition);
                 let then_state = self.run_branch(|s| s.visit_scope(&i.then_block));
@@ -338,9 +371,77 @@ impl<'a> HirVisit for CtorFieldInit<'a> {
         }
     }
 
+    /// Descend. A `self.f = …` is not only a statement: it appears as a
+    /// call argument (`helper(self.p = alloc())`), inside a chained store
+    /// (`self.p = self.q = alloc()`), and as a returned / thrown value.
+    /// Without the descent those constructors are correct and reported
+    /// anyway — a false E0740 on working code.
+    ///
+    /// Intra-expression control flow is a join exactly like the statement
+    /// `if`: a field written in one ternary / match arm is *not* assigned
+    /// afterwards. Handling those here rather than letting the generic walk
+    /// mark them keeps the descent from turning a false positive into a
+    /// false negative, which is the direction that segfaults.
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Assign(a) = &expr.kind {
-            self.mark_self_field_write(&a.target);
+        match &expr.kind {
+            HirExprKind::Assign(a) => {
+                // The value runs before the store, so a chained
+                // `self.p = self.q = v` marks `q` then `p`.
+                self.visit_expr(&a.value);
+                self.mark_self_field_write(&a.target);
+                self.visit_lvalue_operands(&a.target);
+            }
+            // `cond ? a : b` — the condition runs, each arm may not.
+            HirExprKind::Ternary(t) => {
+                self.visit_expr(&t.cond);
+                let then_state = self.run_branch(|s| s.visit_expr(&t.then_expr));
+                let else_state = self.run_branch(|s| s.visit_expr(&t.else_expr));
+                self.join(vec![then_state, else_state]);
+            }
+            // `a && b` / `a || b` / `a ?? b` — the left operand runs, the
+            // right one is short-circuited away on one path.
+            HirExprKind::LogicBinary(b) => {
+                self.visit_expr(&b.lhs);
+                let _ = self.run_branch(|s| s.visit_expr(&b.rhs));
+            }
+            HirExprKind::NullCoalesce(n) => {
+                self.visit_expr(&n.lhs);
+                let _ = self.run_branch(|s| s.visit_expr(&n.rhs));
+            }
+            // A value-position `match`: the scrutinee runs, then exactly
+            // one arm — so a field survives only if every arm writes it.
+            HirExprKind::Match(m) => {
+                self.visit_expr(&m.scrutinee);
+                let arms = m
+                    .arms
+                    .iter()
+                    .map(|arm| {
+                        self.run_branch(|s| {
+                            if let Some(g) = &arm.guard {
+                                s.visit_expr(g);
+                            }
+                            s.visit_expr(&arm.body);
+                        })
+                    })
+                    .collect();
+                self.join(arms);
+            }
+            // `match type` folds to one arm at instantiation; until then no
+            // arm is known to run, so none of their writes survive.
+            HirExprKind::MatchType(m) => {
+                let arms = m
+                    .arms
+                    .iter()
+                    .map(|arm| self.run_branch(|s| s.visit_expr(&arm.body)))
+                    .collect();
+                self.join(arms);
+            }
+            // A value-position block runs unconditionally — thread it.
+            HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => self.visit_scope(b),
+            // A closure body runs when (and if) the closure is called, not
+            // at the point it is built, so its writes never count here.
+            HirExprKind::Closure(_) => {}
+            _ => axle_hir::visitor::walk_hir_expr(self, expr),
         }
     }
 }

@@ -854,6 +854,10 @@ fn prediscover_stdlib_classes(
                 // attached in `build_modules::metadata`.
                 method_slots: Vec::new(),
                 doc: None,
+                // The keyword is known at parse time, so a sibling module
+                // sema'd during the stdlib's own build sees an exception as
+                // an exception rather than as a plain class.
+                is_exception: c.is_exception,
             });
         }
 

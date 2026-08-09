@@ -3,31 +3,31 @@
 //! runs.
 //!
 //! Codegen emits one call to `axle_register_exception_class(name_ptr,
-//! class_id)` per `HirTypeDef::Class` in `HirProgram.types` that
-//! transitively extends a `Throwable` root. The runtime stashes
-//! the pair in a name→id `HashMap` that `axle_native_throw`
+//! class_id)` per exception carrier sema recorded in `HirProgram.types`,
+//! enumerated by [`read::class::exception_registrations`]. The runtime
+//! stashes the pair in a name→id `HashMap` that `axle_native_throw`
 //! (called by `axle_stdlib::native::marshal::raise`) consults when
 //! a native FFI function needs to surface an error as a catchable
 //! Axle exception.
 //!
-//! Non-throwable classes (`Console`, `Math`, `Random`, `System`,
-//! `ProcessBuilder`, …) carry no `throw`-able payload, so their
-//! entries in the registry would never be queried. Filtering via
-//! `HirProgram::class_is_throwable` skips ~30 dead registrations
-//! per program (the prelude pulls in the full exception hierarchy
-//! plus the system facades).
+//! Plain classes (`Console`, `Math`, `Random`, `System`,
+//! `ProcessBuilder`, …) carry no `throw`-able payload, so their entries
+//! in the registry would never be queried. Sema separates them by
+//! carrier — an exception declaration lowers to `HirTypeDef::Exception` —
+//! which skips ~30 dead registrations per program (the prelude pulls in
+//! the full exception hierarchy plus the system facades).
 //!
-//! The prologue is emitted only when `f.name == "main"`. Other
-//! functions stay untouched so the cost is paid exactly once per
-//! program invocation.
+//! The prologue belongs to the program entry point, identified by
+//! `HirFunction::is_program_entry`. Every other function stays untouched,
+//! so the cost is paid exactly once per program invocation.
 
 use crate::error::CodegenError;
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
+use crate::hir_codegen::read;
 use crate::hir_codegen::runtime::call_builder::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
-use axle_hir::HirTypeDef;
 use inkwell::values::BasicMetadataValueEnum;
 
 /// Emit `__axle_simd_init()` at the very top of `main` so the SIMD
@@ -50,21 +50,7 @@ pub(in crate::hir_codegen) fn emit_class_registry<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     // Snapshot (id, name) pairs to drop the immutable borrow on `cg`
     // before any of the per-class emission re-borrows it mutably.
-    // Filter to throwable classes only — non-exception names like
-    // `Console` / `Math` / `Random` would never be queried by the
-    // runtime's `axle_native_throw` lookup.
-    let pairs: Vec<(u32, String)> = cg
-        .hir
-        .types
-        .iter()
-        .filter_map(|(id, def)| match def {
-            // Only `exception` types are registered: the runtime's
-            // `axle_native_throw` name→id lookup never queries a plain
-            // class name (`Console` / `Math` / …).
-            HirTypeDef::Exception { name, .. } => Some((id.0, name.clone())),
-            _ => None,
-        })
-        .collect();
+    let pairs = read::class::exception_registrations(cg);
 
     let i32_ty = cg.context.i32_type();
     for (class_id, name) in pairs {

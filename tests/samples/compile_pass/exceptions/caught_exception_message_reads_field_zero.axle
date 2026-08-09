@@ -1,0 +1,42 @@
+// A caught exception's `message` is at physical field 0, and the accessor the
+// root declares is inherited by the whole hierarchy.
+//
+// `IllegalStateException` declares no `getMessage`, so the call resolves only
+// if the root it descends from carries the method surface — before the
+// hierarchy gained a real root it resolved on nothing at all. The read itself
+// is what pins the layout: an exception keeps its `__type_id` tag in the
+// trailing slot, leaving `message` at field 0, where the throw path's bare
+// load and the native `ExceptionPayload` both expect it. A leading tag would
+// shift it by one and the load would return the type tag.
+//
+// `getMessage()`'s result is *borrowed* — it is the exception's own field, not
+// a fresh buffer — so it is compared in place rather than bound to a local.
+// Binding it hits a live defect: a synthesised stdlib method is spelled
+// `is_native` whether it is a Rust shim or an Axle body, and the string
+// ownership analysis reads that spelling as "returns a fresh buffer", so the
+// caller emits a free for a buffer the exception owns. Tracked in
+// `.claude/roadmap/bugs.md` §2.
+//
+// EXPECTED_EXIT: 7
+
+fn boom() : void ! IllegalStateException {
+    throw IllegalStateException("seven");
+}
+
+fn main() : i32 {
+    try {
+        boom();
+    } catch e : IllegalStateException {
+        // Both readings name the same slot, so both must equal the thrown
+        // text. Comparing them to each other alone would pass on two
+        // identically-wrong reads.
+        if (e.getMessage() != "seven") {
+            return 1;
+        }
+        if (e.message != "seven") {
+            return 2;
+        }
+        return 7;
+    }
+    return 4;
+}

@@ -1,9 +1,18 @@
 //! Pass 1 — collect every local id provably ≥ 0 for the per-fn
 //! `index_signedness` analysis.
+//!
+//! This pass is a **depositor**, not a prover of its own: the seed scan and the
+//! demotion below decide what it is willing to claim, it deposits that claim
+//! into [`crate::hir_analyses::nonneg_facts`], and the verdict comes back from
+//! the one reader every other non-negativity consumer asks. The claim and the
+//! reading are then the same thing in two places rather than two arithmetics
+//! that agree until they do not.
 
 use super::literal_nonneg;
+use crate::hir_analyses::nonneg_facts::{term_key, NonNegFacts, SRC_INDEX_SIGNEDNESS};
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId};
+use axle_sema_kernel::interval::{Interval, POS_INF};
 use std::collections::HashSet;
 
 /// Collect every local id that is provably ≥ 0 in `body`.
@@ -16,14 +25,45 @@ use std::collections::HashSet;
 /// records bare-local targets — including one nested in an lvalue index
 /// such as `arr[i = -1]` — plus address-of); this pass only adds the seed
 /// scan and the demotion.
+///
+/// # The deposit rule, and why the demotion is part of it
+///
+/// The claim deposited is `[0, +∞)` — a floor with no ceiling — and it is only
+/// sound because the demotion is absolute. Axle's integer arithmetic wraps, so a
+/// value that starts non-negative and is *written* can be negative one addition
+/// later with no trap; this pass reads no value flow, so it cannot tell which
+/// write is safe and refuses them all. That argument belongs to the deposit and
+/// stays here: the reader is given a floor, not a story about how it survived.
 pub(crate) fn compute_nonneg_locals(body: &HirBlock) -> HashSet<LocalId> {
     let written = axle_hir::collect_binding_writes(body).0;
     let mut seeds = NonNegSeeds {
         nonneg: HashSet::new(),
     };
     walk_hir_block(&mut seeds, body);
-    seeds.nonneg.retain(|id| !written.contains(id));
-    seeds.nonneg
+
+    // A seed a write touches is never deposited, so it never reaches the
+    // reader — the demotion is the rule, not a filter applied to a verdict.
+    seeds
+        .nonneg
+        .into_iter()
+        .filter(|id| !written.contains(id))
+        .filter(|&id| claim_holds(id))
+        .collect()
+}
+
+/// Deposit this pass's claim about `id` and read the verdict back.
+///
+/// The claim is `[0, +∞)` — the floor the seed scan and the demotion together
+/// justify — and the answer is the one reader's, not a comparison written here.
+/// A local the key space has no room for deposits nothing, which reads as
+/// unproven: the conservative direction, and the only failure this routing has.
+fn claim_holds(id: LocalId) -> bool {
+    let Some(key) = term_key(id.0) else {
+        return false;
+    };
+    let mut facts = NonNegFacts::new();
+    facts.deposit(key, Interval::range(0, POS_INF), SRC_INDEX_SIGNEDNESS);
+    facts.proves_nonneg(key)
 }
 
 /// Seeds the nonneg set from literal-≥0 `let` initialisers and `for-of`
@@ -227,6 +267,7 @@ mod tests {
     fn test_compute_nonneg_arith_init_does_not_seed() {
         use axle_hir::{HirArithBinary, ScalarSignedness};
         let sum = expr(HirExprKind::ArithBinary(HirArithBinary {
+            div: Default::default(),
             op: axle_hir::ArithOp::Add,
             lhs: Box::new(int_lit(0)),
             rhs: Box::new(int_lit(1)),
@@ -403,5 +444,18 @@ mod tests {
         let body = block(vec![decl(0, Some(int_lit(0))), expr_stmt(outer)]);
         let set = compute_nonneg_locals(&body);
         assert!(!set.contains(&LocalId::new(0)));
+    }
+
+    /// The deposit route in one shot: a seeded, never-written local comes back
+    /// proven, and a local whose number leaves no room in the reader's key space
+    /// deposits nothing and comes back unproven. The second half is the
+    /// conservative direction of the only failure the routing can have.
+    #[test]
+    fn test_compute_nonneg_unkeyable_local_is_left_unproven() {
+        let keyed = block(vec![decl(0, Some(int_lit(0)))]);
+        assert!(compute_nonneg_locals(&keyed).contains(&LocalId::new(0)));
+
+        let unkeyable = block(vec![decl(u32::MAX, Some(int_lit(0)))]);
+        assert!(!compute_nonneg_locals(&unkeyable).contains(&LocalId::new(u32::MAX)));
     }
 }

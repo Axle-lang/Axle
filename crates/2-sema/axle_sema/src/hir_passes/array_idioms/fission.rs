@@ -247,6 +247,7 @@ mod tests {
                         sp(),
                         HirType::I32,
                         HirExprKind::ArithBinary(HirArithBinary {
+                            div: Default::default(),
                             signedness: ScalarSignedness::default(),
                             op: ArithOp::Add,
                             lhs: Box::new(local(id, HirType::I32)),
@@ -382,6 +383,7 @@ mod tests {
             sp(),
             HirType::I64,
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(local(1, HirType::I64)),

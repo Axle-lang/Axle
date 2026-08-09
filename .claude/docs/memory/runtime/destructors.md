@@ -72,6 +72,16 @@ is concrete:
   matching per-store `RefcountInc` is inserted by
   `instantiate::element_ownership::insert_element_incs` on every public mutator,
   balancing co-ownership across grows / rehashes).
+
+> **The two halves of a pair are decided once, not twice.** `refcount_balance`
+> emits the `RefcountInc` where a binding starts co-owning a live `Shared<T>`;
+> `drop_insertion` emits the matching scope-exit `RefcountDec`. They are
+> different passes walking the HIR differently, so "did this binding receive a
+> co-ownership inc?" must have exactly one answer — it is classified in
+> `hir_shared::rc_coownership` and read by both. A dec whose inc was never
+> emitted decrements a count that was never raised: the object is freed while
+> another owner still holds it, and nothing on the failing path names the pass
+> that got it wrong.
 - A `string[]` backing field frees each live slot via `FreeString`. The field
   is stamped element-owning at instantiation
   (`HirProgram::owned_string_array_fields`, monomorphised `T[] → string[]`),

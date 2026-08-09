@@ -97,6 +97,7 @@ mod tests {
     fn increment(id: u32) -> HirExpr {
         let sum = expr(
             HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+                div: Default::default(),
                 op: axle_hir::ArithOp::Add,
                 lhs: Box::new(local(id)),
                 rhs: Box::new(expr(HirExprKind::IntLiteral(1), HirType::I32)),

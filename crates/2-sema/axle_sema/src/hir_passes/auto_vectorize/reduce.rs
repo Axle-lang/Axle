@@ -47,7 +47,7 @@
 
 use crate::hir_passes::auto_vectorize::emit::AUTOVEC_IV_NAME;
 use crate::hir_passes::auto_vectorize::legality::{
-    self, collect_index_receivers, index_bounds_proven_safe, is_pure_bound, select_lanes,
+    self, index_bounds_proven_safe, is_pure_bound, select_lanes,
 };
 use crate::hir_passes::auto_vectorize::{is_local, single_index_assign, VecCtx, Vectorizer};
 use axle_ast::Mutability;
@@ -157,12 +157,12 @@ impl Vectorizer<'_> {
             elem_ty: elem_ty.clone(),
             shape,
         };
-        self.build_vec(addend, &check_ctx)?;
+        let build = self.build_vec(addend, &check_ctx)?;
         // Every source load is emitted `Elided`; only vectorise when each
-        // scalar load would also have been `Elided` (no dropped guard).
-        let mut sources = Vec::new();
-        collect_index_receivers(addend, &mut sources);
-        for src in sources {
+        // scalar load would also have been `Elided` (no dropped guard). The
+        // buffers proven here are the ones the rebuild actually read, so no
+        // admitted shape can bypass the proof.
+        for src in build.index_receivers {
             if !index_bounds_proven_safe(src, &range.hi, range.inclusive, self.locals) {
                 return None;
             }
@@ -203,7 +203,7 @@ impl Vectorizer<'_> {
             shape: plan.shape,
         };
         let vec_addend = match self.build_vec(&plan.addend, &ctx) {
-            Some(v) => v,
+            Some(v) => v.expr,
             None => {
                 self.locals.pop();
                 self.next_local -= 1;
@@ -471,6 +471,7 @@ mod tests {
             span(),
             ty.clone(),
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),

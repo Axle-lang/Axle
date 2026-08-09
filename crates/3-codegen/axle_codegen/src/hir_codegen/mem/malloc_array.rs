@@ -25,7 +25,9 @@
 //! codegen emits the guard.
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::aggregates::array::{attach_alloc_align, attach_dereferenceable};
+use crate::hir_codegen::aggregates::array::{
+    attach_alloc_align, attach_dereferenceable, elem_align_bytes,
+};
 use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::mem::array_size::{array_total_bytes, widen_count_to_i64};
@@ -115,16 +117,16 @@ fn malloc_array_core_with<'ctx, 'hir>(
     zero_data: bool,
     supersedes: Option<PointerValue<'ctx>>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
     // The tier's allocator/deallocator pairing and its `[cap|len]` header
     // prefix both come from the single `resolve_tier` table (CONV-001/005).
     let ops = resolve_tier(strategy)?;
-    let total = array_total_bytes(cg, count, elem_ty, ops.header_size)?;
+    let total = array_total_bytes(cg, count, elem, ops.header_size)?;
     // `total` is the exact byte request. The header is laid out by
     // hand below; alignment tracks the real element type.
+    let align = elem_align_bytes(cg, elem);
     let base = match supersedes {
-        Some(old_user) => emit_buffer_realloc(cg, total, elem_ty, old_user)?,
-        None => emit_buffer_alloc(cg, strategy, &ops, total, elem_ty)?,
+        Some(old_user) => emit_buffer_realloc(cg, total, align, old_user)?,
+        None => emit_buffer_alloc(cg, strategy, &ops, total, align)?,
     };
     // An owning-element array (sema-stamped `zero_data`) must have its data
     // zeroed: `malloc` leaves it uninitialised and the header writes
@@ -154,7 +156,7 @@ fn malloc_array_core_with<'ctx, 'hir>(
 fn emit_buffer_realloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     total: IntValue<'ctx>,
-    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    align: u32,
     old_user: PointerValue<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     // The same walk-back the `Free` / `FreeArray` lowerings use — `realloc`
@@ -197,7 +199,7 @@ fn emit_buffer_realloc<'ctx, 'hir>(
         &[old_base.into(), total.into()],
         labels::LL_MALLOC_ARR,
     )?;
-    attach_alloc_align(cg, site, elem_ty);
+    attach_alloc_align(cg, site, align);
     Ok(expect_ptr(
         llvm_helpers::call_site_basic(site)
             .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
@@ -223,7 +225,7 @@ fn emit_buffer_alloc<'ctx, 'hir>(
     strategy: HirAllocStrategy,
     ops: &TierOps,
     total: IntValue<'ctx>,
-    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    align: u32,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     match strategy {
         HirAllocStrategy::HugeAlloc => {
@@ -238,7 +240,7 @@ fn emit_buffer_alloc<'ctx, 'hir>(
             // `dereferenceable_or_null(N)` byte count, so loads through the
             // buffer can be hoisted / vectorised. Parity with the const
             // malloc/calloc array paths.
-            attach_alloc_align(cg, site, elem_ty);
+            attach_alloc_align(cg, site, align);
             if let Some(bytes) = total.get_zero_extended_constant() {
                 attach_dereferenceable(cg, site, bytes);
             }
@@ -248,7 +250,7 @@ fn emit_buffer_alloc<'ctx, 'hir>(
                 "huge-alloc runtime fn returns the buffer pointer",
             )?)
         }
-        HirAllocStrategy::LibcMalloc => cg.emit_libc_malloc(total, elem_ty),
+        HirAllocStrategy::LibcMalloc => cg.emit_libc_malloc(total, align),
         // Calloc / shared tiers own a valid allocator but not for an
         // uninitialised `malloc<T>(n)`; the storage-only tiers were
         // already refused by `resolve_tier`. Both are sema drift here.
@@ -273,19 +275,16 @@ fn write_array_header<'ctx, 'hir>(
     count: inkwell::values::IntValue<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let header = cg.context.i64_type().const_int(ARRAY_HEADER_SIZE, false);
-    // SAFETY: `base` is the result of `build_array_malloc`, a valid
-    // non-null pointer to an allocation of `ARRAY_HEADER_SIZE + data`
-    // bytes, so offsetting by `ARRAY_HEADER_SIZE` lands one-past the
-    // header (the user element-0). inkwell's `build_gep` is `unsafe`
-    // only as an API boundary — LLVM GEP computes an address without
-    // dereferencing, so no memory is touched here.
+    // SAFETY: `base` points at an allocation of `ARRAY_HEADER_SIZE + data`
+    // bytes, so the byte-granular step by `ARRAY_HEADER_SIZE` lands one-past
+    // the header — the user element-0, inside the same allocation. That is
+    // the `inbounds` obligation `byte_gep` carries, and the header slots
+    // written just below step back through the same `byte_gep`, so the whole
+    // header arithmetic uses one coordinate system. The GEP computes an
+    // address without dereferencing, so no memory is touched here.
     let user = unsafe {
-        cg.ir().gep(
-            cg.context.i8_type(),
-            base,
-            &[header],
-            labels::LL_ARR_HDR_USER_GEP,
-        )?
+        cg.ir()
+            .byte_gep(base, header, labels::LL_ARR_HDR_USER_GEP)?
     };
     let cap_slot = header_slot(cg, user, ARRAY_CAP_OFFSET, labels::LL_ARR_HDR_CAP_GEP)?;
     cg.ir().store(cap_slot, count)?;

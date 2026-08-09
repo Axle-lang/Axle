@@ -2,13 +2,19 @@
 //!
 //! Entry: a whole [`HirProgram`] with [`HirProgram::nonneg_values`] filled
 //! (`range`, then `nonneg_params`). Exit: [`HirProgram::assume_suppressed`],
-//! the subset of those call-argument nodes whose fact is inert.
+//! the subset of those call-argument nodes whose fact is inert, and the same
+//! verdict on each argument's own stamped range
+//! ([`ProvenRange::ProvenButInert`]).
 //!
 //! # What the fact is
 //!
 //! `range` proves an interval for a call argument and codegen turns it into
 //! `assume(arg >= lo)` — plus `assume(arg <= hi)` for a finite `hi` — right
-//! before the call. After inlining, those dominate the callee's guards and
+//! before the call. Every entry in [`HirProgram::nonneg_values`] is a bound the
+//! single reader (`hir_analyses::nonneg_facts`) accepted at the deposit site in
+//! `range::carry`, never one it refused, so an argument named here carries a
+//! bound about values that can exist: this pass decides whether to *announce* a
+//! proof, and never has to decide whether the entry is one. After inlining, those dominate the callee's guards and
 //! fold them away. That is worth four instructions per call *when the callee
 //! has a guard to fold*. When it has none, the four instructions are the whole
 //! result. In `arraylist_intensive` the same stamp lands on
@@ -49,13 +55,67 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
     ArithOp, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue,
-    HirNodeId, HirProgram,
+    HirNodeId, HirProgram, PassId, ProvenRange, Reason,
 };
 
 /// Fill [`HirProgram::assume_suppressed`].
 pub(crate) fn run(program: &mut HirProgram) {
     let tested = tested_params(program);
-    program.assume_suppressed = inert_arguments(program, &tested);
+    let inert = inert_arguments(program, &tested);
+    // The same verdict on the argument's own stamped range: the bound stays,
+    // the announcement is withheld. Narrowing `Proven` to `ProvenButInert`
+    // keeps a reader able to tell "nothing was proved here" from "a bound was
+    // proved and deliberately not announced", which a second set cannot.
+    narrow_inert_arg_ranges(program, &inert);
+    program.assume_suppressed = inert;
+}
+
+/// Narrow every argument range named by `inert` from `Proven` to
+/// [`ProvenRange::ProvenButInert`] — the bound stays, the announcement is
+/// withheld.
+///
+/// Narrowing only, never restoring: `range` assigns each call's whole
+/// `arg_ranges` list on the run that fills the set this pass filters, so an
+/// argument dropped from `inert` gets its `Proven` back from there, and this
+/// pass never has to reconstruct a reason it did not write.
+fn narrow_inert_arg_ranges(program: &mut HirProgram, inert: &HashSet<HirNodeId>) {
+    if inert.is_empty() {
+        return;
+    }
+    let mut w = InertNarrower { inert };
+    for f in &mut program.functions {
+        axle_hir::visitor::walk_hir_block_mut(&mut w, &mut f.body);
+    }
+}
+
+struct InertNarrower<'a> {
+    inert: &'a HashSet<HirNodeId>,
+}
+
+impl axle_hir::visitor::HirVisitMut for InertNarrower<'_> {
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        if let HirExprKind::Call(call) = &mut expr.kind {
+            // The argument ids are read before the summary is borrowed mutably.
+            // An absent or empty `arg_ranges` means nothing was proved at this
+            // call, and there is nothing to withhold.
+            let ids: Vec<HirNodeId> = call.args.iter().map(|a| a.id).collect();
+            if let Some(site) = call.effect.site.as_mut() {
+                for (arg_id, slot) in ids.iter().zip(site.arg_ranges.iter_mut()) {
+                    if !self.inert.contains(arg_id) {
+                        continue;
+                    }
+                    if let ProvenRange::Proven(iv) = slot.value {
+                        slot.refine(
+                            ProvenRange::ProvenButInert(iv),
+                            PassId::AssumeUtility,
+                            Reason::ProvenBoundIsInert,
+                        );
+                    }
+                }
+            }
+        }
+        axle_hir::visitor::walk_hir_expr_mut(self, expr);
+    }
 }
 
 /// Per function, the parameter positions whose *value* the body can act on:
@@ -131,6 +191,12 @@ impl DirectWalker {
 }
 
 impl HirVisit for DirectWalker {
+    /// Enumerated (not `_`) because the wildcard ran against this pass's own
+    /// stated direction: an unclassified consuming position left the parameter
+    /// out of `tested`, and a parameter absent from `tested` gets its caller's
+    /// assume **deleted**. Withholding is the loss this module refuses to take
+    /// blind, so a new `HirExprKind` must be classified rather than default to
+    /// "cannot use a bound".
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
             // A comparison is the direct consumer of a range fact — it is
@@ -146,11 +212,89 @@ impl HirVisit for DirectWalker {
             HirExprKind::Compound(c) => self.note_lvalue(&c.target),
             HirExprKind::IncDec(d) => self.note_lvalue(&d.target),
             // A signed division carries a divisor guard (zero, `INT_MIN / -1`)
-            // that a proven range can discharge.
-            HirExprKind::ArithBinary(b) if matches!(b.op, ArithOp::Div | ArithOp::Mod) => {
-                self.note(&b.rhs);
+            // that a proven range can discharge; the other arithmetic ops wrap,
+            // so they carry no guard a bound could fold.
+            HirExprKind::ArithBinary(b) => {
+                if matches!(b.op, ArithOp::Div | ArithOp::Mod) {
+                    self.note(&b.rhs);
+                }
             }
-            _ => {}
+            // A range bound is the trip count of the loop built from it: a
+            // proven `n` bounds the induction variable, which is what folds the
+            // bodies' own guards.
+            HirExprKind::RangeBinary(r) => {
+                self.note(&r.lo);
+                self.note(&r.hi);
+            }
+            // A typed-array count carries the `RequireNonNegative` runtime
+            // check, which a proven non-negative range discharges outright.
+            HirExprKind::MallocArray(m) => self.note(&m.count),
+            HirExprKind::ArrayRepeat { count, .. } => self.note(count),
+            // Positions that store, forward, or compute over the value without
+            // a guard to fold against: literals and place reads, wrapping
+            // operators, aggregate construction, allocation, the control-flow
+            // containers (whose deciding condition is a `CmpBinary` reached by
+            // the walk below), concurrency and closure values. A parameter seen
+            // only here has nothing to gain from its caller's assume.
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::ArrayLen(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::SelfExpr
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::Call(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayConcat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Error => {}
         }
         walk_hir_expr(self, expr);
     }
@@ -366,6 +510,72 @@ mod tests {
         p.assume_suppressed.contains(&HirNodeId::new(ARG))
     }
 
+    /// Seed the call's argument range as `range` would, so the narrowing has
+    /// something to withhold.
+    fn seed_arg_range(p: &mut HirProgram) {
+        let HirStmtKind::Expression(e) = &mut p.functions[0].body.stmts[0].kind else {
+            unreachable!("the fixture body is one expression statement");
+        };
+        let HirExprKind::Call(c) = &mut e.kind else {
+            unreachable!("the fixture expression is a call");
+        };
+        c.effect.site_mut().arg_ranges = vec![axle_hir::Stamped::new(
+            ProvenRange::Proven(Interval::range(0, 7)),
+            PassId::Range,
+            Reason::ProvenNonNegativeCount,
+        )];
+    }
+
+    fn arg_range(p: &HirProgram) -> ProvenRange {
+        let HirStmtKind::Expression(e) = &p.functions[0].body.stmts[0].kind else {
+            unreachable!("the fixture body is one expression statement");
+        };
+        let HirExprKind::Call(c) = &e.kind else {
+            unreachable!("the fixture expression is a call");
+        };
+        c.effect.arg_range(0)
+    }
+
+    /// The node and the suppression set must say the same thing: an argument
+    /// named by the set carries the bound *and* withholds the announcement.
+    #[test]
+    fn test_assume_utility_node_range_agrees_with_the_suppressed_set() {
+        let mut p = program_calling(
+            HirCallTarget::Function(FunctionId::new(1)),
+            vec![callee(1, returns_param())],
+        );
+        seed_arg_range(&mut p);
+        assert!(suppressed(&mut p));
+        assert_eq!(
+            arg_range(&p),
+            ProvenRange::ProvenButInert(Interval::range(0, 7)),
+            "the bound survives; only the announcement is withheld"
+        );
+        assert_eq!(
+            arg_range(&p).interval(),
+            Some(Interval::range(0, 7)),
+            "an inert bound is still a proven bound"
+        );
+    }
+
+    /// An argument the callee can act on keeps its announcement — the
+    /// direction that loses no elision. A narrowing that swept every argument
+    /// would fail here and cost a real bounds fold with nothing reporting it.
+    #[test]
+    fn test_assume_utility_actionable_argument_keeps_its_announcement() {
+        let mut p = program_calling(
+            HirCallTarget::Function(FunctionId::new(1)),
+            vec![callee(1, compares_param())],
+        );
+        seed_arg_range(&mut p);
+        assert!(!suppressed(&mut p));
+        assert_eq!(
+            arg_range(&p),
+            ProvenRange::Proven(Interval::range(0, 7)),
+            "a callee that compares the parameter can fold the bound"
+        );
+    }
+
     #[test]
     fn test_assume_utility_stored_param_suppresses_the_argument() {
         let mut p = program_calling(
@@ -412,6 +622,49 @@ mod tests {
             !suppressed(&mut p),
             "a bodiless native callee proves nothing about its parameters"
         );
+    }
+
+    /// A parameter used as a range bound (`for (i of 0..n)`) sizes the loop the
+    /// induction variable is proven against — every guard in that body folds
+    /// against it, so the caller's assume pays. The wildcard classified this
+    /// position as inert and deleted the fact.
+    #[test]
+    fn test_assume_utility_range_bound_param_keeps_the_argument() {
+        let range = expr(
+            40,
+            HirExprKind::RangeBinary(axle_hir::HirRangeBinary {
+                inclusive: false,
+                lo: Box::new(expr(41, HirExprKind::IntLiteral(0))),
+                hi: Box::new(param_read(42, 0)),
+                signedness: Default::default(),
+            }),
+        );
+        let mut p = program_calling(
+            HirCallTarget::Function(FunctionId::new(1)),
+            vec![callee(
+                1,
+                vec![HirStmt::new(HirStmtKind::Expression(range), sp())],
+            )],
+        );
+        assert!(
+            !suppressed(&mut p),
+            "a range bound is a consuming position, so the bound must survive"
+        );
+    }
+
+    /// The mirror on the same shape: a parameter that only lands in an
+    /// aggregate is genuinely inert and its assume is dropped.
+    #[test]
+    fn test_assume_utility_tuple_stored_param_suppresses_the_argument() {
+        let tuple = expr(50, HirExprKind::TupleInit(vec![param_read(51, 0)]));
+        let mut p = program_calling(
+            HirCallTarget::Function(FunctionId::new(1)),
+            vec![callee(
+                1,
+                vec![HirStmt::new(HirStmtKind::Expression(tuple), sp())],
+            )],
+        );
+        assert!(suppressed(&mut p));
     }
 
     /// Testability composes: a wrapper that only forwards its parameter to a

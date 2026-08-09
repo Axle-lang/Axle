@@ -44,12 +44,9 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
     // responsible for `i < length(s)` — `__string_byte_at` is the
     // "unchecked" form distinct from the bounds-checked
     // `s.byteAt(i)` FFI shim (which returns -1 on OOB). Within
-    // those bounds, `gep i8 + load i8` is always in-bounds of the
-    // backing allocation, so `build_in_bounds_gep` is sound.
-    let elem_ptr = unsafe {
-        cg.ir()
-            .gep_in_bounds(i8_ty, s_ptr, &[i_val], labels::LL_NOOP)?
-    };
+    // those bounds, the byte-granular step `s_ptr + i` stays inside the
+    // backing allocation, so `byte_gep`'s `inbounds` obligation holds.
+    let elem_ptr = unsafe { cg.ir().byte_gep(s_ptr, i_val, labels::LL_NOOP)? };
     let byte = expect_int(
         cg.ir().load(i8_ty, elem_ptr, labels::LL_NOOP)?,
         "__string_byte_at loaded byte is an i8",

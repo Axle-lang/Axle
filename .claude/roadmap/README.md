@@ -1,109 +1,140 @@
-# Axle Compiler — Open Roadmap
+# Ledger — le travail ouvert, par thème
 
-Entry point for what's left to ship. If you are resuming after a
-break, read this file, then [`remaining.md`](remaining.md) for the
-open-work ledger and [`lsp-roadmap.md`](lsp-roadmap.md) for
-LSP-specific scope.
+Ce dossier **est** le ledger. Il n'y a plus de `roadmap/README.md` : ses 2 500 lignes
+étaient sept sujets dans un seul fichier, et personne ne lit un fichier de 2 500
+lignes pour savoir ce qui reste sur les exceptions.
 
-History (what got built, why, in which commit) lives in
-`git log`. Don't duplicate it here — keep this file forward-looking.
+## Les sept fichiers
 
----
-
-## Current state
-
-- **Sema + codegen rearchitecture** — DONE.
-- **LSP** — L.0-L.4 shipped. Phase 5 (salsa incremental) is the
-  only LSP scope left.
-- **Import migration** — `use path::X;` is the only supported
-  module-import shape.
-- **Cross-pass invariants** — 9 starter tests in
-  `crates/axle_sema/tests/invariants.rs` lock the pass-ordering
-  contract.
-- **Estimated quality note** — 80–84 / 100.
-
----
-
-## Top open items
-
-1. **LSP Phase 5 salsa** — 1-2 weeks. Debounced full re-analysis
-   is the current fallback.
-2. **stdlib `Range<T>`** — blocked on design (inclusive flag?
-   iterator trait?).
-3. **Async refactor** — TryCatch polling unblocks panic
-   propagation; remaining spawn / async-block items are
-   independent.
-4. **Real LLVM-EH** — re-open when inkwell exposes MSVC SEH
-   funclets.
-5. **Multi-day sema features** — branch-aware ownership,
-   spawn-borrow capture detection, double-await linear analysis.
-6. **Architectural rewrites** — `LowerCtx` split, `EmitState`
-   split.
-7. **Stdlib redesign** — Phases 3-9 (strings, IO, collections,
-   concurrent, math, optional/result, docs).
-
-See [`remaining.md`](remaining.md) for the full breakdown.
-
----
-
-## References
-
-| File | Role |
+| Fichier | Ce qu'on y met |
 |---|---|
-| `.claude/docs/overview/crate-layout.md` | Architecture map + layering (R-01…R-09) for sema + codegen |
-| `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` | Reference manual: LLVM inspection, profiling, debugging |
-| `.claude/audit/AXLE_SIMD.md` | SIMD surface (subsystem shipped; instance-form + lane extract/insert open) |
+| [`bugs.md`](bugs.md) | ce qui crashe, corrompt la mémoire ou miscompile |
+| [`features.md`](features.md) | capacités langage / stdlib nouvelles |
+| [`perf.md`](perf.md) | débit — sain par omission aujourd'hui |
+| [`refactor.md`](refactor.md) | dette iso-comportement, aucune surface observable |
+| [`tooling.md`](tooling.md) | compilateur-outillage, LSP, CLI, tests d'infra, benchmarks |
+| [`docs.md`](docs.md) | dette documentaire interne |
+| [`reference.md`](reference.md) | pas du travail : invariants, tripwires, conventions, checklists |
 
----
+À côté, deux catalogues qui ne sont pas des listes de tâches :
+[`optimisations.md`](optimisations.md) (le détail par levier de perf, avec le
+prérequis qui bloque chacun) et [`lsp-roadmap.md`](lsp-roadmap.md) (le périmètre LSP).
 
-## File layout
+## Comment lire un `§N.M`
 
-```
-.claude/roadmap/
-├── README.md               this file (overview + navigation)
-├── remaining.md            open-work ledger
-├── optimisations.md        optimisation backlog
-└── lsp-roadmap.md          LSP open-work ledger (P0 salsa … P3 polish)
-```
+Les numéros sont des **identifiants stables** : ils ne suivent pas l'ordre du
+document, ne se renumérotent pas, et **ne changent pas** quand une entrée déménage
+d'un fichier à l'autre. C'est ce qui permet à un commentaire de code ou à une fiche
+d'audit de citer `§6.3` sans se périmer au prochain rangement.
 
----
+La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à mettre
+à jour quand une entrée bouge.
 
-## How to resume
+| id | Sujet | Fichier |
+|---|---|---|
+| `§0` | ACTIVE WORKLIST — UAF / leak teardown blockers | [`bugs.md`](bugs.md) |
+| `§0.0` | Kernel L0 / `hir_shared` — résidus ouverts | [`bugs.md`](bugs.md) |
+| `§0.-4` | Le retour `string` d'une méthode stdlib possédé selon son orthographe | [`bugs.md`](bugs.md) |
+| `§0.0.5` | `println` d'un `string \| null` imprime le pointeur | [`bugs.md`](bugs.md) |
+| `§0.1` | Sprint-08 drop/refcount — end-to-end sample proof (deferred) | [`bugs.md`](bugs.md) |
+| `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
+| `§0.05` | Sprint-11 bug residuals — fix pass (état) | [`bugs.md`](bugs.md) |
+| `§0.06` | Sprint-11 perf review — latent soundness hazards (deferred) | [`bugs.md`](bugs.md) |
+| `§0.-2` | `put` / `add` jettent la clé possédée sans la libérer  — OUVE… | [`bugs.md`](bugs.md) |
+| `§1` | Context & ground rules | [`reference.md`](reference.md) |
+| `§2` | Open runtime bugs | [`bugs.md`](bugs.md) |
+| `§3` | Native → Axle migration (strategic) | [`features.md`](features.md) |
+| `§3.1` | Why it matters | [`features.md`](features.md) |
+| `§3.2` | What blocks pure-Axle collections (LANGUAGE features) | [`features.md`](features.md) |
+| `§3.3` | Migration state — what is pure Axle, what stays native | [`features.md`](features.md) |
+| `§3.4` | Mid-term enabler: `axle_runtime::syscall` layer | [`features.md`](features.md) |
+| `§3.5` | Long-term enabler: lambdas | [`features.md`](features.md) |
+| `§3.7` | Pure-Axle (regular/heap) stdlib classes | [`features.md`](features.md) |
+| `§4.1` | Handles cycle of life (P1) | [`bugs.md`](bugs.md) |
+| `§4.2` | Migration `handles::with(...)` → `with_or_*` | [`refactor.md`](refactor.md) |
+| `§5` | Sema work | [`features.md`](features.md) |
+| `§5.6` | Match exhaustiveness beyond `bool` | [`features.md`](features.md) |
+| `§5.7` | Loose-numeric `Return` / `CallArgument` (design discussion) | [`features.md`](features.md) |
+| `§5.8` | Scalar-optimisation transform follow-ups | [`perf.md`](perf.md) |
+| `§5.9` | Async — remaining ergonomic & cooperative work | [`features.md`](features.md) |
+| `§5.10` | Field reclaim still flow-insensitive | [`features.md`](features.md) |
+| `§5.11` | Trait / generics surface — residual edges | [`features.md`](features.md) |
+| `§5.12` | Overload resolution — no ambiguity detection | [`features.md`](features.md) |
+| `§6.0` | Métadonnées LLVM — les leviers bloqués côté moteur | [`perf.md`](perf.md) |
+| `§6.1` | LLVM-EH stricte (re-open when inkwell exposes funclets) | [`features.md`](features.md) |
+| `§6.1` | Tier arène — élargir la promotion du graphe possédé (Phase 3) | [`perf.md`](perf.md) |
+| `§6.2` | Sema → HIR enrichment (move decisions out of codegen) | [`perf.md`](perf.md) |
+| `§6.3` | LLVM metadata polish (sprint-01 LLVM_EMISSION_GAPS) | [`perf.md`](perf.md) |
+| `§6.4` | Codegen perf (open) | [`perf.md`](perf.md) |
+| `§6.5` | Codegen emission shape | [`perf.md`](perf.md) |
+| `§6.6` | Other open codegen items | [`refactor.md`](refactor.md) |
+| `§6.7` | Deferred-with-rationale (each has a doc-comment at source) | [`refactor.md`](refactor.md) |
+| `§6.1b` | Tier arène — dette résiduelle | [`perf.md`](perf.md) |
+| `§7` | LSP Phase 5 | [`tooling.md`](tooling.md) |
+| `§7.1` | Editor distributions | [`tooling.md`](tooling.md) |
+| `§8` | SIMD — follow-ups | [`features.md`](features.md) |
+| `§9` | CLI / tooling | [`tooling.md`](tooling.md) |
+| `§10` | Maintenance refactors | [`refactor.md`](refactor.md) |
+| `§10.1` | Oversize files (> 400 LoC) — split needed | [`refactor.md`](refactor.md) |
+| `§10.2` | Folder re-clustering proposed | [`refactor.md`](refactor.md) |
+| `§10.3` | Architectural rewrites (gros chantiers) | [`refactor.md`](refactor.md) |
+| `§10.4` | Visibility refactor | [`refactor.md`](refactor.md) |
+| `§10.5` | Pipeline build vs CLI duplication | [`refactor.md`](refactor.md) |
+| `§10.6` | DRY helpers (sprint-01 P3 items) | [`refactor.md`](refactor.md) |
+| `§10.7` | Naming + visibility opportunistic cleanups | [`refactor.md`](refactor.md) |
+| `§10.8` | Runtime — SSOT mémoire | [`refactor.md`](refactor.md) |
+| `§11.1` | Conventions consolidées (rappel) | [`reference.md`](reference.md) |
+| `§11.2` | Stdlib modules outstanding | [`features.md`](features.md) |
+| `§11.3` | Open API decisions | [`reference.md`](reference.md) |
+| `§11.4` | Known gaps (cosmetic / dependent) | [`reference.md`](reference.md) |
+| `§12` | Resumption checklist | [`reference.md`](reference.md) |
+| `§13` | Invariants to preserve | [`reference.md`](reference.md) |
+| `§14` | Tripwires | [`reference.md`](reference.md) |
+| `§15` | Audit-driven strategic chantiers | [`features.md`](features.md) |
+| `§15.1` | Exception capture `!` postfix + `Result<T, E>` / `Option<T>` | [`features.md`](features.md) |
+| `§15.2` | Incremental build / function-level cache | [`tooling.md`](tooling.md) |
+| `§15.3` | Fuzzing infrastructure (libFuzzer + sanitizers matrix) | [`tooling.md`](tooling.md) |
+| `§15.4` | Async follow-ups — reactor, scheduler, lifted gates | [`features.md`](features.md) |
+| `§15.5` | Syntax coherence sweep (85 propositions) | [`features.md`](features.md) |
+| `§15.6` | Stdlib Rust→Axle migration — detailed plan | [`features.md`](features.md) |
+| `§15.7` | LSP handler taxonomy (optional) | [`refactor.md`](refactor.md) |
+| `§15.8` | Sema↔codegen contract P0 violations | [`refactor.md`](refactor.md) |
+| `§15.9` | Perf opportunities catalogue (sprint-02 PERF_AUDIT) | [`perf.md`](perf.md) |
+| `§16` | Testing infrastructure | [`tooling.md`](tooling.md) |
+| `§16.1` | Concurrency / race fixtures | [`tooling.md`](tooling.md) |
+| `§16.2` | Property-based tests (proptest) | [`tooling.md`](tooling.md) |
+| `§16.3` | Snapshot tests (insta) for LSP / diag / IR | [`tooling.md`](tooling.md) |
+| `§16.4` | Fuzz harness integration | [`tooling.md`](tooling.md) |
+| `§16.5` | Watchdog fixture coverage | [`tooling.md`](tooling.md) |
+| `§16.6` | Residue of the responsibility campaign | [`tooling.md`](tooling.md) |
+| `§17` | Documentation debt | [`docs.md`](docs.md) |
+| `§18` | Multi-language benchmark infrastructure | [`tooling.md`](tooling.md) |
+| `§18.1` | Phase A — `axle-benchmarks` repository init | [`tooling.md`](tooling.md) |
+| `§18.2` | Phase B — Initial benchmark suite | [`tooling.md`](tooling.md) |
+| `§18.3` | Phase D / E — CI pipeline | [`tooling.md`](tooling.md) |
+| `§18.4` | Phase F — `/performance` dashboard | [`tooling.md`](tooling.md) |
+| `§18.5` | Phase G — Long-tail | [`tooling.md`](tooling.md) |
+| `§19` | Multi-crate / workspaces — follow-ups | [`features.md`](features.md) |
 
-1. `git log --oneline -40` — recent commits.
-2. `cargo test --workspace` — must return green. Baseline:
-   ≈1174 tests across 64 suites including 9 cross-pass
-   invariants (`crates/axle_sema/tests/invariants.rs`) and 1
-   visitor regression (`HirVisit::visit_expr_post`).
-3. `cargo build --workspace` — zero warnings.
-4. `cargo clippy --workspace -- -D warnings` — clean.
-5. End-to-end smoke test:
-   ```
-   cargo run -p axle_cli -- build \
-     tests/samples/compile_pass/control_flow/try_catch_basic.axle \
-     -o try_catch_basic.exe
-   ./try_catch_basic.exe   # prints "in try" then "after", exits 0
-   ```
-6. Pick from [`remaining.md`](remaining.md) — Top open items
-   above lists the priority order.
+## Comment ajouter une entrée
 
----
+Un id neuf, jamais réutilisé — même si l'ancien porteur est clos. Le fichier
+thématique reçoit la section, la table ci-dessus reçoit sa ligne.
 
-## Invariants to preserve across sessions
+Ce qui compte dans une entrée n'est pas la description du manque, c'est **ce qui le
+bloque** : le prérequis absent, le fait que sema ne stampe pas, la mesure qui dit de
+ne pas le construire. Une entrée qui dit seulement « X serait bien » se relit dans six
+mois sans qu'on sache pourquoi personne ne l'a fait.
 
-- **HIR is the only codegen path.** `axle_sema::analyze*` returns
-  `HirProgram` directly.
-- **Commit cadence.** One logical phase = one commit.
-- **`try_catch_basic.axle` + `try_catch_caught.axle` +
-  `try_catch_function_throw.axle`** must keep compiling +
-  running end-to-end.
-- **Stdlib metadata is load-bearing.** `prelude.toml` →
-  `stdlib_meta.bin` is authoritative.
-- **Builtin registry is centralised.** `axle_hir::builtins::BUILTIN_NAMES`.
-- **All HIR walkers ride `HirVisit`.** New variants must fail to
-  compile until consumers update.
-- **No production-code `TypeId::new(0)` sentinels.**
-- **`use path::X;` is the only module-import shape.**
-- **Errors sorted deterministically** by `(span.start, code)`.
-- **9 cross-pass invariants pass** —
-  `crates/axle_sema/tests/invariants.rs`.
+Et une entrée qu'on ferme s'en va. L'historique vit dans `git log` ; un ledger qui
+garde ce qui est fait concurrence celui qui garde ce qui reste, et le lecteur ne sait
+plus dans lequel il est.
+
+## Où vit le reste
+
+| Chemin | Rôle |
+|---|---|
+| [`../audit/README.md`](../audit/README.md) | les campagnes d'audit, par thème — l'argument derrière une ligne de ledger |
+| `../docs/` | les specs internes du compilateur (la conception, pas le reste-à-faire) |
+| `../../CLAUDE.md` | navigation, build, test, délégation |
+| `../rules/CONVENTIONS.md` | la constitution de code (CONV-001…036) |

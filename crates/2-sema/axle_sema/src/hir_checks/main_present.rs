@@ -19,7 +19,7 @@ fn is_main_entry(f: &axle_hir::HirFunction) -> bool {
     if !matches!(f.kind, HirFunctionKind::Free) {
         return false;
     }
-    if f.is_native || f.name != "main" || !f.params.is_empty() {
+    if f.is_native || !f.is_program_entry() || !f.params.is_empty() {
         return false;
     }
     matches!(f.return_type, HirType::I32 | HirType::Unit)

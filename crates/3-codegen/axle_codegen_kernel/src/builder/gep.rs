@@ -26,7 +26,7 @@ use axle_common::limits::{SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_
 use inkwell::types::{ArrayType, BasicType, BasicTypeEnum};
 use inkwell::values::{IntValue, PointerValue};
 
-use super::{FnBuilder, IrResult};
+use super::{FnBuilder, IrResult, TERMINATED_GEP};
 
 /// How an indexable buffer lays its elements out, and — inseparably — the
 /// LLVM type the element GEP addresses through.
@@ -93,7 +93,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         indices: &[IntValue<'ctx>],
         name: &str,
     ) -> IrResult<PointerValue<'ctx>> {
-        self.require_open_block("gep on an already-terminated block")?;
+        self.require_open_block(TERMINATED_GEP)?;
         // SAFETY: the in-bounds obligation is the caller's, propagated by this
         // fn being `unsafe`. Nothing is dereferenced here — a GEP is an address
         // computation, so the emission itself cannot fault.
@@ -124,7 +124,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         indices: &[IntValue<'ctx>],
         name: &str,
     ) -> IrResult<PointerValue<'ctx>> {
-        self.require_open_block("gep on an already-terminated block")?;
+        self.require_open_block(TERMINATED_GEP)?;
         // SAFETY: as `gep_in_bounds` — the obligation is the caller's and the
         // emitted instruction only computes an address.
         Ok(unsafe { self.builder.build_gep(pointee_ty, ptr, indices, name) }?)
@@ -411,7 +411,8 @@ mod tests {
             let s = ctx.struct_type(&[i32_ty.into(), i32_ty.into()], false);
             let r = fb.struct_gep(s, base, 9, "oob");
             assert!(
-                matches!(r, Err(IrError::Shape(m)) if m.contains("field index out of range")),
+                matches!(r, Err(IrError::Shape { invariant: m, .. })
+                    if m.contains("field index out of range")),
                 "out-of-range struct index must be a Shape error, got {r:?}"
             );
         });
@@ -424,7 +425,8 @@ mod tests {
         with_fn_builder!(ctx, module, builder, fb, base, {
             let r = fb.struct_gep(ctx.i32_type(), base, 0, "bad");
             assert!(
-                matches!(r, Err(IrError::Shape(m)) if m.contains("pointee is not a struct")),
+                matches!(r, Err(IrError::Shape { invariant: m, .. })
+                    if m.contains("pointee is not a struct")),
                 "non-struct pointee must be a Shape error, got {r:?}"
             );
         });
@@ -444,7 +446,7 @@ mod tests {
             // guard before emitting anything.
             let r = unsafe { fb.byte_gep(base, o, "x") };
             assert!(
-                matches!(r, Err(IrError::Shape(_))),
+                matches!(r, Err(IrError::Shape { .. })),
                 "a GEP on a terminated block must be a Shape error, got {r:?}"
             );
         });

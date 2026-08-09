@@ -5,7 +5,9 @@
 > compile/s'exécute d'une certaine façon, et comment investiguer quand
 > quelque chose cloche.
 >
-> **Prérequis système** : `llvm` (14+), `clang`, `opt`, `llc`, `lli` dans
+> **Prérequis système** : `llvm` **21** (la version que `inkwell` exige — cf.
+> `LLVM_SYS_211_PREFIX` dans `CLAUDE.md` ; un `opt`/`llc` d'une autre version lit le
+> bitcode mais pas toujours les attributs récents), `clang`, `opt`, `llc`, `lli` dans
 > `$PATH`. Sur macOS : `brew install llvm`. Sur Linux :
 > `apt install llvm clang llvm-dev`. Sur Windows : WSL2 recommandé pour
 > l'outillage d'analyse.

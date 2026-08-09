@@ -69,8 +69,9 @@
 //! freshness is the FFI author's contract, not a fact this pass should
 //! assert (and `returns_fresh` leaves a bodyless native decl `false`).
 
-use axle_codegen_kernel::{apply_return_attr, AttrKind};
-use axle_hir::HirType;
+use crate::hir_codegen::ProgramCodegen;
+use axle_codegen_kernel::{apply_return_attr, apply_return_dereferenceable, AttrKind};
+use axle_hir::{HirFunction, HirType};
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
 
@@ -102,6 +103,198 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
     // half rests on Axle's move-only `own` + E0513 + E0707 (see module doc).
     if returns_fresh_alloc {
         apply_return_attr(context, llvm_fn, AttrKind::Noalias);
+    }
+}
+
+/// Stamp `dereferenceable(size_of(pointee))` on the return slot when the
+/// function hands back a non-null pointer to a sized, live user class.
+///
+/// The result-slot half of the projection
+/// [`super::param_attrs::dereferenceable`] makes on the parameter slots,
+/// resting on the same two facts and the same filter: the pointee is a
+/// resolvable user class of statically-known size, and the wrapper
+/// guarantees its payload is live for the caller (`own` / `shared` /
+/// `borrow` / `arenaref`). `weak<T>` is excluded there and excluded here
+/// — its payload may already have been freed, so its bytes are not
+/// guaranteed readable. The byte count is read off the kernel's
+/// `AbiLayout`, never estimated.
+///
+/// The gain is at the *caller*: a factory's result becomes a pointer
+/// LLVM may speculate loads through, so a field read after a `new` can
+/// be hoisted out of a loop or a branch instead of staying pinned
+/// behind it.
+///
+/// # Which way "conservative" runs
+///
+/// Omitting the attribute costs that hoisting. Over-stating `N` is
+/// undefined behaviour on the first speculative load past the end of the
+/// object, so nothing but the layout oracle may supply it, and a pointee
+/// this codegen cannot resolve to a struct stamps nothing.
+///
+/// Gated on `!may_throw` for the reason the module documents for
+/// `noundef`: a throwing function terminates its unwind edge with
+/// `ret undef`, and a readability promise about a value the body itself
+/// leaves undefined is a contract the function breaks on its own.
+pub(in crate::hir_codegen) fn apply_dereferenceable<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    llvm_fn: FunctionValue<'ctx>,
+    effective_return: &HirType,
+    f: &HirFunction,
+) {
+    if f.may_throw || !effective_return.is_nonnull_pointer() {
+        return;
+    }
+    let class_id = match effective_return {
+        HirType::HeapOwned(_)
+        | HirType::HeapShared(_)
+        | HirType::Borrow(_)
+        | HirType::ArenaRef(_, _) => effective_return.peel_class_id(),
+        _ => None,
+    };
+    let Some(class_id) = class_id else {
+        return;
+    };
+    let Ok(st) = cg.resolve_struct_type(class_id) else {
+        return;
+    };
+    let n = cg.abi_layout().abi_size(&st);
+    if n > 0 {
+        apply_return_dereferenceable(cg.context, llvm_fn, n);
+    }
+}
+
+#[cfg(test)]
+mod dereferenceable_tests {
+    use super::*;
+    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir::{HirProgram, TypeId};
+    use inkwell::context::Context;
+    use inkwell::AddressSpace;
+
+    /// The class whose layout the assertions below read: two `i64`
+    /// fields, so `abi_size` is a value a substring search can pin (16)
+    /// rather than whatever the target happens to make of an empty
+    /// struct.
+    const CLASS_ID: TypeId = TypeId::new(3);
+    const CLASS_SIZE_BYTES: u64 = 16;
+
+    /// A `ProgramCodegen` with `CLASS_ID` registered as a `{ i64, i64 }`
+    /// user class and a `ptr()` function declared, ready for a
+    /// return-position stamp.
+    fn cg_with_class<'ctx, 'hir>(
+        context: &'ctx Context,
+        hir: &'hir HirProgram,
+    ) -> (ProgramCodegen<'ctx, 'hir>, FunctionValue<'ctx>) {
+        let mut cg = ProgramCodegen::new_with_opts(
+            context,
+            "ret_deref_test",
+            StdlibMetadata::empty(),
+            hir,
+            CodegenOptions::default(),
+        )
+        .expect("ProgramCodegen::new_with_opts must succeed");
+        let i64_ty = context.i64_type();
+        let st = context.opaque_struct_type("T.Klass");
+        st.set_body(&[i64_ty.into(), i64_ty.into()], false);
+        cg.mcg.type_mapper.register_user_type(CLASS_ID.0, st);
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let f = cg
+            .mcg
+            .module
+            .add_function("make", ptr_ty.fn_type(&[], false), None);
+        (cg, f)
+    }
+
+    /// A bare `HirFunction` whose only interesting bit is whether it can
+    /// throw. The analysis-populated fields keep their defaults and are
+    /// assigned rather than written into the literal (CONV-026).
+    fn fn_with(may_throw: bool) -> HirFunction {
+        let mut f = HirFunction {
+            name: "make".into(),
+            ..Default::default()
+        };
+        f.may_throw = may_throw;
+        f
+    }
+
+    /// A factory returning `own<Klass>` promises the caller the whole
+    /// object is readable — the attribute must carry the class's real
+    /// ABI size, not merely be present.
+    #[test]
+    fn test_apply_dereferenceable_owned_class_return_carries_the_class_size() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let (cg, f) = cg_with_class(&context, &hir);
+        let ret = HirType::HeapOwned(Box::new(HirType::User(CLASS_ID)));
+        apply_dereferenceable(&cg, f, &ret, &fn_with(false));
+        let ir = cg.mcg.module.print_to_string().to_string();
+        assert!(
+            ir.contains(&format!("dereferenceable({CLASS_SIZE_BYTES})")),
+            "the return slot must promise exactly the class's ABI size; got:\n{ir}"
+        );
+        cg.mcg.module.verify().expect("module must verify");
+    }
+
+    /// A `weak<T>` payload may already have been freed, so its bytes are
+    /// not guaranteed readable. A `dereferenceable` here would be UB on
+    /// the caller's first speculative load.
+    #[test]
+    fn test_apply_dereferenceable_weak_return_stamps_nothing() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let (cg, f) = cg_with_class(&context, &hir);
+        let ret = HirType::HeapWeak(Box::new(HirType::User(CLASS_ID)));
+        apply_dereferenceable(&cg, f, &ret, &fn_with(false));
+        let ir = cg.mcg.module.print_to_string().to_string();
+        assert!(
+            !ir.contains("dereferenceable"),
+            "a weak return must promise no readable bytes; got:\n{ir}"
+        );
+    }
+
+    /// A throwing function terminates its unwind edge with `ret undef`;
+    /// promising readable bytes at an undefined pointer is a contract its
+    /// own body breaks.
+    #[test]
+    fn test_apply_dereferenceable_may_throw_return_stamps_nothing() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let (cg, f) = cg_with_class(&context, &hir);
+        let ret = HirType::HeapOwned(Box::new(HirType::User(CLASS_ID)));
+        apply_dereferenceable(&cg, f, &ret, &fn_with(true));
+        let ir = cg.mcg.module.print_to_string().to_string();
+        assert!(
+            !ir.contains("dereferenceable"),
+            "a may_throw return must stamp nothing; got:\n{ir}"
+        );
+    }
+
+    /// A pointee this codegen cannot resolve to a struct layout supplies
+    /// no size, so nothing is stamped rather than a guessed one.
+    #[test]
+    fn test_apply_dereferenceable_unresolved_pointee_stamps_nothing() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let (cg, f) = cg_with_class(&context, &hir);
+        let ret = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(99))));
+        apply_dereferenceable(&cg, f, &ret, &fn_with(false));
+        let ir = cg.mcg.module.print_to_string().to_string();
+        assert!(
+            !ir.contains("dereferenceable"),
+            "an unresolved pointee must stamp nothing; got:\n{ir}"
+        );
+    }
+
+    /// A non-pointer return has no pointee at all.
+    #[test]
+    fn test_apply_dereferenceable_scalar_return_stamps_nothing() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let (cg, f) = cg_with_class(&context, &hir);
+        apply_dereferenceable(&cg, f, &HirType::I64, &fn_with(false));
+        let ir = cg.mcg.module.print_to_string().to_string();
+        assert!(!ir.contains("dereferenceable"), "got:\n{ir}");
     }
 }
 

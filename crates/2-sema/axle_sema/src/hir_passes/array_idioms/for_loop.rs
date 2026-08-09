@@ -342,6 +342,7 @@ mod tests {
                 target: HirLValue::Local(LocalId::new(1)),
                 value: Box::new(e(
                     HirExprKind::ArithBinary(HirArithBinary {
+                        div: Default::default(),
                         op: ArithOp::Add,
                         lhs: Box::new(local(1, HirType::I64)),
                         rhs: Box::new(int_lit(2)),
@@ -367,6 +368,7 @@ mod tests {
     fn test_c_style_induction_dependent_bound_is_not_rewritten() {
         let hi = e(
             HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(local(1, HirType::I64)),
                 rhs: Box::new(int_lit(5)),
@@ -457,6 +459,7 @@ mod tests {
                 target: HirLValue::Local(LocalId::new(2)),
                 value: Box::new(e(
                     HirExprKind::ArithBinary(HirArithBinary {
+                        div: Default::default(),
                         op: ArithOp::Add,
                         lhs: Box::new(local(2, HirType::I32)),
                         rhs: Box::new(int_lit(1)),

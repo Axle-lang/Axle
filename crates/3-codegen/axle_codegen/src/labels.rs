@@ -183,13 +183,13 @@ pub const LL_LV_ARR_TMP: &str = "lv.arr.tmp";
 pub const LL_ARR_TMP: &str = "arr.tmp";
 pub const LL_FIELD_LOAD: &str = "f.load";
 pub const LL_IDX_LOAD: &str = "idx.load";
-/// `icmp sge %arg, lo` feeding `@llvm.assume` on a call argument sema proved
-/// non-negative (`nonneg_values`), so an inlined accessor's `index < 0` guard
-/// folds away.
+/// `icmp sge %arg, lo` feeding `@llvm.assume` on a call argument whose
+/// stamped `ProvenRange` bounds it below by a non-negative `lo`, so an inlined
+/// accessor's `index < 0` guard folds away.
 pub const LL_IDX_NONNEG: &str = "idx.nonneg";
-/// `icmp sle %arg, hi` feeding a second `@llvm.assume` when `nonneg_values`
-/// also proved a finite upper bound on the argument, so an inlined
-/// accessor's upper-bounds guard folds away too.
+/// `icmp sle %arg, hi` feeding a second `@llvm.assume` when the same
+/// `ProvenRange` also carries a finite upper bound, so an inlined accessor's
+/// upper-bounds guard folds away too.
 pub const LL_IDX_UPPER_BOUND: &str = "idx.upper_bound";
 pub const LL_SELF_LOAD: &str = "self.load";
 

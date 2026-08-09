@@ -77,7 +77,7 @@ Raised in `error::msg::oop` / `error::msg::access` / `error::msg::flow` when a c
 |---|---|
 | E0027 | A static (class / utility) member is reached with `.` instead of `::` (`Foo.staticMethod()`) — `.` is the instance-member operator, statics use the `::` path. Hint rewrites it to `receiver::method(...)`. |
 | E0519 | A call to a private (`__`-prefixed) method from **outside** its defining class (a different class, or a free function). A `__` method is an internal helper that may break the class's invariants (`map.__rehashInto(0)` sets `cap = 0`), so it is same-class-only. This makes every call site of a `__` method enumerable, the soundness precondition the [relational bounds engine](../sema/analyses/relational.md)'s interprocedural `cap >= 1` discharge relies on. Raised in `hir_builder/expr/dispatch/calls/method.rs` `check_private_method_access`. |
-| E0740 | A constructor may leave a non-nullable heap field unassigned on a path that completes construction — the field is zero-initialised to null and its teardown dereferences that null. Checked by `hir_checks/ctor_field_init.rs`; hint: assign the field on every branch, or declare it `T | null`. |
+| E0740 | A constructor may leave a non-nullable heap field unassigned on a path that completes construction — the field is zero-initialised to null and its teardown dereferences that null. Checked by `hir_checks/ctor_field_init.rs`, which asks `hir_checks::zero_init_owner` the question that actually matters: does leaving *this* field at zero hand the rest of the compiler a live pointer that is not there? An `i32` starting at 0 is harmless and a `Nullable<T>` starting null is what the language says; the diagnostic fires only where the zero word is read back as a pointer — the synthesised destructor frees it, an access dereferences it. Hint: assign the field on every branch, or declare it `T | null`. |
 | E0741 | `ClassName { field: … }` brace-initialisation applied to a `class` / `exception` — a class carries a runtime type tag and (for a subclass) an inherited layout that brace-init cannot populate. Hint: build it with `new ClassName(...)`; brace-init is only for plain `struct` value types. |
 
 ## Inheritance graph (E0001 subclasses-Exception, E0032 cycle, E0033 multiple bases)
@@ -331,7 +331,7 @@ Monomorphisation-time rejections at the instantiation / call site. E0601 is mint
 - A trait-method **override / inherited signature mismatch** is **E0029** — conformance re-checks the full base chain, so an override whose signature drifts from the contract is caught.
 - A checked exception that escapes a **trait-typed call** is **E0005** — the call site enforces the trait method's declared `!` set exactly like a direct call.
 
-E0607 is earmarked for a future non-dyn-compatible `dyn Trait` diagnostic (the `dyn` fat-pointer itself is resolved-by-design — see `roadmap/remaining.md`). A value typed as a trait with **zero implementing classes** — whose empty `trait_vtables` could ICE at codegen — is caught upstream by **E0605**.
+E0607 is earmarked for a future non-dyn-compatible `dyn Trait` diagnostic (the `dyn` fat-pointer itself is resolved-by-design — see `roadmap/README.md`). A value typed as a trait with **zero implementing classes** — whose empty `trait_vtables` could ICE at codegen — is caught upstream by **E0605**.
 
 ## Internal invariants (E0001)
 

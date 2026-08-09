@@ -28,7 +28,7 @@
 //! (`expr::rtti::type_check`, trait dispatch) never drift on the
 //! layout. Structs / enums / coroutine frames carry no tag at all.
 
-use super::ProgramCodegen;
+use super::{read, ProgramCodegen};
 use crate::error::CodegenError;
 use crate::labels;
 use axle_hir::{HirTypeDef, TypeId};
@@ -48,8 +48,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// (`tagless_classes`) drops the header entirely — all return `false`.
     pub(in crate::hir_codegen) fn class_has_rtti_header(&self, ty: TypeId) -> bool {
         self.class_def(ty).is_some()
-            && !self.hir.class_is_throwable(ty)
-            && !self.hir.tagless_classes.contains(&ty)
+            && !read::class::is_throwable(self, ty)
+            && read::class::keeps_rtti_header(self, ty)
     }
 
     /// `true` iff `ty`'s layout reserves a `__type_id` slot at all —
@@ -60,7 +60,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// a slot the layout omitted.
     pub(in crate::hir_codegen) fn class_carries_tag(&self, ty: TypeId) -> bool {
         self.class_has_rtti_header(ty)
-            || (self.class_def(ty).is_some() && self.hir.class_is_throwable(ty))
+            || (self.class_def(ty).is_some() && read::class::is_throwable(self, ty))
     }
 
     /// Number of user fields on `ty`, or 0 if it is not a class. Used to

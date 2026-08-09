@@ -503,6 +503,7 @@ mod tests {
             Span::dummy(),
             HirType::User(tid(3)),
             HirExprKind::ArithBinary(crate::HirArithBinary {
+                div: Default::default(),
                 op: crate::ArithOp::Add,
                 lhs: user3(HirExprKind::SelfExpr),
                 rhs: user3(HirExprKind::SelfExpr),
@@ -1062,9 +1063,11 @@ mod tests {
             Span::dummy(),
             HirType::User(tid(3)),
             HirExprKind::HeapAlloc(crate::HirAllocation {
+                ctor: Default::default(),
                 ty: tid(3),
                 args: Vec::new(),
                 strategy: crate::HirAllocStrategy::default(),
+                unwind: Default::default(),
             }),
         );
         let mut ids = NodeIdAllocator::new(0);
@@ -1087,6 +1090,7 @@ mod tests {
                 args: Vec::new(),
                 arena: crate::ids::ArenaId::new(0),
                 strategy: crate::HirAllocStrategy::ArenaBump,
+                unwind: Default::default(),
             }),
         );
         let mut ids = NodeIdAllocator::new(0);

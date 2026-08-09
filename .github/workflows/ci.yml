@@ -101,3 +101,11 @@ jobs:
             bash "$s" || failed=1
           done
           exit "$failed"
+      # The step above proves the tree satisfies every gate. It cannot
+      # distinguish a gate that found nothing from a gate that looks for
+      # nothing — check_no_burst_builder.sh was green for months over 68 real
+      # violations because rustfmt split the chain its pattern assumed was on
+      # one line. This step is what tells the two apart: each covered gate is
+      # run against a fixture it must reject and one it must accept.
+      - name: tools/watchdogs/test_watchdogs.sh (the gates guard something)
+        run: bash tools/watchdogs/test_watchdogs.sh

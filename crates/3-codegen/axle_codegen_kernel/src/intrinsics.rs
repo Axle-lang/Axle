@@ -26,6 +26,16 @@ use inkwell::values::{FunctionValue, GlobalValue};
 
 use crate::builder::{IrError, IrResult};
 
+/// Two sites spelled the same intrinsic with different signatures. The
+/// refusal's `detail` names the symbol and both signatures.
+const FN_SIGNATURE_DRIFT: &str =
+    "get_or_declare_fn: intrinsic already declared with a different signature (drift)";
+
+/// Two sites spelled the same internal global with different value types.
+/// The refusal's `detail` names the symbol and both types.
+const GLOBAL_TYPE_DRIFT: &str =
+    "get_or_create_internal_global: global already created with a different type (drift)";
+
 /// Get-or-declare the function named `name` on `module` with signature
 /// `ty`, keyed by its canonical LLVM symbol name.
 ///
@@ -43,11 +53,12 @@ use crate::builder::{IrError, IrResult};
 /// cause; caught here, the caller maps the [`IrError`] to a typed
 /// `CodegenError` at the drifting site.
 ///
-/// The error carries a `&'static str` invariant, not the dynamic symbol
-/// name — [`IrError::Shape`] is the kernel's fixed structural-violation
-/// channel (the same one [`FnBuilder`](crate::FnBuilder) uses), and naming
-/// the offending symbol in the user-facing message is the back-end's job
-/// (CONV-008), not the kernel's.
+/// The invariant stays a `&'static str` — the stable, greppable wording the
+/// back-end phrases its diagnostic around (CONV-008). The symbol name and
+/// the two disagreeing signatures ride along as the error's `detail`: this
+/// is the one place they are known, and "some intrinsic drifted" is a bisect
+/// where "`llvm.assume`: declared `void (i1)`, requested `void (i32)`" is a
+/// one-line fix. Rendering stays the back-end's.
 ///
 /// # Errors
 /// [`IrError::Shape`] when `name` is already declared with a signature
@@ -58,9 +69,11 @@ pub fn get_or_declare_fn<'ctx>(
     ty: FunctionType<'ctx>,
 ) -> IrResult<FunctionValue<'ctx>> {
     if let Some(existing) = module.get_function(name) {
-        if existing.get_type() != ty {
-            return Err(IrError::Shape(
-                "get_or_declare_fn: intrinsic already declared with a different signature (drift)",
+        let existing_ty = existing.get_type();
+        if existing_ty != ty {
+            return Err(IrError::shape_detail(
+                FN_SIGNATURE_DRIFT,
+                format!("{name}: declared {existing_ty}, requested {ty}"),
             ));
         }
         return Ok(existing);
@@ -78,7 +91,7 @@ pub fn get_or_declare_fn<'ctx>(
 /// initializer — inkwell leaves a global without one as an external
 /// declaration, so the internal-linkage contract is completed only once the
 /// caller sets it (the same division of labour as
-/// [`define_tls_global`](crate::define_tls_global)).
+/// [`get_or_define_tls_global`](crate::get_or_define_tls_global)).
 ///
 /// A later call naming an already-created symbol with a **different** value
 /// type is a drift — two sites disagree on the global's shape, and a
@@ -96,9 +109,11 @@ pub fn get_or_create_internal_global<'ctx>(
     ty: BasicTypeEnum<'ctx>,
 ) -> IrResult<GlobalValue<'ctx>> {
     if let Some(g) = module.get_global(name) {
-        if g.get_value_type() != ty.as_any_type_enum() {
-            return Err(IrError::Shape(
-                "get_or_create_internal_global: global already created with a different type (drift)",
+        let existing_ty = g.get_value_type();
+        if existing_ty != ty.as_any_type_enum() {
+            return Err(IrError::shape_detail(
+                GLOBAL_TYPE_DRIFT,
+                format!("{name}: created {existing_ty}, requested {ty}"),
             ));
         }
         return Ok(g);
@@ -142,8 +157,13 @@ mod tests {
     /// Re-declaring an existing symbol with a **different** signature is a
     /// drift — it must surface as [`IrError::Shape`], not a silently-wrong
     /// declaration that only `module.verify()` would later reject.
+    ///
+    /// The refusal must also **name the symbol and both signatures**: a
+    /// module declares dozens of intrinsics, and an error that says only
+    /// "an intrinsic drifted" is a bisect. The `detail` is the only place
+    /// that datum still exists — the back-end cannot re-derive it.
     #[test]
-    fn test_get_or_declare_fn_conflicting_signature_is_drift_error() {
+    fn test_get_or_declare_fn_conflicting_signature_names_the_symbol() {
         let ctx = Context::create();
         let module = ctx.create_module("intrinsics_drift");
         let i1 = ctx.bool_type();
@@ -156,9 +176,18 @@ mod tests {
         let void_i32 = ctx.void_type().fn_type(&[i32t.into()], false);
         let err = get_or_declare_fn(&module, "llvm.assume", void_i32)
             .expect_err("a conflicting signature must not be accepted");
+        let IrError::Shape { invariant, detail } = err else {
+            panic!("signature drift must surface as IrError::Shape");
+        };
+        assert_eq!(invariant, FN_SIGNATURE_DRIFT);
+        let detail = detail.expect("the drifting symbol must ride along with the refusal");
         assert!(
-            matches!(err, IrError::Shape(_)),
-            "signature drift must surface as IrError::Shape; got {err:?}"
+            detail.contains("llvm.assume"),
+            "the detail must name the drifting symbol; got {detail:?}"
+        );
+        assert!(
+            detail.contains("i1") && detail.contains("i32"),
+            "the detail must carry both disagreeing signatures; got {detail:?}"
         );
     }
 
@@ -193,10 +222,11 @@ mod tests {
     }
 
     /// Re-creating an existing global with a **different** value type is a
-    /// drift — it must surface as [`IrError::Shape`], not a wrong-typed
-    /// [`GlobalValue`] a later GEP / load would address at the wrong type.
+    /// drift — it must surface as [`IrError::Shape`] naming the global and
+    /// both types, not a wrong-typed [`GlobalValue`] a later GEP / load
+    /// would address at the wrong type.
     #[test]
-    fn test_get_or_create_internal_global_conflicting_type_is_drift_error() {
+    fn test_get_or_create_internal_global_conflicting_type_names_the_global() {
         let ctx = Context::create();
         let module = ctx.create_module("intrinsics_global_drift");
         let i64t = ctx.i64_type();
@@ -207,9 +237,14 @@ mod tests {
 
         let err = get_or_create_internal_global(&module, "axle_seed", i32t.into())
             .expect_err("a conflicting value type must not be accepted");
+        let IrError::Shape { invariant, detail } = err else {
+            panic!("type drift must surface as IrError::Shape");
+        };
+        assert_eq!(invariant, GLOBAL_TYPE_DRIFT);
+        let detail = detail.expect("the drifting global must ride along with the refusal");
         assert!(
-            matches!(err, IrError::Shape(_)),
-            "type drift must surface as IrError::Shape; got {err:?}"
+            detail.contains("axle_seed") && detail.contains("i64") && detail.contains("i32"),
+            "the detail must name the global and both types; got {detail:?}"
         );
     }
 }

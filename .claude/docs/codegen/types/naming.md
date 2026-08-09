@@ -35,10 +35,14 @@ verbatim by `hir_codegen::functions` to locate `current_self`),
 `TASK_TYPE_NAME` / `FUTURE_TYPE_NAME` / `SHARED_TYPE_NAME` /
 `WEAK_TYPE_NAME` (the built-in generic wrappers).
 
-**Exception-hierarchy / checked-exception constants** (drive the sema
-exception checks, not codegen mangling): `EXCEPTION_CLASS_ROOTS`
-(`["Object", "Throwable", "Exception", "Error"]`), `CLOSEABLE_TRAIT_NAME`
+**Checked-exception / cross-crate-resolution constants** (drive the sema
+exception checks, not codegen mangling): `CLOSEABLE_TRAIT_NAME`
 (`"Closeable"`), `CHECKED_EXCEPTION_NAMES`, and `STDLIB_EXCEPTION_NAMES`.
+Neither list decides throwability — that is the stamped
+`HirTypeDef::Exception` variant, carried across the crate boundary by
+`HirClassExport::is_exception`. `STDLIB_EXCEPTION_NAMES` is only the closed
+set of names the stdlib self-build may fail to resolve across the
+stdlib / runtime boundary.
 
 Async-frame naming (the `async fn` → coroutine-frame lowering) lives
 here too: `async_frame_name(fn_name)` (`"__AsyncFrame$<fn>"`),
@@ -57,7 +61,7 @@ With `axle_hir::naming::ctor_of`, the change is local to one function. `grep` va
 
 ## Convention enforcement
 
-Hand-typed mangling patterns (a literal `"::__ctor"`, an inline `format!("{}::…", class)`) are caught in review: `@reviewer` flags any call site that builds a mangled name itself instead of going through an `axle_hir::naming::*` factory. A roadmap item in `.claude/roadmap/remaining.md` tracks promoting this to a mechanical grep-gate.
+Hand-typed mangling patterns (a literal `"::__ctor"`, an inline `format!("{}::…", class)`) are caught in review: `@reviewer` flags any call site that builds a mangled name itself instead of going through an `axle_hir::naming::*` factory. A roadmap item in `.claude/roadmap/README.md` tracks promoting this to a mechanical grep-gate.
 
 ## See also
 

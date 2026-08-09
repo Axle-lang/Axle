@@ -1,0 +1,82 @@
+// EXPECTED_EXIT: 0
+// E0740 asks whether a non-nullable heap field is assigned on every path
+// that completes the constructor. A `self.f = …` is not only a statement:
+// it also appears nested inside a call argument, inside a larger
+// expression, and ahead of an explicit `return`. A checker that inspects
+// only the top level of each expression sees none of those and rejects a
+// correct constructor.
+//
+// Each constructor below assigns its field unconditionally, from a nested
+// position. Without the descent this file does not compile at all — three
+// false E0740s — which is the regression it locks.
+class Node {
+    v : i32;
+
+    constructor(x : i32) {
+        self.v = x;
+    }
+}
+
+fn depth(p : Shared<Node>) : i32 {
+    return p.v;
+}
+
+// The store is a call argument.
+class ArgPosition {
+    a : Shared<Node>;
+
+    constructor() {
+        depth(self.a = new shared Node(1));
+    }
+
+    fn value(self) : i32 {
+        return self.a.v;
+    }
+}
+
+// The store sits two levels down, inside a `let` initialiser.
+class InitPosition {
+    b : Shared<Node>;
+
+    constructor() {
+        let seen : i32 = depth(self.b = new shared Node(2)) + 1;
+        if (seen != 3) {
+            return;
+        }
+    }
+
+    fn value(self) : i32 {
+        return self.b.v;
+    }
+}
+
+// The store runs before an explicit `return`, which is a normal exit and
+// must find the field already assigned.
+class BeforeReturn {
+    c : Shared<Node>;
+
+    constructor() {
+        depth(self.c = new shared Node(3));
+        return;
+    }
+
+    fn value(self) : i32 {
+        return self.c.v;
+    }
+}
+
+fn main() : i32 {
+    let x : ArgPosition = new ArgPosition();
+    if (x.value() != 1) {
+        return 2;
+    }
+    let y : InitPosition = new InitPosition();
+    if (y.value() != 2) {
+        return 3;
+    }
+    let z : BeforeReturn = new BeforeReturn();
+    if (z.value() != 3) {
+        return 4;
+    }
+    return 0;
+}

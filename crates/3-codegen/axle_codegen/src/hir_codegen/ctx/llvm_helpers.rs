@@ -8,6 +8,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::align_md;
 use crate::hir_codegen::optimization::metadata::noundef_md;
+use crate::hir_codegen::optimization::metadata::range_md;
 use axle_codegen_kernel::{expect_int, expect_ptr};
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValue, BasicValueEnum, PointerValue};
@@ -128,11 +129,18 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         call_site_basic(site).ok_or_else(|| internal_err(msg))
     }
 
-    /// `build_load(ty, ptr, label) + tbaa.attach_load(hir_ty) +
-    /// align_md::attach` in one call. Callers that need richer
-    /// per-load metadata (`nonnull_md::attach_from_stamp`,
-    /// `range_md::attach_for_hir_load`) chain those after the
-    /// returned value at the call site.
+    /// `build_load(ty, ptr, label)` plus every piece of load metadata
+    /// the **HIR type alone** implies: `!tbaa`, `!noundef`, `!align`,
+    /// and the `!range` of a type whose storage is narrower than its
+    /// representation (`range_md::attach_for_hir_load`). Callers that
+    /// hold a *stamped* per-node fact rather than a type-level one
+    /// (`nonnull_md::attach_from_stamp`, `invariant_md`) chain it after
+    /// the returned value at the call site.
+    ///
+    /// The type-implied range lives here rather than at each reader so
+    /// a `Char` field, a `Char` array element and a `Char` read through
+    /// a trait object all state the same bound — the fact is a property
+    /// of how the language stores the type, not of which site read it.
     ///
     /// `!align` fires only when the **loaded value** is a pointer
     /// (Axle's heap / arena / borrow / nullable / string types) —
@@ -169,6 +177,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 align_md::attach(self.context, inst, align)?;
             }
         }
+        range_md::attach_for_hir_load(self.context, loaded, hir_ty)?;
         Ok(loaded)
     }
 
