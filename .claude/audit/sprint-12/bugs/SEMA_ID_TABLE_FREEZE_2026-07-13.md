@@ -15,6 +15,12 @@ dans un vecteur à trous, collision d'ids fraîchement mintés. Fichiers :
 
 ---
 
+> **Fermé depuis (vérifié 2026-08-09)** : le S2 — deux compteurs de node-ids
+> synchronisés au seul `freeze()` — n'existe plus. `LowerCtx` utilise le
+> `NodeIdAllocator` partagé et implémente `NodeBuilder` ; le compteur `u32` parallèle
+> a été supprimé, les deux moitiés de sema mintent depuis un seul mécanisme.
+
+
 ## Résumé
 
 Le rempart est réel : `IdTable::insert_*` trippe un `assert!` (release **et**
@@ -41,48 +47,6 @@ invariant load-bearing non défendu sur le minting de locals frais (S3).
 ---
 
 ## Findings
-
-### [S2] Double compteur de node-ids synchronisé au seul `freeze()` (à confirmer)
-
-**Problème.** `freeze()` copie le high-water du compteur `ctx` vers le
-programme en un unique point (orchestrate.rs:234-238) :
-
-```
-fn freeze(&mut self) {
-    self.ctx.naming.ids.freeze();
-    let next = self.ctx.next_hir_node_id();
-    self.ctx.program.next_node_id = next;
-}
-```
-
-Il existe donc **deux** compteurs de `HirNodeId` : celui de `ctx`
-(`with_node_ids`, utilisé par la synthèse pré-freeze — cf.
-generic_template.rs:82-83) et `program.next_node_id` (utilisé par les passes
-post-freeze : async lowering, materialize-temps, drop insertion). Ils ne
-coïncident qu'à l'instant du freeze. Toute synthèse qui **réentre** dans le
-chemin `ctx.with_node_ids` **après** freeze tirerait des node-ids d'un
-compteur non avancé par les allocations post-freeze → **collision de
-`HirNodeId`** → toute analyse indexée par node-id (bounds, alias, escape)
-alias deux nœuds distincts → miscompile silencieux.
-
-**Pourquoi.** Le chemin nominal synthétise avant freeze (un `new HashMap()`
-en corps user). Le risque est une instanciation **paresseuse** déclenchée par
-une transform tardive (`run_on_clean_program`, orchestrate.rs:165-228 tourne
-post-freeze). `synthesize` / `synthesise_generic_template_fn` insèrent aussi
-dans l'`IdTable` (`insert_type`/`insert_function`) — donc une synthèse
-post-freeze tripperait **d'abord** l'`assert!` de l'IdTable ; c'est un
-garde-fou, mais qui transforme le drift node-id en **panic** plutôt qu'en
-diagnostic.
-
-**Correction.** Confirmer qu'aucune passe de `run_on_clean_program` ne réentre
-dans `synthesize`. Idéalement, unifier le minting : une fois figé, router
-`with_node_ids` vers `program.next_node_id`. Croiser avec
-`SEMA_STDLIB_INSTANTIATE` [S4].
-
-**Réf.** orchestrate.rs:234-238, :165-228 ; generic_template.rs:82-83 ;
-tables.rs:154-161.
-
----
 
 ### [S3] Contrat write-once asymétrique : vecteurs `program.*` non gelés
 

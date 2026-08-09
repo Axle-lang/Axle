@@ -24,6 +24,13 @@ lui-même.
 
 ---
 
+> **Fermé depuis (vérifié 2026-08-09)** : le S4-001 — un `?` entre `phi_seal()` et
+> `seal()` laissant un φ non scellé — n'existe plus. `PhiSeal` porte
+> `#[must_use = "a PhiSeal dropped without seal() leaves a zero-incoming φ in the
+> emitted IR"]`, et `unused_must_use = "deny"` est posé pour tout le workspace : le
+> chemin d'erreur ne compile plus en silence.
+
+
 ## Résumé
 
 Le type-state `PhiSeal` est **sain** et fait ce qu'il annonce. `seal()`
@@ -113,29 +120,6 @@ qui nomme le site (« induction φ type drift ») plutôt que le `&'static str`
 générique du kernel, pour raccourcir le chemin de diagnostic.
 
 **Réf.** `range/mod.rs:167,226-230` ; `strings.rs:111,131-135`.
-
----
-
-### [S4-001] phi_seal.rs — aucune application au `Drop` : un `?` entre `phi_seal()` et `seal()` laisse un φ non scellé dans le module
-**Problème.** `PhiSeal` n'a pas d'impl `Drop`. Si un lowerer fait
-`let mut phi = cg.ir().phi_seal(...)?;`, prend `phi.value()`, puis rencontre un
-`?` (early-return sur erreur) **avant** d'appeler `seal()`, le `PhiSeal` est
-droppé silencieusement et le nœud φ (potentiellement vide, ou à 1 incoming)
-reste dans la fonction LLVM.
-
-**Pourquoi ça compte.** La garantie affichée du type-state — « un appelant ne
-peut pas extraire la valeur jointe sans sceller » — porte sur la **valeur**, pas
-sur la **présence** du φ dans l'IR. Un chemin d'erreur laisse donc un φ
-non-conforme derrière lui. Inoffensif en pratique (ce chemin renvoie `Err`, le
-module partiel est jeté par `compile`, cf. `program_codegen.rs:418-420`), mais
-c'est un écart entre l'invariant annoncé dans le `//!` et ce qui est réellement
-garanti.
-
-**Correction.** Préciser le `//!` : le type-state protège l'extraction de la
-valeur, non l'absence de φ orphelin sur un chemin d'`Err`. Ne pas ajouter de
-panic au `Drop` (interdit — `Drop` panicking pendant un unwind aborte).
-
-**Réf.** `phi_seal.rs:24-46` (pas de `Drop`).
 
 ---
 

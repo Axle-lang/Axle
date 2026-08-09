@@ -20,6 +20,14 @@ cryptographique/concurrente.
 
 ---
 
+> **Fermé depuis (vérifié 2026-08-09), et il avait raison** : le S3-003 — le lien
+> non structurel entre le site qui *lit* le seed et le prologue qui l'*écrit* — s'est
+> réalisé. Le drapeau HIR a répondu pour la mauvaise population : les globales ont été
+> lues six fois et écrites nulle part, chaque hachage se faisant contre la clé zéro,
+> sans crash ni diagnostic. C'est aujourd'hui gardé par
+> `tools/watchdogs/check_hash_seed_before_use.sh`, dont l'en-tête raconte l'accident.
+
+
 ## Résumé
 
 Le schéma est **correct et bien pensé**. La clé 128-bit `(k0, k1)` vit dans deux
@@ -104,32 +112,6 @@ lazy-seed idempotent (`OnceLock`/`getrandom` au premier appel). Sinon, garantir
 que l'init random est émis/appelé avant `emit_hash_seed_init` dans le prologue.
 
 **Réf.** `hash.rs:151-158` ; dépendance runtime `nextI64` (hors codegen).
-
----
-
-### [S3-003] hash.rs:113-122 vs emit_body.rs:125 — le global seed est **créé et lu** paresseusement à chaque site `hash_key`, mais **écrit** seulement si `uses_hash_key ⇒ main émis` ; le lien n'est pas structurel
-**Problème.** `hash_seed_global` est get-or-create : n'importe quel
-`inline_mix_i64`/`call_hash_string` crée le global (zéro-init) et le lit
-(`hash.rs:129-138`). L'**écriture** de la vraie valeur n'a lieu que dans le
-prologue de `main`, gardée par `emit_body.rs:125` (`if hir.uses_hash_key`) et
-`emit_body.rs:99` (`if f.name == MAIN`).
-
-**Pourquoi ça compte.** Deux gardes doivent coïncider pour que le seed soit
-réellement écrit : `uses_hash_key == true` **et** une fonction `main` existe et
-est émise. Si un `hash_key` est atteignable mais que (i) le flag `uses_hash_key`
-est un faux-négatif (drift sema/codegen, cf. `CODEGEN_GLOBAL_INIT` S3-002), ou
-(ii) l'unité n'a pas de `main` (cf. `CODEGEN_GLOBAL_INIT` S3-001), alors le
-global reste à **zéro** et `hash_key` hashe contre clé=0 — HashDoS silencieux,
-aucun diagnostic. Le watchdog vérifie que l'**appel** à `emit_hash_seed_init`
-existe dans `emit_body.rs`, pas qu'il est **atteint** pour tout programme qui
-utilise `hash_key`.
-
-**Correction.** Un test end-to-end : compiler un programme qui utilise
-`hash_key`, dumper l'IR, et asserter que le prologue de `main` contient bien les
-deux `store @axle_hash_seed_*` (pas seulement leur déclaration). Verrouille le
-lien « site hash_key ⇒ seed effectivement écrit ».
-
-**Réf.** `hash.rs:113-122,129-138` ; gardes `emit_body.rs:99,125`.
 
 ---
 
