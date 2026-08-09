@@ -1,7 +1,15 @@
 # jemalloc + fragmentation mémoire long terme — analyse et plan
 
-> **Statut** : document de conception. Aucune implémentation dans ce livrable.
-> **Date** : 2026-06-13
+> **Statut** : document de conception. **Vérifié le 2026-08-09 : toujours aucune
+> implémentation** — aucune dépendance jemalloc dans le workspace, l'allocateur
+> système reste en place. Le plan tient donc entier.
+> **Prémisse à réévaluer avant de reprendre** : `Shared<T>` ne va plus directement à
+> l'allocateur système. `runtime/src/mem/shared_cache.rs` interpose depuis un cache
+> thread-local de blocs par classe de taille (LIFO, profondeur plafonnée), donc la
+> pression d'allocation que ce document mesurait sur ptmalloc2 n'est plus celle que
+> le chemin `Shared` produit. L'analyse de fragmentation vaut toujours pour l'arène,
+> les chaînes et les tableaux ; elle est à re-mesurer pour le refcount.
+> **Date d'origine** : 2026-06-13
 > **Contexte** : sur un serveur long-running (24h+), ptmalloc2 (allocateur système Linux
 > par défaut) accumule de la fragmentation externe et ne retourne pas les pages à l'OS.
 > Ce document analyse le problème pour Axle spécifiquement et décrit la migration vers

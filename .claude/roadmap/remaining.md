@@ -1232,13 +1232,13 @@ not spec-only), PROP-059 (dedicated `spawn builtin` E0713 message);
 PROP-068 (async lambda parsing) stays gated on closures. P0
 highlights :
 
-- PROP-001 : rename `boolean` → `bool` everywhere (lexer, parser,
-  AST, HIR, stdlib `.axle`, samples, docs).
-- PROP-002 : adopt `T?` nullable suffix at parser, drop `T | null`
-  shape from samples.
-- PROP-003 : remove C-style function declaration (type-first, only
-  `fn` and `native fn` survive).
-- PROP-004 : remove `for-in`, keep only `for-of`.
+> Quatre propositions ont quitté cette liste le 2026-08-09, vérifiées contre l'arbre :
+> PROP-001 (`boolean` → `bool`), PROP-003 (retrait de la déclaration de fonction
+> type-first) et PROP-004 (retrait de `for-in`) sont **livrées** ; PROP-002 (`T?`) a été
+> **tranchée dans l'autre sens** — le nullable reste `T | null`, cf.
+> [`../audit/axle-syntax-coherence-audit.md`](../audit/axle-syntax-coherence-audit.md) §2.
+> Les propositions restantes ci-dessous n'ont pas été re-vérifiées une par une.
+
 - PROP-011 : ~~enforce `abstract class` not instantiable~~ — obsolete:
   the `abstract` keyword was removed (E0022-E0025 retired); contracts
   go through `trait`.
