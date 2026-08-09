@@ -175,7 +175,7 @@ Ce qui survit de la refonte « mécanique générique en couche L0 » :
 
 ### 0.05. Sprint-11 bug residuals — fix pass (état)
 
-Second fix pass over the 12 `.claude/audit/sprint-11/bugs/` reports. The
+Second fix pass over the 12 `.claude/audit/bugs/` reports. The
 safe, bounded residuals were closed; a few remain deferred with a reason.
 
 
@@ -1052,7 +1052,7 @@ Open follow-ups (none blocking):
 
 ### 15. Audit-driven strategic chantiers
 
-Large multi-week initiatives surfaced by `.claude/audit/sprint-0{1,2,3,4}/`
+Large multi-week initiatives surfaced by `.claude/audit/`
 that have detailed plans on disk but no implementation yet. Each
 bullet is a *chantier*, not a one-off task — pick the audit doc
 when starting one for the full algorithmic plan.
@@ -1061,7 +1061,7 @@ when starting one for the full algorithmic plan.
 
 #### 15.1 Exception capture `!` postfix + `Result<T, E>` / `Option<T>`
 
-Source (retired) : `.claude/audit/exceptions/AXLE_CAPTURE_README.md`. ~9 days.
+Source (retired) : `.claude/audit/ (retiré)`. ~9 days.
 
 Add `expr!` postfix that captures a throwing expression into
 `Result<T, E>`, with `E` inferred from the inner `!` error set
@@ -1225,7 +1225,7 @@ state machines (`hir_passes/async_lowering`, runtime pump in
 
 #### 15.5 Syntax coherence sweep (85 propositions)
 
-Source : `.claude/audit/sprint-03/SYNTAX_COHERENCE_18_06_2026.md`
+Source : `.claude/audit/decisions/SYNTAX_COHERENCE_18_06_2026.md`
 §9 catalogue. 26 P0 + 33 P1 + 26 P2/P3 propositions. Shipped by the
 concurrency-coherence pass: PROP-017 (the async surface is now real,
 not spec-only), PROP-059 (dedicated `spawn builtin` E0713 message);
@@ -1236,7 +1236,7 @@ highlights :
 > PROP-001 (`boolean` → `bool`), PROP-003 (retrait de la déclaration de fonction
 > type-first) et PROP-004 (retrait de `for-in`) sont **livrées** ; PROP-002 (`T?`) a été
 > **tranchée dans l'autre sens** — le nullable reste `T | null`, cf.
-> [`../audit/axle-syntax-coherence-audit.md`](../audit/axle-syntax-coherence-audit.md) §2.
+> [`../audit/decisions/axle-syntax-coherence-audit.md`](../audit/decisions/axle-syntax-coherence-audit.md) §2.
 > Les propositions restantes ci-dessous n'ont pas été re-vérifiées une par une.
 
 - PROP-011 : ~~enforce `abstract class` not instantiable~~ — obsolete:
@@ -2036,7 +2036,7 @@ pointer field with no diagnostic, which needs an E0xxx and its samples.
 
 #### 15.2 Incremental build / function-level cache
 
-Source : `.claude/audit/sprint-05/INCREMENTAL_BUILD_18_05_2026.md`.
+Source : `.claude/audit/design/INCREMENTAL_BUILD_18_05_2026.md`.
 Multi-week.
 
 Query system + fingerprinting that lets a re-compile after a
@@ -2064,7 +2064,7 @@ compiler.
 
 #### 15.3 Fuzzing infrastructure (libFuzzer + sanitizers matrix)
 
-Source : `.claude/audit/sprint-03/FUZZING_18_05_2026.md` (trimmed to the
+Source : `.claude/audit/design/FUZZING_18_05_2026.md` (trimmed to the
 residue — the base infra shipped). The `crates/axle_fuzz` workspace
 exists (excluded from `--workspace`), with eight harnesses
 (`fuzz_{lexer,parse,sema,codegen}`, `fuzz_runtime_{arena,refcount,
@@ -2494,7 +2494,7 @@ dynamic arrays), and the duplicated `SPLITMIX64_*` constants (merged into
 `axle_common::hashing`). The rest were checked and stand.
 
 - 🟡 S3 · perf codegen/linker — the genuinely-open items surviving the
-  `audit/sprint-11/perf/{codegen,linker}/` fiches (`libaxle_stdlib.a`'s
+  `audit/perf/{codegen,linker}/` fiches (`libaxle_stdlib.a`'s
   optional `net` feature inflating the on-disk archive / build time — measured
   to NOT reach the final linked binary, `--gc-sections` already prunes it;
   `stdlib.bc`/`runtime.bc` built at `-O0`; RELR deferred on the glibc floor;

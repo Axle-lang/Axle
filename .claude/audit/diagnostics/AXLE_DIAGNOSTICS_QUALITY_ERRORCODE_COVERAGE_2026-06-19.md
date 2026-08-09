@@ -8,7 +8,7 @@ qui porte le hint dans la déclaration même, et environ deux tiers des factorie
 ont un. Le reste n'est plus un défaut de mécanique mais de contenu, code par code.
 
 Le décompte de couverture par `compile_fail` est traité dans
-[`AXLE_TEST_COVERAGE_GAPS_FIXTURE_ARCHITECTURE`](AXLE_TEST_COVERAGE_GAPS_FIXTURE_ARCHITECTURE_2026-06-19.md)
+[`tests/AXLE_TEST_COVERAGE_GAPS_FIXTURE_ARCHITECTURE`](../tests/AXLE_TEST_COVERAGE_GAPS_FIXTURE_ARCHITECTURE_2026-06-19.md)
 §1, avec la commande qui le recalcule — le chiffre n'est pas recopié ici, où il
 rouillerait.
 

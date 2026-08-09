@@ -496,7 +496,7 @@ peut émettre du SIMD partiel : 4 accumulateurs scalaires en parallèle
 
 ## Sprint-11 perf — reste à faire
 
-Ce qui est **sorti des huit fiches `audit/sprint-11/perf/sema-hir/`** sans
+Ce qui est **sorti des huit fiches `audit/perf/sema-hir/`** sans
 être implémenté. Chaque entrée dit ce qui bloque, pas seulement ce qui
 manque. Les fiches portent le détail par finding.
 
@@ -573,8 +573,8 @@ après le stamp des bounds).
 
 ## Sprint-11 perf codegen/linker — reste à faire
 
-Ce qui est **sorti des quatre fiches `audit/sprint-11/perf/linker/`** + la
-fiche `audit/sprint-11/perf/codegen/PERF_CODEGEN_METADATA` sans être
+Ce qui est **sorti des quatre fiches `audit/perf/linker/`** + la
+fiche `audit/perf/codegen/PERF_CODEGEN_METADATA` sans être
 implémenté. La majorité des flags/leviers linker de ces fiches sont
 **landed** (les fiches elles-mêmes portent l'état à jour finding par
 finding) ; ce qui suit est la liste des items qui restent réellement

@@ -52,7 +52,7 @@ See [`remaining.md`](remaining.md) for the full breakdown.
 |---|---|
 | `.claude/docs/overview/crate-layout.md` | Architecture map + layering (R-01…R-09) for sema + codegen |
 | `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` | Reference manual: LLVM inspection, profiling, debugging |
-| `.claude/audit/AXLE_SIMD.md` | SIMD surface (subsystem shipped; instance-form + lane extract/insert open) |
+| `.claude/audit/README.md` | Index thématique des campagnes d'audit (et ce qui a été vérifié quand) |
 
 ---
 

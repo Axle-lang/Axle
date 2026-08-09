@@ -14,7 +14,7 @@ model: sonnet
 @import .claude/rules/CONVENTIONS.md
 ```
 
-Charge `crates/axle_fuzz/README.md` (setup, targets, corpus) et `.claude/audit/sprint-03/FUZZING_18_05_2026.md` (plan d'infra). Réfère-toi à `.claude/docs/overview/pipeline.md` pour les 3 entry-points publics (`tokenize → parse → analyze_with_opts → compile_hir_to_*`).
+Charge `crates/axle_fuzz/README.md` (setup, targets, corpus) et `.claude/audit/design/FUZZING_18_05_2026.md` (plan d'infra). Réfère-toi à `.claude/docs/overview/pipeline.md` pour les 3 entry-points publics (`tokenize → parse → analyze_with_opts → compile_hir_to_*`).
 
 ---
 

@@ -4,7 +4,7 @@
 > the compiler** (narrow, facts-reused, default-safe passes — never polyhedra).
 > Every item ships with e2e tests (compile_pass/fail) + a fair dedicated benchmark
 > + an IR-text guard where an elision is involved + full corpus green.
-> Sources: `.claude/audit/sprint-11/perf/{runtime,codegen,linker,sema-hir}` (verified
+> Sources: `.claude/audit/perf/{runtime,codegen,linker,sema-hir}` (verified
 > against code by 4 audit agents), and the tests/bench fairness audit.
 
 ## Ranking key
