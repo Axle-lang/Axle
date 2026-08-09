@@ -2545,8 +2545,57 @@ Priority order for the remaining gates, by what a blind spot costs:
 `check_no_unwrap.sh` / `check_no_panic_family.sh` (a surviving panic crosses
 the FFI edge), `check_no_kind_match_outside_dispatcher.sh` and
 `check_no_hir_walker_in_codegen.sh` (CONV-001 drift — the miscompile class),
-`check_no_inline_abi_symbol.sh` / `check_no_inline_threshold.sh` (SSOT
-drift), then the rest.
+`check_no_inline_threshold.sh` (SSOT drift), then the rest.
+
+#### 16.6 Residue of the responsibility campaign
+
+The eight lots of `.claude/audit/responsability/` are delivered. What follows
+is what those lots did **not** cover, verified by reading the tree rather than
+by trusting the reports. It lives here because a dated report is a snapshot
+and this file is the ledger; the reports keep the full argument for each item.
+
+**Three kernel engines still have zero callers** — the campaign's own central
+motif (⑤: "the engine exists and nobody drives it"), half closed. `ElemGep`,
+`Diamond` and `StructuredCfg` were adopted (the last through `BuiltCfg`, which
+both CFG consumers now build). Still at zero: `ExprFamily`
+(`axle_hir::expr::family`), `KeyIntern` (`axle_sema_kernel::relational::keys`),
+`solve_interprocedural` (`axle_sema_kernel::relational::interproc`) — each
+used only by its own tests. `ExprFamily` is the load-bearing one: it is the
+taxonomy that would make the domain wildcards on `HirExprKind` either
+legitimate or removable. Decide it — adopt or delete; a module whose doc calls
+itself the canonical path and that nothing imports is worse than absent.
+
+**The builder still derives facts from spelling** (motif ④), closed on the
+codegen side and untouched on the sema side. `static_call.rs` routes on
+`name == "Shared"` / `"Weak"` / `"Async"`; `method.rs` reads privacy off
+`starts_with("__")`; `lambda_args.rs` finds a lambda by `starts_with("__lambda_")`.
+The codegen half of this exact motif produced a real arity mismatch, caught
+only because `abi_param_slice`'s guard was a `debug_assert_eq!` that does not
+run in release.
+
+**Two literal `"main"` comparisons survive** the migration to
+`is_program_entry()`: `hir_analyses/relational/interproc_fault/mod.rs`
+(`f.name == "main"`) and `hir_checks/main_present.rs` (`f.name != "main"`).
+The lesson is the reason they survived: a migration is verified with the
+inverse pattern too, or the `!=` form outlives the grep for `==`.
+
+**The seven `HirNodeId`-keyed side tables are still double-written.**
+`div_guard_safe`, `loop_invariant_divisors`, `nonneg_values`,
+`assume_suppressed`, `inlined_ctor_sites`, `discharged_faults`,
+`call_site_unwind_cleanups` all still live on `HirProgram` beside the field
+each fact now also occupies on its node. Their remaining readers are
+sema-internal, which is why they were kept; retiring them is a reader
+migration. The hazard is written into `hir_codegen/read/program.rs`: a keyed
+entry does not follow a cloned subtree, and `inline_trivial` / generic
+instantiation renumber what they copy.
+
+**Open findings from `sema-lowering-hir-builder-drift` that no lot claimed.**
+That report's P0s were listed as "reported, not re-verified" in the synthesis
+and never entered the battle order. Confirmed still open by reading:
+`HirPattern::Unsupported(String)` (sema knows why the pattern is unsupported
+and forgets it into a string), the `unwrap_or(HirType::Unit)` recovery chain in
+`expr/assignment/mod.rs`, and a `struct` literal that may omit a pointer field
+with no diagnostic. The rest of that report is unverified either way.
 
 ---
 

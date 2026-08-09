@@ -40,10 +40,14 @@ string ou message d'erreur sauvage, matchs exclusifs sans `_`, et des tests qui
 | L2 — moteurs infaillibles par typage | ✅ | `b29c6e0c3` | 5576 tests |
 | L3a — porteurs HIR | ✅ | `a781a868f` | 5636 tests, schéma 24→25 |
 | L3b — sema écrit, codegen lit | ✅ | `8485e3df7` | 5708 tests |
-| L4 — codegen arrête de décider | en cours | | |
-| L5 — sema pilote les moteurs | à faire | | |
-| L6 — métadonnées LLVM | à faire | | |
-| L7 — hygiène, portes, watchdogs | à faire | | |
+| L4 — codegen arrête de décider | ✅ | `7e040837a` + `2cdb16268` | 5767 tests |
+| L5 — sema pilote les moteurs | ✅ | `7415b5c3c` | 5821 tests |
+| L6 — métadonnées LLVM | ✅ | `5a598ff20` | 5836 tests |
+| L7 — hygiène, portes, watchdogs | ✅ | `4af096c12` | 5836 tests, corpus 78/78, gates 32/32, self-test 27/0 |
+
+Les huit lots sont livrés. **Ce que les lots n'ont pas couvert** est en
+`.claude/roadmap/remaining.md` §16.6 — le reliquat y vit désormais, pas ici :
+un rapport est un instantané daté, le ledger vivant est `remaining.md`.
 
 **Trouvailles qui n'étaient pas dans les rapports** (découvertes en exécutant) :
 
