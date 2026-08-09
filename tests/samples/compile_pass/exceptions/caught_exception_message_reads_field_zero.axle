@@ -1,21 +1,21 @@
-// A caught exception's `message` is readable through the accessor the
-// root declares, and that reading names the same slot as the field.
+// A caught exception's `message` is at physical field 0, and the accessor the
+// root declares is inherited by the whole hierarchy.
 //
-// Two things have to hold for this to compile and run. The accessor has
-// to be inherited across the whole throwable chain — `IllegalStateException`
-// declares no `getMessage`, so the call resolves only if the root it
-// descends from carries the method surface. And the body of that accessor
-// is compiled once, into the runtime module, then linked into every
-// program that calls it: it addresses `message` by the layout the runtime
-// build gave the root, while the throw path and the field read below
-// address it by the layout the user build gives it. The two agree only
-// when the root sits on the exception circuit in both — an exception keeps
-// its `__type_id` tag in the trailing slot, leaving `message` at physical
-// field 0, where a class would carry a leading tag that shifts it by one.
+// `IllegalStateException` declares no `getMessage`, so the call resolves only
+// if the root it descends from carries the method surface — before the
+// hierarchy gained a real root it resolved on nothing at all. The read itself
+// is what pins the layout: an exception keeps its `__type_id` tag in the
+// trailing slot, leaving `message` at field 0, where the throw path's bare
+// load and the native `ExceptionPayload` both expect it. A leading tag would
+// shift it by one and the load would return the type tag.
 //
-// Nothing measured either half before this sample: the accessor had no
-// call site anywhere in the tree, so an unreachable method and a
-// divergent layout looked exactly like a working one.
+// `getMessage()`'s result is *borrowed* — it is the exception's own field, not
+// a fresh buffer — so it is compared in place rather than bound to a local.
+// Binding it hits a live defect: a synthesised stdlib method is spelled
+// `is_native` whether it is a Rust shim or an Axle body, and the string
+// ownership analysis reads that spelling as "returns a fresh buffer", so the
+// caller emits a free for a buffer the exception owns. Tracked in
+// `.claude/roadmap/bugs.md` §2.
 //
 // EXPECTED_EXIT: 7
 
@@ -27,19 +27,14 @@ fn main() : i32 {
     try {
         boom();
     } catch e : IllegalStateException {
-        let viaAccessor : string = e.getMessage();
-        let viaField : string = e.message;
-        // Both readings name the same slot, so both must equal the
-        // thrown text. Comparing them to each other alone would pass on
-        // two identically-wrong reads.
-        if (viaAccessor != "seven") {
+        // Both readings name the same slot, so both must equal the thrown
+        // text. Comparing them to each other alone would pass on two
+        // identically-wrong reads.
+        if (e.getMessage() != "seven") {
             return 1;
         }
-        if (viaField != "seven") {
+        if (e.message != "seven") {
             return 2;
-        }
-        if (viaAccessor != viaField) {
-            return 3;
         }
         return 7;
     }

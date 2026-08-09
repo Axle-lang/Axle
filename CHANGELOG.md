@@ -44,6 +44,14 @@ that means going forward.
   root and inherited by the whole hierarchy. Before this release it resolved on
   nothing — `e.getMessage()` on any caught exception failed with "method not
   found" — so `e.message` was the only reading. Both now name the same slot.
+
+  One caveat, because it bites on Linux and not on Windows: **do not bind the
+  result to a local** (`let m : string = e.getMessage();`). The value is the
+  exception's own field, but the compiler classifies a synthesised stdlib
+  method's `string` return as a fresh buffer and emits a release for it — an
+  invalid free that glibc aborts on. Compare or pass it in place, or read
+  `e.message`. Tracked as a defect; the classification is a property of how the
+  declaration is spelled rather than of what the callee returns.
 - **E0742** rejects a class whose base's field layout cannot be resolved. Laying
   out a derived class without its base shifts every own field down by the number
   of inherited ones, and codegen transcribes those offsets into GEPs with no

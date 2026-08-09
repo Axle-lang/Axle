@@ -23,6 +23,44 @@ issues plausibles : imprimer `null` / la chaîne selon l'état, ou refuser
 `println(T | null)` avec un E0xxx et exiger un `?? ""` ou un guard. La
 seconde est cohérente avec la non-silence du modèle d'erreur.
 
+### 0.-4. Le retour `string` d'une méthode stdlib est possédé ou non selon son **orthographe** 🔴
+
+`hir_shared::string_facts::native_string_fns` classe « rend un buffer frais que
+l'appelant doit libérer » par `f.is_native && return_type == String`. Or
+`stdlib_class::native_fn` marque `is_native: true` **toute** méthode stdlib
+synthétisée — qu'elle soit un shim Rust `#[axle_native]` ou un corps Axle compilé
+dans `stdlib.bc` / `runtime.bc`. Les deux diffèrent exactement sur cette question :
+un shim qui rend `string` alloue, un corps Axle peut rendre un champ que l'objet
+possède.
+
+`Exception::getMessage` est le cas atteignable : son corps est `return self.message`.
+Lier son résultat (`let m : string = e.getMessage();`) fait émettre un
+`axle_string_free` sur le champ de l'exception. Quand l'exception vient d'un
+`axle_native_throw`, ce buffer appartient au runtime — free invalide : **glibc abort
+sous Linux, silencieux sous Windows**. Repro : le sample
+`compile_pass/exceptions/caught_exception_message_reads_field_zero.axle`, qui compare
+en place précisément pour éviter la liaison.
+
+**Le fait correct existe mais ne voyage pas.** `returns_owned_string::compute` ne
+considère que les fonctions **non-natives** (`returns_owned_string.rs`), donc dans le
+build stdlib `getMessage` est candidat et sort à `false` — la bonne réponse. Elle
+n'est simplement pas dans `HirFunctionExport`.
+
+**Et le porter tel quel ne suffit pas — essayé, mesuré, retiré.** Le build stdlib
+compile **module par module** : un corps dont le retour vient d'un appel à un autre
+module ne résout pas le callee, donc `returns_owned_string` sort `false` pour
+`I64::toString` aussi. Ce `false` conflate « rend un emprunt » et « n'a pas pu
+savoir », et le lire comme un verdict retire la propriété à des producteurs légitimes
+(vérifié : trois tests IR de `axle_cli::integration` rougissent, dont
+`param_retention_ir`).
+
+Ce qui est *localement* décidable dans un module, c'est la propriété positive
+inverse : « ce corps retourne un champ du receveur ». Un fait `returns_borrowed_field`
+porté dans la métadonnée serait prouvable par module et n'aurait pas cette
+ambiguïté — l'absence retombant sur l'inférence par signature d'aujourd'hui, donc
+sans régression pour les shims. C'est la forme à construire ; elle demande un champ
+de métadonnée (bump de schéma, trois écrivains) et un sample par polarité.
+
 ### 0.-2. `put` / `add` jettent la clé possédée sans la libérer 🔴 — OUVERT, et non corrigeable côté callee
 
 `put(key : K)` / `add(value : T)` prennent possession de leur argument, et les
