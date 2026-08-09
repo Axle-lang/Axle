@@ -2517,6 +2517,37 @@ and `stdlib_meta_roundtrip` (bincode roundtrip on the real embedded
 metadata). Both run under a plain `cargo test --workspace`, so a
 fuzz-class regression no longer waits for a scheduled nightly run.
 
+#### 16.5 Watchdog fixture coverage
+
+`tools/watchdogs/test_watchdogs.sh` is what separates "this gate found
+nothing" from "this gate looks for nothing" — it runs a covered gate against
+a fixture it must reject and one it must accept. **Most gates are not
+covered.** The uncovered ones are green in CI on the strength of their
+pattern never having been shown to fire. The harness prints the ratio it
+achieves on every run, so the size of the gap is read off the run rather
+than off a number written here, which would rot.
+
+The cost of that is measured, not hypothetical. `check_no_burst_builder.sh`
+reported OK over 68 raw `cg.mcg.builder` calls because it grepped a dotted
+chain on one line and rustfmt splits it across three.
+`check_hir_read_is_confined.sh` met the same trap on `cg.hir`: a single-line
+grep saw 4 accesses where 14 were live, and one of the ten it missed
+(`cg.hir` ending a line, the chain continuing below) was invisible to *two*
+hand-written greps before the fixture forced the third pattern out.
+
+The rule for closing the gap: a gate earns a fixture pair when it is next
+touched, and the `bad` fixture must plant the shape the gate did **not**
+previously see — a fixture that only replays what the pattern already caught
+proves nothing. Write the pattern against the *rustfmt-formatted* shape of
+what it forbids.
+
+Priority order for the remaining gates, by what a blind spot costs:
+`check_no_unwrap.sh` / `check_no_panic_family.sh` (a surviving panic crosses
+the FFI edge), `check_no_kind_match_outside_dispatcher.sh` and
+`check_no_hir_walker_in_codegen.sh` (CONV-001 drift — the miscompile class),
+`check_no_inline_abi_symbol.sh` / `check_no_inline_threshold.sh` (SSOT
+drift), then the rest.
+
 ---
 
 #### 15.2 Incremental build / function-level cache

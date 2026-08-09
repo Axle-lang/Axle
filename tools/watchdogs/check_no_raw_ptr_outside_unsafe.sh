@@ -13,7 +13,16 @@
 # dereference is left to the sema gate, which can tell `*p` from `a * b`.
 set -euo pipefail
 
-root="${1:-crates/5-stdlib/axle_stdlib/axle}"
+# `$1` is the REPO ROOT, as it is for every gate in this folder — the scan
+# path is appended here. Taking `$1` as the scan directory instead would look
+# equivalent from the repo root and break the fixture convention silently: a
+# fixture laid out the documented way
+# (`fixtures/<gate>/bad/crates/5-stdlib/axle_stdlib/axle/…`) would be scanned
+# at its top level, match nothing, and the gate would pass its own
+# must-reject case. It would also sweep `tests/samples/compile_fail/`, whose
+# violations are deliberate.
+ROOT="${1:-$(pwd)}"
+root="${ROOT}/crates/5-stdlib/axle_stdlib/axle"
 status=0
 
 while IFS= read -r -d '' f; do

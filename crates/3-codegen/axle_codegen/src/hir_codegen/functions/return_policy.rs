@@ -52,11 +52,12 @@ pub(super) fn emit_default_return<'ctx, 'hir>(
     f: &HirFunction,
     effective_ret: &HirType,
 ) -> Result<(), CodegenError> {
-    // `void main` → `i32 main` promotion: source said `Unit` but
-    // sema's `main_signature::run` raised the effective type to
-    // `i32` so the C runtime sees a well-formed exit code. Detect
-    // by comparing the two — no need to re-check `f.name == "main"`
-    // separately past that gate.
+    // `void main` → `i32 main` promotion: the source declared `Unit`
+    // but sema's `main_signature::run` raised the entry point's
+    // effective type to `i32` so the C runtime reads a well-formed
+    // exit code. `HirFunction::is_program_entry` is the sole authority
+    // on which function is that entry point; the promotion itself
+    // shows up as the effective type diverging from the declared one.
     let main_promoted = matches!(f.return_type, HirType::Unit)
         && f.is_program_entry()
         && f.effective_return_type != f.return_type;

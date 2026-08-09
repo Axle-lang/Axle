@@ -1,0 +1,8 @@
+// Fixture: a raw pointer cast in the stdlib surface with no `unsafe` around
+// it. The sema E0707 gate is the authoritative enforcement; this watchdog is
+// the grep-level early warning that fires before the toolchain runs.
+
+fn reinterpret(handle: i64) : ptr<i32> {
+    let p = handle as ptr<i32>;
+    return p;
+}

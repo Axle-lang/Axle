@@ -1,0 +1,26 @@
+// Fixture: the accepted shapes. Three things the gate must not flag.
+
+// 1. A cast confined to an enclosing `unsafe` block.
+fn reinterpret(handle: i64) : ptr<i32> {
+    unsafe {
+        let p = handle as ptr<i32>;
+        return p;
+    }
+}
+
+// 2. A cast on the same line that opens the block.
+fn head(buf: i64) : ptr<u8> {
+    unsafe { return buf as ptr<u8>; }
+}
+
+/* 3. Prose naming `as ptr` inside a block comment, and a `*` that a crude
+   comment cut would mistake for the start of one — eating the `{` off the
+   line below and unbalancing the depth count, which would make every cast
+   after it read as confined. */
+fn stride(n: i32, m: i32) : i32 {
+    while ((n >> (m * 4)) & 1) {
+        // A `… as ptr` spelled in a line comment is documentation.
+        n = n - 1;
+    }
+    return n;
+}

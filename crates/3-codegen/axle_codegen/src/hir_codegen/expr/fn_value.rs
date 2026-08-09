@@ -23,6 +23,7 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::call_site_basic;
+use crate::hir_codegen::read;
 use crate::labels::{LL_CALL, LL_ENTRY_BB};
 use axle_common::abi::symbol;
 use axle_hir::FunctionId;
@@ -53,9 +54,7 @@ fn code_pointer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fid: FunctionId,
 ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
-    let carries_env = cg
-        .hir
-        .try_function(fid)
+    let carries_env = read::function::definition(cg, fid)
         .map(|f| f.closure_env.is_some())
         .ok_or_else(|| internal_err(msg::function_not_registered(fid)))?;
     if carries_env {

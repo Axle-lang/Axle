@@ -9,6 +9,7 @@
 //! unescaped module path.
 
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::read;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::{expect_float, expect_int, Diamond};
@@ -63,7 +64,7 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     // node id carries the owned-local cleanup stamp (sema stamps it via
     // `CallIdCollector`) so the unwind edge frees the locals live across
     // the await instead of leaking them.
-    let cleanups = crate::hir_codegen::exceptions::cleanups_for_node(cg, node_id);
+    let cleanups = read::program::unwind_cleanups(cg, node_id);
     crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, cleanups)?;
 
     narrow_i64_to_hir_type(cg, raw_i64, result_ty)
@@ -173,7 +174,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     // composite `narrow` would `inttoptr(0)` and load from null. The poll
     // diverts the throwing consume path to the unwind landing pad before
     // any box is dereferenced (mirror of `await_expr`).
-    let cleanups = crate::hir_codegen::exceptions::cleanups_for_node(cg, node_id);
+    let cleanups = read::program::unwind_cleanups(cg, node_id);
     crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, cleanups)?;
     let resolved = narrow_i64_to_hir_type(cg, raw, result_ty)?;
     let consume_end = cg
@@ -215,7 +216,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     // catch or propagates it. The consume edge was already polled before
     // its narrow, so it only reaches here exception-free. Emitted after the
     // join so the φ stays the merge block's first instruction.
-    let cleanups = crate::hir_codegen::exceptions::cleanups_for_node(cg, node_id);
+    let cleanups = read::program::unwind_cleanups(cg, node_id);
     crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, cleanups)?;
     Ok(joined)
 }

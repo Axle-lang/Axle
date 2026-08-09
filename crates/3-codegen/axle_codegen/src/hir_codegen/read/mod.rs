@@ -31,3 +31,4 @@ pub(in crate::hir_codegen) mod class;
 pub(in crate::hir_codegen) mod function;
 pub(in crate::hir_codegen) mod layout;
 pub(in crate::hir_codegen) mod memory;
+pub(in crate::hir_codegen) mod program;

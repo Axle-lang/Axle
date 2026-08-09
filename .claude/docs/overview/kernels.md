@@ -269,10 +269,26 @@ paths stay the hot ones and pay nothing for the extra answer.
 
 ## `axle_codegen_kernel` — the LLVM IR construction kernel
 
-The HIR-agnostic mechanism `axle_codegen` builds its lowerers on. It is
-`#![forbid(unsafe_code)]`: it exposes only safe LLVM operations, and the
-rare `unsafe` general GEPs stay confined in `axle_codegen`. The back-end
-reaches it through `ProgramCodegen::ir()`.
+The HIR-agnostic mechanism `axle_codegen` builds its lowerers on. The
+back-end reaches it through `ProgramCodegen::ir()`.
+
+The crate is `#![deny(unsafe_code)]` — `deny` rather than `forbid` so
+exactly three audited modules can carry an `#[allow(unsafe_code)]`, each
+for an operation LLVM offers no safe path to, and no other module may
+repeat the `allow`:
+
+- `builder/gep.rs` — inkwell marks `build_gep` / `build_in_bounds_gep`
+  `unsafe`; the in-bounds proof belongs to the caller and no wrapper can
+  discharge it.
+- `builder/flags.rs` — no constructor builds an `add` carrying both
+  `nsw` and `nuw`; the flag bits are set through `llvm-sys`.
+- `metadata/distinct.rs` — a self-referential node needs an operand
+  rewritten in place.
+
+The choice each one settles is *where* the `unsafe` lives: in one
+audited kernel module, or re-derived at every back-end call site that
+needs the operation. Centralising it keeps the guarded surface whole
+with no exception carved out of it.
 
 - **`builder`** — `FnBuilder<'ctx, 'a>` holds the `Context` + `Builder`
   and exposes intention-named operations (`append` / `position` / `br` /

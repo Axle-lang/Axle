@@ -5,6 +5,7 @@ use super::try_layout::TryCatchLayout;
 use super::unwind::rethrow_exception;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::TryScope;
+use crate::hir_codegen::read;
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::slot::LocalSlot;
 use crate::hir_codegen::ProgramCodegen;
@@ -82,8 +83,7 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
                 return Err(internal_err(msg::CATCH_NON_CLASS_TYPE.to_string()));
             };
             ids.extend(
-                cg.hir
-                    .catch_closure(TypeId::new(expected_id))
+                read::class::catch_accepts(cg, TypeId::new(expected_id))
                     .iter()
                     .map(|t| t.0),
             );

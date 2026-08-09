@@ -103,6 +103,112 @@ expect_gate pass check_hash_seed_before_use.sh \
     "${FIXTURES}/hash_seed_before_use/good_analysis_writer" \
     "the whole-program hir_analyses writer is accepted"
 
+# check_hir_read_is_confined — the same lesson as check_no_burst_builder, on a
+# different field: `cg.hir` is written three ways once rustfmt has had it, and
+# a gate that knows only the first is blind to two thirds of the tree. One bad
+# fixture per formatted shape. The good fixture pins what must stay accepted:
+# the `read/` surface (where opening the HIR is the point), the allowlisted
+# addressing layer, and a doc comment that names the access it replaced.
+expect_gate fail check_hir_read_is_confined.sh \
+    "${FIXTURES}/hir_read_is_confined/bad_inline" \
+    "inline cg.hir.uses_simd is rejected"
+expect_gate fail check_hir_read_is_confined.sh \
+    "${FIXTURES}/hir_read_is_confined/bad_split" \
+    "rustfmt-split chain with .hir alone on a line is rejected"
+expect_gate fail check_hir_read_is_confined.sh \
+    "${FIXTURES}/hir_read_is_confined/bad_chain_head" \
+    "chain broken after cg.hir is rejected (this shape hid a real read)"
+expect_gate pass check_hir_read_is_confined.sh \
+    "${FIXTURES}/hir_read_is_confined/good" \
+    "read/, the addressing layer, and doc comments naming .hir are accepted"
+
+# check_no_raw_ptr_outside_unsafe — the fixtures also pin the gate's CONTRACT:
+# `$1` is the repo root, as it is for every gate here, and the scan path is
+# appended. A version taking `$1` as the scan directory behaves identically
+# from the repo root, so only a fixture catches the difference — it would scan
+# the fixture's top level, match nothing, and pass its own must-reject case.
+expect_gate fail check_no_raw_ptr_outside_unsafe.sh \
+    "${FIXTURES}/no_raw_ptr_outside_unsafe/bad" \
+    "an unconfined \`as ptr\` cast is rejected"
+expect_gate pass check_no_raw_ptr_outside_unsafe.sh \
+    "${FIXTURES}/no_raw_ptr_outside_unsafe/good" \
+    "casts inside unsafe, and \`as ptr\` in comments, are accepted"
+
+# check_no_format_in_diag — the pattern used to require the `format!(` to be
+# left open at end of line, so it only ever saw messages long enough for
+# rustfmt to wrap. A short message inline on one line is exactly as
+# un-centralised, and was invisible. Both shapes are planted; the factory
+# module itself, and a `format!` that builds a value rather than a message,
+# must stay accepted.
+expect_gate fail check_no_format_in_diag.sh \
+    "${FIXTURES}/no_format_in_diag/bad_multi_line" \
+    "a wrapped diagnostic format! body is rejected"
+expect_gate fail check_no_format_in_diag.sh \
+    "${FIXTURES}/no_format_in_diag/bad_single_line" \
+    "a one-line diagnostic format! body is rejected (the shape the pattern missed)"
+expect_gate pass check_no_format_in_diag.sh \
+    "${FIXTURES}/no_format_in_diag/good" \
+    "the msg factory module, and a value-building format!, are accepted"
+
+# check_no_inline_ll_label — two independent holes. The pattern knew only
+# `format!`-minted labels, so a label spelled as a bare literal at the builder
+# call passed; and the scan root stopped at `axle_codegen/src`, so every label
+# the kernel mints sat outside the scan entirely. The good fixture pins both
+# legitimate vocabularies: `labels::LL_*` / `ll_*(…)` on the codegen side, and
+# a file-local `const` in the kernel, which cannot reach `axle_codegen::labels`
+# under R-09.
+expect_gate fail check_no_inline_ll_label.sh \
+    "${FIXTURES}/no_inline_ll_label/bad_bare_literal" \
+    "a bare string-literal label at the builder call is rejected"
+expect_gate fail check_no_inline_ll_label.sh \
+    "${FIXTURES}/no_inline_ll_label/bad_kernel_dir" \
+    "an inline label minted in the kernel is rejected (the dir hole)"
+expect_gate pass check_no_inline_ll_label.sh \
+    "${FIXTURES}/no_inline_ll_label/good" \
+    "the labels table, and the kernel's file-local label consts, are accepted"
+
+# check_no_hir_stmt_walk_wildcard — the wildcard is one spelling of a
+# non-exhaustive walk, not the thing itself. Rewriting a flagged `match` as a
+# run of `if let HirStmtKind::…` arms removes the wildcard and keeps the hole:
+# falling off the end of the chain skips a later variant exactly as `_ => {}`
+# did, and the wildcard scanner has nothing to scan. Both spellings are
+# planted. The good fixture separates a walk from a router — two arms naming
+# one loop kind claims no coverage — and accepts the visitor, whose descent is
+# exhaustive by construction.
+expect_gate fail check_no_hir_stmt_walk_wildcard.sh \
+    "${FIXTURES}/no_hir_stmt_walk_wildcard/bad_match_wildcard" \
+    "a statement walk closed by a wildcard arm is rejected"
+expect_gate fail check_no_hir_stmt_walk_wildcard.sh \
+    "${FIXTURES}/no_hir_stmt_walk_wildcard/bad_if_let_chain" \
+    "the same walk as an if-let chain is rejected (no wildcard to find)"
+expect_gate pass check_no_hir_stmt_walk_wildcard.sh \
+    "${FIXTURES}/no_hir_stmt_walk_wildcard/good" \
+    "a targeted router, and a visitor riding walk_hir_stmt, are accepted"
+
+# check_no_inline_abi_symbol — `__axle_*` was the only convention the pattern
+# knew, so the `llvm.*` intrinsic surface sat outside it: the same kind of
+# name under the same kind of contract, and LLVM does rename them across
+# releases. The `format!`-built bad fixture is the one that matters — the
+# suffix is the overload, so a spelling minted at the emit site can pick the
+# wrong one for its operand type, which links and then miscompiles.
+expect_gate fail check_no_inline_abi_symbol.sh \
+    "${FIXTURES}/no_inline_abi_symbol/bad_runtime_symbol" \
+    "an inline __axle_* runtime symbol is rejected"
+expect_gate fail check_no_inline_abi_symbol.sh \
+    "${FIXTURES}/no_inline_abi_symbol/bad_llvm_intrinsic" \
+    "an llvm.* intrinsic minted at the emit site is rejected, fixed or format!-built"
+expect_gate pass check_no_inline_abi_symbol.sh \
+    "${FIXTURES}/no_inline_abi_symbol/good" \
+    "the labels table, and call sites naming both tables, are accepted"
+
+# Coverage is reported, not asserted: a gate with no fixture is not a failure,
+# it is an unpaid debt, and printing the number is what keeps it from being
+# forgotten. Silence here would read as "every gate is tested".
+gates=$(cd "$SCRIPT_DIR" && ls check_*.sh 2>/dev/null | wc -l)
+covered=$(grep -oE 'expect_gate (fail|pass) [a-z0-9_]+\.sh' "${BASH_SOURCE[0]}" \
+    | awk '{print $3}' | sort -u | wc -l)
+
 echo
 echo "== watchdog self-test: ${pass} passed, ${fail} failed =="
+echo "== fixture coverage: ${covered}/${gates} gates have fixtures =="
 [[ $fail -eq 0 ]]

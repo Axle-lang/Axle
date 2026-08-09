@@ -294,7 +294,7 @@ fn invoke_ctor<'ctx, 'hir>(
         // records ctor-invoking alloc exprs alongside `Call`s), so a
         // throwing ctor releases the frame's live owned locals on the
         // unwind edge just like a throwing call.
-        let cleanups = exceptions::cleanups_for_node(cg, unwind_id);
+        let cleanups = read::program::unwind_cleanups(cg, unwind_id);
         exceptions::emit_post_call_unwind_check(cg, cleanups)?;
     }
     Ok(())

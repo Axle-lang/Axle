@@ -51,7 +51,9 @@ of recomputing non-negativity.
 **❌**: `fn loop_has_memset_shape(&HirBlock) -> bool` in codegen — idiom
 recognition lives in `hir_analyses` / `hir_passes::array_idioms`.
 **Enforcement**: watchdogs `tools/watchdogs/check_no_hir_walker_in_codegen.sh` +
-`tools/watchdogs/check_no_hir_visit_in_codegen.sh`.
+`tools/watchdogs/check_no_hir_visit_in_codegen.sh` +
+`tools/watchdogs/check_hir_read_is_confined.sh` (the HIR is reachable only
+from `hir_codegen/read/`, so a lowerer has nothing to re-derive from).
 
 ### CONV-002 — `match &expr.kind` / `match &stmt.kind` is banned outside declared dispatchers
 **Rule**: matching on `HirExprKind` / `HirStmtKind` is allowed only in
@@ -310,7 +312,7 @@ the major splits already landed.
 by language taxonomy instead.
 **Enforcement**: watchdog `tools/watchdogs/check_file_lengths.sh` (hard cap) +
 `tools/watchdogs/report_large_files.sh` (informational). Organic allowlist:
-`abi.rs`, `labels.rs`, `arena.rs`, etc.
+`limits.rs`, `labels.rs`, `arena.rs`, etc.
 
 ### CONV-018 — 1 file = 1 responsibility; folders by language taxonomy
 **Rule**: a file carries one responsibility; folders follow the taxonomy
@@ -569,7 +571,7 @@ Hard rule (greppable) ⇒ a `tools/watchdogs/check_*.sh`. Soft rule (judgement) 
 
 | CONV | Mode | Tool |
 |---|---|---|
-| CONV-001 | hard | `check_no_hir_walker_in_codegen.sh`, `check_no_hir_visit_in_codegen.sh` |
+| CONV-001 | hard | `check_no_hir_walker_in_codegen.sh`, `check_no_hir_visit_in_codegen.sh`, `check_hir_read_is_confined.sh` |
 | CONV-002 | hard | `check_no_kind_match_outside_dispatcher.sh` |
 | CONV-003 | hard (compile) | Rust exhaustiveness + `reviewer` |
 | CONV-004 | hard | `check_no_state_mirror_in_emit_state.sh` |
@@ -649,8 +651,9 @@ apart from Axle's semantics), `check_no_burst_builder.sh` (every codegen
 IR op goes through the kernel's guarded `FnBuilder` via `cg.ir()`; a raw
 `cg.mcg.builder` use — a burst binding or an inline `build_*` — bypasses
 the terminator / φ / type guards and is rejected, the sole exception
-being the `unsafe` GEP builders the `#![forbid(unsafe_code)]` kernel
-cannot wrap), `check_no_into_value_panic.sh` (no panicking inkwell
+being the `unsafe` GEP builders, which the `#![deny(unsafe_code)]`
+kernel confines to one audited `#[allow(unsafe_code)]` module),
+`check_no_into_value_panic.sh` (no panicking inkwell
 `into_*_value()` / `into_*_type()` downcast in codegen production — the
 kernel's fallible `expect_*` value family and `expect_*_type` type family
 each surface a typed `IrError::Shape` that `?` propagates via
@@ -661,7 +664,18 @@ function's entry block — `build_entry_alloca` (`alloc/stack.rs`) →
 `FnBuilder::alloca_in_entry`; a raw `.alloca(` elsewhere is a
 wrong-block hazard: a body-positioned alloca re-allocates per loop
 iteration and overflows the stack, and only entry allocas are promoted
-by `mem2reg`).
+by `mem2reg`), `check_hir_read_is_confined.sh` (every read of `cg.hir`
+in `axle_codegen` happens inside `hir_codegen/read/`, the reading
+surface that carries one function per stamped fact — the access-level
+enforcement of CONV-001. Gating the *access* rather than the *shape* of
+a helper is deliberate: a signature gate such as "no `fn(&HirType) ->
+bool` in codegen" catches one spelling, while a lowerer that opens
+`cg.hir` and branches inline is the same drift with nothing to grep. A
+lowerer that cannot reach the HIR cannot re-derive a fact from it.
+Exempt: `hir_codegen/ctx/resolve.rs`, the addressing layer `read/` is
+built on — `current_fn` / `type_def` answer *which node*, the `read/`
+functions answer *what it says*, and a bounds-checked lookup decides
+nothing).
 
 This §11 table is the **authoritative** list of watchdogs; `CLAUDE.md`
 and `.claude/docs/overview/pipeline.md` reference it rather than

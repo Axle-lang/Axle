@@ -10,28 +10,7 @@ use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::symbol;
-use axle_hir::{HirNodeId, HirStmt};
-
-/// The owned-local scope-exit cleanups sema stamped for a site whose HIR node
-/// carries no per-node effect summary — the four allocation variants (their
-/// constructor can throw) and the `await` verbs.
-///
-/// Those node kinds have no field to hold the list, so their stamp is still
-/// read out of `HirProgram::call_site_unwind_cleanups`, keyed by node id. An
-/// entry keyed that way does not follow a cloned subtree: `inline_trivial` and
-/// generic instantiation renumber what they copy, so a copied allocation or
-/// await loses its cleanups and every owned local live in the frame leaks on
-/// that unwind edge. A `Call` node reads its own `CallEffect` instead and is
-/// immune.
-pub(in crate::hir_codegen) fn cleanups_for_node<'hir>(
-    cg: &ProgramCodegen<'_, 'hir>,
-    id: HirNodeId,
-) -> &'hir [HirStmt] {
-    match cg.hir.call_site_unwind_cleanups.get(&id) {
-        Some(stmts) => stmts,
-        None => &[],
-    }
-}
+use axle_hir::HirStmt;
 
 /// Emit the post-call exception-polling check. Inserted by
 /// `lower_llvm_call` after every user-function call — checks

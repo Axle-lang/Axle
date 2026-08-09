@@ -21,6 +21,14 @@ use inkwell::values::{
 
 use super::{FnBuilder, IrError, IrResult};
 
+/// Names for the intermediate values of the high-multiply sequence. The
+/// caller names the *result*; these name the steps, so the printed IR reads
+/// as one `mulhi` rather than four anonymous temporaries.
+const MULHI_L128: &str = "mulhi.l128";
+const MULHI_M128: &str = "mulhi.m128";
+const MULHI_PROD: &str = "mulhi.prod";
+const MULHI_HI: &str = "mulhi.hi";
+
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Integer `lhs + rhs` (two's-complement wrapping), scalar or vector.
     ///
@@ -199,11 +207,11 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
             return Err(IrError::shape("mulhi_signed requires i64 operands"));
         }
         let wide = self.ctx.i128_type();
-        let l128 = self.builder.build_int_s_extend(l, wide, "mulhi.l128")?;
-        let m128 = self.builder.build_int_s_extend(m, wide, "mulhi.m128")?;
-        let prod = self.builder.build_int_mul(l128, m128, "mulhi.prod")?;
+        let l128 = self.builder.build_int_s_extend(l, wide, MULHI_L128)?;
+        let m128 = self.builder.build_int_s_extend(m, wide, MULHI_M128)?;
+        let prod = self.builder.build_int_mul(l128, m128, MULHI_PROD)?;
         let sh = wide.const_int(64, false);
-        let hi = self.builder.build_right_shift(prod, sh, true, "mulhi.hi")?;
+        let hi = self.builder.build_right_shift(prod, sh, true, MULHI_HI)?;
         Ok(self
             .builder
             .build_int_truncate(hi, self.ctx.i64_type(), name)?)

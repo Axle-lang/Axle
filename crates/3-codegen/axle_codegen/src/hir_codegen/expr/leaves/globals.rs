@@ -10,6 +10,7 @@
 
 use super::{literals, string_literal, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::read;
 use axle_hir::HirConstValue;
 use inkwell::values::BasicValueEnum;
 
@@ -18,22 +19,18 @@ pub(in crate::hir_codegen) fn load_global<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: u32,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let global = cg
-        .hir
-        .globals
-        .get(id as usize)
+    let global = read::program::global_const(cg, id)
         .ok_or_else(|| internal_err(msg::GLOBAL_ID_OUT_OF_RANGE))?;
-    // Copy the value and type out so the immutable `cg.hir` borrow ends
-    // before the materialisers (the string path needs `&mut cg`).
-    let init = global.init.clone();
-    let ty = global.ty.clone();
-    match init {
-        HirConstValue::Int(v) => literals::lower_int(cg, v, &ty),
-        HirConstValue::Float(v) => literals::lower_float(cg, v, &ty),
-        HirConstValue::Bool(b) => Ok(cg.const_bool(b).into()),
+    // The borrow runs to the program, not to `cg`, so the materialisers
+    // below can take `&mut cg` (the string path needs it) while the
+    // constant is still in hand — no copy of the value or its type.
+    match &global.init {
+        HirConstValue::Int(v) => literals::lower_int(cg, *v, &global.ty),
+        HirConstValue::Float(v) => literals::lower_float(cg, *v, &global.ty),
+        HirConstValue::Bool(b) => Ok(cg.const_bool(*b).into()),
         HirConstValue::Char(c) => Ok(cg
             .ir()
-            .const_int_of(cg.context.i32_type(), c as u64, false)
+            .const_int_of(cg.context.i32_type(), *c as u64, false)
             .into()),
         HirConstValue::Str(sid) => string_literal::lower(cg, sid.0),
     }

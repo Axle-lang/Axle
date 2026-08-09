@@ -10,6 +10,7 @@
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
+use crate::hir_codegen::read;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::{
@@ -78,10 +79,7 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
     // until the body assigns them — `frame_pool` recycles frames, so a
     // stale pointer here would be double-freed (and a cancel before the
     // assignment would free garbage). Field indices come from sema.
-    let hir_fn = cg
-        .hir
-        .functions
-        .get(resume.0 as usize)
+    let hir_fn = read::function::definition(cg, resume)
         .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
     let owned_str_fields = hir_fn.async_owned_string_fields.clone();
     // Cloned (not borrowed) so `hir_fn`'s borrow of `cg.hir` ends here —

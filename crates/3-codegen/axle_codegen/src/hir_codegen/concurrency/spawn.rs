@@ -12,6 +12,7 @@ use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
 use crate::hir_codegen::concurrency::thunk;
+use crate::hir_codegen::read;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
@@ -143,10 +144,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
                     // practice, but a broken upstream invariant must
                     // surface as a propagated internal error, not a bare
                     // index panic (whose unwind can cross the FFI edge).
-                    let is_native = cg
-                        .hir
-                        .functions
-                        .get(fid.0 as usize)
+                    let is_native = read::function::definition(cg, fid)
                         .map(|f| f.is_native)
                         .ok_or_else(|| internal_err(msg::SPAWN_FN_ID_OUT_OF_RANGE))?;
                     if is_native {

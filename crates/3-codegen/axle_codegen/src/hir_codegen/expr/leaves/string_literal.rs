@@ -21,6 +21,7 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::read;
 use crate::labels;
 use inkwell::module::Linkage;
 use inkwell::values::UnnamedAddress;
@@ -37,15 +38,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     if let Some(Some(g)) = cg.mcg.string_globals.get(idx) {
         return Ok(byte_ptr_of(cg, *g).into());
     }
-    let s = cg
-        .hir
-        .strings
-        .get(idx)
-        .ok_or_else(|| internal_err(msg::string_id_out_of_range(id)))?
-        .clone();
+    let s = read::program::interned_string(cg, id)
+        .ok_or_else(|| internal_err(msg::string_id_out_of_range(id)))?;
     // `CString::new` rejects an interior NUL (it would truncate the C
     // view) and appends the terminator; the bytes are valid UTF-8 because
-    // `s` is a `String`.
+    // the interner holds `String`s.
     let cstr = std::ffi::CString::new(s.as_bytes())
         .map_err(|e| internal_err(msg::interior_nul_in_string(e)))?;
     let data = cstr.as_bytes_with_nul(); // payload + NUL

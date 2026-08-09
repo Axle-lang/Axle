@@ -117,6 +117,15 @@ pub const NEXT_I64: &str = "nextI64";
 pub const STRING_BYTE_AT: &str = "__string_byte_at";
 pub const STRING_BYTE_LEN: &str = "__string_byte_len";
 
+/// Spelling of a method's implicit receiver parameter. `self` is a
+/// reserved keyword, so it can never be an ordinary parameter name.
+/// The single anchor for that string across the pipeline: the parser
+/// emits it for a `self` / `mut self` / `own self` receiver
+/// (`axle_ast::SELF_RECEIVER_NAME`), sema names the synthesised HIR
+/// param with it, and codegen matches it verbatim to locate the
+/// receiver slot (`axle_hir::naming::SELF_PARAM_NAME`).
+pub const SELF_RECEIVER: &str = "self";
+
 /// Program entry-point name. Emitted as-is by codegen (never mangled);
 /// treated specially in `effective_return_type` (`i32` even if
 /// the user declared `void`).

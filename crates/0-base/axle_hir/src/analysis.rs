@@ -1,10 +1,13 @@
 //! Result types for the informational analyses in
 //! [`axle_sema::hir_analyses`].
 //!
-//! Defines the **shape** of every analysis output so [`HirProgram`]
-//! can carry it on a typed field. Each result is produced by the
-//! matching sema analysis (`purity`, `termination`, `loop_shape`, …)
-//! and read by codegen to stamp the corresponding LLVM attribute.
+//! Defines the **shape** of every analysis output that [`HirProgram`]
+//! carries in a side table of its own: the per-function memory-effect
+//! / purity summary (`purity`) and the termination summary
+//! (`termination`), each read by codegen to stamp the corresponding
+//! LLVM function attribute. An analysis whose result is a flag or a
+//! payload belonging to one node stamps that node directly and
+//! defines no result type here.
 //!
 //! [`HirProgram`]: crate::HirProgram
 

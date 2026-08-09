@@ -118,11 +118,11 @@ pub const INTERNAL_PREFIX: &str = "__";
 /// constructed in `hir_builder::function` and matched verbatim in
 /// `hir_codegen::functions` to locate `current_self`.
 ///
-/// Re-exports [`axle_ast::SELF_RECEIVER_NAME`] — the parser owns the
-/// receiver spelling (it emits exactly this string for a `self` /
-/// `mut self` / `own self` receiver), so the HIR side anchors to that
-/// single source rather than repeating the literal.
-pub const SELF_PARAM_NAME: &str = axle_ast::SELF_RECEIVER_NAME;
+/// Re-exports [`axle_common::abi::fn_name::SELF_RECEIVER`], the single
+/// anchor for the receiver spelling shared by the parser, the HIR and
+/// codegen — the HIR side names the string rather than repeating the
+/// literal.
+pub const SELF_PARAM_NAME: &str = axle_common::abi::fn_name::SELF_RECEIVER;
 
 /// Built-in single-arg generic wrapper: `Task<T>` — thread-based
 /// spawn/await return type resolved by the sema type checker and

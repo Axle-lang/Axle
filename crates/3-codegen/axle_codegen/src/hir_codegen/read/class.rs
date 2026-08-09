@@ -109,6 +109,65 @@ pub(in crate::hir_codegen) fn trait_implementers(
     cg.hir.trait_impl_closure(id)
 }
 
+/// The class ids a `catch (e: id)` clause accepts — `id` plus its transitive
+/// subclasses, from sema's `subclass_closure`.
+///
+/// A class with no recorded subclasses yields just itself, so a catch clause
+/// always matches at least its own declared type. Mirrors the polymorphic
+/// acceptance sema's `exception_check` validated, so the emitted id set and
+/// the accepted set are the same fact.
+pub(in crate::hir_codegen) fn catch_accepts(
+    cg: &ProgramCodegen<'_, '_>,
+    id: TypeId,
+) -> Vec<TypeId> {
+    cg.hir.catch_closure(id)
+}
+
+/// The `(class TypeId.0, name)` pairs `main` registers with the runtime's
+/// exception-class table, so a native FFI throw can resolve `name → class_id`.
+///
+/// Only `HirTypeDef::Exception` carriers are registered: the runtime's
+/// `axle_native_throw` lookup is keyed by exception name and never queries a
+/// plain class (`Console` / `Math` / `Random`), so registering those would be
+/// dead prologue.
+///
+/// Returned owned so the caller's per-class emission can re-borrow `cg`
+/// mutably without holding the program borrow across the loop.
+pub(in crate::hir_codegen) fn exception_registrations(
+    cg: &ProgramCodegen<'_, '_>,
+) -> Vec<(u32, String)> {
+    cg.hir
+        .types
+        .iter()
+        .filter_map(|(id, def)| match def {
+            HirTypeDef::Exception { name, .. } => Some((id.0, name.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The `(class, concrete FunctionId)` rows for every class implementing
+/// `trait_id`, at vtable slot `method_index`.
+///
+/// Sorted by `TypeId.0` so the emitted dispatch switch has a deterministic
+/// case order across builds. An empty result means no class implements the
+/// trait, and the dispatch folds to its default arm.
+pub(in crate::hir_codegen) fn trait_vtable_rows(
+    cg: &ProgramCodegen<'_, '_>,
+    trait_id: TypeId,
+    method_index: u32,
+) -> Vec<(TypeId, FunctionId)> {
+    let mut rows: Vec<(TypeId, FunctionId)> = cg
+        .hir
+        .trait_vtables
+        .iter()
+        .filter(|((tid, _), _)| *tid == trait_id)
+        .filter_map(|((_, class), fids)| fids.get(method_index as usize).map(|f| (*class, *f)))
+        .collect();
+    rows.sort_by_key(|(class, _)| class.0);
+    rows
+}
+
 /// Whether any class or exception in the program declares `id` as its base.
 ///
 /// A base's fields are flattened into each subclass, so it shares physical

@@ -11,6 +11,7 @@ use super::return_policy::{effective_return_type, emit_default_return};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::dispatch_stmt as stmt;
 use crate::hir_codegen::exit::ExitReason;
+use crate::hir_codegen::read;
 use crate::hir_codegen::{EmitFnCtx, ProgramCodegen};
 use crate::labels::LL_ENTRY_BB;
 use axle_hir::HirFunction;
@@ -104,7 +105,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
         // binaries that never invoke a `VectorBuiltin` call don't
         // pay the ~80-cycle `cpuid` probe + 16 atomic stores. Flag
         // is set by sema's `vector_builtins::make_vec_call`.
-        if emit.cg.hir.uses_simd {
+        if read::program::needs_simd_init(emit.cg) {
             main_prologue::emit_simd_init(emit.cg)?;
         }
         // Class registry is queried by `axle_native_throw` when a
@@ -113,7 +114,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
         // a native throw walks straight to `axle_unhandled_exception`
         // and the registry would never be consulted — skip the
         // per-class `axle_register_exception_class` prologue.
-        if emit.cg.hir.uses_exceptions {
+        if read::program::needs_class_registry(emit.cg) {
             main_prologue::emit_class_registry(&mut emit)?;
         }
         // `@axle_hash_seed_lo` / `_hi` are loaded by every `hash_key`
@@ -126,7 +127,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
         // AND the global store entirely. When one does, the store must
         // be emitted here or the loads read zero
         // (`tools/watchdogs/check_hash_seed_before_use.sh`).
-        if emit.cg.hir.uses_hash_key {
+        if read::program::needs_hash_seed(emit.cg) {
             crate::hir_codegen::builtins::emit_hash_seed_init(emit.cg)?;
         }
     }

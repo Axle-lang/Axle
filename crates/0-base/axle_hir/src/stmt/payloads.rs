@@ -7,7 +7,7 @@ use super::{HirBlock, HirStmt};
 use crate::expr::{HirExpr, HirRangeBinary};
 use crate::ids::{LocalId, TypeId};
 use crate::ty::HirType;
-use axle_ast::Mutability;
+use axle_common::Mutability;
 use axle_diagnostics::Span;
 
 /// `throw expr;` payload. `thrown_class` is the resolved class id
