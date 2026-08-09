@@ -65,7 +65,8 @@
 
 > Le moteur **ne crée pas une nouvelle couche** : il habite L1 (donnée) / L2 (sema) / L3 (codegen)
 > exactement comme le reste. Il se branche aussi, pour les faits compilateur, sur le kernel
-> `axle_sema_pass` du sprint-09 (un handler = une passe enregistrée).
+> le scheduler L0 `axle_sema_kernel::pass::Schedule`, en place depuis (un handler = une
+> ligne de table, avec ses `requires`).
 
 ---
 

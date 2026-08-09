@@ -216,7 +216,7 @@ fn from_row<T: Entity>(row : Row) : T {
   `row.get("id"); store; row.get("email"); store; …`. Monomorphisé, inliné, **identique au code
   manuel**.
 - `@Column("user_id")` est *lu* depuis l'`AttrSet` du champ — l'information que le mécanisme (C)
-  rendait impossible (rapport 01 §4) est désormais portée par `HirField.attrs`.
+  rendait impossible (rapport 01 §3) est désormais portée par `HirField.attrs`.
 - Symétriquement, `to_row(obj)` itère `for (f of fieldsOf(obj))` et appelle `f.get(obj)`.
 
 > C'est exactement la réflexion ORM de Java (`Field.set/get` + annotations `@Column`), **mais

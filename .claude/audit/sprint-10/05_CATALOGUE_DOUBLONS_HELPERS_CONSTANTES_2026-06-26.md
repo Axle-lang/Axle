@@ -1,7 +1,13 @@
 # 05 — Catalogue des doublons → helpers, classes d'état, constantes
 
-> **Date** : 26 juin 2026 · **Sprint** : sprint-10
-> **Objet** : recenser, sourcés `fichier:ligne`, les motifs dupliqués que le moteur élimine ; nommer le helper / la classe / la constante qui les remplace ; lister la centralisation des chaînes hardcodées. **Aucun doublon n'est éliminé « à l'aveugle »** — chaque ligne ci-dessous renvoie au site réel.
+> **Catalogue d'origine** : 26 juin 2026 · **Re-vérifié le 9 août 2026.**
+> Objet : recenser les motifs dupliqués que le moteur éliminerait, et nommer le helper,
+> la classe ou la constante qui les remplace. Les numéros de ligne d'origine ont été
+> retirés — ils ont tous glissé depuis, et un `fichier:ligne` faux situe moins bien qu'un
+> chemin seul.
+>
+> **Un doublon a été retiré de ce catalogue** : le bookkeeping `AnalysesRun`, fermé
+> depuis par une autre route (voir la note en fin de §3).
 
 ---
 
@@ -9,11 +15,10 @@
 
 1. Doublons de **reconnaissance d'annotation** → table + helpers
 2. Doublons d'**accès par champ** (faits compilateur) → `AttrSet::has/get`
-3. Doublons de **propagation de hint** (VectorizeHint ×16) → un seul `AttrSet`
-4. Doublons de **bookkeeping** (AnalysesRun ×29) → registre `requires`
-5. **Classes porteuses d'état** à introduire
-6. **Constantes & erreurs** à centraliser (`attr_names.rs`, `attr_errors.rs`)
-7. Nouveaux **watchdogs** garants de non-régression
+3. Doublons de **propagation de hint** (`VectorizeHint`) → un seul `AttrSet`
+4. **Classes porteuses d'état** à introduire
+5. **Constantes & erreurs** à centraliser (`attr_names.rs`, `attr_errors.rs`)
+6. Nouveaux **watchdogs** garants de non-régression
 
 ---
 
@@ -25,8 +30,8 @@ Trois façons distinctes de « reconnaître un nom d'annotation » coexistent :
 
 | Site | Forme | Source |
 |---|---|---|
-| `@derive` | table `DERIVABLES` + dispatch | `axle_parser/.../derive/mod.rs:39` |
-| `@link_name` | `if a.name != "link_name"` (string-match) | `axle_sema/.../function/mod.rs:63` |
+| `@derive` | table `DERIVABLES` + dispatch | `axle_parser/.../derive/mod.rs` |
+| `@link_name` | `if a.name != "link_name"` (string-match) | `axle_sema/.../function/mod.rs` |
 | `@vectorize`/`@unroll` | match sur tokens dans le parser de slot boucle | `axle_parser/.../statements/loops.rs` |
 
 ### Remplacement
@@ -54,7 +59,7 @@ Chaque fait compilateur se lit par un champ dédié, dispersant le même motif `
 
 | Lecture | Site exemple |
 |---|---|
-| `matches!(f.inline_hint, InlineHint::Always)` | `axle_codegen/.../optimization/attrs/inline_hint.rs:25` |
+| `matches!(f.inline_hint, InlineHint::Always)` | `axle_codegen/.../optimization/attrs/inline_hint.rs` |
 | `f.link_name` (Option, lue à plusieurs endroits) | `axle_sema/.../pipeline/orchestrate.rs` (stamp), codegen declare |
 | `l.vectorize` (Option lue en codegen loop) | `axle_codegen/.../loops/metadata.rs` |
 
@@ -71,7 +76,7 @@ impl AttrSet {
 }
 ```
 
-**Gain** : les ~15 champs-stamps de `HirFunction` (rapport 01 §3.1) deviennent des entrées d'un seul
+**Gain** : les champs-stamps de `HirFunction` (rapport 01 §2) deviennent des entrées d'un seul
 `attrs: AttrSet`. Le motif d'accès est uniforme et testé une fois.
 
 > Note de migration (rapport 06) : on **ne supprime pas** les champs en une fois. On ajoute `attrs`,
@@ -79,13 +84,13 @@ impl AttrSet {
 
 ---
 
-## 3. Doublons de propagation de hint (VectorizeHint ×16) → un seul AttrSet
+## 3. Doublons de propagation de hint (`VectorizeHint`) → un seul AttrSet
 
 ### Constat (mesuré)
 
-`VectorizeHint` est copié manuellement à travers **16 fichiers** (rapport 01 §2.4) : AST→HIR→codegen,
-chaque couche redéclarant le transport. C'est le doublon le plus visible : *un seul concept de hint
-qui touche 16 fichiers*.
+`VectorizeHint` est copié manuellement à travers dix-sept fichiers (`grep -rl VectorizeHint crates/`) :
+AST→HIR→codegen, chaque couche redéclarant le transport. C'est le doublon le plus visible — un seul
+concept de hint qui touche toute la hauteur du pipeline.
 
 ### Remplacement
 
@@ -98,36 +103,23 @@ helper unique :
 impl Attr { pub(crate) fn to_vectorize_hint(&self) -> VectorizeHint { … } }   // 1 seul site de conversion
 ```
 
-**Gain** : 16 fichiers touchant `VectorizeHint` → 2 (le handler `vectorize.rs` + le lecteur
+**Gain** : dix-sept fichiers touchant `VectorizeHint` → 2 (le handler `vectorize.rs` + le lecteur
 `attr_emit/loop_attrs.rs`). Les couches AST/HIR ne portent plus qu'un `AttrSet` générique.
 
 ---
 
-## 4. Doublons de bookkeeping (AnalysesRun ×29) → registre `requires`
-
-### Constat (mesuré)
-
-`AnalysesRun` (25 bits) est synchronisé sur **29 sites** (rapport 01 §3.2) : champ + bit + flip +
-assert + readers. Ajouter une analyse = un changement répété mécaniquement.
-
-### Remplacement
-
-L'ordonnanceur `axle_sema_pass` (sprint-09) porte déjà l'« a tourné ? » et l'ordre. Un fait
-compilateur devient un handler enregistré avec ses préconditions :
-
-```rust
-AttrSpec { name: names::COLD, handler: &ColdFnHandler, requires: &[names::PURITY] }
-```
-
-L'ordonnanceur vérifie le DAG des `requires` (topo-assert déjà présent côté `checks_run`). Plus de
-bit manuel, plus d'assert dispersé.
-
-**Gain** : 29 sites de synchronisation → 1 table de specs ; l'ordre « must run after X » (prose,
-rapport 01 §3.3) devient une donnée vérifiée.
+> **Retiré de ce catalogue — le bookkeeping `AnalysesRun`.** La campagne comptait ce
+> doublon parmi les plus gros : un bit, son flip, son assert et ses lecteurs à
+> synchroniser à la main pour chaque analyse. Il est fermé depuis, par une autre route
+> que le registre d'attributs : `hir_analyses/schedule.rs` est une table où chaque ligne
+> déclare ses `requires` et le bit que son `on_ran` bascule, exécutée par le scheduler L0
+> `axle_sema_kernel::pass::Schedule`. L'ordre « must run after X » n'est plus de la prose
+> commentée, c'est une donnée validée. **Le moteur d'annotations ne doit donc pas
+> re-proposer un ordonnanceur** — il s'y branche.
 
 ---
 
-## 5. Classes porteuses d'état à introduire
+## 4. Classes porteuses d'état à introduire
 
 La consigne demande explicitement « certaines notions méritent une classe (états dans le self,
 appels chaînés) ». Deux classes portent l'état du moteur :
@@ -142,7 +134,7 @@ let reg = AttrRegistry::builtin().with(extra_spec);   // au lieu d'un threading 
 ```
 
 Ces classes remplacent le **threading manuel** de `(&mut program, &mut errors, &registry)` à chaque
-appel — exactement le motif que le sprint-09 a appliqué à `Schedule`/`FnBuilder`.
+appel — exactement le motif que le kernel L0 applique déjà à `Schedule` / `FnBuilder`.
 
 | État aujourd'hui threadé à la main | Désormais dans `self` |
 |---|---|
@@ -152,26 +144,25 @@ appel — exactement le motif que le sprint-09 a appliqué à `Schedule`/`FnBuil
 
 ---
 
-## 6. Constantes & erreurs à centraliser
+## 5. Constantes & erreurs à centraliser
 
-### 6.1 `attr_names.rs` — SSOT des noms (supprime les littéraux)
+### 5.1 `attr_names.rs` — SSOT des noms (supprime les littéraux)
 
 ```rust
 // axle_sema/src/attr/attr_names.rs — l'unique endroit où un nom d'annotation est une chaîne
 pub const INLINE: &str    = "inline";
 pub const COLD: &str      = "cold";
-pub const LINK_NAME: &str = "link_name";   // ← remplace les 2 littéraux de function/mod.rs:63 et :407
+pub const LINK_NAME: &str = "link_name";   // ← remplace les deux littéraux de function/mod.rs
 pub const VECTORIZE: &str = "vectorize";
 pub const UNROLL: &str    = "unroll";
 pub const DERIVE: &str    = "derive";
 ```
 
 Sites nettoyés (sourcés rapport 01) :
-- `axle_sema/.../function/mod.rs:63` `"link_name"` → `attr_names::LINK_NAME`
-- `axle_sema/.../function/mod.rs:407` `"link_name".into()` → `attr_names::LINK_NAME`
+- les deux littéraux `"link_name"` de `axle_sema/.../function/mod.rs` → `attr_names::LINK_NAME`
 - parser slot-boucle : tokens `vectorize`/`unroll` → `attr_names::*`
 
-### 6.2 `attr_errors.rs` — factories d'erreurs (modèle `SemanticError::*` existant)
+### 5.2 `attr_errors.rs` — factories d'erreurs (modèle `SemanticError::*` existant)
 
 ```rust
 // axle_sema/src/attr/attr_errors.rs
@@ -184,12 +175,12 @@ impl SemanticError {
 }
 ```
 
-> `malformed_link_name` (existant, `error/msg/name.rs:128`) devient un **cas particulier** de
+> `malformed_link_name` (existant, `error/msg/name.rs`) devient un **cas particulier** de
 > `attr_bad_arg_type` — un seul motif de diagnostic pour toutes les annotations, plus de validation
 > ad hoc par annotation. **Iso-sémantique** : on conserve le **même code `E0xxx`** pour `@link_name`
 > malformé (mapping explicite dans le handler) afin que `compile_fail` reste identique.
 
-### 6.3 Récapitulatif des constantes centralisées
+### 5.3 Récapitulatif des constantes centralisées
 
 | Catégorie | Avant | Après |
 |---|---|---|
@@ -200,7 +191,7 @@ impl SemanticError {
 
 ---
 
-## 7. Nouveaux watchdogs garants de non-régression
+## 6. Nouveaux watchdogs garants de non-régression
 
 Sur le modèle des `tools/check_*.sh` existants (un invariant = un script) :
 
@@ -214,16 +205,15 @@ Sur le modèle des `tools/check_*.sh` existants (un invariant = un script) :
 
 ---
 
-## 8. Synthèse chiffrée des éliminations
+## 7. Synthèse chiffrée des éliminations
 
 ```
   Grammaires de reconnaissance d'annotation   3  → 1   (table BUILTIN_ATTRS)
   Champs-stamps lus par champ dédié (codegen) ~15 → 1 motif (AttrSet::has/get)
-  Fichiers touchant VectorizeHint             16  → 2   (handler + lecteur)
-  Sites de synchro AnalysesRun                29  → 1   (table de specs + requires)
+  Fichiers touchant VectorizeHint             17  → 2   (handler + lecteur)
   Littéraux de nom d'annotation               ≥6  → 0   (attr_names.rs)
   Validations ad hoc par annotation           N   → 1   (check_target/arity/arg_types réutilisés)
-  États illégaux I-1…I-5 (rapport 01 §5)       5  → 0   (fermés par AttrSchema)
+  États illégaux I-1…I-5 (rapport 01 §4)       5  → 0   (fermés par AttrSchema)
 ```
 
 ---

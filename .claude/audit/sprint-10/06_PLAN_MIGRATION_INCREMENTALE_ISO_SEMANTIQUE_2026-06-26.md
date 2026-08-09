@@ -309,7 +309,7 @@ Séquence :
 
 ## 9. Phase 5 — `AttrSet` sur champ / classe (réflexion read-only)
 
-**But** : donner un `AttrSet` à `HirField` et `HirTypeDef::Class` (rapport 01 §C : aujourd'hui
+**But** : donner un `AttrSet` à `HirField` et `HirTypeDef::Class` (rapport 01 §3 : aujourd'hui
 **aucun** stockage). C'est **purement additif** : rien ne lisait ces attributs auparavant, donc
 **rien ne peut régresser**.
 

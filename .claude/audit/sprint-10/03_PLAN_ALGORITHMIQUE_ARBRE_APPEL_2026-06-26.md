@@ -161,8 +161,8 @@ codegen lira. Défaut du trait = `∅` (no-op). C'est la place des anciennes pas
 
 > **Migration des faits compilateur (B)** : une analyse comme `cold_fn` devient
 > `ColdFnHandler::stamp` enregistré avec `requires: [purity]`. L'ordre, aujourd'hui en prose
-> (rapport 01 §3.3), devient une **donnée vérifiée** par l'ordonnanceur `axle_sema_pass` du
-> sprint-09. Détail et séquencement : rapport 06.
+> (rapport 01 §2), devient une **donnée vérifiée** par le scheduler L0 `axle_sema_kernel::pass::Schedule` du
+> `axle_sema_kernel`. Détail et séquencement : rapport 06.
 
 ---
 
@@ -267,7 +267,7 @@ Ces vues sont consommées par : (a) le lowering du module surface `std::reflect`
     ┌─────────────────────────────────────────────────────────────────────┐
     │  + INSÉRER ICI :  attr-stamp (faits compilateur migrés, rapport 06)  │
     │      ▸ AttrStampDriver::run(...) — un handler par ancien analysis     │
-    │      ordonné par `requires`, via l'ordonnanceur axle_sema_pass        │
+    │      ordonné par `requires`, via le scheduler axle_sema_kernel        │
     └─────────────────────────────────────────────────────────────────────┘
     post-check
     analyses                     (les analyses non-migrées restent ici en phase 1)
