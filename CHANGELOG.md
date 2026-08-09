@@ -10,6 +10,75 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+## [0.8.0] - 2026-08-09
+
+### Breaking
+- **`Throwable` and `Error` are gone; `Exception` is the root of the hierarchy.**
+  Every exception now derives `Exception`, implicitly when it names no base, and
+  `Exception` itself derives nothing. Migration: `catch e : Throwable` becomes
+  `catch e : Exception` (it was already the catch-all in practice, since nothing
+  outside the `Exception` branch was throwable); anything written `: Error`
+  derives `Exception` instead. Nothing in the standard library or the sample
+  corpus named either type, so the change is expected to be invisible outside
+  code that spelled them explicitly.
+- **`Object` is no longer catchable.** It was reaching the throwable circuit by
+  name, which made `catch e : Object` legal; it is a plain class and `catch`
+  against it is now rejected (E0001).
+- **A `class` may no longer sit in the exception hierarchy, and an `exception`
+  may no longer derive a class.** `class Foo : Exception` was already rejected,
+  but `class Foo : IOException` — or `: Throwable`, or any stdlib exception —
+  compiled *silently* and produced a class that inherited `message`, was neither
+  throwable nor catchable, and carried a layout the exception ABI does not
+  expect. Both directions of the crossing are now E0001. Declare it with
+  `exception Foo : IOException { … }`.
+
+### Added
+- **`getMessage()` works on every exception.** The accessor is declared on the
+  root and inherited by the whole hierarchy; before this release it resolved on
+  nothing — `e.getMessage()` on any caught exception failed with "method not
+  found" — so `e.message` was the only way to read the text. Both readings now
+  name the same field.
+- **E0742** rejects a class whose base's field layout cannot be resolved.
+  Composing a derived class without its base shifts every own field down by the
+  number of inherited ones, and codegen transcribes those offsets into GEPs with
+  no diagnostic. Hint: declare or import the base before the class that extends
+  it, and keep the inheritance chain within the depth limit.
+
+### Fixed
+- **Auto-vectorisation could drop a bounds check.** A loop of the shape
+  `d[i] = -s[i]` vectorised while the source's index stayed unproven, and the
+  emitted load carries an elided bounds check by contract — an out-of-bounds
+  read on an index the compiler never established. The integer negation arm now
+  reports the receivers it traversed, so the vectoriser and the bounds proof
+  cannot disagree about what was visited.
+- **An enum payload that owns a resource could leak on drop.** Codegen
+  re-derived which payload fields own something, kept in step with the sema-side
+  classification by a `debug_assert!` — which asserts nothing in a release
+  build. A field classified as owning upstream but unmatched there emitted a
+  drop that freed nothing. The classification is now a single function both
+  sides read.
+- **A spawned buffer could be freed while the thread still held it.** The
+  reclaim walks did not model `spawn`, so a reassignment after the spawn
+  released a buffer the new thread was still reading.
+- **Two HIR nodes could share one identity.** Implicit numeric widening at an
+  argument or return boundary, and nullable-parameter wrapping, built their cast
+  node reusing the id of the operand that survived as its own child. Every
+  per-node cache and id-keyed table in the compiler treats an id as unique, so a
+  collision at those boundaries could return one node's answer for another's.
+- **Generic traits ignored their type parameters.** A `trait List<T>`'s method
+  signatures resolved `T` to nothing, because the trait's parameters were never
+  pushed into the resolver's scope.
+- **A `--target-cpu` / `--features` build could compile against the wrong
+  machine.** The target-machine cache key omitted both, so two differently tuned
+  builds in one process shared the first machine created.
+- **A constructor leaving a heap field unassigned is caught more precisely.**
+  E0740 now asks whether leaving *this* field at zero hands back a live pointer
+  that is not there, rather than flagging any unassigned field: a native
+  constructor's empty body is a declaration and not a path through construction,
+  and a static `T[N]` field is inline storage with no pointer to dangle. Both
+  were false positives; a `Nullable<T>` starting null remains what the language
+  says it is.
+
 ## [0.7.1] - 2026-08-08
 
 ### Added
