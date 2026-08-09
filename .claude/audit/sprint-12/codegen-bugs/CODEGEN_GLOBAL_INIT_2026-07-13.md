@@ -29,7 +29,7 @@ statique C++-style, un seul point d'entrée `main`, et tout ce qui doit tourner
 rend le contrat hash-seed tenable (voir la fiche `CODEGEN_HASH_SEED`).
 
 L'ordre du prologue est cohérent et défendable : `emit_arena_mark_if_used`
-(`emit_body.rs:91`) → puis, sous `f.name == MAIN` : `emit_simd_init`
+(`emit_body.rs`) → puis, sous `f.is_program_entry()` : `emit_simd_init`
 (`:108`, gardé sur `uses_simd`) → `emit_class_registry` (`:117`, gardé sur
 `uses_exceptions`) → `emit_hash_seed_init` (`:126`, gardé sur `uses_hash_key`).
 Aucune dépendance croisée entre ces trois : le registry écrit une table runtime
@@ -58,7 +58,7 @@ Comptes : **0 S1**, **0 S2**, **3 S3**, **1 S4**.
 
 ## Findings
 
-### [S3-001] emit_body.rs:99-128 — tout le prologue global est gardé par `f.name == MAIN` : un programme sans `main` n'initialise rien, mais les globales lazy sont quand même créées et lues
+### [S3-001] `emit_body.rs` — tout le prologue global est gardé par l'entrée de programme : un programme sans `main` n'initialise rien, mais les globales lazy sont quand même créées et lues
 **Problème.** Les trois inits (SIMD, registry, hash-seed) ne sont émises que
 dans la fonction nommée exactement `main` (`emit_body.rs:99`,
 `abi::fn_name::MAIN`). Or les **usages** des globales correspondantes sont lazy
@@ -89,7 +89,14 @@ explicite plutôt que d'émettre un binaire à seed nul. Ou stamper l'existence 
 
 ---
 
-### [S3-002] emit_body.rs:107-126 — les gardes de prologue lisent `hir.uses_simd` / `uses_exceptions` / `uses_hash_key` ; un flag sema faux-négatif ⇒ init omise, global lu à zéro
+> **Mise à jour (vérifié 2026-08-09)** : les deux constats ci-dessous tiennent, mais
+> leur orthographe a changé — le garde est `f.is_program_entry()` (une propriété, plus
+> un nom), et les drapeaux se lisent par la porte `read::program::needs_*`. **Un tiers du
+> S3-002 est fermé** : le faux-négatif sur `uses_hash_key` est désormais gardé par
+> `tools/watchdogs/check_hash_seed_before_use.sh`, parce qu'il s'est produit. Les deux
+> autres drapeaux (`uses_simd`, `uses_exceptions`) n'ont pas d'équivalent.
+
+### [S3-002] `emit_body.rs` — les gardes de prologue lisent des drapeaux sema ; un faux-négatif ⇒ init omise, global lu à zéro
 **Problème.** Chaque init du prologue est conditionnée à un flag booléen stampé
 par sema (`uses_simd`, `uses_exceptions`, `uses_hash_key`). Ces flags sont la
 seule chose qui relie « une init a été émise » à « des sites la consomment ».

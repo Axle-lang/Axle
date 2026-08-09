@@ -15,6 +15,13 @@ GOT/PLT vs durcissement
 
 ---
 
+> **Fermé depuis (vérifié 2026-08-09)** : le S2 — `RelocMode::Static` / `-no-pie`
+> exposé mais qu'aucun binaire n'utilisait — est câblé. `LINKER_NO_PIE`
+> (`binary/linker/flags.rs`) est émis pour un exécutable ELF final construit sous
+> `RelocMode::Static`, et le flag CLI `--pie` ramène la construction en `PIC` en le
+> supprimant.
+
+
 ## Résumé
 
 Le défaut de relocation est **PIC** (`codegen_kernel/target.rs:23 :
@@ -42,26 +49,6 @@ Compte : **1 S2 · 2 S3 · 1 S4**.
 ---
 
 ## Findings
-
-### [S2] `RelocMode::Static` / `-no-pie` exposé mais non câblé — aucun binaire ne l'utilise
-- **Problème** : `Compiler::with_reloc_mode(RelocMode::Static)` existe
-  (`compiler/mod.rs:159-163`) et `pin_reloc_flags` gère proprement le cas
-  (skip du stamp PIC, `lib.rs:187-188`), mais le CLI ne l'active jamais —
-  `make_compiler` (`cli/pipeline/mod.rs`) ne pose ni `--static`/`--no-pie` ni
-  `with_reloc_mode`. Le défaut PIC/PIE s'applique à 100 % des builds, y compris
-  `-O`-élevé compute-lourd où l'indirection GOT/PLT coûte le plus.
-- **Pourquoi** : PIE impose que tout accès à un symbole externe (libm dynamique)
-  passe par GOT/PLT. Un exécutable `Static`/`-no-pie` adresse directement
-  (relocations absolues résolues au link) → zéro indirection sur les appels et
-  les globals. Pour un binaire de calcul court-l-lived, c'est aussi un gain de
-  **démarrage** (pas de relocation PIE à appliquer par ld.so).
-- **Correction** : exposer un flag CLI `--no-pie` / `--static-reloc` qui appelle
-  `with_reloc_mode(RelocMode::Static)` et ajoute `-no-pie` à l'invocation
-  `cc` (`linker.rs:configure_unix_linker`). Trade-off à documenter : perte
-  d'ASLR (durcissement). Défaut = PIE (statu quo, sûr) ; opt-in perf pour les
-  charges compute mesurées.
-- **Réf** : `compiler/mod.rs:159-163`, `lib.rs:181-190`,
-  `codegen_kernel/target.rs:23`, `cli/pipeline/mod.rs:280-286`.
 
 ### [S3] Binding lazy par défaut — aucun `-z now` / `-fno-plt` pour les appels chauds
 - **Problème** : l'invocation Unix (`linker.rs:308-347`) ne passe **ni**

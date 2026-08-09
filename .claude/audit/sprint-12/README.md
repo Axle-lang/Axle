@@ -35,7 +35,11 @@ abaissé en cascade `icmp`/`br` au lieu d'un `switch`). Une conditionnelle reste
 `CODEGEN_VTABLE_EMIT` S3-003 devient un S1 si le receveur d'un appel de trait n'est pas
 prouvé non-null.
 
-**Trois constats fermés depuis, retirés des fiches** — chacun vérifié dans l'arbre :
+**Quatre constats fermés depuis, retirés des fiches** — chacun vérifié dans l'arbre :
+
+- `PERF_LINKER_PIE_RELRO` S2 — `RelocMode::Static` / `-no-pie` était exposé mais câblé
+  nulle part ; `LINKER_NO_PIE` est maintenant émis pour un exécutable ELF final sous
+  `RelocMode::Static`, et `--pie` le supprime en ramenant la construction en `PIC`.
 
 - `CODEGEN_PHI_SEAL` S4-001 — un `?` entre `phi_seal()` et `seal()` laissait un φ non
   scellé. `PhiSeal` est `#[must_use]` et `unused_must_use = "deny"` couvre le workspace.
@@ -50,6 +54,21 @@ prouvé non-null.
 
 Ce dernier point est l'argument pour trier le reste : une fiche de cette campagne a
 prédit un défaut de sûreté quatre semaines avant qu'il ne morde, et personne ne l'a lue.
+
+## Couverture de la re-vérification (2026-08-09)
+
+Honnêteté sur ce qui a été contrôlé, pour que le prochain lecteur sache ce qu'il peut
+tenir pour vrai :
+
+| Portée | Contrôlé |
+|---|---|
+| `perf/linker/` (5 fiches) | **oui**, constat par constat contre `binary/linker/flags.rs` et `compiler/pipeline.rs` — `--gc-sections`, `--icf=safe`, `--build-id=none`, `-O2` et `-no-pie` sont tous en place ; le désalignement des gates (sections sur `is_linux` seul, `--gc-sections` sur tout ELF) tient toujours |
+| Constats recoupant la campagne de responsabilité (août) | **oui** — `PhiSeal`, compteurs de node-ids, seed de hachage, garde d'entrée de programme, porte `read::program::*` |
+| `contract/` (10 fiches) | **partiel** — recensement des constats fait ; vérifiés : RTTI F1 (ouvert, déjà au ledger §15.8), `push_type` append-only (ouvert), tier `Stack` latent (ouvert) |
+| `codegen-bugs/` (15), `bugs/` (10), `perf/{codegen,runtime}/` (12) | **non** — recensés et classés par sévérité, pas re-vérifiés ligne à ligne |
+
+Les citations `file:line` des fiches non contrôlées ont quatre semaines de glissement :
+les traiter comme des indications de lieu, pas comme des adresses.
 
 ## Le travail qui reste
 
