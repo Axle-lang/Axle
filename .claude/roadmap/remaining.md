@@ -2549,68 +2549,30 @@ the FFI edge), `check_no_kind_match_outside_dispatcher.sh` and
 
 #### 16.6 Residue of the responsibility campaign
 
-The eight lots of `.claude/audit/responsability/` are delivered. What follows
-is what those lots did **not** cover, verified by reading the tree rather than
-by trusting the reports. It lives here because a dated report is a snapshot
-and this file is the ledger; the reports keep the full argument for each item.
-
-**The five unpiloted engines are settled** — motif ⑤, the campaign's central
-one. `ElemGep`, `Diamond` and `StructuredCfg` were adopted (the last through
-`BuiltCfg`, which both CFG consumers now build). The other three were decided
-rather than left pending, two of them by deletion:
-
-- `KeyIntern` — **adopted**. `relational::terms::KeyMap` had hand-rolled the
-  same table over a bare `HashMap<Term, u32>`, and answered its six by-shape
-  queries in hash order. One of them, `field_terms`, sorted by key with the
-  comment "so inference is reproducible" — so the order *is* observable, and
-  determinism was a thing one query remembered rather than a property of the
-  table. `KeyMap` now wraps the kernel table and answers through `keys_where`,
-  which enumerates in mint order by construction.
-- `ExprFamily` — **deleted**. Its premise is that a pass reasons by family and
-  routes through the taxonomy instead of enumerating variants. Every candidate
-  consumer here is a correctness walk (escape, drop insertion, ownership), and
-  each enumerates variants *precisely so a new one breaks the build* — see the
-  comment in `escape/collector/walk.rs`. Routing those by family would let a
-  new `HirExprKind` join a no-op group silently, which is the failure the
-  enumeration exists to prevent. A taxonomy whose adoption would weaken the
-  guarantee its callers depend on has no sound consumer, and it had no consumer
-  in fact. The `project.rs` views (`PlaceRef`, `ControlFlowRef`, …) are a
-  different mechanism, are adopted, and stay.
-- `solve_interprocedural` — **deleted**. It is the *least*-fixpoint summary
-  driver, and its own doc says it "cannot bootstrap a fact that is mutually
-  inductive with no unconditional base case". The only consumer this compiler
-  has — the whole-program relational fixpoint — is exactly that case (a loop
-  invariant and an entry precondition, each provable only under the other), so
-  it drives the kernel's greatest-fixpoint driver `assume_verify_loop_invariants`
-  instead. Two answers to a question with one.
-
-**The spelling-derived facts in the builder are closed** (motif ④), with one
-correction to the audit. `main_present.rs` and `interproc_fault` now ask
-`is_program_entry()`; `method.rs` reads privacy through `naming::is_internal`.
-But `static_call.rs`'s `name == "Shared"` is **not** an instance of the motif:
-at that point sema is resolving an identifier the user typed, not deriving a
-fact from a symbol a previous pass minted. There is nothing earlier to stamp.
-The real defect there was SSOT — `naming::SHARED_TYPE_NAME` and
-`WEAK_TYPE_NAME` already existed and the site respelled them — and it is fixed
-by naming, not by stamping. `__lambda_` appears only in a test helper.
+The eight lots of `.claude/audit/responsability/` are delivered, and so is the
+follow-up that settled the engines, the spelling-derived facts and the stdlib
+type fallback. What stays here is what is still open; the commits carry the
+argument for what is not.
 
 **The seven `HirNodeId`-keyed side tables are still double-written.**
 `div_guard_safe`, `loop_invariant_divisors`, `nonneg_values`,
 `assume_suppressed`, `inlined_ctor_sites`, `discharged_faults`,
-`call_site_unwind_cleanups` all still live on `HirProgram` beside the field
-each fact now also occupies on its node. Their remaining readers are
-sema-internal, which is why they were kept; retiring them is a reader
-migration. The hazard is written into `hir_codegen/read/program.rs`: a keyed
+`call_site_unwind_cleanups` all live on `HirProgram` beside the field each
+fact now also occupies on its node. Their remaining readers are sema-internal,
+which is why they were kept; retiring them is a reader migration, one table at
+a time. The hazard is written into `hir_codegen/read/program.rs`: a keyed
 entry does not follow a cloned subtree, and `inline_trivial` / generic
-instantiation renumber what they copy.
+instantiation renumber what they copy, so a copied allocation or await loses
+its cleanups and every owned local live in the frame leaks on that unwind edge.
 
-**Open findings from `sema-lowering-hir-builder-drift` that no lot claimed.**
-That report's P0s were listed as "reported, not re-verified" in the synthesis
-and never entered the battle order. Confirmed still open by reading:
-`HirPattern::Unsupported(String)` (sema knows why the pattern is unsupported
-and forgets it into a string), the `unwrap_or(HirType::Unit)` recovery chain in
-`expr/assignment/mod.rs`, and a `struct` literal that may omit a pointer field
-with no diagnostic. The rest of that report is unverified either way.
+**Two findings from `sema-lowering-hir-builder-drift` that no lot claimed.**
+`HirPattern::Unsupported(String)` — sema knows why a pattern is unsupported
+and forgets the reason into a string; a typed reason has to cross the HIR
+serde boundary, so it needs its own pass with the `stdlib_meta.bin` tripwire in
+mind. And a `struct` literal may omit a pointer field with no diagnostic,
+which needs an E0xxx and its samples. The rest of that report is unverified
+either way — its P0s were listed as "reported, not re-verified" in the
+synthesis and never entered the battle order.
 
 ---
 
