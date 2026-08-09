@@ -107,7 +107,7 @@ Extensions du moteur d'élision de bornes relationnel (`hir_analyses/relational`
 domaine kernel `axle_sema_kernel::relational`). SSOT technique :
 [`../docs/sema/analyses/relational.md`](../docs/sema/analyses/relational.md).
 Toutes fail-closed (write-monotone : la passe n'écrit que `Elided`) et gardées
-repro-first. Détail des garde-fous dans `remaining.md` §6.4.
+repro-first. Détail des garde-fous dans `perf.md` §6.4.
 
 - **Container-size floor `cs ≥ 0`** (`flow.rs` : `cs_floor`). Injecté à chaque
   nœud (comme les nonneg-locals), le fait universel sain `κ0 − ContainerSize(recv)

@@ -26,7 +26,7 @@ production, et ces fichiers passent. C'est un smell de convention, et son coût 
 navigation, pas de correction.
 
 Le cas de `drop_insertion` est déjà inscrit au ledger vivant
-(`.claude/roadmap/remaining.md`, « Sprint-11 remediation », drop audit F7) avec le
+(`.claude/roadmap/README.md`, « Sprint-11 remediation », drop audit F7) avec le
 découpage proposé — `driver.rs` / `walker.rs`, `mod.rs` gardant le `mod`/`pub use` et
 les prédicats partagés. Les autres suivent le même patron quand on les touche.
 
@@ -41,6 +41,6 @@ les prédicats partagés. Les autres suivent le même patron quand on les touche
 - **`compute` vs `run`** : les analyses exposent tantôt l'un tantôt l'autre, sans que
   le nom dise si la passe mute. La convention utile est « `compute` = analyse
   read-only qui stampe, `run` = transform qui réécrit ». Inscrit au ledger vivant
-  (`remaining.md`, S4-002), avec la précision qui compte : un renommage **partiel**
+  (`roadmap/README.md`, S4-002), avec la précision qui compte : un renommage **partiel**
   aggrave la situation, donc les passes hors périmètre doivent bouger dans le même
   geste.

@@ -86,7 +86,7 @@ If you touched a watchdog, its fixtures under `tools/watchdogs/fixtures/<gate>/`
 1. **Branch** off `main`.
 2. Read the area spec, implement + test together, keep files small and matches exhaustive.
 3. Run the full definition-of-done suite locally.
-4. Open the PR with a clear description of *what* changed and *why*. Link any relevant item in [`.claude/roadmap/remaining.md`](.claude/roadmap/remaining.md).
+4. Open the PR with a clear description of *what* changed and *why*. Link any relevant item in [`.claude/roadmap/README.md`](.claude/roadmap/README.md).
 5. Keep the area doc under `.claude/docs/` updated in the same commit as the behaviour.
 
 By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE), and you agree to abide by our [Code of Conduct](CODE_OF_CONDUCT.md).

@@ -40,7 +40,7 @@ Axle vectorises along two complementary paths:
    `hir_analyses::loop_unroll` then stamps `Boost(AUTOVEC_INTERLEAVE_FACTOR)`
    on the emitted loop so several vector iterations run in flight.
 
-   See [`../../roadmap/remaining.md`](../../roadmap/remaining.md) for what
+   See [`../../roadmap/README.md`](../../roadmap/README.md) for what
    is *not* yet covered (float negation, non-additive `min`/`max`
    reductions, shifted-index stencils, widening maps).
 

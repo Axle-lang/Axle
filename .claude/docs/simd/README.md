@@ -43,7 +43,7 @@ under `docs/src/vectorisation/simd.md` + `docs/src/vectorisation/simd-cpu-dispat
 > stencils, widening maps, or float negation — those loops fall back to
 > the LLVM-delegated hint path. See [`auto-vectorize.md`](auto-vectorize.md)
 > §"what is *not* yet covered" and
-> [`../../roadmap/remaining.md`](../../roadmap/remaining.md).
+> [`../../roadmap/README.md`](../../roadmap/README.md).
 
 ## Navigation
 

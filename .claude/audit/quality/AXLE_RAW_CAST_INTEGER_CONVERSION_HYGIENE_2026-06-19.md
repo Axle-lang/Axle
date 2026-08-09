@@ -40,7 +40,7 @@ sites de cast passent bien par elle.
 
 Sur un hôte 32 bits, `usize` fait 32 bits et un `u64 as usize` tronque. Le dépôt
 tranche déjà partiellement : `axle_runtime` porte un `compile_error!` sur toute cible
-non-64-bit. Le reste du workspace n'a pas cette garde, et `remaining.md` §6.6 note que
+non-64-bit. Le reste du workspace n'a pas cette garde, et `refactor.md` §6.6 note que
 le support 32-bit demanderait un balayage de cibles.
 
 La décision la moins chère est de **déclarer** le support 64-bit uniquement, une fois,

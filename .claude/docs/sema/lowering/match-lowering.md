@@ -139,7 +139,7 @@ later arm is then checked assignable to that type
 (`AssignContext::MatchArm`); an incompatible arm fires `match_arm_mismatch`
 without changing the settled type. A full least-upper-bound across arm
 types (so arms of related class types unify to their common ancestor) is a
-deferred item tracked in `.claude/roadmap/remaining.md`.
+deferred item tracked in `.claude/roadmap/README.md`.
 
 ### Exhaustiveness
 

@@ -34,7 +34,7 @@ Dans l'ordre de pertinence pour ce design :
   - `crates/axle_lsp/src/{analysis,server,document}.rs` — `analyze_once`, `last_good_analysis`
   - `crates/axle_lsp/src/stdlib.rs`
 - **Audits / roadmap / règles.**
-  - `.claude/roadmap/remaining.md` (intégral, §7 LSP Phase 5 + §10 maintenance)
+  - `.claude/roadmap/README.md` (intégral, §7 LSP Phase 5 + §10 maintenance)
   - `.claude/roadmap/lsp-roadmap.md`
   - the sprint-02 sema/codegen, hir_builder↔codegen, and perf audits (git history)
   - `.claude/rules/core.md` (R-01…R-08, contraintes Result/Option, no-unwrap, etc.)
@@ -104,7 +104,7 @@ Pour l'incrémentalité **file-level**, il y a deux interprétations :
 | Parse | file-level | aucun | trivial |
 | Pre-pass 1 — `preregister_ids` | **program-level (Vec<Decl>)** | alloue `FunctionId` / `TypeId` séquentiels depuis `program.functions.len()` | refactor IDs |
 | Pre-pass 2 — `preregister_signatures` | program-level | dépend de l'IdTable peuplée par pré-pass 1 | dérive du précédent |
-| Pre-pass 3 — `lower_declarations` | function-level (en théorie) | `LowerCtx` est un god-struct, `next_hir_node_id` global | split de `LowerCtx` (déjà prévu §10.3 remaining.md) |
+| Pre-pass 3 — `lower_declarations` | function-level (en théorie) | `LowerCtx` est un god-struct, `next_hir_node_id` global | split de `LowerCtx` (déjà prévu `refactor.md` §10.3) |
 | Transforms pre-check (`const_fold`, `escape::promote_stack_allocations`, idiomes) | function-level | mute `HirProgram` directement, mais sans cross-fn dépendance autre que la signature | facile |
 | Checks bloquants (`ownership`, `exception_check`, `flow`, `return_type`, `range_check`, `double_await`, `unsupported_features`) | function-level pure-read | aucun écrit après ce stade ; lit la signature des callees pour `exception_check` | facile |
 | Transforms post-check (`inline_trivial`, `dce`, `strength_reduce`, `slot_class`, `monotonic_break`, `uninit_alloc`) | function-level (sauf `inline_trivial` qui lit les bodies des callees) | dépendance inter-fonction explicite | tractable |
@@ -966,7 +966,7 @@ Liste exhaustive des refactors **prérequis** à introduire avant d'enclencher l
 ### B-02 — Split de `LowerCtx` (god-struct, 14 pub fields)
 
 - **Description.** `LowerCtx` mélange per-program / per-function / per-expression state. Le query system veut des frontières strictes : la query *fonction* opère sur un `FunctionCtx<'p>` qui ne touche pas le state d'autres fonctions.
-- **Refactor proposé.** Tel que prévu dans `.claude/roadmap/remaining.md` §10.3 : `ProgramCtx` + `FunctionCtx<'p>` + `ExprCtx<'f>`, avec hiérarchie de borrow.
+- **Refactor proposé.** Tel que prévu dans `.claude/roadmap/refactor.md` §10.3 : `ProgramCtx` + `FunctionCtx<'p>` + `ExprCtx<'f>`, avec hiérarchie de borrow.
 - **Scope.** `axle_sema/src/hir_builder/ctx/{lower_ctx,function_ctx,snapshot}.rs` + tous les callsites (passes, transforms, checks).
 - **Complexité.** L (1-2 semaines).
 - **Dépendances.** Préalable indépendant. Peut être fait en parallèle de B-01.

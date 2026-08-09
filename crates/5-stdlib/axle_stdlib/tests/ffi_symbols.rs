@@ -279,7 +279,7 @@ fn stdlib_meta_deserializes_with_current_schema() {
 /// size and reddens this test, forcing the author to bump both the schema
 /// version and the snapshot below. It is a **partial** guard (a same-size
 /// field reorder/retype slips through); the complete fix is to stop
-/// embedding `HirFunction` wholesale — see `.claude/roadmap/remaining.md`.
+/// embedding `HirFunction` wholesale — see `.claude/roadmap/README.md`.
 #[test]
 fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     use axle_hir::stdlib_metadata::{

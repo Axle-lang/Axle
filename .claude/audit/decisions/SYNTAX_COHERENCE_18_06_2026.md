@@ -2,7 +2,7 @@
 
 > Source de détail pour les propositions de cohérence de syntaxe encore
 > ouvertes. Chaque proposition porte un identifiant stable `PROP-XXX`
-> réutilisable, référencé depuis `.claude/roadmap/remaining.md` §15.5.
+> réutilisable, référencé depuis `.claude/roadmap/features.md` §15.5.
 > **Aucune implémentation ici** — uniquement la description actionnable
 > que Claude Code exécute dans des tickets ultérieurs.
 

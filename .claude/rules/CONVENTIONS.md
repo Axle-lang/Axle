@@ -483,7 +483,7 @@ evolved. The comment describes the **current state as definitive and
 timeless**.
 **Why**: these markers rot — the audit is gone in three months, "no
 longer X" only makes sense to someone who knew the before. The code
-describes what *is*. Live notes go in `.claude/roadmap/remaining.md`, not
+describes what *is*. Live notes go in `.claude/roadmap/README.md`, not
 dated into the code.
 **✅**: "The element type comes from `expr.ty`'s `Range(elem)` payload set
 by sema." (current state).

@@ -62,7 +62,7 @@ d'API — celui-ci se re-décidera au moment de construire, contre le tree d'alo
 | `search.*` | recherche distillée (texte, définition, références, « où est-ce géré », codes d'erreur) | le gain visé est réel : remplacer le grep à l'aveugle. `search.def`/`refs` doivent proxifier `axle_lsp`, pas le réimplémenter |
 | `api.*` | découverte de la surface stdlib (recherche, signature, doc) | `axle_doc` génère déjà la référence stdlib depuis les `.axle` — c'est la source à interroger |
 | `docs.*` | lecture des specs `.claude/docs` avec profondeur de référence | la lecture (`read(depth)`, `link_graph`) est le morceau utile ; `write`/`delete` sont à re-décider |
-| `roadmap.*` / `changelog.*` | planification et journal codifiés | **prémisse à revoir** : le ledger vivant est `.claude/roadmap/remaining.md` et le changelog est une porte de release (CLAUDE.md § Releasing), tous deux écrits en prose argumentée. Un outil qui les édite mécaniquement produirait des entrées sans le pourquoi, qui est précisément ce qui leur donne leur valeur |
+| `roadmap.*` / `changelog.*` | planification et journal codifiés | **prémisse à revoir** : le ledger vivant est `.claude/roadmap/README.md` et le changelog est une porte de release (CLAUDE.md § Releasing), tous deux écrits en prose argumentée. Un outil qui les édite mécaniquement produirait des entrées sans le pourquoi, qui est précisément ce qui leur donne leur valeur |
 | `flow.*` | anti-boucle, mémoire de session, checkpoints | dépend de A2 (§1). `flow.guard` est le seul dont l'absence coûte quelque chose aujourd'hui |
 | `test.*` | lancer tests / watchdogs / différentiel O0-vs-O3 | `test.differential` recoupe le harness fuzz `fuzz_roundtrip_source` inscrit au ledger — à faire une fois, pas deux |
 

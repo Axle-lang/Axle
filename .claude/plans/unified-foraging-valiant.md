@@ -6,7 +6,7 @@
 > exists (`tests/samples/compile_fail/classes/field_write_on_temporary.axle`, the
 > `get_p().x = 42` temporary-field-write rejected with E0001), and A2 was already moot
 > (the source audit `.claude/audit/sprint-02/AUDIT_BUGS_18_05_2026.md` no longer exists,
-> `.claude/roadmap/remaining.md` carries no `BUG-008`/`BUG-015`). The two headline bugs
+> `.claude/roadmap/README.md` carries no `BUG-008`/`BUG-015`). The two headline bugs
 > remain verified-fixed in code (below). **The only still-actionable work is B1/B2/B3**
 > (the three coverage-gap fixes) — all confirmed still pending.
 

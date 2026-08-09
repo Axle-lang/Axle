@@ -331,7 +331,7 @@ Monomorphisation-time rejections at the instantiation / call site. E0601 is mint
 - A trait-method **override / inherited signature mismatch** is **E0029** — conformance re-checks the full base chain, so an override whose signature drifts from the contract is caught.
 - A checked exception that escapes a **trait-typed call** is **E0005** — the call site enforces the trait method's declared `!` set exactly like a direct call.
 
-E0607 is earmarked for a future non-dyn-compatible `dyn Trait` diagnostic (the `dyn` fat-pointer itself is resolved-by-design — see `roadmap/remaining.md`). A value typed as a trait with **zero implementing classes** — whose empty `trait_vtables` could ICE at codegen — is caught upstream by **E0605**.
+E0607 is earmarked for a future non-dyn-compatible `dyn Trait` diagnostic (the `dyn` fat-pointer itself is resolved-by-design — see `roadmap/README.md`). A value typed as a trait with **zero implementing classes** — whose empty `trait_vtables` could ICE at codegen — is caught upstream by **E0605**.
 
 ## Internal invariants (E0001)
 

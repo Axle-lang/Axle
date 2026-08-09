@@ -14,7 +14,7 @@ model: opus
 @import .claude/rules/CONVENTIONS.md
 ```
 
-Charge aussi, selon la feature : `.claude/docs/overview/pipeline.md` (le tracé AST→HIR→LLVM), `.claude/docs/overview/crate-layout.md` (les 16 crates, R-01…R-08), et l'aire concernée (`.claude/docs/sema/`, `.claude/docs/codegen/`, `.claude/docs/memory/`…). Tiens `.claude/roadmap/remaining.md` à jour.
+Charge aussi, selon la feature : `.claude/docs/overview/pipeline.md` (le tracé AST→HIR→LLVM), `.claude/docs/overview/crate-layout.md` (les 16 crates, R-01…R-08), et l'aire concernée (`.claude/docs/sema/`, `.claude/docs/codegen/`, `.claude/docs/memory/`…). Tiens `.claude/roadmap/README.md` à jour.
 
 ---
 

@@ -14,7 +14,7 @@ sont stampés par site d'appel (`call_site_unwind_cleanups`, portés sur le nœu
 `hir_shared::unwind_sites`) et le corpus a le sample qui les observe à l'exécution
 (`compile_pass/exceptions/l3d_unwind_cleanup_releases_owned_local.axle`). Reste la
 fragilité connue de la table keyée par `HirNodeId` — une entrée ne suit pas un
-sous-arbre cloné — inscrite au ledger vivant (`remaining.md` §16.6).
+sous-arbre cloné — inscrite au ledger vivant (`tooling.md` §16.6).
 
 ---
 
@@ -28,7 +28,7 @@ La polarité est le cœur du problème : un verdict `may_throw` absent ou `false
 **sauter** le poll. L'analyse doit donc être conservatrice par construction — cible
 inconnue, appel indirect, dispatch de trait, `native fn` non annotée, fonction pas
 encore atteinte par le point fixe : tout doute vaut `true`. Le ledger vivant porte le
-constat sous sa forme actionnable (`remaining.md`, `CONTRACT_EFFECTS_MAY_THROW` F3) :
+constat sous sa forme actionnable (`roadmap/README.md`, `CONTRACT_EFFECTS_MAY_THROW` F3) :
 il faut **assert que `may_throw` a tourné** avant codegen, sinon une analyse non
 exécutée se lit exactement comme une analyse qui a conclu « ne throw pas ».
 
@@ -43,7 +43,7 @@ deviennent des champs de frame. Le teardown en libère les `AxleString` — et *
 elles. Un objet possédé, un `Shared<T>` ou un `T[]` encore vivant au moment d'une
 annulation fuit : `axle_future_cancel` ne sait pas les libérer.
 
-Le sujet est ouvert au ledger vivant (`remaining.md` §0.0, « Async mid-suspend cancel
+Le sujet est ouvert au ledger vivant (`bugs.md` §0.0, « Async mid-suspend cancel
 leaks a heap-owned frame field ») ; ce qui appartient à ce rapport est la **forme du
 test** qui manque, et qui est plus subtile qu'un test de fuite : une annulation au
 milieu d'une machine ne doit libérer que les champs **déjà initialisés à l'état

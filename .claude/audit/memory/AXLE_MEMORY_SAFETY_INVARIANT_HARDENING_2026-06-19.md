@@ -36,7 +36,7 @@ où un `Borrowed`-param tente de stocker son référent — verte aujourd'hui, e
 verrouille le contrat *pour* escape.
 
 Note : `OwnershipKind::Borrowed` est déjà connu pour ne **pas** être read-only en
-pratique (le ledger `remaining.md` porte le landmine : `self` et les params de classe
+pratique (le ledger `roadmap/README.md` porte le landmine : `self` et les params de classe
 sont écrits à travers). La propriété dont escape dépend est la survie, pas la
 mutation — mais les deux se lisent sur le même enum, donc la note doit dire laquelle.
 

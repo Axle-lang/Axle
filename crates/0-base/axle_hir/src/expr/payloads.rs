@@ -131,7 +131,7 @@ pub struct HirArithBinary {
     /// from [`Self::unified_ty`] and read by codegen's `ops::arith`.
     /// Defaults to `Signed` (`#[serde(default)]` keeps pre-field
     /// `stdlib_meta.bin` blobs deserialisable — the metadata tripwire in
-    /// `remaining.md` §14), the witness every current scalar carries.
+    /// `reference.md` §14), the witness every current scalar carries.
     #[serde(default)]
     pub signedness: signedness::ScalarSignedness,
     /// What must be emitted around an integer `Div` / `Mod`, and what the
@@ -212,7 +212,7 @@ pub struct HirRangeBinary {
     /// `MixedSigned` so a HIR constructed before the analysis ran
     /// produces correct (if pessimistic) IR. `#[serde(default)]` keeps
     /// pre-field `stdlib_meta.bin` blobs deserialisable — the metadata
-    /// tripwire in `remaining.md` §14, matching the sibling witnesses on
+    /// tripwire in `reference.md` §14, matching the sibling witnesses on
     /// [`HirArithBinary`] / [`HirCmpBinary`] / [`HirCastExpr`].
     #[serde(default)]
     pub signedness: signedness::RangeSignedness,
@@ -267,7 +267,7 @@ pub struct LoadAbiAttrs {
     /// cannot drift on an over-stated `N` (an over-stated N would be a
     /// UB speculative read). `#[serde(default)]` keeps pre-field
     /// `stdlib_meta.bin` blobs loadable (the metadata tripwire in
-    /// `remaining.md` §14).
+    /// `reference.md` §14).
     #[serde(default)]
     pub dereferenceable: Option<TypeId>,
 }
@@ -364,7 +364,7 @@ pub struct HirMatchTypeArm {
     pub body: HirExpr,
     /// `Some(msg)` ⇔ this is an `unsupported "msg"` arm. `#[serde(default)]`
     /// keeps older `stdlib_meta.bin` blobs (which predate the field)
-    /// deserialisable — the metadata tripwire in `remaining.md` §14.
+    /// deserialisable — the metadata tripwire in `reference.md` §14.
     #[serde(default)]
     pub unsupported: Option<String>,
 }

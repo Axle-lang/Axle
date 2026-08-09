@@ -55,7 +55,7 @@ excluded as above) and lets codegen reconcile the representation.
 
 ### Dynamic-array decay (`as ptr`)
 - The only cast off a dynamic array is `array → ptr` (a `Reinterpret` to the buffer's user-data pointer), and it is always **`unsafe`-gated** (E0707 outside `unsafe`). `array → array` (`i8[] as i32[]`, an element-stride reinterpret) and `array → i64` are rejected — `is_reinterpretable_ptr` deliberately excludes arrays so the bounds check can't be silently defeated. (`expr::coerce::type_ops::classify_cast`.)
-- The `unsafe` reinterpret gate in `type_ops::cast` keys specifically on the raw `HirType::Ptr` shape: it fires whenever the cast's source **or** target is a `Ptr`, so `ptr ↔ ptr`, `ptr ↔ i64`, and `array → ptr` all require `unsafe`, while managed `T*` (`HeapOwned` / `Shared`) and class up/downcasts carry no `Ptr` and stay safe. A reinterpret bridging a `Nullable<T>` to another pointer shape sidesteps this `Ptr`-keyed gate — a tracked open item in `remaining.md`.
+- The `unsafe` reinterpret gate in `type_ops::cast` keys specifically on the raw `HirType::Ptr` shape: it fires whenever the cast's source **or** target is a `Ptr`, so `ptr ↔ ptr`, `ptr ↔ i64`, and `array → ptr` all require `unsafe`, while managed `T*` (`HeapOwned` / `Shared`) and class up/downcasts carry no `Ptr` and stay safe. A reinterpret bridging a `Nullable<T>` to another pointer shape sidesteps this `Ptr`-keyed gate — a tracked open item in `roadmap/README.md`.
 
 ### Class hierarchy
 - `Subclass → Superclass`: allowed (upcast)

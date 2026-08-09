@@ -8,7 +8,7 @@
 > carry no `handle` field, short import paths resolve through the module
 > alias table, `ffi/libc/fs.axle` exists, and `std/io` is pure Axle over
 > libc stdio (no `native/io/*.rs`). The residuals are tracked in
-> `.claude/roadmap/remaining.md` §10.1. This page holds only the design
+> `.claude/roadmap/refactor.md` §10.1. This page holds only the design
 > for the work that remains.
 
 ---

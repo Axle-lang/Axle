@@ -1,7 +1,7 @@
 # Bugs — Exhaustivité & réfutabilité des patterns — reliquat
 
 N1 (nullable-enum) + N3 (nomme `null`) + **N2 (const-bool)** fixés. Living état :
-`.claude/roadmap/remaining.md` §0.05.
+`.claude/roadmap/bugs.md` §0.05.
 
 ## Ouvert — limites de complétude MVP (documentées, pas des bugs)
 

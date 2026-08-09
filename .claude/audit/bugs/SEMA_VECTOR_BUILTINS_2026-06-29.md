@@ -1,6 +1,6 @@
 # Bugs — Vector builtins (sema) — reliquat
 
-F-01…F-14 + F-15 fixés. Living état : `.claude/roadmap/remaining.md` §0.05.
+F-01…F-14 + F-15 fixés. Living état : `.claude/roadmap/bugs.md` §0.05.
 
 ## Ouvert
 

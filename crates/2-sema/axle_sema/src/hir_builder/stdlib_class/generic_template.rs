@@ -121,7 +121,7 @@ pub(super) fn synthesise_generic_template_fn(
 /// reads the wrong class layout. This is only reached on metadata drift
 /// (a sibling stdlib class renamed/removed); `synthesize` covers the
 /// nominal case. Hardening this into a noisy failure on an unresolved
-/// name is tracked in `.claude/roadmap/remaining.md`.
+/// name is tracked in `.claude/roadmap/README.md`.
 fn build_type_map(
     ctx: &mut LowerCtx,
     class_name: &str,

@@ -26,7 +26,7 @@ La proposition d'origine adoptait le suffixe `T?`. La décision retenue est de *
 `sema/typing/{nullable-narrowing,assignability}.md`). Un éventuel `Optional<T>` est un
 sujet distinct, pas une réécriture de la surface nullable.
 
-> Cette décision est celle que le ledger contredisait : `remaining.md` §15.5 portait
+> Cette décision est celle que le ledger contredisait : `features.md` §15.5 portait
 > encore « PROP-002 : adopt `T?` nullable suffix at parser, drop `T | null` » comme une
 > proposition P0 ouverte. Entrée retirée.
 

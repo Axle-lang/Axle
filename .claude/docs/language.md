@@ -984,7 +984,7 @@ fn main() : i32 {
 Non-async lambdas ship (see §Closures); an `async { … }` expression
 *block* (unlike `async fn`, which is shipped) needs the same closure
 capture as an `async` lambda, so both stay E0700/E0701-gated. See
-[`.claude/roadmap/remaining.md`](../roadmap/remaining.md).
+[`.claude/roadmap/README.md`](../roadmap/README.md).
 
 ## C interop
 

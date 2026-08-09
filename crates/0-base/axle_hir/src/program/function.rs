@@ -507,7 +507,7 @@ pub struct HirFunction {
     /// inherited by every instance clone. (Per-element cleanup is frozen at
     /// template time as `None` and not re-classified per instance, so a generic
     /// collection of concrete owned objects would leak — a precondition the
-    /// owned-collections work must close; see `.claude/roadmap/remaining.md`.)
+    /// owned-collections work must close; see `.claude/roadmap/README.md`.)
     /// Defaults to `false`. `#[serde(default)]` only keeps the derive total
     /// (a value built without this field still constructs); it is not a
     /// wire-compatibility mechanism. The metadata blob carrying this

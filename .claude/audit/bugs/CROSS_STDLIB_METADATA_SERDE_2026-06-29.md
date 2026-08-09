@@ -1,6 +1,6 @@
 # Bugs — Stdlib metadata serde & FFI lockstep — reliquat
 
-Fixed items removed. Living état : `.claude/roadmap/remaining.md` §0.05.
+Fixed items removed. Living état : `.claude/roadmap/bugs.md` §0.05.
 
 ## Ouvert
 

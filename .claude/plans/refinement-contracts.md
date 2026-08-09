@@ -180,7 +180,7 @@ honest.
   (predicates over a small term language). Store on `HirFunction` in a new
   `contracts: ContractSet` field — **must** be `#[serde(default)]` and
   absorbed via `..Default::default()` (CONV-026 + the stdlib metadata
-  round-trip; see the cross-cutting tripwires in `remaining.md` §14).
+  round-trip; see the cross-cutting tripwires in `reference.md` §14).
 - **Analysis**: a new `axle_sema::hir_analyses::refinement` pass running the
   RefinementEnv over each function body, stamping on each refined
   `HirExpr`:

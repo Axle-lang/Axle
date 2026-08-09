@@ -32,7 +32,7 @@ instance). The trait surface carries:
   the omitted contract slot in `program.trait_vtables`
   (`hir_analyses::trait_vtables::build_row`), so a `TraitMethod` call
   finds a non-empty row. Codegen is unchanged (CONV-001). Residual edge
-  (`roadmap/remaining.md` §5.11.2): a default body on a **cross-crate / stdlib**
+  (`roadmap/README.md` §5.11.2): a default body on a **cross-crate / stdlib**
   trait is not grafted — the body lives on the AST `TraitDecl`, and only the
   contract (with `has_default`) survives in `stdlib_meta`.
 - **`impl Self` branches** — an `impl Self { Type => body, … }` table
@@ -352,7 +352,7 @@ implementor at all in a value position). The full owned/borrow-field lowering
 type by tier in `lower_field`, hook `try_box_coercion` at `assignment::assign`
 mirroring `stmt::return_stmt`, and the `own`-field single-free via the deferred
 owned-trait representation) is tracked in
-[`../../../roadmap/remaining.md`](../../../roadmap/remaining.md).
+[`../../../roadmap/README.md`](../../../roadmap/README.md).
 
 ### `dyn Trait[]` — heterogeneous trait-object arrays
 
@@ -392,7 +392,7 @@ exit — leak-free. A **boxed** value element (`HeapAlloc<box>`) reached
 through the trait-typed array slot is a borrow-view neither `drop_insertion`
 nor `synth_dtor` claims, so it is **conservatively leaked** (memory-safe),
 exactly as an escaping boxed value through any trait-typed binding is today
-(§5.11.5 / `roadmap/remaining.md` item 5). Single-free of boxed elements
+(§5.11.5 / `roadmap/README.md` item 5). Single-free of boxed elements
 awaits the same owned-trait representation.
 
 ## `@derive(...)`

@@ -49,7 +49,7 @@ decoration (see the repo doctrine "a green check is a claim, not a fact").
 
 ## Pending reproducers (not yet minted)
 
-Two live crashes are tracked in `.claude/roadmap/remaining.md` §15.3; their
+Two live crashes are tracked in `.claude/roadmap/tooling.md` §15.3; their
 minimised inputs must be dropped here once a fuzz run reproduces them:
 
 - **`fuzz_sema` — duplicate `HirNodeId` (I-SEMA-5).** A parse-clean shape

@@ -61,7 +61,7 @@ With `axle_hir::naming::ctor_of`, the change is local to one function. `grep` va
 
 ## Convention enforcement
 
-Hand-typed mangling patterns (a literal `"::__ctor"`, an inline `format!("{}::…", class)`) are caught in review: `@reviewer` flags any call site that builds a mangled name itself instead of going through an `axle_hir::naming::*` factory. A roadmap item in `.claude/roadmap/remaining.md` tracks promoting this to a mechanical grep-gate.
+Hand-typed mangling patterns (a literal `"::__ctor"`, an inline `format!("{}::…", class)`) are caught in review: `@reviewer` flags any call site that builds a mangled name itself instead of going through an `axle_hir::naming::*` factory. A roadmap item in `.claude/roadmap/README.md` tracks promoting this to a mechanical grep-gate.
 
 ## See also
 

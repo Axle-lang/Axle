@@ -34,7 +34,7 @@ libère si le spawn échoue ; ou le runtime avorte le process sur échec (auquel
 fuite est sans objet — mais il faut le dire) ; ou le handle porte la propriété.
 
 Cas voisin déjà inscrit au ledger vivant : `spawn new Class()` dont le ctor throw fuit
-le `self_ptr` malloc'é (`remaining.md`, thunk F-01).
+le `self_ptr` malloc'é (`roadmap/README.md`, thunk F-01).
 
 ## 2. Le widening du résultat en `i64`
 

@@ -7,7 +7,7 @@
 # PR references ("in this commit", "a future PR"), and scratch markers
 # ("TODO", "FIXME", "XXX", "WIP", "for now") all rot: the audit is gone
 # in three months and "for now" never names when. Live notes belong in
-# `.claude/roadmap/remaining.md`, not dated into the source.
+# `.claude/roadmap/README.md`, not dated into the source.
 #
 # This gate targets the unambiguous process markers above, not generic
 # English. Historical narration ("codegen no longer / used to / was
@@ -57,7 +57,7 @@ if [[ -n "$hits" ]]; then
     echo
     echo "Describe the current state as definitive. Move any live note"
     echo "(deadline, planned follow-up, audit item) to"
-    echo ".claude/roadmap/remaining.md instead of dating it in the code."
+    echo ".claude/roadmap/README.md instead of dating it in the code."
     echo
     echo "See CONV-031."
     exit 1

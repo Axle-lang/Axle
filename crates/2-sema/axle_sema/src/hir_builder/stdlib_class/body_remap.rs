@@ -57,7 +57,7 @@ pub(super) fn remap_stdlib_body(
     ids: &mut NodeIdAllocator,
 ) -> Result<(), IdDrift> {
     // An unmapped `TypeId` deliberately stays at identity: `build_type_map`
-    // drops names it cannot resolve (documented, tracked in remaining.md),
+    // drops names it cannot resolve (documented, tracked in the roadmap ledger),
     // and a stale user `TypeId` is caught downstream by assignability /
     // well-formedness. A `StringId` / `FunctionId` has no such backstop, so
     // the first missing one is recorded and raised as drift by the caller.

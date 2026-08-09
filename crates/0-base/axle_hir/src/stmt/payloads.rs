@@ -253,7 +253,7 @@ pub struct HirForOfStmt {
     /// Defaults to `false`; the field stays meaningful only after
     /// the analysis ran. `#[serde(default)]` keeps pre-field
     /// `stdlib_meta.bin` blobs deserialisable — the metadata tripwire in
-    /// `remaining.md` §14, matching the sibling `bounds_prechecks`.
+    /// `reference.md` §14, matching the sibling `bounds_prechecks`.
     #[serde(default)]
     pub has_outer_continue: bool,
     /// Shared loop-optimisation metadata. See [`HirLoopMeta`].

@@ -8,7 +8,7 @@
 ## Ce que ce dossier est, et n'est pas
 
 Ces fiches sont des **snapshots datés**. Le travail ne se prend pas ici : il se prend
-dans les ledgers vivants, [`roadmap/remaining.md`](../roadmap/remaining.md) pour la
+dans les ledgers vivants, [`roadmap/README.md`](../roadmap/README.md) pour la
 correction et [`roadmap/optimisations.md`](../roadmap/optimisations.md) pour la perf. Une
 fiche garde ce qu'un ledger ne peut pas porter — l'argument : pourquoi c'est un risque,
 quelle forme de test le ferme, ce qui a déjà été essayé et écarté.
@@ -43,7 +43,7 @@ non vérifiées portent plusieurs semaines de glissement de lignes, donc leurs
 ## Ce que les campagnes ont laissé
 
 **Élaguées et parties au ledger.** Sprint-08 (74 rapports, clos), les blocs `contract/` /
-`codegen-bugs/` / `perf` de sprint-11 (leur résidu est dans `remaining.md` §« Sprint-11
+`codegen-bugs/` / `perf` de sprint-11 (leur résidu est dans `roadmap/README.md` §« Sprint-11
 remediation » et `optimisations.md`), les deux livrables structurels de sprint-06 (arbre
 d'appel et architecture cible, dépassés par le scheduler L0), et le doc de conception du
 reactor IOCP (réalisé via le crate `polling`).

@@ -156,7 +156,7 @@ needs either a teardown list generalised to every heap-owned frame field
 (codegen + runtime, `coro_create.rs` / `teardown_coro_frame`) or an
 `async_check` gate rejecting such a local live across a suspension (which
 needs a liveness-across-await analysis); tracked in
-[`../../roadmap/remaining.md`](../../roadmap/remaining.md).
+[`../../roadmap/README.md`](../../roadmap/README.md).
 
 ---
 

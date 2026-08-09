@@ -5,7 +5,7 @@
 > reconnu par comparaison de chaîne (`hir_builder/function/mod.rs`), `VectorizeHint`
 > traverse toujours dix-sept fichiers, et ni `HirField` ni `HirTypeDef::Class` ne portent
 > de liste d'attributs. La campagne n'est pas non plus inscrite au ledger vivant
-> `.claude/roadmap/remaining.md` : elle n'a jamais été prise.
+> `.claude/roadmap/README.md` : elle n'a jamais été prise.
 >
 > **Mandat d'origine** : consolidation, aucune feature de langage, iso-sémantique.
 

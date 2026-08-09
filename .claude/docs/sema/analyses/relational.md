@@ -469,7 +469,7 @@ The transfer is one of **five** pieces:
 
 Pieces 1–5 (invariant side) and the consumption last mile are all in force. The still-open
 container internals (the SwissTable `meta` mirror) are tracked in
-[`../../../roadmap/remaining.md`](../../../roadmap/remaining.md) §6.4.
+[`../../../roadmap/README.md`](../../../roadmap/perf.md) §6.4.
 
 ### Where the tier stops: the constructor decides
 

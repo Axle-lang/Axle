@@ -1,6 +1,6 @@
 # Bugs — Monomorphisation générique — reliquat
 
-Doc drifts B3/B7 corrigés. Living état : `.claude/roadmap/remaining.md` §0.05.
+Doc drifts B3/B7 corrigés. Living état : `.claude/roadmap/bugs.md` §0.05.
 
 ## Ouvert — famille « fallback identité silencieux » (durcissement noisy-fail)
 
