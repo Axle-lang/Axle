@@ -66,6 +66,15 @@ caller lattice:
 - **`propagate(seeds, successors)`** — worklist reachability over a
   sparse edge relation; each node enqueued once, `O(nodes + edges)`.
   Consumer: `may_throw` taint along inverse call edges.
+- **`worklist`** — the general fixpoint: re-evaluates only the nodes a
+  change can reach, and returns an **outcome** rather than a bare result.
+  A round-based solver recomputes every node each round whether or not
+  anything it reads moved; a worklist re-queues a node only when one of its
+  inputs changed. The outcome is the load-bearing half — the solver carries
+  a proved iteration bound, and a run that hits the cap returns "not
+  converged" instead of a partial answer that reads like a converged one. A
+  consumer that treats an unconverged lattice as a proof is exactly how an
+  elision gets emitted on a fact nothing established.
 - **`nodes_on_cycle(succ)`** — which nodes lie on a directed cycle (a
   recursion / feedback-loop test); iterative DFS per node. Consumer: the
   "always inline" stamp excluding recursive definitions.
@@ -156,7 +165,7 @@ type that renames the operations to its vocabulary (`mark` / `narrowed` /
 
 ### `graph` — CFG assembly + dominance
 
-Two submodules over the same predecessor-list representation:
+Three submodules over the same predecessor-list representation:
 
 - **`graph::cfg`** — `CfgGraph<N>` owns the two parallel arrays every
   structured-CFG builder maintains — the predecessor lists and a per-node
@@ -164,12 +173,27 @@ Two submodules over the same predecessor-list representation:
   back edge is added after the body with `add_edge`). Its `preds()` view
   feeds `forward_dataflow` directly, so a flow-sensitive sema analysis
   assembles its CFG here rather than hand-rolling a predecessor graph.
-- **`graph::dominators`** — `DomTree`, the immediate-dominator tree built
-  from those predecessor lists via Cooper–Harvey–Kennedy (iterate the
-  idom array over reverse-postorder until it settles — simple and correct
-  at single-procedure block counts, no Lengauer–Tarjan). It answers
-  `idom` / `dominates` / `reachable` so a consumer can prove "block A
-  always executes before block B".
+- **`graph::build`** — the structured-descent driver. A front-end lowering
+  an `if` / `while` / `match` describes the **shape** of the construct and
+  the kernel wires the nodes and edges, handing back the frontier that
+  follows. Hand-wiring the same shapes per analysis is where a missing back
+  edge hides: the graph looks well-formed, and only the fixpoint that reads
+  it comes out wrong.
+- **`graph::dominance`** — the dominance oracle, whole. `DomTree` is the
+  immediate-dominator tree (Cooper–Harvey–Kennedy: iterate the idom array
+  over reverse-postorder until it settles — simple and correct at
+  single-procedure block counts, no Lengauer–Tarjan), answering `idom` /
+  `dominates` / `reachable`. Three more questions ride the same
+  representation, each one a different consumer's real question:
+  - **`frontier`** — where a fact proven at a block *stops* being
+    guaranteed. The join points a value-numbering or a narrowing must not
+    carry a fact past.
+  - **`post`** — the dual: does `a` always run *after* `b`? That is the
+    question a cleanup or a release placement is actually asking, and
+    dominance alone cannot answer it.
+  - **`loops`** — natural loops: which blocks are *inside* a loop, not
+    merely which block heads one. A back-edge target names a header; the
+    body is what a hoist or an invariance proof needs.
 
 ### `relational` — the difference-bound domain
 
@@ -335,6 +359,33 @@ with no exception carved out of it.
   first global instead of letting LLVM rename it `name.1` — two
   thread-local slots where the caller means one is valid IR nothing else
   would catch.
+- **`attr_plan`** — an LLVM attribute set as **data**, computed before it
+  is applied. Attributes come from many independent facts (purity, nullness,
+  escape, allocation shape, calling convention), and a back-end that
+  attaches each one where it derives it ends up with a stamping chain whose
+  order is tacit and whose result can only be inspected by parsing the
+  printed IR back. `FnAttrPlan` splits derivation from effect: deriving
+  yields a value a test can assert on, applying is one step. An attribute
+  landing on the wrong parameter slot reads identically to one landing on
+  the right slot in a substring search — which is why the plan is a value.
+- **`builder::abi64`** — one value decides both directions of a uniform
+  `i64` ABI boundary. A runtime that hands every result through one `i64`
+  slot (a task handle, a resumed coroutine result) needs a widen and a
+  narrow that are exact inverses; written as two independent `match`es,
+  their drift is a value silently corrupted across a thread boundary,
+  surfacing far from the site that encoded it. `Abi64Encoding` makes
+  `widen_to_abi64` / `narrow_from_abi64` two projections of one enum, so a
+  new encoding is a compile error in both — reciprocity becomes a property
+  of the type instead of a convention.
+- **`scoped_cache`** — scope-tagged value caches, invalidated without a
+  hand-kept list. A back-end memoises SSA values it has materialised, and
+  each cache is valid only within a scope: an entry made in one block is a
+  wrong answer in a block that one does not dominate, and an entry
+  describing memory is a wrong answer after a call that may have written
+  through an alias. Hand-written, that is one `.clear()` per cache at every
+  invalidation point, enumerated from memory — and a cache left out of one
+  enumeration is neither a compile error nor a failing test, it is a stale
+  value reused across a block boundary.
 - **`strength_reduce`** — the pure integer-division magic-multiply
   constants (`signed_magic_64`); the number theory a back-end substitutes
   for a hardware `idiv`, IR-free.

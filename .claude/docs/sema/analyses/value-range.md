@@ -79,6 +79,20 @@ away but never re-introduce one, so an index already proven at lowering
 this pass proves otherwise, so an un-run `range` pass (or one that fails
 to converge) simply keeps every trap.
 
+### One reader, several sources — `nonneg_facts`
+
+Three analyses answer "is this value `>= 0`?", each in its own arithmetic:
+`index_signedness` from a literal seed no write disturbs, this pass from a
+converged interval, and `relational` from a difference fixpoint. They do not
+agree on the cases their arithmetics differ on, and a consumer that picks one
+gets a different answer from a consumer that picks another.
+
+`hir_analyses::nonneg_facts` makes that structural: every source **deposits**
+what it proved, and every consumer asks `axle_sema_kernel::bounds` instead of
+re-deciding. The verdict becomes a lookup, so two sources cannot drift on the
+edges — and adding a fourth prover cannot change an existing consumer's answer
+by accident.
+
 ### Second output: `nonneg_values` → `assume` + unsigned div/rem
 
 The same converged interval also feeds a program-level side table,

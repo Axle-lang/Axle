@@ -1,7 +1,7 @@
 /**
  * std/lang — exception subclass cascade.
  *
- * `Object` / `Throwable` / `Exception` / `Error` (the roots) live in
+ * `Object` and the throwable root `Exception` live in
  * `runtime/lang` (axle_runtime). This file carries the stdlib-level
  * subclass hierarchy, declared with the `exception` form:
  *
