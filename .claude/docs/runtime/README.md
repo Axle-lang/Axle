@@ -9,7 +9,7 @@ Both modules are auto-imported via `prelude.toml` — user code does not need a 
 ## Modules
 
 - [`console.md`](console.md) — `class Console` typed stdio
-- [`lang.md`](lang.md) — root types (`Object` / `Throwable` / `Exception` / `Error` / `Closeable`)
+- [`lang.md`](lang.md) — root types (`Object` / `Exception` / `Closeable`)
 
 ## What `axle_runtime` ships (Rust side)
 

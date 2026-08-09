@@ -61,14 +61,13 @@ parentPid        = "std/system/process"
 Console     = "runtime/console"
 String      = "std/text"
 
-# Exception hierarchy. `Object` / `Throwable` / `Exception` (root)
-# live in `runtime/lang` (axle_runtime crate); the stdlib subclasses
-# under `std/lang/lang` extend them. Kept in the prelude so
-# `throws IOException` resolves without an explicit `use`.
+# Exception hierarchy. `Object` (the reference-type marker) and
+# `Exception` (the root of the throwable circuit) live in `runtime/lang`
+# (axle_runtime crate); the stdlib subclasses under `std/lang/lang`
+# extend `Exception`. Kept in the prelude so a `! IOException` error set
+# resolves without an explicit `use`.
 Object                        = "runtime/lang"
-Throwable                     = "runtime/lang"
 Exception                     = "runtime/lang"
-Error                         = "runtime/lang"
 RuntimeException              = "std/lang"
 IllegalArgumentException      = "std/lang"
 IllegalStateException         = "std/lang"

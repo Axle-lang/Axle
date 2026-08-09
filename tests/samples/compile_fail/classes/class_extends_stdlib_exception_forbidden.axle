@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0001
+// A `class` may not sit in the throwable hierarchy, and the base that
+// puts it there does not have to be spelled `Exception`.
+//
+// `IOException` is synthesised from `stdlib_meta.bin`, so it never
+// appears in this unit's AST: a check that walks declarations can follow
+// the chain only until it steps off the source it can see, and stops one
+// hop short of the verdict. Reading the lowered variant instead
+// (`class_is_throwable`) answers for a synthesised base exactly as for a
+// local one.
+//
+// Accepted silently before the circuit check: the class inherited
+// `message`, took a class layout with its tag in the leading slot, and
+// was neither throwable nor catchable — with no diagnostic anywhere.
+
+class Smuggler : IOException {
+    code : i32;
+}
+
+fn main() : i32 {
+    return 0;
+}

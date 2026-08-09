@@ -337,7 +337,19 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     //      landing in the same change sit on `HirExpr` payloads reached through
     //      `HirBlock`'s `Vec<HirStmt>`, and `ClassFacts` sits on `HirTypeDef`,
     //      which is not serialised at all; neither is measured here.
-    const PINNED_SCHEMA_VERSION: u32 = 26;
+    // v27: `is_exception` added to `HirClassExport` — which of the two type
+    //      circuits the declaration belongs to. `HirTypeDef` is not
+    //      serialised, so the variant chosen at the declaration could not
+    //      reach the user-compilation side, which re-derived throwability
+    //      from a hardcoded list of class names. One byte appended to a class
+    //      entry, so every export after it in a module shifts and a v26 blob
+    //      must be rejected rather than read one position out. The
+    //      mis-decode this closes is a layout one: the circuit decides
+    //      whether the RTTI tag sits leading or trailing, i.e. whether
+    //      `message` is physical field 0 — and the throw path reads it with a
+    //      bare load. `HirClassExport` grows from 288 to 296: its twelve
+    //      24-byte fields left no tail padding for the new byte.
+    const PINNED_SCHEMA_VERSION: u32 = 27;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -374,7 +386,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirModuleExport", 96),
         ("HirTypeExport", 112),
         ("HirTypeExportKind", 64),
-        ("HirClassExport", 288),
+        ("HirClassExport", 296),
         ("HirTraitExport", 72),
         ("HirTraitMethodExport", 648),
         ("HirFieldExport", 72),

@@ -6,6 +6,7 @@
 ## Inheritance status
 
 - **Field inheritance**: **wired** — a subclass inherits its base's fields and prepends them to its own (re-declared names dedupe, own shadows inherited). So every exception inherits `message` from `Exception`, and a subclass that also declares a `line` field ends up with `[message, line]`. `self.message` / `e.message` resolve on any subclass.
+- **Circuit separation**: **enforced** — a `base` edge never crosses between `HirTypeDef::Class` and `HirTypeDef::Exception`, in either direction (`hir_checks::type_circuit`, E0001). The two lay their `__type_id` tag in different slots, so a crossed edge would have the same object's fields addressed one slot apart by its own methods and its base's. The check reads the stamped variant, so it sees a base synthesised from `stdlib_meta.bin` exactly as it sees a local one.
 - **Constructor inheritance**: **not wired** — a subclass needing a ctor declares one; it forwards the message to the base with `super(message)` as the first statement, then sets its own fields. A ctor never assigns `self.message` directly.
 - **Subclass `catch` dispatch**: **wired** — `catch e : Expected` matches `Expected` plus every exception whose base chain reaches it. Sema's `hir_analyses::subclass_closure` pass stamps `HirProgram::subclass_closure` (exception-only); codegen reads it via the `HirProgram::catch_closure(expected) -> Vec<TypeId>` query (`exceptions/dispatch.rs`) so `catch e : Exception` covers every subclass. This is a precomputed subclass-id closure, not LLVM-native EH (`invoke` / `landingpad`), which remains unused.
 
@@ -13,24 +14,17 @@
 
 ### `class Object`
 
-Root of every reference type. The `handle : i32` field is the layout marker codegen reads to lay out a real type slot; the slot value itself is unused.
+Root of every reference type. The `handle : i32` field is the layout marker codegen reads to lay out a real type slot; the slot value itself is unused. `Object` is a plain class and sits **outside** the throwable circuit: it is not catchable and nothing throwable descends from it.
 
-### `class Throwable`
+### `exception Exception`
 
-Base of every thrown value. Field: `message : string`. Methods: `constructor(m : string)`, `getMessage() : string`.
+The root of the throwable circuit, and the only declaration in the language that derives nothing — an `exception` with no `: Base` clause derives `Exception`, which this one cannot do without deriving itself. The parser skips the injection for exactly that self-reference (`declarations/structs/exception.rs`), which is what `HirTypeDef::Exception { base: None }` has always modelled.
 
-### `class Exception : Throwable`
+Field: `message : string`. Methods: `constructor(m : string)`, `getMessage() : string`.
 
-Canonical base of every `exception`. Its sole field is the inherited
-`message`; an exception that needs an integer code declares its own `code`
-field (it is not a base concept).
+Every throwable descends from here, so `catch e : Exception` is the catch-all and the LUB of any multi-catch union. An exception that needs an integer code declares its own `code` field — a code is not a base concept.
 
-Fields: none of its own — inherits `message : string` from `Throwable`.
-Method: `constructor(m : string)`.
-
-### `class Error : Throwable`
-
-Unrecoverable failure. Field: `message : string`. Method: `constructor(m : string)`.
+`message` is physical field 0 and must stay there: `EXCEPTION_MESSAGE_FIELD_INDEX` is `0`, codegen's throw path loads it with a bare load (no GEP), and the Rust `ExceptionPayload` (`src/exception/native_throw.rs`) mirrors the layout with `offset_of!` asserts. The `exception` keyword is what keeps the `__type_id` tag in the *trailing* slot; a class carries a leading tag that would shift `message` by one.
 
 ### `trait Closeable`
 

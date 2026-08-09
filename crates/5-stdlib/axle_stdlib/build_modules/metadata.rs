@@ -324,10 +324,12 @@ fn class_export(
     module_docs: Option<&doc_index::ModuleDocs>,
 ) -> Option<axle_hir::stdlib_metadata::HirClassExport> {
     // Exceptions export through the same class-shaped metadata entry so
-    // user sema can `use` and catch them; the on-disk schema is unchanged
-    // (they carry no generics, so `type_params` is empty).
+    // user sema can `use` and catch them; which circuit the declaration
+    // belongs to travels as `is_exception`, because `HirTypeDef` itself is
+    // not serialized and the user side must rebuild the same variant.
+    // Exceptions carry no generics, so `type_params` is empty.
     let empty_type_params: Vec<String> = Vec::new();
-    let (name, fields, base, traits, methods, type_params) = match def {
+    let (name, fields, base, traits, methods, type_params, is_exception) = match def {
         axle_hir::HirTypeDef::Class {
             name,
             fields,
@@ -336,7 +338,7 @@ fn class_export(
             methods,
             type_params,
             ..
-        } => (name, fields, base, traits, methods, type_params),
+        } => (name, fields, base, traits, methods, type_params, false),
         axle_hir::HirTypeDef::Exception {
             name,
             fields,
@@ -344,7 +346,15 @@ fn class_export(
             traits,
             methods,
             ..
-        } => (name, fields, base, traits, methods, &empty_type_params),
+        } => (
+            name,
+            fields,
+            base,
+            traits,
+            methods,
+            &empty_type_params,
+            true,
+        ),
         _ => return None,
     };
     let method_names = class_method_names(hir, methods);
@@ -369,6 +379,7 @@ fn class_export(
         method_docs,
         method_slots: generic_method_slots(hir, methods, type_params),
         doc: module_docs.and_then(|d| d.for_type(name)),
+        is_exception,
     })
 }
 
@@ -649,9 +660,9 @@ pub(crate) fn type_name_of(hir: &axle_hir::HirProgram, id: axle_hir::TypeId) -> 
 
 /// Walk a class' `base` chain and collect every ancestor class
 /// name, immediate parent first. Resolution stays within the
-/// module's own HIR — runtime roots (`Throwable` / `Exception` /
+/// module's own HIR — the runtime root (`Exception`
 /// …) are synthesised into it from `runtime_meta`, so an
-/// `IOException -> RuntimeException -> Exception -> Throwable`
+/// `FileNotFoundException -> IOException -> Exception`
 /// chain resolves fully. A depth cap guards against a malformed
 /// cyclic `base` link.
 fn transitive_extends(hir: &axle_hir::HirProgram, base: Option<axle_hir::TypeId>) -> Vec<String> {

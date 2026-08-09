@@ -22,6 +22,8 @@
 //!   induction).
 //! - [`return_type`] — return-type assignability against the
 //!   function's declared return.
+//! - [`type_circuit`] — `E0001` for a `base` edge that crosses between
+//!   the class and exception circuits, in either direction.
 
 pub mod async_check;
 pub mod closeable_check;
@@ -37,6 +39,7 @@ pub mod range_check;
 pub mod return_type;
 pub mod trait_conformance;
 pub mod trait_field_gate;
+pub mod type_circuit;
 pub mod unsupported_features;
 pub mod value_trait_use;
 mod zero_init_owner;

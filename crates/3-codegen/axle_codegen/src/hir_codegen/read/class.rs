@@ -54,7 +54,7 @@ pub(in crate::hir_codegen) fn exception_name<'hir>(
 }
 
 /// Whether `id` is a throwable type — the distinct circuit whose hierarchy is
-/// rooted at `Throwable`, which is never dispatched by reading its RTTI tag and
+/// rooted at `Exception`, which is never dispatched by reading its RTTI tag and
 /// whose layout keeps `message` at offset 0 for the runtime `ExceptionPayload`
 /// ABI.
 pub(in crate::hir_codegen) fn is_throwable(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> bool {

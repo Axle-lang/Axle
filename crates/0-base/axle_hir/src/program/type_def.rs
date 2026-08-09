@@ -97,7 +97,7 @@ pub enum HirTypeDef {
     /// A throwable type declared with the `exception` keyword. Structurally
     /// a heap aggregate (name / base / fields / methods, same carrier shape
     /// as `Class`), but a **distinct circuit**: it is never dispatched by
-    /// reading its RTTI tag, its hierarchy is rooted at `Throwable` (not
+    /// reading its RTTI tag, its hierarchy is rooted at `Exception` (not
     /// `Object`), catch matching rides its own `subclass_closure`, and its
     /// layout keeps the trailing `__type_id` so `message` stays at offset 0
     /// (the runtime `ExceptionPayload` ABI). Sema stamps this variant from
@@ -105,7 +105,7 @@ pub enum HirTypeDef {
     /// single, authoritative test for it. Non-generic by convention.
     Exception {
         name: String,
-        /// Parent exception. `None` only for the root `Throwable`.
+        /// Parent exception. `None` only for the root `Exception`.
         base: Option<TypeId>,
         /// Traits declared after the base in `exception E : Base, Trait`.
         traits: Vec<TypeId>,
@@ -167,7 +167,7 @@ impl HirTypeDef {
     ///
     /// Only [`HirTypeDef::Class`] carries them. [`HirTypeDef::Exception`] is a
     /// structural twin but a distinct circuit — it is never dispatched through
-    /// an RTTI tag, its hierarchy is rooted at `Throwable`, and its layout is
+    /// an RTTI tag, its hierarchy is rooted at `Exception`, and its layout is
     /// fixed by the runtime `ExceptionPayload` ABI — so none of the layout
     /// decisions in [`ClassFacts`] apply to it. Struct, trait, enum and alias
     /// are not heap aggregates at all.

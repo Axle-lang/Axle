@@ -49,6 +49,15 @@ impl SemanticError {
     );
 
     def_error!(
+        exception_extends_class_forbidden(name: &str, base: &str) = E0001,
+        "`exception {name}` cannot extend `class {base}` — an exception derives \
+         an exception",
+        hint = "The throwable hierarchy is rooted at `Exception`, which derives \
+                nothing. Extend `Exception` or one of its subclasses, or drop the \
+                `: {base}` clause to derive `Exception` implicitly."
+    );
+
+    def_error!(
         exception_cannot_be_generic(name: &str) = E0001,
         "`exception {name}` cannot be generic — an exception carries no type \
          parameters",

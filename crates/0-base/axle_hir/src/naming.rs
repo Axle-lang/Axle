@@ -254,16 +254,6 @@ pub fn synthetic_arg_name(i: usize) -> String {
     format!("arg{}", i)
 }
 
-/// Root class names of the Throwable / Exception hierarchy. A
-/// synthesised stdlib class is heap-lowered (rather than treated as
-/// an `i64` handle) iff its name is in this list or any of its
-/// `extends` ancestors is.
-///
-/// Lives in `axle_hir::naming` so the sema and codegen sides can
-/// agree on the same canonical list rather than duplicating the
-/// literal at each call site.
-pub const EXCEPTION_CLASS_ROOTS: &[&str] = &["Object", "Throwable", "Exception", "Error"];
-
 /// Name of the runtime-declared trait whose `close()` method
 /// marks a class as a managed resource. Used by sema's
 /// `checks::closeable_check` (E0511) to identify locals that own a
@@ -290,21 +280,25 @@ pub const CHECKED_EXCEPTION_NAMES: &[&str] = &[
     "TimeoutException",
 ];
 
-/// Canonical names of the throwable stdlib types — the
-/// [`EXCEPTION_CLASS_ROOTS`] roots plus every concrete subclass
-/// declared under `std::lang::lang`. Used only by
-/// `axle_sema::stdlib_class::synthesize` to stamp a synthesised type as
-/// the [`HirTypeDef::Exception`] variant when its `extends` chain can't
-/// be resolved across the stdlib / runtime crate boundary (the runtime
-/// hosts the roots). Throwability everywhere else is the variant itself
-/// ([`HirProgram::class_is_throwable`]), never a name match.
+/// Names of the types declared by `runtime/lang` and `std::lang::lang`
+/// whose declaration may not be visible while a *stdlib* module lowers,
+/// because it lives across the stdlib / runtime crate boundary.
 ///
-/// [`HirTypeDef::Exception`]: crate::HirTypeDef
+/// **This list decides nothing about throwability.** Which circuit a type
+/// belongs to travels as
+/// [`HirClassExport::is_exception`](crate::stdlib_metadata::HirClassExport::is_exception),
+/// written from the `exception` keyword and read back by synthesis; the
+/// authoritative test everywhere is the variant itself
+/// ([`HirProgram::class_is_throwable`](crate::HirProgram::class_is_throwable)).
+/// The single consumer here is
+/// `axle_sema::hir_builder::types::resolve_ctx::resolve_unknown_named`, a
+/// *resolution* fallback: under `is_stdlib_module` an unresolved name from
+/// this list degrades to `Unit` instead of E0014, so the bitcode-producing
+/// `axle_stdlib` build completes. The list is closed precisely so that
+/// fallback cannot absorb a typo.
 pub const STDLIB_EXCEPTION_NAMES: &[&str] = &[
     "Object",
-    "Throwable",
     "Exception",
-    "Error",
     "RuntimeException",
     "NullPointerException",
     "IllegalArgumentException",

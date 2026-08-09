@@ -124,6 +124,9 @@ fn blocking_checks() -> Result<Schedule<HirProgram, Vec<SemanticError>, CheckFla
         step("trait_conformance", &[], |p, e| {
             checks::trait_conformance::check(p, e)
         }),
+        step("type_circuit", &[], |p, e| {
+            checks::type_circuit::check(p, e)
+        }),
         step("unsupported_features", &[], |p, e| {
             checks::unsupported_features::check(p, e)
         }),
@@ -176,6 +179,7 @@ mod tests {
         "closeable_check",
         "closure_capture",
         "trait_conformance",
+        "type_circuit",
         "unsupported_features",
         "main_present",
     ];

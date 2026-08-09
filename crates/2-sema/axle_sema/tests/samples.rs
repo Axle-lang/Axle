@@ -189,7 +189,7 @@ fn test_sema_all_samples() {
     let mut stdlib_meta =
         StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA).expect("stdlib_meta.bin must decode");
     // Mirror the CLI's merge so sema tests see the runtime
-    // exception roots (`Throwable` / `Exception` / `Error`,
+    // throwable root (`Exception`,
     // defined in `runtime/lang.axle`) — user-declared exception
     // subclasses (`MyError extends Exception { ... }`) need
     // them resolvable at class-declaration time.

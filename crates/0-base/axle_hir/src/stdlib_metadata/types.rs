@@ -156,7 +156,19 @@ where
 /// carries `#[serde(skip)]` (a cleanup list names one frame's owned locals in
 /// one build), and `HirTypeDef` is not serialized at all, so the `ClassFacts`
 /// group on its `Class` variant reaches no blob.
-pub const CURRENT_SCHEMA_VERSION: u32 = 26;
+///
+/// v27: `HirClassExport::is_exception` — which of the two type circuits the
+/// declaration belongs to, `Class` or `Exception`. `HirTypeDef` itself is not
+/// serialized, so the variant chosen at the declaration could not cross the
+/// crate boundary and the user-compilation side re-derived it from a hardcoded
+/// list of class *names*. The flag carries the fact instead, and the lists are
+/// gone. One byte appended to a class entry, so every export after it in a
+/// module shifts and a v26 blob must be rejected rather than read one position
+/// out. The mis-decode this closes is a layout one: throwability decides
+/// whether the RTTI tag sits in the leading or the trailing slot, i.e. whether
+/// `message` is physical field 0 — and the throw path loads it with a bare load
+/// that would otherwise read the type tag as a string pointer.
+pub const CURRENT_SCHEMA_VERSION: u32 = 27;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -352,6 +364,23 @@ pub struct HirClassExport {
     /// non-generic classes (their bodies link externally, no remap needed).
     #[serde(default)]
     pub method_slots: Vec<String>,
+    /// Which type circuit the declaration belongs to: `true` for an
+    /// `exception`, `false` for a `class`. Written from the keyword —
+    /// [`crate::HirTypeDef::Exception`] on the lowered side, `is_exception`
+    /// on the AST side — and read back by synthesis to rebuild the same
+    /// variant on the user-compilation side.
+    ///
+    /// It exists because `HirTypeDef` is not serialized: without it, the
+    /// circuit a declaration was stamped into could not cross the crate
+    /// boundary, and throwability had to be re-derived from a hardcoded
+    /// list of class names — a fact taken from the spelling instead of from
+    /// the declaration. The circuit decides RTTI tag placement, so a wrong
+    /// answer moves `message` off physical field 0.
+    ///
+    /// `#[serde(default)]` keeps the derive total; it is not a
+    /// wire-compatibility mechanism (see the schema-version note above).
+    #[serde(default)]
+    pub is_exception: bool,
 }
 
 /// A trait declared in a stdlib module — exposes the method

@@ -14,7 +14,6 @@ use super::register_methods::register_methods;
 use super::type_ref::{lower_type_ref, stdlib_visibility_to_ast};
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 use axle_diagnostics::Span;
-use axle_hir::naming::{EXCEPTION_CLASS_ROOTS, STDLIB_EXCEPTION_NAMES};
 use axle_hir::stdlib_metadata::HirClassExport;
 use axle_hir::{ClassOrigin, HirField, HirTypeDef, TypeId};
 
@@ -101,23 +100,18 @@ pub(in crate::hir_builder) fn synthesize(
         })
         .collect();
 
-    // Detect Throwable-hierarchy membership *before* the push so the type
-    // is stamped as the distinct `HirTypeDef::Exception` circuit, not a
-    // `Class`. Membership: a canonical stdlib exception name, an `extends`
-    // root, or a parent already stamped throwable. Parents are synthesised
-    // base-first, so the parent's variant is settled here — hence
-    // `class_is_throwable` (the authoritative variant test) reads it back.
-    // The canonical name list covers stdlib roots whose `extends` link is
-    // unresolved across the stdlib / runtime crate boundary.
+    // Which circuit the declaration belongs to is decided *before* the push,
+    // so the type is stamped as the distinct `HirTypeDef::Exception` variant
+    // rather than a `Class`. The fact is read, never re-derived: the stdlib /
+    // runtime build wrote the keyword's verdict into `is_exception`. The
+    // parent's verdict is honoured too — parents are synthesised base-first,
+    // so `class_is_throwable` (the authoritative variant test) answers for a
+    // parent already pushed, which keeps a subclass on its parent's circuit
+    // even if a blob ever carried the flag only on the root.
     let parent_is_exception = parent_id
         .map(|pid| ctx.program.class_is_throwable(pid))
         .unwrap_or(false);
-    let is_exception_heap = STDLIB_EXCEPTION_NAMES.contains(&class_name)
-        || class_export
-            .extends
-            .iter()
-            .any(|e| EXCEPTION_CLASS_ROOTS.contains(&e.as_str()))
-        || parent_is_exception;
+    let is_exception_heap = class_export.is_exception || parent_is_exception;
 
     // `base` carries the immediate parent's `TypeId` so the synthesised
     // hierarchy shares one coherent `base` chain: `base_chain` reaches the

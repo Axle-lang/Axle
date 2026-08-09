@@ -613,7 +613,7 @@ mod tests {
         // An `exception` type is throwable; so is one derived from it —
         // each is its own `Exception` variant, the authoritative marker.
         let root = p.push_type(HirTypeDef::Exception {
-            name: "Throwable".into(),
+            name: "Exception".into(),
             base: None,
             traits: Vec::new(),
             fields: Vec::new(),

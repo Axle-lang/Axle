@@ -37,7 +37,7 @@ pub fn stdlib() -> &'static StdlibMetadata {
 /// Fold the runtime modules' metadata (`runtime/console` → `Console`, …)
 /// into the stdlib view so completion / hover see them. Only modules that
 /// introduce a class name not already present are appended — the
-/// exception hierarchy (`Object`, `Throwable`, …) is already merged into
+/// exception hierarchy (`Object`, `Exception`, …) is already merged into
 /// `std/lang` by the stdlib build, and re-adding it would shadow the
 /// richer entries in the lazy class index. The merge runs before the
 /// index is first built, so the appended modules are indexed too.

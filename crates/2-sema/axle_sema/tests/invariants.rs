@@ -17,10 +17,10 @@ fn stdlib_metadata() -> &'static axle_hir::stdlib_metadata::StdlibMetadata {
         let mut merged =
             axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
                 .expect("test harness: stdlib_meta.bin failed to deserialise");
-        // Mirror the CLI / LSP merge so the runtime exception roots
-        // (`Throwable` / `Exception` / `Error`, defined in
-        // `runtime/lang.axle`) are visible to invariant tests that
-        // declare user exception subclasses.
+        // Mirror the CLI / LSP merge so the root of the throwable
+        // circuit (`Exception`, defined in `runtime/lang.axle`) is
+        // visible to invariant tests that declare user exception
+        // subclasses.
         if !axle_runtime::RUNTIME_METADATA.is_empty() {
             if let Ok(runtime) =
                 axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA)
@@ -454,6 +454,70 @@ fn container_move_consumes_string_element_not_shared() {
             .all(|p| matches!(p.container_move, ContainerMove::None)),
         "a co-owned Shared<U> element parameter must NOT be consumed — \
          stamping it would break co-ownership and risk a double-dec"
+    );
+}
+
+/// **Invariant**: no `base` edge crosses between the two type circuits.
+/// A `HirTypeDef::Class` never descends from a throwable, and a
+/// `HirTypeDef::Exception` never descends from a class — including
+/// through the stdlib types synthesised from metadata, which is where
+/// the AST-level walk used to lose the chain.
+///
+/// The crossing is not a taste question: the circuit decides whether the
+/// `__type_id` tag sits in the leading or the trailing slot, so an
+/// object on one side of a crossed edge has every user field addressed
+/// one slot off by the code on the other side. Proving it on a program
+/// that catches a stdlib exception exercises the real synthesised
+/// hierarchy, not a hand-built one.
+#[test]
+fn base_edges_never_cross_the_class_exception_circuits() {
+    let hir = analyze_hir(
+        r#"
+        exception AppFailure : IOException {
+            constructor(message : string) {
+                super(message);
+            }
+        }
+
+        class Plain {
+            n : i32;
+        }
+
+        fn boom() : void ! IOException {
+            throw AppFailure("crossed");
+        }
+
+        fn main() : i32 {
+            try {
+                boom();
+            } catch e : Exception {
+                return 0;
+            }
+            return 1;
+        }
+    "#,
+    );
+
+    let mut checked = 0usize;
+    for (id, def) in &hir.types {
+        let base = match def {
+            axle_hir::HirTypeDef::Class { base, .. }
+            | axle_hir::HirTypeDef::Exception { base, .. } => *base,
+            _ => continue,
+        };
+        let Some(base) = base else { continue };
+        checked += 1;
+        assert_eq!(
+            hir.class_is_throwable(*id),
+            hir.class_is_throwable(base),
+            "base edge {:?} -> {:?} crosses the class / exception circuits",
+            id,
+            base,
+        );
+    }
+    assert!(
+        checked > 0,
+        "the program must contain at least one base edge, or the invariant is vacuous"
     );
 }
 

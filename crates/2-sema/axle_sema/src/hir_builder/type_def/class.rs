@@ -60,7 +60,7 @@ pub(in crate::hir_builder) fn class_def(
     // `exception E { … }` shares the class body grammar and the same
     // field/base/method lowering above, but stamps a distinct
     // `HirTypeDef::Exception` — a separate circuit from `Class` (never
-    // tag-dispatched, own `subclass_closure`, `Throwable`-rooted). An
+    // tag-dispatched, own `subclass_closure`, `Exception`-rooted). An
     // exception is non-generic: a `<…>` clause is rejected outright rather
     // than silently dropped, which would leave the fields lowered above
     // referencing an unresolvable `TypeParam`. Handled before the generic

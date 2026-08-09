@@ -2452,12 +2452,7 @@ impl AxleException {
 ### Hiérarchie d'exceptions (référence rapide)
 
 ```
-Throwable                                         [runtime/lang]
-├── Error                                         [runtime/lang]
-│   ├── OutOfMemoryError                          [pas encore exposé]
-│   └── StackOverflowError                        [pas encore exposé]
-│
-└── Exception                                     [runtime/lang]
+Exception                                         [runtime/lang, racine]
     ├── RuntimeException                          (unchecked)
     │   ├── NullPointerException
     │   ├── IllegalArgumentException

@@ -5,14 +5,16 @@
 //! the keyword and an implicit `Exception` base when no explicit one is
 //! given. There is no `(params)` shorthand — fields and the constructor
 //! are declared in the body like any class. Desugaring to `ClassDecl`
-//! keeps sema/codegen on the existing class path — deriving `Exception`
-//! marks the class throwable. In the `: …` clause the first supertype is
-//! the base exception (an exception always derives an exception); any
-//! entries after the first comma are traits.
+//! carries the keyword as `is_exception`, which sema reads to stamp the
+//! `HirTypeDef::Exception` circuit — the throwable fact is the keyword,
+//! never the name. In the `: …` clause the first supertype is the base
+//! exception (an exception always derives an exception); any entries
+//! after the first comma are traits.
 
 use crate::error::ParseError;
 use crate::parser::Parser;
 use axle_ast::{AxleType, ClassDecl, DeclarationKind};
+use axle_common::lang::exception_name;
 use axle_lexer::Token;
 
 impl Parser {
@@ -26,7 +28,12 @@ impl Parser {
 
         // A `: Base [, Trait…]` clause names the base exception first (an
         // exception always derives an exception) and any trailing traits;
-        // with no clause the class implicitly derives `Exception`.
+        // with no clause the class implicitly derives `exception_name::BASE`.
+        // The root is the one declaration that cannot: a type never derives
+        // itself, so `exception Exception { … }` is base-less — which is
+        // exactly what `HirTypeDef::Exception { base: None }` models. The
+        // injected name and the guard read the same constant, so the root
+        // is identified by self-reference, never by a list of names.
         let (base_class, traits) = if self.match_token(&Token::Colon) {
             let base = Some(self.parse_type()?);
             let mut traits = vec![];
@@ -34,10 +41,12 @@ impl Parser {
                 traits.push(self.parse_type()?);
             }
             (base, traits)
+        } else if name == exception_name::BASE {
+            (None, vec![])
         } else {
             (
                 Some(AxleType::Named {
-                    name: "Exception".to_string(),
+                    name: exception_name::BASE.to_string(),
                     generic_args: vec![],
                     is_dyn: false,
                 }),
@@ -106,6 +115,24 @@ mod tests {
         assert_eq!(fields, 2, "the two declared fields are kept");
         assert_eq!(ctors, 1, "the explicit constructor is kept");
         assert_eq!(methods, 1, "the body method is kept");
+    }
+
+    #[test]
+    fn test_exception_decl_root_gets_no_implicit_base() {
+        // The root of the throwable circuit is the one declaration the
+        // implicit base cannot be injected into — it would derive itself
+        // and form a one-node cycle (E0032). Base-less here is what
+        // `HirTypeDef::Exception { base: None }` models downstream.
+        let DeclarationKind::Class(c) = parse_decl("exception Exception { message : string }")
+        else {
+            panic!("expected a desugared class");
+        };
+        assert_eq!(c.name, "Exception");
+        assert!(
+            c.base_class.is_none(),
+            "the root derives nothing — a type never derives itself"
+        );
+        assert!(c.is_exception, "it is still on the throwable circuit");
     }
 
     #[test]

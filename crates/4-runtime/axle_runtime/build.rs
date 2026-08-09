@@ -529,14 +529,30 @@ fn emit_metadata(
         let classes: Vec<HirClassExport> = hir
             .types
             .iter()
-            .filter_map(|(_, def)| match def {
-                HirTypeDef::Class {
-                    name,
-                    fields,
-                    methods,
-                    type_params,
-                    ..
-                } => {
+            .filter_map(|(_, def)| {
+                // Both circuits export through the same class-shaped entry.
+                // `is_exception` is what carries the circuit across the crate
+                // boundary — `runtime/lang` declares the root of the throwable
+                // hierarchy, so dropping exceptions here would leave the user
+                // side with no way to tell one from a plain class.
+                let empty_type_params: Vec<String> = Vec::new();
+                let (name, fields, methods, type_params, is_exception) = match def {
+                    HirTypeDef::Class {
+                        name,
+                        fields,
+                        methods,
+                        type_params,
+                        ..
+                    } => (name, fields, methods, type_params, false),
+                    HirTypeDef::Exception {
+                        name,
+                        fields,
+                        methods,
+                        ..
+                    } => (name, fields, methods, &empty_type_params, true),
+                    _ => return None,
+                };
+                {
                     let export_fields: Vec<HirFieldExport> = fields
                         .iter()
                         .map(|f| HirFieldExport {
@@ -572,10 +588,10 @@ fn emit_metadata(
                         fields: export_fields,
                         methods: method_names,
                         generic_params: type_params.clone(),
+                        is_exception,
                         ..Default::default()
                     })
                 }
-                _ => None,
             })
             .collect();
 

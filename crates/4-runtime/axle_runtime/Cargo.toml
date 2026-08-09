@@ -23,7 +23,7 @@ parking_lot.workspace = true
 # API — the async reactor's O(ready) wait, replacing the O(n) `poll(2)` scan.
 polling.workspace = true
 # `#[axle_native]` proc-macro for the runtime's lang shims
-# (Object / Throwable / Exception methods).
+# (Object methods).
 axle_stdlib_macros.workspace = true
 # `marshal::AxleException::io_exception` / `file_not_found` plus the
 # shared ABI constants consumed by both codegen and the runtime —

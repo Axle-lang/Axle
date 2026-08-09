@@ -211,7 +211,7 @@ impl<'a> ExceptionVisitor<'a> {
             // polymorphically — `catch (Exception e)` covers any
             // subclass of `Exception`, mirroring the standard
             // semantics. Walks `thrown`'s class `base` chain so a deep
-            // hierarchy (`IOException → Exception → Throwable`) is
+            // hierarchy (`FileNotFoundException → IOException → Exception`) is
             // matched at any level. The id-chain drives coverage (aligned
             // with codegen); the name-chain only feeds the checked-family
             // classification below.
@@ -341,7 +341,7 @@ impl<'a> ExceptionVisitor<'a> {
 /// simple class name two crates share cannot spuriously cover a throw);
 /// the name-chain feeds the checked-family classification and the
 /// diagnostic display name. A single walk serves both, so a deep
-/// hierarchy (`IOException → Exception → Throwable`) is traversed once.
+/// hierarchy (`FileNotFoundException → IOException → Exception`) is traversed once.
 ///
 /// A free function (it reads only `program`) so both the visitor and the
 /// per-function `!` scan share it. The `for _ in
