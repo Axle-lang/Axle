@@ -2480,10 +2480,18 @@ Exception                                         [runtime/lang, racine]
 
 ## Sprint-11 remediation — deferred/open
 
-Findings from the sprint-11 consolidation audits that are **not** closed in this
-remediation pass — each needs a sema/runtime decision, an @architect call, or a
-repro test before it can land. Recorded here so nothing is lost when the audit
-blocks are pruned. Each line is `severity · file:construct · why deferred`.
+Findings from the sprint-11 consolidation audits that are **not** closed — each
+needs a sema/runtime decision, an @architect call, or a repro test before it can
+land. This list is now the **only** record of them: the audit blocks it was
+extracted from have been pruned, which is what it was written for. Each line is
+`severity · file:construct · why deferred`.
+
+Re-verified against the tree on 2026-08-09; three entries were removed as closed
+since the extraction — the `DropEnumPayload` owning-field criterion (codegen now
+reads `HirType::enum_payload_drop` instead of re-deriving it), the enum drop that
+freed only `string` payloads (`EnumPayloadDrop` covers `Shared` / `Weak` /
+dynamic arrays), and the duplicated `SPLITMIX64_*` constants (merged into
+`axle_common::hashing`). The rest were checked and stand.
 
 - 🟡 S3 · perf codegen/linker — the genuinely-open items surviving the
   `audit/sprint-11/perf/{codegen,linker}/` fiches (`libaxle_stdlib.a`'s
@@ -2515,8 +2523,6 @@ blocks are pruned. Each line is `severity · file:construct · why deferred`.
 - 🟡 S2 (contractual) · sema `assignability` F1 — implicit integer narrowing is accepted while `float→int` is rejected (asymmetry); a documented-contract semantic decision to confirm.
 - 🟠 S2 · sema `hir_passes` — `array_idioms` alias map misses sub-expression reassignments (potential memcpy-overlap); LICM/CSE/strength-reduce assume non-trapping integer arithmetic; TRE lets owned-heap body locals ride on `drop_insertion` placement — all à confirmer with repro samples.
 - 🔴 S1 (à confirmer) · sema `drop_insertion` (`peel_to_local`) F1 — a single-owner backing initialised by field/index projection (`let b = obj.buf`) is not recognised as an alias → potential double-free; needs a compile_pass/integration repro to decide reachability.
-- 🟡 S3 (à confirmer) · `codegen/hir_codegen/aggregates/drop_enum.rs:140` + `enum_ctor.rs:79`/`match_enum.rs:35` — enum drop frees only `string` payloads (other owned payloads leak) and `disc as u64` truncation can alias discriminants; needs the sema gate confirmed (else E0xxx or a stamped fact).
-- 🟠 S2 (contract-hole) · `CONTRACT_DROP_REFCOUNT` F1 — `DropEnumPayload` "owning field" criterion re-derived in codegen (CONV-001); the fact should be stamped by sema.
 - 🟡 S2 · sema `hir_checks/ownership/borrow_escape.rs:132-144` — `is_escapable_ref` omits dynamic `Array`; a `mut` param mutated via method can raise a false E0281 (the two docs disagree); à confirmer what a `borrowed [T]` param lowers to.
 - 🟠 S2 (needs @architect/@lsp) · sema `hir_builder/pipeline/orchestrate.rs:100-104` — the `inline_trivial` flag doubles as the LSP-mode proxy across three sites; proposed `AnalysisMode { Codegen, Editor }` touches `AnalyzeOptions`/`LowerCtx`.
 - 🟠 S2 (à confirmer) · `codegen/hir_codegen/aggregates/struct_init` F1/F2 — a brace-literal on a class gets `__type_id` tag 0 and omitted fields leave a non-nullable pointer slot null; no sema guard rejecting `Name { … }` on a class was found — needs a sema gate / E0xxx.
@@ -2524,7 +2530,6 @@ blocks are pruned. Each line is `severity · file:construct · why deferred`.
 - 🟡 S2/S3 (à confirmer) · `CONTRACT_TYPE_LAYOUT` F1/F2/F3 — type alias is an opaque newtype not a transparent alias (doc overstates); `HeapWeak<HandleClass>` routes to the `ptr` arm instead of the `i64` handle arm (latent width mismatch); a re-declared `message` on a throwable subclass can move it off physical index 0; each à confirmer for reachability.
 - 🟠 S2 · `CONTRACT_EFFECTS_MAY_THROW` F3 — anti-conservative skip-poll polarity: a `false`/missing `may_throw` verdict swallows an exception if the analysis did not run; assert `may_throw` ran before codegen.
 - 🟡 S2 (structural drift) · `CONTRACT_ALLOC_TIER` S2-1 — alloc-tier (phase 5) and free-tier (phase 3) are decided by separate stampers/readers; have `alloc_routing` produce the array-buffer drop fact (or add a phase-5 re-classification `debug_assert`) to close the drift channel.
-- 🟢 S4 (à confirmer) · `codegen/.../hash.rs:60-64` — local `SPLITMIX64_*` constants may duplicate a native `hashI64` finaliser in `axle_runtime`/`axle_stdlib` (SSOT to merge if a native one exists).
 - 🟡 S2 · sema `hir_builder/expr/ctrl/match_expr/mod.rs` (match audit F3) — the match result type is the first NON-`Error` arm's body type (poison-by-Error now fixed); a full **LUB** across arm types (so `match` on sub/super-class arms is order-independent) is still open — needs an `assignability`-driven join, @architect call.
 - 🟡 S3 · sema `type_def/enum_.rs::eval_const_int`/`apply_bin` vs `int_eval::try_eval` (types audit F3) — two const-int evaluators (AST-side for enum discriminants, HIR-side for expressions) must stay operator-for-operator in lockstep (e.g. `ShiftRight` → `checked_shr`); no watchdog enforces it. Extraction assessed as net-negative: the two operate on different op-enum shapes (AST `BinaryOp` vs HIR split `ArithOp`/`BitOp`) with deliberately different width policies (enum folds whole-expr in i64; `int_eval` width-checks every intermediate), so a shared table would need an AST/HIR op-bridging layer that adds drift surface rather than removing it. The lockstep is documented in-code (`apply_bin` "same checked discipline as int_eval", `eval_const_int` width-policy doc). Revisit only if a third const-int evaluator appears.
 - 🟡 S3 (à confirmer) · sema `hir_builder/expr/coerce/type_ops.rs:146` (coercion audit) — the raw-`ptr` `unsafe` cast gate keys on `HirType::Ptr` only; a `Nullable<prim>` structural reinterpret escapes it. Broadening to `Nullable` is unsafe as-is: `peel_class_id` peels `Nullable`, so a managed `dog? as Animal?` upcast also classifies as `Reinterpret` and would be wrongly forced into `unsafe`. Routing confirmed: managed nullable class casts are caught by `classify_user_cast` (both sides `peel_class_id().is_some()`) *before* `classify_cast`, so the structural hole is isolable — only a pair where at least one side has no class id reaches `classify_cast`'s `is_reinterpretable_ptr` arm. A safe gate would fire on unsafe only when the cast was NOT classified by `classify_user_cast` (a provenance flag) AND `from != to`. Still needs confirming whether `Nullable<prim>` is a constructible *value* (the type resolver accepts `i32?`, but no assignability path was found that wraps a bare primitive into it) before touching the gate — @architect.
