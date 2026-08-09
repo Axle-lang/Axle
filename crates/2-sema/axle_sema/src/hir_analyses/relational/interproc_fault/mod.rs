@@ -187,7 +187,7 @@ pub(super) fn entry_facts(program: &HirProgram) -> HashMap<FunctionId, Dbc> {
 /// A first-order executable: a `main` exists and no call anywhere is indirect,
 /// so every function's callers are enumerable in this compilation.
 pub(super) fn is_closed_world(program: &HirProgram) -> bool {
-    let has_main = program.iter_user_functions().any(|f| f.name == "main");
+    let has_main = program.iter_user_functions().any(|f| f.is_program_entry());
     if !has_main {
         return false;
     }

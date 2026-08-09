@@ -87,7 +87,7 @@ pub use build::{
 };
 pub use expr::{
     AwaitRuntime, BoundsCheckPolicy, CallEffect, Capture, CaptureMode, CaptureSource,
-    ClosureEnvLayout, CompoundOp, ControlFlowRef, EnvTier, ExprFamily, ExprWrite, HirAllocation,
+    ClosureEnvLayout, CompoundOp, ControlFlowRef, EnvTier, ExprWrite, HirAllocation,
     HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait,
     HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure,
     HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirExprKind,

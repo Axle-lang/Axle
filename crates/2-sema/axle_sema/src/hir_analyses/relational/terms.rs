@@ -8,7 +8,7 @@
 //! lives one layer up in [`crate::hir_analyses::relational::decompose`]; this file only defines the terms
 //! those edges are stated over and the interning table that keys them.
 
-use std::collections::HashMap;
+use axle_sema_kernel::relational::KeyIntern;
 
 /// A tracked term — the subject of a difference relation. Kept deliberately
 /// small: the relational upper-bound proof needs bare bindings, the array a
@@ -72,54 +72,54 @@ pub(super) struct Rel {
     pub(super) c: i128,
 }
 
-/// Assigns a stable `u32` key to each tracked [`Term`], capped at
-/// [`axle_common::limits::REL_MAX_KEYS`]. Key `0` is always [`Term::Zero`]
-/// (κ0), so the kernel can compose non-negativity. A term minted past the cap
-/// is refused (`None`), which is conservative — its relations are never seeded,
-/// so its accesses keep their bounds check.
+/// The Axle-side vocabulary over the kernel's term table: [`Term`] → `u32`
+/// key, plus the by-shape queries the transfers ask of it ("which keys are
+/// fields", "which are bounds", "what does a write to this binding kill").
+///
+/// The table itself is [`KeyIntern`] — the kernel owns the three properties
+/// every analysis riding the difference-bound domain needs from a key
+/// assignment: [`Term::Zero`] reserved at key 0 so non-negativity composes as
+/// `κ0 − i ≤ 0`, a hard cap at [`axle_common::limits::REL_MAX_KEYS`] refused
+/// conservatively (an unkeyable term is simply never related, so its accesses
+/// keep their bounds check), and iteration in mint order.
+///
+/// That last property is why the queries below go through `keys_where` rather
+/// than filtering a hash map: they feed transfers whose hop budget makes the
+/// enumeration order observable, so a key list in hash order would let the
+/// analysis's own output vary between runs over identical input. Ordering is
+/// structural here rather than something each query has to remember.
 pub(super) struct KeyMap {
-    to_key: HashMap<Term, u32>,
+    keys: KeyIntern<Term>,
 }
 
 impl KeyMap {
     pub(super) fn new() -> Self {
-        let mut to_key = HashMap::new();
-        to_key.insert(Term::Zero, 0);
-        KeyMap { to_key }
+        KeyMap {
+            keys: KeyIntern::new(Term::Zero, axle_common::limits::REL_MAX_KEYS),
+        }
     }
 
     /// The key for `t`, minting a fresh one on first sight. `None` once the cap
     /// is reached (conservative — the term becomes untrackable).
     pub(super) fn intern(&mut self, t: Term) -> Option<u32> {
-        if let Some(&k) = self.to_key.get(&t) {
-            return Some(k);
-        }
-        if self.to_key.len() >= axle_common::limits::REL_MAX_KEYS {
-            return None;
-        }
-        let k = self.to_key.len() as u32;
-        self.to_key.insert(t, k);
-        Some(k)
+        self.keys.intern(t)
     }
 
     /// The key for `t` if it was already interned, without minting.
     pub(super) fn get(&self, t: Term) -> Option<u32> {
-        self.to_key.get(&t).copied()
+        self.keys.get(&t)
     }
 
     /// Every interned key. The grow transfer enumerates these to test `t <= cap`.
     pub(super) fn all_keys(&self) -> Vec<u32> {
-        self.to_key.values().copied().collect()
+        self.keys.keys().collect()
     }
 
     /// The keys of every bare-binding term (`Local` / `Param`) — the index /
     /// counter side of a `size ≤ recv.size()` relation.
     pub(super) fn binding_keys(&self) -> Vec<u32> {
-        self.to_key
-            .iter()
-            .filter(|(t, _)| matches!(t, Term::Local(_) | Term::Param(_)))
-            .map(|(_, &k)| k)
-            .collect()
+        self.keys
+            .keys_where(|t| matches!(t, Term::Local(_) | Term::Param(_)))
     }
 
     /// The keys of every interned field term — self-rooted (`Field`/`FieldLen`)
@@ -128,42 +128,31 @@ impl KeyMap {
     /// mutated through the receiver). Also the field subgraph `close_over`
     /// materialises, so an invariant chain survives a sparse merge.
     pub(super) fn field_keys(&self) -> Vec<u32> {
-        self.to_key
-            .iter()
-            .filter(|(t, _)| {
-                matches!(
-                    t,
-                    Term::Field(_)
-                        | Term::FieldLen(_)
-                        | Term::PlaceField(_, _)
-                        | Term::PlaceFieldLen(_, _)
-                )
-            })
-            .map(|(_, &k)| k)
-            .collect()
+        self.keys.keys_where(|t| {
+            matches!(
+                t,
+                Term::Field(_)
+                    | Term::FieldLen(_)
+                    | Term::PlaceField(_, _)
+                    | Term::PlaceFieldLen(_, _)
+            )
+        })
     }
 
     /// The keys of every place-rooted field term (`PlaceField`/`PlaceFieldLen`)
     /// naming `place` — invalidated when `place` is rebound.
     pub(super) fn place_field_keys(&self, place: Place) -> Vec<u32> {
-        self.to_key
-            .iter()
-            .filter(|(t, _)| {
-                matches!(t, Term::PlaceField(p, _) | Term::PlaceFieldLen(p, _) if *p == place)
-            })
-            .map(|(_, &k)| k)
-            .collect()
+        self.keys.keys_where(
+            |t| matches!(t, Term::PlaceField(p, _) | Term::PlaceFieldLen(p, _) if *p == place),
+        )
     }
 
     /// The keys of every interned `ContainerSize` term — the set a call
     /// invalidates wholesale (a container may be mutated through an alias), the
     /// call then re-asserting only the refined per-arg effects.
     pub(super) fn container_size_keys(&self) -> Vec<u32> {
-        self.to_key
-            .iter()
-            .filter(|(t, _)| matches!(t, Term::ContainerSize(_)))
-            .map(|(_, &k)| k)
-            .collect()
+        self.keys
+            .keys_where(|t| matches!(t, Term::ContainerSize(_)))
     }
 
     /// The keys of every interned **upper-bound** term — a physical buffer
@@ -173,33 +162,26 @@ impl KeyMap {
     /// relation over *this* set so a transitive `idx < len` (or `idx < size`)
     /// survives the sparse join, regardless of which flavour of length it is.
     pub(super) fn bound_keys(&self) -> Vec<u32> {
-        self.to_key
-            .iter()
-            .filter(|(t, _)| {
-                matches!(
-                    t,
-                    Term::Len(_)
-                        | Term::FieldLen(_)
-                        | Term::PlaceFieldLen(_, _)
-                        | Term::ContainerSize(_)
-                )
-            })
-            .map(|(_, &k)| k)
-            .collect()
+        self.keys.keys_where(|t| {
+            matches!(
+                t,
+                Term::Len(_)
+                    | Term::FieldLen(_)
+                    | Term::PlaceFieldLen(_, _)
+                    | Term::ContainerSize(_)
+            )
+        })
     }
 
     /// The interned field terms (`Field` / `FieldLen`) plus the zero key — the
-    /// terms a class invariant is stated over. Deterministically ordered (by
-    /// key) so inference is reproducible.
+    /// terms a class invariant is stated over, in key order so inference is
+    /// reproducible.
     pub(super) fn field_terms(&self) -> Vec<Term> {
-        let mut ts: Vec<(u32, Term)> = self
-            .to_key
-            .iter()
-            .filter(|(t, _)| matches!(t, Term::Field(_) | Term::FieldLen(_) | Term::Zero))
-            .map(|(&t, &k)| (k, t))
-            .collect();
-        ts.sort_unstable_by_key(|&(k, _)| k);
-        ts.into_iter().map(|(_, t)| t).collect()
+        self.keys
+            .keys_where(|t| matches!(t, Term::Field(_) | Term::FieldLen(_) | Term::Zero))
+            .into_iter()
+            .filter_map(|k| self.keys.term(k).copied())
+            .collect()
     }
 
     /// The interned keys a write to `binding` invalidates: the binding's own
@@ -238,5 +220,80 @@ impl KeyMap {
             .filter_map(|t| self.get(t))
             .chain(place.into_iter().flat_map(|p| self.place_field_keys(p)))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Eight terms whose mint order is deliberately not their natural order,
+    /// so a table that answered from a hash map would answer in neither.
+    fn eight_term_map() -> KeyMap {
+        let mut m = KeyMap::new();
+        for t in [
+            Term::Len(Place::Local(7)),
+            Term::Local(3),
+            Term::FieldLen(2),
+            Term::Param(1),
+            Term::ContainerSize(Place::Param(4)),
+            Term::Field(9),
+            Term::Local(0),
+            Term::PlaceField(Place::Local(5), 6),
+        ] {
+            m.intern(t).expect("eight terms fit under REL_MAX_KEYS");
+        }
+        m
+    }
+
+    /// Key `0` is κ0 before any term is seen: the domain reads `i >= 0` as the
+    /// edge `κ0 - i <= 0`, so a table whose sentinel were minted like any other
+    /// term would silently relate non-negativity to whatever came first.
+    #[test]
+    fn test_key_map_zero_term_holds_the_sentinel_key() {
+        let m = KeyMap::new();
+        assert_eq!(m.get(Term::Zero), Some(0));
+    }
+
+    /// `all_keys` answers in ascending key order. The transfers that enumerate
+    /// it run under a hop budget, which makes the enumeration order observable
+    /// in the analysis's own output — so a hash-ordered answer would let two
+    /// runs over identical input disagree. Interning nine distinct terms makes
+    /// an accidentally-ascending hash order vanishingly unlikely.
+    #[test]
+    fn test_key_map_all_keys_are_ascending() {
+        let keys = eight_term_map().all_keys();
+        assert_eq!(keys, (0..9).collect::<Vec<u32>>());
+    }
+
+    /// The by-shape queries share that property: they are the same enumeration
+    /// filtered, so ordering must not depend on which filter ran.
+    #[test]
+    fn test_key_map_shape_queries_are_ascending_and_disjoint() {
+        let m = eight_term_map();
+        for q in [m.binding_keys(), m.field_keys(), m.bound_keys()] {
+            let mut sorted = q.clone();
+            sorted.sort_unstable();
+            assert_eq!(q, sorted, "query answered out of key order");
+        }
+        // `Local(3)`, `Param(1)`, `Local(0)` — the bare bindings, and nothing
+        // else: a length or a container size is a bound, never a binding.
+        assert_eq!(m.binding_keys().len(), 3);
+    }
+
+    /// A term minted past the cap is refused rather than aliased onto an
+    /// existing key: the conservative direction, since an unkeyable term is
+    /// never related and its accesses keep their bounds check.
+    #[test]
+    fn test_key_map_intern_refuses_past_the_cap() {
+        let mut m = KeyMap::new();
+        let mut minted = 1; // the sentinel
+        for i in 0..axle_common::limits::REL_MAX_KEYS as u32 + 8 {
+            if m.intern(Term::Local(i)).is_some() {
+                minted += 1;
+            }
+        }
+        assert_eq!(minted, axle_common::limits::REL_MAX_KEYS);
+        assert_eq!(m.intern(Term::Field(1)), None);
     }
 }

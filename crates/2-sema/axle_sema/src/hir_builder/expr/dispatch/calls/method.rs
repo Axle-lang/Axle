@@ -313,7 +313,7 @@ pub(super) fn check_private_method_access(
     defining_class: TypeId,
     span: Span,
 ) {
-    if !method.starts_with("__") || ctx.fn_ctx.current_class == Some(defining_class) {
+    if !axle_hir::naming::is_internal(method) || ctx.fn_ctx.current_class == Some(defining_class) {
         return;
     }
     let class = ctx.pretty_type(&HirType::User(defining_class));

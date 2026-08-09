@@ -34,8 +34,7 @@
 //!   failure to one of them, so it trusts none;
 //! - a refinement that exceeds `max_rounds` drops **every** candidate — a
 //!   capped-out refinement has not reached a fixpoint, so no survivor's
-//!   verification is against the returned set. This mirrors
-//!   [`crate::relational::solve_interprocedural`]'s discard on non-convergence.
+//!   verification is against the returned set.
 //!
 //! Language-agnostic (L0, R-09): a candidate is a bare index in `0..n`. The
 //! kernel never learns that one means `hsize ≤ heap.size()`, nor where the

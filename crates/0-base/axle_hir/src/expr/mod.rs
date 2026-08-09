@@ -33,7 +33,6 @@ mod arg_mem;
 mod call_effect;
 mod call_target;
 mod closure;
-mod family;
 mod payloads;
 mod predicates;
 mod project;
@@ -48,7 +47,6 @@ pub use call_target::{HirCallTarget, HirLValue};
 pub use closure::{
     Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, HirClosure, OwnedEnvField,
 };
-pub use family::ExprFamily;
 pub use payloads::{
     AwaitRuntime, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirArrayLen,
     HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr,

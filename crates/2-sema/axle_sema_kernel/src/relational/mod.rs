@@ -35,11 +35,9 @@ use crate::interval::{NEG_INF, POS_INF};
 use crate::MapLattice;
 use std::collections::BTreeMap;
 
-mod interproc;
 mod keys;
 mod summary;
 mod zone;
-pub use interproc::solve_interprocedural;
 pub use keys::{KeyIntern, SENTINEL_KEY};
 pub use summary::{close_over, instantiate_into, intersect, rename, summarize, tighten_into};
 pub use zone::{

@@ -140,6 +140,12 @@ pub const SHARED_TYPE_NAME: &str = "Shared";
 /// (`HirType::HeapWeak`). Created by `Shared.downgrade()`.
 pub const WEAK_TYPE_NAME: &str = "Weak";
 
+/// Surface spelling of the `Async` static receiver — the namespace carrying
+/// the join mint `Async::all(futures)`. A receiver, not a type wrapper: a
+/// program never writes `Async<T>`, so this stands apart from the four
+/// generic-wrapper names above.
+pub const ASYNC_RECEIVER_NAME: &str = "Async";
+
 /// Return the LLVM symbol name for a class method.
 ///
 /// Uses `.` as separator (distinct from the HIR key which uses `::`).

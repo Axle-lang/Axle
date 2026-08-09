@@ -2554,30 +2554,45 @@ is what those lots did **not** cover, verified by reading the tree rather than
 by trusting the reports. It lives here because a dated report is a snapshot
 and this file is the ledger; the reports keep the full argument for each item.
 
-**Three kernel engines still have zero callers** — the campaign's own central
-motif (⑤: "the engine exists and nobody drives it"), half closed. `ElemGep`,
-`Diamond` and `StructuredCfg` were adopted (the last through `BuiltCfg`, which
-both CFG consumers now build). Still at zero: `ExprFamily`
-(`axle_hir::expr::family`), `KeyIntern` (`axle_sema_kernel::relational::keys`),
-`solve_interprocedural` (`axle_sema_kernel::relational::interproc`) — each
-used only by its own tests. `ExprFamily` is the load-bearing one: it is the
-taxonomy that would make the domain wildcards on `HirExprKind` either
-legitimate or removable. Decide it — adopt or delete; a module whose doc calls
-itself the canonical path and that nothing imports is worse than absent.
+**The five unpiloted engines are settled** — motif ⑤, the campaign's central
+one. `ElemGep`, `Diamond` and `StructuredCfg` were adopted (the last through
+`BuiltCfg`, which both CFG consumers now build). The other three were decided
+rather than left pending, two of them by deletion:
 
-**The builder still derives facts from spelling** (motif ④), closed on the
-codegen side and untouched on the sema side. `static_call.rs` routes on
-`name == "Shared"` / `"Weak"` / `"Async"`; `method.rs` reads privacy off
-`starts_with("__")`; `lambda_args.rs` finds a lambda by `starts_with("__lambda_")`.
-The codegen half of this exact motif produced a real arity mismatch, caught
-only because `abi_param_slice`'s guard was a `debug_assert_eq!` that does not
-run in release.
+- `KeyIntern` — **adopted**. `relational::terms::KeyMap` had hand-rolled the
+  same table over a bare `HashMap<Term, u32>`, and answered its six by-shape
+  queries in hash order. One of them, `field_terms`, sorted by key with the
+  comment "so inference is reproducible" — so the order *is* observable, and
+  determinism was a thing one query remembered rather than a property of the
+  table. `KeyMap` now wraps the kernel table and answers through `keys_where`,
+  which enumerates in mint order by construction.
+- `ExprFamily` — **deleted**. Its premise is that a pass reasons by family and
+  routes through the taxonomy instead of enumerating variants. Every candidate
+  consumer here is a correctness walk (escape, drop insertion, ownership), and
+  each enumerates variants *precisely so a new one breaks the build* — see the
+  comment in `escape/collector/walk.rs`. Routing those by family would let a
+  new `HirExprKind` join a no-op group silently, which is the failure the
+  enumeration exists to prevent. A taxonomy whose adoption would weaken the
+  guarantee its callers depend on has no sound consumer, and it had no consumer
+  in fact. The `project.rs` views (`PlaceRef`, `ControlFlowRef`, …) are a
+  different mechanism, are adopted, and stay.
+- `solve_interprocedural` — **deleted**. It is the *least*-fixpoint summary
+  driver, and its own doc says it "cannot bootstrap a fact that is mutually
+  inductive with no unconditional base case". The only consumer this compiler
+  has — the whole-program relational fixpoint — is exactly that case (a loop
+  invariant and an entry precondition, each provable only under the other), so
+  it drives the kernel's greatest-fixpoint driver `assume_verify_loop_invariants`
+  instead. Two answers to a question with one.
 
-**Two literal `"main"` comparisons survive** the migration to
-`is_program_entry()`: `hir_analyses/relational/interproc_fault/mod.rs`
-(`f.name == "main"`) and `hir_checks/main_present.rs` (`f.name != "main"`).
-The lesson is the reason they survived: a migration is verified with the
-inverse pattern too, or the `!=` form outlives the grep for `==`.
+**The spelling-derived facts in the builder are closed** (motif ④), with one
+correction to the audit. `main_present.rs` and `interproc_fault` now ask
+`is_program_entry()`; `method.rs` reads privacy through `naming::is_internal`.
+But `static_call.rs`'s `name == "Shared"` is **not** an instance of the motif:
+at that point sema is resolving an identifier the user typed, not deriving a
+fact from a symbol a previous pass minted. There is nothing earlier to stamp.
+The real defect there was SSOT — `naming::SHARED_TYPE_NAME` and
+`WEAK_TYPE_NAME` already existed and the site respelled them — and it is fixed
+by naming, not by stamping. `__lambda_` appears only in a test helper.
 
 **The seven `HirNodeId`-keyed side tables are still double-written.**
 `div_guard_safe`, `loop_invariant_divisors`, `nonneg_values`,
