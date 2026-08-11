@@ -29,10 +29,10 @@ pub(super) struct OwnedStringFacts {
     /// Per `FunctionId.0` → per parameter position: `true` when that
     /// parameter's pointer is **proven** not to escape the callee's frame.
     ///
-    /// An absent function (native, async, a carried stdlib body — anything
-    /// unanalysable) and an absent position both read `false`, so the absence
-    /// of a proof is never mistaken for one. That is the whole safety
-    /// argument: a wrong `true` here frees a pointer the callee still holds.
+    /// An absent function (native, async — anything with no walkable body) and
+    /// an absent position both read `false`, so the absence of a proof is never
+    /// mistaken for one. That is the whole safety argument: a wrong `true` here
+    /// frees a pointer the callee still holds.
     non_retaining: Vec<Vec<bool>>,
 }
 
@@ -201,10 +201,24 @@ impl OwnedStringFacts {
 /// clearing it needs a call-graph fixpoint over the retention set, which this
 /// does not attempt.
 ///
-/// The unanalysable bodies get an empty row rather than an optimistic one, for
-/// the same reasons `param_rc_convention` skips them: a `native` callee has no
-/// body to walk, an `async` one heap-frames every argument, and a carried
-/// stdlib body arrives with its ownership statements already in place.
+/// A **carried stdlib body is walked like any other**, and the distinction that
+/// makes that sound is between *walking* a body and *inferring from a stamp*.
+/// Deriving retention from the absence of `ContainerMove::Consumes` would be a
+/// false proof — only element parameters are ever stamped, so a
+/// metadata-reconstructed trait default doing `self.s = param` would read as
+/// "proven non-retaining" and the caller would free a buffer the field still
+/// points at. Walking answers from the code instead: that same body's `self.s =
+/// param` marks the parameter captured, exactly as it would in a hand-written
+/// function. A carried body is a *complete* lowered body — it arrives with its
+/// drop-insertion and refcount statements already in place, which is why the
+/// **mutating** transforms skip it; a read-only capture walk has no such reason.
+/// Skipping it cost one leaked buffer per call at every stdlib collection
+/// accessor: `m.getOrDefault(k, d)` retained ~31 MB over 1 000 000 calls,
+/// because an empty row reads as "retaining" for every parameter.
+///
+/// The genuinely unanalysable bodies keep the empty row rather than an optimistic
+/// one, for the same reasons `param_rc_convention` skips them: a `native` callee
+/// has no body to walk, and an `async` one heap-frames every argument.
 fn non_retaining_params(
     program: &HirProgram,
     native_fns: &HashSet<u32>,
@@ -214,6 +228,15 @@ fn non_retaining_params(
     // is not an `async` frame) borrows the argument for the call and nothing
     // more.
     let borrows_for_the_call = |target: &HirCallTarget, i: usize| -> bool {
+        // A builtin is answered by the `BUILTINS` effect table, the same SSOT
+        // `arg_is_moved` reads for a direct call — not by the `Builtin`
+        // spelling, so a future retaining builtin is not silently cleared.
+        // Without this, a body that hands its parameter to `__string_clone`
+        // (the container element acquisition) would look like it let the
+        // parameter escape.
+        if let HirCallTarget::Builtin(id) = target {
+            return !axle_hir::builtins::builtin_retains_arg(*id);
+        }
         let Some(fid) = ownership.resolve(target) else {
             return false;
         };
@@ -223,7 +246,7 @@ fn non_retaining_params(
         .functions
         .iter()
         .map(|f| {
-            if f.is_native || f.is_async || f.async_frame.is_some() || f.carried_body {
+            if f.is_native || f.is_async || f.async_frame.is_some() {
                 return Vec::new();
             }
             let self_id = f

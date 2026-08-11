@@ -384,6 +384,41 @@ fn disqualified_locals(
                         collect_candidate_reads(p, self.candidates, &mut self.out);
                     }
                 }
+                // An allocation's `args` are its **constructor's** arguments,
+                // and a constructor exists to store them. The object then
+                // outlives the statement — an exception thrown out of the
+                // function most of all — so a scope-exit free of the argument
+                // dangles the field it was stored in. Reached by
+                // `throw IllegalArgumentException("check: " + message)`, where
+                // the concatenation is bound to a temp: the temp was freed on the
+                // way out and the handler read a released buffer (glibc abort in
+                // `checks_throws`). The call arm above cannot cover it — an
+                // allocation node is not a `Call`, so no `arg_is_moved` question
+                // is ever asked about it.
+                HirExprKind::StackAlloc(a)
+                | HirExprKind::HeapAlloc(a)
+                | HirExprKind::SharedAlloc(a) => {
+                    for arg in &a.args {
+                        collect_candidate_reads(arg, self.candidates, &mut self.out);
+                    }
+                }
+                HirExprKind::ArenaAlloc(a) => {
+                    for arg in &a.args {
+                        collect_candidate_reads(arg, self.candidates, &mut self.out);
+                    }
+                }
+                // The remaining aggregates that keep their operands' pointers,
+                // for the same reason as `ArrayInit` / `StructInit` above.
+                HirExprKind::HeapArrayInit { elements, .. } => {
+                    for el in elements {
+                        collect_candidate_reads(el, self.candidates, &mut self.out);
+                    }
+                }
+                HirExprKind::TupleInit(elems) => {
+                    for el in elems {
+                        collect_candidate_reads(el, self.candidates, &mut self.out);
+                    }
+                }
                 _ => {}
             }
             walk_hir_expr(self, expr);
