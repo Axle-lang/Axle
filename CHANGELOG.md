@@ -82,13 +82,20 @@ themselves and on the checks a debug build carries.
   out-of-memory behaviour is unchanged.
 - **Debug (`-O0`) builds carry fewer redundant checks.** Bounds checks on the
   write path of the hash containers are roughly halved (15 to 7 traps on an
-  integer-keyed workload, 17 to 9 string-keyed, 11 to 5 for a set); a
-  `malloc<T>(n)` whose count is provably non-negative no longer emits the
-  `n < 0` compare and its panic block; and a non-negative bound now reaches a
-  function parameter through any number of calls instead of exactly one, so an
-  internal `/` or `%` several hops deep lowers unsigned and drops its
-  divisor-zero and `INT_MIN / -1` guards. Optimised builds already removed most
-  of these, so `-O3` timings are unchanged.
+  integer-keyed workload, 17 to 9 string-keyed, 11 to 5 for a set), and a
+  hand-written open-addressing map in user code goes from 26 to 11 — the proof no
+  longer depends on the container's grow helper being named with a `__` prefix, or
+  on its mask being read straight off the field rather than through a local. A
+  `malloc<T>(n)` whose count is provably non-negative no longer emits the `n < 0`
+  compare and its panic block, and one whose count has a proven ceiling drops the
+  checked size arithmetic too. Optimised builds already removed most of these, so
+  `-O3` timings are unchanged by that part.
+- **A bound now follows a value through a call and back.** It reaches a *method's*
+  parameter, not only a free function's, and survives a cycle where a caller's loop
+  feeds its argument from the callee's own return (`s = mix(s, …)`). An internal
+  `/` or `%` on such a value lowers unsigned instead of carrying a signed remainder
+  with divisor-zero and `INT_MIN / -1` guards. On a mixed-workload map benchmark
+  that is **1.07x** at `-O3`, interleaved run by run.
 
 ### Fixed
 - **Reading an exception's message inside `catch` aborted the process.**
