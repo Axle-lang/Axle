@@ -244,82 +244,6 @@ fn mangle_axle_to_ffi(module_path: &str, class: Option<&str>, method: &str) -> S
     }
 }
 
-/// One `native fn` declaration recovered from an `.axle` file.
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Happy path: a valid `.axle` snippet with one `native fn` is parsed
-    /// and yields the expected `NativeFnRef`.
-    #[test]
-    fn test_collect_axle_native_names_valid_source_returns_entries() {
-        let src = "class Foo { native fn bar() : void; }";
-        let result = collect_axle_native_names(src);
-        assert!(result.is_ok(), "expected Ok but got: {:?}", result.err());
-        let refs = result.unwrap();
-        assert_eq!(refs.len(), 1);
-        assert_eq!(refs[0].method, "bar");
-        assert!(matches!(&refs[0].class, Some((cls, _)) if cls == "Foo"));
-    }
-
-    /// Error path: a malformed `.axle` source must propagate the parse
-    /// failure as `Err` instead of silently returning an empty `Vec`.
-    /// The old code returned `Vec::new()` here, which made
-    /// `validate_coherence` see 0 native fns and pass vacuously, hiding
-    /// any FFI coherence problem.
-    #[test]
-    fn test_collect_axle_native_names_malformed_source_returns_err() {
-        // Deliberately broken Axle — unclosed brace.
-        let src = "class Broken { native fn oops() : void;";
-        let result = collect_axle_native_names(src);
-        assert!(
-            result.is_err(),
-            "expected Err on malformed source but got Ok"
-        );
-    }
-
-    /// An instance method whose Rust shim forgot the prepended `handle`
-    /// receiver must be flagged — this is the HttpClient async-method
-    /// crash class (links fine, aborts on first call).
-    #[test]
-    fn test_arity_issue_instance_method_missing_receiver_is_flagged() {
-        let nref = NativeFnRef {
-            class: Some(("HttpClient".into(), 0)),
-            method: "getAsync".into(),
-            is_static: false,
-            user_param_count: 1,
-        };
-        // Buggy shim: (url, *mut AxleException) — 1 non-error arg, no handle.
-        let buggy = RustSig {
-            param_count: 2,
-            exc_ptr_count: 1,
-        };
-        assert!(arity_issue(&nref, "sym", &buggy, false, Path::new("net.axle")).is_some());
-        // Correct shim: (handle, url, *mut AxleException) — 2 non-error args.
-        let correct = RustSig {
-            param_count: 3,
-            exc_ptr_count: 1,
-        };
-        assert!(arity_issue(&nref, "sym", &correct, false, Path::new("net.axle")).is_none());
-    }
-
-    /// A `static fn` (and the prelude free-shape) takes no receiver, so a
-    /// receiver-free shim of the same user arity is correct, not a mismatch.
-    #[test]
-    fn test_arity_issue_static_takes_no_receiver() {
-        let static_m = NativeFnRef {
-            class: Some(("HttpClient".into(), 0)),
-            method: "getAsync".into(),
-            is_static: true,
-            user_param_count: 1,
-        };
-        let shim = RustSig {
-            param_count: 2,
-            exc_ptr_count: 1,
-        }; // (url, *mut AxleException)
-        assert!(arity_issue(&static_m, "sym", &shim, false, Path::new("net.axle")).is_none());
-    }
-}
 struct NativeFnRef {
     /// `Some((class_name, generic_arity))` for methods, `None` for
     /// free functions. `generic_arity` is the class's `<T, ...>`
@@ -402,4 +326,81 @@ fn collect_axle_native_names(text: &str) -> Result<Vec<NativeFnRef>, String> {
         }
     }
     Ok(out)
+}
+
+/// One `native fn` declaration recovered from an `.axle` file.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Happy path: a valid `.axle` snippet with one `native fn` is parsed
+    /// and yields the expected `NativeFnRef`.
+    #[test]
+    fn test_collect_axle_native_names_valid_source_returns_entries() {
+        let src = "class Foo { native fn bar() : void; }";
+        let result = collect_axle_native_names(src);
+        assert!(result.is_ok(), "expected Ok but got: {:?}", result.err());
+        let refs = result.unwrap();
+        assert_eq!(refs.len(), 1);
+        assert_eq!(refs[0].method, "bar");
+        assert!(matches!(&refs[0].class, Some((cls, _)) if cls == "Foo"));
+    }
+
+    /// Error path: a malformed `.axle` source must propagate the parse
+    /// failure as `Err` instead of silently returning an empty `Vec`.
+    /// The old code returned `Vec::new()` here, which made
+    /// `validate_coherence` see 0 native fns and pass vacuously, hiding
+    /// any FFI coherence problem.
+    #[test]
+    fn test_collect_axle_native_names_malformed_source_returns_err() {
+        // Deliberately broken Axle — unclosed brace.
+        let src = "class Broken { native fn oops() : void;";
+        let result = collect_axle_native_names(src);
+        assert!(
+            result.is_err(),
+            "expected Err on malformed source but got Ok"
+        );
+    }
+
+    /// An instance method whose Rust shim forgot the prepended `handle`
+    /// receiver must be flagged — this is the HttpClient async-method
+    /// crash class (links fine, aborts on first call).
+    #[test]
+    fn test_arity_issue_instance_method_missing_receiver_is_flagged() {
+        let nref = NativeFnRef {
+            class: Some(("HttpClient".into(), 0)),
+            method: "getAsync".into(),
+            is_static: false,
+            user_param_count: 1,
+        };
+        // Buggy shim: (url, *mut AxleException) — 1 non-error arg, no handle.
+        let buggy = RustSig {
+            param_count: 2,
+            exc_ptr_count: 1,
+        };
+        assert!(arity_issue(&nref, "sym", &buggy, false, Path::new("net.axle")).is_some());
+        // Correct shim: (handle, url, *mut AxleException) — 2 non-error args.
+        let correct = RustSig {
+            param_count: 3,
+            exc_ptr_count: 1,
+        };
+        assert!(arity_issue(&nref, "sym", &correct, false, Path::new("net.axle")).is_none());
+    }
+
+    /// A `static fn` (and the prelude free-shape) takes no receiver, so a
+    /// receiver-free shim of the same user arity is correct, not a mismatch.
+    #[test]
+    fn test_arity_issue_static_takes_no_receiver() {
+        let static_m = NativeFnRef {
+            class: Some(("HttpClient".into(), 0)),
+            method: "getAsync".into(),
+            is_static: true,
+            user_param_count: 1,
+        };
+        let shim = RustSig {
+            param_count: 2,
+            exc_ptr_count: 1,
+        }; // (url, *mut AxleException)
+        assert!(arity_issue(&static_m, "sym", &shim, false, Path::new("net.axle")).is_none());
+    }
 }
