@@ -27,6 +27,7 @@ members = [
 # doesn't try to pull `libfuzzer-sys`.
 exclude = [
     "crates/axle_fuzz",
+    "crates/axle_fuzz_kernel",
 ]
 
 [workspace.package]
