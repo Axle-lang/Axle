@@ -104,6 +104,18 @@ pub(super) fn invariant_edges(class: u32, stage: &str, edges: &[InvEdge]) {
     }
 }
 
+/// Trace the positivity sub-stage: which fields the constructor offered as
+/// `>= 1` seeds, and which of them survived the refinement.
+///
+/// Positivity is reported apart from the relational edges because it is the one
+/// premise a *relation* cannot supply: `mask == cap - 1` bounds nothing until
+/// something floors `cap`, and an empty seed list therefore silently disables
+/// every masked-index elision in the class while the relational edge counts look
+/// healthy.
+pub(super) fn positivity_seeds(class: u32, seeds: &[u32], kept: &[u32]) {
+    rel_trace!("inv T{class} positivity seeds={seeds:?} kept={kept:?}");
+}
+
 /// Trace the bounds decision at one index access, by half.
 ///
 /// Without this line, a container method that pays every check and one the engine

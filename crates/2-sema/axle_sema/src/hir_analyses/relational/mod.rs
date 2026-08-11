@@ -66,6 +66,8 @@ mod invariant_solve;
 mod nonneg;
 mod place_inv;
 mod positivity;
+mod positivity_discharge;
+mod positivity_local;
 mod record;
 mod seed;
 mod size_ctx;

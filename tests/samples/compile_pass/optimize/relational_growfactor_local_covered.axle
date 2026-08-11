@@ -1,0 +1,48 @@
+// The growth factor lives in a local, not in the multiplication.
+//
+// `__grow` is called with `self.cap * factor`, and `factor` is decided a few lines
+// above. Every value the body can put in it is a positive literal, so the product
+// is >= 1 and `cap` keeps its floor — which is what makes `mask == cap - 1 >= 0`
+// and bounds the masked `self.buf[slot]`.
+//
+// Its control is `relational_growfactor_local_zero.axle`: the same file with `0`
+// in place of the `4` below. One token apart, so what the pair measures is the
+// rule reading *every* write to the local and not just its declaration.
+class Ring {
+    buf : i64[];
+    cap : i64;
+    mask : i64;
+    constructor() {
+        self.cap = 16;
+        self.mask = 15;
+        self.buf = malloc<i64>(16);
+    }
+    fn __grow(mut self, newCap : i64) : void {
+        self.cap = newCap;
+        self.mask = newCap - 1;
+        self.buf = malloc<i64>(newCap);
+    }
+    fn insert(mut self, h : i64) : void {
+        let factor : i64 = 2;
+        // Never taken (`zero(3)` is 0), and no analysis will ever say so: a
+        // recursive call is opaque to an interval domain, and to a dead-branch
+        // argument that reasons from a call site. So the pair keeps discriminating
+        // however much the engine learns — the difference is the factor, not the
+        // reachability.
+        if (zero(3) == 1) { factor = 4; }
+        self.__grow(self.cap * factor);
+        let slot : i64 = h & self.mask;
+        self.buf[slot] = h;
+    }
+}
+
+fn zero(k : i64) : i64 {
+    if (k <= 0) { return 0; }
+    return zero(k - 1);
+}
+
+fn main() : i32 {
+    let r : Ring = new Ring();
+    r.insert(3);
+    return 0;
+}

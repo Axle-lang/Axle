@@ -91,6 +91,9 @@ mod bounds_redundancy_ir;
 #[path = "integration/relational_bound_ir.rs"]
 mod relational_bound_ir;
 
+#[path = "integration/relational_growfactor_ir.rs"]
+mod relational_growfactor_ir;
+
 #[path = "integration/interproc_fault_ir.rs"]
 mod interproc_fault_ir;
 
