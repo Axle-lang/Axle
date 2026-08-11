@@ -126,9 +126,26 @@ deliberate exception below), `axle_string_free` (every owned-`string` drop),
 probe issues), and `axle_string_byte_at` (the bounds-checked byte read behind
 `String.byteAt`). (The *hottest*
 primitives don't need this — `RefcountInc`/`Dec` and `ArenaAlloc` are already
-lowered inline as IR by `hir_codegen/alloc/{refcount,arena_inline}.rs` — and
-the stdlib collections inline through the merged `STDLIB_BITCODE`;
-measurement picks the targets, not principle.)
+lowered inline as IR by `hir_codegen/alloc/{refcount,arena_inline}.rs`, and so is
+the container element acquisition `__string_clone` by
+`hir_codegen/builtins/string_clone.rs` — and the stdlib collections inline
+through the merged `STDLIB_BITCODE`; measurement picks the targets, not
+principle.)
+
+`__string_clone` is the one that could **not** be a native IR leaf: it allocates,
+so it depends on `malloc` and on the raise path and does not compile
+self-contained. It follows `arena_alloc`'s shape instead — the fast path (masked
+header read, `malloc`, `llvm.memcpy`, NUL) is emitted as IR and three cold edges
+(null source, payload past `STRING_MAX_PAYLOAD_BYTES`, `malloc` returning null)
+call the `axle_string_clone` shim, which keeps sole ownership of the
+out-of-memory contract. Declaring the allocation as libc `malloc` is what the
+inlining buys: LLVM recognises it as an allocation function, so the fresh buffer
+is known not to alias. What one acquisition costs, isolated on a single-key
+`HashMap` overwritten 3 000 000 times: 34 ns per put with a `string` key
+against 4 ns with an `i64` key, so ~20 ns for the copy inside a 30 ns string
+half — against ~114 ns for the same copy as an opaque call. On
+`hashmap_string_owned` (500 000 acquisitions, one per put) the program runs
+245 ms against 291 ms for Rust's equivalent `.clone()`, min of seven runs.
 
 For each such leaf, `axle_runtime`'s `build.rs` compiles a **self-contained**
 module (`src/mem/shared_obj.rs`,

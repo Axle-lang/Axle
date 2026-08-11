@@ -527,6 +527,7 @@ manque. Les fiches portent le détail par finding.
 | `uninit_alloc` sur compte dynamique | **Finding fantôme.** Sema rejette `T[n]` à compte non-littéral (`array_repeat_non_const`, E0001), donc un `ArrayRepeat` symbolique n'existe pas dans un programme valide. Le tableau dynamique est `malloc<T>(n)` → `MallocArray`, routé `LibcMalloc` / `HugeAlloc` — jamais `calloc`. Il n'y a aucun memset à supprimer. |
 | `monotonic_break` : ne tuer que le flag *libre* dans le corps de lambda | Précision résiduelle (la capture per-closure via `lambda_captured` est en place) ; faible fréquence. |
 | `uninit_alloc` : cover multi-store | La preuve de couverture d'index ne vaut pas son coût. |
+| Acquérir par *store* et non par *appel* | **Chiffré, refusé.** L'acquisition décidée au site d'appel copie à chaque appel ; le callee ne stockait qu'une fois par insertion. Sur `hashmap_string` (500 000 puts, pool de 200 000) ça fait 500 000 copies dont **300 000** libérées aussitôt par le reclaim d'écrasement. Le prix mesuré : un écrasement à clé `string` coûte 34 ns contre 4 ns à clé `i64` (3 M d'itérations, un seul slot), soit 30 ns pour hash + comparaison + copie + libération, donc ~20 ns pour la copie seule → **~6 ms sur 145 ms, ~4 %**. Le récupérer demande que le callee sache si l'appelant garde la source, c'est-à-dire un second contrat de `put` (drapeau par appel, ou `putIfAbsent` dédié) : un chemin conditionnel, refusé par construction. Et ces 300 000 copies ne sont pas un handicap *relatif* : le `HashMap<String, i64>` de la référence Rust clone lui aussi à chaque insert et laisse tomber la clé passée à l'écrasement, donc les deux côtés les paient (vérifié dans l'asm émis) — la charge est à **1,46× devant** Rust malgré elles. Le vrai levier sur ces 300 000 copies n'est pas un second contrat mais un `string` refcompté — un compteur dans l'en-tête, à l'offset où `Shared<T>` porte déjà le sien — qui remplace chaque copie par un inc. |
 
 ### Bugs ouverts trouvés pendant le sprint
 
@@ -612,3 +613,59 @@ Items **explicitement non-gaps** (ne pas re-signaler) : `data-sections`
 (TLS-flag hazard sur les globales thread-local, documenté dans
 `post_link::apply_section_partitioning`), le comdat/`linkonce_odr`
 (architecture mono-module), `CodeModel::Small` (déjà le bon choix).
+
+---
+
+## Gardes `-O0` que nos passes devraient discharger — état mesuré
+
+Compté sur le `--emit=llvm -O0` des benchs `tests/bench/collections/`, par
+motif. Ce que le `-O3` en fait n'entre pas dans le tableau : LLVM les enlève
+presque toutes, et une garde que LLVM enlève reste une garde que **nous** aurions
+dû prouver — c'est le fait manquant qui est le sujet, pas la microseconde.
+
+| motif | hashmap_int | hashmap_string | hashmap_mixed | strmap | verdict |
+|---|---|---|---|---|---|
+| `panic_oob` (index masqué) | 15 → **7** | 17 → **9** | 15 → **7** | 26 → 26 | plancher `cap >= 1` regagné ; **strmap ouvert** |
+| `arr.size.cmp` (`count < 0`) | 2 | 3 | 2 | 4 | ouvert — chaque compte est un **paramètre** du rehash (`__rehashInto`, `StrMap.rehashInto`), vérifié par fonction |
+| `umul.with.overflow` (taille) | 7 | 10 | 9 | 18 | ouvert — émis sans condition, aucun stamp à lire |
+| `srem` signé | 0 | 0 | 4 | 0 | ouvert — rien ne borne une valeur qui **sort** d'une fonction |
+
+### Ouvert 1 — le compte de `malloc` quand c'est un paramètre de méthode
+`hir_analyses::malloc_check_downgrade` dégrade déjà `MallocRuntimeCheck` sur un
+compte que `range` a borné (gardé par
+`malloc_count_guard_ir` / `malloc_count_bounded_{covered,unproven}`). Les gardes
+qui restent sont dans `__rehashInto`, sur `newCap` et `newCap + 16` : `newCap`
+est un paramètre, et l'ensemencement interprocédural
+(`hir_analyses::nonneg_params`) ne couvre que `HirFunctionKind::Free` — un appel
+de **méthode** n'est même pas collecté (`collect_call_sites` ne lit que
+`HirCallTarget::Function`). L'étendre demande de dériver la propriété, pas
+l'orthographe : « toute arête entrant dans cette fonction est un site d'appel
+modélisé » — donc exclure le dispatch virtuel (`TraitMethod`, une méthode
+surchargée quelque part), l'indirect et l'address-taken.
+
+### Ouvert 2 — un intervalle de **retour**
+Dans `hashmap_mixed` le dividende du `%` signé est un local réassigné depuis
+`lcg(s)`. Rien ne borne une valeur qui sort d'une fonction, donc `s` est ⊤ et le
+`%` garde ses blocs diviseur-nul et `INT_MIN / -1`. Le retour et le paramètre
+sont mutuellement inductifs, donc le retour rejoint la **boucle de tours** déjà
+dans `nonneg_params::run`, pas un second étage.
+
+### Ouvert 3 — le débordement du calcul de taille
+`hir_codegen/mem/array_size.rs` émet `llvm.umul.with.overflow.i64` et son bloc de
+panique **sans condition** : il n'y a pas de stamp à lire. Il faut un troisième
+état de `MallocRuntimeCheck` exigeant une borne **supérieure** prouvée. L'ordre
+est non-négociable : le rétrograder sur la non-négativité qui sert à l'ouvert 1
+supprimerait les deux filets d'un coup, alors qu'ils se couvrent l'un l'autre (un
+compte négatif est lu non signé par le calcul de taille, donc le produit déborde
+et piège).
+
+### Ouvert 4 — `strmap_intensive`, 26 `panic_oob` inchangés
+Le regain de plancher n'a rien changé là. À instrumenter d'abord
+(`AXLE_REL_TRACE=1` trace maintenant la décision de bornes par moitié et les
+cinq étages de l'invariant de classe), pas à deviner.
+
+### Explicitement hors périmètre
+Les gardes de nullité au teardown (`arr.free.guard.null`, 8 à 12 par programme) :
+le fait « ce champ reçoit une allocation fraîche au constructeur et n'est jamais
+remis à null » n'est stampé nulle part, et ça touche `synth_dtor`.
+

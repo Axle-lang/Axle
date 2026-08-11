@@ -248,13 +248,19 @@ are all fixed. Remaining, genuinely unbuilt:
   (version-controlled, unlike the gitignored `corpus/`), re-seeded into the live
   corpus by `seed_corpus.sh` on every run and replayed on the stable toolchain
   (see the mirrors below). `regression/README.md` documents the
-  `tmin` → commit → re-seed promotion flow. The two live crashes
-  (`fuzz_sema` I-SEMA-5 dup, `fuzz_hir_meta_roundtrip` unstable roundtrip) have
-  reserved slots + drop instructions but **no committed seed yet**: minting one
+  `tmin` → commit → re-seed promotion flow. The one live crash
+  (`fuzz_hir_meta_roundtrip` unstable roundtrip) has a
+  reserved slot + drop instructions but **no committed seed yet**: minting one
   requires a fuzz run to reproduce and minimise (an unverified seed is
   decoration — repo doctrine). The auto-`classify.sh` scripts are still unbuilt.
 - **Fuller oracle coverage** — only I-SEMA-3/5 and I-CG-3 are enforced
-  today; the rest of the §5 invariant catalogue is aspirational.
+  today; the rest of the §5 invariant catalogue is aspirational. The stable-side
+  mirror (`axle_cli --test integration hir_well_formed`) now sweeps the whole
+  `compile_pass` corpus un-ignored: node ids are program-unique across all 970
+  samples, and each synthesising pass re-stamps at its single installation point
+  or mints for the node it fabricates. I-SEMA-3 is scoped to the bodies codegen
+  emits, since a `match type` `unsupported "msg"` arm parks an `Error` in a
+  template body by design.
 
 ### 18. Multi-language benchmark infrastructure
 

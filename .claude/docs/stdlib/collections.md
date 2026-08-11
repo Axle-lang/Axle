@@ -54,16 +54,35 @@ element type is concrete):
   (`put` over an existing key, an insert into a `remove` tombstone) is
   reclaimed by a `HirStmtKind::ReclaimSlot` before the store. The caller
   keeps its reference — a `Shared<U>` element is never consumed.
-- **`string` elements are owned by the instance** — the backing
-  `T[] → string[]` fields are stamped (`HirProgram::owned_string_array_fields`)
-  so the synthesised destructor frees each live slot via `axle_string_free`,
-  and a move-in `string` argument is consumed
-  (`ContainerMove::Consumes` — a use after the move is **E0501**).
+- **`string` elements are owned by the instance, and acquired by copy** — the
+  backing `T[] → string[]` fields are stamped
+  (`HirProgram::owned_string_array_fields`) so the synthesised destructor frees
+  each live slot via `axle_string_free`. What the instance frees is a payload of
+  its own: a `string` carries no refcount to share, so the copy is what the
+  container gets. The store itself is a plain move and the element parameter is
+  stamped `ContainerMove::Consumes`; the copy is inserted **at the call site** by
+  `hir_passes::container_acquire`, which wraps the argument whenever its source
+  survives the call and hands a dying producer's buffer over untouched. So
+  `m.put(s, v); s.length` is a correct program (the consumed argument is the
+  copy), and `m.put(I64::toString(i), v)` allocates once rather than twice — as
+  does `let k = I64::toString(i); m.put(k, v);`, where the name is read only by
+  the call and so dies at it.
+  Deciding at the call site means the cost follows the *call*, not the store: an
+  overwrite of an existing key still copies, because the caller cannot know the
+  key is already there.
 - **By-value owned / heap class elements are rejected** at the
   instantiation site with **E0604** (a class declaring a destructor or
   owning a heap field has no per-element store-inc, so the instance would
   leak it). Use a value / primitive element or wrap the class in
   `Shared<T>`.
+- **A scalar key/value pair is one array, not two.** The sources declare
+  `keys : K[]` beside `values : V[]`, which is what a `string` key wants: its slot
+  is an 8-byte pointer, so the key array stays dense. For a scalar pair there is
+  nothing to halve, and `instantiate::fuse_entries` lays the instantiation out as
+  one array of `{k, v}` — one buffer allocated and freed per map instead of two.
+  Measured: a workload that churns maps gains 1.14× to 1.39×, while a single
+  long-lived map gains ~nothing, which is what says the allocation rather than the
+  cache line is what it buys.
 
 See [`../memory/runtime/destructors.md`](../memory/runtime/destructors.md)
 §"Generic stdlib collections" for the full teardown mechanics and

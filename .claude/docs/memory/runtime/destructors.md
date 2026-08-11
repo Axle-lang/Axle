@@ -107,12 +107,19 @@ reclaims. A null (fresh / tombstoned) slot is a no-op, so a plain insert is
 unaffected; the rewrite never runs in a rehash/grow helper (the displaced
 element there is a move, not a drop).
 
-For a move-in owned `string` element the rewrite also stamps the source
-parameter `ContainerMove::Consumes`, so the ownership flow check rejects a
-use-after-move-into-collection with E0501 — a co-owned `Shared<U>` element is
-**never** consumed (the caller keeps its reference). Owned-class (`HeapOwned`)
-elements are the pending follow-on: the `classify` / disposition path is already
-general (`DtorThenFree`), but their fields are not yet stamped or consumed.
+The same rewrite settles the **acquisition**: a container takes its own
+reference to every element it stores and never the caller's. A `Shared<U>`
+element is acquired by the callee with a `RefcountInc` and is *not* consumed —
+its caller keeps its own reference. A `string`, an owned class and a `Weak<U>` are
+**taken**: the store is a move and the parameter is stamped
+`ContainerMove::Consumes`, so the ownership flow check rejects a
+use-after-move-into-collection with E0501. For a `string` the caller is what
+makes that sound — `hir_passes::container_acquire` wraps the argument in a
+`__string_clone` at the call site whenever its source survives, so the payload
+the container takes has no other owner. Owned-class
+(`HeapOwned`) elements are the pending follow-on for the *teardown* half: the
+`classify` / disposition path is already general (`DtorThenFree`), but their
+fields are not yet stamped.
 
 ### Arena objects
 

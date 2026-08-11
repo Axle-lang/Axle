@@ -46,7 +46,7 @@ The catch-all is a `debug_assert`-guarded `LiveBorrow` : the only construction-r
 
 | Code | Trigger |
 |---|---|
-| E0501 | `own<T>` consumed on more than one control-flow path (refines retired E0280 with branch-awareness). A call argument bound to a parameter stamped `ContainerMove::Consumes` — a move-in owned `string` into a collection mutator (`HashMap.put` / `HashSet.add` / `ArrayList.add`) — consumes exactly like an `own` param, so a use after the move-into-collection reports here too |
+| E0501 | `own<T>` consumed on more than one control-flow path (refines retired E0280 with branch-awareness). A call argument bound to a parameter stamped `ContainerMove::Consumes` — every element a collection mutator (`HashMap.put` / `HashSet.add` / `ArrayList.add`) **takes**, which is a `string`, an owned class or a `Weak<U>` — consumes exactly like an `own` param, so a use after the move-into-collection reports here too. A `string` argument whose source survives the call is not the binding: `hir_passes::container_acquire` wraps it in a `__string_clone` first, so `m.put(s, v); s.length` consumes nothing |
 | E0504 | `own<T>` argument transferred from a binding the caller only borrowed (the same guard fires for a `Consumes`-stamped container parameter) |
 | E0505 | Conditional consume — one branch consumed, another reached past it, a later read merges them into `MaybeConsumed` |
 | E0506 | Use after free — read through a binding after `free(x)` dropped it |

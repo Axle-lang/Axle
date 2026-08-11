@@ -38,7 +38,7 @@ element size × count and the shared thresholds
 a byte-replicable fill ≤ 32 KiB → `StackAlloca` ; a zero fill →
 `LibcCalloc` / `HugeCalloc` ; otherwise `LibcMalloc` / `HugeAlloc`
 (huge above 2 MiB). For `MallocArray` it also stamps a
-`MallocRuntimeCheck` (`None` for a non-negative literal count,
+`MallocRuntimeCheck` (`None` for a count proven non-negative — a literal here, or an interval `hir_analyses::malloc_check_downgrade` reads later;
 `RequireNonNegative` otherwise — the runtime guard rejects only a
 negative count; a zero count is a valid empty buffer). For `ArrayRepeat` the pass **also** stamps
 the byte-replicable fill byte alongside the tier —

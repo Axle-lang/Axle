@@ -34,13 +34,11 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 |---|---|---|
 | `§0` | ACTIVE WORKLIST — UAF / leak teardown blockers | [`bugs.md`](bugs.md) |
 | `§0.0` | Kernel L0 / `hir_shared` — résidus ouverts | [`bugs.md`](bugs.md) |
-| `§0.-4` | Le retour `string` d'une méthode stdlib possédé selon son orthographe | [`bugs.md`](bugs.md) |
 | `§0.0.5` | `println` d'un `string \| null` imprime le pointeur | [`bugs.md`](bugs.md) |
 | `§0.1` | Sprint-08 drop/refcount — end-to-end sample proof (deferred) | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
 | `§0.05` | Sprint-11 bug residuals — fix pass (état) | [`bugs.md`](bugs.md) |
 | `§0.06` | Sprint-11 perf review — latent soundness hazards (deferred) | [`bugs.md`](bugs.md) |
-| `§0.-2` | `put` / `add` jettent la clé possédée sans la libérer  — OUVE… | [`bugs.md`](bugs.md) |
 | `§1` | Context & ground rules | [`reference.md`](reference.md) |
 | `§2` | Open runtime bugs | [`bugs.md`](bugs.md) |
 | `§3` | Native → Axle migration (strategic) | [`features.md`](features.md) |
