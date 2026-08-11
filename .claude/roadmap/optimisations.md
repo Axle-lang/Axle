@@ -616,56 +616,35 @@ Items **explicitement non-gaps** (ne pas re-signaler) : `data-sections`
 
 ---
 
-## Gardes `-O0` que nos passes devraient discharger — état mesuré
+## Gardes `-O0` que nos passes devraient discharger
 
-Compté sur le `--emit=llvm -O0` des benchs `tests/bench/collections/`, par
-motif. Ce que le `-O3` en fait n'entre pas dans le tableau : LLVM les enlève
-presque toutes, et une garde que LLVM enlève reste une garde que **nous** aurions
-dû prouver — c'est le fait manquant qui est le sujet, pas la microseconde.
+Compté sur le `--emit=llvm -O0` des benchs `tests/bench/collections/`. Ce que le
+`-O3` en fait n'entre pas dans le compte : LLVM les enlève presque toutes, et une
+garde que LLVM enlève reste une garde que **nous** aurions dû prouver — c'est le
+fait manquant qui est le sujet, pas la microseconde.
 
-| motif | hashmap_int | hashmap_string | hashmap_mixed | strmap | verdict |
-|---|---|---|---|---|---|
-| `panic_oob` (index masqué) | 15 → **7** | 17 → **9** | 15 → **7** | 26 → 26 | plancher `cap >= 1` regagné ; **strmap ouvert** |
-| `arr.size.cmp` (`count < 0`) | 2 | 3 | 2 | 4 | ouvert — chaque compte est un **paramètre** du rehash (`__rehashInto`, `StrMap.rehashInto`), vérifié par fonction |
-| `umul.with.overflow` (taille) | 7 | 10 | 9 | 18 | ouvert — émis sans condition, aucun stamp à lire |
-| `srem` signé | 0 | 0 | 4 | 0 | ouvert — rien ne borne une valeur qui **sort** d'une fonction |
+| motif | hashmap_int | hashmap_string | hashmap_mixed | strmap |
+|---|---|---|---|---|
+| `arr.size.cmp` (`count < 0`) | 2 | 3 | 2 | 4 |
+| `umul.with.overflow` (taille) | 7 | 10 | 9 | 18 |
 
-### Ouvert 1 — le compte de `malloc` quand c'est un paramètre de méthode
-`hir_analyses::malloc_check_downgrade` dégrade déjà `MallocRuntimeCheck` sur un
-compte que `range` a borné (gardé par
-`malloc_count_guard_ir` / `malloc_count_bounded_{covered,unproven}`). Les gardes
-qui restent sont dans `__rehashInto`, sur `newCap` et `newCap + 16` : `newCap`
-est un paramètre, et l'ensemencement interprocédural
-(`hir_analyses::nonneg_params`) ne couvre que `HirFunctionKind::Free` — un appel
-de **méthode** n'est même pas collecté (`collect_call_sites` ne lit que
-`HirCallTarget::Function`). L'étendre demande de dériver la propriété, pas
-l'orthographe : « toute arête entrant dans cette fonction est un site d'appel
-modélisé » — donc exclure le dispatch virtuel (`TraitMethod`, une méthode
-surchargée quelque part), l'indirect et l'address-taken.
+Les deux mécanismes sont en place, gardés, et tirent dès qu'une borne existe :
+`hir_analyses::malloc_check_downgrade` dégrade la garde de signe sur un compte que
+`range` a borné, et `read::proven_count_ceiling` + `array_total_bytes` émettent le
+produit nu quand `plafond × sizeof(elem) + header` tient. Les deux gardes restent
+séparées : la non-négativité est ce qui rend la lecture non signée du produit
+*signifiante*, elle ne peut pas décharger le débordement.
 
-### Ouvert 2 — un intervalle de **retour**
-Dans `hashmap_mixed` le dividende du `%` signé est un local réassigné depuis
-`lcg(s)`. Rien ne borne une valeur qui sort d'une fonction, donc `s` est ⊤ et le
-`%` garde ses blocs diviseur-nul et `INT_MIN / -1`. Le retour et le paramètre
-sont mutuellement inductifs, donc le retour rejoint la **boucle de tours** déjà
-dans `nonneg_params::run`, pas un second étage.
+**Ce qui les bloque : l'intervalle d'un champ.** Sur les conteneurs l'argument est
+`self.cap * 2` ou `self.cap * factor`, et le domaine d'intervalles ne borne pas la
+lecture d'un champ — donc ⊤, donc aucune graine. Le fait `cap >= 1` existe, mais
+dans l'autre système (le moteur relationnel, comme invariant de classe). Deux
+voies : faire suivre les champs à `range`, ou exporter vers `nonneg_values` la
+précondition que `grow_precondition` calcule déjà pour un helper de croissance. La
+seconde est plus petite et déjà à moitié construite.
 
-### Ouvert 3 — le débordement du calcul de taille
-`hir_codegen/mem/array_size.rs` émet `llvm.umul.with.overflow.i64` et son bloc de
-panique **sans condition** : il n'y a pas de stamp à lire. Il faut un troisième
-état de `MallocRuntimeCheck` exigeant une borne **supérieure** prouvée. L'ordre
-est non-négociable : le rétrograder sur la non-négativité qui sert à l'ouvert 1
-supprimerait les deux filets d'un coup, alors qu'ils se couvrent l'un l'autre (un
-compte négatif est lu non signé par le calcul de taille, donc le produit déborde
-et piège).
+## Hors périmètre — les gardes de nullité au teardown
 
-### Ouvert 4 — `strmap_intensive`, 26 `panic_oob` inchangés
-Le regain de plancher n'a rien changé là. À instrumenter d'abord
-(`AXLE_REL_TRACE=1` trace maintenant la décision de bornes par moitié et les
-cinq étages de l'invariant de classe), pas à deviner.
-
-### Explicitement hors périmètre
-Les gardes de nullité au teardown (`arr.free.guard.null`, 8 à 12 par programme) :
-le fait « ce champ reçoit une allocation fraîche au constructeur et n'est jamais
-remis à null » n'est stampé nulle part, et ça touche `synth_dtor`.
-
+`arr.free.guard.null`, 8 à 12 par programme. Le fait « ce champ reçoit une
+allocation fraîche au constructeur et n'est jamais remis à null » n'est stampé
+nulle part, et ça touche `synth_dtor`.

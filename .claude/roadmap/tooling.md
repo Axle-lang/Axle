@@ -253,14 +253,8 @@ are all fixed. Remaining, genuinely unbuilt:
   reserved slot + drop instructions but **no committed seed yet**: minting one
   requires a fuzz run to reproduce and minimise (an unverified seed is
   decoration — repo doctrine). The auto-`classify.sh` scripts are still unbuilt.
-- **Fuller oracle coverage** — only I-SEMA-3/5 and I-CG-3 are enforced
-  today; the rest of the §5 invariant catalogue is aspirational. The stable-side
-  mirror (`axle_cli --test integration hir_well_formed`) now sweeps the whole
-  `compile_pass` corpus un-ignored: node ids are program-unique across all 970
-  samples, and each synthesising pass re-stamps at its single installation point
-  or mints for the node it fabricates. I-SEMA-3 is scoped to the bodies codegen
-  emits, since a `match type` `unsupported "msg"` arm parks an `Error` in a
-  template body by design.
+- **Fuller oracle coverage** — only I-SEMA-3/5 and I-CG-3 are enforced today; the
+  rest of the §5 invariant catalogue is aspirational.
 
 ### 18. Multi-language benchmark infrastructure
 
