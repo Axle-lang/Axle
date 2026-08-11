@@ -1,0 +1,39 @@
+// The twin of `return_summary_tail_covered.axle`: a body returning through
+// **both** carriers must be summarised from both, so it proves too little here
+// and the bounds check stays.
+//
+// EXPECTED_EXIT: 0
+//
+// `pick` returns `0` on its guarded path and its lifted tail `s % 5` on the
+// other. Summarised from the explicit `return` alone it reads `[0, 0]` — a
+// bound the tail path breaks — and the caller then elides `slots[pick(i)]` on a
+// four-element array against an index the analysis believes is always zero.
+// Summarised from both, it reads `[0, 4]`, which does not fit `[0, 4)`, and the
+// check stays.
+//
+// Nothing about the difference is visible in an exit code: `s` never exceeds 3
+// at runtime, so the elided read is in bounds *by accident of the value*, which
+// is exactly the failure mode a run corpus cannot catch. The assertion is on
+// the emitted IR (`return_summary_tail_ir`).
+
+fn pick(x : i64) : i64 {
+    let s : i64 = x;
+    let n : i64 = 0;
+    if (s < 0) { return 0; }
+    while (n < 3) {
+        s = (s * 7) % 4;
+        n = n + 1;
+    }
+    s % 5;
+}
+fn main() : i32 {
+    let slots : i64[4] = [10 as i64, 20 as i64, 30 as i64, 40 as i64];
+    let acc : i64 = 0;
+    let i : i64 = 0;
+    while (i < 3) {
+        acc = acc + slots[pick(i)];
+        i = i + 1;
+    }
+    if (acc < 0) { return 1; }
+    return 0;
+}

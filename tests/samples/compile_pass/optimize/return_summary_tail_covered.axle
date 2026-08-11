@@ -1,0 +1,46 @@
+// A function that returns through its **tail expression** is summarised from
+// it, and that summary bounds an index at the caller.
+//
+// EXPECTED_EXIT: 0
+//
+// Axle's AST carries no "had a semicolon" flag, so lowering lifts any trailing
+// expression statement into `HirBlock::result`, and `tail_expr` stamps the
+// function as returning through it. That carrier is not a `HirStmt`, so a
+// statement walk never reaches it — which is why the enumeration lives in
+// `axle_hir::query::return_sites` and both the recorder (`range`) and the
+// consumer (`return_summary`) ask it instead of walking.
+//
+// `pick` returns only through its tail, and the body's own moduli give the
+// premise `[0, 3]`, which the tail reproduces. `slots[pick(i)]` on a
+// four-element array therefore drops its bounds check. A summary producer blind
+// to the tail carrier finds no return at all here, publishes nothing, and the
+// check comes back — which is what makes this half load-bearing rather than
+// decorative.
+//
+// The loop is what keeps `pick` from being inlined and folded away: a constant
+// argument is answered by the trivial inliner and the summary never engages.
+//
+// Its twin `return_summary_tail_unproven.axle` adds an early `return`, so the
+// summary must cover both carriers and then proves too little to elide. The
+// pair separates what can be proven, never what is computed: both exit 0.
+
+fn pick(x : i64) : i64 {
+    let s : i64 = x;
+    let n : i64 = 0;
+    while (n < 3) {
+        s = (s * 7) % 4;
+        n = n + 1;
+    }
+    s & 3;
+}
+fn main() : i32 {
+    let slots : i64[4] = [10 as i64, 20 as i64, 30 as i64, 40 as i64];
+    let acc : i64 = 0;
+    let i : i64 = 0;
+    while (i < 3) {
+        acc = acc + slots[pick(i)];
+        i = i + 1;
+    }
+    if (acc < 0) { return 1; }
+    return 0;
+}

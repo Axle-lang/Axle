@@ -20,9 +20,10 @@ use crate::hir_analyses::range::env::{env_get, env_set, join_env, widen_env, Env
 use crate::hir_analyses::range::eval::eval;
 use crate::hir_analyses::range::eval_pure::eval_pure;
 use crate::hir_analyses::range::RangeCtx;
+use axle_hir::query::return_sites::tail_is_a_return;
 use axle_hir::{
-    CmpOp, HirBlock, HirElse, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId,
-    LogicOp,
+    CmpOp, HirBlock, HirElse, HirExpr, HirExprKind, HirForPattern, HirFunction, HirStmt,
+    HirStmtKind, LocalId, LogicOp,
 };
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
@@ -36,12 +37,44 @@ const WIDEN_ROUND_LIMIT: u32 = 32;
 
 /// Interpret a block, threading `env` through its statements and trailing
 /// expression. Returns the exit environment.
+///
+/// A **nested** block's trailing expression is a block *value*; only a
+/// function body's is a return, which is why the return recording lives in
+/// [`exec_function_body`] and not here.
 pub(crate) fn exec_block(ctx: &RangeCtx, block: &mut HirBlock, mut env: Env, stamp: bool) -> Env {
     for stmt in &mut block.stmts {
         env = exec_stmt(ctx, stmt, env, stamp);
     }
     if let Some(result) = &mut block.result {
         eval(ctx, &mut env, result, stamp);
+    }
+    env
+}
+
+/// Interpret a **function body**: [`exec_block`], except its trailing
+/// expression is a *return value* and is recorded as one.
+///
+/// The two return carriers are enumerated by
+/// [`axle_hir::query::return_sites`], and this is the second of them. Recording
+/// only `HirStmtKind::Return` — the shape a statement walk finds — made the
+/// summary producer join over a proper subset of the returns while believing it
+/// had them all, which is a claim the tail path breaks rather than a bound it
+/// merely misses.
+pub(crate) fn exec_function_body(
+    ctx: &RangeCtx,
+    f: &mut HirFunction,
+    mut env: Env,
+    stamp: bool,
+) -> Env {
+    let tail_returns = tail_is_a_return(f);
+    for stmt in &mut f.body.stmts {
+        env = exec_stmt(ctx, stmt, env, stamp);
+    }
+    if let Some(result) = &mut f.body.result {
+        let iv = eval(ctx, &mut env, result, stamp);
+        if stamp && tail_returns {
+            ctx.mark_return(result.id, iv);
+        }
     }
     env
 }
@@ -69,7 +102,14 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
                 // unlike the non-negativity marks: the producer narrows a premise
                 // candidate against this interval, so a filtered one would leave it
                 // nothing to work with.
-                if stamp && e.ty.is_integer() {
+                //
+                // Unfiltered by *type* too, so the recorded set is exactly the set
+                // `query::return_sites` enumerates. A type filter here would make
+                // one listed node silently unrecorded, and the producer reads an
+                // unrecorded node as "this path was never interpreted" — which is
+                // the right reading for an unreachable return and the wrong one for
+                // a return it simply declined to record.
+                if stamp {
                     ctx.mark_return(e.id, iv);
                 }
             }

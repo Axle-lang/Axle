@@ -38,13 +38,21 @@
 //! from an already-sound one, which makes each element of the chain sound by
 //! induction and stopping early a loss of precision only.
 //!
+//! That argument rests entirely on the join covering **every** return, so the set
+//! is not enumerated here: it comes from [`axle_hir::query::return_sites`], the one
+//! place that knows a function returns through two carriers — an explicit
+//! `return e;` **and** the body's lifted tail expression. Joining over the first
+//! alone is not a weaker summary, it is a false one: `if (x < 0) { return 0; }`
+//! followed by a tail `x + 3` publishes `[0, 0]`, and a caller indexing with that
+//! result drops a bounds check on an access that is out of bounds.
+//!
 //! Run from [`super::nonneg_params::run`]'s tour loop, which is the fixpoint the
 //! parameter seeds and these summaries share: either one can unlock the other on
 //! the next tour.
 
 use std::collections::HashMap;
 
-use axle_hir::visitor::{walk_hir_block, HirVisit};
+use axle_hir::query::return_sites;
 use axle_hir::{FunctionId, HirFunction, HirNodeId, HirProgram, HirReturnBound, Interval, ParamId};
 
 use crate::hir_analyses::range;
@@ -57,7 +65,10 @@ pub(crate) fn publish(program: &mut HirProgram) {
         if !is_summarisable(&program.functions[i]) {
             continue;
         }
-        let ret_nodes = return_value_nodes(&program.functions[i].body);
+        // The shared enumeration, never a local walk: both return carriers are
+        // listed there, and a summary derived from a subset of them is a claim
+        // the omitted path breaks.
+        let ret_nodes = return_sites::return_value_nodes(&program.functions[i]);
         if ret_nodes.is_empty() {
             continue;
         }
@@ -165,18 +176,79 @@ fn is_summarisable(f: &HirFunction) -> bool {
         && f.return_type.is_integer()
 }
 
-/// The node id of every `return <expr>;` value in `body`.
-fn return_value_nodes(body: &axle_hir::HirBlock) -> Vec<HirNodeId> {
-    struct W(Vec<HirNodeId>);
-    impl HirVisit for W {
-        fn visit_stmt(&mut self, stmt: &axle_hir::HirStmt) {
-            if let axle_hir::HirStmtKind::Return(Some(e)) = &stmt.kind {
-                self.0.push(e.id);
-            }
-            axle_hir::visitor::walk_hir_stmt(self, stmt);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType};
+
+    fn lit(id: u32, n: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(id),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::IntLiteral(n),
+        )
+    }
+
+    /// `fn f() : i64 { return <a>; <tail> }` — the two-carrier body.
+    fn two_carrier_fn(early: HirExpr, tail: HirExpr) -> HirFunction {
+        let mut body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(early)),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        body.result = Some(Box::new(tail));
+        HirFunction {
+            name: "f".into(),
+            return_type: HirType::I64,
+            effective_return_type: HirType::I64,
+            body,
+            ..Default::default()
         }
     }
-    let mut w = W(Vec::new());
-    walk_hir_block(&mut w, body);
-    w.0
+
+    /// The summary must be derived from **both** carriers. Reading only the
+    /// explicit `return 0;` here publishes `[0, 0]` for a function that also
+    /// returns `9` — a bound its own tail path breaks, which is what let a
+    /// caller drop a bounds check on an out-of-bounds index.
+    #[test]
+    fn test_publish_joins_the_tail_expression_with_the_explicit_return() {
+        let mut p = HirProgram::new();
+        p.push_function(two_carrier_fn(lit(1, 0), lit(2, 9)));
+        publish(&mut p);
+        let bound = p
+            .fn_return_bounds
+            .get(&p.functions[0].id)
+            .copied()
+            .expect("a body with two literal returns must summarise");
+        assert!(
+            !bound.result.le(Interval::range(0, 0)),
+            "the summary must cover the tail return too, got {:?}",
+            bound.result
+        );
+        assert!(
+            Interval::range(9, 9).le(bound.result),
+            "the tail value 9 must sit inside the published result, got {:?}",
+            bound.result
+        );
+    }
+
+    /// Error case (CONV-033): a body whose only return is unreachable by the
+    /// interpretation publishes nothing rather than the join of the rest.
+    #[test]
+    fn test_publish_body_with_no_return_publishes_nothing() {
+        let mut p = HirProgram::new();
+        p.push_function(HirFunction {
+            name: "f".into(),
+            return_type: HirType::I64,
+            effective_return_type: HirType::I64,
+            body: HirBlock::new(Vec::new(), Span::dummy()),
+            ..Default::default()
+        });
+        publish(&mut p);
+        assert!(p.fn_return_bounds.is_empty());
+    }
 }

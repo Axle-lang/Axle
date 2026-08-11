@@ -45,6 +45,9 @@
 //! - [`fused_entries_ir`] — a scalar key/value pair is laid out as one array of
 //!   entries, and a pointer key declines; a layout decision computes the same
 //!   answers either way, so it is read off the instance's field list.
+//! - [`return_summary_tail_ir`] — a function's return summary covers **both**
+//!   return carriers; the pair fails in opposite directions without it, and the
+//!   unsound half is invisible to the run corpus.
 
 #[path = "integration/support.rs"]
 mod support;
@@ -96,6 +99,9 @@ mod relational_growfactor_ir;
 
 #[path = "integration/malloc_count_guard_ir.rs"]
 mod malloc_count_guard_ir;
+
+#[path = "integration/return_summary_tail_ir.rs"]
+mod return_summary_tail_ir;
 
 #[path = "integration/interproc_fault_ir.rs"]
 mod interproc_fault_ir;

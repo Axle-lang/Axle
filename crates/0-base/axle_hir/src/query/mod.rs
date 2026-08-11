@@ -12,6 +12,7 @@ pub mod control_flow;
 pub mod indices;
 pub mod local_collect;
 pub mod probes;
+pub mod return_sites;
 pub mod span_index;
 pub mod trip_count;
 

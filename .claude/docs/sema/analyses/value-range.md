@@ -372,6 +372,22 @@ argument from the callee's own return, so a `Call` read as ⊤ leaves the local
 unbounded from the second iteration on, the join over the callee's call sites is
 never complete, and its parameter is seeded at no number of tours.
 
+**The join covers both return carriers.** A function hands its value back
+through an explicit `HirStmtKind::Return(Some(e))` *and* through the body's
+lifted tail expression in `HirBlock::result` — lowering puts any trailing
+expression statement there, because the AST carries no "had a semicolon" flag.
+The tail is not a `HirStmt`, so a statement walk never reaches it, and a producer
+that walks statements joins over a **proper subset** of the returns while
+believing it has them all. That is a false summary, not a weak one:
+`if (x < 0) { return 0; }` followed by a tail `x + 3` publishes `[0, 0]`, and a
+caller indexing with the result drops a bounds check on an access that is out of
+bounds. So the set comes from `axle_hir::query::return_sites`, which both the
+recorder (`interp::exec_function_body`) and the consumer ask, and a
+`debug_assert` in `interpret_function` holds the two to the same list. Locked by
+`return_summary_tail_ir` over
+`return_summary_tail_{covered,unproven}.axle`, whose halves fail in opposite
+directions without it.
+
 The premise candidates come from the body's own modulus ladder — the same rungs
 this section's widening uses — largest first, capped, with `[0, +inf)` last for a
 body with no modulus. Nothing is published until the body **reproduces** the
