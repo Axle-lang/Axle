@@ -28,6 +28,7 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::{HirFunction, HirFunctionKind, HirProgram, TypeId};
 use axle_sema_kernel::dataflow::refine_greatest_fixpoint_batch;
 
+use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::relational::external_write::externally_written_fields;
 use crate::hir_analyses::relational::field_mutation::{address_escaped_fields, rebound_fields};
 use crate::hir_analyses::relational::grow::{GrowHelper, MethodTable};
@@ -35,7 +36,7 @@ use crate::hir_analyses::relational::grow_precondition::precondition_edges;
 use crate::hir_analyses::relational::invariant_solve::{
     edge_holds_at_exits, exit_state, field_edges, solve_body,
 };
-use crate::hir_analyses::relational::positivity::positivity_invariants;
+use crate::hir_analyses::relational::positivity::{positivity_invariants, ClassScope};
 use crate::hir_analyses::relational::terms::Term;
 use crate::hir_analyses::relational::trace;
 
@@ -54,6 +55,10 @@ pub(super) fn class_invariants(
     helpers: &HashMap<axle_hir::FunctionId, GrowHelper>,
     table: &MethodTable,
 ) -> (HashMap<TypeId, Vec<InvEdge>>, HelperPreconditions) {
+    // Built once for the whole program: the positivity discharge asks it per
+    // rebinding method, and the answer is a property of the program's call graph,
+    // not of the class being verified.
+    let calls = EnumeratedCalls::build(program);
     let mut by_class: HashMap<TypeId, Vec<&HirFunction>> = HashMap::new();
     for f in program.iter_user_functions() {
         // Skip async/native and un-instantiated generic **templates**: a
@@ -123,7 +128,13 @@ pub(super) fn class_invariants(
         // Positivity (`cap >= 1`) is computed **before** the relational verify and
         // fed in as a permanent assumption: the `size <= cap` grow transfer needs
         // `cap >= 1` in the state to prove `cap' = cap * 2 > cap`.
-        let positivity = positivity_invariants(class, &fns, program, &candidates);
+        let scope = ClassScope {
+            class,
+            fns: &fns,
+            program,
+            calls: &calls,
+        };
+        let positivity = positivity_invariants(scope, &candidates);
         let mut verified = if candidates.is_empty() {
             Vec::new()
         } else {

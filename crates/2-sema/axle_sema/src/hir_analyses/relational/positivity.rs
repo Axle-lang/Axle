@@ -39,6 +39,7 @@ use axle_hir::{
 };
 use axle_sema_kernel::dataflow::refine_greatest_fixpoint;
 
+use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::relational::decompose::is_self;
 use crate::hir_analyses::relational::invariant::InvEdge;
 use crate::hir_analyses::relational::positivity_discharge::all_call_sites_discharge;
@@ -52,12 +53,8 @@ use crate::hir_analyses::relational::trace;
 /// ctor already proved `f >= 1` (the base case, so the constructor's own rebind
 /// need not be re-checked here — the difference-bound dataflow validated it,
 /// even for `self.cap = initialCap` through a `let initialCap = 16` local).
-pub(super) fn positivity_invariants(
-    class: TypeId,
-    fns: &[&HirFunction],
-    program: &HirProgram,
-    candidates: &[InvEdge],
-) -> Vec<InvEdge> {
+pub(super) fn positivity_invariants(scope: ClassScope<'_>, candidates: &[InvEdge]) -> Vec<InvEdge> {
+    let class = scope.class;
     // Positivity candidates: fields the constructor proved `>= 1` at exit.
     // Ordered (not a set) so the kernel can address each by index.
     let mut fields: Vec<u32> = candidates
@@ -87,7 +84,7 @@ pub(super) fn positivity_invariants(
             .filter(|(_, &on)| on)
             .map(|(&f, _)| f)
             .collect();
-        field_stays_positive(fields[c], fns, program, class, &assumed)
+        field_stays_positive(fields[c], scope, &assumed)
     });
     let kept: Vec<u32> = fields
         .iter()
@@ -105,19 +102,15 @@ pub(super) fn positivity_invariants(
 /// keeps `f >= 1` under the assumption that every field in `positive` is `>= 1`.
 /// The constructor is the base case — the inferred candidate already certifies
 /// it — so its own rebind (`self.cap = initialCap`) is not re-checked.
-fn field_stays_positive(
-    f: u32,
-    fns: &[&HirFunction],
-    program: &HirProgram,
-    class: TypeId,
-    positive: &HashSet<u32>,
-) -> bool {
-    fns.iter()
+fn field_stays_positive(f: u32, scope: ClassScope<'_>, positive: &HashSet<u32>) -> bool {
+    scope
+        .fns
+        .iter()
         .filter(|m| !matches!(m.kind, HirFunctionKind::Constructor { .. }))
         .all(|m| {
             let mut ok = true;
             for_each_field_rebind(&m.body, |idx, rhs| {
-                if idx == f && !rebind_keeps_positive(rhs, m, fns, program, class, positive) {
+                if idx == f && !rebind_keeps_positive(rhs, m, scope, positive) {
                     ok = false;
                 }
             });
@@ -131,9 +124,7 @@ fn field_stays_positive(
 fn rebind_keeps_positive(
     rhs: &HirExpr,
     method: &HirFunction,
-    fns: &[&HirFunction],
-    program: &HirProgram,
-    class: TypeId,
+    scope: ClassScope<'_>,
     positive: &HashSet<u32>,
 ) -> bool {
     if expr_ge_one(rhs, PosCtx::new(positive, Some(&method.body))) {
@@ -143,20 +134,34 @@ fn rebind_keeps_positive(
     let HirExprKind::Param(pid) = &rhs.kind else {
         return false;
     };
-    // The `all_call_sites_discharge` enumeration is complete **only** for a
-    // `__`-private method: E0519 forbids any caller outside the class, so the
-    // class's own methods are the whole call-site set. A *public* setter can be
-    // called from anywhere with any argument (`r.resize(0)` in `main`) — call
-    // sites the intra-class scan never sees — so its `param >= 1` discharge is
-    // unsound and `cap >= 1` would be trusted while `cap == 0` at runtime, eliding
-    // an out-of-bounds `keys[h & mask]` read. Enforce the privacy the discharge
-    // assumes (locked by `relational_positivity_public_setter_uncovered`).
-    if !method.is_private() {
+    // The discharge is worth the completeness of the call-site set it rests on:
+    // one unseen caller passing `0` and `cap >= 1` is trusted while `cap == 0` at
+    // runtime, eliding an out-of-bounds `keys[h & mask]` read. So the question is
+    // asked of `EnumeratedCalls`, which answers it from the *property* — no
+    // override, no trait slot, no function value, a whole program in view —
+    // rather than from the `__` spelling that a private method happens to carry.
+    // A public setter reached only from inside its own class
+    // (`StrMap.rehashInto`) therefore discharges, while one a caller could reach
+    // from anywhere does not (locked by
+    // `relational_positivity_public_setter_uncovered`).
+    if !scope.calls.complete(method.id) {
         return false;
     }
     // `params[0]` is `self`, mirrored by call `args[0]`, so parameter `pid`
     // binds call argument `args[pid.0]`.
-    all_call_sites_discharge(method.id, pid.0 as usize, positive, fns, program, class)
+    all_call_sites_discharge(method.id, pid.0 as usize, positive, scope)
+}
+
+/// The class under verification and everything a discharge needs to look outside
+/// it: its own methods, the program they sit in, and the answer to "are this
+/// method's call sites all of them" (CONV-014 — the four travel together through
+/// the whole fixpoint, and two of them are references easy to swap).
+#[derive(Clone, Copy)]
+pub(super) struct ClassScope<'a> {
+    pub(super) class: TypeId,
+    pub(super) fns: &'a [&'a HirFunction],
+    pub(super) program: &'a HirProgram,
+    pub(super) calls: &'a EnumeratedCalls,
 }
 
 /// How many local bindings a `>= 1` proof may look through.

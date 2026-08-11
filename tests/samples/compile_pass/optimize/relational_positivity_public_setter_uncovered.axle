@@ -1,15 +1,16 @@
 // Soundness control for the interprocedural `cap >= 1` positivity discharge.
-// Structurally this is `relational_writepath_covered.axle`, but the capacity
-// setter `resize` is PUBLIC (no `__` prefix) and rebinds `self.cap` directly
-// from its parameter. The intra-class discharge only enumerates the internal
-// `grow → resize(self.cap * 2)` call site, but a public method can be called
-// from anywhere (`someRing.resize(0)` in another function) with any argument —
-// call sites the scan never sees. So `cap >= 1` is NOT a sound class invariant,
-// and the masked `self.buf[pos & self.mask]` in the unbounded probe must KEEP
-// its bounds check. `is_private_method` enforces the `__`-privacy (E0519) the
-// discharge assumes; without it `cap == 0`/`mask == -1` would elide an
-// out-of-bounds read. `main` never calls `resize` with a bad argument, so it
-// runs cleanly — the drop is a compile-time consequence of `resize` being public.
+// Structurally this is `relational_writepath_covered.axle`, with a capacity
+// setter that rebinds `self.cap` straight from its parameter — so `cap >= 1`
+// holds only if *every* call into `resize` passes `>= 1`.
+//
+// One does not. `resize(0)` sets `mask == -1`, and a masked `pos & self.mask`
+// then indexes anywhere, so the `self.buf[slot]` read in the unbounded probe
+// must KEEP its bounds check.
+//
+// What separates this from its covered twin is the **argument**, not the `__`
+// spelling. A public setter reached only from inside its own class is enumerable
+// program-wide and discharges; what cannot be discharged is a call site that
+// passes a value no analysis proves positive.
 class Ring {
     buf : i64[];
     cap : i64;
@@ -25,6 +26,11 @@ class Ring {
         self.mask = nc - 1;
         self.buf = malloc<i64>(nc);
     }
+    // Never called. A call site does not have to run to be a call site: the
+    // discharge asks what *every* listable caller passes, and this one passes 0.
+    // Keeping it out of `main` leaves the runtime behaviour identical to the
+    // covered twin's, so the pair differs only in what can be proven.
+    fn shrinkToNothing(mut self) : void { self.resize(0); }
     fn insert(mut self, h : i64) : i64 {
         let pos : i64 = h & self.mask;
         while (true) {

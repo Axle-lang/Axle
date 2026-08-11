@@ -55,7 +55,7 @@ use crate::hir_analyses::relational::cfg::shape::{
 };
 use crate::hir_analyses::relational::cfg_types::{CallSiteRec, Payload};
 use crate::hir_analyses::relational::decompose::{
-    mask_field_operand, operand_affine, product_operand, quotient_operand, to_edge,
+    mask_operands, operand_affine, product_operand, quotient_operand, to_edge,
 };
 use crate::hir_analyses::relational::extract::len_of_target;
 use crate::hir_analyses::relational::extract::{lvalue_term, self_alias_locals};
@@ -255,7 +255,7 @@ impl<'a> Cfg<'a> {
             }
         }
         if matches!(target, Term::Local(_) | Term::Param(_)) {
-            if let Some(mask) = mask_field_operand(rhs) {
+            for mask in mask_operands(rhs) {
                 if let (Some(sk), Some(mk)) = (self.keys.intern(target), self.keys.intern(mask)) {
                     self.cur.masks.push((sk, mk));
                 }

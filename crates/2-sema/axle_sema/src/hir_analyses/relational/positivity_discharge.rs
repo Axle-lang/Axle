@@ -25,49 +25,58 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    CmpOp, FunctionId, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirFunction,
-    HirProgram, HirStmt, HirStmtKind, HirTypeDef, MethodId, TypeId,
+    CmpOp, FunctionId, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirProgram, HirStmt,
+    HirStmtKind, HirTypeDef, MethodId, TypeId,
 };
 
 use crate::hir_analyses::relational::decompose::is_self;
 use crate::hir_analyses::relational::extract::reassigned_terms;
-use crate::hir_analyses::relational::positivity::{expr_ge_one, PosCtx};
+use crate::hir_analyses::relational::positivity::{expr_ge_one, ClassScope, PosCtx};
 use crate::hir_analyses::relational::terms::Term;
 
-/// `true` when method `target` is called at least once within the class and
+/// `true` when method `target` is called at least once in the program and
 /// *every* call passes an argument `>= 1` in position `arg_pos`. An argument is
 /// `>= 1` when it is locally provable ([`expr_ge_one`]) **or** it is a bare
 /// param/local dominated by a guard `arg > self.<positive field>` — since
 /// `arg > F` and `F >= 0` give `arg >= 1`. That guarded case is the
-/// `reserve(capacity)` → `if (capacity > self.cap) { __growTo(capacity) }`
-/// shape. `__`-privacy (E0519) makes the class's own methods the complete
-/// call-site set, so a discharge here holds program-wide; an unreachable helper
-/// (no call site) certifies nothing → `false`.
+/// `reserve(capacity)` → `if (capacity > self.cap) { __growTo(capacity) }` shape.
+/// A target with no call site certifies nothing → `false`.
+///
+/// The walk covers **every** function and lambda in the program, not the class's
+/// own methods: the caller has already established that a program walk lists
+/// every edge into `target` ([`ClassScope::calls`]), and a public grow helper
+/// called from one place is exactly the case that makes the wider walk worth
+/// having.
 pub(super) fn all_call_sites_discharge(
     target: FunctionId,
     arg_pos: usize,
     positive: &HashSet<u32>,
-    fns: &[&HirFunction],
-    program: &HirProgram,
-    class: TypeId,
+    scope: ClassScope<'_>,
 ) -> bool {
     let mut d = Discharge {
         target,
         arg_pos,
         positive,
-        program,
-        class,
+        program: scope.program,
+        class: scope.class,
         reassigned: HashSet::new(),
         body: None,
         found: false,
         all_ok: true,
     };
-    for m in fns {
+    for m in scope.program.functions.iter() {
         // A guard `q > self.F` is trustworthy only if `q` is not reassigned in
         // this method (Axle allows reassigning a non-`mut` param).
         d.reassigned = reassigned_terms(&m.body);
         d.body = Some(&m.body);
         d.block(&m.body, &[]);
+    }
+    for l in scope.program.lambdas.iter() {
+        // A lambda body is a call site like any other, and it lives outside
+        // `functions` — missing it would call an incomplete set complete.
+        d.reassigned = reassigned_terms(&l.body);
+        d.body = Some(&l.body);
+        d.block(&l.body, &[]);
     }
     d.found && d.all_ok
 }

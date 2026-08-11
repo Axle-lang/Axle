@@ -177,28 +177,31 @@ pub(super) fn is_self(e: &HirExpr) -> bool {
     }
 }
 
-/// If `e` is `X & self.<field>` or `self.<field> & X`, the self-field term that
-/// bounds the result. A bitwise AND only clears bits, so `X & mask` lies in
-/// `[0, mask]` whenever `mask ≥ 0` — the fact Stage 2 consumes to bound a
-/// masked slot index (`slot = h & self.mask`) once the class invariant proves
-/// the field non-negative. Only a self-rooted scalar field qualifies.
-pub(super) fn mask_field_operand(e: &HirExpr) -> Option<Term> {
+/// The terms of an `X & Y` that could bound the result — one per side that names
+/// a term the domain tracks.
+///
+/// A bitwise AND only clears bits, so `X & M` lies in `[0, M]` whenever `M ≥ 0`,
+/// **whatever** `X` is. That makes either side a candidate, and it is the
+/// consumer that picks: [`consume::close_masks`] adds the bound only for a
+/// candidate the state proves non-negative, so offering both costs nothing and
+/// misses nothing.
+///
+/// Both sides rather than a self-field only, because the mask routinely arrives
+/// through a local: `let m = self.mask; … h & m`. The copy's equality edge
+/// (`m == self.mask`, seeded by [`super::seed`]) is what carries `m ≥ 0` from the
+/// class invariant, and the same edge is what a rebind of `self.mask` kills — so
+/// an alias that goes stale severs the chain instead of outliving it.
+pub(super) fn mask_operands(e: &HirExpr) -> Vec<Term> {
     let HirExprKind::BitBinary(b) = &e.kind else {
-        return None;
+        return Vec::new();
     };
     if !matches!(b.op, axle_hir::BitOp::And) {
-        return None;
+        return Vec::new();
     }
-    field_of_self(&b.lhs).or_else(|| field_of_self(&b.rhs))
-}
-
-/// The `Field` term of a `self.<field>` scalar read, or `None` for any other
-/// receiver / expression shape.
-fn field_of_self(e: &HirExpr) -> Option<Term> {
-    match &e.kind {
-        HirExprKind::Field(f) if is_self(&f.receiver) => Some(Term::Field(f.index)),
-        _ => None,
-    }
+    [bare_term(&b.lhs), bare_term(&b.rhs)]
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 /// The length term of an array expression: `Len(Place)` for a bare

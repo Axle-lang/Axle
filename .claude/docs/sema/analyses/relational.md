@@ -301,6 +301,15 @@ fixpoint and the `>= 1` proof itself. The constructor is the unconditional base
 case. Only `cap >= 1` is produced — `mask >= 0` follows from it plus the verified
 `mask == cap - 1`.
 
+**A mask copied into a local counts.** `close_masks` wanted the AND's operand to
+be `self.<field>` syntactically, and a container routinely writes
+`let m = self.mask; … h & m`. Either operand is now a candidate — `X & M` lies in
+`[0, M]` for any `X` once `M >= 0` — and the copy's equality edge (`m == self.mask`,
+seeded by `seed`) is what carries the floor across. That same edge is what a
+rebind of the field kills, so a stale alias severs the chain instead of outliving
+it. On `strmap_intensive` this is the difference between 26 and 11 `panic_oob` at
+`-O0`.
+
 **A factor decided in a local counts.** `HashMap.put` grows by
 `self.__rehashInto(self.cap * factor)`, where `factor` is a local a preceding
 `if` sets to 4 below a size threshold and 2 above it. Read as a literal shape
@@ -321,14 +330,23 @@ unreadable code — taking its address and capturing it — are refused
 where the control's `factor = 0` branch is *unreachable at runtime*: what the
 pair separates is what can be proven, never what is computed.
 
-**The enabling contract — `__`-method privacy (E0519).** The discharge is sound
-only if *every* call site of the rebinding setter is enumerated, which the
-intra-class scan achieves only for a **private** method. `rebind_keeps_positive`
-therefore bails unless `method.is_private()`: a *public* setter
-(`Ring.resize(nc)`) can be called `r.resize(0)` from anywhere — a site the scan
-never sees — so its `param >= 1` discharge is unsound and would elide an
-out-of-bounds masked read (locked by `relational_positivity_public_setter_{covered,
-uncovered}`: `__resize` elides, `resize` keeps the check).
+**The enabling contract — every incoming edge is a listed one.** The discharge is
+sound only if *every* call into the rebinding setter is enumerated, and that is a
+property of the program's call graph, not of the method's name:
+`hir_analyses::enumerated_calls` answers it — a final binary in view, no
+descendant re-declaring the name, no trait slot the method fills, and no `FnValue`
+/ closure / `address_taken` entry naming it. `rebind_keeps_positive` bails unless
+that holds, and `positivity_discharge` then scans **every** function and lambda in
+the program, not the class's own methods.
+
+So a *public* grow helper reached only from inside its own class
+(`StrMap.rehashInto(self.cap * 2)`) discharges, while a setter with one listable
+call passing `0` does not — which is the fact that was wanted all along. The
+`__`-privacy reading (E0519 confines the callers of a `__` method) was a sufficient
+condition standing in for the necessary one, and it cost every user-written
+container its floor. Locked by `relational_positivity_public_setter_{covered,
+uncovered}`, whose two samples now differ only in the *argument* one call site
+passes, and by `tests::enumerated_calls` on the four exclusion reasons.
 
 Privacy is a **stamped HIR field**, not a re-parse of the name:
 `HirFunction::visibility` is materialised once at build by `HirFunctionBuilder`
