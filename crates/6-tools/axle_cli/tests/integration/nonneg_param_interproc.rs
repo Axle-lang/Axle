@@ -186,3 +186,36 @@ fn nonneg_param_seed_crosses_three_call_hops() {
         "an unsigned lowering carries no divisor-zero / INT_MIN guard:\n{ir}"
     );
 }
+
+/// The seed reaches a **method's** parameter, not only a free function's.
+///
+/// The collector recorded only `Call(Function)` sites and the gate accepted only
+/// a `HirFunctionKind::Free` callee, so a method's parameter was never seeded —
+/// and a container's own grow helper, where an allocation count or a probe bound
+/// lives, is spelled as a method. What licenses the seed is not the callee's
+/// shape but that every caller is one the collector saw, which for a method also
+/// means no override and no trait slot.
+///
+/// Read on the **raw** module, for the same reason as the hop chain above: the
+/// `-O0` pipeline would inline the two levels and fold the divisor, hiding the
+/// fact under a transformation unrelated to it.
+#[test]
+fn nonneg_param_seed_reaches_a_method_parameter() {
+    let ir = emit_ir_raw(
+        &workspace_root()
+            .join("tests/samples/compile_pass/integers/nonneg_param_into_a_method.axle"),
+        OptLevel::O0,
+    )
+    .expect("raw IR emit for the method-parameter seed");
+    let signed = ir.matches(" srem ").count() + ir.matches(" sdiv ").count();
+    assert_eq!(
+        signed, 0,
+        "the method's `%` must lower unsigned once the bound reaches its \
+         parameter — {signed} signed division(s) left:\n{ir}"
+    );
+    assert!(
+        ir.contains(" urem "),
+        "the assertion above must be non-vacuous: an unsigned remainder has to be \
+         present, or the `%` was folded away rather than lowered:\n{ir}"
+    );
+}

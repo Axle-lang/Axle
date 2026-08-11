@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 0
+// A non-negative bound must reach a **method's** parameter, not only a free
+// function's.
+//
+// `nonneg_params` seeds a parameter from the join of its call sites' proven
+// intervals, then re-interprets the body so an internal `/` or `%` lowers
+// unsigned. It recorded only `Call(Function)` sites and only accepted a
+// `HirFunctionKind::Free` callee, so a method's parameter was never seeded — and
+// a container's own grow helper, the place where an allocation count or a probe
+// bound actually lives, is spelled as a method.
+//
+// What makes the seed sound is not the callee's shape but that every caller is
+// one the collector saw. For a method that additionally rules out an override and
+// a trait slot, the two edges a search for `(class, method)` cannot find; the
+// enumeration oracle answers all of it, and `Sink.fold` qualifies.
+//
+// Loops at both levels so nothing is inlined away: without them the chain
+// collapses at the call site and the sample proves nothing about seeding.
+//
+// The checksum is the assertion. Truncated `%` differs on a negative operand, so
+// picking the unsigned lowering for a value that can be negative changes the
+// answer rather than crashing.
+class Sink {
+    total : i64;
+    fn fold(mut self, s : i64, ks : i64) : i64 {
+        let a : i64 = 0;
+        let i : i64 = 0;
+        while (i < 3) {
+            a = a + (s + i) % ks;
+            i = i + 1;
+        }
+        self.total = a;
+        return a;
+    }
+}
+
+fn feed(sink : Sink, s : i64, ks : i64) : i64 {
+    let a : i64 = 0;
+    let i : i64 = 0;
+    while (i < 3) {
+        a = a + sink.fold(s + i, ks);
+        i = i + 1;
+    }
+    return a;
+}
+
+fn main() : i32 {
+    let sk : Sink = new Sink();
+    // Masked, so `range` proves `[0, 65535]` without any interprocedural step.
+    let seed : i64 = 12345 & 65535;
+    if (feed(sk, seed, 50000) % 251 != 181) { return 1; }
+    return 0;
+}
