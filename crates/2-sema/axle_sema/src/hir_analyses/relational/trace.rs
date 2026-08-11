@@ -46,7 +46,9 @@ macro_rules! rel_trace {
 pub(super) use rel_trace;
 
 use axle_hir::HirNodeId;
-use axle_sema_kernel::bounds::Verdict;
+use axle_sema_kernel::bounds::{Obligation, Verdict};
+
+use crate::hir_analyses::relational::invariant::InvEdge;
 use axle_sema_kernel::relational::ScaleOutcome;
 
 /// Trace one edge harvested into a call site's interface facts — the caller
@@ -71,6 +73,65 @@ pub(super) fn fault_discharge(fname: &str, node: HirNodeId, v: Verdict) {
         v.lower,
         if v.proven() { "DISCHARGED" } else { "kept" }
     );
+}
+
+/// Trace what stage 1 came to for one class, stage by stage.
+///
+/// The invariant pipeline has five places an edge can be dropped: the ctor proves
+/// no candidate, the assume-guarantee fixpoint refutes one, an external write or
+/// an address escape retracts one, or nothing survives. From the consumer's side
+/// all five look the same — an access that keeps its check — so `stage` names
+/// which one, and the counts separate an edge that was lost from one never
+/// proposed.
+pub(super) fn invariant_stage(class: u32, stage: &str, before: usize, after: usize) {
+    rel_trace!("inv T{class} {stage}: {before} -> {after}");
+}
+
+/// Trace one stage's edge list in full, labelled by `stage`.
+///
+/// The counts say how many edges a stage keeps; only the edges themselves say
+/// whether the *one* an access needs is among them — a `mask == cap - 1`
+/// published without the `cap >= 1` that floors it bounds nothing, and the two
+/// read identically by count. On the candidate list it separates the other pair
+/// that reads alike: an edge the constructor never proved, from one it proved in
+/// a shape the positivity filter does not read.
+pub(super) fn invariant_edges(class: u32, stage: &str, edges: &[InvEdge]) {
+    if !enabled() {
+        return;
+    }
+    for (hi, lo, c) in edges {
+        rel_trace!("inv T{class} {stage} {hi:?} - {lo:?} <= {c}");
+    }
+}
+
+/// Trace the bounds decision at one index access, by half.
+///
+/// Without this line, a container method that pays every check and one the engine
+/// never visited read identically from outside — and the two want opposite
+/// investigations, so both are reported: an access with a verdict was posed and
+/// refused, an access with none was never reached
+/// ([`bounds_unlifted`]). The halves are kept apart for the reason [`Verdict`]
+/// keeps them apart: a missing length relation and a missing floor on the index
+/// are different bugs.
+pub(super) fn bounds_decision(fname: &str, seq: usize, node: usize, o: &Obligation, v: Verdict) {
+    rel_trace!(
+        "bounds `{fname}` #{seq} n{node} idx=k{} shift={:?} off={} len={:?} upper={} lower={} => {}",
+        o.index.base,
+        o.index.shift,
+        o.index.off,
+        o.bound,
+        v.upper,
+        v.lower,
+        if v.proven() { "ELIDED" } else { "kept" }
+    );
+}
+
+/// Trace an access the solver never reached: its node has no lifted state, so no
+/// obligation was even posed. Distinguishing it from a posed-and-refused
+/// obligation is the whole point — one is a dataflow gap (an unreachable or
+/// barrier-cut node), the other a missing relation.
+pub(super) fn bounds_unlifted(fname: &str, seq: usize, node: usize) {
+    rel_trace!("bounds `{fname}` #{seq} n{node} no lifted state => kept");
 }
 
 /// Trace one candidate that survived the whole-program refinement. The count
