@@ -118,6 +118,31 @@ themselves and on the checks a debug build carries.
 - **An owned `string` read out of an array through a named binding could be
   freed twice.** `let k = keys[i]; f(k);` hid the element pointer behind a
   binding, which the element-ownership walk did not follow.
+- **A bounds check was dropped on an index whose bound was never proven.** A
+  function returns through two forms — an explicit `return e;` and an implicit
+  trailing expression — and the interprocedural return bound was derived from
+  the first alone. A body with both then advertised a bound its own tail path
+  breaks, and a caller indexing with that result compiled the access with no
+  guard:
+
+  ```axle
+  fn pick(x : i64) : i64 {
+      if (x < 0) { return 0; }   // the analysis read only this
+      x + 3;                     // …and this is what runs
+  }
+  let slots : i64[4] = [ … ];
+  slots[pick(1)]                 // index 4, unguarded
+  ```
+
+  The same program with `return x + 3;` was always correct, so the shape was
+  invisible to any test that spelled its returns out.
+- **Storing an exception's message in a container aborted the process.**
+  `m.put(e.getMessage(), v)` handed the container the exception's own `message`
+  buffer instead of a copy, and both then released it. `Exception::getMessage`
+  returns a field of its receiver rather than a fresh buffer, and the
+  container-acquisition pass was re-deriving "is this a fresh buffer?" with a
+  rule that missed exactly that case. Reading the same field directly
+  (`m.put(e.message, v)`) was unaffected.
 - **An owned `string` in an eagerly-evaluated operand position leaked.** Only a
   fixed list of positions was scanned for temporaries to release; anything else
   — including positions added later — silently leaked. Every expression form is
