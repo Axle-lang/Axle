@@ -58,6 +58,11 @@ pub(in crate::hir_builder) fn struct_def(
         fields,
         implements,
         methods,
+        // A template declares its parameters here; `instantiate` mints the
+        // instance with these empty and its substitution in `type_args`.
+        type_params: decl.generic_params.iter().map(|p| p.name.clone()).collect(),
+        type_args: Vec::new(),
+        template_id: None,
         span,
     }
 }

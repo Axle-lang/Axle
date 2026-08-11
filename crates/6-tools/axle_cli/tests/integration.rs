@@ -42,6 +42,9 @@
 //! - [`string_temp_release_ir`] — an owned `string` that nothing binds, and one
 //!   handed to a stdlib method that only reads it, both still get their
 //!   `axle_string_free`; the leak they guard is invisible in an exit code.
+//! - [`fused_entries_ir`] — a scalar key/value pair is laid out as one array of
+//!   entries, and a pointer key declines; a layout decision computes the same
+//!   answers either way, so it is read off the instance's field list.
 
 #[path = "integration/support.rs"]
 mod support;
@@ -136,3 +139,5 @@ mod container_acquire_ir;
 #[path = "integration/string_temp_release_ir.rs"]
 mod string_temp_release_ir;
 
+#[path = "integration/fused_entries_ir.rs"]
+mod fused_entries_ir;

@@ -43,6 +43,11 @@ impl RegisterVisitor<'_> {
             fields: Vec::new(),
             implements: Vec::new(),
             methods: Vec::new(),
+            // A placeholder declares nothing; `set_type` overwrites it with the
+            // real definition, which is where a template's parameters land.
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
             span,
         };
         let id = ctx.program.push_type(placeholder);

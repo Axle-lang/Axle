@@ -45,6 +45,9 @@ fn struct_init_and_field_access_compile() {
         implements: vec![],
         methods: vec![],
         span: Span::dummy(),
+        type_params: Vec::new(),
+        type_args: Vec::new(),
+        template_id: None,
     });
     let init = HirExpr::new(
         HirNodeId::new(0),
@@ -1178,6 +1181,9 @@ fn compile_field_access_ir(field_count: usize, index: u32) -> String {
         implements: vec![],
         methods: vec![],
         span: Span::dummy(),
+        type_params: Vec::new(),
+        type_args: Vec::new(),
+        template_id: None,
     });
     let inits: Vec<HirFieldInit> = (0..field_count)
         .map(|i| HirFieldInit {
@@ -1252,6 +1258,9 @@ fn safe_field_null_guarded_diamond_has_every_block() {
         implements: vec![],
         methods: vec![],
         span: Span::dummy(),
+        type_params: Vec::new(),
+        type_args: Vec::new(),
+        template_id: None,
     });
     let recv = HirExpr::new(
         HirNodeId::new(0),
@@ -1327,6 +1336,9 @@ fn safe_field_non_pointer_inner_is_unsupported_error() {
         implements: vec![],
         methods: vec![],
         span: Span::dummy(),
+        type_params: Vec::new(),
+        type_args: Vec::new(),
+        template_id: None,
     });
     let recv = HirExpr::new(
         HirNodeId::new(0),

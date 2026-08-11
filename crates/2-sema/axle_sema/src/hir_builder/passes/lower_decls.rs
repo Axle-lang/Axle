@@ -70,13 +70,22 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
             ));
             return;
         };
-        let def = type_def::struct_def(ctx, id, s, span);
-        ctx.program.set_type(id, def);
-        lower_struct_methods(ctx, s, id, span);
-        // Fill each defaulted trait method the struct omits, into the
-        // `FunctionId` pass 1 reserved for it. Runs after the struct's own
-        // members so the default body's `self.<member>` references resolve.
-        type_def::fill_struct_default_bodies(ctx, s, id, &self.traits, span);
+        // Push the struct's type-parameter scope before lowering any member,
+        // exactly as `on_class` does. Without it, `A` inside
+        // `struct Pair<A, B>` resolves to E0014 in user code and to a silent
+        // `Unit` under the stdlib fallback — which types the field `void` and
+        // makes every layout decision downstream wrong rather than rejected.
+        let type_params: Vec<String> = s.generic_params.iter().map(|p| p.name.clone()).collect();
+        let traits = &self.traits;
+        ctx.with_type_param_scope(&type_params, |ctx| {
+            let def = type_def::struct_def(ctx, id, s, span);
+            ctx.program.set_type(id, def);
+            lower_struct_methods(ctx, s, id, span);
+            // Fill each defaulted trait method the struct omits, into the
+            // `FunctionId` pass 1 reserved for it. Runs after the struct's own
+            // members so the default body's `self.<member>` references resolve.
+            type_def::fill_struct_default_bodies(ctx, s, id, traits, span);
+        });
     }
 
     fn on_class(

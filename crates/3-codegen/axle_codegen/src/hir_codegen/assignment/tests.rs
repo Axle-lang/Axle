@@ -257,6 +257,9 @@ fn assign_to_field_of_heap_pointer_compiles() {
         implements: vec![],
         methods: vec![],
         span: Span::dummy(),
+        type_params: Vec::new(),
+        type_args: Vec::new(),
+        template_id: None,
     });
     hir.push_function(f);
     let ctx = Context::create();
@@ -295,6 +298,9 @@ fn field_write_through_value_struct_local_persists() {
         implements: vec![],
         methods: vec![],
         span: Span::dummy(),
+        type_params: Vec::new(),
+        type_args: Vec::new(),
+        template_id: None,
     });
     let p = LocalId::new(0);
     let local_p = || {

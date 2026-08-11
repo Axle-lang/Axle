@@ -133,6 +133,11 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
         fields,
         implements: Vec::new(),
         methods: Vec::new(),
+        // A coroutine frame is synthesised per concrete function, so it is
+        // never generic: the resume machine addresses its fields by index.
+        type_params: Vec::new(),
+        type_args: Vec::new(),
+        template_id: None,
         span,
     });
     FrameLayout {

@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// An integer-keyed map must read back every value it stored, **across a rehash**.
+//
+// This is the guard for the fused entry layout. When both element types are
+// scalars, `instantiate::fuse_entries` replaces the two parallel arrays with one
+// array of `{k, v}` pairs, so key and value share a slot instead of living in two
+// arrays at two addresses.
+//
+// The rehash is the half that matters, and 5 000 inserts is what crosses it: the
+// grow path binds the *whole* old array to a local, and both halves of the pair
+// now alias one buffer. Two things went wrong there before this sample existed,
+// and neither was visible without crossing a rehash:
+//
+// * the local's declared type moved to the entry array but the type carried on
+//   each `Local` **use** did not, so codegen took the element stride from the
+//   stale type and addressed every other slot — keys still matched often enough
+//   for `size()` to look right while the values came back from the wrong slots;
+// * both aliases were released at scope exit, which is a double free once they
+//   name one buffer (a single `put` passed; the allocator aborted only once a
+//   rehash created the second alias).
+//
+// So the checksum, not the size, is the assertion: a wrong stride keeps the count
+// and corrupts the values.
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let m : HashMap<i64, i64> = new HashMap<i64, i64>();
+
+    // Enough to grow the table several times over.
+    let i : i64 = 0;
+    while (i < 5000) { m.put(i, i * 3); i = i + 1; }
+    if (m.size() != 5000) { return 1; }
+
+    // Every value, read back after the rehashes that moved it.
+    let sum : i64 = 0;
+    i = 0;
+    while (i < 5000) {
+        let v : i64 = m.getOrDefault(i, -1);
+        if (v != i * 3) { return 2; }
+        sum = sum + v;
+        i = i + 1;
+    }
+    // 3 × sum(0..4999)
+    if (sum != 37492500) { return 3; }
+
+    // Overwrites after the growth must land on the existing slot, not add one.
+    i = 0;
+    while (i < 5000) { m.put(i, i); i = i + 1; }
+    if (m.size() != 5000) { return 4; }
+    if (m.getOrDefault(4999, -1) != 4999) { return 5; }
+
+    // A key never inserted must stay absent.
+    if (m.getOrDefault(9999, -1) != -1) { return 6; }
+    return 0;
+}

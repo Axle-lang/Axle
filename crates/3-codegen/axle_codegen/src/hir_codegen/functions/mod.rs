@@ -99,6 +99,9 @@ mod tests {
             implements: vec![],
             methods: vec![],
             span: Span::dummy(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
         });
         let arena_id = axle_hir::ArenaId::new(0);
         let arena_alloc = HirExpr::new(
@@ -334,6 +337,9 @@ mod tests {
             implements: vec![],
             methods: vec![],
             span: Span::dummy(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
         });
         hir.add_stdlib_handle_class(ty);
         ty

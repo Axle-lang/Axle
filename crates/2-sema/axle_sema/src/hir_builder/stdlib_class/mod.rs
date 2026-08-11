@@ -48,7 +48,13 @@ mod synthesize_trait;
 mod type_ref;
 
 pub(in crate::hir_builder) use instantiate::{
-    contains_type_param, instantiated_type_id, monomorphise_free_fn_call, try_instantiate,
+    contains_type_param,
+    instantiated_type_id,
+    monomorphise_free_fn_call,
+    try_instantiate,
+    // Renamed on export: `instance_type_name` says *whose* name it is at the
+    // call site, where a bare `type_name` would read as any type's.
+    type_name as instance_type_name,
 };
 pub(super) use instantiate::{method_substitution, substitute};
 pub(in crate::hir_builder) use synthesize::synthesize;

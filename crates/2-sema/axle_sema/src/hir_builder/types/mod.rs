@@ -143,6 +143,14 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
             }
         }
     }
+    // A generic application that is *nested* rather than the root — `Pair<i64,
+    // i64>[]`, `Pair<i64, i64>?` — never reaches the branch above, because the
+    // root is an `Array` / `Nullable`. Materialise every such occurrence first
+    // and rewrite it to the instance's own name, which the canonical resolver
+    // then looks up like any other named type. Without this the element keeps
+    // the *template*, so its fields stay `TypeParam` and every use of them is a
+    // type error rather than a layout.
+    let ty = &instantiate_nested_generics(ctx, ty, span);
     resolve_type_in(
         &ctx.naming.ids,
         &ctx.naming.sigs,
@@ -152,6 +160,55 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
         ty,
         span,
     )
+}
+
+/// Rewrite `ty` so every **nested** generic application is materialised and
+/// replaced by its instantiation's name.
+///
+/// Bottom-up: an inner application is instantiated before the one that contains
+/// it, so `Outer<Inner<i64>>` sees a concrete `Inner<i64>` when `Outer` is built.
+/// An application whose arguments still mention a type parameter is left alone —
+/// `try_instantiate` deliberately does not materialise those (the real
+/// instantiation happens at the use site with concrete arguments), and rewriting
+/// it to a template name would erase the arguments.
+fn instantiate_nested_generics(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> AxleType {
+    match ty {
+        AxleType::Named {
+            name,
+            generic_args,
+            is_dyn,
+        } if !generic_args.is_empty() => {
+            let args: Vec<AxleType> = generic_args
+                .iter()
+                .map(|a| instantiate_nested_generics(ctx, a, span))
+                .collect();
+            let instance = stdlib_class::try_instantiate(ctx, name, &args, span);
+            let renamed = instance
+                .as_ref()
+                .and_then(stdlib_class::instantiated_type_id)
+                .and_then(|id| stdlib_class::instance_type_name(ctx, id));
+            match renamed {
+                Some(pretty) => AxleType::Named {
+                    name: pretty,
+                    generic_args: Vec::new(),
+                    is_dyn: *is_dyn,
+                },
+                None => AxleType::Named {
+                    name: name.clone(),
+                    generic_args: args,
+                    is_dyn: *is_dyn,
+                },
+            }
+        }
+        AxleType::Array { element_type, size } => AxleType::Array {
+            element_type: Box::new(instantiate_nested_generics(ctx, element_type, span)),
+            size: *size,
+        },
+        AxleType::Nullable(inner) => {
+            AxleType::Nullable(Box::new(instantiate_nested_generics(ctx, inner, span)))
+        }
+        other => other.clone(),
+    }
 }
 
 /// Resolve like [`resolve_type`], but **swallow** any diagnostic
