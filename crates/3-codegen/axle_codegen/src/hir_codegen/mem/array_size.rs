@@ -62,10 +62,14 @@ pub(super) fn widen_count_to_i64<'ctx, 'hir>(
 /// the LLVM storage type's symbolic `size_of()`.
 pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    count: IntValue<'ctx>,
-    elem: &HirType,
-    header: u64,
+    size: ArraySize<'ctx, '_>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
+    let ArraySize {
+        count,
+        elem,
+        header,
+        count_ceiling,
+    } = size;
     let i64_ty = cg.context.i64_type();
     let elem_size = elem_size_bytes(cg, elem);
     // A *constant* count reaching here is sema-proven non-negative
@@ -90,7 +94,49 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
             .size_of()
             .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?,
     };
+    // A *proven ceiling* on the count answers the same question the constant does,
+    // one step weaker: if `ceiling * sizeof(T) + header` fits, then so does every
+    // total the run can actually compute, and the checked-arithmetic pair plus its
+    // panic block are dead weight. The same `checked_mul` / `checked_add` decide
+    // it, on the same element size the request is built from, so the two paths
+    // cannot disagree about what fits.
+    //
+    // Only when the element size is statically known: with a symbolic `size_of()`
+    // there is no number to test the ceiling against.
+    if let (Some(hi), Some(sz)) = (count_ceiling, elem_size) {
+        let fits = hi
+            .checked_mul(sz)
+            .and_then(|data| data.checked_add(header))
+            .is_some();
+        if fits {
+            let product = cg
+                .ir()
+                .int_mul(count, size_v, labels::LL_ARR_SIZE_MUL_VAL)?;
+            let header_v = i64_ty.const_int(header, false);
+            return cg
+                .ir()
+                .int_add(product, header_v, labels::LL_ARR_SIZE_ADD_VAL)
+                .map_err(CodegenError::from);
+        }
+    }
     emit_checked_total_bytes(cg, count, size_v, Some(header))
+}
+
+/// One array allocation's byte-size inputs (CONV-014): they travel together from
+/// the lowerer that holds the HIR node down to the arithmetic, and two of them are
+/// `u64`-shaped.
+pub(in crate::hir_codegen) struct ArraySize<'ctx, 'a> {
+    /// The i64-widened element count.
+    pub(in crate::hir_codegen) count: IntValue<'ctx>,
+    /// The element type, whose storage size the request is built from.
+    pub(in crate::hir_codegen) elem: &'a HirType,
+    /// The tier's `[capacity|length]` prefix byte count.
+    pub(in crate::hir_codegen) header: u64,
+    /// The largest value sema proved `count` can take, read off the count node by
+    /// `read::proven_count_ceiling`. `None` — no proof, or no HIR node to read —
+    /// keeps the checked arithmetic, so an un-run analysis costs two intrinsics
+    /// and a branch and never a wrapped product.
+    pub(in crate::hir_codegen) count_ceiling: Option<u64>,
 }
 
 /// Dynamic-count byte size `count * sizeof(T) (+ header)`, computed with

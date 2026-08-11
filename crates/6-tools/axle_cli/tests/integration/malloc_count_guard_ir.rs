@@ -29,15 +29,26 @@ use axle_codegen::OptLevel;
 const COVERED: &str = "tests/samples/compile_pass/optimize/malloc_count_bounded_covered.axle";
 const UNPROVEN: &str = "tests/samples/compile_pass/optimize/malloc_count_bounded_unproven.axle";
 
+/// The emitted module at O0.
+fn module(sample: &str) -> String {
+    let path = workspace_root().join(sample);
+    emit_ir(&path, OptLevel::O0).unwrap_or_else(|e| panic!("emit {sample}: {e}"))
+}
+
 /// `count < 0` compares left in the emitted module. Counted by the label rather
 /// than by the `icmp` alone, since LLVM suffixes a repeated label
 /// (`arr.size.cmp`, `arr.size.cmp3`, …) and the bare name would find only one.
 fn count_guards(sample: &str) -> usize {
-    let path = workspace_root().join(sample);
-    let ir = emit_ir(&path, OptLevel::O0).unwrap_or_else(|e| panic!("emit {sample}: {e}"));
-    ir.lines()
+    module(sample)
+        .lines()
         .filter(|l| l.contains("%arr.size.cmp") && l.contains("= icmp"))
         .count()
+}
+
+/// Checked-multiply intrinsics left in the emitted module — the size-overflow
+/// half of the pair.
+fn size_overflow_guards(sample: &str) -> usize {
+    module(sample).matches("umul.with.overflow").count()
 }
 
 #[test]
@@ -57,5 +68,31 @@ fn test_malloc_count_unproven_keeps_its_guard() {
         unproven > 0,
         "a count no analysis bounds must keep its `count < 0` compare — without \
          this half the covered assertion would also pass on a pass that never ran"
+    );
+}
+
+/// The size arithmetic's own guard, which is a **different** fact from the sign.
+///
+/// A negative count is caught by the compare; a count too large is caught by the
+/// checked product. Non-negativity alone cannot discharge the second — it is what
+/// makes the product's unsigned reading meaningful in the first place — so the
+/// ceiling is what does: once `ceiling * sizeof(T) + header` fits, no total the
+/// run can compute overflows.
+///
+/// The two must be separable, and this is where that is pinned: the covered
+/// sample loses **both** (its count is masked into `[0, 1023]`, a floor and a
+/// ceiling), the control keeps both.
+#[test]
+fn test_malloc_size_overflow_guard_goes_with_a_proven_ceiling() {
+    assert_eq!(
+        size_overflow_guards(COVERED),
+        0,
+        "a count proven at most 1023 cannot overflow `count * 8 + header`, so the \
+         checked multiply is dead weight"
+    );
+    assert!(
+        size_overflow_guards(UNPROVEN) > 0,
+        "a count with no ceiling must keep its checked multiply — without this half \
+         the assertion above would pass on a pass that never ran"
     );
 }

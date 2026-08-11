@@ -83,8 +83,43 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     if matches!(runtime_check, MallocRuntimeCheck::RequireNonNegative) {
         emit_array_size_guard(cg, count_raw)?;
     }
+    // The proven ceiling is read here, the one place that still holds the count's
+    // HIR node; everything downstream takes the number.
+    let count_ceiling = crate::hir_codegen::read::program::proven_count_ceiling(cg, count.id);
     let count = widen_count_to_i64(cg, count_raw)?;
-    malloc_array_core_with(cg, elem, count, strategy, zero_data, old)
+    malloc_array_core_with(
+        cg,
+        ArrayAlloc {
+            elem,
+            count,
+            strategy,
+            zero_data,
+            supersedes: old,
+            count_ceiling,
+        },
+    )
+}
+
+/// One heap-array allocation's inputs (CONV-014). Six values travelled
+/// positionally through this path, three of them `bool`/`Option`-shaped; naming
+/// them also gives the newly-threaded proven ceiling somewhere to sit that does
+/// not lengthen the list again.
+struct ArrayAlloc<'ctx, 'a> {
+    /// Element type — the storage size the byte request is built from.
+    elem: &'a HirType,
+    /// The i64-widened, non-negative element count.
+    count: IntValue<'ctx>,
+    /// The tier stamped by `alloc_routing`, which pairs allocator with
+    /// deallocator.
+    strategy: HirAllocStrategy,
+    /// Whether the data region must be zeroed after allocation.
+    zero_data: bool,
+    /// The user pointer of the buffer this allocation supersedes, when the
+    /// realloc recogniser stamped one.
+    supersedes: Option<PointerValue<'ctx>>,
+    /// The largest value sema proved the count can take, or `None` to keep the
+    /// size-overflow guard.
+    count_ceiling: Option<u64>,
 }
 
 /// Allocate the `[ header | data ]` heap array for an already-lowered,
@@ -100,7 +135,20 @@ pub(in crate::hir_codegen) fn malloc_array_core<'ctx, 'hir>(
     strategy: HirAllocStrategy,
     zero_data: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    malloc_array_core_with(cg, elem, count, strategy, zero_data, None)
+    malloc_array_core_with(
+        cg,
+        ArrayAlloc {
+            elem,
+            count,
+            strategy,
+            zero_data,
+            supersedes: None,
+            // No HIR node here: the caller already reduced the count to a value
+            // (a `T[]` literal's constant element count), so the constant path
+            // in `array_total_bytes` folds it and no ceiling is needed.
+            count_ceiling: None,
+        },
+    )
 }
 
 /// [`malloc_array_core`], plus the buffer this allocation **supersedes** when
@@ -111,16 +159,28 @@ pub(in crate::hir_codegen) fn malloc_array_core<'ctx, 'hir>(
 /// whatever the allocator last left there.
 fn malloc_array_core_with<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    elem: &HirType,
-    count: IntValue<'ctx>,
-    strategy: HirAllocStrategy,
-    zero_data: bool,
-    supersedes: Option<PointerValue<'ctx>>,
+    alloc: ArrayAlloc<'ctx, '_>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let ArrayAlloc {
+        elem,
+        count,
+        strategy,
+        zero_data,
+        supersedes,
+        count_ceiling,
+    } = alloc;
     // The tier's allocator/deallocator pairing and its `[cap|len]` header
     // prefix both come from the single `resolve_tier` table (CONV-001/005).
     let ops = resolve_tier(strategy)?;
-    let total = array_total_bytes(cg, count, elem, ops.header_size)?;
+    let total = array_total_bytes(
+        cg,
+        crate::hir_codegen::mem::ArraySize {
+            count,
+            elem,
+            header: ops.header_size,
+            count_ceiling,
+        },
+    )?;
     // `total` is the exact byte request. The header is laid out by
     // hand below; alignment tracks the real element type.
     let align = elem_align_bytes(cg, elem);

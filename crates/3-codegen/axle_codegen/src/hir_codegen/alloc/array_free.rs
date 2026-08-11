@@ -178,7 +178,18 @@ fn free_dynamic_array_buffer<'ctx, 'hir>(
             .load(cg.context.i64_type(), base, labels::LL_ARR_FREE_CAP)?,
         "dynamic-array capacity header is i64",
     )?;
-    let n = crate::hir_codegen::mem::array_total_bytes(cg, cap, elem, ARRAY_HEADER_SIZE)?;
+    let n = crate::hir_codegen::mem::array_total_bytes(
+        cg,
+        crate::hir_codegen::mem::ArraySize {
+            count: cap,
+            elem,
+            header: ARRAY_HEADER_SIZE,
+            // The teardown reads the capacity back out of the buffer's own
+            // header, so there is no count expression to have proved anything
+            // about: the size arithmetic keeps its guard.
+            count_ceiling: None,
+        },
+    )?;
     let sym = cg.abi().resolve_runtime(fn_name::HUGE_FREE)?;
     RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
         .arg_ptr(base)

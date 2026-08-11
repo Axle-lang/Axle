@@ -6,7 +6,7 @@
 //! the unwind edge.
 
 use crate::hir_codegen::ProgramCodegen;
-use axle_hir::{ColdArm, HirGlobal, HirNodeId, HirStmt};
+use axle_hir::{ColdArm, HirGlobal, HirNodeId, HirStmt, Interval};
 
 /// Whether the binary contains a `VectorBuiltin` call, so `main` must resolve
 /// the CPU's SIMD level before any user statement runs.
@@ -69,6 +69,36 @@ pub(in crate::hir_codegen) fn unwind_cleanups<'hir>(
 /// stamp costs a layout hint and never correctness.
 pub(in crate::hir_codegen) fn cold_if_arm(cg: &ProgramCodegen<'_, '_>, id: HirNodeId) -> ColdArm {
     cg.hir.cold_if_arms.get(&id).copied().unwrap_or_default()
+}
+
+/// The largest value sema proved an allocation's element count can take, keyed by
+/// the count expression's node id, or `None` when no finite ceiling was proved.
+///
+/// Read by [`super::super::mem::array_size`] to decide whether the byte-size
+/// arithmetic can overflow. The ceiling lives in `HirProgram::nonneg_values`
+/// (the interval `range` recorded for that node) rather than on the payload,
+/// because the same interval already travels there for the `count >= 0` question
+/// and a second copy on the node would be a drift channel between them.
+///
+/// A `None` — no entry, an unbounded interval, or a ceiling past `u64` — leaves
+/// the checked-arithmetic guard in place. So an un-run analysis costs two
+/// intrinsics and a branch, never a wrapped product.
+pub(in crate::hir_codegen) fn proven_count_ceiling(
+    cg: &ProgramCodegen<'_, '_>,
+    id: HirNodeId,
+) -> Option<u64> {
+    let Interval::Range { lo, hi } = cg.hir.nonneg_values.get(&id).copied()? else {
+        // ⊥ says the node is unreachable, not that its value is small. Reading it
+        // as a ceiling would drop the guard on a claim about no value at all.
+        return None;
+    };
+    // The ceiling is only meaningful alongside the floor: the product is read
+    // unsigned, so a negative `lo` would make `hi` say nothing about the value the
+    // multiply actually sees.
+    if lo < 0 {
+        return None;
+    }
+    u64::try_from(hi).ok()
 }
 
 /// The interned bytes behind a `StringId`, or `None` for an id the program
