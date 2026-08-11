@@ -205,6 +205,18 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         ret: Some(crate::HirType::I64),
         effect: BuiltinEffect::PURE,
     },
+    BuiltinSpec {
+        name: fn_name::STRING_CLONE,
+        arity: Arity::Exact(1),
+        ret: Some(crate::HirType::String),
+        // Borrows its source and writes only the fresh buffer it returns,
+        // which no caller can observe until it is handed back. `retains_arg`
+        // is the load-bearing half: a container's element acquisition clones
+        // *because* it must not retain the caller's buffer, so a `true` here
+        // would tell `ffi_string_ownership::arg_is_moved` the opposite of the
+        // reason this builtin exists and suppress the caller's own release.
+        effect: BuiltinEffect::PURE,
+    },
 ];
 
 /// Best-effort lookup of the return type for a builtin call.

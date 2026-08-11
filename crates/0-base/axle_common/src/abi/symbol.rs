@@ -156,6 +156,24 @@ pub const STRING_FREE: &str = "axle_string_free";
 /// released through the same `axle_string_free` drop path.
 pub const STRING_CONCAT_N: &str = "axle_string_concat_n";
 
+/// Duplicate a `string` — `axle_string_clone(s: ptr) -> ptr`. The source is
+/// **borrowed** (its bytes are read, it is never freed); the result is a
+/// freshly-allocated owned string released through the same
+/// [`STRING_FREE`] path as every other owned buffer.
+///
+/// The runtime implementation of the [`crate::abi::fn_name::STRING_CLONE`]
+/// builtin. `hir_passes::container_acquire` emits that builtin at a
+/// container-mutator **call site**, so the container receives a payload no
+/// caller still names; codegen inlines the copy and reaches this shim only on
+/// its cold edges (`builtins::string_clone`). In the runtime rather than open-coded in
+/// codegen because the allocation and the length-header layout belong to
+/// `axle_runtime::marshal` — the same reason [`STRING_CONCAT_N`] lives here.
+///
+/// A cloned literal loses [`crate::limits::STRING_STATIC_LEN_TAG`]: the copy
+/// is a heap buffer, so it is freeable and the container's per-slot teardown
+/// treats every element alike.
+pub const STRING_CLONE: &str = "axle_string_clone";
+
 /// Read the `i64` byte-length header of an owned / literal `AxleString`
 /// in O(1) (a load at `ptr - 8`, not a `strlen` scan). Like
 /// [`STRING_FREE`], the accessor lives in the runtime because the
@@ -302,7 +320,7 @@ pub const JOIN_TAKE_RAW: &str = "axle_join_take_raw";
 /// the throw path (`threw != 0`) re-stash its first-by-order exception into
 /// this thread's slot first, so the join-resume's post-call poll routes it to
 /// an enclosing `catch` or propagates it (wait-for-all, raise-first). Backs
-/// `Async::all` / `await all` (see `.claude/docs/concurrency/join-all.md`).
+/// `Async::all` / `await all`.
 pub const JOIN_FINISH: &str = "axle_join_finish";
 /// `axle_spawn_args_alloc(size) -> ptr` — untyped heap alloc for the
 /// spawn args struct. Pairs with [`SPAWN_ARGS_FREE`].

@@ -690,6 +690,24 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // `axle_string_clone(ptr) -> ptr` — the cold fallback of the inlined
+    // element acquisition (`builtins::string_clone`): a fresh `AxleString`
+    // copied from a borrowed source, so the same producer shape as
+    // `STRING_CONCAT_N`. Load-bearing here for a reason specific to that
+    // site: the fast path's `malloc` result is `noalias`, and the two arms
+    // meet in a φ — an unattributed shim makes the *merged* pointer
+    // aliasing-opaque, which defeats the whole reason the copy was inlined.
+    // No `allocsize`: the result size is the source's length, not an argument.
+    (
+        sym::STRING_CLONE,
+        RuntimeAttrSet {
+            nounwind: true,
+            returns_noalias: true,
+            nofree: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
     // `s.repeat(n)` and the decimal formatter behind `i64ToString` each
     // allocate a fresh `AxleString` from read-only inputs — a distinct
     // noalias pointer per call, frees nothing observable, always returns.
@@ -1777,6 +1795,16 @@ mod tests {
                 },
             ),
             (
+                sym::STRING_CLONE,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    returns_noalias: true,
+                    nofree: true,
+                    willreturn: true,
+                    ..STUB
+                },
+            ),
+            (
                 stdlib_text::STRING_REPEAT_MANGLED,
                 RuntimeAttrSet {
                     nounwind: true,
@@ -2074,6 +2102,7 @@ mod tests {
             sym::ARENA_ALLOC_SLOW,
             sym::SPAWN_ARGS_ALLOC,
             sym::STRING_CONCAT_N,
+            sym::STRING_CLONE,
             stdlib_text::STRING_CONCAT_MANGLED,
             stdlib_text::STRING_REPEAT_MANGLED,
             stdlib_text::TXT_FORMAT_DECIMAL_MANGLED,
