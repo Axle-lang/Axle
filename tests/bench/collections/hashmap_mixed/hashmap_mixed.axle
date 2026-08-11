@@ -23,6 +23,39 @@
 // The reference is STRICTLY algorithmically equal — same LCG, same loop
 // bounds, same put / get / size order — so `axle bench --compare
 // rust` cross-validates the output.
+//
+// **What this ratio is, and is not.** Both sides hash with a keyed function, so
+// there is no HashDoS asymmetry: Axle's `hash_key` inlines
+// `splitmix64(x ^ k0) ^ k1` off a 128-bit OS-CSPRNG seed drawn in `main`'s
+// prologue, and Rust's default `RandomState` is keyed SipHash-1-3. But they are
+// very different cost points — ~6 register operations against one compression
+// round plus three finalisation rounds — and on an integer key that is most of
+// the work.
+//
+// Measured, by giving the Rust reference Axle's own keyed SplitMix through a
+// custom `BuildHasher` (identical output, 375 / 495 / 307 ms):
+// against `HashMap::new()` Axle is 1.32× ahead, and against the same hash Rust is
+// 1.22× ahead. So this bench compares **two hash choices**, not two hash tables
+// and not two compilers. `hashmap_string` is the one to quote for the table,
+// because there both sides run SipHash-1-3.
+//
+// **And this ratio is specific to the map size, not to the volume.** The maps here
+// hold 1,200–4,000 entries — about 68 KB of table, comfortably inside a 512 KB L2
+// — which is where Axle's cheap hash dominates and its struct-of-arrays layout
+// costs almost nothing. Multiplying the number of map lifecycles changes nothing
+// (1.28× at ten times the runs, and again at a hundred, out to a 40-second run).
+// Multiplying the map *size* by ten used to invert it — at ~1.1 MB of table Axle
+// fell behind even the default-hasher reference (6,186 against 5,516 ms), because
+// a hit read `meta`, `keys` and `values` from three separate arrays where
+// hashbrown reads a ctrl byte and one 16-byte `(K, V)` entry. A scalar key/value
+// pair is now laid out as one array of entries
+// (`instantiate::fuse_entries`), which closes it: 6,450 → 4,632 ms on that
+// variant, and 379 → 332 ms here.
+//
+// The mechanism is not the one the cache-line argument predicts, and the control
+// says so: a **single** long-lived map of the same L2 size gains nothing (1.00×).
+// What this workload buys from the fusion is one `malloc` and one `free` per map
+// instead of two, across 7,200 map lifecycles.
 
 use std::collections::HashMap;
 

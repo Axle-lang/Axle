@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// The all-distinct half of the string-keyed HashMap comparison.
+//
+// **What this measures: the insert path, every key new.** `keyspace ==
+// inserts`, so all 500,000 puts take the insert branch and every one of them
+// allocates: the map acquires a copy of the key it stores. The companion
+// `hashmap_string` draws 500,000 puts from a 200,000-key pool, so only the
+// first 200,000 allocate and the rest are overwrites — the table and hasher
+// question. Neither number answers the other's, which is why both are
+// published.
+//
+// **Both languages copy at the same place, which is what makes the comparison
+// fair here.** Rust's `HashMap<String, i64>` requires an owned `String`, so the
+// copy is the `clone()` written at the call site. Axle reaches the same shape
+// without the caller writing anything: the key comes from a surviving pool
+// entry, so `hir_passes::container_acquire` rewrites the put into
+// `put(__string_clone(k), v)` — a copy at the call site too. Same allocation,
+// same byte copy, and on *this* bench the same count, because `keyspace ==
+// inserts` makes every call a store.
+//
+// That last equality is why this bench and not `hashmap_string` is the one to
+// read for the copy's cost: there, 500,000 calls produce only 200,000 stores, so
+// ~300,000 payloads are copied and freed at once. Both languages pay that —
+// Rust's `insert` drops the key it was handed on an overwrite, Axle's reclaim
+// frees the displaced one — so it cancels in the comparison and only muddies the
+// per-stored-key number this bench reports.
+//
+// No `concat("")` in front of the pool entry: forcing a second copy would
+// double-count the exact cost this bench exists to report.
+
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let inserts : i64 = 500000;
+    let lookups : i64 = 500000;
+    let keyspace : i64 = 500000;
+
+    // Pre-allocate the key pool — one string per (0..keyspace).
+    let keys : string[] = malloc<string>(keyspace);
+    let p : i64 = 0;
+    while (p < keyspace) {
+        keys[p] = I64::toString(p);
+        p = p + 1;
+    }
+
+    let m : HashMap<string, i64> = new HashMap<string, i64>();
+
+    let i : i64 = 0;
+    while (i < inserts) {
+        // The pool entry is handed over borrowed; `put` acquires the copy it
+        // keeps. The pool stays valid and owns its own strings throughout.
+        m.put(keys[i], i % 100000);
+        i = i + 1;
+    }
+
+    let sum : i64 = 0;
+    let j : i64 = 0;
+    while (j < lookups) {
+        let k : string = keys[j % keyspace];
+        let v : i64 | null = m.get(k);
+        if (v != null) { sum = sum + v; }
+        j = j + 1;
+    }
+
+    Console::println(m.size());
+    Console::println(sum);
+    return 0;
+}
