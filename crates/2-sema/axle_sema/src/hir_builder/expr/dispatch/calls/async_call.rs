@@ -1,6 +1,5 @@
 //! `Async::all(futures)` — join a set of `Future<T>` handles into one
-//! storable `Future<T[]>` handle (see
-//! `.claude/docs/concurrency/join-all.md`).
+//! storable `Future<T[]>` handle.
 //!
 //! Compiler-intrinsic dispatch, not a real native call: unlike
 //! `Async::sleep(ms)` (a genuine `native fn` dispatched with a synthesised

@@ -12,9 +12,8 @@
 //! the call-target enum, and the sema `vector_builtins` dispatch
 //! module for the surface-syntax → variant rules.
 //!
-//! # Spec
+//! # The user-facing API this backs
 //!
-//! `.claude/docs/simd/builtins.md` lists the user-facing API:
 //! `f32x8.splat(0.0)`, `.load(arr, i)`, `.store(arr, i, v)`,
 //! `.fma(a, b, c)`, `v.sum()`, `v.max()`, `v.min()`,
 //! `f32x8.select(mask, a, b)`, `v.shuffle([…])`, and the literal-list
@@ -185,8 +184,8 @@ impl VectorElem {
         }
     }
 
-    /// Pretty user-facing vector type name — `"f32x8"`, `"i64x2"`.
-    /// Same content the spec uses in `.claude/docs/simd/`.
+    /// Pretty user-facing vector type name — `"f32x8"`, `"i64x2"`. The
+    /// spelling a source program writes, so it is also what a diagnostic shows.
     pub fn vec_type_name(self, lanes: u32) -> String {
         format!("{}x{}", self.name(), lanes)
     }

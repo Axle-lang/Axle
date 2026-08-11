@@ -1,6 +1,5 @@
-// PENDING — KNOWN BUG, tracked in `.claude/roadmap/remaining.md` §2
-// ("Loop-local object smuggled to an outer local via `x = cur` reads a
-// re-zeroed stack slot on the next iteration").
+// PENDING — KNOWN BUG: a loop-local object smuggled to an outer local via
+// `x = cur` reads a re-zeroed stack slot on the next iteration.
 //
 // This is a WRONG-VALUE miscompile, not a crash. An in-loop `new Wrap()` that is
 // stack-promoted gets ONE reused entry-block alloca; assigning it to an

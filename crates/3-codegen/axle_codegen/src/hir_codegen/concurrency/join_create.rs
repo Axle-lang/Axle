@@ -1,5 +1,5 @@
 //! `JoinCreate` lowering — `Async::all(futures)` / `await all futures`'s
-//! mint half (see `.claude/docs/concurrency/join-all.md`).
+//! mint half.
 //!
 //! Registers a real `Future<T[]>` handle — storable, passable, awaitable
 //! later exactly like any other coroutine handle — by synthesising a small

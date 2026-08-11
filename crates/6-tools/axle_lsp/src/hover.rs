@@ -429,7 +429,7 @@ async fn run() : i32 {
         );
     }
 
-    /// KNOWN GAP (tracked in `.claude/roadmap/lsp-roadmap.md`): `await all
+    /// KNOWN GAP: `await all
     /// futures` — the language sugar (see `await_all_basic.axle`) —
     /// builds its wrapping `Await` and inner `JoinCreate` (plus its
     /// internal single-spread `ArrayConcat`) from the very same `Span`

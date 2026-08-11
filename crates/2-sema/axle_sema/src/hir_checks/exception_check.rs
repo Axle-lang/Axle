@@ -420,7 +420,7 @@ fn is_covered_chain(
 /// HeapShared / Borrow / Nullable / ArenaRef wrappers that sema
 /// sometimes adds around the underlying `User(TypeId)`, so a
 /// `throws SomeException?` clause matches a `catch e : SomeException`
-/// shape (L02 in `.claude/docs/limitations.md`).
+/// shape.
 pub(crate) fn type_name(program: &HirProgram, ty: &HirType) -> Option<String> {
     ty.peel_class_id().and_then(|id| class_name(program, id))
 }

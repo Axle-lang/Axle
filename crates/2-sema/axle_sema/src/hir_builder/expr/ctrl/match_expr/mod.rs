@@ -69,7 +69,7 @@ pub(crate) fn check(
     // already-diagnosed first arm (`HirType::Error`) must not poison the
     // whole match and cascade false mismatches onto every later arm.
     // Falls back to the first arm's type (all-`Error`), then `Unit` (no
-    // arms). A full LUB across arms is tracked in `roadmap/README.md`.
+    // arms). A full LUB across arms is open work.
     let ty = hir_arms
         .iter()
         .map(|a| &a.body.ty)

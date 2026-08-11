@@ -4,7 +4,7 @@
 //! `HirType::is_nonnull_pointer` is the single existing SSOT predicate
 //! for "this type's pointer is never null": it already backs the
 //! `nonnull` LLVM parameter attribute and the `!nonnull` load metadata
-//! (see `.claude/docs/memory/runtime/abi-attributes.md`). `HeapShared(T)`
+//! metadata. `HeapShared(T)`
 //! is one of the pointer wrappers Axle's ownership rules prove non-null;
 //! `Nullable(_)` (including a `Weak::upgrade` result, typed
 //! `Nullable<Shared<T>>`) is the one shape that is not. This module reads
