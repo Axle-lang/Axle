@@ -37,6 +37,7 @@ mod env;
 mod eval;
 mod eval_pure;
 mod interp;
+mod place;
 mod tyrange;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};

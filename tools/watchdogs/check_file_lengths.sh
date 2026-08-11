@@ -38,6 +38,7 @@ ORGANIC_ALLOWLIST=(
     'crates/0-base/axle_hir/src/expr/mod.rs'  # the HirExprKind variant set — one documented variant per language construct; a Rust enum cannot be split across files and the exhaustiveness contract IS that enum (sibling of expr/payloads.rs)
     'crates/0-base/axle_hir/src/program/function.rs'  # the HirFunction struct definition — cohesive field set, no natural split
     'crates/0-base/axle_hir/src/program/mod.rs'  # the HirProgram state struct — one documented field per analysis result, no cohesion split (sibling of program/function.rs)
+    'crates/2-sema/axle_sema/src/hir_analyses/schedule.rs'  # the analyses order table — one documented row per analysis (label, requires, entry point, ran-bit); the file's value IS that the whole order reads in one place, so any split is arbitrary
     'crates/2-sema/axle_sema/src/hir_builder/ctx/lower_ctx.rs'  # the LowerCtx state container — cohesive lowering state, no natural split
     'crates/2-sema/axle_sema/src/hir_passes/drop_insertion/mod.rs'  # the drop-insertion pass module contract + the Walker state container; the pass logic is already split across handle_stmt / handle_decl / emit_dec / walker_ops
     'crates/0-base/axle_hir/src/ty/classify.rs'      # one enumerated verdict per HirType variant per predicate — flat predicate table, no natural split

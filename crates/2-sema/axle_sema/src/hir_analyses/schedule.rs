@@ -412,6 +412,19 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             nonneg_params::run,
             requires = &["range", "address_taken"]
         ),
+        // Drop the `count < 0` guard of an array allocation whose count `range`
+        // proved non-negative. `alloc_routing` owns the field but decides long
+        // before any interval exists, so it can only see a literal; this asks the
+        // same question once the facts are there. After `nonneg_params`, the last
+        // writer of `nonneg_values`, so a count proven only through a seeded
+        // parameter counts too. No `AnalysesRun` bit — it only ever *removes* a
+        // guard on proof, so an un-run pass keeps every one (correct, just
+        // unoptimised), like `range` / `div_guard` / `nonneg_params`.
+        analysis!(
+            "malloc_check_downgrade",
+            malloc_check_downgrade::run,
+            requires = &["nonneg_params", "alloc_routing"]
+        ),
         // Withhold the `llvm.assume` a callee cannot act on — the subset of
         // `nonneg_values`' call-argument entries whose parameter the callee
         // never compares, indexes or divides with. Runs after `nonneg_params`,
@@ -496,6 +509,7 @@ mod tests {
         "intrinsic_lowering",
         "address_taken",
         "nonneg_params",
+        "malloc_check_downgrade",
         "assume_utility",
         "hash_key_usage",
     ];

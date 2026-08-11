@@ -47,6 +47,7 @@ pub mod loop_invariant_divisor;
 pub mod loop_shape;
 pub mod loop_unroll;
 pub mod main_signature;
+mod malloc_check_downgrade;
 pub mod may_throw;
 pub mod mul_induction;
 pub mod nofree;

@@ -1,0 +1,24 @@
+// A `malloc<T>(n)` whose element count is an expression, not a literal.
+//
+// The allocation routing decides the `count < 0` guard long before any interval
+// analysis has run, so a literal is the only evidence in existence at that point
+// and every computed count keeps a compare, a branch and a panic block. Here the
+// count is masked into `[0, 1023]`, which the interval pass proves — and the guard
+// is dropped by the late pass that asks the same question once the fact exists.
+//
+// Its control is `malloc_count_bounded_unproven.axle`, where nothing bounds the
+// count. Both allocate a buffer, write its first two slots and check them back,
+// so the pair differs only in what can be *proven*.
+fn seed(x : i64) : i64 { return x * 7; }
+
+fn main() : i32 {
+    // `& 1023` is what proves the count non-negative: the call itself is opaque.
+    let n : i64 = seed(3) & 1023;
+    let a : i64[] = malloc<i64>(n + 1);
+    a[0] = 10;
+    a[1] = 20;
+    // The reads keep the buffer live, and the sample exits 0 like the corpus
+    // expects — the signal under test is in the IR, not in the exit code.
+    if (a[0] + a[1] != 30) { return 1; }
+    return 0;
+}

@@ -94,6 +94,9 @@ mod relational_bound_ir;
 #[path = "integration/relational_growfactor_ir.rs"]
 mod relational_growfactor_ir;
 
+#[path = "integration/malloc_count_guard_ir.rs"]
+mod malloc_count_guard_ir;
+
 #[path = "integration/interproc_fault_ir.rs"]
 mod interproc_fault_ir;
 
