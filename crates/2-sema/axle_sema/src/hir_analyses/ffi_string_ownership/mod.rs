@@ -230,12 +230,9 @@ fn collect_candidates(body: &axle_hir::HirBlock, facts: &OwnedStringFacts, out: 
 fn produces_owned_string(expr: &HirExpr, facts: &OwnedStringFacts) -> bool {
     match &expr.kind {
         HirExprKind::StringConcat { .. } => true,
-        HirExprKind::Call(call) => crate::hir_shared::string_facts::call_returns_owned_string(
-            &call.target,
-            &facts.native_string_fns,
-            &facts.owned_returning_fns,
-            &facts.ownership,
-        ),
+        HirExprKind::Call(call) => facts
+            .producers
+            .call_returns_owned(&call.target, &facts.ownership),
         HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => {
             matches!(expr.ty, HirType::String)
         }

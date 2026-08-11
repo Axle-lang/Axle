@@ -261,6 +261,17 @@ stamps `HirFunctionExport::returns_borrowed_field`
 excludes those ids. A member of that set is treated as no producer at all, so an
 Axle-bodied method that really allocates its result leaks it rather than crashing.
 
+That exclusion is only worth the number of places the predicate is written.
+The producer question is two id sets read together, and a consumer that rebuilds
+them inline gets one of them subtly wrong — `hir_passes::container_acquire` did,
+and `m.put(e.getMessage(), v)` then handed the container the exception's own
+`message` field, which both freed (exit 127, silent on Windows). So the pair is
+`string_facts::OwnedStringProducers`, built once, and there is no loose `filter`
+left to copy: `ffi_string_ownership` and `container_acquire` both go through it.
+Locked by `string_facts`' own unit pair and by
+`compile_pass/ownership/map_takes_its_own_copy_of_a_borrowed_getter_result.axle`,
+which aborts without the exclusion.
+
 ### `hir_passes/materialize_temps` — the binding this pass needs
 
 An owned buffer with no binding has nothing to flag. `materialize_temps` hoists

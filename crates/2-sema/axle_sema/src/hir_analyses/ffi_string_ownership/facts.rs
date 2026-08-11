@@ -6,6 +6,7 @@
 
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 use crate::hir_shared::param_capture::captured_params_with;
+use crate::hir_shared::string_facts::OwnedStringProducers;
 use axle_hir::naming::SELF_PARAM_NAME;
 use axle_hir::{HirCallTarget, HirProgram};
 use std::collections::HashSet;
@@ -15,11 +16,12 @@ use std::collections::HashSet;
 /// loop. They travel together through every step of this pass, so they are
 /// one named group rather than four positionals (CONV-014).
 pub(super) struct OwnedStringFacts {
-    /// Native shims handing back a malloc-backed owned `AxleString`.
-    pub(super) native_string_fns: HashSet<u32>,
-    /// User functions proven to transfer ownership of their result
-    /// (`returns_owned_string`).
-    pub(super) owned_returning_fns: HashSet<u32>,
+    /// The owned-buffer producer sets — native shims handing back a
+    /// malloc-backed `AxleString`, and user functions proven to transfer their
+    /// result. Held as the shared pair rather than rebuilt here: the two are
+    /// only meaningful together and a local rebuild drops the exclusion that
+    /// keeps a receiver-field return out (see `hir_shared::string_facts`).
+    pub(super) producers: OwnedStringProducers,
     /// Every `is_native` function id — a callee with **no Axle body**, whose
     /// argument contract is therefore exactly its declared signature: there
     /// is no body to prove anything about.
@@ -51,13 +53,7 @@ impl OwnedStringFacts {
         // signatures declare.
         let non_retaining = non_retaining_params(program, &native_fns, &ownership);
         Self {
-            native_string_fns: crate::hir_shared::string_facts::native_string_fns(program),
-            owned_returning_fns: program
-                .functions
-                .iter()
-                .filter(|f| f.returns_owned_string)
-                .map(|f| f.id.0)
-                .collect(),
+            producers: OwnedStringProducers::build(program),
             native_fns,
             non_retaining,
             ownership,

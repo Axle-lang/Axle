@@ -42,7 +42,7 @@
 //! binding out of the caller's own release set — the payload is the container's.
 
 use crate::hir_shared::ownership_facts::OwnershipFacts;
-use crate::hir_shared::string_facts;
+use crate::hir_shared::string_facts::OwnedStringProducers;
 use axle_common::abi::fn_name;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisit, HirVisitMut};
 use axle_hir::{
@@ -65,7 +65,11 @@ pub(crate) fn run(program: &mut HirProgram) {
         return;
     };
     let facts = OwnershipFacts::build(program);
-    let producers = owned_string_producers(program);
+    // The shared pair, never a local `filter`: the exclusion an inline rebuild
+    // drops (`stdlib_opaque_string_returns`) is exactly the one that decides
+    // whether `m.put(e.getMessage(), v)` hands the container the exception's own
+    // field. See `string_facts`' module doc.
+    let producers = OwnedStringProducers::build(program);
     let mut ids = program.take_node_id_allocator();
     for f in program.functions.iter_mut() {
         if f.is_native {
@@ -83,20 +87,6 @@ pub(crate) fn run(program: &mut HirProgram) {
         rw.visit_block(&mut f.body);
     }
     program.restore_node_id_allocator(ids);
-}
-
-/// Function ids whose *result* is a fresh owned `string` buffer: proven by
-/// `returns_owned_string`, or a native shim whose declared return is a `string`
-/// (the `from_rust`-shaped malloc every such shim hands back).
-fn owned_string_producers(program: &HirProgram) -> HashSet<u32> {
-    program
-        .functions
-        .iter()
-        .filter(|f| {
-            f.returns_owned_string || (f.is_native && matches!(f.return_type, HirType::String))
-        })
-        .map(|f| f.id.0)
-        .collect()
 }
 
 /// The `string` locals of `f` that are **read exactly once** and never written
@@ -142,7 +132,7 @@ fn dying_string_locals(f: &HirFunction) -> HashSet<LocalId> {
 struct Rewriter<'a> {
     ids: &'a mut NodeIdAllocator,
     facts: &'a OwnershipFacts,
-    producers: &'a HashSet<u32>,
+    producers: &'a OwnedStringProducers,
     clone: BuiltinId,
     /// `string` locals read once and never rewritten (function-wide).
     dying: HashSet<LocalId>,
@@ -167,12 +157,7 @@ impl Rewriter<'_> {
             HirExprKind::StringLiteral(_) => true,
             // A join always allocates its result; nothing else names it.
             HirExprKind::StringConcat { .. } => true,
-            HirExprKind::Call(call) => string_facts::call_returns_owned_string(
-                &call.target,
-                self.producers,
-                self.producers,
-                self.facts,
-            ),
+            HirExprKind::Call(call) => self.producers.call_returns_owned(&call.target, self.facts),
             // A name, but a dying one: declared in this same block from a
             // producer, read here and nowhere else, never rewritten. The buffer
             // has no second owner for the same reason an anonymous temporary has
@@ -274,12 +259,14 @@ impl HirVisitMut for Rewriter<'_> {
         let HirExprKind::Call(call) = &mut expr.kind else {
             return;
         };
-        let target = call.target.clone();
-        for (i, arg) in call.args.iter_mut().enumerate() {
+        // Split the borrow rather than cloning the target: the target is read
+        // while the arguments are rewritten, and both live in the same `Call`.
+        let HirCallExpr { target, args, .. } = call;
+        for (i, arg) in args.iter_mut().enumerate() {
             if !matches!(arg.ty, HirType::String) {
                 continue;
             }
-            if !self.facts.moves_into_container(&target, i) {
+            if !self.facts.moves_into_container(target, i) {
                 continue;
             }
             if self.hands_over_cleanly(arg) {
