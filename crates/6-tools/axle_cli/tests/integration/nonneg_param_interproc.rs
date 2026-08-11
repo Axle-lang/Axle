@@ -21,7 +21,7 @@
 //!   the stamped half flips.
 
 use super::scratch::ScratchExe;
-use super::support::{emit_ir, workspace_root};
+use super::support::{emit_ir, emit_ir_raw, workspace_root};
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
 use axle_codegen::OptLevel;
 use std::fs;
@@ -154,4 +154,35 @@ fn run_exe(exe: &Path) -> Option<i32> {
         .status()
         .unwrap_or_else(|e| panic!("run {}: {e}", exe.display()))
         .code()
+}
+
+/// The seed reaches a parameter **three** calls deep, not one.
+///
+/// `nonneg_params` computes a seed from the callers' proven intervals, so a
+/// parameter can only be proven once its caller's is. One pass therefore reached
+/// exactly one hop, and every level below it kept a signed `srem` with its
+/// divisor-zero and `INT_MIN / -1` guard blocks — for a divisor bounded to
+/// `[0, 50000]` at the top of the chain.
+///
+/// Read on the **raw** module: the levels are small enough that the `-O0`
+/// pipeline inlines the chain and constant-folds the divisor, which hides the
+/// very fact under test behind a transformation that has nothing to do with it.
+#[test]
+fn nonneg_param_seed_crosses_three_call_hops() {
+    let ir = emit_ir_raw(
+        &workspace_root()
+            .join("tests/samples/compile_pass/integers/nonneg_param_through_three_hops.axle"),
+        OptLevel::O0,
+    )
+    .expect("raw IR emit for the three-hop chain");
+    let signed = ir.matches(" srem ").count() + ir.matches(" sdiv ").count();
+    assert_eq!(
+        signed, 0,
+        "every level's `%` must lower unsigned once the bound reaches its \
+         parameter — {signed} signed division(s) left:\n{ir}"
+    );
+    assert!(
+        !ir.contains("sdiv.guard.panic"),
+        "an unsigned lowering carries no divisor-zero / INT_MIN guard:\n{ir}"
+    );
 }

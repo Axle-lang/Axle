@@ -69,25 +69,60 @@ use std::collections::HashMap;
 /// the resulting internal non-negativity marks into
 /// [`HirProgram::nonneg_values`]. A no-op for a non-binary / stdlib-blob
 /// compilation, or a program with no stampable parameter.
+/// How many times the seeding is repeated. Each tour carries the fact one call
+/// **hop** further, so this is a bound on call-chain depth, not on convergence:
+/// the loop stops as soon as a tour adds nothing.
+///
+/// Eight is chosen against the shape that motivated raising it from one — a
+/// helper reached through a few layers of orchestration
+/// (`main → concoct → brew → stir` is three) — and against the cost, which is one
+/// extra `range` interpretation of the *newly seeded* functions per tour and
+/// nothing at all once the fixpoint is reached.
+const MAX_SEED_TOURS: usize = 8;
+
+/// Seed parameters from their call sites, repeatedly.
+///
+/// # Why more than one tour
+///
+/// A seed is computed from the callers' proven intervals, so a parameter can only
+/// be proven once its *caller's* parameter has been. One tour therefore reaches
+/// exactly one hop from a proven argument: with
+/// `main → concoct → brew → stir` threading a `keyspace`, only `concoct` was
+/// seeded, and `brew` and `stir` kept a signed `%` with its divisor-zero and
+/// `INT_MIN / -1` guards — for a value that never leaves `[0, 50_000]`.
+///
+/// Repeating is monotone-safe, which is what makes it a loop rather than a
+/// redesign: a seed is applied **only on proof**, `nonneg_values` only ever
+/// grows, and a later tour can therefore add seeds but never invalidate an
+/// earlier one. Termination is by that growth (bounded by the node count), and
+/// [`MAX_SEED_TOURS`] bounds the work rather than the correctness.
 pub(crate) fn run(program: &mut HirProgram) {
     if program.is_stdlib_build || !is_final_binary(program) {
         return;
     }
-    let seeds = compute_param_seeds(program);
-    if seeds.is_empty() {
-        return;
-    }
-    // Compute the seeds fully (an immutable borrow) before touching bodies, so
-    // the per-function re-interpretation can take `&mut` on each function in
-    // turn. Node-ids are program-globally unique, so unioning the per-function
-    // marks is a flat merge.
-    let mut new_marks: HashMap<HirNodeId, Interval> = HashMap::new();
-    for (fid, param_seeds) in &seeds {
-        if let Some(f) = program.functions.get_mut(fid.0 as usize) {
-            new_marks.extend(range::interpret_with_param_seeds(f, param_seeds.clone()));
+    for _ in 0..MAX_SEED_TOURS {
+        let seeds = compute_param_seeds(program);
+        if seeds.is_empty() {
+            return;
+        }
+        // Compute the seeds fully (an immutable borrow) before touching bodies,
+        // so the per-function re-interpretation can take `&mut` on each function
+        // in turn. Node-ids are program-globally unique, so unioning the
+        // per-function marks is a flat merge.
+        let mut new_marks: HashMap<HirNodeId, Interval> = HashMap::new();
+        for (fid, param_seeds) in &seeds {
+            if let Some(f) = program.functions.get_mut(fid.0 as usize) {
+                new_marks.extend(range::interpret_with_param_seeds(f, param_seeds.clone()));
+            }
+        }
+        // A tour that discovers nothing new is the fixpoint: every later tour
+        // would recompute the same seeds from the same facts.
+        let before = program.nonneg_values.len();
+        program.nonneg_values.extend(new_marks);
+        if program.nonneg_values.len() == before {
+            return;
         }
     }
-    program.nonneg_values.extend(new_marks);
 }
 
 /// `true` when this compilation produces a final binary — it carries a
