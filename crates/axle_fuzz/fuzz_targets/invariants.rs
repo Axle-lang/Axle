@@ -6,7 +6,14 @@
 //!
 //! - **I-SEMA-3** — no `HirType::Error` survives on a function
 //!   signature, local, or expression node (an `Ok` analysis reported
-//!   zero errors, so every placeholder must have been resolved);
+//!   zero errors, so every placeholder must have been resolved). Scoped to
+//!   the bodies codegen emits: a generic class template's body is skipped at
+//!   pass 3 (`HirFunction::is_template_body`), and `match type` deliberately
+//!   parks an `Error` placeholder on an `unsupported "msg"` arm there —
+//!   selecting that arm is the diagnostic, and the placeholder is what makes
+//!   an unfolded selection loud instead of emittable. Id uniqueness still
+//!   covers those bodies: an id is program-global, and an analysis keyed on
+//!   one would otherwise stamp an emitted node through a template's;
 //! - **I-SEMA-5** — `HirNodeId`s are unique program-wide (codegen
 //!   caches, `SpanIndex`, and the unwind-cleanup stamps key on them).
 //!
@@ -20,8 +27,11 @@ use std::collections::HashSet;
 pub fn assert_hir_well_formed(hir: &HirProgram) {
     let mut walker = WellFormed {
         seen_ids: HashSet::new(),
+        check_error_types: true,
     };
     for f in &hir.functions {
+        // The signature halves stay unconditional even on a template body: a
+        // template method's annotations carry `TypeParam(i)`, never `Error`.
         for p in &f.params {
             assert!(
                 !contains_error_type(&p.ty),
@@ -35,9 +45,11 @@ pub fn assert_hir_well_formed(hir: &HirProgram) {
             "I-SEMA-3: HirType::Error on return type of `{}` after Ok analysis",
             f.name,
         );
+        walker.enter(!f.is_template_body);
         axle_hir::walk_hir_function(&mut walker, f);
     }
     for lambda in &hir.lambdas {
+        walker.enter(true);
         axle_hir::walk_hir_lambda(&mut walker, lambda);
     }
 }
@@ -61,6 +73,18 @@ fn contains_error_type(ty: &HirType) -> bool {
 
 struct WellFormed {
     seen_ids: HashSet<u32>,
+    /// `false` while walking a body codegen never emits — see the I-SEMA-3
+    /// scope in the module docs. Ids are checked either way.
+    check_error_types: bool,
+}
+
+impl WellFormed {
+    /// Begin a body, saying whether its expression types are in I-SEMA-3's
+    /// scope. The single writer of the field, so a new walk loop cannot inherit
+    /// the previous body's answer by omission.
+    fn enter(&mut self, check_error_types: bool) {
+        self.check_error_types = check_error_types;
+    }
 }
 
 impl HirVisit for WellFormed {
@@ -71,7 +95,7 @@ impl HirVisit for WellFormed {
             expr.id,
         );
         assert!(
-            !contains_error_type(&expr.ty),
+            !self.check_error_types || !contains_error_type(&expr.ty),
             "I-SEMA-3: HirType::Error on expression {:?} after Ok analysis",
             expr.id,
         );

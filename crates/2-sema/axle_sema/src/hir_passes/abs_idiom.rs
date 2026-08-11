@@ -43,7 +43,7 @@ use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
     ArithOp, BuiltinId, CmpOp, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr,
     HirExprKind, HirIfStmt, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl,
-    LocalId, OperatorRef, UnaryOp,
+    LocalId, NodeIdAllocator, OperatorRef, UnaryOp,
 };
 
 pub(super) fn run(program: &mut HirProgram) {
@@ -54,8 +54,17 @@ pub(super) fn run(program: &mut HirProgram) {
         // append-only) but a missing entry must not panic the pipeline.
         None => return,
     };
-    let mut p = AbsIdiom { abs_id };
+    // Own the allocator: the rewrite wraps the modulo it matched in a
+    // fabricated `Call(abs, …)`, and the wrapper needs an id of its own —
+    // sharing the argument's would put the same id on a parent and its
+    // child, which the identity-keyed analyses read as one node.
+    let mut ids = program.take_node_id_allocator();
+    let mut p = AbsIdiom {
+        abs_id,
+        ids: &mut ids,
+    };
     p.visit_program(program);
+    program.restore_node_id_allocator(ids);
 }
 
 /// Resolve `BuiltinId` for `fn_name::ABS` once per pipeline run.
@@ -63,27 +72,29 @@ fn abs_builtin_id() -> Option<BuiltinId> {
     axle_hir::builtins::id_for(fn_name::ABS)
 }
 
-struct AbsIdiom {
+struct AbsIdiom<'a> {
     abs_id: BuiltinId,
+    ids: &'a mut NodeIdAllocator,
 }
 
-impl HirVisitMut for AbsIdiom {
+impl HirVisitMut for AbsIdiom<'_> {
     fn visit_block(&mut self, block: &mut HirBlock) {
         // Recurse into nested blocks first so inner pairs collapse
         // before the outer scan looks at them. Mirrors the
         // bottom-up walk used by `peephole`.
         walk_hir_block_mut(self, block);
-        rewrite_block(block, self.abs_id);
+        rewrite_block(block, self.abs_id, self.ids);
     }
 }
 
 /// Single linear pass over `block.stmts`. When statement `i` is the
 /// modulo intro and `i+1` is the abs-shaped if, replace `stmts[i]`
 /// with the rewritten form and drop `stmts[i+1]`.
-fn rewrite_block(block: &mut HirBlock, abs_id: BuiltinId) {
+fn rewrite_block(block: &mut HirBlock, abs_id: BuiltinId, ids: &mut NodeIdAllocator) {
     let mut i = 0;
     while i + 1 < block.stmts.len() {
-        if let Some(rewritten) = try_rewrite_pair(&block.stmts[i], &block.stmts[i + 1], abs_id) {
+        if let Some(rewritten) = try_rewrite_pair(&block.stmts[i], &block.stmts[i + 1], abs_id, ids)
+        {
             block.stmts[i] = rewritten;
             block.stmts.remove(i + 1);
             // The merged statement's init is now `Call(abs, …)`, never a
@@ -97,7 +108,12 @@ fn rewrite_block(block: &mut HirBlock, abs_id: BuiltinId) {
 /// Try the full match. Returns `Some(stmt)` on success, with `stmt`
 /// being a `VariableDecl` / `Expression(Assign)` whose RHS is
 /// `Call(Builtin(abs), [e % c])`.
-fn try_rewrite_pair(intro: &HirStmt, follower: &HirStmt, abs_id: BuiltinId) -> Option<HirStmt> {
+fn try_rewrite_pair(
+    intro: &HirStmt,
+    follower: &HirStmt,
+    abs_id: BuiltinId,
+    ids: &mut NodeIdAllocator,
+) -> Option<HirStmt> {
     let m = match_intro(intro)?;
     if !match_abs_if(follower, m.local) {
         return None;
@@ -108,7 +124,7 @@ fn try_rewrite_pair(intro: &HirStmt, follower: &HirStmt, abs_id: BuiltinId) -> O
     if !is_positive_int_literal(&m.divisor) {
         return None;
     }
-    Some(rewrite(intro, &m, abs_id))
+    Some(rewrite(intro, &m, abs_id, ids))
 }
 
 struct Intro {
@@ -257,11 +273,17 @@ fn is_positive_int_literal(expr: &HirExpr) -> bool {
 
 /// Build the rewritten `let` / assign whose RHS is
 /// `Call(Builtin(abs), [mod_expr])`. The intro stmt is reused for
-/// span / node id / mutability so diagnostics keep pointing at the
-/// source `let v = …` line.
-fn rewrite(intro_stmt: &HirStmt, m: &Intro, abs_id: BuiltinId) -> HirStmt {
+/// span / mutability so diagnostics keep pointing at the source
+/// `let v = …` line; the call is a node the source does not have, so it
+/// takes a fresh id and only borrows the span.
+fn rewrite(
+    intro_stmt: &HirStmt,
+    m: &Intro,
+    abs_id: BuiltinId,
+    ids: &mut NodeIdAllocator,
+) -> HirStmt {
     let call = HirExpr::new(
-        m.mod_expr.id,
+        ids.fresh(),
         m.mod_expr.span,
         m.ty.clone(),
         HirExprKind::Call(HirCallExpr {

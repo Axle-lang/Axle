@@ -18,7 +18,7 @@
 use std::collections::HashMap;
 
 use crate::visitor::{walk_hir_expr_mut, HirVisitMut};
-use crate::{HirExpr, HirNodeId, HirStmt, NodeIdAllocator};
+use crate::{HirBlock, HirExpr, HirNodeId, HirStmt, NodeIdAllocator};
 
 /// `original id → fresh id` for every node a refresh re-stamped — the bridge
 /// back to the `HirNodeId`-keyed tables (`nonneg_values`, `div_guard_safe`,
@@ -95,6 +95,23 @@ pub fn refresh_stmt_ids_mapped(stmt: &mut HirStmt, ids: &mut NodeIdAllocator) ->
 /// [`refresh_stmt_ids_mapped`] when a fact must follow it.
 pub fn refresh_stmt_ids(stmt: &mut HirStmt, ids: &mut NodeIdAllocator) {
     refresh_stmt_ids_mapped(stmt, ids);
+}
+
+/// Re-stamp a fresh [`HirNodeId`] on every expression node reachable from
+/// `block`, minting from `ids`.
+///
+/// The whole-body counterpart of [`refresh_stmt_ids`], for a caller that clones a
+/// **function body** rather than a statement — a generic method instantiated per
+/// concrete argument list, where every instance would otherwise carry the
+/// template's own ids and therefore collide with the template and with every
+/// sibling instance.
+///
+/// No `_mapped` sibling: a freshly cloned body is a key in none of the
+/// `HirNodeId`-keyed tables, so there is no entry to carry over, and offering the
+/// remap would suggest there is.
+pub fn refresh_block_ids(block: &mut HirBlock, ids: &mut NodeIdAllocator) {
+    let mut refresh = Refresh::new(ids);
+    refresh.visit_block(block);
 }
 
 #[cfg(test)]
