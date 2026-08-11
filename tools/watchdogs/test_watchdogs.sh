@@ -201,6 +201,14 @@ expect_gate pass check_no_inline_abi_symbol.sh \
     "${FIXTURES}/no_inline_abi_symbol/good" \
     "the labels table, and call sites naming both tables, are accepted"
 
+# check_test_module_is_last — the gate that keeps the OTHER gates honest, so
+# both blind spots it was written for must be caught, and a legitimate file
+# whose test module embeds Axle source (raw and plain string literals, whose
+# own column-0 `fn` / `}` must not read as Rust items) must be accepted.
+expect_gate fail check_test_module_is_last.sh     "${FIXTURES}/test_module_is_last/bad_trailing_item"     "an item after the test module is rejected (fuse_entries.rs: 650 lines uncounted)"
+expect_gate fail check_test_module_is_last.sh     "${FIXTURES}/test_module_is_last/bad_mid_file_helper"     "a mid-file #[cfg(test)] helper module is rejected (thread.rs: 400 lines uncounted)"
+expect_gate pass check_test_module_is_last.sh     "${FIXTURES}/test_module_is_last/good"     "a trailing test module embedding Axle source in string literals is accepted"
+
 # Coverage is reported, not asserted: a gate with no fixture is not a failure,
 # it is an unpaid debt, and printing the number is what keeps it from being
 # forgotten. Silence here would read as "every gate is tested".

@@ -630,7 +630,12 @@ re-declares a `native fn` its module already exposes as a free fn — it
 delegates, so one FFI symbol keeps one Axle-side contract),
 `check_single_libc_binding.sh` (every libc/libm symbol has exactly one
 `@link_name` binding, under `ffi/`; consumers go through
-`use std::ffi::…`), `check_no_vestigial_handle.sh` (a `handle : i64`
+`use std::ffi::…`), `check_test_module_is_last.sh` (an inline test module is the
+last item in its file — `check_file_lengths.sh` measures production as
+everything above the first test module, so an item below it is not counted
+against the 450-line cap: `instantiate/fuse_entries.rs` shipped a test module
+at line 122 with 650 production lines beneath it and measured 121 against a cap
+it was ~320 over, green because blind), `check_no_vestigial_handle.sh` (a `handle : i64`
 field only lives on a real handle class — one with a constructor or
 methods that populate it), `check_hash_seed_before_use.sh` (freezes the
 hash-seed ordering invariant: `emit_hash_seed_init` stays in `main`'s
@@ -693,13 +698,26 @@ across three. A grep gate must be written against the *formatted* shape of what
 it forbids, and the fixture is what proves it was.
 
 Shared helpers: `tools/watchdogs/lib/test_boundary.sh` computes the inline
-test-module boundary for the line-scanning watchdogs — a `#[cfg(test)]`
-counts as the boundary only when immediately followed by a `mod …`
-declaration, so a mid-file `#[cfg(test)] use …;` does not hide the
-production code below it from the scan. `tools/watchdogs/lib/scan.sh`
+test **regions** for the line-scanning watchdogs — `test_region_lines`
+returns one `start end` pair per `#[cfg(test)]`-attributed module **with a
+body**, and `filter_production_hits` keeps a hit only when it falls outside
+all of them. Regions rather than a single "everything below the first test
+module" boundary, because that model under-scans in three ways and each one
+hides real production code from every gate at once: a mid-file
+`#[cfg(test)] use …;` (a `#[cfg(test)]` is a marker only when it introduces
+a module), `#[cfg(test)] mod tests;` — a *sibling-file* declaration in a
+module's wiring header, which hid 1832 lines across 34 files
+(`relational/cfg.rs` was scanned for 46 of its 334 lines) — and a mid-file
+`#[cfg(test)] mod test_override { … }` helper, which hid the 400 production
+lines after it and is not fixable in the boundary model at all, because a
+test module in the middle of a file is legitimate and production resumes
+below it. The region scan tracks raw and plain string literals, so a test
+module embedding Axle source does not close at that source's own column-0
+brace. `check_test_module_is_last.sh` then keeps the one remaining
+boundary reading honest (see §11's list). `tools/watchdogs/lib/scan.sh`
 (`scan_production_hits` / `filter_production_hits`) is the fast scanner
 those watchdogs ride: one `grep` tree walk per gate, test files
-(`tests.rs`, `*_tests.rs`, `src/tests/`) dropped, and the boundary
+(`tests.rs`, `*_tests.rs`, `src/tests/`) dropped, and the regions
 probed lazily only for the files a pattern actually flags.
 
 ---
